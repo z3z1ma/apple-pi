@@ -141,8 +141,22 @@ try {
 				},
 			})}\n`,
 		);
+		if (id !== "nav-report")
+			link.write(
+				`${JSON.stringify({
+					type: "command",
+					commandId: `graph-link:${id}`,
+					sessionId: id,
+					command: {
+						kind: "link_record",
+						from: { kind: "check", id: `${id} test` },
+						to: { kind: "file", id: "example.ts" },
+						relation: "verifies",
+					},
+				})}\n`,
+			);
 	}
-	await waitFor(() => query("select id from sessions").length === 3);
+	await waitFor(() => query("select id from sessions").length === 3 && query("select id from links").length === 2);
 	app = await electron.launch({
 		executablePath:
 			process.env.AGENT_WORLD_ELECTRON ||
@@ -173,6 +187,44 @@ try {
 	assert.equal(new URL(page.url()).search, "");
 	assert.equal(await page.title(), "Workplace");
 	await page.getByRole("button", { name: "Chat", exact: true }).waitFor();
+	const graphProof = await page.evaluate(async () => {
+		const api = window.agentWorkplace.workGraph;
+		return {
+			own: await api.graph({ organization: "nav-head" }),
+			other: await api.graph({ organization: "nav-other" }),
+			nonRoot: await api.graph({ organization: "nav-report" }),
+			malformed: await api.graph({ organization: 0 }),
+		};
+	});
+	assert.equal(graphProof.own.ok, true);
+	assert.deepEqual(
+		graphProof.own.graph.edges.map((edge) => [edge.id, edge.from, edge.to]),
+		[["graph-link:nav-head", "check:nav-head test", "file:example.ts"]],
+	);
+	assert.equal(graphProof.own.graph.relations.verifies, "The first, a check run or a review, verifies the second.");
+	assert.deepEqual(
+		graphProof.other.graph.edges.map((edge) => edge.id),
+		["graph-link:nav-other"],
+	);
+	assert.equal(graphProof.nonRoot.ok, false);
+	assert.equal(graphProof.malformed.ok, false);
+	const knowledge = page.getByRole("button", { name: "Knowledge", exact: true });
+	if (await knowledge.count()) await knowledge.click();
+	else {
+		await page.getByRole("button", { name: "More apps", exact: true }).click();
+		await page.getByRole("menuitem", { name: "Knowledge", exact: true }).click();
+	}
+	await page.getByRole("combobox", { name: "Knowledge mode" }).click();
+	await page.getByRole("option", { name: "work", exact: true }).click();
+	await page.getByRole("img", { name: "Work graph", exact: true }).waitFor();
+	await page.getByRole("button", { name: "Read check:nav-head test", exact: true }).waitFor();
+	assert.equal(await page.getByRole("button", { name: "Read check:nav-other test", exact: true }).count(), 0);
+	assert.equal(new URL(page.url()).search, "?workplace=knowledge");
+	assert.equal(await page.evaluate(() => window.workplaceCheckDocument), documentId);
+	await page.getByRole("button", { name: "Chat", exact: true }).click();
+	console.log(
+		"Native work graph: Knowledge mode, canonical links, workspace scope, vocabulary and malformed input through the actual preload/main bridge passed.",
+	);
 	const reviewProbe = await page.evaluate(async (cwd) => {
 		const api = window.agentWorkplace.reviews;
 		const request = { cwd, target: { kind: "working-tree", base: "HEAD" } };

@@ -51,6 +51,7 @@ var api = {
 		readFile: (request) => electron.ipcRenderer.invoke("workspace:read-file", request),
 		saveFile: (request) => electron.ipcRenderer.invoke("workspace:save-file", request)
 	},
+	workGraph: { graph: (request) => electron.ipcRenderer.invoke("work-graph:graph", request) },
 	knowledge: {
 		graph: (request) => electron.ipcRenderer.invoke("knowledge:graph", request),
 		content: (request) => electron.ipcRenderer.invoke("knowledge:content", request)

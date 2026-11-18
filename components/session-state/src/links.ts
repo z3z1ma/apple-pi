@@ -54,8 +54,8 @@ const KNOWN: Record<string, string> = {
 
 export const WAITS = ["blocks", "requires_decision"];
 
-export function relations(): Record<string, string> {
-	return JSON.parse(readFileSync(new URL("./relations.json", import.meta.url), "utf8"));
+export function relations(path: string | URL = new URL("./relations.json", import.meta.url)): Record<string, string> {
+	return JSON.parse(readFileSync(path, "utf8"));
 }
 
 export function recordLink(db: DatabaseSync, id: string, sender: string, link: LinkRecord, now: number): void {
@@ -129,7 +129,7 @@ export function resolveLink(
 	db.prepare("update links set resolved_at = ?, resolution = ? where id = ?").run(now, resolution ?? null, id);
 }
 
-function organizationOf(db: DatabaseSync, link: Link): string | undefined {
+export function organizationOf(db: DatabaseSync, link: Link): string | undefined {
 	if (link.organization) return rootOf(db, link.organization);
 	for (const [kind, id] of [
 		[link.from_kind, link.from_id],

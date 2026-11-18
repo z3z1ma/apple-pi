@@ -21,6 +21,7 @@ import { openNotepads } from "../backend/notepad.js";
 import { openOrg } from "../backend/org.js";
 import { openReviews } from "../backend/reviews.js";
 import { listThemes, themeBackdrop } from "../backend/theme-packs.js";
+import { openWorkGraph } from "../backend/work-graph.js";
 import { openWorkplace } from "../backend/workplace.js";
 import { openWorkspace } from "../backend/workspace.js";
 import { leaveOutUnchanged, openWorldBackend } from "../backend/world-backend.js";
@@ -117,6 +118,16 @@ function start() {
 	const world = openWorldBackend(statePaths());
 	const workspace = openWorkspace(() => world.snapshot());
 	wireWorkspace(workspace);
+	const workGraph = openWorkGraph(
+		statePaths().db,
+		() => world.snapshot(),
+		resolve(appDir, "../../components/session-state/src/relations.json"),
+	);
+	ipcMain.handle("work-graph:graph", (_event, request) =>
+		request && typeof request === "object" && "organization" in request && typeof request.organization === "string"
+			? workGraph.graph({ organization: request.organization })
+			: { ok: false, reason: "Choose an organization to explore its work." },
+	);
 	const knowledge = openKnowledge(workspace);
 	ipcMain.handle("knowledge:graph", (_event, request: unknown) =>
 		isKnowledgeRequest(request) ? knowledge.graph(request) : { ok: false, reason: "A knowledge request is required." },

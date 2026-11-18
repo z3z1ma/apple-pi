@@ -10,6 +10,7 @@ import type { KnowledgeApi } from "./knowledge.js";
 import type { OrgMoveRequest, OrgMoveResult, OrgStartProgress, OrgStartRequest } from "./org.js";
 import type { ReviewsApi } from "./reviews.js";
 import type { TerminalApi } from "./terminal.js";
+import type { WorkGraphApi } from "./work-graph.js";
 import type { WorkspaceApi } from "./workspace.js";
 
 export type {
@@ -458,6 +459,7 @@ export interface AgentWorkplaceApi extends IntegrationsApi {
 	reviews: ReviewsApi;
 	workspace: WorkspaceApi;
 	knowledge: KnowledgeApi;
+	workGraph: WorkGraphApi;
 	git: GitApi;
 	terminal: TerminalApi;
 	snapshot(): Promise<WorldSnapshot>;

@@ -9,10 +9,12 @@ import {
 	type SimulationNodeDatum,
 } from "d3-force";
 import { useEffect, useMemo, useRef } from "react";
-import type { KnowledgeGraph, KnowledgeNode } from "../src/knowledge.js";
+import type { KnowledgeNode } from "../src/knowledge.js";
 
-type Point = KnowledgeNode & SimulationNodeDatum & { degree: number; radius: number; colour: number };
-type Link = { source: Point; target: Point };
+type GraphNode = Pick<KnowledgeNode, "id" | "path" | "label" | "group"> & { kind: string };
+type GraphEdge = { from: string; to: string; kind: string; inferred?: boolean; resolved?: boolean };
+type Point = GraphNode & SimulationNodeDatum & { degree: number; radius: number; colour: number };
+type Link = GraphEdge & { source: Point; target: Point };
 type Camera = { x: number; y: number; scale: number };
 type Star = { x: number; y: number; r: number; a: number };
 type View = {
@@ -24,6 +26,8 @@ type View = {
 	focus?: string;
 	hover?: string;
 	selected?: string;
+	highlightSelection?: boolean;
+	directed?: boolean;
 	size: { width: number; height: number; ratio: number };
 	stars: Star[];
 	sprites: Map<string, HTMLCanvasElement>;
@@ -82,7 +86,7 @@ function hash(text: string): number {
 	return value;
 }
 
-function cluster(node: KnowledgeNode): string {
+function cluster(node: GraphNode): string {
 	return node.group.split("/").slice(0, 3).join("/");
 }
 
@@ -118,11 +122,19 @@ export function KnowledgeGraphView({
 	active,
 	selected,
 	onSelect,
+	label = "Knowledge graph",
+	colourLabel = "folder",
+	highlightSelection = true,
+	directed = false,
 }: {
-	graph: KnowledgeGraph;
+	graph: { nodes: GraphNode[]; edges: GraphEdge[] };
 	active: boolean;
 	selected?: string;
 	onSelect(id: string): void;
+	label?: string;
+	colourLabel?: string;
+	highlightSelection?: boolean;
+	directed?: boolean;
 }) {
 	const canvas = useRef<HTMLCanvasElement>(null);
 	const hits = useRef(new Map<string, HTMLButtonElement>());
@@ -140,6 +152,8 @@ export function KnowledgeGraphView({
 	const onSelectRef = useRef(onSelect);
 	onSelectRef.current = onSelect;
 	state.current.selected = selected;
+	state.current.highlightSelection = highlightSelection;
+	state.current.directed = directed;
 
 	const points = useMemo(() => {
 		const degree = new Map(graph.nodes.map((node) => [node.id, 0]));
@@ -161,7 +175,7 @@ export function KnowledgeGraphView({
 		view.points = points;
 		view.links = graph.edges
 			.filter((edge) => byId.has(edge.from) && byId.has(edge.to))
-			.map((edge) => ({ source: byId.get(edge.from)!, target: byId.get(edge.to)! }));
+			.map((edge) => ({ ...edge, source: byId.get(edge.from)!, target: byId.get(edge.to)! }));
 		view.neighbours = new Map(points.map((point) => [point.id, new Set<string>()]));
 		for (const link of view.links) {
 			view.neighbours.get(link.source.id)!.add(link.target.id);
@@ -213,10 +227,10 @@ export function KnowledgeGraphView({
 	useEffect(() => {
 		const view = state.current;
 		view.dirty = true;
-		if (!selected) return;
+		if (!selected || !highlightSelection) return;
 		view.follow = false;
 		view.focus = selected;
-	}, [selected]);
+	}, [selected, highlightSelection]);
 
 	useEffect(() => {
 		const element = canvas.current;
@@ -229,7 +243,7 @@ export function KnowledgeGraphView({
 			if (!width || !height) return;
 			if (width !== view.size.width || height !== view.size.height) {
 				view.stars = starfield(width, height);
-				if (view.selected && !view.follow) view.focus = view.selected;
+				if (view.selected && view.highlightSelection && !view.follow) view.focus = view.selected;
 			}
 			view.size = { width, height, ratio };
 			element.width = Math.round(width * ratio);
@@ -296,7 +310,7 @@ export function KnowledgeGraphView({
 		<div className="wp-knowledge-graph">
 			<canvas
 				ref={canvas}
-				aria-label="Knowledge graph"
+				aria-label={label}
 				role="img"
 				onWheel={(event) => {
 					const box = event.currentTarget.getBoundingClientRect();
@@ -392,12 +406,16 @@ export function KnowledgeGraphView({
 				</button>
 			</div>
 			<div className="wp-knowledge-legend">
-				{[...new Set(graph.edges.map((edge) => edge.kind))].map((kind) => (
-					<span key={kind} className={`is-${kind}`}>
-						{kind === "coupled" ? "Coupled" : kind === "verify" ? "Verify" : "Wiki"}
-					</span>
-				))}
-				<span>Size: links · Colour: folder</span>
+				{directed ? (
+					<span>Arrow: first to second · Dashed: inferred · Faded: resolved</span>
+				) : (
+					[...new Set(graph.edges.map((edge) => edge.kind))].map((kind) => (
+						<span key={kind} className={`is-${kind}`}>
+							{kind === "coupled" ? "Coupled" : kind === "verify" ? "Verify" : "Wiki"}
+						</span>
+					))
+				)}
+				<span>Size: links · Colour: {colourLabel}</span>
 			</div>
 		</div>
 	);
@@ -504,6 +522,44 @@ function drawLinks({ context, view, palette, lit, at }: Frame) {
 	context.globalAlpha = 1;
 }
 
+function drawDirectedLinks({ context, view, palette, lit, at, radius }: Frame) {
+	for (const link of view.links) {
+		const highlighted = link.source.id === lit || link.target.id === lit;
+		context.globalAlpha = (link.resolved ? 0.3 : 1) * (lit && !highlighted ? 0.18 : 0.8);
+		context.strokeStyle = highlighted ? palette.nodes[link.target.colour]! : palette.label;
+		context.fillStyle = context.strokeStyle;
+		context.lineWidth = highlighted ? 1.4 : 0.7;
+		context.setLineDash(link.inferred ? [4, 4] : []);
+		const from = at(link.source);
+		const to = at(link.target);
+		const distance = Math.hypot(to.x - from.x, to.y - from.y);
+		context.beginPath();
+		if (link.source.id === link.target.id) {
+			const r = radius(link.source) + 8;
+			context.arc(from.x, from.y - r, r, 0.3, Math.PI * 2);
+			context.stroke();
+			continue;
+		}
+		if (!distance) continue;
+		const ux = (to.x - from.x) / distance;
+		const uy = (to.y - from.y) / distance;
+		const end = { x: to.x - ux * (radius(link.target) + 3), y: to.y - uy * (radius(link.target) + 3) };
+		context.moveTo(from.x + ux * radius(link.source), from.y + uy * radius(link.source));
+		context.lineTo(end.x, end.y);
+		context.stroke();
+		context.setLineDash([]);
+		const arrow = highlighted ? 6 : 4;
+		context.beginPath();
+		context.moveTo(end.x, end.y);
+		context.lineTo(end.x - ux * arrow - (uy * arrow) / 2, end.y - uy * arrow + (ux * arrow) / 2);
+		context.lineTo(end.x - ux * arrow + (uy * arrow) / 2, end.y - uy * arrow - (ux * arrow) / 2);
+		context.closePath();
+		context.fill();
+	}
+	context.setLineDash([]);
+	context.globalAlpha = 1;
+}
+
 function drawGlow({ context, view, palette, shown, at, radius, visible }: Frame) {
 	context.globalCompositeOperation = palette.blend;
 	for (const point of view.points) {
@@ -599,7 +655,7 @@ function render(element: HTMLCanvasElement, view: View, hits: Map<string, HTMLBu
 	follow(view);
 	const { width, height, ratio } = view.size;
 	const { camera } = view;
-	const lit = view.hover ?? view.selected;
+	const lit = view.hover ?? (view.highlightSelection ? view.selected : undefined);
 	const near = lit ? view.neighbours.get(lit) : undefined;
 	context.setTransform(ratio, 0, 0, ratio, 0, 0);
 	const frame: Frame = {
@@ -613,7 +669,8 @@ function render(element: HTMLCanvasElement, view: View, hits: Map<string, HTMLBu
 		visible: (x, y, margin) => x > -margin && y > -margin && x < width + margin && y < height + margin,
 	};
 	drawSpace(frame);
-	drawLinks(frame);
+	if (view.directed) drawDirectedLinks(frame);
+	else drawLinks(frame);
 	drawGlow(frame);
 	drawNodes(frame, hits);
 	drawLabels(frame);

@@ -5,6 +5,7 @@ import { KnowledgeGraphView } from "./knowledge-graph.js";
 import { Markdown } from "./overlay/conversation/transcript.js";
 import { Select } from "./workplace-fields.js";
 import { chooseRepository as setRoot, useRepository } from "./workplace-repository.js";
+import { WorkplaceWorkGraph } from "./workplace-work-graph.js";
 import "./workplace-knowledge.css";
 
 function KnowledgeBody({ graph, active }: { graph: KnowledgeGraph; active: boolean }) {
@@ -149,11 +150,14 @@ function KnowledgeBody({ graph, active }: { graph: KnowledgeGraph; active: boole
 	);
 }
 
-export function WorkplaceKnowledge({ active }: { active: boolean }) {
+export function WorkplaceKnowledge({ active, organization }: { active: boolean; organization?: string }) {
 	const root = useRepository();
 	const [roots, setRoots] = useState<string[]>([]);
 	const [manualRoot, setManualRoot] = useState("");
-	const [mode, setMode] = useState<KnowledgeMode>("context");
+	const [mode, setMode] = useState<KnowledgeMode | "work">("context");
+	const workMode = mode === "work";
+	const [workVisited, setWorkVisited] = useState(false);
+	const [workRefresh, setWorkRefresh] = useState(0);
 	const [refresh, setRefresh] = useState(0);
 	const [loaded, setLoaded] = useState<{ key: string; graph: KnowledgeGraph }>();
 	const [error, setError] = useState<{ key: string; reason: string }>();
@@ -182,7 +186,7 @@ export function WorkplaceKnowledge({ active }: { active: boolean }) {
 		};
 	}, []);
 	useEffect(() => {
-		if (!active || !root || loaded?.key === key) return;
+		if (!active || mode === "work" || !root || loaded?.key === key) return;
 		let live = true;
 		setPendingKey(key);
 		setError(undefined);
@@ -211,71 +215,104 @@ export function WorkplaceKnowledge({ active }: { active: boolean }) {
 				<div>
 					<h1>Knowledge</h1>
 					<small>
-						{graph ? `${graph.nodes.length} nodes / ${graph.edges.length} links` : "Repository context and wiki"}
+						{workMode
+							? "Recorded links in this organization"
+							: graph
+								? `${graph.nodes.length} nodes / ${graph.edges.length} links`
+								: "Repository context and wiki"}
 					</small>
 				</div>
-				<Select
-					label="Knowledge repository"
-					value={root}
-					placeholder="Choose a repository"
-					options={repositories.map((path) => ({ value: path, label: path.split("/").at(-1) ?? path, detail: path }))}
-					onChange={setRoot}
-				/>
-				<form
-					onSubmit={(event) => {
-						event.preventDefault();
-						if (manualRoot.trim()) {
-							setRoot(manualRoot.trim());
-							setManualRoot("");
-						}
-					}}
-				>
-					<input
-						aria-label="Knowledge repository path"
-						placeholder="Absolute directory"
-						value={manualRoot}
-						onChange={(event) => setManualRoot(event.target.value)}
-					/>
-					<button type="submit">Open</button>
-				</form>
+				{!workMode && (
+					<>
+						<Select
+							label="Knowledge repository"
+							value={root}
+							placeholder="Choose a repository"
+							options={repositories.map((path) => ({
+								value: path,
+								label: path.split("/").at(-1) ?? path,
+								detail: path,
+							}))}
+							onChange={setRoot}
+						/>
+						<form
+							onSubmit={(event) => {
+								event.preventDefault();
+								if (manualRoot.trim()) {
+									setRoot(manualRoot.trim());
+									setManualRoot("");
+								}
+							}}
+						>
+							<input
+								aria-label="Knowledge repository path"
+								placeholder="Absolute directory"
+								value={manualRoot}
+								onChange={(event) => setManualRoot(event.target.value)}
+							/>
+							<button type="submit">Open</button>
+						</form>
+					</>
+				)}
 				<Select
 					label="Knowledge mode"
 					value={mode}
 					options={[
 						{ value: "context", label: ".context" },
 						{ value: "wiki", label: ".wiki" },
+						{ value: "work", label: "work" },
 					]}
-					onChange={(value) => setMode(value as KnowledgeMode)}
+					onChange={(value) => {
+						if (value === "work") setWorkVisited(true);
+						setMode(value as KnowledgeMode | "work");
+					}}
 				/>
-				<button type="button" onClick={() => setRefresh((value) => value + 1)} disabled={!root || loading}>
+				<button
+					type="button"
+					onClick={() => (workMode ? setWorkRefresh((value) => value + 1) : setRefresh((value) => value + 1))}
+					disabled={workMode ? !organization : !root || loading}
+				>
 					Refresh
 				</button>
 			</header>
-			{repositoryError && <p role="alert">{repositoryError}</p>}
-			{error?.key === key && (
-				<p className="wp-knowledge-error" role="alert">
-					{error.reason}
-				</p>
+			{workVisited && (
+				<WorkplaceWorkGraph
+					key={organization}
+					organization={organization}
+					active={active}
+					visible={workMode}
+					refresh={workRefresh}
+				/>
 			)}
-			{loading && (
-				<span className="wp-knowledge-loading" role="status">
-					Loading graph...
-				</span>
-			)}
-			{graph ? (
-				<KnowledgeBody key={key} graph={graph} active={active} />
-			) : !root ? (
-				<p className="wp-knowledge-empty">Choose a repository to explore its knowledge.</p>
-			) : null}
-			{!!graph?.warnings.length && (
-				<details className="wp-knowledge-warnings">
-					<summary>{graph.warnings.length} knowledge warnings</summary>
-					<ul>
-						{[...new Set(graph.warnings)].map((warning) => (
-							<li key={warning}>{warning}</li>
-						))}
-					</ul>
-				</details>
+			{!workMode && (
+				<>
+					{repositoryError && <p role="alert">{repositoryError}</p>}
+					{error?.key === key && (
+						<p className="wp-knowledge-error" role="alert">
+							{error.reason}
+						</p>
+					)}
+					{loading && (
+						<span className="wp-knowledge-loading" role="status">
+							Loading graph...
+						</span>
+					)}
+					{graph ? (
+						<KnowledgeBody key={key} graph={graph} active={active} />
+					) : !root ? (
+						<p className="wp-knowledge-empty">Choose a repository to explore its knowledge.</p>
+					) : null}
+					{!!graph?.warnings.length && (
+						<details className="wp-knowledge-warnings">
+							<summary>{graph.warnings.length} knowledge warnings</summary>
+							<ul>
+								{[...new Set(graph.warnings)].map((warning) => (
+									<li key={warning}>{warning}</li>
+								))}
+							</ul>
+						</details>
+					)}
+				</>
 			)}
 		</section>
 	);

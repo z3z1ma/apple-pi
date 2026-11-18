@@ -137,6 +137,10 @@ const api: AgentWorkplaceApi = {
 		saveFile: (request) =>
 			ipcRenderer.invoke("workspace:save-file", request) as ReturnType<AgentWorkplaceApi["workspace"]["saveFile"]>,
 	},
+	workGraph: {
+		graph: (request) =>
+			ipcRenderer.invoke("work-graph:graph", request) as ReturnType<AgentWorkplaceApi["workGraph"]["graph"]>,
+	},
 	knowledge: {
 		graph: (request) =>
 			ipcRenderer.invoke("knowledge:graph", request) as ReturnType<AgentWorkplaceApi["knowledge"]["graph"]>,

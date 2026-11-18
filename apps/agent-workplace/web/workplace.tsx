@@ -1,5 +1,7 @@
 import {
+	lazy,
 	type ReactNode,
+	Suspense,
 	useCallback,
 	useContext,
 	useEffect,
@@ -41,7 +43,6 @@ import {
 import { WorkplaceGit } from "./workplace-git.js";
 import { Icon } from "./workplace-icon.js";
 import { WorkplaceIssues } from "./workplace-issues.js";
-import { WorkplaceKnowledge } from "./workplace-knowledge.js";
 import { muted } from "./workplace-later.js";
 import { Mail } from "./workplace-mail.js";
 import {
@@ -85,6 +86,9 @@ import { WorkplaceWorld } from "./workplace-world.js";
 import { worldStore } from "./world-store.js";
 import "./workplace.css";
 
+const WorkplaceKnowledge = lazy(() =>
+	import("./workplace-knowledge.js").then(({ WorkplaceKnowledge }) => ({ default: WorkplaceKnowledge })),
+);
 const api = window.agentWorkplace;
 const store = worldStore(api);
 conversationPanel.connect(api);
@@ -683,7 +687,9 @@ function Workplace() {
 									)}
 									{knowledgeVisited && (
 										<div hidden={view !== "knowledge"}>
-											<WorkplaceKnowledge active={view === "knowledge"} />
+											<Suspense fallback={<p role="status">Loading Knowledge...</p>}>
+												<WorkplaceKnowledge active={view === "knowledge"} organization={workspace?.id} />
+											</Suspense>
 										</div>
 									)}
 									{reviewsVisited && (

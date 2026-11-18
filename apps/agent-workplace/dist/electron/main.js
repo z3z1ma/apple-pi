@@ -294,6 +294,27 @@ function rootOf(db, person, reporting) {
 	}
 	throw new Error("The organization has a cycle");
 }
+function taskOrganization(db, task) {
+	const row = db.prepare("select organization from work_tasks where id = ?").get(task);
+	return row && rootOf(db, row.organization);
+}
+//#endregion
+//#region components/session-state/src/links.ts
+function relations(path = new URL("./relations.json", import.meta.url)) {
+	return JSON.parse(readFileSync(path, "utf8"));
+}
+function organizationOf(db, link) {
+	if (link.organization) return rootOf(db, link.organization);
+	for (const [kind, id] of [[link.from_kind, link.from_id], [link.to_kind, link.to_id]]) {
+		if (kind === "task") {
+			const organization = taskOrganization(db, id);
+			if (organization) return organization;
+		}
+		if (kind === "person" && db.prepare("select 1 from sessions where id = ?").get(id)) return rootOf(db, id);
+		if (kind === "organization") return rootOf(db, id);
+	}
+	return db.prepare("select 1 from sessions where id = ?").get(link.recorded_by) ? rootOf(db, link.recorded_by) : void 0;
+}
 //#endregion
 //#region components/session-state/src/valuation.ts
 var AMOUNT = String.raw`\$([\d.eE+-]+)`;
@@ -10135,6 +10156,87 @@ async function listThemes(themesDir, options) {
 	}));
 }
 //#endregion
+//#region apps/agent-workplace/src/backend/work-graph.ts
+function openWorkGraph(path, snapshot, vocabulary) {
+	return { async graph(request) {
+		let db;
+		try {
+			if (typeof request?.organization !== "string" || !request.organization) throw new Error("Choose an organization to explore its work.");
+			try {
+				db = new DatabaseSync(path, { readOnly: true });
+			} catch {
+				return {
+					ok: false,
+					reason: "The work graph store is unavailable."
+				};
+			}
+			const store = db;
+			store.exec("begin");
+			const organization = request.organization;
+			if (!store.prepare("select 1 from sessions where id = ? and kind = 'root' and reports_to is null and retired_at is null").get(organization)) throw new Error("Choose a current organization root.");
+			if (!db.prepare("select 1 from pragma_table_info('links') where name = 'organization'").get()) throw new Error("Update the session-state runtime to read work links.");
+			const graph = {
+				organization,
+				nodes: [],
+				edges: [],
+				relations: relations(vocabulary)
+			};
+			const nodes = /* @__PURE__ */ new Map();
+			const world = snapshot();
+			const titles = new Map((world.workplace?.workHistory ?? []).map((task) => [task.id, task]));
+			const inside = (kind, id) => {
+				if (kind === "task") return (taskOrganization(store, id) ?? organization) === organization;
+				if (kind === "person" || kind === "organization") return rootOf(store, id) === organization;
+				return true;
+			};
+			const add = (kind, id) => {
+				const key = `${kind}:${id}`;
+				if (nodes.has(key)) return key;
+				const node = {
+					id: key,
+					kind,
+					label: id
+				};
+				if (kind === "task") {
+					const task = taskOrganization(store, id) === organization ? titles.get(id) : void 0;
+					node.label = task?.title ?? id;
+					node.status = task?.status;
+				} else if (kind === "person" || kind === "organization") node.label = store.prepare("select name from sessions where id = ? and kind = 'root'").get(id)?.name ?? id;
+				nodes.set(key, node);
+				return key;
+			};
+			for (const link of db.prepare("select * from links order by created_at, id").all()) {
+				if (organizationOf(db, link) !== organization || !inside(link.from_kind, link.from_id) || !inside(link.to_kind, link.to_id)) continue;
+				graph.edges.push({
+					id: link.id,
+					from: add(link.from_kind, link.from_id),
+					to: add(link.to_kind, link.to_id),
+					relation: link.relation,
+					reason: link.reason,
+					recordedBy: inside("person", link.recorded_by) ? add("person", link.recorded_by) : `person:${link.recorded_by}`,
+					inferred: link.inferred === 1,
+					confidence: link.confidence,
+					createdAt: link.created_at,
+					resolvedAt: link.resolved_at,
+					resolution: link.resolution
+				});
+			}
+			graph.nodes = [...nodes.values()];
+			return {
+				ok: true,
+				graph
+			};
+		} catch (error) {
+			return {
+				ok: false,
+				reason: error instanceof Error ? error.message : String(error)
+			};
+		} finally {
+			db?.close();
+		}
+	} };
+}
+//#endregion
 //#region components/session-state/src/activity.ts
 var ACTIVITY_SOURCES = [
 	"github",
@@ -13999,6 +14101,11 @@ function start() {
 	const world = openWorldBackend(statePaths());
 	const workspace = openWorkspace(() => world.snapshot());
 	wireWorkspace(workspace);
+	const workGraph = openWorkGraph(statePaths().db, () => world.snapshot(), resolve(appDir, "../../components/session-state/src/relations.json"));
+	ipcMain.handle("work-graph:graph", (_event, request) => request && typeof request === "object" && "organization" in request && typeof request.organization === "string" ? workGraph.graph({ organization: request.organization }) : {
+		ok: false,
+		reason: "Choose an organization to explore its work."
+	});
 	const knowledge = openKnowledge(workspace);
 	ipcMain.handle("knowledge:graph", (_event, request) => isKnowledgeRequest(request) ? knowledge.graph(request) : {
 		ok: false,
