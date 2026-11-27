@@ -61,9 +61,7 @@ function rasterSubtype(bytes: Buffer): string | undefined {
 async function localImage(href: string, document: string, root: string): Promise<string | undefined> {
 	if (/^(?:[a-z][\w+.-]*:|\/\/)/i.test(href)) return undefined;
 	try {
-		const path = resolve(dirname(document), decodeURIComponent(href));
-		if (!inside(root, path)) return undefined;
-		const file = await realpath(path);
+		const file = await realpath(resolve(dirname(document), decodeURIComponent(href)));
 		if (!inside(root, file) || !(await stat(file)).isFile()) return undefined;
 		const bytes = await readFile(file);
 		const subtype = rasterSubtype(bytes);

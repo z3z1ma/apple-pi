@@ -173,8 +173,9 @@ describe("sign_off_document tool", () => {
 		const agentDir = mkdtempSync(join(tmpdir(), "browser-pages-agent-"));
 		const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==";
 		const image = Buffer.from(png, "base64");
-		const source =
-			"# Rollout plan\n\n![Screenshot](../screen%20shot.png)\n\n![](pipelines-light.png)\n\n![Missing](missing.png)\n\n![Text](source.png)\n\n![Escape](escape.png)\n";
+		const alias = join(agentDir, "repo-alias");
+		symlinkSync(repo, alias, "dir");
+		const source = `# Rollout plan\n\n![Screenshot](../screen%20shot.png)\n\n![](pipelines-light.png)\n\n![Alias](<${join(alias, "docs/pipelines-light.png")}>)\n\n![Missing](missing.png)\n\n![Text](source.png)\n\n![Escape](escape.png)\n`;
 		writeFileSync(join(repo, "docs/plan.md"), source);
 		writeFileSync(join(repo, "screen shot.png"), image);
 		writeFileSync(join(repo, "docs/pipelines-light.png"), image);
@@ -232,6 +233,7 @@ describe("sign_off_document tool", () => {
 				expect(renderBlock(block(page, "![](pipelines-light.png)"))).toContain(
 					`<img src="data:image/png;base64,${png}" alt=""`,
 				);
+				expect(renderBlock(block(page, "![Alias]"))).toContain(`<img src="data:image/png;base64,${png}" alt="Alias"`);
 				for (const alt of ["Missing", "Text", "Escape"]) {
 					const fallback = renderBlock(block(page, `![${alt}]`));
 					expect(fallback).toContain(`>${alt}</span>`);

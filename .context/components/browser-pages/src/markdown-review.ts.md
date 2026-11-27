@@ -3,7 +3,7 @@
 Annotation offsets index the text the page rendered, which can be longer than the source because marked adds a newline after elements. Only their shape is checked. The model gets lines and quotes, not those offsets.
 Why: rejecting an offset past the source length would refuse a valid highlight on a table.
 
-Resolve local raster images from the reviewed Markdown file, and check containment before and after resolving symlinks. Copy the bytes into page data without changing Markdown or annotation anchors. The browser receives only images referenced by the document, not a filesystem route; the saved HTML keeps those same images.
+Resolve local raster images from the reviewed Markdown file. Resolve symlinks before checking containment, and check containment before reading bytes. An absolute alias to an in-root image is valid; a symlink out of the root is not. Copy the bytes into page data without changing Markdown or annotation anchors. The browser receives only images referenced by the document, not a filesystem route; the saved HTML keeps those same images.
 Why: reading files at render time would let the page request unrelated paths and make the saved review depend on the original checkout.
 Coupled: components/browser-pages/web/markdown/render.ts, components/browser-pages/src/saved-page.ts
 Verify: components/browser-pages/tests/markdown-review.test.ts
