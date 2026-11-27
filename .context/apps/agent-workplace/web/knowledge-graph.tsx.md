@@ -6,6 +6,7 @@ Points are copies of the API nodes, so D3 writes positions into them and never i
 
 Look: folder clusters (first three path segments) pick a palette colour; node size grows with the square root of degree; additive glow sprites in dark mode make dense clusters read as nebulae, and light mode uses the same layout with plain blending. Labels never overlap: candidates are placed greedily by priority (lit node, its neighbours, then degree) into free boxes, and fade in with on-screen node size, so the overview names only hubs. Hover or selection lights a node's neighbourhood and dims the rest.
 
-Each node also has an invisible, pointer-transparent `Read <path>` button kept at its on-screen position. It gives assistive technology and tests a target per node; the canvas handles all pointer input through `simulation.find`. Selection re-centres on the node after the canvas resizes for the reader.
-Coupled: apps/agent-workplace/web/workplace-knowledge.tsx, apps/agent-workplace/web/workplace-knowledge.css, apps/agent-workplace/src/knowledge.ts
-Verify: apps/agent-workplace/tests/world-knowledge.test.ts
+Each node also has an invisible, pointer-transparent `Read <path>` button kept at its on-screen position. It gives assistive technology and tests a target per node; the canvas handles all pointer input through `simulation.find`. Ordinary selection re-centres on the node after the canvas resizes for the reader. A selected work neighborhood anchor stays marked without re-centring or dimming its graph.
+Why: some person links name the person as recorder, not as an endpoint. Focusing on that point alone would obscure the links the person view exists to expose. The work reader, not the painted edge, preserves the distinction between parallel records.
+Coupled: apps/agent-workplace/web/workplace-knowledge.tsx, apps/agent-workplace/web/workplace-knowledge.css, apps/agent-workplace/src/knowledge.ts, apps/agent-workplace/web/workplace-work-graph.tsx
+Verify: apps/agent-workplace/tests/world-knowledge.test.ts, apps/agent-workplace/tests/world-work-graph.test.ts

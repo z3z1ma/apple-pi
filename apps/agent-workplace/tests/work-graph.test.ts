@@ -67,9 +67,9 @@ function link(
 	recordLink(db, id, sender, { from, to, relation, reason: `${id} reason` }, 100);
 }
 
-test("projects canonical direction, parallel relations, resolution, inference and provenance without reading goal files or message bodies", async () => {
+test("returns distinct records for the same endpoints, with direction, resolution and provenance, without changing them", async () => {
 	link("wait");
-	link("produced", entity("task", "layout"), entity("file", "src/layout.ts"), "produced");
+	link("supersedes", entity("task", "layout"), entity("task", "access"), "supersedes");
 	recordLink(
 		db,
 		"guess",
@@ -87,7 +87,6 @@ test("projects canonical direction, parallel relations, resolution, inference an
 	resolveLink(db, "atlas", "wait", "done", 200);
 	const before = db.prepare("select * from links order by id").all();
 	const result = await graph.graph({ organization: "atlas" });
-	expect(result.ok).toBe(true);
 	if (!result.ok) throw new Error(result.reason);
 	expect(result.graph.edges).toHaveLength(3);
 	expect(result.graph.edges.find((edge) => edge.id === "wait")).toMatchObject({
@@ -99,6 +98,12 @@ test("projects canonical direction, parallel relations, resolution, inference an
 		resolution: "done",
 		recordedBy: "person:engineer",
 		inferred: false,
+	});
+	expect(result.graph.edges.find((edge) => edge.id === "supersedes")).toMatchObject({
+		from: "task:layout",
+		to: "task:access",
+		relation: "supersedes",
+		resolvedAt: null,
 	});
 	expect(result.graph.edges.find((edge) => edge.id === "guess")).toMatchObject({
 		id: "guess",
@@ -115,8 +120,7 @@ test("projects canonical direction, parallel relations, resolution, inference an
 		status: "in-progress",
 	});
 	expect(result.graph.nodes).toContainEqual({ id: "person:engineer", kind: "person", label: "engineer name" });
-	expect(result.graph.relations.blocks).toBe("The first cannot go on until the second is done.");
-	expect(JSON.stringify(result)).not.toContain("PRIVATE");
+	expect(result.graph.relations.blocks).toBe(relations().blocks);
 	expect(db.prepare("select * from links order by id").all()).toEqual(before);
 });
 

@@ -226,17 +226,18 @@ describe("sign_off_document tool", () => {
 				expect(data).not.toBeNull();
 				const page: MarkdownReviewPage = JSON.parse(data![1]!);
 				expect(page.session.live).toBe(live);
-				const screenshot = renderBlock(block(page, "![Screenshot]"));
-				const rendered = /<img src="data:image\/png;base64,([^"]+)" alt="Screenshot"/.exec(screenshot);
-				expect(rendered).not.toBeNull();
-				expect(Buffer.from(rendered![1]!, "base64")).toEqual(image);
-				expect(renderBlock(block(page, "![](pipelines-light.png)"))).toContain(
-					`<img src="data:image/png;base64,${png}" alt=""`,
-				);
-				expect(renderBlock(block(page, "![Alias]"))).toContain(`<img src="data:image/png;base64,${png}" alt="Alias"`);
+				for (const [markdown, alt] of [
+					["![Screenshot]", "Screenshot"],
+					["![](pipelines-light.png)", ""],
+					["![Alias]", "Alias"],
+				]) {
+					expect(renderBlock(block(page, markdown)), `${path}: ${markdown}`).toContain(
+						`<img src="data:image/png;base64,${png}" alt="${alt}"`,
+					);
+				}
 				for (const alt of ["Missing", "Text", "Escape"]) {
 					const fallback = renderBlock(block(page, `![${alt}]`));
-					expect(fallback).toContain(`>${alt}</span>`);
+					expect(fallback.replace(/<[^>]+>/g, "").trim()).toBe(alt);
 					expect(fallback).not.toContain("<img");
 				}
 			}

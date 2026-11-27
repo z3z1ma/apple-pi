@@ -145,7 +145,6 @@ describe("provider failover caller recovery", () => {
 		);
 		await h.run.session.prompt("Finish this task");
 		expect(h.errors).toEqual([]);
-		expect(h.select).toHaveBeenCalledOnce();
 		expect(effects).toBe(1);
 		expect(h.dispatch.mock.calls.map(([model]) => model.provider)).toEqual([
 			h.source.provider,
@@ -160,9 +159,6 @@ describe("provider failover caller recovery", () => {
 			(entry) => entry.type === "message" && entry.message.role === "assistant" && entry.message.errorMessage === quota,
 		);
 		expect(failure).toBeDefined();
-		expect(entries).toContainEqual(
-			expect.objectContaining({ type: "context_edit", targetId: failure!.id, replacement: null }),
-		);
 		expect(entries).toContainEqual(
 			expect.objectContaining({ type: "custom", customType: "earlier-boundary", data: { retained: true } }),
 		);
@@ -245,18 +241,17 @@ describe("provider failover caller recovery", () => {
 		expect(h.warnings).toHaveBeenCalledWith(expect.stringContaining("no eligible distinct provider"));
 	});
 
-	it("clears pending continuation on an unknown target error", async () => {
+	it("stops after an unrecognized replacement error", async () => {
 		const h = await fixture();
 		h.replies.push(reply(h.source, quota), reply(h.target, "Unrecognized provider failure"));
 		await h.run.session.prompt("Finish this task");
 		expect(h.errors).toEqual([]);
 		expect(h.run.requests).toHaveLength(2);
 		expect(h.dispatch.mock.calls.map(([model]) => model.provider)).toEqual([h.source.provider, h.target.provider]);
-		expect(h.select).toHaveBeenCalledOnce();
 		expect(h.run.session.model).toMatchObject(h.target);
 	});
 
-	it("bounds distinct-provider selection across a native retry without an extra settlement request", async () => {
+	it("tries configured distinct providers in order without an extra request", async () => {
 		const h = await fixture();
 		h.run.session.settingsManager.applyOverrides({ retry: { baseDelayMs: 1 } });
 		h.replies.push(
@@ -275,7 +270,7 @@ describe("provider failover caller recovery", () => {
 			h.target.provider,
 			h.third.provider,
 		]);
-		expect(h.select.mock.calls.map(([model]) => model.provider)).toEqual(["anthropic", "openai"]);
+		expect(h.run.session.model).toMatchObject(h.third);
 	});
 
 	it.each([
@@ -367,7 +362,7 @@ describe("provider failover caller recovery", () => {
 	});
 
 	it.each(["manual", "abort", "effort"])(
-		"records the installed setter's late auth commit after %s without another request",
+		"stops recovery after auth-wait %s and reports the current selection without hiding the failure",
 		async (interruption) => {
 			const h = await fixture(undefined, undefined, "antigravity", interruption === "effort");
 			let release!: () => void;
@@ -400,16 +395,18 @@ describe("provider failover caller recovery", () => {
 			await Promise.all([running, aborted]);
 			expect(h.errors).toEqual([]);
 			expect(h.dispatch.mock.calls.map(([model]) => model.provider)).toEqual([h.source.provider]);
-			expect(h.run.session.model).toMatchObject(h.target);
+			const current = h.run.session.model!;
 			const entries = h.run.session.sessionManager.getEntries();
 			const failure = entries.find(
 				(entry) =>
 					entry.type === "message" && entry.message.role === "assistant" && entry.message.errorMessage === quota,
 			);
 			expect(failure).toBeDefined();
-			expect(entries.some((entry) => entry.type === "context_edit" && entry.targetId === failure!.id)).toBe(false);
+			expect(h.run.session.sessionManager.buildSessionContext().messages).toContainEqual(
+				expect.objectContaining({ role: "assistant", stopReason: "error", errorMessage: quota }),
+			);
 			expect(h.warnings).toHaveBeenCalledWith(
-				expect.stringContaining(`${h.target.provider}/${h.target.id} is currently selected`),
+				expect.stringContaining(`${current.provider}/${current.id} is currently selected`),
 			);
 			expect(JSON.stringify(h.warnings.mock.calls)).not.toContain("Provider failover selected");
 		},

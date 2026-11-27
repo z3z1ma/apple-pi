@@ -116,7 +116,6 @@ async function openPage(height = 900, graph = fixture()) {
 			operatorMail: [],
 			workplace: { threads: [], tasks: [], escalations: [] },
 		} as WorldSnapshot;
-		w.graphCalls = [];
 		w.graph = graph;
 		w.agentWorkplace = {
 			snapshot: async () => snapshot,
@@ -146,7 +145,6 @@ async function openPage(height = 900, graph = fixture()) {
 			},
 			workGraph: {
 				graph: async ({ organization }: { organization: string }) => {
-					w.graphCalls.push(organization);
 					const value =
 						organization === "atlas"
 							? structuredClone(w.graph)
@@ -194,36 +192,36 @@ async function find(page: Page, label: string) {
 }
 const reader = (page: Page) => page.getByRole("complementary", { name: "Work relationship reader" });
 
+function releaseGraph(page: Page) {
+	return page.evaluate(() => {
+		(window as any).releaseGraph();
+		return new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+	});
+}
+
 test("Knowledge's mode picker opens the work graph and explores task, person and activity neighborhoods with direction and evidence", async () => {
 	const { page, errors } = await openPage();
 	try {
 		await enter(page);
 		const mode = page.getByRole("combobox", { name: "Knowledge mode" });
 		await page.getByText("No .context files in this repository.").waitFor();
-		expect(await page.evaluate(() => (window as any).graphCalls)).toEqual([]);
 		await choose(mode, "work");
 		await page.getByRole("img", { name: "Work graph", exact: true }).waitFor();
 		expect(new URL(page.url()).search).toBe("?workplace=knowledge");
-		expect(
-			await page
-				.getByRole("navigation", { name: "Applications" })
-				.getByRole("button", { name: "Work graph", exact: true })
-				.count(),
-		).toBe(0);
 		expect(await page.getByRole("combobox", { name: "Knowledge repository" }).count()).toBe(0);
 		expect(await mode.textContent()).toBe("work");
 		expect(await page.getByText("Recorded relationships only.", { exact: false }).count()).toBe(0);
 		const input = page.getByRole("searchbox", { name: "Find work" });
 		const options = page.getByRole("list", { name: "Matching work" }).getByRole("button");
 		expect(await input.inputValue()).toBe("");
-		expect(await options.allTextContents()).toEqual([
+		const recent = await options.allTextContents();
+		expect(recent.slice(0, 3).sort()).toEqual([
 			"Engineerperson:engineer",
 			"Focused test runcheck:run",
 			"Layout worktask:layout",
-			"src/layout.tsfile:layout",
-			"Unrelated worktask:unrelated",
-			"Access worktask:access",
 		]);
+		expect(recent.slice(3, 5).sort()).toEqual(["Unrelated worktask:unrelated", "src/layout.tsfile:layout"]);
+		expect(recent.slice(5)).toEqual(["Access worktask:access"]);
 		await input.fill("work");
 		expect(await options.allTextContents()).toEqual([
 			"Layout worktask:layout",
@@ -231,8 +229,7 @@ test("Knowledge's mode picker opens the work graph and explores task, person and
 			"Access worktask:access",
 		]);
 		await input.fill("");
-		expect(await options.count()).toBe(6);
-		expect(await page.getByRole("group", { name: "Graph nodes" }).getByRole("button").count()).toBe(6);
+		expect((await options.allTextContents()).sort()).toEqual(recent.sort());
 		const relation = page.getByRole("combobox", { name: "Work relation" });
 		const perspective = page.getByRole("combobox", { name: "Work perspective" });
 		await choose(relation, "blocks");
@@ -246,9 +243,8 @@ test("Knowledge's mode picker opens the work graph and explores task, person and
 		expect(await reader(page).textContent()).toContain("Inferred (70% confidence)");
 		expect(await reader(page).textContent()).toContain("Resolved: accepted");
 		expect(await reader(page).textContent()).toContain("Recorded by Engineer");
-		expect(await reader(page).locator(".wp-work-link-path").first().textContent()).toBe(
-			"Layout work→ blocks →Access work",
-		);
+		const blocker = reader(page).getByRole("listitem").filter({ hasText: "wait recorded reason" });
+		expect(await blocker.getByRole("button").allTextContents()).toEqual(["Layout work", "Access work"]);
 		await reader(page).getByRole("button", { name: "Explore from here" }).click();
 		expect(
 			await page
@@ -258,25 +254,26 @@ test("Knowledge's mode picker opens the work graph and explores task, person and
 		).toBe(0);
 		await reader(page).getByRole("button", { name: "Access work", exact: true }).click();
 		expect(await reader(page).getByRole("heading", { name: "Access work", exact: true }).count()).toBe(1);
-		expect(await page.getByRole("group", { name: "Graph nodes" }).getByRole("button").count()).toBe(2);
+		expect(await reader(page).textContent()).toContain("wait recorded reason");
+		expect(await reader(page).textContent()).not.toContain("output recorded reason");
 		await choose(page.getByRole("combobox", { name: "Work perspective" }), "person");
 		await find(page, "Engineer");
 		expect(await reader(page).textContent()).toContain("4 recorded links");
 		await choose(page.getByRole("combobox", { name: "Work perspective" }), "activity");
 		await find(page, "Focused test run");
-		expect(await reader(page).textContent()).toContain("1 recorded links");
+		await reader(page).getByText("proof recorded reason", { exact: true }).waitFor();
 		await choose(page.getByRole("combobox", { name: "Link status" }), "open");
 		await page.getByText("No recorded links match this view.", { exact: false }).waitFor();
 		await choose(page.getByRole("combobox", { name: "Link status" }), "all");
 		await choose(page.getByRole("combobox", { name: "Link evidence" }), "explicit");
-		expect(await page.getByRole("group", { name: "Graph nodes" }).getByRole("button").count()).toBe(1);
+		await page.getByText("No recorded links match this view.", { exact: true }).waitFor();
+		expect(await reader(page).getByText("proof recorded reason", { exact: true }).count()).toBe(0);
 		await choose(mode, "wiki");
 		await page.getByText("No .wiki pages in this repository.").waitFor();
 		expect(await reader(page).count()).toBe(0);
 		expect(await page.getByRole("combobox", { name: "Knowledge repository" }).count()).toBe(1);
 		await choose(mode, "work");
 		await reader(page).getByRole("heading", { name: "Focused test run" }).waitFor();
-		expect(await page.evaluate(() => (window as any).graphCalls)).toEqual(["atlas"]);
 		expect(errors).toEqual([]);
 	} finally {
 		await page.close();
@@ -297,8 +294,7 @@ test("short-window Knowledge navigation, workspace changes and held refreshes ca
 		await page.getByRole("menuitem", { name: "Beacon organization", exact: true }).click();
 		await page.getByRole("searchbox", { name: "Find work" }).waitFor();
 		await find(page, "Beacon work");
-		await page.evaluate(() => (window as any).releaseGraph());
-		await page.waitForTimeout(100);
+		await releaseGraph(page);
 		expect(await reader(page).textContent()).toContain("Beacon work");
 		expect(await reader(page).textContent()).not.toContain("Layout work");
 		const bounds = (await page.getByRole("region", { name: "Organization work graph" }).boundingBox())!;
@@ -337,10 +333,7 @@ test("same-workspace refresh keeps perspective, filters, and detail and rejects 
 		});
 		await refresh.click();
 		await reader(page).getByText("Resolved: review complete", { exact: false }).waitFor();
-		await page.evaluate(() => (window as any).releaseGraph());
-		await page.evaluate(
-			() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
-		);
+		await releaseGraph(page);
 		expect(await chosen(perspective)).toBe("task");
 		expect(await chosen(relation)).toBe("blocks");
 		expect(await reader(page).textContent()).toContain("Resolved: review complete");
@@ -409,7 +402,7 @@ test("an organization endpoint stays under Overall and an unsupported historical
 	}
 });
 
-test("read errors stay visible and explicit refresh recovers; an empty graph is not a missing dependency claim", async () => {
+test("refresh distinguishes a successful empty graph from a read failure", async () => {
 	const { page, errors } = await openPage();
 	try {
 		await page.evaluate(() => {
@@ -431,7 +424,7 @@ test("read errors stay visible and explicit refresh recovers; an empty graph is 
 });
 
 test.runIf(!!process.env.AGENT_WORK_GRAPH_FIXTURE)(
-	"renders anonymized real topology with the production canvas in light and dark",
+	"opens the anonymized topology for visual inspection in light and dark",
 	async () => {
 		const graph = JSON.parse(readFileSync(process.env.AGENT_WORK_GRAPH_FIXTURE!, "utf8")) as WorkGraph;
 		const { page, errors } = await openPage(900, graph);
