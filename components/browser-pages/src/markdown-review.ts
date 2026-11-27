@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
-import { readFile, realpath } from "node:fs/promises";
-import { basename, dirname, isAbsolute, relative, resolve } from "node:path";
+import { readFile, realpath, stat } from "node:fs/promises";
+import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
@@ -46,6 +46,36 @@ export async function repositoryRoot(dir: string): Promise<string | undefined> {
 	}
 }
 
+function inside(root: string, file: string): boolean {
+	const path = relative(root, file);
+	return path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path);
+}
+
+async function localImage(href: string, document: string, root: string): Promise<string | undefined> {
+	if (/^(?:[a-z][\w+.-]*:|\/\/)/i.test(href)) return undefined;
+	try {
+		const path = resolve(dirname(document), decodeURIComponent(href));
+		if (!inside(root, path)) return undefined;
+		const file = await realpath(path);
+		if (!inside(root, file) || !(await stat(file)).isFile()) return undefined;
+		const bytes = await readFile(file);
+		const head = bytes.subarray(0, 12);
+		const mime =
+			head.subarray(0, 8).toString("hex") === "89504e470d0a1a0a"
+				? "png"
+				: head.subarray(0, 3).toString("hex") === "ffd8ff"
+					? "jpeg"
+					: /^GIF8[79]a/.test(head.toString("ascii"))
+						? "gif"
+						: head.toString("ascii", 0, 4) === "RIFF" && head.toString("ascii", 8, 12) === "WEBP"
+							? "webp"
+							: undefined;
+		return mime && `data:image/${mime};base64,${bytes.toString("base64")}`;
+	} catch {
+		return undefined;
+	}
+}
+
 export async function blocksOf(source: string): Promise<MarkdownBlock[]> {
 	const blocks: MarkdownBlock[] = [];
 	let line = 1;
@@ -82,6 +112,23 @@ export async function buildMarkdownPage(
 	const root = (await repositoryRoot(dirname(file))) ?? (await realpath(cwd));
 	const inRoot = relative(root, file);
 	const blocks = await blocksOf(source);
+	const imageRoot = inside(root, file) ? root : dirname(file);
+	const images = new Map<string, string | undefined>();
+	for (const block of blocks) {
+		const hrefs = new Set<string>();
+		marked.walkTokens(marked.lexer(block.raw), (token) => {
+			if (token.type === "image") hrefs.add(token.href);
+		});
+		for (const href of hrefs) {
+			if (!images.has(href)) images.set(href, await localImage(href, file, imageRoot));
+			const src = images.get(href);
+			if (src) {
+				const blockImages = block.images ?? (Object.create(null) as Record<string, string>);
+				blockImages[href] = src;
+				block.images = blockImages;
+			}
+		}
+	}
 	return {
 		page: {
 			kind: "markdown-review",

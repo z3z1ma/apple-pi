@@ -155,6 +155,7 @@ export interface MarkdownBlock {
 	endLine: number;
 	code?: { lang: string; lines: Segment[][] };
 	mermaid?: boolean;
+	images?: Record<string, string>;
 	heading?: { depth: number; text: string };
 }
 

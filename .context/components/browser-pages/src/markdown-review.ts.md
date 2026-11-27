@@ -3,6 +3,10 @@
 Annotation offsets index the text the page rendered, which can be longer than the source because marked adds a newline after elements. Only their shape is checked. The model gets lines and quotes, not those offsets.
 Why: rejecting an offset past the source length would refuse a valid highlight on a table.
 
+Resolve local raster images from the reviewed Markdown file, and check containment before and after resolving symlinks. Copy the bytes into page data without changing Markdown or annotation anchors. The browser receives only images referenced by the document, not a filesystem route; the saved HTML keeps those same images.
+Coupled: components/browser-pages/web/markdown/render.ts, components/browser-pages/src/saved-page.ts
+Verify: components/browser-pages/tests/markdown-review.test.ts
+
 ## symbol:withDiagrams
 
 Mermaid stays out of the Vite bundle. `npm run build:web` copies Mermaid's standalone `mermaid.min.js` into `dist/`, and this function inlines it only into pages that have a diagram; `web/markdown/mermaid.ts` reads `window.mermaid`.

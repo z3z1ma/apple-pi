@@ -18,6 +18,8 @@ export function safeUrl(href: string): string | undefined {
 	return !scheme || scheme === "http" || scheme === "https" || scheme === "mailto" ? href : undefined;
 }
 
+type Image = Tokens.Image & { localSrc?: string };
+
 const marked = new Marked({ gfm: true });
 marked.use({
 	renderer: {
@@ -30,10 +32,9 @@ marked.use({
 			return `<a href="${escapeHtml(href)}"${title} target="_blank" rel="noopener noreferrer">${text}</a>`;
 		},
 
-		image(token: Tokens.Image) {
-			const href = safeUrl(token.href);
-			if (!href || !/^https?:/i.test(href.trim()))
-				return `<span class="img-alt">${escapeHtml(token.text || "image")}</span>`;
+		image(token: Image) {
+			const href = token.localSrc ?? (/^https?:/i.test(token.href.trim()) ? safeUrl(token.href) : undefined);
+			if (!href) return `<span class="img-alt">${escapeHtml(token.text || "image")}</span>`;
 			return `<img src="${escapeHtml(href)}" alt="${escapeHtml(token.text)}" loading="lazy" />`;
 		},
 	},
@@ -67,11 +68,19 @@ export function renderBlock(block: MarkdownBlock, raw = block.raw): string {
 	if (raw === block.raw && block.code) return codeHtml(block.code.lang, block.code.lines);
 	if (raw === block.raw && block.mermaid)
 		return `<div class="mermaid-box"><pre class="mermaid">${escapeHtml(mermaidSource(raw))}</pre></div>`;
+	const parse = (source: string) =>
+		marked.parse(source, {
+			async: false,
+			walkTokens(token) {
+				if (token.type === "image" && block.images && Object.hasOwn(block.images, token.href))
+					(token as Image).localSrc = block.images[token.href];
+			},
+		});
 	const alert = ALERT.exec(raw);
 	if (alert) {
 		const kind = alert[1].toLowerCase();
 		const body = raw.slice(alert[0].length).replace(/^\s*>\s?/gm, "");
-		return `<div class="alert ${kind}"><div class="alert-t">${kind}</div>${marked.parse(body, { async: false })}</div>`;
+		return `<div class="alert ${kind}"><div class="alert-t">${kind}</div>${parse(body)}</div>`;
 	}
-	return marked.parse(raw, { async: false });
+	return parse(raw);
 }

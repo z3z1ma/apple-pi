@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -14,6 +14,7 @@ import {
 	parseMarkdownResult,
 } from "../src/markdown-review.js";
 import type { MarkdownReviewPage } from "../src/page-data.js";
+import { renderBlock } from "../web/markdown/render.js";
 
 const DOC = `# Rollout plan
 
@@ -59,6 +60,28 @@ describe("buildMarkdownPage", () => {
 			[14, 16, "```mermaid"],
 		]);
 		expect(block(page, "## Steps").heading).toEqual({ depth: 2, text: "Steps" });
+	});
+
+	it("renders repository screenshots relative to the document without rewriting Markdown or exposing other files", async () => {
+		const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==";
+		const outside = mkdtempSync(join(tmpdir(), "browser-pages-md-outside-"));
+		try {
+			writeFileSync(join(repo, "screen shot.png"), Buffer.from(png, "base64"));
+			writeFileSync(join(repo, "docs/source.png"), "not an image");
+			writeFileSync(join(outside, "outside.png"), Buffer.from(png, "base64"));
+			symlinkSync(join(outside, "outside.png"), join(repo, "docs/escape.png"));
+			const source =
+				"![Screenshot](../screen%20shot.png)\n\n![Missing](missing.png)\n\n![Text](source.png)\n\n![Escape](escape.png)\n\n![Raw data](data:image/png;base64,AA==)\n";
+			writeFileSync(join(repo, "docs/plan.md"), source);
+			const page = await build();
+			const screenshot = block(page, "![Screenshot]");
+			expect(screenshot.raw).toBe("![Screenshot](../screen%20shot.png)");
+			expect(screenshot.line).toBe(1);
+			expect(renderBlock(screenshot)).toContain(`<img src="data:image/png;base64,${png}" alt="Screenshot"`);
+			for (const remaining of page.blocks.slice(1)) expect(renderBlock(remaining)).not.toContain("<img");
+		} finally {
+			rmSync(outside, { recursive: true, force: true });
+		}
 	});
 
 	it("highlights code fences and leaves Mermaid for the page to draw", async () => {

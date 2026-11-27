@@ -175,7 +175,7 @@ export default function browserPages(pi: ExtensionAPI): void {
 		name: SIGN_OFF_DOCUMENT_TOOL_NAME,
 		label: "Sign off document",
 		description:
-			"Open a Markdown file in the user's browser for review and wait for their verdict. The page renders the document (outline, code, tables, Mermaid diagrams); the user annotates passages by selecting them: comments, deletions, suggested rewrites, labels, questions, and rewritten blocks. Returns the verdict and each annotation with its source lines and quoted text. The file is never changed by the page.",
+			"Open a Markdown file in the user's browser for review and wait for their verdict. The page renders the document (outline, code, tables, images, Mermaid diagrams); the user annotates passages by selecting them: comments, deletions, suggested rewrites, labels, questions, and rewritten blocks. Returns the verdict and each annotation with its source lines and quoted text. The file is never changed by the page.",
 		parameters: ReviewMarkdownParamsSchema,
 		executionMode: "sequential",
 		async execute(toolCallId, params, signal, onUpdate, ctx) {
