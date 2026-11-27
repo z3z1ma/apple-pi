@@ -51,6 +51,13 @@ function inside(root: string, file: string): boolean {
 	return path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path);
 }
 
+function rasterSubtype(bytes: Buffer): string | undefined {
+	if (bytes.subarray(0, 8).toString("hex") === "89504e470d0a1a0a") return "png";
+	if (bytes.subarray(0, 3).toString("hex") === "ffd8ff") return "jpeg";
+	if (/^GIF8[79]a/.test(bytes.toString("ascii", 0, 6))) return "gif";
+	if (bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP") return "webp";
+}
+
 async function localImage(href: string, document: string, root: string): Promise<string | undefined> {
 	if (/^(?:[a-z][\w+.-]*:|\/\/)/i.test(href)) return undefined;
 	try {
@@ -59,18 +66,8 @@ async function localImage(href: string, document: string, root: string): Promise
 		const file = await realpath(path);
 		if (!inside(root, file) || !(await stat(file)).isFile()) return undefined;
 		const bytes = await readFile(file);
-		const head = bytes.subarray(0, 12);
-		const mime =
-			head.subarray(0, 8).toString("hex") === "89504e470d0a1a0a"
-				? "png"
-				: head.subarray(0, 3).toString("hex") === "ffd8ff"
-					? "jpeg"
-					: /^GIF8[79]a/.test(head.toString("ascii"))
-						? "gif"
-						: head.toString("ascii", 0, 4) === "RIFF" && head.toString("ascii", 8, 12) === "WEBP"
-							? "webp"
-							: undefined;
-		return mime && `data:image/${mime};base64,${bytes.toString("base64")}`;
+		const subtype = rasterSubtype(bytes);
+		return subtype && `data:image/${subtype};base64,${bytes.toString("base64")}`;
 	} catch {
 		return undefined;
 	}
@@ -123,9 +120,8 @@ export async function buildMarkdownPage(
 			if (!images.has(href)) images.set(href, await localImage(href, file, imageRoot));
 			const src = images.get(href);
 			if (src) {
-				const blockImages = block.images ?? (Object.create(null) as Record<string, string>);
-				blockImages[href] = src;
-				block.images = blockImages;
+				block.images ??= Object.create(null) as Record<string, string>;
+				block.images[href] = src;
 			}
 		}
 	}

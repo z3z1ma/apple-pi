@@ -1,7 +1,7 @@
 ## file
 
-The saved copy is for sharing: no session and no reader state, so it reads as a plain page anywhere.
-Why: a saved page must not keep a live token or the reviewer's private draft.
+The saved copy is for sharing: no session and no reader state, but the original review's content, including embedded document images, stays in the page.
+Why: a saved page must not keep a live token or the reviewer's private draft, or need the agent or checkout to show a document's screenshots.
 
 A call cancelled while the page is being built neither saves nor opens it. Rendering that outlasts a cancellation publishes nothing.
 Why: a cancelled review must not leave a saved page or open a browser for a result nobody is waiting for.

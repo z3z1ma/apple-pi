@@ -62,28 +62,6 @@ describe("buildMarkdownPage", () => {
 		expect(block(page, "## Steps").heading).toEqual({ depth: 2, text: "Steps" });
 	});
 
-	it("renders repository screenshots relative to the document without rewriting Markdown or exposing other files", async () => {
-		const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==";
-		const outside = mkdtempSync(join(tmpdir(), "browser-pages-md-outside-"));
-		try {
-			writeFileSync(join(repo, "screen shot.png"), Buffer.from(png, "base64"));
-			writeFileSync(join(repo, "docs/source.png"), "not an image");
-			writeFileSync(join(outside, "outside.png"), Buffer.from(png, "base64"));
-			symlinkSync(join(outside, "outside.png"), join(repo, "docs/escape.png"));
-			const source =
-				"![Screenshot](../screen%20shot.png)\n\n![Missing](missing.png)\n\n![Text](source.png)\n\n![Escape](escape.png)\n\n![Raw data](data:image/png;base64,AA==)\n";
-			writeFileSync(join(repo, "docs/plan.md"), source);
-			const page = await build();
-			const screenshot = block(page, "![Screenshot]");
-			expect(screenshot.raw).toBe("![Screenshot](../screen%20shot.png)");
-			expect(screenshot.line).toBe(1);
-			expect(renderBlock(screenshot)).toContain(`<img src="data:image/png;base64,${png}" alt="Screenshot"`);
-			for (const remaining of page.blocks.slice(1)) expect(renderBlock(remaining)).not.toContain("<img");
-		} finally {
-			rmSync(outside, { recursive: true, force: true });
-		}
-	});
-
 	it("highlights code fences and leaves Mermaid for the page to draw", async () => {
 		const page = await build();
 		const code = block(page, "```ts").code!;
@@ -188,10 +166,23 @@ describe("results", () => {
 });
 
 describe("sign_off_document tool", () => {
-	it("opens the page, waits for the submission, and saves the page with the result", { timeout: 30_000 }, async () => {
+	it("shows screenshots in the live review and saved copy without changing the document", {
+		timeout: 30_000,
+	}, async () => {
 		const bin = mkdtempSync(join(tmpdir(), "browser-pages-bin-"));
 		const agentDir = mkdtempSync(join(tmpdir(), "browser-pages-agent-"));
-		const browser = `#!/bin/sh\nurl="$1"\ncurl -s -X POST -H "x-page-token: \${url##*t=}" -H "content-type: application/json" --data '{"verdict":"approve","annotations":[],"edits":[]}' "\${url%%\\?*}result" > /dev/null\n`;
+		const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==";
+		const image = Buffer.from(png, "base64");
+		const source =
+			"# Rollout plan\n\n![Screenshot](../screen%20shot.png)\n\n![](pipelines-light.png)\n\n![Missing](missing.png)\n\n![Text](source.png)\n\n![Escape](escape.png)\n";
+		writeFileSync(join(repo, "docs/plan.md"), source);
+		writeFileSync(join(repo, "screen shot.png"), image);
+		writeFileSync(join(repo, "docs/pipelines-light.png"), image);
+		writeFileSync(join(repo, "pipelines-light.png"), "not the image next to the document");
+		writeFileSync(join(repo, "docs/source.png"), "not an image");
+		writeFileSync(join(agentDir, "outside.png"), image);
+		symlinkSync(join(agentDir, "outside.png"), join(repo, "docs/escape.png"));
+		const browser = `#!/bin/sh\nurl="$1"\ncurl -fsS "$url" > "$PI_CODING_AGENT_DIR/live.html"\ncurl -s -X POST -H "x-page-token: \${url##*t=}" -H "content-type: application/json" --data '{"verdict":"approve","annotations":[],"edits":[]}' "\${url%%\\?*}result" > /dev/null\n`;
 		for (const name of ["open", "xdg-open"]) {
 			writeFileSync(join(bin, name), browser);
 			chmodSync(join(bin, name), 0o755);
@@ -222,9 +213,31 @@ describe("sign_off_document tool", () => {
 			expect(opened).toHaveLength(1);
 			expect(opened[0]).toMatchObject({ sessionId: "test-session", toolCallId: "call" });
 			await opened[0]?.closed;
-			const html = readFileSync(result.details.saved, "utf8");
-			expect(html).toContain('"kind":"markdown-review"');
-			expect(html).toContain('"live":false');
+			expect(readFileSync(join(repo, "docs/plan.md"), "utf8")).toBe(source);
+			rmSync(join(repo, "screen shot.png"));
+			rmSync(join(repo, "docs/pipelines-light.png"));
+			for (const [path, live] of [
+				[join(agentDir, "live.html"), true],
+				[result.details.saved as string, false],
+			] as const) {
+				const html = readFileSync(path, "utf8");
+				const data = /<script id="page-data" type="application\/json">([\s\S]*?)<\/script>/.exec(html);
+				expect(data).not.toBeNull();
+				const page: MarkdownReviewPage = JSON.parse(data![1]!);
+				expect(page.session.live).toBe(live);
+				const screenshot = renderBlock(block(page, "![Screenshot]"));
+				const rendered = /<img src="data:image\/png;base64,([^"]+)" alt="Screenshot"/.exec(screenshot);
+				expect(rendered).not.toBeNull();
+				expect(Buffer.from(rendered![1]!, "base64")).toEqual(image);
+				expect(renderBlock(block(page, "![](pipelines-light.png)"))).toContain(
+					`<img src="data:image/png;base64,${png}" alt=""`,
+				);
+				for (const alt of ["Missing", "Text", "Escape"]) {
+					const fallback = renderBlock(block(page, `![${alt}]`));
+					expect(fallback).toContain(`>${alt}</span>`);
+					expect(fallback).not.toContain("<img");
+				}
+			}
 		} finally {
 			process.env.PATH = saved.path;
 			if (saved.agent === undefined) delete process.env.PI_CODING_AGENT_DIR;
