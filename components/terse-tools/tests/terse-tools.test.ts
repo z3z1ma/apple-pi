@@ -426,6 +426,21 @@ describe("terse tool renderer integration with ToolExecutionComponent", () => {
 		}
 	});
 
+	it("renders an inline notice without changing the native layout rows", () => {
+		const customType = "inline-layout-test";
+		renderInline(customType);
+		const note = new CustomMessageComponent(
+			{ role: "custom", customType, content: "Notice", display: true, timestamp: 0 },
+			() => new Text("Notice", 0, 0),
+		);
+		const native = Container.prototype.render.call(note, 80);
+		const before = [...native];
+		expect(before[0]).toBe("");
+		expect(note.render(80).map((line) => line.trimEnd())).toEqual(["Notice"]);
+		expect(native).toEqual(before);
+		expect(Container.prototype.render.call(note, 80)).toEqual(before);
+	});
+
 	it("renders expanded view when setExpanded is true", () => {
 		const container = new Container();
 		const tool = new ToolExecutionComponent(

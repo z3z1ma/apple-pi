@@ -25,9 +25,10 @@ export function renderInline(customType: string): void {
 		types = new Set();
 		Object.defineProperty(prototype, COMPACT_TYPES, { value: types });
 		const render = prototype.render;
-		prototype.render = function (this: CustomMessageComponent, width: number): string[] {
-			const lines = render.call(this, width);
-			if (!rendersInline(this)) return lines;
+		prototype.render = function (this: CustomMessageComponent, width: number) {
+			const rendered = render.call(this, width);
+			if (!rendersInline(this)) return rendered;
+			const lines = [...rendered];
 			while (lines.length && !lines[0]?.trim()) lines.shift();
 			while (lines.length && !lines.at(-1)?.trim()) lines.pop();
 			if (lines.length && followsAssistantProse(this, width)) lines.unshift("");

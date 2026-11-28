@@ -9,5 +9,6 @@ Verify: components/terse-tools/tests/terse-tools.test.ts, components/session-sta
 
 Inline messages retain a separator after visible assistant output; empty assistant components are skipped, and an existing spacer supplies the separator itself. The parent link comes from terse-tools' Container.addChild patch.
 Why: stripping every custom-message spacer makes a notice touch the assistant's final prose, while adding a spacer unconditionally breaks compact call-and-notice sequences. Assistant prose after a notice already has its own leading spacer.
+Pi 1.6 and later can return a shared cached render array. Preserve the native result; trim and insert separators only in an owned copy for inline messages.
 Coupled: components/terse-tools/src/patch.ts
-Verify: components/shared/tests/passive-message-render.test.ts
+Verify: components/shared/tests/passive-message-render.test.ts, components/terse-tools/tests/terse-tools.test.ts
