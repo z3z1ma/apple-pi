@@ -6,5 +6,5 @@ The Azure DevOps token comes from `az account get-access-token --resource 499b84
 
 The session-state runtime imports this file by path. Keep it free of Electron and of syntax Node cannot strip.
 Why: the daemon loads this module directly. An Electron import or non-erasable syntax fails runtime startup, not only the Workplace build. Printing or forwarding `az` stdout would put the token in a refusal, a log, or the renderer.
-Coupled: apps/agent-workplace/src/backend/integrations/credentials.ts, apps/agent-workplace/src/backend/integrations/index.ts, components/session-state/src/ado-activity.ts, components/session-state/src/activity-poller.ts
+Coupled: apps/agent-workplace/src/backend/integrations/credentials.ts, apps/agent-workplace/src/backend/integrations/index.ts, components/session-state/src/ado-activity.ts, components/session-state/src/activity-poller.ts, components/session-state/src/external-threads.ts
 Verify: apps/agent-workplace/tests/integrations/ado.test.ts

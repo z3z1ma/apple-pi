@@ -37,6 +37,9 @@ The specialization migration adds a nullable column without backfilling existing
 Coupled: components/session-state/src/runtime.ts
 Verify: components/session-state/tests/hire-date.test.ts, components/session-state/tests/specialization.test.ts
 
+The Azure DevOps policy row is a later insert into `external_policies` (`explicit`, ignore bots), not a new column, so the historical rewind list is unchanged. Existing databases get the row on upgrade; `insert or ignore` keeps a replay from failing.
+Why: the table already exists from the earlier migration, and a second insert of the same provider would abort the upgrade.
+
 The event-type index changes journal lookup cost, not recorded facts or sequence order. Type-filtered membership and lifecycle readers otherwise scan unrelated retained tool/private-event payloads. Keep chronological ordering explicit when querying several types: the index groups by type before sequence.
 Why: measuring a prospective observer against current-sized state exposed repeated full event scans even with almost no open waits. This is an index over the existing authority, not a new current-state cache or observation ledger.
 The focused index migration fixture rewinds a complete current schema to physical version29 through historical-schema.ts; it checks retained event payloads/sequence and repeat-upgrade safety, not SQLite planner wording or a latency budget. Keep later physical columns, including reviewer/fork_file, in that rewind helper before replaying their migrations.
