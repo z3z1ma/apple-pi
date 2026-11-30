@@ -171,6 +171,8 @@ function places() {
 		jiraTransitions: call("jira-transitions"),
 		confluenceSearch: call("confluence-search"),
 		confluencePage: call("confluence-page"),
+		sharepointSearch: call("sharepoint-search"),
+		sharepointPage: call("sharepoint-page"),
 		libraryRecent: call("library-recent"),
 		slackUnread: call("slack-unread"),
 		slackSearch: call("slack-search"),

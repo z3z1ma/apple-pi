@@ -20,6 +20,12 @@
 	min-height: 120px;
 }
 
+.aw-library-catalog {
+	display: flex;
+	gap: 8px;
+	margin: 0 0 8px;
+}
+
 .aw-quest-search {
 	margin: 0;
 }

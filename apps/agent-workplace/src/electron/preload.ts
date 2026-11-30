@@ -282,6 +282,8 @@ function places(): IntegrationsApi {
 		jiraTransitions: call<"jiraTransitions">("jira-transitions"),
 		confluenceSearch: call<"confluenceSearch">("confluence-search"),
 		confluencePage: call<"confluencePage">("confluence-page"),
+		sharepointSearch: call<"sharepointSearch">("sharepoint-search"),
+		sharepointPage: call<"sharepointPage">("sharepoint-page"),
 		libraryRecent: call<"libraryRecent">("library-recent"),
 		slackUnread: call<"slackUnread">("slack-unread"),
 		slackSearch: call<"slackSearch">("slack-search"),

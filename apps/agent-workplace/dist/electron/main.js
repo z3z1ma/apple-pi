@@ -4081,7 +4081,7 @@ function openLifecycle(paths, commands, snapshot) {
 //#endregion
 //#region apps/agent-workplace/src/backend/links.ts
 var LINK_MAX = 8192;
-function webLink(url) {
+function webLink$1(url) {
 	if (typeof url !== "string" || !url || url.length > LINK_MAX) return void 0;
 	let parsed;
 	try {
@@ -4092,7 +4092,7 @@ function webLink(url) {
 	return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.href : void 0;
 }
 async function openLink(url, open) {
-	const href = webLink(url);
+	const href = webLink$1(url);
 	if (!href) return {
 		ok: false,
 		reason: "Only web links (http and https) open from Agent Workplace."
@@ -11852,7 +11852,8 @@ function integrationFiles(stateDir) {
 	return {
 		credentials: kept("credentials.json"),
 		record: kept("outside-writes.jsonl"),
-		recentPages: kept("library-recent.json")
+		recentPages: kept("library-recent.json"),
+		sharePointRecent: kept("sharepoint-recent.json")
 	};
 }
 function writePrivate(file, text) {
@@ -11914,8 +11915,8 @@ function openCredentials(file) {
 }
 //#endregion
 //#region apps/agent-workplace/src/backend/integrations/confluence.ts
-var SEARCH_MAX = 25;
-var RECENT_MAX = 30;
+var SEARCH_MAX$1 = 25;
+var RECENT_MAX$1 = 30;
 function openConfluence(credentials, recentFile, fetchImpl, now = Date.now) {
 	const request = (path) => atlassianRequest(credentials(), path, { fetch: fetchImpl });
 	const wiki = () => `${credentials()?.site ?? ""}/wiki`;
@@ -11937,7 +11938,7 @@ function openConfluence(credentials, recentFile, fetchImpl, now = Date.now) {
 				pages: []
 			};
 			const cql = `siteSearch ~ "${words}" and type in (page, blogpost) order by lastmodified desc`;
-			const answer = await request(`/wiki/rest/api/search?cql=${encodeURIComponent(cql)}&limit=${SEARCH_MAX}`);
+			const answer = await request(`/wiki/rest/api/search?cql=${encodeURIComponent(cql)}&limit=${SEARCH_MAX$1}`);
 			if (!answer.ok) return answer;
 			const body = answer.json ?? {};
 			const base = body._links?.base ?? wiki();
@@ -11985,7 +11986,7 @@ function openConfluence(credentials, recentFile, fetchImpl, now = Date.now) {
 			writePrivate(recentFile, `${JSON.stringify([{
 				...ref,
 				openedAt: now()
-			}, ...recent().filter((page) => page.id !== id)].slice(0, RECENT_MAX))}\n`);
+			}, ...recent().filter((page) => page.id !== id)].slice(0, RECENT_MAX$1))}\n`);
 			return {
 				ok: true,
 				page: {
@@ -12016,7 +12017,7 @@ function itemName(item) {
 	switch (item.kind) {
 		case "pull-request": return `pull request ${item.repo}#${item.number} ${quoted(item.title)}: ${item.url}`;
 		case "issue": return `issue ${item.key} ${quoted(item.summary)}: ${item.url}`;
-		case "page": return `the Confluence page ${quoted(item.title)}: ${item.url}`;
+		case "page": return `the ${item.source === "sharepoint" ? "SharePoint" : "Confluence"} ${item.source === "sharepoint" && item.form === "document" ? "document" : "page"} ${quoted(item.title)}: ${item.url}`;
 		case "thread": return `this Slack thread in #${item.channelName}${item.preview ? ` (${quoted(item.preview)})` : ""}: ${item.url ?? `channel ${item.channel}, thread ${item.ts}`}`;
 	}
 }
@@ -13230,6 +13231,7 @@ function callLifetime(options, parent) {
 //#endregion
 //#region apps/agent-workplace/src/backend/integrations/mcp-connector.ts
 var MICROSOFT365_SERVER = "microsoft365";
+var SIGNED_OUT = "Microsoft 365 is not signed in. Add microsoft365 to global mcp.json and run pi mcp login microsoft365.";
 function refused(error, secret) {
 	const reason = safeReason(error, secret);
 	return {
@@ -13260,6 +13262,39 @@ async function withSession(deps, url, access, signal, work) {
 		abandoned = true;
 		if (session) await session.close();
 	}
+}
+function openMcpToolClient(server, injected) {
+	const lifetime = new AbortController();
+	return {
+		async call(name, args, options = {}) {
+			const call = callLifetime(options, lifetime.signal);
+			let access;
+			try {
+				call.signal.throwIfAborted();
+				if (server !== "microsoft365") throw new Error(SIGNED_OUT);
+				const deps = injected ?? await waitFor(productionDeps(), call.signal);
+				const url = deps.serverUrl(server);
+				const tokens = await waitFor(deps.tokens(server, url), call.signal);
+				call.signal.throwIfAborted();
+				if (!tokens?.accessToken) throw new Error(SIGNED_OUT);
+				access = tokens.accessToken;
+				const result = await withSession(deps, url, access, call.signal, (session) => session.callTool(name, args, call.signal));
+				const text = redact(toolText(result), access);
+				if (result.isError) throw new Error(text || "Microsoft 365 request failed.");
+				return {
+					ok: true,
+					text
+				};
+			} catch (error) {
+				return refused(error, access);
+			} finally {
+				call.dispose();
+			}
+		},
+		close() {
+			lifetime.abort(/* @__PURE__ */ new Error("Microsoft 365 connector closed."));
+		}
+	};
 }
 async function microsoft365Status(injected) {
 	const call = callLifetime({});
@@ -13329,6 +13364,281 @@ async function productionDeps() {
 			}
 		}
 	};
+}
+//#endregion
+//#region apps/agent-workplace/src/backend/integrations/sharepoint.ts
+var SEARCH_MAX = 25;
+var RECENT_MAX = 30;
+var BODY_MAX = 1e5;
+var EXCERPT_MAX$1 = 180;
+function openSharePoint(tools, recentFile, now = Date.now) {
+	const found = /* @__PURE__ */ new Map();
+	let searchVersion = 0;
+	const recent = () => {
+		if (!existsSync(recentFile)) return [];
+		try {
+			const value = JSON.parse(readFileSync(recentFile, "utf8"));
+			if (!Array.isArray(value)) return [];
+			return value.flatMap((raw) => {
+				const page = raw;
+				if (typeof page.id !== "string" || typeof page.openedAt !== "number") return [];
+				return [{
+					...page,
+					id: page.id,
+					title: page.title ?? "",
+					space: page.space ?? null,
+					url: page.url ?? "",
+					openedAt: page.openedAt,
+					source: "sharepoint"
+				}];
+			});
+		} catch {
+			return [];
+		}
+	};
+	const remember = (ref) => {
+		writePrivate(recentFile, `${JSON.stringify([{
+			...ref,
+			source: "sharepoint",
+			openedAt: now()
+		}, ...recent().filter((page) => page.id !== ref.id)].slice(0, RECENT_MAX))}\n`);
+	};
+	return {
+		async search(text) {
+			const version = ++searchVersion;
+			const query = text.trim();
+			if (!query) return {
+				ok: true,
+				pages: [],
+				more: false
+			};
+			const answer = await (await tools()).call("sharepoint_search", {
+				query,
+				limit: SEARCH_MAX,
+				offset: 0
+			});
+			if (!answer.ok) return answer;
+			const result = pagesFromSearch(answer.text);
+			if (version === searchVersion) for (const page of result.pages) found.set(page.id, page);
+			return {
+				ok: true,
+				...result
+			};
+		},
+		async page(given) {
+			const uri = String(given ?? "").trim();
+			if (!resourceUri(uri)) return {
+				ok: false,
+				reason: "That is not a SharePoint page or document."
+			};
+			const answer = await (await tools()).call("read_resource", { uri });
+			if (!answer.ok) return answer;
+			const ref = found.get(uri) ?? recent().find((page) => page.id === uri);
+			const read = bodyFromRead(uri, answer.text, ref);
+			remember(read.page);
+			return {
+				ok: true,
+				page: read
+			};
+		},
+		recent
+	};
+}
+function resourceUri(uri) {
+	return uri.length > 0 && uri.length < 2e3 && /^(page|file):\/\/\/\S+$/.test(uri);
+}
+function pagesFromSearch(text) {
+	const pages = [];
+	let more = false;
+	for (const value of jsonValues(text)) {
+		if (!value || typeof value !== "object") continue;
+		const raw = value;
+		if (raw.moreResults === true || typeof raw.nextOffset === "number" && typeof raw.uri !== "string") {
+			more = true;
+			continue;
+		}
+		const page = hit(raw);
+		if (page) pages.push(page);
+	}
+	return {
+		pages,
+		more
+	};
+}
+function bodyFromRead(uri, text, known) {
+	const payload = jsonValues(text).find(isPagePayload);
+	if (payload) {
+		const html = pageHtml(payload);
+		return {
+			page: {
+				...refFrom(uri, payload),
+				id: uri,
+				source: "sharepoint",
+				form: "page"
+			},
+			html,
+			...html ? {} : { text: "This page has no text to show here." }
+		};
+	}
+	const clipped = text.length > BODY_MAX ? `${text.slice(0, BODY_MAX)}\n\n[The rest of this document was not loaded into the library.]` : text;
+	return {
+		page: {
+			id: uri,
+			title: "Untitled",
+			space: null,
+			url: "",
+			...known,
+			source: "sharepoint",
+			form: "document"
+		},
+		html: "",
+		text: clipped
+	};
+}
+function hit(raw) {
+	const uri = typeof raw.uri === "string" ? raw.uri : "";
+	const url = webLink(raw.webUrl);
+	const id = resourceUri(uri) ? uri : "";
+	if (!id && !url) return void 0;
+	const name = typeof raw.name === "string" ? raw.name : typeof raw.title === "string" ? raw.title : null;
+	const form = uri.startsWith("page:///") || !uri && typeof raw.canvasLayout === "object" ? "page" : "document";
+	const summary = typeof raw.summary === "string" ? raw.summary : typeof raw.content === "string" ? raw.content : "";
+	return {
+		id: id || url,
+		title: titleFrom(name, url),
+		space: siteOf(url),
+		url,
+		excerpt: plain(summary).slice(0, EXCERPT_MAX$1),
+		lastModified: typeof raw.lastModifiedDateTime === "string" ? raw.lastModifiedDateTime : null,
+		source: "sharepoint",
+		form
+	};
+}
+function refFrom(uri, raw) {
+	const url = webLink(raw.webUrl);
+	return {
+		id: uri,
+		title: titleFrom(typeof raw.title === "string" ? raw.title : typeof raw.name === "string" ? raw.name : null, url),
+		space: siteOf(url),
+		url,
+		lastModified: typeof raw.lastModifiedDateTime === "string" ? raw.lastModifiedDateTime : null,
+		source: "sharepoint",
+		form: "page"
+	};
+}
+function isPagePayload(value) {
+	if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+	const raw = value;
+	return "canvasLayout" in raw || typeof raw.title === "string" && typeof raw.webUrl === "string" && typeof raw.uri !== "string";
+}
+function pageHtml(raw) {
+	const parts = [];
+	if (typeof raw.description === "string" && raw.description.trim()) parts.push(`<p>${escapeText(raw.description.trim())}</p>`);
+	collectHtml(raw.canvasLayout, parts);
+	return parts.join("\n");
+}
+function collectHtml(node, parts) {
+	if (!node || typeof node !== "object") return;
+	if (Array.isArray(node)) {
+		for (const item of node) collectHtml(item, parts);
+		return;
+	}
+	const record = node;
+	if (typeof record.innerHtml === "string" && record.innerHtml.trim()) parts.push(record.innerHtml);
+	const processed = record.serverProcessedContent;
+	if (processed && typeof processed === "object" && !Array.isArray(processed)) {
+		const strings = processed.htmlStrings;
+		if (Array.isArray(strings)) for (const item of strings) {
+			const value = item.value;
+			if (typeof value === "string" && value.trim()) parts.push(value);
+		}
+	}
+	for (const value of Object.values(record)) if (value && typeof value === "object") collectHtml(value, parts);
+}
+function titleFrom(name, url) {
+	const named = (name ?? "").trim();
+	if (named) return named.replace(/\.(aspx|pdf|docx|xlsx|pptx|txt|md|html)$/i, "") || named;
+	try {
+		return decodeURIComponent(new URL(url.replace(/ /g, "%20")).pathname.split("/").filter(Boolean).pop() ?? "").replace(/\.(aspx|pdf|docx|xlsx|pptx|txt|md|html)$/i, "") || "Untitled";
+	} catch {
+		return "Untitled";
+	}
+}
+function siteOf(url) {
+	if (!url) return null;
+	try {
+		const parsed = new URL(url.replace(/ /g, "%20"));
+		const sites = parsed.pathname.match(/\/sites\/([^/]+)/);
+		if (sites?.[1]) return decodeURIComponent(sites[1]);
+		return parsed.hostname.replace(/\.sharepoint\.com$/i, "") || null;
+	} catch {
+		return null;
+	}
+}
+function webLink(value) {
+	if (typeof value !== "string" || !value.trim()) return "";
+	try {
+		const url = new URL(value.trim().replace(/ /g, "%20"));
+		return url.protocol === "https:" || url.protocol === "http:" ? url.href : "";
+	} catch {
+		return "";
+	}
+}
+function plain(value) {
+	return value.replace(/<ddd\/>/g, "…").replace(/<\/?c0>/g, "").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+}
+function escapeText(text) {
+	return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+function jsonValues(text) {
+	const source = text.trim();
+	if (!source) return [];
+	try {
+		const one = JSON.parse(source);
+		return Array.isArray(one) ? one : [one];
+	} catch {
+		return scanJson(source);
+	}
+}
+function scanJson(source) {
+	const values = [];
+	let index = 0;
+	while (index < source.length) {
+		while (index < source.length && /\s/.test(source[index] ?? "")) index += 1;
+		if (index >= source.length) break;
+		const start = source[index];
+		if (start !== "{" && start !== "[") return values;
+		const end = jsonEnd(source, index);
+		if (end < 0) return values;
+		try {
+			values.push(JSON.parse(source.slice(index, end)));
+		} catch {
+			return values;
+		}
+		index = end;
+	}
+	return values;
+}
+function jsonEnd(source, start) {
+	const stack = [];
+	let quote = false;
+	let escaped = false;
+	for (let index = start; index < source.length; index += 1) {
+		const char = source[index] ?? "";
+		if (quote) {
+			if (escaped) escaped = false;
+			else if (char === "\\") escaped = true;
+			else if (char === "\"") quote = false;
+			continue;
+		}
+		if (char === "\"") quote = true;
+		else if (char === "{" || char === "[") stack.push(char);
+		else if (char === "}" || char === "]") {
+			stack.pop();
+			if (stack.length === 0) return index + 1;
+		}
+	}
+	return -1;
 }
 //#endregion
 //#region apps/agent-workplace/src/backend/integrations/slack.ts
@@ -13913,6 +14223,11 @@ function openIntegrations(options) {
 	const github = openGitHub(options.env);
 	const jira = openJira(atlassian, options.fetch);
 	const confluence = openConfluence(atlassian, files.recentPages, options.fetch, options.now);
+	let sharePointClient;
+	const sharepoint = openSharePoint(options.sharePoint ?? (() => {
+		sharePointClient ??= openMcpToolClient("microsoft365");
+		return sharePointClient;
+	}), files.sharePointRecent, options.now);
 	const slack = openSlack(() => credentials.read().slack, {
 		api: options.slackApi,
 		fetch: options.fetch,
@@ -14128,7 +14443,9 @@ function openIntegrations(options) {
 		jiraTransitions: (key) => jira.transitions(String(key ?? "")),
 		confluenceSearch: (text) => confluence.search(typeof text === "string" ? text : ""),
 		confluencePage: (id) => confluence.page(String(id ?? "")),
-		libraryRecent: () => confluence.recent(),
+		sharepointSearch: (text) => sharepoint.search(typeof text === "string" ? text : ""),
+		sharepointPage: (uri) => sharepoint.page(String(uri ?? "")),
+		libraryRecent: () => [...confluence.recent(), ...sharepoint.recent()].sort((a, b) => b.openedAt - a.openedAt).slice(0, 30),
 		slackUnread: () => slack.unread(),
 		slackSearch: (text, page) => slack.search(typeof text === "string" ? text : "", typeof page === "number" ? page : 1),
 		slackConversations: () => slack.conversations(),
@@ -14153,7 +14470,9 @@ function openIntegrations(options) {
 			ok: false,
 			reason: "No command id was given."
 		}),
-		close() {}
+		close() {
+			sharePointClient?.close();
+		}
 	};
 }
 //#endregion
@@ -14256,6 +14575,8 @@ function wireIntegrations(options) {
 	handle("jira-transitions", (key) => integrations.jiraTransitions(key));
 	handle("confluence-search", (text) => integrations.confluenceSearch(text));
 	handle("confluence-page", (id) => integrations.confluencePage(id));
+	handle("sharepoint-search", (text) => integrations.sharepointSearch(text));
+	handle("sharepoint-page", (uri) => integrations.sharepointPage(uri));
 	handle("library-recent", () => integrations.libraryRecent());
 	handle("slack-unread", () => integrations.slackUnread());
 	handle("slack-search", (text, page) => integrations.slackSearch(text, page));

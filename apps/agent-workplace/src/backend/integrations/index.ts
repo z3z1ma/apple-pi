@@ -16,7 +16,8 @@ import { type Gate, openGate } from "./gate.js";
 import { type GitHub, openGitHub, validPullRequest } from "./github.js";
 import { googleStatus } from "./google.js";
 import { issueKey, type Jira, openJira } from "./jira.js";
-import { microsoft365Status } from "./mcp-connector.js";
+import { type McpToolClient, microsoft365Status, openMcpToolClient } from "./mcp-connector.js";
+import { openSharePoint, type SharePoint } from "./sharepoint.js";
 import { NOT_SIGNED_IN, openSlack, type Slack } from "./slack.js";
 
 export interface IntegrationOptions {
@@ -27,6 +28,7 @@ export interface IntegrationOptions {
 	fetch?: Fetch;
 	slackApi?: string;
 	now?: () => number;
+	sharePoint?: () => Promise<McpToolClient> | McpToolClient;
 }
 
 const PREVIEW = 80;
@@ -42,6 +44,16 @@ export function openIntegrations(options: IntegrationOptions) {
 	const github: GitHub = openGitHub(options.env);
 	const jira: Jira = openJira(atlassian, options.fetch);
 	const confluence: Confluence = openConfluence(atlassian, files.recentPages, options.fetch, options.now);
+	let sharePointClient: McpToolClient | undefined;
+	const sharepoint: SharePoint = openSharePoint(
+		options.sharePoint ??
+			(() => {
+				sharePointClient ??= openMcpToolClient("microsoft365");
+				return sharePointClient;
+			}),
+		files.sharePointRecent,
+		options.now,
+	);
 	const slack: Slack = openSlack(() => credentials.read().slack, {
 		api: options.slackApi,
 		fetch: options.fetch,
@@ -217,7 +229,10 @@ export function openIntegrations(options: IntegrationOptions) {
 
 		confluenceSearch: (text: unknown) => confluence.search(typeof text === "string" ? text : ""),
 		confluencePage: (id: unknown) => confluence.page(String(id ?? "")),
-		libraryRecent: (): RecentPage[] => confluence.recent(),
+		sharepointSearch: (text: unknown) => sharepoint.search(typeof text === "string" ? text : ""),
+		sharepointPage: (uri: unknown) => sharepoint.page(String(uri ?? "")),
+		libraryRecent: (): RecentPage[] =>
+			[...confluence.recent(), ...sharepoint.recent()].sort((a, b) => b.openedAt - a.openedAt).slice(0, 30),
 
 		slackUnread: () => slack.unread(),
 		slackSearch: (text: unknown, page?: unknown) =>
@@ -240,7 +255,9 @@ export function openIntegrations(options: IntegrationOptions) {
 					)
 				: Promise.resolve({ ok: false as const, reason: "No command id was given." }),
 
-		close() {},
+		close() {
+			sharePointClient?.close();
+		},
 	};
 }
 

@@ -59,6 +59,8 @@ export function wireIntegrations(options: {
 	handle("jira-transitions", (key) => integrations.jiraTransitions(key));
 	handle("confluence-search", (text) => integrations.confluenceSearch(text));
 	handle("confluence-page", (id) => integrations.confluencePage(id));
+	handle("sharepoint-search", (text) => integrations.sharepointSearch(text));
+	handle("sharepoint-page", (uri) => integrations.sharepointPage(uri));
 	handle("library-recent", () => integrations.libraryRecent());
 	handle("slack-unread", () => integrations.slackUnread());
 	handle("slack-search", (text, page) => integrations.slackSearch(text, page));
