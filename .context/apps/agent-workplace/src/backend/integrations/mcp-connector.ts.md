@@ -1,0 +1,9 @@
+## file
+
+Workplace and the desk share the global built-in microsoft365 server only; ambient cwd is not a trusted project context. Endpoint, enabled state and OAuth options come from one native loadMcpConfig result with projectTrusted:false. No adapter store or browser sign-in is used.
+
+Each call owns its session rather than publishing it into shared mutable state. The lifetime signal covers token wait, connect (including initialized notification), tools and subsequent pages; close aborts every outstanding call. A connection completing after abort is closed without tool dispatch. A refresh already exchanging tokens is not cancelled; it finishes persisting under Pi's lock, but the cancelled caller cannot dispatch another request. Success/error/profile output redacts the exact known token without truncating legitimate successful JSON. Status checks never refresh expired credentials.
+
+The implementation intentionally uses Pi-internal modules through pi-mcp.ts until Pi exports the credential store and configuration APIs. Unsupported modules/exports fail closed; this is a maintainer compatibility decision, not a public Pi API promise. mcp-auth.ts reuses native parsing, legacy migration, file locking, refresh locking and Pi's client identity. It stages provider invalidations privately and commits only a successful replacement under an atomic native-backend compare-and-save so a newer sign-in wins. No custom credential parser, writer or lock implementation belongs here.
+Coupled: apps/agent-workplace/src/backend/integrations/mcp-auth.ts, apps/agent-workplace/src/backend/integrations/pi-mcp.ts, components/session-state/src/activity-sources.ts
+Verify: apps/agent-workplace/tests/integrations/mcp-connector.test.ts, apps/agent-workplace/tests/integrations/mcp-native.test.ts, apps/agent-workplace/tests/integrations/mcp-lifecycle.test.ts

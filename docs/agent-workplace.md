@@ -1,6 +1,6 @@
 # Agent Workplace
 
-Agent Workplace is a desktop app for your Pi organization, with [Workplace](workplace.md) for Chat, Mail, Org, Code, Git, Reviews and Issues, and a hand-painted World view. In World, every live top-level Pi session in tmux is a character: the root of an [organization](organization.md) stands in its headquarters, the people that report to it work in their repository's wing or, under a manager, in that manager's team room, independent sessions stand in the town square, and stopped sessions sleep at the inn. From the world you can talk to any agent, answer its questions, redirect or stop it, wake a sleeping one, and work with GitHub, Jira, Confluence, and Slack without going to the terminal. The terminal stays one click away.
+Agent Workplace is a desktop app for your Pi organization, with [Workplace](workplace.md) for Chat, Mail, Org, Code, Git, Reviews and Issues, and a hand-painted World view. In World, every live top-level Pi session in tmux is a character: the root of an [organization](organization.md) stands in its headquarters, the people that report to it work in their repository's wing or, under a manager, in that manager's team room, independent sessions stand in the town square, and stopped sessions sleep at the inn. From the world you can talk to any agent, answer its questions, redirect or stop it, wake a sleeping one, and work with GitHub, Jira, Confluence, SharePoint, and Slack without going to the terminal. The terminal stays one click away.
 
 Agent Workplace shows what the [session-state](session-state.md) model records. It reads the session-state database read-only and sends session/workplace changes (a reply, an answer, mark seen, a wake, your World theme and look) to the runtime as commands with receipts. Code saves local files explicitly; Jira writes use the existing operator-confirmation boundary. It never writes to the database itself.
 
@@ -35,11 +35,11 @@ The World view opens in the first headquarters in its stable snapshot order. Eac
 | Street | The square's second open-air place, through its exit (the fantasy harbour lane, the tech office's main street, the anime school's shopping street): the townsfolk for unread Slack channels the square has no spot for | The same as in the square for the townsfolk standing here |
 | Forge | Your open pull requests and those of your agents, laid on the benches by CI state (passing, failing, running); the rest on the rack and in the smith's list | Read a pull request's card (CI checks, review state, the agent on its branch); review its diff and comment, approve, or request changes as yourself; ask the agent that built it to address the review, or the coordinator to get it reviewed |
 | Quest office | The Jira issues assigned to you, pinned on the board | Search every issue; read one in full; comment on it or move it as yourself; hand it to the coordinator |
-| Library | The Confluence pages you read lately | Search all of Confluence; read a page in a panel or open it in the browser; ask an agent to summarise or update it |
+| Library | The Confluence pages and SharePoint pages and documents you read lately | Search all of Confluence, or search SharePoint; read a page or document in a panel or open it in the browser; ask an agent to summarise or update it |
 | Inn | Dormant agents asleep at the tables and in the beds, the newest first; the rest are upstairs. Retained legacy former entries are marked with their role and why they left | Read the last conversation; wake ordinary dormant members. Legacy former entries are read-only |
 | Rookery | Recent mail between agents, and mail waiting for agents that are asleep | Read the traffic; write to any agent as yourself |
 
-Theme packs name the places in their own words (the forge is a hardware lab in the tech office theme), but every theme has the same places and actions. Every place offers to open the real tool (GitHub, Jira, Confluence, Slack) in your browser.
+Theme packs name the places in their own words (the forge is a hardware lab in the tech office theme), but every theme has the same places and actions. Every place offers to open the real tool (GitHub, Jira, Confluence, SharePoint, Slack) in your browser.
 
 Waking a dormant agent reopens its session in a new tmux window beside your current pane, in its own directory and still reporting to its coordinator. It needs a tmux client attached.
 
@@ -88,7 +88,7 @@ What you can send depends on its state:
 
 Each instruction shows its receipt: accepted, delivered, applied, or failed with why. **Go to its terminal** switches your tmux client to the agent's pane. A sleeping agent's panel shows its last conversation and offers Wake instead.
 
-Talking to an agent never posts anything to Slack or anywhere outside. Delegating from a place (address a review, start work on an issue, summarise a page, look into a thread) sends the agent an ordinary instruction naming the item; nothing is written to GitHub, Jira, Confluence, or Slack.
+Talking to an agent never posts anything to Slack or anywhere outside. Delegating from a place (address a review, start work on an issue, summarise a page, look into a thread) sends the agent an ordinary instruction naming the item; nothing is written to GitHub, Jira, Confluence, SharePoint, or Slack.
 
 Only one panel is open at a time: opening a place's panel or a conversation closes any other. Escape closes the panel, or first the confirmation shown over it.
 
@@ -100,9 +100,17 @@ A theme pack is a directory of files, not code: a manifest, a stylesheet, painti
 
 ## Signing in
 
-Workplace's **Settings > Connections** shows Atlassian, Slack, GitHub and Google status and chooses the Issues source (Jira or GitHub). Use **Refresh connections** after changing a CLI sign-in.
+Workplace's **Settings > Connections** shows Atlassian, Slack, GitHub, Google and Microsoft 365 status and chooses the Issues source (Jira or GitHub). Use **Refresh connections** after changing a CLI sign-in.
 
-GitHub works through the `gh` CLI with its own sign-in (`gh auth login`); Agent Workplace checks the active github.com account and keeps no GitHub credential. Google status comes from `gws auth status`, the same CLI used by the runtime's calendar/email sources; sign in with `gws auth login` in a terminal. Only the CLI account identity reaches the page, not credential files or diagnostic fields. These statuses describe the configured sign-ins, not proof that every service permission is available.
+GitHub works through the `gh` CLI with its own sign-in (`gh auth login`); Agent Workplace checks the active github.com account and keeps no GitHub credential. Google status comes from `gws auth status`, the same CLI used by the runtime's calendar/email sources; sign in with `gws auth login` in a terminal.
+
+Microsoft 365 status shows the identity of Pi's built-in `microsoft365` MCP server, used by the runtime's Outlook mail and calendar sources. Workplace and the shared desk use only the **global** server in the Pi agent directory's `mcp.json`; project replacements are ignored because these processes have no trusted project context. Sign in with `pi mcp login microsoft365`; Workplace does not start that sign-in or keep a separate token. A sign-in that exists only in `pi-mcp-adapter` is not used.
+
+Settings never refreshes an expired Microsoft token. Desk reads reuse Pi's native credential store and client identity under Pi's refresh lock, persisting only a successful replacement grant; rejected refreshes leave the stored grant intact. Only the account identity reaches the page, not credential files. These statuses describe the configured sign-ins, not proof that every service permission is available.
+
+The Microsoft connector currently bridges Pi-internal `dist/extensions/mcp/oauth.js` and `config.js` (tested against Pi 1.6.1) until Pi publishes the store and configuration APIs. Incompatible installations report an unsupported-version error instead of using a replacement store.
+
+SharePoint uses the Microsoft 365 connector you already signed in to in Pi. Agent Workplace does not store a SharePoint token and does not ask for a new sign-in. If that connector is signed out or not available, the library says so.
 
 Atlassian (Jira and Confluence) and Slack are signed in from **Settings**:
 
@@ -132,7 +140,7 @@ Agent Workplace owns no record of your work. Everything it shows comes from the 
 | Remembered wings and their order, your theme, and your avatar look | The `agent-world` preference in the session-state database, written through the runtime |
 | Atlassian and Slack sign-ins | `~/.pi/agent/state/agent-workplace-credentials.json` |
 | The record of writes outside | `~/.pi/agent/state/agent-workplace-outside-writes.jsonl` |
-| Pages read lately in the library | `~/.pi/agent/state/agent-workplace-library-recent.json` |
+| Pages read lately in the library | `~/.pi/agent/state/agent-workplace-library-recent.json` for Confluence, and `~/.pi/agent/state/agent-workplace-sharepoint-recent.json` for SharePoint |
 | Electron | `~/.pi/agent/agent-workplace/electron-44.9.0/` |
 | Workplace appearance, Issues source, workspace name and per-head organization display names | The page's local storage in Electron's data directory |
 | Unsent Workplace drafts, team plans, Code buffers and issue-delegation forms | Renderer memory only; cleared on reload/close after any leave confirmation |

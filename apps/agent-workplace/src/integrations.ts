@@ -1,7 +1,7 @@
 export interface Refusal {
 	ok: false;
 	reason: string;
-	signIn?: "atlassian" | "slack" | "github";
+	signIn?: "atlassian" | "slack" | "github" | "microsoft365";
 }
 
 export type Outcome<T> = ({ ok: true } & T) | Refusal;
@@ -113,11 +113,14 @@ export interface ConfluencePageRef {
 	url: string;
 	excerpt?: string;
 	lastModified?: string | null;
+	source?: "confluence" | "sharepoint";
+	form?: "page" | "document";
 }
 
 export interface ConfluencePage {
 	page: ConfluencePageRef;
 	html: string;
+	text?: string;
 }
 
 export interface RecentPage extends ConfluencePageRef {
@@ -212,7 +215,14 @@ export type WriteResult = Outcome<{ entry: OutsideWriteEntry }>;
 export type DelegationItem =
 	| { kind: "pull-request"; repo: string; number: number; title: string; url: string }
 	| { kind: "issue"; key: string; summary: string; url: string }
-	| { kind: "page"; id: string; title: string; url: string }
+	| {
+			kind: "page";
+			id: string;
+			title: string;
+			url: string;
+			source?: "confluence" | "sharepoint";
+			form?: "page" | "document";
+	  }
 	| { kind: "thread"; channel: string; channelName: string; ts: string; url: string | null; preview?: string };
 
 export type DelegationAsk = "address-review" | "get-reviewed" | "start-work" | "summarise" | "update" | "look-into";
@@ -231,6 +241,7 @@ export interface IntegrationsApi {
 	signOutAtlassian(): Promise<Outcome<object>>;
 	githubStatus(): Promise<CliStatus>;
 	googleStatus(): Promise<CliStatus>;
+	microsoft365Status(): Promise<CliStatus>;
 	githubAssigned(): Promise<Outcome<{ issues: IssueSummary[] }>>;
 	githubSearch(text: string): Promise<Outcome<{ issues: IssueSummary[] }>>;
 	githubIssue(key: string): Promise<Outcome<{ detail: IssueDetail }>>;
@@ -248,6 +259,8 @@ export interface IntegrationsApi {
 
 	confluenceSearch(text: string): Promise<Outcome<{ pages: ConfluencePageRef[] }>>;
 	confluencePage(id: string): Promise<Outcome<{ page: ConfluencePage }>>;
+	sharepointSearch(text: string): Promise<Outcome<{ pages: ConfluencePageRef[]; more: boolean }>>;
+	sharepointPage(uri: string): Promise<Outcome<{ page: ConfluencePage }>>;
 	libraryRecent(): Promise<RecentPage[]>;
 
 	slackUnread(): Promise<Outcome<{ channels: SlackChannel[] }>>;

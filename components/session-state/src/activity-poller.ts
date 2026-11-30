@@ -14,7 +14,16 @@ import {
 	triageBatch,
 	triageModes,
 } from "./activity.js";
-import { readCalendar, readGitHub, readGmail, readJira, readSlack, type SourceRead } from "./activity-sources.js";
+import {
+	readCalendar,
+	readGitHub,
+	readGmail,
+	readJira,
+	readOutlook,
+	readOutlookCalendar,
+	readSlack,
+	type SourceRead,
+} from "./activity-sources.js";
 import type { ExternalCommit } from "./external-threads.js";
 
 export const ACTIVITY_POLL_MS = 60_000;
@@ -41,6 +50,8 @@ export const readSource =
 		if (source === "github") return readGitHub(cursor, now, signal);
 		if (source === "calendar") return readCalendar(cursor, now, signal);
 		if (source === "gmail") return readGmail(cursor, now, signal);
+		if (source === "outlook") return readOutlook(cursor, now, signal);
+		if (source === "outlook-calendar") return readOutlookCalendar(cursor, now, signal);
 		const credentials = openCredentials(integrationFiles(stateDir).credentials).read();
 		return source === "jira"
 			? readJira(credentials.atlassian, cursor, now, signal)

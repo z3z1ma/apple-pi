@@ -26,8 +26,11 @@ function itemName(item: DelegationItem): string {
 			return `pull request ${item.repo}#${item.number} ${quoted(item.title)}: ${item.url}`;
 		case "issue":
 			return `issue ${item.key} ${quoted(item.summary)}: ${item.url}`;
-		case "page":
-			return `the Confluence page ${quoted(item.title)}: ${item.url}`;
+		case "page": {
+			const where = item.source === "sharepoint" ? "SharePoint" : "Confluence";
+			const kind = item.source === "sharepoint" && item.form === "document" ? "document" : "page";
+			return `the ${where} ${kind} ${quoted(item.title)}: ${item.url}`;
+		}
 		case "thread":
 			return `this Slack thread in #${item.channelName}${item.preview ? ` (${quoted(item.preview)})` : ""}: ${item.url ?? `channel ${item.channel}, thread ${item.ts}`}`;
 	}

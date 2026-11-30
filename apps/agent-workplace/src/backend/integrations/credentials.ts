@@ -44,6 +44,7 @@ export function integrationFiles(stateDir: string) {
 		credentials: kept("credentials.json"),
 		record: kept("outside-writes.jsonl"),
 		recentPages: kept("library-recent.json"),
+		sharePointRecent: kept("sharepoint-recent.json"),
 	};
 }
 

@@ -11,6 +11,8 @@ const SOURCES: { id: OutsideSource; label: string }[] = [
 	{ id: "jira", label: "Jira" },
 	{ id: "calendar", label: "Calendar" },
 	{ id: "gmail", label: "Email" },
+	{ id: "outlook", label: "Outlook" },
+	{ id: "outlook-calendar", label: "Outlook calendar" },
 ];
 const MODES: { id: OutsideMode; label: string }[] = [
 	{ id: "all", label: "The desk triages everything" },
@@ -45,8 +47,18 @@ const KINDS: Record<string, string> = {
 	email: "Email to you",
 	cc: "Email, copied",
 	notification: "Automated email",
+	added: "Added to your calendar",
+	first_seen: "First seen on calendar",
 };
-const TILES: Record<OutsideSource, string> = { slack: "S", github: "G", jira: "J", calendar: "C", gmail: "E" };
+const TILES: Record<OutsideSource, string> = {
+	slack: "S",
+	github: "G",
+	jira: "J",
+	calendar: "C",
+	gmail: "E",
+	outlook: "O",
+	"outlook-calendar": "OC",
+};
 const ACTIONS: Record<string, string> = {
 	task: "Task",
 	link: "Linked",

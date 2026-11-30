@@ -265,6 +265,52 @@ async function openWorld(first: WorldSnapshot, signedIn: boolean, assigned: Jira
 					record("libraryRecent");
 					return recent;
 				},
+				sharepointSearch: async (text: string) => {
+					record("sharepointSearch", text);
+					return {
+						ok: true,
+						more: false,
+						pages: [
+							{
+								id: "page:///sites/hr/pages/1",
+								title: "Holiday policy",
+								space: "HR",
+								url: "https://contoso.sharepoint.com/sites/HR/SitePages/Holiday.aspx",
+								excerpt: "Observed holidays",
+								source: "sharepoint",
+								form: "page",
+							},
+						],
+					};
+				},
+				sharepointPage: async (uri: string) => {
+					record("sharepointPage", uri);
+					recent = [
+						{
+							id: uri,
+							title: "Holiday policy",
+							space: "HR",
+							url: "https://contoso.sharepoint.com/sites/HR/SitePages/Holiday.aspx",
+							source: "sharepoint",
+							openedAt: Date.now(),
+						},
+						...recent.filter((p: any) => p.id !== uri),
+					];
+					return {
+						ok: true,
+						page: {
+							page: {
+								id: uri,
+								title: "Holiday policy",
+								space: "HR",
+								url: "https://contoso.sharepoint.com/sites/HR/SitePages/Holiday.aspx",
+								source: "sharepoint",
+								form: "page",
+							},
+							html: w.sharePointBody ?? "<p>Observed holidays.</p>",
+						},
+					};
+				},
 				describeWrite: async (intent: any) => {
 					record("describeWrite", intent);
 					const where = `${intent.key} on acme.atlassian.net`;
@@ -741,6 +787,37 @@ describe("the library", () => {
 		await vi.waitFor(async () => expect(await dialog.textContent()).toContain("Sign in to Atlassian in Settings"));
 		expect(await dialog.getByRole("searchbox").count()).toBe(0);
 		await shot(page, "aw-26-signed-out");
+		expect(errors).toEqual([]);
+		await page.close();
+	});
+
+	test("SharePoint search opens a page in the browser and returns to its recent shelf", async () => {
+		const { page, errors } = await openWorld(world(), true);
+		await travel(page, /^The library/, "library");
+		await talkToHost(page, "The library");
+		const dialog = page.getByRole("dialog", { name: "The library" });
+		await dialog.getByRole("button", { name: "SharePoint", exact: true }).click();
+		await dialog.getByRole("searchbox", { name: "Search SharePoint" }).fill("holiday");
+		const results = dialog.getByRole("list", { name: "Search results" });
+		await vi.waitFor(async () => expect(await results.getByRole("listitem").count()).toBe(1));
+		expect(await results.textContent()).toContain("HR");
+		await results.getByRole("button", { name: /Holiday policy/ }).click();
+		const reader = page.getByRole("dialog", { name: "Holiday policy" });
+		await vi.waitFor(async () => expect(await reader.textContent()).toContain("Observed holidays."));
+		await reader.getByRole("button", { name: "Open in the browser" }).click();
+		expect(await callsOf(page, "openLink")).toEqual([
+			["openLink", "https://contoso.sharepoint.com/sites/HR/SitePages/Holiday.aspx"],
+		]);
+		await reader.getByRole("button", { name: "Back", exact: true }).click();
+		const search = dialog.getByRole("searchbox", { name: "Search SharePoint" });
+		await search.fill("");
+		const recent = dialog.getByRole("list", { name: "Read lately" });
+		await vi.waitFor(async () => expect(await recent.textContent()).toContain("Holiday policy"));
+		await page.evaluate(() => {
+			(window as any).sharePointBody = "<p>The holiday policy has been updated.</p>";
+		});
+		await recent.getByRole("button", { name: /Holiday policy/ }).click();
+		await vi.waitFor(async () => expect(await reader.textContent()).toContain("The holiday policy has been updated."));
 		expect(errors).toEqual([]);
 		await page.close();
 	});

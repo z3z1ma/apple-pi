@@ -15,6 +15,8 @@ export type AtlassianApi = Partial<
 		| "jiraTransitions"
 		| "confluenceSearch"
 		| "confluencePage"
+		| "sharepointSearch"
+		| "sharepointPage"
 		| "libraryRecent"
 		| "describeWrite"
 		| "confirmWrite"
@@ -35,7 +37,14 @@ export type AtlassianPanel =
 	| { kind: "clerk" }
 	| { kind: "issue"; key: string; from: "board" | "clerk" }
 	| { kind: "librarian" }
-	| { kind: "page"; id: string; title?: string; from?: "librarian" };
+	| {
+			kind: "page";
+			id: string;
+			title?: string;
+			url?: string;
+			from?: "librarian";
+			catalog?: "confluence" | "sharepoint";
+	  };
 
 export interface AtlassianState {
 	signedIn?: CredentialStatus["atlassian"];

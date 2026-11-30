@@ -17,6 +17,7 @@ export function wireIntegrations(options: {
 	handle("credential-status", () => integrations.credentialStatus());
 	handle("github-status", () => integrations.githubStatus());
 	handle("google-status", () => integrations.googleStatus());
+	handle("microsoft365-status", () => integrations.microsoft365Status());
 	handle("github-assigned", () => integrations.githubAssigned());
 	handle("github-search", (text) => integrations.githubSearch(text));
 	handle("github-issue", (key) => integrations.githubIssue(key));
@@ -58,6 +59,8 @@ export function wireIntegrations(options: {
 	handle("jira-transitions", (key) => integrations.jiraTransitions(key));
 	handle("confluence-search", (text) => integrations.confluenceSearch(text));
 	handle("confluence-page", (id) => integrations.confluencePage(id));
+	handle("sharepoint-search", (text) => integrations.sharepointSearch(text));
+	handle("sharepoint-page", (uri) => integrations.sharepointPage(uri));
 	handle("library-recent", () => integrations.libraryRecent());
 	handle("slack-unread", () => integrations.slackUnread());
 	handle("slack-search", (text, page) => integrations.slackSearch(text, page));

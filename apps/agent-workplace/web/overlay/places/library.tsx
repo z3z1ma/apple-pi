@@ -15,8 +15,17 @@ const edited = (iso: string | null | undefined) => {
 	const text = iso ? ago(Date.parse(iso)) : "";
 	return !text ? "" : text === "now" ? "edited just now" : `edited ${text} ago`;
 };
+const originOf = (url: string) => {
+	try {
+		return new URL(url).origin;
+	} catch {
+		return undefined;
+	}
+};
 
-let lastSearch = "";
+type Catalog = "confluence" | "sharepoint";
+const lastSearch: Record<Catalog, string> = { confluence: "", sharepoint: "" };
+let lastCatalog: Catalog = "confluence";
 
 export function LibraryPanels({ world }: { world: WorldSnapshot | undefined }) {
 	const state = useSyncExternalStore(atlassian.subscribe, atlassian.get);
@@ -32,13 +41,24 @@ export function LibraryPanels({ world }: { world: WorldSnapshot | undefined }) {
 		>
 			{panel.kind === "librarian" ? (
 				<Librarian
-					onOpen={(page) => atlassian.show({ kind: "page", id: page.id, title: page.title, from: "librarian" })}
+					onOpen={(page) =>
+						atlassian.show({
+							kind: "page",
+							id: page.id,
+							title: page.title,
+							url: page.url,
+							from: "librarian",
+							catalog: page.source === "sharepoint" ? "sharepoint" : "confluence",
+						})
+					}
 				/>
 			) : (
 				<PageReader
 					key={panel.id}
 					id={panel.id}
 					title={panel.title}
+					url={panel.url}
+					catalog={panel.catalog ?? "confluence"}
 					world={world}
 					onBack={panel.from === "librarian" ? () => atlassian.show({ kind: "librarian" }) : undefined}
 				/>
@@ -50,39 +70,63 @@ export function LibraryPanels({ world }: { world: WorldSnapshot | undefined }) {
 function Librarian({ onOpen }: { onOpen: (page: ConfluencePageRef) => void }) {
 	const state = useSyncExternalStore(atlassian.subscribe, atlassian.get);
 	const theme = useTheme();
-	const [query, setQuery] = useState(lastSearch);
-	const [found, setFound] = useState<{ pages?: ConfluencePageRef[]; reason?: string; loading?: boolean }>();
+	const [catalog, setCatalog] = useState(lastCatalog);
+	const [query, setQuery] = useState(lastSearch[lastCatalog]);
+	const [found, setFound] = useState<{
+		pages?: ConfluencePageRef[];
+		more?: boolean;
+		reason?: string;
+		loading?: boolean;
+	}>();
 	const signedOut = state.signedIn === null;
-	const recent = state.recent.state === "ready" ? state.recent.items : undefined;
+	const sharePoint = catalog === "sharepoint";
+	const recent = (state.recent.state === "ready" ? state.recent.items : undefined)?.filter(
+		(page) => (page.source ?? "confluence") === catalog,
+	);
 
 	useEffect(() => {
 		void atlassian.loadRecent();
 	}, []);
 
 	const searched = useRef(0);
-	const search = async (text: string) => {
+	const search = async (text: string, which: Catalog = catalog) => {
 		const words = text.trim();
-		lastSearch = text;
+		lastSearch[which] = text;
 		const turn = ++searched.current;
 		if (!words) return setFound(undefined);
 		setFound((now) => ({ pages: now?.pages, loading: true }));
 		try {
-			const result = await atlassian.get().api?.confluenceSearch?.(words);
+			const api = atlassian.get().api;
+			const result =
+				which === "sharepoint" ? await api?.sharepointSearch?.(words) : await api?.confluenceSearch?.(words);
 			if (turn !== searched.current) return;
 			if (!result) return setFound({ reason: "Agent Workplace is not connected." });
-			setFound(result.ok ? { pages: result.pages } : { reason: result.reason });
+			setFound(
+				result.ok ? { pages: result.pages, more: "more" in result && result.more === true } : { reason: result.reason },
+			);
 		} catch (error) {
 			if (turn === searched.current) setFound({ reason: failure(error) });
 		}
 	};
+	const choose = (next: Catalog) => {
+		searched.current += 1;
+		lastCatalog = next;
+		setCatalog(next);
+		setFound(undefined);
+		setQuery(lastSearch[next]);
+	};
 	// biome-ignore lint/correctness/useExhaustiveDependencies: search is redefined each render; the query drives it
 	useEffect(() => {
 		const timer = setTimeout(() => void search(query), query.trim().length >= 2 ? 450 : 0);
-		return () => clearTimeout(timer);
-	}, [query]);
+		return () => {
+			clearTimeout(timer);
+			searched.current += 1;
+		};
+	}, [query, catalog]);
 
 	const portrait = theme ? portraitOf(theme, "librarian", recent?.length ? "happy" : "neutral") : undefined;
 	const searching = !!query.trim();
+	const open = sharePoint || !signedOut;
 	return (
 		<>
 			<header className="aw-place-head">
@@ -92,10 +136,14 @@ function Librarian({ onOpen }: { onOpen: (page: ConfluencePageRef) => void }) {
 				<div className="aw-place-heading">
 					<h2>{theme?.labels.library}</h2>
 					<p className="aw-place-says">
-						&ldquo;{say(theme, signedOut ? "library-signed-out" : "library-greeting")}&rdquo;
+						&ldquo;
+						{sharePoint
+							? "Search SharePoint pages and documents from here. Sign-in is the Microsoft 365 connector in Pi."
+							: say(theme, signedOut ? "library-signed-out" : "library-greeting")}
+						&rdquo;
 					</p>
 				</div>
-				{signedOut && (
+				{signedOut && !sharePoint && (
 					<button
 						type="button"
 						className="aw-button aw-button-strong aw-place-act"
@@ -105,7 +153,25 @@ function Librarian({ onOpen }: { onOpen: (page: ConfluencePageRef) => void }) {
 					</button>
 				)}
 			</header>
-			{!signedOut && (
+			<div className="aw-library-catalog">
+				<button
+					type="button"
+					className={sharePoint ? "aw-button" : "aw-button aw-button-strong"}
+					aria-pressed={!sharePoint}
+					onClick={() => choose("confluence")}
+				>
+					Confluence
+				</button>
+				<button
+					type="button"
+					className={sharePoint ? "aw-button aw-button-strong" : "aw-button"}
+					aria-pressed={sharePoint}
+					onClick={() => choose("sharepoint")}
+				>
+					SharePoint
+				</button>
+			</div>
+			{open && (
 				<form
 					className="aw-quest-search"
 					onSubmit={(event) => {
@@ -116,19 +182,21 @@ function Librarian({ onOpen }: { onOpen: (page: ConfluencePageRef) => void }) {
 					<input
 						type="search"
 						className="aw-place-search"
-						placeholder={say(theme, "library-search")}
-						aria-label="Search all of Confluence"
+						placeholder={sharePoint ? "Search SharePoint" : say(theme, "library-search")}
+						aria-label={sharePoint ? "Search SharePoint" : "Search all of Confluence"}
 						value={query}
 						onChange={(event) => setQuery(event.target.value)}
 					/>
 				</form>
 			)}
-			{!signedOut && (
+			{open && (
 				<div className="aw-place-scroll">
 					{searching ? (
 						<section className="aw-place-section" aria-label="Search results">
 							<h3 className="aw-quest-section">
-								<span>Every page matching &ldquo;{query.trim()}&rdquo;</span>
+								<span>
+									{sharePoint ? "Pages and documents" : "Every page"} matching &ldquo;{query.trim()}&rdquo;
+								</span>
 								{found?.pages && <small>{found.pages.length}</small>}
 								{found?.loading && <span className="aw-progress aw-progress-sending">Searching&hellip;</span>}
 							</h3>
@@ -144,7 +212,10 @@ function Librarian({ onOpen }: { onOpen: (page: ConfluencePageRef) => void }) {
 									))}
 								</ul>
 							)}
-							{found?.pages?.length === 0 && <p className="aw-place-empty">No page matches that.</p>}
+							{found?.pages?.length === 0 && (
+								<p className="aw-place-empty">{sharePoint ? "Nothing matches that." : "No page matches that."}</p>
+							)}
+							{found?.more && <p className="aw-place-empty">More matches exist. Refine the search.</p>}
 						</section>
 					) : (
 						<section className="aw-place-section" aria-label={say(theme, "library-recent")}>
@@ -179,6 +250,7 @@ function PageRow({ page, read, onOpen }: { page: ConfluencePageRef; read?: numbe
 					<span className="aw-page-title">{page.title}</span>
 					{page.excerpt && <span className="aw-page-excerpt">{page.excerpt}</span>}
 					<span className="aw-page-meta">
+						{page.form === "document" && <span className="aw-page-space">Document</span>}
 						{page.space && <span className="aw-page-space">{page.space}</span>}
 						{opened ? (
 							<span>{opened === "now" ? "read just now" : `read ${opened} ago`}</span>
@@ -195,11 +267,15 @@ function PageRow({ page, read, onOpen }: { page: ConfluencePageRef; read?: numbe
 function PageReader({
 	id,
 	title,
+	url,
+	catalog,
 	world,
 	onBack,
 }: {
 	id: string;
 	title?: string;
+	url?: string;
+	catalog: "confluence" | "sharepoint";
 	world: WorldSnapshot | undefined;
 	onBack?: () => void;
 }) {
@@ -208,18 +284,19 @@ function PageReader({
 	const [reason, setReason] = useState<string>();
 	const [signedOut, setSignedOut] = useState(false);
 	const [asking, setAsking] = useState(false);
+	const sharePoint = catalog === "sharepoint";
 
 	useEffect(() => {
 		let live = true;
 		void (async () => {
 			try {
 				const api = atlassian.get().api;
-				if (!api?.confluencePage) throw new Error("Agent Workplace is not connected.");
-				const got = await api.confluencePage(id);
+				const read = sharePoint ? api?.sharepointPage : api?.confluencePage;
+				if (!read) throw new Error("Agent Workplace is not connected.");
+				const got = await read(id);
 				if (!live) return;
 				if (got.ok) {
 					setPage(got.page);
-
 					void atlassian.loadRecent();
 				} else {
 					setReason(got.reason);
@@ -232,10 +309,12 @@ function PageReader({
 		return () => {
 			live = false;
 		};
-	}, [id]);
+	}, [id, sharePoint]);
 
 	const ref = page?.page;
-	const name = ref?.title ?? title ?? "";
+	const link = ref?.url || url || "";
+	const name = (ref?.title && ref.title !== "Untitled" ? ref.title : title) || ref?.title || "";
+	const outside = ref?.source === "sharepoint" ? "SharePoint" : "Confluence";
 	return (
 		<>
 			<header className="aw-place-head aw-page-head">
@@ -255,7 +334,7 @@ function PageReader({
 			</header>
 			{ref && (
 				<div className="aw-issue-actions" role="toolbar" aria-label="What to do with it">
-					<button type="button" className="aw-button" onClick={() => void atlassian.openLink(ref.url)}>
+					<button type="button" className="aw-button" onClick={() => void atlassian.openLink(link)}>
 						Open in the browser
 					</button>
 					<button
@@ -271,13 +350,19 @@ function PageReader({
 			{ref && asking && (
 				<HandOver
 					world={world}
-					item={{ kind: "page", id: ref.id, title: ref.title, url: ref.url }}
+					item={{
+						kind: "page",
+						id: ref.id,
+						title: name,
+						url: link,
+						...(ref.source === "sharepoint" ? { source: "sharepoint" as const, form: ref.form } : {}),
+					}}
 					asks={[
 						{ ask: "summarise", label: "Summarise it" },
 						{ ask: "update", label: "Update it" },
 					]}
-					title={`Ask an agent about \u201c${ref.title}\u201d`}
-					hint="It reaches the agent as an instruction naming this page. Nothing is written to Confluence from here."
+					title={`Ask an agent about \u201c${name}\u201d`}
+					hint={`It reaches the agent as an instruction naming this ${ref.form === "document" ? "document" : "page"}. Nothing is written to ${outside} from here.`}
 					onClose={() => setAsking(false)}
 				/>
 			)}
@@ -299,7 +384,8 @@ function PageReader({
 					<article className="aw-page-sheet" aria-label={name}>
 						<RichView
 							html={page.html}
-							base={state.signedIn?.site}
+							text={page.text}
+							base={ref?.source === "sharepoint" ? originOf(ref.url) : state.signedIn?.site}
 							className="aw-page-body"
 							empty="This page is empty."
 						/>
