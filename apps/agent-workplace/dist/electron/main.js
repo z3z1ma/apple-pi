@@ -875,7 +875,8 @@ var OUTSIDE_SOURCES = [
 	"calendar",
 	"gmail",
 	"outlook",
-	"outlook-calendar"
+	"outlook-calendar",
+	"teams"
 ];
 //#endregion
 //#region apps/agent-workplace/src/backend/transcript.ts
@@ -10249,7 +10250,8 @@ var ACTIVITY_SOURCES = [
 	"calendar",
 	"gmail",
 	"outlook",
-	"outlook-calendar"
+	"outlook-calendar",
+	"teams"
 ];
 var TRIAGE_MODES = [
 	"all",

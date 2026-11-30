@@ -386,7 +386,15 @@ export interface OutsideRule {
 	by: string;
 	createdAt: number;
 }
-export type OutsideSource = "github" | "jira" | "slack" | "calendar" | "gmail" | "outlook" | "outlook-calendar";
+export type OutsideSource =
+	| "github"
+	| "jira"
+	| "slack"
+	| "calendar"
+	| "gmail"
+	| "outlook"
+	| "outlook-calendar"
+	| "teams";
 export const OUTSIDE_SOURCES: readonly OutsideSource[] = [
 	"slack",
 	"github",
@@ -395,6 +403,7 @@ export const OUTSIDE_SOURCES: readonly OutsideSource[] = [
 	"gmail",
 	"outlook",
 	"outlook-calendar",
+	"teams",
 ];
 export type OutsideMode = "all" | "direct" | "list" | "off";
 export type OutsideRead =

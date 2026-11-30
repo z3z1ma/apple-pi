@@ -24,6 +24,7 @@ const EXCERPT_MAX = 280;
 export interface SourceRead {
 	items: ActivityItem[];
 	cursor: string;
+	error?: string;
 }
 
 const excerpt = (text: string | undefined | null) => {

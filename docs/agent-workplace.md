@@ -110,6 +110,8 @@ Settings never refreshes an expired Microsoft token. Desk reads reuse Pi's nativ
 
 The Microsoft connector currently bridges Pi-internal `dist/extensions/mcp/oauth.js` and `config.js` (tested against Pi 1.6.1) until Pi publishes the store and configuration APIs. Incompatible installations report an unsupported-version error instead of using a replacement store.
 
+Teams activity is read through the same built-in `microsoft365` connector as Outlook. It lists one-to-one chats and messages that mention him, in chats or channels, and it does not send. No new Microsoft permission is requested. A missing sign-in shows on the Teams source in Outside; sign in with `pi mcp login microsoft365`. A sign-in that exists only in `pi-mcp-adapter` is not used. Teams starts with the previous day and keeps separate resumable searches for mentions and direct chats. It replays a trailing 24-hour window behind each completed search frontier to catch timestamp ties and late search indexing; stored message ids preserve existing triage decisions. Messages first indexed more than 24 hours late can be missed. Busy unread histories may take several polls to catch up; downtime does not expire unread search pages. Incomplete or malformed chat discovery and exhausted search limits show as source errors, not as a successful empty inbox.
+
 Atlassian (Jira and Confluence) and Slack are signed in from **Settings**:
 
 - **Atlassian:** your site (`acme.atlassian.net`), your email, and an [API token](https://id.atlassian.com/manage-profile/security/api-tokens). Agent Workplace checks them against the site before keeping them.

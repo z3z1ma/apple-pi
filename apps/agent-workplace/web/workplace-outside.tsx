@@ -13,6 +13,7 @@ const SOURCES: { id: OutsideSource; label: string }[] = [
 	{ id: "gmail", label: "Email" },
 	{ id: "outlook", label: "Outlook" },
 	{ id: "outlook-calendar", label: "Outlook calendar" },
+	{ id: "teams", label: "Teams" },
 ];
 const MODES: { id: OutsideMode; label: string }[] = [
 	{ id: "all", label: "The desk triages everything" },
@@ -58,6 +59,7 @@ const TILES: Record<OutsideSource, string> = {
 	gmail: "E",
 	outlook: "O",
 	"outlook-calendar": "OC",
+	teams: "T",
 };
 const ACTIONS: Record<string, string> = {
 	task: "Task",
@@ -89,6 +91,7 @@ function placeOf(conversation: string): string {
 	if (github) return `github:${github[1]}`;
 	const jira = /^jira:([A-Z][A-Z0-9_]*)-/.exec(conversation);
 	if (jira) return `jira:${jira[1]}`;
+	if (conversation.startsWith("teams:")) return conversation;
 	const slack = /^slack:([^:]+)/.exec(conversation);
 	return slack ? `slack:${slack[1]}` : conversation;
 }
