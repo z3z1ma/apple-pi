@@ -59,6 +59,10 @@ export function wireIntegrations(options: {
 	handle("jira-search", (text) => integrations.jiraSearch(text));
 	handle("jira-issue", (key) => integrations.jiraIssue(key));
 	handle("jira-transitions", (key) => integrations.jiraTransitions(key));
+	handle("ado-assigned", () => integrations.adoAssigned());
+	handle("ado-search", (text) => integrations.adoSearch(text));
+	handle("ado-issue", (key) => integrations.adoIssue(key));
+	handle("ado-transitions", (key) => integrations.adoTransitions(key));
 	handle("confluence-search", (text) => integrations.confluenceSearch(text));
 	handle("confluence-page", (id) => integrations.confluencePage(id));
 	handle("library-recent", () => integrations.libraryRecent());

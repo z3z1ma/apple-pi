@@ -12135,6 +12135,467 @@ function htmlText(html) {
 	return html.replace(/<(br|\/p|\/div|\/li|\/h\d)[^>]*>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/[ \t]+/g, " ").replace(/\n\s*\n\s*/g, "\n\n").trim();
 }
 //#endregion
+//#region apps/agent-workplace/src/backend/integrations/ado-issues.ts
+var API = "7.1";
+var COMMENTS_API = "7.1-preview.4";
+var LIST_MAX$2 = 50;
+var COMMENT_PAGE = 200;
+var COMMENT_PAGES = 4;
+var TERMINAL = /* @__PURE__ */ new Set([
+	"closed",
+	"done",
+	"removed",
+	"completed"
+]);
+var LIST_FIELDS$1 = [
+	"System.Id",
+	"System.Title",
+	"System.State",
+	"System.WorkItemType",
+	"System.AssignedTo",
+	"System.ChangedDate",
+	"System.TeamProject",
+	"Microsoft.VSTS.Common.Priority"
+];
+var DETAIL_FIELDS = [
+	...LIST_FIELDS$1,
+	"System.Description",
+	"System.CreatedBy",
+	"System.CreatedDate"
+];
+var NOT_CONNECTED = {
+	ok: false,
+	reason: "Connect Azure DevOps in Settings first.",
+	signIn: "ado"
+};
+function workItemId(text) {
+	if (typeof text !== "string" && typeof text !== "number") return void 0;
+	const match = /^#?([1-9]\d{0,9})$/.exec(String(text).trim());
+	if (!match) return void 0;
+	const id = Number(match[1]);
+	return id >= 1 && id <= 2147483647 ? String(id) : void 0;
+}
+var badKey = {
+	ok: false,
+	reason: "That is not an Azure DevOps work item id."
+};
+var badState = {
+	ok: false,
+	reason: "That is not a move Azure DevOps offers."
+};
+function person(value) {
+	return (typeof value === "string" ? value : value && typeof value === "object" && typeof value.displayName === "string" ? value.displayName : "").split("<")[0]?.trim() || null;
+}
+function configured(client) {
+	const given = client.organization()?.trim().replace(/\/+$/, "");
+	if (!given) return NOT_CONNECTED;
+	let url;
+	try {
+		url = new URL(given);
+	} catch {
+		return {
+			ok: false,
+			reason: "The Azure DevOps organization address is not usable.",
+			signIn: "ado"
+		};
+	}
+	if (url.protocol !== "https:") return {
+		ok: false,
+		reason: "The Azure DevOps organization address is not usable.",
+		signIn: "ado"
+	};
+	const projects = client.projects().map((project) => project.trim()).filter(Boolean);
+	if (!projects.length) return {
+		ok: false,
+		reason: "Choose an Azure DevOps project in Settings first.",
+		signIn: "ado"
+	};
+	const path = url.pathname.replace(/\/+$/, "");
+	return {
+		org: `${url.origin}${path}`,
+		projects
+	};
+}
+function wiqlLiteral(text) {
+	return `'${text.replace(/'/g, "''")}'`;
+}
+function projectClause(projects) {
+	return `[System.TeamProject] IN (${projects.map((project) => wiqlLiteral(project)).join(", ")})`;
+}
+function listed(projects, project) {
+	const name = project?.toLowerCase();
+	return !!name && projects.some((item) => item.toLowerCase() === name);
+}
+var CHANGED = {
+	ok: false,
+	reason: "Azure DevOps connection changed. Confirm again.",
+	signIn: "ado"
+};
+var UNCONFIRMED$1 = "Azure DevOps did not confirm that write. Check the work item before trying again.";
+function toIssue$2(org, raw) {
+	if (!raw || typeof raw !== "object") return void 0;
+	const item = raw;
+	const fields = item.fields ?? {};
+	const id = workItemId(item.id ?? "");
+	const project = typeof fields["System.TeamProject"] === "string" ? fields["System.TeamProject"] : "";
+	if (!id || !project) return void 0;
+	const priority = fields["Microsoft.VSTS.Common.Priority"];
+	return {
+		key: id,
+		summary: typeof fields["System.Title"] === "string" ? fields["System.Title"] : "",
+		status: typeof fields["System.State"] === "string" ? fields["System.State"] : null,
+		statusCategory: null,
+		type: typeof fields["System.WorkItemType"] === "string" ? fields["System.WorkItemType"] : null,
+		priority: typeof priority === "number" || typeof priority === "string" ? String(priority) : null,
+		project,
+		assignee: person(fields["System.AssignedTo"]),
+		updated: typeof fields["System.ChangedDate"] === "string" ? fields["System.ChangedDate"] : null,
+		url: `${org}/${encodeURIComponent(project)}/_workitems/edit/${id}`
+	};
+}
+function stateCategory(category) {
+	switch (category) {
+		case "Proposed": return "new";
+		case "InProgress":
+		case "Resolved": return "indeterminate";
+		case "Completed":
+		case "Removed": return "done";
+		default: return null;
+	}
+}
+function openAdoIssues(client) {
+	return {
+		assigned: () => operation(client()).assigned(),
+		search: (text) => operation(client()).search(text),
+		issue: (key) => operation(client()).issue(key),
+		transitions: (key) => operation(client()).transitions(key),
+		prepare: (key, action) => operation(client()).prepare(key, action)
+	};
+}
+function operation(given) {
+	const org = given.organization();
+	const projects = given.projects().slice();
+	const selected = JSON.stringify([org, projects]);
+	const current = () => JSON.stringify([given.organization(), given.projects()]) === selected;
+	const client = {
+		organization: () => org,
+		projects: () => projects,
+		async request(path, init) {
+			if (!current()) return CHANGED;
+			const answer = await given.request(path, init);
+			if (current()) return answer;
+			return init?.method === "PATCH" || init?.method === "POST" && path.includes("/comments?") ? {
+				ok: false,
+				reason: UNCONFIRMED$1
+			} : CHANGED;
+		}
+	};
+	const request = (path, init) => client.request(path, init);
+	const wiql = async (query) => {
+		const answer = await request(`/_apis/wit/wiql?$top=${LIST_MAX$2}&api-version=${API}`, {
+			method: "POST",
+			body: { query }
+		});
+		if (!answer.ok) return answer;
+		const workItems = answer.json?.workItems;
+		if (!Array.isArray(workItems)) return {
+			ok: false,
+			reason: "Azure DevOps answered something that is not a work item list."
+		};
+		return {
+			ok: true,
+			ids: workItems.map((item) => workItemId(item.id ?? "")).filter((id) => id !== void 0).slice(0, LIST_MAX$2)
+		};
+	};
+	const batch = async (config, ids) => {
+		if (!ids.length) return {
+			ok: true,
+			issues: []
+		};
+		const answer = await request(`/_apis/wit/workitemsbatch?api-version=${API}`, {
+			method: "POST",
+			body: {
+				ids: ids.map(Number),
+				fields: LIST_FIELDS$1
+			}
+		});
+		if (!answer.ok) return answer;
+		const value = answer.json?.value;
+		if (!Array.isArray(value)) return {
+			ok: false,
+			reason: "Azure DevOps answered something that is not a work item list."
+		};
+		const byId = new Map(value.flatMap((raw) => {
+			const issue = toIssue$2(config.org, raw);
+			return issue ? [[issue.key, issue]] : [];
+		}));
+		return {
+			ok: true,
+			issues: ids.flatMap((id) => byId.get(id) ?? []).filter((issue) => listed(config.projects, issue.project))
+		};
+	};
+	const locate = async (given) => {
+		const id = workItemId(given);
+		if (!id) return badKey;
+		const config = configured(client);
+		if ("ok" in config) return config;
+		const fields = encodeURIComponent(DETAIL_FIELDS.join(","));
+		const answer = await request(`/_apis/wit/workitems/${id}?fields=${fields}&api-version=${API}`);
+		if (!answer.ok) return answer;
+		const issue = toIssue$2(config.org, answer.json);
+		if (!issue || issue.key !== id || !config.projects.some((project) => project.toLowerCase() === (issue.project ?? "").toLowerCase())) return {
+			ok: false,
+			reason: "Azure DevOps has no work item with that id in the configured projects."
+		};
+		const fields_ = answer.json.fields ?? {};
+		const description = typeof fields_["System.Description"] === "string" ? fields_["System.Description"] : null;
+		const revision = answer.json.rev;
+		return {
+			ok: true,
+			issue,
+			revision: typeof revision === "number" && Number.isSafeInteger(revision) && revision > 0 ? revision : void 0,
+			project: issue.project ?? "",
+			state: issue.status,
+			type: issue.type,
+			reporter: person(fields_["System.CreatedBy"]),
+			created: typeof fields_["System.CreatedDate"] === "string" ? fields_["System.CreatedDate"] : null,
+			descriptionHtml: description,
+			descriptionText: description ? htmlText(description) : ""
+		};
+	};
+	const commentsOf = async (project, id) => {
+		const comments = [];
+		let token;
+		for (let page = 0; page < COMMENT_PAGES && comments.length < COMMENT_PAGE; page++) {
+			const next = token ? `&continuationToken=${encodeURIComponent(token)}` : "";
+			const answer = await request(`/${encodeURIComponent(project)}/_apis/wit/workItems/${id}/comments?$top=${COMMENT_PAGE}&order=asc&$expand=renderedText&api-version=${COMMENTS_API}${next}`);
+			if (!answer.ok) return answer;
+			const body = answer.json;
+			if (!body || !Array.isArray(body.comments)) return {
+				ok: false,
+				reason: "Azure DevOps answered something that is not a comment list."
+			};
+			for (const raw of body.comments) {
+				const comment = toComment(raw);
+				if (comment) comments.push(comment);
+			}
+			const continuation = typeof body.continuationToken === "string" ? body.continuationToken : "";
+			if (!continuation || continuation === token) break;
+			token = continuation;
+		}
+		return {
+			ok: true,
+			comments: comments.slice(0, COMMENT_PAGE)
+		};
+	};
+	const postComment = async (project, id, body, url) => {
+		if (!body.trim()) return {
+			ok: false,
+			reason: "Write what to say first."
+		};
+		const answer = await request(`/${encodeURIComponent(project)}/_apis/wit/workItems/${id}/comments?api-version=${COMMENTS_API}`, {
+			method: "POST",
+			body: { text: body }
+		});
+		if (!answer.ok) return answer;
+		const receipt = answer.json;
+		const commentId = receipt?.id ?? receipt?.commentId;
+		if (typeof commentId !== "number" && typeof commentId !== "string") return {
+			ok: false,
+			reason: UNCONFIRMED$1
+		};
+		return {
+			ok: true,
+			url
+		};
+	};
+	const patchState = async (project, id, state, url, revision) => {
+		const name = state.trim();
+		if (!name || name.length > 100 || /[\u0000-\u001f]/.test(name)) return badState;
+		const answer = await request(`/${encodeURIComponent(project)}/_apis/wit/workitems/${id}?api-version=${API}`, {
+			method: "PATCH",
+			headers: { "Content-Type": "application/json-patch+json" },
+			body: [
+				{
+					op: "test",
+					path: "/rev",
+					value: revision
+				},
+				{
+					op: "test",
+					path: "/fields/System.TeamProject",
+					value: project
+				},
+				{
+					op: "add",
+					path: "/fields/System.State",
+					value: name
+				}
+			]
+		});
+		if (!answer.ok) return answer;
+		const receipt = answer.json;
+		if (workItemId(receipt?.id ?? "") !== id || receipt?.fields?.["System.State"] !== name) return {
+			ok: false,
+			reason: UNCONFIRMED$1
+		};
+		return {
+			ok: true,
+			url
+		};
+	};
+	const api = {
+		async assigned() {
+			const config = configured(client);
+			if ("ok" in config) return config;
+			const ids = await wiql(`SELECT [System.Id] FROM WorkItems WHERE ${projectClause(config.projects)} AND [System.AssignedTo] = @Me AND [System.State] NOT IN ('Closed', 'Done', 'Removed', 'Completed') ORDER BY [System.ChangedDate] DESC`);
+			if (!ids.ok) return ids;
+			const listed = await batch(config, ids.ids);
+			if (!listed.ok) return listed;
+			return {
+				ok: true,
+				issues: listed.issues.filter((issue) => !TERMINAL.has((issue.status ?? "").toLowerCase()))
+			};
+		},
+		async search(text) {
+			const config = configured(client);
+			if ("ok" in config) return config;
+			const words = text.trim();
+			const id = workItemId(text);
+			if (!words && !id) return {
+				ok: true,
+				issues: []
+			};
+			let found = [];
+			if (words) {
+				const ids = await wiql(`SELECT [System.Id] FROM WorkItems WHERE ${projectClause(config.projects)} AND [System.Title] CONTAINS ${wiqlLiteral(words)} ORDER BY [System.ChangedDate] DESC`);
+				if (!ids.ok) return ids;
+				const listed = await batch(config, ids.ids);
+				if (!listed.ok) return listed;
+				found = listed.issues;
+			}
+			if (!id) return {
+				ok: true,
+				issues: found
+			};
+			const exact = await locate(id);
+			if (!exact.ok) return !current() || !found.length ? exact : {
+				ok: true,
+				issues: found
+			};
+			return {
+				ok: true,
+				issues: [exact.issue, ...found.filter((issue) => issue.key !== exact.issue.key)]
+			};
+		},
+		async issue(given) {
+			const found = await locate(given);
+			if (!found.ok) return found;
+			const comments = await commentsOf(found.project, found.issue.key);
+			if (!comments.ok) return comments;
+			return {
+				ok: true,
+				detail: {
+					issue: found.issue,
+					reporter: found.reporter,
+					created: found.created,
+					descriptionHtml: found.descriptionHtml,
+					descriptionText: found.descriptionText,
+					comments: comments.comments
+				}
+			};
+		},
+		async transitions(given) {
+			const found = await locate(given);
+			if (!found.ok) return found;
+			if (!found.type) return {
+				ok: true,
+				transitions: []
+			};
+			const project = encodeURIComponent(found.project);
+			const type = encodeURIComponent(found.type);
+			const [moves, states] = await Promise.all([request(`/${project}/_apis/wit/workitemtypes/${type}?api-version=${API}`), request(`/${project}/_apis/wit/workitemtypes/${type}/states?api-version=${API}`)]);
+			if (!moves.ok) return moves;
+			if (!current()) return CHANGED;
+			const table = moves.json?.transitions ?? {};
+			const from = Object.entries(table).find(([state]) => state.toLowerCase() === (found.state ?? "").toLowerCase())?.[1] ?? [];
+			const categories = stateCategories(states.ok ? states.json : null);
+			return {
+				ok: true,
+				transitions: from.flatMap((move) => {
+					if (typeof move.to !== "string" || !move.to) return [];
+					return [{
+						id: move.to,
+						name: move.to,
+						to: move.to,
+						toCategory: categories.get(move.to.toLowerCase()) ?? null
+					}];
+				})
+			};
+		},
+		async prepare(key, action) {
+			const found = await locate(key);
+			if (!found.ok) return found;
+			if (action.kind === "state" && found.revision === void 0) return {
+				ok: false,
+				reason: "Azure DevOps did not return the work item revision. Refresh and confirm again."
+			};
+			if (action.kind === "state") {
+				const allowed = await api.transitions(key);
+				if (!allowed.ok) return allowed;
+				if (!allowed.transitions.some((move) => move.id === action.state)) return badState;
+			}
+			const url = found.issue.url;
+			const text = action.kind === "comment" ? action.body : action.state;
+			return {
+				ok: true,
+				description: {
+					what: action.kind === "comment" ? "Comment on Azure DevOps work item" : "Move Azure DevOps work item",
+					where: `${found.issue.key} in ${found.project} on ${org}`,
+					text,
+					url
+				},
+				async send() {
+					const checked = await locate(found.issue.key);
+					if (!checked.ok) return checked;
+					if (checked.issue.url !== url) return {
+						ok: false,
+						reason: "The Azure DevOps work item moved. Refresh and confirm again."
+					};
+					return action.kind === "comment" ? postComment(found.project, found.issue.key, action.body, url) : patchState(found.project, found.issue.key, action.state, url, found.revision);
+				}
+			};
+		}
+	};
+	return api;
+}
+function toComment(raw) {
+	const comment = raw;
+	if (comment.isDeleted === true) return void 0;
+	const id = comment.id ?? comment.commentId;
+	if (typeof id !== "number" && typeof id !== "string") return void 0;
+	const text = typeof comment.text === "string" ? comment.text : "";
+	const html = (typeof comment.renderedText === "string" ? comment.renderedText : null) ?? (comment.format === "html" ? text : null);
+	return {
+		id: String(id),
+		author: person(comment.createdBy),
+		created: typeof comment.createdDate === "string" ? comment.createdDate : null,
+		html,
+		text: comment.format === "html" ? htmlText(text) : text
+	};
+}
+function stateCategories(json) {
+	const value = Array.isArray(json) ? json : json?.value;
+	const categories = /* @__PURE__ */ new Map();
+	if (!Array.isArray(value)) return categories;
+	for (const raw of value) {
+		const state = raw;
+		const category = stateCategory(typeof state.category === "string" ? state.category : void 0);
+		if (typeof state.name === "string" && category) categories.set(state.name.toLowerCase(), category);
+	}
+	return categories;
+}
+//#endregion
 //#region apps/agent-workplace/src/backend/integrations/credentials.ts
 function integrationFiles(stateDir) {
 	const kept = (name) => {
@@ -12416,6 +12877,28 @@ function checkIntent(given) {
 				transition
 			};
 		}
+		case "ado-comment": {
+			const key = words("key");
+			const body = words("body");
+			if (!key) return "That is not an Azure DevOps work item.";
+			if (!body?.trim()) return "Write what to say first.";
+			if (long(body)) return "That is too long to send from here.";
+			return {
+				kind: "ado-comment",
+				key,
+				body
+			};
+		}
+		case "ado-transition": {
+			const key = words("key");
+			const state = words("state");
+			if (!key || !state?.trim()) return "That is not a move Azure DevOps offers.";
+			return {
+				kind: "ado-transition",
+				key,
+				state
+			};
+		}
 		case "slack-reply": {
 			const channel = words("channel");
 			const threadTs = words("threadTs");
@@ -12466,6 +12949,8 @@ function writeLine(intent, description, failed) {
 		}
 		case "jira-comment": return failed ? `Your comment on ${intent.key} failed: ${failed}` : `You commented on ${intent.key}${said}`;
 		case "jira-transition": return failed ? `Moving ${intent.key} failed: ${failed}` : `You moved ${intent.key}${said}.`;
+		case "ado-comment": return failed ? `Your comment on ${intent.key} failed: ${failed}` : `You commented on ${intent.key}${said}`;
+		case "ado-transition": return failed ? `Moving ${intent.key} failed: ${failed}` : `You moved ${intent.key}${said}.`;
 		case "slack-reply": {
 			const where = description.where.split(",")[0];
 			return failed ? `Your reply in ${where} failed: ${failed}` : `You replied in ${where}${said}`;
@@ -12497,8 +12982,17 @@ function openGate(recordFile, adapters, now = Date.now) {
 		recordOutsideWrite(recordFile, entry);
 		for (const listener of listeners) listener(entry);
 	};
-	const send = async (intent, description) => {
-		const sent = await adapters.send(intent);
+	const send = async (intent, prepared) => {
+		const { description } = prepared;
+		let sent;
+		try {
+			sent = await (prepared.send ? prepared.send() : adapters.send(intent));
+		} catch {
+			sent = {
+				ok: false,
+				reason: "The write did not finish. Check the item before trying again."
+			};
+		}
 		const { what, where, text } = description;
 		const entry = {
 			at: now(),
@@ -12531,6 +13025,7 @@ function openGate(recordFile, adapters, now = Date.now) {
 			waiting.set(token, {
 				key: canonical(intent),
 				description: described.description,
+				send: described.send,
 				until: now() + TOKEN_TTL_MS
 			});
 			return {
@@ -12551,7 +13046,7 @@ function openGate(recordFile, adapters, now = Date.now) {
 				reason: "That was not confirmed as shown, so nothing was sent."
 			};
 			waiting.delete(token);
-			return send(intent, held.description);
+			return send(intent, held);
 		},
 		async act(given) {
 			const intent = checkIntent(given);
@@ -12565,7 +13060,7 @@ function openGate(recordFile, adapters, now = Date.now) {
 			};
 			const described = await adapters.describe(intent);
 			if (!described.ok) return described;
-			return send(intent, described.description);
+			return send(intent, described);
 		},
 		recent() {
 			if (!existsSync(recordFile)) return [];
@@ -13923,6 +14418,28 @@ function openIntegrations(options) {
 	const atlassian = () => credentials.read().atlassian;
 	const github = openGitHub(options.env);
 	const jira = openJira(atlassian, options.fetch);
+	const adoOptions = {
+		env: options.env,
+		fetch: options.fetch,
+		exec: options.adoExec
+	};
+	let adoGeneration = 0;
+	const connectAdo = () => {
+		const selectedGeneration = adoGeneration;
+		const current = () => selectedGeneration === adoGeneration;
+		const client = options.ado ?? openAdo(() => current() ? credentials.read().ado : void 0, adoOptions);
+		return {
+			...client,
+			organization: () => current() ? client.organization() : void 0,
+			projects: () => current() ? client.projects() : []
+		};
+	};
+	let adoClient = connectAdo();
+	const resetAdo = () => {
+		adoGeneration += 1;
+		adoClient = connectAdo();
+	};
+	const ado = openAdoIssues(() => adoClient);
 	const confluence = openConfluence(atlassian, files.recentPages, options.fetch, options.now);
 	const slack = openSlack(() => credentials.read().slack, {
 		api: options.slackApi,
@@ -14018,6 +14535,14 @@ function openIntegrations(options) {
 						}
 					};
 				}
+				case "ado-comment": return ado.prepare(intent.key, {
+					kind: "comment",
+					body: intent.body
+				});
+				case "ado-transition": return ado.prepare(intent.key, {
+					kind: "state",
+					state: intent.state
+				});
 				case "slack-reply": {
 					if (!credentials.read().slack) return {
 						ok: false,
@@ -14047,6 +14572,11 @@ function openIntegrations(options) {
 				case "github-review": return github.review(intent.repo, intent.number, intent.event, intent.body);
 				case "jira-comment": return jira.comment(intent.key, intent.body);
 				case "jira-transition": return jira.transition(intent.key, intent.transition);
+				case "ado-comment":
+				case "ado-transition": return {
+					ok: false,
+					reason: "That Azure DevOps write was not prepared. Confirm again."
+				};
 				case "slack-reply": return slack.reply(intent.channel, intent.threadTs, intent.text);
 				case "slack-mark-read": return slack.markRead(intent.channel, intent.ts, intent.threadTs);
 			}
@@ -14072,11 +14602,7 @@ function openIntegrations(options) {
 				organization: org,
 				projects: names
 			};
-			const client = openAdo(() => trying, {
-				env: options.env,
-				fetch: options.fetch,
-				exec: options.adoExec
-			});
+			const client = openAdo(() => trying, adoOptions);
 			const me = await client.request("/_apis/connectionData?api-version=7.1-preview");
 			if (!me.ok) return me;
 			const identity = me.json;
@@ -14098,6 +14624,7 @@ function openIntegrations(options) {
 				organization: org,
 				projects: resolved
 			});
+			resetAdo();
 			return {
 				ok: true,
 				organization: org
@@ -14105,6 +14632,7 @@ function openIntegrations(options) {
 		},
 		async clearAdoConnection() {
 			credentials.set("ado", void 0);
+			resetAdo();
 			return { ok: true };
 		},
 		githubAssigned: () => github.assigned(),
@@ -14187,6 +14715,10 @@ function openIntegrations(options) {
 		jiraSearch: (text) => jira.search(typeof text === "string" ? text : ""),
 		jiraIssue: (key) => jira.issue(String(key ?? "")),
 		jiraTransitions: (key) => jira.transitions(String(key ?? "")),
+		adoAssigned: () => ado.assigned(),
+		adoSearch: (text) => ado.search(typeof text === "string" ? text : ""),
+		adoIssue: (key) => ado.issue(String(key ?? "")),
+		adoTransitions: (key) => ado.transitions(String(key ?? "")),
 		confluenceSearch: (text) => confluence.search(typeof text === "string" ? text : ""),
 		confluencePage: (id) => confluence.page(String(id ?? "")),
 		libraryRecent: () => confluence.recent(),
@@ -14317,6 +14849,10 @@ function wireIntegrations(options) {
 	handle("jira-search", (text) => integrations.jiraSearch(text));
 	handle("jira-issue", (key) => integrations.jiraIssue(key));
 	handle("jira-transitions", (key) => integrations.jiraTransitions(key));
+	handle("ado-assigned", () => integrations.adoAssigned());
+	handle("ado-search", (text) => integrations.adoSearch(text));
+	handle("ado-issue", (key) => integrations.adoIssue(key));
+	handle("ado-transitions", (key) => integrations.adoTransitions(key));
 	handle("confluence-search", (text) => integrations.confluenceSearch(text));
 	handle("confluence-page", (id) => integrations.confluencePage(id));
 	handle("library-recent", () => integrations.libraryRecent());

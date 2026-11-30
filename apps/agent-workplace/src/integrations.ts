@@ -183,6 +183,8 @@ export type OutsideWriteIntent =
 	  }
 	| { kind: "jira-comment"; key: string; body: string }
 	| { kind: "jira-transition"; key: string; transition: string }
+	| { kind: "ado-comment"; key: string; body: string }
+	| { kind: "ado-transition"; key: string; state: string }
 	| { kind: "slack-reply"; channel: string; threadTs: string; text: string }
 	| { kind: "slack-mark-read"; channel: string; ts: string; threadTs?: string };
 
@@ -249,6 +251,10 @@ export interface IntegrationsApi {
 	jiraSearch(text: string): Promise<Outcome<{ issues: JiraIssue[] }>>;
 	jiraIssue(key: string): Promise<Outcome<{ detail: JiraIssueDetail }>>;
 	jiraTransitions(key: string): Promise<Outcome<{ transitions: JiraTransition[] }>>;
+	adoAssigned(): Promise<Outcome<{ issues: IssueSummary[] }>>;
+	adoSearch(text: string): Promise<Outcome<{ issues: IssueSummary[] }>>;
+	adoIssue(key: string): Promise<Outcome<{ detail: IssueDetail }>>;
+	adoTransitions(key: string): Promise<Outcome<{ transitions: JiraTransition[] }>>;
 
 	confluenceSearch(text: string): Promise<Outcome<{ pages: ConfluencePageRef[] }>>;
 	confluencePage(id: string): Promise<Outcome<{ page: ConfluencePage }>>;

@@ -1,6 +1,6 @@
 ## file
 
-Ignore a late write-description result after decline. Focus the safe confirmation action and restore its connected trigger when the confirmation closes.
+Ignore a late write-description result after decline, and after a newer ask has started. A generation on the request, not only the phase, decides that: cancel and a new ask both retire the older request. An already-sending write is not retired. Focus the safe confirmation action and restore its connected trigger when the confirmation closes.
 Why: a stale response must not reopen a declined write, and removing the confirmation must not leave focus on a removed control.
 
 ## symbol:useOutsideWrite

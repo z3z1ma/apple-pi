@@ -37,16 +37,19 @@ export function useOutsideWrite(api: WriteApi | undefined) {
 		if (alive.current) setState(next);
 	}, []);
 
+	const generation = useRef(0);
 	const ask = useCallback(
 		async (intent: OutsideWriteIntent) => {
 			if (!api) return set({ phase: "failed", intent, reason: "Agent Workplace is not connected." });
+			const mine = ++generation.current;
 			set({ phase: "describing", intent });
 			try {
 				const described = await api.describeWrite(intent);
-				if (current.current.phase !== "describing") return;
+				if (mine !== generation.current || current.current.phase !== "describing") return;
 				if (!described.ok) return set({ phase: "failed", intent, reason: described.reason, signIn: described.signIn });
 				set({ phase: "confirming", intent, token: described.token, description: described.description });
 			} catch (error) {
+				if (mine !== generation.current) return;
 				set({ phase: "failed", intent, reason: failure(error) });
 			}
 		},
@@ -69,7 +72,9 @@ export function useOutsideWrite(api: WriteApi | undefined) {
 	}, [api, set]);
 
 	const cancel = useCallback(() => {
-		if (current.current.phase !== "sending") set({ phase: "idle" });
+		if (current.current.phase === "sending") return;
+		generation.current += 1;
+		set({ phase: "idle" });
 	}, [set]);
 
 	return { state, ask, confirm, cancel };

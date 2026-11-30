@@ -260,6 +260,7 @@ export function Connections() {
 					options={[
 						{ value: "jira", label: "Jira" },
 						{ value: "github", label: "GitHub" },
+						{ value: "ado", label: "Azure DevOps" },
 					]}
 					onChange={issues.chooseSource}
 				/>

@@ -1,0 +1,8 @@
+## file
+
+This happy-dom fixture mounts the actual Issues component with a fake preload, not the full Electron shell or a live service. It covers hidden-mount reads, connection replacement of an opened numeric id, cancellation/retry of delayed comment descriptions through the actual form and dialog, and refreshed list/detail content after a confirmed comment. Read counts supplement the content assertions; they are not the outcome alone. Reopening an id after replacement asserts the new organization's discussion, not an exact count of internal detail reads. Paused/rejected identity checks and a paused replacement list exercise the intervals in which old rows must not initiate new detail requests. Refresh must recover a failed identity lookup without visiting Settings. Wait for the disabled/updated DOM state, not merely for a credential-call counter, before testing an interaction. `vi.importActual` loads the web TSX through Vite because the Node TypeScript project does not compile JSX. The fixture supplies happy-dom Storage explicitly; Node's global storage getter is not a usable browser store here.
+
+A negative assertion must wait until the Issues region is mounted before checking read counts. A sleep alone initially passed before React mounted and missed a real credential read.
+Why: zero requests from an unmounted consumer proves no lifecycle behavior. These tests do not establish browser layout, native modal focus, or the Settings rail entry workflow.
+Coupled: apps/agent-workplace/web/workplace-issues.tsx, apps/agent-workplace/web/workplace-issues-source.ts
+Verify: apps/agent-workplace/tests/issues-connection.test.ts, apps/agent-workplace/tests/world-issues.test.ts

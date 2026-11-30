@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 
-export type IssuesSource = "jira" | "github";
+export type IssuesSource = "jira" | "github" | "ado";
 const KEY = "workplace-issues-source";
 const CHANGED = "workplace-issues-source-changed";
 export const CONNECTIONS_CHANGED = "workplace-connections-changed";
 
 function storedSource(): IssuesSource | undefined {
 	const value = localStorage.getItem(KEY);
-	return value === "jira" || value === "github" ? value : undefined;
+	return value === "jira" || value === "github" || value === "ado" ? value : undefined;
 }
 
 export function useIssuesSource(enabled = true) {
