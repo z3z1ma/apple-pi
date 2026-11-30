@@ -870,6 +870,7 @@ var OUTSIDE_SOURCES = [
 	"slack",
 	"github",
 	"jira",
+	"ado",
 	"calendar",
 	"gmail"
 ];
@@ -10241,6 +10242,7 @@ function openWorkGraph(path, snapshot, vocabulary) {
 var ACTIVITY_SOURCES = [
 	"github",
 	"jira",
+	"ado",
 	"slack",
 	"calendar",
 	"gmail"
@@ -11752,6 +11754,304 @@ function wireCommunications(api) {
 	});
 }
 //#endregion
+//#region apps/agent-workplace/src/backend/integrations/ado.ts
+var RESOURCE = "499b84ac-1321-427f-aa17-267ca6975798";
+var TIMEOUT_MS$3 = 2e4;
+var TOKEN_SKEW_MS = 6e4;
+var PATH_MAX = 2048;
+var ADO_NOT_CONFIGURED = {
+	ok: false,
+	reason: "Set the Azure DevOps organization in Settings first.",
+	signIn: "ado"
+};
+var AZ_MISSING = {
+	ok: false,
+	reason: "The Azure CLI (az) is not installed.",
+	signIn: "ado"
+};
+var AZ_SIGNED_OUT = {
+	ok: false,
+	reason: "Sign in to Azure with `az login` first.",
+	signIn: "ado"
+};
+var BAD_PATH = {
+	ok: false,
+	reason: "That Azure DevOps path is not allowed."
+};
+var BAD_SAVED = {
+	ok: false,
+	reason: "The saved Azure DevOps organization is not a valid address.",
+	signIn: "ado"
+};
+var INTERRUPTED = {
+	ok: false,
+	reason: "The Azure DevOps request was interrupted."
+};
+var UNSENDABLE = {
+	ok: false,
+	reason: "That Azure DevOps request could not be sent."
+};
+var UNUSABLE = {
+	ok: false,
+	reason: "Azure DevOps did not return a usable response."
+};
+var ORG_NAME = /^[A-Za-z0-9][A-Za-z0-9-]{0,62}$/;
+var PROJECT_NAME = /^[^/\\?#:\u0000-\u001f]{1,64}$/;
+function adoOrganization(input) {
+	const text = input.trim().replace(/\/+$/, "");
+	if (!text) return void 0;
+	if (!/^[a-z]+:\/\//i.test(text)) {
+		if (!ORG_NAME.test(text)) return void 0;
+		return `https://dev.azure.com/${text}`;
+	}
+	let url;
+	try {
+		url = new URL(text);
+	} catch {
+		return;
+	}
+	if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) return void 0;
+	const host = url.hostname.toLowerCase();
+	if (host === "dev.azure.com") {
+		const [name, extra] = url.pathname.split("/").filter(Boolean);
+		if (!name || extra || !ORG_NAME.test(name)) return void 0;
+		return `https://dev.azure.com/${name}`;
+	}
+	if (ORG_NAME.test(host.slice(0, host.length - 17)) && host.endsWith(".visualstudio.com")) {
+		if (url.pathname !== "" && url.pathname !== "/") return void 0;
+		return `https://${host}`;
+	}
+}
+function adoProjects(input) {
+	const names = [...new Set(input.split(/[\n,]/).map((name) => name.trim()).filter(Boolean))];
+	if (names.length === 0 || names.length > 20 || names.some((name) => !PROJECT_NAME.test(name))) return void 0;
+	return names;
+}
+function defaultExec(file, args, env, signal) {
+	return new Promise((resolve, reject) => {
+		execFile(file, args, {
+			env,
+			signal,
+			timeout: 3e4,
+			maxBuffer: 1048576
+		}, (error, stdout, stderr) => {
+			if (!error) {
+				resolve({
+					stdout,
+					stderr
+				});
+				return;
+			}
+			const failed = /* @__PURE__ */ new Error("az failed");
+			failed.code = error.code;
+			failed.stderr = stderr;
+			reject(failed);
+		});
+	});
+}
+function azFailure(error) {
+	if (!error || typeof error !== "object") return AZ_SIGNED_OUT;
+	if (error.code === "ENOENT") return AZ_MISSING;
+	const stderr = String(error.stderr ?? "");
+	if (/az login|not logged in|AADSTS|refresh token|please run/i.test(stderr)) return AZ_SIGNED_OUT;
+	return {
+		ok: false,
+		reason: "Azure sign-in could not be checked. Run az login in a terminal.",
+		signIn: "ado"
+	};
+}
+function savedOrganization(value) {
+	return typeof value === "string" ? adoOrganization(value) : void 0;
+}
+function targetUrl(base, path) {
+	if (!path.startsWith("/") || path.startsWith("//") || path.length > PATH_MAX) return void 0;
+	const pathname = path.split("?")[0];
+	if (pathname.includes("\\") || /[\u0000-\u0020#]/.test(pathname) || pathname.includes("://") || /%(?:2e|2f|5c)/i.test(pathname)) return void 0;
+	if (pathname.split("/").includes("..")) return void 0;
+	let url;
+	let organization;
+	try {
+		url = new URL(base + path);
+		organization = new URL(base);
+	} catch {
+		return;
+	}
+	if (url.origin !== organization.origin) return void 0;
+	const root = organization.pathname.replace(/\/$/, "");
+	if (root && url.pathname !== root && !url.pathname.startsWith(`${root}/`)) return void 0;
+	try {
+		if (decodeURIComponent(url.pathname).split("/").includes("..")) return void 0;
+	} catch {
+		return;
+	}
+	return url;
+}
+function fixedStatus(status) {
+	if (status === 403) return {
+		ok: false,
+		reason: "Azure DevOps says you may not do that."
+	};
+	if (status === 404) return {
+		ok: false,
+		reason: "Azure DevOps found nothing there."
+	};
+	if (status >= 300 && status < 400) return {
+		ok: false,
+		reason: "Azure DevOps redirected the request. It was not followed."
+	};
+	return {
+		ok: false,
+		reason: `Azure DevOps answered ${status}.`
+	};
+}
+function adoStatus(env, exec = defaultExec) {
+	return exec("az", [
+		"account",
+		"show",
+		"--query",
+		"user.name",
+		"-o",
+		"tsv"
+	], env ?? process.env, AbortSignal.timeout(3e4)).then(({ stdout }) => {
+		const account = stdout.trim();
+		return account ? {
+			ok: true,
+			account
+		} : {
+			ok: true,
+			account: null
+		};
+	}).catch((error) => azFailure(error));
+}
+function openAdo(connection, options = {}) {
+	const env = options.env ?? process.env;
+	const exec = options.exec ?? defaultExec;
+	const fetchImpl = options.fetch ?? fetch;
+	let cached;
+	const accessToken = async (signal) => {
+		if (cached && cached.expires > Date.now() + TOKEN_SKEW_MS) return {
+			ok: true,
+			token: cached.token
+		};
+		let stdout;
+		try {
+			({stdout} = await exec("az", [
+				"account",
+				"get-access-token",
+				"--resource",
+				RESOURCE,
+				"-o",
+				"json"
+			], env, signal));
+		} catch (error) {
+			cached = void 0;
+			return azFailure(error);
+		}
+		let parsed;
+		try {
+			parsed = JSON.parse(stdout);
+		} catch {
+			cached = void 0;
+			return AZ_SIGNED_OUT;
+		}
+		if (!parsed || typeof parsed !== "object") {
+			cached = void 0;
+			return AZ_SIGNED_OUT;
+		}
+		const tokenValue = parsed.accessToken;
+		if (typeof tokenValue !== "string" || !tokenValue) {
+			cached = void 0;
+			return AZ_SIGNED_OUT;
+		}
+		const { expires_on: seconds, expiresOn: date } = parsed;
+		if (seconds !== void 0 && typeof seconds !== "string" && typeof seconds !== "number" || date !== void 0 && typeof date !== "string") return AZ_SIGNED_OUT;
+		const unix = Number(seconds);
+		const expires = Number.isFinite(unix) && unix > 0 ? unix * 1e3 : Date.parse(date ?? "");
+		cached = {
+			token: tokenValue,
+			expires: Number.isNaN(expires) ? Date.now() + 3e5 : expires
+		};
+		return {
+			ok: true,
+			token: tokenValue
+		};
+	};
+	const denied = (result) => !result.ok && result.signIn === "ado" && result.reason === AZ_SIGNED_OUT.reason;
+	return {
+		organization: () => savedOrganization(connection()?.organization),
+		projects: () => connection()?.projects ?? [],
+		async request(path, init) {
+			try {
+				const current = connection();
+				if (!current?.organization) return ADO_NOT_CONFIGURED;
+				const base = savedOrganization(current.organization);
+				if (!base) return BAD_SAVED;
+				const url = targetUrl(base, path);
+				if (!url) return BAD_PATH;
+				const selected = JSON.stringify(current);
+				const stillSelected = () => JSON.stringify(connection()) === selected;
+				const signal = init?.signal ?? AbortSignal.timeout(TIMEOUT_MS$3);
+				let token = await accessToken(signal);
+				if (!token.ok) return token;
+				const send = async (bearer) => {
+					if (!stillSelected() || signal.aborted) return INTERRUPTED;
+					let headers;
+					let body;
+					try {
+						headers = new Headers(init?.headers);
+						headers.set("Accept", "application/json");
+						headers.set("Authorization", `Bearer ${bearer}`);
+						if (init?.body !== void 0) {
+							body = JSON.stringify(init.body);
+							if (!headers.has("Content-Type")) headers.set("Content-Type", Array.isArray(init.body) ? "application/json-patch+json" : "application/json");
+						}
+					} catch {
+						return UNSENDABLE;
+					}
+					let response;
+					let text;
+					try {
+						response = await fetchImpl(url, {
+							method: init?.method ?? "GET",
+							headers,
+							body,
+							redirect: "manual",
+							signal: AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS$3)])
+						});
+						if (!response.ok) {
+							response.body?.cancel().catch(() => {});
+							return response.status === 401 ? AZ_SIGNED_OUT : fixedStatus(response.status);
+						}
+						text = await response.text();
+					} catch {
+						return INTERRUPTED;
+					}
+					if (!stillSelected() || signal.aborted) return INTERRUPTED;
+					try {
+						return {
+							ok: true,
+							json: text ? JSON.parse(text) : null
+						};
+					} catch {
+						return UNUSABLE;
+					}
+				};
+				let result = await send(token.token);
+				if (denied(result)) {
+					cached = void 0;
+					token = await accessToken(signal);
+					if (!token.ok) return token;
+					result = await send(token.token);
+					if (denied(result)) cached = void 0;
+				}
+				return result;
+			} catch {
+				return UNSENDABLE;
+			}
+		}
+	};
+}
+//#endregion
 //#region apps/agent-workplace/src/backend/integrations/atlassian.ts
 var TIMEOUT_MS$2 = 2e4;
 function atlassianSite(site) {
@@ -11883,14 +12183,14 @@ function openCredentials(file) {
 				[account]: value
 			};
 			if (value === void 0) delete next[account];
-			if (!next.atlassian && !next.slack) {
+			if (!next.atlassian && !next.slack && !next.ado) {
 				rmSync(file, { force: true });
 				return;
 			}
 			writePrivate(file, `${JSON.stringify(next, null, "	")}\n`);
 		},
 		status() {
-			const { atlassian, slack } = read();
+			const { atlassian, slack, ado } = read();
 			return {
 				atlassian: atlassian ? {
 					site: atlassian.site,
@@ -11901,6 +12201,10 @@ function openCredentials(file) {
 					url: slack.url ?? null,
 					user: slack.user ?? null,
 					sendAsMe: slack.sendAsMe === true
+				} : null,
+				ado: ado ? {
+					organization: ado.organization,
+					projects: [...ado.projects]
 				} : null
 			};
 		}
@@ -13752,6 +14056,57 @@ function openIntegrations(options) {
 		credentialStatus: () => credentials.status(),
 		githubStatus: () => github.status(),
 		googleStatus: () => googleStatus(options.env),
+		adoStatus: () => adoStatus(options.env, options.adoExec),
+		async setAdoConnection(organization, projects) {
+			const org = typeof organization === "string" ? adoOrganization(organization) : void 0;
+			if (!org) return {
+				ok: false,
+				reason: "That is not an Azure DevOps organization address."
+			};
+			const names = typeof projects === "string" ? adoProjects(projects) : void 0;
+			if (!names) return {
+				ok: false,
+				reason: "Name at least one Azure DevOps project."
+			};
+			const trying = {
+				organization: org,
+				projects: names
+			};
+			const client = openAdo(() => trying, {
+				env: options.env,
+				fetch: options.fetch,
+				exec: options.adoExec
+			});
+			const me = await client.request("/_apis/connectionData?api-version=7.1-preview");
+			if (!me.ok) return me;
+			const identity = me.json;
+			if (typeof identity?.authenticatedUser?.id !== "string" || !identity.authenticatedUser.id.trim() || typeof identity.instanceId !== "string" || !identity.instanceId.trim()) return {
+				ok: false,
+				reason: "Azure DevOps did not return the signed-in organization and account."
+			};
+			const resolved = [];
+			for (const name of names) {
+				const one = await client.request(`/_apis/projects/${encodeURIComponent(name)}?api-version=7.1`);
+				const canonical = one.ok ? one.json?.name : void 0;
+				if (!one.ok || typeof canonical !== "string" || !canonical) return {
+					ok: false,
+					reason: `Azure DevOps has no project named ${name}.`
+				};
+				resolved.push(canonical);
+			}
+			credentials.set("ado", {
+				organization: org,
+				projects: resolved
+			});
+			return {
+				ok: true,
+				organization: org
+			};
+		},
+		async clearAdoConnection() {
+			credentials.set("ado", void 0);
+			return { ok: true };
+		},
 		githubAssigned: () => github.assigned(),
 		githubSearch: (text) => github.search(typeof text === "string" ? text : ""),
 		githubIssue: (key) => github.issue(typeof key === "string" ? key : ""),
@@ -13918,6 +14273,9 @@ function wireIntegrations(options) {
 	handle("credential-status", () => integrations.credentialStatus());
 	handle("github-status", () => integrations.githubStatus());
 	handle("google-status", () => integrations.googleStatus());
+	handle("ado-status", () => integrations.adoStatus());
+	handle("set-ado-connection", (organization, projects) => integrations.setAdoConnection(organization, projects));
+	handle("clear-ado-connection", () => integrations.clearAdoConnection());
 	handle("github-assigned", () => integrations.githubAssigned());
 	handle("github-search", (text) => integrations.githubSearch(text));
 	handle("github-issue", (key) => integrations.githubIssue(key));

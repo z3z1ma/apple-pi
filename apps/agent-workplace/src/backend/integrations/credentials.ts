@@ -28,9 +28,15 @@ export interface SlackCredentials {
 	sendAsMe?: boolean;
 }
 
+export interface AdoConnection {
+	organization: string;
+	projects: string[];
+}
+
 export interface StoredCredentials {
 	atlassian?: AtlassianCredentials;
 	slack?: SlackCredentials;
+	ado?: AdoConnection;
 }
 
 export function integrationFiles(stateDir: string) {
@@ -82,14 +88,14 @@ export function openCredentials(file: string): CredentialStore {
 		set(account, value) {
 			const next = { ...read(), [account]: value };
 			if (value === undefined) delete next[account];
-			if (!next.atlassian && !next.slack) {
+			if (!next.atlassian && !next.slack && !next.ado) {
 				rmSync(file, { force: true });
 				return;
 			}
 			writePrivate(file, `${JSON.stringify(next, null, "\t")}\n`);
 		},
 		status() {
-			const { atlassian, slack } = read();
+			const { atlassian, slack, ado } = read();
 			return {
 				atlassian: atlassian ? { site: atlassian.site, email: atlassian.email } : null,
 				slack: slack
@@ -100,6 +106,7 @@ export function openCredentials(file: string): CredentialStore {
 							sendAsMe: slack.sendAsMe === true,
 						}
 					: null,
+				ado: ado ? { organization: ado.organization, projects: [...ado.projects] } : null,
 			};
 		},
 	};

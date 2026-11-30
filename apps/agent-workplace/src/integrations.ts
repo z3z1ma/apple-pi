@@ -1,7 +1,7 @@
 export interface Refusal {
 	ok: false;
 	reason: string;
-	signIn?: "atlassian" | "slack" | "github";
+	signIn?: "atlassian" | "slack" | "github" | "ado";
 }
 
 export type Outcome<T> = ({ ok: true } & T) | Refusal;
@@ -9,6 +9,7 @@ export type Outcome<T> = ({ ok: true } & T) | Refusal;
 export interface CredentialStatus {
 	atlassian: { site: string; email: string } | null;
 	slack: { team: string | null; url: string | null; user: string | null; sendAsMe: boolean } | null;
+	ado: { organization: string; projects: string[] } | null;
 }
 
 export type CliStatus = Outcome<{ account: string | null }>;
@@ -231,6 +232,9 @@ export interface IntegrationsApi {
 	signOutAtlassian(): Promise<Outcome<object>>;
 	githubStatus(): Promise<CliStatus>;
 	googleStatus(): Promise<CliStatus>;
+	adoStatus(): Promise<CliStatus>;
+	setAdoConnection(organization: string, projects: string): Promise<Outcome<{ organization: string }>>;
+	clearAdoConnection(): Promise<Outcome<object>>;
 	githubAssigned(): Promise<Outcome<{ issues: IssueSummary[] }>>;
 	githubSearch(text: string): Promise<Outcome<{ issues: IssueSummary[] }>>;
 	githubIssue(key: string): Promise<Outcome<{ detail: IssueDetail }>>;

@@ -196,7 +196,7 @@ afterAll(async () => {
 test("before sign-in, the quest office and the library ask for it", async () => {
 	expect(await api.jiraAssigned()).toMatchObject({ ok: false, signIn: "atlassian" });
 	expect(await api.confluenceSearch("x")).toMatchObject({ ok: false, signIn: "atlassian" });
-	expect(api.credentialStatus()).toEqual({ atlassian: null, slack: null });
+	expect(api.credentialStatus()).toEqual({ atlassian: null, slack: null, ado: null });
 });
 
 test("a wrong token is refused and not kept; a right one is kept in a 0600 file and never shown", async () => {
@@ -205,7 +205,7 @@ test("a wrong token is refused and not kept; a right one is kept in a 0600 file 
 	expect(await api.signInAtlassian(site.url, EMAIL, TOKEN)).toEqual({ ok: true, name: "Operator" });
 	expect(statSync(credentialsFile).mode & 0o777).toBe(0o600);
 	expect(readFileSync(credentialsFile, "utf8")).toContain(TOKEN);
-	expect(api.credentialStatus()).toEqual({ atlassian: { site: site.url, email: EMAIL }, slack: null });
+	expect(api.credentialStatus()).toEqual({ atlassian: { site: site.url, email: EMAIL }, slack: null, ado: null });
 	expect(JSON.stringify(api.credentialStatus())).not.toContain(TOKEN);
 	expect(await api.signInAtlassian("ftp://acme", EMAIL, TOKEN)).toMatchObject({ ok: false });
 });

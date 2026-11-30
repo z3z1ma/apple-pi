@@ -17,6 +17,9 @@ export function wireIntegrations(options: {
 	handle("credential-status", () => integrations.credentialStatus());
 	handle("github-status", () => integrations.githubStatus());
 	handle("google-status", () => integrations.googleStatus());
+	handle("ado-status", () => integrations.adoStatus());
+	handle("set-ado-connection", (organization, projects) => integrations.setAdoConnection(organization, projects));
+	handle("clear-ado-connection", () => integrations.clearAdoConnection());
 	handle("github-assigned", () => integrations.githubAssigned());
 	handle("github-search", (text) => integrations.githubSearch(text));
 	handle("github-issue", (key) => integrations.githubIssue(key));
