@@ -1,6 +1,14 @@
 import type { DatabaseSync } from "node:sqlite";
 
-export const ACTIVITY_SOURCES = ["github", "jira", "slack", "calendar", "gmail"] as const;
+export const ACTIVITY_SOURCES = [
+	"github",
+	"jira",
+	"slack",
+	"calendar",
+	"gmail",
+	"outlook",
+	"outlook-calendar",
+] as const;
 export type ActivitySource = (typeof ACTIVITY_SOURCES)[number];
 
 export type TriageMode = "all" | "direct" | "list" | "off";

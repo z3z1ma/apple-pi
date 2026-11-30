@@ -1,7 +1,7 @@
 export interface Refusal {
 	ok: false;
 	reason: string;
-	signIn?: "atlassian" | "slack" | "github";
+	signIn?: "atlassian" | "slack" | "github" | "microsoft365";
 }
 
 export type Outcome<T> = ({ ok: true } & T) | Refusal;
@@ -231,6 +231,7 @@ export interface IntegrationsApi {
 	signOutAtlassian(): Promise<Outcome<object>>;
 	githubStatus(): Promise<CliStatus>;
 	googleStatus(): Promise<CliStatus>;
+	microsoft365Status(): Promise<CliStatus>;
 	githubAssigned(): Promise<Outcome<{ issues: IssueSummary[] }>>;
 	githubSearch(text: string): Promise<Outcome<{ issues: IssueSummary[] }>>;
 	githubIssue(key: string): Promise<Outcome<{ detail: IssueDetail }>>;

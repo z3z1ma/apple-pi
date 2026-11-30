@@ -163,6 +163,7 @@ export function Connections() {
 	const [credentials, setCredentials] = useState<CredentialStatus>();
 	const [github, setGithub] = useState<CliStatus>();
 	const [google, setGoogle] = useState<CliStatus>();
+	const [microsoft, setMicrosoft] = useState<CliStatus>();
 	const [refresh, setRefresh] = useState(0);
 	const [busy, setBusy] = useState("");
 	const [error, setError] = useState("");
@@ -172,6 +173,7 @@ export function Connections() {
 		let current = true;
 		setGithub(undefined);
 		setGoogle(undefined);
+		setMicrosoft(undefined);
 		void window.agentWorkplace
 			.credentialStatus()
 			.then((status) => {
@@ -195,6 +197,14 @@ export function Connections() {
 			})
 			.catch((error) => {
 				if (current) setGoogle({ ok: false, reason: failure(error) });
+			});
+		void window.agentWorkplace
+			.microsoft365Status()
+			.then((status) => {
+				if (current) setMicrosoft(status);
+			})
+			.catch((error) => {
+				if (current) setMicrosoft({ ok: false, reason: failure(error) });
 			});
 		return () => {
 			current = false;
@@ -329,6 +339,26 @@ export function Connections() {
 				<h3>Google</h3>
 				<p>Used by the runtime's calendar and email sources.</p>
 				<CliAccount status={google} command="gws auth login" />
+			</section>
+			<section aria-label="Microsoft 365 connection">
+				<h3>Microsoft 365</h3>
+				<p>
+					Used by the runtime's Outlook mail and calendar sources. Sign-in is Pi's built-in microsoft365 server (
+					<code>pi mcp login microsoft365</code>).
+				</p>
+				{!microsoft ? (
+					<p role="status">Checking sign-in...</p>
+				) : microsoft.ok && microsoft.account ? (
+					<p>
+						Signed in as <strong>{microsoft.account}</strong>
+					</p>
+				) : (
+					<p>
+						{microsoft.ok
+							? "Not signed in. Add microsoft365 to mcp.json and run pi mcp login microsoft365, then refresh connections."
+							: microsoft.reason}
+					</p>
+				)}
 			</section>
 		</div>
 	);

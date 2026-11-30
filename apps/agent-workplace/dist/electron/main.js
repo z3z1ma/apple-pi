@@ -18,6 +18,8 @@ import { bundledLanguages, createHighlighter } from "shiki";
 import { marked } from "marked";
 import { createServer } from "node:http";
 import { inflateSync } from "node:zlib";
+import { McpAuthRequiredError, McpClient, McpHttpError, StreamableHttpTransport } from "@earendil-works/pi-mcp";
+import { setTimeout as setTimeout$1 } from "node:timers/promises";
 //#region components/browser-pages/src/live-pages.ts
 function livePagesFile(sessionId, agentDir = getAgentDir()) {
 	return join(agentDir, "browser-pages", "live", `${sessionId}.json`);
@@ -871,7 +873,9 @@ var OUTSIDE_SOURCES = [
 	"github",
 	"jira",
 	"calendar",
-	"gmail"
+	"gmail",
+	"outlook",
+	"outlook-calendar"
 ];
 //#endregion
 //#region apps/agent-workplace/src/backend/transcript.ts
@@ -5166,7 +5170,7 @@ function parseEntries(output) {
 		};
 	});
 }
-async function snapshot$1(located, env, working, signal) {
+async function snapshot$2(located, env, working, signal) {
 	const { repository: root, objectFormat } = located;
 	const index = join(env.GIT_DIR, "index");
 	await copyIndex(join(located.gitDirectory, "index"), index);
@@ -5247,7 +5251,7 @@ async function openGitChange(cwd, target, options = {}) {
 	const mutable = target.kind === "staged" || target.kind === "working-tree";
 	const context = await isolatedContext(located, options.objects);
 	try {
-		const [base, trees] = await settledAll([resolveBase(located.repository, target, located, signal), mutable ? snapshot$1(located, context.env, target.kind === "working-tree", signal) : Promise.resolve({
+		const [base, trees] = await settledAll([resolveBase(located.repository, target, located, signal), mutable ? snapshot$2(located, context.env, target.kind === "working-tree", signal) : Promise.resolve({
 			headTree: located.head.tree,
 			indexTree: null,
 			indexEntries: null
@@ -6493,7 +6497,7 @@ function attemptRecord(db, review, id) {
 	};
 }
 function reviewAssessment(db, actor, id) {
-	return snapshot(db, () => {
+	return snapshot$1(db, () => {
 		const job = readReview(db, actor, id);
 		const selected = (pass, kind) => {
 			if (!Object.hasOwn(job.selectedAttempts, pass)) return null;
@@ -6550,7 +6554,7 @@ function reviewAssessment(db, actor, id) {
 function withReviews(read) {
 	const value = withThreads((db) => {
 		if (!db.prepare("select 1 from pragma_table_info('review_jobs') where name = 'additional_work'").get()) throw new Error("The review store is unavailable. Ask the operator to update the session-state runtime before using reviews.");
-		return snapshot(db, () => read(db));
+		return snapshot$1(db, () => read(db));
 	});
 	if (value === void 0) throw new Error("The session-state review store is unavailable.");
 	return value;
@@ -6590,7 +6594,7 @@ function reviewCost(db, review) {
 	};
 }
 function reviewSummary(db, actor, id) {
-	return snapshot(db, () => {
+	return snapshot$1(db, () => {
 		const { job, passes, findings, validation, decisions } = reviewAssessment(db, actor, id);
 		const approval = decisions.findLast((decision) => decision.kind === "approval");
 		const coverage = passes.map(({ pass, report }) => ({
@@ -6670,7 +6674,7 @@ function scopeClause(db, actor) {
 	};
 }
 function reviewStates(db, actor) {
-	return snapshot(db, () => {
+	return snapshot$1(db, () => {
 		const { where, args } = scopeClause(db, actor);
 		const filter = where.length ? `where ${where.join(" and ")}` : "";
 		return db.prepare(`select id, state, requester, owner from review_jobs ${filter}`).all(...args);
@@ -6680,7 +6684,7 @@ function reviewQueue(db, actor, options = {}) {
 	if (options.offset !== void 0 && options.limit === void 0) throw new Error("A page offset requires a limit");
 	if (options.limit !== void 0 && (!Number.isSafeInteger(options.limit) || options.limit < 1)) throw new Error("limit must be a positive safe integer");
 	if (options.offset !== void 0 && (!Number.isSafeInteger(options.offset) || options.offset < 0)) throw new Error("offset must be a non-negative safe integer");
-	return snapshot(db, () => {
+	return snapshot$1(db, () => {
 		const { where, args } = scopeClause(db, actor);
 		if (options.state) {
 			where.push("state = ?");
@@ -6917,7 +6921,7 @@ async function readReviewSource(actor, id, options = {}, signal, store = withRev
 	};
 }
 function readReviewPart(db, actor, id, options = {}) {
-	return snapshot(db, () => {
+	return snapshot$1(db, () => {
 		const job = readReview(db, actor, id);
 		switch (options.part ?? "summary") {
 			case "summary": return reviewSummary(db, actor, id);
@@ -7116,7 +7120,7 @@ function reviewLogs(db, review, options) {
 	});
 }
 function reviewAnalytics(db, actor, options = {}) {
-	return snapshot(db, () => {
+	return snapshot$1(db, () => {
 		const summaries = reviewQueue(db, actor, {
 			cwd: options.cwd,
 			people: options.people,
@@ -7219,7 +7223,7 @@ function page(rows, options) {
 		}
 	};
 }
-function snapshot(db, read) {
+function snapshot$1(db, read) {
 	const owned = !db.isTransaction;
 	if (owned) db.exec("begin");
 	try {
@@ -10243,7 +10247,9 @@ var ACTIVITY_SOURCES = [
 	"jira",
 	"slack",
 	"calendar",
-	"gmail"
+	"gmail",
+	"outlook",
+	"outlook-calendar"
 ];
 var TRIAGE_MODES = [
 	"all",
@@ -13038,6 +13044,293 @@ function openJira(credentials, fetchImpl) {
 	};
 }
 //#endregion
+//#region apps/agent-workplace/src/backend/integrations/pi-mcp.ts
+function piPackageUrl() {
+	return pathToFileURL(join(process.env.PI_HOST_PACKAGE_DIR ?? getPackageDir(), "/"));
+}
+async function loadNativePiMcp() {
+	try {
+		const oauth = await import(new URL("dist/extensions/mcp/oauth.js", piPackageUrl()).href);
+		const config = await import(new URL("dist/extensions/mcp/config.js", piPackageUrl()).href);
+		if (typeof oauth.McpOAuthCredentialStore !== "function" || typeof oauth.createMcpAuthProvider !== "function" || typeof config.loadMcpConfig !== "function") throw new Error("Missing native MCP exports");
+		const store = new oauth.McpOAuthCredentialStore();
+		if (typeof store.forServer("microsoft365", "https://native-contract.invalid/mcp").withRefreshLock !== "function" || typeof store.backend?.withLock !== "function") throw new Error("Missing native MCP locking contract");
+		return {
+			...oauth,
+			loadMcpConfig: config.loadMcpConfig
+		};
+	} catch {
+		throw new Error("Unsupported Pi version: Workplace needs Pi's native MCP credential store and configuration loader (1.6.1).");
+	}
+}
+//#endregion
+//#region apps/agent-workplace/src/backend/integrations/mcp-auth.ts
+var SERVER = "microsoft365";
+var REFRESH_FAILED = "Microsoft 365 sign-in refresh failed; the stored grant was preserved. Run pi mcp login microsoft365 if this persists.";
+function snapshot(native, current, url) {
+	return new native.McpOAuthCredentialStore({ withLock: (fn) => fn(current).result }).forServer(SERVER, url).load();
+}
+function preservationStore(native, url, agentDir) {
+	const original = new native.McpOAuthCredentialStore();
+	if (!original.backend || typeof original.backend.withLock !== "function") throw new Error("Unsupported Pi version: native MCP backend does not support guarded updates.");
+	let expected;
+	let committing = false;
+	const persistent = new native.McpOAuthCredentialStore({ withLock(fn) {
+		return original.backend.withLock((current) => {
+			const result = fn(current);
+			if (committing && JSON.stringify(snapshot(native, current, url)) !== JSON.stringify(expected)) return { result: result.result };
+			return result;
+		});
+	} }, agentDir).forServer(SERVER, url);
+	let staged;
+	let inRefresh = false;
+	let dirty = false;
+	let failure = false;
+	let persistenceFailure = false;
+	return {
+		store: {
+			load: () => inRefresh ? structuredClone(staged) : persistent.load(),
+			save(state) {
+				if (!inRefresh) throw new Error("Microsoft 365 refresh attempted an unlocked write.");
+				staged = structuredClone(state);
+				dirty = true;
+			},
+			withRefreshLock: (fn) => persistent.withRefreshLock(async () => {
+				expected = await persistent.load();
+				staged = structuredClone(expected);
+				dirty = false;
+				inRefresh = true;
+				try {
+					const result = await fn();
+					if (dirty) {
+						if (!staged?.tokens?.access_token || staged.tokens.access_token === expected?.tokens?.access_token) throw new Error(REFRESH_FAILED);
+						const deadline = Date.now() + 5e3;
+						committing = true;
+						for (;;) try {
+							await persistent.save(staged);
+							break;
+						} catch (error) {
+							if (!(error instanceof Error && "code" in error && error.code === "ELOCKED") || Date.now() >= deadline) throw error;
+							await setTimeout$1(50);
+						}
+					}
+					return result;
+				} catch {
+					failure = true;
+					persistenceFailure = committing;
+					throw new Error(REFRESH_FAILED);
+				} finally {
+					committing = false;
+					inRefresh = false;
+					staged = void 0;
+				}
+			}).catch((error) => {
+				failure = true;
+				throw error;
+			})
+		},
+		failed: () => failure,
+		persistenceFailed: () => persistenceFailure
+	};
+}
+async function nativeAccount() {
+	const native = await loadNativePiMcp();
+	const agentDir = getAgentDir();
+	const loaded = native.loadMcpConfig({
+		agentDir,
+		cwd: agentDir,
+		projectTrusted: false
+	});
+	if (loaded.errors.length) throw new Error("Microsoft 365 global MCP configuration could not be read.");
+	const config = loaded.servers.find((entry) => entry.name === SERVER)?.config;
+	const url = config?.enabled !== false && typeof config?.url === "string" ? config.url : "";
+	if (url && new URL(url).protocol !== "https:") throw new Error("Microsoft 365 requires an HTTPS MCP server.");
+	if (config?.auth || Object.keys(config?.headers ?? {}).some((key) => key.toLowerCase() === "authorization")) throw new Error("Unsupported Pi configuration: Microsoft 365 requires the built-in OAuth sign-in.");
+	const settings = () => {
+		const oauth = config?.oauth ?? {};
+		if (typeof oauth.clientSecret === "string" && (oauth.clientSecret.startsWith("!") || oauth.clientSecret.includes("${"))) throw new Error("Unsupported Pi configuration: dynamic OAuth secrets require native Pi resolution.");
+		return {
+			...oauth,
+			...typeof oauth.authServerMetadataUrl === "string" ? { authServerMetadataUrl: new URL(oauth.authServerMetadataUrl) } : {}
+		};
+	};
+	const inspect = () => {
+		if (!url || !existsSync(join(agentDir, "mcp-auth.json"))) return { status: "absent" };
+		try {
+			const state = new native.McpOAuthCredentialStore().backend.withLock((current) => ({ result: snapshot(native, current, url) }));
+			if (!state?.tokens?.access_token) return { status: "absent" };
+			return {
+				status: "present",
+				accessToken: state.tokens.access_token,
+				expiresAt: state.tokensExpireAt === void 0 ? void 0 : state.tokensExpireAt / 1e3
+			};
+		} catch {
+			return {
+				status: "unavailable",
+				message: "Microsoft 365 sign-in could not be checked."
+			};
+		}
+	};
+	return {
+		url,
+		inspect,
+		async tokens() {
+			if (!url || !existsSync(join(agentDir, "mcp-auth.json"))) return void 0;
+			const preservation = preservationStore(native, url, agentDir);
+			const auth = native.createMcpAuthProvider({
+				serverUrl: url,
+				store: preservation.store,
+				settings,
+				onChallenge() {}
+			});
+			let state;
+			try {
+				await auth.token();
+				await auth.settled();
+				state = await preservation.store.load();
+			} catch {
+				throw new Error("Microsoft 365 sign-in could not be checked or refreshed.");
+			}
+			if (preservation.persistenceFailed()) throw new Error("Microsoft 365 refreshed its sign-in but could not persist it. No second token exchange was attempted; sign-in recovery may be needed.");
+			if (preservation.failed()) throw new Error(REFRESH_FAILED);
+			if (state?.tokensExpireAt !== void 0 && state.tokensExpireAt <= Date.now()) throw new Error(REFRESH_FAILED);
+			return state?.tokens?.access_token ? { accessToken: state.tokens.access_token } : void 0;
+		}
+	};
+}
+//#endregion
+//#region apps/agent-workplace/src/backend/integrations/mcp-call.ts
+function redact(text, secret) {
+	return secret ? text.split(secret).join("[redacted]") : text;
+}
+function safeReason(error, secret) {
+	if (error instanceof McpAuthRequiredError || error instanceof McpHttpError && error.status === 401) return "Microsoft 365 requires authentication. Run pi mcp login microsoft365.";
+	return redact(error instanceof Error ? error.message : String(error), secret).replace(/Bearer\s+\S+/gi, "Bearer [redacted]").slice(0, 400);
+}
+function waitFor(promise, signal) {
+	if (signal.aborted) return Promise.reject(signal.reason);
+	return new Promise((resolve, reject) => {
+		const abort = () => reject(signal.reason);
+		signal.addEventListener("abort", abort, { once: true });
+		promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+	});
+}
+function callLifetime(options, parent) {
+	const controller = new AbortController();
+	const timer = setTimeout(() => controller.abort(/* @__PURE__ */ new Error("Microsoft 365 request timed out.")), options.timeoutMs ?? 3e4);
+	return {
+		signal: AbortSignal.any([
+			controller.signal,
+			...parent ? [parent] : [],
+			...options.signal ? [options.signal] : []
+		]),
+		dispose: () => clearTimeout(timer)
+	};
+}
+//#endregion
+//#region apps/agent-workplace/src/backend/integrations/mcp-connector.ts
+var MICROSOFT365_SERVER = "microsoft365";
+function refused(error, secret) {
+	const reason = safeReason(error, secret);
+	return {
+		ok: false,
+		reason,
+		...error instanceof McpAuthRequiredError || error instanceof McpHttpError && error.status === 401 || /unauthorized|invalid_grant|invalid_token|sign.in|signed in|authentication|401/i.test(reason) ? { signIn: "microsoft365" } : {}
+	};
+}
+function toolText(result) {
+	return (result.content ?? []).filter((block) => block.type === "text").map((block) => block.text ?? "").join("\n");
+}
+async function withSession(deps, url, access, signal, work) {
+	let session;
+	let abandoned = false;
+	try {
+		signal.throwIfAborted();
+		const connected = await waitFor(deps.connect(url, access, signal).then(async (acquired) => {
+			if (abandoned || signal.aborted) {
+				await acquired.close();
+				throw signal.reason ?? /* @__PURE__ */ new Error("Microsoft 365 connector closed.");
+			}
+			session = acquired;
+			return acquired;
+		}), signal);
+		signal.throwIfAborted();
+		return await waitFor(work(connected), signal);
+	} finally {
+		abandoned = true;
+		if (session) await session.close();
+	}
+}
+async function microsoft365Status(injected) {
+	const call = callLifetime({});
+	let access;
+	try {
+		const deps = injected ?? await waitFor(productionDeps(), call.signal);
+		const url = deps.serverUrl(MICROSOFT365_SERVER);
+		const inspected = await waitFor(Promise.resolve(deps.inspect(MICROSOFT365_SERVER, url)), call.signal);
+		if (inspected.status === "unavailable") throw new Error("Microsoft 365 sign-in could not be checked.");
+		if (inspected.status !== "present" || !inspected.accessToken) return {
+			ok: true,
+			account: null
+		};
+		access = inspected.accessToken;
+		if (inspected.expiresAt !== void 0 && inspected.expiresAt <= Date.now() / 1e3) throw new Error("Microsoft 365 access token has expired. The next desk read will try to refresh it.");
+		const result = await withSession(deps, url, access, call.signal, (session) => session.callTool("get_me", {}, call.signal));
+		if (result.isError) throw new Error(toolText(result));
+		const profile = JSON.parse(redact(toolText(result), access));
+		const name = typeof profile.displayName === "string" ? profile.displayName.trim() : "";
+		const mail = typeof profile.mail === "string" ? profile.mail.trim() : typeof profile.userPrincipalName === "string" ? profile.userPrincipalName.trim() : "";
+		return {
+			ok: true,
+			account: name && mail ? `${name} <${mail}>` : mail || name || null
+		};
+	} catch (error) {
+		return refused(error, access);
+	} finally {
+		call.dispose();
+	}
+}
+async function productionDeps() {
+	const account = await nativeAccount();
+	return {
+		serverUrl: () => account.url,
+		inspect: () => account.inspect(),
+		tokens: () => account.tokens(),
+		async connect(url, accessToken, signal) {
+			const client = new McpClient({
+				name: "agent-workplace",
+				version: "0"
+			});
+			const transport = new StreamableHttpTransport({
+				url,
+				authProvider: { token: async () => accessToken },
+				openGetStream: false
+			});
+			const close = async () => {
+				signal?.removeEventListener("abort", abort);
+				await transport.close();
+				await client.close();
+			};
+			const abort = () => {
+				close().catch(() => void 0);
+			};
+			signal?.addEventListener("abort", abort, { once: true });
+			try {
+				signal?.throwIfAborted();
+				await client.connect(transport);
+				signal?.throwIfAborted();
+				return {
+					callTool: (name, args, signal) => client.callTool(name, args, { signal }),
+					close
+				};
+			} catch (error) {
+				await close();
+				throw error;
+			}
+		}
+	};
+}
+//#endregion
 //#region apps/agent-workplace/src/backend/integrations/slack.ts
 var TIMEOUT_MS = 2e4;
 var COUNT_LIMIT = 100;
@@ -13752,6 +14045,7 @@ function openIntegrations(options) {
 		credentialStatus: () => credentials.status(),
 		githubStatus: () => github.status(),
 		googleStatus: () => googleStatus(options.env),
+		microsoft365Status: () => microsoft365Status(),
 		githubAssigned: () => github.assigned(),
 		githubSearch: (text) => github.search(typeof text === "string" ? text : ""),
 		githubIssue: (key) => github.issue(typeof key === "string" ? key : ""),
@@ -13918,6 +14212,7 @@ function wireIntegrations(options) {
 	handle("credential-status", () => integrations.credentialStatus());
 	handle("github-status", () => integrations.githubStatus());
 	handle("google-status", () => integrations.googleStatus());
+	handle("microsoft365-status", () => integrations.microsoft365Status());
 	handle("github-assigned", () => integrations.githubAssigned());
 	handle("github-search", (text) => integrations.githubSearch(text));
 	handle("github-issue", (key) => integrations.githubIssue(key));

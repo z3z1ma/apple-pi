@@ -165,6 +165,8 @@ async function openIssues(signedIn = true, source?: "jira" | "github") {
 					w.issueCalls.googleStatus++;
 					return { ok: true, account: w.googleSignedOut ? null : "fixture-google@example.test" };
 				},
+				microsoft365Status: async () =>
+					w.microsoftStatus ?? { ok: true, account: "Fixture Microsoft <fixture@example.test>" },
 				signOutAtlassian: async () => {
 					signedIn = false;
 					w.issueCalls.atlassianSignOuts++;
@@ -721,6 +723,30 @@ test("GitHub is the signed-out default; browsing, search and delegation retain r
 		await page.close();
 	}
 }, 45_000);
+
+test("Microsoft 365 Settings shows only identity, absence, expiry and checking failures", async () => {
+	const { page, errors } = await openIssues();
+	try {
+		await page.setViewportSize({ width: 1440, height: 1200 });
+		await page.getByRole("button", { name: "Settings", exact: true }).click();
+		const microsoft = page.getByRole("region", { name: "Microsoft 365 connection", exact: true });
+		await microsoft.getByText("Fixture Microsoft <fixture@example.test>", { exact: true }).waitFor();
+		for (const [status, text] of [
+			[{ ok: true, account: null }, "Not signed in."],
+			[{ ok: false, reason: "Microsoft 365 access token has expired." }, "expired"],
+			[{ ok: false, reason: "Microsoft 365 sign-in could not be checked." }, "could not be checked"],
+		] as const) {
+			await page.evaluate((status) => {
+				(window as any).microsoftStatus = status;
+			}, status);
+			await page.getByRole("button", { name: "Refresh connections", exact: true }).click();
+			await microsoft.getByText(text, { exact: false }).waitFor();
+		}
+		expect(errors).toEqual([]);
+	} finally {
+		await page.close();
+	}
+}, 30_000);
 
 test("Settings connections sign in/out and source selection persists while provider drafts stay independent", async () => {
 	const { page, errors } = await openIssues();

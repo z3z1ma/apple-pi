@@ -154,6 +154,7 @@ function places() {
 		credentialStatus: call("credential-status"),
 		githubStatus: call("github-status"),
 		googleStatus: call("google-status"),
+		microsoft365Status: call("microsoft365-status"),
 		githubAssigned: call("github-assigned"),
 		githubSearch: call("github-search"),
 		githubIssue: call("github-issue"),
