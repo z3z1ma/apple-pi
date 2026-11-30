@@ -16,6 +16,7 @@ import { type Gate, openGate } from "./gate.js";
 import { type GitHub, openGitHub, validPullRequest } from "./github.js";
 import { googleStatus } from "./google.js";
 import { issueKey, type Jira, openJira } from "./jira.js";
+import { microsoft365Status } from "./mcp-connector.js";
 import { NOT_SIGNED_IN, openSlack, type Slack } from "./slack.js";
 
 export interface IntegrationOptions {
@@ -155,6 +156,7 @@ export function openIntegrations(options: IntegrationOptions) {
 		credentialStatus: (): CredentialStatus => credentials.status(),
 		githubStatus: () => github.status(),
 		googleStatus: () => googleStatus(options.env),
+		microsoft365Status: () => microsoft365Status(),
 		githubAssigned: () => github.assigned(),
 		githubSearch: (text: unknown) => github.search(typeof text === "string" ? text : ""),
 		githubIssue: (key: unknown) => github.issue(typeof key === "string" ? key : ""),

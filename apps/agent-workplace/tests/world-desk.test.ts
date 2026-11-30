@@ -259,6 +259,7 @@ async function openDesk(appearance: "light" | "dark", width = 1440, desk = true)
 				credentialStatus: async () => ({ atlassian: null, slack: null }),
 				githubStatus: async () => ({ ok: true, account: null }),
 				googleStatus: async () => ({ ok: true, account: null }),
+				microsoft365Status: async () => ({ ok: true, account: null }),
 				assignTask: async (person: string, task: string) => {
 					w.work.push(["assign", person, task]);
 					return { ok: true, stage: "applied" };

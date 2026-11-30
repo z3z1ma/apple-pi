@@ -265,6 +265,7 @@ function places(): IntegrationsApi {
 		credentialStatus: call<"credentialStatus">("credential-status"),
 		githubStatus: call<"githubStatus">("github-status"),
 		googleStatus: call<"googleStatus">("google-status"),
+		microsoft365Status: call<"microsoft365Status">("microsoft365-status"),
 		githubAssigned: call<"githubAssigned">("github-assigned"),
 		githubSearch: call<"githubSearch">("github-search"),
 		githubIssue: call<"githubIssue">("github-issue"),

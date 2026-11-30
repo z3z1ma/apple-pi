@@ -42,6 +42,20 @@ function isTypeOnlyDeclaration(node) {
 	);
 }
 
+function nativeMcpImport(file, argument, source) {
+	if (file !== resolve(root, "apps/agent-workplace/src/backend/integrations/pi-mcp.ts")) return false;
+	if (!argument || !ts.isPropertyAccessExpression(argument) || argument.name.text !== "href") return false;
+	const url = argument.expression;
+	if (!ts.isNewExpression(url) || url.expression.getText(source) !== "URL") return false;
+	const [path, base] = url.arguments ?? [];
+	return (
+		path &&
+		ts.isStringLiteral(path) &&
+		["dist/extensions/mcp/oauth.js", "dist/extensions/mcp/config.js"].includes(path.text) &&
+		base?.getText(source) === "piPackageUrl()"
+	);
+}
+
 function check(file, hot) {
 	const key = `${hot}:${file}`;
 	if (visited.has(key)) return;
@@ -75,6 +89,14 @@ function check(file, hot) {
 		if (!resolved) return report(node, `Missing local execution dependency: ${specifier}`);
 		if (/\.(?:[cm]?js|tsx?)$/.test(resolved)) check(resolved, inHotPath);
 	};
+	function checkImportCall(node) {
+		if (!ts.isCallExpression(node)) return;
+		if (node.expression.kind !== ts.SyntaxKind.ImportKeyword && node.expression.getText(source) !== "require") return;
+		const argument = node.arguments[0];
+		if (argument && ts.isStringLiteral(argument)) dependency(argument.text, node);
+		else if (node.expression.kind !== ts.SyntaxKind.ImportKeyword || !nativeMcpImport(file, argument, source))
+			report(node, "Use literal imports so the execution dependency contract can be checked.");
+	}
 	function visit(node) {
 		if (
 			ts.isEnumDeclaration(node) ||
@@ -103,14 +125,7 @@ function check(file, hot) {
 		) {
 			if (!isTypeOnlyDeclaration(node)) dependency(node.moduleSpecifier.text, node);
 		}
-		if (
-			ts.isCallExpression(node) &&
-			(node.expression.kind === ts.SyntaxKind.ImportKeyword || node.expression.getText(source) === "require")
-		) {
-			const argument = node.arguments[0];
-			if (argument && ts.isStringLiteral(argument)) dependency(argument.text, node);
-			else report(node, "Use literal imports so the execution dependency contract can be checked.");
-		}
+		checkImportCall(node);
 		if (ts.isNewExpression(node) && node.expression.getText(source) === "URL") {
 			const argument = node.arguments?.[0];
 			if (argument && ts.isStringLiteral(argument) && /\.(?:runtime|worker)\.ts$/.test(argument.text))

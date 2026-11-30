@@ -1305,3 +1305,11 @@ OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
 TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 ```
+
+
+## windows-iana (Outlook mailbox time zones)
+
+- Runtime dependency: `windows-iana` 5.1.0.
+- Source: <https://github.com/rubenillodo/windows-iana>.
+- License: MIT; Copyright (c) 2017 Rubén Illodo Brea.
+- Uses the package's maintained Windows-to-IANA mappings; no source was copied into apple-pi. The dependency ships its LICENSE.

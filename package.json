@@ -167,6 +167,7 @@
     "mermaid": "^11.17.2",
     "monaco-editor": "^0.57.0",
     "phaser": "4.2.1",
+    "pi-mcp-test-host": "npm:@earendil-works/pi-coding-agent@1.6.1",
     "playwright-core": "^1.64.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -180,10 +181,12 @@
   },
   "dependencies": {
     "@earendil-works/pi-codemode": "1.4.0",
+    "@earendil-works/pi-mcp": "1.6.1",
     "@getgrit/gritql": "0.0.3",
     "@lydell/node-pty": "1.1.0",
     "marked": "^18.1.1",
     "shiki": "^4.5.0",
-    "typescript": "^5.9.0"
+    "typescript": "^5.9.0",
+    "windows-iana": "5.1.0"
   }
 }
