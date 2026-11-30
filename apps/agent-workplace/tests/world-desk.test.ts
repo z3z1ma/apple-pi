@@ -256,8 +256,11 @@ async function openDesk(appearance: "light" | "dark", width = 1440, desk = true)
 			};
 			w.work = [];
 			w.agentWorkplace = {
-				credentialStatus: async () => ({ atlassian: null, slack: null }),
+				credentialStatus: async () => ({ atlassian: null, slack: null, ado: null }),
 				githubStatus: async () => ({ ok: true, account: null }),
+				adoStatus: async () => ({ ok: true, account: null }),
+				setAdoConnection: async () => ({ ok: true, organization: "https://dev.azure.com/fixture" }),
+				clearAdoConnection: async () => ({ ok: true }),
 				googleStatus: async () => ({ ok: true, account: null }),
 				assignTask: async (person: string, task: string) => {
 					w.work.push(["assign", person, task]);

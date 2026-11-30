@@ -508,6 +508,8 @@ const MIGRATIONS = [
 	create table task_notices (task text primary key, at integer not null) strict;`,
 
 	`alter table sessions add column origin text;`,
+
+	`insert or ignore into external_policies (provider, policy, ignore_bots) values ('ado', 'explicit', 1);`,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

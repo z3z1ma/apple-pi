@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { openAdo } from "../../../apps/agent-workplace/src/backend/integrations/ado.js";
 import {
 	integrationFiles,
 	openCredentials,
@@ -15,6 +16,7 @@ import {
 	triageModes,
 } from "./activity.js";
 import { readCalendar, readGitHub, readGmail, readJira, readSlack, type SourceRead } from "./activity-sources.js";
+import { readAdo } from "./ado-activity.js";
 import type { ExternalCommit } from "./external-threads.js";
 
 export const ACTIVITY_POLL_MS = 60_000;
@@ -37,14 +39,24 @@ type Read = (
 
 export const readSource =
 	(stateDir: string): Read =>
-	(source, cursor, now, signal) => {
+	async (source, cursor, now, signal) => {
 		if (source === "github") return readGitHub(cursor, now, signal);
 		if (source === "calendar") return readCalendar(cursor, now, signal);
 		if (source === "gmail") return readGmail(cursor, now, signal);
 		const credentials = openCredentials(integrationFiles(stateDir).credentials).read();
-		return source === "jira"
-			? readJira(credentials.atlassian, cursor, now, signal)
-			: readSlack(credentials.slack, cursor, now, signal);
+		if (source === "jira") return readJira(credentials.atlassian, cursor, now, signal);
+		if (source === "ado") {
+			const selected = JSON.stringify(credentials.ado);
+			const current = () => openCredentials(integrationFiles(stateDir).credentials).read().ado;
+			const client = openAdo(() => {
+				const value = current();
+				return JSON.stringify(value) === selected ? value : undefined;
+			});
+			const result = await readAdo(credentials.ado, cursor, now, signal, client);
+			if (JSON.stringify(current()) !== selected) throw new Error("Azure DevOps connection changed during polling.");
+			return result;
+		}
+		return readSlack(credentials.slack, cursor, now, signal);
 	};
 
 export class ActivityPoller {
@@ -87,7 +99,7 @@ export class ActivityPoller {
 				if (this.abort.signal.aborted) return;
 				this.commit((publish) => {
 					const fresh = recordActivity(this.db, read.items, now);
-					setActivityCursor(this.db, source, read.cursor, now);
+					setActivityCursor(this.db, source, read.cursor, now, read.error ?? null);
 					for (const [person, due] of forTriage(this.db, fresh, deskPerson(this.db))) {
 						publish(
 							`activity:${source}:${person}:${now}`,

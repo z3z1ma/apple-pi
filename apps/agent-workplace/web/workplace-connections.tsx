@@ -163,6 +163,9 @@ export function Connections() {
 	const [credentials, setCredentials] = useState<CredentialStatus>();
 	const [github, setGithub] = useState<CliStatus>();
 	const [google, setGoogle] = useState<CliStatus>();
+	const [ado, setAdo] = useState<CliStatus>();
+	const [organization, setOrganization] = useState("");
+	const [projects, setProjects] = useState("");
 	const [refresh, setRefresh] = useState(0);
 	const [busy, setBusy] = useState("");
 	const [error, setError] = useState("");
@@ -172,10 +175,14 @@ export function Connections() {
 		let current = true;
 		setGithub(undefined);
 		setGoogle(undefined);
+		setAdo(undefined);
 		void window.agentWorkplace
 			.credentialStatus()
 			.then((status) => {
-				if (current) setCredentials(status);
+				if (!current) return;
+				setCredentials(status);
+				setOrganization(status.ado?.organization ?? "");
+				setProjects(status.ado?.projects.join(", ") ?? "");
 			})
 			.catch((error) => {
 				if (current) setError(failure(error));
@@ -195,6 +202,14 @@ export function Connections() {
 			})
 			.catch((error) => {
 				if (current) setGoogle({ ok: false, reason: failure(error) });
+			});
+		void window.agentWorkplace
+			.adoStatus()
+			.then((status) => {
+				if (current) setAdo(status);
+			})
+			.catch((error) => {
+				if (current) setAdo({ ok: false, reason: failure(error) });
 			});
 		return () => {
 			current = false;
@@ -329,6 +344,59 @@ export function Connections() {
 				<h3>Google</h3>
 				<p>Used by the runtime's calendar and email sources.</p>
 				<CliAccount status={google} command="gws auth login" />
+			</section>
+			<section aria-label="Azure DevOps connection">
+				<h3>Azure DevOps</h3>
+				<p>
+					Used by the desk's Azure DevOps activity. Sign-in is the Azure CLI on this machine; this page stores only the
+					organization and projects, never a token.
+				</p>
+				<CliAccount status={ado} command="az login" />
+				<form
+					className="wp-connections-signin"
+					aria-label="Azure DevOps organization"
+					onSubmit={(event) => {
+						event.preventDefault();
+						void act("ado", () => window.agentWorkplace.setAdoConnection(organization.trim(), projects.trim()));
+					}}
+				>
+					<label className="wp-field">
+						Organization
+						<input
+							required
+							value={organization}
+							onChange={(event) => setOrganization(event.target.value)}
+							placeholder="https://dev.azure.com/your-org"
+							autoComplete="url"
+						/>
+					</label>
+					<label className="wp-field">
+						Projects
+						<input
+							required
+							value={projects}
+							onChange={(event) => setProjects(event.target.value)}
+							placeholder="Platform, Data"
+						/>
+					</label>
+					<button
+						type="submit"
+						className="wp-button wp-button-primary"
+						disabled={!!busy || !organization.trim() || !projects.trim()}
+					>
+						{busy === "ado" ? "Checking organization..." : "Save Azure DevOps"}
+					</button>
+					{credentials?.ado && (
+						<button
+							type="button"
+							className="wp-button"
+							disabled={!!busy}
+							onClick={() => void act("ado-clear", () => window.agentWorkplace.clearAdoConnection())}
+						>
+							Clear organization
+						</button>
+					)}
+				</form>
 			</section>
 		</div>
 	);

@@ -104,6 +104,28 @@
   ],
   "scripts": [
     {
+      "id": "external-evidence-time",
+      "on": "edit",
+      "script": "external-evidence-time.js",
+      "includes": ["components/session-state/src/external-threads.ts"],
+      "fires": [
+        {
+          "path": "components/session-state/src/external-threads.ts",
+          "content": "const event = { at: time(item.closedDate) || Date.now() };"
+        },
+        {
+          "path": "components/session-state/src/external-threads.ts",
+          "content": "const event = { at: stamp ? time(stamp) : Date.now() };"
+        }
+      ],
+      "passes": [
+        {
+          "path": "components/session-state/src/external-threads.ts",
+          "content": "const event = { at: providerDate || state.cursor }; const now = Date.now();"
+        }
+      ]
+    },
+    {
       "id": "failover-native-retry",
       "on": "edit",
       "script": "failover-native-retry.js",

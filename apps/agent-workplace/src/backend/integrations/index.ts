@@ -8,6 +8,7 @@ import type {
 } from "../../integrations.js";
 import type { Receipt, WorldSnapshot } from "../../world.js";
 import type { Commands } from "../commands.js";
+import { type AdoExec, adoOrganization, adoProjects, adoStatus, openAdo } from "./ado.js";
 import { atlassianSite, type Fetch, NOT_SIGNED_IN as NO_ATLASSIAN } from "./atlassian.js";
 import { type Confluence, openConfluence } from "./confluence.js";
 import { integrationFiles, openCredentials } from "./credentials.js";
@@ -24,6 +25,7 @@ export interface IntegrationOptions {
 	commands: Commands;
 	env?: NodeJS.ProcessEnv;
 	fetch?: Fetch;
+	adoExec?: AdoExec;
 	slackApi?: string;
 	now?: () => number;
 }
@@ -155,6 +157,39 @@ export function openIntegrations(options: IntegrationOptions) {
 		credentialStatus: (): CredentialStatus => credentials.status(),
 		githubStatus: () => github.status(),
 		googleStatus: () => googleStatus(options.env),
+		adoStatus: () => adoStatus(options.env, options.adoExec),
+		async setAdoConnection(organization: unknown, projects: unknown): Promise<Outcome<{ organization: string }>> {
+			const org = typeof organization === "string" ? adoOrganization(organization) : undefined;
+			if (!org) return { ok: false, reason: "That is not an Azure DevOps organization address." };
+			const names = typeof projects === "string" ? adoProjects(projects) : undefined;
+			if (!names) return { ok: false, reason: "Name at least one Azure DevOps project." };
+			const trying = { organization: org, projects: names };
+			const client = openAdo(() => trying, { env: options.env, fetch: options.fetch, exec: options.adoExec });
+			const me = await client.request("/_apis/connectionData?api-version=7.1-preview");
+			if (!me.ok) return me;
+			const identity = me.json as { instanceId?: unknown; authenticatedUser?: { id?: unknown } } | null;
+			if (
+				typeof identity?.authenticatedUser?.id !== "string" ||
+				!identity.authenticatedUser.id.trim() ||
+				typeof identity.instanceId !== "string" ||
+				!identity.instanceId.trim()
+			)
+				return { ok: false, reason: "Azure DevOps did not return the signed-in organization and account." };
+			const resolved: string[] = [];
+			for (const name of names) {
+				const one = await client.request(`/_apis/projects/${encodeURIComponent(name)}?api-version=7.1`);
+				const canonical = one.ok ? (one.json as { name?: unknown } | null)?.name : undefined;
+				if (!one.ok || typeof canonical !== "string" || !canonical)
+					return { ok: false, reason: `Azure DevOps has no project named ${name}.` };
+				resolved.push(canonical);
+			}
+			credentials.set("ado", { organization: org, projects: resolved });
+			return { ok: true, organization: org };
+		},
+		async clearAdoConnection(): Promise<Outcome<object>> {
+			credentials.set("ado", undefined);
+			return { ok: true };
+		},
 		githubAssigned: () => github.assigned(),
 		githubSearch: (text: unknown) => github.search(typeof text === "string" ? text : ""),
 		githubIssue: (key: unknown) => github.issue(typeof key === "string" ? key : ""),
