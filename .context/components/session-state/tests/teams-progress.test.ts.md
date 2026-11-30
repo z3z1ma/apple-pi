@@ -1,0 +1,6 @@
+## file
+
+The fake connector enforces the real chat-list size and search-offset limits, then serves a date-filtered paged result set. Assertions follow messages through `readTeams`, opaque saved cursors and, where delivery/triage matters, the public activity store and poller. Do not parse the cursor to prove progress: resuming it must actually deliver the pending message. Invalid discovery must both surface an error and recover the message after the fixture is repaired. An incomplete profile test likewise checks recovery of both message streams after identity is restored, not a fixed inventory of internal tool calls. The sender test includes an incoming control so failing the entire poll cannot masquerade as excluding self messages. The borrowed-native-client cancellation test uses the actual connector with injected auth/transport dependencies: it must close the cancelled session while leaving the borrowed client usable; no real credential store is involved.
+Why: a green cursor-shape assertion previously hid the possibility of never delivering a chat beyond the bounded prefix; a permissive fake also hid an invalid page size.
+Coupled: components/session-state/src/teams-activity.ts, components/session-state/src/activity-poller.ts
+Verify: components/session-state/tests/teams-progress.test.ts

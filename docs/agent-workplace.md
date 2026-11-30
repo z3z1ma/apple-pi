@@ -100,9 +100,17 @@ A theme pack is a directory of files, not code: a manifest, a stylesheet, painti
 
 ## Signing in
 
-Workplace's **Settings > Connections** shows Atlassian, Slack, GitHub and Google status and chooses the Issues source (Jira or GitHub). Use **Refresh connections** after changing a CLI sign-in.
+Workplace's **Settings > Connections** shows Atlassian, Slack, GitHub, Google and Microsoft 365 status and chooses the Issues source (Jira or GitHub). Use **Refresh connections** after changing a CLI sign-in.
 
-GitHub works through the `gh` CLI with its own sign-in (`gh auth login`); Agent Workplace checks the active github.com account and keeps no GitHub credential. Google status comes from `gws auth status`, the same CLI used by the runtime's calendar/email sources; sign in with `gws auth login` in a terminal. Only the CLI account identity reaches the page, not credential files or diagnostic fields. These statuses describe the configured sign-ins, not proof that every service permission is available.
+GitHub works through the `gh` CLI with its own sign-in (`gh auth login`); Agent Workplace checks the active github.com account and keeps no GitHub credential. Google status comes from `gws auth status`, the same CLI used by the runtime's calendar/email sources; sign in with `gws auth login` in a terminal.
+
+Microsoft 365 status shows the identity of Pi's built-in `microsoft365` MCP server, used by the runtime's Outlook mail and calendar sources. Workplace and the shared desk use only the **global** server in the Pi agent directory's `mcp.json`; project replacements are ignored because these processes have no trusted project context. Sign in with `pi mcp login microsoft365`; Workplace does not start that sign-in or keep a separate token. A sign-in that exists only in `pi-mcp-adapter` is not used.
+
+Settings never refreshes an expired Microsoft token. Desk reads reuse Pi's native credential store and client identity under Pi's refresh lock, persisting only a successful replacement grant; rejected refreshes leave the stored grant intact. Only the account identity reaches the page, not credential files. These statuses describe the configured sign-ins, not proof that every service permission is available.
+
+The Microsoft connector currently bridges Pi-internal `dist/extensions/mcp/oauth.js` and `config.js` (tested against Pi 1.6.1) until Pi publishes the store and configuration APIs. Incompatible installations report an unsupported-version error instead of using a replacement store.
+
+Teams activity is read through the same built-in `microsoft365` connector as Outlook. It lists one-to-one chats and messages that mention him, in chats or channels, and it does not send. No new Microsoft permission is requested. A missing sign-in shows on the Teams source in Outside; sign in with `pi mcp login microsoft365`. A sign-in that exists only in `pi-mcp-adapter` is not used. Teams starts with the previous day and keeps separate resumable searches for mentions and direct chats. It replays a trailing 24-hour window behind each completed search frontier to catch timestamp ties and late search indexing; stored message ids preserve existing triage decisions. Messages first indexed more than 24 hours late can be missed. Busy unread histories may take several polls to catch up; downtime does not expire unread search pages. Incomplete or malformed chat discovery and exhausted search limits show as source errors, not as a successful empty inbox.
 
 Atlassian (Jira and Confluence) and Slack are signed in from **Settings**:
 

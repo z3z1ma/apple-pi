@@ -104,6 +104,33 @@
   ],
   "scripts": [
     {
+      "id": "mcp-native-store",
+      "on": "edit",
+      "script": "mcp-native-store.js",
+      "message": "Reuse Pi's native MCP credential store and locks.",
+      "includes": ["apps/agent-workplace/src/backend/integrations/{mcp-auth,mcp-connector,pi-mcp}.ts"],
+      "fires": [
+        {
+          "path": "apps/agent-workplace/src/backend/integrations/mcp-auth.ts",
+          "content": "writeFileSync(authPath, JSON.stringify(states));"
+        },
+        {
+          "path": "apps/agent-workplace/src/backend/integrations/mcp-connector.ts",
+          "content": "import lock from 'proper-lockfile';"
+        }
+      ],
+      "passes": [
+        {
+          "path": "apps/agent-workplace/src/backend/integrations/mcp-auth.ts",
+          "content": "await nativeStore.save(rotated);"
+        },
+        {
+          "path": "apps/agent-workplace/tests/integrations/mcp-native.test.ts",
+          "content": "writeFileSync(tempPath, fixture);"
+        }
+      ]
+    },
+    {
       "id": "failover-native-retry",
       "on": "edit",
       "script": "failover-native-retry.js",

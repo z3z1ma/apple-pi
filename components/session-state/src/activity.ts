@@ -1,6 +1,15 @@
 import type { DatabaseSync } from "node:sqlite";
 
-export const ACTIVITY_SOURCES = ["github", "jira", "slack", "calendar", "gmail"] as const;
+export const ACTIVITY_SOURCES = [
+	"github",
+	"jira",
+	"slack",
+	"calendar",
+	"gmail",
+	"outlook",
+	"outlook-calendar",
+	"teams",
+] as const;
 export type ActivitySource = (typeof ACTIVITY_SOURCES)[number];
 
 export type TriageMode = "all" | "direct" | "list" | "off";
@@ -60,6 +69,7 @@ export function placeOf(conversation: string): string {
 	if (github) return `github:${github[1]}`;
 	const jira = /^jira:([A-Z][A-Z0-9_]*)-/.exec(conversation);
 	if (jira) return `jira:${jira[1]}`;
+	if (conversation.startsWith("teams:")) return conversation;
 	const slack = /^slack:([^:]+)/.exec(conversation);
 	return slack ? `slack:${slack[1]}` : conversation;
 }

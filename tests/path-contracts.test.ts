@@ -116,6 +116,31 @@ test("worker execution keeps its Node contract without inheriting the launching 
 	expect(result.status, result.stderr).toBe(0);
 });
 
+test.each(["oauth", "config"])("the fixed native MCP bridge admits only %s at its owned path", (module) => {
+	const bridge = "apps/agent-workplace/src/backend/integrations/pi-mcp.ts";
+	const call = `await import(new URL('dist/extensions/mcp/${module}.js', piPackageUrl()).href);`;
+	const result = check({
+		"components/example/main.runtime.ts": `import '../../${bridge.replace(/\.ts$/, ".js")}';`,
+		[bridge]: call,
+	});
+	expect(result.status, result.stderr).toBe(0);
+	for (const wrong of ["secret.js", "../oauth.js", "oauth.js?other"]) {
+		const refused = check({
+			"components/example/main.runtime.ts": `import '../../${bridge.replace(/\.ts$/, ".js")}';`,
+			[bridge]: `await import(new URL('dist/extensions/mcp/${wrong}', piPackageUrl()).href);`,
+		});
+		expect(refused.status).toBe(1);
+		expect(refused.stderr).toContain("Use literal imports");
+	}
+	const elsewhere = check({ "components/example/main.runtime.ts": call });
+	expect(elsewhere.status).toBe(1);
+	const variable = check({
+		"components/example/main.runtime.ts": `import '../../${bridge.replace(/\.ts$/, ".js")}';`,
+		[bridge]: "await import(new URL(path, piPackageUrl()).href);",
+	});
+	expect(variable.status).toBe(1);
+});
+
 test("bounded reads, async children and erasable fields remain allowed", () => {
 	const result = check({
 		"components/example/read.hot.ts":

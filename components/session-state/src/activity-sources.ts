@@ -7,7 +7,14 @@ import type {
 	SlackCredentials,
 } from "../../../apps/agent-workplace/src/backend/integrations/credentials.js";
 import { adfText } from "../../../apps/agent-workplace/src/backend/integrations/jira.js";
+import { callLifetime, waitFor } from "../../../apps/agent-workplace/src/backend/integrations/mcp-call.js";
+import {
+	type McpToolClient,
+	type McpToolResult,
+	openMcpToolClient,
+} from "../../../apps/agent-workplace/src/backend/integrations/mcp-connector.js";
 import type { ActivityItem } from "./activity.js";
+import { outlookStart } from "./outlook-time.js";
 
 const exec = promisify(execFile);
 
@@ -17,6 +24,7 @@ const EXCERPT_MAX = 280;
 export interface SourceRead {
 	items: ActivityItem[];
 	cursor: string;
+	error?: string;
 }
 
 const excerpt = (text: string | undefined | null) => {
@@ -641,4 +649,317 @@ export async function readGmail(cursor: string | undefined, now: number, signal:
 		});
 	}
 	return { items, cursor: String(newest) };
+}
+
+interface OutlookProfile {
+	displayName?: string;
+	mail?: string | null;
+	userPrincipalName?: string;
+}
+
+interface OutlookMessage {
+	id?: string;
+	subject?: string;
+	sender?: string;
+	senderName?: string;
+	recipients?: string[];
+	receivedDateTime?: string;
+	summary?: string;
+	webLink?: string;
+}
+
+interface OutlookEvent {
+	id?: string;
+	subject?: string;
+	organizerName?: string;
+	attendees?: string[];
+	start?: { dateTime?: string; timeZone?: string };
+	end?: { dateTime?: string };
+	location?: string;
+	summary?: string;
+	isCancelled?: boolean;
+	isAllDay?: boolean;
+	isOrganizer?: boolean;
+	recurrence?: unknown;
+	showAs?: string;
+	webLink?: string;
+}
+
+interface OutlookPage {
+	moreResults?: boolean;
+	nextOffset?: number;
+	nextCursor?: string;
+}
+
+interface OutlookCalendarCursor {
+	seen?: Record<string, string | { fingerprint: string; version: number }>;
+	agenda?: string;
+}
+
+function outlookRecords(result: McpToolResult): unknown[] {
+	if (!result.ok) throw new Error(result.reason);
+	try {
+		return result.text
+			.split("\n")
+			.filter((line) => line.trim())
+			.map((line) => JSON.parse(line) as unknown);
+	} catch {
+		throw new Error("Microsoft 365 returned an unreadable result.");
+	}
+}
+
+function isOutlookPage(value: unknown): value is OutlookPage {
+	return Boolean(value && typeof value === "object" && "moreResults" in value);
+}
+
+async function outlookCall(client: McpToolClient, name: string, args: Record<string, unknown>, signal: AbortSignal) {
+	signal.throwIfAborted();
+	const result = await waitFor(client.call(name, args, { signal }), signal);
+	signal.throwIfAborted();
+	return outlookRecords(result);
+}
+
+async function outlookPages(
+	client: McpToolClient,
+	name: string,
+	args: Record<string, unknown>,
+	signal: AbortSignal,
+): Promise<unknown[]> {
+	const rows: unknown[] = [];
+	let offset = 0;
+	let cursor: string | undefined;
+	for (let page = 0; page < 40; page++) {
+		const blocks = await outlookCall(client, name, cursor ? { cursor } : { ...args, offset, limit: 25 }, signal);
+		const summary = blocks.find(isOutlookPage);
+		rows.push(...blocks.filter((block) => !isOutlookPage(block)));
+		if (!summary?.moreResults) return rows;
+		const next = summary.nextOffset ?? offset + 25;
+		if (!summary.nextCursor && next <= offset) throw new Error("Outlook pagination did not advance.");
+		offset = next;
+		cursor = summary.nextCursor;
+	}
+	throw new Error("Outlook result exceeds 1,000 rows; progress was not advanced. Narrow the enabled source's range.");
+}
+
+function outlookAddress(profile: OutlookProfile | undefined): string {
+	return (profile?.mail || profile?.userPrincipalName || "").toLowerCase();
+}
+
+function outlookAutomated(message: OutlookMessage): boolean {
+	const sender = (message.sender ?? "").toLowerCase();
+	const subject = message.subject ?? "";
+	return (
+		/noreply|no-reply|donotreply|do-not-reply|notifications@github\.com|calendar-notification|atlassian\.net|slack\.com/.test(
+			sender,
+		) || /^(Invitation:|Updated invitation|Canceled event|Accepted:|Declined:|Tentatively accepted)/.test(subject)
+	);
+}
+
+export async function readOutlook(
+	cursor: string | undefined,
+	now: number,
+	signal: AbortSignal,
+	client?: McpToolClient,
+): Promise<SourceRead> {
+	const using = client ?? openMcpToolClient("microsoft365");
+	const read = callLifetime({ signal, timeoutMs: 60_000 });
+	signal = read.signal;
+	const abort = () => {
+		if (!client) using.close();
+	};
+	signal.addEventListener("abort", abort, { once: true });
+	try {
+		const [profile] = (await outlookCall(using, "get_me", {}, signal)) as OutlookProfile[];
+		const me = outlookAddress(profile);
+		if (!me.includes("@"))
+			throw new Error("Microsoft 365 returned no usable mailbox identity; mail progress was not advanced.");
+		const parsedSince = cursor ? Number(cursor) : now - FIRST_LOOK_MS;
+		const since = Number.isFinite(parsedSince) ? parsedSince : now - FIRST_LOOK_MS;
+		const overlap = since - 60_000;
+		const messages = (await outlookPages(
+			using,
+			"outlook_email_search",
+			{
+				afterDateTime: new Date(overlap).toISOString(),
+				beforeDateTime: new Date(now).toISOString(),
+				order: "newest",
+			},
+			signal,
+		)) as OutlookMessage[];
+		const items: ActivityItem[] = [];
+		let newest = since;
+		for (const message of messages) {
+			if (!message.id || !message.receivedDateTime) continue;
+			const at = Date.parse(message.receivedDateTime);
+			if (!Number.isFinite(at) || at < overlap || at > now) continue;
+			newest = Math.max(newest, at);
+			if ((message.sender ?? "").toLowerCase() === me || outlookAutomated(message)) continue;
+			const toMe = (message.recipients ?? []).some((who) => who.toLowerCase().includes(me));
+			items.push({
+				id: `outlook:${message.id}`,
+				source: "outlook",
+				kind: toMe ? "email" : "cc",
+				conversation: `outlook:${message.id}`,
+				title: message.subject ?? "(no subject)",
+				actor: message.senderName || message.sender || null,
+				url: message.webLink ?? null,
+				excerpt: excerpt(message.summary),
+				at,
+				direct: toMe,
+			});
+		}
+		return { items, cursor: String(newest) };
+	} finally {
+		read.dispose();
+		signal.removeEventListener("abort", abort);
+		if (!client) using.close();
+	}
+}
+
+function eventFingerprint(event: OutlookEvent): string {
+	return createHash("sha256")
+		.update(
+			JSON.stringify([
+				event.isCancelled ?? false,
+				event.subject,
+				event.start,
+				event.end,
+				event.location,
+				event.summary,
+				event.organizerName,
+				event.recurrence,
+				event.isOrganizer ?? false,
+			]),
+		)
+		.digest("hex")
+		.slice(0, 16);
+}
+
+function outlookAttending(event: OutlookEvent, me: string): boolean {
+	if (event.isCancelled || event.showAs === "free") return false;
+	if (event.isOrganizer) return true;
+	if (!me) return event.showAs === "busy" || event.showAs === "tentative";
+	return (event.attendees ?? []).some((who) => who.toLowerCase().includes(me));
+}
+
+function outlookExcerpt(event: OutlookEvent): string | null {
+	return excerpt(
+		[event.start?.dateTime, event.start?.timeZone, event.location, event.summary].filter(Boolean).join(" \u00b7 "),
+	);
+}
+
+export async function readOutlookCalendar(
+	cursor: string | undefined,
+	now: number,
+	signal: AbortSignal,
+	client?: McpToolClient,
+): Promise<SourceRead> {
+	const using = client ?? openMcpToolClient("microsoft365");
+	const read = callLifetime({ signal, timeoutMs: 60_000 });
+	signal = read.signal;
+	const abort = () => {
+		if (!client) using.close();
+	};
+	signal.addEventListener("abort", abort, { once: true });
+	try {
+		const [profile] = (await outlookCall(using, "get_me", {}, signal)) as OutlookProfile[];
+		const me = outlookAddress(profile);
+		const previous = (() => {
+			try {
+				return cursor ? (JSON.parse(cursor) as OutlookCalendarCursor) : {};
+			} catch {
+				return {};
+			}
+		})();
+		const seen = previous.seen ?? {};
+		const baseline = !cursor;
+		const events = (await outlookPages(
+			using,
+			"outlook_calendar_search",
+			{
+				afterDateTime: new Date(now).toISOString(),
+				beforeDateTime: new Date(now + 7 * FIRST_LOOK_MS).toISOString(),
+				order: "oldest",
+			},
+			signal,
+		)) as OutlookEvent[];
+		const items: ActivityItem[] = [];
+		const nextSeen: Record<string, { fingerprint: string; version: number }> = {};
+		for (const event of events) {
+			if (!event.id) continue;
+			const fingerprint = eventFingerprint(event);
+			const prior = seen[event.id];
+			const oldFingerprint = typeof prior === "string" ? prior : prior?.fingerprint;
+			const oldVersion = typeof prior === "object" ? prior.version : 0;
+			const version = oldFingerprint === fingerprint ? oldVersion : oldVersion + 1;
+			nextSeen[event.id] = { fingerprint, version };
+			if (baseline || oldFingerprint === fingerprint) continue;
+			const known = prior !== undefined;
+			const kind = event.isCancelled ? "cancelled" : known ? "changed" : "first_seen";
+			if (kind === "first_seen" && event.isOrganizer) continue;
+			items.push({
+				id: `outlook-calendar:${event.id}:${version}:${fingerprint}`,
+				source: "outlook-calendar",
+				kind,
+				conversation: `outlook-calendar:${event.id}`,
+				title: event.subject ?? "(no title)",
+				actor: event.isOrganizer ? null : (event.organizerName ?? null),
+				url: event.webLink ?? null,
+				excerpt: outlookExcerpt(event),
+				at: now,
+				direct: kind === "cancelled" && known,
+			});
+		}
+		for (const event of events) {
+			if (!event.id || !outlookAttending(event, me) || event.isAllDay || !event.start?.dateTime) continue;
+			const start = outlookStart(event.start);
+			if (!Number.isFinite(start) || start < now || start > now + STARTING_SOON_MS) continue;
+			items.push({
+				id: `outlook-calendar:soon:${event.id}:${event.start.dateTime}`,
+				source: "outlook-calendar",
+				kind: "starting_soon",
+				conversation: `outlook-calendar:${event.id}`,
+				title: event.subject ?? "(no title)",
+				actor: event.isOrganizer ? null : (event.organizerName ?? null),
+				url: event.webLink ?? null,
+				excerpt: outlookExcerpt(event),
+				at: now,
+				direct: true,
+			});
+		}
+		const day = new Date(now);
+		const today = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
+		let agenda = previous.agenda;
+		if (day.getHours() >= AGENDA_HOUR && previous.agenda !== today) {
+			const listed = (await outlookPages(
+				using,
+				"outlook_calendar_search",
+				{
+					afterDateTime: "today",
+					beforeDateTime: "tomorrow",
+					order: "oldest",
+				},
+				signal,
+			)) as OutlookEvent[];
+			const meetings = listed.filter((event) => event.id && outlookAttending(event, me) && event.start?.dateTime);
+			items.push({
+				id: `outlook-calendar:agenda:${today}`,
+				source: "outlook-calendar",
+				kind: "agenda",
+				conversation: `outlook-calendar:agenda:${today}`,
+				title: `Today: ${meetings.length} ${meetings.length === 1 ? "meeting" : "meetings"}`,
+				actor: null,
+				url: null,
+				excerpt: excerpt(meetings.map((event) => `${event.start?.dateTime} ${event.subject ?? ""}`).join("; ")),
+				at: now,
+				direct: true,
+			});
+			agenda = today;
+		}
+		return { items, cursor: JSON.stringify({ seen: { ...seen, ...nextSeen }, agenda }) };
+	} finally {
+		read.dispose();
+		signal.removeEventListener("abort", abort);
+		if (!client) using.close();
+	}
 }
