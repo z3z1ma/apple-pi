@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { IssueSummary, JiraIssue, JiraTransition, IssueDetail as ReadIssueDetail } from "../src/integrations.js";
+import type { IssueSummary, JiraTransition, IssueDetail as ReadIssueDetail } from "../src/integrations.js";
 import type { WorldSnapshot } from "../src/world.js";
 import { useOutsideWrite, type WriteState } from "./overlay/places/outside-write.js";
 import { RichView } from "./overlay/places/rich-view.js";
@@ -146,10 +146,12 @@ function WriteConfirmation({
 	state,
 	confirm,
 	cancel,
+	label = "Confirm Jira change",
 }: {
 	state: Extract<WriteState, { phase: "confirming" | "sending" }>;
 	confirm: () => void;
 	cancel: () => void;
+	label?: string;
 }) {
 	const dialog = useRef<HTMLDialogElement>(null);
 	const decline = useRef<HTMLButtonElement>(null);
@@ -168,7 +170,7 @@ function WriteConfirmation({
 		<dialog
 			ref={dialog}
 			className="wp-issues-confirm"
-			aria-label="Confirm Jira change"
+			aria-label={label}
 			onCancel={(event) => {
 				event.preventDefault();
 				if (!sending) cancel();
@@ -190,7 +192,18 @@ function WriteConfirmation({
 	);
 }
 
-function IssueTransitions({ issue, active, onChanged }: { issue: JiraIssue; active: boolean; onChanged: () => void }) {
+function IssueTransitions({
+	issue,
+	active,
+	onChanged,
+	source = "jira",
+}: {
+	issue: IssueSummary;
+	active: boolean;
+	onChanged: () => void;
+	source?: "jira" | "ado";
+}) {
+	const ado = source === "ado";
 	const [transitions, setTransitions] = useState<JiraTransition[]>();
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState("");
@@ -208,6 +221,7 @@ function IssueTransitions({ issue, active, onChanged }: { issue: JiraIssue; acti
 		}
 	}, [write.state]);
 	const pending = ["describing", "confirming", "sending"].includes(write.state.phase);
+	const service = ado ? "Azure DevOps" : "Jira";
 	return (
 		<div className="wp-issues-transitions">
 			<button
@@ -217,7 +231,9 @@ function IssueTransitions({ issue, active, onChanged }: { issue: JiraIssue; acti
 					setLoading(true);
 					setError("");
 					try {
-						const result = await window.agentWorkplace.jiraTransitions(issue.key);
+						const result = ado
+							? await window.agentWorkplace.adoTransitions(issue.key)
+							: await window.agentWorkplace.jiraTransitions(issue.key);
 						if (result.ok) setTransitions(result.transitions);
 						else setError(result.reason);
 					} catch (error) {
@@ -230,17 +246,26 @@ function IssueTransitions({ issue, active, onChanged }: { issue: JiraIssue; acti
 				{loading ? "Loading statuses..." : "Change status"}
 			</button>
 			{transitions && (
-				<section className="wp-issues-transition-options" aria-label="Available Jira transitions">
+				<section
+					className="wp-issues-transition-options"
+					aria-label={ado ? "Available Azure DevOps states" : "Available Jira transitions"}
+				>
 					{transitions.length ? (
 						transitions.map((transition) => (
 							<button
 								key={transition.id}
 								type="button"
 								disabled={pending}
-								onClick={() => void write.ask({ kind: "jira-transition", key: issue.key, transition: transition.id })}
+								onClick={() =>
+									void write.ask(
+										ado
+											? { kind: "ado-transition", key: issue.key, state: transition.id }
+											: { kind: "jira-transition", key: issue.key, transition: transition.id },
+									)
+								}
 							>
 								{transition.name}
-								{transition.to && transition.to !== transition.name ? ` → ${transition.to}` : ""}
+								{!ado && transition.to && transition.to !== transition.name ? ` → ${transition.to}` : ""}
 							</button>
 						))
 					) : (
@@ -254,14 +279,80 @@ function IssueTransitions({ issue, active, onChanged }: { issue: JiraIssue; acti
 			{write.state.phase === "sent" && (
 				<p role={write.state.entry.ok ? "status" : "alert"}>
 					{write.state.entry.ok
-						? "Jira status updated."
-						: (write.state.entry.reason ?? "Jira did not accept the change.")}
+						? `${service} status updated.`
+						: (write.state.entry.reason ?? `${service} did not accept the change.`)}
 				</p>
 			)}
 			{(write.state.phase === "confirming" || write.state.phase === "sending") && (
-				<WriteConfirmation state={write.state} confirm={() => void write.confirm()} cancel={write.cancel} />
+				<WriteConfirmation
+					state={write.state}
+					label={ado ? "Confirm Azure DevOps change" : "Confirm Jira change"}
+					confirm={() => void write.confirm()}
+					cancel={write.cancel}
+				/>
 			)}
 		</div>
+	);
+}
+
+function AdoComment({ issue, active, onChanged }: { issue: IssueSummary; active: boolean; onChanged: () => void }) {
+	const [body, setBody] = useState("");
+	const write = useOutsideWrite(window.agentWorkplace);
+	const cancel = write.cancel;
+	useEffect(() => {
+		if (!active) cancel();
+	}, [active, cancel]);
+	const changed = useRef(onChanged);
+	changed.current = onChanged;
+	useEffect(() => {
+		if (write.state.phase === "sent" && write.state.entry.ok) {
+			setBody("");
+			changed.current();
+		}
+	}, [write.state]);
+	const pending = ["describing", "confirming", "sending"].includes(write.state.phase);
+	return (
+		<form
+			className="wp-issues-delegate"
+			aria-label="Comment on work item"
+			onSubmit={(event) => {
+				event.preventDefault();
+				if (pending || !body.trim()) return;
+				void write.ask({ kind: "ado-comment", key: issue.key, body: body.trim() });
+			}}
+		>
+			<label>
+				Comment
+				<textarea
+					maxLength={30000}
+					rows={3}
+					value={body}
+					disabled={pending}
+					onChange={(event) => setBody(event.target.value)}
+					placeholder="What should Azure DevOps record as you?"
+				/>
+			</label>
+			<button type="submit" className="wp-issues-primary" disabled={pending || !body.trim()}>
+				Comment
+			</button>
+			{write.state.phase === "describing" && <p role="status">Preparing your confirmation...</p>}
+			{write.state.phase === "failed" && <p role="alert">{write.state.reason}</p>}
+			{write.state.phase === "sent" && (
+				<p role={write.state.entry.ok ? "status" : "alert"}>
+					{write.state.entry.ok
+						? "Comment sent."
+						: (write.state.entry.reason ?? "Azure DevOps did not accept the comment.")}
+				</p>
+			)}
+			{(write.state.phase === "confirming" || write.state.phase === "sending") && (
+				<WriteConfirmation
+					state={write.state}
+					label="Confirm Azure DevOps change"
+					confirm={() => void write.confirm()}
+					cancel={write.cancel}
+				/>
+			)}
+		</form>
 	);
 }
 
@@ -294,7 +385,11 @@ function IssueDetail({
 		setLoading(true);
 		setError("");
 		const reading =
-			source === "github" ? window.agentWorkplace.githubIssue(issueKey) : window.agentWorkplace.jiraIssue(issueKey);
+			source === "github"
+				? window.agentWorkplace.githubIssue(issueKey)
+				: source === "ado"
+					? window.agentWorkplace.adoIssue(issueKey)
+					: window.agentWorkplace.jiraIssue(issueKey);
 		void reading
 			.then((result) => {
 				if (!current) return;
@@ -368,10 +463,21 @@ function IssueDetail({
 					</div>
 					<div className="wp-issues-actions">
 						<button type="button" onClick={() => openLink(detail.issue.url)}>
-							Open in {source === "github" ? "GitHub" : "Jira"} {"\u2197"}
+							Open in {source === "github" ? "GitHub" : source === "ado" ? "Azure DevOps" : "Jira"} {"\u2197"}
 						</button>
 						{source === "jira" && (
 							<IssueTransitions
+								issue={detail.issue}
+								active={active}
+								onChanged={() => {
+									setRefresh((value) => value + 1);
+									onChanged();
+								}}
+							/>
+						)}
+						{source === "ado" && (
+							<IssueTransitions
+								source="ado"
 								issue={detail.issue}
 								active={active}
 								onChanged={() => {
@@ -417,6 +523,16 @@ function IssueDetail({
 						) : (
 							<p>No comments yet.</p>
 						)}
+						{source === "ado" && (
+							<AdoComment
+								issue={detail.issue}
+								active={active}
+								onChanged={() => {
+									setRefresh((value) => value + 1);
+									onChanged();
+								}}
+							/>
+						)}
 					</section>
 				</div>
 			)}
@@ -425,6 +541,14 @@ function IssueDetail({
 }
 
 type IssuesProps = { world: WorldSnapshot; active: boolean; openDM: (id: string) => void };
+
+function listedIssues(source: IssuesSource, scope: "mine" | "all", search: string) {
+	if (source === "github")
+		return scope === "all" ? window.agentWorkplace.githubSearch(search) : window.agentWorkplace.githubAssigned();
+	if (source === "ado")
+		return scope === "all" ? window.agentWorkplace.adoSearch(search) : window.agentWorkplace.adoAssigned();
+	return scope === "all" ? window.agentWorkplace.jiraSearch(search) : window.agentWorkplace.jiraAssigned();
+}
 
 export function WorkplaceIssues(props: IssuesProps) {
 	const [started, setStarted] = useState(props.active);
@@ -437,12 +561,13 @@ export function WorkplaceIssues(props: IssuesProps) {
 			{error && props.active && <p role="alert">{error}</p>}
 			<IssuesReader {...props} source="jira" active={props.active && source === "jira"} />
 			<IssuesReader {...props} source="github" active={props.active && source === "github"} />
+			<IssuesReader {...props} source="ado" active={props.active && source === "ado"} />
 		</>
 	);
 }
 
 function IssuesReader({ world, active, openDM, source }: IssuesProps & { source: IssuesSource }) {
-	const provider = source === "github" ? "GitHub" : "Jira";
+	const provider = source === "github" ? "GitHub" : source === "ado" ? "Azure DevOps" : "Jira";
 	const [query, setQuery] = useState("");
 	const [search, setSearch] = useState("");
 	const [scope, setScope] = useState<"mine" | "all">("mine");
@@ -464,13 +589,14 @@ function IssuesReader({ world, active, openDM, source }: IssuesProps & { source:
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState("");
 	const [signedOut, setSignedOut] = useState(false);
+	const [connectionReady, setConnectionReady] = useState(source !== "ado");
 	const [started, setStarted] = useState(active);
 	useEffect(() => {
 		if (active) setStarted(true);
 	}, [active]);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: explicit refresh rereads the current Jira query
 	useEffect(() => {
-		if (!started) return;
+		if (!started || !connectionReady) return;
 		let current = true;
 		setLoading(true);
 		setError("");
@@ -489,20 +615,15 @@ function IssuesReader({ world, active, openDM, source }: IssuesProps & { source:
 					setIssues([]);
 					return;
 				}
-				const result =
-					source === "github"
-						? scope === "all"
-							? await window.agentWorkplace.githubSearch(search)
-							: await window.agentWorkplace.githubAssigned()
-						: scope === "all"
-							? await window.agentWorkplace.jiraSearch(search)
-							: await window.agentWorkplace.jiraAssigned();
+				const result = await listedIssues(source, scope, search);
 				if (!current) return;
-				if (result.ok) setIssues(result.issues);
-				else {
+				if (result.ok) {
+					setIssues(result.issues);
+					setSignedOut(false);
+				} else {
 					setIssues([]);
 					setError(result.reason);
-					setSignedOut(result.signIn === "atlassian");
+					setSignedOut(result.signIn === "atlassian" || result.signIn === "ado");
 				}
 			} catch (error) {
 				if (current) setError(failure(error));
@@ -513,12 +634,43 @@ function IssuesReader({ world, active, openDM, source }: IssuesProps & { source:
 		return () => {
 			current = false;
 		};
-	}, [source, started, scope, search, refresh]);
+	}, [source, started, scope, search, refresh, connectionReady]);
 	useEffect(() => {
-		const changed = () => setRefresh((value) => value + 1);
+		if (!started) return;
+		let identity = "";
+		let generation = 0;
+		let current = true;
+		const changed = () => {
+			setRefresh((value) => value + 1);
+			if (source !== "ado") return;
+			setConnectionReady(false);
+			setLoading(false);
+			setError("");
+			const mine = ++generation;
+			void window.agentWorkplace
+				.credentialStatus()
+				.then((status) => {
+					if (!current || mine !== generation) return;
+					const next = JSON.stringify(status.ado ?? null);
+					if (identity && next !== identity) {
+						setIssues([]);
+						setOpened([]);
+						setSelected(undefined);
+					}
+					identity = next;
+					setConnectionReady(true);
+				})
+				.catch((error) => {
+					if (current && mine === generation) setError(failure(error));
+				});
+		};
+		changed();
 		window.addEventListener(CONNECTIONS_CHANGED, changed);
-		return () => window.removeEventListener(CONNECTIONS_CHANGED, changed);
-	}, []);
+		return () => {
+			current = false;
+			window.removeEventListener(CONNECTIONS_CHANGED, changed);
+		};
+	}, [source, started]);
 	return (
 		<section className="wp-issues" aria-label="Issues" hidden={!active}>
 			<header className="wp-issues-header">
@@ -532,7 +684,10 @@ function IssuesReader({ world, active, openDM, source }: IssuesProps & { source:
 					aria-label="Refresh issues"
 					title="Refresh issues"
 					disabled={loading}
-					onClick={() => setRefresh((value) => value + 1)}
+					onClick={() => {
+						if (source === "ado") window.dispatchEvent(new Event(CONNECTIONS_CHANGED));
+						else setRefresh((value) => value + 1);
+					}}
 				>
 					<Icon name="refresh" />
 				</button>
@@ -593,7 +748,9 @@ function IssuesReader({ world, active, openDM, source }: IssuesProps & { source:
 					{error}
 				</p>
 			)}
-			{signedOut && <AtlassianSignIn onDone={() => window.dispatchEvent(new Event(CONNECTIONS_CHANGED))} />}
+			{signedOut && source === "jira" && (
+				<AtlassianSignIn onDone={() => window.dispatchEvent(new Event(CONNECTIONS_CHANGED))} />
+			)}
 			<div
 				ref={layout}
 				style={detailWidth.style}
@@ -641,7 +798,9 @@ function IssuesReader({ world, active, openDM, source }: IssuesProps & { source:
 								key={issue.key}
 								aria-label={`Read issue: ${issue.key} ${issue.summary}`}
 								aria-pressed={selected === issue.key}
+								disabled={source === "ado" && (!connectionReady || loading)}
 								onClick={() => {
+									if (source === "ado" && (!connectionReady || loading)) return;
 									setOpened((keys) => (keys.includes(issue.key) ? keys : [...keys, issue.key]));
 									setSelected(issue.key);
 								}}
@@ -667,7 +826,7 @@ function IssuesReader({ world, active, openDM, source }: IssuesProps & { source:
 							key={key}
 							issueKey={key}
 							world={world}
-							active={active && !signedOut && selected === key}
+							active={active && connectionReady && !signedOut && selected === key}
 							outsideResults={!issues.some((issue) => issue.key === key)}
 							openDM={openDM}
 							onClose={() => setSelected(undefined)}

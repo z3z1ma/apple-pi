@@ -1,6 +1,6 @@
 ## file
 
-These types are shared by the backend, the preload, and the renderer. Credentials never appear here. Settings may know the site, email, and workspace, never a token, cookie, or password. Jira and Confluence HTML is untrusted and must be sanitized before it is shown.
+These types are shared by the backend, the preload, and the renderer. Credentials never appear here. Settings may know the site, email, workspace, and the Azure DevOps organization and project names, never a token, cookie, or password. `signIn: "ado"` names a missing Azure CLI sign-in or an unconfigured organization; it carries no token. Jira, Confluence and Azure DevOps HTML is untrusted and must be sanitized before it is shown.
 Why: the renderer is the untrusted side of this contract. A field added for convenience can leak a secret or render remote HTML.
 
 The `slack-mark-read` intent needs no second confirmation, unlike publishing a reply or changing an issue.

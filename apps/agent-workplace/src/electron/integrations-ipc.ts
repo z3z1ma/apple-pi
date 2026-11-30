@@ -17,6 +17,9 @@ export function wireIntegrations(options: {
 	handle("credential-status", () => integrations.credentialStatus());
 	handle("github-status", () => integrations.githubStatus());
 	handle("google-status", () => integrations.googleStatus());
+	handle("ado-status", () => integrations.adoStatus());
+	handle("set-ado-connection", (organization, projects) => integrations.setAdoConnection(organization, projects));
+	handle("clear-ado-connection", () => integrations.clearAdoConnection());
 	handle("github-assigned", () => integrations.githubAssigned());
 	handle("github-search", (text) => integrations.githubSearch(text));
 	handle("github-issue", (key) => integrations.githubIssue(key));
@@ -56,6 +59,10 @@ export function wireIntegrations(options: {
 	handle("jira-search", (text) => integrations.jiraSearch(text));
 	handle("jira-issue", (key) => integrations.jiraIssue(key));
 	handle("jira-transitions", (key) => integrations.jiraTransitions(key));
+	handle("ado-assigned", () => integrations.adoAssigned());
+	handle("ado-search", (text) => integrations.adoSearch(text));
+	handle("ado-issue", (key) => integrations.adoIssue(key));
+	handle("ado-transitions", (key) => integrations.adoTransitions(key));
 	handle("confluence-search", (text) => integrations.confluenceSearch(text));
 	handle("confluence-page", (id) => integrations.confluencePage(id));
 	handle("library-recent", () => integrations.libraryRecent());

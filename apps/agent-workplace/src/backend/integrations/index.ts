@@ -8,6 +8,8 @@ import type {
 } from "../../integrations.js";
 import type { Receipt, WorldSnapshot } from "../../world.js";
 import type { Commands } from "../commands.js";
+import { type AdoClient, type AdoExec, adoOrganization, adoProjects, adoStatus, openAdo } from "./ado.js";
+import { openAdoIssues } from "./ado-issues.js";
 import { atlassianSite, type Fetch, NOT_SIGNED_IN as NO_ATLASSIAN } from "./atlassian.js";
 import { type Confluence, openConfluence } from "./confluence.js";
 import { integrationFiles, openCredentials } from "./credentials.js";
@@ -24,8 +26,10 @@ export interface IntegrationOptions {
 	commands: Commands;
 	env?: NodeJS.ProcessEnv;
 	fetch?: Fetch;
+	adoExec?: AdoExec;
 	slackApi?: string;
 	now?: () => number;
+	ado?: AdoClient;
 }
 
 const PREVIEW = 80;
@@ -40,6 +44,24 @@ export function openIntegrations(options: IntegrationOptions) {
 	const atlassian = () => credentials.read().atlassian;
 	const github: GitHub = openGitHub(options.env);
 	const jira: Jira = openJira(atlassian, options.fetch);
+	const adoOptions = { env: options.env, fetch: options.fetch, exec: options.adoExec };
+	let adoGeneration = 0;
+	const connectAdo = (): AdoClient => {
+		const selectedGeneration = adoGeneration;
+		const current = () => selectedGeneration === adoGeneration;
+		const client = options.ado ?? openAdo(() => (current() ? credentials.read().ado : undefined), adoOptions);
+		return {
+			...client,
+			organization: () => (current() ? client.organization() : undefined),
+			projects: () => (current() ? client.projects() : []),
+		};
+	};
+	let adoClient = connectAdo();
+	const resetAdo = () => {
+		adoGeneration += 1;
+		adoClient = connectAdo();
+	};
+	const ado = openAdoIssues(() => adoClient);
 	const confluence: Confluence = openConfluence(atlassian, files.recentPages, options.fetch, options.now);
 	const slack: Slack = openSlack(() => credentials.read().slack, {
 		api: options.slackApi,
@@ -111,6 +133,10 @@ export function openIntegrations(options: IntegrationOptions) {
 						const text = move.to && move.to !== move.name ? `${move.name} (to ${move.to})` : move.name;
 						return { ok: true, description: { what: "Move Jira issue", where, text, url } };
 					}
+					case "ado-comment":
+						return ado.prepare(intent.key, { kind: "comment", body: intent.body });
+					case "ado-transition":
+						return ado.prepare(intent.key, { kind: "state", state: intent.state });
 					case "slack-reply": {
 						const signedIn = credentials.read().slack;
 						if (!signedIn) return { ok: false, reason: "Sign in to Slack in Settings first.", signIn: "slack" };
@@ -141,6 +167,9 @@ export function openIntegrations(options: IntegrationOptions) {
 						return jira.comment(intent.key, intent.body);
 					case "jira-transition":
 						return jira.transition(intent.key, intent.transition);
+					case "ado-comment":
+					case "ado-transition":
+						return { ok: false as const, reason: "That Azure DevOps write was not prepared. Confirm again." };
 					case "slack-reply":
 						return slack.reply(intent.channel, intent.threadTs, intent.text);
 					case "slack-mark-read":
@@ -155,6 +184,41 @@ export function openIntegrations(options: IntegrationOptions) {
 		credentialStatus: (): CredentialStatus => credentials.status(),
 		githubStatus: () => github.status(),
 		googleStatus: () => googleStatus(options.env),
+		adoStatus: () => adoStatus(options.env, options.adoExec),
+		async setAdoConnection(organization: unknown, projects: unknown): Promise<Outcome<{ organization: string }>> {
+			const org = typeof organization === "string" ? adoOrganization(organization) : undefined;
+			if (!org) return { ok: false, reason: "That is not an Azure DevOps organization address." };
+			const names = typeof projects === "string" ? adoProjects(projects) : undefined;
+			if (!names) return { ok: false, reason: "Name at least one Azure DevOps project." };
+			const trying = { organization: org, projects: names };
+			const client = openAdo(() => trying, adoOptions);
+			const me = await client.request("/_apis/connectionData?api-version=7.1-preview");
+			if (!me.ok) return me;
+			const identity = me.json as { instanceId?: unknown; authenticatedUser?: { id?: unknown } } | null;
+			if (
+				typeof identity?.authenticatedUser?.id !== "string" ||
+				!identity.authenticatedUser.id.trim() ||
+				typeof identity.instanceId !== "string" ||
+				!identity.instanceId.trim()
+			)
+				return { ok: false, reason: "Azure DevOps did not return the signed-in organization and account." };
+			const resolved: string[] = [];
+			for (const name of names) {
+				const one = await client.request(`/_apis/projects/${encodeURIComponent(name)}?api-version=7.1`);
+				const canonical = one.ok ? (one.json as { name?: unknown } | null)?.name : undefined;
+				if (!one.ok || typeof canonical !== "string" || !canonical)
+					return { ok: false, reason: `Azure DevOps has no project named ${name}.` };
+				resolved.push(canonical);
+			}
+			credentials.set("ado", { organization: org, projects: resolved });
+			resetAdo();
+			return { ok: true, organization: org };
+		},
+		async clearAdoConnection(): Promise<Outcome<object>> {
+			credentials.set("ado", undefined);
+			resetAdo();
+			return { ok: true };
+		},
 		githubAssigned: () => github.assigned(),
 		githubSearch: (text: unknown) => github.search(typeof text === "string" ? text : ""),
 		githubIssue: (key: unknown) => github.issue(typeof key === "string" ? key : ""),
@@ -212,6 +276,11 @@ export function openIntegrations(options: IntegrationOptions) {
 		jiraSearch: (text: unknown) => jira.search(typeof text === "string" ? text : ""),
 		jiraIssue: (key: unknown) => jira.issue(String(key ?? "")),
 		jiraTransitions: (key: unknown) => jira.transitions(String(key ?? "")),
+
+		adoAssigned: () => ado.assigned(),
+		adoSearch: (text: unknown) => ado.search(typeof text === "string" ? text : ""),
+		adoIssue: (key: unknown) => ado.issue(String(key ?? "")),
+		adoTransitions: (key: unknown) => ado.transitions(String(key ?? "")),
 
 		confluenceSearch: (text: unknown) => confluence.search(typeof text === "string" ? text : ""),
 		confluencePage: (id: unknown) => confluence.page(String(id ?? "")),

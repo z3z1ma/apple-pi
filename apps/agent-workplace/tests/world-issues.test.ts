@@ -165,6 +165,9 @@ async function openIssues(signedIn = true, source?: "jira" | "github") {
 					w.issueCalls.googleStatus++;
 					return { ok: true, account: w.googleSignedOut ? null : "fixture-google@example.test" };
 				},
+				adoStatus: async () => ({ ok: true, account: "fixture-ado@example.test" }),
+				setAdoConnection: async () => ({ ok: true, organization: "https://dev.azure.com/fixture" }),
+				clearAdoConnection: async () => ({ ok: true }),
 				signOutAtlassian: async () => {
 					signedIn = false;
 					w.issueCalls.atlassianSignOuts++;

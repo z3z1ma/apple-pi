@@ -43,6 +43,20 @@ export function checkIntent(given: unknown): OutsideWriteIntent | string {
 			if (!key || !transition) return "That is not a move Jira offers.";
 			return { kind: "jira-transition", key, transition };
 		}
+		case "ado-comment": {
+			const key = words("key");
+			const body = words("body");
+			if (!key) return "That is not an Azure DevOps work item.";
+			if (!body?.trim()) return "Write what to say first.";
+			if (long(body)) return "That is too long to send from here.";
+			return { kind: "ado-comment", key, body };
+		}
+		case "ado-transition": {
+			const key = words("key");
+			const state = words("state");
+			if (!key || !state?.trim()) return "That is not a move Azure DevOps offers.";
+			return { kind: "ado-transition", key, state };
+		}
 		case "slack-reply": {
 			const channel = words("channel");
 			const threadTs = words("threadTs");
@@ -90,6 +104,10 @@ export function writeLine(intent: OutsideWriteIntent, description: WriteDescript
 			return failed ? `Your comment on ${intent.key} failed: ${failed}` : `You commented on ${intent.key}${said}`;
 		case "jira-transition":
 			return failed ? `Moving ${intent.key} failed: ${failed}` : `You moved ${intent.key}${said}.`;
+		case "ado-comment":
+			return failed ? `Your comment on ${intent.key} failed: ${failed}` : `You commented on ${intent.key}${said}`;
+		case "ado-transition":
+			return failed ? `Moving ${intent.key} failed: ${failed}` : `You moved ${intent.key}${said}.`;
 		case "slack-reply": {
 			const where = description.where.split(",")[0];
 			return failed ? `Your reply in ${where} failed: ${failed}` : `You replied in ${where}${said}`;
@@ -104,8 +122,13 @@ export function writeLine(intent: OutsideWriteIntent, description: WriteDescript
 
 const UNCONFIRMED = new Set<OutsideWriteIntent["kind"]>(["slack-mark-read"]);
 
+export interface PreparedWrite {
+	description: WriteDescription;
+	send?: () => Promise<Outcome<{ url?: string | null }>>;
+}
+
 export interface GateAdapters {
-	describe(intent: OutsideWriteIntent): Promise<Outcome<{ description: WriteDescription }>>;
+	describe(intent: OutsideWriteIntent): Promise<Outcome<PreparedWrite>>;
 	send(intent: OutsideWriteIntent): Promise<Outcome<{ url?: string | null }>>;
 }
 
@@ -127,7 +150,7 @@ export function recordOutsideWrite(recordFile: string, entry: OutsideWriteEntry)
 }
 
 export function openGate(recordFile: string, adapters: GateAdapters, now: () => number = Date.now): Gate {
-	const waiting = new Map<string, { key: string; description: WriteDescription; until: number }>();
+	const waiting = new Map<string, PreparedWrite & { key: string; until: number }>();
 	const listeners = new Set<(entry: OutsideWriteEntry) => void>();
 
 	const record = (entry: OutsideWriteEntry) => {
@@ -135,8 +158,17 @@ export function openGate(recordFile: string, adapters: GateAdapters, now: () => 
 		for (const listener of listeners) listener(entry);
 	};
 
-	const send = async (intent: OutsideWriteIntent, description: WriteDescription): Promise<WriteResult> => {
-		const sent = await adapters.send(intent);
+	const send = async (intent: OutsideWriteIntent, prepared: PreparedWrite): Promise<WriteResult> => {
+		const { description } = prepared;
+		let sent: Outcome<{ url?: string | null }>;
+		try {
+			sent = await (prepared.send ? prepared.send() : adapters.send(intent));
+		} catch {
+			sent = {
+				ok: false,
+				reason: "The write did not finish. Check the item before trying again.",
+			};
+		}
 		const { what, where, text } = description;
 		const entry: OutsideWriteEntry = {
 			at: now(),
@@ -161,7 +193,12 @@ export function openGate(recordFile: string, adapters: GateAdapters, now: () => 
 			if (!described.ok) return described;
 			for (const [token, held] of waiting) if (held.until <= now()) waiting.delete(token);
 			const token = randomUUID();
-			waiting.set(token, { key: canonical(intent), description: described.description, until: now() + TOKEN_TTL_MS });
+			waiting.set(token, {
+				key: canonical(intent),
+				description: described.description,
+				send: described.send,
+				until: now() + TOKEN_TTL_MS,
+			});
 			return { ok: true, token, description: described.description };
 		},
 
@@ -172,7 +209,7 @@ export function openGate(recordFile: string, adapters: GateAdapters, now: () => 
 			if (!held || held.key !== canonical(intent) || held.until <= now())
 				return { ok: false, reason: "That was not confirmed as shown, so nothing was sent." };
 			waiting.delete(token as string);
-			return send(intent, held.description);
+			return send(intent, held);
 		},
 
 		async act(given) {
@@ -182,7 +219,7 @@ export function openGate(recordFile: string, adapters: GateAdapters, now: () => 
 				return { ok: false, reason: "That needs your confirmation, so nothing was sent." };
 			const described = await adapters.describe(intent);
 			if (!described.ok) return described;
-			return send(intent, described.description);
+			return send(intent, described);
 		},
 
 		recent() {

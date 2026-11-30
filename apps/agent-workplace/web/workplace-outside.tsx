@@ -9,6 +9,7 @@ const SOURCES: { id: OutsideSource; label: string }[] = [
 	{ id: "slack", label: "Slack" },
 	{ id: "github", label: "GitHub" },
 	{ id: "jira", label: "Jira" },
+	{ id: "ado", label: "Azure DevOps" },
 	{ id: "calendar", label: "Calendar" },
 	{ id: "gmail", label: "Email" },
 ];
@@ -31,6 +32,11 @@ const KINDS: Record<string, string> = {
 	assigned: "Assigned to you",
 	status: "Status changed",
 	changed: "Updated",
+	vote: "Vote",
+	completed: "Completed",
+	build_failed: "Build failed",
+	check_failed: "Check failed",
+	read_error: "Couldn't read item",
 	reply: "Thread reply",
 	reaction: "Reaction",
 	bot_dm: "App message",
@@ -46,7 +52,14 @@ const KINDS: Record<string, string> = {
 	cc: "Email, copied",
 	notification: "Automated email",
 };
-const TILES: Record<OutsideSource, string> = { slack: "S", github: "G", jira: "J", calendar: "C", gmail: "E" };
+const TILES: Record<OutsideSource, string> = {
+	slack: "S",
+	github: "G",
+	jira: "J",
+	ado: "A",
+	calendar: "C",
+	gmail: "E",
+};
 const ACTIONS: Record<string, string> = {
 	task: "Task",
 	link: "Linked",
@@ -77,6 +90,8 @@ function placeOf(conversation: string): string {
 	if (github) return `github:${github[1]}`;
 	const jira = /^jira:([A-Z][A-Z0-9_]*)-/.exec(conversation);
 	if (jira) return `jira:${jira[1]}`;
+	const ado = /^ado:([^#]+)#/.exec(conversation);
+	if (ado) return `ado:${ado[1]}`;
 	const slack = /^slack:([^:]+)/.exec(conversation);
 	return slack ? `slack:${slack[1]}` : conversation;
 }
@@ -85,6 +100,7 @@ const placeLabel = (item: OutsideItem) => {
 	const place = placeOf(item.conversation);
 	if (place.startsWith("github:")) return place.slice(7);
 	if (place.startsWith("jira:")) return `Jira ${place.slice(5)}`;
+	if (place.startsWith("ado:")) return place.slice(4);
 	return item.title.split(":")[0]!;
 };
 
