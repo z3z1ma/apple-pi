@@ -100,9 +100,9 @@ A theme pack is a directory of files, not code: a manifest, a stylesheet, painti
 
 ## Signing in
 
-Workplace's **Settings > Connections** shows Atlassian, Slack, GitHub and Google status and chooses the Issues source (Jira or GitHub). Use **Refresh connections** after changing a CLI sign-in.
+Workplace's **Settings > Connections** shows Atlassian, Slack, GitHub, Google and Azure DevOps status and chooses the Issues source (Jira or GitHub). Use **Refresh connections** after changing a CLI sign-in.
 
-GitHub works through the `gh` CLI with its own sign-in (`gh auth login`); Agent Workplace checks the active github.com account and keeps no GitHub credential. Google status comes from `gws auth status`, the same CLI used by the runtime's calendar/email sources; sign in with `gws auth login` in a terminal. Only the CLI account identity reaches the page, not credential files or diagnostic fields. These statuses describe the configured sign-ins, not proof that every service permission is available.
+GitHub works through the `gh` CLI with its own sign-in (`gh auth login`); Agent Workplace checks the active github.com account and keeps no GitHub credential. Google status comes from `gws auth status`, the same CLI used by the runtime's calendar/email sources; sign in with `gws auth login` in a terminal. Azure DevOps uses the existing Azure CLI sign-in (`az login`); Settings stores only the organization address and project names, and the runtime asks `az` for a token when it reads. No new Entra app or stored secret is involved. Only the CLI account identity reaches the page, not credential files, tokens, or diagnostic fields. These statuses describe the configured sign-ins, not proof that every service permission is available.
 
 Atlassian (Jira and Confluence) and Slack are signed in from **Settings**:
 
