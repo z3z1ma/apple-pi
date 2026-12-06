@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { fauxAssistantMessage, fauxToolCall, type JsonObject, type Message } from "@earendil-works/pi-ai";
 import { restoreCheckpoint } from "../src/checkpoint.ts";
-import { scriptedProvider, settled, startHost, tempDir, textOf, until, type Step } from "./harness.ts";
+import { alive, descendants, scriptedProvider, settled, startHost, tempDir, textOf, until, type Step } from "./harness.ts";
 
 const say = (text: string): Step => () => fauxAssistantMessage(text);
 const call = (name: string, args: (messages: Message[]) => JsonObject): Step => (messages) => fauxAssistantMessage(fauxToolCall(name, args(messages)));
@@ -12,8 +11,6 @@ const results = (messages: Message[]) => messages.filter((message) => message.ro
 const last = (messages: Message[]) => textOf(results(messages).at(-1));
 const idOf = (text: string) => /Terminal (\S+) on host/.exec(text)![1];
 const foregroundOf = (text: string) => Number(/Pass foreground: (\d+)/.exec(text)![1]);
-const running = (pattern: string) => spawnSync("pgrep", ["-f", pattern]).status === 0;
-const childShells = () => spawnSync("pgrep", ["-P", String(process.pid), "-x", "bash"]).status === 0;
 
 test("an agent drives a host-owned PTY through bash; control, staleness, quit, fork and restore never revive it", async () => {
   const stateDir = tempDir("apple-pi-state-");
@@ -74,7 +71,7 @@ test("an agent drives a host-owned PTY through bash; control, staleness, quit, f
   assert.match(last(mira(9)), /Hung up terminal/);
   assert.match(last(mira(10)), new RegExp(`Terminal ${id} is not live \\(hung up by Mira`));
   second = idOf(last(mira(11)));
-  await until(() => running("sleep 3117"), "the second terminal's job");
+  const jobs = await until(() => descendants(/sleep 3117|bash --noprofile/).length === 2 && descendants(/sleep 3117|bash --noprofile/), "the second terminal's shell and job");
 
   const entry = host.entries("Mira").at(-1)!.entry.id;
   await host.fork("Ada", "Mira", entry, "Type into the terminal.");
@@ -87,8 +84,7 @@ test("an agent drives a host-owned PTY through bash; control, staleness, quit, f
   assert.deepEqual(host.state().terminals.map((t) => t.id), [second]);
 
   await host.stop();
-  assert.ok(!running("sleep 3117"), "quitting the host killed the terminal's jobs");
-  assert.ok(!childShells(), "quitting the host left no PTY shell");
+  assert.ok(jobs.every((pid) => !alive(pid)), "quitting the host killed the terminal's shell and jobs");
 
   const restarted = scriptedProvider({ Mira: [pty(() => ({ terminal: second, foreground: 0, command: "echo again\n" })), say("stale")] });
   host = await startHost(stateDir, work, restarted.faux);
@@ -112,4 +108,20 @@ test("an agent drives a host-owned PTY through bash; control, staleness, quit, f
   } finally {
     await host.stop();
   }
+});
+
+test("a live PTY holds its Bash load until it exits, so a Bash launch waits behind it", async () => {
+  const { faux, requests } = scriptedProvider({ Mira: [call("bash", () => ({ command: "echo admitted" })), say("ran")] });
+  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
+  host.setBashBudget(1);
+  const terminal = await host.terminals.openForHuman("view");
+  assert.deepEqual(host.state().bash, { reserved: 1, total: 1, queued: 0 });
+  await host.send("Mira", "Run it.");
+  await until(() => host.state().bash.queued === 1, "the launch to wait behind the terminal");
+  assert.equal(requests.Mira.length, 1);
+  await host.terminals.humanAction(terminal, "view", "hangup", {});
+  await settled(host);
+  assert.match(last(requests.Mira[1]), /^stdout:\nadmitted\n/);
+  assert.deepEqual(host.state().bash, { reserved: 0, total: 1, queued: 0 });
+  await host.stop();
 });

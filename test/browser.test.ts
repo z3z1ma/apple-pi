@@ -9,11 +9,15 @@ const call = (name: string, args: Record<string, string>): Step => () => fauxAss
 const say = (text: string): Step => () => fauxAssistantMessage(text);
 
 const log = (page: Page) => page.locator(".log");
-const nav = (page: Page, name: string) => page.locator("nav button.trajectory", { hasText: name });
+// A label such as "Sol · running · 1 queued" names the row's trajectory, run state and queued messages.
+const nav = (page: Page, label: string) => {
+  const [name, state, queued] = label.split(" · ");
+  return page.locator(`nav button.trajectory[data-name="${name}"]${state ? `[data-state="${state}"]` : ""}${queued ? `[data-pending="${parseInt(queued)}"]` : ""}`);
+};
 
 async function compose(page: Page, text: string) {
   await page.fill("form.composer textarea", text);
-  await page.click("form.composer button");
+  await page.click("form.composer button.send");
 }
 
 test("the web view addresses live trajectories without disturbing them", async () => {
@@ -31,7 +35,7 @@ test("the web view addresses live trajectories without disturbing them", async (
   try {
     const page = await browser.newPage();
     page.on("dialog", (dialog) => dialog.accept());
-    await page.goto(server.url);
+    await page.goto(server.launch());
     const { hostname, pid } = host.state().host;
     await page.locator("header", { hasText: `host ${hostname} · pid ${pid} · state ${stateDir}` }).waitFor();
     await nav(page, "Mira · idle").waitFor();
@@ -41,17 +45,17 @@ test("the web view addresses live trajectories without disturbing them", async (
     await nav(page, "Sol").waitFor();
 
     await nav(page, "Sol").click();
-    await log(page).getByText("call bash").waitFor();
+    await log(page).locator(".call[data-tool=bash]").first().waitFor();
     await nav(page, "Mira · running").waitFor();
     await compose(page, "Sol, also report the step name.");
     await nav(page, "Sol · running · 1 queued").waitFor();
     await log(page).getByText("Sol got it.").waitFor();
     const solLog = await log(page).innerText();
     assert.ok(solLog.indexOf("sol-step") < solLog.indexOf("Sol, also report the step name."), "steer lands after the tool result");
-    assert.ok(solLog.indexOf("From: Mira") < solLog.indexOf("call bash"));
+    assert.ok(solLog.indexOf("From: Mira") < solLog.indexOf("sleep 3; echo sol-step"));
 
     await nav(page, "Mira").click();
-    await log(page).getByText("call start").waitFor();
+    await log(page).locator(".call[data-tool=start]").waitFor();
     await log(page).getByText("Mira done.").waitFor();
     assert.match(await log(page).innerText(), /mira-step/);
     assert.equal(requests.Mira.length, 3, "Mira's run was not restarted by view switches");
@@ -63,13 +67,14 @@ test("the web view addresses live trajectories without disturbing them", async (
     await settled(host);
     const reopened = await browser.newPage();
     reopened.on("dialog", (dialog) => dialog.accept());
-    await reopened.goto(server.url);
+    await reopened.goto(server.launch());
     await log(reopened).getByText("Still here.").waitFor();
 
     scripts.Ada = [say("Hi from Ada.")];
+    await reopened.click("nav .new-trajectory summary");
     await reopened.fill("nav input[name=name]", "Ada");
     await reopened.fill("nav input[name=message]", "Hello Ada.");
-    await reopened.click("nav form button");
+    await reopened.click("nav .new-trajectory button");
     await log(reopened).getByText("Hi from Ada.").waitFor();
 
     scripts.Sol.push(call("bash", { command: "sleep 30" }));

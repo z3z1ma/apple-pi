@@ -70,7 +70,7 @@ test("a design artifact in a task directory starts nothing: no trajectory, infer
   await host.stop();
 });
 
-test("a quiet one-shot fork records its result without waking the parent, settles, and stays addressable and resumable", async () => {
+test("a quiet one-shot fork reports to its parent without waking it, settles, and stays addressable and resumable", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   let host: Awaited<ReturnType<typeof startHost>>;
@@ -78,14 +78,13 @@ test("a quiet one-shot fork records its result without waking the parent, settle
   const { faux, requests } = scriptedProvider({
     Mira: [
       call("bash", { command: `echo 'total = sum(values)' > ${work}/change.py` }),
-      call("fork", () => ({ name: "Reflect", from: "Mira", entry: changeResult(), message: "Could this change be simpler? Record the answer on task 1." })),
+      call("fork", () => ({ name: "Reflect", from: "Mira", entry: changeResult(), message: "Could this change be simpler? Tell me quietly." })),
       say("Continuing with other work."),
-      call("workspace_sql", { query: "SELECT s.name, m.body FROM messages m JOIN trajectories s ON s.id = m.sender_id WHERE m.task_id = 1" }),
       say("Read the reflection."),
     ],
     Reflect: [
       call("bash", { command: `until [ -f ${work}/go ]; do sleep 0.05; done` }),
-      call("send", { task: 1, message: "No simpler change: one call already." }),
+      call("send", { to: ["Mira"], quiet: true, message: "No simpler change: one call already." }),
       say("Recorded."),
       say("Resumed with my history."),
     ],
@@ -93,14 +92,12 @@ test("a quiet one-shot fork records its result without waking the parent, settle
   host = await startHost(stateDir, work, faux);
   const rows = (query: string) => queryReadOnly(join(stateDir, "workspace.db"), query).rows;
   const trajectory = (name: string) => host.state().trajectories.find((t) => t.name === name)!;
-  host.createTask("Review the change");
-
   await host.send("Mira", "Make the change.");
   await until(() => trajectory("Mira").state === "idle" && requests.Reflect?.length === 1, "Mira to settle while Reflect runs");
   assert.equal(requests.Mira.length, 3);
   const cutStack = requests.Mira[1];
   assert.deepEqual(requests.Reflect[0].slice(0, cutStack.length), cutStack, "the fork starts from the parent's stack at the exact entry");
-  assert.equal(textOf(requests.Reflect[0].at(-1)), "From: Mira\n\nCould this change be simpler? Record the answer on task 1.");
+  assert.equal(textOf(requests.Reflect[0].at(-1)), "From: Mira\n\nCould this change be simpler? Tell me quietly.");
 
   writeFileSync(join(work, "go"), "");
   await until(() => requests.Reflect.length === 3, "Reflect to record its result");
@@ -109,14 +106,16 @@ test("a quiet one-shot fork records its result without waking the parent, settle
   assert.equal(requests.Mira.length, 3, "the parent was not woken");
   assert.equal(requests.Reflect.length, 3, "the settled fork runs no inference");
   assert.deepEqual(host.state().trajectories.map((t) => [t.name, t.state, t.pending]), [["Mira", "idle", 0], ["Reflect", "idle", 0]]);
-  assert.deepEqual(rows("SELECT s.name, m.body, (SELECT count(*) FROM deliveries d WHERE d.message_id = m.id) FROM messages m JOIN trajectories s ON s.id = m.sender_id WHERE m.task_id = 1"), [
-    ["Reflect", "No simpler change: one call already.", 0],
-  ]);
+  assert.deepEqual(
+    rows("SELECT s.name, r.name, m.body, d.wake, d.entry_id IS NULL FROM messages m JOIN trajectories s ON s.id = m.sender_id JOIN deliveries d ON d.message_id = m.id JOIN trajectories r ON r.id = d.trajectory_id WHERE s.name = 'Reflect'"),
+    [["Reflect", "Mira", "No simpler change: one call already.", 0, 1]],
+    "the result waits for the parent without waking it",
+  );
 
-  // The parent pulls the result at its next turn; the fork resumes its own history on a deliberate wake.
+  // The parent receives the result at its next turn; the fork resumes its own history on a deliberate wake.
   await host.send("Mira", "Did the reflection say anything?");
   await settled(host);
-  assert.deepEqual(JSON.parse(textOf(requests.Mira[4].at(-1))).rows, [["Reflect", "No simpler change: one call already."]]);
+  assert.deepEqual(requests.Mira[3].slice(-2).map(textOf), ["From: Reflect\n\nNo simpler change: one call already.", "Did the reflection say anything?"]);
   await host.send("Reflect", "Look again.");
   await settled(host);
   const resumed = requests.Reflect[3] as Message[];

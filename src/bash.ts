@@ -1,9 +1,9 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { Type, type Static } from "typebox";
-import { defineTool, truncateTail } from "@earendil-works/pi-coding-agent";
+import { DEFAULT_MAX_BYTES, defineTool, truncateTail } from "@earendil-works/pi-coding-agent";
 import type { Admission } from "./admission.ts";
-import { runCommand, type RunEnd } from "./shell.ts";
+import { runCommand, startTime, type RunEnd } from "./shell.ts";
 import type { Store, Trajectory } from "./store.ts";
 
 export const DEFAULT_LOAD = 1;
@@ -48,11 +48,29 @@ export interface Caller {
   report: (text: string, exitOfCommand: number) => Promise<void>;
 }
 
-function streamSection(name: string, text: string, path: string) {
-  if (!text) return [];
-  const tail = truncateTail(text);
-  const note = tail.truncated ? `\n[showing the last ${tail.outputLines} of ${tail.totalLines} lines; the full ${name} is in ${path}]` : "";
-  return [`${name}:\n${tail.content}${note}`];
+// The end of a stream, enough for the truncated view the model sees, and the stream's line count.
+// The whole stream is only in its file.
+function streamTail() {
+  const tail = { text: "", lines: 1, dropped: false };
+  return Object.assign(tail, {
+    add(chunk: string) {
+      tail.lines += chunk.split("\n").length - 1;
+      tail.text += chunk;
+      if (tail.text.length > 2 * DEFAULT_MAX_BYTES) {
+        tail.text = tail.text.slice(-DEFAULT_MAX_BYTES);
+        tail.dropped = true;
+      }
+    },
+  });
+}
+
+type StreamTail = ReturnType<typeof streamTail>;
+
+function streamSection(name: string, tail: StreamTail, path: string) {
+  if (!tail.text) return [];
+  const shown = truncateTail(tail.text);
+  const note = shown.truncated || tail.dropped ? `\n[showing the last ${shown.outputLines} of ${tail.lines} lines; the full ${name} is in ${path}]` : "";
+  return [`${name}:\n${shown.content}${note}`];
 }
 
 export function createCommands({
@@ -62,6 +80,7 @@ export function createCommands({
   dir,
   deliver,
   closed,
+  env,
 }: {
   store: Store;
   hostId: string;
@@ -69,14 +88,13 @@ export function createCommands({
   dir: string;
   deliver: (trajectory: Trajectory) => Promise<void>;
   closed: () => boolean;
+  env: (trajectory: string) => NodeJS.ProcessEnv;
 }) {
   const active = new Map<number, { trajectoryId: string; controller: AbortController }>();
-  // Watcher lines are handed to delivery one at a time, so two lines never both start a turn.
-  let delivering = Promise.resolve();
 
-  async function run(caller: Caller, id: number, paths: { stdout: string; stderr: string }, params: BashParams, signal: AbortSignal, onOutput: (stdout: string, stderr: string) => void) {
-    let stdout = "";
-    let stderr = "";
+  async function run(caller: Caller, id: number, paths: { stdout: string; stderr: string }, params: BashParams, signal: AbortSignal, onOutput: (stdout: StreamTail, stderr: StreamTail) => void) {
+    const stdout = streamTail();
+    const stderr = streamTail();
     let partialLine = "";
     const steerLine = (line: string) => {
       if (closed()) return;
@@ -84,7 +102,7 @@ export function createCommands({
         { send_id: null, sender_id: null, task_id: null, kind: "watcher", body: line, responder_id: null, answers: null, command_id: id },
         [{ trajectory_id: caller.trajectory.id, reason: "to", wake: true }],
       );
-      delivering = delivering.then(() => deliver(caller.trajectory)).catch(() => {});
+      deliver(caller.trajectory).catch(() => {});
     };
 
     let end: RunEnd = { state: "cancelled", exitCode: null };
@@ -94,14 +112,19 @@ export function createCommands({
         if (!closed()) store.startCommand(id);
         end = await runCommand(params.command, {
           cwd: caller.trajectory.cwd,
+          env: env(caller.trajectory.name),
           stdoutPath: paths.stdout,
           stderrPath: paths.stderr,
           signal,
           timeout: params.timeout,
           groups: caller.groups,
-          onStart: (pgid) => closed() || store.setCommandPgid(id, pgid),
+          onStart: (pgid) => {
+            if (closed()) return;
+            store.setCommandPgid(id, pgid);
+            startTime(pgid).then((started) => closed() || store.setCommandLeaderStart(id, started));
+          },
           onStdout: (text) => {
-            stdout += text;
+            stdout.add(text);
             if (params.steer_lines) {
               const lines = (partialLine + text).split("\n");
               partialLine = lines.pop()!;
@@ -110,7 +133,7 @@ export function createCommands({
             onOutput(stdout, stderr);
           },
           onStderr: (text) => {
-            stderr += text;
+            stderr.add(text);
             onOutput(stdout, stderr);
           },
         });
@@ -131,7 +154,9 @@ export function createCommands({
         ? `Command ${id} exited with code ${end.exitCode}.`
         : end.state === "timed_out"
           ? `Command ${id} timed out after ${params.timeout} seconds and was killed.`
-          : `Command ${id} aborted.`;
+          : end.state === "failed"
+            ? `Command ${id} could not start: ${end.error}.`
+            : `Command ${id} aborted.`;
     const expectation =
       mismatch === null
         ? ""

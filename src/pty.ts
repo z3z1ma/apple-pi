@@ -50,7 +50,7 @@ export const ptyParameters = {
   terminal: Type.Optional(
     Type.String({
       description:
-        "Only for interactive programs or human follow-up: \"new\" opens a host-owned PTY running bash; a terminal ID addresses that live terminal. `command` is then typed into it as is: end it with \\n to press Enter, \\u0003 is Ctrl-C, empty sends nothing and only observes.",
+        "A host-owned PTY that `command` is typed into instead of run with bash -c: \"new\" opens one running bash; a terminal ID addresses that live terminal. `command` is typed as is: end it with \\n to press Enter, \\u0003 is Ctrl-C, empty sends nothing and only observes.",
     }),
   ),
   foreground: Type.Optional(Type.Number({ description: "Required to type into an existing terminal: the foreground process group you last observed there. Nothing is sent if it changed." })),
@@ -102,6 +102,7 @@ export function createTerminals({
   reserve,
   changed,
   share,
+  env,
 }: {
   store: Store;
   host: { id: string; hostname: string };
@@ -109,6 +110,7 @@ export function createTerminals({
   reserve: Admission["reserve"];
   changed: () => void;
   share: (trajectory: string, text: string) => Promise<unknown>;
+  env: (trajectory: string) => NodeJS.ProcessEnv;
 }) {
   const live = new Map<string, Terminal>();
 
@@ -172,7 +174,7 @@ export function createTerminals({
       cwd,
       cols: 80,
       rows: 24,
-      env: { ...process.env, TERM: "xterm-256color", HISTFILE: "" },
+      env: { ...("trajectory" in by ? env(by.trajectory) : process.env), TERM: "xterm-256color", HISTFILE: "" },
     });
     const t = { id, cwd, pty, controller: by, previous: null, private: false, request: null, ending: null, viewers: new Set(), observers: new Set() } as unknown as Terminal;
     t.openedBy = label(by)!;

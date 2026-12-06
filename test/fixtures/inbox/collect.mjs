@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 const [dir, source, mode] = process.argv.slice(2);
-const db = new DatabaseSync(join(dir, "inbox.db"));
+// The collector and a drain write concurrently; each waits for the other's transaction instead of failing.
+const db = new DatabaseSync(join(dir, "inbox.db"), { timeout: 5000 });
 db.exec(`PRAGMA journal_mode = WAL;
 CREATE TABLE IF NOT EXISTS items (source_id TEXT, revision INTEGER, body TEXT, PRIMARY KEY (source_id, revision));
 CREATE TABLE IF NOT EXISTS cursor (id INTEGER PRIMARY KEY CHECK (id = 1), line INTEGER NOT NULL);

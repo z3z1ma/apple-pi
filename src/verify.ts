@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { Type, type Static } from "typebox";
-import { defineTool } from "@earendil-works/pi-coding-agent";
+import { defineOperation } from "./operations.ts";
 import { killGroup } from "./shell.ts";
 
 const names = Type.Array(Type.String(), { minItems: 1 });
@@ -280,28 +280,25 @@ async function runLean(run: Runner, file: string, options: Static<typeof lean>, 
   return { ...facts, ...evidence, verdict: "proved", meaning: "Lean checked the listed theorems; they depend on no axioms beyond Lean's standard ones." };
 }
 
-export function verifyTool(cwd: string) {
-  return defineTool({
-    name: "verify",
-    label: "verify",
-    description:
-      "Check a file with an explicitly selected formal engine: TLC or Apalache (TLA+), Alloy, or Lean. `engine.name` selects the engine and admits only that engine's options. Returns JSON with the engine's version, the mode, bounds and options used, the verdict and its meaning for that engine, and evidence such as traces, state counts, per-command outcomes or axiom audits. Timeouts and errors are returned as their own verdicts. The verdict covers only the checked model, scope or theorems.",
-    parameters,
-    execute: async (_id, { path, engine, timeoutSeconds }: Params, signal) => {
-      const file = resolve(cwd, path);
-      if ("config" in engine && engine.config) engine = { ...engine, config: resolve(cwd, engine.config) };
-      if (!existsSync(file)) throw new Error(`${path} does not exist.`);
-      const run = runner(dirname(file), timeoutSeconds, signal);
-      const result =
-        engine.name === "tlc"
-          ? await runTlc(run, file, engine, timeoutSeconds)
-          : engine.name === "apalache"
-            ? await runApalache(run, file, engine, timeoutSeconds)
-            : engine.name === "alloy"
-              ? await runAlloy(run, file, engine, timeoutSeconds)
-              : await runLean(run, file, engine, timeoutSeconds);
-      const report = { engine: engine.name, path, timeoutSeconds: timeoutSeconds ?? null, ...result };
-      return { content: [{ type: "text", text: JSON.stringify(report, null, 2) }], details: report };
-    },
-  });
-}
+export const verify = defineOperation({
+  name: "verify",
+  description:
+    "Check a file with an explicitly selected formal engine: TLC or Apalache (TLA+), Alloy, or Lean. `engine.name` selects the engine and admits only that engine's options. Returns JSON with the engine's version, the mode, bounds and options used, the verdict and its meaning for that engine, and evidence such as traces, state counts, per-command outcomes or axiom audits. Timeouts and errors are returned as their own verdicts. The verdict covers only the checked model, scope or theorems.",
+  parameters,
+  run: async ({ cwd }, { path, engine, timeoutSeconds }: Params, signal) => {
+    const file = resolve(cwd, path);
+    if ("config" in engine && engine.config) engine = { ...engine, config: resolve(cwd, engine.config) };
+    if (!existsSync(file)) throw new Error(`${path} does not exist.`);
+    const run = runner(dirname(file), timeoutSeconds, signal);
+    const result =
+      engine.name === "tlc"
+        ? await runTlc(run, file, engine, timeoutSeconds)
+        : engine.name === "apalache"
+          ? await runApalache(run, file, engine, timeoutSeconds)
+          : engine.name === "alloy"
+            ? await runAlloy(run, file, engine, timeoutSeconds)
+            : await runLean(run, file, engine, timeoutSeconds);
+    const report = { engine: engine.name, path, timeoutSeconds: timeoutSeconds ?? null, ...result };
+    return { text: JSON.stringify(report, null, 2), ...report };
+  },
+});

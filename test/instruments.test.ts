@@ -63,7 +63,7 @@ test("a task instrument written with Bash renders, records one attributed choice
 
     const page = await browser.newPage();
     page.on("dialog", (dialog) => dialog.accept());
-    await page.goto(server.url);
+    await page.goto(server.launch());
     await openInstrument(page, "design.json");
     const instrument = page.locator(".instrument");
     await instrument.getByText("Two layouts for the task board.").waitFor();
@@ -128,9 +128,9 @@ test("a task instrument written with Bash renders, records one attributed choice
     await page.fill("form.lines input[name=to]", "3");
     await page.click("form.lines button");
     scripts.Mira.push(say("Looking."));
-    await page.fill("form.tray textarea", "These disagree.");
-    await page.fill("form.tray input[name=to]", "Mira");
-    await page.click("form.tray button:text('Send selection')");
+    await page.fill("form.composer textarea", "These disagree.");
+    await page.fill("form.composer input[name=to]", "Mira");
+    await page.click("form.composer button.send");
     await until(() => scripts.Mira.length === 0, "Mira's reply");
     await settled(host);
     const received = requests.Mira.at(-1)!.map(textOf).find((text) => text.includes("These disagree.")) ?? "";
@@ -149,11 +149,11 @@ test("a task instrument written with Bash renders, records one attributed choice
     scripts.Mira.push(call("bash", { command: "sleep 30" }));
     await page.fill("form.composer textarea", "Run the long check.");
     await page.fill("form.composer input[name=to]", "Mira");
-    await page.click("form.composer button");
-    await page.locator("nav button.trajectory", { hasText: "Mira · running" }).click();
+    await page.click("form.composer button.send");
+    await page.locator('nav button.trajectory[data-name="Mira"][data-state="running"]').click();
     await page.locator(".log").getByText("sleep 30").waitFor();
     await page.click("text=Stop Mira");
-    await page.locator("nav button.trajectory", { hasText: "Mira · idle" }).waitFor();
+    await page.locator('nav button.trajectory[data-name="Mira"][data-state="idle"]').waitFor();
 
     // A new revision starts with no choice; the earlier choice stays with its revision.
     scripts.Mira.push(call("bash", { command: `perl -pi -e 's/Two layouts/Two revised layouts/' ${design}` }), say("Revised."));

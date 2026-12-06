@@ -41,7 +41,7 @@ async function choose(host: Host, { path, revision, option, note }: { path: stri
   const chosen = choiceOptions(result.spec).find((o) => o.id === option);
   if (!chosen) throw new Error(`The instrument has no option ${option}; nothing was recorded.`);
   const body = `Chose ${chosen.label} (option ${chosen.id}): file:${path}@${current}#option=${chosen.id}${note?.trim() ? `\n\n${note.trim()}` : ""}`;
-  return host.sendMessage({ task: task.id, message: body });
+  return host.call(null, "send", { task: task.id, message: body });
 }
 
 export async function instrumentRoute(host: Host, request: IncomingMessage, url: URL, response: ServerResponse) {

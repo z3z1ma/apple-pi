@@ -11,17 +11,11 @@ const modelName = process.env.APPLE_PI_MODEL ?? "openai/gpt-6.2-sol";
 const port = Number(process.env.PORT ?? 4740);
 const [command, dir] = process.argv.slice(2);
 
-if (command === "checkpoint") {
-  if (!dir) throw new Error("Usage: checkpoint <empty directory>");
-  const response = await fetch(`http://127.0.0.1:${port}/api/checkpoint`, { method: "POST", body: JSON.stringify({ dir: resolve(dir) }) });
-  console.log(JSON.stringify(await response.json()));
-  process.exit(response.ok ? 0 : 1);
-}
 if (command === "restore") {
   if (!dir) throw new Error("Usage: restore <checkpoint directory>");
   const restored = restoreCheckpoint(resolve(dir), stateDir, cwd);
   console.log(`Restored ${dir} into ${stateDir}: ${JSON.stringify(restored)}`);
-} else if (command) throw new Error(`Unknown command ${command}. Commands: checkpoint <dir>, restore <dir>.`);
+} else if (command) throw new Error(`Unknown command ${command}. Commands: restore <dir>.`);
 
 const modelRuntime = await ModelRuntime.create({ authPath: join(stateDir, "agent", "auth.json"), modelsPath: null, refreshOnCreate: false });
 const [provider, ...rest] = modelName.split("/");
@@ -46,5 +40,8 @@ process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
 
 const { hostname, pid } = host.state().host;
-console.log(`Apple Pi host ${hostname} pid ${pid}\nState: ${stateDir}\nModel: ${modelName}\nUI: ${server.url}\nCtrl-C stops the host and its work.`);
-spawn(process.platform === "darwin" ? "open" : "xdg-open", [server.url], { stdio: "ignore", detached: true }).unref();
+console.log(`Apple Pi host ${hostname} pid ${pid}\nState: ${stateDir}\nModel: ${modelName}\nUI: ${server.url}\nEnter opens another view. Ctrl-C stops the host and its work.`);
+// Each view opens with a fresh single-use launch code, so a code seen later in ps or browser history is spent.
+const openView = () => spawn(process.platform === "darwin" ? "open" : "xdg-open", [server.launch()], { stdio: "ignore", detached: true }).unref();
+openView();
+process.stdin.on("data", openView);

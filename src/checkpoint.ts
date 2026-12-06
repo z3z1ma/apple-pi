@@ -21,6 +21,8 @@ export function revisionOf(cwd: string) {
 }
 
 const SQLITE_HEADER = Buffer.from("SQLite format 3\0");
+// How long a snapshot waits for a task's own writer to release its lock. Chosen, not measured.
+const SNAPSHOT_BUSY_TIMEOUT_MS = 5000;
 
 function isSqlite(path: string) {
   if (!existsSync(path) || !lstatSync(path).isFile()) return false;
@@ -62,7 +64,7 @@ export function captureTasks(tasks: { id: number; dir: string }[], dir: string) 
         if (!stat.isFile()) return false;
         if (/-(wal|shm|journal)$/.test(source) && isSqlite(source.replace(/-(wal|shm|journal)$/, ""))) return false;
         if (!isSqlite(source)) return true;
-        const db = new DatabaseSync(source);
+        const db = new DatabaseSync(source, { timeout: SNAPSHOT_BUSY_TIMEOUT_MS });
         try {
           db.prepare("VACUUM INTO ?").run(to);
         } finally {

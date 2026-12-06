@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fauxAssistantMessage, fauxToolCall, type Message } from "@earendil-works/pi-ai";
+import { killOrphanGroup, startTime } from "../src/shell.ts";
 import { queryReadOnly } from "../src/store.ts";
 import { alive, scriptedProvider, settled, startHost, tempDir, textOf, until, type Step } from "./harness.ts";
 
@@ -173,4 +175,45 @@ test("start and fork name a model and effort; the human changes them for the nex
     ["Mira", "plain", "off"],
     ["Mira", "thinker", "low"],
   ]);
+});
+
+test("a long command's whole output is in its file while its note shows the end; a launch that cannot start ends as failed", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  const db = (query: string) => queryReadOnly(join(stateDir, "workspace.db"), query).rows as unknown as any[][];
+  const { faux } = scriptedProvider({
+    Mira: [
+      call("bash", { command: "seq 1 300000", background: true }),
+      say("counting"),
+      call("bash", { command: `rm -rf ${work}` }),
+      call("bash", { command: "echo never", background: true }),
+      say("removed"),
+    ],
+  });
+  const host = await startHost(stateDir, work, faux);
+  const note = (id: number) => host.entries("Mira").find(({ entry }) => entry.type === "custom_message" && (entry.details as any)?.exitOfCommand === id);
+
+  await host.send("Mira", "Count.");
+  const counted = textOf((await until(() => note(1), "the count's exit note")).entry as any);
+  const [[stdoutPath]] = db("SELECT stdout_path FROM commands WHERE id = 1");
+  assert.equal(readFileSync(stdoutPath, "utf8"), Array.from({ length: 300000 }, (_, i) => `${i + 1}\n`).join(""));
+  assert.match(counted, new RegExp(`\\n299999\\n300000\\n\\[showing the last 2000 of 300001 lines; the full stdout is in ${stdoutPath}\\]`));
+  assert.doesNotMatch(counted, /\n1\n/);
+
+  await settled(host);
+  await host.send("Mira", "Remove your working directory.");
+  const failed = textOf((await until(() => note(3), "the failed launch's note")).entry as any);
+  assert.match(failed, /^Command 3 could not start: spawn bash ENOENT\.$/);
+  assert.deepEqual(db("SELECT state, pgid, exit_code FROM commands WHERE id = 3"), [["failed", null, null]]);
+  await settled(host);
+  await host.stop();
+});
+
+test("an orphaned process group is killed only while its leader runs with the recorded start time", async () => {
+  const group = spawn("sleep", ["30"], { detached: true, stdio: "ignore" });
+  const started = (await startTime(group.pid!))!;
+  await killOrphanGroup(group.pid!, started.replace(/\d{4}$/, (year) => String(Number(year) - 1)));
+  assert.ok(alive(group.pid!), "a group whose leader started at another time is someone else's");
+  await killOrphanGroup(group.pid!, started);
+  await until(() => group.exitCode !== null || group.signalCode !== null, "the recorded group to die", 3000);
 });

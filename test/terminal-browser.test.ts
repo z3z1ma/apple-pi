@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { chromium, type Page } from "playwright-core";
 import { fauxAssistantMessage, fauxToolCall, type JsonObject, type Message } from "@earendil-works/pi-ai";
 import { serve } from "../src/server.ts";
-import { scriptedProvider, startHost, tempDir, textOf, until, type Step } from "./harness.ts";
+import { humanCookie, scriptedProvider, startHost, tempDir, textOf, until, type Step } from "./harness.ts";
 
 const say = (text: string): Step => () => fauxAssistantMessage(text);
 const pty = (args: (messages: Message[]) => JsonObject): Step => (messages) => fauxAssistantMessage(fauxToolCall("bash", args(messages)));
@@ -34,10 +34,10 @@ function filesContaining(dir: string, needle: string): string[] {
 }
 
 // Collects every byte a second viewer receives on a stream until aborted.
-function listen(url: string) {
+function listen(url: string, cookie: string) {
   const seen = { text: "" };
   const abort = new AbortController();
-  fetch(url, { signal: abort.signal })
+  fetch(url, { headers: { cookie }, signal: abort.signal })
     .then(async (response) => {
       for await (const chunk of response.body!) seen.text += Buffer.from(chunk).toString();
     })
@@ -71,19 +71,20 @@ test("a human shares a host PTY in the browser and does a private step that no r
   const write = { out: process.stdout.write, err: process.stderr.write };
   process.stdout.write = ((chunk: string, ...rest: any[]) => (logs.push(String(chunk)), write.out.call(process.stdout, chunk, ...rest))) as typeof process.stdout.write;
   process.stderr.write = ((chunk: string, ...rest: any[]) => (logs.push(String(chunk)), write.err.call(process.stderr, chunk, ...rest))) as typeof process.stderr.write;
-  const events = listen(`${server.url}api/events`);
+  const cookie = await humanCookie(server);
+  const events = listen(`${server.url}api/events`, cookie);
   let viewer: ReturnType<typeof listen> | undefined;
 
   try {
     const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
     page.on("dialog", (dialog) => dialog.accept());
     page.on("console", (message) => logs.push(message.text()));
-    await page.goto(server.url);
-    await page.click("text=Open terminal");
+    await page.goto(server.launch());
+    await page.getByRole("button", { name: "Open terminal" }).click();
     await control(page).getByText("control: human (this view)").waitFor();
     id = host.state().terminals[0].id;
     await page.locator(".terminal-view", { hasText: `host ${host.state().host.hostname}` }).waitFor();
-    viewer = listen(`${server.url}api/terminals/${id}/stream?view=second-viewer`);
+    viewer = listen(`${server.url}api/terminals/${id}/stream?view=second-viewer`, cookie);
 
     await type(page, "echo tick >> ticks.txt\n");
     await until(() => existsSync(join(work, "ticks.txt")), "the typed command to run");

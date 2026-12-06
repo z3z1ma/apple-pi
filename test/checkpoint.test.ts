@@ -65,7 +65,10 @@ test("a checkpoint carries whole task directories and records to an empty second
 
   await host.send("Mira", "Begin.");
   await until(() => existsSync(join(witness, "job.pid")), "Mira's long job");
-  await until(() => requests.Sol?.length === 3 && host.state().trajectories.find((t) => t.name === "Sol")?.state === "idle", "Sol to settle");
+  // Mira's request reaches Sol in whichever inference follows its arrival, so Sol settles after two or three.
+  const solSawRequest = () => requests.Sol?.at(-1)?.some((m) => textOf(m).includes("Can you confirm the repro?"));
+  await until(() => solSawRequest() && host.state().trajectories.find((t) => t.name === "Sol")?.state === "idle", "Sol to settle");
+  const solRequests = requests.Sol.length;
   linkEntry = host.entries("Mira").findLast(({ entry }) => entry.type === "message" && entry.message.role === "toolResult")!.entry.id;
   await host.fork("Probe", "Mira", linkEntry, "compare");
   await until(() => requests.Probe?.length === 1 && host.state().trajectories.find((t) => t.name === "Probe")?.state === "idle", "Probe");
@@ -165,7 +168,7 @@ test("a checkpoint carries whole task directories and records to an empty second
   assert.equal(new Set(miraIds).size, miraIds.length, "no head advanced twice");
   assert.equal(host.entries("Mira").filter(({ entry }) => JSON.stringify(entry).includes("queued while busy")).length, 1, "the pending message is delivered once");
   assert.equal(beats(join(destTask, "heartbeat.db")), snapshotBeats, "the watcher was not restored");
-  assert.equal(requests.Sol.length, 3, "Sol was not woken");
+  assert.equal(requests.Sol.length, solRequests, "Sol was not woken");
 
   // A historic fork cut on the destination has the same stack as the one cut on the source.
   await host.fork("Probe2", "Mira", linkEntry, "compare");
@@ -176,7 +179,7 @@ test("a checkpoint carries whole task directories and records to an empty second
   await host.stop();
 });
 
-test("after an unclean host stop the next host reports the interrupted call as a fact and reruns nothing; a deliberate stop wakes no one", async () => {
+test("after an unclean host stop the next host kills its running job, reports the interrupted call as a fact and reruns nothing; a deliberate stop wakes no one", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   const child = spawn(process.execPath, [join(import.meta.dirname, "fixtures", "crash-host.ts"), stateDir, work], { stdio: "inherit" });
@@ -197,6 +200,7 @@ test("after an unclean host stop the next host reports the interrupted call as a
       ],
     });
     let host = await startHost(stateDir, work, faux);
+    await until(() => !alive(orphan), "the crashed host's running job to be killed", 3000);
     assert.deepEqual(host.state().trajectories.map((t) => [t.name, t.state, t.pending]), [["Mira", "idle", 1]], "the accepted message stays pending");
     assert.equal(requests.Mira?.length ?? 0, 0, "starting the host runs no inference");
 
@@ -238,4 +242,28 @@ test("after an unclean host stop the next host reports the interrupted call as a
   } finally {
     if (alive(orphan)) process.kill(orphan, "SIGKILL");
   }
+});
+
+test("a checkpoint waits for a task's SQLite writer to commit and snapshots the committed state", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const { faux } = scriptedProvider({});
+  const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
+  await host.createTask("Keep a journal-mode database");
+  const [task] = host.state().tasks;
+  const writer = spawn(process.execPath, [
+    "-e",
+    `const { DatabaseSync } = require("node:sqlite");
+     const db = new DatabaseSync("journal.db");
+     db.exec("CREATE TABLE rows (n INTEGER); BEGIN EXCLUSIVE; INSERT INTO rows VALUES (1);");
+     require("node:fs").writeFileSync("locked", "");
+     setTimeout(() => db.exec("COMMIT"), 500);`,
+  ], { cwd: task.dir, stdio: "inherit" });
+  await until(() => existsSync(join(task.dir, "locked")), "the writer to hold its lock");
+  const checkpointDir = join(tempDir("apple-pi-checkpoint-"), "cut");
+  await host.checkpoint(checkpointDir);
+  await new Promise((resolve) => writer.once("exit", resolve));
+  const snapshot = new DatabaseSync(join(checkpointDir, "tasks", String(task.id), "journal.db"), { readOnly: true });
+  assert.deepEqual(json(snapshot.prepare("SELECT n FROM rows").all()), [{ n: 1 }]);
+  snapshot.close();
+  await host.stop();
 });

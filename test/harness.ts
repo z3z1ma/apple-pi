@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -42,6 +43,12 @@ export async function startHost(stateDir: string, cwd: string, faux: ReturnType<
   return createHost({ stateDir, cwd, model: faux.getModel(), modelRuntime });
 }
 
+// The human's session cookie, obtained as a browser does: by exchanging a fresh launch code on the first request.
+export async function humanCookie(server: { launch: () => string }) {
+  const response = await fetch(server.launch(), { redirect: "manual" });
+  return response.headers.get("set-cookie")!.split(";")[0];
+}
+
 export async function until<T>(check: () => T | undefined | false, what: string, timeoutMs = 15000): Promise<T> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
@@ -69,4 +76,19 @@ export function textOf(message: Message | undefined) {
   return typeof message.content === "string"
     ? message.content
     : message.content.map((block) => ("text" in block ? block.text : JSON.stringify(block))).join("");
+}
+
+// Pids of this test process's descendants whose command line matches, so a check never sees another run's processes.
+export function descendants(pattern: RegExp) {
+  const rows = execFileSync("ps", ["-A", "-o", "pid=,ppid=,command="], { encoding: "utf8" })
+    .trim()
+    .split("\n")
+    .map((line) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line)!)
+    .map(([, pid, ppid, command]) => ({ pid: Number(pid), ppid: Number(ppid), command }));
+  const tree = new Set([process.pid]);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const row of rows) if (tree.has(row.ppid) && !tree.has(row.pid)) grew = !!tree.add(row.pid);
+  }
+  return rows.filter((row) => tree.has(row.pid) && row.pid !== process.pid && pattern.test(row.command)).map((row) => row.pid);
 }

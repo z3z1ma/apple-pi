@@ -1,8 +1,9 @@
-import { Component, createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { Component, createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { defineRegistry, JSONUIProvider, Renderer, useBoundProp, type Components } from "@json-render/react";
 import { catalog } from "../instruments/catalog.ts";
 import { choiceOptions, validateInstrument, type Validated } from "../instruments/validate.ts";
 import type { HostState } from "../host.ts";
+import { post } from "./api.ts";
 
 type TaskInfo = HostState["tasks"][number];
 
@@ -12,7 +13,7 @@ const TaskDir = createContext("");
 
 const isImage = (path: string) => /\.(png|jpe?g|gif|webp|svg)$/i.test(path);
 const fileUrl = (path: string) => `/api/file?path=${encodeURIComponent(path)}`;
-const refsIn = (text: string) => text.match(/\b(?:entry|file):[^\s)]+/g) ?? [];
+
 
 async function loadFile(path: string) {
   const response = await fetch(fileUrl(path));
@@ -20,11 +21,24 @@ async function loadFile(path: string) {
   return { revision: response.headers.get("x-revision")!, text: isImage(path) ? "" : await response.text(), ok: true };
 }
 
+// Prose with each exact reference shown as a chip that opens it.
+export function Linked({ text }: { text: string }) {
+  return <div className="prose">{text.split(/(\b(?:entry|file):[^\s)]+)/g).map((part, i) => (i % 2 ? <RefChip key={i} value={part} /> : part))}</div>;
+}
+
+// entry:<uuid> and file:<path>@sha256:<hex>#<selection>, shortened for reading; the full reference is the title.
+export function shortRef(value: string) {
+  const file = /^file:(?:.*\/)?([^/@#]+)(?:@sha256:([0-9a-f]{8})[0-9a-f]*)?(#.*)?$/.exec(value);
+  if (file) return `${file[1]}${file[2] ? `@${file[2]}` : ""}${file[3] ?? ""}`;
+  const entry = /^entry:(.{8})/.exec(value);
+  return entry ? `entry ${entry[1]}` : value;
+}
+
 export function RefChip({ value }: { value: string }) {
   const { open } = useContext(Workspace);
   return (
-    <button className="ref" data-ref={value} onClick={() => open(value)}>
-      {value}
+    <button className="ref" data-ref={value} title={value} onClick={() => open(value)}>
+      {shortRef(value)}
     </button>
   );
 }
@@ -34,21 +48,21 @@ function Preview({ path }: { path: string }) {
   useEffect(() => {
     if (!isImage(path)) loadFile(path).then((file) => setText(file.text));
   }, [path]);
-  return isImage(path) ? <img src={fileUrl(path)} alt={path} style={{ maxWidth: "100%" }} /> : <pre className="preview">{text}</pre>;
+  return isImage(path) ? <img className="preview" src={fileUrl(path)} alt={path} /> : <pre className="preview">{text}</pre>;
 }
 
 const components: Components<typeof catalog> = {
   Stack: ({ children }) => <div className="stack">{children}</div>,
   Columns: ({ props, children }) => (
     <section aria-label={props.title} className="columns">
-      {props.title && <b>{props.title}</b>}
-      <div style={{ display: "flex", gap: 16 }}>{children}</div>
+      {props.title && <h3>{props.title}</h3>}
+      <div className="columns-row">{children}</div>
     </section>
   ),
   Text: ({ props }) => <p>{props.text}</p>,
   Preview: ({ props }) => <Preview path={`${useContext(TaskDir)}/${props.path}`} />,
   Table: ({ props }) => (
-    <table>
+    <div className="table-wrap"><table>
       <thead>
         <tr>{props.columns.map((c, i) => <th key={i}>{c}</th>)}</tr>
       </thead>
@@ -57,15 +71,15 @@ const components: Components<typeof catalog> = {
           <tr key={i}>{row.map((cell, j) => <td key={j}>{cell}</td>)}</tr>
         ))}
       </tbody>
-    </table>
+    </table></div>
   ),
   Choice: ({ props, bindings, emit }) => {
     const [selected, setSelected] = useBoundProp<string | null>(props.selected, bindings?.selected);
     return (
-      <fieldset>
+      <fieldset className="choice">
         <legend>{props.question}</legend>
         {props.options.map((o) => (
-          <button key={o.id} aria-pressed={selected === o.id} onClick={() => (setSelected(o.id), emit("select"))}>
+          <button key={o.id} className="option" aria-pressed={selected === o.id} onClick={() => (setSelected(o.id), emit("select"))}>
             {o.label}
           </button>
         ))}
@@ -75,8 +89,8 @@ const components: Components<typeof catalog> = {
   TextInput: ({ props, bindings }) => {
     const [value, setValue] = useBoundProp<string>(props.value, bindings?.value);
     return (
-      <label>
-        {props.label} <input value={value ?? ""} onChange={(e) => setValue(e.target.value)} />
+      <label className="field">
+        <span>{props.label}</span> <input value={value ?? ""} onChange={(e) => setValue(e.target.value)} />
       </label>
     );
   },
@@ -85,8 +99,8 @@ const components: Components<typeof catalog> = {
     const t = props.target;
     const ref = t.kind === "entry" ? `entry:${t.id}` : `file:${dir}/${t.path}${t.revision ? `@${t.revision}` : ""}`;
     return (
-      <span>
-        {props.label}: <RefChip value={ref} />
+      <span className="ref-line">
+        {props.label} <RefChip value={ref} />
       </span>
     );
   },
@@ -107,11 +121,12 @@ class Contained extends Component<{ fallback: (error: Error) => ReactNode; child
 function Fallback({ path, revision, text, errors }: { path: string; revision: string; text: string; errors: string[] }) {
   return (
     <section className="fallback" role="alert">
-      <b>This instrument cannot be shown. Nothing in it was rendered or run.</b>
-      <p className="label">
+      <h3>This instrument cannot be shown. Nothing in it was rendered or run.</h3>
+      <p className="faint mono">
         {path} @ {revision}
       </p>
       <ul>{errors.map((e) => <li key={e}>{e}</li>)}</ul>
+      <p className="faint">Its source, as written:</p>
       <pre>{text}</pre>
     </section>
   );
@@ -146,16 +161,18 @@ function Decision({ path, revision, task, version }: { path: string; revision: s
   const peers = [...new Set([...task.participants.map((p) => p.name), ...facts.flatMap((f) => (f.author ? [f.author] : []))])];
   const revisions = [revision, ...new Set(facts.map((f) => f.revision).filter((r) => r !== revision))];
   return (
-    <section className="decision">
+    <aside className="decision">
+      <h2>Recorded</h2>
+      <p className="faint">Host records that cite this instrument, by revision. Nothing is tallied.</p>
       {revisions.map((rev) => {
         const here = facts.filter((f) => f.revision === rev);
         return (
           <div key={rev} className="revision" data-revision={rev}>
-            <b>{rev === revision ? `Current revision ${rev}` : `Earlier revision ${rev} (not the current content; nothing here applies to it)`}</b>
-            <p className="label">Human</p>
+            <h3 title={rev}>{rev === revision ? `Current revision ${rev.slice(7, 19)}` : `Earlier revision ${rev.slice(7, 19)} (not the current content; nothing here applies to it)`}</h3>
+            <p className="kicker">Human</p>
             {here.filter((f) => f.author === null).map((f) => <Fact key={f.id} {...f} />)}
             {!here.some((f) => f.author === null) && <p className="no-response">human: no choice recorded</p>}
-            <p className="label">Peers</p>
+            <p className="kicker">Peers</p>
             {peers.map((name) =>
               here.some((f) => f.author === name) ? (
                 here.filter((f) => f.author === name).map((f) => <Fact key={f.id} {...f} />)
@@ -168,19 +185,17 @@ function Decision({ path, revision, task, version }: { path: string; revision: s
           </div>
         );
       })}
-    </section>
+    </aside>
   );
 }
 
 function Fact({ author, what, text, entry }: { author: string | null; what: string; text: string; entry: string | null }) {
   return (
     <div className="fact" data-author={author ?? "human"}>
-      <span className="label">
-        {author ?? "human"} · {what}
-      </span>
-      {entry && <RefChip value={`entry:${entry}`} />}
-      <pre>{text}</pre>
-      {refsIn(text).map((ref, i) => <RefChip key={i} value={ref} />)}
+      <p className="meta">
+        <b>{author ?? "human"}</b> · {what} {entry && <RefChip value={`entry:${entry}`} />}
+      </p>
+      <Linked text={text} />
     </div>
   );
 }
@@ -193,16 +208,17 @@ export function InstrumentTabs({ task, version, current, onOpen }: { task: TaskI
       .then(setList);
   }, [task.id, version]);
   return (
-    <span className="instruments">
-      <button className={current ? "" : "selected"} onClick={() => onOpen(null)}>messages</button>
+    <div className="tabs instruments" role="tablist">
+      <button aria-current={!current} onClick={() => onOpen(null)}>Messages</button>
       {list.map((i) => (
-        <button key={i.path} className={i.path === current ? "selected" : ""} onClick={() => onOpen(i.path)}>
+        <button key={i.path} aria-current={i.path === current} onClick={() => onOpen(i.path)} title="Instrument written by an agent">
           {i.name}
         </button>
       ))}
-    </span>
+    </div>
   );
 }
+
 
 // The file is read again whenever host state changes; only a new revision replaces the rendered view.
 export function InstrumentView({ path, task, version }: { path: string; task: TaskInfo; version: unknown }) {
@@ -211,39 +227,48 @@ export function InstrumentView({ path, task, version }: { path: string; task: Ta
   useEffect(() => {
     loadFile(path).then((loaded) => setFile((old) => (old?.revision === loaded.revision && old.text === loaded.text ? old : loaded)));
   }, [path, version]);
-  if (!file) return <div className="log">Loading…</div>;
+  if (!file) return <div className="instrument empty">Loading…</div>;
   const result: Validated = file.ok ? validateInstrument(file.text) : { ok: false, errors: [file.text] };
+  const options = result.ok ? choiceOptions(result.spec) : [];
   const handlers = {
     choose: async (params: Record<string, unknown>) => {
       const parsed = catalog.data.actions.choose.params.safeParse(params);
-      if (!parsed.success) return;
-      const response = await fetch("/api/choices", { method: "POST", body: JSON.stringify({ path, revision: file.revision, ...parsed.data }) });
-      if (!response.ok) alert((await response.json()).error);
+      if (parsed.success) await post("/api/choices", { path, revision: file.revision, ...parsed.data });
     },
   };
   const fallback = (errors: string[]) => <Fallback path={path} revision={file.revision} text={file.text} errors={errors} />;
   return (
-    <div className="log instrument">
-      <TaskDir.Provider value={task.dir}>
-        {result.ok ? (
-          <Contained key={file.revision} fallback={(error) => fallback([`render failed: ${error.message}`])}>
-            <JSONUIProvider registry={registry} initialState={result.spec.state} handlers={handlers}>
-              <Renderer spec={result.spec} registry={registry} />
-            </JSONUIProvider>
-          </Contained>
-        ) : (
-          fallback(result.errors)
-        )}
-      </TaskDir.Provider>
-      {result.ok && (
-        <p className="options">
-          {choiceOptions(result.spec).map((o) => (
-            <button key={o.id} onClick={() => pick(`file:${path}@${file.revision}#option=${o.id}`)}>
-              select option {o.id}
-            </button>
-          ))}
+    <div className="instrument">
+      <div className="authored">
+        <p className="authored-head">
+          <span className="kicker">Written by an agent</span>
+          <span className="mono" title={file.revision}>
+            {path.split("/").pop()} @ {file.revision.slice(7, 19)}
+          </span>
+          {options.length > 0 && (
+            <span className="options">
+              {options.map((o) => (
+                <button key={o.id} className="small" title="Add this option to the message references" onClick={() => pick(`file:${path}@${file.revision}#option=${o.id}`)}>
+                  select option {o.id}
+                </button>
+              ))}
+            </span>
+          )}
         </p>
-      )}
+        <div className="canvas">
+          <TaskDir.Provider value={task.dir}>
+            {result.ok ? (
+              <Contained key={file.revision} fallback={(error) => fallback([`render failed: ${error.message}`])}>
+                <JSONUIProvider registry={registry} initialState={result.spec.state} handlers={handlers}>
+                  <Renderer spec={result.spec} registry={registry} />
+                </JSONUIProvider>
+              </Contained>
+            ) : (
+              fallback(result.errors)
+            )}
+          </TaskDir.Provider>
+        </div>
+      </div>
       <Decision path={path} revision={file.revision} task={task} version={version} />
     </div>
   );
@@ -253,27 +278,42 @@ export function FileView({ value, onClose }: { value: string; onClose: () => voi
   const { pick } = useContext(Workspace);
   const [, path, pinned, selection] = /^file:([^@#]+)(?:@([^#]+))?(?:#(.*))?$/.exec(value) ?? [];
   const [file, setFile] = useState<{ revision: string; text: string; ok: boolean }>();
-  const [range, setRange] = useState({ from: 1, to: 1 });
+  const marked = /^L(\d+)-L(\d+)$/.exec(selection ?? "");
+  const [range, setRange] = useState(marked ? { from: Number(marked[1]), to: Number(marked[2]) } : { from: 0, to: 0 });
+  const shown = { from: range.from || 1, to: range.to || 1 };
   useEffect(() => {
     loadFile(path).then(setFile);
   }, [path]);
-  const marked = /^L(\d+)-L(\d+)$/.exec(selection ?? "");
+  const choose = (n: number, extend: boolean) => setRange(extend && range.from ? { from: Math.min(range.from, n), to: Math.max(range.to, n) } : { from: n, to: n });
   return (
-    <section>
-      <div className="bar">
-        <b>{path}</b>
-        <span className="label">revision {file?.revision}</span>
-        {pinned && file && pinned !== file.revision && <span className="error">referenced revision {pinned}; the file has changed since</span>}
-        <button onClick={onClose}>Close</button>
-      </div>
-      <div className="log file-view">
-        {file && isImage(path) && <img src={fileUrl(path)} alt={path} style={{ maxWidth: "100%" }} />}
+    <section className="place file-place">
+      <header className="place-head">
+        <div className="title">
+          <span className="kicker">File</span>
+          <h1 className="mono">{path.split("/").pop()}</h1>
+        </div>
+        <p className="facts">
+          <span className="mono">{path}</span>
+          <span className="mono" title={file?.revision}>
+            revision {file?.revision.slice(7, 19)}
+          </span>
+          {pinned && file && pinned !== file.revision && <span className="error">The reference names revision {pinned.slice(7, 19)}; the file has changed since.</span>}
+        </p>
+        <div className="actions">
+          <button onClick={onClose}>Close</button>
+        </div>
+      </header>
+      <div className="file-view">
+        {file && isImage(path) && <img src={fileUrl(path)} alt={path} />}
         {file &&
           !isImage(path) &&
           file.text.split("\n").map((line, i) => (
-            <pre key={i} className={marked && i + 1 >= Number(marked[1]) && i + 1 <= Number(marked[2]) ? "line marked" : "line"}>
-              {String(i + 1).padStart(4)} {line}
-            </pre>
+            <div key={i} className={i + 1 >= range.from && i + 1 <= range.to ? "line marked" : "line"}>
+              <button className="n" tabIndex={-1} title="Select this line; Shift-click extends" onClick={(event) => choose(i + 1, event.shiftKey)}>
+                {i + 1}
+              </button>
+              <pre>{line}</pre>
+            </div>
           ))}
       </div>
       {file?.ok && (
@@ -281,53 +321,18 @@ export function FileView({ value, onClose }: { value: string; onClose: () => voi
           className="lines"
           onSubmit={(event) => {
             event.preventDefault();
-            pick(`file:${path}@${file.revision}${isImage(path) ? "" : `#L${range.from}-L${range.to}`}`);
+            pick(`file:${path}@${file.revision}${isImage(path) ? "" : `#L${shown.from}-L${shown.to}`}`);
           }}
         >
           {!isImage(path) && (
             <>
-              lines <input name="from" type="number" min={1} value={range.from} onChange={(e) => setRange({ ...range, from: Number(e.target.value) })} />
-              to <input name="to" type="number" min={1} value={range.to} onChange={(e) => setRange({ ...range, to: Number(e.target.value) })} />
+              Lines <input name="from" type="number" min={1} value={shown.from} onChange={(e) => setRange({ ...shown, from: Number(e.target.value) })} />
+              to <input name="to" type="number" min={1} value={shown.to} onChange={(e) => setRange({ ...shown, to: Number(e.target.value) })} />
             </>
           )}
-          <button>Select</button>
+          <button>Add to references</button>
         </form>
       )}
     </section>
-  );
-}
-
-export function SelectionTray({ refs, onChange }: { refs: string[]; onChange: (refs: string[]) => void }) {
-  if (!refs.length) return null;
-  async function send(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const field = (name: string) => (form.elements.namedItem(name) as HTMLInputElement).value.trim();
-    const to = field("to").split(",").map((n) => n.trim()).filter(Boolean);
-    const message = `${field("words")}\n\nReferences:\n${refs.map((r) => `- ${r}`).join("\n")}`;
-    const response = await fetch("/api/messages", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ message, to, task: field("task") ? Number(field("task")) : undefined }),
-    });
-    if (!response.ok) return alert((await response.json()).error);
-    onChange([]);
-  }
-  return (
-    <form className="tray" onSubmit={send}>
-      <b>Selected</b>
-      {refs.map((r) => (
-        <span key={r} className="picked">
-          <RefChip value={r} />
-          <button type="button" onClick={() => onChange(refs.filter((x) => x !== r))}>
-            ×
-          </button>
-        </span>
-      ))}
-      <textarea name="words" placeholder="A few words" />
-      <input name="to" placeholder="to (names)" />
-      <input name="task" placeholder="task (id)" />
-      <button>Send selection</button>
-    </form>
   );
 }

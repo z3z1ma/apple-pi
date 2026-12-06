@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fauxAssistantMessage, fauxToolCall, type JsonObject, type ToolResultMessage } from "@earendil-works/pi-ai";
-import { scriptedProvider, startHost, tempDir, textOf, until, type Step } from "./harness.ts";
+import { alive, descendants, scriptedProvider, startHost, tempDir, textOf, until, type Step } from "./harness.ts";
 
 // Engines installed by scripts/install-engines.sh are used unless the environment already names them.
 const engines = join(import.meta.dirname, "..", ".engines");
@@ -160,4 +160,14 @@ test("verify names the engine it could not find", async () => {
   } finally {
     process.env.ALLOY_JAR = jar;
   }
+});
+
+test("a host stop during a verify call kills the engine and wakes no one", { skip: missing.tlc }, async () => {
+  const { faux, requests } = scriptedProvider({ Mira: [() => fauxAssistantMessage(fauxToolCall("verify", { path: "Big.tla", engine: { name: "tlc" } })), () => fauxAssistantMessage("never")] });
+  const host = await startHost(tempDir("apple-pi-state-"), fixtures, faux);
+  await host.send("Mira", "Check Big.");
+  const engines = await until(() => descendants(/tla2tools/).length > 0 && descendants(/tla2tools/), "TLC to run");
+  await host.stop();
+  await until(() => engines.every((pid) => !alive(pid)), "the engine to die", 3000);
+  assert.equal(requests.Mira.length, 1);
 });

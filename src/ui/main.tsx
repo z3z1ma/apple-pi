@@ -1,148 +1,84 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
-import type { AgentSessionEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import type { HostEvent, HostState } from "../host.ts";
 import type { StoredEntry } from "../store.ts";
-import { FileView, InstrumentTabs, InstrumentView, SelectionTray, Workspace } from "./instruments.tsx";
-import { TerminalList, TerminalView, useSelectedTerminal } from "./terminal.tsx";
+import { enc, get, onRefusal, post } from "./api.ts";
+import { Composer } from "./composer.tsx";
+import { FileView, Workspace } from "./instruments.tsx";
+import { TaskView } from "./tasks.tsx";
+import { controlLabel, openTerminal, TerminalView, useSelectedTerminal } from "./terminal.tsx";
+import { TrajectoryView } from "./trajectory.tsx";
 
-async function post(path: string, body: unknown = {}) {
-  const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-  if (!response.ok) alert((await response.json()).error);
-  return response.ok;
-}
-
-function text(value: unknown): string {
-  return typeof value === "string" ? value : JSON.stringify(value, null, 2);
-}
-
-function Blocks({ content }: { content: unknown }) {
-  if (typeof content === "string") return <pre>{content}</pre>;
-  return (
-    <>
-      {(content as any[]).map((block, index) => {
-        if (block.type === "text") return <pre key={index}>{block.text}</pre>;
-        if (block.type === "thinking") return <pre key={index} className="label">{block.thinking}</pre>;
-        if (block.type === "toolCall")
-          return (
-            <div key={index}>
-              <b>call {block.name}</b>
-              <pre>{text(block.arguments)}</pre>
-            </div>
-          );
-        return <pre key={index}>{text(block)}</pre>;
-      })}
-    </>
-  );
-}
-
-function EntryBody({ entry }: { entry: SessionEntry }) {
-  if (entry.type === "custom_message") return <Blocks content={entry.content} />;
-  if (entry.type !== "message") return <pre>{text({ ...entry, id: undefined, parentId: undefined, timestamp: undefined })}</pre>;
-  const message = entry.message as any;
-  if (message.role === "system")
-    return (
-      <details>
-        <summary>system prompt and tools</summary>
-        <pre>{text({ sections: message.sections, tools: message.toolsAdded?.map((tool: any) => tool.name) })}</pre>
-      </details>
-    );
-  return (
-    <>
-      {message.role === "toolResult" && <b className={message.isError ? "error" : ""}>result {message.toolName}{message.isError ? " (error)" : ""}</b>}
-      <Blocks content={message.content} />
-      {message.errorMessage && <pre className="error">{message.errorMessage}</pre>}
-      {message.stopReason && message.stopReason !== "stop" && message.stopReason !== "toolUse" && <span className="label">stop: {message.stopReason}</span>}
-    </>
-  );
-}
-
-function Partial({ event }: { event: AgentSessionEvent }) {
-  if (event.type === "message_update") return <Blocks content={(event.message as any).content} />;
-  if (event.type === "tool_execution_update")
-    return (
-      <>
-        <b>running {event.toolName}</b>
-        <Blocks content={event.partialResult?.content ?? []} />
-      </>
-    );
-  return null;
-}
-
-type TaskInfo = HostState["tasks"][number];
-
-function TaskView({ task, version }: { task: TaskInfo; version: unknown }) {
-  const [messages, setMessages] = useState<any[]>([]);
-  const [instrument, setInstrument] = useState<string | null>(null);
-  useEffect(() => {
-    fetch(`/api/tasks/${task.id}/messages`)
-      .then((response) => response.json())
-      .then(setMessages);
-  }, [task.id, version]);
-
-  async function setStatus(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const field = (name: string) => (form.elements.namedItem(name) as HTMLInputElement).value;
-    if (await post(`/api/tasks/${task.id}/status`, { status: field("status"), outcome: field("outcome") })) form.reset();
-  }
-
-  async function sendMessage(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const field = (name: string) => (form.elements.namedItem(name) as HTMLInputElement).value;
-    if (!field("text").trim()) return;
-    const to = field("to").split(",").map((name) => name.trim()).filter(Boolean);
-    if (await post("/api/messages", { task: task.id, message: field("text"), broadcast: field("delivery") === "broadcast", to })) form.reset();
-  }
-
-  return (
-    <section>
-      <div className="bar task-bar">
-        <b>Task {task.id}</b>
-        <span>{task.goal}</span>
-        <span className="status">{task.status}</span>
-        <span className="label">dir {task.dir}</span>
-        {task.parent_id !== null && <span className="label">part of task {task.parent_id}</span>}
-        <span className="participants">participants: {task.participants.map((p) => `${p.name}${p.focused ? " (focus)" : ""}`).join(", ") || "none"}</span>
-        <form className="status-form" onSubmit={setStatus}>
-          <select name="status" defaultValue={task.status === "closed" ? "ready" : "closed"}>
-            <option>draft</option>
-            <option>ready</option>
-            <option>closed</option>
-          </select>
-          <input name="outcome" placeholder="outcome or reference" />
-          <button>Set status</button>
-        </form>
-        <InstrumentTabs task={task} version={version} current={instrument} onOpen={setInstrument} />
-      </div>
-      {instrument ? <InstrumentView path={instrument} task={task} version={version} /> : <div className="log task-messages">
-        {messages.map((message) => (
-          <div key={message.id} className={`entry ${message.kind === "notice" ? "note" : message.sender ? "peer" : "human"}`}>
-            <div className="label">
-              message {message.id} · {message.kind} from {message.sender ?? "human"}
-              {message.responder && ` · response needed from ${message.responder}`}
-              {message.answers !== null && ` · answers request ${message.answers}`} · to {message.audience ?? "no one (task record)"} · {message.created_at}
-            </div>
-            <pre>{message.body}</pre>
-          </div>
-        ))}
-      </div>}
-      <form className="composer" onSubmit={sendMessage}>
-        <textarea name="text" placeholder={`Message on task ${task.id}`} />
-        <select name="delivery">
-          <option value="quiet">quiet record</option>
-          <option value="broadcast">broadcast to participants</option>
-        </select>
-        <input name="to" placeholder="also push to (names)" />
-        <button>Send on task {task.id}</button>
-      </form>
-    </section>
-  );
-}
+type Task = HostState["tasks"][number];
 
 function merge(a: StoredEntry[], b: StoredEntry[]) {
   return [...new Map([...a, ...b].map((entry) => [entry.seq, entry])).values()].sort((x, y) => x.seq - y.seq);
+}
+
+// Tasks in tree order: each task followed by its parts.
+function taskTree(tasks: Task[], parent: number | null = null, depth = 0): { task: Task; depth: number }[] {
+  return tasks.filter((t) => t.parent_id === parent).flatMap((task) => [{ task, depth }, ...taskTree(tasks, task.id, depth + 1)]);
+}
+
+const narrow = () => matchMedia("(max-width: 760px)").matches;
+const typing = (target: EventTarget | null) => target instanceof HTMLElement && (target.closest("input, textarea, select, .xterm") !== null || target.isContentEditable);
+
+function field(form: HTMLFormElement, name: string) {
+  return (form.elements.namedItem(name) as HTMLInputElement).value;
+}
+
+function HostControls({ state }: { state: HostState }) {
+  const [written, setWritten] = useState("");
+  const { bash, host } = state;
+
+  async function setBudget(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    if (await post("/api/bash/budget", { total: field(form, "total") })) form.closest("details")!.open = false;
+  }
+  async function checkpoint(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const result = await post("/api/checkpoint", { dir: field(event.currentTarget, "dir") });
+    if (result) setWritten(`Checkpoint ${result.id} written to ${result.dir}.`);
+  }
+
+  return (
+    <>
+      <details className="pop bash-meter">
+        <summary title="Host-wide Bash budget">
+          <span className="kicker">Bash</span> {bash.reserved}/{bash.total}
+          {bash.queued > 0 && <span className="queued">{bash.queued} queued</span>}
+          <meter min={0} max={bash.total} value={bash.reserved} />
+        </summary>
+        <form onSubmit={setBudget}>
+          <p className="faint">
+            {bash.reserved} of {bash.total} reserved, {bash.queued} queued.
+          </p>
+          <label>
+            Budget <input name="total" type="number" min={0} defaultValue={bash.total} />
+          </label>
+          <button>Set budget</button>
+        </form>
+      </details>
+      <details className="pop" onToggle={() => setWritten("")}>
+        <summary className="button">Checkpoint</summary>
+        <form onSubmit={checkpoint}>
+          <label>
+            Into an empty directory <input name="dir" placeholder="/absolute/path" required />
+          </label>
+          <button>Write checkpoint</button>
+          {written && <p className="faint">{written}</p>}
+        </form>
+      </details>
+      <button
+        className="stop"
+        onClick={() => confirm(`Stop host ${host.hostname} (pid ${host.pid})? This ends every run, command and terminal it owns.`) && post("/api/host/stop")}
+      >
+        Stop host
+      </button>
+    </>
+  );
 }
 
 function App() {
@@ -156,15 +92,18 @@ function App() {
   const [refs, setRefs] = useState<string[]>([]);
   const [fileRef, setFileRef] = useState<string | null>(null);
   const [highlight, setHighlight] = useState<string | null>(null);
-  const logRef = useRef<HTMLDivElement>(null);
+  const [refusal, setRefusal] = useState("");
+  const [railToggled, setRailToggled] = useState(false);
+  const composer = useRef<HTMLTextAreaElement>(null);
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
   const current = selected || state?.trajectories[0]?.name || "";
+  onRefusal(setRefusal);
 
   async function load(name: string) {
     setPartial(null);
     if (!name) return;
-    const entries: StoredEntry[] = await (await fetch(`/api/trajectories/${encodeURIComponent(name)}/entries`)).json();
+    const entries = await get<StoredEntry[]>(`/api/trajectories/${enc(name)}/entries`);
     setLog((log) => ({ name, entries: merge(log.name === name ? log.entries : [], entries) }));
   }
 
@@ -190,195 +129,245 @@ function App() {
     return () => events.close();
   }, []);
 
-  const stickToBottom = useRef(true);
-  useEffect(() => {
-    if (stickToBottom.current) logRef.current?.scrollTo(0, logRef.current.scrollHeight);
-  }, [log, partial]);
-
-  async function open(ref: string) {
-    if (ref.startsWith("file:")) return setFileRef(ref);
-    const response = await fetch(`/api/entries/${encodeURIComponent(ref.slice("entry:".length))}`);
-    if (!response.ok) return alert(`Cannot open ${ref}.`);
-    stickToBottom.current = false;
-    select((await response.json()).trajectory);
-    setHighlight(ref.slice("entry:".length));
+  function leave() {
+    setFileRef(null);
+    setTerminalId(null);
+    if (narrow()) setRailToggled(false);
   }
-  const workspace = { open, pick: (ref: string) => setRefs((refs) => (refs.includes(ref) ? refs : [...refs, ref])) };
 
   function select(name: string) {
-    setFileRef(null);
+    leave();
     setTaskId(null);
-    setTerminalId(null);
-    location.hash = encodeURIComponent(name);
+    setHighlight(null);
+    location.hash = enc(name);
     selectedRef.current = name;
     setSelected(name);
     setLog({ name, entries: [] });
     load(name);
   }
 
-  async function sendMessage(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const textarea = form.elements.namedItem("text") as HTMLTextAreaElement;
-    if (!textarea.value.trim()) return;
-    await post(`/api/trajectories/${encodeURIComponent(current)}/messages`, { text: textarea.value });
-    textarea.value = "";
+  async function open(ref: string) {
+    if (ref.startsWith("file:")) return setFileRef(ref), setTerminalId(null);
+    const response = await fetch(`/api/entries/${enc(ref.slice("entry:".length))}`);
+    if (!response.ok) return setRefusal(`Cannot open ${ref}: no such entry.`);
+    select((await response.json()).trajectory);
+    setHighlight(ref.slice("entry:".length));
   }
+  const workspace = { open, pick: (ref: string) => setRefs((refs) => (refs.includes(ref) ? refs : [...refs, ref])) };
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      const names = state?.trajectories.map((t) => t.name) ?? [];
+      const inTerminal = event.target instanceof HTMLElement && event.target.closest(".xterm") !== null;
+      if (event.altKey && (event.code === "ArrowUp" || event.code === "ArrowDown") && !inTerminal) {
+        event.preventDefault();
+        const at = taskId === null && !terminalId && !fileRef ? names.indexOf(current) : -1;
+        const next = names[(at + (event.code === "ArrowUp" ? -1 : 1) + names.length) % names.length];
+        if (next) select(next);
+      } else if (event.altKey && event.code === "Period" && !inTerminal) {
+        event.preventDefault();
+        if (current && taskId === null && !terminalId && !fileRef) post(`/api/trajectories/${enc(current)}/stop`);
+      } else if (event.key === "/" && !typing(event.target)) {
+        event.preventDefault();
+        composer.current?.focus();
+      }
+    }
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  });
 
   async function startTrajectory(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
-    const name = (form.elements.namedItem("name") as HTMLInputElement).value;
-    const message = (form.elements.namedItem("message") as HTMLInputElement).value;
-    await post("/api/trajectories", { name, message });
+    const name = field(form, "name").trim();
+    if (!(await post("/api/trajectories", { name, message: field(form, "message") }))) return;
     form.reset();
-    select(name.trim());
+    form.closest("details")!.open = false;
+    select(name);
   }
 
   async function createTask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
-    const field = (name: string) => (form.elements.namedItem(name) as HTMLInputElement).value;
-    const response = await fetch("/api/tasks", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ goal: field("goal"), path: field("path"), parent: field("parent") }),
-    });
-    const result = await response.json();
-    if (!response.ok) return alert(result.error);
+    const result = await post("/api/tasks", { goal: field(form, "goal"), path: field(form, "path"), parent: field(form, "parent") });
+    if (!result) return;
     form.reset();
+    form.closest("details")!.open = false;
+    leave();
     setTaskId(result.id);
   }
 
-  const task = state?.tasks.find((task) => task.id === taskId);
-  async function checkpoint() {
-    const dir = prompt("Checkpoint into which empty directory (absolute path)?");
-    if (!dir) return;
-    const response = await fetch("/api/checkpoint", { method: "POST", body: JSON.stringify({ dir }) });
-    const result = await response.json();
-    alert(response.ok ? `Checkpoint ${result.id} written to ${result.dir}.` : result.error);
+  async function newTerminal() {
+    const id = await openTerminal();
+    if (id) leave(), setTerminalId(id);
   }
 
-  const info = state?.trajectories.find((trajectory) => trajectory.name === current);
+  const task = state?.tasks.find((t) => t.id === taskId);
+  const onTrajectory = !task && !terminalId && !fileRef;
+  const lost = Boolean(state) && !connected;
+
   return (
-    <>
-      <header>
-        <b>Apple Pi</b>
-        {state && (
-          <span>
-            host {state.host.hostname} · pid {state.host.pid} · state {state.host.state_dir} · {state.model}
-          </span>
-        )}
-        <span className={connected ? "" : "error"}>{connected ? "connected" : "disconnected"}</span>
-        {state && (
-          <span>
-            Bash {state.bash.reserved} of {state.bash.total} reserved · {state.bash.queued} queued{" "}
-            <button onClick={() => { const total = prompt("Host-wide Bash budget", String(state.bash.total)); if (total) post("/api/bash/budget", { total }); }}>Set budget</button>
-          </span>
-        )}
-        <button onClick={checkpoint}>Checkpoint</button>
-        <button onClick={() => confirm("Stop the host and all its work?") && post("/api/host/stop")}>Stop host</button>
-      </header>
-      <Workspace.Provider value={workspace}>
-      <main>
-        <nav>
-          {state?.trajectories.map((trajectory) => (
-            <button
-              key={trajectory.name}
-              className={`trajectory ${trajectory.name === current && !task ? "selected" : ""}`}
-              onClick={() => select(trajectory.name)}
-            >
-              {trajectory.name} · {trajectory.state}
-              {trajectory.pending > 0 && ` · ${trajectory.pending} queued`}
-              {` · $${trajectory.cost.toFixed(4)}`}
-            </button>
-          ))}
-          {state && state.commands.length > 0 && <p className="label">Bash commands</p>}
-          {state?.commands.map((command) => (
-            <div key={command.id} className="label">
-              #{command.id} {command.trajectory} · {command.state} · load {command.load}
-              {command.steer_lines ? " · steers lines" : ""} · <code>{command.command}</code>{" "}
-              <button onClick={() => post(`/api/commands/${command.id}/cancel`)}>Cancel</button>
-            </div>
-          ))}
-          <form onSubmit={startTrajectory}>
-            <p className="label">Start a trajectory</p>
-            <input name="name" placeholder="name" required />
-            <input name="message" placeholder="first message (optional)" />
-            <button>Start</button>
-          </form>
-          <p className="label">Tasks</p>
-          {state?.tasks.map((t) => (
-            <button key={t.id} className={`task ${t.id === taskId ? "selected" : ""}`} onClick={() => (setFileRef(null), setTerminalId(null), setTaskId(t.id))}>
-              {t.id} · {t.status} · {t.goal}
-            </button>
-          ))}
-          <form className="create-task" onSubmit={createTask}>
-            <input name="goal" placeholder="goal" required />
-            <input name="path" placeholder="directory (optional)" />
-            <input name="parent" placeholder="parent task (optional)" />
-            <button>Create task</button>
-          </form>
-          <TerminalList terminals={state?.terminals ?? []} selected={terminalId} onSelect={setTerminalId} />
-        </nav>
-        {terminalId ? <TerminalView key={terminalId} id={terminalId} onClose={() => setTerminalId(null)} /> : fileRef ? <FileView key={fileRef} value={fileRef} onClose={() => setFileRef(null)} /> : task ? <TaskView task={task} version={state} /> : <section>
-          <div className="bar">
-            <b>{current}</b>
-            <span>{info?.state}</span>
-            {info?.started_by && <span className="label">started by {info.started_by}</span>}
-            <span className="label">
-              model {info?.model ?? `${state?.model} (host default)`} · effort {info?.effort ?? "default"}
+    <Workspace.Provider value={workspace}>
+      <div className={`app${lost ? " lost" : ""}${railToggled ? " rail-toggled" : ""}`}>
+        <header className="topbar">
+          <button className="rail-toggle" aria-label="Show or hide places" onClick={() => setRailToggled(!railToggled)}>
+            ☰
+          </button>
+          <span className="brand">Apple Pi</span>
+          {state && (
+            <span className="host" title={`host id ${state.host.id}`}>
+              host {state.host.hostname}
+              <span className="wide-only"> · pid {state.host.pid} · state {state.host.state_dir}</span>
             </span>
-            <button
-              onClick={() => {
-                const model = prompt("Model for the next inference (provider/id; empty for the host default)", info?.model ?? "");
-                if (model === null) return;
-                const effort = prompt("Effort (off, minimal, low, medium, high, xhigh, max; empty keeps the current level)", info?.effort ?? "");
-                if (effort !== null) post(`/api/trajectories/${encodeURIComponent(current)}/model`, { model, effort });
-              }}
-            >
-              Model…
-            </button>
-            <button onClick={() => post(`/api/trajectories/${encodeURIComponent(current)}/stop`)}>Stop {current}</button>
-          </div>
-          <div
-            className="log"
-            ref={logRef}
-            onScroll={(event) => {
-              const element = event.currentTarget;
-              stickToBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < 40;
-            }}
-          >
-            {(log.name === current ? log.entries : []).map(({ seq, source, entry }) => (
-              <div
-                key={seq}
-                className={`entry ${source}${entry.id === highlight ? " highlight" : ""}`}
-                data-entry={entry.id}
-                ref={entry.id === highlight ? (element) => element?.scrollIntoView() : undefined}
-              >
-                <div className="label">
-                  #{seq} {source} · {entry.type === "message" ? entry.message.role : entry.type === "custom_message" ? entry.customType : entry.type} · {entry.timestamp}
-                  <button className="pick" onClick={() => workspace.pick(`entry:${entry.id}`)}>select</button>
-                </div>
-                <EntryBody entry={entry} />
-              </div>
-            ))}
-            {partial && (
-              <div className="entry partial">
-                <div className="label">streaming</div>
-                <Partial event={partial} />
-              </div>
+          )}
+          <span className={`liveness${connected ? " live" : ""}`}>{connected ? "live" : state ? "disconnected" : "connecting"}</span>
+          <span className="spacer" />
+          {state && <HostControls state={state} />}
+        </header>
+        {lost && (
+          <p className="banner lost-banner" role="alert">
+            Connection to host {state!.host.hostname} lost. Nothing below is live: it is the last state this view received. Reconnecting…
+          </p>
+        )}
+        <div className="frame">
+          <nav className="rail" aria-label="Places">
+            <section>
+              <h2>
+                Trajectories
+                <details className="new new-trajectory">
+                  <summary aria-label="Start a trajectory" title="Start a trajectory">+</summary>
+                  <form onSubmit={startTrajectory}>
+                    <input name="name" placeholder="Name" required />
+                    <input name="message" placeholder="First message (optional)" />
+                    <button>Start</button>
+                  </form>
+                </details>
+              </h2>
+              {state?.trajectories.map((t) => {
+                const run = t.state;
+                return (
+                  <button
+                    key={t.name}
+                    className="row trajectory"
+                    data-name={t.name}
+                    data-state={run}
+                    data-pending={t.pending}
+                    aria-current={onTrajectory && t.name === current}
+                    onClick={() => select(t.name)}
+                  >
+                    <span className={`dot ${run}`} />
+                    <span className="name">{t.name}</span>
+                    <span className="aside">${t.cost.toFixed(4)}</span>
+                    <span className="sub">
+                      {run}
+                      {t.pending > 0 && <span className="queued">{t.pending} queued</span>}
+                      {t.model && <span className="model">{t.model}</span>}
+                    </span>
+                  </button>
+                );
+              })}
+            </section>
+            <section>
+              <h2>
+                Tasks
+                <details className="new new-task">
+                  <summary aria-label="Create a task" title="Create a task">+</summary>
+                  <form className="create-task" onSubmit={createTask}>
+                    <input name="goal" placeholder="Goal" required />
+                    <input name="path" placeholder="Directory (optional)" />
+                    <input name="parent" placeholder="Part of task (id, optional)" />
+                    <button>Create task</button>
+                  </form>
+                </details>
+              </h2>
+              {state && state.tasks.length === 0 && <p className="empty">Goals that trajectories work on together.</p>}
+              {state &&
+                taskTree(state.tasks).map(({ task: t, depth }) => (
+                  <button
+                    key={t.id}
+                    className="row task"
+                    data-id={t.id}
+                    data-status={t.status}
+                    style={{ paddingLeft: `${8 + depth * 14}px` }}
+                    aria-current={t.id === taskId && !terminalId && !fileRef}
+                    onClick={() => (leave(), setTaskId(t.id))}
+                  >
+                    <span className="id">{t.id}</span>
+                    <span className="name">{t.goal}</span>
+                    <span className={`aside status ${t.status}`}>{t.status}</span>
+                  </button>
+                ))}
+            </section>
+            <section>
+              <h2>
+                Terminals
+                <button className="new" aria-label="Open terminal" title="Open terminal" onClick={newTerminal}>
+                  +
+                </button>
+              </h2>
+              {state && state.terminals.length === 0 && <p className="empty">Live shells on this host.</p>}
+              {state?.terminals.map((t) => (
+                <button key={t.id} className="row terminal" aria-current={t.id === terminalId} onClick={() => (setFileRef(null), setTerminalId(t.id))}>
+                  <span className={`dot ${t.private ? "private" : t.controller ? "running" : "idle"}`} />
+                  <span className="name mono">{t.id.slice(0, 8)}</span>
+                  <span className="sub">{controlLabel(t)}</span>
+                </button>
+              ))}
+            </section>
+            {state && state.commands.length > 0 && (
+              <section className="commands">
+                <h2>Bash commands</h2>
+                {state.commands.map((c) => (
+                  <div key={c.id} className="row command" data-state={c.state}>
+                    <span className={`dot ${c.state === "queued" ? "waiting" : "running"}`} />
+                    <button className="name link" onClick={() => select(c.trajectory)}>
+                      #{c.id} {c.trajectory}
+                    </button>
+                    <button className="aside small" onClick={() => post(`/api/commands/${c.id}/cancel`)}>
+                      Cancel
+                    </button>
+                    <code className="sub" title={c.command}>
+                      {c.command}
+                    </code>
+                    <span className="sub">
+                      {c.state} · load {c.load}
+                      {c.background ? " · background" : ""}
+                      {c.steer_lines ? " · steers lines" : ""}
+                    </span>
+                  </div>
+                ))}
+              </section>
             )}
-          </div>
-          <form className="composer" onSubmit={sendMessage}>
-            <textarea name="text" placeholder={`Message ${current}`} />
-            <button>Send to {current}</button>
-          </form>
-        </section>}
-      </main>
-      <SelectionTray refs={refs} onChange={setRefs} />
-      </Workspace.Provider>
-    </>
+            <p className="keys">
+              <kbd>⌥↑</kbd>
+              <kbd>⌥↓</kbd> switch · <kbd>/</kbd> write · <kbd>⌥.</kbd> stop
+            </p>
+          </nav>
+          <main className="work">
+            {terminalId ? (
+              <TerminalView key={terminalId} id={terminalId} onClose={() => setTerminalId(null)} />
+            ) : fileRef ? (
+              <FileView key={fileRef} value={fileRef} onClose={() => setFileRef(null)} />
+            ) : task ? (
+              <TaskView key={task.id} task={task} version={state} parentGoal={state?.tasks.find((t) => t.id === task.parent_id)?.goal} />
+            ) : (
+              <TrajectoryView key={current} name={current} state={state} entries={log.name === current ? log.entries : []} partial={partial} highlight={highlight} />
+            )}
+            {refusal && (
+              <p className="refusal" role="alert">
+                <span>Refused: {refusal}</span>
+                <button className="link" onClick={() => setRefusal("")}>
+                  Dismiss
+                </button>
+              </p>
+            )}
+            {(task || current) && (
+              <Composer to={task ? { kind: "task", id: task.id, goal: task.goal } : { kind: "trajectory", name: current }} refs={refs} onRefs={setRefs} input={composer} />
+            )}
+          </main>
+        </div>
+      </div>
+    </Workspace.Provider>
   );
 }
 

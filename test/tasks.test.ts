@@ -224,36 +224,36 @@ test("the web view lists tasks from host state and writes through the same host 
   try {
     const page = await browser.newPage();
     page.on("dialog", (dialog) => dialog.accept());
-    await page.goto(server.url);
+    await page.goto(server.launch());
+    await page.click("nav .new-task summary");
     await page.fill("form.create-task input[name=goal]", "Check the marker");
     await page.fill("form.create-task input[name=path]", dir);
     await page.click("form.create-task button");
-    await page.locator("nav button.task", { hasText: "1 · draft · Check the marker" }).waitFor();
+    await page.locator('nav button.task[data-id="1"][data-status=draft]', { hasText: "Check the marker" }).waitFor();
     await page.locator(".task-bar", { hasText: `dir ${dir}` }).waitFor();
     assert.ok(existsSync(dir));
 
     await page.selectOption("form.status-form select", "ready");
     await page.click("form.status-form button");
-    await page.locator("nav button.task", { hasText: "1 · ready" }).waitFor();
+    await page.locator('nav button.task[data-id="1"][data-status=ready]').waitFor();
 
     await host.send("Mira", "Work on task 1.");
     await settled(host);
     await page.locator(".participants", { hasText: "Mira (focus)" }).waitFor();
 
     await page.fill("form.composer textarea", "Note for the record.");
-    await page.click("form.composer button");
+    await page.click("form.composer button.send");
     await page.locator(".task-messages", { hasText: "Note for the record." }).waitFor();
     await page.locator(".task-messages", { hasText: "to no one (task record)" }).waitFor();
 
     await page.selectOption("form.status-form select", "closed");
-    const refusal = page.waitForEvent("dialog");
     await page.click("form.status-form button");
-    assert.match((await refusal).message(), /Closing a task needs an outcome/);
+    await page.locator(".refusal", { hasText: "Closing a task needs an outcome" }).waitFor();
     assert.deepEqual(rows("SELECT status FROM tasks"), [["ready"]], "closing without an outcome is refused");
     await page.selectOption("form.status-form select", "closed");
     await page.fill("form.status-form input[name=outcome]", "Checked by hand");
     await page.click("form.status-form button");
-    await page.locator("nav button.task", { hasText: "1 · closed" }).waitFor();
+    await page.locator('nav button.task[data-id="1"][data-status=closed]').waitFor();
     await page.locator(".task-messages", { hasText: "Status closed: Checked by hand" }).waitFor();
     assert.deepEqual(rows("SELECT status, outcome, changed_by FROM task_status ORDER BY id"), [["ready", null, null], ["closed", "Checked by hand", null]]);
     assert.deepEqual(rows("SELECT d.reason, d.wake FROM deliveries d JOIN messages m ON m.id = d.message_id WHERE m.body LIKE 'Status closed%'"), [["participant", 0]]);

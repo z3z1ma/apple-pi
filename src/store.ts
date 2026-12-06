@@ -218,8 +218,10 @@ CREATE TABLE IF NOT EXISTS commands (
   steer_lines INTEGER NOT NULL,
   load REAL NOT NULL,
   expect TEXT CHECK (expect IN ('success', 'failure')),
-  state TEXT NOT NULL CHECK (state IN ('queued', 'running', 'exited', 'cancelled', 'timed_out', 'interrupted')),
+  state TEXT NOT NULL CHECK (state IN ('queued', 'running', 'exited', 'cancelled', 'timed_out', 'failed', 'interrupted')),
   pgid INTEGER,
+  -- The group leader's start time as ps reports it, which tells the group apart from a later one with the same ID.
+  leader_start TEXT,
   exit_code INTEGER,
   mismatch INTEGER,
   fork_entry_id TEXT,
@@ -245,6 +247,18 @@ CREATE TABLE IF NOT EXISTS links (
   note TEXT,
   author_id TEXT REFERENCES trajectories(id),
   source_entry_id TEXT,
+  source_call_id INTEGER REFERENCES script_calls(id),
+  created_at TEXT NOT NULL
+);
+-- Operations called by a script a trajectory launched, attributed to that trajectory. No model saw them, so
+-- they are not transcript entries.
+CREATE TABLE IF NOT EXISTS script_calls (
+  id INTEGER PRIMARY KEY,
+  trajectory_id TEXT NOT NULL REFERENCES trajectories(id),
+  name TEXT NOT NULL,
+  arguments TEXT NOT NULL,
+  result TEXT,
+  is_error INTEGER,
   created_at TEXT NOT NULL
 );
 -- Host-owned PTYs. Actors and controllers are trajectory names or "human". No terminal bytes are stored.
@@ -669,13 +683,30 @@ export function openStore(path: string) {
           | undefined
       )?.changed_by ?? null,
 
-    addLink(link: { from_ref: string; relation: string; to_ref: string; note: string | null; author_id: string | null; source_entry_id: string | null }) {
+    addLink(link: {
+      from_ref: string;
+      relation: string;
+      to_ref: string;
+      note: string | null;
+      author_id: string | null;
+      source_entry_id: string | null;
+      source_call_id: number | null;
+    }) {
       return Number(
         db
-          .prepare("INSERT INTO links (from_ref, relation, to_ref, note, author_id, source_entry_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-          .run(link.from_ref, link.relation, link.to_ref, link.note, link.author_id, link.source_entry_id, now()).lastInsertRowid,
+          .prepare("INSERT INTO links (from_ref, relation, to_ref, note, author_id, source_entry_id, source_call_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+          .run(link.from_ref, link.relation, link.to_ref, link.note, link.author_id, link.source_entry_id, link.source_call_id, now()).lastInsertRowid,
       );
     },
+
+    addScriptCall: (trajectoryId: string, name: string, args: unknown) =>
+      Number(
+        db.prepare("INSERT INTO script_calls (trajectory_id, name, arguments, created_at) VALUES (?, ?, ?, ?)").run(trajectoryId, name, JSON.stringify(args), now())
+          .lastInsertRowid,
+      ),
+
+    endScriptCall: (id: number, result: string, isError: boolean) =>
+      db.prepare("UPDATE script_calls SET result = ?, is_error = ? WHERE id = ?").run(result, isError ? 1 : 0, id),
 
     // Messages and links whose text contains a reference, with their authors.
     mentions: (text: string) => ({
@@ -755,6 +786,14 @@ export function openStore(path: string) {
     startCommand: (id: number) => db.prepare("UPDATE commands SET state = 'running', started_at = ? WHERE id = ?").run(now(), id),
 
     setCommandPgid: (id: number, pgid: number) => db.prepare("UPDATE commands SET pgid = ? WHERE id = ?").run(pgid, id),
+
+    setCommandLeaderStart: (id: number, leaderStart: string | null) => db.prepare("UPDATE commands SET leader_start = ? WHERE id = ?").run(leaderStart, id),
+
+    // Process groups of the host's commands that it never saw end.
+    openGroups: (hostId: string) =>
+      db
+        .prepare("SELECT pgid, leader_start FROM commands WHERE state IN ('queued', 'running') AND host_id = ? AND leader_start IS NOT NULL")
+        .all(hostId) as { pgid: number; leader_start: string }[],
 
     endCommand: (id: number, state: string, exitCode: number | null, mismatch: boolean | null) =>
       db
