@@ -1,0 +1,72 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fauxProvider, type AssistantMessage, type Message, type RegisterFauxProviderOptions } from "@earendil-works/pi-ai";
+import { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { createHost, type Host } from "../src/host.ts";
+
+export type Step = (messages: Message[]) => AssistantMessage;
+
+// One faux provider serves every trajectory; each request is routed to the script of the
+// trajectory named in its latest system prompt, and every request the provider received is kept.
+// A request ends with the host's readings message: `requests` keeps each request without it and
+// `readings` keeps it, so stack assertions do not depend on readings that change every inference.
+export function scriptedProvider(scripts: Record<string, Step[]>, options?: RegisterFauxProviderOptions) {
+  const faux = fauxProvider(options);
+  const requests: Record<string, Message[][]> = {};
+  const readings: Record<string, Message[]> = {};
+  const route = (context: { messages: Message[] }) => {
+    faux.appendResponses([route]);
+    const preamble = (context.messages as { sections?: Record<string, string> }[]).findLast((message) => message.sections?.preamble)?.sections?.preamble;
+    const name = /^You are (\S+),/.exec(preamble ?? "")?.[1] ?? "unknown";
+    const messages = structuredClone(context.messages);
+    if (textOf(messages.at(-1)).startsWith("Readings at this inference:")) (readings[name] ??= []).push(messages.pop()!);
+    (requests[name] ??= []).push(messages);
+    const step = scripts[name]?.shift();
+    if (!step) throw new Error(`No scripted response left for ${name}`);
+    return step(context.messages);
+  };
+  // The faux provider takes a queued response when a request starts and runs it later, so each
+  // scripted trajectory gets a queued route to let all of them request at the same time.
+  faux.setResponses(Object.keys(scripts).map(() => route));
+  return { faux, requests, readings };
+}
+
+export function tempDir(prefix: string) {
+  return mkdtempSync(join(tmpdir(), prefix));
+}
+
+export async function startHost(stateDir: string, cwd: string, faux: ReturnType<typeof fauxProvider>) {
+  const modelRuntime = await ModelRuntime.create({ authPath: join(stateDir, "auth.json"), modelsPath: null, refreshOnCreate: false });
+  modelRuntime.registerNativeProvider(faux.provider);
+  return createHost({ stateDir, cwd, model: faux.getModel(), modelRuntime });
+}
+
+export async function until<T>(check: () => T | undefined | false, what: string, timeoutMs = 15000): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const value = check();
+    if (value) return value;
+    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
+export const settled = (host: Host) =>
+  until(() => host.state().trajectories.every((t) => t.state === "idle" && t.pending === 0), "all trajectories idle");
+
+export function alive(pid: number) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function textOf(message: Message | undefined) {
+  if (!message) return "";
+  return typeof message.content === "string"
+    ? message.content
+    : message.content.map((block) => ("text" in block ? block.text : JSON.stringify(block))).join("");
+}

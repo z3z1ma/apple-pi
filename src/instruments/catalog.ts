@@ -1,0 +1,48 @@
+// The components and actions a task instrument can use. An instrument is a JSON file in a task
+// directory's instruments/ folder: { "root": key, "state"?: {...}, "elements": { key: { "type",
+// "props", "children": [keys], "on"?: { event: { "action", "params"? } } } } }. A prop or param can be
+// {"$state": "/pointer"} (read state) or {"$bindState": "/pointer"} (read and write state); nothing
+// else is evaluated. See example.json next to this file. The host validates strictly and shows any
+// file that fails, with its errors, instead of rendering it.
+import { z } from "zod";
+import { schema } from "@json-render/react/schema";
+
+const option = z.strictObject({ id: z.string().min(1), label: z.string() });
+const cell = z.union([z.string(), z.number()]);
+
+const target = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("entry"), id: z.string().min(1) }),
+  z.strictObject({ kind: z.literal("file"), path: z.string().min(1), revision: z.string().optional() }),
+]);
+
+export const catalog = schema.createCatalog({
+  components: {
+    Stack: { props: z.strictObject({}), slots: ["default"], description: "Children one below another." },
+    Columns: { props: z.strictObject({ title: z.string().optional() }), slots: ["default"], description: "Children side by side, for comparison." },
+    Text: { props: z.strictObject({ text: z.string() }), slots: [], description: "A paragraph." },
+    Preview: {
+      props: z.strictObject({ path: z.string().min(1) }),
+      slots: [],
+      description: "The content of a file in the task directory (path relative to it): images as images, other files as text.",
+    },
+    Table: { props: z.strictObject({ columns: z.array(z.string()), rows: z.array(z.array(cell)) }), slots: [], description: "Rows of values." },
+    Choice: {
+      props: z.strictObject({ question: z.string(), options: z.array(option).min(1), selected: z.string().nullable() }),
+      slots: [],
+      events: ["select"],
+      description: "Pick one option. Bind selected with $bindState; emits select after the bound value changes. Option IDs are unique within an instrument.",
+    },
+    TextInput: { props: z.strictObject({ label: z.string(), value: z.string() }), slots: [], description: "Free text. Bind value with $bindState." },
+    Ref: {
+      props: z.strictObject({ label: z.string(), target }),
+      slots: [],
+      description: "A chip that opens exact evidence in the host view: an entry ID, or a file (path relative to the task directory) with an optional sha256:<hex> revision.",
+    },
+  },
+  actions: {
+    choose: {
+      params: z.strictObject({ option: z.string().min(1), note: z.string().optional() }),
+      description: "Record the human's choice of an option, with an optional note, as a task message. It starts no work.",
+    },
+  },
+});

@@ -1,0 +1,36 @@
+{
+  "name": "apple-pi-v2",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@earendil-works/pi-agent-core": "^1.8.0",
+    "@earendil-works/pi-ai": "^1.8.0",
+    "@earendil-works/pi-coding-agent": "^1.8.0",
+    "@json-render/core": "^0.23.2",
+    "@json-render/react": "^0.23.2",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/addon-serialize": "^0.14.0",
+    "@xterm/headless": "^6.0.0",
+    "@xterm/xterm": "^6.0.0",
+    "node-pty": "^1.1.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typebox": "^1.3.27",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.65.2",
+    "typescript": "^7.0.2"
+  },
+  "scripts": {
+    "build": "esbuild src/ui/main.tsx --bundle --jsx=automatic --outfile=dist/ui/app.js --log-level=warning",
+    "start": "npm run build && node src/main.ts",
+    "test": "npm run build && node --test test/*.test.ts",
+    "check": "tsc",
+    "postinstall": "chmod +x node_modules/node-pty/prebuilds/*/spawn-helper"
+  }
+}

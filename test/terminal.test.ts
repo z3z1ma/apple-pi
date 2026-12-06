@@ -1,0 +1,115 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { test } from "node:test";
+import { fauxAssistantMessage, fauxToolCall, type JsonObject, type Message } from "@earendil-works/pi-ai";
+import { restoreCheckpoint } from "../src/checkpoint.ts";
+import { scriptedProvider, settled, startHost, tempDir, textOf, until, type Step } from "./harness.ts";
+
+const say = (text: string): Step => () => fauxAssistantMessage(text);
+const call = (name: string, args: (messages: Message[]) => JsonObject): Step => (messages) => fauxAssistantMessage(fauxToolCall(name, args(messages)));
+const pty = (args: (messages: Message[]) => JsonObject) => call("bash", args);
+const results = (messages: Message[]) => messages.filter((message) => message.role === "toolResult");
+const last = (messages: Message[]) => textOf(results(messages).at(-1));
+const idOf = (text: string) => /Terminal (\S+) on host/.exec(text)![1];
+const foregroundOf = (text: string) => Number(/Pass foreground: (\d+)/.exec(text)![1]);
+const running = (pattern: string) => spawnSync("pgrep", ["-f", pattern]).status === 0;
+const childShells = () => spawnSync("pgrep", ["-P", String(process.pid), "-x", "bash"]).status === 0;
+
+test("an agent drives a host-owned PTY through bash; control, staleness, quit, fork and restore never revive it", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  let id = "";
+  let second = "";
+  let shell = 0;
+  let python = 0;
+  const scripts: Record<string, Step[]> = {
+    Mira: [
+      pty(() => ({ terminal: "new", command: "mkdir -p sub && cd sub\n", wait: 0.5 })),
+      pty((m) => ((id = idOf(last(m))), (shell = foregroundOf(last(m))), { terminal: id, foreground: shell, command: "pwd; PYTHON_BASIC_REPL=1 python3 -q\n", wait: 2 })),
+      pty((m) => ((python = foregroundOf(last(m))), { terminal: id, foreground: python, command: "print(6 * 7)\n" })),
+      pty(() => ({ terminal: id, foreground: shell, command: "print('injected')\n" })),
+      pty(() => ({ terminal: id, foreground: python, command: "import time; time.sleep(60)\n", wait: 0.5 })),
+      pty(() => ({ terminal: id, foreground: python, command: "\u0003" })),
+      call("workspace_sql", () => ({ query: "SELECT id, cwd, opened_by, controller, state FROM terminals" })),
+      say("holding"),
+      pty(() => ({ terminal: id, hangup: true, command: "" })),
+      pty(() => ({ terminal: id, command: "" })),
+      pty(() => ({ terminal: "new", command: "sleep 3117 & cat\n" })),
+      say("second open"),
+    ],
+    Sol: [pty(() => ({ terminal: id, foreground: python, command: "print('sol')\n" })), say("refused")],
+    Ada: [pty(() => ({ terminal: second, foreground: 0, command: "echo ada\n" })), say("fork refused")],
+  };
+  const { faux, requests } = scriptedProvider(scripts);
+  let host = await startHost(stateDir, work, faux);
+  const mira = (n: number) => requests.Mira?.[n] ?? [];
+
+  await host.send("Mira", "Open a terminal.");
+  await until(() => requests.Mira?.length === 8, "Mira's PTY session");
+  const opened = textOf(results(mira(1))[0]);
+  assert.match(opened, /Opened a new bash PTY/);
+  assert.match(opened, new RegExp(`opened in ${work}`));
+  const [pwd, answer, injected, , interrupt] = [2, 3, 4, 5, 6].map((n) => last(mira(n)));
+  assert.match(pwd, /apple-pi-work-\w+\/sub\r?\n/, "the shell keeps its cwd between calls");
+  assert.notEqual(python, shell, "python is now the foreground program");
+  assert.match(answer, /^42$/m, "output arrives while the program keeps running");
+  assert.equal(foregroundOf(answer), python);
+  assert.doesNotMatch(answer, /exited/);
+  assert.match(injected, /Nothing was sent: .*foreground is process group \d+/);
+  assert.equal(results(mira(4)).at(-1)!.isError, true);
+  assert.match(interrupt, /KeyboardInterrupt/);
+  assert.equal(foregroundOf(interrupt), python, "the interrupt reached python, which keeps running");
+  assert.doesNotMatch(interrupt, /injected/, "the refused input never reached python");
+  const sql = JSON.parse(last(mira(7)));
+  assert.deepEqual(sql.rows, [[id, work, "Mira", "Mira", "live"]]);
+  assert.equal(host.state().terminals.length, 1, "a query starts nothing");
+
+  await host.startTrajectory("Sol", "Use the terminal.");
+  await until(() => requests.Sol?.length === 2, "Sol's attempt");
+  assert.match(last(requests.Sol[1]), /controlled by Mira; nothing was sent/);
+  await settled(host);
+
+  await host.send("Mira", "Hang up and open another.");
+  await until(() => requests.Mira?.length === 12, "Mira's hangup");
+  assert.match(last(mira(9)), /Hung up terminal/);
+  assert.match(last(mira(10)), new RegExp(`Terminal ${id} is not live \\(hung up by Mira`));
+  second = idOf(last(mira(11)));
+  await until(() => running("sleep 3117"), "the second terminal's job");
+
+  const entry = host.entries("Mira").at(-1)!.entry.id;
+  await host.fork("Ada", "Mira", entry, "Type into the terminal.");
+  await until(() => requests.Ada?.length === 2, "Ada's attempt");
+  assert.match(last(requests.Ada[1]), /controlled by Mira; nothing was sent/, "a fork inherits no control");
+  assert.deepEqual(host.state().terminals.map((t) => t.id), [second], "a fork opens no terminal");
+  await settled(host);
+  const checkpointDir = tempDir("apple-pi-checkpoint-");
+  await host.checkpoint(checkpointDir);
+  assert.deepEqual(host.state().terminals.map((t) => t.id), [second]);
+
+  await host.stop();
+  assert.ok(!running("sleep 3117"), "quitting the host killed the terminal's jobs");
+  assert.ok(!childShells(), "quitting the host left no PTY shell");
+
+  const restarted = scriptedProvider({ Mira: [pty(() => ({ terminal: second, foreground: 0, command: "echo again\n" })), say("stale")] });
+  host = await startHost(stateDir, work, restarted.faux);
+  assert.deepEqual(host.state().terminals, []);
+  await host.send("Mira", "Use the terminal again.");
+  await until(() => restarted.requests.Mira?.length === 2, "Mira's stale attempt");
+  assert.match(last(restarted.requests.Mira[1]), new RegExp(`Terminal ${second} belonged to host .* not this host .* no other terminal answers to its ID`));
+  await settled(host);
+  await host.stop();
+
+  const destState = tempDir("apple-pi-dest-");
+  restoreCheckpoint(checkpointDir, destState, tempDir("apple-pi-dest-work-"));
+  const restored = scriptedProvider({ Mira: [pty(() => ({ terminal: second, command: "" })), say("gone")] });
+  host = await startHost(destState, work, restored.faux);
+  try {
+    assert.deepEqual(host.state().terminals, [], "a restore revives no terminal");
+    await host.send("Mira", "Is the terminal there?");
+    await until(() => restored.requests.Mira?.length === 2, "Mira's attempt after restore");
+    assert.match(last(restored.requests.Mira[1]), new RegExp(`Terminal ${second} belonged to host`));
+    await settled(host);
+  } finally {
+    await host.stop();
+  }
+});

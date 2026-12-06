@@ -1,0 +1,40 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Apple Pi</title>
+    <style>
+      body { margin: 0; font: 14px system-ui, sans-serif; }
+      #root { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; }
+      header { padding: 8px 12px; border-bottom: 1px solid #ccc; display: flex; gap: 16px; align-items: center; }
+      main { display: grid; grid-template-columns: 240px 1fr; min-height: 0; }
+      nav { border-right: 1px solid #ccc; padding: 8px; overflow: auto; }
+      nav button.trajectory, nav button.task { display: block; width: 100%; text-align: left; margin-bottom: 4px; }
+      nav button.selected { font-weight: bold; }
+      section { display: grid; grid-template-rows: auto 1fr auto; min-height: 0; }
+      .log { overflow: auto; padding: 8px 12px; }
+      .entry { border-left: 3px solid #ccc; padding: 4px 8px; margin: 6px 0; }
+      .entry.human { border-color: #2a7; } .entry.peer { border-color: #27a; } .entry.tool { border-color: #a72; }
+      .entry.self { border-color: #555; } .entry.note { border-color: #ddd; color: #777; } .entry.partial { border-style: dashed; }
+      .label { font-size: 11px; color: #777; }
+      .error { color: #b00; }
+      pre { white-space: pre-wrap; margin: 4px 0; font-size: 12px; }
+      form.composer { display: flex; gap: 8px; padding: 8px 12px; border-top: 1px solid #ccc; }
+      form.composer textarea { flex: 1; height: 48px; }
+      .ref { font: 11px monospace; margin: 2px; } .entry.highlight { background: #ffd; }
+      .fallback { border: 2px solid #b00; padding: 8px; } .no-response { color: #777; font-style: italic; }
+      .revision { border-top: 1px solid #ccc; margin-top: 8px; padding-top: 4px; } .fact { border-left: 3px solid #27a; padding-left: 6px; }
+      pre.line { margin: 0; } pre.line.marked { background: #ffd; }
+      form.tray { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px; border-top: 2px solid #27a; }
+      .bar { padding: 8px 12px; border-bottom: 1px solid #eee; display: flex; gap: 12px; align-items: center; }
+      section.terminal-view { display: flex; flex-direction: column; }
+      .xterm-box { flex: 1; min-height: 0; overflow: hidden; padding: 4px; background: #000; }
+      .request { margin: 0; padding: 6px 12px; background: #ffd; }
+    </style>
+    <link rel="stylesheet" href="/xterm.css" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,27 @@
+{
+  "state": { "choice": null, "note": "" },
+  "root": "page",
+  "elements": {
+    "page": { "type": "Stack", "props": {}, "children": ["intro", "compare", "note", "pick"] },
+    "intro": { "type": "Text", "props": { "text": "Two layouts for the task board." }, "children": [] },
+    "compare": { "type": "Columns", "props": { "title": "A and B" }, "children": ["a", "b"] },
+    "a": { "type": "Stack", "props": {}, "children": ["a-text", "a-preview"] },
+    "a-text": { "type": "Text", "props": { "text": "A: one column, fits narrow viewports." }, "children": [] },
+    "a-preview": { "type": "Preview", "props": { "path": "a.html" }, "children": [] },
+    "b": { "type": "Stack", "props": {}, "children": ["b-text", "b-preview", "b-ref"] },
+    "b-text": { "type": "Text", "props": { "text": "B: two columns, denser." }, "children": [] },
+    "b-preview": { "type": "Preview", "props": { "path": "b.html" }, "children": [] },
+    "b-ref": { "type": "Ref", "props": { "label": "measurements", "target": { "kind": "file", "path": "widths.txt" } }, "children": [] },
+    "pick": {
+      "type": "Choice",
+      "props": {
+        "question": "Which layout?",
+        "options": [{ "id": "A", "label": "Layout A" }, { "id": "B", "label": "Layout B" }],
+        "selected": { "$bindState": "/choice" }
+      },
+      "children": [],
+      "on": { "select": { "action": "choose", "params": { "option": { "$state": "/choice" }, "note": { "$state": "/note" } } } }
+    },
+    "note": { "type": "TextInput", "props": { "label": "Note", "value": { "$bindState": "/note" } }, "children": [] }
+  }
+}

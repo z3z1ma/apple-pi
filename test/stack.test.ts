@@ -1,0 +1,214 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { DatabaseSync } from "node:sqlite";
+import { fauxAssistantMessage, fauxToolCall, type JsonObject, type Message } from "@earendil-works/pi-ai";
+import { restoreCheckpoint } from "../src/checkpoint.ts";
+import { scriptedProvider, settled, startHost, tempDir, textOf, until, type Step } from "./harness.ts";
+
+const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+const json = (value: unknown) => JSON.parse(JSON.stringify(value));
+const say = (text: string): Step => () => fauxAssistantMessage(text);
+const call = (name: string, args: (messages: Message[]) => JsonObject): Step => (messages) =>
+  fauxAssistantMessage(fauxToolCall(name, args(messages)));
+// The agent learns where its stack lives only from the session fact in its latest system prompt.
+const contextPath = (messages: Message[]) => {
+  const preamble = (messages as any[]).findLast((message) => message.sections?.preamble).sections.preamble as string;
+  return /working stack, the messages your next request sends, is at (\S+context\.json)\./.exec(preamble)![1];
+};
+const bash = (command: (context: string) => string) => call("bash", (messages) => ({ command: command(contextPath(messages)) }));
+const sqlRows = (message: Message | undefined) => JSON.parse(textOf(message)).rows as unknown[][];
+const lines = (file: string) => readFileSync(file, "utf8").trim().split("\n");
+
+test("the working stack is edited through context.json, history stays, forks cut exact stacks, and a checkpoint continues on a fresh host", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  const witness = tempDir("apple-pi-witness-");
+  const editScript = (name: string, body: string) => writeFileSync(join(work, name), `const fs = require("fs"); const f = process.argv[2]; const s = JSON.parse(fs.readFileSync(f, "utf8"));\n${body}\nfs.writeFileSync(f, JSON.stringify(out));`);
+  editScript("trim.cjs", `const out = [s[0], { ...s[1], content: [{ type: "text", text: "Begin." }, { type: "image", data: "${PNG}", mimeType: "image/png" }] }];`);
+  editScript("poison.cjs", `const out = [...s, { role: "user", content: "POISON-" + "MARK", timestamp: 1 }];`);
+  editScript("background.cjs", `const out = [...s, { role: "user", content: "BACKGROUND-NOTE", timestamp: 1 }];`);
+  writeFileSync(join(work, "big.cjs"), `require("fs").writeFileSync(process.argv[2], JSON.stringify([{ role: "system", content: "x".repeat(600000), timestamp: 1 }]));`);
+
+  let host: Awaited<ReturnType<typeof startHost>>;
+  const entryOf = (name: string, match: (entry: any) => boolean) => host.entries(name).find(({ entry }) => match(entry))!;
+  const scripts: Record<string, Step[]> = {
+    Mira: [
+      bash(() => "echo ORIGINAL-NOISE-7f3; seq 1 20"),
+      bash((ctx) => `echo edit >> ${witness}/edit-runs.txt; touch ${work}/editing; until [ -f ${work}/mail-sent ]; do sleep 0.05; done; node ${work}/trim.cjs ${ctx}`),
+      call("workspace_sql", () => ({
+        query: `SELECT (SELECT count(*) FROM tool_calls c WHERE c.trajectory_id = t.id AND c.result LIKE '%ORIGINAL-NOISE%') AS original,
+                       (SELECT max(m.inference_id) FROM inference_messages m WHERE m.trajectory_id = t.id AND m.message LIKE '%ORIGINAL-NOISE%') AS dispatched
+                FROM trajectories t WHERE t.name = 'Mira'`,
+      })),
+      call("workspace_sql", () => ({ query: "SELECT type, name FROM sqlite_schema WHERE type IN ('table', 'view') ORDER BY name" })),
+      call("workspace_sql", () => ({ query: "PRAGMA table_info(entries)" })),
+      bash((ctx) => `echo '[{broken' > ${ctx}`),
+      bash((ctx) => `node ${work}/big.cjs ${ctx}`),
+      bash((ctx) => `node ${work}/poison.cjs ${ctx}`),
+      (messages) =>
+        JSON.stringify(messages).includes("POISON-MARK")
+          ? fauxAssistantMessage("", { stopReason: "error", errorMessage: "invalid_request_error: unsupported message" })
+          : fauxAssistantMessage("the provider accepted the poisoned stack"),
+      bash((ctx) => `(until [ -f ${work}/go ]; do sleep 0.05; done; node ${work}/background.cjs ${ctx}; touch ${work}/background-done) > /dev/null 2>&1 & echo started`),
+      say("waiting"),
+      (messages) => {
+        const before = entryOf("Mira", (entry) => entry.message?.content?.some?.((block: any) => block.arguments?.command?.includes("trim.cjs")));
+        const after = entryOf("Mira", (entry) => entry.type === "custom_message" && entry.customType === "peer");
+        return fauxAssistantMessage([
+          fauxToolCall("fork", { name: "Before", from: "Mira", entry: before.entry.id, message: "brief before" }),
+          fauxToolCall("fork", { name: "After", from: "Mira", entry: after.entry.id, message: "brief after" }),
+        ]);
+      },
+      say("forked"),
+      bash(() => `echo run >> ${witness}/runs.txt; sleep 30`),
+      say("restored"),
+    ],
+    Sol: [call("send", () => ({ to: ["Mira"], message: "peer news" })), say("sent")],
+    Before: [say("before done")],
+    After: [say("after done"), say("woken")],
+  };
+  const { faux, requests } = scriptedProvider(scripts);
+  host = await startHost(stateDir, work, faux);
+  const mira = () => requests.Mira ?? [];
+
+  // An edit lands while a peer message arrives.
+  await host.send("Mira", "Begin.");
+  await until(() => existsSync(join(work, "editing")), "Mira's edit to start");
+  await host.startTrajectory("Sol", "Tell Mira the peer news.");
+  await until(() => host.state().trajectories.find((t) => t.name === "Mira")?.pending === 1, "the peer message to wait for Mira");
+  writeFileSync(join(work, "mail-sent"), "");
+  await until(() => mira().length === 11, "Mira's first phase");
+  await settled(host);
+
+  const req = mira();
+  assert.match(JSON.stringify(req[1]), /ORIGINAL-NOISE/);
+  assert.doesNotMatch(JSON.stringify(req[2]), /ORIGINAL-NOISE/, "the trimmed tool result is gone from the next request");
+  assert.deepEqual(req[2][0], req[1][0], "the system message is kept");
+  assert.deepEqual((req[2][1].content as any[])[1], { type: "image", data: PNG, mimeType: "image/png" }, "an image survives the edit");
+  assert.equal(req[2].length, 5, "edited stack, then the edit call, its result and the mail");
+  assert.equal((req[2][2] as any).content[0].arguments.command.includes("trim.cjs"), true);
+  assert.match(textOf(req[2][3]), /Adopted the context\.json edit made during bash call/);
+  assert.equal(textOf(req[2][4]), "From: Sol\n\npeer news");
+
+  const [[original, dispatched]] = sqlRows(req[3].at(-1));
+  assert.equal(original, 1, "the original tool result is still in SQL");
+  const schema = sqlRows(req[4].at(-1)).map(([type, name]) => `${type}:${name}`);
+  for (const object of ["table:entries", "table:stack_versions", "table:inferences", "view:transcript", "view:tool_calls", "view:stack_messages", "view:inference_messages"])
+    assert.ok(schema.includes(object), object);
+  assert.ok(sqlRows(req[5].at(-1)).some((row) => row[1] === "stack_version_id"), "PRAGMA table_info shows the stack reference");
+
+  // An invalid and an oversized candidate are rejected; the known-good stack continues with the new events.
+  assert.deepEqual(req[6].slice(0, req[5].length), req[5]);
+  assert.equal(req[6].length, req[5].length + 2);
+  assert.match(textOf(req[6].at(-1)), /Rejected the context\.json edit made during bash call .*not valid JSON/);
+  assert.deepEqual(req[7].slice(0, req[6].length), req[6]);
+  assert.equal(req[7].length, req[6].length + 2);
+  assert.match(textOf(req[7].at(-1)), /Rejected .*over the model's context window/);
+
+  // A candidate the provider rejects is rolled back without losing the events after it.
+  assert.deepEqual(req[8].slice(0, req[7].length), req[7]);
+  assert.equal(textOf(req[8][req[7].length]), "POISON-MARK");
+  assert.doesNotMatch(JSON.stringify(req[9]), /POISON-MARK/);
+  assert.deepEqual(req[9].slice(0, req[7].length), req[7], "known-good stack");
+  const tail = req[9].slice(req[7].length);
+  assert.deepEqual(tail.map((m) => m.role), ["assistant", "toolResult", "assistant", "user"]);
+  assert.match(textOf(tail[1]), /Adopted/);
+  assert.equal((tail[2] as any).stopReason, "error");
+  assert.match(textOf(tail[3]), /provider rejected stack version \d+ .*rolled back to known-good version/);
+
+  // A background edit made while Mira was idle is adopted before the next inference.
+  writeFileSync(join(work, "go"), "");
+  await until(() => existsSync(join(work, "background-done")), "the background edit");
+  await host.send("Mira", "continue");
+  await until(() => mira().length === 13, "Mira's forks");
+  await until(() => requests.Before?.length === 1 && requests.After?.length === 1, "both forks' first requests");
+  await settled(host);
+  const next = mira()[11];
+  assert.deepEqual(next.slice(0, req[10].length), req[10]);
+  assert.deepEqual(next.slice(req[10].length).map(textOf).slice(0, 3), ["BACKGROUND-NOTE", "waiting", "continue"]);
+  assert.match(textOf(next.at(-1)), /Adopted the context\.json edit found before an inference/);
+
+  // Each fork's first request starts with exactly the historic stack of its cut.
+  const editCall = req[2][2];
+  const before = requests.Before[0];
+  assert.deepEqual(before.slice(0, req[1].length + 1), [...req[1], editCall], "cut at the edit call: the stack before the edit, call pending");
+  const editCallId = (editCall as any).content[0].id;
+  assert.ok(!before.some((m) => m.role === "toolResult" && m.toolCallId === editCallId), "the pending call gets no invented result");
+  assert.match((before[req[1].length + 1] as any).sections.preamble, /^You are Before,/);
+  assert.equal(textOf(before.at(-1)), "From: Mira\n\nbrief before");
+  assert.deepEqual(lines(join(witness, "edit-runs.txt")), ["edit"], "the edit command was not replayed");
+  const after = requests.After[0];
+  assert.deepEqual(after.slice(0, req[2].length), req[2], "cut after the edit: the edited stack with its tail");
+  assert.equal(textOf(after.at(-1)), "From: Mira\n\nbrief after");
+  assert.match(readFileSync(host.paths("After").transcript, "utf8"), /ORIGINAL-NOISE/, "a fork's transcript includes its ancestry");
+  const miraEntries = host.entries("Mira");
+  const cutSeq = miraEntries.findIndex(({ entry }) => entry.type === "custom_message" && entry.customType === "peer");
+  assert.deepEqual(host.entries("After").slice(0, cutSeq + 1), miraEntries.slice(0, cutSeq + 1));
+  assert.ok(!host.entries("After").slice(cutSeq + 1).some(({ entry }) => miraEntries.some((m) => m.entry.id === entry.id)), "the fork has its own head");
+
+  // A settled fork stays idle and addressable until a deliberate wake.
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(requests.After.length, 1);
+  assert.equal(host.state().trajectories.find((t) => t.name === "After")?.state, "idle");
+  await host.send("After", "wake");
+  await settled(host);
+  assert.equal(requests.After.length, 2);
+
+  // History is intact and the transcript file is regenerated from the database.
+  const transcriptPath = host.paths("Mira").transcript;
+  assert.match(readFileSync(transcriptPath, "utf8"), /ORIGINAL-NOISE-7f3/);
+  writeFileSync(transcriptPath, "{}");
+
+  // Checkpoint while a bash call runs and a message waits, stop the source and remove it.
+  await host.send("Mira", "Run the long job.");
+  await until(() => existsSync(join(witness, "runs.txt")), "the long job");
+  await host.send("Mira", "queued while busy");
+  assert.equal(host.state().trajectories.find((t) => t.name === "Mira")?.pending, 1);
+  assert.match(readFileSync(transcriptPath, "utf8"), /ORIGINAL-NOISE-7f3/, "an accidental edit of transcript.json is overwritten");
+  const checkpointDir = join(tempDir("apple-pi-checkpoint-"), "cut");
+  await host.checkpoint(checkpointDir);
+  const longJob = mira().at(-1)!;
+  const running = host.entries("Mira").at(-1)!.entry as any;
+  assert.equal(running.message.content[0].name, "bash");
+  await host.stop();
+  renameSync(stateDir, `${stateDir}-gone`);
+  rmSync(`${stateDir}-gone`, { recursive: true });
+  rmSync(work, { recursive: true });
+
+  const destState = join(tempDir("apple-pi-dest-"), "state");
+  const destWork = tempDir("apple-pi-dest-work-");
+  restoreCheckpoint(checkpointDir, destState, destWork);
+  host = await startHost(destState, destWork, faux);
+  assert.deepEqual(host.state().trajectories.map((t) => [t.name, t.state, t.pending]), [["Mira", "idle", 1], ["Sol", "idle", 0], ["Before", "idle", 0], ["After", "idle", 0]]);
+  const paths = host.paths("Mira");
+  assert.ok(paths.context.startsWith(destState) && existsSync(paths.context));
+  assert.match(readFileSync(paths.transcript, "utf8"), /ORIGINAL-NOISE-7f3/);
+
+  await host.send("Mira", "after restore");
+  await settled(host);
+  const restored = mira().at(-1)!;
+  const expected = json([...longJob, running.message]);
+  assert.deepEqual(json(restored.slice(0, expected.length)), expected, "the restored request continues what the source would have sent");
+  const added = restored.slice(expected.length) as any[];
+  assert.equal(added[0].role, "toolResult");
+  assert.equal(added[0].toolCallId, running.message.content[0].id);
+  assert.match(textOf(added[0]), /Interrupted.*not run again/);
+  const hostChange = added.map(textOf).find((text) => text.startsWith("Host change"))!;
+  assert.ok(hostChange.includes(stateDir) && hostChange.includes(destState), "source and destination");
+  assert.match(hostChange, new RegExp(`Working directory: ${destWork} \\(verified to exist\\)`));
+  assert.match(hostChange, /bash call .*runs\.txt.*interrupted, outcome unknown, not rerun/);
+  assert.ok(added.some((m) => m.role === "system" && m.sections?.preamble?.includes(destState)), "the prompt announces the destination paths");
+  assert.deepEqual(added.filter((m) => m.role !== "system").slice(-2).map(textOf), ["queued while busy", "after restore"]);
+  assert.deepEqual(lines(join(witness, "runs.txt")), ["run"], "the interrupted command was not rerun");
+  assert.equal(host.entries("Mira").filter(({ entry }) => entry.id === running.id).length, 1, "the head was not advanced twice");
+  await host.stop();
+
+  // Every Mira inference recorded exactly the stack the provider received, and the first trimmed stack is recoverable.
+  const db = new DatabaseSync(join(destState, "workspace.db"), { readOnly: true });
+  const stacks = db.prepare("SELECT i.id, i.stack FROM inferences i JOIN trajectories t ON t.id = i.trajectory_id WHERE t.name = 'Mira' ORDER BY i.id").all() as any[];
+  assert.deepEqual(stacks.map((row) => JSON.parse(row.stack)), json(mira()));
+  assert.deepEqual(JSON.parse(stacks.find((row) => row.id === dispatched).stack), json(req[1]));
+  db.close();
+});

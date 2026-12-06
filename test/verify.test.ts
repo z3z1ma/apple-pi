@@ -1,0 +1,163 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fauxAssistantMessage, fauxToolCall, type JsonObject, type ToolResultMessage } from "@earendil-works/pi-ai";
+import { scriptedProvider, startHost, tempDir, textOf, until, type Step } from "./harness.ts";
+
+// Engines installed by scripts/install-engines.sh are used unless the environment already names them.
+const engines = join(import.meta.dirname, "..", ".engines");
+process.env.TLA2TOOLS_JAR ??= join(engines, "tla2tools.jar");
+process.env.ALLOY_JAR ??= join(engines, "org.alloytools.alloy.dist.jar");
+if (existsSync(join(engines, "elan"))) process.env.ELAN_HOME ??= join(engines, "elan");
+process.env.PATH = [join(engines, "apalache", "bin"), join(engines, "elan", "bin"), process.env.PATH].join(":");
+
+const runs = (command: string, args: string[]) => spawnSync(command, args).status === 0;
+const missing = {
+  tlc: existsSync(process.env.TLA2TOOLS_JAR) && runs("java", ["-version"]) ? false : `TLC needs java and TLA2TOOLS_JAR (${process.env.TLA2TOOLS_JAR})`,
+  apalache: runs("apalache-mc", ["version"]) ? false : "apalache-mc is not on PATH",
+  alloy: existsSync(process.env.ALLOY_JAR) && runs("java", ["-version"]) ? false : `Alloy needs java and ALLOY_JAR (${process.env.ALLOY_JAR})`,
+  lean: runs("lean", ["--version"]) ? false : "lean is not on PATH",
+};
+
+const fixtures = join(import.meta.dirname, "fixtures", "verify");
+
+// A scripted agent calls verify once per argument set; each returned tool result is what the model saw.
+async function verifyThroughHost(calls: JsonObject[]) {
+  const steps: Step[] = [...calls.map((args): Step => () => fauxAssistantMessage(fauxToolCall("verify", args))), () => fauxAssistantMessage("done")];
+  const { faux, requests } = scriptedProvider({ Mira: steps });
+  const host = await startHost(tempDir("apple-pi-state-"), fixtures, faux);
+  await host.send("Mira", "Verify the fixtures.");
+  await until(() => requests.Mira?.length === calls.length + 1 && host.state().trajectories.every((t) => t.state === "idle"), "verify calls", 120_000);
+  await host.stop();
+  return requests.Mira.slice(1).map((request) => {
+    const result = request.at(-1) as ToolResultMessage;
+    assert.equal(result.role, "toolResult");
+    return { isError: result.isError, text: textOf(result), json: () => JSON.parse(textOf(result)) };
+  });
+}
+
+test("verify through the host: TLC", { skip: missing.tlc }, async () => {
+  const [pass, violation, timeout, foreign] = await verifyThroughHost([
+    { path: "Counter.tla", engine: { name: "tlc" } },
+    { path: "Counter.tla", engine: { name: "tlc", config: "CounterSmall.cfg" } },
+    { path: "Big.tla", engine: { name: "tlc" }, timeoutSeconds: 2 },
+    { path: "Counter.tla", engine: { name: "tlc", length: 5 } },
+  ]);
+
+  const ok = pass.json();
+  assert.match(ok.version, /^2\.\d+/);
+  assert.equal(ok.verdict, "no_violation");
+  assert.equal(ok.exhaustive, true);
+  assert.deepEqual(ok.states, { generated: 6, distinct: 6, leftOnQueue: 0 });
+  assert.match(ok.config.text, /CONSTANT Max = 5/);
+
+  const bad = violation.json();
+  assert.equal(bad.verdict, "violation");
+  assert.equal(bad.violation, "safety");
+  assert.deepEqual(bad.errors, ["Error: Invariant Small is violated."]);
+  assert.equal(bad.trace.length, 4);
+  assert.match(bad.trace.at(-1), /x = 3$/);
+
+  const late = timeout.json();
+  assert.equal(late.verdict, "timeout");
+  assert.match(late.output, /Starting\.\.\./, "TLC was checking when it was stopped");
+
+  assert.equal(foreign.isError, true);
+  assert.match(foreign.text, /engine\.length: unknown field/);
+});
+
+test("verify through the host: Apalache", { skip: missing.apalache }, async () => {
+  const [pass, violation, inductive, notInductive, timeout, foreign] = await verifyThroughHost([
+    { path: "Counter.tla", engine: { name: "apalache", cinit: "CInit", mode: { kind: "bounded", length: 4, inv: ["Bounded"] } } },
+    { path: "Counter.tla", engine: { name: "apalache", cinit: "CInit", mode: { kind: "bounded", length: 5, inv: ["Small"] } } },
+    { path: "Counter.tla", engine: { name: "apalache", cinit: "CInit", mode: { kind: "inductive", invariant: "IndInv", implies: ["Bounded"] } } },
+    { path: "Counter.tla", engine: { name: "apalache", cinit: "CInit", mode: { kind: "inductive", invariant: "NotInductive" } } },
+    { path: "Big.tla", engine: { name: "apalache", mode: { kind: "bounded", length: 200, inv: ["TypeOK"] } }, timeoutSeconds: 8 },
+    { path: "Counter.tla", engine: { name: "apalache", mode: { kind: "bounded", length: 4 }, theorems: ["Bounded"] } },
+  ]);
+
+  const ok = pass.json();
+  assert.match(ok.version, /^0\.\d+/);
+  assert.equal(ok.verdict, "no_violation_up_to_length");
+  assert.equal(ok.length, 4);
+  assert.match(ok.meaning, /at most 4 steps/);
+
+  const bad = violation.json();
+  assert.equal(bad.verdict, "violation");
+  assert.deepEqual(bad.trace.map((state: any) => state.x["#bigint"]), ["0", "1", "2", "3"]);
+
+  const ind = inductive.json();
+  assert.equal(ind.verdict, "inductive");
+  assert.deepEqual(ind.steps.map((step: any) => step.outcome), ["NoError", "NoError", "NoError"]);
+
+  const notInd = notInductive.json();
+  assert.equal(notInd.verdict, "refuted");
+  assert.deepEqual(notInd.steps.map((step: any) => step.outcome), ["NoError", "Error"]);
+  assert.deepEqual(notInd.trace.map((state: any) => state.x["#bigint"]), ["-2", "-1"]);
+
+  const late = timeout.json();
+  assert.equal(late.verdict, "timeout");
+  assert.match(late.output, /BoundedChecker/, "Apalache was checking when it was stopped");
+
+  assert.equal(foreign.isError, true);
+  assert.match(foreign.text, /engine\.theorems: unknown field/);
+});
+
+test("verify through the host: Alloy", { skip: missing.alloy }, async () => {
+  const [commands, timeout, foreign] = await verifyThroughHost([
+    { path: "list.als", engine: { name: "alloy" } },
+    { path: "closure.als", engine: { name: "alloy" }, timeoutSeconds: 5 },
+    { path: "list.als", engine: { name: "alloy", simulate: { traces: 1, depth: 1 } } },
+  ]);
+
+  const result = commands.json();
+  assert.match(result.version, /^6\.\d+/);
+  assert.deepEqual(
+    result.commands.map((c: any) => [c.name, c.type, c.scope, c.outcome]),
+    [["cycle", "run", 4, "unsatisfiable_within_scope"], ["noSelfLoop", "check", 5, "no_counterexample_within_scope"]],
+  );
+
+  assert.equal(timeout.json().verdict, "timeout");
+
+  assert.equal(foreign.isError, true);
+  assert.match(foreign.text, /engine\.simulate: unknown field/);
+});
+
+test("verify through the host: Lean", { skip: missing.lean }, async () => {
+  const [clean, axiom, sorry, foreign] = await verifyThroughHost([
+    { path: "proofs.lean", engine: { name: "lean", theorems: ["add_zero'", "em'"] } },
+    { path: "proofs.lean", engine: { name: "lean", theorems: ["cheat"] } },
+    { path: "proofs.lean", engine: { name: "lean", theorems: ["holey"] } },
+    { path: "proofs.lean", engine: { name: "lean", theorems: ["holey"], command: "holey" } },
+  ]);
+
+  const ok = clean.json();
+  assert.match(ok.version, /^Lean \(version 4\./);
+  assert.equal(ok.verdict, "proved");
+  assert.deepEqual(ok.axioms, { "add_zero'": [], "em'": ["propext", "Classical.choice", "Quot.sound"] });
+
+  const extra = axiom.json();
+  assert.equal(extra.verdict, "proved_assuming_axioms");
+  assert.deepEqual(extra.extraAxioms, ["magic"]);
+
+  const hole = sorry.json();
+  assert.equal(hole.verdict, "incomplete");
+  assert.deepEqual(hole.axioms, { holey: ["sorryAx"] });
+
+  assert.equal(foreign.isError, true);
+  assert.match(foreign.text, /engine\.command: unknown field/);
+});
+
+test("verify names the engine it could not find", async () => {
+  const jar = process.env.ALLOY_JAR;
+  process.env.ALLOY_JAR = join(engines, "absent.jar");
+  try {
+    const [absent] = await verifyThroughHost([{ path: "list.als", engine: { name: "alloy" } }]);
+    assert.equal(absent.isError, true);
+    assert.match(absent.text, /Alloy is not available: ALLOY_JAR points to .*absent\.jar, which does not exist\./);
+  } finally {
+    process.env.ALLOY_JAR = jar;
+  }
+});
