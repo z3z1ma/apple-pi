@@ -1,87 +1,99 @@
-.timeband { background: var(--surface); border-top: 1px solid var(--host-line); border-bottom: 1px solid var(--host-line); flex: none; min-width: 0; }
-.timeband.medium { margin: 0 var(--s5) var(--s3); border: 1px solid var(--host-line); }
-.timeband.full { margin: 0 var(--s5) var(--s5); border: 1px solid var(--host-line); }
+.timeband { background: var(--bg); border-bottom: 1px solid var(--line); flex: none; min-width: 0; }
+.timeband.medium { margin: 0 var(--s5) var(--s4); border: 1px solid var(--line); }
+.timeband.full { margin: 0 var(--s5) var(--s5); border: 1px solid var(--line); }
 
-.tb-h { display: flex; align-items: center; gap: var(--s3); padding: var(--s1) var(--s3); border-bottom: 1px solid var(--host-line); background: var(--host-tint); min-height: 32px; }
-.tb-range { font: 400 var(--mono-s)/1 var(--f-host); color: var(--host-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tb-last { color: var(--host); font-weight: 500; }
+.tb-h { display: flex; align-items: center; gap: var(--s3); padding: 0 var(--s2) 0 var(--s3); min-height: 36px; border-bottom: 1px solid var(--line); }
+.compact .tb-h { min-height: 32px; padding-left: var(--s2); gap: var(--s2); }
+.compact:has(.tb-fold[aria-expanded="false"]) .tb-h { border-bottom: 0; }
+.tb-fold { width: 22px; height: 22px; display: grid; place-items: center; padding: 0; border: 1px solid transparent; background: none; color: var(--fg-2); }
+.tb-fold:hover { border-color: var(--line-2); color: var(--fg); }
+.tb-fold svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; }
+.tb-range { font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.tb-last { color: var(--fg); font-weight: 500; }
 .tb-tools { margin-left: auto; display: flex; gap: var(--s1); }
+.tb-tools[hidden] { display: none; }
 .tb-tools .btn.small { min-width: 24px; justify-content: center; }
 
 .tb-body { position: relative; display: flex; overflow-y: auto; overflow-x: hidden; touch-action: pan-y; }
 .compact .tb-body { max-height: 30vh; }
 .medium .tb-body { max-height: 45vh; }
-.tb-names { flex: none; border-right: 1px solid var(--host-line); background: var(--host-tint); }
-.tb-name { display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s2); min-width: 0; color: var(--host); }
-.tb-name .nm { font: 600 var(--ui-s)/1 var(--f-ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tb-names { flex: none; border-right: 1px solid var(--line); background: var(--bg-2); }
+.tb-name { display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s2) 0 var(--s3); min-width: 0; color: var(--fg); }
+.tb-name .nm { font: 500 var(--sans-s)/1 var(--f-sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.compact .tb-name { gap: 6px; }
 .compact .tb-name .mark.xs { width: 12px; height: 12px; }
-.tb-name.dim { opacity: 0.45; }
-.tb-you { width: 12px; height: 12px; flex: none; border: 1px solid var(--host); margin: 0 2px; }
+.compact .tb-name .nm { font-weight: 400; color: var(--fg-2); }
+.tb-name.dim { opacity: 0.4; }
+.tb-you { width: 12px; height: 12px; flex: none; box-shadow: inset 0 0 0 1.5px var(--fg); margin: 0 2px; }
+.compact .tb-you { width: 10px; height: 10px; margin: 0 1px; }
 .tb-plot { display: block; flex: none; user-select: none; }
 
-.tb-tick line { stroke: var(--host-line); stroke-width: 1; opacity: 0.6; }
-.tb-tick, .tb-label, .tb-playhead, .tb-now, .tb-rule { pointer-events: none; }
-.tb-tick text, .tb-label, .tb-chip text { font: 400 var(--mono-s) var(--f-host); fill: var(--host-3); }
-.tb-rule { stroke: var(--host-line); stroke-width: 1; opacity: 0.35; }
+.tb-axis { stroke: var(--line-2); stroke-width: 1; }
+.tb-tick line { stroke: var(--line); stroke-width: 1; }
+.tb-tick .tb-tick-mark { stroke: var(--fg-3); }
+.tb-tick, .tb-label, .tb-playhead, .tb-now, .tb-rule, .tb-axis { pointer-events: none; }
+.tb-tick text, .tb-label, .tb-chip text { font: 400 var(--mono-s) var(--f-mono); font-variant-numeric: tabular-nums; fill: var(--fg-3); }
+.tb-label { paint-order: stroke; stroke: var(--bg); stroke-width: 4px; stroke-linejoin: round; }
+.tb-rule { stroke: var(--line); stroke-width: 1; }
 
 /* a lane: the thread is the record's length, the band over it the context each inference sent */
-.tb-lane.dim, .tb-mark.dim, .tb-label.dim { opacity: 0.28; }
-.tb-thread { fill: var(--a); opacity: 0.45; }
-.tb-ctx { fill: var(--a); }
-.tb-ghost { stroke: var(--a); stroke-width: 1; opacity: 0.35; }
-.tb-human { stroke: var(--host-2); stroke-width: 1; }
+.tb-lane.dim, .tb-mark.dim, .tb-label.dim { opacity: 0.25; }
+.tb-thread { fill: var(--a); opacity: 0.5; }
+.tb-ctx { fill: var(--a); opacity: 0.85; }
+.tb-ghost { stroke: var(--a); stroke-width: 1; stroke-dasharray: 1 2; opacity: 0.6; }
+.tb-human { stroke: var(--fg-3); stroke-width: 1; }
 .tb-hitlane { fill: transparent; }
-.tb-hitlane:focus-visible { outline: none; fill: var(--ink-tint); stroke: var(--ink); stroke-width: 1; }
-.tb-lane.focus .tb-thread { opacity: 0.7; }
+.tb-hitlane:focus-visible { outline: none; fill: var(--select); stroke: var(--ink); stroke-width: 1; }
+.tb-lane.focus .tb-ctx { opacity: 1; }
 
-/* edges: fork solid, start dashed, message dotted; each ends at the lane it reaches */
-.tb-edge path:first-child { fill: none; stroke: var(--host-3); stroke-width: 1; }
+/* edges: fork solid, start long-dash, message dotted; each ends at the lane it reaches */
+.tb-edge path:first-child { fill: none; stroke: var(--fg-3); stroke-width: 1; opacity: 0.7; }
 .tb-edge.start path:first-child { stroke-dasharray: 5 3; }
 .tb-edge.message path:first-child { stroke-dasharray: 1 3; }
-.tb-edge .tb-end { fill: var(--host-3); }
-.tb-edge.on path:first-child { stroke: var(--ink); }
+.tb-edge .tb-end { fill: var(--fg-3); }
+.tb-edge.on path:first-child { stroke: var(--ink); opacity: 1; }
 .tb-edge.on .tb-end { fill: var(--ink); }
 .tb-edge.dim { opacity: 0.2; }
 .tb-hitedge { fill: none; stroke: transparent; stroke-width: 9; }
 
 /* marks: host facts are square and solid; red only for failure; saffron only for what waits for the human */
-.tb-mark { fill: var(--host-2); }
-.tb-mark.inference { fill: var(--surface); stroke: var(--host); stroke-width: 1; }
-.tb-mark.inference.run { fill: var(--host); animation: blink 1.2s steps(2) infinite; }
+.tb-mark { fill: var(--fg-2); }
+.tb-mark.inference { fill: var(--bg); stroke: var(--fg); stroke-width: 1.25; }
+.tb-mark.inference.run { fill: var(--fg); animation: blink 1.2s steps(2) infinite; }
 .tb-mark.fail, .tb-mark.inference.fail { fill: var(--fail); stroke: var(--fail); }
 .tb-label.fail { fill: var(--fail); }
 .tb-label.attn { fill: var(--attn); }
-.tb-mark.said { fill: var(--surface); stroke: var(--host-2); stroke-width: 1; }
-.tb-mark.request.attn { fill: var(--attn-bright); }
-.tb-mark.request.done { fill: var(--host-line); }
-.tb-mark.edit { fill: var(--host); }
-.tb-queued { stroke: var(--host-line); stroke-width: 1; }
-.tb-hatch { fill: var(--host-3); }
-.tb-mark:hover:not(g), .tb-mark:hover > rect:not(.tb-hitmark) { stroke: var(--ink); stroke-width: 1; }
+.tb-mark.said { fill: var(--bg); stroke: var(--fg-2); stroke-width: 1; }
+.tb-mark.request.attn { fill: var(--attn-mark); }
+.tb-mark.request.done { fill: var(--line-2); }
+.tb-mark.edit, .tb-mark.choice { fill: var(--fg); }
+.tb-queued { stroke: var(--line-2); stroke-width: 1; }
+.tb-hatch { fill: var(--fg-3); }
+.tb-mark:hover:not(g), .tb-mark:hover > rect:not(.tb-hitmark) { stroke: var(--ink); stroke-width: 1.5; }
 
-.tb-bar line { stroke: var(--host); stroke-width: 1; pointer-events: none; }
+.tb-bar line { stroke: var(--fg); stroke-width: 1; pointer-events: none; }
 .tb-hitbar, .tb-hitmark { fill: transparent; }
-.tb-chip rect { fill: var(--seal-bg); }
-.tb-chip text { fill: var(--seal-fg); }
+.tb-chip rect { fill: var(--ink); }
+.tb-chip text { fill: var(--on-ink); }
 
-.tb-shown { fill: var(--ink-tint); stroke: var(--ink); stroke-width: 1; pointer-events: none; }
+.tb-shown { fill: var(--select); stroke: var(--ink); stroke-width: 1; pointer-events: none; }
 .tb-playhead line { stroke: var(--ink); stroke-width: 1; }
-.tb-playhead rect { fill: var(--surface); stroke: var(--ink); stroke-width: 1; }
+.tb-playhead rect { fill: var(--bg); stroke: var(--ink); stroke-width: 1.5; }
 .tb-now line { stroke: var(--ok); stroke-width: 1; }
-.tb-now.stale line { stroke: var(--host-3); }
+.tb-now.stale line { stroke: var(--fg-3); }
 
 .tb-tip {
-  position: absolute; z-index: 2; max-width: 420px; pointer-events: none; margin: 0; padding: var(--s1) var(--s2);
-  background: var(--ground); border: 1px solid var(--host-line); box-shadow: var(--shadow); font: 400 var(--mono-s)/1.45 var(--f-host); color: var(--host);
+  position: absolute; z-index: 2; max-width: 420px; pointer-events: none; margin: 0; padding: 6px var(--s2);
+  background: var(--bg); border: 1px solid var(--line-2); box-shadow: var(--shadow); font: 400 var(--mono-s)/1.5 var(--f-mono); color: var(--fg);
 }
 
-.tb-play { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); padding: var(--s2) var(--s3); border-top: 1px solid var(--ink); background: var(--ink-tint); }
+.tb-play { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); padding: var(--s2) var(--s3); border-top: 1px solid var(--ink); background: var(--select); }
 .tb-play .fact-line { font-size: var(--mono-s); }
 .tb-acts { margin-left: auto; display: flex; gap: var(--s1); flex-wrap: wrap; }
 #timeline-fork { width: 400px; position-area: bottom span-left; }
-.tb-shares { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--s1) var(--s3); margin: 0; font: 400 var(--mono-s)/1.45 var(--f-host); }
-.tb-shares dt { color: var(--host-3); }
-.tb-shares dd { margin: 0; color: var(--host); overflow-wrap: anywhere; }
+.tb-shares { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--s1) var(--s3); margin: 0; font: 400 var(--mono-s)/1.5 var(--f-mono); }
+.tb-shares dt { color: var(--fg-3); }
+.tb-shares dd { margin: 0; color: var(--fg); overflow-wrap: anywhere; }
 
 /* the host does not answer: grey and still, the last fact printed */
 .lost .timeband .tb-plot { filter: grayscale(1); opacity: 0.7; }
@@ -94,3 +106,4 @@
   .timeband.medium, .timeband.full { margin: 0 var(--s3) var(--s3); }
   .tb-range { display: none; }
 }
+.tb-body[hidden] { display: none; }

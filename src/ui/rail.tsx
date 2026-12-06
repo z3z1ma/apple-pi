@@ -51,7 +51,7 @@ export function NeedsYou({ state, needs, current }: { state: HostState; needs: N
     <section className="needs" aria-label="Needs you">
       <h2 className="label sec-h">
         Needs you{" "}
-        <span>
+        <span className="count">
           {needs.length}
           {needs.length > 0 && ` · oldest ${age(needs[0].at, now)}`}
         </span>
@@ -133,7 +133,7 @@ export function Rail({ state, place, needs, current }: { state?: HostState; plac
 
         <section className="roster">
           <h2 className="label sec-h">
-            Trajectories <span>{state?.trajectories.length ?? ""}</span>
+            Trajectories <span className="count">{state?.trajectories.length ?? ""}</span>
             <button className="add" popoverTarget="new-trajectory" aria-label="Start a trajectory" title="Start a trajectory">
               +
             </button>
@@ -193,7 +193,7 @@ export function Rail({ state, place, needs, current }: { state?: HostState; plac
 
         <section className="tasks">
           <h2 className="label sec-h">
-            Tasks <span>{state?.tasks.length ?? ""}</span>
+            Tasks <span className="count">{state?.tasks.length ?? ""}</span>
             <button className="add" popoverTarget="new-task" aria-label="Create a task" title="Create a task">
               +
             </button>
@@ -239,7 +239,7 @@ export function Rail({ state, place, needs, current }: { state?: HostState; plac
 
         <section className="machine" aria-label="Machine">
           <h2 className="label sec-h">
-            Machine <span>{state?.host.hostname}</span>
+            Machine <span className="count">{state?.host.hostname}</span>
             <button className="add" aria-label="Open terminal" title="Open terminal" onClick={newTerminal}>
               +
             </button>

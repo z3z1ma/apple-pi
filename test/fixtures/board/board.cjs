@@ -21,19 +21,19 @@ const data = {
 };
 
 const html = `<style>
-  body { margin: 0; padding: 20px 24px; font: 13px/1.45 system-ui, sans-serif; background: #f6f3ec; color: #2a2620; }
-  h1 { margin: 0 0 2px; font: 600 20px/1.2 Georgia, serif; } .sub { color: #857e71; margin-bottom: 18px; }
+  body { margin: 0; padding: 20px 24px; font: 13px/1.45 system-ui, sans-serif; background: #ffffff; color: #171717; }
+  h1 { margin: 0 0 2px; font: 600 20px/1.2 system-ui, sans-serif; letter-spacing: -0.01em; } .sub { color: #7d7d7d; margin-bottom: 18px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin-bottom: 20px; }
-  .card { background: #fffdf8; border: 1px solid #e2dacb; border-radius: 8px; padding: 12px 14px; }
-  .card b { font-size: 15px; } .state { float: right; font: 11px ui-monospace, monospace; color: #857e71; }
-  .card .run { font: 11px ui-monospace, monospace; color: #5c574d; margin-top: 6px; overflow-wrap: anywhere; }
-  h2 { font: 600 11px/1 system-ui; letter-spacing: .08em; text-transform: uppercase; color: #857e71; margin: 0 0 8px; }
+  .card { background: #fafafa; border: 1px solid #e8e8e8; padding: 12px 14px; }
+  .card b { font-size: 15px; } .state { float: right; font: 11px ui-monospace, monospace; color: #7d7d7d; }
+  .card .run { font: 11px ui-monospace, monospace; color: #5c5c5c; margin-top: 6px; overflow-wrap: anywhere; }
+  h2 { font: 600 11px/1 system-ui; letter-spacing: .08em; text-transform: uppercase; color: #7d7d7d; margin: 0 0 8px; }
   ul { list-style: none; margin: 0 0 20px; padding: 0; display: grid; gap: 6px; }
-  li { background: #fffdf8; border: 1px solid #e2dacb; border-radius: 8px; padding: 8px 12px; }
-  li i { color: #857e71; font-style: normal; font-family: ui-monospace, monospace; font-size: 11px; margin-right: 6px; }
+  li { background: #fafafa; border: 1px solid #e8e8e8; padding: 8px 12px; }
+  li i { color: #7d7d7d; font-style: normal; font-family: ui-monospace, monospace; font-size: 11px; margin-right: 6px; }
   @media (prefers-color-scheme: dark) {
-    body { background: #1c1a16; color: #ede7db; } .card, li { background: #23201b; border-color: #4a443a; }
-    .sub, .state, h2, li i { color: #8a8376; } .card .run { color: #b3ab9c; }
+    body { background: #0a0a0a; color: #ededed; } .card, li { background: #111111; border-color: #363636; }
+    .sub, .state, h2, li i { color: #7a7a7a; } .card .run { color: #a3a3a3; }
   }
 </style>
 <h1 id="title"></h1><p class="sub" id="sub"></p>

@@ -1,69 +1,43 @@
-/* The closed token sheet. Facts are printed: cool slate, mono, square corners. Claims are drawn: warm paper,
-   serif, one radius. Saffron means "needs you"; red is failure and Stop; green is live and exit 0. Dashes mean
-   authored by an agent or a human; hatching means pending or not recorded. Nothing else is colored. */
+/* The closed token sheet. docs/design.md says what each value means. Every ground is white, near-black or a pure
+   grey; ink is the accent; saffron, red and green are signals and agent hues are marks, never grounds. */
 :root {
   color-scheme: light dark;
 
-  /* cool structure: the ground, rails, margins, every fact */
-  --ground: light-dark(#f1f3f5, #101317);
-  --surface: light-dark(#fbfcfd, #14181d);
-  --host-tint: light-dark(#e6eaee, #161c22);
-  --host-tint-2: light-dark(#dae0e6, #1d252e);
-  --host-line: light-dark(#c3ccd6, #2e3a48);
-  --host: light-dark(#1e2935, #cfd9e4);
-  --host-2: light-dark(#4b5868, #9aa7b6);
-  --host-3: light-dark(#6f7b88, #7d8996);
-  --seal-bg: light-dark(#1e2935, #cfd9e4);
-  --seal-fg: light-dark(#f3f6f9, #121820);
+  --bg: light-dark(#ffffff, #0a0a0a);
+  --bg-2: light-dark(#fafafa, #111111);
+  --bg-3: light-dark(#f2f2f2, #1b1b1b);
+  --line: light-dark(#e8e8e8, #242424);
+  --line-2: light-dark(#d4d4d4, #363636);
+  --fg: light-dark(#171717, #ededed);
+  --fg-2: light-dark(#5c5c5c, #a3a3a3);
+  --fg-3: light-dark(#7d7d7d, #7a7a7a);
 
-  /* warm paper: only where someone's words are */
-  --sheet: light-dark(#fffdf8, #23201b);
-  --paper: light-dark(#f6f0e4, #1c1a16);
-  --rule: light-dark(#e2dacb, #36322b);
-  --rule-2: light-dark(#cbbfa9, #4a443a);
-  --text: light-dark(#221f1a, #ede7db);
-  --text-2: light-dark(#5c574d, #b3ab9c);
-  --text-3: light-dark(#857e71, #8a8376);
+  --ink: var(--fg);
+  --on-ink: var(--bg);
+  --select: light-dark(rgb(0 0 0 / 0.045), rgb(255 255 255 / 0.065));
 
-  /* ink: the accent of chrome and of selection */
-  --ink: var(--host);
-  --ink-tint: light-dark(rgb(30 41 53 / 0.06), rgb(207 217 228 / 0.07));
+  --ok: light-dark(#107d32, #45c46a);
+  --fail: light-dark(#d1242f, #ff5b4f);
+  --attn: light-dark(#a35200, #ffb224);
+  --attn-mark: light-dark(#f5a524, #ffb224);
 
-  /* host-only signals */
-  --ok: light-dark(#2e7a4e, #5ec48a);
-  --fail: light-dark(#bd3b28, #f07560);
-  --fail-tint: light-dark(#f7e3de, #3a1e19);
+  --hatch: repeating-linear-gradient(-45deg, var(--line-2) 0 1px, transparent 1px 5px);
+  --shadow: light-dark(0 0 0 1px rgb(0 0 0 / 0.04), 0 0 0 1px rgb(255 255 255 / 0.04)), light-dark(0 16px 32px -12px rgb(0 0 0 / 0.16), 0 16px 32px -12px rgb(0 0 0 / 0.8));
 
-  /* needs you, and only that */
-  --attn: light-dark(#a86400, #f2b544);
-  --attn-bright: light-dark(#e39a12, #f2b544);
-  --attn-tint: light-dark(#fbeed3, #33270f);
+  --term-bg: #0a0a0a;
+  --term-fg: #ededed;
 
-  /* pending or not recorded */
-  --hatch: repeating-linear-gradient(-45deg, var(--host-tint-2) 0 4px, transparent 4px 8px);
-
-  /* the one shadow, only for layers that float above the page */
-  --shadow: light-dark(0 18px 40px -16px rgb(20 30 40 / 0.35), 0 22px 44px -16px rgb(0 0 0 / 0.75));
-
-  /* the terminal is dark in both themes */
-  --term-bg: #0e1217;
-  --term-fg: #ced8e2;
-
-  --f-ui: "Instrument Sans Variable", ui-sans-serif, system-ui, sans-serif;
-  --f-prose: "Newsreader Variable", Georgia, serif;
-  --f-host: "IBM Plex Mono", ui-monospace, monospace;
+  --f-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --f-mono: "Geist Mono Variable", ui-monospace, monospace;
 
   /* three sizes per face, one display size, nothing below 11px */
-  --prose-s: 14px;
-  --prose: 16px;
-  --prose-l: 18px;
+  --sans-s: 12px;
+  --sans: 13px;
+  --sans-l: 15px;
   --mono-s: 11px;
   --mono: 12px;
   --mono-l: 13px;
-  --ui-s: 12px;
-  --ui: 13px;
-  --ui-l: 14px;
-  --display: 22px;
+  --display: 24px;
 
   --s1: 4px;
   --s2: 8px;
@@ -72,16 +46,13 @@
   --s5: 24px;
   --s6: 32px;
 
-  /* printed things are square; drawn things have this one radius */
-  --r: 10px;
-
   --rail: 296px;
   --panel: 440px;
   --bar: 48px;
-  --margin: 96px;
-  --actions: 160px;
+  --margin: 88px;
+  --measure: 1080px;
 
-  --fade: 150ms;
+  --fade: 120ms;
 }
 :root[data-theme="light"] {
   color-scheme: light;

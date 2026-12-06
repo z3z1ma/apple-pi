@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxText, fauxToolCall, type JsonObject, type Message } from "@earendil-works/pi-ai";
 import { serve } from "../src/server.ts";
-import { contextPath, say, scriptedProvider, startHost, tempDir, textOf, until, type Step } from "./harness.ts";
+import { contextPath, say, scriptedProvider, send, startHost, tempDir, textOf, until, type Step } from "./harness.ts";
 
 const stateDir = tempDir("apple-pi-demo-state-");
 const work = tempDir("apple-pi-demo-work-");
@@ -132,7 +132,7 @@ const scripts: Record<string, Step[]> = {
   // call stopped while it ran.
   Rex: [
     act("Counting entries per trajectory.", "workspace_sql", { query: "SELECT t.name, count(*) AS entries FROM entries e JOIN trajectories t ON t.id = e.trajectory_id GROUP BY t.name" }),
-    act("Checking the scanner model.", "verify", { engine: { name: "tlc" }, path: "scan.tla" }),
+    act("Checking the scanner model.", "verify", { engine: { tlc: {} }, path: "scan.tla" }),
     act("Dropping the stale tail of my stack.", "bash", (messages) => ({ command: `printf '[{"role":' > ${contextPath(messages)}` })),
     act("The whole scan log.", "bash", { command: "seq 1 120 | sed 's/^/scan step /'" }),
     act("Waiting on the slow job.", "bash", { command: "sleep 600" }),
@@ -174,9 +174,9 @@ process.stdin.on("data", (chunk) => {
 console.log(`Apple Pi demo host, state ${stateDir}, work ${work}`);
 console.log(server.launch());
 
-await host.send("Mira", "The parser fails on fixtures 117 and 204. Find out why, and get a reviewer on it.");
-await host.startTrajectory("Ada", "Open a terminal and sign in to the staging deploy CLI.");
-await host.startTrajectory("Rex", "Survey the workspace records.");
+await send(host, "Mira", "The parser fails on fixtures 117 and 204. Find out why, and get a reviewer on it.");
+await host.call(null, "start", { name: "Ada", message: "Open a terminal and sign in to the staging deploy CLI." });
+await host.call(null, "start", { name: "Rex", message: "Survey the workspace records." });
 void until(() => host.state().commands.some((c) => c.trajectory === "Rex" && c.command === "sleep 600" && c.state === "running"), "Rex's slow job", 120_000).then(() => host.stopTrajectory("Rex"));
 
 const state = () => host.state();
@@ -191,7 +191,7 @@ setInterval(() => {
     scripts.Mira.push(say(long[next++ % long.length]));
   }
   const mira = state().trajectories.find((t) => t.name === "Mira")!;
-  if (seeded && mira.state === "idle" && mira.pending === 0) void host.send("Mira", "Go on.");
+  if (seeded && mira.state === "idle" && mira.pending === 0) void send(host, "Mira", "Go on.");
 }, 1000);
 
 const failed = await until(
@@ -199,7 +199,7 @@ const failed = await until(
   "Mira's failed fixture run",
   120_000,
 );
-await host.fork("Kit", "Mira", failed.entry.id, "Review Mira's scan fix and check it against fixture 204 as well.");
+await host.call(null, "fork", { name: "Kit", from: "Mira", entry: failed.entry.id, message: "Review Mira's scan fix and check it against fixture 204 as well." });
 await host.checkpoint(join(tempDir("apple-pi-demo-checkpoint-"), "checkpoint"));
 
 await until(() => {

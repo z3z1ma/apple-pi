@@ -42,8 +42,8 @@ function resolved(color: string) {
 }
 
 function icon(waiting: boolean) {
-  const ink = resolved("var(--host)");
-  const dot = waiting ? `<circle cx="25" cy="7" r="7" fill="${resolved("var(--attn-bright)")}"/>` : "";
+  const ink = resolved("var(--fg)");
+  const dot = waiting ? `<circle cx="25" cy="7" r="7" fill="${resolved("var(--attn-mark)")}"/>` : "";
   return `data:image/svg+xml,${encodeURIComponent(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="13.5" fill="none" stroke="${ink}" stroke-width="2.5"/><path d="M10 11h12M13 11v11M19 11v11" stroke="${ink}" stroke-width="2.5" stroke-linecap="round"/>${dot}</svg>`,
   )}`;

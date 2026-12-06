@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium, type Page } from "playwright-core";
 import { serve } from "../src/server.ts";
-import { call, rows, say, scriptedProvider, settled, startHost, tempDir, until, type Step } from "./harness.ts";
+import { call, rows, say, scriptedProvider, send, settled, startHost, tempDir, until, type Step } from "./harness.ts";
 
 const log = (page: Page) => page.locator(".log");
 const row = (page: Page, name: string) => page.locator(`nav button.trajectory[data-name="${name}"]`);
@@ -18,7 +18,7 @@ test("a call and its result are one item, and picked output lines travel as an e
   const server = await serve(host, 0, () => {});
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   try {
-    await host.send("Mira", "Go.");
+    await send(host, "Mira", "Go.");
     await settled(host);
     const entries = host.entries("Mira");
     assert.equal(host.state().trajectories.find((t) => t.name === "Mira")!.last_seq, entries.at(-1)!.seq, "the host sends each trajectory's last entry");
@@ -68,15 +68,15 @@ test("the tab title counts what needs the human, one key walks it oldest first, 
   const server = await serve(host, 0, () => {});
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   try {
-    await host.startTrajectory("Sol");
+    await host.call(null, "start", { name: "Sol", message: "" });
     const page = await browser.newPage();
     await page.goto(server.launch());
     await page.locator("nav .needs .empty").waitFor();
     assert.equal(await page.title(), "Apple Pi");
 
-    await host.send("Mira", "Ask.");
+    await send(host, "Mira", "Ask.");
     await settled(host);
-    await host.send("Sol", "Ask too.");
+    await send(host, "Sol", "Ask too.");
     await settled(host);
     await page.waitForFunction(() => document.title === "(2) Apple Pi");
     assert.match((await page.locator("link[rel=icon]").getAttribute("href"))!, /circle%20cx%3D%2225%22/, "the icon carries the dot");
@@ -99,7 +99,7 @@ test("the tab title counts what needs the human, one key walks it oldest first, 
     await page.waitForFunction(() => document.title === "(1) Apple Pi");
 
     scripts.Mira.push(say("More from Mira."), say("And more."));
-    await host.send("Mira", "Go on.");
+    await send(host, "Mira", "Go on.");
     await settled(host);
     await row(page, "Mira").locator(".fresh", { hasText: "new" }).waitFor();
     await row(page, "Mira").click();
@@ -123,7 +123,7 @@ test("the palette forks from the chosen entry and stops a trajectory by keyboard
   const server = await serve(host, 0, () => {});
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   try {
-    await host.send("Mira", "Think.");
+    await send(host, "Mira", "Think.");
     await settled(host);
     const page = await browser.newPage();
     await page.goto(server.launch());
@@ -144,7 +144,7 @@ test("the palette forks from the chosen entry and stops a trajectory by keyboard
     assert.equal(kit.parent, "Mira");
     assert.equal(kit.parent_seq, entry.seq, "the fork is cut at the chosen entry");
 
-    await host.send("Mira", "Run it.");
+    await send(host, "Mira", "Run it.");
     await until(() => host.state().commands.some((c) => c.trajectory === "Mira" && c.state === "running"), "Mira's command");
     await page.keyboard.press("Meta+k");
     await page.keyboard.type("ms");

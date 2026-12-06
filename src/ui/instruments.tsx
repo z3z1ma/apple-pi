@@ -284,14 +284,13 @@ function recordsOf(path: string, task: TaskInfo, mentions: Mentions) {
 }
 
 function PositionRow({ p, state }: { p: Position; state?: HostState }) {
-  const id = state?.trajectories.find((t) => t.name === p.author)?.id ?? p.author ?? "";
   return (
     <div className="position" data-author={p.author ?? "human"} data-choice={p.choice || undefined}>
       <div className="who">
         {p.choice ? (
           <span className="seal">✓ You chose {p.option}</span>
         ) : (
-          <span className="attribution" style={p.author && p.author !== "host" ? agentStyle(id) : undefined}>
+          <span className="attribution" style={p.author && p.author !== "host" ? agentStyle(state, p.author) : undefined}>
             {p.author && p.author !== "host" && <Mark state={state} name={p.author} size="xs" />}
             <b>{p.author ?? "you"}</b>
             {(p.relation || p.option) && <span>{[p.relation, p.option && `on ${p.option}`].filter(Boolean).join(" ")}</span>}
@@ -317,11 +316,10 @@ function PositionRow({ p, state }: { p: Position; state?: HostState }) {
 }
 
 function AskedRow({ a, state }: { a: Asked; state?: HostState }) {
-  const id = state?.trajectories.find((t) => t.name === a.responder)?.id ?? a.responder;
   return (
     <div className="position was-asked" data-author={a.responder} data-answered={a.answeredBy !== null || undefined}>
       <div className="who">
-        <span className={a.answeredBy === null ? "attribution silent" : "attribution"} style={a.responder !== "human" ? agentStyle(id) : undefined}>
+        <span className={a.answeredBy === null ? "attribution silent" : "attribution"} style={a.responder !== "human" ? agentStyle(state, a.responder) : undefined}>
           {a.responder !== "human" && <Mark state={state} name={a.responder} size="xs" />}
           <b>{a.responder === "human" ? "you" : a.responder}</b>
           <span>{a.answeredBy === null ? "no response" : `answered in m${a.answeredBy}`}</span>
@@ -374,6 +372,7 @@ export function InstrumentTabs({ list, current, messages, onOpen }: { list: Inst
       {list.map((i) => (
         <button key={i.path} className="btn authored-tab" role="tab" aria-current={i.path === current} onClick={() => onOpen(i.path)} title={`View written by an agent: ${i.path}`}>
           {i.name}
+          <span className="tab-mark">agent-made</span>
         </button>
       ))}
     </div>
@@ -409,11 +408,10 @@ function Authored({ path, file, task, onRefused }: { path: string; file: TaskFil
 
 function Tab({ path, revision }: { path: string; revision: string }) {
   return (
-    <p className="authored-head">
-      <span>made by an agent</span>
-      <span className="mono" title={`${path}\n${revision}`}>
-        {fileName(path)} · revision {short(revision) || "not loaded"}
-      </span>
+    <p className="authored-head" title={`${path}\n${revision}`}>
+      <span className="tag">agent-made</span>
+      <span>{fileName(path)}</span>
+      <span>revision {short(revision) || "not loaded"}</span>
     </p>
   );
 }

@@ -67,13 +67,17 @@ function BashMeter({ bash, lost }: { bash: HostState["bash"]; lost: boolean }) {
   return (
     <>
       <button className="meter bash-meter" popoverTarget="bash-budget" title="Host-wide Bash budget" disabled={lost}>
-        <span className="k">bash</span>
+        <span className="k">Bash</span>
         <span className="gauge" aria-hidden="true">
           <i style={{ width: `${filled * 100}%` }} />
+          {bash.total <= 12 && Array.from({ length: Math.max(0, Math.ceil(bash.total) - 1) }, (_, k) => <b key={k} style={{ left: `${((k + 1) / bash.total) * 100}%` }} />)}
         </span>
-        {bash.reserved} / {bash.total}
-        {bash.queued > 0 && <span className="queued"> · {bash.queued} queued</span>}
-        {lost && <span className="k"> · last known</span>}
+        <span className="v">
+          {bash.reserved}
+          <span className="k"> / {bash.total}</span>
+        </span>
+        {bash.queued > 0 && <span className="queued">{bash.queued} queued</span>}
+        {lost && <span className="k">last known</span>}
       </button>
       <div popover="auto" id="bash-budget" ref={ref}>
         <form className="form" onSubmit={submit}>
@@ -104,7 +108,7 @@ function CheckpointDialog({ lost }: { lost: boolean }) {
   }
   return (
     <>
-      <button className="btn wide open-checkpoint" disabled={lost} onClick={() => (setWritten(null), ref.current?.showModal())}>
+      <button className="btn open-checkpoint" disabled={lost} onClick={() => (setWritten(null), ref.current?.showModal())}>
         Checkpoint…
       </button>
       <dialog ref={ref} className="checkpoint" onClick={(e) => e.target === ref.current && ref.current.close()}>
@@ -143,25 +147,22 @@ export function HostBar({ state, connected, lastEvent, onPalette }: { state?: Ho
   const spend = state?.trajectories.reduce((sum, t) => sum + t.cost, 0) ?? 0;
   return (
     <header className="hostbar">
-      <a className="brand" href="/" onClick={(e) => (e.preventDefault(), go(paths.floor))}>
-        <svg className="brand-glyph" viewBox="0 0 20 20" aria-hidden="true">
-          <circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
-          <path d="M6 7h8M8 7v7M12 7v7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-        </svg>
-        Apple Pi
+      <a className="brand" href="/" aria-label="Apple Pi" onClick={(e) => (e.preventDefault(), go(paths.floor))}>
+        <Glyph />
+        <span>Apple Pi</span>
       </a>
       {state && (
         <span className="host-id" title={`host id ${state.host.id}\nstate ${state.host.state_dir}`}>
-          <span className="k">host</span> {state.host.hostname}
-          <span className="wide">
-            <span className="k">· {state.host.id.slice(0, 8)} · pid</span> {state.host.pid}
+          <b>{state.host.hostname}</b>
+          <span className="k wide">
+            {state.host.id.slice(0, 8)} · pid {state.host.pid}
           </span>
         </span>
       )}
       {state && connected && (
         <span className="live">
           <i />
-          live {elapsed(state.host.started_at, now)}
+          live <span className="k">{elapsed(state.host.started_at, now)}</span>
         </span>
       )}
       {lost && (
@@ -174,41 +175,62 @@ export function HostBar({ state, connected, lastEvent, onPalette }: { state?: Ho
       <span className="spacer" />
       {state && (
         <>
-          <button className="btn do-anything" onClick={onPalette} title="Go anywhere or do anything" aria-label="Do anything">
-            ⌘K
+          <button className="do-anything" onClick={onPalette} title="Go anywhere or do anything" aria-label="Do anything">
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <circle cx="7" cy="7" r="4.5" />
+              <path d="M10.5 10.5 14 14" />
+            </svg>
+            <span className="wide">Go to or do anything</span>
+            <span className="kbd">⌘K</span>
           </button>
-          <BashMeter bash={state.bash} lost={lost} />
-          <span className="meter wide" title="Spend of all trajectories, from their recorded usage">
-            <span className="k">Σ</span>
-            {dollars(spend)}
+          <span className="group">
+            <BashMeter bash={state.bash} lost={lost} />
+            <span className="meter spend wide" title="Spend of all trajectories, from their recorded usage">
+              <span className="k">Spend</span>
+              {dollars(spend)}
+            </span>
           </span>
-          <CheckpointDialog lost={lost} />
-          <button className="btn theme" title="Light or dark" aria-label="Light or dark" onClick={toggleTheme}>
-            ◐
-          </button>
-          <button
-            className="btn wide"
-            disabled={lost}
-            onClick={async () =>
-              (await ask(`Stop host ${state.host.hostname}?`, `Pid ${state.host.pid}. This ends every run, command and terminal it owns, and this view loses its host.`, "Stop host")) &&
-              api.stopHost()
-            }
-          >
-            Stop host…
-          </button>
-          <button className="btn stop" disabled={lost} title="Stop every trajectory's run and commands" onClick={() => state.trajectories.forEach((t) => api.stopTrajectory(t.name))}>
-            Stop all
-          </button>
+          <span className="group">
+            <CheckpointDialog lost={lost} />
+            <button className="btn theme" title="Light or dark" aria-label="Light or dark" onClick={toggleTheme}>
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="8" cy="8" r="5.5" />
+                <path d="M8 2.5v11a5.5 5.5 0 0 0 0-11z" fill="currentColor" />
+              </svg>
+            </button>
+            <button
+              className="btn"
+              disabled={lost}
+              onClick={async () =>
+                (await ask(`Stop host ${state.host.hostname}?`, `Pid ${state.host.pid}. This ends every run, command and terminal it owns, and this view loses its host.`, "Stop host")) &&
+                api.stopHost()
+              }
+            >
+              Stop host…
+            </button>
+            <button className="btn stop" disabled={lost} title="Stop every trajectory's run and commands" onClick={() => state.trajectories.forEach((t) => api.stopTrajectory(t.name))}>
+              Stop all
+            </button>
+          </span>
         </>
       )}
     </header>
   );
 }
 
+function Glyph() {
+  return (
+    <svg className="brand-glyph" viewBox="0 0 20 20" aria-hidden="true">
+      <circle cx="10" cy="10" r="8.75" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M6 7h8M8 7v7M12 7v7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="square" />
+    </svg>
+  );
+}
+
 export function LostBanner({ state, lastEvent }: { state: HostState; lastEvent: string }) {
   return (
     <div className="downbar" role="alert">
-      <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
         <path d="M2 2l12 12M5 5.5A4 4 0 0 0 8 13M11 10.5A4 4 0 0 0 8 3" />
       </svg>
       <span>
@@ -222,10 +244,7 @@ export function LostBanner({ state, lastEvent }: { state: HostState; lastEvent: 
 export function SignedOut() {
   return (
     <div className="signed-out" role="alert">
-      <svg className="brand-glyph" viewBox="0 0 20 20" aria-hidden="true">
-        <circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
-        <path d="M6 7h8M8 7v7M12 7v7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-      </svg>
+      <Glyph />
       <h1>This view has no identity.</h1>
       <p className="no-view">Press Enter in the host's terminal to open a view.</p>
     </div>

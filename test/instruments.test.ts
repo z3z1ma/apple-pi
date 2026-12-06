@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { chromium, type Page } from "playwright-core";
 import { serve } from "../src/server.ts";
-import { call, rows, say, scriptedProvider, settled, startHost, tempDir, textOf, until, type Step } from "./harness.ts";
+import { call, humanToken, rows, say, scriptedProvider, send, settled, startHost, tempDir, textOf, until, type Step } from "./harness.ts";
 
 const revision = (path: string) => `sha256:${createHash("sha256").update(readFileSync(path)).digest("hex")}`;
 
@@ -53,7 +53,7 @@ test("a task instrument written with Bash renders, records one attributed choice
   };
 
   try {
-    await host.send("Mira", "Set up the layout decision.");
+    await send(host, "Mira", "Set up the layout decision.");
     await settled(host);
     const rev1 = revision(design);
     optionA = `file:${design}@${rev1}#option=A`;
@@ -90,7 +90,7 @@ test("a task instrument written with Bash renders, records one attributed choice
     assert.match(await (await repeat).text(), /already recorded/, "an identical repeat click records nothing new");
 
     // A host re-render and a reload are not clicks.
-    host.createTask("Unrelated");
+    host.call(null, "create_task", { goal: "Unrelated" });
     await page.locator("nav button.task", { hasText: "Unrelated" }).waitFor();
     await page.reload();
     await openInstrument(page, "design.json");
@@ -120,7 +120,7 @@ test("a task instrument written with Bash renders, records one attributed choice
     ];
     scripts.Sol.push(call("send", { task: 1, message: `Endorse ${optionA}` }), say("Endorsed."));
     scripts.Ada.push(say("Noted."));
-    await host.send("Mira", "Ask Sol and an independent fork.");
+    await send(host, "Mira", "Ask Sol and an independent fork.");
     await settled(host);
     const [lines, note] = rows(stateDir, "SELECT to_ref, note FROM links WHERE relation = 'objection'")[0] as string[];
     const evidence = /entry:(\S+)/.exec(note)![1];
@@ -135,8 +135,9 @@ test("a task instrument written with Bash renders, records one attributed choice
 
     // The objection's cited lines open beside the decision, marked.
     await positions.locator(`.position[data-author=Inez] button.ref[data-ref="${lines}"]`).click();
-    assert.deepEqual(await page.locator(".panel .file-view .line.marked pre").allInnerTexts(), ["width 320: A fits", "width 320: B overflows"]);
     await page.locator(".panel", { hasText: "cited lines 1–2" }).waitFor();
+    await page.locator(".panel .file-view .line.marked").first().waitFor();
+    assert.deepEqual(await page.locator(".panel .file-view .line.marked pre").allInnerTexts(), ["width 320: A fits", "width 320: B overflows"]);
 
     // Its entry opens beside it as the record draws it, and can be attached or followed to the record.
     await positions.locator(`.position[data-author=Inez] button.ref[data-ref="entry:${evidence}"]`).click();
@@ -184,7 +185,7 @@ test("a task instrument written with Bash renders, records one attributed choice
 
     // A new revision starts with no choice; the earlier choice stays with its revision.
     scripts.Mira.push(call("bash", { command: `perl -pi -e 's/Two layouts/Two revised layouts/' ${design}` }), say("Revised."));
-    await host.send("Mira", "Revise the proposal.");
+    await send(host, "Mira", "Revise the proposal.");
     await settled(host);
     const rev2 = revision(design);
     assert.notEqual(rev2, rev1);
@@ -205,7 +206,7 @@ test("a task instrument written with Bash renders, records one attributed choice
       call("workspace_sql", { query: "SELECT body FROM messages WHERE body LIKE 'Chose %' UNION ALL SELECT relation || ' ' || from_ref FROM links" }),
       say("Removed."),
     );
-    await host.send("Mira", "Discard the instrument.");
+    await send(host, "Mira", "Discard the instrument.");
     await settled(host);
     assert.ok(!existsSync(design));
     await page.locator("nav button.task", { hasText: "Choose a board layout" }).click();
@@ -237,7 +238,7 @@ test("an instrument cannot preset a pressed choice, pass a watcher line off as t
   const server = await serve(host, 0, () => {});
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   try {
-    await host.send("Mira", "go");
+    await send(host, "Mira", "go");
     await until(() => rows(stateDir, "SELECT count(*) FROM messages WHERE body LIKE 'Chose %'")[0][0] === 1, "the watcher line");
     await settled(host);
 
@@ -255,12 +256,12 @@ test("an instrument cannot preset a pressed choice, pass a watcher line off as t
 
     const readsOf = () => reads.filter((url) => url.endsWith(pick)).length;
     const before = readsOf();
-    for (const goal of ["one", "two", "three"]) host.createTask(goal);
+    for (const goal of ["one", "two", "three"]) host.call(null, "create_task", { goal: goal });
     await page.locator("nav button.task", { hasText: "three" }).waitFor();
     await page.waitForTimeout(300);
     assert.equal(readsOf(), before, "host changes that leave the instrument's revision alone do not re-read it");
     writeFileSync(pick, JSON.stringify({ ...example, elements: { ...example.elements, intro: { type: "Text", props: { text: "Revised." }, children: [] } } }));
-    host.createTask("four");
+    host.call(null, "create_task", { goal: "four" });
     await instrument.getByText("Revised.").waitFor();
     assert.equal(readsOf(), before + 1, "a new revision is read once");
 
@@ -313,7 +314,7 @@ Promise.all([
   server.url = served.url;
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   try {
-    await host.send("Mira", "Write the views.");
+    await send(host, "Mira", "Write the views.");
     await settled(host);
     const page = await browser.newPage();
     const reads: string[] = [];
@@ -336,8 +337,8 @@ Promise.all([
     assert.equal(page.url().startsWith(served.url), true, "the frame did not navigate the page");
     assert.equal(await page.locator(".host-mark, .seal").count(), 0, "a forged mark drawn in the frame is not host chrome");
     const [frameBox, authoredBox] = await Promise.all([page.locator(".instrument.whole iframe").boundingBox(), page.locator(".instrument.whole .authored").boundingBox()]);
-    assert.ok(frameBox!.y >= authoredBox!.y && frameBox!.y + frameBox!.height <= authoredBox!.y + authoredBox!.height, "the frame sits inside the agent's dashed frame");
-    await page.locator(".instrument.whole .authored-head", { hasText: "made by an agent" }).waitFor();
+    assert.ok(frameBox!.y >= authoredBox!.y && frameBox!.y + frameBox!.height <= authoredBox!.y + authoredBox!.height, "the frame sits inside the agent's frame");
+    await page.locator(".instrument.whole .authored-head", { hasText: "agent-made" }).waitFor();
 
     await openView("leave.html");
     await page.waitForTimeout(500);
@@ -354,13 +355,13 @@ Promise.all([
     assert.ok(gap >= 0 && gap <= 40 && viewBox!.width >= areaBox!.width - 60, `the view fills the area below the task's head: ${JSON.stringify([viewBox, areaBox])}`);
     const readsOf = () => reads.filter((url) => url.endsWith("live.html")).length;
     const before = readsOf();
-    for (const goal of ["one", "two"]) host.createTask(goal);
+    for (const goal of ["one", "two"]) host.call(null, "create_task", { goal: goal });
     await page.locator("nav button.task", { hasText: "two" }).waitFor();
     await page.waitForTimeout(300);
     assert.equal(readsOf(), before, "host changes that leave the view's revision alone do not re-read it");
     assert.equal(await drawn.innerText(), first, "nor reload its frame");
     writeFileSync(join(views, "live.html"), live("second"));
-    host.createTask("three");
+    host.call(null, "create_task", { goal: "three" });
     await page.frameLocator(".instrument.whole iframe").locator("main", { hasText: "second drawn at" }).waitFor();
     assert.equal(readsOf(), before + 1, "a new revision is read once");
     assert.deepEqual(hits, []);
@@ -369,5 +370,40 @@ Promise.all([
     await host.stop();
     await served.close();
     probe.close();
+  }
+});
+
+test("a view a script rewrites with no agent activity reaches the event stream, and the instruments read returns its new revision", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const view = join(stateDir, "tasks", "1", "instruments", "dashboard.html");
+  const host = await startHost(stateDir, tempDir("apple-pi-work-"), scriptedProvider({}).faux);
+  const server = await serve(host, 0, () => {});
+  const stream = new AbortController();
+  try {
+    await host.call(null, "create_task", { goal: "Watch the build dashboard" });
+    const headers = { authorization: `Bearer ${await humanToken(server)}` };
+    const response = await fetch(`${server.url}api/events`, { headers, signal: stream.signal });
+    let text = "";
+    void (async () => {
+      for await (const chunk of response.body!) text += Buffer.from(chunk).toString();
+    })().catch(() => {});
+    const states = () => text.split('{"type":"state"').length - 1;
+    const revisions = async () => ((await (await fetch(`${server.url}api/tasks/1/instruments`, { headers })).json()) as { revision: string }[]).map((i) => i.revision);
+    await until(() => states() === 1, "the stream's first state");
+
+    mkdirSync(join(view, ".."));
+    writeFileSync(view, "<p>build 1</p>");
+    await until(() => states() > 1, "a state event for the new view");
+    assert.deepEqual(await revisions(), [revision(view)]);
+
+    const seen = states();
+    writeFileSync(view, "<p>build 2</p>");
+    await until(() => states() > seen, "a state event for the rewrite");
+    assert.deepEqual(await revisions(), [revision(view)]);
+    assert.deepEqual(rows(stateDir, "SELECT count(*) FROM inferences"), [[0]], "no agent was involved");
+  } finally {
+    stream.abort();
+    await host.stop();
+    await server.close();
   }
 });

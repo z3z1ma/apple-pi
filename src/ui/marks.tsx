@@ -24,14 +24,28 @@ function grid(seed: string) {
   });
 }
 
-// Hues in OKLCH from teal through blue and violet to pink: never amber, orange or yellow (needs you), green (live)
-// or red (Stop).
-export function hue(id: string) {
-  const h = 175 + Math.floor(random(id)() * 165);
-  return `light-dark(oklch(0.52 0.11 ${h}), oklch(0.76 0.11 ${h}))`;
+// Hues in creation order, chosen to stay apart from each other in both themes and from saffron (needs you),
+// green (live) and red (Stop): [lightness light, lightness dark, chroma light, chroma dark, hue].
+const HUES = [
+  [0.53, 0.72, 0.17, 0.14, 262],
+  [0.56, 0.78, 0.1, 0.11, 196],
+  [0.55, 0.74, 0.2, 0.17, 340],
+  [0.4, 0.6, 0.14, 0.15, 278],
+  [0.72, 0.88, 0.11, 0.07, 212],
+  [0.68, 0.86, 0.13, 0.08, 312],
+  [0.64, 0.8, 0.15, 0.11, 356],
+  [0.42, 0.62, 0.11, 0.12, 324],
+  [0.5, 0.7, 0.18, 0.15, 298],
+  [0.66, 0.84, 0.12, 0.09, 232],
+];
+
+export function hue(trajectories: TrajectoryInfo[] | undefined, name: string) {
+  const at = trajectories?.findIndex((t) => t.name === name) ?? -1;
+  const [l, ld, c, cd, h] = HUES[Math.max(0, at) % HUES.length];
+  return `light-dark(oklch(${l} ${c} ${h}), oklch(${ld} ${cd} ${h}))`;
 }
 
-export const agentStyle = (id: string) => ({ "--a": hue(id) }) as CSSProperties;
+export const agentStyle = (state: HostState | undefined, name: string) => ({ "--a": hue(state?.trajectories, name) }) as CSSProperties;
 
 // Each tile is a 6x6 cell: empty, dot, block, or a quarter disc anchored in one corner.
 function Tile({ kind, x, y }: { kind: number; x: number; y: number }) {
@@ -55,10 +69,10 @@ export function Mark({ state, name, size = "md", ring = null, needs = false }: {
   const id = t?.id ?? name;
   const rows = parent ? [grid(parent.id)[0], ...grid(id).slice(1)] : grid(id);
   return (
-    <span className={`mark ${size}${ring ? ` ${ring}` : ""}`} style={agentStyle(id)} aria-hidden="true">
+    <span className={`mark ${size}${ring ? ` ${ring}` : ""}`} style={agentStyle(state, name)} aria-hidden="true">
       <svg viewBox="0 0 24 24">
-        <rect width="24" height="24" fill="var(--a)" opacity=".15" />
-        {parent && <rect width="24" height="9" fill={hue(parent.id)} opacity=".28" />}
+        <rect width="24" height="24" fill="var(--a)" opacity=".12" />
+        {parent && <rect width="24" height="9" fill={hue(state?.trajectories, parent.name)} opacity=".3" />}
         <g fill="var(--a)">{rows.flatMap((row, y) => row.map((kind, x) => <Tile key={`${x}${y}`} kind={kind} x={x} y={y} />))}</g>
       </svg>
       {needs && <i className="need-dot" />}

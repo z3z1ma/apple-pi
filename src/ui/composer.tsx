@@ -60,7 +60,7 @@ export function Composer({
 
   const t = to?.kind === "trajectory" ? state?.trajectories.find((x) => x.name === to.name) : undefined;
   return (
-    <form className="composer" onSubmit={send} style={t ? agentStyle(t.id) : undefined} aria-disabled={!live}>
+    <form className="composer" onSubmit={send} style={t ? agentStyle(state, t.name) : undefined} aria-disabled={!live}>
       <div className="to">
         <span className="label">To</span>
         {onChoose ? (
@@ -94,6 +94,9 @@ export function Composer({
         {to && <span className="when">{arrival(state, to, broadcast)}</span>}
         {fromFile && <span className="when">where this file was opened from</span>}
         <input name="to" className="also" placeholder={to?.kind === "task" ? "also push to (names)" : "also to (names)"} aria-label="Also send to" />
+        <span className="hint">
+          <span className="kbd">Enter</span> sends · <span className="kbd">⇧ Enter</span> new line · <span className="kbd">/</span> writes from anywhere
+        </span>
       </div>
       {answering && (
         <div className="answering">
@@ -146,9 +149,6 @@ export function Composer({
           {to ? `Send ${to.kind === "trajectory" ? "to" : "on"} ${to.kind === "trajectory" ? to.name : `task ${to.id}`}` : "Send"}
         </button>
       </div>
-      <p className="hint">
-        <span className="kbd">Enter</span> sends · <span className="kbd">Shift Enter</span> new line · <span className="kbd">/</span> writes from anywhere
-      </p>
     </form>
   );
 }

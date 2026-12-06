@@ -133,7 +133,7 @@ function ComparePanel({ before, after }: { before: number; after: number }) {
   const cell = (message: any, change: Row["change"]) => {
     const removedEntry = change === "removed" ? entryOf(message.toolCallId) : undefined;
     return (
-      <div className={`cmp-cell ${change}${change === "new" ? " claim" : ""}`}>
+      <div className={`cmp-cell ${change}`}>
         <span className="who">
           {whoOf(message, owner?.name)}
           {change === "new" && <span className="label" title="One of the edited stack version's own messages: the edit wrote it"> new</span>}

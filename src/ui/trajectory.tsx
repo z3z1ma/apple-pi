@@ -1,6 +1,5 @@
 // A trajectory's record, read as a document: a margin of host facts beside each item's body. A tool call and its
-// result are one item: a printed line with the outcome, its output on a rail beneath. What the agent or a person
-// wrote is drawn.
+// result are one item: a printed line with the outcome, its output beneath. Every message opens with its author.
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import type { AgentSessionEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
 import * as api from "./api.ts";
@@ -216,11 +215,7 @@ function OperationCall({ block, outcome, live, scripts, selecting }: { block: an
           ))}
         </dl>
       )}
-      {typeof message === "string" && message && (
-        <div className="said">
-          <p className="prose">{message}</p>
-        </div>
-      )}
+      {typeof message === "string" && message && <p className="said prose">{message}</p>}
       {scripts}
       {outcome && !oneLine && !(target && !failed) && (
         <div className={`rail-out${failed ? " failed" : ""}`}>
@@ -236,18 +231,37 @@ function OperationCall({ block, outcome, live, scripts, selecting }: { block: an
   );
 }
 
-type Context = { name: string; records: CommandRecord[]; outcomes: Map<string, Outcome>; partial: AgentSessionEvent | null; scripts: (from: number, to: number) => ReactNode; selecting: Selecting };
+type Context = { name: string; state?: HostState; records: CommandRecord[]; outcomes: Map<string, Outcome>; partial: AgentSessionEvent | null; scripts: (from: number, to: number) => ReactNode; selecting: Selecting };
+
+// Who wrote an entry: an agent with its mark, or the human with theirs, and to whom it went.
+function Author({ state, who, to, children }: { state?: HostState; who: string | null; to?: string; children?: ReactNode }) {
+  return (
+    <p className={`author${to ? " delivery" : ""}`}>
+      {who ? <Mark state={state} name={who} size="xs" /> : <span className="you-mark" aria-hidden="true" />}
+      <b>{who ?? "you"}</b>
+      {to && ` → ${to}`}
+      {children}
+    </p>
+  );
+}
 
 function Blocks({ entry, seq, ctx }: { entry: SessionEntry; seq: number; ctx: Context }) {
   const message = (entry as any).message;
   const content = message.content;
-  if (typeof content === "string") return <div className="said"><p className="prose">{content}</p></div>;
+  if (typeof content === "string")
+    return (
+      <>
+        <Author state={ctx.state} who={ctx.name} />
+        <p className="said prose">{content}</p>
+      </>
+    );
   // Script calls made while a call ran sit between its line and its output.
   let from = seq;
   return (
     <>
+      <Author state={ctx.state} who={ctx.name} />
       {(content as any[]).map((block, index) => {
-        if (block.type === "text") return block.text.trim() ? <div key={index} className="said"><p className="prose">{block.text}</p></div> : null;
+        if (block.type === "text") return block.text.trim() ? <p key={index} className="said prose">{block.text}</p> : null;
         if (block.type === "thinking")
           return (
             <details key={index} className="thinking">
@@ -273,24 +287,19 @@ function Blocks({ entry, seq, ctx }: { entry: SessionEntry; seq: number; ctx: Co
 }
 
 // A delivered message: who sent it is printed from its details; what was delivered is drawn beneath.
-function Delivery({ entry, source, name }: { entry: SessionEntry & { type: "custom_message" }; source: string; name: string }) {
+function Delivery({ entry, source, name, state }: { entry: SessionEntry & { type: "custom_message" }; source: string; name: string; state?: HostState }) {
   const value = blocksText(entry.content);
   const details = entry.details as DeliveryDetails | undefined;
   if (source === "watcher" || source === "note") return <p className={`host-note${source === "watcher" ? " watcher" : ""}`}>{value}</p>;
   const [head, ...rest] = value.startsWith("From: ") ? value.split("\n\n") : ["", value];
-  const sender = details?.sender ?? "you";
   return (
     <>
-      <p className="tool-line delivery">
-        <span className="dot hollow" />
-        <span className="verb">{sender}</span> → {name}
+      <Author state={state} who={details?.sender ?? null} to={name}>
         {details?.messageId !== undefined && <span>message {details.messageId}</span>}
         {details?.task != null && <span>task {details.task}</span>}
-      </p>
+      </Author>
       {head && <p className="delivered-head">{head}</p>}
-      <div className={`said${source === "human" ? " human" : ""}`}>
-        <p className="prose">{rest.join("\n\n")}</p>
-      </div>
+      <p className="said prose">{rest.join("\n\n")}</p>
     </>
   );
 }
@@ -314,7 +323,7 @@ function LoneResult({ entry, ctx }: { entry: StoredEntry; ctx: Context }) {
 
 function ItemBody({ item, ctx }: { item: Item; ctx: Context }) {
   const { entry, source, seq } = item.entries[0];
-  if (entry.type === "custom_message") return <Delivery entry={entry} source={source} name={ctx.name} />;
+  if (entry.type === "custom_message") return <Delivery entry={entry} source={source} name={ctx.name} state={ctx.state} />;
   if (entry.type !== "message")
     return (
       <details className="raw">
@@ -327,13 +336,8 @@ function ItemBody({ item, ctx }: { item: Item; ctx: Context }) {
   if (message.role === "user")
     return (
       <>
-        <p className="tool-line delivery">
-          <span className="dot hollow" />
-          <span className="verb">you</span> → {ctx.name}
-        </p>
-        <div className="said human">
-          <p className="prose">{blocksText(message.content)}</p>
-        </div>
+        <Author state={ctx.state} who={null} to={ctx.name} />
+        <p className="said prose">{blocksText(message.content)}</p>
       </>
     );
   return <Blocks entry={entry} seq={seq} ctx={ctx} />;
@@ -685,7 +689,7 @@ export function TrajectoryView({
   const focus = state && focusOf(state, name);
   const openStack = panel?.startsWith("stack:") ? Number(panel.slice(6)) : null;
   const selecting: Selecting = { selection, select };
-  const ctx: Context = { name, records, outcomes, partial, scripts, selecting };
+  const ctx: Context = { name, state, records, outcomes, partial, scripts, selecting };
   const streaming = streamingText(partial);
   const newFrom = since === undefined || since === null ? null : items.find((item) => item.entries.at(-1)!.seq > since);
   const newCount = newFrom && info?.last_seq != null ? info.last_seq - since! : 0;
@@ -698,7 +702,7 @@ export function TrajectoryView({
   }
 
   return (
-    <section className="record-view" style={info ? agentStyle(info.id) : undefined}>
+    <section className="record-view" style={agentStyle(state, name)}>
       <header className="viewhead record-head">
         {state && <Mark state={state} name={name} size="lg" />}
         <div className="titles">
@@ -781,7 +785,7 @@ export function TrajectoryView({
             <div key={first.seq} className={ancestral ? "ancestral" : ""}>
               {item === newFrom && (
                 <p className="new-since" role="separator">
-                  new since you last looked · {newCount} {newCount === 1 ? "entry" : "entries"}
+                  <span>{newCount} new since you last looked</span>
                 </p>
               )}
               <article
@@ -853,12 +857,11 @@ export function TrajectoryView({
               <span>writing</span>
             </div>
             <div className="bd">
-              <div className="said">
-                <p className="prose">
-                  {streaming}
-                  <span className="caret" />
-                </p>
-              </div>
+              <Author state={state} who={name} />
+              <p className="said prose">
+                {streaming}
+                <span className="caret" />
+              </p>
             </div>
           </article>
         )}

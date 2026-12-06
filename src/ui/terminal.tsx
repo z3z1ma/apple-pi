@@ -64,7 +64,7 @@ function token(box: HTMLElement, name: string) {
 
 function face() {
   const root = getComputedStyle(document.documentElement);
-  return { fontFamily: root.getPropertyValue("--f-host"), fontSize: parseInt(root.getPropertyValue("--mono-l")) };
+  return { fontFamily: root.getPropertyValue("--f-mono"), fontSize: parseInt(root.getPropertyValue("--mono-l")) };
 }
 
 // What a view that does not control sees during a private step; the same words in every such view.
@@ -157,8 +157,8 @@ export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: ()
           background: token(el, "--term-bg"),
           foreground: token(el, "--term-fg"),
           cursor: token(el, "--term-fg"),
-          selectionBackground: token(el, "--host-line"),
-          brightBlack: token(el, "--host-3"),
+          selectionBackground: token(el, "--line-2"),
+          brightBlack: token(el, "--fg-3"),
           red: token(el, "--fail"),
           green: token(el, "--ok"),
           yellow: token(el, "--attn"),
@@ -173,39 +173,46 @@ export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: ()
       terminal.onSelectionChange(() => setSelection(terminal.getSelection()));
       resized.observe(el);
       let gone = false;
-      await api.watchTerminal(
-        id,
-        view,
-        (event) => {
-          setLastFact(new Date().toISOString());
-          if (event.type === "data") terminal.write(event.data);
-          else if (event.type === "reset") {
-            terminal.reset();
-            terminal.write(event.screen);
-          } else if (event.type === "gone") {
-            gone = true;
-            terminal.options.disableStdin = true;
-            terminal.options.cursorBlink = false;
-            refresh();
-          } else {
-            const gained = event.you && !you.current;
-            if (you.current && !event.you && event.terminal.controller === "human") setStale(true);
-            if (event.you) setStale(false);
-            you.current = event.you;
-            setState(event);
-            refresh();
-            if (gained) {
-              fitAndResize();
-              terminal.focus();
-            } else if (!event.you) terminal.resize(event.terminal.cols, event.terminal.rows);
-          }
-        },
-        abort.signal,
-      );
-      if (!abort.signal.aborted && !gone) {
+      // The stream reconnects while the host may come back, as the host's own stream does.
+      for (;;) {
+        await api.watchTerminal(
+          id,
+          view,
+          (event) => {
+            setLastFact(new Date().toISOString());
+            if (event.type === "data") terminal.write(event.data);
+            else if (event.type === "reset") {
+              terminal.reset();
+              terminal.write(event.screen);
+            } else if (event.type === "gone") {
+              gone = true;
+              terminal.options.disableStdin = true;
+              terminal.options.cursorBlink = false;
+              refresh();
+            } else {
+              setStreamEnded(false);
+              terminal.options.disableStdin = false;
+              const gained = event.you && !you.current;
+              if (you.current && !event.you && event.terminal.controller === "human") setStale(true);
+              if (event.you) setStale(false);
+              you.current = event.you;
+              setState(event);
+              refresh();
+              if (gained) {
+                fitAndResize();
+                terminal.focus();
+              } else if (!event.you) terminal.resize(event.terminal.cols, event.terminal.rows);
+            }
+          },
+          abort.signal,
+        );
+        if (abort.signal.aborted || gone) break;
         terminal.options.disableStdin = true;
         setStreamEnded(true);
-        refresh();
+        const after = await api.terminalRecord(id).catch(() => null);
+        if (after) setRecord(after);
+        if (after?.terminal.ended_at || abort.signal.aborted) break;
+        await new Promise((resolve) => setTimeout(resolve, 1000));
       }
     })();
     return () => {
@@ -395,7 +402,7 @@ export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: ()
         {active && (request || t!.private) && (
           <aside className="term-side">
             {request && (
-              <figure className="asked claim">
+              <figure className="asked">
                 <figcaption className="tab">
                   {request.by} asked · {clock(request.at)}
                 </figcaption>

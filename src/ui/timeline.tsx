@@ -17,9 +17,10 @@ type Edge = { kind: "fork" | "start" | "message"; from: string; to: string; at: 
 type Bar = { at: number; label: string; fact: string };
 
 const HUMAN = "human";
-const ROW: Record<Size, number> = { compact: 18, medium: 32, full: 48 };
+const ROW: Record<Size, number> = { compact: 14, medium: 34, full: 44 };
 const THICK: Record<Size, number> = { compact: 6, medium: 8, full: 12 };
-const AXIS = 38;
+const AXIS: Record<Size, number> = { compact: 24, medium: 36, full: 36 };
+const FOLDED = "apple-pi-time-folded";
 const CHAR = 6.7;
 const ms = (iso: string) => Date.parse(iso);
 const words = (line: string) => `“${line}”`;
@@ -268,6 +269,11 @@ export function TimeBand({
   const [cursor, setCursor] = useState<Record<string, number>>({});
   const [shown, setShown] = useState<[number, number] | null>(null);
   const drag = useRef<{ x: number; from: number; to: number } | null>(null);
+  const [folded, setFolded] = useState(() => size === "compact" && localStorage.getItem(FOLDED) === "true");
+  function fold() {
+    localStorage.setItem(FOLDED, String(!folded));
+    setFolded(!folded);
+  }
 
   useEffect(() => {
     const element = box.current;
@@ -320,11 +326,12 @@ export function TimeBand({
   const to = span?.to ?? followEnd.current;
   const gutter = width < 560 ? 32 : size === "full" ? 168 : size === "medium" ? 140 : 120;
   const plot = Math.max(0, width - gutter);
-  const row = size === "full" && bodyHeight ? Math.max(ROW.full, Math.floor((bodyHeight - AXIS - 4) / (state.trajectories.length + 1))) : ROW[size];
+  const axis = AXIS[size];
+  const row = size === "full" && bodyHeight ? Math.max(ROW.full, Math.floor((bodyHeight - axis - 4) / m.lanes.length)) : ROW[size];
   const x = (t: number) => ((t - from) / (to - from)) * plot;
   const index = new Map(m.lanes.map((lane, i) => [lane.key, i]));
-  const y = (lane: string) => AXIS + index.get(lane)! * row + row / 2;
-  const height = AXIS + m.lanes.length * row + 4;
+  const y = (lane: string) => axis + (index.get(lane) ?? 0) * row + row / 2;
+  const height = axis + m.lanes.length * row + 4;
   const maxContext = Math.max(1, ...read.inferences.map((i) => i.context));
   const thickness = (context: number) => 2 + (THICK[size] - 2) * (context / maxContext);
   const selected = edge !== null ? m.edges[edge] : null;
@@ -402,19 +409,32 @@ export function TimeBand({
     const bend = Math.max(12, Math.abs(x1 - x0) / 2);
     return `M${x0} ${y0} C${x0 + bend} ${y0} ${x1 - bend} ${y1} ${x1} ${y1}`;
   };
-  const playLane = at ? at.lane : null;
-  const playEntry = at ? entriesOf(at.lane).find((e) => e.id === at.entry) : undefined;
-  const barLabels = placeLabels(m.bars.map((b) => ({ ...b, x: x(b.at) + 4 })), plot - 120);
+  const playLane = at && index.has(at.lane) ? at.lane : null;
+  const playEntry = playLane ? entriesOf(playLane).find((e) => e.id === at!.entry) : undefined;
+  const barLabels = size === "compact" ? [] : placeLabels(m.bars.map((b) => ({ ...b, x: x(b.at) + 4 })), plot - 120);
 
   return (
     <section className={`timeband ${size}${selected ? " edge-selected" : ""}`} aria-label="Time" data-following={span ? "false" : "true"}>
       <header className="tb-h">
+        {size === "compact" && (
+          <button
+            className="tb-fold"
+            aria-expanded={!folded}
+            aria-label={folded ? "Show the time band" : "Hide the time band"}
+            title={folded ? "Show the time band" : "Hide the time band"}
+            onClick={fold}
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d={folded ? "M6 4l4 4-4 4" : "M4 6l4 4 4-4"} />
+            </svg>
+          </button>
+        )}
         <span className="label">Time</span>
         <span className="tb-range">
           {clock(new Date(from).toISOString())} – {span ? clock(new Date(to).toISOString()) : "now"}
           {!live && <b className="tb-last"> · last fact {clock(new Date(m.last).toISOString())}</b>}
         </span>
-        <span className="tb-tools">
+        <span className="tb-tools" hidden={folded}>
           <button className="btn small" aria-label="Zoom out" onClick={() => zoom(1.6)}>
             −
           </button>
@@ -431,10 +451,10 @@ export function TimeBand({
           )}
         </span>
       </header>
-      <div className="tb-body" ref={box} onWheel={onWheel} onPointerLeave={() => setTip(null)}>
-        <div className="tb-names" style={{ width: gutter, paddingTop: AXIS }}>
+      <div className="tb-body" ref={box} hidden={folded} onWheel={onWheel} onPointerLeave={() => setTip(null)}>
+        <div className="tb-names" style={{ width: gutter, paddingTop: axis }}>
           {m.lanes.map(({ key, t, depth }) => (
-            <div key={key} className={`tb-name${strong(key) ? "" : " dim"}`} style={{ height: row, ...(t ? agentStyle(t.id) : {}) }} title={key === HUMAN ? "you" : key}>
+            <div key={key} className={`tb-name${strong(key) ? "" : " dim"}`} style={{ height: row, ...(t ? agentStyle(state, t.name) : {}) }} title={key === HUMAN ? "you" : key}>
               {t ? <Mark state={state} name={t.name} size="xs" /> : <span className="tb-you" />}
               {gutter > 32 && (
                 <span className="nm" style={{ paddingLeft: depth * 8 }}>
@@ -458,22 +478,24 @@ export function TimeBand({
               <rect width="3" height="6" className="tb-hatch" />
             </pattern>
           </defs>
+          <line className="tb-axis" x1={0} x2={plot} y1={axis - 0.5} y2={axis - 0.5} />
           {tickTimes.map((t) => (
             <g key={t} className="tb-tick">
-              <line x1={x(t)} x2={x(t)} y1={AXIS - 4} y2={height} />
-              <text x={x(t) + 4} y={12}>
+              <line x1={x(t) + 0.5} x2={x(t) + 0.5} y1={axis} y2={height} />
+              <line className="tb-tick-mark" x1={x(t) + 0.5} x2={x(t) + 0.5} y1={axis - 5} y2={axis} />
+              <text x={x(t) + 4} y={size === "compact" ? 15 : 13}>
                 {tickLabel(t)}
               </text>
             </g>
           ))}
           {m.lanes.map(({ key }, i) => (
-            <line key={key} className="tb-rule" x1={0} x2={plot} y1={AXIS + (i + 1) * row} y2={AXIS + (i + 1) * row} />
+            <line key={key} className="tb-rule" x1={0} x2={plot} y1={axis + (i + 1) * row} y2={axis + (i + 1) * row} />
           ))}
 
           {m.bars.map((b, i) => (
             <g key={i} className="tb-bar" data-hit onPointerMove={(event) => show(event, b.fact)}>
-              <line x1={x(b.at)} x2={x(b.at)} y1={AXIS - 19} y2={height} />
-              <rect className="tb-hitbar" x={x(b.at) - 3} y={AXIS - 19} width={6} height={height} />
+              <line x1={x(b.at)} x2={x(b.at)} y1={axis - 19} y2={height} />
+              <rect className="tb-hitbar" x={x(b.at) - 3} y={axis - 19} width={6} height={height} />
             </g>
           ))}
           {m.lanes.map(({ key, t }) => {
@@ -486,7 +508,7 @@ export function TimeBand({
                   <rect data-hit className="tb-hitlane" x={0} y={ly - row / 2} width={plot} height={row} tabIndex={-1} />
                 </g>
               );
-            const info = read.trajectories.find((r) => r.name === key)!;
+            const info = t;
             const own = m.entries.get(key) ?? [];
             const inferences = read.inferences.filter((i) => i.trajectory_id === info.id);
             const inFlight = inferences.some((i) => i.stop_reason === null) || state.trajectories.some((s) => s.name === key && s.state === "running");
@@ -497,7 +519,7 @@ export function TimeBand({
             const cutAt = parent ? entriesOf(parent).find((e) => e.seq === info.parent_seq) : undefined;
             const ghostFrom = parent ? Math.min(...entriesOf(parent).map((e) => ms(e.at))) : 0;
             return (
-              <g key={key} className={`tb-lane${dim ? " dim" : ""}${focus === key ? " focus" : ""}`} style={agentStyle(t.id)} data-lane={key}>
+              <g key={key} className={`tb-lane${dim ? " dim" : ""}${focus === key ? " focus" : ""}`} style={agentStyle(state, t.name)} data-lane={key}>
                 {cutAt && <line className="tb-ghost" x1={x(ghostFrom)} x2={x(ms(cutAt.at))} y1={ly} y2={ly} />}
                 <rect className="tb-thread" x={x(begin)} y={ly - 1} width={Math.max(1, x(end) - x(begin))} height={2} />
                 {segments.map((s, j) => (
@@ -571,7 +593,7 @@ export function TimeBand({
             const cls = `tb-mark ${mark.kind}${mark.tone ? ` ${mark.tone}` : ""}${dim ? " dim" : ""}`;
             if (mark.kind === "command") {
               // A background command runs beside its lane, under it, so the lane stays readable while it runs.
-              const h = mark.background ? 3 : Math.max(5, Math.round(row * 0.3));
+              const h = mark.background ? 3 : THICK[size] - 1;
               const top = mark.background ? my + THICK[size] / 2 + 2 : my - h / 2;
               const qx = mark.queued !== undefined ? x(mark.queued) : mx;
               return (
@@ -594,19 +616,19 @@ export function TimeBand({
             return <circle key={i} className={cls} {...common} cx={mx} cy={my} r={size === "compact" ? 2 : 2.5} />;
           })}
 
-          {row >= 32 &&
+          {row >= ROW.medium &&
             m.lanes.flatMap(({ key }) =>
               placeLabels(
                 m.marks.filter((mark) => mark.lane === key).map((mark) => ({ ...mark, x: x(mark.at) })),
                 plot,
               ).map((mark, i) => (
-                <text key={`${key}${i}`} className={`tb-label${mark.tone ? ` ${mark.tone}` : ""}${strong(key) ? "" : " dim"}`} x={mark.x} y={y(key) + THICK[size] / 2 + 13}>
+                <text key={`${key}${i}`} className={`tb-label${mark.tone ? ` ${mark.tone}` : ""}${strong(key) ? "" : " dim"}`} x={mark.x + 3} y={y(key) + THICK[size] / 2 + 12}>
                   {mark.label}
                 </text>
               )),
             )}
 
-          {focus && shown && (() => {
+          {focus && shown && index.has(focus) && (() => {
             const list = entriesOf(focus).filter((e) => e.seq >= shown[0] && e.seq <= shown[1]);
             if (!list.length) return null;
             const x0 = x(ms(list[0].at));
@@ -616,8 +638,8 @@ export function TimeBand({
 
           {barLabels.map((b, i) => (
             <g key={i} className="tb-chip" data-hit onPointerMove={(event) => show(event, b.fact)}>
-              <rect x={b.x - 4} y={AXIS - 19} width={b.label.length * CHAR + 8} height={15} />
-              <text x={b.x} y={AXIS - 8}>
+              <rect x={b.x - 4} y={axis - 19} width={b.label.length * CHAR + 8} height={15} />
+              <text x={b.x} y={axis - 8}>
                 {b.label}
               </text>
             </g>
@@ -625,13 +647,13 @@ export function TimeBand({
 
           {playEntry && playLane && (
             <g className="tb-playhead">
-              <line x1={x(ms(playEntry.at))} x2={x(ms(playEntry.at))} y1={AXIS - 19} y2={height} />
+              <line x1={x(ms(playEntry.at))} x2={x(ms(playEntry.at))} y1={axis - 19} y2={height} />
               <rect x={x(ms(playEntry.at)) - 4} y={y(playLane) - 4} width={8} height={8} />
             </g>
           )}
 
           <g className={`tb-now${live ? "" : " stale"}`}>
-            <line x1={x(now)} x2={x(now)} y1={AXIS - 19} y2={height} />
+            <line x1={x(now)} x2={x(now)} y1={axis - 19} y2={height} />
           </g>
         </svg>
         {tip && (
@@ -640,7 +662,7 @@ export function TimeBand({
           </p>
         )}
       </div>
-      {playEntry && playLane && <Playhead read={read} m={m} lane={playLane} entry={playEntry} entriesOf={entriesOf} />}
+      {!folded && playEntry && playLane && <Playhead read={read} m={m} lane={playLane} entry={playEntry} entriesOf={entriesOf} />}
     </section>
   );
 }
@@ -649,9 +671,9 @@ export function TimeBand({
 function Playhead({ read, m, lane, entry, entriesOf }: { read: Read; m: Model; lane: string; entry: Entry; entriesOf: (lane: string) => Entry[] }) {
   const form = useRef<HTMLDivElement>(null);
   const live = useContext(Live);
-  const owner = read.trajectories.find((t) => t.name === lane)!;
+  const owner = read.trajectories.find((t) => t.name === lane);
   const version = read.stack_versions.find((v) => v.id === entry.stack_version_id);
-  const mine = read.inferences.filter((i) => i.trajectory_id === owner.id);
+  const mine = read.inferences.filter((i) => i.trajectory_id === owner?.id);
   const saw = mine.findLast((i) => ms(i.created_at) <= ms(entry.at));
   const edited = version && (version.origin === "edit" || version.origin === "rollback") ? version : undefined;
   const after = edited && mine.find((i) => i.stack_version_id === edited.id);

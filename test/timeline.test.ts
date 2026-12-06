@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { chromium } from "playwright-core";
 import { serve } from "../src/server.ts";
 import type { Timeline } from "../src/ui/api.ts";
-import { call, contextPath, humanToken, say, scriptedProvider, settled, startHost, tempDir, until } from "./harness.ts";
+import { call, contextPath, humanToken, say, scriptedProvider, send, settled, startHost, tempDir, until } from "./harness.ts";
 
 // A session with a start, a failed command, a stack edit followed by another inference, a checkpoint and a fork.
 async function session() {
@@ -28,11 +28,11 @@ fs.writeFileSync(f, JSON.stringify(s.map((m) => m.role === "toolResult" && JSON.
   });
   const host = await startHost(stateDir, work, faux);
   const server = await serve(host, 0, () => {});
-  await host.send("Mira", "Fix the parser.");
+  await send(host, "Mira", "Fix the parser.");
   await settled(host);
   await host.checkpoint(join(tempDir("apple-pi-checkpoint-"), "ck"));
   const failed = host.entries("Mira").find(({ entry }) => (entry as any).message?.isError)!;
-  await host.fork("Kit", "Mira", failed.entry.id, "Review from the failure.");
+  await host.call(null, "fork", { name: "Kit", from: "Mira", entry: failed.entry.id, message: "Review from the failure." });
   await settled(host);
   return { host, server, stateDir, failed };
 }
@@ -130,7 +130,7 @@ test("the time band opens a selected entry in the record, forks from it, and com
     assert.equal(await removed.count(), 1);
     assert.match(await removed.innerText(), /bash result[\s\S]*NOISE/);
     assert.equal(await removed.locator(".cmp-preview").evaluate((el) => getComputedStyle(el).textDecorationLine), "line-through");
-    const added = page.locator('.panel .cmp-row[data-change="new"] .cmp-cell.claim');
+    const added = page.locator('.panel .cmp-row[data-change="new"] .cmp-cell.new');
     assert.match(await added.innerText(), /Summary: it failed\./);
     await page.locator(".panel .cmp-fold", { hasText: "unchanged" }).first().click();
     const kept = page.locator('.panel .cmp-row[data-change="same"]');

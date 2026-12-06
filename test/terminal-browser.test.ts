@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { chromium, type Page } from "playwright-core";
 import type { JsonObject, Message } from "@earendil-works/pi-ai";
 import { serve } from "../src/server.ts";
-import { call, humanToken, rows, say, scriptedProvider, startHost, tempDir, textOf as resultText, until, type Step } from "./harness.ts";
+import { call, humanToken, rows, say, scriptedProvider, send, startHost, tempDir, textOf as resultText, until, type Step } from "./harness.ts";
 
 const pty = (args: (messages: Message[]) => JsonObject) => call("bash", args);
 const last = (messages: Message[]) => resultText(messages.filter((message) => message.role === "toolResult").at(-1));
@@ -118,7 +118,7 @@ test("a human shares a host PTY in the browser and does a private step that no r
     await type(page, `echo ${publicCanary}\n`);
     await page.click("text=Give control back");
     await control(page).getByText("Nobody controls").waitFor();
-    await host.send("Mira", `Use terminal ${id}.`);
+    await send(host, "Mira", `Use terminal ${id}.`);
     await until(() => requests.Mira?.length === 5, "Mira to type and ask for a private step");
     await control(page).getByText("Mira controls").waitFor();
     await screenShows(page, "token:", "Mira's typing to show in the human view");

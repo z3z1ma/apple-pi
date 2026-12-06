@@ -1,6 +1,6 @@
 // The floor: one desk per trajectory in creation order. A live desk shows the work as it happens: the text as it
 // streams, a command with its newest output. A waiting desk states what it waits for; a settled desk is short.
-// Host facts are printed on the desk's frame; what the agent wrote is drawn.
+// Host facts are printed on the desk's frame; what the agent wrote sits on it as words.
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { useContext } from "react";
 import * as api from "./api.ts";
@@ -132,7 +132,7 @@ function Desk({ state, t, partial, now, fresh }: { state: HostState; t: Trajecto
   const said = !streamed && t.last_text ? lastSentence(t.last_text) : "";
   const reachable = useContext(Live);
   return (
-    <article className="desk" style={agentStyle(t.id)} data-name={t.name} data-live={live} data-quiet={!live && !doing.needs && fresh === 0 && t.state !== "running"}>
+    <article className="desk" style={agentStyle(state, t.name)} data-name={t.name} data-live={live} data-quiet={!live && !doing.needs && fresh === 0 && t.state !== "running"}>
       <button className="desk-h" onClick={() => go(paths.trajectory(t.name))}>
         <Mark state={state} name={t.name} size="lg" ring={doing.ring} needs={doing.needs} />
         <span className="titles">
@@ -150,11 +150,7 @@ function Desk({ state, t, partial, now, fresh }: { state: HostState; t: Trajecto
         </span>
         {fresh > 0 && <span className="fresh">{fresh} new</span>}
       </button>
-      {said && (
-        <p className="says">
-          <span className="prose">{said}</span>
-        </p>
-      )}
+      {said && <p className="says prose">{said}</p>}
       {live ? (
         <div className="desk-b">
           <LiveWork state={state} t={t} partial={partial} now={now} />

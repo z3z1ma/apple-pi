@@ -1,29 +1,38 @@
-.composer { margin: 0 var(--s5) var(--s4); border: 1px solid var(--host-line); background: var(--surface); display: grid; gap: var(--s2); padding: var(--s2) var(--s3); }
+/* one hairline field: the addressee and the keys on its first row, the words beneath, Send as a solid block */
+.composer { margin: 0 var(--s5) var(--s4); border: 1px solid var(--line-2); background: var(--bg); display: grid; }
+.composer:focus-within { border-color: var(--fg-3); }
 .composer[aria-disabled="true"] { opacity: 0.6; }
-.composer .to { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; min-width: 0; }
-.addr { display: inline-flex; align-items: center; gap: var(--s2); height: 28px; padding: 0 var(--s2) 0 var(--s1); border: 1px solid var(--ink); background: var(--ink-tint); font: 600 var(--ui)/1 var(--f-ui); color: var(--host); }
-.composer .when { font: 400 var(--mono-s)/1.3 var(--f-host); color: var(--host-2); }
-.composer .also { margin-left: auto; width: 180px; font-size: var(--ui-s); }
-.composer .answering { display: flex; gap: var(--s2); align-items: center; min-width: 0; }
-.composer .answering .q { font: 400 var(--prose-s)/1.3 var(--f-prose); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
-.refs-row { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s2); align-items: center; }
+.composer .to { display: flex; align-items: center; gap: var(--s2); min-width: 0; height: 36px; padding: 0 var(--s2) 0 var(--s3); border-bottom: 1px solid var(--line); }
+.composer .to > * { flex: none; }
+.addr { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 var(--s2) 0 3px; border: 1px solid var(--line-2); font: 600 var(--sans)/1 var(--f-sans); color: var(--fg); white-space: nowrap; }
+.addr:not(:has(.mark)) { padding-left: var(--s2); }
+.composer .choose-to { height: 24px; }
+.composer .when { flex: 0 1 auto; min-width: 0; font: 400 var(--mono-s)/1.3 var(--f-mono); color: var(--fg-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer .also { margin-left: auto; width: 150px; height: 24px; font-size: var(--sans-s); border-color: transparent; background: none; }
+.composer .also:hover, .composer .also:focus { border-color: var(--line-2); }
+.composer .hint { font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-3); display: flex; gap: 6px; align-items: center; white-space: nowrap; padding-left: var(--s2); border-left: 1px solid var(--line); height: 20px; }
+.composer .hint .kbd { height: 16px; }
+.composer .answering { display: flex; gap: var(--s2); align-items: center; min-width: 0; padding: 6px var(--s3); border-bottom: 1px solid var(--line); }
+.composer .answering .q { font: 400 var(--sans)/1.3 var(--f-sans); color: var(--fg-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+.refs-row { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s2); align-items: center; padding: 6px var(--s3); border-bottom: 1px solid var(--line); }
 .picked { display: inline-flex; align-items: center; }
-.picked .remove { border: 1px solid var(--host-line); border-left: 0; background: var(--host-tint); height: 22px; width: 20px; padding: 0; color: var(--host-2); }
-.picked .remove:hover { background: var(--host-tint-2); color: var(--host); }
+.picked .remove { border: 1px solid var(--line-2); border-left: 0; background: var(--bg-2); height: 22px; width: 20px; padding: 0; color: var(--fg-2); }
+.picked .remove:hover { background: var(--bg-3); color: var(--fg); }
 
-/* the human's words while they write: warm paper, a draft */
-.composer .write { display: flex; gap: var(--s2); align-items: flex-end; }
+.composer .write { display: flex; align-items: stretch; min-width: 0; }
 .composer textarea {
-  flex: 1; resize: none; field-sizing: content; min-height: 40px; max-height: 40vh; padding: var(--s2) var(--s3);
-  font: 400 var(--prose)/1.5 var(--f-prose); color: var(--text); background: var(--sheet); border: 1px dashed var(--rule-2); border-radius: var(--r); cursor: text;
+  flex: 1; min-width: 0; resize: none; field-sizing: content; min-height: 44px; max-height: 40vh; padding: 12px var(--s3);
+  font: 400 var(--sans-l)/20px var(--f-sans); color: var(--fg); background: none; border: 0; cursor: text;
 }
-.composer textarea:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-.composer textarea::placeholder { color: var(--text-3); }
-.composer .send { height: 40px; }
-.composer .hint { font: 400 var(--mono-s)/1 var(--f-host); color: var(--host-3); display: flex; gap: var(--s1); align-items: center; flex-wrap: wrap; }
+.composer textarea:focus-visible { outline: 0; }
+.composer .send { height: auto; min-height: 44px; border: 0; padding: 0 var(--s4); align-self: stretch; }
 
+.with-panel .composer .hint { display: none; }
+@media (max-width: 1100px) {
+  .composer .hint { display: none; }
+}
 @media (max-width: 760px) {
   .composer { margin: 0 var(--s2) var(--s2); }
-  .composer .also, .composer .hint { display: none; }
-  .composer .send { padding: 0 var(--s2); }
+  .composer .also { display: none; }
+  .composer .send { padding: 0 var(--s3); }
 }

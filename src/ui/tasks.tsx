@@ -19,18 +19,17 @@ function Messages({ messages, state }: { messages: TaskMessage[]; state?: HostSt
     <div className="task-messages">
       {messages.length === 0 && <p className="empty">No messages on this task yet. What you send here is kept as the task's record.</p>}
       {messages.map((message) => {
-        const id = state?.trajectories.find((t) => t.name === message.sender)?.id ?? "";
         const printed = message.kind !== "message";
         return (
-          <article key={message.id} id={`m${message.id}`} className="task-message" style={message.sender ? agentStyle(id) : undefined}>
+          <article key={message.id} id={`m${message.id}`} className="task-message" style={message.sender ? agentStyle(state, message.sender) : undefined}>
             <div className="mg">
               <b>m{message.id}</b>
               {clock(message.created_at)}
               {message.kind !== "message" && <span className="kind">{message.kind}</span>}
             </div>
             <div className="bd">
-              <p className="tool-line delivery">
-                {message.sender ? <Mark state={state} name={message.sender} size="xs" /> : <span className="dot hollow" />}
+              <p className="author">
+                {message.sender ? <Mark state={state} name={message.sender} size="xs" /> : message.kind === "message" && <span className="you-mark" aria-hidden="true" />}
                 <b>{message.sender ?? (message.kind === "message" ? "you" : "host")}</b>
                 <span>→ {audience(message)}</span>
                 {message.responder && (
@@ -43,7 +42,7 @@ function Messages({ messages, state }: { messages: TaskMessage[]; state?: HostSt
               {printed ? (
                 <p className="host-note">{message.body}</p>
               ) : (
-                <div className={message.sender ? "said" : "said human"}>
+                <div className="said">
                   <Linked text={message.body} />
                 </div>
               )}
@@ -109,7 +108,7 @@ export function TaskView({ task, version: state, parentGoal, instrument }: { tas
               <span>on it</span>
               {task.participants.length === 0 && <span>no participants</span>}
               {task.participants.map((p) => (
-                <span key={p.id} className="participant" style={agentStyle(p.id)}>
+                <span key={p.id} className="participant" style={agentStyle(state, p.name)}>
                   <Mark state={state} name={p.name} size="xs" />
                   <b>{p.name}</b>
                   {p.focused ? <span className="focus">focus</span> : null}

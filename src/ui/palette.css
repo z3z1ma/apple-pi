@@ -1,13 +1,13 @@
-dialog.palette { width: min(560px, calc(100vw - var(--s6))); padding: 0; margin: 12vh auto auto; display: grid; }
+dialog.palette { width: min(600px, calc(100vw - var(--s6))); padding: 0; margin: 14vh auto auto; display: grid; }
 dialog.palette:not([open]) { display: none; }
-.palette-field { height: 44px !important; border: 0 !important; border-bottom: 1px solid var(--host-line) !important; padding: 0 var(--s4) !important; font: 400 var(--ui-l)/1 var(--f-ui) !important; background: var(--surface) !important; }
+.palette-field { height: 48px !important; border: 0 !important; border-bottom: 1px solid var(--line) !important; padding: 0 var(--s4) !important; font: 400 var(--sans-l)/1 var(--f-sans) !important; background: var(--bg) !important; }
 .palette-field:focus-visible { outline: none; }
 .palette-lines { list-style: none; margin: 0; padding: var(--s1); max-height: 50vh; overflow: auto; }
-.palette-lines li { display: flex; align-items: center; gap: var(--s2); padding: var(--s2); border: 1px solid transparent; font: 500 var(--ui)/1.2 var(--f-ui); color: var(--host); }
-.palette-lines li[aria-selected="true"] { outline: 1px solid var(--ink); outline-offset: -1px; background: var(--ink-tint); }
-.palette-lines li:active { background: var(--host-tint-2); }
+.palette-lines li { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 var(--s2); border: 1px solid transparent; font: 500 var(--sans)/1.2 var(--f-sans); color: var(--fg); }
+.palette-lines li[aria-selected="true"] { border-color: var(--ink); background: var(--select); }
+.palette-lines li:active { background: var(--bg-3); }
 .palette-lines li.stopping .what { color: var(--fail); }
-.palette-lines .glyph { width: 16px; text-align: center; color: var(--host-3); font: 400 var(--mono-s)/1 var(--f-host); }
-.palette-lines .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.palette-lines .op { font: 400 var(--mono-s)/1 var(--f-host); color: var(--host-3); }
-.palette-keys { border-top: 1px solid var(--host-line); background: var(--host-tint); padding: var(--s2) var(--s4); font: 400 var(--mono-s)/1.4 var(--f-host); color: var(--host-3); display: flex; gap: var(--s1); align-items: center; }
+.palette-lines .glyph { width: 16px; text-align: center; color: var(--fg-3); font: 400 var(--mono-s)/1 var(--f-mono); }
+.palette-lines .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.palette-lines .op { font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-3); }
+.palette-keys { border-top: 1px solid var(--line); background: var(--bg-2); padding: 10px var(--s4); font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-3); display: flex; gap: 6px; align-items: center; }

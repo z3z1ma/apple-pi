@@ -1,28 +1,34 @@
 .task-view { height: 100%; display: flex; flex-direction: column; min-height: 0; overflow: auto; }
-.task-bar { border-bottom: 1px solid var(--host-line); align-items: flex-end; }
+.task-bar { border-bottom: 1px solid var(--line); align-items: flex-end; padding-top: 18px; }
 .task-bar .dir { display: inline-flex; gap: var(--s1); min-width: 0; max-width: 100%; }
-.task-bar .status-fact { color: var(--host); }
+.task-bar .status-fact { color: var(--fg); }
 .participants { align-items: center; }
-.participant { display: inline-flex; gap: var(--s1); align-items: center; }
-.participant b { color: var(--a); font-weight: 500; }
-.participant .focus { color: var(--host-3); }
+.participant { display: inline-flex; gap: 6px; align-items: center; }
+.participant b { color: var(--fg); font-weight: 500; }
+.participant .focus { color: var(--fg-3); }
 .status-form { display: flex; gap: var(--s2); align-items: center; }
 .status-form input { width: 200px; }
-.tabs.instruments { display: flex; gap: var(--s2); padding: var(--s3) var(--s5); flex-wrap: wrap; border-bottom: 1px solid var(--host-line); }
-.tabs .authored-tab { border-style: dashed; }
-.tabs .count { color: var(--host-3); }
+
+/* the task's places: its messages and each agent-made view, marked as such in the tab itself */
+.tabs.instruments { display: flex; gap: 0; padding: 0 var(--s5); flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+.tabs.instruments .btn { height: 40px; border: 0; background: none; padding: 0 var(--s3); color: var(--fg-2); box-shadow: inset 0 -2px transparent; gap: var(--s2); }
+.tabs.instruments .btn:hover { color: var(--fg); background: none; box-shadow: inset 0 -2px var(--line-2); }
+.tabs.instruments .btn[aria-current="true"] { color: var(--fg); background: none; box-shadow: inset 0 -2px var(--ink); border: 0; }
+.tabs .tab-mark { font: 500 var(--mono-s)/1 var(--f-mono); letter-spacing: 0.04em; text-transform: uppercase; color: var(--fg-3); padding: 3px 4px; border: 1px solid var(--line-2); }
+.tabs .count { color: var(--fg-3); }
+
 /* the task's messages, as the record prints them: a margin of host facts, the body beside it */
 .task-messages { padding: var(--s2) var(--s5) var(--s6) 0; }
-.task-message { display: grid; grid-template-columns: var(--margin) minmax(0, 1fr); gap: 0 var(--s5); max-width: 1040px; }
-.task-message > .mg { display: grid; align-content: start; font: 400 var(--mono-s)/1.45 var(--f-host); color: var(--host-3); text-align: right; padding: var(--s3) var(--s3) var(--s2) 0; border-right: 1px solid var(--host-line); background: var(--host-tint); }
-.task-message > .mg b { color: var(--host); font-weight: 500; }
-.task-message > .bd { padding: var(--s3) 0; min-width: 0; display: grid; gap: var(--s2); align-content: start; }
-.task-message .tool-line .mark { align-self: center; }
-.task-message .request { padding: 0 var(--s1); border: 1px solid var(--host-line); color: var(--host); }
+.task-message { display: grid; grid-template-columns: var(--margin) minmax(0, 1fr); gap: 0 var(--s5); max-width: var(--measure); }
+.task-message > .mg { display: grid; align-content: start; font: 400 var(--mono-s)/16px var(--f-mono); color: var(--fg-3); text-align: right; padding: 16px 0 var(--s2); font-variant-numeric: tabular-nums; }
+.task-message > .mg b { color: var(--fg-2); font-weight: 500; }
+.task-message > .bd { padding: 14px 0 var(--s3); min-width: 0; display: grid; gap: 10px; align-content: start; }
+.task-message .author > span { margin-left: 6px; }
+.task-message .request { padding: 2px 5px; border: 1px solid var(--line-2); color: var(--fg); }
+.task-message .request.open { border-color: var(--fg); }
 
 @media (max-width: 760px) {
   .task-messages { padding-right: var(--s3); }
   .task-message { grid-template-columns: 64px minmax(0, 1fr); gap: 0 var(--s3); }
-  .tabs.instruments { padding: var(--s2) var(--s3); }
+  .tabs.instruments { padding: 0 var(--s3); }
 }
-.lost .participant b { color: var(--host-3); }

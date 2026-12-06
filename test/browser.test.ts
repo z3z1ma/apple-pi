@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { chromium, type Page } from "playwright-core";
 import { serve } from "../src/server.ts";
-import { call, rows, say, scriptedProvider, settled, startHost, tempDir, until, type Step } from "./harness.ts";
+import { call, rows, say, scriptedProvider, send, settled, startHost, tempDir, until, type Step } from "./harness.ts";
 
 const log = (page: Page) => page.locator(".log");
 // A label such as "Sol · running · 1 queued" names the row's trajectory, run state and queued messages.
@@ -18,12 +20,17 @@ async function compose(page: Page, text: string) {
 
 test("the web view addresses live trajectories without disturbing them", async () => {
   const stateDir = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
   const scripts: Record<string, Step[]> = {
-    Mira: [call("start", { name: "Sol", message: "Run the long job." }), call("bash", { command: `sleep 4; echo mira-step; ap link '{"from":"trajectory:Mira","relation":"waited-for","to":"trajectory:Sol"}'` }), say("Mira done.")],
-    Sol: [call("bash", { command: "sleep 3; echo sol-step" }), say("Sol got it.")],
+    Mira: [
+      call("start", { name: "Sol", message: "Run the long job." }),
+      call("bash", { command: `until [ -f mira-go ]; do sleep 0.05; done; echo mira-step; ap link '{"from":"trajectory:Mira","relation":"waited-for","to":"trajectory:Sol"}'` }),
+      say("Mira done."),
+    ],
+    Sol: [call("bash", { command: "until [ -f sol-go ]; do sleep 0.05; done; echo sol-step" }), say("Sol got it.")],
   };
   const { faux, requests } = scriptedProvider(scripts);
-  const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
+  const host = await startHost(stateDir, work, faux);
   let stopRequested = false;
   const server = await serve(host, 0, () => (stopRequested = true));
   const browser = await chromium.launch({ channel: "chrome", headless: true });
@@ -33,7 +40,7 @@ test("the web view addresses live trajectories without disturbing them", async (
     page.on("dialog", (dialog) => dialog.accept());
     await page.goto(server.launch());
     const { hostname, pid } = host.state().host;
-    await page.locator(".hostbar", { hasText: `host ${hostname}` }).filter({ hasText: `pid ${pid}` }).waitFor();
+    await page.locator(".hostbar", { hasText: hostname }).filter({ hasText: `pid ${pid}` }).waitFor();
     await nav(page, "Mira · idle").click();
 
     await compose(page, "Start Sol on the long job.");
@@ -45,10 +52,12 @@ test("the web view addresses live trajectories without disturbing them", async (
     await nav(page, "Mira · running").waitFor();
     await compose(page, "Sol, also report the step name.");
     await nav(page, "Sol · running · 1 queued").waitFor();
+    writeFileSync(join(work, "sol-go"), "");
     await log(page).getByText("Sol got it.").waitFor();
+    writeFileSync(join(work, "mira-go"), "");
     const solLog = await log(page).innerText();
     assert.ok(solLog.indexOf("sol-step") < solLog.indexOf("Sol, also report the step name."), "steer lands after the tool result");
-    assert.ok(solLog.indexOf("From: Mira") < solLog.indexOf("sleep 3; echo sol-step"));
+    assert.ok(solLog.indexOf("From: Mira") < solLog.indexOf("echo sol-step"));
 
     await nav(page, "Mira").click();
     await log(page).locator(".tool-call[data-tool=start]").waitFor();
@@ -60,7 +69,7 @@ test("the web view addresses live trajectories without disturbing them", async (
 
     await page.close();
     scripts.Mira.push(say("Still here."));
-    await host.send("Mira", "Are you there?");
+    await send(host, "Mira", "Are you there?");
     await settled(host);
     const reopened = await browser.newPage();
     reopened.on("dialog", (dialog) => dialog.accept());
@@ -110,7 +119,7 @@ test("the view shows what the host recorded, not what output or message text cla
   const server = await serve(host, 0, () => {});
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   try {
-    await host.send("Mira", "Go.");
+    await send(host, "Mira", "Go.");
     await settled(host);
     const page = await browser.newPage();
     await page.goto(server.launch());
@@ -151,7 +160,7 @@ test("a request to the human waits under Needs you until answered; the view is t
   const server = await serve(host, 0, () => {});
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   try {
-    await host.send("Mira", "Ask me first.");
+    await send(host, "Mira", "Ask me first.");
     await settled(host);
     const page = await browser.newPage();
     await page.goto(server.launch());

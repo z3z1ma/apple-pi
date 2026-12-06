@@ -1,17 +1,17 @@
 /* a cited reference beside the work */
 .evidence { display: flex; flex-direction: column; min-height: 0; height: 100%; }
-.evidence-head { padding: var(--s3) var(--s4); display: grid; gap: var(--s1); border-bottom: 1px solid var(--host-line); }
+.evidence-head { padding: var(--s3) var(--s4); display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; border-bottom: 1px solid var(--line); }
 .evidence-body { overflow: auto; padding: var(--s4); display: grid; gap: var(--s3); align-content: start; }
 .evidence-actions { display: flex; gap: var(--s2); flex-wrap: wrap; }
-.evidence .raw-entry { margin: 0; font: 400 var(--mono-s)/1.45 var(--f-host); white-space: pre-wrap; overflow-wrap: anywhere; }
-.file-view { flex: 1; overflow: auto; font: 400 var(--mono-s)/1.5 var(--f-host); color: var(--host); padding: var(--s2) 0; }
+.evidence .raw-entry { margin: 0; font: 400 var(--mono-s)/1.5 var(--f-mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg-2); }
+.file-view { flex: 1; overflow: auto; font: 400 var(--mono-s)/1.6 var(--f-mono); color: var(--fg); padding: var(--s2) 0; }
 .file-view .image-frame { margin: 0 var(--s4); height: 320px; }
 .file-view .line { display: grid; grid-template-columns: 48px minmax(0, 1fr); }
-.file-view .line.marked { background: var(--ink-tint); box-shadow: inset 3px 0 var(--ink); }
-.file-view .n { border: 0; background: none; color: var(--host-3); text-align: right; padding: 0 var(--s2); font: inherit; }
-.file-view .line.marked .n { color: var(--host); }
-.file-view .n:hover { color: var(--host); }
+.file-view .line.marked { background: var(--select); box-shadow: inset 2px 0 var(--ink); }
+.file-view .n { border: 0; background: none; color: var(--fg-3); text-align: right; padding: 0 var(--s3) 0 0; font: inherit; font-variant-numeric: tabular-nums; }
+.file-view .line.marked .n { color: var(--fg); }
+.file-view .n:hover { color: var(--fg); }
 .file-view pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; padding-right: var(--s3); }
-form.lines { display: flex; gap: var(--s2); align-items: center; padding: var(--s2) var(--s4); border-top: 1px solid var(--host-line); background: var(--host-tint); font: 400 var(--mono-s)/1 var(--f-host); }
+form.lines { display: flex; gap: var(--s2); align-items: center; padding: var(--s2) var(--s4); border-top: 1px solid var(--line); background: var(--bg-2); font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-2); }
 form.lines input { width: 64px; }
 form.lines .btn { margin-left: auto; }
