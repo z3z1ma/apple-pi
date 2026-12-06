@@ -56,12 +56,6 @@ export function createTasks({
   deliver: (trajectory: Trajectory) => Promise<void>;
   changed: () => void;
 }) {
-  function requireTrajectory(name: string) {
-    const trajectory = store.trajectory(name);
-    if (!trajectory) throw new Error(`No trajectory named ${name}; the trajectories are ${store.trajectories().map((t) => t.name).join(", ")}.`);
-    return trajectory;
-  }
-
   async function accept(message: Parameters<Store["acceptMessage"]>[0], audience: Audience[]) {
     const result = store.acceptMessage(message, audience);
     // A recipient that cannot be activated keeps the message pending; the others still get it.
@@ -131,11 +125,11 @@ export function createTasks({
     if (broadcast && task === undefined) throw new Error("A broadcast needs a task.");
     if (!to.length && task === undefined && request === undefined && !reply) throw new Error("A message needs recipients or a task.");
     const record = task === undefined ? undefined : store.task(task);
-    const responder = request === undefined || request === "human" ? undefined : requireTrajectory(request);
+    const responder = request === undefined || request === "human" ? undefined : store.requireTrajectory(request);
     const audience: Audience[] = [];
     if (responder) audience.push({ trajectory_id: responder.id, reason: "responder", wake: !quiet });
     if (reply?.sender_id) audience.push({ trajectory_id: reply.sender_id, reason: "to", wake: !quiet });
-    for (const name of to) audience.push({ trajectory_id: requireTrajectory(name).id, reason: "to", wake: !quiet });
+    for (const name of to) audience.push({ trajectory_id: store.requireTrajectory(name).id, reason: "to", wake: !quiet });
     if (record && broadcast)
       for (const p of store.participants(record.id)) if (p.id !== actor?.id) audience.push({ trajectory_id: p.id, reason: "participant", wake: !quiet });
     const closer = record?.status === "closed" && request !== undefined ? store.lastCloser(record.id) : null;
@@ -248,5 +242,5 @@ export function createTasks({
     }),
   ];
 
-  return { send, operations, requireTrajectory };
+  return { send, operations };
 }

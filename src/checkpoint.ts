@@ -3,6 +3,7 @@ import { closeSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, readdirS
 import { hostname } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { endMarked, HOST_MARKER } from "./shell.ts";
 import { unansweredCalls } from "./stack.ts";
 import { openStore, restoreDatabase, type Store, type Trajectory } from "./store.ts";
 
@@ -80,7 +81,7 @@ export function captureTasks(tasks: { id: number; dir: string }[], dir: string) 
 }
 
 // What the trajectory had in progress on a host that ended without finishing it.
-export function priorWork(store: Store, trajectory: Trajectory, hostId: string) {
+function priorWork(store: Store, trajectory: Trajectory, hostId: string) {
   const entries = store.entries(trajectory.id).map((row) => row.entry);
   // An unanswered call belongs to the host it was made on; a later host that also stopped does not report it again.
   const made = entries.findLast((entry) => entry.type === "message" && entry.message.role === "assistant")?.timestamp;
@@ -92,6 +93,23 @@ export function priorWork(store: Store, trajectory: Trajectory, hostId: string) 
       .openBackgroundCommands(trajectory.id, hostId)
       .map((command) => `command ${command.id} ${JSON.stringify(command.command)} (background${command.steer_lines ? ", steer_lines" : ""}) was running; not restored`),
   ];
+}
+
+// A host that never recorded its stop ended without a deliberate shutdown. Its processes are ended first; then
+// each trajectory it left work open for gets the interruption as a fact, recorded with its stop; nothing is rerun.
+export async function recoverCrashedHosts(store: Store, crashed: string[]) {
+  for (const id of crashed) {
+    await endMarked(HOST_MARKER, id);
+    const host = store.host(id);
+    store.transaction(() => {
+      for (const trajectory of store.trajectories()) {
+        const work = priorWork(store, trajectory, id);
+        const fact = `Interruption: host ${host.hostname} (host id ${id}, pid ${host.pid}, state directory ${host.state_dir}) stopped without a deliberate shutdown.`;
+        if (work.length) store.addFact(trajectory.id, `${fact}\nInterrupted or unknown prior work: ${work.join("; ")}.`, { kind: "interruption" });
+      }
+      store.markHostStopped(id, "crash");
+    });
+  }
 }
 
 // Installs a checkpoint into an empty state directory; a host started on that directory continues from it.

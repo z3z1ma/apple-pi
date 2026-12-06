@@ -3,10 +3,9 @@ import { randomUUID } from "node:crypto";
 import { spawn, type IPty } from "node-pty";
 import headless from "@xterm/headless";
 import { SerializeAddon } from "@xterm/addon-serialize";
-import { Type } from "typebox";
 import { truncateTail } from "@earendil-works/pi-coding-agent";
 import type { Admission } from "./admission.ts";
-import { DEFAULT_LOAD } from "./bash.ts";
+import { DEFAULT_LOAD, type BashParams } from "./bash.ts";
 import { endMarked, TERMINAL_MARKER } from "./shell.ts";
 import type { Store } from "./store.ts";
 
@@ -48,32 +47,6 @@ interface Terminal {
 }
 
 export type TerminalInfo = ReturnType<ReturnType<typeof createTerminals>["list"]>[number];
-
-// Fields of the one bash tool. Plain Bash, without `terminal`, stays the normal path.
-export const ptyParameters = {
-  terminal: Type.Optional(
-    Type.String({
-      description:
-        '"new" opens a host-owned bash PTY that a human can watch and take over; a terminal ID addresses a live one. `command` is typed as is: \\n is Enter, \\u0003 Ctrl-C, empty sends nothing.',
-    }),
-  ),
-  foreground: Type.Optional(Type.Number({ description: "Foreground process group you last saw; needed to type into an existing terminal." })),
-  wait: Type.Optional(Type.Number({ description: "Seconds to collect output; without it the call returns at once with the current screen." })),
-  hangup: Type.Optional(Type.Boolean({ description: "End the terminal and kill its processes." })),
-  release: Type.Optional(Type.Boolean({ description: "Give up control of the terminal." })),
-  private_step: Type.Optional(Type.String({ description: "Ask the human to do this step privately; you never see its input or output." })),
-};
-
-export interface PtyParams {
-  terminal?: string;
-  command: string;
-  foreground?: number;
-  wait?: number;
-  hangup?: boolean;
-  release?: boolean;
-  private_step?: string;
-  load?: number;
-}
 
 const label = (controller: Controller) => (!controller ? null : "human" in controller ? "human" : controller.trajectory);
 
@@ -225,7 +198,7 @@ export function createTerminals({
     return t.exited;
   }
 
-  async function agentCall(caller: string, params: PtyParams, cwd: string, signal?: AbortSignal) {
+  async function agentCall(caller: string, params: BashParams, cwd: string, signal?: AbortSignal) {
     const opened = params.terminal === "new";
     const t = opened ? await open({ trajectory: caller }, cwd, params.load ?? DEFAULT_LOAD, signal) : liveTerminal(params.terminal!);
     if (t.private) throw new Error(`Terminal ${t.id} is in a private human step; it accepts no agent input and shows agents no output until the human ends it.`);

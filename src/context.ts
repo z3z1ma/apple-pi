@@ -6,7 +6,7 @@ import type { StackVersion, Store, Trajectory } from "./store.ts";
 
 // Replaces the file instead of writing through it, so whatever was put at its path or its directory's path, a
 // link or a directory included, is replaced and never followed.
-export function replaceFile(file: string, text: string) {
+function replaceFile(file: string, text: string) {
   const dir = dirname(file);
   if (lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() === false) rmSync(dir);
   mkdirSync(dir, { recursive: true });
@@ -17,18 +17,22 @@ export function replaceFile(file: string, text: string) {
 }
 
 // The file's text. A missing file, or anything but a regular file such as a link, is refused.
-export function readRegular(file: string) {
+function readRegular(file: string) {
   const stat = lstatSync(file, { throwIfNoEntry: false });
   if (!stat) throw new Error(`${basename(file)} does not exist`);
   if (!stat.isFile()) throw new Error(`${basename(file)} is not a regular file`);
   return readFileSync(file, "utf8");
 }
 
-// Keeps each trajectory's context.json and transcript.json in step with the database, adopts or rejects
-// edits to context.json as host facts, and builds the stack each request sends.
-export function createContexts({ store, root }: { store: Store; root: string }) {
+export const EFFORTS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+export type Effort = (typeof EFFORTS)[number];
+
+// Keeps each trajectory's context.json, model.json and transcript.json in step with the database, adopts or
+// rejects edits to context.json and model.json as host facts, and builds the stack each request sends.
+export function createContexts({ store, root, defaultModel }: { store: Store; root: string; defaultModel: string }) {
   // What the host last wrote to each context.json, and the last entry that text covers.
   const written = new Map<string, { text: string; through: number }>();
+  const writtenModels = new Map<string, string>();
 
   const paths = (trajectory: Trajectory) => ({
     context: join(root, trajectory.id, "context.json"),
@@ -113,5 +117,28 @@ export function createContexts({ store, root }: { store: Store; root: string }) 
     store.addFact(trajectory.id, fact, { wake: true });
   }
 
-  return { paths, stackAt, writeTranscript, materialize, reconcile, rollback };
+  // model.json holds the model and effort of the trajectory's next inferences.
+  function writeModel(trajectory: Trajectory) {
+    const stored = store.trajectory(trajectory.name)!;
+    const text = JSON.stringify({ model: stored.model ?? defaultModel, effort: stored.effort });
+    replaceFile(paths(trajectory).model, text);
+    writtenModels.set(trajectory.id, text);
+  }
+
+  async function reconcileModel(trajectory: Trajectory, setModel: (name: string, choice: { model: string; effort?: Effort }) => Promise<void>) {
+    try {
+      const text = readRegular(paths(trajectory).model);
+      if (text === writtenModels.get(trajectory.id)) return;
+      const edit = JSON.parse(text);
+      if (typeof edit?.model !== "string" || !(edit.effort === null || typeof edit.effort === "string"))
+        throw new Error('model.json must hold {"model": "<provider/id>", "effort": <effort or null>}');
+      await setModel(trajectory.name, { model: edit.model, effort: edit.effort ?? undefined });
+      store.addFact(trajectory.id, `Adopted the model.json edit: model ${edit.model}, effort ${edit.effort ?? "the model's default"} from the next inference.`);
+    } catch (error) {
+      writeModel(trajectory);
+      store.addFact(trajectory.id, `Rejected the model.json edit: ${(error as Error).message.replace(/\.$/, "")}. Nothing changed; model.json shows the current model and effort again.`);
+    }
+  }
+
+  return { paths, stackAt, writeTranscript, materialize, reconcile, rollback, writeModel, reconcileModel };
 }

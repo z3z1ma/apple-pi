@@ -9,7 +9,6 @@ import {
   DEFAULT_MAX_BYTES,
   DEFAULT_MAX_LINES,
   DefaultResourceLoader,
-  defineTool,
   estimateTokens,
   SessionManager,
   SettingsManager,
@@ -20,11 +19,11 @@ import {
   type ModelRuntime,
 } from "@earendil-works/pi-coding-agent";
 import { createAdmission } from "./admission.ts";
-import { bashParameters, createCommands, DEFAULT_LOAD } from "./bash.ts";
-import { captureTasks, priorWork, revisionOf } from "./checkpoint.ts";
-import { createContexts, readRegular, replaceFile } from "./context.ts";
+import { createCommands, DEFAULT_LOAD } from "./bash.ts";
+import { captureTasks, recoverCrashedHosts, revisionOf } from "./checkpoint.ts";
+import { createContexts, EFFORTS, type Effort } from "./context.ts";
 import { defineOperation, toTool, validate, type Caller } from "./operations.ts";
-import { createTerminals, ptyParameters } from "./pty.ts";
+import { createTerminals } from "./pty.ts";
 import { endMarked, HOST_MARKER, TRAJECTORY_MARKER } from "./shell.ts";
 import { openStore, queryInChild, type StoredEntry, type Trajectory } from "./store.ts";
 import { createTasks, deliveryContent, deliveryDetails, deliverySource } from "./tasks.ts";
@@ -58,8 +57,6 @@ const DEFAULT_TRAJECTORY = "Mira";
 const BIN = join(import.meta.dirname, "bin");
 // The spec's suggested starting value for the host-wide Bash budget, not a measured safe capacity.
 const BASH_BUDGET = 500;
-const EFFORTS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
-type Effort = (typeof EFFORTS)[number];
 // The effort of a trajectory that chose none; a model without it uses the nearest level it supports.
 const DEFAULT_EFFORT: Effort = "medium";
 
@@ -108,20 +105,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     throw error;
   }
   const { identity } = claimed;
-  // A host that never recorded its stop ended without a deliberate shutdown. Its processes are ended first; then
-  // each trajectory it left work open for gets the interruption as a fact, recorded with its stop; nothing is rerun.
-  for (const id of claimed.crashed) {
-    await endMarked(HOST_MARKER, id);
-    const crashed = store.host(id);
-    store.transaction(() => {
-      for (const trajectory of store.trajectories()) {
-        const work = priorWork(store, trajectory, id);
-        const fact = `Interruption: host ${crashed.hostname} (host id ${id}, pid ${crashed.pid}, state directory ${crashed.state_dir}) stopped without a deliberate shutdown.`;
-        if (work.length) store.addFact(trajectory.id, `${fact}\nInterrupted or unknown prior work: ${work.join("; ")}.`, { kind: "interruption" });
-      }
-      store.markHostStopped(id, "crash");
-    });
-  }
+  await recoverCrashedHosts(store, claimed.crashed);
   store.idleTrajectories();
   // The models this host can use: those in Pi's catalog whose provider has a credential, with prices in USD per million tokens.
   const modelsFile = join(stateDir, "models.tsv");
@@ -137,7 +121,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
   const emitState = () => emit({ type: "state", state: state() });
 
   const lives = new Map<string, Promise<Live>>();
-  const contexts = createContexts({ store, root: join(stateDir, "trajectories") });
+  const contexts = createContexts({ store, root: join(stateDir, "trajectories"), defaultModel: `${model.provider}/${model.id}` });
   let closed = false;
   const admission = createAdmission(BASH_BUDGET, (reading) => {
     store.setBashReading(identity.id, reading);
@@ -154,7 +138,6 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     if (!token) tokens.set((token = randomBytes(32).toString("base64url")), trajectory);
     return { ...hostEnv, PATH: `${BIN}:${process.env.PATH}`, APPLE_PI_URL: url, APPLE_PI_TOKEN: token };
   }
-  const commands = createCommands({ store, hostId: identity.id, admission, dir: join(stateDir, "commands"), deliver, env: scriptEnv, changed: () => emitState() });
   const tasks = createTasks({ store, tasksRoot: join(stateDir, "tasks"), deliver, changed: () => (watchInstruments(), emitState()) });
 
   // A change in a task's instruments/ folder is a state change, so a view a script rewrites reaches the interface
@@ -185,7 +168,6 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
       instrumentWatches.set(id, watches);
     }
   }
-  const { requireTrajectory } = tasks;
   const terminals = createTerminals({
     store,
     host: identity,
@@ -197,6 +179,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     hostEnv,
     stopping: () => closed,
   });
+  const commands = createCommands({ store, hostId: identity.id, admission, dir: join(stateDir, "commands"), deliver, env: scriptEnv, changed: () => emitState(), terminalCall: terminals.agentCall });
 
   function state() {
     return {
@@ -296,7 +279,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
         return { messages: [...stack.slice(0, -1), { ...last, content: [reading, ...content] } as Message] };
       });
       // Pi chooses the model of a request before the context hooks run, so model.json is read at the end of each turn.
-      pi.on("turn_end", () => reconcileModel(live));
+      pi.on("turn_end", () => contexts.reconcileModel(live.trajectory, setModel));
       pi.on("before_provider_request", (event) => {
         if (live.inference) store.setInferencePayload(live.inference.id, event.payload);
       });
@@ -325,32 +308,6 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     contexts.reconcile(trajectory, cause, (chosen ? resolveModel(chosen) : model).contextWindow);
   }
 
-  // model.json beside context.json holds the model and effort of the trajectory's next inferences. The host
-  // writes it from the database and adopts or rejects an edit of it, with a fact either way.
-  const modelFiles = new Map<string, string>();
-  function writeModelFile(trajectory: Trajectory) {
-    const stored = store.trajectory(trajectory.name)!;
-    const text = JSON.stringify({ model: stored.model ?? `${model.provider}/${model.id}`, effort: stored.effort });
-    replaceFile(contexts.paths(trajectory).model, text);
-    modelFiles.set(trajectory.id, text);
-  }
-
-  async function reconcileModel(live: Live) {
-    const { trajectory } = live;
-    try {
-      const text = readRegular(contexts.paths(trajectory).model);
-      if (text === modelFiles.get(trajectory.id)) return;
-      const edit = JSON.parse(text);
-      if (typeof edit?.model !== "string" || !(edit.effort === null || typeof edit.effort === "string"))
-        throw new Error('model.json must hold {"model": "<provider/id>", "effort": <effort or null>}');
-      await setModel(trajectory.name, { model: edit.model, effort: edit.effort ?? undefined });
-      store.addFact(trajectory.id, `Adopted the model.json edit: model ${edit.model}, effort ${edit.effort ?? "the model's default"} from the next inference.`);
-    } catch (error) {
-      writeModelFile(trajectory);
-      store.addFact(trajectory.id, `Rejected the model.json edit: ${(error as Error).message.replace(/\.$/, "")}. Nothing changed; model.json shows the current model and effort again.`);
-    }
-  }
-
   function tools(live: Live) {
     const caller: Caller = {
       trajectory: live.trajectory,
@@ -362,23 +319,18 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
       },
     };
     const bash = commands.tool(live.trajectory);
+    const execute: typeof bash.execute = async (id, ...rest) => {
+      sync(live);
+      reconcile(live.trajectory, `found before bash call ${id}`);
+      try {
+        return await bash.execute(id, ...rest);
+      } finally {
+        sync(live);
+        reconcile(live.trajectory, `made during bash call ${id}`);
+      }
+    };
     return [
-      defineTool({
-        ...bash,
-        parameters: Type.Object({ ...bashParameters.properties, ...ptyParameters }),
-        execute: async (id, params, ...rest) => {
-          sync(live);
-          reconcile(live.trajectory, `found before bash call ${id}`);
-          try {
-            return params.terminal
-              ? { content: [{ type: "text" as const, text: await terminals.agentCall(live.trajectory.name, params, live.trajectory.cwd, rest[0]) }], details: {} }
-              : await bash.execute(id, params, ...rest);
-          } finally {
-            sync(live);
-            reconcile(live.trajectory, `made during bash call ${id}`);
-          }
-        },
-      }),
+      { ...bash, execute },
       ...operations.map((operation) => toTool(operation, caller)),
     ];
   }
@@ -449,8 +401,8 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     const operation = operations.find((candidate) => candidate.name === name);
     if (!operation) throw new Error(`No operation ${name}; the operations are ${operations.map((o) => o.name).join(", ")}.`);
     if (by === null) return operation.run(human, validate(operation, params), signal);
-    const trajectory = requireTrajectory(by);
-    if (name === "workspace_sql") return operation.run({ trajectory, cwd: trajectory.cwd, position: () => ({ seq: -1, entryId: null, callId: null }) }, validate(operation, params), signal);
+    const trajectory = store.requireTrajectory(by);
+    if (name === "workspace_sql") return operation.run({ trajectory, cwd: trajectory.cwd, position: human.position }, validate(operation, params), signal);
     const live = await liveOf(by);
     if (live) sync(live);
     const seq = store.entries(trajectory.id).at(-1)?.seq ?? -1;
@@ -561,7 +513,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
       emitState();
     };
     try {
-      await reconcileModel(live);
+      await contexts.reconcileModel(live.trajectory, setModel);
       const messages = store
         .pendingDeliveries(id)
         .map((message) => ({ customType: deliverySource(message), content: deliveryContent(message), display: true, details: deliveryDetails(message) }));
@@ -594,7 +546,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
 
   // Changes the model and effort of the trajectory's next inferences.
   async function setModel(name: string, choice: ModelChoice) {
-    const trajectory = requireTrajectory(name);
+    const trajectory = store.requireTrajectory(name);
     const chosen = modelChoice(choice);
     const live = await liveOf(name);
     if (live) {
@@ -603,7 +555,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
       session.setThinkingLevel(chosen.effort ?? DEFAULT_EFFORT);
     }
     store.setTrajectoryModel(trajectory.id, chosen.model, chosen.effort);
-    writeModelFile(trajectory);
+    contexts.writeModel(trajectory);
     emitState();
   }
 
@@ -618,7 +570,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
   function added(name: string) {
     const trajectory = store.trajectory(name)!;
     contexts.materialize(trajectory);
-    writeModelFile(trajectory);
+    contexts.writeModel(trajectory);
     emitState();
     return trajectory;
   }
@@ -632,7 +584,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
 
   async function forkTrajectory(name: string, from: string, entryId: string, message: string | undefined, forkedBy: Trajectory | null, choice: ModelChoice = {}) {
     name = newName(name);
-    const source = requireTrajectory(from);
+    const source = store.requireTrajectory(from);
     const sourceLive = await liveOf(from);
     if (sourceLive) sync(sourceLive);
     const cut = store.entries(source.id).find(({ entry }) => entry.id === entryId);
@@ -671,7 +623,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
   }
 
   async function stopTrajectory(name: string) {
-    const trajectory = requireTrajectory(name);
+    const trajectory = store.requireTrajectory(name);
     const live = await liveOf(name);
     if (live) await stopLive(live, "because its trajectory was stopped");
     await endMarked(TRAJECTORY_MARKER, trajectory.id);
@@ -698,13 +650,13 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
   for (const trajectory of store.trajectories()) {
     contexts.materialize(trajectory);
     contexts.writeTranscript(trajectory);
-    writeModelFile(trajectory);
+    contexts.writeModel(trajectory);
   }
   watchInstruments();
 
   return {
     state,
-    entries: (name: string) => store.entries(requireTrajectory(name).id),
+    entries: (name: string) => store.entries(store.requireTrajectory(name).id),
     call,
     trajectoryOf: (token: string) => tokens.get(token),
     serving: (at: string) => void (url = at),

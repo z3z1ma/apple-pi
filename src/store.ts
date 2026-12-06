@@ -443,6 +443,9 @@ export function openStore(path: string) {
     }
   }
 
+  const trajectories = () => db.prepare("SELECT * FROM trajectories ORDER BY created_at").all() as unknown as Trajectory[];
+  const trajectory = (name: string) => db.prepare("SELECT * FROM trajectories WHERE name = ?").get(name) as unknown as Trajectory | undefined;
+
   const actorId = (name: string) => (name === "human" ? null : (db.prepare("SELECT id FROM trajectories WHERE name = ?").get(name) as { id: string }).id);
 
   function stackVersion(id: number): StackVersion {
@@ -521,10 +524,15 @@ export function openStore(path: string) {
     host: (id: string) =>
       db.prepare("SELECT * FROM hosts WHERE id = ?").get(id) as { id: string; hostname: string; pid: number; state_dir: string; started_at: string; stopped_at: string; stop: string },
 
-    trajectories: () => db.prepare("SELECT * FROM trajectories ORDER BY created_at").all() as unknown as Trajectory[],
+    trajectories,
 
-    trajectory: (name: string) =>
-      db.prepare("SELECT * FROM trajectories WHERE name = ?").get(name) as unknown as Trajectory | undefined,
+    trajectory,
+
+    requireTrajectory(name: string) {
+      const found = trajectory(name);
+      if (!found) throw new Error(`No trajectory named ${name}; the trajectories are ${trajectories().map((t) => t.name).join(", ")}.`);
+      return found;
+    },
 
     // Creates the trajectory with its first stack version: empty for a fresh start, the cut's stack for a fork.
     addTrajectory(

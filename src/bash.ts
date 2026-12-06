@@ -1,12 +1,13 @@
 import { Type, type Static } from "typebox";
 import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, defineTool, truncateTail } from "@earendil-works/pi-coding-agent";
 import type { Admission } from "./admission.ts";
+import type { createTerminals } from "./pty.ts";
 import { runCommand, TRAJECTORY_MARKER, type RunEnd } from "./shell.ts";
 import type { Store, Trajectory } from "./store.ts";
 
 export const DEFAULT_LOAD = 1;
 
-export const bashParameters = Type.Object({
+const bashParameters = Type.Object({
   command: Type.String(),
   timeout: Type.Optional(Type.Number({ description: "Seconds before the command is killed. No default." })),
   background: Type.Optional(
@@ -23,9 +24,20 @@ export const bashParameters = Type.Object({
     }),
   ),
   expect: Type.Optional(Type.Enum(["success", "failure"], { description: "Expected outcome; a mismatch is recorded as a fork point." })),
+  terminal: Type.Optional(
+    Type.String({
+      description:
+        '"new" opens a host-owned bash PTY that a human can watch and take over; a terminal ID addresses a live one. `command` is typed as is: \\n is Enter, \\u0003 Ctrl-C, empty sends nothing.',
+    }),
+  ),
+  foreground: Type.Optional(Type.Number({ description: "Foreground process group you last saw; needed to type into an existing terminal." })),
+  wait: Type.Optional(Type.Number({ description: "Seconds to collect output; without it the call returns at once with the current screen." })),
+  hangup: Type.Optional(Type.Boolean({ description: "End the terminal and kill its processes." })),
+  release: Type.Optional(Type.Boolean({ description: "Give up control of the terminal." })),
+  private_step: Type.Optional(Type.String({ description: "Ask the human to do this step privately; you never see its input or output." })),
 });
 
-type BashParams = Static<typeof bashParameters>;
+export type BashParams = Static<typeof bashParameters>;
 
 // What a bash tool result says about its command, beside the text the model reads. stdout and stderr are the
 // shown tails of each stream.
@@ -70,6 +82,7 @@ export function createCommands({
   deliver,
   env,
   changed,
+  terminalCall,
 }: {
   store: Store;
   hostId: string;
@@ -78,6 +91,7 @@ export function createCommands({
   deliver: (trajectory: Trajectory) => Promise<void>;
   env: (trajectory: string) => NodeJS.ProcessEnv;
   changed: () => void;
+  terminalCall: ReturnType<typeof createTerminals>["agentCall"];
 }) {
   const active = new Map<number, { trajectoryId: string; controller: AbortController; ran: Promise<unknown> }>();
 
@@ -172,6 +186,7 @@ export function createCommands({
         "Each launch is a row in the commands table; `kill -- -<pgid>` ends a running one.",
       parameters: bashParameters,
       execute: async (callId, params, signal, onUpdate) => {
+        if (params.terminal) return { content: [{ type: "text", text: await terminalCall(trajectory.name, params, trajectory.cwd, signal) }], details: {} };
         if (params.steer_lines && !params.background) throw new Error("steer_lines needs background.");
         const { id, ...paths } = store.addCommand({
           trajectory_id: trajectory.id,
