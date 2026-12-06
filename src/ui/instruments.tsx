@@ -1,11 +1,9 @@
-import { Component, createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { Component, createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { defineRegistry, JSONUIProvider, Renderer, useBoundProp, type Components } from "@json-render/react";
 import { catalog } from "../instruments/catalog.ts";
-import { choiceOptions, validateInstrument, type Validated } from "../instruments/validate.ts";
-import type { HostState } from "../host.ts";
-import { post } from "./api.ts";
-
-type TaskInfo = HostState["tasks"][number];
+import { choiceOptions, validateInstrument } from "../instruments/validate.ts";
+import * as api from "./api.ts";
+import type { Instrument, Mentions, TaskFile, TaskInfo } from "./api.ts";
 
 // Host-owned navigation and selection, available to every view.
 export const Workspace = createContext<{ open: (ref: string) => void; pick: (ref: string) => void }>({ open() {}, pick() {} });
@@ -14,13 +12,16 @@ const TaskDir = createContext("");
 const Recorded = createContext<{ option: string; message: number } | null>(null);
 
 const isImage = (path: string) => /\.(png|jpe?g|gif|webp|svg)$/i.test(path);
-const fileUrl = (path: string) => `/api/file?path=${encodeURIComponent(path)}`;
 
-
-async function loadFile(path: string) {
-  const response = await fetch(fileUrl(path));
-  if (!response.ok) return { revision: "", text: `cannot load ${path}: ${(await response.json()).error}`, ok: false };
-  return { revision: response.headers.get("x-revision")!, text: isImage(path) ? "" : await response.text(), ok: true };
+// A task image, fetched with the human's token, as an object URL that lives as long as the component.
+function TaskImage({ path, className }: { path: string; className?: string }) {
+  const [url, setUrl] = useState("");
+  useEffect(() => {
+    let current = "";
+    api.taskFileUrl(path).then((made) => setUrl((current = made)));
+    return () => URL.revokeObjectURL(current);
+  }, [path]);
+  return url ? <img className={className} src={url} alt={path} /> : null;
 }
 
 // Prose with each exact reference shown as a chip that opens it.
@@ -28,12 +29,12 @@ export function Linked({ text }: { text: string }) {
   return <div className="prose">{text.split(/(\b(?:entry|file):[^\s)]+)/g).map((part, i) => (i % 2 ? <RefChip key={i} value={part} /> : part))}</div>;
 }
 
-// entry:<uuid> and file:<path>@sha256:<hex>#<selection>, shortened for reading; the full reference is the title.
+// entry:<trajectory>/<id> and file:<path>@sha256:<hex>#<selection>, shortened for reading; the full reference is the title.
 export function shortRef(value: string) {
   const file = /^file:(?:.*\/)?([^/@#]+)(?:@sha256:([0-9a-f]{8})[0-9a-f]*)?(#.*)?$/.exec(value);
   if (file) return `${file[1]}${file[2] ? `@${file[2]}` : ""}${file[3] ?? ""}`;
-  const entry = /^entry:(.{8})/.exec(value);
-  return entry ? `entry ${entry[1]}` : value;
+  const entry = /^entry:(.+)\/(.{8})/.exec(value);
+  return entry ? `entry ${entry[1]}/${entry[2]}` : value;
 }
 
 export function RefChip({ value }: { value: string }) {
@@ -64,9 +65,9 @@ export function Path({ value }: { value: string }) {
 function Preview({ path }: { path: string }) {
   const [text, setText] = useState("");
   useEffect(() => {
-    if (!isImage(path)) loadFile(path).then((file) => setText(file.text));
+    if (!isImage(path)) api.taskFile(path).then((file) => setText(file.text));
   }, [path]);
-  return isImage(path) ? <img className="preview" src={fileUrl(path)} alt={path} /> : <pre className="preview">{text}</pre>;
+  return isImage(path) ? <TaskImage className="preview" path={path} /> : <pre className="preview">{text}</pre>;
 }
 
 const components: Components<typeof catalog> = {
@@ -91,15 +92,16 @@ const components: Components<typeof catalog> = {
       </tbody>
     </table></div>
   ),
+  // Only a host-recorded choice marks an option; a value the instrument presets or a click sets marks nothing.
   Choice: ({ props, bindings, emit }) => {
-    const [selected, setSelected] = useBoundProp<string | null>(props.selected, bindings?.selected);
+    const [, setSelected] = useBoundProp<string | null>(props.selected, bindings?.selected);
     const recorded = useContext(Recorded);
     return (
       <fieldset className="choice">
         <legend>{props.question}</legend>
         {props.options.map((o) => (
           <span key={o.id} className="option-wrap">
-            <button className="option" aria-pressed={selected === o.id} onClick={() => (setSelected(o.id), emit("select"))}>
+            <button className="option" onClick={() => (setSelected(o.id), emit("select"))}>
               {o.label}
             </button>
             {recorded?.option === o.id && (
@@ -158,24 +160,21 @@ function Fallback({ path, revision, text, errors }: { path: string; revision: st
   );
 }
 
-type Mentions = {
-  messages: { id: number; body: string; author: string | null; created_at: string }[];
-  links: { id: number; from_ref: string; relation: string; to_ref: string; note: string | null; source_entry_id: string | null; author: string | null }[];
-};
+const humanMessage = (m: Mentions["messages"][number]) => m.kind === "message" && m.author === null;
 
 // The attributed facts that reference this instrument, per revision. Nothing is tallied or concluded.
 function Decision({ path, revision, task, mentions }: { path: string; revision: string; task: TaskInfo; mentions: Mentions }) {
   const prefix = `file:${path}@`;
   const revisionIn = (text: string) => text.slice(text.indexOf(prefix) + prefix.length).match(/^[^\s#)]+/)?.[0] ?? "";
   const facts = [
-    ...mentions.messages.map((m) => ({ id: `m${m.id}`, author: m.author, revision: revisionIn(m.body), what: `message ${m.id}`, text: m.body, entry: null })),
+    ...mentions.messages.map((m) => ({ id: `m${m.id}`, author: humanMessage(m) ? null : (m.author ?? "host"), revision: revisionIn(m.body), what: `message ${m.id}`, text: m.body, entry: null })),
     ...mentions.links.map((l) => ({
       id: `l${l.id}`,
       author: l.author,
       revision: revisionIn(l.from_ref.includes(prefix) ? l.from_ref : l.to_ref.includes(prefix) ? l.to_ref : (l.note ?? "")),
       what: `link ${l.id}`,
       text: `${l.from_ref} ${l.relation} ${l.to_ref}${l.note ? `\n${l.note}` : ""}`,
-      entry: l.source_entry_id,
+      entry: l.source_entry_id && `${l.author}/${l.source_entry_id}`,
     })),
   ];
   const peers = [...new Set([...task.participants.map((p) => p.name), ...facts.flatMap((f) => (f.author ? [f.author] : []))])];
@@ -220,13 +219,7 @@ function Fact({ author, what, text, entry }: { author: string | null; what: stri
   );
 }
 
-export function InstrumentTabs({ task, version, current, onOpen }: { task: TaskInfo; version: unknown; current: string | null; onOpen: (path: string | null) => void }) {
-  const [list, setList] = useState<{ name: string; path: string }[]>([]);
-  useEffect(() => {
-    fetch(`/api/tasks/${task.id}/instruments`)
-      .then((r) => r.json())
-      .then(setList);
-  }, [task.id, version]);
+export function InstrumentTabs({ list, current, onOpen }: { list: Instrument[]; current: string | null; onOpen: (path: string | null) => void }) {
   return (
     <div className="tabs instruments" role="tablist">
       <button aria-current={!current} onClick={() => onOpen(null)}>Messages</button>
@@ -240,29 +233,56 @@ export function InstrumentTabs({ task, version, current, onOpen }: { task: TaskI
 }
 
 
-// The file is read again whenever host state changes; only a new revision replaces the rendered view.
-export function InstrumentView({ path, task, version }: { path: string; task: TaskInfo; version: unknown }) {
+// What the agent wrote: validated and rendered inside the error boundary, so no instrument can blank the page.
+function Authored({ path, file, task, recorded }: { path: string; file: TaskFile; task: TaskInfo; recorded: { option: string; message: number } | null }) {
   const { pick } = useContext(Workspace);
-  const [file, setFile] = useState<{ revision: string; text: string; ok: boolean }>();
-  const [mentions, setMentions] = useState<Mentions>({ messages: [], links: [] });
-  useEffect(() => {
-    loadFile(path).then((loaded) => setFile((old) => (old?.revision === loaded.revision && old.text === loaded.text ? old : loaded)));
-    fetch(`/api/mentions?text=${encodeURIComponent(`file:${path}@`)}`)
-      .then((r) => r.json())
-      .then(setMentions);
-  }, [path, version]);
-  if (!file) return <div className="instrument empty">Loading…</div>;
-  const choice = `file:${path}@${file.revision}#option=`;
-  const latest = mentions.messages.filter((m) => m.author === null && m.body.startsWith("Chose ") && m.body.includes(choice)).at(-1);
-  const recorded = latest ? { option: latest.body.slice(latest.body.indexOf(choice) + choice.length).split(/\s/)[0], message: latest.id } : null;
-  const result: Validated = file.ok ? validateInstrument(file.text) : { ok: false, errors: [file.text] };
-  const options = result.ok ? choiceOptions(result.spec) : [];
+  const result = useMemo(() => validateInstrument(file.text), [file.text]);
+  if (!result.ok) return <Fallback path={path} revision={file.revision} text={file.text} errors={result.errors} />;
+  const options = choiceOptions(result.spec);
   const handlers = {
     choose: async (params: Record<string, unknown>) => {
       const parsed = catalog.data.actions.choose.params.safeParse(params);
-      if (parsed.success) await post("/api/choices", { path, revision: file.revision, ...parsed.data });
+      if (parsed.success) await api.choose({ path, revision: file.revision, ...parsed.data });
     },
   };
+  return (
+    <>
+      {options.length > 0 && (
+        <p className="options">
+          {options.map((o) => (
+            <button key={o.id} className="small" title="Add this option to the message references" onClick={() => pick(`file:${path}@${file.revision}#option=${o.id}`)}>
+              select option {o.id}
+            </button>
+          ))}
+        </p>
+      )}
+      <div className="canvas">
+        <TaskDir.Provider value={task.dir}>
+          <Recorded.Provider value={recorded}>
+            <JSONUIProvider registry={registry} initialState={result.spec.state} handlers={handlers}>
+              <Renderer spec={result.spec} registry={registry} />
+            </JSONUIProvider>
+          </Recorded.Provider>
+        </TaskDir.Provider>
+      </div>
+    </>
+  );
+}
+
+// The file is read again only when the host lists a new revision; the records citing it, at every host change.
+export function InstrumentView({ path, revision, task, version }: { path: string; revision: string; task: TaskInfo; version: unknown }) {
+  const [file, setFile] = useState<TaskFile>();
+  const [mentions, setMentions] = useState<Mentions>({ messages: [], links: [] });
+  useEffect(() => {
+    api.taskFile(path).then(setFile);
+  }, [path, revision]);
+  useEffect(() => {
+    api.mentions(`file:${path}@`).then(setMentions);
+  }, [path, version]);
+  if (!file) return <div className="instrument empty">Loading…</div>;
+  const choice = `file:${path}@${file.revision}#option=`;
+  const latest = mentions.messages.filter((m) => humanMessage(m) && m.task_id === task.id && m.body.startsWith("Chose ") && m.body.includes(choice)).at(-1);
+  const recorded = latest ? { option: latest.body.slice(latest.body.indexOf(choice) + choice.length).split(/\s/)[0], message: latest.id } : null;
   const fallback = (errors: string[]) => <Fallback path={path} revision={file.revision} text={file.text} errors={errors} />;
   return (
     <div className="instrument">
@@ -272,31 +292,14 @@ export function InstrumentView({ path, task, version }: { path: string; task: Ta
           <span className="mono" title={file.revision}>
             {path.split("/").pop()} @ {file.revision.slice(7, 19)}
           </span>
-          {options.length > 0 && (
-            <span className="options">
-              {options.map((o) => (
-                <button key={o.id} className="small" title="Add this option to the message references" onClick={() => pick(`file:${path}@${file.revision}#option=${o.id}`)}>
-                  select option {o.id}
-                </button>
-              ))}
-            </span>
-          )}
         </p>
-        <div className="canvas">
-          <TaskDir.Provider value={task.dir}>
-            <Recorded.Provider value={recorded}>
-            {result.ok ? (
-              <Contained key={file.revision} fallback={(error) => fallback([`render failed: ${error.message}`])}>
-                <JSONUIProvider registry={registry} initialState={result.spec.state} handlers={handlers}>
-                  <Renderer spec={result.spec} registry={registry} />
-                </JSONUIProvider>
-              </Contained>
-            ) : (
-              fallback(result.errors)
-            )}
-            </Recorded.Provider>
-          </TaskDir.Provider>
-        </div>
+        {file.ok ? (
+          <Contained key={file.revision} fallback={(error) => fallback([`render failed: ${error.message}`])}>
+            <Authored path={path} file={file} task={task} recorded={recorded} />
+          </Contained>
+        ) : (
+          fallback([file.text])
+        )}
       </div>
       <Decision path={path} revision={file.revision} task={task} mentions={mentions} />
     </div>
@@ -306,12 +309,12 @@ export function InstrumentView({ path, task, version }: { path: string; task: Ta
 export function FileView({ value, onClose }: { value: string; onClose: () => void }) {
   const { pick } = useContext(Workspace);
   const [, path, pinned, selection] = /^file:([^@#]+)(?:@([^#]+))?(?:#(.*))?$/.exec(value) ?? [];
-  const [file, setFile] = useState<{ revision: string; text: string; ok: boolean }>();
+  const [file, setFile] = useState<TaskFile>();
   const marked = /^L(\d+)-L(\d+)$/.exec(selection ?? "");
   const [range, setRange] = useState(marked ? { from: Number(marked[1]), to: Number(marked[2]) } : { from: 0, to: 0 });
   const shown = { from: range.from || 1, to: range.to || 1 };
   useEffect(() => {
-    loadFile(path).then(setFile);
+    api.taskFile(path).then(setFile);
   }, [path]);
   const choose = (n: number, extend: boolean) => setRange(extend && range.from ? { from: Math.min(range.from, n), to: Math.max(range.to, n) } : { from: n, to: n });
   return (
@@ -333,7 +336,7 @@ export function FileView({ value, onClose }: { value: string; onClose: () => voi
         </div>
       </header>
       <div className="file-view">
-        {file && isImage(path) && <img src={fileUrl(path)} alt={path} />}
+        {file && isImage(path) && <TaskImage path={path} />}
         {file &&
           !isImage(path) &&
           file.text.split("\n").map((line, i) => (

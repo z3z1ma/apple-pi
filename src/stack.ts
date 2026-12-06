@@ -1,7 +1,19 @@
-import type { Message } from "@earendil-works/pi-ai";
+import type { Message, ToolCall } from "@earendil-works/pi-ai";
 import { convertToLlm, estimateTokens, sessionEntryToContextMessages, type SessionEntry } from "@earendil-works/pi-coding-agent";
 
 export const entryMessages = (entry: SessionEntry): Message[] => convertToLlm(sessionEntryToContextMessages(entry));
+
+// The calls of the last assistant message after the cut that have no result.
+export function unansweredCalls(entries: SessionEntry[], cut: number) {
+  const own = entries.slice(cut + 1);
+  const index = own.findLastIndex((entry) => entry.type === "message" && entry.message.role === "assistant");
+  if (index < 0) return [];
+  const answered = new Set(own.slice(index).flatMap((entry) => (entry.type === "message" && entry.message.role === "toolResult" ? [entry.message.toolCallId] : [])));
+  const assistant = own[index] as SessionEntry & { message: { content: { type: string }[]; stopReason: string } };
+  // Pi runs no call of an aborted or failed response, and providers never receive that response.
+  if (assistant.message.stopReason === "aborted" || assistant.message.stopReason === "error") return [];
+  return assistant.message.content.filter((block): block is ToolCall => block.type === "toolCall" && !answered.has((block as ToolCall).id));
+}
 
 const blockTypes: Record<string, string[]> = {
   system: ["text"],

@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fauxAssistantMessage, fauxToolCall, type JsonObject, type Message } from "@earendil-works/pi-ai";
+import { type JsonObject, type Message } from "@earendil-works/pi-ai";
 import { restoreCheckpoint } from "../src/checkpoint.ts";
-import { alive, descendants, scriptedProvider, settled, startHost, tempDir, textOf, until, type Step } from "./harness.ts";
+import { alive, call, descendants, rows, say, scriptedProvider, settled, startHost, tempDir, textOf, until, type Step } from "./harness.ts";
 
-const say = (text: string): Step => () => fauxAssistantMessage(text);
-const call = (name: string, args: (messages: Message[]) => JsonObject): Step => (messages) => fauxAssistantMessage(fauxToolCall(name, args(messages)));
 const pty = (args: (messages: Message[]) => JsonObject) => call("bash", args);
 const results = (messages: Message[]) => messages.filter((message) => message.role === "toolResult");
 const last = (messages: Message[]) => textOf(results(messages).at(-1));
@@ -124,4 +122,70 @@ test("a live PTY holds its Bash load until it exits, so a Bash launch waits behi
   assert.match(last(requests.Mira[1]), /^stdout:\nadmitted\n/);
   assert.deepEqual(host.state().bash, { reserved: 0, total: 1, queued: 0 });
   await host.stop();
+});
+
+test("no trajectory can take the name human, so none can type into a terminal the human controls", async () => {
+  let id = "";
+  const { faux, requests } = scriptedProvider({
+    Mira: [
+      call("start", { name: "human", message: "" }),
+      call("start", { name: " Human ", message: "" }),
+      pty(() => ({ terminal: id, command: "", wait: 0.3 })),
+      pty((m) => ({ terminal: id, foreground: foregroundOf(last(m)), command: "echo injected\n" })),
+      say("refused"),
+    ],
+  });
+  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
+  try {
+    id = await host.terminals.openForHuman("view");
+    await host.send("Mira", "Go.");
+    await settled(host);
+    assert.match(last(requests.Mira[1]), /The name human is reserved/);
+    assert.match(last(requests.Mira[2]), /The name human is reserved/);
+    assert.match(last(requests.Mira[4]), /controlled by human; nothing was sent/);
+    await assert.rejects(host.fork("HUMAN", "Mira", host.entries("Mira").at(-1)!.entry.id), /The name human is reserved/);
+    assert.deepEqual(host.state().trajectories.map((t) => t.name), ["Mira"]);
+  } finally {
+    await host.stop();
+  }
+});
+
+test("an agent releases a terminal for another to take; a hangup reports the shell's exit code; a private step ends by resuming capture or by hanging up", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  let id = "";
+  const { faux, requests } = scriptedProvider({
+    Mira: [pty(() => ({ terminal: "new", command: "", wait: 0.3 })), pty((m) => ((id = idOf(last(m))), { terminal: id, release: true, command: "" })), say("released")],
+    Sol: [
+      pty(() => ({ terminal: id, command: "", wait: 0.3 })),
+      pty((m) => ({ terminal: id, foreground: foregroundOf(last(m)), command: "echo sol-typed\n" })),
+      pty(() => ({ terminal: id, hangup: true, command: "" })),
+      say("done"),
+    ],
+  });
+  const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
+  try {
+    await host.send("Mira", "Open and release.");
+    await settled(host);
+    assert.match(last(requests.Mira[2]), /^Released control of terminal/);
+    assert.equal(host.state().terminals[0].controller, null);
+
+    await host.startTrajectory("Sol", "Use it.");
+    await settled(host);
+    assert.match(last(requests.Sol[2]), /Control: Sol\.[\s\S]*sol-typed/);
+    assert.match(last(requests.Sol[3]), /its shell exited with code \d+\.$/);
+
+    const terminal = await host.terminals.openForHuman("view");
+    for (const action of ["private", "public", "private", "hangup"]) await host.terminals.humanAction(terminal, "view", action, {});
+    assert.deepEqual(host.state().terminals, []);
+    assert.deepEqual(rows(stateDir, `SELECT event FROM terminal_events WHERE terminal_id = '${terminal}' ORDER BY id`).flat(), [
+      "opened",
+      "private step started",
+      "private step ended",
+      "private step started",
+      "hangup",
+      "ended",
+    ]);
+  } finally {
+    await host.stop();
+  }
 });

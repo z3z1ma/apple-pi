@@ -30,3 +30,11 @@ test("a built-in state action is rejected", () => rejects(mutate((s) => (s.eleme
 test("a child cycle is rejected", () => rejects(mutate((s) => s.elements.a.children.push("compare")), /cycle/));
 test("a wrong prop type is rejected", () => rejects(mutate((s) => (s.elements.intro.props.text = 42)), /intro\/props\/text/));
 test("a repeated option ID is rejected", () => rejects(mutate((s) => s.elements.pick.props.options.push({ id: "A", label: "again" })), /option "A"/));
+
+const chain = (depth: number) => {
+  const elements: Record<string, unknown> = {};
+  for (let i = 0; i < depth; i++) elements[`e${i}`] = { type: "Stack", props: {}, children: i + 1 < depth ? [`e${i + 1}`] : [] };
+  return JSON.stringify({ root: "e0", elements });
+};
+test("a deep chain of elements is checked", () => assert.equal(validateInstrument(chain(2000)).ok, true));
+test("input too deep to check is rejected, not thrown", () => rejects(chain(20000), /could not be checked/));

@@ -41,14 +41,25 @@ function expressionErrors(value: unknown, at: string): string[] {
 }
 
 function cycleErrors(spec: Spec): string[] {
+  const errors: string[] = [];
   const done = new Set<string>();
-  const walk = (key: string, path: string[]): string[] => {
-    if (path.includes(key)) return [`cycle: ${[...path, key].join(" -> ")}`];
-    if (done.has(key)) return [];
-    done.add(key);
-    return (spec.elements[key]?.children ?? []).flatMap((c) => walk(c, [...path, key]));
+  const path: { key: string; children: string[]; next: number }[] = [];
+  const onPath = new Set<string>();
+  const visit = (key: string) => {
+    if (onPath.has(key)) errors.push(`cycle: ${[...path.map((step) => step.key), key].join(" -> ")}`);
+    else if (!done.has(key)) {
+      done.add(key);
+      onPath.add(key);
+      path.push({ key, children: spec.elements[key]?.children ?? [], next: 0 });
+    }
   };
-  return walk(spec.root, []);
+  visit(spec.root);
+  while (path.length) {
+    const step = path.at(-1)!;
+    if (step.next < step.children.length) visit(step.children[step.next++]);
+    else onPath.delete(path.pop()!.key);
+  }
+  return errors;
 }
 
 export type Option = { id: string; label: string };
@@ -59,7 +70,16 @@ export function choiceOptions(spec: Spec): Option[] {
 
 export type Validated = { ok: true; spec: Spec } | { ok: false; errors: string[] };
 
+// Agent-authored input of any shape or depth becomes a result, never a throw.
 export function validateInstrument(text: string): Validated {
+  try {
+    return check(text);
+  } catch (error) {
+    return { ok: false, errors: [`could not be checked: ${(error as Error).message}`] };
+  }
+}
+
+function check(text: string): Validated {
   let input: unknown;
   try {
     input = JSON.parse(text);

@@ -2,13 +2,9 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fauxAssistantMessage, fauxToolCall, type Message } from "@earendil-works/pi-ai";
-import { queryReadOnly } from "../src/store.ts";
-import { scriptedProvider, settled, startHost, tempDir, textOf, until, type Step } from "./harness.ts";
+import type { Message } from "@earendil-works/pi-ai";
+import { call, rows, say, scriptedProvider, settled, startHost, tempDir, textOf, until } from "./harness.ts";
 
-type Args = Parameters<typeof fauxToolCall>[1];
-const call = (name: string, args: Args | (() => Args)): Step => () => fauxAssistantMessage(fauxToolCall(name, typeof args === "function" ? args() : args));
-const say = (text: string): Step => () => fauxAssistantMessage(text);
 const TOOLS = ["bash", "create_task", "fork", "leave_task", "link", "send", "set_task_status", "start", "verify", "work_on", "workspace_sql"];
 
 // Every description string anywhere in a JSON schema.
@@ -34,7 +30,6 @@ test("a fresh trajectory's first request declares exactly the eleven tools and c
   assert.ok(texts.length > TOOLS.length);
   for (const text of texts)
     assert.doesNotMatch(text, /\b(you should|should|must|always|best practices?|recommend\w*|workflows?|roles?|prefer\w*|make sure|ensure|remember|important|consider|try to|helpful|assistant)\b/i, text);
-  writeFileSync(join(stateDir, "first-request.json"), JSON.stringify(first, null, 2));
 });
 
 test("a design artifact in a task directory starts nothing: no trajectory, inference or task change without an explicit operation", async () => {
@@ -51,7 +46,6 @@ test("a design artifact in a task directory starts nothing: no trajectory, infer
     Sol: [],
   });
   const host = await startHost(stateDir, work, faux);
-  const rows = (query: string) => queryReadOnly(join(stateDir, "workspace.db"), query).rows;
   await host.startTrajectory("Sol");
   await host.send("Mira", "Write a spec for the marker parser.");
   await settled(host);
@@ -63,9 +57,9 @@ test("a design artifact in a task directory starts nothing: no trajectory, infer
   assert.deepEqual(host.state().trajectories.map((t) => [t.name, t.state, t.pending]), [["Mira", "idle", 0], ["Sol", "idle", 0]]);
   assert.equal(requests.Mira.length, 4);
   assert.equal(requests.Sol, undefined);
-  assert.deepEqual(rows("SELECT count(*) FROM inferences"), [[4]]);
-  assert.deepEqual(rows("SELECT id, status FROM tasks"), [[1, "draft"]]);
-  assert.deepEqual(rows("SELECT count(*) FROM task_status"), [[0]]);
+  assert.deepEqual(rows(stateDir, "SELECT count(*) FROM inferences"), [[4]]);
+  assert.deepEqual(rows(stateDir, "SELECT id, status FROM tasks"), [[1, "draft"]]);
+  assert.deepEqual(rows(stateDir, "SELECT count(*) FROM task_status"), [[0]]);
   assert.equal(existsSync(join(work, "src")), false);
   await host.stop();
 });
@@ -90,14 +84,13 @@ test("a quiet one-shot fork reports to its parent without waking it, settles, an
     ],
   });
   host = await startHost(stateDir, work, faux);
-  const rows = (query: string) => queryReadOnly(join(stateDir, "workspace.db"), query).rows;
   const trajectory = (name: string) => host.state().trajectories.find((t) => t.name === name)!;
   await host.send("Mira", "Make the change.");
   await until(() => trajectory("Mira").state === "idle" && requests.Reflect?.length === 1, "Mira to settle while Reflect runs");
   assert.equal(requests.Mira.length, 3);
   const cutStack = requests.Mira[1];
   assert.deepEqual(requests.Reflect[0].slice(0, cutStack.length), cutStack, "the fork starts from the parent's stack at the exact entry");
-  assert.equal(textOf(requests.Reflect[0].at(-1)), "From: Mira\n\nCould this change be simpler? Tell me quietly.");
+  assert.match(textOf(requests.Reflect[0].at(-1)), /^From: Mira · message \d+\n\nCould this change be simpler\? Tell me quietly\.$/);
 
   writeFileSync(join(work, "go"), "");
   await until(() => requests.Reflect.length === 3, "Reflect to record its result");
@@ -107,7 +100,7 @@ test("a quiet one-shot fork reports to its parent without waking it, settles, an
   assert.equal(requests.Reflect.length, 3, "the settled fork runs no inference");
   assert.deepEqual(host.state().trajectories.map((t) => [t.name, t.state, t.pending]), [["Mira", "idle", 0], ["Reflect", "idle", 0]]);
   assert.deepEqual(
-    rows("SELECT s.name, r.name, m.body, d.wake, d.entry_id IS NULL FROM messages m JOIN trajectories s ON s.id = m.sender_id JOIN deliveries d ON d.message_id = m.id JOIN trajectories r ON r.id = d.trajectory_id WHERE s.name = 'Reflect'"),
+    rows(stateDir, "SELECT s.name, r.name, m.body, d.wake, d.entry_id IS NULL FROM messages m JOIN trajectories s ON s.id = m.sender_id JOIN deliveries d ON d.message_id = m.id JOIN trajectories r ON r.id = d.trajectory_id WHERE s.name = 'Reflect'"),
     [["Reflect", "Mira", "No simpler change: one call already.", 0, 1]],
     "the result waits for the parent without waking it",
   );
@@ -115,7 +108,8 @@ test("a quiet one-shot fork reports to its parent without waking it, settles, an
   // The parent receives the result at its next turn; the fork resumes its own history on a deliberate wake.
   await host.send("Mira", "Did the reflection say anything?");
   await settled(host);
-  assert.deepEqual(requests.Mira[3].slice(-2).map(textOf), ["From: Reflect\n\nNo simpler change: one call already.", "Did the reflection say anything?"]);
+  assert.match(textOf(requests.Mira[3].at(-2)), /^From: Reflect · message \d+\n\nNo simpler change: one call already\.$/);
+  assert.equal(textOf(requests.Mira[3].at(-1)), "Did the reflection say anything?");
   await host.send("Reflect", "Look again.");
   await settled(host);
   const resumed = requests.Reflect[3] as Message[];

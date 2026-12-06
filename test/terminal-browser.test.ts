@@ -4,12 +4,11 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { chromium, type Page } from "playwright-core";
-import { fauxAssistantMessage, fauxToolCall, type JsonObject, type Message } from "@earendil-works/pi-ai";
+import type { JsonObject, Message } from "@earendil-works/pi-ai";
 import { serve } from "../src/server.ts";
-import { humanCookie, scriptedProvider, startHost, tempDir, textOf, until, type Step } from "./harness.ts";
+import { call, humanToken, rows, say, scriptedProvider, startHost, tempDir, textOf, until, type Step } from "./harness.ts";
 
-const say = (text: string): Step => () => fauxAssistantMessage(text);
-const pty = (args: (messages: Message[]) => JsonObject): Step => (messages) => fauxAssistantMessage(fauxToolCall("bash", args(messages)));
+const pty = (args: (messages: Message[]) => JsonObject) => call("bash", args);
 const last = (messages: Message[]) => textOf(messages.filter((message) => message.role === "toolResult").at(-1));
 const foregroundOf = (text: string) => Number(/Pass foreground: (\d+)/.exec(text)![1]);
 const canary = (tag: string) => `${tag}-${randomBytes(12).toString("hex")}`;
@@ -34,10 +33,10 @@ function filesContaining(dir: string, needle: string): string[] {
 }
 
 // Collects every byte a second viewer receives on a stream until aborted.
-function listen(url: string, cookie: string) {
+function listen(url: string, token: string) {
   const seen = { text: "" };
   const abort = new AbortController();
-  fetch(url, { headers: { cookie }, signal: abort.signal })
+  fetch(url, { headers: { authorization: `Bearer ${token}` }, signal: abort.signal })
     .then(async (response) => {
       for await (const chunk of response.body!) seen.text += Buffer.from(chunk).toString();
     })
@@ -71,8 +70,8 @@ test("a human shares a host PTY in the browser and does a private step that no r
   const write = { out: process.stdout.write, err: process.stderr.write };
   process.stdout.write = ((chunk: string, ...rest: any[]) => (logs.push(String(chunk)), write.out.call(process.stdout, chunk, ...rest))) as typeof process.stdout.write;
   process.stderr.write = ((chunk: string, ...rest: any[]) => (logs.push(String(chunk)), write.err.call(process.stderr, chunk, ...rest))) as typeof process.stderr.write;
-  const cookie = await humanCookie(server);
-  const events = listen(`${server.url}api/events`, cookie);
+  const token = await humanToken(server);
+  const events = listen(`${server.url}api/events`, token);
   let viewer: ReturnType<typeof listen> | undefined;
 
   try {
@@ -85,7 +84,7 @@ test("a human shares a host PTY in the browser and does a private step that no r
     id = host.state().terminals[0].id;
     assert.equal(await page.locator("form.composer").count(), 0, "a terminal view has no composer: what the human types goes to the terminal");
     await page.locator(".terminal-view", { hasText: `host ${host.state().host.hostname}` }).waitFor();
-    viewer = listen(`${server.url}api/terminals/${id}/stream?view=second-viewer`, cookie);
+    viewer = listen(`${server.url}api/terminals/${id}/stream?view=second-viewer`, token);
 
     await type(page, "echo tick >> ticks.txt\n");
     await until(() => existsSync(join(work, "ticks.txt")), "the typed command to run");
@@ -98,7 +97,10 @@ test("a human shares a host PTY in the browser and does a private step that no r
     await type(page, "echo after-$((40 + 2))\n");
     await screenShows(page, "after-42", "the interrupted shell to run the next command");
 
+    // A reload is a new view: it sees the human in control, not itself, until it takes control again.
     await page.reload();
+    await control(page).getByText("Control: human", { exact: true }).waitFor();
+    await page.click("text=Take control");
     await control(page).getByText("control: human (this view)").waitFor();
     await screenShows(page, "after-42", "the reattached view to show the screen");
     assert.equal(readFileSync(join(work, "ticks.txt"), "utf8"), "tick\n", "reattaching replayed no input");
@@ -136,6 +138,24 @@ test("a human shares a host PTY in the browser and does a private step that no r
     await page.reload();
     await control(page).getByText("control: Mira").waitFor();
     const reattached = await screen(page);
+
+    // A duplicated tab is another view and gets no private bytes; a private step ends when its view goes away.
+    await page.click("text=Take control");
+    await page.click("text=Start private input");
+    await control(page).getByText("PRIVATE INPUT ACTIVE").waitFor();
+    const [duplicate] = await Promise.all([page.waitForEvent("popup"), page.evaluate(() => void window.open(location.href))]);
+    await duplicate.getByRole("button", { name: "Take control" }).waitFor();
+    await type(page, `echo ${privateCanary}-again\n`);
+    await screenShows(page, `${privateCanary}-again`, "the private view to show its own output");
+    assert.ok(!(await screen(duplicate)).includes(privateCanary), "the duplicated tab received no private bytes");
+    await page.reload();
+    await until(() => !host.state().terminals[0].private, "the private step to end with its view");
+    assert.deepEqual(rows(stateDir, "SELECT note FROM terminal_events WHERE event = 'private step ended' ORDER BY id DESC LIMIT 1"), [
+      ["its view went away; public capture resumed on a cleared screen"],
+    ]);
+    await control(page).getByText("Control: human", { exact: true }).waitFor();
+    for (const view of [page, duplicate]) assert.ok(!(await screen(view)).includes(privateCanary), "no view replays the private step");
+    await duplicate.close();
     const checkpointDir = tempDir("apple-pi-checkpoint-");
     await host.checkpoint(checkpointDir);
 

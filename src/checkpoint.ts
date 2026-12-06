@@ -1,8 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { closeSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readlinkSync, readSync, statSync } from "node:fs";
+import { hostname } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { restoreDatabase } from "./store.ts";
+import { unansweredCalls } from "./stack.ts";
+import { openStore, restoreDatabase, type Store, type Trajectory } from "./store.ts";
 
 // A symlink in a task directory whose target was not captured: outside every task directory, or missing.
 export interface Dependency {
@@ -77,19 +79,52 @@ export function captureTasks(tasks: { id: number; dir: string }[], dir: string) 
   return dependencies;
 }
 
+// What the trajectory had in progress on a host that ended without finishing it.
+export function priorWork(store: Store, trajectory: Trajectory, hostId: string) {
+  const entries = store.entries(trajectory.id).map((row) => row.entry);
+  return [
+    ...unansweredCalls(entries, trajectory.parent_seq ?? -1).map((call) => `${call.name} call ${call.id} ${JSON.stringify(call.arguments)} (interrupted, outcome unknown, not rerun)`),
+    ...store.openInferences(trajectory.id, hostId).map((inference) => `inference ${inference.id} dispatched ${inference.created_at} (no response recorded)`),
+    ...store
+      .openBackgroundCommands(trajectory.id, hostId)
+      .map((command) => `command ${command.id} ${JSON.stringify(command.command)} (background${command.steer_lines ? ", steer_lines" : ""}) was running; not restored`),
+  ];
+}
+
 // Installs a checkpoint into an empty state directory; a host started on that directory continues from it.
-// Each task directory is recreated at stateDir/tasks/<id>.
+// Each task directory is recreated at stateDir/tasks/<id>, and every trajectory gets the host change as a fact.
 export function restoreCheckpoint(checkpointDir: string, stateDir: string, cwd: string) {
   mkdirSync(stateDir, { recursive: true });
   if (readdirSync(stateDir).length > 0) throw new Error(`Restore needs an empty state directory; ${stateDir} is not empty.`);
   if (!statSync(cwd).isDirectory()) throw new Error(`${cwd} is not a directory.`);
   const { checkpoint, dependencies, tasks } = restoreDatabase(checkpointDir, join(stateDir, "workspace.db"), cwd, join(stateDir, "tasks"));
   for (const task of tasks) cpSync(join(checkpointDir, "tasks", String(task.id)), task.dir, { recursive: true, verbatimSymlinks: true });
-  return { checkpoint, tasks, dependencies: resolvedHere(dependencies, tasks) };
+  const resolved = resolvedHere(dependencies, tasks);
+  const store = openStore(join(stateDir, "workspace.db"));
+  try {
+    const source = store.checkpointSource(checkpoint);
+    const revision = revisionOf(cwd);
+    const unresolved = resolved.map((d) => `task ${d.task} ${d.path} -> ${d.target} (${d.reason} at the checkpoint; ${d.resolves_here ? "resolves" : "does not resolve"} here)`);
+    const facts = [
+      `Host change: restored from checkpoint ${source.id}, taken ${source.created_at} on host ${source.hostname} (host id ${source.host_id}, state directory ${source.state_dir}).`,
+      `Now on host ${hostname()}, state directory ${stateDir}.`,
+      `Working directory: ${cwd} (verified to exist); at the checkpoint it was ${source.cwd}.`,
+      `Repository revision: ${source.revision ?? "not a Git checkout"} at the checkpoint, ${revision ?? "not a Git checkout"} here (${source.revision === revision ? "same" : "different"}).`,
+      `Task directories: ${tasks.map((task) => `task ${task.id} at ${task.dir} (${readdirSync(task.dir).length} entries), was ${task.source}`).join("; ") || "none"}.`,
+      `Unresolved dependencies: ${unresolved.join("; ") || "none"}.`,
+    ];
+    for (const trajectory of store.trajectories()) {
+      const work = priorWork(store, trajectory, source.host_id);
+      store.addFact(trajectory.id, [...facts, `Interrupted or unknown prior work: ${work.join("; ") || "none"}.`].join("\n"), { kind: "interruption" });
+    }
+  } finally {
+    store.close();
+  }
+  return { checkpoint, tasks, dependencies: resolved };
 }
 
 // Each dependency with whether its link resolves in the task's current directory.
-export const resolvedHere = (dependencies: Dependency[], tasks: { id: number; dir: string }[]) =>
+const resolvedHere = (dependencies: Dependency[], tasks: { id: number; dir: string }[]) =>
   dependencies.map((dependency) => {
     const dir = tasks.find((task) => task.id === dependency.task)?.dir;
     return { ...dependency, resolves_here: dir !== undefined && existsSync(join(dir, dependency.path)) };

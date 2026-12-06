@@ -3,13 +3,10 @@ import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs
 import { join } from "node:path";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { fauxAssistantMessage, fauxToolCall, type Message } from "@earendil-works/pi-ai";
+import type { Message } from "@earendil-works/pi-ai";
 import { restoreCheckpoint } from "../src/checkpoint.ts";
-import { alive, scriptedProvider, settled, startHost, tempDir, textOf, until, type Step } from "./harness.ts";
+import { alive, call, say, scriptedProvider, settled, startHost, tempDir, textOf, until } from "./harness.ts";
 
-type Args = Parameters<typeof fauxToolCall>[1];
-const call = (name: string, args: Args): Step => () => fauxAssistantMessage(fauxToolCall(name, args));
-const say = (text: string): Step => () => fauxAssistantMessage(text);
 const COLLECTOR = join(import.meta.dirname, "fixtures", "inbox", "collect.mjs");
 
 function inbox(dir: string) {

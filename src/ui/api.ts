@@ -1,23 +1,143 @@
-let refuse = (message: string) => alert(message);
+// The page's one connection to its host: the human's token, every request, the event streams, and the shapes
+// of what the host sends.
+import type { Message } from "@earendil-works/pi-ai";
+import type { BashDetails } from "../bash.ts";
+import type { HostEvent, HostState } from "../host.ts";
+import type { Result } from "../operations.ts";
+import type { TerminalInfo, ViewerEvent } from "../pty.ts";
+import type { Store, StoredEntry } from "../store.ts";
+import type { DeliveryDetails } from "../tasks.ts";
 
-// The workspace shows host refusals in one place; it installs its handler here.
+export type { BashDetails, DeliveryDetails, HostEvent, HostState, Message, Result, StoredEntry, TerminalInfo, ViewerEvent };
+export type TrajectoryInfo = HostState["trajectories"][number];
+export type TaskInfo = HostState["tasks"][number];
+export type Command = HostState["commands"][number];
+export type TaskMessage = ReturnType<Store["taskMessages"]>[number];
+export type Inference = ReturnType<Store["inferences"]>[number];
+export type ScriptCall = ReturnType<Store["scriptCalls"]>[number];
+export type Mentions = ReturnType<Store["mentions"]>;
+export type Instrument = { name: string; path: string; revision: string };
+export type TaskFile = { revision: string; text: string; ok: boolean };
+export type Checkpoint = { id: string; dir: string; restore: string; dependencies: { task: number; path: string; target: string; reason: string }[] };
+
+// The launcher opens the page with a single-use code in the fragment. It is exchanged once for the human's
+// token, which only this tab keeps (sessionStorage is per origin, port included).
+const TOKEN = "apple-pi-token";
+const code = new URLSearchParams(location.hash.slice(1)).get("code");
+if (code !== null) history.replaceState(null, "", location.pathname);
+let token = sessionStorage.getItem(TOKEN);
+
+let refuse = (message: string) => alert(message);
+let signedOut = () => {};
+
+// The workspace shows host refusals in one place and a lost identity as its own screen; it installs both here.
 export function onRefusal(handler: (message: string) => void) {
   refuse = handler;
 }
+export function onSignedOut(handler: () => void) {
+  signedOut = handler;
+}
 
-export async function post(path: string, body: unknown = {}) {
-  const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+export async function signIn() {
+  if (code !== null) {
+    const response = await fetch("/api/session", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) });
+    if (response.ok) {
+      token = (await response.json()).token as string;
+      sessionStorage.setItem(TOKEN, token);
+    }
+  }
+  return token !== null;
+}
+
+async function request(path: string, init: RequestInit = {}) {
+  const response = await fetch(path, { ...init, headers: { ...init.headers, authorization: `Bearer ${token}` } });
+  if (response.status === 401) {
+    token = null;
+    sessionStorage.removeItem(TOKEN);
+    signedOut();
+  }
+  return response;
+}
+
+async function get<T>(path: string): Promise<T> {
+  const response = await request(path);
+  if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error ?? `The host answered ${response.status}.`);
+  return response.json();
+}
+
+// A refused write is shown through the refusal handler and resolves to null.
+async function post<T>(path: string, body: unknown = {}): Promise<T | null> {
+  const response = await request(path, { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(body) });
   const result = await response.json().catch(() => ({}));
   if (response.ok) return result;
   refuse(result.error ?? `The host answered ${response.status}.`);
   return null;
 }
 
-export async function get<T>(path: string): Promise<T> {
-  return (await fetch(path)).json();
+// Calls the stream's handler with each event until the stream ends; rejects when it cannot open or is aborted.
+async function stream<T>(path: string, onEvent: (event: T) => void, signal: AbortSignal) {
+  const response = await request(path, { signal });
+  if (!response.ok) throw new Error(`The host answered ${response.status}.`);
+  const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    const lines = (buffer + value).split("\n");
+    buffer = lines.pop()!;
+    for (const line of lines) onEvent(JSON.parse(line));
+  }
 }
 
-export const enc = encodeURIComponent;
+const enc = encodeURIComponent;
+
+// Host events for as long as the signal allows, reconnecting after a lost connection while the token is valid.
+export async function watchHost(onEvent: (event: HostEvent) => void, onLive: (live: boolean) => void, signal: AbortSignal) {
+  while (!signal.aborted && token) {
+    await stream<HostEvent>("/api/events", (event) => (onLive(true), onEvent(event)), signal).catch(() => {});
+    onLive(false);
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+}
+
+export const watchTerminal = (id: string, view: string, onEvent: (event: ViewerEvent) => void, signal: AbortSignal) =>
+  stream<ViewerEvent>(`/api/terminals/${enc(id)}/stream?view=${enc(view)}`, onEvent, signal).catch(() => {});
+
+export const entries = (name: string) => get<StoredEntry[]>(`/api/trajectories/${enc(name)}/entries`);
+export const inferences = (name: string) => get<Inference[]>(`/api/trajectories/${enc(name)}/inferences`);
+export const scriptCalls = (name: string) => get<ScriptCall[]>(`/api/trajectories/${enc(name)}/script-calls`);
+export const stack = (inference: number) => get<Message[]>(`/api/inferences/${inference}/stack`);
+export const entryOwner = (id: string) => get<{ trajectory: string; seq: number }>(`/api/entries/${enc(id)}`);
+export const mentions = (text: string) => get<Mentions>(`/api/mentions?text=${enc(text)}`);
+export const taskMessages = (task: number) => get<TaskMessage[]>(`/api/tasks/${task}/messages`);
+export const instruments = (task: number) => get<Instrument[]>(`/api/tasks/${task}/instruments`);
+
+const fileUrl = (path: string) => `/api/file?path=${enc(path)}`;
+
+export async function taskFile(path: string): Promise<TaskFile> {
+  const response = await request(fileUrl(path));
+  if (!response.ok) return { revision: "", text: `cannot load ${path}: ${(await response.json()).error}`, ok: false };
+  return { revision: response.headers.get("x-revision")!, text: await response.text(), ok: true };
+}
+
+// An object URL for a task file's bytes, for an <img>; the caller revokes it.
+export async function taskFileUrl(path: string) {
+  const response = await request(fileUrl(path));
+  return response.ok ? URL.createObjectURL(await response.blob()) : "";
+}
+
+// The model-facing operations, called as the human.
+export const operation = (name: string, params: Record<string, unknown>) => post<Result>(`/api/ops/${name}`, params);
+
+export const stopTrajectory = (name: string) => post(`/api/trajectories/${enc(name)}/stop`);
+export const setModel = (name: string, choice: { model: string; effort: string }) => post(`/api/trajectories/${enc(name)}/model`, choice);
+export const setBashBudget = (total: number) => post<HostState["bash"]>("/api/bash/budget", { total });
+export const cancelCommand = (id: number) => post(`/api/commands/${id}/cancel`);
+export const checkpoint = (dir: string) => post<Checkpoint>("/api/checkpoint", { dir });
+export const stopHost = () => post("/api/host/stop");
+export const choose = (choice: { path: string; revision: string; option: string; note?: string }) => post<Result>("/api/choices", choice);
+export const openTerminal = (view: string) => post<{ id: string }>("/api/terminals", { view });
+export const terminalAction = (id: string, view: string, action: string, body: Record<string, unknown> = {}) => post(`/api/terminals/${enc(id)}/${action}`, { view, ...body });
 
 export function bytes(size: number) {
   return size < 1024 ? `${size} B` : size < 1024 * 1024 ? `${(size / 1024).toFixed(1)} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`;

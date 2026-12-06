@@ -1,11 +1,12 @@
-import { constants, copyFileSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { constants, copyFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { constants as sqlite, DatabaseSync } from "node:sqlite";
 import type { Message } from "@earendil-works/pi-ai";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { Dependency } from "./checkpoint.ts";
 
-export type Source = "human" | "peer" | "tool" | "self" | "note" | "watcher";
+type Source = "human" | "peer" | "tool" | "self" | "note" | "watcher";
 
 export interface Trajectory {
   id: string;
@@ -16,7 +17,6 @@ export interface Trajectory {
   parent_id: string | null;
   parent_seq: number | null;
   restored_from: string | null;
-  interrupted_by: string | null;
   model: string | null;
   effort: string | null;
   state: "running" | "idle";
@@ -50,12 +50,15 @@ export interface Task {
   created_at: string;
 }
 
-export interface MessageRow {
+type MessageKind = "message" | "notice" | "watcher" | "note" | "interruption";
+
+interface MessageRow {
   id: number;
   sender_id: string | null;
   task_id: number | null;
-  kind: "message" | "notice" | "watcher";
+  kind: MessageKind;
   body: string;
+  is_request: boolean;
   responder_id: string | null;
   answers: number | null;
   command_id?: number | null;
@@ -67,14 +70,47 @@ export interface Audience {
   wake: boolean;
 }
 
+export interface TaskMessage {
+  id: number;
+  kind: MessageRow["kind"];
+  body: string;
+  answers: number | null;
+  created_at: string;
+  sender: string | null;
+  responder: string | null;
+  audience: { name: string; reason: Audience["reason"]; delivered: 0 | 1 }[];
+}
+
+export interface Inference {
+  id: number;
+  leaf_entry_id: string | null;
+  model: string;
+  effort: string;
+  readings: string;
+  stop_reason: string | null;
+  error: string | null;
+  created_at: string;
+}
+
+export interface ScriptCall {
+  id: number;
+  name: string;
+  arguments: string;
+  result: string | null;
+  is_error: 0 | 1 | null;
+  seq: number;
+  created_at: string;
+}
+
 export interface Delivery {
   id: number;
-  kind: "message" | "notice" | "watcher";
+  kind: MessageKind;
   body: string;
   command_id: number | null;
   task_id: number | null;
   answers: number | null;
   sender: string | null;
+  is_request: number;
   responder: string | null;
   wake: number;
 }
@@ -101,22 +137,24 @@ CREATE TABLE IF NOT EXISTS hosts (
 CREATE TABLE IF NOT EXISTS trajectories (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL UNIQUE,
-  started_by TEXT,
+  -- Actor columns throughout hold a trajectory id; NULL is the human.
+  started_by TEXT REFERENCES trajectories(id),
   cwd TEXT NOT NULL,
   created_at TEXT NOT NULL,
+  -- A fork's parent and the seq of the parent's entry it was cut at.
   parent_id TEXT REFERENCES trajectories(id),
   parent_seq INTEGER,
+  -- The checkpoint this workspace was restored from.
   restored_from TEXT REFERENCES checkpoints(id),
-  interrupted_by TEXT REFERENCES hosts(id),
   -- The model (provider/id) and effort for its next inferences; null is the host's default.
   model TEXT,
   effort TEXT,
   -- running from the moment the host starts a turn until the run settles; a starting host sets every one idle.
   state TEXT NOT NULL DEFAULT 'idle' CHECK (state IN ('running', 'idle'))
 );
--- A stack version stands for the ordered stack through base_seq; the stack at a later entry of the
--- trajectory is the version's messages followed by the messages of the entries after base_seq.
 CREATE TABLE IF NOT EXISTS stack_versions (
+  -- A stack version stands for the ordered stack through base_seq; the stack at a later entry of the
+  -- trajectory is the version's messages followed by the messages of the entries after base_seq.
   id INTEGER PRIMARY KEY,
   trajectory_id TEXT NOT NULL REFERENCES trajectories(id),
   base_seq INTEGER NOT NULL,
@@ -151,13 +189,15 @@ CREATE TABLE IF NOT EXISTS inferences (
   id INTEGER PRIMARY KEY,
   trajectory_id TEXT NOT NULL REFERENCES trajectories(id),
   host_id TEXT NOT NULL REFERENCES hosts(id),
+  -- The entry the inference continued from.
   leaf_entry_id TEXT,
-  provider TEXT NOT NULL,
+  -- provider/id
   model TEXT NOT NULL,
   effort TEXT NOT NULL,
   stack_version_id INTEGER NOT NULL REFERENCES stack_versions(id),
+  -- Exactly the messages dispatched to the provider.
   stack TEXT NOT NULL,
-  -- The host's readings text block, put first in the last message of the request.
+  -- The text of the host's readings block, put first in the last message of the request.
   readings TEXT NOT NULL,
   payload TEXT,
   stop_reason TEXT,
@@ -178,10 +218,12 @@ CREATE TABLE IF NOT EXISTS task_status (
   task_id INTEGER NOT NULL REFERENCES tasks(id),
   status TEXT NOT NULL,
   outcome TEXT,
+  -- NULL: the human.
   changed_by TEXT REFERENCES trajectories(id),
   created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS participation (
+  -- A trajectory's membership in a task from joined_at; left_at NULL means it is still a participant.
   id INTEGER PRIMARY KEY,
   task_id INTEGER NOT NULL REFERENCES tasks(id),
   trajectory_id TEXT NOT NULL REFERENCES trajectories(id),
@@ -189,6 +231,8 @@ CREATE TABLE IF NOT EXISTS participation (
   left_at TEXT
 );
 CREATE TABLE IF NOT EXISTS focus (
+  -- A span of a trajectory's current task, from the entry seq that started it to the one that ended it;
+  -- ended_at NULL means it is the current focus.
   id INTEGER PRIMARY KEY,
   trajectory_id TEXT NOT NULL REFERENCES trajectories(id),
   task_id INTEGER NOT NULL REFERENCES tasks(id),
@@ -200,18 +244,26 @@ CREATE TABLE IF NOT EXISTS focus (
 CREATE TABLE IF NOT EXISTS messages (
   id INTEGER PRIMARY KEY,
   send_id TEXT UNIQUE,
+  -- A trajectory, or for kind message NULL: the human; for kind note and interruption NULL: the host.
   sender_id TEXT REFERENCES trajectories(id),
   task_id INTEGER REFERENCES tasks(id),
-  kind TEXT NOT NULL CHECK (kind IN ('message', 'notice', 'watcher')),
+  -- message: sent with send; notice: a task membership or status change by the sender; watcher: one stdout
+  -- line of the sender's line-steered command_id; note: a host fact, about command_id when set (its exit);
+  -- interruption: a host fact that the trajectory's host stopped without a deliberate shutdown, or that the
+  -- workspace was restored from a checkpoint.
+  kind TEXT NOT NULL CHECK (kind IN ('message', 'notice', 'watcher', 'note', 'interruption')),
   body TEXT NOT NULL,
+  -- 1: a request that needs a response from responder_id (NULL: the human).
+  is_request INTEGER NOT NULL DEFAULT 0,
   responder_id TEXT REFERENCES trajectories(id),
+  -- The request this message disposes of, which marks that request answered.
   answers INTEGER REFERENCES messages(id),
   command_id INTEGER REFERENCES commands(id),
   created_at TEXT NOT NULL
 );
--- Every Bash launch. The id is the command's handle; pgid is its process group once it runs. A mismatch
--- between expect and the actual exit records the entry holding the result as fork_entry_id.
 CREATE TABLE IF NOT EXISTS commands (
+  -- Every Bash launch. The id is the command's handle; pgid is its process group once it runs. A mismatch
+  -- between expect and the actual exit records the entry holding the result as fork_entry_id.
   id INTEGER PRIMARY KEY,
   trajectory_id TEXT NOT NULL REFERENCES trajectories(id),
   host_id TEXT NOT NULL REFERENCES hosts(id),
@@ -223,8 +275,6 @@ CREATE TABLE IF NOT EXISTS commands (
   expect TEXT CHECK (expect IN ('success', 'failure')),
   state TEXT NOT NULL CHECK (state IN ('queued', 'running', 'exited', 'cancelled', 'timed_out', 'failed', 'interrupted')),
   pgid INTEGER,
-  -- The group leader's start time as ps reports it, which tells the group apart from a later one with the same ID.
-  leader_start TEXT,
   exit_code INTEGER,
   mismatch INTEGER,
   fork_entry_id TEXT,
@@ -235,10 +285,15 @@ CREATE TABLE IF NOT EXISTS commands (
   ended_at TEXT
 );
 CREATE TABLE IF NOT EXISTS deliveries (
+  -- One message's arrival in one trajectory's history.
   message_id INTEGER NOT NULL REFERENCES messages(id),
   trajectory_id TEXT NOT NULL REFERENCES trajectories(id),
+  -- to: named in to, or the subject of a host fact; responder: named by request; participant: a task
+  -- participant reached by broadcast or notice; closer: the last closer of a closed task a request reached.
   reason TEXT NOT NULL CHECK (reason IN ('to', 'responder', 'participant', 'closer')),
+  -- 1: an idle recipient is woken for it; 0: it waits for the recipient's next inference boundary.
   wake INTEGER NOT NULL,
+  -- The entry that delivered it; NULL while it is pending.
   entry_id TEXT,
   PRIMARY KEY (message_id, trajectory_id)
 );
@@ -248,20 +303,24 @@ CREATE TABLE IF NOT EXISTS links (
   relation TEXT NOT NULL,
   to_ref TEXT NOT NULL,
   note TEXT,
+  -- NULL: the human.
   author_id TEXT REFERENCES trajectories(id),
+  -- The author's latest entry, or the script call when a script recorded the link.
   source_entry_id TEXT,
-  source_call_id INTEGER REFERENCES script_calls(id),
+  script_call_id INTEGER REFERENCES script_calls(id),
   created_at TEXT NOT NULL
 );
--- Operations called by a script a trajectory launched, attributed to that trajectory. No model saw them, so
--- they are not transcript entries.
 CREATE TABLE IF NOT EXISTS script_calls (
+  -- Operations called by a script a trajectory launched, attributed to that trajectory. No model saw them,
+  -- so they are not transcript entries.
   id INTEGER PRIMARY KEY,
   trajectory_id TEXT NOT NULL REFERENCES trajectories(id),
   name TEXT NOT NULL,
   arguments TEXT NOT NULL,
   result TEXT,
   is_error INTEGER,
+  -- The calling trajectory's latest entry seq when the call began; -1 before its first entry.
+  seq INTEGER NOT NULL,
   created_at TEXT NOT NULL
 );
 -- Host-owned PTYs. Actors and controllers are trajectory names or "human". No terminal bytes are stored.
@@ -323,7 +382,7 @@ GROUP BY t.id;
 
 const now = () => new Date().toISOString();
 
-export function sourceOf(entry: SessionEntry): Source {
+function sourceOf(entry: SessionEntry): Source {
   if (entry.type === "custom_message") return entry.customType as Source;
   if (entry.type !== "message") return "note";
   switch (entry.message.role) {
@@ -367,8 +426,45 @@ export function openStore(path: string) {
     );
   }
 
+  // Accepts one message with its audience. A send ID that was already accepted returns the
+  // original message and records nothing.
+  function acceptMessage(message: Omit<MessageRow, "id"> & { send_id: string | null }, audience: Audience[]) {
+    return transaction(() => {
+      const existing = message.send_id
+        ? (db.prepare("SELECT id FROM messages WHERE send_id = ?").get(message.send_id) as { id: number } | undefined)
+        : undefined;
+      if (existing) return { id: existing.id, accepted: false };
+      const id = Number(
+        db
+          .prepare(
+            "INSERT INTO messages (send_id, sender_id, task_id, kind, body, is_request, responder_id, answers, command_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          )
+          .run(
+            message.send_id,
+            message.sender_id,
+            message.task_id,
+            message.kind,
+            message.body,
+            message.is_request ? 1 : 0,
+            message.responder_id,
+            message.answers,
+            message.command_id ?? null,
+            now(),
+          )
+          .lastInsertRowid,
+      );
+      const insert = db.prepare("INSERT OR IGNORE INTO deliveries (message_id, trajectory_id, reason, wake) VALUES (?, ?, ?, ?)");
+      for (const { trajectory_id, reason, wake } of audience) insert.run(id, trajectory_id, reason, wake ? 1 : 0);
+      return { id, accepted: true };
+    });
+  }
+
   return {
     path,
+
+    // The workspace's tables and views in the order they were created.
+    schema: () =>
+      db.prepare("SELECT type, name FROM sqlite_schema WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' ORDER BY rowid").all() as { type: string; name: string }[],
 
     liveHosts: () =>
       db.prepare("SELECT id, hostname, pid, started_at FROM hosts WHERE stopped_at IS NULL").all() as { id: string; hostname: string; pid: number; started_at: string }[],
@@ -468,10 +564,10 @@ export function openStore(path: string) {
       const resultOf =
         entry.type === "message" && entry.message.role === "toolResult"
           ? db.prepare("SELECT id FROM commands WHERE trajectory_id = ? AND call_id = ? AND background = 0").get(trajectoryId, entry.message.toolCallId)
-          : entry.type === "custom_message"
-            ? { id: (entry.details as { exitOfCommand?: number } | undefined)?.exitOfCommand }
+          : messageId !== undefined
+            ? db.prepare("SELECT command_id AS id FROM messages WHERE id = ? AND kind = 'note'").get(messageId)
             : undefined;
-      if (resultOf?.id !== undefined)
+      if (resultOf?.id != null)
         db.prepare("UPDATE commands SET fork_entry_id = ? WHERE id = ? AND mismatch = 1 AND fork_entry_id IS NULL").run(entry.id, resultOf.id as number);
       return { seq, source, entry, stack_version_id: version.id };
     },
@@ -480,27 +576,25 @@ export function openStore(path: string) {
       trajectory_id: string;
       host_id: string;
       leaf_entry_id: string | null;
-      provider: string;
       model: string;
       effort: string;
       stack_version_id: number;
       stack: unknown;
-      readings: unknown;
+      readings: { text: string };
     }) {
       const result = db
         .prepare(
-          "INSERT INTO inferences (trajectory_id, host_id, leaf_entry_id, provider, model, effort, stack_version_id, stack, readings, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT INTO inferences (trajectory_id, host_id, leaf_entry_id, model, effort, stack_version_id, stack, readings, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .run(
           inference.trajectory_id,
           inference.host_id,
           inference.leaf_entry_id,
-          inference.provider,
           inference.model,
           inference.effort,
           inference.stack_version_id,
           JSON.stringify(inference.stack),
-          JSON.stringify(inference.readings),
+          inference.readings.text,
           now(),
         );
       return Number(result.lastInsertRowid);
@@ -548,42 +642,30 @@ export function openStore(path: string) {
         created_at: string;
       }[],
 
-    setInterruptedBy: (trajectoryId: string, hostId: string) => db.prepare("UPDATE trajectories SET interrupted_by = ? WHERE id = ?").run(hostId, trajectoryId),
-
-    clearInterruption: (trajectoryId: string) =>
-      db.prepare("UPDATE trajectories SET restored_from = NULL, interrupted_by = NULL WHERE id = ?").run(trajectoryId),
+    // Background commands of the trajectory on that host that never ended.
+    openBackgroundCommands: (trajectoryId: string, hostId: string) =>
+      db
+        .prepare("SELECT id, command, steer_lines FROM commands WHERE trajectory_id = ? AND host_id = ? AND background = 1 AND state IN ('queued', 'running') ORDER BY id")
+        .all(trajectoryId, hostId) as { id: number; command: string; steer_lines: number }[],
 
     setInferencePayload: (id: number, payload: unknown) =>
       db.prepare("UPDATE inferences SET payload = ? WHERE id = ?").run(JSON.stringify(payload), id),
 
-    // Accepts one message with its audience. A send ID that was already accepted returns the
-    // original message and records nothing.
-    acceptMessage(message: Omit<MessageRow, "id"> & { send_id: string | null }, audience: Audience[]) {
-      return transaction(() => {
-        const existing = message.send_id
-          ? (db.prepare("SELECT id FROM messages WHERE send_id = ?").get(message.send_id) as { id: number } | undefined)
-          : undefined;
-        if (existing) return { id: existing.id, accepted: false };
-        const id = Number(
-          db
-            .prepare(
-              "INSERT INTO messages (send_id, sender_id, task_id, kind, body, responder_id, answers, command_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            )
-            .run(message.send_id, message.sender_id, message.task_id, message.kind, message.body, message.responder_id, message.answers, message.command_id ?? null, now())
-            .lastInsertRowid,
-        );
-        const insert = db.prepare("INSERT OR IGNORE INTO deliveries (message_id, trajectory_id, reason, wake) VALUES (?, ?, ?, ?)");
-        for (const { trajectory_id, reason, wake } of audience) insert.run(id, trajectory_id, reason, wake ? 1 : 0);
-        return { id, accepted: true };
-      });
-    },
+    acceptMessage,
+
+    // Records a host fact for one trajectory; wake starts an idle trajectory for it.
+    addFact: (trajectoryId: string, body: string, { kind = "note", wake = false, command = null }: { kind?: "note" | "interruption"; wake?: boolean; command?: number | null } = {}) =>
+      acceptMessage(
+        { send_id: null, sender_id: null, task_id: null, kind, body, is_request: false, responder_id: null, answers: null, command_id: command },
+        [{ trajectory_id: trajectoryId, reason: "to", wake }],
+      ),
 
     message: (id: number) => db.prepare("SELECT * FROM messages WHERE id = ?").get(id) as unknown as MessageRow | undefined,
 
     pendingDeliveries: (trajectoryId: string) =>
       db
         .prepare(
-          `SELECT m.id, m.kind, m.body, m.command_id, m.task_id, m.answers, s.name AS sender, r.name AS responder, d.wake
+          `SELECT m.id, m.kind, m.body, m.command_id, m.task_id, m.answers, s.name AS sender, m.is_request, r.name AS responder, d.wake
            FROM deliveries d JOIN messages m ON m.id = d.message_id
            LEFT JOIN trajectories s ON s.id = m.sender_id LEFT JOIN trajectories r ON r.id = m.responder_id
            WHERE d.trajectory_id = ? AND d.entry_id IS NULL ORDER BY m.id`,
@@ -593,13 +675,14 @@ export function openStore(path: string) {
     taskMessages: (taskId: number) =>
       db
         .prepare(
-          `SELECT m.id, m.kind, m.body, m.answers, m.created_at, s.name AS sender, r.name AS responder,
-             (SELECT group_concat(t.name || ':' || d.reason || ':' || IIF(d.entry_id IS NULL, 'pending', 'delivered'), ', ')
+          `SELECT m.id, m.kind, m.body, m.answers, m.created_at, s.name AS sender, IIF(m.is_request, coalesce(r.name, 'human'), NULL) AS responder,
+             (SELECT json_group_array(json_object('name', t.name, 'reason', d.reason, 'delivered', d.entry_id IS NOT NULL))
               FROM deliveries d JOIN trajectories t ON t.id = d.trajectory_id WHERE d.message_id = m.id) AS audience
            FROM messages m LEFT JOIN trajectories s ON s.id = m.sender_id LEFT JOIN trajectories r ON r.id = m.responder_id
            WHERE m.task_id = ? ORDER BY m.id`,
         )
-        .all(taskId),
+        .all(taskId)
+        .map((row) => ({ ...row, audience: JSON.parse(row.audience as string) })) as unknown as TaskMessage[],
 
     addTask(task: { goal: string; dir: string | null; parent_id: number | null; created_by: string | null }, defaultRoot: string) {
       return transaction(() => {
@@ -671,8 +754,8 @@ export function openStore(path: string) {
         return (
           db
             .prepare(
-              `SELECT m.id, r.name AS responder FROM messages m JOIN trajectories r ON r.id = m.responder_id
-               WHERE m.task_id = ? AND NOT EXISTS (SELECT 1 FROM messages d WHERE d.answers = m.id) ORDER BY m.id`,
+              `SELECT m.id, coalesce(r.name, 'human') AS responder FROM messages m LEFT JOIN trajectories r ON r.id = m.responder_id
+               WHERE m.task_id = ? AND m.is_request AND NOT EXISTS (SELECT 1 FROM messages d WHERE d.answers = m.id) ORDER BY m.id`,
             )
             .all(taskId) as { id: number; responder: string }[]
         );
@@ -693,20 +776,43 @@ export function openStore(path: string) {
       note: string | null;
       author_id: string | null;
       source_entry_id: string | null;
-      source_call_id: number | null;
+      script_call_id: number | null;
     }) {
       return Number(
         db
-          .prepare("INSERT INTO links (from_ref, relation, to_ref, note, author_id, source_entry_id, source_call_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-          .run(link.from_ref, link.relation, link.to_ref, link.note, link.author_id, link.source_entry_id, link.source_call_id, now()).lastInsertRowid,
+          .prepare("INSERT INTO links (from_ref, relation, to_ref, note, author_id, source_entry_id, script_call_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+          .run(link.from_ref, link.relation, link.to_ref, link.note, link.author_id, link.source_entry_id, link.script_call_id, now()).lastInsertRowid,
       );
     },
 
-    addScriptCall: (trajectoryId: string, name: string, args: unknown) =>
+    addScriptCall: (trajectoryId: string, name: string, args: unknown, seq: number) =>
       Number(
-        db.prepare("INSERT INTO script_calls (trajectory_id, name, arguments, created_at) VALUES (?, ?, ?, ?)").run(trajectoryId, name, JSON.stringify(args), now())
-          .lastInsertRowid,
+        db
+          .prepare("INSERT INTO script_calls (trajectory_id, name, arguments, seq, created_at) VALUES (?, ?, ?, ?, ?)")
+          .run(trajectoryId, name, JSON.stringify(args), seq, now()).lastInsertRowid,
       ),
+
+    scriptCalls: (trajectory: string) =>
+      db
+        .prepare(
+          `SELECT c.id, c.name, c.arguments, c.result, c.is_error, c.seq, c.created_at
+           FROM script_calls c JOIN trajectories t ON t.id = c.trajectory_id WHERE t.name = ? ORDER BY c.id`,
+        )
+        .all(trajectory) as unknown as ScriptCall[],
+
+    inferences: (trajectory: string) =>
+      db
+        .prepare(
+          `SELECT i.id, i.leaf_entry_id, i.model, i.effort, i.readings, i.stop_reason, i.error, i.created_at
+           FROM inferences i JOIN trajectories t ON t.id = i.trajectory_id WHERE t.name = ? ORDER BY i.id`,
+        )
+        .all(trajectory) as unknown as Inference[],
+
+    // Exactly the messages an inference dispatched.
+    inferenceStack(id: number) {
+      const row = db.prepare("SELECT stack FROM inferences WHERE id = ?").get(id) as { stack: string } | undefined;
+      return row && (JSON.parse(row.stack) as Message[]);
+    },
 
     endScriptCall: (id: number, result: string, isError: boolean) =>
       db.prepare("UPDATE script_calls SET result = ?, is_error = ? WHERE id = ?").run(result, isError ? 1 : 0, id),
@@ -715,24 +821,44 @@ export function openStore(path: string) {
     mentions: (text: string) => ({
       messages: db
         .prepare(
-          `SELECT m.id, m.task_id, m.body, m.created_at, s.name AS author FROM messages m LEFT JOIN trajectories s ON s.id = m.sender_id
+          `SELECT m.id, m.task_id, m.kind, m.body, m.created_at, s.name AS author FROM messages m LEFT JOIN trajectories s ON s.id = m.sender_id
            WHERE instr(m.body, ?) > 0 ORDER BY m.id`,
         )
-        .all(text) as { id: number; task_id: number | null; body: string; created_at: string; author: string | null }[],
+        .all(text) as { id: number; task_id: number | null; kind: MessageRow["kind"]; body: string; created_at: string; author: string | null }[],
       links: db
         .prepare(
           `SELECT l.id, l.from_ref, l.relation, l.to_ref, l.note, l.source_entry_id, l.created_at, a.name AS author FROM links l
            LEFT JOIN trajectories a ON a.id = l.author_id
            WHERE instr(l.from_ref, ?1) > 0 OR instr(l.to_ref, ?1) > 0 OR instr(coalesce(l.note, ''), ?1) > 0 ORDER BY l.id`,
         )
-        .all(text),
+        .all(text) as {
+        id: number;
+        from_ref: string;
+        relation: string;
+        to_ref: string;
+        note: string | null;
+        source_entry_id: string | null;
+        created_at: string;
+        author: string | null;
+      }[],
     }),
 
-    // The trajectory that recorded an entry, and the entry's position in it.
-    entryOwner: (entryId: string) =>
+    // The trajectory that recorded an entry, and the entry's position in it, from [entry:]<trajectory>/<id>.
+    entryOwner(reference: string) {
+      const [, trajectory, id] = /^(?:entry:)?(.+)\/([^/]+)$/.exec(reference) ?? [];
+      return db
+        .prepare("SELECT t.name AS trajectory, e.seq FROM entries e JOIN trajectories t ON t.id = e.trajectory_id WHERE t.name = ? AND e.id = ?")
+        .get(trajectory ?? null, id ?? null) as { trajectory: string; seq: number } | undefined;
+    },
+
+    // Requests whose responder is the human and that have no disposition.
+    humanRequests: () =>
       db
-        .prepare("SELECT t.name AS trajectory, e.seq FROM entries e JOIN trajectories t ON t.id = e.trajectory_id WHERE e.id = ?")
-        .get(entryId) as { trajectory: string; seq: number } | undefined,
+        .prepare(
+          `SELECT m.id, s.name AS sender, m.task_id, m.body, m.created_at FROM messages m LEFT JOIN trajectories s ON s.id = m.sender_id
+           WHERE m.is_request AND m.responder_id IS NULL AND NOT EXISTS (SELECT 1 FROM messages d WHERE d.answers = m.id) ORDER BY m.id`,
+        )
+        .all() as { id: number; sender: string | null; task_id: number | null; body: string; created_at: string }[],
 
     addTerminal: (terminal: { id: string; host_id: string; cwd: string; opened_by: string; controller: string }) =>
       db
@@ -790,14 +916,6 @@ export function openStore(path: string) {
 
     setCommandPgid: (id: number, pgid: number) => db.prepare("UPDATE commands SET pgid = ? WHERE id = ?").run(pgid, id),
 
-    setCommandLeaderStart: (id: number, leaderStart: string | null) => db.prepare("UPDATE commands SET leader_start = ? WHERE id = ?").run(leaderStart, id),
-
-    // Process groups of the host's commands that it never saw end.
-    openGroups: (hostId: string) =>
-      db
-        .prepare("SELECT pgid, leader_start FROM commands WHERE state IN ('queued', 'running') AND host_id = ? AND leader_start IS NOT NULL")
-        .all(hostId) as { pgid: number; leader_start: string }[],
-
     endCommand: (id: number, state: string, exitCode: number | null, mismatch: boolean | null) =>
       db
         .prepare("UPDATE commands SET state = ?, exit_code = ?, mismatch = ?, ended_at = ? WHERE id = ?")
@@ -806,10 +924,6 @@ export function openStore(path: string) {
     // Commands of earlier hosts that never ended were interrupted; nothing reruns them.
     interruptForeignCommands: (hostId: string) =>
       db.prepare("UPDATE commands SET state = 'interrupted', ended_at = ? WHERE state IN ('queued', 'running') AND host_id != ?").run(now(), hostId),
-
-    // Commands still queued or running when this host stops are cancelled with it.
-    cancelHostCommands: (hostId: string) =>
-      db.prepare("UPDATE commands SET state = 'cancelled', ended_at = ? WHERE state IN ('queued', 'running') AND host_id = ?").run(now(), hostId),
 
     activeCommands: (hostId: string) =>
       db
@@ -866,8 +980,10 @@ export function restoreDatabase(checkpointDir: string, path: string, cwd: string
   }
 }
 
+// Read-only also refuses ATTACH, so neither ATTACH nor VACUUM INTO can write another file.
 export function queryReadOnly(path: string, query: string) {
   const db = new DatabaseSync(path, { readOnly: true });
+  db.setAuthorizer((action) => (action === sqlite.SQLITE_ATTACH ? sqlite.SQLITE_DENY : sqlite.SQLITE_OK));
   try {
     const statement = db.prepare(query);
     statement.setReturnArrays(true);
@@ -882,5 +998,26 @@ export function queryReadOnly(path: string, query: string) {
     throw new Error(`${message}. Columns: ${(mentioned.length ? mentioned : names).map((name) => `${name}(${columns(name)})`).join("; ")}.`);
   } finally {
     db.close();
+  }
+}
+
+// Runs queryReadOnly in a child process, so a query that never ends blocks nothing and ends when the signal aborts.
+export function queryInChild(path: string, query: string, signal: AbortSignal | undefined, env: NodeJS.ProcessEnv) {
+  return new Promise<ReturnType<typeof queryReadOnly>>((resolve, reject) => {
+    const child = execFile(process.execPath, [import.meta.filename, path], { env, signal, killSignal: "SIGKILL", maxBuffer: Infinity }, (error, stdout) => {
+      if (error) return reject(signal?.aborted ? new Error("aborted") : error);
+      const result = JSON.parse(stdout);
+      if ("error" in result) reject(new Error(result.error));
+      else resolve(result);
+    });
+    child.stdin!.end(query);
+  });
+}
+
+if (import.meta.main) {
+  try {
+    process.stdout.write(JSON.stringify(queryReadOnly(process.argv[2], readFileSync(0, "utf8"))));
+  } catch (error) {
+    process.stdout.write(JSON.stringify({ error: (error as Error).message }));
   }
 }

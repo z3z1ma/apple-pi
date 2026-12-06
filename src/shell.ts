@@ -1,10 +1,15 @@
-import { execFile, spawn } from "node:child_process";
-import { createWriteStream } from "node:fs";
+import { execFile, spawn, type ChildProcessByStdio } from "node:child_process";
+import { promisify } from "node:util";
+import { createWriteStream, mkdirSync, openSync, type WriteStream } from "node:fs";
+import { dirname } from "node:path";
+import type { Readable } from "node:stream";
 import { finished } from "node:stream/promises";
 import { constants } from "node:os";
 
 // Waits this long after the shell exits for pipes held by its background descendants to fall quiet.
 const EXIT_OUTPUT_GRACE_MS = 100;
+
+const execFileAsync = promisify(execFile);
 
 export function killGroup(pgid: number) {
   try {
@@ -14,18 +19,32 @@ export function killGroup(pgid: number) {
   }
 }
 
-// When the process started, as ps reports it in a fixed locale and zone, or null if it does not exist.
-export function startTime(pid: number) {
-  return new Promise<string | null>((resolve) =>
-    execFile("ps", ["-o", "lstart=", "-p", String(pid)], { env: { ...process.env, LC_ALL: "C", TZ: "UTC" } }, (error, stdout) => resolve(error ? null : stdout.trim())),
-  );
-}
+// Environment entries every process the host starts carries: the host's id, and for a Bash command its trajectory's id.
+export const HOST_MARKER = "APPLE_PI_HOST";
+export const TRAJECTORY_MARKER = "APPLE_PI_TRAJECTORY";
 
-// Kills a process group that a host which is no longer running owned. A group's ID is its leader's pid, so the
-// group is still the recorded one only if that pid runs with the recorded start time. A group whose leader has
-// exited cannot be told apart from an unrelated group that reused the ID, so it is left alone.
-export async function killOrphanGroup(pgid: number, leaderStart: string) {
-  if ((await startTime(pgid)) === leaderStart) killGroup(pgid);
+// Kills every process of this user whose environment holds name=value, and the process group of each such
+// group leader, until none is left. Each process keeps the environment it inherited, so this finds work
+// that left its process group, for example with setsid or a double fork.
+export async function endMarked(name: string, value: string) {
+  const entry = new RegExp(`\\s${name}=${value}(\\s|$)`);
+  for (;;) {
+    const { stdout } = await execFileAsync("ps", ["eww", "-A", "-o", "pid=,pgid=,command="], { maxBuffer: Infinity });
+    const found = stdout
+      .split("\n")
+      .filter((line) => entry.test(line))
+      .map((line) => line.trim().split(/\s+/, 2).map(Number))
+      .filter(([pid]) => pid !== process.pid);
+    if (!found.length) return;
+    for (const [pid, pgid] of found) {
+      if (pid === pgid) killGroup(pgid);
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // Already exited.
+      }
+    }
+  }
 }
 
 function groupAlive(pgid: number) {
@@ -58,9 +77,17 @@ export type RunEnd = { state: "exited"; exitCode: number } | { state: "cancelled
 export async function runCommand(command: string, options: RunOptions): Promise<RunEnd> {
   const { signal, timeout, groups } = options;
   if (signal.aborted) return { state: "cancelled", exitCode: null };
-  const child = spawn("bash", ["-c", command], { cwd: options.cwd, env: options.env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
-  const stdoutFile = createWriteStream(options.stdoutPath);
-  const stderrFile = createWriteStream(options.stderrPath);
+  const files: WriteStream[] = [];
+  let child: ChildProcessByStdio<null, Readable, Readable>;
+  try {
+    mkdirSync(dirname(options.stdoutPath), { recursive: true });
+    for (const path of [options.stdoutPath, options.stderrPath]) files.push(createWriteStream(path, { fd: openSync(path, "w") }));
+    child = spawn("bash", ["-c", command], { cwd: options.cwd, env: options.env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+  } catch (error) {
+    files.forEach((file) => file.destroy());
+    return { state: "failed", exitCode: null, error: (error as Error).message };
+  }
+  const [stdoutFile, stderrFile] = files;
   const end = await new Promise<RunEnd>((resolve) => {
     const pgid = child.pid;
     if (pgid === undefined) return child.once("error", (error) => resolve({ state: "failed", exitCode: null, error: error.message }));

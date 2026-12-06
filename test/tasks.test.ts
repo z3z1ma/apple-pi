@@ -4,17 +4,10 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fauxAssistantMessage, fauxToolCall, type Message } from "@earendil-works/pi-ai";
+import type { Message } from "@earendil-works/pi-ai";
 import { chromium } from "playwright-core";
 import { serve } from "../src/server.ts";
-import { queryReadOnly } from "../src/store.ts";
-import { scriptedProvider, settled, startHost, tempDir, textOf, type Step } from "./harness.ts";
-
-type Args = Parameters<typeof fauxToolCall>[1];
-
-const call = (name: string, args: Args | (() => Args)): Step => () =>
-  fauxAssistantMessage(fauxToolCall(name, typeof args === "function" ? args() : args));
-const say = (text: string): Step => () => fauxAssistantMessage(text);
+import { call, rows, say, scriptedProvider, settled, startHost, tempDir, textOf, type Step } from "./harness.ts";
 
 test("tasks, sends with attention and links are host records that SQL observes", async () => {
   const stateDir = tempDir("apple-pi-state-");
@@ -27,10 +20,9 @@ test("tasks, sends with attention and links are host records that SQL observes",
   const pr = "https://github.com/acme/app/pull/5";
   const design = `file:${markerDir}/design.md@sha256:1111`;
 
-  const rows = (query: string) => queryReadOnly(join(stateDir, "workspace.db"), query).rows as unknown as unknown[][];
-  const value = (query: string) => rows(query)[0]?.[0];
+  const value = (query: string) => rows(stateDir, query)[0]?.[0];
   const sent = (sendId: string) => value(`SELECT id FROM messages WHERE send_id = '${sendId}'`) as number;
-  const outstanding = () => rows("SELECT id FROM messages m WHERE responder_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM messages d WHERE d.answers = m.id) ORDER BY id").flat();
+  const outstanding = () => rows(stateDir, "SELECT id FROM messages m WHERE is_request AND NOT EXISTS (SELECT 1 FROM messages d WHERE d.answers = m.id) ORDER BY id").flat();
 
   const scripts: Record<string, Step[]> = {
     Mira: [
@@ -60,19 +52,19 @@ test("tasks, sends with attention and links are host records that SQL observes",
     await settled(host);
 
     // Creation provisions directories and assigns no one; a parent is part-of only.
-    assert.deepEqual(rows("SELECT id, dir, parent_id, status FROM tasks ORDER BY id"), [
+    assert.deepEqual(rows(stateDir, "SELECT id, dir, parent_id, status FROM tasks ORDER BY id"), [
       [1, markerDir, null, "draft"],
       [2, join(stateDir, "tasks", "2"), 1, "draft"],
     ]);
     assert.ok(existsSync(markerDir) && existsSync(join(stateDir, "tasks", "2")));
-    assert.deepEqual(rows("SELECT task_id, t.name FROM participation p JOIN trajectories t ON t.id = p.trajectory_id"), [[1, "Mira"]]);
+    assert.deepEqual(rows(stateDir, "SELECT task_id, t.name FROM participation p JOIN trajectories t ON t.id = p.trajectory_id"), [[1, "Mira"]]);
     const workOnEntry = value("SELECT e.entry FROM focus f JOIN entries e ON e.trajectory_id = f.trajectory_id AND e.seq = f.start_seq") as string;
     assert.match(workOnEntry, /"name":"work_on"/, "the focus span starts at the entry that called work_on");
 
     // Links are attributed to author and source entry and cause no fetch, delivery or task change.
     const linkEntry = JSON.parse(value("SELECT e.entry FROM links l JOIN entries e ON e.id = l.source_entry_id WHERE l.id = 5") as string);
     assert.deepEqual(linkEntry.message.content.find((block: any) => block.type === "toolCall").arguments, { from: pr, relation: "addresses", to: "task:1", note: "durable PR identity" });
-    assert.deepEqual(rows("SELECT DISTINCT t.name FROM links l JOIN trajectories t ON t.id = l.author_id"), [["Mira"]]);
+    assert.deepEqual(rows(stateDir, "SELECT DISTINCT t.name FROM links l JOIN trajectories t ON t.id = l.author_id"), [["Mira"]]);
     assert.equal(fetches, 0);
     assert.equal(value("SELECT count(*) FROM deliveries"), 2, "only Begin and Ada's start message were delivered");
     assert.equal(value("SELECT count(*) FROM task_status"), 0);
@@ -83,7 +75,7 @@ test("tasks, sends with attention and links are host records that SQL observes",
     await host.send("Sol", "Join task 1.");
     await settled(host);
     assert.equal(inferences("Mira"), miraBefore, "Mira is not woken by the notice");
-    assert.deepEqual(rows("SELECT d.reason, d.wake, d.entry_id FROM deliveries d JOIN messages m ON m.id = d.message_id WHERE m.kind = 'notice'"), [["participant", 0, null]]);
+    assert.deepEqual(rows(stateDir, "SELECT d.reason, d.wake, d.entry_id FROM deliveries d JOIN messages m ON m.id = d.message_id WHERE m.kind = 'notice'"), [["participant", 0, null]]);
 
     // One request with one responder and a copy; a retried send ID records one message.
     scripts.Sol.push(
@@ -98,9 +90,9 @@ test("tasks, sends with attention and links are host records that SQL observes",
     const ask = sent("ask");
     assert.match(textOf(lastResult("Sol")), new RegExp(`Message ${ask} was already accepted`));
     assert.equal(value("SELECT count(*) FROM messages WHERE body = 'Which marker file?'"), 1);
-    assert.deepEqual(rows(`SELECT t.name, d.reason FROM deliveries d JOIN trajectories t ON t.id = d.trajectory_id WHERE message_id = ${ask} ORDER BY t.name`), [["Ada", "to"], ["Mira", "responder"]]);
+    assert.deepEqual(rows(stateDir, `SELECT t.name, d.reason FROM deliveries d JOIN trajectories t ON t.id = d.trajectory_id WHERE message_id = ${ask} ORDER BY t.name`), [["Ada", "to"], ["Mira", "responder"]]);
     const miraWoken = requests.Mira[miraBefore].slice(-2).map(textOf);
-    assert.match(miraWoken[0], /^Notice from Sol · message \d+ · task 1: Sol joined\./, "the earlier quiet notice arrives first, at Mira's next turn");
+    assert.match(miraWoken[0], /^Host: Notice from Sol · message \d+ · task 1: Sol joined\.$/, "the earlier quiet notice arrives first, at Mira's next turn");
     assert.match(miraWoken[1], new RegExp(`^From: Sol · message ${ask} · task 1 · response needed from Mira\n\nWhich marker file\\?`));
     assert.equal(miraWoken.filter((text) => text.includes("Which marker file?")).length, 1);
     assert.equal(lastResult("Ada").isError, true, "a copy cannot answer the request");
@@ -132,7 +124,7 @@ test("tasks, sends with attention and links are host records that SQL observes",
     await settled(host);
     assert.deepEqual(JSON.parse(textOf(lastResult("Mira", 2))).rows, [["draft", 0]]);
     assert.equal(textOf(lastResult("Mira")), `Task 1 is closed. Requests without disposition: message:${ask} (response needed from Mira).`);
-    assert.deepEqual(rows("SELECT body, (SELECT count(*) FROM deliveries WHERE message_id = m.id) FROM messages m WHERE kind = 'notice' ORDER BY id DESC LIMIT 1"), [
+    assert.deepEqual(rows(stateDir, "SELECT body, (SELECT count(*) FROM deliveries WHERE message_id = m.id) FROM messages m WHERE kind = 'notice' ORDER BY id DESC LIMIT 1"), [
       ["Status closed: Marker is .ready; see repro.txt", 0],
     ]);
 
@@ -144,7 +136,7 @@ test("tasks, sends with attention and links are host records that SQL observes",
     await settled(host);
     assert.equal(value("SELECT status FROM tasks WHERE id = 1"), "closed");
     assert.equal(inferences("Mira"), miraClosed);
-    assert.deepEqual(rows(`SELECT t.name, d.reason, d.wake, d.entry_id IS NULL FROM deliveries d JOIN trajectories t ON t.id = d.trajectory_id WHERE message_id = ${sent("late")} ORDER BY t.name`), [
+    assert.deepEqual(rows(stateDir, `SELECT t.name, d.reason, d.wake, d.entry_id IS NULL FROM deliveries d JOIN trajectories t ON t.id = d.trajectory_id WHERE message_id = ${sent("late")} ORDER BY t.name`), [
       ["Mira", "closer", 0, 1],
       ["Sol", "responder", 1, 0],
     ]);
@@ -162,7 +154,7 @@ test("tasks, sends with attention and links are host records that SQL observes",
     assert.match(miraNext[0], /response needed from Sol\n\nCan you rerun on main\?/, "the late request arrives at Mira's next turn, in order");
     assert.equal(miraNext[1], "Answer Sol and reopen.");
     assert.deepEqual(outstanding(), [sent("late")]);
-    assert.deepEqual(rows("SELECT s.status, s.outcome, t.name FROM task_status s JOIN trajectories t ON t.id = s.changed_by WHERE task_id = 1 ORDER BY s.id"), [
+    assert.deepEqual(rows(stateDir, "SELECT s.status, s.outcome, t.name FROM task_status s JOIN trajectories t ON t.id = s.changed_by WHERE task_id = 1 ORDER BY s.id"), [
       ["closed", "Marker is .ready; see repro.txt", "Mira"],
       ["ready", null, "Mira"],
     ]);
@@ -171,13 +163,13 @@ test("tasks, sends with attention and links are host records that SQL observes",
     // Two agents race an atomic ready-and-unoccupied pickup; the loser keeps its focus and can join later.
     const focusOf = (name: string) => value(`SELECT f.task_id FROM focus f JOIN trajectories t ON t.id = f.trajectory_id WHERE t.name = '${name}' AND f.ended_at IS NULL`);
     host.createTask("Ship the fix");
-    await host.setTaskStatus(3, "ready");
+    await host.call(null, "set_task_status", { task: 3, status: "ready" });
     const prior = { Mira: focusOf("Mira"), Sol: focusOf("Sol") };
     assert.deepEqual(prior, { Mira: 1, Sol: 2 });
     for (const name of ["Mira", "Sol"]) scripts[name].push(call("work_on", { task: 3, pickup: true }), say("Tried pickup."));
     await Promise.all([host.send("Mira", "Pick up task 3."), host.send("Sol", "Pick up task 3.")]);
     await settled(host);
-    const winners = rows("SELECT t.name FROM participation p JOIN trajectories t ON t.id = p.trajectory_id WHERE task_id = 3").flat() as ("Mira" | "Sol")[];
+    const winners = rows(stateDir, "SELECT t.name FROM participation p JOIN trajectories t ON t.id = p.trajectory_id WHERE task_id = 3").flat() as ("Mira" | "Sol")[];
     assert.equal(winners.length, 1);
     const [winner] = winners;
     const loser = winner === "Mira" ? "Sol" : "Mira";
@@ -185,7 +177,7 @@ test("tasks, sends with attention and links are host records that SQL observes",
     assert.equal(focusOf(loser), prior[loser], "the loser keeps its previous focus");
     assert.equal(lastResult(loser).isError, true);
     assert.match(textOf(lastResult(loser)), /not ready and unoccupied; nothing changed/);
-    const boundary = rows(`SELECT f.end_seq, e.entry FROM focus f JOIN trajectories t ON t.id = f.trajectory_id JOIN entries e ON e.trajectory_id = f.trajectory_id AND e.seq = f.end_seq WHERE t.name = '${winner}' AND f.task_id = ${prior[winner]} AND f.ended_at IS NOT NULL ORDER BY f.id DESC LIMIT 1`)[0];
+    const boundary = rows(stateDir, `SELECT f.end_seq, e.entry FROM focus f JOIN trajectories t ON t.id = f.trajectory_id JOIN entries e ON e.trajectory_id = f.trajectory_id AND e.seq = f.end_seq WHERE t.name = '${winner}' AND f.task_id = ${prior[winner]} AND f.ended_at IS NOT NULL ORDER BY f.id DESC LIMIT 1`)[0];
     assert.match(boundary[1] as string, /"pickup":true/, "the focus change ends the previous span at the pickup entry");
     scripts[loser].push(call("work_on", { task: 3 }), say("Joined."));
     await host.send(loser, "Join task 3 anyway.");
@@ -193,13 +185,13 @@ test("tasks, sends with attention and links are host records that SQL observes",
     assert.equal(value("SELECT count(*) FROM participation WHERE task_id = 3 AND left_at IS NULL"), 2);
 
     // Incoming, outgoing and multi-hop link queries, joined with host facts.
-    assert.deepEqual(rows("SELECT relation, to_ref FROM links WHERE from_ref = 'task:1' ORDER BY id"), [["requested-by", slack], ["implements", design]]);
-    assert.deepEqual(rows("SELECT from_ref, relation FROM links WHERE to_ref = 'task:1'"), [[pr, "addresses"]]);
-    const trail = rows(`WITH RECURSIVE trail(ref) AS (SELECT 'task:1' UNION SELECT l.to_ref FROM links l JOIN trail ON l.from_ref = trail.ref) SELECT ref FROM trail`).flat();
+    assert.deepEqual(rows(stateDir, "SELECT relation, to_ref FROM links WHERE from_ref = 'task:1' ORDER BY id"), [["requested-by", slack], ["implements", design]]);
+    assert.deepEqual(rows(stateDir, "SELECT from_ref, relation FROM links WHERE to_ref = 'task:1'"), [[pr, "addresses"]]);
+    const trail = rows(stateDir, `WITH RECURSIVE trail(ref) AS (SELECT 'task:1' UNION SELECT l.to_ref FROM links l JOIN trail ON l.from_ref = trail.ref) SELECT ref FROM trail`).flat();
     assert.deepEqual(trail.sort(), [design, "concept:marker-assumption", slack, "task:1"].sort());
-    assert.deepEqual(rows(`SELECT l.relation, p.name FROM links l JOIN trajectories a ON a.id = l.author_id JOIN trajectories p ON p.name = a.started_by WHERE l.from_ref = 'link:5'`), [["disputes", "Mira"]]);
+    assert.deepEqual(rows(stateDir, `SELECT l.relation, p.name FROM links l JOIN trajectories a ON a.id = l.author_id JOIN trajectories p ON p.id = a.started_by WHERE l.from_ref = 'link:5'`), [["disputes", "Mira"]]);
     assert.deepEqual(
-      rows(`SELECT DISTINCT f.task_id FROM links l JOIN entries e ON e.trajectory_id = l.author_id AND e.id = l.source_entry_id
+      rows(stateDir, `SELECT DISTINCT f.task_id FROM links l JOIN entries e ON e.trajectory_id = l.author_id AND e.id = l.source_entry_id
             JOIN focus f ON f.trajectory_id = l.author_id AND e.seq >= f.start_seq AND (f.end_seq IS NULL OR e.seq <= f.end_seq)
             JOIN trajectories t ON t.id = l.author_id WHERE t.name = 'Mira'`),
       [[1]],
@@ -212,6 +204,37 @@ test("tasks, sends with attention and links are host records that SQL observes",
   }
 });
 
+test("the human can be a request's responder; the request stays open in host state until the human answers it", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const pending = () => rows(stateDir, "SELECT id FROM messages WHERE is_request")[0][0] as number;
+  const { faux, requests } = scriptedProvider({
+    Mira: [
+      call("send", { request: "human", message: "May I delete build/?" }),
+      call("send", () => ({ answers: pending(), message: "Yes." })),
+      say("Asked."),
+      say("Deleting."),
+    ],
+  });
+  const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
+  try {
+    await host.send("Mira", "Ask before deleting.");
+    await settled(host);
+    const request = pending();
+    assert.equal(textOf(requests.Mira[1].at(-1)), `Accepted message ${request} for the human.`);
+    assert.deepEqual(host.state().requests.map((r) => [r.sender, r.body]), [["Mira", "May I delete build/?"]]);
+    assert.deepEqual(rows(stateDir, `SELECT is_request, responder_id, (SELECT count(*) FROM deliveries WHERE message_id = m.id) FROM messages m WHERE id = ${request}`), [[1, null, 0]]);
+    assert.match(textOf(requests.Mira[2].at(-1)), new RegExp(`^Only the named responder can answer request ${request}\\.`), "the sender cannot answer its own request to the human");
+
+    const answer = await host.call(null, "send", { answers: request, message: "Yes, delete it." });
+    assert.match(answer.text, /^Accepted message \d+ for Mira \(wakes\)\.$/, "the answer goes to the request's sender");
+    await settled(host);
+    assert.match(textOf(requests.Mira[3].at(-1)), new RegExp(`^From: human · message \\d+ · answers request ${request}\n\nYes, delete it\\.$`));
+    assert.deepEqual(host.state().requests, [], "an answered request leaves host state");
+  } finally {
+    await host.stop();
+  }
+});
+
 test("the web view lists tasks from host state and writes through the same host operations", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const dir = join(tempDir("apple-pi-outside-"), "ui-task");
@@ -220,7 +243,6 @@ test("the web view lists tasks from host state and writes through the same host 
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   const server = await serve(host, 0, () => {});
   const browser = await chromium.launch({ channel: "chrome", headless: true });
-  const rows = (query: string) => queryReadOnly(join(stateDir, "workspace.db"), query).rows as unknown as unknown[][];
   try {
     const page = await browser.newPage();
     page.on("dialog", (dialog) => dialog.accept());
@@ -249,14 +271,14 @@ test("the web view lists tasks from host state and writes through the same host 
     await page.selectOption("form.status-form select", "closed");
     await page.click("form.status-form button");
     await page.locator(".refusal", { hasText: "Closing a task needs an outcome" }).waitFor();
-    assert.deepEqual(rows("SELECT status FROM tasks"), [["ready"]], "closing without an outcome is refused");
+    assert.deepEqual(rows(stateDir, "SELECT status FROM tasks"), [["ready"]], "closing without an outcome is refused");
     await page.selectOption("form.status-form select", "closed");
     await page.fill("form.status-form input[name=outcome]", "Checked by hand");
     await page.click("form.status-form button");
     await page.locator('nav button.task[data-id="1"][data-status=closed]').waitFor();
     await page.locator(".task-messages", { hasText: "Status closed: Checked by hand" }).waitFor();
-    assert.deepEqual(rows("SELECT status, outcome, changed_by FROM task_status ORDER BY id"), [["ready", null, null], ["closed", "Checked by hand", null]]);
-    assert.deepEqual(rows("SELECT d.reason, d.wake FROM deliveries d JOIN messages m ON m.id = d.message_id WHERE m.body LIKE 'Status closed%'"), [["participant", 0]]);
+    assert.deepEqual(rows(stateDir, "SELECT status, outcome, changed_by FROM task_status ORDER BY id"), [["ready", null, null], ["closed", "Checked by hand", null]]);
+    assert.deepEqual(rows(stateDir, "SELECT d.reason, d.wake FROM deliveries d JOIN messages m ON m.id = d.message_id WHERE m.body LIKE 'Status closed%'"), [["participant", 0]]);
   } finally {
     await browser.close();
     await host.stop();

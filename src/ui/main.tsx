@@ -1,24 +1,20 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
-import type { HostEvent, HostState } from "../host.ts";
-import type { StoredEntry } from "../store.ts";
-import { enc, get, onRefusal, post } from "./api.ts";
+import * as api from "./api.ts";
+import type { Checkpoint, HostState, StoredEntry, TaskInfo } from "./api.ts";
 import { Composer } from "./composer.tsx";
 import { FileView, Path, Workspace } from "./instruments.tsx";
 import { TaskView } from "./tasks.tsx";
 import { controlLabel, openTerminal, TerminalView, useSelectedTerminal } from "./terminal.tsx";
 import { interruption, TrajectoryView, waiting } from "./trajectory.tsx";
 
-type Task = HostState["tasks"][number];
-type Checkpoint = { id: string; dir: string; restore: string; dependencies: { task: number; path: string; target: string; reason: string }[] };
-
 function merge(a: StoredEntry[], b: StoredEntry[]) {
   return [...new Map([...a, ...b].map((entry) => [entry.seq, entry])).values()].sort((x, y) => x.seq - y.seq);
 }
 
 // Tasks in tree order: each task followed by its parts.
-function taskTree(tasks: Task[], parent: number | null = null, depth = 0): { task: Task; depth: number }[] {
+function taskTree(tasks: TaskInfo[], parent: number | null = null, depth = 0): { task: TaskInfo; depth: number }[] {
   return tasks.filter((t) => t.parent_id === parent).flatMap((task) => [{ task, depth }, ...taskTree(tasks, task.id, depth + 1)]);
 }
 
@@ -36,11 +32,11 @@ function HostControls({ state }: { state: HostState }) {
   async function setBudget(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
-    if (await post("/api/bash/budget", { total: field(form, "total") })) form.closest("details")!.open = false;
+    if (await api.setBashBudget(Number(field(form, "total")))) form.closest("details")!.open = false;
   }
   async function checkpoint(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setWritten(await post("/api/checkpoint", { dir: field(event.currentTarget, "dir") }));
+    setWritten(await api.checkpoint(field(event.currentTarget, "dir")));
   }
 
   return (
@@ -93,7 +89,7 @@ function HostControls({ state }: { state: HostState }) {
       </details>
       <button
         className="stop"
-        onClick={() => confirm(`Stop host ${host.hostname} (pid ${host.pid})? This ends every run, command and terminal it owns.`) && post("/api/host/stop")}
+        onClick={() => confirm(`Stop host ${host.hostname} (pid ${host.pid})? This ends every run, command and terminal it owns.`) && api.stopHost()}
       >
         Stop host
       </button>
@@ -102,6 +98,7 @@ function HostControls({ state }: { state: HostState }) {
 }
 
 function App() {
+  const [signedIn, setSignedIn] = useState<boolean>();
   const [state, setState] = useState<HostState>();
   const [connected, setConnected] = useState(false);
   const [selected, setSelected] = useState(decodeURIComponent(location.hash.slice(1)));
@@ -116,38 +113,47 @@ function App() {
   const [railToggled, setRailToggled] = useState(false);
   const composer = useRef<HTMLTextAreaElement>(null);
   const selectedRef = useRef(selected);
+  const liveRef = useRef(false);
   selectedRef.current = selected;
   const current = selected || state?.trajectories[0]?.name || "";
-  onRefusal(setRefusal);
+  api.onRefusal(setRefusal);
+  api.onSignedOut(() => setSignedIn(false));
 
   async function load(name: string) {
     setPartial(null);
     if (!name) return;
-    const entries = await get<StoredEntry[]>(`/api/trajectories/${enc(name)}/entries`);
+    const entries = await api.entries(name);
     setLog((log) => ({ name, entries: merge(log.name === name ? log.entries : [], entries) }));
   }
 
   useEffect(() => {
-    const events = new EventSource("/api/events");
-    events.onopen = () => {
-      setConnected(true);
-      load(selectedRef.current);
-    };
-    events.onerror = () => setConnected(false);
-    events.onmessage = (message) => {
-      const event: HostEvent = JSON.parse(message.data);
-      if (event.type === "state") {
-        setState(event.state);
-        if (!selectedRef.current && event.state.trajectories[0]) select(event.state.trajectories[0].name);
-      } else if (event.trajectory === selectedRef.current) {
-        if (event.type === "entry") {
-          setLog((log) => (log.name === event.trajectory ? { name: log.name, entries: merge(log.entries, [event.entry]) } : log));
-          setPartial(null);
-        } else setPartial(event.event);
-      }
-    };
-    return () => events.close();
+    api.signIn().then(setSignedIn);
   }, []);
+
+  useEffect(() => {
+    if (!signedIn) return;
+    const abort = new AbortController();
+    api.watchHost(
+      (event) => {
+        if (event.type === "state") {
+          setState(event.state);
+          if (!selectedRef.current && event.state.trajectories[0]) select(event.state.trajectories[0].name);
+        } else if (event.trajectory === selectedRef.current) {
+          if (event.type === "entry") {
+            setLog((log) => (log.name === event.trajectory ? { name: log.name, entries: merge(log.entries, [event.entry]) } : log));
+            setPartial(null);
+          } else setPartial(event.event);
+        }
+      },
+      (live) => {
+        if (live && !liveRef.current) load(selectedRef.current);
+        liveRef.current = live;
+        setConnected(live);
+      },
+      abort.signal,
+    );
+    return () => abort.abort();
+  }, [signedIn]);
 
   function leave() {
     setFileRef(null);
@@ -159,7 +165,7 @@ function App() {
     leave();
     setTaskId(null);
     setHighlight(null);
-    location.hash = enc(name);
+    location.hash = encodeURIComponent(name);
     selectedRef.current = name;
     setSelected(name);
     setLog({ name, entries: [] });
@@ -168,10 +174,10 @@ function App() {
 
   async function open(ref: string) {
     if (ref.startsWith("file:")) return setFileRef(ref), setTerminalId(null);
-    const response = await fetch(`/api/entries/${enc(ref.slice("entry:".length))}`);
-    if (!response.ok) return setRefusal(`Cannot open ${ref}: no such entry.`);
-    select((await response.json()).trajectory);
-    setHighlight(ref.slice("entry:".length));
+    const owner = await api.entryOwner(ref.slice("entry:".length)).catch(() => null);
+    if (!owner) return setRefusal(`Cannot open ${ref}: no such entry.`);
+    select(owner.trajectory);
+    setHighlight(ref.slice(ref.lastIndexOf("/") + 1));
   }
   const workspace = { open, pick: (ref: string) => setRefs((refs) => (refs.includes(ref) ? refs : [...refs, ref])) };
 
@@ -187,7 +193,7 @@ function App() {
         if (next) select(next);
       } else if (event.altKey && event.code === "Period") {
         event.preventDefault();
-        if (current && taskId === null && !terminalId && !fileRef) post(`/api/trajectories/${enc(current)}/stop`);
+        if (current && taskId === null && !terminalId && !fileRef) api.stopTrajectory(current);
       } else if (event.key === "/") {
         event.preventDefault();
         composer.current?.focus();
@@ -201,7 +207,7 @@ function App() {
     event.preventDefault();
     const form = event.currentTarget;
     const name = field(form, "name").trim();
-    if (!(await post("/api/trajectories", { name, message: field(form, "message") }))) return;
+    if (!(await api.operation("start", { name, message: field(form, "message") }))) return;
     form.reset();
     form.closest("details")!.open = false;
     select(name);
@@ -210,12 +216,13 @@ function App() {
   async function createTask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
-    const result = await post("/api/tasks", { goal: field(form, "goal"), path: field(form, "path"), parent: field(form, "parent") });
+    const parent = field(form, "parent");
+    const result = await api.operation("create_task", { goal: field(form, "goal"), path: field(form, "path") || undefined, parent: parent ? Number(parent) : undefined });
     if (!result) return;
     form.reset();
     form.closest("details")!.open = false;
     leave();
-    setTaskId(result.id);
+    setTaskId(result.id as number);
   }
 
   async function newTerminal() {
@@ -226,6 +233,13 @@ function App() {
   const task = state?.tasks.find((t) => t.id === taskId);
   const onTrajectory = !task && !terminalId && !fileRef;
   const lost = Boolean(state) && !connected;
+
+  if (signedIn === false)
+    return (
+      <p className="no-view" role="alert">
+        Press Enter in the host's terminal to open a view.
+      </p>
+    );
 
   return (
     <Workspace.Provider value={workspace}>
@@ -354,7 +368,7 @@ function App() {
                     <button className="name link" onClick={() => select(c.trajectory)}>
                       #{c.id} {c.trajectory}
                     </button>
-                    <button className="aside small" onClick={() => post(`/api/commands/${c.id}/cancel`)}>
+                    <button className="aside small" onClick={() => api.cancelCommand(c.id)}>
                       Cancel
                     </button>
                     <code className="sub" title={c.command}>

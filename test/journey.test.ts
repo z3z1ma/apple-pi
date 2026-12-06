@@ -3,11 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
-import { alive, scriptedProvider, settled, startHost, tempDir, textOf, until, type Step } from "./harness.ts";
-
-const call = (name: string, args: Record<string, string>): Step => () => fauxAssistantMessage(fauxToolCall(name, args));
-const say = (text: string): Step => () => fauxAssistantMessage(text);
+import { alive, call, say, scriptedProvider, settled, startHost, tempDir, textOf, until, type Step } from "./harness.ts";
 
 test("Mira starts Sol, a busy Sol is steered while Mira runs, host stop kills owned Bash, and a restart resumes Mira", async () => {
   const stateDir = tempDir("apple-pi-state-");
@@ -43,12 +39,11 @@ test("Mira starts Sol, a busy Sol is steered while Mira runs, host stop kills ow
   await settled(host);
 
   const miraFirst = requests.Mira[0];
-  const system = miraFirst[0] as { sections: Record<string, string>; toolsAdded: { name: string }[] };
-  assert.deepEqual(system.toolsAdded.map((t) => t.name).sort(), ["bash", "create_task", "fork", "leave_task", "link", "send", "set_task_status", "start", "verify", "work_on", "workspace_sql"]);
+  const system = miraFirst[0] as { sections: Record<string, string> };
   assert.deepEqual(Object.keys(system.sections), ["preamble", "cwd"]);
 
   const solSecond = requests.Sol[1];
-  assert.match(textOf(solSecond[1]), /^From: Mira\n\nRun the long job\./);
+  assert.match(textOf(solSecond[1]), /^From: Mira · message \d+\n\nRun the long job\./);
   assert.equal(solSecond.at(-2)?.role, "toolResult");
   assert.match(textOf(solSecond.at(-2)), /sol-step/);
   assert.equal(textOf(solSecond.at(-1)), "Sol, also report the step name.", "the human message arrives after the tool result");
@@ -76,11 +71,11 @@ test("Mira starts Sol, a busy Sol is steered while Mira runs, host stop kills ow
   await until(() => !alive(bgPid) && !alive(fgPid), "owned Bash processes to die", 3000);
 
   const db = new DatabaseSync(join(stateDir, "workspace.db"), { readOnly: true });
-  const inferences = db.prepare("SELECT t.name, i.provider, i.model, i.effort, i.stack FROM inferences i JOIN trajectories t ON t.id = i.trajectory_id ORDER BY i.id").all() as any[];
+  const inferences = db.prepare("SELECT t.name, i.model, i.effort, i.stack FROM inferences i JOIN trajectories t ON t.id = i.trajectory_id ORDER BY i.id").all() as any[];
   assert.equal(inferences.filter((i) => i.name === "Mira").length, 4);
   assert.equal(inferences.filter((i) => i.name === "Sol").length, 3);
   assert.deepEqual(JSON.parse(inferences[0].stack), requests.Mira[0], "the recorded stack is what the provider received");
-  assert.equal(inferences[0].model, faux.getModel().id);
+  assert.equal(inferences[0].model, `${faux.getModel().provider}/${faux.getModel().id}`);
   const solLast = db.prepare("SELECT e.entry FROM entries e JOIN trajectories t ON t.id = e.trajectory_id WHERE t.name = 'Sol' ORDER BY seq DESC LIMIT 2").all() as any[];
   assert.deepEqual(solLast.map((row) => JSON.parse(row.entry).message?.role), ["assistant", "toolResult"]);
   assert.match(JSON.stringify(JSON.parse(solLast[1].entry).message.content), /aborted/);

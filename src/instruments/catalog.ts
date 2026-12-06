@@ -39,13 +39,14 @@ export const catalog = schema.createCatalog({
     Ref: {
       props: z.strictObject({ label: z.string(), target }),
       slots: [],
-      description: "A chip that opens exact evidence in the host view: an entry ID, or a file (path relative to the task directory) with an optional sha256:<hex> revision.",
+      description: "A chip that opens exact evidence in the host view: an entry as <trajectory>/<entry id>, or a file (path relative to the task directory) with an optional sha256:<hex> revision.",
     },
   },
   actions: {
     choose: {
       params: z.strictObject({ option: z.string().min(1), note: z.string().optional() }),
-      description: "Record the human's choice of an option, with an optional note, as a task message. It starts no work.",
+      description:
+        "Record the human's choice of an option as a task message from the human, with the body `Chose <label> (option <id>): file:<absolute path>@sha256:<hex>#option=<id>`, then a blank line and the note when one is given. Each current task participant gets it at its next inference boundary without being woken. It starts no work.",
     },
   },
 });

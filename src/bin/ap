@@ -1,4 +1,15 @@
 #!/bin/sh
 # ap <operation> [JSON parameters]: calls a host operation as the trajectory whose Bash or terminal runs this.
+# The result text goes to stdout; a refusal goes to stderr with exit status 1.
 [ $# -ge 2 ] || set -- "$1" '{}'
-exec curl -sS --fail-with-body -H "Authorization: Bearer $APPLE_PI_TOKEN" --data-binary "$2" "$APPLE_PI_URL/api/ops/$1"
+response=$(curl -sS -w '\n%{http_code}' -H "Authorization: Bearer $APPLE_PI_TOKEN" --data-binary "$2" "$APPLE_PI_URL/api/ops/$1") || exit
+status=${response##*
+}
+body=${response%
+*}
+if [ "$status" = 200 ]; then
+  printf '%s' "$body"
+else
+  printf '%s' "$body" >&2
+  exit 1
+fi

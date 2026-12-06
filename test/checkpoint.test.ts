@@ -4,14 +4,10 @@ import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, rmSync,
 import { join } from "node:path";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { fauxAssistantMessage, fauxToolCall, type Message } from "@earendil-works/pi-ai";
+import type { Message } from "@earendil-works/pi-ai";
 import { restoreCheckpoint } from "../src/checkpoint.ts";
-import { queryReadOnly } from "../src/store.ts";
-import { alive, scriptedProvider, settled, startHost, tempDir, textOf, until, type Step } from "./harness.ts";
+import { alive, call, rows, say, scriptedProvider, settled, startHost, tempDir, textOf, until } from "./harness.ts";
 
-type Args = Parameters<typeof fauxToolCall>[1];
-const call = (name: string, args: Args): Step => () => fauxAssistantMessage(fauxToolCall(name, args));
-const say = (text: string): Step => () => fauxAssistantMessage(text);
 const json = (value: unknown) => JSON.parse(JSON.stringify(value));
 const lines = (file: string) => readFileSync(file, "utf8").trim().split("\n");
 const pid = (file: string) => Number(readFileSync(file, "utf8"));
@@ -54,6 +50,7 @@ test("a checkpoint carries whole task directories and records to an empty second
       call("start", { name: "Sol", message: "Join task 1." }),
       call("send", { task: 1, message: "Can you confirm the repro?", request: "Sol" }),
       call("link", { from: "task:1", relation: "reproduces", to: `file:${taskDir}/repro.txt@sha256:abcd` }),
+      call("bash", { command: "sleep 60", background: true, steer_lines: true }),
       call("bash", { command: `echo $$ > ${witness}/job.pid; echo run >> ${witness}/runs.txt; sleep 30` }),
       say("Restored and continuing."),
     ],
@@ -136,16 +133,15 @@ test("a checkpoint carries whole task directories and records to an empty second
   }
 
   // Records travel: task directory, participation and focus, outstanding attention, links, the pending message.
-  const rows = (query: string) => queryReadOnly(join(destState, "workspace.db"), query).rows;
-  assert.deepEqual(rows("SELECT id, dir, status FROM tasks"), [[1, destTask, "draft"]]);
-  assert.deepEqual(rows("SELECT t.name FROM participation p JOIN trajectories t ON t.id = p.trajectory_id WHERE p.left_at IS NULL ORDER BY t.name"), [["Mira"], ["Sol"]]);
-  assert.deepEqual(rows("SELECT t.name, f.task_id FROM focus f JOIN trajectories t ON t.id = f.trajectory_id WHERE f.ended_at IS NULL ORDER BY t.name"), [["Mira", 1], ["Sol", 1]]);
-  assert.deepEqual(rows("SELECT m.body, r.name FROM messages m JOIN trajectories r ON r.id = m.responder_id WHERE NOT EXISTS (SELECT 1 FROM messages d WHERE d.answers = m.id)"), [
+  assert.deepEqual(rows(destState, "SELECT id, dir, status FROM tasks"), [[1, destTask, "draft"]]);
+  assert.deepEqual(rows(destState, "SELECT t.name FROM participation p JOIN trajectories t ON t.id = p.trajectory_id WHERE p.left_at IS NULL ORDER BY t.name"), [["Mira"], ["Sol"]]);
+  assert.deepEqual(rows(destState, "SELECT t.name, f.task_id FROM focus f JOIN trajectories t ON t.id = f.trajectory_id WHERE f.ended_at IS NULL ORDER BY t.name"), [["Mira", 1], ["Sol", 1]]);
+  assert.deepEqual(rows(destState, "SELECT m.body, r.name FROM messages m JOIN trajectories r ON r.id = m.responder_id WHERE NOT EXISTS (SELECT 1 FROM messages d WHERE d.answers = m.id)"), [
     ["Can you confirm the repro?", "Sol"],
   ]);
-  assert.deepEqual(rows("SELECT from_ref, relation, to_ref FROM links"), [["task:1", "reproduces", `file:${taskDir}/repro.txt@sha256:abcd`]]);
-  assert.deepEqual(rows("SELECT m.body FROM deliveries d JOIN messages m ON m.id = d.message_id WHERE d.entry_id IS NULL AND d.wake = 1"), [["queued while busy"]]);
-  assert.deepEqual(rows("SELECT count(DISTINCT call_id) FROM tool_calls WHERE result LIKE '%Joined task 1%'"), [[2]], "restored history answers SQL");
+  assert.deepEqual(rows(destState, "SELECT from_ref, relation, to_ref FROM links"), [["task:1", "reproduces", `file:${taskDir}/repro.txt@sha256:abcd`]]);
+  assert.deepEqual(rows(destState, "SELECT m.body FROM deliveries d JOIN messages m ON m.id = d.message_id WHERE d.entry_id IS NULL AND d.wake = 1"), [["queued while busy"]]);
+  assert.deepEqual(rows(destState, "SELECT count(DISTINCT call_id) FROM tool_calls WHERE result LIKE '%Joined task 1%'"), [[2]], "restored history answers SQL");
   const grep = spawnSync("grep", ["-rl", "Can you confirm the repro", join(destState, "trajectories")], { encoding: "utf8" });
   assert.equal(grep.stdout.trim().split("\n").filter((file) => file.endsWith("transcript.json")).length, 3, "and grep");
 
@@ -154,15 +150,15 @@ test("a checkpoint carries whole task directories and records to an empty second
   await settled(host);
   const first = requests.Mira.at(-1)!;
   const tail = first.slice(first.findIndex((m) => m.role === "toolResult" && textOf(m).startsWith("Interrupted")));
-  assert.match(textOf(tail[0]), /Interrupted: this call was running when checkpoint .* was taken on host .*outcome is unknown; it was not run again/);
-  const fact = textOf(tail.find((m) => textOf(m).startsWith("Host change")));
+  assert.equal(textOf(tail[0]), "Interrupted: this call did not finish on the host that ran it. Its outcome is unknown; it was not run again.");
+  const fact = textOf(tail.find((m) => textOf(m).startsWith("Host: Host change")));
   assert.ok(fact.includes(stateDir) && fact.includes(destState), "source and destination state directories");
   assert.match(fact, new RegExp(`Working directory: ${destRepo.dir} \\(verified to exist\\); at the checkpoint it was ${repo.dir}`));
   assert.match(fact, new RegExp(`Repository revision: ${repo.head} at the checkpoint, ${destRepo.head} here \\(different\\)`));
-  assert.match(fact, new RegExp(`Task directories: task 1 at ${destTask} \\(\\d+ entries\\)`));
+  assert.match(fact, new RegExp(`Task directories: task 1 at ${destTask} \\(\\d+ entries\\), was ${taskDir}\\.`));
   assert.ok(fact.includes(`task 1 external -> ${external} (outside the checkpoint at the checkpoint; does not resolve here)`));
-  assert.match(fact, /Interrupted or unknown prior work: bash call .*runs\.txt.*\(interrupted, outcome unknown, not rerun\)/);
-  assert.deepEqual(tail.filter((m) => m.role === "user" || (m as any).role === "custom").map(textOf).slice(-2), ["queued while busy", "after restore"]);
+  assert.match(fact, /\nInterrupted or unknown prior work: bash call .*runs\.txt.*\(interrupted, outcome unknown, not rerun\); command \d+ "sleep 60" \(background, steer_lines\) was running; not restored\.$/);
+  assert.deepEqual(tail.filter((m) => m.role === "user" || (m as any).role === "custom").map(textOf).slice(-3), ["queued while busy", fact, "after restore"]);
   assert.deepEqual(lines(join(witness, "runs.txt")), ["run"], "the interrupted command was not rerun");
   const miraIds = host.entries("Mira").map(({ entry }) => entry.id);
   assert.equal(new Set(miraIds).size, miraIds.length, "no head advanced twice");
@@ -175,7 +171,11 @@ test("a checkpoint carries whole task directories and records to an empty second
   await settled(host);
   const cut = requests.Probe[0].findIndex((m) => (m as any).sections?.preamble?.startsWith("You are Probe,"));
   assert.ok(cut > 0);
-  assert.deepEqual(json(requests.Probe2[0].slice(0, cut)), json(requests.Probe[0].slice(0, cut)));
+  assert.deepEqual(json(requests.Probe2[0].slice(0, cut - 1)), json(requests.Probe[0].slice(0, cut - 1)));
+  for (const name of ["Probe", "Probe2"]) {
+    const fork = `Host: You are ${name}, forked from Mira at entry ${linkEntry}. The history before this note is Mira's through that entry; Mira continues independently.`;
+    assert.equal(textOf(requests[name][0][cut - 1]), fork, "each fork's first request states what it is");
+  }
   await host.stop();
 });
 
@@ -188,6 +188,9 @@ test("after an unclean host stop the next host kills its running job, reports th
   child.kill("SIGKILL");
   await exited;
   const orphan = pid(join(work, "job.pid"));
+  const escaped = pid(join(work, "escaped.pid"));
+  const terminalJob = pid(join(work, "terminal-job.pid"));
+  const crashWatcher = pid(join(work, "bg-watcher.pid"));
 
   try {
     const { faux, requests } = scriptedProvider({
@@ -201,22 +204,24 @@ test("after an unclean host stop the next host kills its running job, reports th
     });
     let host = await startHost(stateDir, work, faux);
     await until(() => !alive(orphan), "the crashed host's running job to be killed", 3000);
+    assert.ok(!alive(escaped), "and the job's process that left its process group");
+    assert.ok(!alive(terminalJob), "and the job left in its terminal");
+    assert.ok(!alive(crashWatcher), "and its background watcher");
     assert.deepEqual(host.state().trajectories.map((t) => [t.name, t.state, t.pending]), [["Mira", "idle", 1]], "the accepted message stays pending");
     assert.equal(requests.Mira?.length ?? 0, 0, "starting the host runs no inference");
-    assert.equal(host.state().trajectories[0].interrupted_by?.stop, "crash", "host state shows the interruption until it is reported");
+    assert.equal(host.state().trajectories[0].interrupted, true, "host state shows the interruption until it is reported");
 
     await host.send("Mira", "wake");
     await settled(host);
-    assert.equal(host.state().trajectories[0].interrupted_by, null, "the activation reported the interruption");
+    assert.equal(host.state().trajectories[0].interrupted, false, "the activation reported the interruption");
     const woken = requests.Mira[0] as Message[];
-    const at = woken.findIndex((m) => m.role === "toolResult");
-    assert.match(textOf(woken[at]), /^Interrupted: this call was running when host .* \(pid \d+\) stopped without a deliberate shutdown\. Its outcome is unknown; it was not run again\.$/);
-    const fact = textOf(woken.find((m) => textOf(m).startsWith("Interruption:")));
-    assert.match(fact, /stopped without a deliberate shutdown\.\nInterrupted or unknown prior work: bash call .*runs\.txt.*\(interrupted, outcome unknown, not rerun\)\.$/);
-    assert.deepEqual(woken.slice(-2).map(textOf), ["queued while busy", "wake"]);
+    assert.equal(textOf(woken.findLast((m) => m.role === "toolResult")), "Interrupted: this call did not finish on the host that ran it. Its outcome is unknown; it was not run again.");
+    const fact = textOf(woken.find((m) => textOf(m).startsWith("Host: Interruption:")));
+    assert.match(fact, /^Host: Interruption: host .* \(host id \S+, pid \d+, state directory .*\) stopped without a deliberate shutdown\.\nInterrupted or unknown prior work: bash call .*runs\.txt.*\(interrupted, outcome unknown, not rerun\); command 1 ".*bg-watcher\.pid.*" \(background, steer_lines\) was running; not restored\.$/);
+    assert.deepEqual(woken.slice(-3).map(textOf), ["queued while busy", fact, "wake"]);
     assert.deepEqual(lines(join(work, "runs.txt")), ["run"]);
     assert.equal(host.entries("Mira").filter(({ entry }) => JSON.stringify(entry).includes("queued while busy")).length, 1);
-    const hosts = queryReadOnly(join(stateDir, "workspace.db"), "SELECT stop FROM hosts ORDER BY started_at").rows;
+    const hosts = rows(stateDir, "SELECT stop FROM hosts ORDER BY started_at");
     assert.deepEqual(hosts, [["crash"], [null]]);
 
     // A deliberate stop kills the watcher and the running call and wakes no agent; the next host reports no interruption.
@@ -239,7 +244,7 @@ test("after an unclean host stop the next host kills its running job, reports th
     const sinceStop = JSON.stringify(next.slice(requests.Mira[before - 1].length));
     assert.match(sinceStop, /aborted/, "the stopped call's result records the abort");
     assert.doesNotMatch(sinceStop, /Interruption:|Interrupted:/);
-    assert.deepEqual(queryReadOnly(join(stateDir, "workspace.db"), "SELECT stop FROM hosts ORDER BY started_at").rows, [["crash"], ["deliberate"], [null]]);
+    assert.deepEqual(rows(stateDir, "SELECT stop FROM hosts ORDER BY started_at"), [["crash"], ["deliberate"], [null]]);
     await host.stop();
   } finally {
     if (alive(orphan)) process.kill(orphan, "SIGKILL");

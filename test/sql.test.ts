@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { serve } from "../src/server.ts";
+import { call, descendants, humanToken, say, scriptedProvider, startHost, tempDir, until } from "./harness.ts";
+
+const forever = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT count(*) FROM c";
+const queries = () => descendants(/src\/store\.ts/);
+
+test("a query that never ends blocks no one, and ends with its client, its trajectory's stop or its host's stop", async () => {
+  const { faux } = scriptedProvider({ Mira: [call("workspace_sql", { query: forever }), say("never reached")] });
+  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
+  const server = await serve(host, 0, () => {});
+  const token = await humanToken(server);
+  const post = (query: string, signal?: AbortSignal) =>
+    fetch(`${server.url}api/ops/workspace_sql`, { method: "POST", headers: { authorization: `Bearer ${token}`, accept: "application/json" }, body: JSON.stringify({ query }), signal });
+  try {
+    await host.send("Mira", "Count.");
+    await until(() => queries().length === 1, "Mira's query to run");
+    assert.equal((await fetch(`${server.url}api/state`, { headers: { authorization: `Bearer ${token}` } })).status, 200, "the host answers while it runs");
+    assert.match(((await (await post("SELECT name FROM trajectories")).json()) as { text: string }).text, /\["Mira"\]/, "and another query");
+
+    const client = new AbortController();
+    const human = post(forever, client.signal).catch(() => "gone");
+    await until(() => queries().length === 2, "the human's query to run");
+    client.abort();
+    assert.equal(await human, "gone");
+    await until(() => queries().length === 1, "the human's query to end with its client");
+
+    await host.stopTrajectory("Mira");
+    await until(() => queries().length === 0, "Mira's query to end with her stop");
+    assert.equal(host.state().trajectories[0].state, "idle");
+
+    const last = host.call(null, "workspace_sql", { query: forever }).catch((error: Error) => error);
+    await until(() => queries().length === 1, "the last query to run");
+    await host.stop();
+    assert.equal(queries().length, 0, "host stop ended it");
+    assert.ok((await last) instanceof Error);
+  } finally {
+    await server.close();
+    for (const pid of queries()) process.kill(pid, "SIGKILL");
+  }
+});
+
+test("a query cannot write another file; the schema stays readable", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const host = await startHost(stateDir, tempDir("apple-pi-work-"), scriptedProvider({}).faux);
+  const sql = async (query: string) => JSON.parse((await host.call(null, "workspace_sql", { query })).text);
+  const copy = join(tempDir("apple-pi-copy-"), "copy.db");
+  try {
+    await assert.rejects(sql(`VACUUM INTO '${copy}'`), /not authorized|denied/);
+    await assert.rejects(sql(`ATTACH '${copy}' AS other`), /not authorized|denied/);
+    assert.equal(existsSync(copy), false);
+    assert.ok((await sql("SELECT name FROM sqlite_schema WHERE name = 'commands'")).rows.length === 1);
+    assert.ok((await sql("PRAGMA table_info(commands)")).rows.length > 0);
+  } finally {
+    await host.stop();
+  }
+});

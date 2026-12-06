@@ -1,9 +1,7 @@
-import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
 import { Type, type Static } from "typebox";
-import { DEFAULT_MAX_BYTES, defineTool, truncateTail } from "@earendil-works/pi-coding-agent";
+import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, defineTool, truncateTail } from "@earendil-works/pi-coding-agent";
 import type { Admission } from "./admission.ts";
-import { runCommand, startTime, type RunEnd } from "./shell.ts";
+import { runCommand, TRAJECTORY_MARKER, type RunEnd } from "./shell.ts";
 import type { Store, Trajectory } from "./store.ts";
 
 export const DEFAULT_LOAD = 1;
@@ -14,13 +12,13 @@ export const bashParameters = Type.Object({
   background: Type.Optional(
     Type.Boolean({
       description:
-        "Return at once with the command's id instead of waiting for its result. The command keeps running while you are idle. When it ends, its exit status and output arrive as a note that does not wake you.",
+        "Return at once with the command's id instead of waiting for its result. The command keeps running while you are idle. When it ends, its exit status and output arrive at your next inference boundary as a host fact, after its stdout lines; that fact does not wake you.",
     }),
   ),
   steer_lines: Type.Optional(
     Type.Boolean({
       description:
-        "Only with background: deliver each stdout line to you as a watcher message at your next inference boundary, waking you if you are idle. Stderr and the exit status are never delivered as lines.",
+        "Only with background: deliver each stdout line to you at your next inference boundary as \"Host: Command <id> stdout: <line>\", waking you if you are idle. Stderr and the exit status are never delivered as lines.",
     }),
   ),
   load: Type.Optional(
@@ -40,12 +38,20 @@ export const bashParameters = Type.Object({
 
 type BashParams = Static<typeof bashParameters>;
 
+// What a bash tool result says about its command, beside the text the model reads. stdout and stderr are the
+// shown tails of each stream.
+export interface BashDetails {
+  command: number;
+  state: RunEnd["state"] | "running" | "background";
+  exitCode: number | null;
+  stdout: string;
+  stderr: string;
+}
+
 // What the bash tool needs from the trajectory that calls it.
 export interface Caller {
   trajectory: Trajectory;
   groups: Set<number>;
-  // Adds a note to the caller's history without waking it.
-  report: (text: string, exitOfCommand: number) => Promise<void>;
 }
 
 // The end of a stream, enough for the truncated view the model sees, and the stream's line count.
@@ -79,7 +85,6 @@ export function createCommands({
   admission,
   dir,
   deliver,
-  closed,
   env,
   changed,
 }: {
@@ -88,20 +93,18 @@ export function createCommands({
   admission: Admission;
   dir: string;
   deliver: (trajectory: Trajectory) => Promise<void>;
-  closed: () => boolean;
   env: (trajectory: string) => NodeJS.ProcessEnv;
   changed: () => void;
 }) {
-  const active = new Map<number, { trajectoryId: string; controller: AbortController }>();
+  const active = new Map<number, { trajectoryId: string; controller: AbortController; ran: Promise<unknown> }>();
 
   async function run(caller: Caller, id: number, paths: { stdout: string; stderr: string }, params: BashParams, signal: AbortSignal, onOutput: (stdout: StreamTail, stderr: StreamTail) => void) {
     const stdout = streamTail();
     const stderr = streamTail();
     let partialLine = "";
     const steerLine = (line: string) => {
-      if (closed()) return;
       store.acceptMessage(
-        { send_id: null, sender_id: null, task_id: null, kind: "watcher", body: line, responder_id: null, answers: null, command_id: id },
+        { send_id: null, sender_id: caller.trajectory.id, task_id: null, kind: "watcher", body: line, is_request: false, responder_id: null, answers: null, command_id: id },
         [{ trajectory_id: caller.trajectory.id, reason: "to", wake: true }],
       );
       deliver(caller.trajectory).catch(() => {});
@@ -111,28 +114,23 @@ export function createCommands({
     try {
       const release = await admission.reserve(params.load ?? DEFAULT_LOAD, signal);
       try {
-        if (!closed()) {
-          store.startCommand(id);
-          changed();
-        }
+        store.startCommand(id);
+        changed();
         end = await runCommand(params.command, {
           cwd: caller.trajectory.cwd,
-          env: env(caller.trajectory.name),
+          env: { ...env(caller.trajectory.name), [TRAJECTORY_MARKER]: caller.trajectory.id },
           stdoutPath: paths.stdout,
           stderrPath: paths.stderr,
           signal,
           timeout: params.timeout,
           groups: caller.groups,
-          onStart: (pgid) => {
-            if (closed()) return;
-            store.setCommandPgid(id, pgid);
-            startTime(pgid).then((started) => closed() || store.setCommandLeaderStart(id, started));
-          },
+          onStart: (pgid) => store.setCommandPgid(id, pgid),
           onStdout: (text) => {
             stdout.add(text);
             if (params.steer_lines) {
               const lines = (partialLine + text).split("\n");
               partialLine = lines.pop()!;
+              for (; partialLine.length >= DEFAULT_MAX_BYTES; partialLine = partialLine.slice(DEFAULT_MAX_BYTES)) lines.push(partialLine.slice(0, DEFAULT_MAX_BYTES));
               lines.forEach(steerLine);
             }
             onOutput(stdout, stderr);
@@ -148,14 +146,10 @@ export function createCommands({
       }
     } catch (error) {
       if ((error as Error).message !== "aborted") throw error;
-    } finally {
-      active.delete(id);
     }
     const mismatch = end.state === "exited" && params.expect ? (end.exitCode === 0) !== (params.expect === "success") : null;
-    if (!closed()) {
-      store.endCommand(id, end.state, end.exitCode, mismatch);
-      changed();
-    }
+    store.endCommand(id, end.state, end.exitCode, mismatch);
+    changed();
 
     const status =
       end.state === "exited"
@@ -164,7 +158,7 @@ export function createCommands({
           ? `Command ${id} timed out after ${params.timeout} seconds and was killed.`
           : end.state === "failed"
             ? `Command ${id} could not start: ${end.error}.`
-            : `Command ${id} aborted.`;
+            : `Command ${id} was cancelled ${signal.reason}.`;
     const expectation =
       mismatch === null
         ? ""
@@ -172,7 +166,16 @@ export function createCommands({
           ? ` It was expected to ${params.expect === "success" ? "succeed" : "fail"}: the entry holding this result is recorded as a fork point (commands.fork_entry_id of command ${id}).`
           : ` It was expected to ${params.expect === "success" ? "succeed" : "fail"}.`;
     const text = [...(params.steer_lines ? [] : streamSection("stdout", stdout, paths.stdout)), ...streamSection("stderr", stderr, paths.stderr), status + expectation].join("\n\n");
+    // A background command's result reaches its trajectory as a fact at its next inference boundary, after its stdout lines.
+    if (params.background) store.addFact(caller.trajectory.id, text, { command: id });
     return { end, text };
+  }
+
+  function launch(caller: Caller, id: number, paths: { stdout: string; stderr: string }, params: BashParams, onOutput: (stdout: StreamTail, stderr: StreamTail) => void) {
+    const controller = new AbortController();
+    const ran = run(caller, id, paths, params, controller.signal, onOutput).finally(() => active.delete(id));
+    active.set(id, { trajectoryId: caller.trajectory.id, controller, ran });
+    return { controller, ran };
   }
 
   function tool(caller: Caller) {
@@ -180,7 +183,8 @@ export function createCommands({
       name: "bash",
       label: "bash",
       description:
-        "Execute a bash command. Returns stdout and stderr separately with the exit code; each stream is truncated to its last 2000 lines or 50KB, and the full streams are saved to files. Every launch is a row in the commands table: its id is the command's handle, and its pgid, once running, is its process group, which `kill -- -<pgid>` ends.",
+        `Execute a bash command. Returns stdout and stderr separately with the exit code; each stream is truncated to its last ${DEFAULT_MAX_LINES} lines or ${DEFAULT_MAX_BYTES / 1024}KB, and the full streams are saved to files. ` +
+        "Every launch is a row in the commands table, with the id given in the result. Once running, its pgid is its process group, which `kill -- -<pgid>` ends. A queued launch has no pgid yet.",
       parameters: bashParameters,
       execute: async (callId, params, signal, onUpdate) => {
         if (params.steer_lines && !params.background) throw new Error("steer_lines needs background.");
@@ -195,25 +199,24 @@ export function createCommands({
           expect: params.expect ?? null,
           dir,
         });
-        mkdirSync(dirname(paths.stdout), { recursive: true });
-        const controller = new AbortController();
-        active.set(id, { trajectoryId: caller.trajectory.id, controller });
-
         if (params.background) {
-          run(caller, id, paths, params, controller.signal, () => {})
-            .then(({ text }) => (closed() ? undefined : caller.report(text, id)))
-            .catch(() => {});
+          launch(caller, id, paths, params, () => {}).ran.catch(() => {});
           const text = `Command ${id} is in the background. Its stdout goes to ${paths.stdout} and its stderr to ${paths.stderr}.`;
-          return { content: [{ type: "text", text }], details: {} };
+          const details: BashDetails = { command: id, state: "background", exitCode: null, stdout: "", stderr: "" };
+          return { content: [{ type: "text", text }], details };
         }
 
-        signal?.addEventListener("abort", () => controller.abort(), { once: true });
-        const { end, text } = await run(caller, id, paths, params, controller.signal, (stdout, stderr) => {
+        let shown = { stdout: "", stderr: "" };
+        const { controller, ran } = launch(caller, id, paths, params, (stdout, stderr) => {
+          shown = { stdout: truncateTail(stdout.text).content, stderr: truncateTail(stderr.text).content };
           const live = [...streamSection("stdout", stdout, paths.stdout), ...streamSection("stderr", stderr, paths.stderr)].join("\n\n");
-          onUpdate?.({ content: [{ type: "text", text: live }], details: {} });
+          const details: BashDetails = { command: id, state: "running", exitCode: null, ...shown };
+          onUpdate?.({ content: [{ type: "text", text: live }], details });
         });
-        if (end.state !== "exited" || end.exitCode !== 0) throw new Error(text);
-        return { content: [{ type: "text", text }], details: {} };
+        signal?.addEventListener("abort", () => controller.abort("because its call was aborted"), { once: true });
+        const { end, text } = await ran;
+        const details: BashDetails = { command: id, state: end.state, exitCode: end.exitCode, ...shown };
+        return { content: [{ type: "text", text }], details, isError: end.state !== "exited" || end.exitCode !== 0 };
       },
     });
   }
@@ -221,16 +224,18 @@ export function createCommands({
   function cancel(id: number) {
     const command = active.get(id);
     if (!command) throw new Error(`Command ${id} is not queued or running on this host.`);
-    command.controller.abort();
+    command.controller.abort("by the human");
   }
 
-  function cancelOwned(trajectoryId: string) {
-    for (const command of active.values()) if (command.trajectoryId === trajectoryId) command.controller.abort();
+  // Cancels the commands and resolves once each has ended; the reason ends the text "Command <id> was cancelled".
+  async function cancelWhere(owned: (trajectoryId: string) => boolean, reason: string) {
+    const commands = [...active.values()].filter((command) => owned(command.trajectoryId));
+    for (const command of commands) command.controller.abort(reason);
+    await Promise.allSettled(commands.map((command) => command.ran));
   }
 
-  function cancelAll() {
-    for (const command of active.values()) command.controller.abort();
-  }
+  const cancelOwned = (trajectoryId: string, reason: string) => cancelWhere((owner) => owner === trajectoryId, reason);
+  const cancelAll = (reason: string) => cancelWhere(() => true, reason);
 
   return { tool, cancel, cancelOwned, cancelAll };
 }

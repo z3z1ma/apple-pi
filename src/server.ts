@@ -1,146 +1,186 @@
 import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import type { Host } from "./host.ts";
-import { instrumentRoute } from "./instruments/routes.ts";
-import { inferenceRoute } from "./inference-routes.ts";
-import { terminalRoute } from "./terminal-routes.ts";
+import { choose, listInstruments, readTaskFile } from "./instruments/files.ts";
 
 const root = join(import.meta.dirname, "..");
+// The page and its bundle hold no workspace data, so any request on the server's own host gets them.
 const files: Record<string, [string, string]> = {
   "/": [join(root, "src/ui/index.html"), "text/html"],
   "/app.js": [join(root, "dist/ui/app.js"), "text/javascript"],
+  "/xterm.css": [createRequire(import.meta.url).resolve("@xterm/xterm/css/xterm.css"), "text/css"],
 };
 
-export async function readJson(request: IncomingMessage) {
+async function readJson(request: IncomingMessage) {
   let body = "";
   for await (const chunk of request) body += chunk;
   return body ? JSON.parse(body) : {};
 }
 
-export function sendJson(response: ServerResponse, status: number, value: unknown) {
-  response.writeHead(status, { "content-type": "application/json" });
-  response.end(JSON.stringify(value));
+function send(response: ServerResponse, status: number, type: string, body: string | Buffer) {
+  response.writeHead(status, { "content-type": type });
+  response.end(body);
 }
+
+const sendJson = (response: ServerResponse, status: number, value: unknown) => send(response, status, "application/json", JSON.stringify(value));
+
+// An event stream is one JSON event per line, for as long as the request stays open.
+const openEvents = (response: ServerResponse) => response.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-cache" });
+const writeEvent = (response: ServerResponse) => (event: unknown) => response.write(`${JSON.stringify(event)}\n`);
+
+const refuse = (status: number, message: string): never => {
+  throw Object.assign(new Error(message), { status });
+};
 
 const shell = (value: string) => (/^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`);
 
 const secret = () => randomBytes(32).toString("base64url");
 
-// Requests carry either the human's session cookie or a trajectory's bearer token; both live only in this
-// process's memory. The trajectory is null for the human and undefined when the request has no valid identity.
-function identify(request: IncomingMessage, cookie: string, sessions: Set<string>, host: Host) {
-  const session = new RegExp(`(?:^|;\\s*)${cookie}=([^;]+)`).exec(request.headers.cookie ?? "")?.[1];
-  if (session && sessions.has(session)) return { trajectory: null };
-  const token = /^Bearer (\S+)$/.exec(request.headers.authorization ?? "")?.[1];
-  const trajectory = token && host.trajectoryOf(token);
-  return trajectory ? { trajectory } : undefined;
+interface Call {
+  request: IncomingMessage;
+  response: ServerResponse;
+  url: URL;
+  params: string[];
+  body: any;
+  // The calling trajectory's name, or null for the human.
+  caller: string | null;
 }
 
+// The human holds a bearer token that the page got for a single-use launch code; trajectories hold their own
+// bearer tokens. Both live only in this process's memory. A trajectory may read and call operations; every
+// other write is the human's.
 export function serve(host: Host, port: number, onStopRequested: () => void) {
   const codes = new Set<string>();
-  const sessions = new Set<string>();
-  let cookie = "";
+  const humans = new Set<string>();
+  let origin = "";
+
+  const routes: [string, RegExp, (call: Call) => unknown][] = [
+    ["GET", /^\/api\/state$/, () => host.state()],
+    [
+      "GET",
+      /^\/api\/events$/,
+      ({ request, response }) => {
+        openEvents(response);
+        writeEvent(response)({ type: "state", state: host.state() });
+        request.on("close", host.subscribe(writeEvent(response)));
+      },
+    ],
+    ["GET", /^\/api\/trajectories\/([^/]+)\/entries$/, ({ params: [name] }) => host.entries(name)],
+    ["GET", /^\/api\/trajectories\/([^/]+)\/inferences$/, ({ params: [name] }) => host.store.inferences(name)],
+    ["GET", /^\/api\/trajectories\/([^/]+)\/script-calls$/, ({ params: [name] }) => host.store.scriptCalls(name)],
+    ["GET", /^\/api\/inferences\/(\d+)\/stack$/, ({ params: [id] }) => host.store.inferenceStack(Number(id)) ?? refuse(404, `No inference ${id}.`)],
+    ["GET", /^\/api\/entries\/([^/]+)$/, ({ params: [id] }) => host.store.entryOwner(id) ?? refuse(404, `No entry ${id}.`)],
+    ["GET", /^\/api\/mentions$/, ({ url }) => host.store.mentions(url.searchParams.get("text") ?? "")],
+    ["GET", /^\/api\/tasks\/(\d+)\/messages$/, ({ params: [id] }) => host.store.taskMessages(Number(id))],
+    ["GET", /^\/api\/tasks\/(\d+)\/instruments$/, ({ params: [id] }) => listInstruments(host, Number(id))],
+    [
+      "GET",
+      /^\/api\/file$/,
+      async ({ url, response }) => {
+        const file = await readTaskFile(host, url.searchParams.get("path") ?? "");
+        response.writeHead(200, { "content-type": file.type, "x-revision": file.revision, "x-content-type-options": "nosniff", "content-security-policy": "sandbox" });
+        response.end(file.bytes);
+      },
+    ],
+    [
+      "GET",
+      /^\/api\/terminals\/([^/]+)\/stream$/,
+      ({ request, response, url, params: [id] }) => {
+        // Terminal bytes travel only on a view's own stream, never on the shared event stream.
+        request.on("close", host.terminals.attach(id, url.searchParams.get("view") ?? "", writeEvent(response)));
+        openEvents(response);
+      },
+    ],
+    [
+      "POST",
+      /^\/api\/ops\/([^/]+)$/,
+      ({ params: [name], body, caller, response }) => {
+        // A client that goes away ends its call's work, such as a query still running.
+        const gone = new AbortController();
+        response.on("close", () => gone.abort());
+        return host.call(caller, name, body, gone.signal);
+      },
+    ],
+    ["POST", /^\/api\/trajectories\/([^/]+)\/stop$/, async ({ params: [name] }) => (await host.stopTrajectory(name), {})],
+    [
+      "POST",
+      /^\/api\/trajectories\/([^/]+)\/model$/,
+      async ({ params: [name], body: { model, effort } }) => (await host.setModel(name, { model: model || undefined, effort: effort || undefined }), {}),
+    ],
+    ["POST", /^\/api\/bash\/budget$/, ({ body }) => (host.setBashBudget(Number(body.total)), host.state().bash)],
+    ["POST", /^\/api\/commands\/(\d+)\/cancel$/, ({ params: [id] }) => (host.cancelCommand(Number(id)), {})],
+    ["POST", /^\/api\/choices$/, ({ body }) => choose(host, body)],
+    [
+      "POST",
+      /^\/api\/checkpoint$/,
+      async ({ body }) => {
+        const written = await host.checkpoint(body.dir);
+        return { ...written, restore: `APPLE_PI_STATE_DIR=<empty state directory> node ${shell(join(root, "src/main.ts"))} restore ${shell(written.dir)}` };
+      },
+    ],
+    ["POST", /^\/api\/terminals$/, async ({ body }) => ({ id: await host.terminals.openForHuman(body.view) })],
+    ["POST", /^\/api\/terminals\/([^/]+)\/([a-z]+)$/, async ({ params: [id, action], body: { view, ...rest } }) => (await host.terminals.humanAction(id, view, action, rest), {})],
+    ["POST", /^\/api\/host\/stop$/, () => (setImmediate(onStopRequested), {})],
+  ];
+
+  function identify(request: IncomingMessage) {
+    const token = /^Bearer (\S+)$/.exec(request.headers.authorization ?? "")?.[1];
+    if (!token) return undefined;
+    return humans.has(token) ? null : host.trajectoryOf(token);
+  }
+
   const server = createServer(async (request, response) => {
-    const url = new URL(request.url ?? "/", "http://localhost");
+    const url = new URL(request.url ?? "/", origin);
     const path = url.pathname;
+    // ap reads operation results as plain text; the page asks for JSON.
+    const plain = path.startsWith("/api/ops/") && !request.headers.accept?.includes("application/json");
     try {
-      const code = url.searchParams.get("code");
-      if (request.method === "GET" && path === "/" && code !== null) {
-        if (!codes.delete(code)) return sendJson(response, 401, { error: "This launch code is used or unknown; press Enter in the launcher's terminal to open a new view." });
-        const session = secret();
-        sessions.add(session);
-        response.writeHead(303, { location: "/", "set-cookie": `${cookie}=${session}; HttpOnly; SameSite=Strict; Path=/` });
-        return response.end();
-      }
-      const caller = identify(request, cookie, sessions, host);
-      if (!caller) return sendJson(response, 401, { error: "No valid identity: open the UI from the launcher's terminal, or present a trajectory token." });
-      if (path.startsWith("/api/ops/") && request.method === "POST") {
-        const result = await host.call(caller.trajectory, path.slice("/api/ops/".length), await readJson(request));
-        response.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
-        return response.end(`${result.text}\n`);
-      }
-      if (caller.trajectory !== null && request.method !== "GET") return sendJson(response, 403, { error: "Only the human can do this." });
-      if (await instrumentRoute(host, request, url, response)) return;
-      if (await terminalRoute(host, request, url, response)) return;
-      if (await inferenceRoute(host, request, url, response)) return;
+      // A page on another site or port, or a rebound DNS name, never reaches past this.
+      if (`http://${request.headers.host}` !== origin) refuse(403, `This server answers only to ${origin}.`);
+      if (request.headers.origin !== undefined && request.headers.origin !== origin) refuse(403, `Requests from ${request.headers.origin} are refused.`);
       const file = files[path];
-      if (request.method === "GET" && file) {
-        response.writeHead(200, { "content-type": file[1] });
-        response.end(await readFile(file[0]));
-      } else if (request.method === "GET" && path === "/api/events") {
-        response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
-        const write = (event: unknown) => response.write(`data: ${JSON.stringify(event)}\n\n`);
-        write({ type: "state", state: host.state() });
-        const unsubscribe = host.subscribe(write);
-        request.on("close", unsubscribe);
-      } else if (request.method === "GET" && path === "/api/state") {
-        sendJson(response, 200, host.state());
-      } else if (request.method === "GET" && path.startsWith("/api/trajectories/") && path.endsWith("/entries")) {
-        const name = decodeURIComponent(path.split("/")[3]);
-        sendJson(response, 200, host.entries(name));
-      } else if (request.method === "POST" && path === "/api/trajectories") {
-        const { name, message } = await readJson(request);
-        sendJson(response, 200, await host.call(null, "start", { name, message: message ?? "" }));
-      } else if (request.method === "POST" && path.startsWith("/api/trajectories/") && path.endsWith("/messages")) {
-        const { text } = await readJson(request);
-        sendJson(response, 200, await host.send(decodeURIComponent(path.split("/")[3]), text));
-      } else if (request.method === "POST" && path.startsWith("/api/trajectories/") && path.endsWith("/stop")) {
-        await host.stopTrajectory(decodeURIComponent(path.split("/")[3]));
-        sendJson(response, 200, { ok: true });
-      } else if (request.method === "POST" && path.startsWith("/api/trajectories/") && path.endsWith("/model")) {
-        const { model, effort } = await readJson(request);
-        await host.setModel(decodeURIComponent(path.split("/")[3]), { model: model || undefined, effort: effort || undefined });
-        sendJson(response, 200, { ok: true });
-      } else if (request.method === "POST" && path === "/api/bash/budget") {
-        const { total } = await readJson(request);
-        host.setBashBudget(Number(total));
-        sendJson(response, 200, host.state().bash);
-      } else if (request.method === "POST" && /^\/api\/commands\/\d+\/cancel$/.test(path)) {
-        host.cancelCommand(Number(path.split("/")[3]));
-        sendJson(response, 200, { ok: true });
-      } else if (request.method === "GET" && /^\/api\/tasks\/\d+\/messages$/.test(path)) {
-        sendJson(response, 200, host.taskMessages(Number(path.split("/")[3])));
-      } else if (request.method === "POST" && path === "/api/tasks") {
-        const { goal, path: dir, parent } = await readJson(request);
-        sendJson(response, 200, await host.call(null, "create_task", { goal, path: dir || undefined, parent: parent ? Number(parent) : undefined }));
-      } else if (request.method === "POST" && /^\/api\/tasks\/\d+\/status$/.test(path)) {
-        const { status, outcome } = await readJson(request);
-        sendJson(response, 200, await host.setTaskStatus(Number(path.split("/")[3]), status, outcome || undefined));
-      } else if (request.method === "POST" && path === "/api/messages") {
-        sendJson(response, 200, await host.call(null, "send", await readJson(request)));
-      } else if (request.method === "POST" && path === "/api/checkpoint") {
-        const { dir } = await readJson(request);
-        const written = await host.checkpoint(dir);
-        const restore = `APPLE_PI_STATE_DIR=<empty state directory> node ${shell(join(root, "src/main.ts"))} restore ${shell(written.dir)}`;
-        sendJson(response, 200, { ...written, restore });
-      } else if (request.method === "POST" && path === "/api/host/stop") {
-        sendJson(response, 200, { ok: true });
-        onStopRequested();
-      } else {
-        sendJson(response, 404, { error: "not found" });
+      if (request.method === "GET" && file) return send(response, 200, file[1], await readFile(file[0]));
+      if (request.method === "POST" && path === "/api/session") {
+        if (!codes.delete((await readJson(request)).code)) refuse(401, "This launch code is used or unknown; press Enter in the host's terminal to open a new view.");
+        const token = secret();
+        humans.add(token);
+        return sendJson(response, 200, { token });
       }
+      const caller = identify(request);
+      if (caller === undefined) return refuse(401, "No valid identity: open a view from the host's terminal, or present a trajectory token.");
+      for (const [method, pattern, handle] of routes) {
+        const match = request.method === method && pattern.exec(path);
+        if (!match) continue;
+        if (caller !== null && method !== "GET" && !path.startsWith("/api/ops/")) refuse(403, "Only the human can do this.");
+        const body = method === "POST" ? await readJson(request) : undefined;
+        const value = await handle({ request, response, url, params: match.slice(1).map(decodeURIComponent), body, caller });
+        if (response.headersSent) return;
+        return plain ? send(response, 200, "text/plain; charset=utf-8", `${(value as { text: string }).text}\n`) : sendJson(response, 200, value);
+      }
+      refuse(404, "Not found.");
     } catch (error) {
-      sendJson(response, 400, { error: (error as Error).message });
+      const { message, status = 400 } = error as Error & { status?: number };
+      if (response.headersSent) return response.end();
+      if (plain) send(response, status, "text/plain; charset=utf-8", `${message}\n`);
+      else sendJson(response, status, { error: message });
     }
   });
 
   return new Promise<{ url: string; launch: () => string; close: () => Promise<void> }>((resolve) => {
     server.listen(port, "127.0.0.1", () => {
-      const { port } = server.address() as AddressInfo;
-      const origin = `http://127.0.0.1:${port}`;
-      const url = `${origin}/`;
-      cookie = `apple_pi_${port}`;
+      origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
       host.serving(origin);
       resolve({
-        url,
-        // A single-use code that the first request exchanges for the human's session cookie.
+        url: `${origin}/`,
+        // The code is in the fragment, which browsers never send to a server; the page exchanges it once for a token.
         launch: () => {
           const code = secret();
           codes.add(code);
-          return `${url}?code=${code}`;
+          return `${origin}/#code=${code}`;
         },
         close: () => {
           server.closeAllConnections();

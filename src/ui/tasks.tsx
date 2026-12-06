@@ -1,25 +1,14 @@
 import { useEffect, useState, type FormEvent } from "react";
-import type { HostState } from "../host.ts";
-import { clock, get, post } from "./api.ts";
+import { clock, instruments, operation, taskMessages, type Instrument, type TaskInfo, type TaskMessage } from "./api.ts";
 import { InstrumentTabs, InstrumentView, Linked, Path } from "./instruments.tsx";
 
-type TaskInfo = HostState["tasks"][number];
-type Message = { id: number; kind: string; sender: string | null; responder: string | null; answers: number | null; audience: string | null; body: string; created_at: string };
-
-// The host lists each recipient as name:reason:delivery.
-const audience = (value: string) =>
-  value
-    .split(", ")
-    .map((item) => {
-      const [name, reason, delivery] = item.split(":");
-      return delivery ? `${name} (${reason}, ${delivery})` : item;
-    })
-    .join(", ");
+const audience = (message: TaskMessage) =>
+  message.audience.map((a) => `${a.name} (${a.reason}, ${a.delivered ? "delivered" : "pending"})`).join(", ") || "no one (task record)";
 
 function Messages({ task, version }: { task: TaskInfo; version: unknown }) {
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [messages, setMessages] = useState<TaskMessage[]>([]);
   useEffect(() => {
-    get<Message[]>(`/api/tasks/${task.id}/messages`).then(setMessages);
+    taskMessages(task.id).then(setMessages);
   }, [task.id, version]);
   return (
     <div className="record task-messages">
@@ -38,7 +27,7 @@ function Messages({ task, version }: { task: TaskInfo; version: unknown }) {
               <p className="meta">
                 {message.kind}
                 {message.responder && <span className="ask"> · response needed from {message.responder}</span>}
-                {message.answers !== null && ` · answers request ${message.answers}`} · to {message.audience ? audience(message.audience) : "no one (task record)"}
+                {message.answers !== null && ` · answers request ${message.answers}`} · to {audience(message)}
               </p>
               <Linked text={message.body} />
             </div>
@@ -51,12 +40,17 @@ function Messages({ task, version }: { task: TaskInfo; version: unknown }) {
 
 export function TaskView({ task, version, parentGoal }: { task: TaskInfo; version: unknown; parentGoal?: string }) {
   const [instrument, setInstrument] = useState<string | null>(null);
+  const [list, setList] = useState<Instrument[]>([]);
+  useEffect(() => {
+    instruments(task.id).then(setList);
+  }, [task.id, version]);
+  const open = list.find((i) => i.path === instrument);
 
   async function setStatus(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const field = (name: string) => (form.elements.namedItem(name) as HTMLInputElement).value;
-    if (await post(`/api/tasks/${task.id}/status`, { status: field("status"), outcome: field("outcome") })) form.reset();
+    if (await operation("set_task_status", { task: task.id, status: field("status"), outcome: field("outcome") || undefined })) form.reset();
   }
 
   return (
@@ -86,8 +80,8 @@ export function TaskView({ task, version, parentGoal }: { task: TaskInfo; versio
           <button>Set status</button>
         </form>
       </header>
-      <InstrumentTabs task={task} version={version} current={instrument} onOpen={setInstrument} />
-      {instrument ? <InstrumentView key={instrument} path={instrument} task={task} version={version} /> : <Messages task={task} version={version} />}
+      <InstrumentTabs list={list} current={instrument} onOpen={setInstrument} />
+      {open ? <InstrumentView key={open.path} path={open.path} revision={open.revision} task={task} version={version} /> : <Messages task={task} version={version} />}
     </section>
   );
 }

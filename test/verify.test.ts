@@ -168,3 +168,20 @@ test("a host stop during a verify call kills the engine and wakes no one", { ski
   await until(() => engines.every((pid) => !alive(pid)), "the engine to die", 3000);
   assert.equal(requests.Mira.length, 1);
 });
+
+test("a verify call waits for the host Bash budget without inference, as a Bash launch does", async () => {
+  const { faux, requests } = scriptedProvider({
+    Mira: [() => fauxAssistantMessage(fauxToolCall("verify", { path: "Missing.tla", engine: { name: "tlc" } })), () => fauxAssistantMessage("done")],
+  });
+  const host = await startHost(tempDir("apple-pi-state-"), fixtures, faux);
+  host.setBashBudget(0);
+  await host.send("Mira", "Verify.");
+  await until(() => host.state().bash.queued === 1, "the verify call to queue");
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(requests.Mira.length, 1, "no result and no inference while it waits");
+  host.setBashBudget(500);
+  await until(() => requests.Mira.length === 2 && host.state().trajectories.every((t) => t.state === "idle"), "the verify result");
+  assert.match(textOf(requests.Mira[1].at(-1)), /Missing\.tla/);
+  assert.deepEqual(host.state().bash, { reserved: 0, total: 500, queued: 0 });
+  await host.stop();
+});

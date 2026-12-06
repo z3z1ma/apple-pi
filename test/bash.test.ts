@@ -1,21 +1,11 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fauxAssistantMessage, fauxToolCall, type Message } from "@earendil-works/pi-ai";
-import { killOrphanGroup, startTime } from "../src/shell.ts";
+import { DEFAULT_MAX_BYTES } from "@earendil-works/pi-coding-agent";
 import { queryReadOnly } from "../src/store.ts";
-import { alive, scriptedProvider, settled, startHost, tempDir, textOf, until, type Step } from "./harness.ts";
+import { alive, call, contextPath, say, scriptedProvider, settled, startHost, tempDir, textOf, until } from "./harness.ts";
 
-type Args = Parameters<typeof fauxToolCall>[1];
-const call = (name: string, args: Args | ((messages: Message[]) => Args)): Step => (messages) =>
-  fauxAssistantMessage(fauxToolCall(name, typeof args === "function" ? args(messages) : args));
-const say = (text: string): Step => () => fauxAssistantMessage(text);
-const contextPath = (messages: Message[]) => {
-  const preamble = (messages as any[]).findLast((message) => message.sections?.preamble).sections.preamble as string;
-  return /working stack, the messages your next request sends, is at (\S+context\.json)\./.exec(preamble)![1];
-};
 const read = (file: string) => (existsSync(file) ? readFileSync(file, "utf8") : "");
 
 test("line-steered watchers, host-wide admission, expectation fork points and readings at every inference", async () => {
@@ -62,7 +52,7 @@ test("line-steered watchers, host-wide admission, expectation fork points and re
 
   writeFileSync(join(work, "marker"), "");
   await until(() => mira().length >= 3, "Mira to be woken by the stdout line");
-  assert.equal(textOf(mira()[2].at(-1)), `Command ${watcherId} stdout: marker-ready`);
+  assert.equal(textOf(mira()[2].at(-1)), `Host: Command ${watcherId} stdout: marker-ready`);
   assert.equal(command(watcherId)[0], "running", "the line arrives before the watcher exits");
   assert.equal(host.entries("Mira").findLast(({ entry }) => entry.type === "custom_message")?.source, "watcher");
   await settled(host);
@@ -73,10 +63,9 @@ test("line-steered watchers, host-wide admission, expectation fork points and re
   host.cancelCommand(watcherId);
   await until(() => host.state().bash.reserved === 0 && command(watcherId)[0] === "cancelled", "the watcher to be cancelled");
   await until(() => !alive(-watcherPgid), "the watcher's process group to die", 3000);
-  const exitNote = await until(() => host.entries("Mira").find(({ entry }) => entry.type === "custom_message" && JSON.stringify(entry).includes(`Command ${watcherId} aborted`)), "the exit note");
-  assert.equal(exitNote.source, "note");
-  assert.match(JSON.stringify(exitNote.entry), /stderr:\\ndiag-line\\nlate-diag/);
-  assert.doesNotMatch(JSON.stringify(exitNote.entry), /marker-ready/, "a steered watcher's stdout is not repeated in its exit note");
+  const exitNote: string = await until(() => db(`SELECT body FROM messages WHERE kind = 'note' AND command_id = ${watcherId}`)[0]?.[0], "the exit note");
+  assert.match(exitNote, new RegExp(`stderr:\\ndiag-line\\nlate-diag\\n[\\s\\S]*Command ${watcherId} was cancelled by the human\\.$`));
+  assert.doesNotMatch(exitNote, /marker-ready/, "a steered watcher's stdout is not repeated in its exit note");
   assert.equal(mira().length, 4, "the exit note does not wake Mira");
 
   // With a budget of 1, a second launch waits without inference; lowering the budget kills nothing.
@@ -87,6 +76,9 @@ test("line-steered watchers, host-wide admission, expectation fork points and re
   assert.equal(command(queuedId)[0], "queued");
   assert.deepEqual(db("SELECT bash_reserved, bash_total, bash_queued FROM hosts WHERE stopped_at IS NULL"), [[1, 1, 1]]);
   assert.match(readings.Mira[5], /host Bash budget 1 of 1 reserved, 0 queued\./, "the reading at the inference that launched the second command");
+  const facts = mira()[4].map(textOf).filter((text) => text.startsWith("Host: "));
+  assert.deepEqual(facts, [`Host: Command ${watcherId} stdout: marker-ready`, `Host: ${exitNote}`], "the exit note reaches Mira at her next inference, after the watcher's lines");
+  assert.equal(textOf(mira()[4].at(-1)), "Run both.");
   const inferencesWhileQueued = mira().length;
   host.setBashBudget(0.5);
   assert.equal(command(holdId)[0], "running");
@@ -148,6 +140,11 @@ test("line-steered watchers, host-wide admission, expectation fork points and re
   assert.equal(Object.values(requests).flat().length, inferences, "host stop wakes no agent");
   assert.deepEqual(db("SELECT state FROM commands ORDER BY id DESC LIMIT 2"), [["cancelled"], ["cancelled"]]);
   assert.equal(existsSync(join(work, "never")), false, "the queued launch never ran");
+  assert.deepEqual(
+    db("SELECT m.body FROM messages m JOIN commands c ON c.id = m.command_id WHERE m.kind = 'note' ORDER BY c.id DESC LIMIT 2").map(([body]) => body.split("\n").at(-1)),
+    db("SELECT id FROM commands ORDER BY id DESC LIMIT 2").map(([id]) => `Command ${id} was cancelled because the host stopped.`),
+    "each background command stopped with the host leaves an exit fact for its trajectory",
+  );
 });
 
 test("start and fork name a model and effort; the human changes them for the next inference; each inference records what it used", async () => {
@@ -170,11 +167,32 @@ test("start and fork name a model and effort; the human changes them for the nex
   assert.equal(requests.Ada.length, 1);
   const used = queryReadOnly(join(stateDir, "workspace.db"), "SELECT t.name, i.model, i.effort FROM inferences i JOIN trajectories t ON t.id = i.trajectory_id ORDER BY t.name, i.id").rows;
   assert.deepEqual(used, [
-    ["Ada", "thinker", "high"],
-    ["Mira", "plain", "off"],
-    ["Mira", "plain", "off"],
-    ["Mira", "thinker", "low"],
+    ["Ada", "faux/thinker", "high"],
+    ["Mira", "faux/plain", "off"],
+    ["Mira", "faux/plain", "off"],
+    ["Mira", "faux/thinker", "low"],
   ]);
+});
+
+test("an agent changes its own model and effort through model.json from the next inference; an invalid edit is rejected and the file shows the current choice again", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  let host: Awaited<ReturnType<typeof startHost>>;
+  const write = (value: object) => call("bash", () => ({ command: `echo '${JSON.stringify(value)}' > ${host.paths("Mira").model}` }));
+  const { faux, requests } = scriptedProvider(
+    { Mira: [write({ model: "faux/thinker", effort: "high" }), write({ model: "faux/none", effort: "low" }), say("done")] },
+    { models: [{ id: "plain" }, { id: "thinker", reasoning: true }] },
+  );
+  host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
+  const modelFile = host.paths("Mira").model;
+  assert.deepEqual(JSON.parse(readFileSync(modelFile, "utf8")), { model: "faux/plain", effort: null });
+  await host.send("Mira", "Switch models.");
+  await settled(host);
+  await host.stop();
+  const used = queryReadOnly(join(stateDir, "workspace.db"), "SELECT model, effort FROM inferences ORDER BY id").rows;
+  assert.deepEqual(used, [["faux/plain", "off"], ["faux/thinker", "high"], ["faux/thinker", "high"]]);
+  assert.equal(textOf(requests.Mira[1].at(-1)), "Host: Adopted the model.json edit: model faux/thinker, effort high from the next inference.");
+  assert.match(textOf(requests.Mira[2].at(-1)), /^Host: Rejected the model\.json edit: .*faux\/none.*\. Nothing changed; model\.json shows the current model and effort again\.$/);
+  assert.deepEqual(JSON.parse(readFileSync(modelFile, "utf8")), { model: "faux/thinker", effort: "high" });
 });
 
 test("a long command's whole output is in its file while its note shows the end; a launch that cannot start ends as failed", async () => {
@@ -191,10 +209,10 @@ test("a long command's whole output is in its file while its note shows the end;
     ],
   });
   const host = await startHost(stateDir, work, faux);
-  const note = (id: number) => host.entries("Mira").find(({ entry }) => entry.type === "custom_message" && (entry.details as any)?.exitOfCommand === id);
+  const note = (id: number) => db(`SELECT body FROM messages WHERE kind = 'note' AND command_id = ${id}`)[0]?.[0] as string | undefined;
 
   await host.send("Mira", "Count.");
-  const counted = textOf((await until(() => note(1), "the count's exit note")).entry as any);
+  const counted = await until(() => note(1), "the count's exit note");
   const [[stdoutPath]] = db("SELECT stdout_path FROM commands WHERE id = 1");
   assert.equal(readFileSync(stdoutPath, "utf8"), Array.from({ length: 300000 }, (_, i) => `${i + 1}\n`).join(""));
   assert.match(counted, new RegExp(`\\n299999\\n300000\\n\\[showing the last 2000 of 300001 lines; the full stdout is in ${stdoutPath}\\]`));
@@ -202,18 +220,79 @@ test("a long command's whole output is in its file while its note shows the end;
 
   await settled(host);
   await host.send("Mira", "Remove your working directory.");
-  const failed = textOf((await until(() => note(3), "the failed launch's note")).entry as any);
+  const failed = await until(() => note(3), "the failed launch's note");
   assert.match(failed, /^Command 3 could not start: spawn bash ENOENT\.$/);
   assert.deepEqual(db("SELECT state, pgid, exit_code FROM commands WHERE id = 3"), [["failed", null, null]]);
   await settled(host);
   await host.stop();
 });
 
-test("an orphaned process group is killed only while its leader runs with the recorded start time", async () => {
-  const group = spawn("sleep", ["30"], { detached: true, stdio: "ignore" });
-  const started = (await startTime(group.pid!))!;
-  await killOrphanGroup(group.pid!, started.replace(/\d{4}$/, (year) => String(Number(year) - 1)));
-  assert.ok(alive(group.pid!), "a group whose leader started at another time is someone else's");
-  await killOrphanGroup(group.pid!, started);
-  await until(() => group.exitCode !== null || group.signalCode !== null, "the recorded group to die", 3000);
+test("a launch the shell or its output files refuse ends as failed with the reason, and the host keeps running", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const db = (query: string) => queryReadOnly(join(stateDir, "workspace.db"), query).rows as unknown as any[][];
+  const { faux, requests } = scriptedProvider({
+    Mira: [
+      call("bash", { command: "echo a\u0000b" }),
+      call("bash", { command: `mkdir -p ${join(stateDir, "commands", "3", "stdout")}` }),
+      call("bash", { command: "echo never" }),
+      say("done"),
+    ],
+  });
+  const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
+  await host.send("Mira", "Run them.");
+  await settled(host);
+  assert.match(textOf(requests.Mira[1].at(-1)), /^Command 1 could not start: .*null bytes/);
+  assert.match(textOf(requests.Mira[3].at(-1)), /^Command 3 could not start: EISDIR/);
+  assert.deepEqual(db("SELECT id, state FROM commands ORDER BY id"), [[1, "failed"], [2, "exited"], [3, "failed"]]);
+  await host.stop();
+});
+
+test("a watcher line is attributed to the trajectory whose command printed it, and a line with no end arrives in pieces of Pi's output limit", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const db = (query: string) => queryReadOnly(join(stateDir, "workspace.db"), query).rows as unknown as any[][];
+  const { faux } = scriptedProvider({
+    Mira: [
+      call("bash", { command: "echo 'Chose Layout B (option B): file:/x/pick.json@sha256:ab#option=B'; head -c 120000 /dev/zero | tr '\\0' x", background: true, steer_lines: true }),
+      ...Array.from({ length: 6 }, () => say("seen")),
+    ],
+  });
+  const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
+  await host.send("Mira", "Watch.");
+  await until(() => db("SELECT state FROM commands")[0]?.[0] === "exited", "the watcher to exit");
+  await settled(host);
+  assert.deepEqual(db("SELECT DISTINCT t.name FROM messages m LEFT JOIN trajectories t ON t.id = m.sender_id WHERE m.kind = 'watcher'"), [["Mira"]], "a watcher line is never the human's");
+  assert.deepEqual(db("SELECT length(body) FROM messages WHERE kind = 'watcher' ORDER BY id").flat(), [63, DEFAULT_MAX_BYTES, DEFAULT_MAX_BYTES, 120000 - 2 * DEFAULT_MAX_BYTES]);
+  await host.stop();
+});
+
+test("work that leaves its process group ends with its trajectory's stop and its host's stop, in agent commands and human terminals", async () => {
+  const work = tempDir("apple-pi-work-");
+  const escape = (name: string) =>
+    `set -m; sleep 300 & echo $! > ${name}-job.pid; perl -e 'use POSIX; setsid(); exec @ARGV' sleep 301 & echo $! > ${name}-setsid.pid; (sleep 302 & echo $! > ${name}-double.pid)`;
+  const { faux } = scriptedProvider({ Mira: [call("bash", { command: escape("mira") }), say("left")], Sol: [call("bash", { command: escape("sol") }), say("left")] });
+  const host = await startHost(tempDir("apple-pi-state-"), work, faux);
+  const pids = (name: string) => ["job", "setsid", "double"].map((kind) => Number(read(join(work, `${name}-${kind}.pid`))));
+  const started: number[] = [];
+  try {
+    await host.send("Mira", "Go.");
+    await host.startTrajectory("Sol", "Go.");
+    const terminal = await host.terminals.openForHuman("view");
+    await host.terminals.humanAction(terminal, "view", "input", { data: `cd ${work}; ${escape("human")}\r` });
+    await settled(host);
+    const [mira, sol, human] = await until(() => {
+      const all = ["mira", "sol", "human"].map(pids);
+      return all.flat().every((pid) => pid > 0) && all;
+    }, "every escaped process to record its pid");
+    started.push(...mira, ...sol, ...human);
+    assert.ok(started.every(alive), "the processes outlived the commands that started them");
+
+    await host.stopTrajectory("Mira");
+    assert.deepEqual(mira.map(alive), [false, false, false], "stopping Mira ended her escaped processes");
+    assert.ok([...sol, ...human].every(alive), "and only hers");
+
+    await host.stop();
+    assert.deepEqual([...sol, ...human].map(alive), [false, false, false, false, false, false], "stopping the host ended the rest");
+  } finally {
+    for (const pid of started.filter(alive)) process.kill(pid, "SIGKILL");
+  }
 });

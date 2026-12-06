@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type RefObject } from "react";
-import { post } from "./api.ts";
+import { operation } from "./api.ts";
 import { RefChip } from "./instruments.tsx";
 
 export type Addressee = { kind: "trajectory"; name: string } | { kind: "task"; id: number; goal: string };
@@ -32,7 +32,7 @@ export function Composer({
     const message = refs.length ? `${words}\n\nReferences:\n${refs.map((ref) => `- ${ref}`).join("\n")}` : words;
     const also = names((form.elements.namedItem("to") as HTMLInputElement).value);
     const body = to.kind === "trajectory" ? { message, to: [to.name, ...also] } : { message, task: to.id, broadcast, to: also };
-    if (!(await post("/api/messages", body))) return;
+    if (!(await operation("send", body))) return;
     form.reset();
     onRefs([]);
   }

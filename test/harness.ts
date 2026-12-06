@@ -2,11 +2,26 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fauxProvider, type AssistantMessage, type Message, type RegisterFauxProviderOptions } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage, fauxProvider, fauxToolCall, type AssistantMessage, type Message, type RegisterFauxProviderOptions } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { createHost, type Host } from "../src/host.ts";
+import { queryReadOnly } from "../src/store.ts";
 
 export type Step = (messages: Message[]) => AssistantMessage;
+type Args = Parameters<typeof fauxToolCall>[1];
+
+// A scripted tool call, with arguments fixed or computed from the request that reaches it.
+export const call = (name: string, args: Args | ((messages: Message[]) => Args)): Step => (messages) =>
+  fauxAssistantMessage(fauxToolCall(name, typeof args === "function" ? args(messages) : args));
+export const say = (text: string): Step => () => fauxAssistantMessage(text);
+
+// The agent learns where its stack lives only from the session fact in its latest system prompt.
+export function contextPath(messages: Message[]) {
+  const preamble = (messages as any[]).findLast((message) => message.sections?.preamble).sections.preamble as string;
+  return /working stack, the messages your next request sends, is at (\S+context\.json)\./.exec(preamble)![1];
+}
+
+export const rows = (stateDir: string, query: string) => queryReadOnly(join(stateDir, "workspace.db"), query).rows as unknown as unknown[][];
 
 // One faux provider serves every trajectory; each request is routed to the script of the
 // trajectory named in its latest system prompt, and every request the provider received is kept.
@@ -48,10 +63,11 @@ export async function startHost(stateDir: string, cwd: string, faux: ReturnType<
   return createHost({ stateDir, cwd, model: faux.getModel(), modelRuntime });
 }
 
-// The human's session cookie, obtained as a browser does: by exchanging a fresh launch code on the first request.
-export async function humanCookie(server: { launch: () => string }) {
-  const response = await fetch(server.launch(), { redirect: "manual" });
-  return response.headers.get("set-cookie")!.split(";")[0];
+// The human's bearer token, obtained as the page does: by exchanging the launch code from the URL's fragment.
+export async function humanToken(server: { url: string; launch: () => string }) {
+  const code = new URLSearchParams(new URL(server.launch()).hash.slice(1)).get("code");
+  const response = await fetch(`${server.url}api/session`, { method: "POST", body: JSON.stringify({ code }) });
+  return ((await response.json()) as { token: string }).token;
 }
 
 export async function until<T>(check: () => T | undefined | false, what: string, timeoutMs = 15000): Promise<T> {

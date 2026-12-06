@@ -1,13 +1,8 @@
 import { useContext, useEffect, useRef, useState, type FormEvent } from "react";
 import type { AgentSessionEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
-import type { HostState } from "../host.ts";
-import type { StoredEntry } from "../store.ts";
-import { bytes, clock, enc, get, post } from "./api.ts";
+import * as api from "./api.ts";
+import { bytes, clock, type BashDetails, type DeliveryDetails, type HostState, type Inference, type Message, type ScriptCall, type StoredEntry, type TrajectoryInfo as Info } from "./api.ts";
 import { Workspace } from "./instruments.tsx";
-
-type Info = HostState["trajectories"][number];
-type ScriptCall = { id: number; name: string; arguments: string; result: string | null; is_error: number | null; created_at: string };
-type Inference = { id: number; leaf_entry_id: string | null; model: string; effort: string; readings: string; stop_reason: string | null; error: string | null; created_at: string };
 
 const text = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value, null, 2));
 const blocksText = (content: unknown) =>
@@ -31,28 +26,13 @@ export function Output({ value, kind = "" }: { value: string; kind?: string }) {
   );
 }
 
-// The bash tool's result text: optional stdout and stderr sections, then one status line.
-function bashResult(value: string) {
-  const status = /(?:^|\n\n)(Command \d+ (?:exited|timed out|aborted|is in the background)[^]*)$/.exec(value);
-  if (!status) return null;
-  let body = value.slice(0, status.index);
-  let stderr = "";
-  const errAt = body.startsWith("stderr:\n") ? 0 : body.indexOf("\n\nstderr:\n");
-  if (errAt >= 0) {
-    stderr = body.slice(errAt + (errAt ? 2 : 0) + "stderr:\n".length);
-    body = body.slice(0, errAt);
-  }
-  return { stdout: body.startsWith("stdout:\n") ? body.slice("stdout:\n".length) : body, stderr, status: status[1] };
-}
+const outcome = (d: BashDetails) => (d.state === "exited" ? `exit ${d.exitCode}` : d.state.replace("_", " "));
 
-function BashOutput({ value }: { value: string }) {
-  const result = bashResult(value);
-  if (!result) return <Output value={value} />;
+function BashOutput({ details }: { details: BashDetails }) {
   return (
     <>
-      {result.stdout && <Output value={result.stdout} kind="stdout" />}
-      {result.stderr && <Output value={result.stderr} kind="stderr" />}
-      <p className="status">{result.status}</p>
+      {details.stdout && <Output value={details.stdout} kind="stdout" />}
+      {details.stderr && <Output value={details.stderr} kind="stderr" />}
     </>
   );
 }
@@ -78,11 +58,6 @@ function SqlRows({ value }: { value: string }) {
   } catch {
     return <Output value={value} />;
   }
-}
-
-function exitOf(value: string) {
-  const status = bashResult(value)?.status ?? "";
-  return /exited with code (\d+)/.exec(status)?.[1] ?? (/timed out/.test(status) ? "timed out" : /aborted/.test(status) ? "aborted" : null);
 }
 
 function ToolCall({ block }: { block: any }) {
@@ -132,37 +107,29 @@ function Blocks({ content }: { content: unknown }) {
 }
 
 function ToolResult({ message }: { message: any }) {
-  const [first = "", ...facts] = typeof message.content === "string" ? [message.content] : message.content.map((block: any) => (block.type === "text" ? block.text : text(block)));
-  const exit = message.toolName === "bash" ? exitOf(first) : null;
+  const value = blocksText(message.content);
+  const bash: BashDetails | undefined = message.toolName === "bash" && message.details?.command !== undefined ? message.details : undefined;
   return (
     <>
       <div className="result-head">
         <span className="tool-name">{message.toolName}</span>
-        {exit && <span className={`exit ${exit === "0" ? "" : "bad"}`}>{/^\d+$/.test(exit) ? `exit ${exit}` : exit}</span>}
-        {message.isError && !exit && <span className="exit bad">failed</span>}
+        {bash && <span className={`exit ${bash.exitCode === 0 ? "" : "bad"}`}>{bash.command} · {outcome(bash)}</span>}
+        {message.isError && !bash && <span className="exit bad">failed</span>}
       </div>
-      {message.toolName === "bash" ? <BashOutput value={first} /> : message.toolName === "workspace_sql" ? <SqlRows value={first} /> : <Output value={first} />}
-      {facts.map((fact: string, i: number) => <p key={i} className="host-fact">{fact}</p>)}
+      {bash ? <BashOutput details={bash} /> : message.toolName === "workspace_sql" ? <SqlRows value={value} /> : <Output value={value} />}
     </>
   );
 }
 
-// A delivered message: an optional header line the agent saw ("From: …", "Notice from …"), then the words.
+// A delivered message exactly as the agent saw it; who sent it comes from its details.
 function Delivery({ content, source }: { content: unknown; source: string }) {
   const value = blocksText(content);
-  if (source === "watcher") return <pre className="watch">{value}</pre>;
-  const header = /^(From: [^\n]*)\n\n/.exec(value);
-  return (
-    <>
-      {header && <p className="meta">{header[1]}</p>}
-      <div className="prose">{header ? value.slice(header[0].length) : value}</div>
-    </>
-  );
+  return source === "watcher" ? <pre className="watch">{value}</pre> : <div className="prose">{value}</div>;
 }
 
 function label(source: string, entry: SessionEntry, name: string) {
   if (source === "self") return name;
-  if (source === "peer" && entry.type === "custom_message") return /^From: ([^\s·]+)/.exec(blocksText(entry.content))?.[1] ?? "peer";
+  if (source === "peer" && entry.type === "custom_message") return (entry.details as DeliveryDetails | undefined)?.sender ?? "peer";
   return source;
 }
 
@@ -263,33 +230,24 @@ export const waiting = (state: HostState | undefined, name: string) =>
   Boolean(state?.commands.some((c) => c.trajectory === name && !c.background && c.state === "queued"));
 
 export const interruption = (info: Info) =>
-  info.interrupted_by && `interrupted: host ${info.interrupted_by.hostname} (pid ${info.interrupted_by.pid}) stopped without a deliberate shutdown`;
+  info.interrupted && "interrupted: its host stopped without a deliberate shutdown, or the workspace was restored; the fact reaches it at its next inference";
 
 const marginal = (source: string, entry: SessionEntry) => source === "note" && !(entry.type === "message" && (entry.message as any).role === "user");
 
 function Readings({ inference }: { inference: Inference }) {
-  const [stack, setStack] = useState<any[] | null>(null);
-  const r = inference.readings;
-  const tokens = /context about (\d+) of (\d+) tokens/.exec(r);
-  const cost = /cost \$([\d.]+)/.exec(r);
-  const elapsed = /(\d+) s since/.exec(r);
-  const bash = /Bash budget (\d+) of (\d+) reserved, (\d+) queued/.exec(r);
-  const k = (n: string) => (Number(n) >= 1000 ? `${(Number(n) / 1000).toFixed(1)}k` : n);
+  const [stack, setStack] = useState<Message[] | null>(null);
   return (
-    <div className="readings" title={r}>
+    <div className="readings">
       <span>inference {inference.id}</span>
       <span>{inference.model}{inference.effort !== "off" && ` · ${inference.effort}`}</span>
-      {tokens ? <span>context {k(tokens[1])} of {k(tokens[2])}</span> : <span>{r}</span>}
-      {cost && <span>${cost[1]}</span>}
-      {elapsed && <span>{elapsed[1]} s</span>}
-      {bash && <span>Bash {bash[1]}/{bash[2]}{bash[3] !== "0" && `, ${bash[3]} queued`}</span>}
+      <span>{inference.readings}</span>
       {inference.stop_reason === "error" && <span className="error">failed: {inference.error}</span>}
-      <button className="link" onClick={() => (stack ? setStack(null) : get<any[]>(`/api/inferences/${inference.id}/stack`).then(setStack))}>
+      <button className="link" onClick={() => (stack ? setStack(null) : api.stack(inference.id).then(setStack))}>
         {stack ? "hide stack" : "stack"}
       </button>
       {stack && (
         <ol className="dispatched">
-          {stack.map((message, i) => (
+          {stack.map((message: any, i) => (
             <li key={i}>
               <span className="role">{message.role}</span>
               <Output value={message.role === "system" ? text(message.sections ?? message.content) : blocksText(message.content)} />
@@ -310,7 +268,7 @@ function Partial({ event }: { event: AgentSessionEvent }) {
           <span className="tool-name">{event.toolName}</span>
           <span className="exit">running</span>
         </div>
-        <BashOutput value={blocksText(event.partialResult?.content ?? [])} />
+        {event.partialResult?.details?.command !== undefined ? <BashOutput details={event.partialResult.details} /> : <Output value={blocksText(event.partialResult?.content ?? [])} />}
       </>
     );
   return null;
@@ -321,7 +279,7 @@ function ModelForm({ name, info, fallback }: { name: string; info?: Info; fallba
     event.preventDefault();
     const form = event.currentTarget;
     const field = (key: string) => (form.elements.namedItem(key) as HTMLInputElement).value;
-    if (await post(`/api/trajectories/${enc(name)}/model`, { model: field("model"), effort: field("effort") })) form.closest("details")!.open = false;
+    if (await api.setModel(name, { model: field("model"), effort: field("effort") })) form.closest("details")!.open = false;
   }
   return (
     <details className="pop">
@@ -364,10 +322,10 @@ export function TrajectoryView({
   const stick = useRef(!highlight);
 
   useEffect(() => {
-    if (name) get<Inference[]>(`/api/trajectories/${enc(name)}/inferences`).then(setInferences, () => setInferences([]));
+    if (name) api.inferences(name).then(setInferences, () => setInferences([]));
   }, [name, entries.length]);
   useEffect(() => {
-    if (name) get<ScriptCall[]>(`/api/trajectories/${enc(name)}/script-calls`).then(setCalls, () => setCalls([]));
+    if (name) api.scriptCalls(name).then(setCalls, () => setCalls([]));
   }, [name, entries.length, state]);
   useEffect(() => {
     if (highlight) stick.current = false;
@@ -379,10 +337,7 @@ export function TrajectoryView({
   const byLeaf = new Map<string, Inference[]>();
   for (const inference of inferences) if (inference.leaf_entry_id) byLeaf.set(inference.leaf_entry_id, [...(byLeaf.get(inference.leaf_entry_id) ?? []), inference]);
   const callsAfter = new Map<number, ScriptCall[]>();
-  for (const call of calls) {
-    const seq = entries.findLast(({ entry }) => entry.timestamp <= call.created_at)?.seq ?? -1;
-    callsAfter.set(seq, [...(callsAfter.get(seq) ?? []), call]);
-  }
+  for (const call of calls) callsAfter.set(call.seq, [...(callsAfter.get(call.seq) ?? []), call]);
   const scriptCalls = (seq: number) => callsAfter.get(seq)?.map((call) => <ScriptCallRow key={`c${call.id}`} call={call} name={name} />);
   const setupCount = entries.findIndex(({ entry }) => !setupEntry(entry));
   const setup = entries.slice(0, setupCount < 0 ? entries.length : setupCount);
@@ -409,7 +364,7 @@ export function TrajectoryView({
         </p>
         <div className="actions">
           <ModelForm name={name} info={info} fallback={state?.model} />
-          <button className="stop" title="Stop this trajectory's run and commands (Alt+.)" onClick={() => post(`/api/trajectories/${enc(name)}/stop`)}>
+          <button className="stop" title="Stop this trajectory's run and commands (Alt+.)" onClick={() => api.stopTrajectory(name)}>
             Stop {name}
           </button>
         </div>
@@ -442,7 +397,7 @@ export function TrajectoryView({
               <div className="body">
                 <EntryBody entry={entry} source={source} />
               </div>
-              <button className="pick" title="Add this entry to the message references" onClick={() => pick(`entry:${entry.id}`)}>
+              <button className="pick" title="Add this entry to the message references" onClick={() => pick(`entry:${name}/${entry.id}`)}>
                 select
               </button>
             </article>

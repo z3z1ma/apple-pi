@@ -1,23 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
-import type { TerminalInfo, ViewerEvent } from "../pty.ts";
-import { post } from "./api.ts";
+import * as api from "./api.ts";
+import type { TerminalInfo, ViewerEvent } from "./api.ts";
 import { Path } from "./instruments.tsx";
 
-// This browser view's identity as a terminal controller. It survives a reload of this tab and is shared with no one.
-const view =
-  sessionStorage.getItem("terminal-view") ??
-  (() => {
-    const id = crypto.randomUUID();
-    sessionStorage.setItem("terminal-view", id);
-    return id;
-  })();
+// This page load's identity as a terminal controller, held only in memory: a reload or a duplicated tab is a new view.
+const view = crypto.randomUUID();
 
-const act = (id: string, action: string, body: Record<string, unknown> = {}) => post(`/api/terminals/${id}/${action}`, { view, ...body });
+const act = (id: string, action: string, body: Record<string, unknown> = {}) => api.terminalAction(id, view, action, body);
 
 export async function openTerminal() {
-  return (await post("/api/terminals", { view }))?.id as string | undefined;
+  return (await api.openTerminal(view))?.id;
 }
 
 export function useSelectedTerminal() {
@@ -61,16 +55,15 @@ export function TerminalView({ id, onClose }: { id: string; onClose: () => void 
     term.current = terminal;
     fit.current = fitAddon;
     terminal.onData((data) => you.current && act(id, "input", { data }));
-    const events = new EventSource(`/api/terminals/${id}/stream?view=${view}`);
-    events.onmessage = (message) => {
-      const event: ViewerEvent = JSON.parse(message.data);
+    const abort = new AbortController();
+    api.watchTerminal(id, view, (event) => {
       if (event.type === "data") terminal.write(event.data);
       else if (event.type === "reset") {
         terminal.reset();
         terminal.write(event.screen);
       } else if (event.type === "gone") {
         setGone(event.reason);
-        events.close();
+        abort.abort();
       } else {
         const gained = event.you && !you.current;
         you.current = event.you;
@@ -78,12 +71,12 @@ export function TerminalView({ id, onClose }: { id: string; onClose: () => void 
         if (gained) fitAndResize();
         else if (!event.you) terminal.resize(event.terminal.cols, event.terminal.rows);
       }
-    };
+    }, abort.signal);
     const resized = new ResizeObserver(fitAndResize);
     resized.observe(box.current!);
     return () => {
       resized.disconnect();
-      events.close();
+      abort.abort();
       terminal.dispose();
     };
   }, [id]);

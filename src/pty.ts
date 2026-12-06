@@ -56,6 +56,7 @@ export const ptyParameters = {
   foreground: Type.Optional(Type.Number({ description: "Required to type into an existing terminal: the foreground process group you last observed there. Nothing is sent if it changed." })),
   wait: Type.Optional(Type.Number({ description: "Seconds to observe terminal output after sending (default 1). The program keeps running afterwards." })),
   hangup: Type.Optional(Type.Boolean({ description: "End the terminal and kill its processes; `command` is ignored." })),
+  release: Type.Optional(Type.Boolean({ description: "Give up your control of the terminal, so that anyone can take it; `command` is ignored." })),
   private_step: Type.Optional(
     Type.String({ description: "Ask the human to do a private step in the terminal, such as a login, described here. You never see its input or output; `command` is ignored." }),
   ),
@@ -67,6 +68,7 @@ export interface PtyParams {
   foreground?: number;
   wait?: number;
   hangup?: boolean;
+  release?: boolean;
   private_step?: string;
   load?: number;
 }
@@ -103,6 +105,7 @@ export function createTerminals({
   changed,
   share,
   env,
+  hostEnv,
 }: {
   store: Store;
   host: { id: string; hostname: string };
@@ -111,6 +114,7 @@ export function createTerminals({
   changed: () => void;
   share: (trajectory: string, text: string) => Promise<unknown>;
   env: (trajectory: string) => NodeJS.ProcessEnv;
+  hostEnv: NodeJS.ProcessEnv;
 }) {
   const live = new Map<string, Terminal>();
 
@@ -143,6 +147,7 @@ export function createTerminals({
   }
 
   const isView = (t: Terminal, view: string) => !!t.controller && "human" in t.controller && t.controller.human === view;
+  const isTrajectory = (t: Terminal, name: string) => !!t.controller && "trajectory" in t.controller && t.controller.trajectory === name;
 
   function event(t: Terminal, actor: string, name: string, note: string | null = null) {
     store.addTerminalEvent({ terminal_id: t.id, host_id: host.id, actor, event: name, note });
@@ -174,7 +179,7 @@ export function createTerminals({
       cwd,
       cols: 80,
       rows: 24,
-      env: { ...("trajectory" in by ? env(by.trajectory) : process.env), TERM: "xterm-256color", HISTFILE: "" },
+      env: { ...("trajectory" in by ? env(by.trajectory) : hostEnv), TERM: "xterm-256color", HISTFILE: "" },
     });
     const t = { id, cwd, pty, controller: by, previous: null, private: false, request: null, ending: null, viewers: new Set(), observers: new Set() } as unknown as Terminal;
     t.openedBy = label(by)!;
@@ -221,10 +226,10 @@ export function createTerminals({
     throw new Error(`Terminal ${id} is not live (${row.state} at ${row.ended_at}, exit code ${row.exit_code}); no other terminal answers to its ID.`);
   }
 
-  async function hangup(t: Terminal, reason: string) {
+  function hangup(t: Terminal, reason: string) {
     t.ending = reason;
     killTree(t.pty.pid);
-    await t.exited;
+    return t.exited;
   }
 
   async function agentCall(caller: string, params: PtyParams, cwd: string, signal?: AbortSignal) {
@@ -232,10 +237,17 @@ export function createTerminals({
     const t = opened ? await open({ trajectory: caller }, cwd, params.load ?? DEFAULT_LOAD, signal) : liveTerminal(params.terminal!);
     if (t.private) throw new Error(`Terminal ${t.id} is in a private human step; it accepts no agent input and shows agents no output until the human ends it.`);
     if (params.hangup) {
-      if (t.controller && label(t.controller) !== caller) throw new Error(`Terminal ${t.id} is controlled by ${label(t.controller)}; only the controller or a human can hang it up.`);
+      if (t.controller && !isTrajectory(t, caller)) throw new Error(`Terminal ${t.id} is controlled by ${label(t.controller)}; only the controller or a human can hang it up.`);
       event(t, caller, "hangup");
       const code = await hangup(t, `hung up by ${caller}`);
       return `Hung up terminal ${t.id} on host ${host.hostname}; its processes were killed and its shell exited with code ${code}.`;
+    }
+    if (params.release) {
+      if (!isTrajectory(t, caller)) throw new Error(`Terminal ${t.id} is controlled by ${label(t.controller) ?? "nobody"}, not you; nothing was released.`);
+      t.controller = null;
+      event(t, caller, "released control");
+      publish(t);
+      return `Released control of terminal ${t.id} on host ${host.hostname}; anyone can take it now.`;
     }
     if (params.private_step) {
       t.request = { by: caller, reason: params.private_step };
@@ -246,7 +258,7 @@ export function createTerminals({
 
     const input = params.command.replaceAll("\n", "\r");
     if (input && !opened) {
-      if (t.controller && label(t.controller) !== caller)
+      if (t.controller && !isTrajectory(t, caller))
         throw new Error(`Terminal ${t.id} is controlled by ${label(t.controller)}; nothing was sent. Only the controller can type.`);
       const now = foreground(t);
       if (params.foreground !== now.pgid)
@@ -308,7 +320,20 @@ export function createTerminals({
       send({ type: "state", terminal: info(t), foreground: foreground(t).command, you: isView(t, view) });
       send({ type: "reset", screen: t.private ? "" : t.serializer.serialize() });
     });
-    return () => t.viewers.delete(viewer);
+    return () => {
+      t.viewers.delete(viewer);
+      // A private step lasts only while the view that controls it is open.
+      if (live.has(t.id) && t.private && isView(t, view) && ![...t.viewers].some((other) => other.view === view)) endPrivate(t, "its view went away");
+    };
+  }
+
+  // Public capture resumes on a cleared screen, so nothing typed or shown during the private step can be replayed.
+  function endPrivate(t: Terminal, why: string) {
+    t.private = false;
+    newScreen(t);
+    event(t, "human", "private step ended", `${why}; public capture resumed on a cleared screen`);
+    for (const viewer of t.viewers) if (viewer.ready) viewer.send({ type: "reset", screen: "" });
+    publish(t);
   }
 
   function requireControl(t: Terminal, view: string) {
@@ -347,11 +372,7 @@ export function createTerminals({
         return publish(t);
       case "public":
         requireControl(t, view);
-        t.private = false;
-        newScreen(t);
-        event(t, "human", "private step ended", "public capture resumed on a cleared screen");
-        for (const viewer of t.viewers) if (viewer.ready) viewer.send({ type: "reset", screen: "" });
-        return publish(t);
+        return endPrivate(t, "ended by the human");
       case "share": {
         if (t.private) throw new Error("End the private step before sharing completion evidence.");
         if (!t.request) throw new Error(`No agent asked for a private step in terminal ${t.id}; send a message instead.`);
