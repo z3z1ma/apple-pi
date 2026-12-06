@@ -5,12 +5,13 @@ import type { HostEvent, HostState } from "../host.ts";
 import type { StoredEntry } from "../store.ts";
 import { enc, get, onRefusal, post } from "./api.ts";
 import { Composer } from "./composer.tsx";
-import { FileView, Workspace } from "./instruments.tsx";
+import { FileView, Path, Workspace } from "./instruments.tsx";
 import { TaskView } from "./tasks.tsx";
 import { controlLabel, openTerminal, TerminalView, useSelectedTerminal } from "./terminal.tsx";
-import { TrajectoryView } from "./trajectory.tsx";
+import { interruption, TrajectoryView, waiting } from "./trajectory.tsx";
 
 type Task = HostState["tasks"][number];
+type Checkpoint = { id: string; dir: string; restore: string; dependencies: { task: number; path: string; target: string; reason: string }[] };
 
 function merge(a: StoredEntry[], b: StoredEntry[]) {
   return [...new Map([...a, ...b].map((entry) => [entry.seq, entry])).values()].sort((x, y) => x.seq - y.seq);
@@ -29,7 +30,7 @@ function field(form: HTMLFormElement, name: string) {
 }
 
 function HostControls({ state }: { state: HostState }) {
-  const [written, setWritten] = useState("");
+  const [written, setWritten] = useState<Checkpoint | null>(null);
   const { bash, host } = state;
 
   async function setBudget(event: FormEvent<HTMLFormElement>) {
@@ -39,8 +40,7 @@ function HostControls({ state }: { state: HostState }) {
   }
   async function checkpoint(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const result = await post("/api/checkpoint", { dir: field(event.currentTarget, "dir") });
-    if (result) setWritten(`Checkpoint ${result.id} written to ${result.dir}.`);
+    setWritten(await post("/api/checkpoint", { dir: field(event.currentTarget, "dir") }));
   }
 
   return (
@@ -61,14 +61,34 @@ function HostControls({ state }: { state: HostState }) {
           <button>Set budget</button>
         </form>
       </details>
-      <details className="pop" onToggle={() => setWritten("")}>
+      <details className="pop checkpoint" onToggle={() => setWritten(null)}>
         <summary className="button">Checkpoint</summary>
         <form onSubmit={checkpoint}>
-          <label>
-            Into an empty directory <input name="dir" placeholder="/absolute/path" required />
-          </label>
+          <input name="dir" placeholder="Empty directory for the checkpoint" aria-label="Checkpoint directory" required />
           <button>Write checkpoint</button>
-          {written && <p className="faint">{written}</p>}
+          {written && (
+            <div className="host-fact checkpoint-result">
+              <p>
+                Checkpoint {written.id.slice(0, 8)} written to <Path value={written.dir} />
+              </p>
+              {written.dependencies.length === 0 ? (
+                <p>No unresolved dependencies.</p>
+              ) : (
+                <>
+                  <p>Unresolved dependencies, not captured:</p>
+                  <ul>
+                    {written.dependencies.map((d) => (
+                      <li key={`${d.task}:${d.path}`}>
+                        task {d.task} {d.path} → {d.target} ({d.reason})
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              <p>Restore it, from the working directory the restored trajectories will use:</p>
+              <pre className="restore">{written.restore}</pre>
+            </div>
+          )}
         </form>
       </details>
       <button
@@ -157,17 +177,18 @@ function App() {
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
+      // Text fields and the terminal receive every key, so no shortcut can take one from typing.
+      if (typing(event.target)) return;
       const names = state?.trajectories.map((t) => t.name) ?? [];
-      const inTerminal = event.target instanceof HTMLElement && event.target.closest(".xterm") !== null;
-      if (event.altKey && (event.code === "ArrowUp" || event.code === "ArrowDown") && !inTerminal) {
+      if (event.altKey && (event.code === "ArrowUp" || event.code === "ArrowDown")) {
         event.preventDefault();
         const at = taskId === null && !terminalId && !fileRef ? names.indexOf(current) : -1;
         const next = names[(at + (event.code === "ArrowUp" ? -1 : 1) + names.length) % names.length];
         if (next) select(next);
-      } else if (event.altKey && event.code === "Period" && !inTerminal) {
+      } else if (event.altKey && event.code === "Period") {
         event.preventDefault();
         if (current && taskId === null && !terminalId && !fileRef) post(`/api/trajectories/${enc(current)}/stop`);
-      } else if (event.key === "/" && !typing(event.target)) {
+      } else if (event.key === "/") {
         event.preventDefault();
         composer.current?.focus();
       }
@@ -217,7 +238,12 @@ function App() {
           {state && (
             <span className="host" title={`host id ${state.host.id}`}>
               host {state.host.hostname}
-              <span className="wide-only"> · pid {state.host.pid} · state {state.host.state_dir}</span>
+              <span className="wide-only">
+                {" · pid "}
+                {state.host.pid}
+                {" · state "}
+                <Path value={state.host.state_dir} />
+              </span>
             </span>
           )}
           <span className={`liveness${connected ? " live" : ""}`}>{connected ? "live" : state ? "disconnected" : "connecting"}</span>
@@ -244,22 +270,27 @@ function App() {
                 </details>
               </h2>
               {state?.trajectories.map((t) => {
-                const run = t.state;
+                const run = waiting(state, t.name) ? "waiting" : t.state;
+                const interrupted = interruption(t);
                 return (
                   <button
                     key={t.name}
                     className="row trajectory"
                     data-name={t.name}
-                    data-state={run}
+                    data-state={t.state}
+                    data-waiting={run === "waiting"}
+                    data-interrupted={Boolean(interrupted)}
                     data-pending={t.pending}
+                    title={interrupted || undefined}
                     aria-current={onTrajectory && t.name === current}
                     onClick={() => select(t.name)}
                   >
-                    <span className={`dot ${run}`} />
+                    <span className={`dot ${interrupted ? "interrupted" : run}`} />
                     <span className="name">{t.name}</span>
                     <span className="aside">${t.cost.toFixed(4)}</span>
                     <span className="sub">
                       {run}
+                      {interrupted && <span className="interrupted"> · interrupted</span>}
                       {t.pending > 0 && <span className="queued">{t.pending} queued</span>}
                       {t.model && <span className="model">{t.model}</span>}
                     </span>
@@ -361,8 +392,14 @@ function App() {
                 </button>
               </p>
             )}
-            {(task || current) && (
-              <Composer to={task ? { kind: "task", id: task.id, goal: task.goal } : { kind: "trajectory", name: current }} refs={refs} onRefs={setRefs} input={composer} />
+            {!terminalId && (task || current) && (
+              <Composer
+                to={task ? { kind: "task", id: task.id, goal: task.goal } : { kind: "trajectory", name: current }}
+                fromFile={Boolean(fileRef)}
+                refs={refs}
+                onRefs={setRefs}
+                input={composer}
+              />
             )}
           </main>
         </div>

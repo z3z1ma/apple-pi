@@ -10,18 +10,23 @@ export type Step = (messages: Message[]) => AssistantMessage;
 
 // One faux provider serves every trajectory; each request is routed to the script of the
 // trajectory named in its latest system prompt, and every request the provider received is kept.
-// A request ends with the host's readings message: `requests` keeps each request without it and
-// `readings` keeps it, so stack assertions do not depend on readings that change every inference.
+// The last message of a request starts with the host's readings block: `requests` keeps each request without it
+// and `readings` keeps its text, so stack assertions do not depend on readings that change every inference.
 export function scriptedProvider(scripts: Record<string, Step[]>, options?: RegisterFauxProviderOptions) {
   const faux = fauxProvider(options);
   const requests: Record<string, Message[][]> = {};
-  const readings: Record<string, Message[]> = {};
+  const readings: Record<string, string[]> = {};
   const route = (context: { messages: Message[] }) => {
     faux.appendResponses([route]);
     const preamble = (context.messages as { sections?: Record<string, string> }[]).findLast((message) => message.sections?.preamble)?.sections?.preamble;
     const name = /^You are (\S+),/.exec(preamble ?? "")?.[1] ?? "unknown";
     const messages = structuredClone(context.messages);
-    if (textOf(messages.at(-1)).startsWith("Readings at this inference:")) (readings[name] ??= []).push(messages.pop()!);
+    const content = messages.at(-1)?.content;
+    const reading = Array.isArray(content) ? content[0] : undefined;
+    if (reading?.type === "text" && reading.text.startsWith("[Host readings at this inference")) {
+      (readings[name] ??= []).push(reading.text);
+      (content as unknown[]).shift();
+    }
     (requests[name] ??= []).push(messages);
     const step = scripts[name]?.shift();
     if (!step) throw new Error(`No scripted response left for ${name}`);

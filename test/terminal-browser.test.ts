@@ -83,6 +83,7 @@ test("a human shares a host PTY in the browser and does a private step that no r
     await page.getByRole("button", { name: "Open terminal" }).click();
     await control(page).getByText("control: human (this view)").waitFor();
     id = host.state().terminals[0].id;
+    assert.equal(await page.locator("form.composer").count(), 0, "a terminal view has no composer: what the human types goes to the terminal");
     await page.locator(".terminal-view", { hasText: `host ${host.state().host.hostname}` }).waitFor();
     viewer = listen(`${server.url}api/terminals/${id}/stream?view=second-viewer`, cookie);
 

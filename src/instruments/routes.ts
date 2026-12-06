@@ -41,6 +41,11 @@ async function choose(host: Host, { path, revision, option, note }: { path: stri
   const chosen = choiceOptions(result.spec).find((o) => o.id === option);
   if (!chosen) throw new Error(`The instrument has no option ${option}; nothing was recorded.`);
   const body = `Chose ${chosen.label} (option ${chosen.id}): file:${path}@${current}#option=${chosen.id}${note?.trim() ? `\n\n${note.trim()}` : ""}`;
+  const latest = host
+    .mentions(`file:${path}@${current}#option=`)
+    .messages.filter((m) => m.author === null && m.task_id === task.id && m.body.startsWith("Chose "))
+    .at(-1);
+  if (latest?.body === body) return { text: `This choice is already recorded as message ${latest.id}; nothing new was recorded.` };
   return host.call(null, "send", { task: task.id, message: body });
 }
 

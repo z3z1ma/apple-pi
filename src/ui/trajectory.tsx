@@ -6,6 +6,7 @@ import { bytes, clock, enc, get, post } from "./api.ts";
 import { Workspace } from "./instruments.tsx";
 
 type Info = HostState["trajectories"][number];
+type ScriptCall = { id: number; name: string; arguments: string; result: string | null; is_error: number | null; created_at: string };
 type Inference = { id: number; leaf_entry_id: string | null; model: string; effort: string; readings: string; stop_reason: string | null; error: string | null; created_at: string };
 
 const text = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value, null, 2));
@@ -198,6 +199,72 @@ function failed(entry: SessionEntry) {
   return Boolean(message.isError || message.errorMessage || message.stopReason === "error");
 }
 
+// The notes Pi writes before a trajectory's first message: its model, thinking level, system prompt and tools.
+const setupEntry = (entry: SessionEntry) =>
+  entry.type === "model_change" || entry.type === "thinking_level_change" || (entry.type === "message" && (entry.message as any).role === "system");
+
+function Setup({ entries }: { entries: StoredEntry[] }) {
+  const parts = entries.map(({ entry }) => {
+    const e = entry as any;
+    if (e.type === "model_change") return `model ${e.provider}/${e.modelId}`;
+    if (e.type === "thinking_level_change") return `thinking ${e.thinkingLevel}`;
+    return `system prompt and ${e.message.toolsAdded?.length ?? 0} tools`;
+  });
+  return (
+    <article className="entry note margin setup">
+      <div className="gutter">
+        <span className="who">setup</span>
+      </div>
+      <details className="body raw">
+        <summary>{parts.join(" · ")}</summary>
+        {entries.map(({ seq, entry }) => {
+          const e = entry as any;
+          const shown = e.type === "message" ? { sections: e.message.sections, tools: e.message.toolsAdded } : { ...e, id: undefined, parentId: undefined };
+          return (
+            <pre key={seq} title={`#${seq} ${entry.timestamp}`}>
+              {text(shown)}
+            </pre>
+          );
+        })}
+      </details>
+    </article>
+  );
+}
+
+// An operation a script of this trajectory called through ap. No model saw it, so it is not a transcript entry.
+function ScriptCallRow({ call, name }: { call: ScriptCall; name: string }) {
+  return (
+    <article className="entry script" data-script-call={call.id}>
+      <div className="gutter">
+        <span className="who">script</span>
+        <span className="when" title={call.created_at}>
+          {clock(call.created_at)}
+        </span>
+      </div>
+      <div className="body">
+        <p className="meta">
+          A script of {name} called <span className="tool-name">{call.name}</span> without an inference · script call {call.id}
+          {call.is_error ? <span className="exit bad"> failed</span> : null}
+        </p>
+        <code className="args">{call.arguments}</code>
+        {call.result && (
+          <details className="raw">
+            <summary>result</summary>
+            <pre>{call.result}</pre>
+          </details>
+        )}
+      </div>
+    </article>
+  );
+}
+
+// A trajectory whose foreground bash call is queued for admission under the host Bash budget.
+export const waiting = (state: HostState | undefined, name: string) =>
+  Boolean(state?.commands.some((c) => c.trajectory === name && !c.background && c.state === "queued"));
+
+export const interruption = (info: Info) =>
+  info.interrupted_by && `interrupted: host ${info.interrupted_by.hostname} (pid ${info.interrupted_by.pid}) stopped without a deliberate shutdown`;
+
 const marginal = (source: string, entry: SessionEntry) => source === "note" && !(entry.type === "message" && (entry.message as any).role === "user");
 
 function Readings({ inference }: { inference: Inference }) {
@@ -292,12 +359,16 @@ export function TrajectoryView({
   const { pick } = useContext(Workspace);
   const info = state?.trajectories.find((t) => t.name === name);
   const [inferences, setInferences] = useState<Inference[]>([]);
+  const [calls, setCalls] = useState<ScriptCall[]>([]);
   const logRef = useRef<HTMLDivElement>(null);
   const stick = useRef(!highlight);
 
   useEffect(() => {
     if (name) get<Inference[]>(`/api/trajectories/${enc(name)}/inferences`).then(setInferences, () => setInferences([]));
   }, [name, entries.length]);
+  useEffect(() => {
+    if (name) get<ScriptCall[]>(`/api/trajectories/${enc(name)}/script-calls`).then(setCalls, () => setCalls([]));
+  }, [name, entries.length, state]);
   useEffect(() => {
     if (highlight) stick.current = false;
   }, [highlight]);
@@ -307,14 +378,26 @@ export function TrajectoryView({
 
   const byLeaf = new Map<string, Inference[]>();
   for (const inference of inferences) if (inference.leaf_entry_id) byLeaf.set(inference.leaf_entry_id, [...(byLeaf.get(inference.leaf_entry_id) ?? []), inference]);
-  const run = info?.state ?? "unknown";
+  const callsAfter = new Map<number, ScriptCall[]>();
+  for (const call of calls) {
+    const seq = entries.findLast(({ entry }) => entry.timestamp <= call.created_at)?.seq ?? -1;
+    callsAfter.set(seq, [...(callsAfter.get(seq) ?? []), call]);
+  }
+  const scriptCalls = (seq: number) => callsAfter.get(seq)?.map((call) => <ScriptCallRow key={`c${call.id}`} call={call} name={name} />);
+  const setupCount = entries.findIndex(({ entry }) => !setupEntry(entry));
+  const setup = entries.slice(0, setupCount < 0 ? entries.length : setupCount);
+  const run = waiting(state, name) ? "waiting" : (info?.state ?? "unknown");
+  const interrupted = info && interruption(info);
 
   return (
     <section className="place trajectory-view">
       <header className="place-head">
         <div className="title">
           <h1>{name}</h1>
-          <span className={`state ${run}`}>{run}</span>
+          <span className={`state ${run}`} title={run === "waiting" ? "Its foreground bash call is queued for admission under the host Bash budget." : undefined}>
+            {run}
+          </span>
+          {interrupted && <span className="state interrupted">{interrupted}</span>}
           {info && info.pending > 0 && <span className="queued">{info.pending} queued</span>}
         </div>
         <p className="facts">
@@ -340,7 +423,10 @@ export function TrajectoryView({
         }}
       >
         {entries.length === 0 && !partial && <p className="empty">No entries yet. Send {name} a message to begin.</p>}
-        {entries.map(({ seq, source, entry }) => (
+        {scriptCalls(-1)}
+        {setup.length > 0 && <Setup entries={setup} />}
+        {setup.flatMap(({ seq }) => scriptCalls(seq) ?? [])}
+        {entries.slice(setup.length).map(({ seq, source, entry }) => (
           <div key={seq}>
             <article
               className={`entry ${source}${marginal(source, entry) ? " margin" : ""}${failed(entry) ? " failed" : ""}${entry.id === highlight ? " highlight" : ""}`}
@@ -361,6 +447,7 @@ export function TrajectoryView({
               </button>
             </article>
             {byLeaf.get(entry.id)?.map((inference) => <Readings key={inference.id} inference={inference} />)}
+            {scriptCalls(seq)}
           </div>
         ))}
         {partial && (

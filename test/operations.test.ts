@@ -57,6 +57,7 @@ test("a script launched by an agent's Bash acts as that agent through the same o
     ]);
 
     // The call record says who called which operation with which parameters, and that a script did it, not an inference.
+    // A read-only workspace_sql call changes nothing and is not recorded.
     assert.deepEqual(
       rows("SELECT t.name, c.name, c.arguments, c.is_error FROM script_calls c JOIN trajectories t ON t.id = c.trajectory_id ORDER BY c.id"),
       [
@@ -64,7 +65,6 @@ test("a script launched by an agent's Bash acts as that agent through the same o
         ["Mira", "start", '{"name":"Sol","message":""}', 0],
         ["Mira", "send", '{"to":["Sol"],"message":"build finished"}', 0],
         ["Mira", "link", '{"from":"task:1","relation":"reviewed-by","to":"trajectory:Sol"}', 0],
-        ["Mira", "workspace_sql", '{"query":"SELECT name, started_by FROM trajectories ORDER BY created_at"}', 0],
         ["Mira", "send", '{"to":["Sol"]}', 1],
       ],
     );
@@ -122,7 +122,7 @@ ap set_task_status '{"task":1,"status":"closed","outcome":"message:'$id'"}'`;
     assert.deepEqual(rows("SELECT l.from_ref, l.relation, l.to_ref, a.name, c.name FROM links l JOIN trajectories a ON a.id = l.author_id JOIN script_calls c ON c.id = l.source_call_id"), [
       ["task:1", "reviewed-in", `message:${reply}`, "Mira", "link"],
     ]);
-    assert.deepEqual(rows("SELECT name FROM script_calls GROUP BY name ORDER BY min(id)").flat(), ["create_task", "start", "workspace_sql", "link", "set_task_status"]);
+    assert.deepEqual(rows("SELECT name FROM script_calls GROUP BY name ORDER BY min(id)").flat(), ["create_task", "start", "link", "set_task_status"]);
   } finally {
     await host.stop();
     await server.close();

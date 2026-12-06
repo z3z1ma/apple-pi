@@ -81,6 +81,7 @@ export function createCommands({
   deliver,
   closed,
   env,
+  changed,
 }: {
   store: Store;
   hostId: string;
@@ -89,6 +90,7 @@ export function createCommands({
   deliver: (trajectory: Trajectory) => Promise<void>;
   closed: () => boolean;
   env: (trajectory: string) => NodeJS.ProcessEnv;
+  changed: () => void;
 }) {
   const active = new Map<number, { trajectoryId: string; controller: AbortController }>();
 
@@ -109,7 +111,10 @@ export function createCommands({
     try {
       const release = await admission.reserve(params.load ?? DEFAULT_LOAD, signal);
       try {
-        if (!closed()) store.startCommand(id);
+        if (!closed()) {
+          store.startCommand(id);
+          changed();
+        }
         end = await runCommand(params.command, {
           cwd: caller.trajectory.cwd,
           env: env(caller.trajectory.name),
@@ -147,7 +152,10 @@ export function createCommands({
       active.delete(id);
     }
     const mismatch = end.state === "exited" && params.expect ? (end.exitCode === 0) !== (params.expect === "success") : null;
-    if (!closed()) store.endCommand(id, end.state, end.exitCode, mismatch);
+    if (!closed()) {
+      store.endCommand(id, end.state, end.exitCode, mismatch);
+      changed();
+    }
 
     const status =
       end.state === "exited"

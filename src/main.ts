@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { join, resolve } from "node:path";
+import { findEnvKeys } from "@earendil-works/pi-ai/compat";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { restoreCheckpoint } from "./checkpoint.ts";
 import { createHost } from "./host.ts";
@@ -7,7 +8,7 @@ import { serve } from "./server.ts";
 
 const cwd = process.cwd();
 const stateDir = process.env.APPLE_PI_STATE_DIR ?? join(cwd, ".apple-pi");
-const modelName = process.env.APPLE_PI_MODEL ?? "openai/gpt-6.2-sol";
+const modelName = process.env.APPLE_PI_MODEL ?? "fireworks/accounts/fireworks/models/kimi-k3p1-pro";
 const port = Number(process.env.PORT ?? 4740);
 const [command, dir] = process.argv.slice(2);
 
@@ -19,9 +20,17 @@ if (command === "restore") {
 
 const modelRuntime = await ModelRuntime.create({ authPath: join(stateDir, "agent", "auth.json"), modelsPath: null, refreshOnCreate: false });
 const [provider, ...rest] = modelName.split("/");
-const model = modelRuntime.getModel(provider, rest.join("/"));
-if (!model) throw new Error(`Unknown model ${modelName}.`);
-if (!(await modelRuntime.checkAuth(provider))) throw new Error(`No API key for ${provider} in the environment.`);
+const unusable = (reason: string): never => {
+  console.error(`Model ${modelName} is not usable: ${reason}. Set APPLE_PI_MODEL to another provider/id.`);
+  process.exit(1);
+};
+const model = modelRuntime.getModel(provider, rest.join("/")) ?? unusable("it is not in Pi's model catalog");
+// findEnvKeys lists only the variables that are set; an environment where every name is set yields all of them.
+const keyNames = () => findEnvKeys(provider, new Proxy({}, { get: () => "set" }))?.join(" or ") ?? `an API key for ${provider}`;
+if (!(await modelRuntime.checkAuth(provider))) unusable(`${keyNames()} is not set`);
+// A key can exist while its account has no credit or quota, which would otherwise surface only at the first message.
+const probe = await modelRuntime.completeSimple(model, { messages: [{ role: "user", content: "Reply with: ok", timestamp: Date.now() }] });
+if (probe.stopReason === "error") unusable(`a test request failed (${probe.errorMessage})`);
 
 const host = await createHost({ stateDir, cwd, model, modelRuntime });
 const server = await serve(host, port, () => shutdown());

@@ -154,7 +154,7 @@ CREATE TABLE IF NOT EXISTS inferences (
   effort TEXT NOT NULL,
   stack_version_id INTEGER NOT NULL REFERENCES stack_versions(id),
   stack TEXT NOT NULL,
-  -- The host's readings message, sent after the stack.
+  -- The host's readings text block, put first in the last message of the request.
   readings TEXT NOT NULL,
   payload TEXT,
   stop_reason TEXT,
@@ -715,7 +715,7 @@ export function openStore(path: string) {
           `SELECT m.id, m.task_id, m.body, m.created_at, s.name AS author FROM messages m LEFT JOIN trajectories s ON s.id = m.sender_id
            WHERE instr(m.body, ?) > 0 ORDER BY m.id`,
         )
-        .all(text),
+        .all(text) as { id: number; task_id: number | null; body: string; created_at: string; author: string | null }[],
       links: db
         .prepare(
           `SELECT l.id, l.from_ref, l.relation, l.to_ref, l.note, l.source_entry_id, l.created_at, a.name AS author FROM links l

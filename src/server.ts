@@ -25,6 +25,8 @@ export function sendJson(response: ServerResponse, status: number, value: unknow
   response.end(JSON.stringify(value));
 }
 
+const shell = (value: string) => (/^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`);
+
 const secret = () => randomBytes(32).toString("base64url");
 
 // Requests carry either the human's session cookie or a trajectory's bearer token; both live only in this
@@ -111,7 +113,9 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
         sendJson(response, 200, await host.call(null, "send", await readJson(request)));
       } else if (request.method === "POST" && path === "/api/checkpoint") {
         const { dir } = await readJson(request);
-        sendJson(response, 200, await host.checkpoint(dir));
+        const written = await host.checkpoint(dir);
+        const restore = `APPLE_PI_STATE_DIR=<empty state directory> node ${shell(join(root, "src/main.ts"))} restore ${shell(written.dir)}`;
+        sendJson(response, 200, { ...written, restore });
       } else if (request.method === "POST" && path === "/api/host/stop") {
         sendJson(response, 200, { ok: true });
         onStopRequested();

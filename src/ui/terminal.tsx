@@ -3,6 +3,7 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import type { TerminalInfo, ViewerEvent } from "../pty.ts";
 import { post } from "./api.ts";
+import { Path } from "./instruments.tsx";
 
 // This browser view's identity as a terminal controller. It survives a reload of this tab and is shared with no one.
 const view =
@@ -78,9 +79,10 @@ export function TerminalView({ id, onClose }: { id: string; onClose: () => void 
         else if (!event.you) terminal.resize(event.terminal.cols, event.terminal.rows);
       }
     };
-    window.addEventListener("resize", fitAndResize);
+    const resized = new ResizeObserver(fitAndResize);
+    resized.observe(box.current!);
     return () => {
-      window.removeEventListener("resize", fitAndResize);
+      resized.disconnect();
       events.close();
       terminal.dispose();
     };
@@ -99,7 +101,7 @@ export function TerminalView({ id, onClose }: { id: string; onClose: () => void 
         {t && (
           <p className="facts">
             <span>host {t.host}</span>
-            <span className="mono">{t.cwd}</span>
+            <Path value={t.cwd} />
             <span>opened by {t.opened_by}</span>
             <span>foreground {state.foreground}</span>
           </p>

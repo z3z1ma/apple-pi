@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import type { HostState } from "../host.ts";
 import { clock, get, post } from "./api.ts";
-import { InstrumentTabs, InstrumentView, Linked } from "./instruments.tsx";
+import { InstrumentTabs, InstrumentView, Linked, Path } from "./instruments.tsx";
 
 type TaskInfo = HostState["tasks"][number];
 type Message = { id: number; kind: string; sender: string | null; responder: string | null; answers: number | null; audience: string | null; body: string; created_at: string };
@@ -68,7 +68,9 @@ export function TaskView({ task, version, parentGoal }: { task: TaskInfo; versio
           <span className={`state ${task.status}`}>{task.status}</span>
         </div>
         <p className="facts">
-          <span className="mono">dir {task.dir}</span>
+          <span>
+            dir <Path value={task.dir} />
+          </span>
           {task.parent_id !== null && <span>part of task {task.parent_id}{parentGoal && ` (${parentGoal})`}</span>}
           <span className="participants">
             {task.participants.length ? task.participants.map((p) => `${p.name}${p.focused ? " (focus)" : ""}`).join(", ") : "no participants"}

@@ -203,9 +203,11 @@ test("after an unclean host stop the next host kills its running job, reports th
     await until(() => !alive(orphan), "the crashed host's running job to be killed", 3000);
     assert.deepEqual(host.state().trajectories.map((t) => [t.name, t.state, t.pending]), [["Mira", "idle", 1]], "the accepted message stays pending");
     assert.equal(requests.Mira?.length ?? 0, 0, "starting the host runs no inference");
+    assert.equal(host.state().trajectories[0].interrupted_by?.stop, "crash", "host state shows the interruption until it is reported");
 
     await host.send("Mira", "wake");
     await settled(host);
+    assert.equal(host.state().trajectories[0].interrupted_by, null, "the activation reported the interruption");
     const woken = requests.Mira[0] as Message[];
     const at = woken.findIndex((m) => m.role === "toolResult");
     assert.match(textOf(woken[at]), /^Interrupted: this call was running when host .* \(pid \d+\) stopped without a deliberate shutdown\. Its outcome is unknown; it was not run again\.$/);

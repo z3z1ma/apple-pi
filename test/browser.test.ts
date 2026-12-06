@@ -23,7 +23,7 @@ async function compose(page: Page, text: string) {
 test("the web view addresses live trajectories without disturbing them", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const scripts: Record<string, Step[]> = {
-    Mira: [call("start", { name: "Sol", message: "Run the long job." }), call("bash", { command: "sleep 4; echo mira-step" }), say("Mira done.")],
+    Mira: [call("start", { name: "Sol", message: "Run the long job." }), call("bash", { command: `sleep 4; echo mira-step; ap link '{"from":"trajectory:Mira","relation":"waited-for","to":"trajectory:Sol"}'` }), say("Mira done.")],
     Sol: [call("bash", { command: "sleep 3; echo sol-step" }), say("Sol got it.")],
   };
   const { faux, requests } = scriptedProvider(scripts);
@@ -58,6 +58,7 @@ test("the web view addresses live trajectories without disturbing them", async (
     await log(page).locator(".call[data-tool=start]").waitFor();
     await log(page).getByText("Mira done.").waitFor();
     assert.match(await log(page).innerText(), /mira-step/);
+    await log(page).locator(".entry.script", { hasText: "A script of Mira called link without an inference" }).waitFor();
     assert.equal(requests.Mira.length, 3, "Mira's run was not restarted by view switches");
     assert.equal(requests.Sol.length, 2);
 
@@ -79,8 +80,9 @@ test("the web view addresses live trajectories without disturbing them", async (
 
     scripts.Sol.push(call("bash", { command: "sleep 30" }));
     await nav(reopened, "Sol").click();
+    host.setBashBudget(0);
     await compose(reopened, "Run forever.");
-    await nav(reopened, "Sol · running").waitFor();
+    await nav(reopened, "Sol · running").and(reopened.locator('[data-waiting="true"]')).waitFor();
     await log(reopened).getByText("sleep 30").waitFor();
     await reopened.click("text=Stop Sol");
     await nav(reopened, "Sol · idle").waitFor();

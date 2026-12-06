@@ -10,6 +10,8 @@ type TaskInfo = HostState["tasks"][number];
 // Host-owned navigation and selection, available to every view.
 export const Workspace = createContext<{ open: (ref: string) => void; pick: (ref: string) => void }>({ open() {}, pick() {} });
 const TaskDir = createContext("");
+// The option the human's latest recorded choice names on the shown revision, from host records only.
+const Recorded = createContext<{ option: string; message: number } | null>(null);
 
 const isImage = (path: string) => /\.(png|jpe?g|gif|webp|svg)$/i.test(path);
 const fileUrl = (path: string) => `/api/file?path=${encodeURIComponent(path)}`;
@@ -40,6 +42,22 @@ export function RefChip({ value }: { value: string }) {
     <button className="ref" data-ref={value} title={value} onClick={() => open(value)}>
       {shortRef(value)}
     </button>
+  );
+}
+
+// A long path keeps its distinguishing end visible and gives way in the middle. One click selects all of it to copy.
+// The end is the last two names; a numeric id such as a task's stays with the name before it.
+export function Path({ value }: { value: string }) {
+  const names = value.split("/");
+  let kept = 0;
+  let at = names.length;
+  while (at > 1 && kept < 2) if (!/^\d+$/.test(names[--at])) kept++;
+  const cut = names.slice(0, at).join("/").length;
+  return (
+    <span className="path" title={value}>
+      <span className="head">{value.slice(0, cut)}</span>
+      <span className="tail">{value.slice(cut)}</span>
+    </span>
   );
 }
 
@@ -75,13 +93,21 @@ const components: Components<typeof catalog> = {
   ),
   Choice: ({ props, bindings, emit }) => {
     const [selected, setSelected] = useBoundProp<string | null>(props.selected, bindings?.selected);
+    const recorded = useContext(Recorded);
     return (
       <fieldset className="choice">
         <legend>{props.question}</legend>
         {props.options.map((o) => (
-          <button key={o.id} className="option" aria-pressed={selected === o.id} onClick={() => (setSelected(o.id), emit("select"))}>
-            {o.label}
-          </button>
+          <span key={o.id} className="option-wrap">
+            <button className="option" aria-pressed={selected === o.id} onClick={() => (setSelected(o.id), emit("select"))}>
+              {o.label}
+            </button>
+            {recorded?.option === o.id && (
+              <span className="host-mark" title={`Host record: message ${recorded.message}`}>
+                your recorded choice
+              </span>
+            )}
+          </span>
         ))}
       </fieldset>
     );
@@ -138,13 +164,7 @@ type Mentions = {
 };
 
 // The attributed facts that reference this instrument, per revision. Nothing is tallied or concluded.
-function Decision({ path, revision, task, version }: { path: string; revision: string; task: TaskInfo; version: unknown }) {
-  const [mentions, setMentions] = useState<Mentions>({ messages: [], links: [] });
-  useEffect(() => {
-    fetch(`/api/mentions?text=${encodeURIComponent(`file:${path}@`)}`)
-      .then((r) => r.json())
-      .then(setMentions);
-  }, [path, version]);
+function Decision({ path, revision, task, mentions }: { path: string; revision: string; task: TaskInfo; mentions: Mentions }) {
   const prefix = `file:${path}@`;
   const revisionIn = (text: string) => text.slice(text.indexOf(prefix) + prefix.length).match(/^[^\s#)]+/)?.[0] ?? "";
   const facts = [
@@ -224,10 +244,17 @@ export function InstrumentTabs({ task, version, current, onOpen }: { task: TaskI
 export function InstrumentView({ path, task, version }: { path: string; task: TaskInfo; version: unknown }) {
   const { pick } = useContext(Workspace);
   const [file, setFile] = useState<{ revision: string; text: string; ok: boolean }>();
+  const [mentions, setMentions] = useState<Mentions>({ messages: [], links: [] });
   useEffect(() => {
     loadFile(path).then((loaded) => setFile((old) => (old?.revision === loaded.revision && old.text === loaded.text ? old : loaded)));
+    fetch(`/api/mentions?text=${encodeURIComponent(`file:${path}@`)}`)
+      .then((r) => r.json())
+      .then(setMentions);
   }, [path, version]);
   if (!file) return <div className="instrument empty">Loading…</div>;
+  const choice = `file:${path}@${file.revision}#option=`;
+  const latest = mentions.messages.filter((m) => m.author === null && m.body.startsWith("Chose ") && m.body.includes(choice)).at(-1);
+  const recorded = latest ? { option: latest.body.slice(latest.body.indexOf(choice) + choice.length).split(/\s/)[0], message: latest.id } : null;
   const result: Validated = file.ok ? validateInstrument(file.text) : { ok: false, errors: [file.text] };
   const options = result.ok ? choiceOptions(result.spec) : [];
   const handlers = {
@@ -257,6 +284,7 @@ export function InstrumentView({ path, task, version }: { path: string; task: Ta
         </p>
         <div className="canvas">
           <TaskDir.Provider value={task.dir}>
+            <Recorded.Provider value={recorded}>
             {result.ok ? (
               <Contained key={file.revision} fallback={(error) => fallback([`render failed: ${error.message}`])}>
                 <JSONUIProvider registry={registry} initialState={result.spec.state} handlers={handlers}>
@@ -266,10 +294,11 @@ export function InstrumentView({ path, task, version }: { path: string; task: Ta
             ) : (
               fallback(result.errors)
             )}
+            </Recorded.Provider>
           </TaskDir.Provider>
         </div>
       </div>
-      <Decision path={path} revision={file.revision} task={task} version={version} />
+      <Decision path={path} revision={file.revision} task={task} mentions={mentions} />
     </div>
   );
 }
@@ -293,7 +322,7 @@ export function FileView({ value, onClose }: { value: string; onClose: () => voi
           <h1 className="mono">{path.split("/").pop()}</h1>
         </div>
         <p className="facts">
-          <span className="mono">{path}</span>
+          <Path value={path} />
           <span className="mono" title={file?.revision}>
             revision {file?.revision.slice(7, 19)}
           </span>

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { Type } from "typebox";
-import type { Api, Message, Model, ToolCall } from "@earendil-works/pi-ai";
+import { isRetryableAssistantError, type Api, type Message, type Model, type TextContent, type ToolCall } from "@earendil-works/pi-ai";
 import {
   createAgentSession,
   DefaultResourceLoader,
@@ -145,7 +145,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     if (!token) tokens.set((token = randomBytes(32).toString("base64url")), trajectory);
     return { ...process.env, PATH: `${BIN}:${process.env.PATH}`, APPLE_PI_URL: url, APPLE_PI_TOKEN: token };
   }
-  const commands = createCommands({ store, hostId: identity.id, admission, dir: join(stateDir, "commands"), deliver, closed: () => closed, env: scriptEnv });
+  const commands = createCommands({ store, hostId: identity.id, admission, dir: join(stateDir, "commands"), deliver, closed: () => closed, env: scriptEnv, changed: () => emitState() });
   const tasks = createTasks({ store, tasksRoot: join(stateDir, "tasks"), deliver, changed: () => emitState() });
   const terminals = createTerminals({
     store,
@@ -170,6 +170,8 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
         model: trajectory.model,
         effort: trajectory.effort,
         cost: store.usage(trajectory.id).cost,
+        // Set until the trajectory's next activation reports the interruption to it.
+        interrupted_by: trajectory.interrupted_by ? store.host(trajectory.interrupted_by) : null,
       })),
       bash: admission.reading(),
       commands: store.activeCommands(identity.id),
@@ -195,7 +197,9 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     if (event.type === "message_end" && event.message.role === "assistant" && live.inference) {
       const { stopReason, errorMessage } = event.message;
       store.setInferenceOutcome(live.inference.id, stopReason, errorMessage ?? null);
-      if (stopReason === "error") live.rollbackFact = contexts.rollback(live.trajectory, live.inference.stackVersionId, errorMessage ?? "error");
+      // Pi retries a rate limit, overload or server error itself; only a refusal of the request rolls back an edit.
+      if (stopReason === "error" && !isRetryableAssistantError(event.message))
+        live.rollbackFact = contexts.rollback(live.trajectory, live.inference.stackVersionId, errorMessage ?? "error");
       live.inference = undefined;
     }
     if (event.type === "agent_settled") {
@@ -241,27 +245,31 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
           readings: reading,
         });
         live.inference = { id, stackVersionId: version.id };
-        return { messages: [...stack, reading] };
+        const last = stack.at(-1)!;
+        const content = typeof last.content === "string" ? [{ type: "text" as const, text: last.content }] : last.content;
+        return { messages: [...stack.slice(0, -1), { ...last, content: [reading, ...content] } as Message] };
       });
       pi.on("before_provider_request", (event) => {
         if (live.inference) store.setInferencePayload(live.inference.id, event.payload);
       });
     };
 
-  // Facts about the present, sent after the stack of every request. They are not part of the stack, so
-  // editing context.json cannot remove them, and earlier requests' readings are not resent.
-  function readings(trajectory: Trajectory, stack: Message[], current: Model<Api>): Message {
+  // Facts about the present, put first in the last message of every request: real models answered a separate
+  // trailing message as if the human had written it, and echoed readings placed after the message's text. They
+  // are not part of the stack, so editing context.json cannot remove them, and earlier requests' readings are
+  // not resent.
+  function readings(trajectory: Trajectory, stack: Message[], current: Model<Api>): TextContent {
     const tokens = stack.reduce((sum, message) => sum + estimateTokens(message), 0);
     const usage = store.usage(trajectory.id);
     const bash = admission.reading();
     const elapsed = Math.round((Date.now() - Date.parse(trajectory.created_at)) / 1000);
     const text = [
-      `Readings at this inference: context about ${tokens} of ${current.contextWindow} tokens;`,
+      `[Host readings at this inference, not part of the message: context about ${tokens} of ${current.contextWindow} tokens;`,
       `usage so far ${usage.input_tokens} input, ${usage.output_tokens} output, ${usage.cache_read_tokens} cache-read and ${usage.cache_write_tokens} cache-write tokens, cost $${usage.cost.toFixed(4)};`,
       `${elapsed} s since this trajectory started at ${trajectory.created_at};`,
-      `host Bash budget ${bash.reserved} of ${bash.total} reserved, ${bash.queued} queued.`,
+      `host Bash budget ${bash.reserved} of ${bash.total} reserved, ${bash.queued} queued.]`,
     ].join(" ");
-    return { role: "user", content: [{ type: "text", text }], timestamp: Date.now() };
+    return { type: "text", text };
   }
 
   // Adds a note to the trajectory's history without waking it; during a run it lands when the run ends.
@@ -344,12 +352,14 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
 
   const human: Caller = { trajectory: null, cwd, position: () => ({ seq: -1, entryId: null, callId: null }) };
 
-  // Runs an operation for the human (null) or, recorded in script_calls, for a script of the named trajectory.
+  // Runs an operation for the human (null) or for a script of the named trajectory. A script's calls are recorded
+  // in script_calls, except read-only workspace_sql, which changes nothing.
   async function call(by: string | null, name: string, params: unknown) {
     const operation = operations.find((candidate) => candidate.name === name);
     if (!operation) throw new Error(`No operation ${name}; the operations are ${operations.map((o) => o.name).join(", ")}.`);
     if (by === null) return operation.run(human, validate(operation, params));
     const trajectory = requireTrajectory(by);
+    if (name === "workspace_sql") return operation.run({ trajectory, cwd: trajectory.cwd, position: () => ({ seq: -1, entryId: null, callId: null }) }, validate(operation, params));
     const live = lives.get(by);
     if (live) sync(await live);
     const callId = store.addScriptCall(trajectory.id, name, params);
@@ -386,6 +396,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
       synced: stored.length,
       groups: new Set<number>(),
     } as Live;
+    if (trajectory.parent_seq !== null && stored.length === trajectory.parent_seq + 1) answerCutCalls(live);
     if (trajectory.restored_from || trajectory.interrupted_by) reportInterruption(live);
     const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, cacheWarming: "off", steeringMode: "all" });
     const resourceLoader = new DefaultResourceLoader({
@@ -420,6 +431,21 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     contexts.reconcile(trajectory, "found when the trajectory was activated");
     contexts.materialize(trajectory);
     return live;
+  }
+
+  // A fork cut after a call and before its result answers that call before its first inference, so the model
+  // neither reads Pi's generic "No result provided" nor reruns work that belongs to the trajectory it came from.
+  function answerCutCalls(live: Live) {
+    const parent = store.trajectories().find((t) => t.id === live.trajectory.parent_id)!;
+    for (const call of unansweredCalls(live.manager.getEntries(), -1))
+      live.manager.appendMessage({
+        role: "toolResult",
+        toolCallId: call.id,
+        toolName: call.name,
+        content: [{ type: "text", text: `No result in this fork: ${live.trajectory.name} was forked from ${parent.name} at this call, before its result. It was not run here; whatever it did happened in ${parent.name}.` }],
+        isError: true,
+        timestamp: Date.now(),
+      });
   }
 
   // Before its first inference on this host, a trajectory restored from a checkpoint or left open by a host

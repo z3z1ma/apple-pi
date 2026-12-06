@@ -135,8 +135,10 @@ test("the working stack is edited through context.json, history stays, forks cut
   const before = requests.Before[0];
   assert.deepEqual(before.slice(0, req[1].length + 1), [...req[1], editCall], "cut at the edit call: the stack before the edit, call pending");
   const editCallId = (editCall as any).content[0].id;
-  assert.ok(!before.some((m) => m.role === "toolResult" && m.toolCallId === editCallId), "the pending call gets no invented result");
-  assert.match((before[req[1].length + 1] as any).sections.preamble, /^You are Before,/);
+  const cutResult = before[req[1].length + 1];
+  assert.equal(cutResult.role === "toolResult" && cutResult.toolCallId, editCallId, "the pending call is answered in the fork");
+  assert.match(textOf(cutResult), /^No result in this fork: Before was forked from Mira at this call, before its result\. It was not run here/);
+  assert.match((before[req[1].length + 2] as any).sections.preamble, /^You are Before,/);
   assert.equal(textOf(before.at(-1)), "From: Mira\n\nbrief before");
   assert.deepEqual(lines(join(witness, "edit-runs.txt")), ["edit"], "the edit command was not replayed");
   const after = requests.After[0];
@@ -211,4 +213,22 @@ test("the working stack is edited through context.json, history stays, forks cut
   assert.deepEqual(stacks.map((row) => JSON.parse(row.stack)), json(mira()));
   assert.deepEqual(JSON.parse(stacks.find((row) => row.id === dispatched).stack), json(req[1]));
   db.close();
+});
+
+test("a rate-limited request after an edit is retried with the edited stack instead of rolling the edit back", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  writeFileSync(join(work, "trim.cjs"), `const fs = require("fs"); const f = process.argv[2]; const s = JSON.parse(fs.readFileSync(f, "utf8"));\nfs.writeFileSync(f, JSON.stringify([s[0], { role: "user", content: "TRIMMED", timestamp: 1 }]));`);
+  const { faux, requests } = scriptedProvider({
+    Mira: [bash((ctx) => `node ${work}/trim.cjs ${ctx}`), () => fauxAssistantMessage("", { stopReason: "error", errorMessage: "429 Too Many Requests" }), say("done")],
+  });
+  const host = await startHost(stateDir, work, faux);
+  await host.send("Mira", "Begin.");
+  await until(() => requests.Mira?.length === 3, "Pi's retry", 15000);
+  await settled(host);
+  assert.equal(textOf(requests.Mira[2][1]), "TRIMMED", "the retry sends the edited stack");
+  const db = new DatabaseSync(join(stateDir, "workspace.db"), { readOnly: true });
+  assert.deepEqual(db.prepare("SELECT origin FROM stack_versions ORDER BY id").all().map((row: any) => row.origin), ["start", "edit"]);
+  db.close();
+  await host.stop();
 });

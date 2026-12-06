@@ -7,7 +7,20 @@ export type Addressee = { kind: "trajectory"; name: string } | { kind: "task"; i
 const names = (value: string) => value.split(",").map((name) => name.trim()).filter(Boolean);
 
 // The one place a human writes: to a trajectory or on a task, with the exact references selected anywhere.
-export function Composer({ to, refs, onRefs, input }: { to: Addressee; refs: string[]; onRefs: (refs: string[]) => void; input: RefObject<HTMLTextAreaElement | null> }) {
+// In a file view it addresses the trajectory or task the file was opened from, and says so.
+export function Composer({
+  to,
+  fromFile,
+  refs,
+  onRefs,
+  input,
+}: {
+  to: Addressee;
+  fromFile: boolean;
+  refs: string[];
+  onRefs: (refs: string[]) => void;
+  input: RefObject<HTMLTextAreaElement | null>;
+}) {
   const [broadcast, setBroadcast] = useState(false);
   const label = to.kind === "trajectory" ? to.name : `task ${to.id}`;
 
@@ -46,7 +59,7 @@ export function Composer({ to, refs, onRefs, input }: { to: Addressee; refs: str
         ref={input}
         name="text"
         rows={1}
-        placeholder={to.kind === "trajectory" ? `Message ${to.name}` : `Write on task ${to.id}: ${to.goal}`}
+        placeholder={`${to.kind === "trajectory" ? `Message ${to.name}` : `Write on task ${to.id}: ${to.goal}`}${fromFile ? " (this file was opened from there)" : ""}`}
         onKeyDown={(event) => {
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
             event.preventDefault();
@@ -69,6 +82,7 @@ export function Composer({ to, refs, onRefs, input }: { to: Addressee; refs: str
               </select>
             </>
           )}
+          {fromFile && <span className="faint">where this file was opened from</span>}
           <input name="to" placeholder={to.kind === "trajectory" ? "also to (names)" : "also push to (names)"} aria-label="Also send to" />
         </span>
         <span className="hint">Enter sends · Shift+Enter new line</span>

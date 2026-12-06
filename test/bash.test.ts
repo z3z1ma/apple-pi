@@ -86,7 +86,7 @@ test("line-steered watchers, host-wide admission, expectation fork points and re
   const [[holdId, holdPgid], [queuedId]] = db("SELECT id, pgid FROM commands ORDER BY id DESC LIMIT 2").reverse();
   assert.equal(command(queuedId)[0], "queued");
   assert.deepEqual(db("SELECT bash_reserved, bash_total, bash_queued FROM hosts WHERE stopped_at IS NULL"), [[1, 1, 1]]);
-  assert.match(textOf(readings.Mira[5]), /host Bash budget 1 of 1 reserved, 0 queued\./, "the reading at the inference that launched the second command");
+  assert.match(readings.Mira[5], /host Bash budget 1 of 1 reserved, 0 queued\./, "the reading at the inference that launched the second command");
   const inferencesWhileQueued = mira().length;
   host.setBashBudget(0.5);
   assert.equal(command(holdId)[0], "running");
@@ -121,17 +121,17 @@ test("line-steered watchers, host-wide admission, expectation fork points and re
   assert.equal(probe.filter((message) => message.role === "assistant").length, mira()[7].filter((message) => message.role === "assistant").length + 1, "and nothing after it");
   assert.equal(textOf(probe.at(-1)), "Why did it fail?");
 
-  // Readings arrive after the stack of every request, so trimming context.json cannot remove them.
+  // Readings join the last message of every request, so trimming context.json cannot remove them.
   await host.send("Mira", "Trim your stack.");
   await settled(host);
   const trimmed = mira().at(-1)!;
   assert.equal(textOf(trimmed[1]), "Watch for the marker.");
   assert.ok(trimmed.length < mira().at(-2)!.length, "the edit was adopted");
-  assert.ok(mira().every((stack) => !JSON.stringify(stack).includes("Readings at this inference")), "readings never enter the stack");
+  assert.ok(mira().every((stack) => !JSON.stringify(stack).includes("Host readings at this inference")), "readings never enter the stack");
   assert.equal(readings.Mira.length, mira().length, "every request carries readings");
   assert.match(
-    textOf(readings.Mira.at(-1)),
-    /^Readings at this inference: context about \d+ of 128000 tokens; usage so far \d+ input, \d+ output, \d+ cache-read and \d+ cache-write tokens, cost \$0\.0000; \d+ s since this trajectory started at \S+; host Bash budget 0 of 1 reserved, 0 queued\.$/,
+    readings.Mira.at(-1)!,
+    /^\[Host readings at this inference, not part of the message: context about \d+ of 128000 tokens; usage so far \d+ input, \d+ output, \d+ cache-read and \d+ cache-write tokens, cost \$0\.0000; \d+ s since this trajectory started at \S+; host Bash budget 0 of 1 reserved, 0 queued\.\]$/,
   );
   assert.deepEqual(db("SELECT name, responses > 0, cost FROM usage ORDER BY name"), [["Mira", 1, 0], ["Probe", 1, 0]], "peer costs are visible in SQL");
   assert.deepEqual(host.state().trajectories.map((t) => [t.name, t.cost]), [["Mira", 0], ["Probe", 0]]);

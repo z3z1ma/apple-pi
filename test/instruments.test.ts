@@ -80,6 +80,9 @@ test("a task instrument written with Bash renders, records one attributed choice
     const [choiceId, sender, task, body] = choices()[0];
     assert.deepEqual([sender, task, body], [null, 1, `Chose Layout A (option A): ${optionA}\n\nnarrow first`]);
     assert.equal(rows(`SELECT count(*) FROM deliveries WHERE message_id = ${choiceId}`)[0][0], 0);
+    const repeat = page.waitForResponse("**/api/choices");
+    await instrument.locator("fieldset button", { hasText: "Layout A" }).click();
+    assert.match(await (await repeat).text(), /already recorded/, "an identical repeat click records nothing new");
 
     // A host re-render and a reload are not clicks.
     host.createTask("Unrelated");
@@ -87,6 +90,8 @@ test("a task instrument written with Bash renders, records one attributed choice
     await page.reload();
     await openInstrument(page, "design.json");
     await instrument.locator(".decision .fact[data-author=human]").waitFor();
+    await instrument.locator(".option-wrap", { hasText: "Layout A" }).locator(".host-mark").waitFor();
+    assert.equal(await instrument.locator('.host-mark, button.option[aria-pressed="true"]').count(), 1, "after a reload only the host mark shows the recorded choice");
     assert.equal(choices().length, 1);
     assert.equal(inferences(), before, "the choice started no inference");
 
@@ -128,6 +133,7 @@ test("a task instrument written with Bash renders, records one attributed choice
     await page.fill("form.lines input[name=to]", "3");
     await page.click("form.lines button");
     scripts.Mira.push(say("Looking."));
+    await page.locator("form.composer", { hasText: "where this file was opened from" }).waitFor();
     await page.fill("form.composer textarea", "These disagree.");
     await page.fill("form.composer input[name=to]", "Mira");
     await page.click("form.composer button.send");
