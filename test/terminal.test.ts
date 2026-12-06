@@ -114,6 +114,8 @@ test("a live PTY holds its Bash load until it exits, so a Bash launch waits behi
   host.setBashBudget(1);
   const terminal = await host.terminals.openForHuman("view");
   assert.deepEqual(host.state().bash, { reserved: 1, total: 1, queued: 0 });
+  assert.equal(host.state().terminals[0].load, 1, "the terminal states the load it holds");
+  assert.equal(host.state().terminals[0].foreground, "bash");
   await host.send("Mira", "Run it.");
   await until(() => host.state().bash.queued === 1, "the launch to wait behind the terminal");
   assert.equal(requests.Mira.length, 1);
@@ -177,14 +179,12 @@ test("an agent releases a terminal for another to take; a hangup reports the she
     const terminal = await host.terminals.openForHuman("view");
     for (const action of ["private", "public", "private", "hangup"]) await host.terminals.humanAction(terminal, "view", action, {});
     assert.deepEqual(host.state().terminals, []);
-    assert.deepEqual(rows(stateDir, `SELECT event FROM terminal_events WHERE terminal_id = '${terminal}' ORDER BY id`).flat(), [
-      "opened",
-      "private step started",
-      "private step ended",
-      "private step started",
-      "hangup",
-      "ended",
-    ]);
+    const events = ["opened", "private step started", "private step ended", "private step started", "hangup", "ended"];
+    assert.deepEqual(rows(stateDir, `SELECT event FROM terminal_events WHERE terminal_id = '${terminal}' ORDER BY id`).flat(), events);
+    const record = host.terminals.record(terminal);
+    assert.deepEqual(record.events.map((e) => e.event), events, "an ended terminal's control events stay readable");
+    assert.equal(record.terminal.state, "hung up by the human");
+    assert.equal(typeof record.terminal.exit_code, "number");
   } finally {
     await host.stop();
   }

@@ -79,6 +79,7 @@ export interface TaskMessage {
   created_at: string;
   sender: string | null;
   responder: string | null;
+  answered_by: number | null;
   audience: { name: string; reason: Audience["reason"]; delivered: 0 | 1 }[];
 }
 
@@ -695,6 +696,7 @@ export function openStore(path: string) {
       db
         .prepare(
           `SELECT m.id, m.kind, m.body, m.answers, m.created_at, s.name AS sender, IIF(m.is_request, coalesce(r.name, 'human'), NULL) AS responder,
+             (SELECT min(a.id) FROM messages a WHERE a.answers = m.id) AS answered_by,
              (SELECT json_group_array(json_object('name', t.name, 'reason', d.reason, 'delivered', d.entry_id IS NOT NULL))
               FROM deliveries d JOIN trajectories t ON t.id = d.trajectory_id WHERE d.message_id = m.id) AS audience
            FROM messages m LEFT JOIN trajectories s ON s.id = m.sender_id LEFT JOIN trajectories r ON r.id = m.responder_id
@@ -781,6 +783,11 @@ export function openStore(path: string) {
       });
     },
 
+    latestStatus: (taskId: number) =>
+      (db
+        .prepare("SELECT s.status, s.outcome, s.created_at, t.name AS changed_by FROM task_status s LEFT JOIN trajectories t ON t.id = s.changed_by WHERE s.task_id = ? ORDER BY s.id DESC LIMIT 1")
+        .get(taskId) as { status: TaskStatus; outcome: string | null; created_at: string; changed_by: string | null } | undefined) ?? null,
+
     lastCloser: (taskId: number) =>
       (
         db.prepare("SELECT changed_by FROM task_status WHERE task_id = ? AND status = 'closed' ORDER BY id DESC LIMIT 1").get(taskId) as
@@ -843,6 +850,8 @@ export function openStore(path: string) {
       return null;
     },
 
+    lastSeq: (trajectoryId: string) => (db.prepare("SELECT max(seq) AS seq FROM entries WHERE trajectory_id = ?").get(trajectoryId) as { seq: number | null }).seq,
+
     lastEntryAt: (trajectoryId: string) =>
       (db.prepare("SELECT json_extract(entry, '$.timestamp') AS at FROM entries WHERE trajectory_id = ? ORDER BY seq DESC LIMIT 1").get(trajectoryId) as { at: string } | undefined)?.at ?? null,
 
@@ -883,10 +892,21 @@ export function openStore(path: string) {
     mentions: (text: string) => ({
       messages: db
         .prepare(
-          `SELECT m.id, m.task_id, m.kind, m.body, m.created_at, s.name AS author FROM messages m LEFT JOIN trajectories s ON s.id = m.sender_id
+          `SELECT m.id, m.task_id, m.kind, m.body, m.created_at, s.name AS author, IIF(m.is_request, coalesce(r.name, 'human'), NULL) AS responder,
+             (SELECT min(a.id) FROM messages a WHERE a.answers = m.id) AS answered_by
+           FROM messages m LEFT JOIN trajectories s ON s.id = m.sender_id LEFT JOIN trajectories r ON r.id = m.responder_id
            WHERE instr(m.body, ?) > 0 ORDER BY m.id`,
         )
-        .all(text) as { id: number; task_id: number | null; kind: MessageRow["kind"]; body: string; created_at: string; author: string | null }[],
+        .all(text) as {
+        id: number;
+        task_id: number | null;
+        kind: MessageRow["kind"];
+        body: string;
+        created_at: string;
+        author: string | null;
+        responder: string | null;
+        answered_by: number | null;
+      }[],
       links: db
         .prepare(
           `SELECT l.id, l.from_ref, l.relation, l.to_ref, l.note, l.source_entry_id, l.created_at, a.name AS author FROM links l
@@ -939,8 +959,27 @@ export function openStore(path: string) {
 
     terminal: (id: string) =>
       db.prepare("SELECT t.*, h.hostname FROM terminals t JOIN hosts h ON h.id = t.host_id WHERE t.id = ?").get(id) as
-        | { id: string; host_id: string; hostname: string; state: string; exit_code: number | null; ended_at: string | null }
+        | {
+            id: string;
+            host_id: string;
+            hostname: string;
+            cwd: string;
+            opened_by: string;
+            controller: string | null;
+            state: string;
+            exit_code: number | null;
+            created_at: string;
+            ended_at: string | null;
+          }
         | undefined,
+
+    terminalEvents: (id: string) =>
+      db.prepare("SELECT actor, event, note, created_at FROM terminal_events WHERE terminal_id = ? ORDER BY id").all(id) as {
+        actor: string;
+        event: string;
+        note: string | null;
+        created_at: string;
+      }[],
 
     addTerminalEvent: (event: { terminal_id: string; host_id: string; actor: string; event: string; note: string | null }) =>
       db
@@ -1024,6 +1063,83 @@ export function openStore(path: string) {
         cache_write_tokens: number;
         cost: number;
       },
+
+    // Every timed record of the workspace, each trajectory's own entries only, for drawing them on one time axis.
+    timeline() {
+      const all = (query: string) => db.prepare(query).all();
+      return {
+        trajectories: all(
+          `SELECT t.id, t.name, t.parent_id, t.parent_seq, t.started_by, t.created_at, t.restored_from,
+             (SELECT e.seq FROM entries e, json_each(e.entry, '$.message.content') b
+              WHERE t.parent_id IS NULL AND e.trajectory_id = t.started_by AND e.role = 'assistant' AND json_extract(b.value, '$.type') = 'toolCall'
+                AND json_extract(b.value, '$.name') = 'start' AND json_extract(b.value, '$.arguments.name') = t.name) AS start_seq
+           FROM trajectories t ORDER BY t.created_at`,
+        ) as { id: string; name: string; parent_id: string | null; parent_seq: number | null; started_by: string | null; created_at: string; restored_from: string | null; start_seq: number | null }[],
+        entries: all(
+          `SELECT trajectory_id, seq, id, json_extract(entry, '$.timestamp') AS at, type, role, source, stack_version_id,
+             json_extract(entry, '$.message.toolName') AS tool, json_extract(entry, '$.message.toolCallId') AS call_id, json_extract(entry, '$.message.isError') AS is_error,
+             (SELECT group_concat(json_extract(b.value, '$.name'), ' ') FROM json_each(entry, '$.message.content') b
+              WHERE role = 'assistant' AND json_extract(b.value, '$.type') = 'toolCall') AS calls
+           FROM entries ORDER BY trajectory_id, seq`,
+        ) as { trajectory_id: string; seq: number; id: string; at: string; type: string; role: string | null; source: Source; stack_version_id: number; tool: string | null; call_id: string | null; is_error: number | null; calls: string | null }[],
+        inferences: all(
+          `SELECT id, trajectory_id, leaf_entry_id, stack_version_id, model, stop_reason, error, created_at,
+             CAST(substr(readings, instr(readings, 'context about ') + 14) AS INTEGER) AS context FROM inferences ORDER BY id`,
+        ) as { id: number; trajectory_id: string; leaf_entry_id: string | null; stack_version_id: number; model: string; stop_reason: string | null; error: string | null; created_at: string; context: number }[],
+        commands: all(
+          `SELECT id, trajectory_id, call_id, command, background, expect, state, exit_code, mismatch, queued_at, started_at, ended_at FROM commands ORDER BY id`,
+        ) as { id: number; trajectory_id: string; call_id: string; command: string; background: number; expect: string | null; state: string; exit_code: number | null; mismatch: number | null; queued_at: string; started_at: string | null; ended_at: string | null }[],
+        stack_versions: all(`SELECT id, trajectory_id, base_seq, json_array_length(messages) AS message_count, origin, note, created_at FROM stack_versions ORDER BY id`) as {
+          id: number;
+          trajectory_id: string;
+          base_seq: number;
+          message_count: number;
+          origin: StackVersion["origin"];
+          note: string | null;
+          created_at: string;
+        }[],
+        // Messages sent with send, each with where it arrived and, for a request, when it was answered.
+        messages: all(
+          `SELECT m.id, m.sender_id, m.task_id, substr(m.body, 1, instr(m.body || char(10), char(10)) - 1) AS line, m.is_request, m.responder_id, m.answers, m.created_at,
+             (SELECT min(a.created_at) FROM messages a WHERE a.answers = m.id) AS answered_at,
+             (SELECT json_group_array(json_object('trajectory_id', d.trajectory_id, 'seq', e.seq)) FROM deliveries d
+              LEFT JOIN entries e ON e.trajectory_id = d.trajectory_id AND e.id = d.entry_id WHERE d.message_id = m.id) AS deliveries
+           FROM messages m WHERE m.kind = 'message' ORDER BY m.id`,
+        ).map((row) => ({ ...row, deliveries: JSON.parse(row.deliveries as string) })) as {
+          id: number;
+          sender_id: string | null;
+          task_id: number | null;
+          line: string;
+          is_request: number;
+          responder_id: string | null;
+          answers: number | null;
+          created_at: string;
+          answered_at: string | null;
+          deliveries: { trajectory_id: string; seq: number | null }[];
+        }[],
+        script_calls: all(`SELECT id, trajectory_id, name, is_error, seq, created_at FROM script_calls ORDER BY id`) as {
+          id: number;
+          trajectory_id: string;
+          name: string;
+          is_error: number | null;
+          seq: number;
+          created_at: string;
+        }[],
+        // The private steps of terminals: who asked for one, and when the human's private input began and ended.
+        private_steps: all(
+          `SELECT terminal_id, actor, event, note, created_at FROM terminal_events WHERE event IN ('private step requested', 'private step started', 'private step ended') ORDER BY id`,
+        ) as { terminal_id: string; actor: string; event: "private step requested" | "private step started" | "private step ended"; note: string | null; created_at: string }[],
+        checkpoints: all(`SELECT id, dir, created_at FROM checkpoints ORDER BY created_at`) as { id: string; dir: string; created_at: string }[],
+        hosts: all(`SELECT id, hostname, pid, started_at, stopped_at, stop FROM hosts ORDER BY started_at`) as {
+          id: string;
+          hostname: string;
+          pid: number;
+          started_at: string;
+          stopped_at: string | null;
+          stop: "deliberate" | "crash" | "checkpoint" | null;
+        }[],
+      };
+    },
 
     close: () => db.close(),
   };

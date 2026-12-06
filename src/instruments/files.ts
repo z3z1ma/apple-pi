@@ -28,8 +28,16 @@ export async function listInstruments(host: Host, taskId: number) {
   const task = host.state().tasks.find((t) => t.id === taskId);
   if (!task) throw new Error(`No task ${taskId}.`);
   const dir = join(task.dir, "instruments");
-  const names = (await readdir(dir).catch(() => [])).filter((name) => name.endsWith(".json")).sort();
+  const names = (await readdir(dir).catch(() => [])).filter((name) => /\.(json|html)$/.test(name)).sort();
   return Promise.all(names.map(async (name) => ({ name, path: join(dir, name), revision: revisionOf(await readFile(join(dir, name))) })));
+}
+
+// The task's latest status change and how many files its directory holds.
+export async function taskSummary(host: Host, taskId: number) {
+  const task = host.state().tasks.find((t) => t.id === taskId);
+  if (!task) throw new Error(`No task ${taskId}.`);
+  const entries = await readdir(task.dir, { recursive: true, withFileTypes: true }).catch(() => []);
+  return { status: host.store.latestStatus(taskId), files: entries.filter((entry) => entry.isFile()).length };
 }
 
 // Records the human's choice as a task message broadcast quietly to the task's participants. The revision is the one the host reads now; a
@@ -60,6 +68,7 @@ export async function openChoices(host: Host) {
     open.map(async (task) =>
       Promise.all(
         (await listInstruments(host, task.id)).map(async ({ name, path, revision }) => {
+          if (!name.endsWith(".json")) return [];
           const result = validateInstrument(await readFile(path, "utf8"));
           if (!result.ok) return [];
           const questions = Object.values(result.spec.elements).flatMap((el) => (el.type === "Choice" ? [(el.props as { question: string }).question] : []));

@@ -11,17 +11,20 @@ import { createRoot } from "react-dom/client";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import * as api from "./api.ts";
 import type { HostState, HumanRequest, OpenChoice, StoredEntry } from "./api.ts";
+import { useNotifications, useTabSignals } from "./attention.ts";
 import { Composer, type Addressee } from "./composer.tsx";
 import { Live } from "./facts.ts";
 import { Floor } from "./floor.tsx";
 import { Workspace } from "./instruments.tsx";
+import { Palette } from "./palette.tsx";
 import { Panel } from "./panel.tsx";
 import { NeedsYou, Rail, roster, type Need } from "./rail.tsx";
 import { go, paths, setParam, useRoute } from "./route.ts";
 import { applyTheme, HostBar, lastKnown, LostBanner, Refusal, SignedOut } from "./shell.tsx";
 import { TaskView } from "./tasks.tsx";
 import { TerminalView } from "./terminal.tsx";
-import { TrajectoryView } from "./trajectory.tsx";
+import { TimelineView } from "./timeline.tsx";
+import { TrajectoryView, type ChosenEntry } from "./trajectory.tsx";
 
 applyTheme();
 
@@ -39,6 +42,7 @@ function needsOf(state: HostState, choices: OpenChoice[], answer: (request: Huma
       kind: "Answer" as const,
       at: r.created_at,
       who: r.sender,
+      task: r.task_id,
       what: r.body,
       detail: `${r.sender ?? "you"} · request ${r.id}${r.task_id !== null ? ` · task ${r.task_id}` : ""}`,
       act: () => answer(r),
@@ -50,6 +54,7 @@ function needsOf(state: HostState, choices: OpenChoice[], answer: (request: Huma
         kind: "Private step" as const,
         at: t.private_requested!.at,
         who: t.private_requested!.by,
+        task: null,
         what: t.private_requested!.reason,
         detail: `${t.private_requested!.by} · terminal ${t.id.slice(0, 8)}`,
         act: () => go(paths.terminal(t.id)),
@@ -59,6 +64,7 @@ function needsOf(state: HostState, choices: OpenChoice[], answer: (request: Huma
       kind: "Choose" as const,
       at: c.created_at,
       who: null,
+      task: c.task,
       what: c.questions.join(" · "),
       detail: `task ${c.task} · ${c.name} · no choice recorded on this revision`,
       act: () => go(paths.task(c.task, c.path)),
@@ -79,6 +85,9 @@ function App() {
   const [answering, setAnswering] = useState<HumanRequest | null>(null);
   const [floorTo, setFloorTo] = useState<string | null>(null);
   const [refusal, setRefusal] = useState("");
+  const [chosen, setChosen] = useState<ChosenEntry | null>(null);
+  const [palette, setPalette] = useState(false);
+  const [walked, setWalked] = useState<{ key: string; at: string } | null>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const { place, panel, entry, instrument } = useRoute();
   const current = place.view === "trajectory" ? place.name : "";
@@ -142,14 +151,31 @@ function App() {
 
   async function openRef(ref: string) {
     if (ref.startsWith("file:")) return setParam("panel", ref);
-    const owner = await api.entryOwner(ref.slice("entry:".length)).catch(() => null);
+    const address = ref.slice("entry:".length).replace(/#.*$/, "");
+    const owner = await api.entryOwner(address).catch(() => null);
     if (!owner) return setRefusal(`Cannot open ${ref}: no such entry.`);
-    go(paths.trajectory(owner.trajectory, ref.slice(ref.lastIndexOf("/") + 1)));
+    go(paths.trajectory(owner.trajectory, address.slice(address.lastIndexOf("/") + 1)));
   }
   const workspace = { open: openRef, pick: (ref: string) => setRefs((refs) => (refs.includes(ref) ? refs : [...refs, ref])) };
 
+  const needs = state ? needsOf(state, choices, answer) : [];
+  useTabSignals(needs.length);
+  useNotifications(needs, Boolean(state));
+  // Each press opens the item after the one opened last, oldest first.
+  function walk() {
+    const at = walked ? needs.findIndex((need) => need.key === walked.key) : -1;
+    const next = at >= 0 ? needs[(at + 1) % needs.length] : (needs.find((need) => walked && need.at >= walked.at) ?? needs[0]);
+    setWalked({ key: next.key, at: next.at });
+    next.act();
+  }
+
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key === "k" && !(event.target instanceof HTMLElement && event.target.closest(".xterm"))) {
+        event.preventDefault();
+        setPalette((open) => !open);
+        return;
+      }
       // Text fields and the terminal receive every key, so no shortcut can take one from typing.
       if (typing(event.target)) return;
       const names = state ? roster(state.trajectories).map(({ t }) => t.name) : [];
@@ -164,6 +190,9 @@ function App() {
       } else if (event.key === "/") {
         event.preventDefault();
         composer.current?.focus();
+      } else if (event.key === "n" && !event.metaKey && !event.ctrlKey && !event.altKey && needs.length) {
+        event.preventDefault();
+        walk();
       }
     }
     addEventListener("keydown", onKey);
@@ -180,27 +209,37 @@ function App() {
         ? { kind: "trajectory", name: floorTo }
         : null;
 
-  const needs = state ? needsOf(state, choices, answer) : [];
   let view = null;
-  if (place.view === "terminal") view = <TerminalView key={place.id} id={place.id} onClose={() => go(paths.floor)} />;
+  function quoteTerminal(to: string | null, text: string) {
+    go(to ? paths.trajectory(to) : paths.floor);
+    requestAnimationFrame(() => {
+      const box = composer.current;
+      if (!box) return;
+      box.value = text + box.value;
+      box.focus();
+    });
+  }
+
+  if (place.view === "timeline") view = state && <TimelineView state={state} />;
+  else if (place.view === "terminal") view = <TerminalView key={place.id} id={place.id} onClose={() => go(paths.floor)} onQuote={quoteTerminal} />;
   else if (place.view === "task") view = task ? <TaskView key={task.id} task={task} version={state} parentGoal={state?.tasks.find((t) => t.id === task.parent_id)?.goal} instrument={instrument} /> : state && <p className="empty">No task {place.id}.</p>;
   else if (place.view === "trajectory")
-    view = <TrajectoryView key={current} name={current} state={state} entries={log.name === current ? log.entries : []} partial={partials[current] ?? null} highlight={entry} panel={panel} />;
+    view = <TrajectoryView key={current} name={current} state={state} entries={log.name === current ? log.entries : []} partial={partials[current] ?? null} highlight={entry} panel={panel} onChoose={setChosen} />;
   else if (state) view = <Floor state={state} partials={partials} />;
 
   return (
     <Live.Provider value={connected}>
       <Workspace.Provider value={workspace}>
         <div className={`app${lost ? " lost" : ""}`}>
-          <HostBar state={state} connected={connected} lastEvent={lastKnown(lastEvent)} />
+          <HostBar state={state} connected={connected} lastEvent={lastKnown(lastEvent)} onPalette={() => setPalette(true)} />
           <div className={`body${panel ? " with-panel" : ""}`}>
-            <Rail state={state} place={place} needs={needs} />
+            <Rail state={state} place={place} needs={needs} current={walked?.key ?? null} />
             <main className="main">
               {lost && <LostBanner state={state!} lastEvent={lastKnown(lastEvent)} />}
               <div className="view">
                 {place.view === "floor" && state && (
                   <div className="narrow-needs">
-                    <NeedsYou state={state} needs={needs} />
+                    <NeedsYou state={state} needs={needs} current={walked?.key ?? null} />
                   </div>
                 )}
                 {view}
@@ -222,6 +261,7 @@ function App() {
               )}
             </main>
             {panel && <Panel panel={panel} place={place} state={state} />}
+            <Palette state={state} place={place} chosen={chosen} open={palette} onClose={() => setPalette(false)} write={() => composer.current?.focus()} />
           </div>
         </div>
       </Workspace.Provider>

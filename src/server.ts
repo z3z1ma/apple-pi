@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { basename, join } from "node:path";
 import type { Host } from "./host.ts";
-import { choose, listInstruments, openChoices, readTaskFile } from "./instruments/files.ts";
+import { choose, listInstruments, openChoices, readTaskFile, taskSummary } from "./instruments/files.ts";
 
 const root = join(import.meta.dirname, "..");
 // The page and its bundle hold no workspace data, so any request on the server's own host gets them.
@@ -17,7 +17,7 @@ const files: Record<string, [string, string]> = {
 // Each view of the workspace has its own address, and every one of them is the same page.
 const staticFile = (path: string): [string, string] | undefined =>
   files[path] ??
-  (/^\/(t|task|terminal)\/[^/]+$/.test(path) ? page : /^\/fonts\/[\w.-]+\.woff2?$/.test(path) ? [join(root, "dist/ui/fonts", basename(path)), `font/${path.split(".").pop()}`] : undefined);
+  (/^\/((t|task|terminal)\/[^/]+|timeline)$/.test(path) ? page : /^\/fonts\/[\w.-]+\.woff2?$/.test(path) ? [join(root, "dist/ui/fonts", basename(path)), `font/${path.split(".").pop()}`] : undefined);
 
 async function readJson(request: IncomingMessage) {
   let body = "";
@@ -77,9 +77,12 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     ["GET", /^\/api\/trajectories\/([^/]+)\/inferences$/, ({ params: [name] }) => host.store.inferences(name)],
     ["GET", /^\/api\/trajectories\/([^/]+)\/commands$/, ({ params: [name] }) => host.store.commands(name)],
     ["GET", /^\/api\/trajectories\/([^/]+)\/script-calls$/, ({ params: [name] }) => host.store.scriptCalls(name)],
+    ["GET", /^\/api\/timeline$/, () => host.store.timeline()],
     ["GET", /^\/api\/inferences\/(\d+)\/stack$/, ({ params: [id] }) => host.store.inferenceStack(Number(id)) ?? refuse(404, `No inference ${id}.`)],
     ["GET", /^\/api\/entries\/([^/]+)$/, ({ params: [id] }) => host.store.entryOwner(id) ?? refuse(404, `No entry ${id}.`)],
     ["GET", /^\/api\/mentions$/, ({ url }) => host.store.mentions(url.searchParams.get("text") ?? "")],
+    ["GET", /^\/api\/tasks\/(\d+)$/, ({ params: [id] }) => taskSummary(host, Number(id))],
+    ["GET", /^\/api\/messages\/(\d+)$/, ({ params: [id] }) => host.store.message(Number(id)) ?? refuse(404, `No message ${id}.`)],
     ["GET", /^\/api\/tasks\/(\d+)\/messages$/, ({ params: [id] }) => host.store.taskMessages(Number(id))],
     ["GET", /^\/api\/tasks\/(\d+)\/instruments$/, ({ params: [id] }) => listInstruments(host, Number(id))],
     ["GET", /^\/api\/choices\/open$/, () => openChoices(host)],
@@ -128,6 +131,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
         return { ...written, restore: `APPLE_PI_STATE_DIR=<empty state directory> node ${shell(join(root, "src/main.ts"))} restore ${shell(written.dir)}` };
       },
     ],
+    ["GET", /^\/api\/terminals\/([^/]+)$/, ({ params: [id] }) => host.terminals.record(id)],
     ["POST", /^\/api\/terminals$/, async ({ body }) => ({ id: await host.terminals.openForHuman(body.view) })],
     ["POST", /^\/api\/terminals\/([^/]+)\/([a-z]+)$/, async ({ params: [id, action], body: { view, ...rest } }) => (await host.terminals.humanAction(id, view, action, rest), {})],
     ["POST", /^\/api\/host\/stop$/, () => (setImmediate(onStopRequested), {})],
@@ -149,6 +153,8 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       if (`http://${request.headers.host}` !== origin) refuse(403, `This server answers only to ${origin}.`);
       if (request.headers.origin !== undefined && request.headers.origin !== origin) refuse(403, `Requests from ${request.headers.origin} are refused.`);
       const file = staticFile(path);
+      // The page frames agent-made HTML only from srcdoc; no frame in it may navigate to any URL.
+      if (file === page) response.setHeader("content-security-policy", "frame-src 'none'");
       if (request.method === "GET" && file) return send(response, 200, file[1], await readFile(file[0]));
       if (request.method === "POST" && path === "/api/session") {
         if (!codes.delete((await readJson(request)).code)) refuse(401, "This launch code is used or unknown; press Enter in the host's terminal to open a new view.");

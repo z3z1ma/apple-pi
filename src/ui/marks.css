@@ -18,7 +18,7 @@
 .mark.settled svg { opacity: 0.6; }
 
 /* waits for the human */
-.mark .need-dot { position: absolute; right: -3px; top: -3px; width: 9px; height: 9px; border-radius: 50%; background: var(--attn-bright); box-shadow: 0 0 0 2px var(--vellum); }
+.mark .need-dot { position: absolute; right: -3px; top: -3px; width: 9px; height: 9px; border-radius: 50%; background: var(--attn-bright); box-shadow: 0 0 0 2px var(--surface); }
 .mark.xs .need-dot { width: 7px; height: 7px; right: -2px; top: -2px; }
 
 @keyframes spin { to { transform: rotate(360deg); } }

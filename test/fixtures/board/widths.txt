@@ -1,0 +1,9 @@
+# layout A in Chrome, first card top in px
+width  filter-rows  first-card-top
+1440   1            112
+1024   1            112
+768    1            112
+414    2            164
+375    2            164
+360    3            216
+320    3            596  below the fold

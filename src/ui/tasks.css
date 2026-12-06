@@ -1,9 +1,28 @@
 .task-view { height: 100%; display: flex; flex-direction: column; min-height: 0; overflow: auto; }
 .task-bar { border-bottom: 1px solid var(--host-line); align-items: flex-end; }
 .task-bar .dir { display: inline-flex; gap: var(--s1); min-width: 0; max-width: 100%; }
+.task-bar .status-fact { color: var(--host); }
+.participants { align-items: center; }
+.participant { display: inline-flex; gap: var(--s1); align-items: center; }
+.participant b { color: var(--a); font-weight: 500; }
+.participant .focus { color: var(--host-3); }
 .status-form { display: flex; gap: var(--s2); align-items: center; }
 .status-form input { width: 200px; }
-.tabs.instruments { display: flex; gap: var(--s2); padding: var(--s3) var(--s5); flex-wrap: wrap; }
+.tabs.instruments { display: flex; gap: var(--s2); padding: var(--s3) var(--s5); flex-wrap: wrap; border-bottom: 1px solid var(--host-line); }
 .tabs .authored-tab { border-style: dashed; }
-.task-messages { padding-top: var(--s2); }
-.task-messages .said .prose { font-size: var(--prose); }
+.tabs .count { color: var(--host-3); }
+/* the task's messages, as the record prints them: a margin of host facts, the body beside it */
+.task-messages { padding: var(--s2) var(--s5) var(--s6) 0; }
+.task-message { display: grid; grid-template-columns: var(--margin) minmax(0, 1fr); gap: 0 var(--s5); max-width: 1040px; }
+.task-message > .mg { display: grid; align-content: start; font: 400 var(--mono-s)/1.45 var(--f-host); color: var(--host-3); text-align: right; padding: var(--s3) var(--s3) var(--s2) 0; border-right: 1px solid var(--host-line); background: var(--host-tint); }
+.task-message > .mg b { color: var(--host); font-weight: 500; }
+.task-message > .bd { padding: var(--s3) 0; min-width: 0; display: grid; gap: var(--s2); align-content: start; }
+.task-message .tool-line .mark { align-self: center; }
+.task-message .request { padding: 0 var(--s1); border: 1px solid var(--host-line); color: var(--host); }
+
+@media (max-width: 760px) {
+  .task-messages { padding-right: var(--s3); }
+  .task-message { grid-template-columns: 64px minmax(0, 1fr); gap: 0 var(--s3); }
+  .tabs.instruments { padding: var(--s2) var(--s3); }
+}
+.lost .participant b { color: var(--host-3); }

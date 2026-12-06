@@ -1,33 +1,138 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import * as api from "./api.ts";
-import type { TerminalInfo, ViewerEvent } from "./api.ts";
+import { clock, type TerminalInfo, type TerminalRecord, type ViewerEvent } from "./api.ts";
+import { Live } from "./facts.ts";
 import { Path } from "./instruments.tsx";
 import { ask } from "./shell.tsx";
 import "./terminal.css";
 
 // This page load's identity as a terminal controller, held only in memory: a reload or a duplicated tab is a new view.
 const view = crypto.randomUUID();
+// A second identity of this page that never controls, so it receives exactly what every other view receives.
+const otherView = crypto.randomUUID();
 
 const act = (id: string, action: string, body: Record<string, unknown> = {}) => api.terminalAction(id, view, action, body);
+
+type StateEvent = Extract<ViewerEvent, { type: "state" }>;
+type TerminalEvent = TerminalRecord["events"][number];
+type Span = { who: string | null; from: string; to: string | null; private: boolean };
 
 export async function openTerminal() {
   return (await api.openTerminal(view))?.id;
 }
 
-export function controlLabel(t: TerminalInfo) {
-  return t.private ? "private input" : t.controller ? `${t.controller} controls` : "free";
+// What the floor and the rail print about a terminal: host facts only, never its screen.
+export function terminalFacts(t: TerminalInfo) {
+  return [
+    t.private ? "private input on" : t.controller ? `${t.controller} controls` : "nobody controls",
+    `foreground ${t.foreground}`,
+    `load ${t.load}`,
+    t.private_requested && !t.private ? `${t.private_requested.by} waits for your private step` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
-export function TerminalView({ id, onClose }: { id: string; onClose: () => void }) {
+// Who held control from when to when, from the host's terminal events.
+function controlSpans(events: TerminalEvent[]) {
+  const spans: Span[] = [];
+  for (const e of events) {
+    const open = spans.at(-1);
+    let who: string | null = e.actor;
+    if (e.event === "released control") who = e.note?.startsWith("to ") ? e.note.slice(3) : null;
+    else if (!["opened", "took control", "private step started", "private step ended", "ended"].includes(e.event)) continue;
+    if (open && !open.to) open.to = e.created_at;
+    if (e.event !== "ended") spans.push({ who: e.event.startsWith("private step") ? "human" : who, from: e.created_at, to: null, private: e.event === "private step started" });
+  }
+  return spans;
+}
+
+const lastOf = (events: TerminalEvent[], name: string) => events.findLast((e) => e.event === name);
+
+// A color from the token sheet, resolved inside the terminal's box, which is always dark.
+function token(box: HTMLElement, name: string) {
+  const probe = document.createElement("span");
+  probe.style.color = `var(${name})`;
+  box.append(probe);
+  const channels = getComputedStyle(probe).color.match(/\d+/g)!.slice(0, 3);
+  probe.remove();
+  return `#${channels.map((c) => Number(c).toString(16).padStart(2, "0")).join("")}`;
+}
+
+function face() {
+  const root = getComputedStyle(document.documentElement);
+  return { fontFamily: root.getPropertyValue("--f-host"), fontSize: parseInt(root.getPropertyValue("--mono-l")) };
+}
+
+// What a view that does not control sees during a private step; the same words in every such view.
+function PrivateCover({ since }: { since?: string }) {
+  return (
+    <div className="private-cover">
+      <b>Private input in another view{since && ` since ${clock(since)}`}.</b> This screen stays as it was when the step began. Nothing typed or shown since reaches this view, any agent or
+      any record.
+    </div>
+  );
+}
+
+// The public screen exactly as any other view receives it, read through this page's second identity.
+function OtherViews({ id, agent, since }: { id: string; agent: string | null; since?: string }) {
+  const [lines, setLines] = useState<string[]>([]);
+  useEffect(() => {
+    const screen = new Terminal({ allowProposedApi: true });
+    const read = () => {
+      const buffer = screen.buffer.active;
+      const rows = Array.from({ length: screen.rows }, (_, row) => buffer.getLine(buffer.viewportY + row)?.translateToString(true) ?? "");
+      while (rows.length && !rows.at(-1)) rows.pop();
+      setLines(rows);
+    };
+    const abort = new AbortController();
+    api.watchTerminal(
+      id,
+      otherView,
+      (event) => {
+        if (event.type === "state") screen.resize(event.terminal.cols, event.terminal.rows);
+        else if (event.type === "reset") (screen.reset(), screen.write(event.screen, read));
+        else if (event.type === "data") screen.write(event.data, read);
+      },
+      abort.signal,
+    );
+    return () => {
+      abort.abort();
+      screen.dispose();
+    };
+  }, [id]);
+  return (
+    <section className="others">
+      <h2 className="label">What {agent ?? "agents"} and other views see right now</h2>
+      <pre className="public-view">{lines.join("\n") || " "}</pre>
+      <PrivateCover since={since} />
+      {agent && (
+        <p className="fact-line">
+          If {agent} calls this terminal now, the host answers: “Terminal {id.slice(0, 8)} is in a private human step; it accepts no agent input and shows agents no output until the human ends
+          it.”
+        </p>
+      )}
+    </section>
+  );
+}
+
+export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: () => void; onQuote: (to: string | null, text: string) => void }) {
+  const live = useContext(Live);
   const box = useRef<HTMLDivElement>(null);
-  const [state, setState] = useState<Extract<ViewerEvent, { type: "state" }>>();
-  const [gone, setGone] = useState<string>();
+  const [state, setState] = useState<StateEvent>();
+  const [record, setRecord] = useState<TerminalRecord>();
+  const [streamEnded, setStreamEnded] = useState(false);
+  const [lastFact, setLastFact] = useState<string>();
+  const [stale, setStale] = useState(false);
+  const [selection, setSelection] = useState("");
   const you = useRef(false);
   const term = useRef<Terminal>(null);
   const fit = useRef<FitAddon>(null);
+
+  const refresh = () => api.terminalRecord(id).then(setRecord, () => {});
 
   const fitAndResize = () => {
     if (!you.current || !fit.current) return;
@@ -36,123 +141,312 @@ export function TerminalView({ id, onClose }: { id: string; onClose: () => void 
   };
 
   useEffect(() => {
-    const terminal = new Terminal({
-      convertEol: false,
-      fontFamily: '"IBM Plex Mono", ui-monospace, monospace',
-      fontSize: 13,
-      theme: { background: "#0e1217", foreground: "#ced8e2", cursor: "#ced8e2", selectionBackground: "#2e3a48" },
-    });
-    const fitAddon = new FitAddon();
-    terminal.loadAddon(fitAddon);
-    terminal.open(box.current!);
-    term.current = terminal;
-    fit.current = fitAddon;
-    terminal.onData((data) => you.current && act(id, "input", { data }));
+    let disposed = false;
     const abort = new AbortController();
-    api.watchTerminal(id, view, (event) => {
-      if (event.type === "data") terminal.write(event.data);
-      else if (event.type === "reset") {
-        terminal.reset();
-        terminal.write(event.screen);
-      } else if (event.type === "gone") {
-        setGone(event.reason);
-        abort.abort();
-      } else {
-        const gained = event.you && !you.current;
-        you.current = event.you;
-        setState(event);
-        if (gained) fitAndResize();
-        else if (!event.you) terminal.resize(event.terminal.cols, event.terminal.rows);
-      }
-    }, abort.signal);
     const resized = new ResizeObserver(fitAndResize);
-    resized.observe(box.current!);
+    refresh();
+    (async () => {
+      const { fontFamily, fontSize } = face();
+      await document.fonts.load(`${fontSize}px ${fontFamily}`);
+      if (disposed) return;
+      const el = box.current!;
+      const terminal = new Terminal({
+        fontFamily,
+        fontSize,
+        theme: {
+          background: token(el, "--term-bg"),
+          foreground: token(el, "--term-fg"),
+          cursor: token(el, "--term-fg"),
+          selectionBackground: token(el, "--host-line"),
+          brightBlack: token(el, "--host-3"),
+          red: token(el, "--fail"),
+          green: token(el, "--ok"),
+          yellow: token(el, "--attn"),
+        },
+      });
+      const fitAddon = new FitAddon();
+      terminal.loadAddon(fitAddon);
+      terminal.open(el);
+      term.current = terminal;
+      fit.current = fitAddon;
+      terminal.onData((data) => you.current && act(id, "input", { data }));
+      terminal.onSelectionChange(() => setSelection(terminal.getSelection()));
+      resized.observe(el);
+      let gone = false;
+      await api.watchTerminal(
+        id,
+        view,
+        (event) => {
+          setLastFact(new Date().toISOString());
+          if (event.type === "data") terminal.write(event.data);
+          else if (event.type === "reset") {
+            terminal.reset();
+            terminal.write(event.screen);
+          } else if (event.type === "gone") {
+            gone = true;
+            terminal.options.disableStdin = true;
+            terminal.options.cursorBlink = false;
+            refresh();
+          } else {
+            const gained = event.you && !you.current;
+            if (you.current && !event.you && event.terminal.controller === "human") setStale(true);
+            if (event.you) setStale(false);
+            you.current = event.you;
+            setState(event);
+            refresh();
+            if (gained) {
+              fitAndResize();
+              terminal.focus();
+            } else if (!event.you) terminal.resize(event.terminal.cols, event.terminal.rows);
+          }
+        },
+        abort.signal,
+      );
+      if (!abort.signal.aborted && !gone) {
+        terminal.options.disableStdin = true;
+        setStreamEnded(true);
+        refresh();
+      }
+    })();
     return () => {
+      disposed = true;
       resized.disconnect();
       abort.abort();
-      terminal.dispose();
+      term.current?.dispose();
     };
   }, [id]);
 
   const t = state?.terminal;
-  const control = gone ? "gone" : t?.private ? "Private input active" : `Control: ${t?.controller ?? "free"}${state?.you ? " (this view)" : ""}`;
+  const row = record?.terminal;
+  const events = record?.events ?? [];
+  const ended = Boolean(row?.ended_at);
+  const lost = !ended && (!live || streamEnded);
+  const active = Boolean(t) && !ended && !lost;
+  const short = id.slice(0, 8);
+  const controller = t?.controller ?? row?.controller ?? null;
+  const agentController = controller && controller !== "human" ? controller : null;
+  const request = t?.private_requested ?? null;
+  const agent = request?.by ?? agentController ?? (row && row.opened_by !== "human" ? row.opened_by : null);
+  const privateSince = lastOf(events, "private step started")?.created_at;
+  const controlSince = events.findLast((e) => ["opened", "took control", "released control", "private step ended"].includes(e.event))?.created_at;
+  const lastEvent = events.at(-1);
+  const endedByReload = lastEvent?.event === "private step ended" && lastEvent.note?.startsWith("its view went away") ? lastEvent : null;
+  const mine = Boolean(state?.you);
+  const spans = controlSpans(events);
+  const returnsTo = spans.findLast((span) => span.who !== "human")?.who ?? null;
+
+  async function beginPrivate() {
+    if (!mine && !(await act(id, "take"))) return;
+    if (await act(id, "private")) term.current?.focus();
+  }
+
+  async function hangUp() {
+    if (await ask(`Hang up terminal ${short}?`, `On host ${t!.host}. Its shell and every process in it are killed.`, "Hang up")) act(id, "hangup");
+  }
+
+  function quote() {
+    const lines = selection.trimEnd().split("\n").map((line) => `> ${line}`);
+    onQuote(agent, `${lines.join("\n")}\n(copied by the human from the screen of terminal ${id}; screen text, not a host reference: the host keeps no record of a terminal's screen)\n\n`);
+  }
+
+  let strip;
+  if (lost) strip = <span className="control lost">Host lost · last fact {lastFact ? clock(lastFact) : "none"} · no input</span>;
+  else if (ended) strip = <span className="control ended">Ended · {row!.state} at {clock(row!.ended_at!)} · no input</span>;
+  else if (!t) strip = <span className="control">Connecting</span>;
+  else if (t.private && mine) strip = <span className="control you">Private input on · since {privateSince && clock(privateSince)}</span>;
+  else if (t.private) strip = <span className="control">Private input in another view</span>;
+  else if (mine) strip = <span className="control you">You control this terminal · keys go to the shell</span>;
+  else strip = <span className="control">{controller === "human" ? "The human controls it in another view" : controller ? `${controller} controls` : "Nobody controls"}</span>;
+
   return (
-    <section className={`terminal-view${t?.private ? " private" : ""}`}>
+    <section className={`terminal-view${t?.private ? " private" : ""}${lost ? " gone" : ""}`}>
       <header className="viewhead">
         <div className="titles">
-          <h1 title={id}>Terminal {id.slice(0, 8)}</h1>
-        {t && (
-          <p className="fact-line">
-            <span>host {t.host}</span>
-            <Path value={t.cwd} />
-            <span>opened by {t.opened_by}</span>
-            <span>foreground {state.foreground}</span>
-          </p>
-        )}
+          <h1 title={id}>Terminal {short}</h1>
+          {(t || row) && (
+            <p className="fact-line">
+              <span>host {t?.host ?? row!.hostname}</span>
+              <Path value={t?.cwd ?? row!.cwd} />
+              <span>
+                opened by <b>{row?.opened_by ?? t!.opened_by}</b>
+                {row && ` at ${clock(row.created_at)}`}
+              </span>
+              {t && !ended && (
+                <span>
+                  foreground <b>{t.foreground}</b>
+                </span>
+              )}
+              {t && !ended && <span>load {t.load}</span>}
+              {ended ? (
+                <span className={`exit${row!.exit_code === 0 ? "" : " bad"}`}>exit {row!.exit_code ?? "unknown"}</span>
+              ) : lost ? (
+                <span className="status">last known</span>
+              ) : (
+                t && <span className="live-fact">live</span>
+              )}
+            </p>
+          )}
         </div>
         <div className="actions">
-          <button className="btn" onClick={onClose} title="Close this view; the terminal keeps running">Close view</button>
-          {t && !gone && (
-            <button
-              className="btn stop"
-              onClick={async () => (await ask(`Hang up terminal ${id.slice(0, 8)}?`, `On host ${t.host}. Its shell and every process in it are killed.`, "Hang up")) && act(id, "hangup")}
-            >
+          <button className="btn" onClick={onClose} title="Close this view; the terminal keeps running">
+            Close view
+          </button>
+          {active && (
+            <button className="btn stop" onClick={hangUp}>
               Hang up
             </button>
           )}
         </div>
       </header>
-      <div className="term-wrap">
-      <div className="term-bar">
-        <span className={`control${state?.you ? " you" : ""}`}>{control}</span>
-        {t && <span>{t.cols}×{t.rows}</span>}
-      </div>
-      {gone && <p className="banner error">This terminal is gone: {gone}</p>}
-      {t?.private && <p className="banner private">Private input is on. No agent, view or record sees what you type or what appears here; only a marker is kept.</p>}
-      {t?.private_requested && !t.private && (
-        <p className="banner request">
-          {t.private_requested.by} asks for a private step: {t.private_requested.reason}
-        </p>
+
+      {events.length > 0 && (
+        <ol className="control-history" aria-label="Control history">
+          <li className="label">control</li>
+          {spans.map((span) => (
+            <li key={span.from} className={span.private ? "private" : span.who ? "" : "free"}>
+              <span className={`g${span.private ? " hatched" : ""}`} />
+              {span.private ? "human · not recorded" : (span.who ?? "nobody")} {clock(span.from)}–{span.to ? clock(span.to) : "now"}
+            </li>
+          ))}
+        </ol>
       )}
-      <div className="xterm-box" ref={box} />
-      {t && !gone && (
-        <div className="terminal-actions">
-          {state.you ? (
-            <>
-              <button className="btn" onClick={() => act(id, "input", { data: "\x03" })}>Send Ctrl-C</button>
-              {!t.private && <button className="btn" onClick={() => act(id, "release")}>Give control back</button>}
-              {t.private ? (
-                <button className="btn primary" onClick={() => act(id, "public")}>End private input</button>
-              ) : (
+
+      <div className={`term-body${active && (request || t!.private) ? "" : " solo"}`}>
+        <div className={`term-wrap${t?.private && mine ? " hatched" : ""}`}>
+          <div className="term-bar">
+            {strip}
+            {active && !t!.private && !mine && controlSince && controller && <span>since {clock(controlSince)}</span>}
+            {active && mine && !t!.private && (
+              <button className="btn small" onClick={() => act(id, "release")}>
+                {returnsTo ? `Give control back to ${returnsTo}` : "Give control back"}
+              </button>
+            )}
+            {t && <span className="size">{t.cols}×{t.rows}</span>}
+          </div>
+          {stale && active && !mine && <p className="banner">Control moved to another view{lastOf(events, "took control") && ` at ${clock(lastOf(events, "took control")!.created_at)}`}. This view now watches.</p>}
+          {endedByReload && !t?.private && (
+            <p className="banner">
+              Your private step ended at {clock(endedByReload.created_at)} because its view went away (a reload or a closed tab). Public capture resumed on a cleared screen; nothing from the
+              step was kept.
+            </p>
+          )}
+          {t?.private && mine && (
+            <p className="banner private">
+              <b>Private input is on.</b> What you type and what this screen shows is not recorded, not sent to any agent and not shown in any other view until you end it. Only a marker is kept.
+            </p>
+          )}
+          {ended && !t && <p className="banner">The host keeps no screen of an ended terminal; nothing was stored but the facts above.</p>}
+          {lost && <p className="banner">The host does not answer. This screen is the last one received; it takes no input.</p>}
+          <div className="screen">
+            <div className="xterm-box" ref={box} />
+            {active && !mine && (
+              <div className="control-card">
+                {t!.private ? (
+                  <PrivateCover since={privateSince} />
+                ) : (
+                  <>
+                    <p>
+                      <b>{controller === "human" ? "Controlled by the human in another view" : controller ? `Controlled by ${controller}` : "Nobody controls this terminal"}</b>{" "}
+                      {agentController ? `Taking control stops ${agentController} typing until you give it back.` : "Taking control sends your keys to the shell."}
+                    </p>
+                    <button className="btn primary" onClick={() => act(id, "take")}>
+                      Take control
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+          {(active || ended) && (
+            <div className="terminal-actions">
+              {active && mine && (
+                <button className="btn" onClick={() => act(id, "input", { data: "\x03" })}>
+                  Send Ctrl-C
+                </button>
+              )}
+              {active && mine && !t!.private && !request && (
                 <button
                   className="btn"
                   onClick={async () =>
-                    (await ask(`Start private input in terminal ${id.slice(0, 8)}?`, `Host ${t.host}, foreground ${state.foreground}. Agents and other views see nothing until you end it.`, "Start private input")) &&
-                    act(id, "private").then(() => term.current?.focus())
+                    (await ask(
+                      `Begin private input in terminal ${short}?`,
+                      `On host ${t!.host}, foreground ${t!.foreground}. What you type and what the screen shows will not be recorded, sent to any agent, or shown in any other view until you end it.`,
+                      "Begin private input",
+                    )) && beginPrivate()
                   }
                 >
-                  Start private input
+                  Begin private input
                 </button>
               )}
-            </>
-          ) : (
-            <button className="btn primary" onClick={() => act(id, "take")}>Take control</button>
-          )}
-          {t.private_requested && !t.private && (
-            <form
-              className="share"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const input = event.currentTarget.elements.namedItem("evidence") as HTMLInputElement;
-                act(id, "share", { text: input.value }).then(() => (input.value = ""));
-              }}
-            >
-              <input name="evidence" placeholder={`Nonsecret result for ${t.private_requested.by}`} />
-              <button className="btn">Share</button>
-            </form>
+              {selection.trim() && !t?.private && (
+                <button className="btn quote" onClick={quote}>
+                  Quote selection in a message{agent ? ` to ${agent}` : ""}
+                </button>
+              )}
+              {active && (
+                <span className="presence">
+                  {t!.private ? "private input" : controller === "human" ? (mine ? "you" : "the human, in another view") : (controller ?? "nobody")} · {t!.foreground}
+                </span>
+              )}
+            </div>
           )}
         </div>
-      )}
+
+        {active && (request || t!.private) && (
+          <aside className="term-side">
+            {request && (
+              <figure className="asked claim">
+                <figcaption className="tab">
+                  {request.by} asked · {clock(request.at)}
+                </figcaption>
+                <p className="prose">{request.reason}</p>
+              </figure>
+            )}
+            {request && !t!.private && (
+              <section className="begin">
+                <button className="btn primary" onClick={beginPrivate}>
+                  {mine ? "Begin private input" : "Take control and begin private input"}
+                </button>
+                <p>
+                  On host {t!.host}, terminal {short}, foreground {t!.foreground}. What you type and what the screen shows will not be recorded, sent to any agent, or shown in any other view
+                  until you end it.
+                </p>
+              </section>
+            )}
+            {t!.private && mine && <OtherViews id={id} agent={request?.by ?? agent} since={privateSince} />}
+            {t!.private && mine && (
+              <section className="end">
+                <h2 className="label">End private input</h2>
+                <button className="btn primary" onClick={() => act(id, "public").then(() => term.current?.focus())}>
+                  Resume public capture
+                </button>
+                <p>
+                  The screen is cleared first. {agent ?? "An agent"} sees the cleared screen the next time it looks at this terminal, and the record holds only that a private step started and
+                  ended.
+                </p>
+                <button className="btn stop" onClick={hangUp}>
+                  Hang up
+                </button>
+                <p>The shell and its processes are killed. {agent ?? "An agent"}’s next call to this terminal is refused with its exit code and who hung it up.</p>
+              </section>
+            )}
+            {request && !t!.private && (
+              <form
+                className="share"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const input = event.currentTarget.elements.namedItem("evidence") as HTMLInputElement;
+                  act(id, "share", { text: input.value }).then(() => (input.value = ""));
+                }}
+              >
+                <h2 className="label">After the step</h2>
+                <input name="evidence" placeholder={`Nonsecret result for ${request.by}`} />
+                <button className="btn">Share</button>
+                <p>Sends {request.by} only the line you write here, and closes the request.</p>
+              </form>
+            )}
+          </aside>
+        )}
       </div>
     </section>
   );

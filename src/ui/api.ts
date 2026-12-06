@@ -2,7 +2,7 @@
 // of what the host sends.
 import type { Message } from "@earendil-works/pi-ai";
 import type { BashDetails } from "../bash.ts";
-import type { HostEvent, HostState } from "../host.ts";
+import type { Host, HostEvent, HostState } from "../host.ts";
 import type { Result } from "../operations.ts";
 import type { TerminalInfo, ViewerEvent } from "../pty.ts";
 import type { Store, StoredEntry } from "../store.ts";
@@ -20,7 +20,11 @@ export type CommandRecord = ReturnType<Store["commands"]>[number];
 export type OpenChoice = Awaited<ReturnType<typeof import("../instruments/files.ts").openChoices>>[number];
 export type HumanRequest = HostState["requests"][number];
 export type Instrument = { name: string; path: string; revision: string };
+export type TaskSummary = Awaited<ReturnType<typeof import("../instruments/files.ts").taskSummary>>;
+export type MessageRecord = NonNullable<ReturnType<Store["message"]>> & { created_at: string };
 export type TaskFile = { revision: string; text: string; ok: boolean };
+export type Timeline = ReturnType<Store["timeline"]>;
+export type TerminalRecord = ReturnType<Host["terminals"]["record"]>;
 export type Checkpoint = { id: string; dir: string; restore: string; dependencies: { task: number; path: string; target: string; reason: string }[] };
 
 // The launcher opens the page with a single-use code in the fragment. It is exchanged once for the human's
@@ -94,10 +98,18 @@ async function stream<T>(path: string, onEvent: (event: T) => void, signal: Abor
 
 const enc = encodeURIComponent;
 
+const hostListeners = new Set<(event: HostEvent) => void>();
+
+// Every host event that watchHost receives also reaches these listeners; returns the unsubscribe.
+export function onHostEvent(listener: (event: HostEvent) => void) {
+  hostListeners.add(listener);
+  return () => void hostListeners.delete(listener);
+}
+
 // Host events for as long as the signal allows, reconnecting after a lost connection while the token is valid.
 export async function watchHost(onEvent: (event: HostEvent) => void, onLive: (live: boolean) => void, signal: AbortSignal) {
   while (!signal.aborted && token) {
-    await stream<HostEvent>("/api/events", (event) => (onLive(true), onEvent(event)), signal).catch(() => {});
+    await stream<HostEvent>("/api/events", (event) => (onLive(true), onEvent(event), hostListeners.forEach((listener) => listener(event))), signal).catch(() => {});
     onLive(false);
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
@@ -111,11 +123,15 @@ export const inferences = (name: string) => get<Inference[]>(`/api/trajectories/
 export const commands = (name: string) => get<CommandRecord[]>(`/api/trajectories/${enc(name)}/commands`);
 export const openChoices = () => get<OpenChoice[]>("/api/choices/open");
 export const scriptCalls = (name: string) => get<ScriptCall[]>(`/api/trajectories/${enc(name)}/script-calls`);
+export const timeline = () => get<Timeline>("/api/timeline");
 export const stack = (inference: number) => get<Message[]>(`/api/inferences/${inference}/stack`);
 export const entryOwner = (id: string) => get<{ trajectory: string; seq: number }>(`/api/entries/${enc(id)}`);
 export const mentions = (text: string) => get<Mentions>(`/api/mentions?text=${enc(text)}`);
 export const taskMessages = (task: number) => get<TaskMessage[]>(`/api/tasks/${task}/messages`);
+export const terminalRecord = (id: string) => get<TerminalRecord>(`/api/terminals/${enc(id)}`);
 export const instruments = (task: number) => get<Instrument[]>(`/api/tasks/${task}/instruments`);
+export const taskSummary = (task: number) => get<TaskSummary>(`/api/tasks/${task}`);
+export const message = (id: number) => get<MessageRecord>(`/api/messages/${id}`);
 
 const fileUrl = (path: string) => `/api/file?path=${enc(path)}`;
 

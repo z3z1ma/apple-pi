@@ -2,6 +2,7 @@
 // always shows whom it addresses and when the message will arrive.
 import { useState, type FormEvent, type RefObject } from "react";
 import { operation, type HostState, type HumanRequest } from "./api.ts";
+import { busy } from "./facts.ts";
 import { RefChip } from "./instruments.tsx";
 import { agentStyle, Mark } from "./marks.tsx";
 import "./composer.css";
@@ -51,7 +52,7 @@ export function Composer({
     const also = names((form.elements.namedItem("to") as HTMLInputElement).value);
     const answers = answering ? { answers: answering.id } : {};
     const body = to.kind === "trajectory" ? { message, to: [to.name, ...also], ...answers } : { message, task: to.id, broadcast, to: also, ...answers };
-    if (!(await operation("send", body))) return;
+    if (!(await busy(form, operation("send", body)))) return;
     form.reset();
     onRefs([]);
     if (answering) onAnswered();

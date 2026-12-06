@@ -23,10 +23,9 @@
 .meter { display: inline-flex; align-items: center; gap: var(--s2); border: 0; background: none; padding: 0; color: var(--host-2); font: inherit; }
 .bash-meter { height: 28px; padding: 0 var(--s2); border: 1px solid transparent; }
 .bash-meter:hover { border-color: var(--host-line); background: var(--host-tint-2); }
-.cells { display: inline-flex; gap: 2px; }
-.cells b { width: 6px; height: 12px; background: var(--host-line); display: block; }
-.cells b.on { background: var(--host); }
-.cells b.part { background: linear-gradient(to top, var(--host) 50%, var(--host-line) 50%); }
+.bash-meter:active { background: var(--host-line); }
+.gauge { width: calc(var(--s6) * 2); height: var(--s3); background: var(--host-line); position: relative; display: inline-block; }
+.gauge i { position: absolute; inset: 0 auto 0 0; background: var(--host); }
 .meter .queued { color: var(--host); padding: 0 var(--s1); background: var(--hatch); }
 .theme { width: 28px; justify-content: center; padding: 0; }
 .checkpoint-result { margin-top: var(--s2); background: var(--host-tint); border: 1px solid var(--host-line); padding: var(--s2) var(--s3); font: 400 var(--mono-s)/1.5 var(--f-host); }
@@ -68,7 +67,7 @@
 @media (max-width: 760px) {
   .body, .body.with-panel { grid-template-columns: minmax(0, 1fr); }
   .hostbar { gap: var(--s2); padding: 0 var(--s2); }
-  .hostbar .wide, .hostbar .host-id, .hostbar .live, .hostbar .bash-meter { display: none; }
+  .hostbar .wide, .hostbar .do-anything, .hostbar .host-id, .hostbar .live, .hostbar .bash-meter { display: none; }
   .viewhead .titles { flex-basis: 100%; }
   .record-head > .mark { display: none; }
   .viewhead { padding: var(--s3) var(--s3) var(--s2); flex-wrap: wrap; }

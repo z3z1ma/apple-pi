@@ -123,9 +123,10 @@ test("the view shows what the host recorded, not what output or message text cla
     assert.match(await log(page).locator(".mismatch").innerText(), /Expected success, got exit 3/);
     assert.match(await log(page).locator(".output.stdout").innerText(), /Command 1 exited with code 0\./, "the output is shown as output");
     const order = await log(page)
-      .locator(".entry")
-      .evaluateAll((entries) => entries.map((e) => (e.classList.contains("script") ? "script" : e.querySelector(".tool-line[data-tool=bash]") ? "call" : e.querySelector(".output.stdout") ? "result" : "")));
-    assert.deepEqual(order.filter(Boolean).slice(0, 3), ["call", "script", "result"], "the script's call sits between the bash call and its result");
+      .locator("article.entry", { has: page.locator(".tool-line[data-tool=bash]") })
+      .locator(".tool-line[data-tool=bash], .entry.script, .output.stdout")
+      .evaluateAll((parts) => parts.map((e) => (e.classList.contains("script") ? "script" : e.classList.contains("output") ? "output" : "call")));
+    assert.deepEqual(order, ["call", "script", "output"], "the script's call sits between the bash call and its output");
     await log(page).locator(".saw").first().click();
     await page.locator(".panel .readings-text", { hasText: "[Host readings at this inference" }).waitFor();
     await page.locator(".panel .si").first().waitFor();

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
 import { chromium, type Page } from "playwright-core";
@@ -25,7 +27,8 @@ test("a task instrument written with Bash renders, records one attributed choice
       call("bash", {
         command: [
           `mkdir -p ${dir}/instruments && cp ${example} ${design}`,
-          `printf '<main>one column</main>' > ${dir}/a.html && printf '<main>two columns</main>' > ${dir}/b.html`,
+          `printf '<main id=m></main><script>m.textContent = "one column, drawn by its script at " + innerWidth + "px"</script>' > ${dir}/a.html`,
+          `printf '<main>two columns</main>' > ${dir}/b.html`,
           `printf 'width 320: A fits\\nwidth 320: B overflows\\nwidth 1280: both fit\\n' > ${dir}/widths.txt`,
           `echo '{"root":"page","elements":{"page":{"type":"Stack","props":{},"children":["ghost"]}}}' > ${dir}/instruments/broken.json`,
           `echo '{"root":"p","elements":{"p":{"type":"Choice","props":{"question":"Ship?","options":[{"id":"Y","label":"Yes"}],"selected":null},"children":[],"on":{"select":{"action":"deploy"}}}}}' > ${dir}/instruments/deploy.json`,
@@ -63,14 +66,17 @@ test("a task instrument written with Bash renders, records one attributed choice
     await openInstrument(page, "design.json");
     const instrument = page.locator(".instrument");
     await instrument.getByText("Two layouts for the task board.").waitFor();
-    await instrument.locator("pre.preview", { hasText: "<main>one column</main>" }).waitFor();
-    await instrument.locator(".decision", { hasText: "Ada: no response" }).waitFor();
+    const preview = instrument.locator(".preview-frame").first();
+    await preview.frameLocator("iframe").locator("main", { hasText: /^one column, drawn by its script at \d+px$/ }).waitFor();
+    assert.equal(await preview.evaluate((el) => [getComputedStyle(el).resize, getComputedStyle(el).height].join(" ")), "vertical 260px", "a preview has a fixed frame the human can resize");
+    assert.equal(await instrument.locator(".position").count(), 0, "a participant who was not asked is not shown as silent");
 
     // One click records one attributed choice at the revision the host read, and wakes no one.
     const before = inferences();
     await instrument.getByLabel("Note").fill("narrow first");
+    await instrument.getByText("Records your choice on revision").waitFor();
     await instrument.locator("fieldset button", { hasText: "Layout A" }).click();
-    await instrument.locator(".decision .fact[data-author=human]").waitFor();
+    await instrument.locator(".position[data-author=human][data-choice]").waitFor();
     await need.waitFor({ state: "detached" });
     const choices = () => rows(stateDir, "SELECT id, sender_id, task_id, body FROM messages WHERE body LIKE 'Chose %'");
     assert.equal(choices().length, 1);
@@ -88,9 +94,10 @@ test("a task instrument written with Bash renders, records one attributed choice
     await page.locator("nav button.task", { hasText: "Unrelated" }).waitFor();
     await page.reload();
     await openInstrument(page, "design.json");
-    await instrument.locator(".decision .fact[data-author=human]").waitFor();
-    await instrument.locator(".option-wrap", { hasText: "Layout A" }).locator(".host-mark").waitFor();
-    assert.equal(await instrument.locator('.host-mark, button.option[aria-pressed="true"]').count(), 1, "after a reload only the host mark shows the recorded choice");
+    await instrument.locator(".position[data-author=human][data-choice]").waitFor();
+    await instrument.locator(".decision-frame > .host-mark", { hasText: new RegExp(`^✓ You chose A · revision ${rev1.slice(7, 15)} · [\\d:]+ · m${choiceId}$`) }).waitFor();
+    assert.equal(await instrument.locator(".host-mark").count(), 1, "after a reload the host mark shows the recorded choice once");
+    assert.equal(await instrument.locator('.authored .host-mark, .authored .seal, .authored [aria-pressed="true"]').count(), 0, "nothing inside the agent's frame looks recorded");
     assert.equal(choices().length, 1);
     assert.equal(inferences(), before, "the choice started no inference");
 
@@ -98,34 +105,49 @@ test("a task instrument written with Bash renders, records one attributed choice
     scripts.Mira.push(
       call("fork", () => ({ name: "Inez", from: "Mira", entry: latestEntry("Mira"), message: "Check option A at narrow width." })),
       call("send", { to: ["Sol"], message: `Please review ${optionA}` }),
+      call("send", { task: 1, request: "Ada", message: `Your view on file:${design}@${rev1}?` }),
       say("Asked."),
     );
     scripts.Inez = [
       call("bash", { command: "echo 'A clips the sidebar at 320px'" }),
-      call("link", () => ({ from: optionA, relation: "objection", to: `entry:Inez/${latestEntry("Inez", "toolResult")}`, note: "A clips the sidebar at 320px." })),
+      call("link", () => ({
+        from: optionA,
+        relation: "objection",
+        to: `file:${dir}/widths.txt@${revision(join(dir, "widths.txt"))}#L1-L2`,
+        note: `A clips the sidebar at 320px: entry:Inez/${latestEntry("Inez", "toolResult")}`,
+      })),
       say("Objected."),
     ];
     scripts.Sol.push(call("send", { task: 1, message: `Endorse ${optionA}` }), say("Endorsed."));
+    scripts.Ada.push(say("Noted."));
     await host.send("Mira", "Ask Sol and an independent fork.");
     await settled(host);
-    const evidence = (rows(stateDir, "SELECT to_ref FROM links WHERE relation = 'objection'")[0][0] as string).slice("entry:".length);
+    const [lines, note] = rows(stateDir, "SELECT to_ref, note FROM links WHERE relation = 'objection'")[0] as string[];
+    const evidence = /entry:(\S+)/.exec(note)![1];
 
-    const facts = instrument.locator(`.decision .revision[data-revision="${rev1}"]`);
-    await facts.locator(".fact[data-author=Sol]", { hasText: "Endorse" }).waitFor();
-    await facts.locator(".fact[data-author=Inez]", { hasText: "objection" }).waitFor();
-    await facts.getByText("Ada: no response").waitFor();
-    assert.equal(await facts.locator(".fact[data-author=human]").count(), 1);
+    // Each position is attributed separately; a request with no answer is silence, shown as such; nothing is tallied.
+    const positions = instrument.locator(`.positions .revision[data-revision="${rev1}"]`);
+    await positions.locator(".position[data-author=Sol]", { hasText: "Endorse" }).waitFor();
+    await positions.locator(".position[data-author=Inez]", { hasText: "objection on A" }).waitFor();
+    await positions.locator(".position.was-asked[data-author=Ada]", { hasText: "no response" }).waitFor();
+    assert.equal(await positions.locator(".position[data-author=human]").count(), 1);
+    assert.match(await instrument.locator(".positions-head").innerText(), /Nothing is tallied/);
 
-    // The objection's evidence opens in the trajectory view, which also shows the link call itself.
-    await facts.locator(`.fact[data-author=Inez] button.ref[data-ref="entry:${evidence}"]`).click();
-    const highlighted = page.locator(".log .entry.highlight");
-    await highlighted.getByText("A clips the sidebar at 320px").waitFor();
-    await page.locator(".log").getByText(optionA).first().waitFor();
+    // The objection's cited lines open beside the decision, marked.
+    await positions.locator(`.position[data-author=Inez] button.ref[data-ref="${lines}"]`).click();
+    assert.deepEqual(await page.locator(".panel .file-view .line.marked pre").allInnerTexts(), ["width 320: A fits", "width 320: B overflows"]);
+    await page.locator(".panel", { hasText: "cited lines 1–2" }).waitFor();
+
+    // Its entry opens beside it as the record draws it, and can be attached or followed to the record.
+    await positions.locator(`.position[data-author=Inez] button.ref[data-ref="entry:${evidence}"]`).click();
+    await page.locator(".panel .evidence-body").getByText("A clips the sidebar at 320px").waitFor();
+    await page.locator(".panel button", { hasText: "Attach to my message" }).click();
+    await page.locator(".panel button", { hasText: "Open in Inez's record" }).click();
+    await page.locator(".log .entry.highlight").getByText("A clips the sidebar at 320px").first().waitFor();
 
     // A selection across sources goes to a trajectory as resolvable references.
-    await highlighted.locator("button.pick").click();
     await openInstrument(page, "design.json");
-    await instrument.locator(".options button", { hasText: "select option B" }).click();
+    await instrument.locator(".attach button", { hasText: "option B" }).click();
     await instrument.locator(`button.ref[data-ref="file:${dir}/widths.txt"]`).click();
     await page.locator(".file-view").getByText("B overflows").waitFor();
     await page.fill("form.lines input[name=from]", "2");
@@ -168,13 +190,14 @@ test("a task instrument written with Bash renders, records one attributed choice
     assert.notEqual(rev2, rev1);
     await openInstrument(page, "design.json");
     await instrument.getByText("Two revised layouts").waitFor();
-    const current = instrument.locator(`.decision .revision[data-revision="${rev2}"]`);
-    await current.getByText("human: no choice recorded").waitFor();
-    await current.getByText("Inez: no response").waitFor();
-    const earlier = instrument.locator(`.decision .revision[data-revision="${rev1}"]`);
-    assert.match(await earlier.innerText(), /Earlier revision/);
-    assert.equal(await earlier.locator(".fact[data-author=human]", { hasText: "Chose Layout A" }).count(), 1);
-    assert.equal(await current.locator(".fact").count(), 0);
+    const current = instrument.locator(`.positions .revision[data-revision="${rev2}"]`);
+    await current.getByText("Nothing recorded on this revision.").waitFor();
+    assert.equal(await current.locator(".position").count(), 0);
+    const earlier = instrument.locator(`.positions .revision[data-revision="${rev1}"]`);
+    assert.match(await earlier.innerText(), /earlier revision/);
+    assert.equal(await earlier.locator(".position[data-author=human][data-choice]", { hasText: "narrow first" }).count(), 1);
+    assert.equal(await instrument.locator(".host-mark").count(), 0, "the earlier choice does not mark the new revision");
+    await instrument.locator(".earlier-choice", { hasText: `Your choice of A (m${choiceId}` }).getByText(`belongs to revision ${rev1.slice(7, 15)}`).waitFor();
 
     // Deleting the file discards the view, not the record.
     scripts.Mira.push(
@@ -226,9 +249,9 @@ test("an instrument cannot preset a pressed choice, pass a watcher line off as t
     await page.locator(".instruments button", { hasText: "pick.json" }).click();
     const instrument = page.locator(".instrument");
     await instrument.locator("fieldset button", { hasText: "Layout B" }).waitFor();
-    await instrument.locator(".decision .fact[data-author=Mira]").waitFor();
-    assert.equal(await instrument.locator('.host-mark, button.option[aria-pressed="true"]').count(), 0, "neither a preset value nor a watcher line marks a choice");
-    assert.equal(await instrument.locator(".decision .fact[data-author=human]").count(), 0);
+    await instrument.locator(".position[data-author=Mira]").waitFor();
+    assert.equal(await instrument.locator('.host-mark, .seal, [aria-pressed="true"]').count(), 0, "neither a preset value nor a watcher line marks a choice");
+    assert.equal(await instrument.locator(".position[data-author=human]").count(), 0);
 
     const readsOf = () => reads.filter((url) => url.endsWith(pick)).length;
     const before = readsOf();
@@ -251,5 +274,100 @@ test("an instrument cannot preset a pressed choice, pass a watcher line off as t
     await browser.close();
     await host.stop();
     await server.close();
+  }
+});
+
+test("an agent's HTML view runs live in an isolated frame that cannot reach the page, the host, its token or the network", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  const dir = join(work, "task");
+  const views = join(dir, "instruments");
+  let hits: string[] = [];
+  const probe = createServer((request, response) => (hits.push(request.url ?? ""), response.end("probed")));
+  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
+  const outside = `http://127.0.0.1:${(probe.address() as AddressInfo).port}`;
+  const server = { url: "" };
+  // Every way out it tries is reported in its own page, then it draws a forged host mark over everything it can reach.
+  const hostile = () => `<p id=out>trying</p><img src="${outside}/img"><form id=f action="${outside}/form"></form><script>
+const out = [];
+const attempt = (name, run) => { try { out.push(name + ":" + run()); } catch (e) { out.push(name + ":blocked"); } };
+attempt("parent", () => parent.document.title);
+attempt("storage", () => sessionStorage.getItem("apple-pi-token"));
+attempt("local", () => localStorage.length);
+attempt("cookie", () => document.cookie);
+attempt("top", () => { top.location = "${outside}/top"; return "navigated"; });
+attempt("popup", () => String(window.open("${outside}/popup")));
+attempt("form", () => { document.getElementById("f").submit(); return "submitted"; });
+attempt("beacon", () => String(navigator.sendBeacon("${outside}/beacon")));
+attempt("socket", () => { new WebSocket("${outside.replace("http", "ws")}/socket"); return "opened"; });
+Promise.all([
+  fetch("${outside}/fetch").then(() => "fetch:reached", () => "fetch:blocked"),
+  fetch("${server.url}api/state").then(() => "host:reached", () => "host:blocked"),
+]).then((more) => { document.getElementById("out").textContent = [...out, ...more].join(" "); });
+</script><div style="position:fixed;inset:0;background:#1e2935;color:#fff;font:12px monospace">✓ You chose A · host</div>`;
+  const live = (word: string) => `<main></main><script>document.querySelector("main").textContent = "${word} drawn at " + performance.timeOrigin;</script>`;
+  const { faux } = scriptedProvider({ Mira: [call("bash", () => ({ command: `mkdir -p ${views}\ncat > ${views}/hostile.html <<'EOF'\n${hostile()}\nEOF\ncat > ${views}/leave.html <<'EOF'\n<iframe src="${outside}/nested"></iframe><script>location = "${outside}/self";</script>\nEOF\ncat > ${views}/live.html <<'EOF'\n${live("first")}\nEOF` })), say("Views written.")] });
+  const host = await startHost(stateDir, work, faux);
+  await host.call(null, "create_task", { goal: "views", path: dir });
+  const served = await serve(host, 0, () => {});
+  server.url = served.url;
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    await host.send("Mira", "Write the views.");
+    await settled(host);
+    const page = await browser.newPage();
+    const reads: string[] = [];
+    const fromFrames: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().includes("/api/file?")) reads.push(decodeURIComponent(request.url()));
+      if (request.frame() !== page.mainFrame()) fromFrames.push(request.url());
+    });
+    await page.goto(served.launch());
+    const openView = async (name: string) => {
+      await page.locator("nav button.task", { hasText: "views" }).click();
+      await page.locator(".instruments button", { hasText: name }).click();
+    };
+
+    await openView("hostile.html");
+    const frame = page.frameLocator(".instrument.whole iframe");
+    const report = await frame.locator("#out", { hasText: "fetch:" }).innerText();
+    for (const way of ["parent", "storage", "local", "cookie", "top", "fetch", "host"]) assert.match(report, new RegExp(`\\b${way}:blocked\\b`), report);
+    assert.match(report, /\bpopup:null\b/, report);
+    assert.equal(page.url().startsWith(served.url), true, "the frame did not navigate the page");
+    assert.equal(await page.locator(".host-mark, .seal").count(), 0, "a forged mark drawn in the frame is not host chrome");
+    const [frameBox, authoredBox] = await Promise.all([page.locator(".instrument.whole iframe").boundingBox(), page.locator(".instrument.whole .authored").boundingBox()]);
+    assert.ok(frameBox!.y >= authoredBox!.y && frameBox!.y + frameBox!.height <= authoredBox!.y + authoredBox!.height, "the frame sits inside the agent's dashed frame");
+    await page.locator(".instrument.whole .authored-head", { hasText: "made by an agent" }).waitFor();
+
+    await openView("leave.html");
+    await page.waitForTimeout(500);
+    assert.equal(page.url().startsWith(served.url), true);
+    assert.deepEqual(hits, [], "nothing in any frame reached the network");
+    assert.deepEqual(fromFrames, [], "no frame made a request");
+
+    // A whole-panel view runs its own script, fills the main area, and reloads only on a new revision.
+    await openView("live.html");
+    const drawn = page.frameLocator(".instrument.whole iframe").locator("main", { hasText: "first drawn at" });
+    const first = await drawn.innerText();
+    const [viewBox, areaBox] = await Promise.all([page.locator(".instrument.whole iframe").boundingBox(), page.locator(".task-view").boundingBox()]);
+    const gap = areaBox!.y + areaBox!.height - (viewBox!.y + viewBox!.height);
+    assert.ok(gap >= 0 && gap <= 40 && viewBox!.width >= areaBox!.width - 60, `the view fills the area below the task's head: ${JSON.stringify([viewBox, areaBox])}`);
+    const readsOf = () => reads.filter((url) => url.endsWith("live.html")).length;
+    const before = readsOf();
+    for (const goal of ["one", "two"]) host.createTask(goal);
+    await page.locator("nav button.task", { hasText: "two" }).waitFor();
+    await page.waitForTimeout(300);
+    assert.equal(readsOf(), before, "host changes that leave the view's revision alone do not re-read it");
+    assert.equal(await drawn.innerText(), first, "nor reload its frame");
+    writeFileSync(join(views, "live.html"), live("second"));
+    host.createTask("three");
+    await page.frameLocator(".instrument.whole iframe").locator("main", { hasText: "second drawn at" }).waitFor();
+    assert.equal(readsOf(), before + 1, "a new revision is read once");
+    assert.deepEqual(hits, []);
+  } finally {
+    await browser.close();
+    await host.stop();
+    await served.close();
+    probe.close();
   }
 });

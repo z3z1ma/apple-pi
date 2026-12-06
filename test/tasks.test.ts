@@ -238,7 +238,10 @@ test("the human can be a request's responder; the request stays open in host sta
 test("the web view lists tasks from host state and writes through the same host operations", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const dir = join(tempDir("apple-pi-outside-"), "ui-task");
-  const scripts: Record<string, Step[]> = { Mira: [call("work_on", { task: 1 }), say("On it.")] };
+  const requestId = () => rows(stateDir, "SELECT id FROM messages WHERE is_request")[0][0] as number;
+  const scripts: Record<string, Step[]> = {
+    Mira: [call("work_on", { task: 1 }), say("On it."), call("send", () => ({ answers: requestId(), message: "Yes, it is fixed." })), say("Answered.")],
+  };
   const { faux } = scriptedProvider(scripts);
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   const server = await serve(host, 0, () => {});
@@ -261,7 +264,13 @@ test("the web view lists tasks from host state and writes through the same host 
 
     await host.send("Mira", "Work on task 1.");
     await settled(host);
-    await page.locator(".participants", { hasText: "Mira (focus)" }).waitFor();
+    await page.locator(".participants .participant", { hasText: "Mira" }).locator(".focus").waitFor();
+
+    // A request prints whom it asks and, once answered, the message that answered it.
+    await host.call(null, "send", { task: 1, request: "Mira", message: "Is the marker fixed?" });
+    await settled(host);
+    const answer = rows(stateDir, "SELECT id FROM messages WHERE answers IS NOT NULL")[0][0];
+    await page.locator(".task-message", { hasText: "Is the marker fixed?" }).locator(".request", { hasText: `request to Mira · answered by m${answer}` }).waitFor();
 
     await page.fill("form.composer textarea", "Note for the record.");
     await page.click("form.composer button.send");
@@ -277,6 +286,8 @@ test("the web view lists tasks from host state and writes through the same host 
     await page.click("form.status-form button");
     await page.locator('nav button.task[data-id="1"][data-status=closed]').waitFor();
     await page.locator(".task-messages", { hasText: "Status closed: Checked by hand" }).waitFor();
+    await page.locator(".task-bar .status-fact", { hasText: /^closed by you at [\d:]+: Checked by hand$/ }).waitFor();
+    await page.locator(".task-bar", { hasText: "0 files" }).waitFor();
     assert.deepEqual(rows(stateDir, "SELECT status, outcome, changed_by FROM task_status ORDER BY id"), [["ready", null, null], ["closed", "Checked by hand", null]]);
     assert.deepEqual(rows(stateDir, "SELECT d.reason, d.wake FROM deliveries d JOIN messages m ON m.id = d.message_id WHERE m.body LIKE 'Status closed%'"), [["participant", 0]]);
   } finally {

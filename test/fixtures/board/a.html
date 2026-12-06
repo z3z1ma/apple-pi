@@ -1,0 +1,21 @@
+<style>
+  body { margin: 0; font: 12px/1.3 system-ui, sans-serif; background: #f6f3ec; color: #2a2620; }
+  header { padding: 8px 12px; font-weight: 600; border-bottom: 1px solid #ddd5c6; }
+  .filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px; }
+  .chip { padding: 2px 8px; border: 1px solid #cbbfa9; border-radius: 10px; background: #fffdf8; }
+  .cards { display: grid; gap: 8px; padding: 0 12px 12px; }
+  .card { background: #fffdf8; border: 1px solid #e2dacb; border-radius: 6px; padding: 8px 10px; }
+  .card small { display: block; color: #857e71; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #1c1a16; color: #ede7db; } header { border-color: #36322b; }
+    .chip, .card { background: #23201b; border-color: #4a443a; } .card small { color: #8a8376; }
+  }
+</style>
+<header>Board</header>
+<div class="filters"><span class="chip">Mine</span><span class="chip">Ready</span><span class="chip">Draft</span><span class="chip">Closed</span><span class="chip">search…</span></div>
+<div class="cards">
+  <div class="card">Parser fails on two fixtures<small>ready · Mira, Kit</small></div>
+  <div class="card">Board layout<small>draft · Sol, Inez</small></div>
+  <div class="card">Checkpoint drill<small>closed · Ada</small></div>
+  <div class="card">Bash budget UI<small>draft · none</small></div>
+</div>

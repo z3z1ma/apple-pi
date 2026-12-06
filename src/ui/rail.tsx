@@ -4,10 +4,11 @@ import type { FormEvent } from "react";
 import * as api from "./api.ts";
 import type { HostState, TaskInfo, TrajectoryInfo } from "./api.ts";
 import { clock } from "./api.ts";
-import { activity, age, dollars, elapsed, useNow } from "./facts.ts";
+import { unread, useNotifyPermission, useSeen } from "./attention.ts";
+import { activity, age, busy, dollars, elapsed, useNow } from "./facts.ts";
 import { Mark } from "./marks.tsx";
 import { go, paths, type Place } from "./route.ts";
-import { controlLabel, openTerminal } from "./terminal.tsx";
+import { openTerminal, terminalFacts } from "./terminal.tsx";
 import "./rail.css";
 
 export type Need = {
@@ -15,6 +16,7 @@ export type Need = {
   kind: "Answer" | "Private step" | "Choose";
   at: string;
   who: string | null;
+  task: number | null;
   what: string;
   detail: string;
   act: () => void;
@@ -31,7 +33,19 @@ function taskTree(tasks: TaskInfo[], parent: number | null = null, depth = 0): {
 
 const field = (form: HTMLFormElement, name: string) => (form.elements.namedItem(name) as HTMLInputElement).value;
 
-export function NeedsYou({ state, needs }: { state: HostState; needs: Need[] }) {
+function NotifyControl() {
+  const { supported, permission, ask } = useNotifyPermission();
+  if (!supported) return null;
+  if (permission === "granted") return <span className="notify">notifies when hidden</span>;
+  if (permission === "denied") return <span className="notify">notifications blocked</span>;
+  return (
+    <button className="notify-ask" onClick={ask} title="Show a notification for a new item while this page is not visible">
+      Notify me
+    </button>
+  );
+}
+
+export function NeedsYou({ state, needs, current }: { state: HostState; needs: Need[]; current: string | null }) {
   const now = useNow();
   return (
     <section className="needs" aria-label="Needs you">
@@ -41,10 +55,16 @@ export function NeedsYou({ state, needs }: { state: HostState; needs: Need[] }) 
           {needs.length}
           {needs.length > 0 && ` · oldest ${age(needs[0].at, now)}`}
         </span>
+        <NotifyControl />
       </h2>
       {needs.length === 0 && <p className="empty">Nothing waits for you.</p>}
+      {needs.length > 0 && (
+        <p className="walk">
+          <span className="kbd">n</span> opens the next, oldest first
+        </p>
+      )}
       {needs.map((need) => (
-        <button key={need.key} className="need" data-kind={need.kind} onClick={need.act}>
+        <button key={need.key} className="need" data-kind={need.kind} aria-current={need.key === current} onClick={need.act}>
           <span className="kind label">{need.kind}</span>
           <span className="age" title={need.at}>
             {age(need.at, now)}
@@ -60,14 +80,27 @@ export function NeedsYou({ state, needs }: { state: HostState; needs: Need[] }) 
   );
 }
 
-export function Rail({ state, place, needs }: { state?: HostState; place: Place; needs: Need[] }) {
+// One state line for a task: its status, who has it in focus, and what it waits for from the human.
+function taskLine(task: TaskInfo, needs: Need[]) {
+  const focused = task.participants.filter((p) => p.focused).map((p) => p.name);
+  const waits = needs.filter((need) => need.task === task.id);
+  return [
+    focused.length ? `focus ${focused.join(", ")}` : task.participants.length ? `${task.participants.length} joined, none in focus` : "nobody joined",
+    waits.length ? `waits for you: ${waits.map((need) => need.kind.toLowerCase()).join(", ")}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+export function Rail({ state, place, needs, current }: { state?: HostState; place: Place; needs: Need[]; current: string | null }) {
   const now = useNow();
+  const seen = useSeen();
 
   async function startTrajectory(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const name = field(form, "name").trim();
-    if (!(await api.operation("start", { name, message: field(form, "message") }))) return;
+    if (!(await busy(form, api.operation("start", { name, message: field(form, "message") })))) return;
     form.reset();
     (form.closest("[popover]") as HTMLElement).hidePopover();
     go(paths.trajectory(name));
@@ -77,11 +110,11 @@ export function Rail({ state, place, needs }: { state?: HostState; place: Place;
     event.preventDefault();
     const form = event.currentTarget;
     const parent = field(form, "parent");
-    const result = await api.operation("create_task", {
+    const result = await busy(form, api.operation("create_task", {
       goal: field(form, "goal"),
       path: field(form, "path") || undefined,
       parent: parent ? Number(parent) : undefined,
-    });
+    }));
     if (!result) return;
     form.reset();
     (form.closest("[popover]") as HTMLElement).hidePopover();
@@ -96,7 +129,7 @@ export function Rail({ state, place, needs }: { state?: HostState; place: Place;
   return (
     <nav className="rail" aria-label="Places">
       <div className="rail-scroll">
-        {state && <NeedsYou state={state} needs={needs} />}
+        {state && <NeedsYou state={state} needs={needs} current={current} />}
 
         <section className="roster">
           <h2 className="label sec-h">
@@ -118,10 +151,12 @@ export function Rail({ state, place, needs }: { state?: HostState; place: Place;
           {state &&
             roster(state.trajectories).map(({ t, depth }) => {
               const doing = activity(state, t, now);
+              const fresh = unread(seen, t);
               return (
                 <button
                   key={t.name}
                   className="row trajectory"
+                  data-fresh={fresh > 0}
                   style={{ marginLeft: depth * 16 }}
                   data-name={t.name}
                   data-state={t.state}
@@ -142,12 +177,15 @@ export function Rail({ state, place, needs }: { state?: HostState; place: Place;
                         </span>
                       )}
                     </span>
-                    <span className="doing" title={doing.words}>
+                    <span className={`doing${doing.needs && t.state !== "running" ? " attn-fact" : ""}`}>
                       {doing.words}
-                      {t.pending > 0 && ` · ${t.pending} message${t.pending > 1 ? "s" : ""} at next boundary`}
+                      {t.pending > 0 && ` · ${t.pending} queued`}
                     </span>
                   </span>
-                  <span className="cost">{dollars(t.cost)}</span>
+                  <span className="side">
+                    {fresh > 0 && <span className="fresh">{fresh} new</span>}
+                    <span className="cost">{dollars(t.cost)}</span>
+                  </span>
                 </button>
               );
             })}
@@ -187,10 +225,13 @@ export function Rail({ state, place, needs }: { state?: HostState; place: Place;
                   <span className="id">{task.id}</span> {task.goal}
                 </span>
                 <span className={`status ${task.status}`}>{task.status}</span>
-                <span className="on">
-                  {task.participants.map((p) => (
-                    <Mark key={p.name} state={state} name={p.name} size="xs" />
-                  ))}
+                <span className={`state-line${needs.some((need) => need.task === task.id) ? " attn-fact" : ""}`}>
+                  <span className="on">
+                    {task.participants.map((p) => (
+                      <Mark key={p.name} state={state} name={p.name} size="xs" />
+                    ))}
+                  </span>
+                  {taskLine(task, needs)}
                 </span>
               </button>
             ))}
@@ -207,20 +248,21 @@ export function Rail({ state, place, needs }: { state?: HostState; place: Place;
           {state?.commands.map((c) => (
             <div key={c.id} className="proc command" data-state={c.state}>
               <span className={`g ${c.state === "queued" ? "queue" : c.steer_lines ? "watch" : "run"}`} />
-              <code className="c" title={c.command}>
-                {c.command}
-              </code>
+              <code className="c">{c.command}</code>
               <span className="x">load {c.load}</span>
               <span className="m">
+                <Mark state={state} name={c.trajectory} size="xs" />
                 <button className="link" onClick={() => go(paths.trajectory(c.trajectory))}>
                   {c.trajectory}
                 </button>
-                {" · "}#{c.id} ·{" "}
-                {c.state === "queued"
-                  ? `queued since ${clock(c.queued_at)}`
-                  : `${c.steer_lines ? "watcher, a stdout line wakes it" : c.background ? "background" : "running"} · ${elapsed(c.started_at ?? c.queued_at, now)}`}
+                <span>
+                  command {c.id} ·{" "}
+                  {c.state === "queued"
+                    ? `queued since ${clock(c.queued_at)}`
+                    : `${c.steer_lines ? "watcher, a stdout line wakes it" : c.background ? "background" : "running"} · ${elapsed(c.started_at ?? c.queued_at, now)}`}
+                </span>
               </span>
-              <button className="btn small cancel" onClick={() => api.cancelCommand(c.id)}>
+              <button className="btn small cancel" disabled={!state} aria-label={`Cancel command ${c.id}`} onClick={() => api.cancelCommand(c.id)}>
                 Cancel
               </button>
             </div>
@@ -232,9 +274,11 @@ export function Rail({ state, place, needs }: { state?: HostState; place: Place;
               <span className="x">
                 {t.cols}×{t.rows}
               </span>
-              <span className="m">
-                opened by {t.opened_by} · {controlLabel(t)}
-                {t.private_requested && !t.private && ` · ${t.private_requested.by} asks for a private step`}
+              <span className={`m${t.private_requested && !t.private ? " attn-fact" : ""}`}>
+                {state?.trajectories.some((x) => x.name === t.opened_by) && <Mark state={state} name={t.opened_by} size="xs" />}
+                <span>
+                  opened by {t.opened_by} · {terminalFacts(t)}
+                </span>
               </span>
             </button>
           ))}
@@ -242,7 +286,7 @@ export function Rail({ state, place, needs }: { state?: HostState; place: Place;
       </div>
       <p className="keys">
         <span className="kbd">⌥↑</span>
-        <span className="kbd">⌥↓</span> switch · <span className="kbd">/</span> write · <span className="kbd">⌥.</span> stop
+        <span className="kbd">⌥↓</span> switch · <span className="kbd">/</span> write · <span className="kbd">⌥.</span> stop · <span className="kbd">⌘K</span> do anything
       </p>
     </nav>
   );

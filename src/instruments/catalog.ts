@@ -26,7 +26,8 @@ export const catalog = schema.createCatalog({
     Preview: {
       props: z.strictObject({ path: z.string().min(1) }),
       slots: [],
-      description: "The content of a file in the task directory (path relative to it): images as images, other files as text.",
+      description:
+        "The content of a file in the task directory (path relative to it): an image as an image, an HTML file as a live page in an isolated frame that runs its scripts and cannot load other files or reach the network, any other file as text.",
     },
     Table: { props: z.strictObject({ columns: z.array(z.string()), rows: z.array(z.array(cell)) }), slots: [], description: "Rows of values." },
     Choice: {

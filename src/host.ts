@@ -168,6 +168,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
         inference: store.latestInference(trajectory.id) ?? null,
         last_text: store.latestText(trajectory.id),
         last_entry_at: store.lastEntryAt(trajectory.id),
+        last_seq: store.lastSeq(trajectory.id),
         created_at: trajectory.created_at,
         state: trajectory.state,
         pending: store.pendingDeliveries(trajectory.id).filter((message) => message.wake).length,
@@ -432,7 +433,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
       `Processes you start belong to host ${identity.hostname} and end when it stops.`,
       `The workspace database has the tables ${schemaNames("table")} and the views ${schemaNames("view")}.`,
       `Programs you run with bash can call any operation except bash as you, without an inference: \`ap <operation> '<JSON parameters>'\` prints the same text the operation returns to you as a tool result, or prints the error on stderr and exits non-zero; it POSTs the parameters to $APPLE_PI_URL/api/ops/<operation> with the header "Authorization: Bearer $APPLE_PI_TOKEN".`,
-      `A JSON file in a task directory's instruments/ folder is shown to humans as an interactive view; its catalog and an example are in ${join(import.meta.dirname, "instruments")}. Beside the view, humans see each message and link that cites the file's revision as file:<path>@sha256:<hex of its bytes>, with its author.`,
+      `A JSON file in a task directory's instruments/ folder is shown to humans as an interactive view; its catalog and an example are in ${join(import.meta.dirname, "instruments")}. An HTML file there is shown as a live view in an isolated frame that runs its scripts and cannot load other files or reach the network. Beside a JSON view, humans see each message and link that cites the file's revision as file:<path>@sha256:<hex of its bytes>, with its author.`,
     ].join("\n");
   }
 
@@ -606,6 +607,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     const id = randomUUID();
     const dependencies = captureTasks(store.tasks(), dir);
     store.checkpoint({ id, host_id: identity.id, dir, cwd, revision: revisionOf(cwd), dependencies });
+    emitState();
     return { id, dir, dependencies };
   }
 

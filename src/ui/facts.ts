@@ -51,25 +51,35 @@ export function activity(state: HostState, t: TrajectoryInfo, now: number) {
   let words: string;
   let ring: Ring = null;
   if (t.state === "running" && foreground?.state === "queued") {
-    words = `waits for Bash budget: needs ${foreground.load} of ${Math.max(0, state.bash.total - state.bash.reserved)} free`;
+    words = `waits for Bash: needs ${foreground.load}, ${Math.max(0, state.bash.total - state.bash.reserved)} free`;
     ring = "waiting";
-  } else if (t.state === "running" && foreground) words = `running ${foreground.command} · ${elapsed(foreground.started_at ?? foreground.queued_at, now)}`;
+  } else if (t.state === "running" && foreground) words = `bash ${elapsed(foreground.started_at ?? foreground.queued_at, now)} · ${foreground.command}`;
   else if (t.state === "running" && inference) {
-    words = `inference ${inference.id} in flight · ${elapsed(inference.created_at, now)}`;
+    words = `inferring · inference ${inference.id} · ${elapsed(inference.created_at, now)}`;
     ring = "inferring";
   } else if (t.state === "running") words = "running";
-  else if (request) words = `asks you: ${request.body}`;
-  else if (step) words = `asks you for a private step in terminal ${step.id.slice(0, 8)}`;
+  else if (request) words = `waits for you · request ${request.id}`;
+  else if (step) words = "waits for you · private step";
   else if (watcher) {
-    words = `waits for a line from command ${watcher.id}`;
+    words = `waits for a stdout line of command ${watcher.id}`;
     ring = "waiting";
-  } else if (background) words = `command ${background.id} runs in the background`;
+  } else if (background) words = `settled · command ${background.id} runs in the background`;
   else {
     words = t.last_entry_at ? `settled ${new Date(t.last_entry_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })}` : "no entries yet";
     ring = "settled";
   }
   if (t.interrupted) words = `interrupted · ${words}`;
   return { words, ring, needs, request, step, foreground, watcher, inference };
+}
+
+// A form or control reads busy while the host answers its request.
+export async function busy<T>(element: Element, work: Promise<T>) {
+  element.setAttribute("aria-busy", "true");
+  try {
+    return await work;
+  } finally {
+    element.removeAttribute("aria-busy");
+  }
 }
 
 export const focusOf = (state: HostState, name: string) => state.tasks.find((task) => task.participants.some((p) => p.name === name && p.focused));

@@ -78,7 +78,8 @@
   --rail: 296px;
   --panel: 440px;
   --bar: 48px;
-  --margin: 144px;
+  --margin: 96px;
+  --actions: 160px;
 
   --fade: 150ms;
 }

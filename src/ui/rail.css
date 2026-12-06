@@ -8,43 +8,58 @@
 
 /* needs you: the only saffron */
 .needs { display: grid; gap: var(--s1); }
+.walk { font: 400 var(--mono-s)/1.4 var(--f-host); color: var(--host-3); margin: 0 var(--s1) var(--s1); display: flex; gap: var(--s1); align-items: center; }
+.notify { margin-left: auto; letter-spacing: 0; text-transform: none; color: var(--host-3); }
+.notify-ask { margin-left: auto; height: 22px; padding: 0 var(--s2); border: 1px solid var(--host-line); background: none; color: var(--host); font: 500 var(--mono-s)/1 var(--f-host); letter-spacing: 0; text-transform: none; }
+.notify-ask:hover { background: var(--host-tint-2); }
+.notify-ask:active { background: var(--host-line); }
 .need {
   display: grid; grid-template-columns: 1fr auto; gap: 2px var(--s2); text-align: left; padding: var(--s2) var(--s3);
-  background: var(--host-tint); border: 1px solid var(--host-line); border-left: 3px solid var(--attn-bright); color: var(--host); white-space: normal;
+  background: var(--surface); border: 1px solid var(--host-line); border-left: 3px solid var(--attn-bright); color: var(--host); white-space: normal;
 }
-.need:hover { background: var(--host-tint-2); }
+.need:hover { background: var(--attn-tint); }
+.need:active { background: var(--host-tint-2); }
+.need[aria-current="true"] { outline: 1px solid var(--ink); outline-offset: -1px; background: var(--ink-tint); }
 .need .kind { color: var(--attn); }
 .need .age { font: 400 var(--mono-s)/1 var(--f-host); color: var(--host-3); }
-.need .what { grid-column: 1 / -1; font: 400 var(--prose-s)/1.35 var(--f-prose); color: var(--text); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.need .what { grid-column: 1 / -1; font: 400 var(--prose-s)/1.35 var(--f-prose); color: var(--text); }
 .need .who { grid-column: 1 / -1; display: flex; gap: var(--s2); align-items: center; font: 400 var(--mono-s)/1.3 var(--f-host); color: var(--host-2); min-width: 0; }
 
-/* roster */
-.row { display: grid; width: 100%; text-align: left; border: 1px solid transparent; background: none; padding: var(--s2) var(--s1); color: var(--host); }
+/* roster: every status readable in full; two lines are kept for it so a longer status never moves the rows */
+.row { display: grid; width: 100%; text-align: left; border: 1px solid transparent; background: none; padding: var(--s2) var(--s1); color: var(--host); white-space: normal; }
 .row:hover { background: var(--host-tint); }
+.row:active { background: var(--host-tint-2); }
 .row[aria-current="true"] { outline: 1px solid var(--ink); outline-offset: -1px; background: var(--ink-tint); }
-.row.trajectory { grid-template-columns: 30px minmax(0, 1fr) auto; gap: 0 var(--s3); align-items: center; width: auto; }
-.row.trajectory .mark { margin: 0 0 0 2px; }
+.row.trajectory { grid-template-columns: 30px minmax(0, 1fr) auto; gap: 0 var(--s3); align-items: start; width: auto; }
+.row.trajectory .mark { margin: 2px 0 0 2px; }
 .row .who { display: grid; min-width: 0; }
 .row .nm { font: 600 var(--ui)/1.3 var(--f-ui); display: flex; gap: var(--s2); align-items: baseline; color: var(--host); }
 .row .nm .from { font: 400 var(--mono-s)/1 var(--f-host); color: var(--host-3); }
-.row .doing { font: 400 var(--mono-s)/1.4 var(--f-host); color: var(--host-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.row .cost { font: 500 var(--mono-s)/1 var(--f-host); color: var(--host-3); align-self: start; padding-top: 3px; }
+.row .doing { font: 400 var(--mono-s)/1.4 var(--f-host); color: var(--host-2); min-height: 2lh; overflow-wrap: anywhere; }
+.row .side { display: grid; justify-items: end; gap: var(--s1); padding-top: 2px; }
+.row .cost { font: 500 var(--mono-s)/1 var(--f-host); color: var(--host-3); }
+.row.trajectory[data-fresh="false"] .nm { color: var(--host-2); font-weight: 500; }
+.row.trajectory[data-fresh="false"] .doing { color: var(--host-3); }
+.row .doing.attn-fact { color: var(--attn); }
 .row[data-fork="true"] { position: relative; }
 .row[data-fork="true"]::before { content: ""; position: absolute; left: -10px; top: -4px; width: 8px; height: 22px; border-left: 1px solid var(--host-line); border-bottom: 1px solid var(--host-line); }
 
-/* tasks */
+/* tasks: the goal, its status, and one state line */
 .row.task { grid-template-columns: minmax(0, 1fr) auto; gap: var(--s1) var(--s2); width: auto; }
-.row.task .t { font: 500 var(--ui)/1.3 var(--f-ui); white-space: normal; }
+.row.task .t { font: 500 var(--ui)/1.3 var(--f-ui); }
 .row.task .id { font: 500 var(--mono-s)/1 var(--f-host); color: var(--host-3); }
 .row.task .status { align-self: start; }
-.row.task .on { display: flex; gap: 2px; grid-column: 1; }
+.row.task .state-line { grid-column: 1 / -1; display: flex; gap: var(--s2); align-items: center; font: 400 var(--mono-s)/1.4 var(--f-host); color: var(--host-2); }
+.row.task .state-line.attn-fact { color: var(--attn); }
+.row.task .on { display: flex; gap: 2px; }
 .row.task .on:empty { display: none; }
 
-/* machine: the host's commands and terminals */
+/* machine: the host's commands and terminals, each a printed row with its owner and state */
 .machine { font: 400 var(--mono-s)/1.4 var(--f-host); color: var(--host-2); }
-.proc { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 2px var(--s2); padding: var(--s2) var(--s1); border: 0; border-top: 1px solid var(--host-line); background: none; width: 100%; text-align: left; align-items: start; font: inherit; color: inherit; }
+.proc { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: var(--s1) var(--s2); padding: var(--s2) var(--s1); border: 0; border-top: 1px solid var(--host-line); background: none; width: 100%; text-align: left; align-items: start; font: inherit; color: inherit; white-space: normal; }
 .proc:first-of-type { border-top: 0; }
 button.proc:hover { background: var(--host-tint-2); }
+button.proc:active { background: var(--host-line); }
 button.proc[aria-current="true"] { outline: 1px solid var(--ink); outline-offset: -1px; background: var(--ink-tint); }
 .proc .g { width: 9px; height: 9px; margin-top: 3px; border: 1px solid var(--host-2); }
 .proc .g.run { background: var(--host); border-color: var(--host); animation: tick 1.2s steps(2) infinite; }
@@ -52,15 +67,17 @@ button.proc[aria-current="true"] { outline: 1px solid var(--ink); outline-offset
 .proc .g.queue { background: var(--hatch); }
 .proc .g.pty { background: var(--host-tint-2); }
 .proc .g.pty.private { background: repeating-linear-gradient(-45deg, var(--host-2) 0 2px, transparent 2px 4px); }
-.proc .c { color: var(--host); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font: 500 var(--mono-s)/1.4 var(--f-host); }
-.proc .x { color: var(--host-3); }
-.proc .m { grid-column: 2; color: var(--host-3); white-space: normal; }
+.proc .c { color: var(--host); font: 500 var(--mono-s)/1.4 var(--f-host); overflow-wrap: anywhere; }
+.proc .x { color: var(--host-3); white-space: nowrap; }
+.proc .m { grid-column: 2; display: flex; flex-wrap: wrap; gap: 0 var(--s2); align-items: center; color: var(--host-3); }
+.proc .m.attn-fact { color: var(--attn); }
 .proc .m .link { color: var(--host-2); }
 .proc .cancel { grid-column: 3; grid-row: 2; justify-self: end; }
 .rail > .keys { margin: 0; padding: var(--s2) var(--s4); border-top: 1px solid var(--host-line); background: var(--host-tint); font: 400 var(--mono-s)/1.4 var(--f-host); color: var(--host-3); display: flex; gap: var(--s1); align-items: center; flex-wrap: wrap; }
 @keyframes tick { 50% { opacity: 0.35; } }
 
 .lost .need { border-left-color: var(--host-3); }
+.lost .attn-fact, .lost .attn-fact b { color: var(--host-3) !important; }
 .lost .need .kind { color: var(--host-3); }
 .lost .row .doing::before { content: "last known · "; }
 .lost .proc .m::after { content: " · last known"; }

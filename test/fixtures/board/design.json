@@ -1,0 +1,41 @@
+{
+  "state": { "choice": null, "note": "" },
+  "root": "page",
+  "elements": {
+    "page": { "type": "Stack", "props": {}, "children": ["intro", "compare", "tradeoffs", "note", "pick"] },
+    "intro": { "type": "Text", "props": { "text": "Two layouts for the task board. A keeps one column, so the filters stay reachable on a phone. B puts the filters beside the cards and shows more at once on a laptop." }, "children": [] },
+    "compare": { "type": "Columns", "props": {}, "children": ["a", "b"] },
+    "a": { "type": "Stack", "props": {}, "children": ["a-title", "a-preview", "a-text"] },
+    "a-title": { "type": "Text", "props": { "text": "A · One column" }, "children": [] },
+    "a-preview": { "type": "Preview", "props": { "path": "a.html" }, "children": [] },
+    "a-text": { "type": "Text", "props": { "text": "Filters sit above the cards. One layout for every width." }, "children": [] },
+    "b": { "type": "Stack", "props": {}, "children": ["b-title", "b-preview", "b-text", "b-ref"] },
+    "b-title": { "type": "Text", "props": { "text": "B · Filters beside the cards" }, "children": [] },
+    "b-preview": { "type": "Preview", "props": { "path": "b.html" }, "children": [] },
+    "b-text": { "type": "Text", "props": { "text": "Two columns of cards. Needs a second layout under 720 px." }, "children": [] },
+    "b-ref": { "type": "Ref", "props": { "label": "Measured widths", "target": { "kind": "file", "path": "widths.txt" } }, "children": [] },
+    "tradeoffs": {
+      "type": "Table",
+      "props": {
+        "columns": ["", "A", "B"],
+        "rows": [
+          ["cards visible at 1440 px", 3, 8],
+          ["filter rows at 320 px", 3, "drawer"],
+          ["layouts to keep right", 1, 2]
+        ]
+      },
+      "children": []
+    },
+    "note": { "type": "TextInput", "props": { "label": "A note with your choice", "value": { "$bindState": "/note" } }, "children": [] },
+    "pick": {
+      "type": "Choice",
+      "props": {
+        "question": "Which layout should the board use?",
+        "options": [{ "id": "A", "label": "A" }, { "id": "B", "label": "B" }],
+        "selected": { "$bindState": "/choice" }
+      },
+      "children": [],
+      "on": { "select": { "action": "choose", "params": { "option": { "$state": "/choice" }, "note": { "$state": "/note" } } } }
+    }
+  }
+}

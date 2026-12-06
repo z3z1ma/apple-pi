@@ -13,7 +13,7 @@ import type { Store } from "./store.ts";
 type Controller = { human: string } | { trajectory: string } | null;
 
 export type ViewerEvent =
-  | { type: "state"; terminal: TerminalInfo; foreground: string; you: boolean }
+  | { type: "state"; terminal: TerminalInfo; you: boolean }
   | { type: "reset"; screen: string }
   | { type: "data"; data: string }
   | { type: "gone"; reason: string };
@@ -28,6 +28,9 @@ interface Terminal {
   id: string;
   cwd: string;
   openedBy: string;
+  load: number;
+  // The foreground program's name as of the last public output; a private step does not update it.
+  foreground: string;
   pty: IPty;
   screen: headless.Terminal;
   serializer: SerializeAddon;
@@ -127,6 +130,8 @@ export function createTerminals({
     controller: label(t.controller),
     private: t.private,
     private_requested: t.request,
+    foreground: t.foreground,
+    load: t.load,
     cols: t.pty.cols,
     rows: t.pty.rows,
   });
@@ -156,8 +161,7 @@ export function createTerminals({
   function publish(t: Terminal) {
     store.setTerminal(t.id, label(t.controller), t.private ? "private" : "live");
     const terminal = info(t);
-    const { command } = foreground(t);
-    for (const viewer of t.viewers) if (viewer.ready) viewer.send({ type: "state", terminal, foreground: command, you: isView(t, viewer.view) });
+    for (const viewer of t.viewers) if (viewer.ready) viewer.send({ type: "state", terminal, you: isView(t, viewer.view) });
     changed();
   }
 
@@ -181,7 +185,7 @@ export function createTerminals({
       rows: 24,
       env: { ...("trajectory" in by ? env(by.trajectory) : hostEnv), TERM: "xterm-256color", HISTFILE: "" },
     });
-    const t = { id, cwd, pty, controller: by, previous: null, private: false, request: null, ending: null, viewers: new Set(), observers: new Set() } as unknown as Terminal;
+    const t = { id, cwd, load, foreground: pty.process, pty, controller: by, previous: null, private: false, request: null, ending: null, viewers: new Set(), observers: new Set() } as unknown as Terminal;
     t.openedBy = label(by)!;
     newScreen(t);
     t.prompted = new Promise((resolve) => {
@@ -195,6 +199,10 @@ export function createTerminals({
       t.screen.write(data);
       t.observers.forEach((observe) => observe(data));
       for (const viewer of t.viewers) if (viewer.ready) viewer.send({ type: "data", data });
+      if (pty.process !== t.foreground) {
+        t.foreground = pty.process;
+        publish(t);
+      }
     });
     t.exited = new Promise((resolve) =>
       pty.onExit(({ exitCode }) => {
@@ -317,8 +325,9 @@ export function createTerminals({
     flushed(t).then(() => {
       if (!t.viewers.has(viewer)) return;
       viewer.ready = true;
-      send({ type: "state", terminal: info(t), foreground: foreground(t).command, you: isView(t, view) });
-      send({ type: "reset", screen: t.private ? "" : t.serializer.serialize() });
+      send({ type: "state", terminal: info(t), you: isView(t, view) });
+      // During a private step the public screen stays as it was when the step began.
+      send({ type: "reset", screen: t.serializer.serialize() });
     });
     return () => {
       t.viewers.delete(viewer);
@@ -330,6 +339,7 @@ export function createTerminals({
   // Public capture resumes on a cleared screen, so nothing typed or shown during the private step can be replayed.
   function endPrivate(t: Terminal, why: string) {
     t.private = false;
+    t.foreground = t.pty.process;
     newScreen(t);
     event(t, "human", "private step ended", `${why}; public capture resumed on a cleared screen`);
     for (const viewer of t.viewers) if (viewer.ready) viewer.send({ type: "reset", screen: "" });
@@ -394,8 +404,16 @@ export function createTerminals({
 
   store.endForeignTerminals(host.id);
 
+  // A terminal's recorded facts and control events, live or ended; never its bytes.
+  function record(id: string) {
+    const row = store.terminal(id);
+    if (!row) throw Object.assign(new Error(`No terminal ${id} exists.`), { status: 404 });
+    return { terminal: row, events: store.terminalEvents(id) };
+  }
+
   return {
     list: () => [...live.values()].map(info),
+    record,
     openForHuman: async (view: string) => (await open({ human: view }, hostCwd, DEFAULT_LOAD)).id,
     attach,
     humanAction,

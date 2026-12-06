@@ -4,7 +4,7 @@ import { useRef, useState, type FormEvent } from "react";
 import * as api from "./api.ts";
 import type { Checkpoint, HostState } from "./api.ts";
 import { clock } from "./api.ts";
-import { dollars, elapsed, useNow } from "./facts.ts";
+import { busy, dollars, elapsed, useNow } from "./facts.ts";
 import { Path } from "./instruments.tsx";
 import { go, paths } from "./route.ts";
 import "./shell.css";
@@ -58,20 +58,18 @@ const field = (form: HTMLFormElement, name: string) => (form.elements.namedItem(
 
 function BashMeter({ bash, lost }: { bash: HostState["bash"]; lost: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
-  // Ten cells, each a tenth of the total; the numbers beside them are exact.
-  const filled = bash.total > 0 ? (bash.reserved / bash.total) * 10 : bash.reserved > 0 ? 10 : 0;
+  const filled = bash.total > 0 ? Math.min(1, bash.reserved / bash.total) : bash.reserved > 0 ? 1 : 0;
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (await api.setBashBudget(Number(field(event.currentTarget, "total")))) ref.current?.hidePopover();
+    const form = event.currentTarget;
+    if (await busy(form, api.setBashBudget(Number(field(form, "total"))))) ref.current?.hidePopover();
   }
   return (
     <>
       <button className="meter bash-meter" popoverTarget="bash-budget" title="Host-wide Bash budget" disabled={lost}>
         <span className="k">bash</span>
-        <span className="cells">
-          {Array.from({ length: 10 }, (_, i) => (
-            <b key={i} className={filled >= i + 1 ? "on" : filled > i ? "part" : ""} />
-          ))}
+        <span className="gauge" aria-hidden="true">
+          <i style={{ width: `${filled * 100}%` }} />
         </span>
         {bash.reserved} / {bash.total}
         {bash.queued > 0 && <span className="queued"> · {bash.queued} queued</span>}
@@ -96,16 +94,17 @@ function BashMeter({ bash, lost }: { bash: HostState["bash"]; lost: boolean }) {
   );
 }
 
-function CheckpointDialog() {
+function CheckpointDialog({ lost }: { lost: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [written, setWritten] = useState<Checkpoint | null>(null);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setWritten(await api.checkpoint(field(event.currentTarget, "dir")));
+    const form = event.currentTarget;
+    setWritten(await busy(form, api.checkpoint(field(form, "dir"))));
   }
   return (
     <>
-      <button className="btn wide" onClick={() => (setWritten(null), ref.current?.showModal())}>
+      <button className="btn wide open-checkpoint" disabled={lost} onClick={() => (setWritten(null), ref.current?.showModal())}>
         Checkpoint…
       </button>
       <dialog ref={ref} className="checkpoint" onClick={(e) => e.target === ref.current && ref.current.close()}>
@@ -138,7 +137,7 @@ function CheckpointDialog() {
   );
 }
 
-export function HostBar({ state, connected, lastEvent }: { state?: HostState; connected: boolean; lastEvent: string }) {
+export function HostBar({ state, connected, lastEvent, onPalette }: { state?: HostState; connected: boolean; lastEvent: string; onPalette: () => void }) {
   const now = useNow();
   const lost = Boolean(state) && !connected;
   const spend = state?.trajectories.reduce((sum, t) => sum + t.cost, 0) ?? 0;
@@ -175,12 +174,15 @@ export function HostBar({ state, connected, lastEvent }: { state?: HostState; co
       <span className="spacer" />
       {state && (
         <>
+          <button className="btn do-anything" onClick={onPalette} title="Go anywhere or do anything" aria-label="Do anything">
+            ⌘K
+          </button>
           <BashMeter bash={state.bash} lost={lost} />
           <span className="meter wide" title="Spend of all trajectories, from their recorded usage">
             <span className="k">Σ</span>
             {dollars(spend)}
           </span>
-          <CheckpointDialog />
+          <CheckpointDialog lost={lost} />
           <button className="btn theme" title="Light or dark" aria-label="Light or dark" onClick={toggleTheme}>
             ◐
           </button>

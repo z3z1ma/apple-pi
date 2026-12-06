@@ -3,12 +3,13 @@
 // instrument to show.
 import { useEffect, useState } from "react";
 
-export type Place = { view: "floor" } | { view: "trajectory"; name: string } | { view: "task"; id: number } | { view: "terminal"; id: string };
+export type Place = { view: "floor" } | { view: "trajectory"; name: string } | { view: "task"; id: number } | { view: "terminal"; id: string } | { view: "timeline" };
 
 const enc = encodeURIComponent;
 
 export const paths = {
   floor: "/",
+  timeline: () => "/timeline",
   trajectory: (name: string, entry?: string) => `/t/${enc(name)}${entry ? `?entry=${enc(entry)}` : ""}`,
   task: (id: number, instrument?: string) => `/task/${id}${instrument ? `?instrument=${enc(instrument)}` : ""}`,
   terminal: (id: string) => `/terminal/${enc(id)}`,
@@ -19,6 +20,7 @@ function place(): Place {
   if (kind === "t") return { view: "trajectory", name: decodeURIComponent(value) };
   if (kind === "task") return { view: "task", id: Number(value) };
   if (kind === "terminal") return { view: "terminal", id: decodeURIComponent(value) };
+  if (location.pathname === "/timeline") return { view: "timeline" };
   return { view: "floor" };
 }
 

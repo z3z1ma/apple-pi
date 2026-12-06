@@ -1,26 +1,30 @@
 // The side panel beside the main area: an inference's exact stack, or a referenced file.
 import { useEffect, useState } from "react";
 import * as api from "./api.ts";
-import { clock, type HostState, type Inference, type Message } from "./api.ts";
+import { clock, type HostState, type Inference, type Message, type Timeline } from "./api.ts";
 import { contextOf, tokens } from "./facts.ts";
-import { FileView } from "./instruments.tsx";
-import { setParam, type Place } from "./route.ts";
+import { Evidence } from "./evidence.tsx";
+import { go, paths, setParam, type Place } from "./route.ts";
 import { blocksText, Output, text } from "./trajectory.tsx";
 import "./panel.css";
 
+const bodyOf = (message: any) => (message.role === "system" ? text(message.sections ?? message.content) : blocksText(message.content));
+const whoOf = (message: any, name?: string) =>
+  message.role === "system"
+    ? "system prompt and tools"
+    : message.role === "toolResult"
+      ? `${message.toolName} result`
+      : message.role === "assistant"
+        ? (name ?? "assistant")
+        : message.role === "custom"
+          ? message.customType
+          : message.role;
+const previewOf = (message: any) => (message.role === "system" && message.sections ? Object.keys(message.sections).join(" · ") : bodyOf(message).replace(/\s+/g, " ").trim());
+
 function StackItem({ message, name }: { message: any; name?: string }) {
   const [open, setOpen] = useState(false);
-  const body = message.role === "system" ? text(message.sections ?? message.content) : blocksText(message.content);
-  const who =
-    message.role === "system"
-      ? "system prompt and tools"
-      : message.role === "toolResult"
-        ? `${message.toolName} result`
-        : message.role === "assistant"
-          ? (name ?? "assistant")
-          : message.role === "custom"
-            ? message.customType
-            : message.role;
+  const body = bodyOf(message);
+  const who = whoOf(message, name);
   const drawn = message.role === "assistant" || message.role === "user" || (message.role === "custom" && (message.customType === "human" || message.customType === "peer"));
   return (
     <li className={`si ${message.role}${drawn ? " drawn" : ""}`}>
@@ -31,7 +35,7 @@ function StackItem({ message, name }: { message: any; name?: string }) {
       {open ? (
         <Output value={body} />
       ) : (
-        <p className={drawn ? "preview prose" : "preview"}>{message.role === "system" && message.sections ? Object.keys(message.sections).join(" · ") : (body.split("\n").find((line) => line.trim()) ?? "")}</p>
+        <p className={drawn ? "preview prose" : "preview"}>{previewOf(message)}</p>
       )}
     </li>
   );
@@ -93,6 +97,110 @@ function StackPanel({ id, inference, name }: { id: number; inference?: Inference
   );
 }
 
+type Row = { before?: number; after?: number; change: "same" | "removed" | "new" | "later" };
+
+// Aligns two stacks on their longest common run of identical messages. A message only the later stack has is new
+// when it is one of the edited version's own messages, and later when an entry after the version brought it.
+function align(a: string[], b: string[], versionLength: number): Row[] {
+  const common = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) common[i][j] = a[i] === b[j] ? common[i + 1][j + 1] + 1 : Math.max(common[i + 1][j], common[i][j + 1]);
+  const rows: Row[] = [];
+  let [i, j] = [0, 0];
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) rows.push({ before: i++, after: j++, change: "same" });
+    else if (j < b.length && (i === a.length || common[i][j + 1] > common[i + 1][j])) rows.push({ after: j, change: j++ < versionLength ? "new" : "later" });
+    else rows.push({ before: i++, change: "removed" });
+  }
+  return rows;
+}
+
+// The stack as sent at the inference before a stack edit and at the one after it, side by side.
+function ComparePanel({ before, after }: { before: number; after: number }) {
+  const [stacks, setStacks] = useState<[Message[], Message[]] | null>(null);
+  const [read, setRead] = useState<Timeline | null>(null);
+  const [unfolded, setUnfolded] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    Promise.all([api.stack(before), api.stack(after)]).then(setStacks, (e: Error) => setError(e.message));
+    api.timeline().then(setRead, () => {});
+  }, [before, after]);
+  const [a, b] = [read?.inferences.find((i) => i.id === before), read?.inferences.find((i) => i.id === after)];
+  const owner = read?.trajectories.find((t) => t.id === b?.trajectory_id);
+  const version = read?.stack_versions.find((v) => v.id === b?.stack_version_id);
+  const entryOf = (callId: string | undefined) => callId && read?.entries.find((e) => e.call_id === callId);
+  const baseEntry = read?.entries.find((e) => e.trajectory_id === owner?.id && e.seq === version?.base_seq);
+  const rows = stacks ? align(stacks[0].map((m) => JSON.stringify(m)), stacks[1].map((m) => JSON.stringify(m)), version?.message_count ?? 0) : [];
+  const cell = (message: any, change: Row["change"]) => {
+    const removedEntry = change === "removed" ? entryOf(message.toolCallId) : undefined;
+    return (
+      <div className={`cmp-cell ${change}${change === "new" ? " claim" : ""}`}>
+        <span className="who">
+          {whoOf(message, owner?.name)}
+          {change === "new" && <span className="label" title="One of the edited stack version's own messages: the edit wrote it"> new</span>}
+          {change === "later" && <span className="label" title="An entry recorded after the edit brought this message"> later</span>}
+        </span>
+        <span className="size">{bodyOf(message).length} chars</span>
+        <p className={change === "new" ? "cmp-preview prose" : "cmp-preview"}>{previewOf(message)}</p>
+        {removedEntry && owner && (
+          <button className="link" onClick={() => go(paths.trajectory(owner.name, removedEntry.id))}>
+            #{removedEntry.seq} in the record
+          </button>
+        )}
+      </div>
+    );
+  };
+  return (
+    <div className="panel-b">
+      <h2 className="panel-title">
+        {owner ? `${owner.name}'s` : "The"} stack before and after {version ? `stack version ${version.id} (${version.origin})` : "the edit"}
+      </h2>
+      {error && <p className="fail-fact">{error}</p>}
+      <div className="cmp-head">
+        {[a, b].map((i, k) => (
+          <p key={k} className="fact-line">
+            <b>inference {k ? after : before}</b>
+            {i && <span>{clock(i.created_at)}</span>}
+            {i && <span>≈ {tokens(i.context)} tokens, the host's estimate</span>}
+            {stacks && <span>{stacks[k].length} messages</span>}
+          </p>
+        ))}
+      </div>
+      <ol className="cmp">
+        {rows.map((row, k) => {
+          const run = row.change === "same" && rows[k - 1]?.change !== "same" ? rows.slice(k).findIndex((r) => r.change !== "same") : 0;
+          const count = run < 0 ? rows.length - k : run;
+          if (row.change === "same" && !unfolded && rows[k - 1]?.change === "same") return null;
+          if (row.change === "same" && !unfolded)
+            return (
+              <li key={k} className="cmp-row same">
+                <button className="fold cmp-fold" onClick={() => setUnfolded(true)}>
+                  {count} {count === 1 ? "message" : "messages"} unchanged
+                </button>
+              </li>
+            );
+          return (
+            <li key={k} className={`cmp-row ${row.change}`} data-change={row.change}>
+              {row.before !== undefined ? cell(stacks![0][row.before], row.change) : <span />}
+              {row.after !== undefined ? cell(stacks![1][row.after], row.change) : <span />}
+            </li>
+          );
+        })}
+      </ol>
+      {stacks && (
+        <p className="cmp-note">
+          Struck messages left the stack; the transcript still holds every removed entry.{" "}
+          {owner && baseEntry && (
+            <button className="link" onClick={() => go(paths.trajectory(owner.name, baseEntry.id))}>
+              Read {owner.name}'s record through #{baseEntry.seq}
+            </button>
+          )}
+          {version?.note && <span> The host adopted the edit {version.note}.</span>}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function Panel({ panel, place, state }: { panel: string; place: Place; state?: HostState }) {
   const [inferences, setInferences] = useState<Inference[]>([]);
   const name = place.view === "trajectory" ? place.name : undefined;
@@ -100,10 +208,24 @@ export function Panel({ panel, place, state }: { panel: string; place: Place; st
     if (name) api.inferences(name).then(setInferences, () => setInferences([]));
   }, [name, state]);
   const close = () => setParam("panel", null);
-  if (panel.startsWith("file:")) {
+  if (/^(file|entry|message):/.test(panel)) {
     return (
       <aside className="panel" aria-label="Side panel">
-        <FileView key={panel} value={panel} onClose={close} />
+        <Evidence key={panel} value={panel} state={state} onClose={close} />
+      </aside>
+    );
+  }
+  if (panel.startsWith("compare:")) {
+    const [, before, after] = panel.split(":").map(Number);
+    return (
+      <aside className="panel" aria-label="Side panel">
+        <header className="panel-h">
+          <span className="label">Stack comparison</span>
+          <button className="close" aria-label="Close the side panel" onClick={close}>
+            ✕
+          </button>
+        </header>
+        <ComparePanel key={panel} before={before} after={after} />
       </aside>
     );
   }

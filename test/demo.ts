@@ -1,7 +1,8 @@
 // A seeded session on the real host with the scripted provider, for looking at the web view without a model:
 // every trajectory state at once, with some of it live for several minutes. `npm run demo` prints the URL;
 // each newline on stdin prints a fresh one, since a launch code works once. "ready" means everything is on screen.
-import { writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxText, fauxToolCall, type JsonObject, type Message } from "@earendil-works/pi-ai";
 import { serve } from "../src/server.ts";
@@ -10,15 +11,16 @@ import { contextPath, say, scriptedProvider, startHost, tempDir, textOf, until, 
 const stateDir = tempDir("apple-pi-demo-state-");
 const work = tempDir("apple-pi-demo-work-");
 const taskDir = join(stateDir, "tasks", "1");
-const example = join(import.meta.dirname, "..", "src", "instruments", "example.json");
+const board = join(import.meta.dirname, "fixtures", "board");
+const design = join(taskDir, "instruments", "design.json");
+const designRef = () => `file:${design}@sha256:${createHash("sha256").update(readFileSync(design)).digest("hex")}`;
+const widthsRef = () => `file:${taskDir}/widths.txt@sha256:${createHash("sha256").update(readFileSync(join(taskDir, "widths.txt"))).digest("hex")}`;
 
 writeFileSync(
   join(work, "setup-task.sh"),
   [
-    `mkdir -p ${taskDir}/instruments && cp ${example} ${taskDir}/instruments/design.json`,
-    `printf '<main>one column</main>' > ${taskDir}/a.html`,
-    `printf '<main>two columns</main>' > ${taskDir}/b.html`,
-    `printf 'width 320: A fits\\nwidth 320: B overflows\\nwidth 1280: both fit\\n' > ${taskDir}/widths.txt`,
+    `mkdir -p ${taskDir}/instruments && cp ${board}/design.json ${design}`,
+    `cp ${board}/a.html ${board}/b.html ${board}/widths.txt ${taskDir}/ && cp ${board}/board.cjs .`,
     `echo "task files written to ${taskDir}"`,
   ].join("\n"),
 );
@@ -69,6 +71,17 @@ const scripts: Record<string, Step[]> = {
     act("I'll set up the board layout decision first, so Sol can work on it while I look at the parser.", "create_task", { goal: "Choose a board layout" }),
     act("Taking the task as my focus.", "work_on", { task: 1 }),
     act("Writing the two options and the width measurements into the task directory.", "bash", { command: "sh setup-task.sh" }),
+    act("Inez can check A at narrow widths independently.", "start", { name: "Inez", message: "Join task 1 and check option A of design.json at narrow widths." }),
+    act("Ada deploys the dashboard that embeds the board; her view matters.", "send", () => ({
+      task: 1,
+      request: "Ada",
+      message: `Which layout works in the deploy dashboard, where the board sits in a 480 px pane? ${designRef()}`,
+    })),
+    act("A live status board of the task, redrawn from workspace SQL when it changes.", "bash", {
+      command: `while :; do node board.cjs ${taskDir}/instruments/board.html; sleep 3; done`,
+      background: true,
+      load: 0.25,
+    }),
     act("Now the fixture suite. It should pass.", "bash", { command: "sh fixtures.sh", expect: "success", load: 1 }),
     act("Both fixtures end inside a quoted string with no final newline. Sol can build the board preview meanwhile.", "start", {
       name: "Sol",
@@ -81,8 +94,15 @@ const scripts: Record<string, Step[]> = {
     act("The full fixture output is noise from here on; I'll keep a one-line summary in my stack.", "bash", (messages) => ({ command: `node trim.cjs ${contextPath(messages)}` })),
     say(long[0]),
   ],
-  Kit: [act("Checking Mira's patch against 204 too. 117 alone proves little.", "bash", { command: "sh fixtures-204.sh", load: 2 }), say("204 passes with the patch."), ...spare()],
+  Kit: [
+    act("A Python prompt for poking at the scanner by hand.", "bash", { terminal: "new", command: "PYTHON_BASIC_REPL=1 python3 -q\n", wait: 1 }),
+    act("Checking Mira's patch against 204 too. 117 alone proves little.", "bash", { command: "sh fixtures-204.sh", load: 2 }), say("204 passes with the patch."), ...spare()],
   Sol: [
+    act("Joining the layout task.", "work_on", { task: 1 }),
+    act("I measured both while building the preview.", "send", () => ({
+      task: 1,
+      message: `One column keeps the filters reachable at every width, and the e2e run checks the cards the same way at each. I endorse A: ${designRef()}#option=A`,
+    })),
     act("Building the board. I wake when the marker appears.", "bash", {
       command: "until [ -f build/ready.marker ]; do sleep 2; done; echo 'build/ready.marker appeared'",
       background: true,
@@ -96,6 +116,28 @@ const scripts: Record<string, Step[]> = {
     say("The e2e check finished."),
     ...spare(),
   ] as Step[],
+  Inez: [
+    act("Joining the layout task.", "work_on", { task: 1 }),
+    act("Reading the narrow end of the measurements.", "bash", { command: `sed -n '2p;8,9p' ${taskDir}/widths.txt` }),
+    act("Recording my objection against option A with the lines it rests on.", "link", () => ({
+      from: `${designRef()}#option=A`,
+      relation: "objects",
+      to: `${widthsRef()}#L8-L9`,
+      note: "At 320 px the filter row wraps to three lines and pushes the first card below the fold, at 596 px. Not a veto: A needs a scroll there.",
+    })),
+    say("Objection recorded against A, with the measurement."),
+    ...spare(),
+  ],
+  // Every other kind of record entry: a query result, a refused verify, a rejected stack edit, long output and a
+  // call stopped while it ran.
+  Rex: [
+    act("Counting entries per trajectory.", "workspace_sql", { query: "SELECT t.name, count(*) AS entries FROM entries e JOIN trajectories t ON t.id = e.trajectory_id GROUP BY t.name" }),
+    act("Checking the scanner model.", "verify", { engine: { name: "tlc" }, path: "scan.tla" }),
+    act("Dropping the stale tail of my stack.", "bash", (messages) => ({ command: `printf '[{"role":' > ${contextPath(messages)}` })),
+    act("The whole scan log.", "bash", { command: "seq 1 120 | sed 's/^/scan step /'" }),
+    act("Waiting on the slow job.", "bash", { command: "sleep 600" }),
+    ...spare(),
+  ],
   Ada: [
     act("Opening a shared terminal for the deploy CLI.", "bash", {
       terminal: "new",
@@ -134,6 +176,8 @@ console.log(server.launch());
 
 await host.send("Mira", "The parser fails on fixtures 117 and 204. Find out why, and get a reviewer on it.");
 await host.startTrajectory("Ada", "Open a terminal and sign in to the staging deploy CLI.");
+await host.startTrajectory("Rex", "Survey the workspace records.");
+void until(() => host.state().commands.some((c) => c.trajectory === "Rex" && c.command === "sleep 600" && c.state === "running"), "Rex's slow job", 120_000).then(() => host.stopTrajectory("Rex"));
 
 const state = () => host.state();
 // Mira keeps writing: once her scripted work has started, she always has one more long reply queued, and each
@@ -156,6 +200,7 @@ const failed = await until(
   120_000,
 );
 await host.fork("Kit", "Mira", failed.entry.id, "Review Mira's scan fix and check it against fixture 204 as well.");
+await host.checkpoint(join(tempDir("apple-pi-demo-checkpoint-"), "checkpoint"));
 
 await until(() => {
   const { commands, terminals } = state();
@@ -166,6 +211,10 @@ await until(() => {
     terminals.some((t) => t.private_requested)
   );
 }, "the running work", 300_000);
+// The human looks in on Ada's terminal and hands control back, so its control history holds a handoff.
+const ada = state().terminals.find((t) => t.private_requested)!.id;
+await host.terminals.humanAction(ada, "demo", "take", {});
+await host.terminals.humanAction(ada, "demo", "release", {});
 host.setBashBudget(state().bash.reserved);
 lowered();
 await until(() => state().commands.some((c) => c.trajectory === "Sol" && c.state === "queued"), "Sol's queued command", 120_000);
