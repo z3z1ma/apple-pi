@@ -7,6 +7,7 @@ import { Type } from "typebox";
 import { truncateTail } from "@earendil-works/pi-coding-agent";
 import type { Admission } from "./admission.ts";
 import { DEFAULT_LOAD } from "./bash.ts";
+import { endMarked, TERMINAL_MARKER } from "./shell.ts";
 import type { Store } from "./store.ts";
 
 // A human controller is one browser view; its view ID is known only to that view and never stored or broadcast.
@@ -53,16 +54,14 @@ export const ptyParameters = {
   terminal: Type.Optional(
     Type.String({
       description:
-        "A host-owned PTY that `command` is typed into instead of run with bash -c: \"new\" opens one running bash; a terminal ID addresses that live terminal. `command` is typed as is: end it with \\n to press Enter, \\u0003 is Ctrl-C, empty sends nothing and only observes.",
+        '"new" opens a host-owned bash PTY that a human can watch and take over; a terminal ID addresses a live one. `command` is typed as is: \\n is Enter, \\u0003 Ctrl-C, empty sends nothing.',
     }),
   ),
-  foreground: Type.Optional(Type.Number({ description: "Required to type into an existing terminal: the foreground process group you last observed there. Nothing is sent if it changed." })),
-  wait: Type.Optional(Type.Number({ description: "Seconds to observe terminal output after sending (default 1). The program keeps running afterwards." })),
-  hangup: Type.Optional(Type.Boolean({ description: "End the terminal and kill its processes; `command` is ignored." })),
-  release: Type.Optional(Type.Boolean({ description: "Give up your control of the terminal, so that anyone can take it; `command` is ignored." })),
-  private_step: Type.Optional(
-    Type.String({ description: "Ask the human to do a private step in the terminal, such as a login, described here. You never see its input or output; `command` is ignored." }),
-  ),
+  foreground: Type.Optional(Type.Number({ description: "Foreground process group you last saw; needed to type into an existing terminal." })),
+  wait: Type.Optional(Type.Number({ description: "Seconds to collect output; without it the call returns at once with the current screen." })),
+  hangup: Type.Optional(Type.Boolean({ description: "End the terminal and kill its processes." })),
+  release: Type.Optional(Type.Boolean({ description: "Give up control of the terminal." })),
+  private_step: Type.Optional(Type.String({ description: "Ask the human to do this step privately; you never see its input or output." })),
 };
 
 export interface PtyParams {
@@ -78,25 +77,6 @@ export interface PtyParams {
 
 const label = (controller: Controller) => (!controller ? null : "human" in controller ? "human" : controller.trajectory);
 
-function processTree(pid: number) {
-  const rows = execFileSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8" })
-    .trim()
-    .split("\n")
-    .map((line) => line.trim().split(/\s+/).map(Number));
-  const tree = [pid];
-  for (let i = 0; i < tree.length; i++) for (const [child, parent] of rows) if (parent === tree[i]) tree.push(child);
-  return tree;
-}
-
-function killTree(pid: number) {
-  for (const member of processTree(pid))
-    try {
-      process.kill(member, "SIGKILL");
-    } catch {
-      // Already exited.
-    }
-}
-
 const stripControls = (text: string) =>
   text.replace(/\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-_]|\r/g, "");
 
@@ -109,6 +89,7 @@ export function createTerminals({
   share,
   env,
   hostEnv,
+  stopping,
 }: {
   store: Store;
   host: { id: string; hostname: string };
@@ -118,6 +99,7 @@ export function createTerminals({
   share: (trajectory: string, text: string) => Promise<unknown>;
   env: (trajectory: string) => NodeJS.ProcessEnv;
   hostEnv: NodeJS.ProcessEnv;
+  stopping: () => boolean;
 }) {
   const live = new Map<string, Terminal>();
 
@@ -155,7 +137,7 @@ export function createTerminals({
   const isTrajectory = (t: Terminal, name: string) => !!t.controller && "trajectory" in t.controller && t.controller.trajectory === name;
 
   function event(t: Terminal, actor: string, name: string, note: string | null = null) {
-    store.addTerminalEvent({ terminal_id: t.id, host_id: host.id, actor, event: name, note });
+    store.addTerminalEvent({ terminal_id: t.id, actor, event: name, note });
   }
 
   function publish(t: Terminal) {
@@ -178,12 +160,16 @@ export function createTerminals({
   // A live terminal holds its Bash load reservation until it exits; typing and extra views reserve nothing more.
   async function open(by: NonNullable<Controller>, cwd: string, load: number, signal?: AbortSignal) {
     const release = await reserve(load, signal);
+    if (stopping()) {
+      release();
+      throw new Error("The host is stopping; no terminal was opened.");
+    }
     const id = randomUUID();
     const pty = spawn("bash", ["--noprofile", "--norc"], {
       cwd,
       cols: 80,
       rows: 24,
-      env: { ...("trajectory" in by ? env(by.trajectory) : hostEnv), TERM: "xterm-256color", HISTFILE: "" },
+      env: { ...("trajectory" in by ? env(by.trajectory) : hostEnv), [TERMINAL_MARKER]: id, TERM: "xterm-256color", HISTFILE: "" },
     });
     const t = { id, cwd, load, foreground: pty.process, pty, controller: by, previous: null, private: false, request: null, ending: null, viewers: new Set(), observers: new Set() } as unknown as Terminal;
     t.openedBy = label(by)!;
@@ -209,7 +195,6 @@ export function createTerminals({
         live.delete(id);
         release();
         store.endTerminal(id, t.ending ?? "exited", exitCode);
-        event(t, t.ending ? "host" : "terminal", "ended", `${t.ending ?? "exited"}, exit code ${exitCode}`);
         const reason = `Terminal ${id} ${t.ending ?? "exited"}; its shell exited with code ${exitCode}.`;
         t.viewers.forEach((viewer) => viewer.send({ type: "gone", reason }));
         t.screen.dispose();
@@ -218,7 +203,7 @@ export function createTerminals({
       }),
     );
     live.set(id, t);
-    store.addTerminal({ id, host_id: host.id, cwd, opened_by: t.openedBy, controller: t.openedBy });
+    store.addTerminal({ id, host_id: host.id, cwd, opened_by: t.openedBy });
     event(t, t.openedBy, "opened", `bash in ${cwd}`);
     changed();
     return t;
@@ -234,9 +219,9 @@ export function createTerminals({
     throw new Error(`Terminal ${id} is not live (${row.state} at ${row.ended_at}, exit code ${row.exit_code}); no other terminal answers to its ID.`);
   }
 
-  function hangup(t: Terminal, reason: string) {
+  async function hangup(t: Terminal, reason: string) {
     t.ending = reason;
-    killTree(t.pty.pid);
+    await endMarked(TERMINAL_MARKER, t.id);
     return t.exited;
   }
 
@@ -286,7 +271,7 @@ export function createTerminals({
     t.observers.add(observe);
     if (opened) await Promise.race([t.prompted, t.exited]);
     if (input) t.pty.write(input);
-    const wait = (params.wait ?? 1) * 1000;
+    const wait = (params.wait ?? 0) * 1000;
     await new Promise<void>((resolve) => {
       const timer = setTimeout(resolve, wait);
       signal?.addEventListener("abort", () => resolve(), { once: true });

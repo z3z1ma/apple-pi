@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall, type AssistantMessage, type Message, type RegisterFauxProviderOptions } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { createHost, type Host } from "../src/host.ts";
+import { createHost, findModel, type Host } from "../src/host.ts";
 import { queryReadOnly } from "../src/store.ts";
 
 export type Step = (messages: Message[]) => AssistantMessage;
@@ -21,7 +21,7 @@ export function contextPath(messages: Message[]) {
   return /working stack, the messages your next request sends, is at (\S+context\.json)\./.exec(preamble)![1];
 }
 
-export const rows = (stateDir: string, query: string) => queryReadOnly(join(stateDir, "workspace.db"), query).rows as unknown as unknown[][];
+export const rows = (stateDir: string, query: string) => queryReadOnly(join(stateDir, "workspace.db"), query).rows as unknown as any[][];
 
 // One faux provider serves every trajectory; each request is routed to the script of the
 // trajectory named in its latest system prompt, and every request the provider received is kept.
@@ -57,11 +57,17 @@ export function tempDir(prefix: string) {
   return mkdtempSync(join(tmpdir(), prefix));
 }
 
-export async function startHost(stateDir: string, cwd: string, faux: ReturnType<typeof fauxProvider>) {
+// A host whose model is the faux provider's, or a real model from Pi's catalog named provider/id.
+export async function startHost(stateDir: string, cwd: string, from: ReturnType<typeof fauxProvider> | string) {
   const modelRuntime = await ModelRuntime.create({ authPath: join(stateDir, "auth.json"), modelsPath: null, refreshOnCreate: false });
-  modelRuntime.registerNativeProvider(faux.provider);
-  return createHost({ stateDir, cwd, model: faux.getModel(), modelRuntime });
+  if (typeof from !== "string") modelRuntime.registerNativeProvider(from.provider);
+  const model = typeof from === "string" ? findModel(modelRuntime, from) : from.getModel();
+  if (!model) throw new Error(`${from} is not in Pi's model catalog`);
+  return createHost({ stateDir, cwd, model, modelRuntime });
 }
+
+// Sends a message as the human does.
+export const send = (host: Host, to: string, message: string) => host.call(null, "send", { to: [to], message });
 
 // The human's bearer token, obtained as the page does: by exchanging the launch code from the URL's fragment.
 export async function humanToken(server: { url: string; launch: () => string }) {

@@ -2,7 +2,7 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
-import { scriptedProvider, startHost, until } from "../harness.ts";
+import { scriptedProvider, send, startHost, until } from "../harness.ts";
 
 const [stateDir, work] = process.argv.slice(2);
 const command = `perl -e 'use POSIX; setsid(); exec @ARGV' sleep 31 & echo $! > ${work}/escaped.pid; echo $$ > ${work}/job.pid; echo run >> ${work}/runs.txt; sleep 30`;
@@ -11,9 +11,9 @@ const { faux } = scriptedProvider({
   Mira: [() => fauxAssistantMessage(fauxToolCall("bash", { command: watcher, background: true, steer_lines: true })), () => fauxAssistantMessage(fauxToolCall("bash", { command }))],
 });
 const host = await startHost(stateDir, work, faux);
-await host.send("Mira", "Run the job.");
+await send(host, "Mira", "Run the job.");
 await until(() => existsSync(join(work, "job.pid")), "the job");
-await host.send("Mira", "queued while busy");
+await send(host, "Mira", "queued while busy");
 const terminal = await host.terminals.openForHuman("view");
 await host.terminals.humanAction(terminal, "view", "input", { data: `nohup sleep 32 > /dev/null 2>&1 & echo $! > ${work}/terminal-job.pid\r` });
 await until(() => existsSync(join(work, "terminal-job.pid")), "the terminal's job");

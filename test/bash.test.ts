@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { DEFAULT_MAX_BYTES } from "@earendil-works/pi-coding-agent";
 import { queryReadOnly } from "../src/store.ts";
-import { alive, call, contextPath, say, scriptedProvider, settled, startHost, tempDir, textOf, until } from "./harness.ts";
+import { alive, call, contextPath, say, scriptedProvider, send, settled, startHost, tempDir, textOf, until } from "./harness.ts";
 
 const read = (file: string) => (existsSync(file) ? readFileSync(file, "utf8") : "");
 
@@ -41,7 +41,7 @@ test("line-steered watchers, host-wide admission, expectation fork points and re
   const command = (id: number) => db(`SELECT state, exit_code, mismatch, fork_entry_id, pgid FROM commands WHERE id = ${id}`)[0];
 
   // A line-steered watcher keeps running while Mira is idle; stderr does not wake her, a stdout line does.
-  await host.send("Mira", "Watch for the marker.");
+  await send(host, "Mira", "Watch for the marker.");
   await settled(host);
   assert.equal(mira().length, 2);
   const [[watcherId, watcherPgid]] = db("SELECT id, pgid FROM commands WHERE steer_lines = 1");
@@ -70,7 +70,7 @@ test("line-steered watchers, host-wide admission, expectation fork points and re
 
   // With a budget of 1, a second launch waits without inference; lowering the budget kills nothing.
   host.setBashBudget(1);
-  await host.send("Mira", "Run both.");
+  await send(host, "Mira", "Run both.");
   await until(() => host.state().bash.queued === 1, "the second launch to queue");
   const [[holdId, holdPgid], [queuedId]] = db("SELECT id, pgid FROM commands ORDER BY id DESC LIMIT 2").reverse();
   assert.equal(command(queuedId)[0], "queued");
@@ -95,7 +95,7 @@ test("line-steered watchers, host-wide admission, expectation fork points and re
   assert.deepEqual(host.state().bash, { reserved: 0, total: 1, queued: 0 });
 
   // Expectations are compared in both directions; a mismatch records the result's entry as a fork point.
-  await host.send("Mira", "Check the expectations.");
+  await send(host, "Mira", "Check the expectations.");
   await settled(host);
   const expected = db("SELECT id, call_id, expect, exit_code, mismatch, fork_entry_id FROM commands WHERE expect IS NOT NULL ORDER BY id") as any[][];
   assert.deepEqual(expected.map(([, , expect, exit, mismatch]) => [expect, exit, mismatch]), [["success", 3, 1], ["failure", 0, 1], ["success", 0, 0]]);
@@ -106,7 +106,7 @@ test("line-steered watchers, host-wide admission, expectation fork points and re
     if (mismatch) assert.match(JSON.stringify(result.entry), new RegExp(`recorded as a fork point \\(commands.fork_entry_id of command ${id}\\)`));
   }
   assert.match(JSON.stringify(resultEntry(expected[0][1]).entry), /stdout:\\nout-line\\n\\n\\nstderr:\\nerr-line\\n\\n\\nCommand \d+ exited with code 3\./, "stdout and stderr stay distinct");
-  await host.fork("Probe", "Mira", expected[0][5], "Why did it fail?");
+  await host.call(null, "fork", { name: "Probe", from: "Mira", entry: expected[0][5], message: "Why did it fail?" });
   await settled(host);
   const probe = requests.Probe[0];
   assert.match(textOf(probe.findLast((message) => message.role === "toolResult")), /Command \d+ exited with code 3\. It was expected to succeed/, "the fork's stack ends with the result");
@@ -114,7 +114,7 @@ test("line-steered watchers, host-wide admission, expectation fork points and re
   assert.equal(textOf(probe.at(-1)), "Why did it fail?");
 
   // Readings join the last message of every request, so trimming context.json cannot remove them.
-  await host.send("Mira", "Trim your stack.");
+  await send(host, "Mira", "Trim your stack.");
   await settled(host);
   const trimmed = mira().at(-1)!;
   assert.equal(textOf(trimmed[1]), "Watch for the marker.");
@@ -129,7 +129,7 @@ test("line-steered watchers, host-wide admission, expectation fork points and re
   assert.deepEqual(host.state().trajectories.map((t) => [t.name, t.cost]), [["Mira", 0], ["Probe", 0]]);
 
   // Host stop kills the watcher and the queued launch and wakes no agent.
-  await host.send("Mira", "Watch again.");
+  await send(host, "Mira", "Watch again.");
   await settled(host);
   const lastWatcher = Number(read(join(work, "last-watcher.pid")));
   assert.ok(alive(lastWatcher));
@@ -151,41 +151,61 @@ test("start and fork name a model and effort; the human changes them for the nex
   const stateDir = tempDir("apple-pi-state-");
   const { faux, requests } = scriptedProvider(
     {
-      Mira: [call("start", { name: "Ada", message: "hi", model: "faux/thinker", effort: "high" }), say("started"), say("again")],
+      Mira: [call("start", { name: "Ada", message: "hi", model: "faux/thinker", effort: "high" }), say("started"), say("again"), say("default")],
       Ada: [say("hello")],
+      Bea: [say("here")],
     },
     { models: [{ id: "plain" }, { id: "thinker", reasoning: true }] },
   );
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
-  await host.send("Mira", "Start Ada.");
+  await send(host, "Mira", "Start Ada.");
   await settled(host);
-  await assert.rejects(host.startTrajectory("Bad", undefined, { model: "faux/none" }), /Unknown model faux\/none/);
+  await assert.rejects(host.call(null, "start", { name: "Bad", message: "", model: "faux/none" }), /Unknown model faux\/none/);
   await host.setModel("Mira", { model: "faux/thinker", effort: "low" });
-  await host.send("Mira", "Again.");
+  await send(host, "Mira", "Again.");
   await settled(host);
+  // Choosing the model's default effort gives the next inference the effort a new session gets.
+  await host.setModel("Mira", { model: "faux/thinker" });
+  await send(host, "Mira", "Default.");
+  await settled(host);
+
+  // A stored model that is no longer in the catalog fails the activation: the message stays recorded, the sender
+  // learns why it reached no one, and a later delivery activates again.
+  await host.call(null, "start", { name: "Bea", message: "" });
+  host.store.setTrajectoryModel(host.store.trajectory("Bea")!.id, "gone/model", null);
+  const refused = await send(host, "Bea", "Are you there?");
+  assert.match(refused.text, /^Accepted message \d+ for Bea \(wakes\)\. Bea could not be activated: Unknown model gone\/model; \S+\/models\.tsv lists the models this host can use\.$/);
+  await host.setModel("Bea", { model: "faux/plain" });
+  await send(host, "Bea", "Now?");
+  await settled(host);
+  assert.equal(requests.Bea.length, 1);
   await host.stop();
+  assert.deepEqual(queryReadOnly(join(stateDir, "workspace.db"), "SELECT stop FROM hosts").rows, [["deliberate"]]);
   assert.equal(requests.Ada.length, 1);
   const used = queryReadOnly(join(stateDir, "workspace.db"), "SELECT t.name, i.model, i.effort FROM inferences i JOIN trajectories t ON t.id = i.trajectory_id ORDER BY t.name, i.id").rows;
   assert.deepEqual(used, [
     ["Ada", "faux/thinker", "high"],
+    ["Bea", "faux/plain", "off"],
     ["Mira", "faux/plain", "off"],
     ["Mira", "faux/plain", "off"],
     ["Mira", "faux/thinker", "low"],
+    ["Mira", "faux/thinker", "medium"],
   ]);
+  assert.deepEqual(queryReadOnly(join(stateDir, "workspace.db"), "SELECT effort FROM trajectories WHERE name = 'Mira'").rows, [[null]]);
 });
 
 test("an agent changes its own model and effort through model.json from the next inference; an invalid edit is rejected and the file shows the current choice again", async () => {
   const stateDir = tempDir("apple-pi-state-");
   let host: Awaited<ReturnType<typeof startHost>>;
-  const write = (value: object) => call("bash", () => ({ command: `echo '${JSON.stringify(value)}' > ${host.paths("Mira").model}` }));
+  const write = (value: object) => call("bash", () => ({ command: `echo '${JSON.stringify(value)}' > ${join(stateDir, "trajectories", host.store.trajectory("Mira")!.id, "model.json")}` }));
   const { faux, requests } = scriptedProvider(
     { Mira: [write({ model: "faux/thinker", effort: "high" }), write({ model: "faux/none", effort: "low" }), say("done")] },
     { models: [{ id: "plain" }, { id: "thinker", reasoning: true }] },
   );
   host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
-  const modelFile = host.paths("Mira").model;
+  const modelFile = join(stateDir, "trajectories", host.store.trajectory("Mira")!.id, "model.json");
   assert.deepEqual(JSON.parse(readFileSync(modelFile, "utf8")), { model: "faux/plain", effort: null });
-  await host.send("Mira", "Switch models.");
+  await send(host, "Mira", "Switch models.");
   await settled(host);
   await host.stop();
   const used = queryReadOnly(join(stateDir, "workspace.db"), "SELECT model, effort FROM inferences ORDER BY id").rows;
@@ -195,14 +215,16 @@ test("an agent changes its own model and effort through model.json from the next
   assert.deepEqual(JSON.parse(readFileSync(modelFile, "utf8")), { model: "faux/thinker", effort: "high" });
 });
 
-test("a long command's whole output is in its file while its note shows the end; a launch that cannot start ends as failed", async () => {
+test("a long command's whole output is in its file while its note shows the end; a job it leaves keeps writing to that file; a launch that cannot start ends as failed", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   const db = (query: string) => queryReadOnly(join(stateDir, "workspace.db"), query).rows as unknown as any[][];
-  const { faux } = scriptedProvider({
+  const { faux, requests } = scriptedProvider({
     Mira: [
       call("bash", { command: "seq 1 300000", background: true }),
       say("counting"),
+      call("bash", { command: `(until [ -f ${work}/go ]; do sleep 0.05; done; echo late; echo survived > ${work}/after) & echo early` }),
+      say("left"),
       call("bash", { command: `rm -rf ${work}` }),
       call("bash", { command: "echo never", background: true }),
       say("removed"),
@@ -211,7 +233,7 @@ test("a long command's whole output is in its file while its note shows the end;
   const host = await startHost(stateDir, work, faux);
   const note = (id: number) => db(`SELECT body FROM messages WHERE kind = 'note' AND command_id = ${id}`)[0]?.[0] as string | undefined;
 
-  await host.send("Mira", "Count.");
+  await send(host, "Mira", "Count.");
   const counted = await until(() => note(1), "the count's exit note");
   const [[stdoutPath]] = db("SELECT stdout_path FROM commands WHERE id = 1");
   assert.equal(readFileSync(stdoutPath, "utf8"), Array.from({ length: 300000 }, (_, i) => `${i + 1}\n`).join(""));
@@ -219,10 +241,18 @@ test("a long command's whole output is in its file while its note shows the end;
   assert.doesNotMatch(counted, /\n1\n/);
 
   await settled(host);
-  await host.send("Mira", "Remove your working directory.");
-  const failed = await until(() => note(3), "the failed launch's note");
-  assert.match(failed, /^Command 3 could not start: spawn bash ENOENT\.$/);
-  assert.deepEqual(db("SELECT state, pgid, exit_code FROM commands WHERE id = 3"), [["failed", null, null]]);
+  await send(host, "Mira", "Leave a job.");
+  await settled(host);
+  assert.equal(textOf(requests.Mira.at(-1)!.at(-1)), "stdout:\nearly\n\n\nCommand 2 exited with code 0.");
+  writeFileSync(join(work, "go"), "");
+  await until(() => existsSync(join(work, "after")), "the job to write after its command's result");
+  const [[jobStdout]] = db("SELECT stdout_path FROM commands WHERE id = 2");
+  await until(() => read(jobStdout) === "early\nlate\n", "the job's late line in its command's stdout file");
+
+  await send(host, "Mira", "Remove your working directory.");
+  const failed = await until(() => note(4), "the failed launch's note");
+  assert.match(failed, /^Command 4 could not start: spawn bash ENOENT\.$/);
+  assert.deepEqual(db("SELECT state, pgid, exit_code FROM commands WHERE id = 4"), [["failed", null, null]]);
   await settled(host);
   await host.stop();
 });
@@ -242,7 +272,7 @@ test("a command the shell or its output files refuse, at launch or while it runs
     ],
   });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
-  await host.send("Mira", "Run them.");
+  await send(host, "Mira", "Run them.");
   await settled(host);
   assert.match(textOf(requests.Mira[1].at(-1)), /^Command 1 could not start: .*null bytes/);
   assert.match(textOf(requests.Mira[3].at(-1)), /^Command 3 could not start: EISDIR/);
@@ -261,7 +291,7 @@ test("a watcher line is attributed to the trajectory whose command printed it, a
     ],
   });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
-  await host.send("Mira", "Watch.");
+  await send(host, "Mira", "Watch.");
   await until(() => db("SELECT state FROM commands")[0]?.[0] === "exited", "the watcher to exit");
   await settled(host);
   assert.deepEqual(db("SELECT DISTINCT t.name FROM messages m LEFT JOIN trajectories t ON t.id = m.sender_id WHERE m.kind = 'watcher'"), [["Mira"]], "a watcher line is never the human's");
@@ -269,7 +299,7 @@ test("a watcher line is attributed to the trajectory whose command printed it, a
   await host.stop();
 });
 
-test("work that leaves its process group ends with its trajectory's stop and its host's stop, in agent commands and human terminals", async () => {
+test("work that leaves its process group ends with its trajectory's stop and its host's stop, in agent commands and human terminals; a stopping host starts nothing new", async () => {
   const work = tempDir("apple-pi-work-");
   const escape = (name: string) =>
     `set -m; sleep 300 & echo $! > ${name}-job.pid; perl -e 'use POSIX; setsid(); exec @ARGV' sleep 301 & echo $! > ${name}-setsid.pid; (sleep 302 & echo $! > ${name}-double.pid)`;
@@ -278,8 +308,8 @@ test("work that leaves its process group ends with its trajectory's stop and its
   const pids = (name: string) => ["job", "setsid", "double"].map((kind) => Number(read(join(work, `${name}-${kind}.pid`))));
   const started: number[] = [];
   try {
-    await host.send("Mira", "Go.");
-    await host.startTrajectory("Sol", "Go.");
+    await send(host, "Mira", "Go.");
+    await host.call(null, "start", { name: "Sol", message: "Go." });
     const terminal = await host.terminals.openForHuman("view");
     await host.terminals.humanAction(terminal, "view", "input", { data: `cd ${work}; ${escape("human")}\r` });
     await settled(host);
@@ -294,7 +324,11 @@ test("work that leaves its process group ends with its trajectory's stop and its
     assert.deepEqual(mira.map(alive), [false, false, false], "stopping Mira ended her escaped processes");
     assert.ok([...sol, ...human].every(alive), "and only hers");
 
-    await host.stop();
+    // A stopping host refuses new work instead of starting what its stop would have to end.
+    const stopping = host.stop();
+    await assert.rejects(host.call(null, "send", { to: ["Sol"], message: "late" }), /^Error: The host is stopping; nothing was done\.$/);
+    await assert.rejects(host.terminals.openForHuman("view"), /^Error: The host is stopping; no terminal was opened\.$/);
+    await stopping;
     assert.deepEqual([...sol, ...human].map(alive), [false, false, false, false, false, false], "stopping the host ended the rest");
   } finally {
     for (const pid of started.filter(alive)) process.kill(pid, "SIGKILL");

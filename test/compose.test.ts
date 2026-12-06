@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { Message } from "@earendil-works/pi-ai";
-import { call, rows, say, scriptedProvider, settled, startHost, tempDir, textOf, until } from "./harness.ts";
+import { call, rows, say, scriptedProvider, send, settled, startHost, tempDir, textOf, until } from "./harness.ts";
 
 const TOOLS = ["bash", "create_task", "fork", "leave_task", "link", "send", "set_task_status", "start", "verify", "work_on", "workspace_sql"];
 
@@ -17,7 +17,7 @@ test("a fresh trajectory's first request declares exactly the eleven tools and c
   const stateDir = tempDir("apple-pi-state-");
   const { faux, requests } = scriptedProvider({ Mira: [say("ok")] });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
-  await host.send("Mira", "hello");
+  await send(host, "Mira", "hello");
   await settled(host);
   await host.stop();
 
@@ -30,6 +30,13 @@ test("a fresh trajectory's first request declares exactly the eleven tools and c
   assert.ok(texts.length > TOOLS.length);
   for (const text of texts)
     assert.doesNotMatch(text, /\b(you should|should|must|always|best practices?|recommend\w*|workflows?|roles?|prefer\w*|make sure|ensure|remember|important|consider|try to|helpful|assistant)\b/i, text);
+
+  const { preamble } = system.sections;
+  assert.match(preamble, /A reply without a tool call ends your run/);
+  const modelsFile = /(\S+) lists the models this host can use\./.exec(preamble)![1];
+  const models = readFileSync(modelsFile, "utf8");
+  assert.match(models, /^model\tcontext_window\tinput_price\toutput_price\n/);
+  assert.match(models, /^faux\/faux-1\t128000\t0\t0$/m, "the host's own model is listed with its context window and price");
 });
 
 test("a design artifact in a task directory starts nothing: no trajectory, inference or task change without an explicit operation", async () => {
@@ -46,8 +53,8 @@ test("a design artifact in a task directory starts nothing: no trajectory, infer
     Sol: [],
   });
   const host = await startHost(stateDir, work, faux);
-  await host.startTrajectory("Sol");
-  await host.send("Mira", "Write a spec for the marker parser.");
+  await host.call(null, "start", { name: "Sol", message: "" });
+  await send(host, "Mira", "Write a spec for the marker parser.");
   await settled(host);
   assert.match(readFileSync(join(taskDir, "spec.md"), "utf8"), /Implement the marker parser/);
 
@@ -85,7 +92,7 @@ test("a quiet one-shot fork reports to its parent without waking it, settles, an
   });
   host = await startHost(stateDir, work, faux);
   const trajectory = (name: string) => host.state().trajectories.find((t) => t.name === name)!;
-  await host.send("Mira", "Make the change.");
+  await send(host, "Mira", "Make the change.");
   await until(() => trajectory("Mira").state === "idle" && requests.Reflect?.length === 1, "Mira to settle while Reflect runs");
   assert.equal(requests.Mira.length, 3);
   const cutStack = requests.Mira[1];
@@ -94,8 +101,8 @@ test("a quiet one-shot fork reports to its parent without waking it, settles, an
 
   writeFileSync(join(work, "go"), "");
   await until(() => requests.Reflect.length === 3, "Reflect to record its result");
+  // Reflect's send returned only after it woke any recipient, and Reflect requested again after that result.
   await settled(host);
-  await new Promise((resolve) => setTimeout(resolve, 300));
   assert.equal(requests.Mira.length, 3, "the parent was not woken");
   assert.equal(requests.Reflect.length, 3, "the settled fork runs no inference");
   assert.deepEqual(host.state().trajectories.map((t) => [t.name, t.state, t.pending]), [["Mira", "idle", 0], ["Reflect", "idle", 0]]);
@@ -106,11 +113,11 @@ test("a quiet one-shot fork reports to its parent without waking it, settles, an
   );
 
   // The parent receives the result at its next turn; the fork resumes its own history on a deliberate wake.
-  await host.send("Mira", "Did the reflection say anything?");
+  await send(host, "Mira", "Did the reflection say anything?");
   await settled(host);
   assert.match(textOf(requests.Mira[3].at(-2)), /^From: Reflect · message \d+\n\nNo simpler change: one call already\.$/);
   assert.equal(textOf(requests.Mira[3].at(-1)), "Did the reflection say anything?");
-  await host.send("Reflect", "Look again.");
+  await send(host, "Reflect", "Look again.");
   await settled(host);
   const resumed = requests.Reflect[3] as Message[];
   assert.deepEqual(resumed.slice(0, requests.Reflect[2].length), requests.Reflect[2]);

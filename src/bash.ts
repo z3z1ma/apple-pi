@@ -7,33 +7,22 @@ import type { Store, Trajectory } from "./store.ts";
 export const DEFAULT_LOAD = 1;
 
 export const bashParameters = Type.Object({
-  command: Type.String({ description: "Shell command to execute with bash -c in the working directory." }),
-  timeout: Type.Optional(Type.Number({ description: "Kill the command after this many seconds. No default timeout." })),
+  command: Type.String(),
+  timeout: Type.Optional(Type.Number({ description: "Seconds before the command is killed. No default." })),
   background: Type.Optional(
-    Type.Boolean({
-      description:
-        "Return at once with the command's id instead of waiting for its result. The command keeps running while you are idle. When it ends, its exit status and output arrive at your next inference boundary as a host fact, after its stdout lines; that fact does not wake you.",
-    }),
+    Type.Boolean({ description: "Return at once with the command's id. Its exit code and output arrive as a host fact at your next inference, without waking you." }),
   ),
   steer_lines: Type.Optional(
-    Type.Boolean({
-      description:
-        "Only with background: deliver each stdout line to you at your next inference boundary as \"Host: Command <id> stdout: <line>\", waking you if you are idle. Stderr and the exit status are never delivered as lines.",
-    }),
+    Type.Boolean({ description: 'With background: each stdout line arrives at your next inference as "Host: Command <id> stdout: <line>" and wakes you if idle.' }),
   ),
   load: Type.Optional(
     Type.Number({
       minimum: 0,
       maximum: 10,
-      description: `Expected host pressure from 0 to 10, fractions allowed; default ${DEFAULT_LOAD}. Every launch reserves this much of one host-wide Bash budget, waits without inference until it fits, and releases it when the command ends or is cancelled.`,
+      description: `Share of the host-wide Bash budget it holds; default ${DEFAULT_LOAD}. A launch waits for room without inference.`,
     }),
   ),
-  expect: Type.Optional(
-    Type.Union([Type.Literal("success"), Type.Literal("failure")], {
-      description:
-        "Expected outcome: success is exit code 0, failure is any other exit code. If the actual exit differs, the entry holding the result is recorded as a fork point in commands.fork_entry_id.",
-    }),
-  ),
+  expect: Type.Optional(Type.Enum(["success", "failure"], { description: "Expected outcome; a mismatch is recorded as a fork point." })),
 });
 
 type BashParams = Static<typeof bashParameters>;
@@ -46,12 +35,6 @@ export interface BashDetails {
   exitCode: number | null;
   stdout: string;
   stderr: string;
-}
-
-// What the bash tool needs from the trajectory that calls it.
-export interface Caller {
-  trajectory: Trajectory;
-  groups: Set<number>;
 }
 
 // The end of a stream, enough for the truncated view the model sees, and the stream's line count.
@@ -98,16 +81,16 @@ export function createCommands({
 }) {
   const active = new Map<number, { trajectoryId: string; controller: AbortController; ran: Promise<unknown> }>();
 
-  async function run(caller: Caller, id: number, paths: { stdout: string; stderr: string }, params: BashParams, signal: AbortSignal, onOutput: (stdout: StreamTail, stderr: StreamTail) => void) {
+  async function run(trajectory: Trajectory, id: number, paths: { stdout: string; stderr: string }, params: BashParams, signal: AbortSignal, onOutput: (stdout: StreamTail, stderr: StreamTail) => void) {
     const stdout = streamTail();
     const stderr = streamTail();
     let partialLine = "";
     const steerLine = (line: string) => {
       store.acceptMessage(
-        { send_id: null, sender_id: caller.trajectory.id, task_id: null, kind: "watcher", body: line, is_request: false, responder_id: null, answers: null, command_id: id },
-        [{ trajectory_id: caller.trajectory.id, reason: "to", wake: true }],
+        { send_id: null, sender_id: trajectory.id, task_id: null, kind: "watcher", body: line, is_request: false, responder_id: null, answers: null, command_id: id },
+        [{ trajectory_id: trajectory.id, reason: "to", wake: true }],
       );
-      deliver(caller.trajectory).catch(() => {});
+      deliver(trajectory).catch(() => {});
     };
 
     let end: RunEnd = { state: "cancelled", exitCode: null };
@@ -117,13 +100,12 @@ export function createCommands({
         store.startCommand(id);
         changed();
         end = await runCommand(params.command, {
-          cwd: caller.trajectory.cwd,
-          env: { ...env(caller.trajectory.name), [TRAJECTORY_MARKER]: caller.trajectory.id },
+          cwd: trajectory.cwd,
+          env: { ...env(trajectory.name), [TRAJECTORY_MARKER]: trajectory.id },
           stdoutPath: paths.stdout,
           stderrPath: paths.stderr,
           signal,
           timeout: params.timeout,
-          groups: caller.groups,
           onStart: (pgid) => store.setCommandPgid(id, pgid),
           onStdout: (text) => {
             stdout.add(text);
@@ -148,9 +130,6 @@ export function createCommands({
       if ((error as Error).message !== "aborted") throw error;
     }
     const mismatch = end.state === "exited" && params.expect ? (end.exitCode === 0) !== (params.expect === "success") : null;
-    store.endCommand(id, end.state, end.exitCode, mismatch);
-    changed();
-
     const status =
       end.state === "exited"
         ? `Command ${id} exited with code ${end.exitCode}.`
@@ -169,29 +148,33 @@ export function createCommands({
     const text = [...output, status + expectation].join("\n\n");
     // A background command's result reaches its trajectory as a fact at its next inference boundary, after its stdout
     // lines. The fact opens with its outcome, which names the command.
-    if (params.background) store.addFact(caller.trajectory.id, [status + expectation, ...output].join("\n\n"), { command: id });
+    store.transaction(() => {
+      store.endCommand(id, end.state, end.exitCode, mismatch);
+      if (params.background) store.addFact(trajectory.id, [status + expectation, ...output].join("\n\n"), { command: id });
+    });
+    changed();
     return { end, text };
   }
 
-  function launch(caller: Caller, id: number, paths: { stdout: string; stderr: string }, params: BashParams, onOutput: (stdout: StreamTail, stderr: StreamTail) => void) {
+  function launch(trajectory: Trajectory, id: number, paths: { stdout: string; stderr: string }, params: BashParams, onOutput: (stdout: StreamTail, stderr: StreamTail) => void) {
     const controller = new AbortController();
-    const ran = run(caller, id, paths, params, controller.signal, onOutput).finally(() => active.delete(id));
-    active.set(id, { trajectoryId: caller.trajectory.id, controller, ran });
+    const ran = run(trajectory, id, paths, params, controller.signal, onOutput).finally(() => active.delete(id));
+    active.set(id, { trajectoryId: trajectory.id, controller, ran });
     return { controller, ran };
   }
 
-  function tool(caller: Caller) {
+  function tool(trajectory: Trajectory) {
     return defineTool({
       name: "bash",
       label: "bash",
       description:
-        `Execute a bash command. Returns stdout and stderr separately with the exit code; each stream is truncated to its last ${DEFAULT_MAX_LINES} lines or ${DEFAULT_MAX_BYTES / 1024}KB, and the full streams are saved to files. ` +
-        "Every launch is a row in the commands table, with the id given in the result. Once running, its pgid is its process group, which `kill -- -<pgid>` ends. A queued launch has no pgid yet.",
+        `Run a command with bash -c in your working directory, stdin closed. Returns stdout and stderr, each cut to its last ${DEFAULT_MAX_LINES} lines or ${DEFAULT_MAX_BYTES / 1024}KB with the whole stream in a file named in the result, and the exit code. ` +
+        "Each launch is a row in the commands table; `kill -- -<pgid>` ends a running one.",
       parameters: bashParameters,
       execute: async (callId, params, signal, onUpdate) => {
         if (params.steer_lines && !params.background) throw new Error("steer_lines needs background.");
         const { id, ...paths } = store.addCommand({
-          trajectory_id: caller.trajectory.id,
+          trajectory_id: trajectory.id,
           host_id: hostId,
           call_id: callId,
           command: params.command,
@@ -202,14 +185,14 @@ export function createCommands({
           dir,
         });
         if (params.background) {
-          launch(caller, id, paths, params, () => {}).ran.catch(() => {});
+          launch(trajectory, id, paths, params, () => {}).ran.catch(() => {});
           const text = `Command ${id} is in the background. Its stdout goes to ${paths.stdout} and its stderr to ${paths.stderr}.`;
           const details: BashDetails = { command: id, state: "background", exitCode: null, stdout: "", stderr: "" };
           return { content: [{ type: "text", text }], details };
         }
 
         let shown = { stdout: "", stderr: "" };
-        const { controller, ran } = launch(caller, id, paths, params, (stdout, stderr) => {
+        const { controller, ran } = launch(trajectory, id, paths, params, (stdout, stderr) => {
           shown = { stdout: truncateTail(stdout.text).content, stderr: truncateTail(stderr.text).content };
           const live = [...streamSection("stdout", stdout, paths.stdout), ...streamSection("stderr", stderr, paths.stderr)].join("\n\n");
           const details: BashDetails = { command: id, state: "running", exitCode: null, ...shown };
@@ -229,15 +212,12 @@ export function createCommands({
     command.controller.abort("by the human");
   }
 
-  // Cancels the commands and resolves once each has ended; the reason ends the text "Command <id> was cancelled".
-  async function cancelWhere(owned: (trajectoryId: string) => boolean, reason: string) {
-    const commands = [...active.values()].filter((command) => owned(command.trajectoryId));
-    for (const command of commands) command.controller.abort(reason);
-    await Promise.allSettled(commands.map((command) => command.ran));
+  // Cancels the trajectory's commands and resolves once each has ended; the reason ends the text "Command <id> was cancelled".
+  async function cancelOwned(trajectoryId: string, reason: string) {
+    const owned = [...active.values()].filter((command) => command.trajectoryId === trajectoryId);
+    for (const command of owned) command.controller.abort(reason);
+    await Promise.allSettled(owned.map((command) => command.ran));
   }
 
-  const cancelOwned = (trajectoryId: string, reason: string) => cancelWhere((owner) => owner === trajectoryId, reason);
-  const cancelAll = (reason: string) => cancelWhere(() => true, reason);
-
-  return { tool, cancel, cancelOwned, cancelAll };
+  return { tool, cancel, cancelOwned };
 }

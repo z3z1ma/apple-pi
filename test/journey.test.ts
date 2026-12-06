@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { alive, call, say, scriptedProvider, settled, startHost, tempDir, textOf, until, type Step } from "./harness.ts";
+import { alive, call, say, scriptedProvider, send, settled, startHost, tempDir, textOf, until, type Step } from "./harness.ts";
 
 test("Mira starts Sol, a busy Sol is steered while Mira runs, host stop kills owned Bash, and a restart resumes Mira", async () => {
   const stateDir = tempDir("apple-pi-state-");
@@ -11,12 +11,12 @@ test("Mira starts Sol, a busy Sol is steered while Mira runs, host stop kills ow
   const scripts: Record<string, Step[]> = {
     Mira: [
       call("start", { name: "Sol", message: "Run the long job." }),
-      call("bash", { command: "sleep 3; echo mira-step" }),
+      call("bash", { command: `until [ -f ${work}/mira-go ]; do sleep 0.05; done; echo mira-step` }),
       call("workspace_sql", { query: "SELECT name, state FROM trajectories ORDER BY name" }),
       say("Mira done."),
     ],
     Sol: [
-      call("bash", { command: `sleep 60 & echo $! > ${work}/bg.pid; sleep 2; echo sol-step` }),
+      call("bash", { command: `sleep 60 & echo $! > ${work}/bg.pid; until [ -f ${work}/sol-go ]; do sleep 0.05; done; echo sol-step` }),
       say("Sol got it."),
       call("bash", { command: `echo $$ > ${work}/fg.pid; sleep 60` }),
     ],
@@ -26,16 +26,19 @@ test("Mira starts Sol, a busy Sol is steered while Mira runs, host stop kills ow
   const host = await startHost(stateDir, work, faux);
   assert.deepEqual(host.state().trajectories.map((t) => t.name), ["Mira"]);
 
-  await host.send("Mira", "Start Sol on the long job.");
+  await send(host, "Mira", "Start Sol on the long job.");
   await until(() => host.state().trajectories.find((t) => t.name === "Sol"), "Sol to exist");
   await until(() => host.entries("Sol").some(({ entry }) => entry.type === "message" && entry.message.role === "assistant"), "Sol's first tool call");
 
   const busy = host.state().trajectories;
   assert.deepEqual(busy.map((t) => [t.name, t.state]), [["Mira", "running"], ["Sol", "running"]]);
-  await host.send("Sol", "Sol, also report the step name.");
+  await send(host, "Sol", "Sol, also report the step name.");
   assert.equal(host.state().trajectories.find((t) => t.name === "Sol")?.pending, 1, "the steer waits for Sol's safe boundary");
   assert.equal(host.state().trajectories.find((t) => t.name === "Mira")?.state, "running", "Mira keeps running");
 
+  writeFileSync(join(work, "sol-go"), "");
+  await until(() => requests.Sol?.length === 2 && host.state().trajectories.find((t) => t.name === "Sol")?.state === "idle", "Sol to finish while Mira's command runs");
+  writeFileSync(join(work, "mira-go"), "");
   await settled(host);
 
   const miraFirst = requests.Mira[0];
@@ -61,7 +64,7 @@ test("Mira starts Sol, a busy Sol is steered while Mira runs, host stop kills ow
   const bgPid = Number(readFileSync(join(work, "bg.pid"), "utf8"));
   assert.ok(alive(bgPid), "Sol's background child outlives its bash call");
 
-  await host.send("Sol", "Now run forever.");
+  await send(host, "Sol", "Now run forever.");
   await until(() => { try { return readFileSync(join(work, "fg.pid"), "utf8").trim(); } catch { return false; } }, "Sol's foreground bash");
   const fgPid = Number(readFileSync(join(work, "fg.pid"), "utf8"));
   assert.ok(alive(fgPid));
@@ -87,7 +90,7 @@ test("Mira starts Sol, a busy Sol is steered while Mira runs, host stop kills ow
   const restarted = await startHost(stateDir, work, faux);
   assert.deepEqual(restarted.state().trajectories.map((t) => [t.name, t.state]), [["Mira", "idle"], ["Sol", "idle"]]);
   assert.equal(restarted.entries("Mira").length, miraEntries);
-  await restarted.send("Mira", "What did you do?");
+  await send(restarted, "Mira", "What did you do?");
   await settled(restarted);
 
   const json = (value: unknown) => JSON.parse(JSON.stringify(value));

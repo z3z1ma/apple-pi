@@ -10,65 +10,43 @@ const strict = { additionalProperties: false };
 
 const tlc = Type.Object(
   {
-    name: Type.Literal("tlc"),
-    config: Type.Optional(Type.String({ description: "TLC model config; TLC defaults to the spec's sibling .cfg." })),
+    config: Type.Optional(Type.String()),
     simulate: Type.Optional(
-      Type.Object({ traces: Type.Integer({ minimum: 1 }), depth: Type.Integer({ minimum: 1 }) }, { ...strict, description: "Random simulation instead of exhaustive breadth-first search." }),
+      Type.Object({ traces: Type.Integer({ minimum: 1 }), depth: Type.Integer({ minimum: 1 }) }, { ...strict, description: "Random simulation instead of exhaustive search." }),
     ),
-    checkDeadlock: Type.Optional(Type.Boolean({ description: "false passes -deadlock; omitted keeps the config's setting." })),
+    checkDeadlock: Type.Optional(Type.Boolean()),
     workers: Type.Optional(Type.Integer({ minimum: 1 })),
   },
   strict,
 );
 
-const bounded = Type.Object(
-  {
-    kind: Type.Literal("bounded"),
-    length: Type.Integer({ minimum: 0, description: "Maximal number of Next steps." }),
-    inv: Type.Optional(names),
-    temporal: Type.Optional(names),
-    checkDeadlock: Type.Optional(Type.Boolean({ description: "false passes --no-deadlock." })),
-  },
-  strict,
-);
-const inductive = Type.Object(
-  {
-    kind: Type.Literal("inductive"),
-    invariant: Type.String({ description: "Candidate inductive invariant." }),
-    implies: Type.Optional(Type.Array(Type.String(), { description: "Invariants checked to follow from the inductive invariant." })),
-  },
-  strict,
-);
 const apalache = Type.Object(
   {
-    name: Type.Literal("apalache"),
-    mode: Type.Union([bounded, inductive]),
-    config: Type.Optional(Type.String({ description: "TLC-format config file." })),
-    cinit: Type.Optional(Type.String({ description: "Operator that initializes CONSTANTS." })),
-    init: Type.Optional(Type.String({ description: "Initial-state operator; Apalache defaults to Init." })),
-    next: Type.Optional(Type.String({ description: "Transition operator; Apalache defaults to Next." })),
+    length: Type.Optional(Type.Integer({ minimum: 0, description: "Bounded check of executions up to this many steps." })),
+    invariant: Type.Optional(Type.String({ description: "Inductive check of this invariant, and that it implies each of inv." })),
+    inv: Type.Optional(names),
+    temporal: Type.Optional(names),
+    checkDeadlock: Type.Optional(Type.Boolean()),
+    config: Type.Optional(Type.String()),
+    cinit: Type.Optional(Type.String()),
+    init: Type.Optional(Type.String()),
+    next: Type.Optional(Type.String()),
   },
   strict,
 );
 
-const alloy = Type.Object(
-  {
-    name: Type.Literal("alloy"),
-    command: Type.Optional(Type.String({ description: "Command name, wildcard or index; Alloy runs every command when omitted." })),
-  },
-  strict,
-);
+const alloy = Type.Object({ command: Type.Optional(Type.String({ description: "Name, wildcard or index; default: all commands." })) }, strict);
 
-const lean = Type.Object(
-  { name: Type.Literal("lean"), theorems: Type.Array(Type.String(), { minItems: 1, description: "Declarations whose axioms are audited with #print axioms." }) },
-  strict,
-);
+const lean = Type.Object({ theorems: names }, strict);
 
 const parameters = Type.Object(
   {
-    path: Type.String({ description: "File to check, relative to the working directory." }),
-    engine: Type.Union([tlc, apalache, alloy, lean]),
-    timeoutSeconds: Type.Optional(Type.Number({ exclusiveMinimum: 0, description: "Stop the engine after this many seconds." })),
+    path: Type.String(),
+    engine: Type.Object(
+      { tlc: Type.Optional(tlc), apalache: Type.Optional(apalache), alloy: Type.Optional(alloy), lean: Type.Optional(lean) },
+      { ...strict, minProperties: 1, maxProperties: 1 },
+    ),
+    timeoutSeconds: Type.Optional(Type.Number({ exclusiveMinimum: 0 })),
   },
   strict,
 );
@@ -201,25 +179,26 @@ async function runApalache(run: Runner, file: string, options: Static<typeof apa
     }
   };
 
-  const { mode, init } = options;
-  if (mode.kind === "bounded") {
-    const extra = [...(mode.temporal ? [`--temporal=${mode.temporal.join(",")}`] : []), ...(mode.checkDeadlock === false ? ["--no-deadlock"] : [])];
-    const { version, outcome, trace, timedOut, output } = await check(init, mode.inv, mode.length, extra);
-    const facts = { version, mode: "bounded", length: mode.length, init: init ?? "Init", inv: mode.inv ?? [], temporal: mode.temporal ?? [], checkDeadlock: mode.checkDeadlock !== false };
+  const { length, invariant, init } = options;
+  if ((length === undefined) === (invariant === undefined)) throw new Error("Apalache needs either length, for a bounded check, or invariant, for an inductive check.");
+  if (length !== undefined) {
+    const extra = [...(options.temporal ? [`--temporal=${options.temporal.join(",")}`] : []), ...(options.checkDeadlock === false ? ["--no-deadlock"] : [])];
+    const { version, outcome, trace, timedOut, output } = await check(init, options.inv, length, extra);
+    const facts = { version, mode: "bounded", length, init: init ?? "Init", inv: options.inv ?? [], temporal: options.temporal ?? [], checkDeadlock: options.checkDeadlock !== false };
     if (timedOut) return { ...facts, ...timeoutResult(timeoutSeconds, output) };
     if (outcome === "NoError")
-      return { ...facts, verdict: "no_violation_up_to_length", meaning: `No execution of at most ${mode.length} steps from the initial states violates the checked properties; longer executions were not explored.` };
+      return { ...facts, verdict: "no_violation_up_to_length", meaning: `No execution of at most ${length} steps from the initial states violates the checked properties; longer executions were not explored.` };
     if (outcome === "Error" || outcome === "Deadlock")
-      return { ...facts, verdict: outcome === "Error" ? "violation" : "deadlock", meaning: `Apalache found an execution of at most ${mode.length} steps that ends in a ${outcome === "Error" ? "property violation" : "deadlock"}.`, trace };
+      return { ...facts, verdict: outcome === "Error" ? "violation" : "deadlock", meaning: `Apalache found an execution of at most ${length} steps that ends in a ${outcome === "Error" ? "property violation" : "deadlock"}.`, trace };
     return { ...facts, ...errorResult(output) };
   }
 
   const steps = [
-    { claim: `${init ?? "Init"} implies ${mode.invariant}`, init, inv: [mode.invariant], length: 0 },
-    { claim: `${mode.invariant} is preserved by every step`, init: mode.invariant, inv: [mode.invariant], length: 1 },
-    ...(mode.implies ?? []).map((inv) => ({ claim: `${mode.invariant} implies ${inv}`, init: mode.invariant, inv: [inv], length: 0 })),
+    { claim: `${init ?? "Init"} implies ${invariant}`, init, inv: [invariant!], length: 0 },
+    { claim: `${invariant} is preserved by every step`, init: invariant, inv: [invariant!], length: 1 },
+    ...(options.inv ?? []).map((inv) => ({ claim: `${invariant} implies ${inv}`, init: invariant, inv: [inv], length: 0 })),
   ];
-  const facts = { version: null as string | null, mode: "inductive", invariant: mode.invariant, steps: [] as { claim: string; outcome: string | null }[] };
+  const facts = { version: null as string | null, mode: "inductive", invariant, steps: [] as { claim: string; outcome: string | null }[] };
   for (const step of steps) {
     const result = await check(step.init, step.inv, step.length, ["--no-deadlock"]);
     facts.version = result.version;
@@ -228,8 +207,8 @@ async function runApalache(run: Runner, file: string, options: Static<typeof apa
     if (result.outcome === "Error") return { ...facts, verdict: "refuted", meaning: `Apalache refuted: ${step.claim}.`, trace: result.trace };
     if (result.outcome !== "NoError") return { ...facts, ...errorResult(result.output) };
   }
-  const held = [mode.invariant, ...(mode.implies ?? [])].join(", ");
-  return { ...facts, verdict: "inductive", meaning: `${mode.invariant} holds initially and is preserved by every step, so ${held} hold in every reachable state for the constants this run fixed.` };
+  const held = [invariant, ...(options.inv ?? [])].join(", ");
+  return { ...facts, verdict: "inductive", meaning: `${invariant} holds initially and is preserved by every step, so ${held} hold in every reachable state for the constants this run fixed.` };
 }
 
 async function runAlloy(run: Runner, file: string, options: Static<typeof alloy>, timeoutSeconds?: number) {
@@ -290,23 +269,22 @@ async function runLean(run: Runner, file: string, options: Static<typeof lean>, 
 
 export const verify = {
   name: "verify",
-  description:
-    "Check a file with an explicitly selected formal engine: TLC or Apalache (TLA+), Alloy, or Lean. `engine.name` selects the engine and admits only that engine's options. Returns JSON with the engine's version, the mode, bounds and options used, the verdict and its meaning for that engine, and evidence such as traces, state counts, per-command outcomes or axiom audits. Timeouts and errors are returned as their own verdicts. The verdict covers only the checked model, scope or theorems.",
+  description: "Check a file with one formal engine. Returns JSON with the engine's version, the options used, the verdict, its meaning and evidence.",
   parameters,
   run: async (cwd: string, { path, engine, timeoutSeconds }: Params, env: NodeJS.ProcessEnv, signal?: AbortSignal) => {
     const file = resolve(cwd, path);
-    if ("config" in engine && engine.config) engine = { ...engine, config: resolve(cwd, engine.config) };
+    const config = (options: { config?: string }) => ({ ...options, config: options.config && resolve(cwd, options.config) });
     if (!existsSync(file)) throw new Error(`${path} does not exist.`);
     const run = runner(dirname(file), env, timeoutSeconds, signal);
-    const result =
-      engine.name === "tlc"
-        ? await runTlc(run, file, engine, timeoutSeconds)
-        : engine.name === "apalache"
-          ? await runApalache(run, file, engine, timeoutSeconds)
-          : engine.name === "alloy"
-            ? await runAlloy(run, file, engine, timeoutSeconds)
-            : await runLean(run, file, engine, timeoutSeconds);
-    const report = { engine: engine.name, path, timeoutSeconds: timeoutSeconds ?? null, ...result };
+    const { tlc, apalache, alloy, lean } = engine;
+    const result = tlc
+      ? await runTlc(run, file, config(tlc), timeoutSeconds)
+      : apalache
+        ? await runApalache(run, file, config(apalache), timeoutSeconds)
+        : alloy
+          ? await runAlloy(run, file, alloy, timeoutSeconds)
+          : await runLean(run, file, lean!, timeoutSeconds);
+    const report = { engine: Object.keys(engine)[0], path, timeoutSeconds: timeoutSeconds ?? null, ...result };
     return { text: JSON.stringify(report, null, 2), ...report };
   },
 };

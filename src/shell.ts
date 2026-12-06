@@ -2,12 +2,9 @@ import { execFile, spawn, type ChildProcessByStdio } from "node:child_process";
 import { promisify } from "node:util";
 import { createWriteStream, mkdirSync, openSync, type WriteStream } from "node:fs";
 import { dirname } from "node:path";
-import type { Readable } from "node:stream";
+import type { Socket } from "node:net";
 import { finished } from "node:stream/promises";
 import { constants } from "node:os";
-
-// Waits this long after the shell exits for pipes held by its background descendants to fall quiet.
-const EXIT_OUTPUT_GRACE_MS = 100;
 
 const execFileAsync = promisify(execFile);
 
@@ -19,9 +16,11 @@ export function killGroup(pgid: number) {
   }
 }
 
-// Environment entries every process the host starts carries: the host's id, and for a Bash command its trajectory's id.
+// Environment entries every process the host starts carries: the host's id, for a Bash command its trajectory's
+// id, and for a terminal's shell the terminal's id.
 export const HOST_MARKER = "APPLE_PI_HOST";
 export const TRAJECTORY_MARKER = "APPLE_PI_TRAJECTORY";
+export const TERMINAL_MARKER = "APPLE_PI_TERMINAL";
 
 // Kills every process of this user whose environment holds name=value, and the process group of each such
 // group leader, until none is left. Each process keeps the environment it inherited, so this finds work
@@ -47,15 +46,6 @@ export async function endMarked(name: string, value: string) {
   }
 }
 
-function groupAlive(pgid: number) {
-  try {
-    process.kill(-pgid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 export interface RunOptions {
   cwd: string;
   env: NodeJS.ProcessEnv;
@@ -63,7 +53,6 @@ export interface RunOptions {
   stderrPath: string;
   signal: AbortSignal;
   timeout?: number;
-  groups: Set<number>;
   onStart: (pgid: number) => void;
   onStdout: (text: string) => void;
   onStderr: (text: string) => void;
@@ -72,72 +61,65 @@ export interface RunOptions {
 export type RunEnd = { state: "exited"; exitCode: number } | { state: "cancelled" | "timed_out"; exitCode: null } | { state: "failed"; exitCode: null; error: string };
 
 // Runs a command as its own process group with stdout and stderr kept apart, each also written to its file.
-// The group stays in `groups` after the shell exits while any member (for example `cmd &`) is alive, so
-// stopping the owner can still kill it.
+// The result ends when the shell exits. A job it left running (`cmd &`) keeps writing to the files until it
+// closes the pipes, without keeping the host's event loop alive.
 export async function runCommand(command: string, options: RunOptions): Promise<RunEnd> {
-  const { signal, timeout, groups } = options;
+  const { signal, timeout } = options;
   if (signal.aborted) return { state: "cancelled", exitCode: null };
   const files: WriteStream[] = [];
-  let child: ChildProcessByStdio<null, Readable, Readable>;
+  let child: ChildProcessByStdio<null, Socket, Socket>;
   try {
     mkdirSync(dirname(options.stdoutPath), { recursive: true });
     for (const path of [options.stdoutPath, options.stderrPath]) files.push(createWriteStream(path, { fd: openSync(path, "w") }));
-    child = spawn("bash", ["-c", command], { cwd: options.cwd, env: options.env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+    child = spawn("bash", ["-c", command], { cwd: options.cwd, env: options.env, detached: true, stdio: ["ignore", "pipe", "pipe"] }) as typeof child;
   } catch (error) {
     files.forEach((file) => file.destroy());
     return { state: "failed", exitCode: null, error: `could not start: ${(error as Error).message}` };
   }
-  const [stdoutFile, stderrFile] = files;
+  let writeError: Error | undefined;
+  let closed = false;
   const end = await new Promise<RunEnd>((resolve) => {
     const pgid = child.pid;
-    if (pgid === undefined) return child.once("error", (error) => resolve({ state: "failed", exitCode: null, error: `could not start: ${error.message}` }));
-    groups.add(pgid);
+    if (pgid === undefined) {
+      files.forEach((file) => file.end());
+      return child.once("error", (error) => resolve({ state: "failed", exitCode: null, error: `could not start: ${error.message}` }));
+    }
     options.onStart(pgid);
 
     let timedOut = false;
     const kill = () => killGroup(pgid);
     const timer = timeout ? setTimeout(() => ((timedOut = true), kill()), timeout * 1000) : undefined;
     signal.addEventListener("abort", kill, { once: true });
-    for (const file of files) file.on("error", kill);
+    for (const file of files) file.on("error", (error) => ((writeError ??= error), kill()));
 
     let exitCode: number | null = null;
-    let quiet: NodeJS.Timeout | undefined;
     let done = false;
     const finish = () => {
       if (done) return;
       done = true;
-      clearTimeout(quiet);
       clearTimeout(timer);
       signal.removeEventListener("abort", kill);
-      child.stdout.destroy();
-      child.stderr.destroy();
-      if (!groupAlive(pgid)) groups.delete(pgid);
+      child.stdout.unref();
+      child.stderr.unref();
       if (signal.aborted) resolve({ state: "cancelled", exitCode: null });
       else if (timedOut) resolve({ state: "timed_out", exitCode: null });
       else resolve({ state: "exited", exitCode: exitCode! });
     };
-    const armQuiet = () => {
-      clearTimeout(quiet);
-      quiet = setTimeout(finish, EXIT_OUTPUT_GRACE_MS);
-    };
-    const stream = (from: NodeJS.ReadableStream, file: NodeJS.WritableStream, onText: (text: string) => void) => {
+    const stream = (from: Socket, file: WriteStream, onText: (text: string) => void) => {
       from.setEncoding("utf8");
-      from.on("data", (text: string) => {
-        file.write(text);
-        onText(text);
-        if (exitCode !== null) armQuiet();
-      });
+      from.pipe(file);
+      from.on("data", (text: string) => done || onText(text));
     };
-    stream(child.stdout, stdoutFile, options.onStdout);
-    stream(child.stderr, stderrFile, options.onStderr);
+    stream(child.stdout, files[0], options.onStdout);
+    stream(child.stderr, files[1], options.onStderr);
     child.once("exit", (code, signalName) => {
       exitCode = code ?? 128 + (signalName ? constants.signals[signalName] : 0);
-      armQuiet();
+      // What the shell wrote before it exited is already readable and is read before the result ends.
+      setImmediate(finish);
     });
-    child.once("close", finish);
+    child.once("close", () => ((closed = true), finish()));
   });
-  stdoutFile.end();
-  stderrFile.end();
-  const failed = (await Promise.allSettled([finished(stdoutFile), finished(stderrFile)])).find((result) => result.status === "rejected");
-  return failed ? { state: "failed", exitCode: null, error: `failed writing its output: ${failed.reason.message}` } : end;
+  if (closed || child.pid === undefined)
+    for (const result of await Promise.allSettled(files.map((file) => finished(file)))) if (result.status === "rejected") writeError ??= result.reason;
+  return writeError ? { state: "failed", exitCode: null, error: `failed writing its output: ${writeError.message}` } : end;
 }

@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { serve } from "../src/server.ts";
-import { call, descendants, humanToken, say, scriptedProvider, startHost, tempDir, until } from "./harness.ts";
+import { call, descendants, humanToken, say, scriptedProvider, send, startHost, tempDir, until } from "./harness.ts";
 
 const forever = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT count(*) FROM c";
 const queries = () => descendants(/src\/store\.ts/);
@@ -16,7 +16,7 @@ test("a query that never ends blocks no one, and ends with its client, its traje
   const post = (query: string, signal?: AbortSignal) =>
     fetch(`${server.url}api/ops/workspace_sql`, { method: "POST", headers: { authorization: `Bearer ${token}`, accept: "application/json" }, body: JSON.stringify({ query }), signal });
   try {
-    await host.send("Mira", "Count.");
+    await send(host, "Mira", "Count.");
     await until(() => queries().length === 1, "Mira's query to run");
     assert.equal((await fetch(`${server.url}api/state`, { headers: { authorization: `Bearer ${token}` } })).status, 200, "the host answers while it runs");
     assert.match(((await (await post("SELECT name FROM trajectories")).json()) as { text: string }).text, /\["Mira"\]/, "and another query");

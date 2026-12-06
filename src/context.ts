@@ -4,8 +4,6 @@ import { basename, dirname, join } from "node:path";
 import { entryMessages, stackError } from "./stack.ts";
 import type { StackVersion, Store, Trajectory } from "./store.ts";
 
-// Keeps each trajectory's context.json and transcript.json in step with the database, adopts or rejects
-// edits to context.json as host facts, and builds the stack each request sends.
 // Replaces the file instead of writing through it, so whatever was put at its path or its directory's path, a
 // link or a directory included, is replaced and never followed.
 export function replaceFile(file: string, text: string) {
@@ -26,6 +24,8 @@ export function readRegular(file: string) {
   return readFileSync(file, "utf8");
 }
 
+// Keeps each trajectory's context.json and transcript.json in step with the database, adopts or rejects
+// edits to context.json as host facts, and builds the stack each request sends.
 export function createContexts({ store, root }: { store: Store; root: string }) {
   // What the host last wrote to each context.json, and the last entry that text covers.
   const written = new Map<string, { text: string; through: number }>();

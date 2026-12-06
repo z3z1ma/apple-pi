@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { fauxAssistantMessage, fauxToolCall, type Message } from "@earendil-works/pi-ai";
 import { restoreCheckpoint } from "../src/checkpoint.ts";
-import { call, contextPath, say, scriptedProvider, settled, startHost, tempDir, textOf, until, type Step } from "./harness.ts";
+import { call, contextPath, say, scriptedProvider, send, settled, startHost, tempDir, textOf, until, type Step } from "./harness.ts";
 
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const json = (value: unknown) => JSON.parse(JSON.stringify(value));
@@ -66,9 +66,9 @@ test("the working stack is edited through context.json, history stays, forks cut
   const mira = () => requests.Mira ?? [];
 
   // An edit lands while a peer message arrives.
-  await host.send("Mira", "Begin.");
+  await send(host, "Mira", "Begin.");
   await until(() => existsSync(join(work, "editing")), "Mira's edit to start");
-  await host.startTrajectory("Sol", "Tell Mira the peer news.");
+  await host.call(null, "start", { name: "Sol", message: "Tell Mira the peer news." });
   await until(() => host.state().trajectories.find((t) => t.name === "Mira")?.pending === 1, "the peer message to wait for Mira");
   writeFileSync(join(work, "mail-sent"), "");
   await until(() => mira().length === 11, "Mira's first phase");
@@ -114,7 +114,7 @@ test("the working stack is edited through context.json, history stays, forks cut
   // A background edit made while Mira was idle is adopted before the next inference.
   writeFileSync(join(work, "go"), "");
   await until(() => existsSync(join(work, "background-done")), "the background edit");
-  await host.send("Mira", "continue");
+  await send(host, "Mira", "continue");
   await until(() => mira().length === 13, "Mira's forks");
   await until(() => requests.Before?.length === 1 && requests.After?.length === 1, "both forks' first requests");
   await settled(host);
@@ -139,29 +139,28 @@ test("the working stack is edited through context.json, history stays, forks cut
   assert.deepEqual(after.slice(0, 5), req[2].slice(0, 5), "cut at the mail: the edited stack with its tail");
   assert.match(textOf(after[5]), /^Host: You are After, forked from Mira/);
   assert.match(textOf(after.at(-1)), /^From: Mira · message \d+\n\nbrief after$/);
-  assert.match(readFileSync(host.paths("After").transcript, "utf8"), /ORIGINAL-NOISE/, "a fork's transcript includes its ancestry");
+  assert.match(readFileSync(join(stateDir, "trajectories", host.store.trajectory("After")!.id, "transcript.json"), "utf8"), /ORIGINAL-NOISE/, "a fork's transcript includes its ancestry");
   const miraEntries = host.entries("Mira");
   const cutSeq = miraEntries.findIndex(({ entry }) => entry.type === "custom_message" && entry.customType === "peer");
   assert.deepEqual(host.entries("After").slice(0, cutSeq + 1), miraEntries.slice(0, cutSeq + 1));
   assert.ok(!host.entries("After").slice(cutSeq + 1).some(({ entry }) => miraEntries.some((m) => m.entry.id === entry.id)), "the fork has its own head");
 
-  // A settled fork stays idle and addressable until a deliberate wake.
-  await new Promise((resolve) => setTimeout(resolve, 300));
+  // A settled fork stays idle and addressable until a deliberate wake: the wake is its second inference.
   assert.equal(requests.After.length, 1);
   assert.equal(host.state().trajectories.find((t) => t.name === "After")?.state, "idle");
-  await host.send("After", "wake");
+  await send(host, "After", "wake");
   await settled(host);
   assert.equal(requests.After.length, 2);
 
   // History is intact and the transcript file is regenerated from the database.
-  const transcriptPath = host.paths("Mira").transcript;
+  const transcriptPath = join(stateDir, "trajectories", host.store.trajectory("Mira")!.id, "transcript.json");
   assert.match(readFileSync(transcriptPath, "utf8"), /ORIGINAL-NOISE-7f3/);
   writeFileSync(transcriptPath, "{}");
 
   // Checkpoint while a bash call runs and a message waits, stop the source and remove it.
-  await host.send("Mira", "Run the long job.");
+  await send(host, "Mira", "Run the long job.");
   await until(() => existsSync(join(witness, "runs.txt")), "the long job");
-  await host.send("Mira", "queued while busy");
+  await send(host, "Mira", "queued while busy");
   assert.equal(host.state().trajectories.find((t) => t.name === "Mira")?.pending, 1);
   assert.match(readFileSync(transcriptPath, "utf8"), /ORIGINAL-NOISE-7f3/, "an accidental edit of transcript.json is overwritten");
   const checkpointDir = join(tempDir("apple-pi-checkpoint-"), "cut");
@@ -179,11 +178,11 @@ test("the working stack is edited through context.json, history stays, forks cut
   restoreCheckpoint(checkpointDir, destState, destWork);
   host = await startHost(destState, destWork, faux);
   assert.deepEqual(host.state().trajectories.map((t) => [t.name, t.state, t.pending]), [["Mira", "idle", 1], ["Sol", "idle", 0], ["Before", "idle", 0], ["After", "idle", 0]]);
-  const paths = host.paths("Mira");
-  assert.ok(paths.context.startsWith(destState) && existsSync(paths.context));
-  assert.match(readFileSync(paths.transcript, "utf8"), /ORIGINAL-NOISE-7f3/);
+  const restoredDir = join(destState, "trajectories", host.store.trajectory("Mira")!.id);
+  assert.ok(existsSync(join(restoredDir, "context.json")));
+  assert.match(readFileSync(join(restoredDir, "transcript.json"), "utf8"), /ORIGINAL-NOISE-7f3/);
 
-  await host.send("Mira", "after restore");
+  await send(host, "Mira", "after restore");
   await settled(host);
   const restored = mira().at(-1)!;
   const expected = json([...longJob, running.message]);
@@ -218,7 +217,7 @@ test("a rate-limited request after an edit is retried with the edited stack inst
     Mira: [bash((ctx) => `node ${work}/trim.cjs ${ctx}`), () => fauxAssistantMessage("", { stopReason: "error", errorMessage: "429 Too Many Requests" }), say("done")],
   });
   const host = await startHost(stateDir, work, faux);
-  await host.send("Mira", "Begin.");
+  await send(host, "Mira", "Begin.");
   await until(() => requests.Mira?.length === 3, "Pi's retry", 15000);
   await settled(host);
   assert.equal(textOf(requests.Mira[2][1]), "TRIMMED", "the retry sends the edited stack");
@@ -245,7 +244,7 @@ test("a link or directory put at context.json, transcript.json, model.json or th
   });
   const host = await startHost(stateDir, work, faux);
   try {
-    await host.send("Mira", "Link them, then make directories of them.");
+    await send(host, "Mira", "Link them, then make directories of them.");
     await settled(host);
     assert.equal(readFileSync(canary, "utf8"), "the human's file");
     assert.equal(readFileSync(db).subarray(0, 15).toString(), "SQLite format 3");
@@ -256,10 +255,21 @@ test("a link or directory put at context.json, transcript.json, model.json or th
       assert.match(facts.at(-2)!, new RegExp(`^Host: Rejected the context\\.json edit made during bash call \\S+: context\\.json ${reason}\\.`));
       assert.match(facts.at(-1)!, new RegExp(`^Host: Rejected the model\\.json edit: model\\.json ${reason}\\. Nothing changed;`));
     }
-    const { context, transcript, model } = host.paths("Mira");
+    const [context, transcript, model] = ["context.json", "transcript.json", "model.json"].map((file) => join(stateDir, "trajectories", host.store.trajectory("Mira")!.id, file));
     assert.match(readFileSync(context, "utf8"), /Link them/, "context.json is the stack again");
     assert.ok(Array.isArray(JSON.parse(readFileSync(transcript, "utf8")).entries));
     assert.deepEqual(JSON.parse(readFileSync(model, "utf8")), { model: "faux/faux-1", effort: null });
+
+    // A model.json the host cannot replace fails the start of a turn: the trajectory stays idle with the reason recorded.
+    rmSync(model);
+    mkdirSync(join(model, "locked"), { recursive: true });
+    writeFileSync(join(model, "locked", "file"), "");
+    chmodSync(join(model, "locked"), 0o555);
+    await send(host, "Mira", "Again.");
+    const failure = await until(() => host.entries("Mira").find(({ entry }) => entry.type === "custom" && entry.customType === "host_error"), "the failed turn's reason");
+    assert.match(JSON.stringify(failure.entry), /ENOTEMPTY, Directory not empty: .*model\.json/);
+    assert.equal(host.state().trajectories[0].state, "idle");
+    chmodSync(join(model, "locked"), 0o755);
   } finally {
     await host.stop();
   }

@@ -3,3 +3,4 @@ dist/
 .apple-pi/
 .scratch/
 .engines/
+.claude/

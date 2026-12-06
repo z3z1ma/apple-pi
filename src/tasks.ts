@@ -56,12 +56,6 @@ export function createTasks({
   deliver: (trajectory: Trajectory) => Promise<void>;
   changed: () => void;
 }) {
-  function requireTask(id: number) {
-    const task = store.task(id);
-    if (!task) throw new Error(`No task ${id}.`);
-    return task;
-  }
-
   function requireTrajectory(name: string) {
     const trajectory = store.trajectory(name);
     if (!trajectory) throw new Error(`No trajectory named ${name}; the trajectories are ${store.trajectories().map((t) => t.name).join(", ")}.`);
@@ -70,9 +64,15 @@ export function createTasks({
 
   async function accept(message: Parameters<Store["acceptMessage"]>[0], audience: Audience[]) {
     const result = store.acceptMessage(message, audience);
-    for (const { trajectory_id, wake } of audience) if (wake) await deliver(store.trajectories().find((t) => t.id === trajectory_id)!);
+    // A recipient that cannot be activated keeps the message pending; the others still get it.
+    const unreached: string[] = [];
+    for (const { trajectory_id, wake } of audience) {
+      if (!wake) continue;
+      const trajectory = store.trajectories().find((t) => t.id === trajectory_id)!;
+      await deliver(trajectory).catch((error: Error) => unreached.push(`${trajectory.name} could not be activated: ${error.message}`));
+    }
     changed();
-    return result;
+    return { ...result, unreached };
   }
 
   function notice(taskId: number, actor: Actor, body: string) {
@@ -86,7 +86,7 @@ export function createTasks({
 
   function createTask(actor: Actor, goal: string, cwd: string, path?: string, parent?: number) {
     if (!goal.trim()) throw new Error("A task needs a goal.");
-    if (parent !== undefined) requireTask(parent);
+    if (parent !== undefined) store.task(parent);
     const dir = path === undefined ? null : resolve(cwd, path);
     const task = store.addTask({ goal, dir, parent_id: parent ?? null, created_by: actor?.id ?? null }, tasksRoot);
     mkdirSync(task.dir, { recursive: true });
@@ -95,7 +95,7 @@ export function createTasks({
   }
 
   async function workOn(actor: Trajectory, taskId: number, seq: number, pickup: boolean) {
-    requireTask(taskId);
+    store.task(taskId);
     const result = store.joinTask(taskId, actor.id, seq, pickup);
     if (!result) throw new Error(`Task ${taskId} is not ready and unoccupied; nothing changed.`);
     if (result.joined) await notice(taskId, actor, `${actor.name} joined.`);
@@ -104,13 +104,13 @@ export function createTasks({
   }
 
   async function leaveTask(actor: Trajectory, taskId: number, seq: number) {
-    requireTask(taskId);
+    store.task(taskId);
     if (!store.leaveTask(taskId, actor.id, seq)) throw new Error(`You are not a participant in task ${taskId}.`);
     await notice(taskId, actor, `${actor.name} left.`);
   }
 
   async function setTaskStatus(actor: Actor, taskId: number, status: TaskStatus, outcome?: string) {
-    const task = requireTask(taskId);
+    const task = store.task(taskId);
     if (task.status === status) throw new Error(`Task ${taskId} is already ${status}.`);
     if (status === "closed" && !outcome?.trim()) throw new Error("Closing a task needs an outcome or reference.");
     const outstanding = store.setTaskStatus(taskId, status, outcome ?? null, actor?.id ?? null);
@@ -128,9 +128,9 @@ export function createTasks({
     // A disposition with no other address goes to the request's sender, on the request's task.
     const reply = answered && !to.length && task === undefined ? answered : undefined;
     if (reply?.task_id != null) task = reply.task_id;
-    if (!to.length && task === undefined && request === undefined && !reply) throw new Error("A message needs recipients or a task.");
     if (broadcast && task === undefined) throw new Error("A broadcast needs a task.");
-    const record = task === undefined ? undefined : requireTask(task);
+    if (!to.length && task === undefined && request === undefined && !reply) throw new Error("A message needs recipients or a task.");
+    const record = task === undefined ? undefined : store.task(task);
     const responder = request === undefined || request === "human" ? undefined : requireTrajectory(request);
     const audience: Audience[] = [];
     if (responder) audience.push({ trajectory_id: responder.id, reason: "responder", wake: !quiet });
@@ -166,38 +166,33 @@ export function createTasks({
     defineOperation({
       name: "send",
       description:
-        "Record one message. Each trajectory in `to` gets the message at its next inference boundary; an idle one is woken for it. " +
-        "`task` associates the message with a task; with no `to`, `broadcast` or `request` it stays on the task as a record and reaches no one. " +
-        "`broadcast` also delivers it to the task's current participants. " +
-        '`request` names the one responder whose response the message needs, a trajectory or "human"; that trajectory gets it as with `to`. On a closed task, a request also reaches the task\'s last closer at its next inference boundary without waking it. ' +
-        "`quiet`: Recipients get the message at their next inference boundary; an idle recipient is not woken for it. " +
-        "`answers` sends this message as the disposition of the request with that message ID, which marks the request answered; only its named responder can answer. With no `to` or `task`, the disposition goes to the request's sender on the request's task. " +
-        "Reusing an `id` returns the message first accepted with that ID and records nothing new. The result names each recipient and whether it wakes.",
+        "Record a message. Each trajectory in `to` gets it at its next inference and is woken if idle, unless `quiet`. `task` files it on a task; `broadcast` also delivers it to the task's participants. " +
+        '`request` names the one responder, a trajectory or "human", whose response it needs. `answers` marks the request with that message ID answered; only its responder can answer, and with no `to` or `task` the answer goes to the request\'s sender. ' +
+        "A repeated `id` records nothing new. The result names who gets it and who wakes.",
       parameters: Type.Object({
         message: Type.String(),
-        to: Type.Optional(Type.Array(Type.String({ description: "Trajectory name." }))),
+        to: Type.Optional(Type.Array(Type.String())),
         task: Type.Optional(Type.Integer()),
         broadcast: Type.Optional(Type.Boolean()),
         quiet: Type.Optional(Type.Boolean()),
-        request: Type.Optional(Type.String({ description: 'Trajectory name of the one responder, or "human".' })),
-        answers: Type.Optional(Type.Integer({ description: "Message ID of a request." })),
-        id: Type.Optional(Type.String({ description: "Send ID." })),
+        request: Type.Optional(Type.String()),
+        answers: Type.Optional(Type.Integer()),
+        id: Type.Optional(Type.String()),
       }),
       run: async (caller, options) => {
-        const { id, accepted, recipients, human } = await send(caller.trajectory, options);
+        const { id, accepted, recipients, human, unreached } = await send(caller.trajectory, options);
         if (!accepted) return { text: `Message ${id} was already accepted with this send ID; nothing new was recorded.` };
         const names = new Map(store.trajectories().map((t) => [t.id, t.name]));
         const audience = [...recipients.map((r) => `${names.get(r.trajectory_id)} (${r.wake ? "wakes" : "at next turn"})`), ...(human ? ["the human"] : [])];
-        return { text: audience.length ? `Accepted message ${id} for ${audience.join(", ")}.` : `Accepted message ${id} as a task record; no recipients.` };
+        const text = audience.length ? `Accepted message ${id} for ${audience.join(", ")}.` : `Accepted message ${id} as a task record; no recipients.`;
+        return { text: [text, ...unreached].join(" ") };
       },
     }),
     defineOperation({
       name: "link",
       description:
-        "Record a directed assertion from one reference to another with an open `relation` spelling and an optional note. " +
-        "The host records you as author, the time and your current entry, or the script call when a script records it. It fetches nothing, delivers nothing and changes no task. " +
-        "References: task:<id>, trajectory:<name>, entry:<trajectory>/<id> (an entry id is unique within its trajectory only), message:<id>, link:<id>, file:<absolute path>, concept:<name>, or an external URL or provider ID such as jira:PI-7. " +
-        "A reference names a durable identity; append @<revision> (and #<selection>) to name an observed revision, for example file:<path>@sha256:<hex> or a PR URL versus git:<commit>.",
+        "Record an attributed, directed assertion `from` one reference `relation` `to` another, such as task:3 depends-on file:/abs/path@sha256:<hex>. The host records you, the time and your current entry; it delivers nothing and changes nothing else. " +
+        "References: task:<id>, trajectory:<name>, entry:<trajectory>/<id>, message:<id>, link:<id>, file:<absolute path>, concept:<name>, or a URL or provider ID such as jira:PI-7; @<revision> names an observed revision.",
       parameters: Type.Object({ from: Type.String(), relation: Type.String(), to: Type.String(), note: Type.Optional(Type.String()) }),
       run: (caller, { from, relation, to, note }) => {
         const { entryId, callId } = caller.position();
@@ -209,8 +204,7 @@ export function createTasks({
     defineOperation({
       name: "create_task",
       description:
-        "Create a task: a persistent goal with one directory. The host creates the directory at `path` (absolute, or relative to your working directory), or under the workspace state directory when no path is given. " +
-        "The status starts as draft. Creating a task adds no participants and starts no work. `parent` records that the task is part of another task.",
+        "Create a task: a goal with one directory, at `path` or under the workspace state directory. It starts as draft, with no participants. `parent` makes it part of another task.",
       parameters: Type.Object({ goal: Type.String(), path: Type.Optional(Type.String()), parent: Type.Optional(Type.Integer()) }),
       run: (caller, { goal, path, parent }) => {
         const task = createTask(caller.trajectory, goal, caller.cwd, path, parent);
@@ -220,9 +214,7 @@ export function createTasks({
     defineOperation({
       name: "work_on",
       description:
-        "Join a task as a participant and make it your current focus. Other participants and your other participations are unaffected. " +
-        "With `pickup`, join only if the task is ready and has no participants, checked atomically; otherwise nothing changes. " +
-        "Other participants receive a notice at their next inference boundary.",
+        "Join a task and make it your focus; other participants are unaffected. With `pickup`, join only if the task is ready and has no participants, checked atomically. Participants get a notice at their next inference.",
       parameters: Type.Object({ task: Type.Integer(), pickup: Type.Optional(Type.Boolean()) }),
       run: async (caller, { task, pickup = false }) => {
         const joined = await workOn(participant(caller), task, caller.position().seq, pickup);
@@ -232,7 +224,7 @@ export function createTasks({
     defineOperation({
       name: "leave_task",
       description:
-        "End your participation in a task and clear your focus if it is on this task. The task's status does not change. Other participants receive a notice at their next inference boundary.",
+        "End your participation in a task. Its status does not change. Participants get a notice at their next inference.",
       parameters: Type.Object({ task: Type.Integer() }),
       run: async (caller, { task }) => {
         await leaveTask(participant(caller), task, caller.position().seq);
@@ -242,11 +234,10 @@ export function createTasks({
     defineOperation({
       name: "set_task_status",
       description:
-        "Set a task's status to draft, ready or closed. Closing needs `outcome`, a short outcome or reference, and returns the task's requests that have no disposition. " +
-        "Setting draft or ready on a closed task reopens it; earlier closes stay recorded. Other participants receive a notice at their next inference boundary.",
+        "Set a task to draft, ready or closed. Closing needs an `outcome` and returns the task's unanswered requests; draft or ready reopens a closed task. Participants get a notice at their next inference.",
       parameters: Type.Object({
         task: Type.Integer(),
-        status: Type.Union([Type.Literal("draft"), Type.Literal("ready"), Type.Literal("closed")]),
+        status: Type.Enum(["draft", "ready", "closed"]),
         outcome: Type.Optional(Type.String()),
       }),
       run: async (caller, { task, status, outcome }) => {
@@ -259,5 +250,3 @@ export function createTasks({
 
   return { send, operations, requireTrajectory };
 }
-
-export type Tasks = ReturnType<typeof createTasks>;

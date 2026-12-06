@@ -70,6 +70,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       ({ request, response }) => {
         openEvents(response);
         writeEvent(response)({ type: "state", state: host.state() });
+        host.partials().forEach(writeEvent(response));
         request.on("close", host.subscribe(writeEvent(response)));
       },
     ],

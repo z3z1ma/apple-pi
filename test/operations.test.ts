@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { serve } from "../src/server.ts";
-import { call, rows, say, scriptedProvider, settled, startHost, tempDir, textOf, until } from "./harness.ts";
+import { call, rows, say, scriptedProvider, send, settled, startHost, tempDir, textOf, until } from "./harness.ts";
 
 test("a script launched by an agent's Bash acts as that agent through the same operations, without an inference", async () => {
   const stateDir = tempDir("apple-pi-state-");
@@ -17,7 +17,6 @@ test("a script launched by an agent's Bash acts as that agent through the same o
     `ap workspace_sql '{"query":"SELECT t.name, p.name AS started_by FROM trajectories t LEFT JOIN trajectories p ON p.id = t.started_by ORDER BY t.created_at"}' > out/workspace_sql`,
     `ap send '{"to":["Sol"]}' > out/invalid-stdout 2> out/invalid; echo $? > out/invalid-exit`,
     `ap workspace_sql '{"query":"SELECT outcome FROM tasks"}' 2> out/bad-column`,
-    `touch out/done`,
   ].join("\n");
   const { faux, requests } = scriptedProvider({
     Mira: [call("bash", { command: script, background: true }), call("send", { to: ["Sol"] }), say("Launched.")],
@@ -27,10 +26,10 @@ test("a script launched by an agent's Bash acts as that agent through the same o
   const server = await serve(host, 0, () => {});
   const out = (name: string) => readFileSync(join(work, "out", name), "utf8");
   try {
-    await host.send("Mira", "Run the build script.");
-    await until(() => existsSync(join(work, "out", "done")), "the script to finish");
+    await send(host, "Mira", "Run the build script.");
+    // Each call returned only after it woke its recipients, and the command exits after the last one.
+    await until(() => rows(stateDir, "SELECT state FROM commands")[0]?.[0] === "exited", "the script to finish");
     await settled(host);
-    await new Promise((resolve) => setTimeout(resolve, 300));
 
     assert.equal(requests.Mira.length, 3, "the script's calls ran no inference for Mira");
     assert.deepEqual(rows(stateDir, "SELECT t.name, count(*) FROM inferences i JOIN trajectories t ON t.id = i.trajectory_id GROUP BY t.name ORDER BY t.name"), [["Mira", 3], ["Sol", 1]]);
@@ -91,14 +90,14 @@ ap set_task_status '{"task":1,"status":"closed","outcome":"message:'$id'"}'`;
   const host = await startHost(stateDir, work, faux);
   const server = await serve(host, 0, () => {});
   try {
-    await host.send("Mira", "Supervise reviews.");
+    await send(host, "Mira", "Supervise reviews.");
     await until(() => requests.Mira?.length === 2 && host.state().trajectories.every((t) => t.state === "idle"), "Mira to settle");
     assert.equal(host.state().commands.length, 1, "the supervisor runs while its owner is idle");
 
     writeFileSync(join(work, "review-me.txt"), "parse(markers)\n");
-    await until(() => rows(stateDir, "SELECT status FROM tasks WHERE id = 1")[0]?.[0] === "closed", "the supervisor to close the task", 20000);
+    // Each call returned only after it woke its recipients, and the supervisor exits after the last one.
+    await until(() => rows(stateDir, "SELECT state FROM commands")[0]?.[0] === "exited", "the supervisor to close the task and exit", 20000);
     await settled(host);
-    await new Promise((resolve) => setTimeout(resolve, 300));
 
     assert.equal(requests.Mira.length, 2, "the supervisor's owner ran no inference while it worked");
     assert.match(textOf(requests.Rev[0].at(-1)), /^From: Mira · message \d+\n\nReview review-me\.txt and reply to Mira quietly\.$/);

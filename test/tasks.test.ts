@@ -7,7 +7,7 @@ import { test } from "node:test";
 import type { Message } from "@earendil-works/pi-ai";
 import { chromium } from "playwright-core";
 import { serve } from "../src/server.ts";
-import { call, rows, say, scriptedProvider, settled, startHost, tempDir, textOf, type Step } from "./harness.ts";
+import { call, rows, say, scriptedProvider, send, settled, startHost, tempDir, textOf, type Step } from "./harness.ts";
 
 test("tasks, sends with attention and links are host records that SQL observes", async () => {
   const stateDir = tempDir("apple-pi-state-");
@@ -47,8 +47,8 @@ test("tasks, sends with attention and links are host records that SQL observes",
   const lastResult = (name: string, back = 1) => requests[name].at(-back)!.at(-1) as Message & { isError?: boolean };
 
   try {
-    await host.startTrajectory("Sol");
-    await host.send("Mira", "Begin.");
+    await host.call(null, "start", { name: "Sol", message: "" });
+    await send(host, "Mira", "Begin.");
     await settled(host);
 
     // Creation provisions directories and assigns no one; a parent is part-of only.
@@ -72,7 +72,7 @@ test("tasks, sends with attention and links are host records that SQL observes",
 
     // A join records a quiet notice for other participants without waking them.
     const miraBefore = inferences("Mira");
-    await host.send("Sol", "Join task 1.");
+    await send(host, "Sol", "Join task 1.");
     await settled(host);
     assert.equal(inferences("Mira"), miraBefore, "Mira is not woken by the notice");
     assert.deepEqual(rows(stateDir, "SELECT d.reason, d.wake, d.entry_id FROM deliveries d JOIN messages m ON m.id = d.message_id WHERE m.kind = 'notice'"), [["participant", 0, null]]);
@@ -85,7 +85,7 @@ test("tasks, sends with attention and links are host records that SQL observes",
     );
     scripts.Mira.push(call("send", { task: 1, message: "Looking into it." }), say("Replied."));
     scripts.Ada.push(call("send", () => ({ answers: sent("ask"), task: 1, message: "It is .ready" })), say("Tried."));
-    await host.send("Sol", "Ask Mira.");
+    await send(host, "Sol", "Ask Mira.");
     await settled(host);
     const ask = sent("ask");
     assert.match(textOf(lastResult("Sol")), new RegExp(`Message ${ask} was already accepted`));
@@ -106,13 +106,13 @@ test("tasks, sends with attention and links are host records that SQL observes",
       say("Asked Sol."),
     );
     scripts.Sol.push(call("send", () => ({ answers: sent("logs"), task: 1, message: "No logs." })), say("Answered."));
-    await host.send("Ada", "Ask Sol for logs.");
+    await send(host, "Ada", "Ask Sol for logs.");
     await settled(host);
     assert.deepEqual(outstanding(), [ask], "answering another request does not answer Mira's");
 
     // Leaving, even by the last participant, does not close the task; closing is explicit.
     scripts.Sol.push(call("leave_task", { task: 1 }), call("work_on", { task: 2 }), say("Left."));
-    await host.send("Sol", "Leave task 1.");
+    await send(host, "Sol", "Leave task 1.");
     await settled(host);
     scripts.Mira.push(
       call("leave_task", { task: 1 }),
@@ -120,7 +120,7 @@ test("tasks, sends with attention and links are host records that SQL observes",
       call("set_task_status", { task: 1, status: "closed", outcome: "Marker is .ready; see repro.txt" }),
       say("Closed."),
     );
-    await host.send("Mira", "Wrap up task 1.");
+    await send(host, "Mira", "Wrap up task 1.");
     await settled(host);
     assert.deepEqual(JSON.parse(textOf(lastResult("Mira", 2))).rows, [["draft", 0]]);
     assert.equal(textOf(lastResult("Mira")), `Task 1 is closed. Requests without disposition: message:${ask} (response needed from Mira).`);
@@ -132,7 +132,7 @@ test("tasks, sends with attention and links are host records that SQL observes",
     const miraClosed = inferences("Mira");
     scripts.Ada.push(call("send", { task: 1, request: "Sol", message: "Can you rerun on main?", id: "late" }), say("Asked."));
     scripts.Sol.push(say("Will do."));
-    await host.send("Ada", "Ask Sol to rerun.");
+    await send(host, "Ada", "Ask Sol to rerun.");
     await settled(host);
     assert.equal(value("SELECT status FROM tasks WHERE id = 1"), "closed");
     assert.equal(inferences("Mira"), miraClosed);
@@ -148,7 +148,7 @@ test("tasks, sends with attention and links are host records that SQL observes",
       call("work_on", { task: 1 }),
       say("Reopened."),
     );
-    await host.send("Mira", "Answer Sol and reopen.");
+    await send(host, "Mira", "Answer Sol and reopen.");
     await settled(host);
     const miraNext = requests.Mira[miraClosed].slice(-2).map(textOf);
     assert.match(miraNext[0], /response needed from Sol\n\nCan you rerun on main\?/, "the late request arrives at Mira's next turn, in order");
@@ -162,12 +162,12 @@ test("tasks, sends with attention and links are host records that SQL observes",
 
     // Two agents race an atomic ready-and-unoccupied pickup; the loser keeps its focus and can join later.
     const focusOf = (name: string) => value(`SELECT f.task_id FROM focus f JOIN trajectories t ON t.id = f.trajectory_id WHERE t.name = '${name}' AND f.ended_at IS NULL`);
-    host.createTask("Ship the fix");
+    host.call(null, "create_task", { goal: "Ship the fix" });
     await host.call(null, "set_task_status", { task: 3, status: "ready" });
     const prior = { Mira: focusOf("Mira"), Sol: focusOf("Sol") };
     assert.deepEqual(prior, { Mira: 1, Sol: 2 });
     for (const name of ["Mira", "Sol"]) scripts[name].push(call("work_on", { task: 3, pickup: true }), say("Tried pickup."));
-    await Promise.all([host.send("Mira", "Pick up task 3."), host.send("Sol", "Pick up task 3.")]);
+    await Promise.all([send(host, "Mira", "Pick up task 3."), send(host, "Sol", "Pick up task 3.")]);
     await settled(host);
     const winners = rows(stateDir, "SELECT t.name FROM participation p JOIN trajectories t ON t.id = p.trajectory_id WHERE task_id = 3").flat() as ("Mira" | "Sol")[];
     assert.equal(winners.length, 1);
@@ -180,7 +180,7 @@ test("tasks, sends with attention and links are host records that SQL observes",
     const boundary = rows(stateDir, `SELECT f.end_seq, e.entry FROM focus f JOIN trajectories t ON t.id = f.trajectory_id JOIN entries e ON e.trajectory_id = f.trajectory_id AND e.seq = f.end_seq WHERE t.name = '${winner}' AND f.task_id = ${prior[winner]} AND f.ended_at IS NOT NULL ORDER BY f.id DESC LIMIT 1`)[0];
     assert.match(boundary[1] as string, /"pickup":true/, "the focus change ends the previous span at the pickup entry");
     scripts[loser].push(call("work_on", { task: 3 }), say("Joined."));
-    await host.send(loser, "Join task 3 anyway.");
+    await send(host, loser, "Join task 3 anyway.");
     await settled(host);
     assert.equal(value("SELECT count(*) FROM participation WHERE task_id = 3 AND left_at IS NULL"), 2);
 
@@ -217,7 +217,7 @@ test("the human can be a request's responder; the request stays open in host sta
   });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   try {
-    await host.send("Mira", "Ask before deleting.");
+    await send(host, "Mira", "Ask before deleting.");
     await settled(host);
     const request = pending();
     assert.equal(textOf(requests.Mira[1].at(-1)), `Accepted message ${request} for the human.`);
@@ -230,6 +230,7 @@ test("the human can be a request's responder; the request stays open in host sta
     await settled(host);
     assert.match(textOf(requests.Mira[3].at(-1)), new RegExp(`^From: human · message \\d+ · answers request ${request}\n\nYes, delete it\\.$`));
     assert.deepEqual(host.state().requests, [], "an answered request leaves host state");
+    await assert.rejects(host.call(null, "send", { broadcast: true, message: "To all?" }), /^Error: A broadcast needs a task\.$/);
   } finally {
     await host.stop();
   }
@@ -262,7 +263,7 @@ test("the web view lists tasks from host state and writes through the same host 
     await page.click("form.status-form button");
     await page.locator('nav button.task[data-id="1"][data-status=ready]').waitFor();
 
-    await host.send("Mira", "Work on task 1.");
+    await send(host, "Mira", "Work on task 1.");
     await settled(host);
     await page.locator(".participants .participant", { hasText: "Mira" }).locator(".focus").waitFor();
 

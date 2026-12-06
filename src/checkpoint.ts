@@ -82,8 +82,11 @@ export function captureTasks(tasks: { id: number; dir: string }[], dir: string) 
 // What the trajectory had in progress on a host that ended without finishing it.
 export function priorWork(store: Store, trajectory: Trajectory, hostId: string) {
   const entries = store.entries(trajectory.id).map((row) => row.entry);
+  // An unanswered call belongs to the host it was made on; a later host that also stopped does not report it again.
+  const made = entries.findLast((entry) => entry.type === "message" && entry.message.role === "assistant")?.timestamp;
+  const calls = made && made >= store.host(hostId).started_at ? unansweredCalls(entries, trajectory.parent_seq ?? -1) : [];
   return [
-    ...unansweredCalls(entries, trajectory.parent_seq ?? -1).map((call) => `${call.name} call ${call.id} ${JSON.stringify(call.arguments)} (interrupted, outcome unknown, not rerun)`),
+    ...calls.map((call) => `${call.name} call ${call.id} ${JSON.stringify(call.arguments)} (interrupted, outcome unknown, not rerun)`),
     ...store.openInferences(trajectory.id, hostId).map((inference) => `inference ${inference.id} dispatched ${inference.created_at} (no response recorded)`),
     ...store
       .openBackgroundCommands(trajectory.id, hostId)

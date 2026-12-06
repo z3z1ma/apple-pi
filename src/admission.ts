@@ -19,7 +19,6 @@ export function createAdmission(total: number, changed: (reading: AdmissionReadi
 
   // Resolves with the release function once admitted; rejects if the signal aborts while queued.
   function reserve(load: number, signal?: AbortSignal) {
-    if (!(load >= 0 && load <= 10)) throw new Error(`A load estimate is a number from 0 to 10, not ${load}.`);
     return new Promise<() => void>((resolve, reject) => {
       if (signal?.aborted) return reject(new Error("aborted"));
       const reservation = { load };

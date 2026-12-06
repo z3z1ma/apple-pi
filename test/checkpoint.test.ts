@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import type { Message } from "@earendil-works/pi-ai";
 import { restoreCheckpoint } from "../src/checkpoint.ts";
-import { alive, call, rows, say, scriptedProvider, settled, startHost, tempDir, textOf, until } from "./harness.ts";
+import { alive, call, rows, say, scriptedProvider, send, settled, startHost, tempDir, textOf, until } from "./harness.ts";
 
 const json = (value: unknown) => JSON.parse(JSON.stringify(value));
 const lines = (file: string) => readFileSync(file, "utf8").trim().split("\n");
@@ -60,16 +60,16 @@ test("a checkpoint carries whole task directories and records to an empty second
   });
   host = await startHost(stateDir, repo.dir, faux);
 
-  await host.send("Mira", "Begin.");
+  await send(host, "Mira", "Begin.");
   await until(() => existsSync(join(witness, "job.pid")), "Mira's long job");
   // Mira's request reaches Sol in whichever inference follows its arrival, so Sol settles after two or three.
   const solSawRequest = () => requests.Sol?.at(-1)?.some((m) => textOf(m).includes("Can you confirm the repro?"));
   await until(() => solSawRequest() && host.state().trajectories.find((t) => t.name === "Sol")?.state === "idle", "Sol to settle");
   const solRequests = requests.Sol.length;
   linkEntry = host.entries("Mira").findLast(({ entry }) => entry.type === "message" && entry.message.role === "toolResult")!.entry.id;
-  await host.fork("Probe", "Mira", linkEntry, "compare");
+  await host.call(null, "fork", { name: "Probe", from: "Mira", entry: linkEntry, message: "compare" });
   await until(() => requests.Probe?.length === 1 && host.state().trajectories.find((t) => t.name === "Probe")?.state === "idle", "Probe");
-  await host.send("Mira", "queued while busy");
+  await send(host, "Mira", "queued while busy");
   assert.equal(host.state().trajectories.find((t) => t.name === "Mira")?.pending, 1);
   const beats = (file: string) => {
     const db = new DatabaseSync(file, { readOnly: true });
@@ -128,8 +128,8 @@ test("a checkpoint carries whole task directories and records to an empty second
     ["Probe", "idle", 0],
   ]);
   for (const name of ["Mira", "Sol", "Probe"]) {
-    const paths = host.paths(name);
-    assert.ok(paths.context.startsWith(destState) && existsSync(paths.context) && existsSync(paths.transcript), name);
+    const dir = join(destState, "trajectories", host.store.trajectory(name)!.id);
+    assert.ok(existsSync(join(dir, "context.json")) && existsSync(join(dir, "transcript.json")), name);
   }
 
   // Records travel: task directory, participation and focus, outstanding attention, links, the pending message.
@@ -146,7 +146,7 @@ test("a checkpoint carries whole task directories and records to an empty second
   assert.equal(grep.stdout.trim().split("\n").filter((file) => file.endsWith("transcript.json")).length, 3, "and grep");
 
   // The first destination inference sees the host change before the pending message; nothing reruns.
-  await host.send("Mira", "after restore");
+  await send(host, "Mira", "after restore");
   await settled(host);
   const first = requests.Mira.at(-1)!;
   const tail = first.slice(first.findIndex((m) => m.role === "toolResult" && textOf(m).startsWith("Interrupted")));
@@ -167,7 +167,7 @@ test("a checkpoint carries whole task directories and records to an empty second
   assert.equal(requests.Sol.length, solRequests, "Sol was not woken");
 
   // A historic fork cut on the destination has the same stack as the one cut on the source.
-  await host.fork("Probe2", "Mira", linkEntry, "compare");
+  await host.call(null, "fork", { name: "Probe2", from: "Mira", entry: linkEntry, message: "compare" });
   await settled(host);
   const cut = requests.Probe[0].findIndex((m) => (m as any).sections?.preamble?.startsWith("You are Probe,"));
   assert.ok(cut > 0);
@@ -179,7 +179,7 @@ test("a checkpoint carries whole task directories and records to an empty second
   await host.stop();
 });
 
-test("after an unclean host stop the next host kills its running job, reports the interrupted call as a fact and reruns nothing; a deliberate stop wakes no one", async () => {
+test("after an unclean host stop the next host kills its running job, reports the interrupted call as a fact and reruns nothing, even after a host that died while recovering; a deliberate stop wakes no one", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   const child = spawn(process.execPath, [join(import.meta.dirname, "fixtures", "crash-host.ts"), stateDir, work], { stdio: "inherit" });
@@ -191,6 +191,13 @@ test("after an unclean host stop the next host kills its running job, reports th
   const escaped = pid(join(work, "escaped.pid"));
   const terminalJob = pid(join(work, "terminal-job.pid"));
   const crashWatcher = pid(join(work, "bg-watcher.pid"));
+  // A host that cannot run ps fails while it ends the crashed host's processes, as a host that died there would.
+  const doomed = spawnSync(process.execPath, ["--input-type=module", "-e", `import { scriptedProvider, startHost } from ${JSON.stringify(join(import.meta.dirname, "harness.ts"))}; await startHost(process.argv[1], process.argv[2], scriptedProvider({}).faux);`, stateDir, work], {
+    env: { PATH: "/nonexistent" },
+    encoding: "utf8",
+  });
+  assert.match(doomed.stderr, /spawn ps ENOENT/);
+  assert.ok(alive(orphan), "the doomed host ended nothing");
 
   try {
     const { faux, requests } = scriptedProvider({
@@ -211,7 +218,7 @@ test("after an unclean host stop the next host kills its running job, reports th
     assert.equal(requests.Mira?.length ?? 0, 0, "starting the host runs no inference");
     assert.equal(host.state().trajectories[0].interrupted, true, "host state shows the interruption until it is reported");
 
-    await host.send("Mira", "wake");
+    await send(host, "Mira", "wake");
     await settled(host);
     assert.equal(host.state().trajectories[0].interrupted, false, "the activation reported the interruption");
     const woken = requests.Mira[0] as Message[];
@@ -222,12 +229,12 @@ test("after an unclean host stop the next host kills its running job, reports th
     assert.deepEqual(lines(join(work, "runs.txt")), ["run"]);
     assert.equal(host.entries("Mira").filter(({ entry }) => JSON.stringify(entry).includes("queued while busy")).length, 1);
     const hosts = rows(stateDir, "SELECT stop FROM hosts ORDER BY started_at");
-    assert.deepEqual(hosts, [["crash"], [null]]);
+    assert.deepEqual(hosts, [["crash"], ["crash"], [null]]);
 
     // A deliberate stop kills the watcher and the running call and wakes no agent; the next host reports no interruption.
-    await host.send("Mira", "start a watcher");
+    await send(host, "Mira", "start a watcher");
     await settled(host);
-    await host.send("Mira", "run in the foreground");
+    await send(host, "Mira", "run in the foreground");
     await until(() => existsSync(join(work, "fg.pid")), "the foreground call");
     const watcher = pid(join(work, "watcher.pid"));
     const fg = pid(join(work, "fg.pid"));
@@ -238,13 +245,13 @@ test("after an unclean host stop the next host kills its running job, reports th
 
     host = await startHost(stateDir, work, faux);
     assert.equal(requests.Mira.length, before);
-    await host.send("Mira", "hello again");
+    await send(host, "Mira", "hello again");
     await settled(host);
     const next = requests.Mira.at(-1)!;
     const sinceStop = JSON.stringify(next.slice(requests.Mira[before - 1].length));
     assert.match(sinceStop, /aborted/, "the stopped call's result records the abort");
     assert.doesNotMatch(sinceStop, /Interruption:|Interrupted:/);
-    assert.deepEqual(rows(stateDir, "SELECT stop FROM hosts ORDER BY started_at"), [["crash"], ["deliberate"], [null]]);
+    assert.deepEqual(rows(stateDir, "SELECT stop FROM hosts ORDER BY started_at"), [["crash"], ["crash"], ["deliberate"], [null]]);
     await host.stop();
   } finally {
     if (alive(orphan)) process.kill(orphan, "SIGKILL");
@@ -255,7 +262,7 @@ test("a checkpoint waits for a task's SQLite writer to commit and snapshots the 
   const stateDir = tempDir("apple-pi-state-");
   const { faux } = scriptedProvider({});
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
-  await host.createTask("Keep a journal-mode database");
+  await host.call(null, "create_task", { goal: "Keep a journal-mode database" });
   const [task] = host.state().tasks;
   const writer = spawn(process.execPath, [
     "-e",

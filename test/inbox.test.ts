@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import type { Message } from "@earendil-works/pi-ai";
 import { restoreCheckpoint } from "../src/checkpoint.ts";
-import { alive, call, say, scriptedProvider, settled, startHost, tempDir, textOf, until } from "./harness.ts";
+import { alive, call, say, scriptedProvider, send, settled, startHost, tempDir, textOf, until } from "./harness.ts";
 
 const COLLECTOR = join(import.meta.dirname, "fixtures", "inbox", "collect.mjs");
 
@@ -50,19 +50,19 @@ test("an agent-authored collector commits each source event once with its cursor
   const mira = () => requests.Mira ?? [];
   const lastResult = () => textOf(mira().at(-1)!.findLast((m: Message) => m.role === "toolResult"));
   const polls = () => readFileSync(join(taskDir, "polls.log"), "utf8").split("\n").length - 1;
-  host.createTask("Watch the feed");
+  host.call(null, "create_task", { goal: "Watch the feed" });
 
   // The first collector commits a duplicate-bearing batch, then crashes before its doorbell: nothing wakes.
   writeFileSync(source, event("a") + event("b") + event("a"));
   writeFileSync(join(taskDir, "crash-after-commit"), "");
-  await host.send("Mira", "Start a collector for the feed.");
+  await send(host, "Mira", "Start a collector for the feed.");
   await until(() => existsSync(join(taskDir, "inbox.db")) && !existsSync(join(taskDir, "crash-after-commit")), "the collector to commit and crash");
   await settled(host);
   assert.deepEqual(inbox(taskDir), { items: ["a@1", "b@1"], cursor: 3, handled: 0 });
   assert.equal(mira().length, 2, "a crash after commit wakes no one");
 
   // An explicit resume drains the committed items once and restarts the collector.
-  await host.send("Mira", "Resume the feed.");
+  await send(host, "Mira", "Resume the feed.");
   await until(() => mira().length === 5, "Mira to drain and restart the collector");
   await settled(host);
   assert.deepEqual(JSON.parse(textOf(mira()[3].findLast((m: Message) => m.role === "toolResult")).match(/\[.*\]/)![0]).map((i: any) => i.source_id), ["a", "b"]);
@@ -75,7 +75,7 @@ test("an agent-authored collector commits each source event once with its cursor
   assert.deepEqual(JSON.parse(lastResult().match(/\[.*\]/)![0]).map((i: any) => i.source_id), ["c", "d"]);
 
   // Two doorbells while Mira is busy drain as one batch.
-  await host.send("Mira", "Wait for go.");
+  await send(host, "Mira", "Wait for go.");
   await until(() => mira().length === 8, "Mira to wait");
   appendFileSync(source, event("e"));
   await until(() => inbox(taskDir).items.includes("e@1"), "e to commit");

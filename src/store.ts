@@ -55,6 +55,7 @@ type MessageKind = "message" | "notice" | "watcher" | "note" | "interruption";
 
 interface MessageRow {
   id: number;
+  send_id: string | null;
   sender_id: string | null;
   task_id: number | null;
   kind: MessageKind;
@@ -63,6 +64,7 @@ interface MessageRow {
   responder_id: string | null;
   answers: number | null;
   command_id?: number | null;
+  created_at: string;
 }
 
 export interface Audience {
@@ -199,8 +201,10 @@ CREATE TABLE IF NOT EXISTS inferences (
   stack_version_id INTEGER NOT NULL REFERENCES stack_versions(id),
   -- Exactly the messages dispatched to the provider.
   stack TEXT NOT NULL,
-  -- The text of the host's readings block, put first in the last message of the request.
+  -- The text of the host's readings block, put first in the last message of the request, and its estimate of
+  -- the stack's size in tokens.
   readings TEXT NOT NULL,
+  context_tokens INTEGER NOT NULL,
   payload TEXT,
   stop_reason TEXT,
   error TEXT,
@@ -218,7 +222,7 @@ CREATE TABLE IF NOT EXISTS tasks (
 CREATE TABLE IF NOT EXISTS task_status (
   id INTEGER PRIMARY KEY,
   task_id INTEGER NOT NULL REFERENCES tasks(id),
-  status TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('draft', 'ready', 'closed')),
   outcome TEXT,
   -- NULL: the human.
   changed_by TEXT REFERENCES trajectories(id),
@@ -325,14 +329,17 @@ CREATE TABLE IF NOT EXISTS script_calls (
   seq INTEGER NOT NULL,
   created_at TEXT NOT NULL
 );
--- Host-owned PTYs. Actors and controllers are trajectory names or "human". No terminal bytes are stored.
+-- Host-owned PTYs. No terminal bytes are stored.
 CREATE TABLE IF NOT EXISTS terminals (
   id TEXT PRIMARY KEY,
   host_id TEXT NOT NULL REFERENCES hosts(id),
   cwd TEXT NOT NULL,
-  opened_by TEXT NOT NULL,
-  controller TEXT,
-  state TEXT NOT NULL,
+  opened_by TEXT REFERENCES trajectories(id),
+  -- 1 while someone controls the terminal: controller, or the human when controller is NULL.
+  controlled INTEGER NOT NULL,
+  controller TEXT REFERENCES trajectories(id),
+  -- private: in a human's private step; ended: its shell exited, for the reason in its ended event's note.
+  state TEXT NOT NULL CHECK (state IN ('live', 'private', 'ended')),
   exit_code INTEGER,
   created_at TEXT NOT NULL,
   ended_at TEXT
@@ -340,8 +347,8 @@ CREATE TABLE IF NOT EXISTS terminals (
 CREATE TABLE IF NOT EXISTS terminal_events (
   id INTEGER PRIMARY KEY,
   terminal_id TEXT NOT NULL REFERENCES terminals(id),
-  host_id TEXT NOT NULL REFERENCES hosts(id),
-  actor TEXT NOT NULL,
+  -- NULL: the human, or for an ended event the host.
+  actor TEXT REFERENCES trajectories(id),
   event TEXT NOT NULL,
   note TEXT,
   created_at TEXT NOT NULL
@@ -401,7 +408,8 @@ function sourceOf(entry: SessionEntry): Source {
 
 const schemaId = createHash("sha256").update(schema).digest().readInt32BE(0);
 
-export class ForeignDatabase extends Error {}
+// A state directory this host cannot use, with a message for the operator.
+export class Refusal extends Error {}
 
 // Gives the schema to an empty database and refuses one that holds another schema, without changing it.
 function openDatabase(path: string) {
@@ -409,7 +417,7 @@ function openDatabase(path: string) {
   const empty = !db.prepare("SELECT 1 FROM sqlite_schema").get();
   if (!empty && db.prepare("PRAGMA user_version").get()!.user_version !== schemaId) {
     db.close();
-    throw new ForeignDatabase(
+    throw new Refusal(
       `${path} was written by a different build of Apple Pi. This build cannot open it. Move ${dirname(path)} away, or start with APPLE_PI_STATE_DIR set to another directory.`,
     );
   }
@@ -421,7 +429,9 @@ function openDatabase(path: string) {
 export function openStore(path: string) {
   const db = openDatabase(path);
 
+  // Work inside an open transaction joins it.
   function transaction<T>(work: () => T): T {
+    if (db.isTransaction) return work();
     db.exec("BEGIN IMMEDIATE");
     try {
       const result = work();
@@ -432,6 +442,8 @@ export function openStore(path: string) {
       throw error;
     }
   }
+
+  const actorId = (name: string) => (name === "human" ? null : (db.prepare("SELECT id FROM trajectories WHERE name = ?").get(name) as { id: string }).id);
 
   function stackVersion(id: number): StackVersion {
     const row = db.prepare("SELECT id, trajectory_id, base_seq, messages, origin, note FROM stack_versions WHERE id = ?").get(id) as any;
@@ -448,7 +460,7 @@ export function openStore(path: string) {
 
   // Accepts one message with its audience. A send ID that was already accepted returns the
   // original message and records nothing.
-  function acceptMessage(message: Omit<MessageRow, "id"> & { send_id: string | null }, audience: Audience[]) {
+  function acceptMessage(message: Omit<MessageRow, "id" | "created_at">, audience: Audience[]) {
     return transaction(() => {
       const existing = message.send_id
         ? (db.prepare("SELECT id FROM messages WHERE send_id = ?").get(message.send_id) as { id: number } | undefined)
@@ -482,29 +494,32 @@ export function openStore(path: string) {
   return {
     path,
 
-    // The workspace's tables and views in the order they were created.
-    schema: () =>
-      db.prepare("SELECT type, name FROM sqlite_schema WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' ORDER BY rowid").all() as { type: string; name: string }[],
+    transaction,
 
-    liveHosts: () =>
-      db.prepare("SELECT id, hostname, pid, started_at FROM hosts WHERE stopped_at IS NULL").all() as { id: string; hostname: string; pid: number; started_at: string }[],
-
-    addHost(host: { id: string; hostname: string; pid: number; state_dir: string }) {
-      const started_at = now();
-      db.prepare("INSERT INTO hosts (id, hostname, pid, state_dir, started_at) VALUES (?, ?, ?, ?, ?)").run(
-        host.id,
-        host.hostname,
-        host.pid,
-        host.state_dir,
-        started_at,
-      );
-      return { ...host, started_at };
+    // Records the host unless a running host owns the database, in one step, and returns the earlier hosts that
+    // never recorded their stop.
+    claimHost(host: { id: string; hostname: string; pid: number; state_dir: string }, running: (pid: number) => boolean) {
+      const claim = () => transaction(() => {
+        const unstopped = db.prepare("SELECT id, pid FROM hosts WHERE stopped_at IS NULL").all() as { id: string; pid: number }[];
+        const owner = unstopped.find((other) => running(other.pid));
+        if (owner) throw new Refusal(`State directory ${host.state_dir} is owned by running host pid ${owner.pid}.`);
+        const started_at = now();
+        db.prepare("INSERT INTO hosts (id, hostname, pid, state_dir, started_at) VALUES (?, ?, ?, ?, ?)").run(host.id, host.hostname, host.pid, host.state_dir, started_at);
+        return { identity: { ...host, started_at }, crashed: unstopped.map((other) => other.id) };
+      });
+      try {
+        return claim();
+      } catch (error) {
+        // SQLITE_BUSY: another host holds the write lock while it claims the database.
+        if ((error as { errcode?: number }).errcode === 5) throw new Refusal(`State directory ${host.state_dir} is being claimed by another host.`);
+        throw error;
+      }
     },
 
     markHostStopped: (id: string, stop: "deliberate" | "crash") => db.prepare("UPDATE hosts SET stopped_at = ?, stop = ? WHERE id = ?").run(now(), stop, id),
 
     host: (id: string) =>
-      db.prepare("SELECT * FROM hosts WHERE id = ?").get(id) as { id: string; hostname: string; pid: number; state_dir: string; stopped_at: string; stop: string },
+      db.prepare("SELECT * FROM hosts WHERE id = ?").get(id) as { id: string; hostname: string; pid: number; state_dir: string; started_at: string; stopped_at: string; stop: string },
 
     trajectories: () => db.prepare("SELECT * FROM trajectories ORDER BY created_at").all() as unknown as Trajectory[],
 
@@ -571,25 +586,27 @@ export function openStore(path: string) {
       ),
 
     addEntry(trajectoryId: string, seq: number, entry: SessionEntry): StoredEntry {
-      const source = sourceOf(entry);
-      const role = entry.type === "message" ? entry.message.role : null;
-      const version = db.prepare("SELECT max(id) AS id FROM stack_versions WHERE trajectory_id = ?").get(trajectoryId) as { id: number };
-      db.prepare(
-        "INSERT INTO entries (trajectory_id, seq, id, parent_id, type, role, source, entry, stack_version_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      ).run(trajectoryId, seq, entry.id, entry.parentId, entry.type, role, source, JSON.stringify(entry), version.id);
-      const messageId = entry.type === "custom_message" ? (entry.details as { messageId?: number } | undefined)?.messageId : undefined;
-      if (messageId !== undefined)
-        db.prepare("UPDATE deliveries SET entry_id = ? WHERE message_id = ? AND trajectory_id = ?").run(entry.id, messageId, trajectoryId);
-      // The entry holding a command's result: the tool result of a foreground call, the exit note of a background one.
-      const resultOf =
-        entry.type === "message" && entry.message.role === "toolResult"
-          ? db.prepare("SELECT id FROM commands WHERE trajectory_id = ? AND call_id = ? AND background = 0").get(trajectoryId, entry.message.toolCallId)
-          : messageId !== undefined
-            ? db.prepare("SELECT command_id AS id FROM messages WHERE id = ? AND kind = 'note'").get(messageId)
-            : undefined;
-      if (resultOf?.id != null)
-        db.prepare("UPDATE commands SET fork_entry_id = ? WHERE id = ? AND mismatch = 1 AND fork_entry_id IS NULL").run(entry.id, resultOf.id as number);
-      return { seq, source, entry, stack_version_id: version.id };
+      return transaction(() => {
+        const source = sourceOf(entry);
+        const role = entry.type === "message" ? entry.message.role : null;
+        const version = db.prepare("SELECT max(id) AS id FROM stack_versions WHERE trajectory_id = ?").get(trajectoryId) as { id: number };
+        db.prepare(
+          "INSERT INTO entries (trajectory_id, seq, id, parent_id, type, role, source, entry, stack_version_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ).run(trajectoryId, seq, entry.id, entry.parentId, entry.type, role, source, JSON.stringify(entry), version.id);
+        const messageId = entry.type === "custom_message" ? (entry.details as { messageId?: number } | undefined)?.messageId : undefined;
+        if (messageId !== undefined)
+          db.prepare("UPDATE deliveries SET entry_id = ? WHERE message_id = ? AND trajectory_id = ?").run(entry.id, messageId, trajectoryId);
+        // The entry holding a command's result: the tool result of a foreground call, the exit note of a background one.
+        const resultOf =
+          entry.type === "message" && entry.message.role === "toolResult"
+            ? db.prepare("SELECT id FROM commands WHERE trajectory_id = ? AND call_id = ? AND background = 0").get(trajectoryId, entry.message.toolCallId)
+            : messageId !== undefined
+              ? db.prepare("SELECT command_id AS id FROM messages WHERE id = ? AND kind = 'note'").get(messageId)
+              : undefined;
+        if (resultOf?.id != null)
+          db.prepare("UPDATE commands SET fork_entry_id = ? WHERE id = ? AND mismatch = 1 AND fork_entry_id IS NULL").run(entry.id, resultOf.id as number);
+        return { seq, source, entry, stack_version_id: version.id };
+      });
     },
 
     addInference(inference: {
@@ -601,10 +618,11 @@ export function openStore(path: string) {
       stack_version_id: number;
       stack: unknown;
       readings: { text: string };
+      context_tokens: number;
     }) {
       const result = db
         .prepare(
-          "INSERT INTO inferences (trajectory_id, host_id, leaf_entry_id, model, effort, stack_version_id, stack, readings, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT INTO inferences (trajectory_id, host_id, leaf_entry_id, model, effort, stack_version_id, stack, readings, context_tokens, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .run(
           inference.trajectory_id,
@@ -615,6 +633,7 @@ export function openStore(path: string) {
           inference.stack_version_id,
           JSON.stringify(inference.stack),
           inference.readings.text,
+          inference.context_tokens,
           now(),
         );
       return Number(result.lastInsertRowid);
@@ -718,7 +737,11 @@ export function openStore(path: string) {
       });
     },
 
-    task: (id: number) => db.prepare("SELECT * FROM tasks WHERE id = ?").get(id) as unknown as Task | undefined,
+    task(id: number) {
+      const task = db.prepare("SELECT * FROM tasks WHERE id = ?").get(id) as unknown as Task | undefined;
+      if (!task) throw new Error(`No task ${id}.`);
+      return task;
+    },
 
     tasks: () => db.prepare("SELECT * FROM tasks ORDER BY id").all() as unknown as Task[],
 
@@ -942,23 +965,50 @@ export function openStore(path: string) {
         )
         .all() as { id: number; sender: string | null; task_id: number | null; body: string; created_at: string }[],
 
-    addTerminal: (terminal: { id: string; host_id: string; cwd: string; opened_by: string; controller: string }) =>
+    // Terminal actors are given and read as trajectory names, or "human".
+    addTerminal(terminal: { id: string; host_id: string; cwd: string; opened_by: string }) {
+      const opener = actorId(terminal.opened_by);
+      db.prepare("INSERT INTO terminals (id, host_id, cwd, opened_by, controlled, controller, state, created_at) VALUES (?, ?, ?, ?, 1, ?, 'live', ?)").run(
+        terminal.id,
+        terminal.host_id,
+        terminal.cwd,
+        opener,
+        opener,
+        now(),
+      );
+    },
+
+    // controller: a trajectory name, "human", or null for nobody.
+    setTerminal: (id: string, controller: string | null, state: "live" | "private") =>
       db
-        .prepare("INSERT INTO terminals (id, host_id, cwd, opened_by, controller, state, created_at) VALUES (?, ?, ?, ?, ?, 'live', ?)")
-        .run(terminal.id, terminal.host_id, terminal.cwd, terminal.opened_by, terminal.controller, now()),
+        .prepare("UPDATE terminals SET controlled = ?, controller = ?, state = ? WHERE id = ?")
+        .run(controller === null ? 0 : 1, controller === null ? null : actorId(controller), state, id),
 
-    setTerminal: (id: string, controller: string | null, state: string) =>
-      db.prepare("UPDATE terminals SET controller = ?, state = ? WHERE id = ?").run(controller, state, id),
-
-    endTerminal: (id: string, state: string, exitCode: number | null) =>
-      db.prepare("UPDATE terminals SET state = ?, exit_code = ?, ended_at = ? WHERE id = ?").run(state, exitCode, now(), id),
+    endTerminal: (id: string, reason: string, exitCode: number | null) =>
+      transaction(() => {
+        db.prepare("UPDATE terminals SET state = 'ended', exit_code = ?, ended_at = ? WHERE id = ?").run(exitCode, now(), id);
+        db.prepare("INSERT INTO terminal_events (terminal_id, actor, event, note, created_at) VALUES (?, NULL, 'ended', ?, ?)").run(id, reason, now());
+      }),
 
     // Terminals of other hosts cannot be live here, whatever their last recorded state.
     endForeignTerminals: (hostId: string) =>
-      db.prepare("UPDATE terminals SET state = 'ended with its host', ended_at = ? WHERE ended_at IS NULL AND host_id != ?").run(now(), hostId),
+      transaction(() => {
+        db.prepare(
+          "INSERT INTO terminal_events (terminal_id, actor, event, note, created_at) SELECT id, NULL, 'ended', 'ended with its host', ? FROM terminals WHERE ended_at IS NULL AND host_id != ?",
+        ).run(now(), hostId);
+        db.prepare("UPDATE terminals SET state = 'ended', ended_at = ? WHERE ended_at IS NULL AND host_id != ?").run(now(), hostId);
+      }),
 
+    // An ended terminal's state reads as the reason it ended.
     terminal: (id: string) =>
-      db.prepare("SELECT t.*, h.hostname FROM terminals t JOIN hosts h ON h.id = t.host_id WHERE t.id = ?").get(id) as
+      db
+        .prepare(
+          `SELECT t.id, t.host_id, h.hostname, t.cwd, coalesce(o.name, 'human') AS opened_by, IIF(t.controlled, coalesce(c.name, 'human'), NULL) AS controller,
+             IIF(t.state = 'ended', (SELECT e.note FROM terminal_events e WHERE e.terminal_id = t.id AND e.event = 'ended' ORDER BY e.id DESC LIMIT 1), t.state) AS state,
+             t.exit_code, t.created_at, t.ended_at
+           FROM terminals t JOIN hosts h ON h.id = t.host_id LEFT JOIN trajectories o ON o.id = t.opened_by LEFT JOIN trajectories c ON c.id = t.controller WHERE t.id = ?`,
+        )
+        .get(id) as
         | {
             id: string;
             host_id: string;
@@ -974,17 +1024,22 @@ export function openStore(path: string) {
         | undefined,
 
     terminalEvents: (id: string) =>
-      db.prepare("SELECT actor, event, note, created_at FROM terminal_events WHERE terminal_id = ? ORDER BY id").all(id) as {
+      db
+        .prepare(
+          `SELECT coalesce(t.name, IIF(e.event = 'ended', 'host', 'human')) AS actor, e.event, e.note, e.created_at
+           FROM terminal_events e LEFT JOIN trajectories t ON t.id = e.actor WHERE e.terminal_id = ? ORDER BY e.id`,
+        )
+        .all(id) as {
         actor: string;
         event: string;
         note: string | null;
         created_at: string;
       }[],
 
-    addTerminalEvent: (event: { terminal_id: string; host_id: string; actor: string; event: string; note: string | null }) =>
+    addTerminalEvent: (event: { terminal_id: string; actor: string; event: string; note: string | null }) =>
       db
-        .prepare("INSERT INTO terminal_events (terminal_id, host_id, actor, event, note, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-        .run(event.terminal_id, event.host_id, event.actor, event.event, event.note, now()),
+        .prepare("INSERT INTO terminal_events (terminal_id, actor, event, note, created_at) VALUES (?, ?, ?, ?, ?)")
+        .run(event.terminal_id, actorId(event.actor), event.event, event.note, now()),
 
     addCommand(command: {
       trajectory_id: string;
@@ -1083,8 +1138,7 @@ export function openStore(path: string) {
            FROM entries ORDER BY trajectory_id, seq`,
         ) as { trajectory_id: string; seq: number; id: string; at: string; type: string; role: string | null; source: Source; stack_version_id: number; tool: string | null; call_id: string | null; is_error: number | null; calls: string | null }[],
         inferences: all(
-          `SELECT id, trajectory_id, leaf_entry_id, stack_version_id, model, stop_reason, error, created_at,
-             CAST(substr(readings, instr(readings, 'context about ') + 14) AS INTEGER) AS context FROM inferences ORDER BY id`,
+          `SELECT id, trajectory_id, leaf_entry_id, stack_version_id, model, stop_reason, error, created_at, context_tokens AS context FROM inferences ORDER BY id`,
         ) as { id: number; trajectory_id: string; leaf_entry_id: string | null; stack_version_id: number; model: string; stop_reason: string | null; error: string | null; created_at: string; context: number }[],
         commands: all(
           `SELECT id, trajectory_id, call_id, command, background, expect, state, exit_code, mismatch, queued_at, started_at, ended_at FROM commands ORDER BY id`,
@@ -1127,7 +1181,8 @@ export function openStore(path: string) {
         }[],
         // The private steps of terminals: who asked for one, and when the human's private input began and ended.
         private_steps: all(
-          `SELECT terminal_id, actor, event, note, created_at FROM terminal_events WHERE event IN ('private step requested', 'private step started', 'private step ended') ORDER BY id`,
+          `SELECT e.terminal_id, coalesce(t.name, 'human') AS actor, e.event, e.note, e.created_at FROM terminal_events e LEFT JOIN trajectories t ON t.id = e.actor
+           WHERE e.event IN ('private step requested', 'private step started', 'private step ended') ORDER BY e.id`,
         ) as { terminal_id: string; actor: string; event: "private step requested" | "private step started" | "private step ended"; note: string | null; created_at: string }[],
         checkpoints: all(`SELECT id, dir, created_at FROM checkpoints ORDER BY created_at`) as { id: string; dir: string; created_at: string }[],
         hosts: all(`SELECT id, hostname, pid, started_at, stopped_at, stop FROM hosts ORDER BY started_at`) as {

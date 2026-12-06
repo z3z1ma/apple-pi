@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
 import { serve } from "../src/server.ts";
-import { call, humanToken, rows, say, scriptedProvider, settled, startHost, tempDir } from "./harness.ts";
+import { call, humanToken, rows, say, scriptedProvider, send, settled, startHost, tempDir } from "./harness.ts";
 
 function filesContaining(dir: string, needle: string) {
   return readdirSync(dir, { recursive: true, encoding: "utf8" })
@@ -37,7 +37,7 @@ test("only the human's token does human actions; a trajectory token reads and ca
   const status = (path: string, headers: Record<string, string>, body?: unknown) => raw(server.url, path, { host: new URL(server.url).host, ...headers }, body);
   const secrets: string[] = [];
   try {
-    await host.send("Mira", "Note your token.");
+    await send(host, "Mira", "Note your token.");
     await settled(host);
     const token = readFileSync(join(work, "token"), "utf8").trim();
     const human = await humanToken(server);

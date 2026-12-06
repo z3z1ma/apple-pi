@@ -11,7 +11,7 @@ const imageTypes: Record<string, string> = { ".png": "image/png", ".jpg": "image
 // The task whose directory holds the file. Only task files are served.
 async function owningTask(host: Host, path: string) {
   const real = await realpath(path);
-  for (const task of host.state().tasks) {
+  for (const task of host.store.tasks()) {
     const dir = await realpath(task.dir).catch(() => null);
     if (dir && real.startsWith(dir + sep)) return { task, dir, real };
   }
@@ -25,18 +25,14 @@ export async function readTaskFile(host: Host, path: string) {
 }
 
 export async function listInstruments(host: Host, taskId: number) {
-  const task = host.state().tasks.find((t) => t.id === taskId);
-  if (!task) throw new Error(`No task ${taskId}.`);
-  const dir = join(task.dir, "instruments");
+  const dir = join(host.store.task(taskId).dir, "instruments");
   const names = (await readdir(dir).catch(() => [])).filter((name) => /\.(json|html)$/.test(name)).sort();
   return Promise.all(names.map(async (name) => ({ name, path: join(dir, name), revision: revisionOf(await readFile(join(dir, name))) })));
 }
 
 // The task's latest status change and how many files its directory holds.
 export async function taskSummary(host: Host, taskId: number) {
-  const task = host.state().tasks.find((t) => t.id === taskId);
-  if (!task) throw new Error(`No task ${taskId}.`);
-  const entries = await readdir(task.dir, { recursive: true, withFileTypes: true }).catch(() => []);
+  const entries = await readdir(host.store.task(taskId).dir, { recursive: true, withFileTypes: true }).catch(() => []);
   return { status: host.store.latestStatus(taskId), files: entries.filter((entry) => entry.isFile()).length };
 }
 
@@ -63,7 +59,7 @@ export async function choose(host: Host, { path, revision, option, note }: { pat
 
 // Each instrument of an open task that offers a choice and has no choice by the human recorded on its current revision.
 export async function openChoices(host: Host) {
-  const open = host.state().tasks.filter((task) => task.status !== "closed");
+  const open = host.store.tasks().filter((task) => task.status !== "closed");
   const found = await Promise.all(
     open.map(async (task) =>
       Promise.all(
