@@ -1,0 +1,15 @@
+.terminal-view { height: 100%; display: flex; flex-direction: column; min-height: 0; }
+.term-wrap { flex: 1; min-height: 0; margin: 0 var(--s5) var(--s5); border: 1px solid var(--host-line); display: flex; flex-direction: column; }
+.term-bar { display: flex; gap: var(--s3); align-items: center; padding: var(--s2) var(--s3); background: var(--host-tint); border-bottom: 1px solid var(--host-line); font: 400 var(--mono-s)/1 var(--f-host); color: var(--host-2); }
+.term-bar .control { font: 500 var(--mono-s)/1 var(--f-host); color: var(--host); padding: var(--s1) var(--s2); border: 1px solid var(--host-line); }
+.term-bar .control.you { background: var(--seal-bg); color: var(--seal-fg); border-color: var(--seal-bg); }
+.terminal-view .banner { padding: var(--s2) var(--s3); font: 500 var(--mono)/1.45 var(--f-host); color: var(--host); border-bottom: 1px solid var(--host-line); }
+.terminal-view .banner.error { color: var(--fail); background: var(--fail-tint); }
+/* a private interval is not recorded: hatched, in host tones */
+.terminal-view .banner.private { background: repeating-linear-gradient(-45deg, var(--host-tint-2) 0 8px, var(--host-tint) 8px 16px); font-weight: 600; }
+.terminal-view .banner.request { background: var(--attn-tint); border-left: 3px solid var(--attn-bright); }
+.xterm-box { flex: 1; min-height: 0; overflow: hidden; background: var(--term-bg); padding: var(--s3); }
+.terminal-view.private .xterm-box { outline: 3px solid var(--host-2); outline-offset: -3px; }
+.terminal-actions { display: flex; gap: var(--s2); align-items: center; flex-wrap: wrap; padding: var(--s2) var(--s3); background: var(--host-tint); border-top: 1px solid var(--host-line); }
+.terminal-actions .share { display: flex; gap: var(--s2); margin-left: auto; }
+.terminal-actions .share input { width: 280px; }

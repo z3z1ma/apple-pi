@@ -1,24 +1,27 @@
 import { randomUUID } from "node:crypto";
-import { lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { entryMessages, stackError } from "./stack.ts";
 import type { StackVersion, Store, Trajectory } from "./store.ts";
 
 // Keeps each trajectory's context.json and transcript.json in step with the database, adopts or rejects
 // edits to context.json as host facts, and builds the stack each request sends.
-// Replaces the file instead of writing through it, so whatever was put at its path, a link included, is
-// replaced and never followed.
+// Replaces the file instead of writing through it, so whatever was put at its path or its directory's path, a
+// link or a directory included, is replaced and never followed.
 export function replaceFile(file: string, text: string) {
-  mkdirSync(dirname(file), { recursive: true });
+  const dir = dirname(file);
+  if (lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() === false) rmSync(dir);
+  mkdirSync(dir, { recursive: true });
+  if (lstatSync(file, { throwIfNoEntry: false })?.isDirectory()) rmSync(file, { recursive: true });
   const temporary = `${file}.${randomUUID()}`;
   writeFileSync(temporary, text, { flag: "wx" });
   renameSync(temporary, file);
 }
 
-// The file's text, or "" when it is missing. Anything but a regular file, such as a link, is refused.
+// The file's text. A missing file, or anything but a regular file such as a link, is refused.
 export function readRegular(file: string) {
   const stat = lstatSync(file, { throwIfNoEntry: false });
-  if (!stat) return "";
+  if (!stat) throw new Error(`${basename(file)} does not exist`);
   if (!stat.isFile()) throw new Error(`${basename(file)} is not a regular file`);
   return readFileSync(file, "utf8");
 }

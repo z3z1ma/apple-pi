@@ -3,7 +3,6 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { Type, type Static } from "typebox";
-import { defineOperation } from "./operations.ts";
 import { killGroup } from "./shell.ts";
 
 const names = Type.Array(Type.String(), { minItems: 1 });
@@ -79,12 +78,12 @@ type Run = { code: number | null; output: string; timedOut: boolean };
 
 type Runner = ReturnType<typeof runner>;
 
-// All engine processes of one call share the caller's deadline and abort signal.
-function runner(cwd: string, timeoutSeconds: number | undefined, signal: AbortSignal | undefined) {
+// All engine processes of one call share the caller's environment, deadline and abort signal.
+function runner(cwd: string, env: NodeJS.ProcessEnv, timeoutSeconds: number | undefined, signal: AbortSignal | undefined) {
   const deadline = timeoutSeconds === undefined ? undefined : Date.now() + timeoutSeconds * 1000;
   return (command: string, args: string[], input?: string) =>
     new Promise<Run>((resolvePromise, reject) => {
-      const child = spawn(command, args, { cwd, detached: true, stdio: ["pipe", "pipe", "pipe"] });
+      const child = spawn(command, args, { cwd, env, detached: true, stdio: ["pipe", "pipe", "pipe"] });
       let output = "";
       let timedOut = false;
       const kill = () => child.pid && killGroup(child.pid);
@@ -289,16 +288,16 @@ async function runLean(run: Runner, file: string, options: Static<typeof lean>, 
   return { ...facts, ...evidence, verdict: "proved", meaning: "Lean checked the listed theorems; they depend on no axioms beyond Lean's standard ones." };
 }
 
-export const verify = defineOperation({
+export const verify = {
   name: "verify",
   description:
     "Check a file with an explicitly selected formal engine: TLC or Apalache (TLA+), Alloy, or Lean. `engine.name` selects the engine and admits only that engine's options. Returns JSON with the engine's version, the mode, bounds and options used, the verdict and its meaning for that engine, and evidence such as traces, state counts, per-command outcomes or axiom audits. Timeouts and errors are returned as their own verdicts. The verdict covers only the checked model, scope or theorems.",
   parameters,
-  run: async ({ cwd }, { path, engine, timeoutSeconds }: Params, signal) => {
+  run: async (cwd: string, { path, engine, timeoutSeconds }: Params, env: NodeJS.ProcessEnv, signal?: AbortSignal) => {
     const file = resolve(cwd, path);
     if ("config" in engine && engine.config) engine = { ...engine, config: resolve(cwd, engine.config) };
     if (!existsSync(file)) throw new Error(`${path} does not exist.`);
-    const run = runner(dirname(file), timeoutSeconds, signal);
+    const run = runner(dirname(file), env, timeoutSeconds, signal);
     const result =
       engine.name === "tlc"
         ? await runTlc(run, file, engine, timeoutSeconds)
@@ -310,4 +309,4 @@ export const verify = defineOperation({
     const report = { engine: engine.name, path, timeoutSeconds: timeoutSeconds ?? null, ...result };
     return { text: JSON.stringify(report, null, 2), ...report };
   },
-});
+};

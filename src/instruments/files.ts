@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readdir, readFile, realpath } from "node:fs/promises";
+import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { dirname, extname, join, sep } from "node:path";
 import type { Host } from "../host.ts";
 import { choiceOptions, validateInstrument } from "./validate.ts";
@@ -51,4 +51,26 @@ export async function choose(host: Host, { path, revision, option, note }: { pat
     .at(-1);
   if (latest?.body === body) return { text: `This choice is already recorded as message ${latest.id}; nothing new was recorded.` };
   return host.call(null, "send", { task: task.id, message: body, broadcast: true, quiet: true });
+}
+
+// Each instrument of an open task that offers a choice and has no choice by the human recorded on its current revision.
+export async function openChoices(host: Host) {
+  const open = host.state().tasks.filter((task) => task.status !== "closed");
+  const found = await Promise.all(
+    open.map(async (task) =>
+      Promise.all(
+        (await listInstruments(host, task.id)).map(async ({ name, path, revision }) => {
+          const result = validateInstrument(await readFile(path, "utf8"));
+          if (!result.ok) return [];
+          const questions = Object.values(result.spec.elements).flatMap((el) => (el.type === "Choice" ? [(el.props as { question: string }).question] : []));
+          if (!questions.length) return [];
+          const chosen = host.store
+            .mentions(`file:${path}@${revision}#option=`)
+            .messages.some((m) => m.kind === "message" && m.author === null && m.task_id === task.id && m.body.startsWith("Chose "));
+          return chosen ? [] : [{ task: task.id, goal: task.goal, name, path, revision, questions, created_at: (await stat(path)).mtime.toISOString() }];
+        }),
+      ),
+    ),
+  );
+  return found.flat(2);
 }

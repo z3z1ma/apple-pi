@@ -85,12 +85,12 @@ export async function runCommand(command: string, options: RunOptions): Promise<
     child = spawn("bash", ["-c", command], { cwd: options.cwd, env: options.env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
   } catch (error) {
     files.forEach((file) => file.destroy());
-    return { state: "failed", exitCode: null, error: (error as Error).message };
+    return { state: "failed", exitCode: null, error: `could not start: ${(error as Error).message}` };
   }
   const [stdoutFile, stderrFile] = files;
   const end = await new Promise<RunEnd>((resolve) => {
     const pgid = child.pid;
-    if (pgid === undefined) return child.once("error", (error) => resolve({ state: "failed", exitCode: null, error: error.message }));
+    if (pgid === undefined) return child.once("error", (error) => resolve({ state: "failed", exitCode: null, error: `could not start: ${error.message}` }));
     groups.add(pgid);
     options.onStart(pgid);
 
@@ -98,6 +98,7 @@ export async function runCommand(command: string, options: RunOptions): Promise<
     const kill = () => killGroup(pgid);
     const timer = timeout ? setTimeout(() => ((timedOut = true), kill()), timeout * 1000) : undefined;
     signal.addEventListener("abort", kill, { once: true });
+    for (const file of files) file.on("error", kill);
 
     let exitCode: number | null = null;
     let quiet: NodeJS.Timeout | undefined;
@@ -137,6 +138,6 @@ export async function runCommand(command: string, options: RunOptions): Promise<
   });
   stdoutFile.end();
   stderrFile.end();
-  await Promise.all([finished(stdoutFile), finished(stderrFile)]);
-  return end;
+  const failed = (await Promise.allSettled([finished(stdoutFile), finished(stderrFile)])).find((result) => result.status === "rejected");
+  return failed ? { state: "failed", exitCode: null, error: `failed writing its output: ${failed.reason.message}` } : end;
 }

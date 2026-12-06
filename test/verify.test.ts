@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fauxAssistantMessage, fauxToolCall, type JsonObject, type ToolResultMessage } from "@earendil-works/pi-ai";
@@ -167,6 +167,26 @@ test("a host stop during a verify call kills the engine and wakes no one", { ski
   await host.stop();
   await until(() => engines.every((pid) => !alive(pid)), "the engine to die", 3000);
   assert.equal(requests.Mira.length, 1);
+});
+
+test("an engine process that left its process group ends with its host's stop", async () => {
+  const bin = tempDir("apple-pi-engine-");
+  const escapedPid = join(bin, "escaped.pid");
+  writeFileSync(join(bin, "lean"), `#!/bin/sh\nperl -e 'use POSIX; setsid(); open my $f, ">", "${escapedPid}"; print $f $$; close $f; exec "sleep", "303"' > /dev/null 2>&1 &\nexec sleep 304\n`, { mode: 0o755 });
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  const { faux } = scriptedProvider({ Mira: [() => fauxAssistantMessage(fauxToolCall("verify", { path: "proofs.lean", engine: { name: "lean", theorems: ["cheat"] } })), () => fauxAssistantMessage("never")] });
+  const host = await startHost(tempDir("apple-pi-state-"), fixtures, faux);
+  let escaped = 0;
+  try {
+    await host.send("Mira", "Check the proofs.");
+    escaped = await until(() => Number(existsSync(escapedPid) && readFileSync(escapedPid, "utf8")), "the engine to start");
+    await host.stop();
+    assert.equal(alive(escaped), false);
+  } finally {
+    process.env.PATH = path;
+    if (escaped && alive(escaped)) process.kill(escaped, "SIGKILL");
+  }
 });
 
 test("a verify call waits for the host Bash budget without inference, as a Bash launch does", async () => {

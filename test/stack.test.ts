@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
@@ -228,29 +228,38 @@ test("a rate-limited request after an edit is retried with the edited stack inst
   await host.stop();
 });
 
-test("a link put at context.json or transcript.json is replaced, never written through, and the edit is rejected", async () => {
+test("a link or directory put at context.json, transcript.json, model.json or their directory is replaced, never written through, and the edit is rejected", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   const canary = join(work, "canary.txt");
   writeFileSync(canary, "the human's file");
+  const elsewhere = tempDir("apple-pi-elsewhere-");
   const db = join(stateDir, "workspace.db");
   const { faux, requests } = scriptedProvider({
     Mira: [
-      bash((context) => `ln -sf ${db} ${context}; ln -sf ${canary} ${join(context, "..", "transcript.json")}`),
-      call("bash", { command: "true" }),
+      bash((context) => `ln -sf ${db} ${context}; cd ${join(context, "..")}; ln -sf ${canary} transcript.json; ln -sf ${canary} model.json`),
+      bash((context) => `cd ${join(context, "..")}; rm context.json transcript.json model.json; mkdir -p context.json/a transcript.json/a model.json/a`),
+      bash((context) => `rm -r ${join(context, "..")}; ln -s ${elsewhere} ${join(context, "..")}`),
       say("done"),
     ],
   });
   const host = await startHost(stateDir, work, faux);
   try {
-    await host.send("Mira", "Link them.");
+    await host.send("Mira", "Link them, then make directories of them.");
     await settled(host);
     assert.equal(readFileSync(canary, "utf8"), "the human's file");
     assert.equal(readFileSync(db).subarray(0, 15).toString(), "SQLite format 3");
-    assert.match(JSON.stringify(requests.Mira.at(-1)), /Host: Rejected the context\.json edit made during bash call \S+: context\.json is not a regular file\./);
-    const { context, transcript } = host.paths("Mira");
-    assert.match(readFileSync(context, "utf8"), /Link them\./, "context.json is the stack again");
+    assert.deepEqual(readdirSync(elsewhere), [], "nothing is written into a linked directory");
+    for (const [i, reason] of ["is not a regular file", "is not a regular file", "does not exist"].entries()) {
+      const facts = requests.Mira[i + 1].map(textOf).filter((text) => text.startsWith("Host: "));
+      assert.equal(facts.length, 2 * (i + 1), "each bash call leaves two new facts");
+      assert.match(facts.at(-2)!, new RegExp(`^Host: Rejected the context\\.json edit made during bash call \\S+: context\\.json ${reason}\\.`));
+      assert.match(facts.at(-1)!, new RegExp(`^Host: Rejected the model\\.json edit: model\\.json ${reason}\\. Nothing changed;`));
+    }
+    const { context, transcript, model } = host.paths("Mira");
+    assert.match(readFileSync(context, "utf8"), /Link them/, "context.json is the stack again");
     assert.ok(Array.isArray(JSON.parse(readFileSync(transcript, "utf8")).entries));
+    assert.deepEqual(JSON.parse(readFileSync(model, "utf8")), { model: "faux/faux-1", effort: null });
   } finally {
     await host.stop();
   }

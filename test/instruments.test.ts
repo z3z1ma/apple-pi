@@ -58,6 +58,8 @@ test("a task instrument written with Bash renders, records one attributed choice
     const page = await browser.newPage();
     page.on("dialog", (dialog) => dialog.accept());
     await page.goto(server.launch());
+    const need = page.locator('nav .need[data-kind="Choose"]', { hasText: "design.json" });
+    await need.waitFor();
     await openInstrument(page, "design.json");
     const instrument = page.locator(".instrument");
     await instrument.getByText("Two layouts for the task board.").waitFor();
@@ -69,6 +71,7 @@ test("a task instrument written with Bash renders, records one attributed choice
     await instrument.getByLabel("Note").fill("narrow first");
     await instrument.locator("fieldset button", { hasText: "Layout A" }).click();
     await instrument.locator(".decision .fact[data-author=human]").waitFor();
+    await need.waitFor({ state: "detached" });
     const choices = () => rows(stateDir, "SELECT id, sender_id, task_id, body FROM messages WHERE body LIKE 'Chose %'");
     assert.equal(choices().length, 1);
     const [choiceId, sender, task, body] = choices()[0];
@@ -242,7 +245,7 @@ test("an instrument cannot preset a pressed choice, pass a watcher line off as t
     page.on("pageerror", (error) => errors.push(error.message));
     await page.locator(".instruments button", { hasText: "zdeep.json" }).click();
     await page.locator(".instrument .fallback, .instrument .canvas").first().waitFor();
-    await page.locator("button.stop", { hasText: "Stop host" }).waitFor();
+    await page.locator("button", { hasText: "Stop host" }).waitFor();
     assert.deepEqual(errors, [], "a deep instrument leaves the page and its host controls working");
   } finally {
     await browser.close();

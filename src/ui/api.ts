@@ -16,6 +16,9 @@ export type TaskMessage = ReturnType<Store["taskMessages"]>[number];
 export type Inference = ReturnType<Store["inferences"]>[number];
 export type ScriptCall = ReturnType<Store["scriptCalls"]>[number];
 export type Mentions = ReturnType<Store["mentions"]>;
+export type CommandRecord = ReturnType<Store["commands"]>[number];
+export type OpenChoice = Awaited<ReturnType<typeof import("../instruments/files.ts").openChoices>>[number];
+export type HumanRequest = HostState["requests"][number];
 export type Instrument = { name: string; path: string; revision: string };
 export type TaskFile = { revision: string; text: string; ok: boolean };
 export type Checkpoint = { id: string; dir: string; restore: string; dependencies: { task: number; path: string; target: string; reason: string }[] };
@@ -24,7 +27,7 @@ export type Checkpoint = { id: string; dir: string; restore: string; dependencie
 // token, which only this tab keeps (sessionStorage is per origin, port included).
 const TOKEN = "apple-pi-token";
 const code = new URLSearchParams(location.hash.slice(1)).get("code");
-if (code !== null) history.replaceState(null, "", location.pathname);
+if (code !== null) history.replaceState(null, "", location.pathname + location.search);
 let token = sessionStorage.getItem(TOKEN);
 
 let refuse = (message: string) => alert(message);
@@ -105,6 +108,8 @@ export const watchTerminal = (id: string, view: string, onEvent: (event: ViewerE
 
 export const entries = (name: string) => get<StoredEntry[]>(`/api/trajectories/${enc(name)}/entries`);
 export const inferences = (name: string) => get<Inference[]>(`/api/trajectories/${enc(name)}/inferences`);
+export const commands = (name: string) => get<CommandRecord[]>(`/api/trajectories/${enc(name)}/commands`);
+export const openChoices = () => get<OpenChoice[]>("/api/choices/open");
 export const scriptCalls = (name: string) => get<ScriptCall[]>(`/api/trajectories/${enc(name)}/script-calls`);
 export const stack = (inference: number) => get<Message[]>(`/api/inferences/${inference}/stack`);
 export const entryOwner = (id: string) => get<{ trajectory: string; seq: number }>(`/api/entries/${enc(id)}`);
@@ -144,5 +149,5 @@ export function bytes(size: number) {
 }
 
 export function clock(iso: string) {
-  return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 }

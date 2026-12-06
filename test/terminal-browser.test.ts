@@ -121,6 +121,7 @@ test("a human shares a host PTY in the browser and does a private step that no r
     await page.click("text=Take control");
     await control(page).getByText("control: human (this view)").waitFor();
     await page.click("text=Start private input");
+    await page.click("dialog button[value=yes]");
     await control(page).getByText("PRIVATE INPUT ACTIVE").waitFor();
     await type(page, `${privateCanary}\n`);
     await screenShows(page, `you typed: ${privateCanary}`, "the program to echo the private input to the private view");
@@ -142,6 +143,7 @@ test("a human shares a host PTY in the browser and does a private step that no r
     // A duplicated tab is another view and gets no private bytes; a private step ends when its view goes away.
     await page.click("text=Take control");
     await page.click("text=Start private input");
+    await page.click("dialog button[value=yes]");
     await control(page).getByText("PRIVATE INPUT ACTIVE").waitFor();
     const [duplicate] = await Promise.all([page.waitForEvent("popup"), page.evaluate(() => void window.open(location.href))]);
     await duplicate.getByRole("button", { name: "Take control" }).waitFor();

@@ -5,6 +5,7 @@ import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { restoreCheckpoint } from "./checkpoint.ts";
 import { createHost } from "./host.ts";
 import { serve } from "./server.ts";
+import { ForeignDatabase } from "./store.ts";
 import { useInstalledEngines } from "./verify.ts";
 
 const cwd = process.cwd();
@@ -12,10 +13,20 @@ const stateDir = process.env.APPLE_PI_STATE_DIR ?? join(cwd, ".apple-pi");
 const modelName = process.env.APPLE_PI_MODEL ?? "fireworks/accounts/fireworks/models/kimi-k3p1-pro";
 const port = Number(process.env.PORT ?? 4740);
 const [command, dir] = process.argv.slice(2);
+const refuseForeign = (error: unknown): never => {
+  if (!(error instanceof ForeignDatabase)) throw error;
+  console.error(error.message);
+  process.exit(1);
+};
 
 if (command === "restore") {
   if (!dir) throw new Error("Usage: restore <checkpoint directory>");
-  const restored = restoreCheckpoint(resolve(dir), stateDir, cwd);
+  let restored;
+  try {
+    restored = restoreCheckpoint(resolve(dir), stateDir, cwd);
+  } catch (error) {
+    refuseForeign(error);
+  }
   console.log(`Restored ${dir} into ${stateDir}: ${JSON.stringify(restored)}`);
 } else if (command) throw new Error(`Unknown command ${command}. Commands: restore <dir>.`);
 
@@ -31,7 +42,7 @@ const keyNames = () => findEnvKeys(provider, new Proxy({}, { get: () => "set" })
 if (!(await modelRuntime.checkAuth(provider))) unusable(`${keyNames()} is not set`);
 
 useInstalledEngines();
-const host = await createHost({ stateDir, cwd, model, modelRuntime });
+const host = await createHost({ stateDir, cwd, model, modelRuntime }).catch(refuseForeign);
 const server = await serve(host, port, () => shutdown());
 
 let shuttingDown = false;

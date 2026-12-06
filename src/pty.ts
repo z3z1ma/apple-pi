@@ -35,7 +35,7 @@ interface Terminal {
   // The trajectory that held control before a human took it; releasing gives control back to it.
   previous: string | null;
   private: boolean;
-  request: { by: string; reason: string } | null;
+  request: { by: string; reason: string; at: string } | null;
   ending: string | null;
   viewers: Set<Viewer>;
   observers: Set<(data: string) => void>;
@@ -250,7 +250,7 @@ export function createTerminals({
       return `Released control of terminal ${t.id} on host ${host.hostname}; anyone can take it now.`;
     }
     if (params.private_step) {
-      t.request = { by: caller, reason: params.private_step };
+      t.request = { by: caller, reason: params.private_step, at: new Date().toISOString() };
       event(t, caller, "private step requested", params.private_step);
       publish(t);
       return `Asked the human for a private step in terminal ${t.id} on host ${host.hostname}: ${params.private_step}. You will not see that step's input or output; the human may send you selected completion evidence afterwards.`;

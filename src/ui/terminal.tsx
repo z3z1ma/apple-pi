@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
+import "@xterm/xterm/css/xterm.css";
 import * as api from "./api.ts";
 import type { TerminalInfo, ViewerEvent } from "./api.ts";
 import { Path } from "./instruments.tsx";
+import { ask } from "./shell.tsx";
+import "./terminal.css";
 
 // This page load's identity as a terminal controller, held only in memory: a reload or a duplicated tab is a new view.
 const view = crypto.randomUUID();
@@ -12,16 +15,6 @@ const act = (id: string, action: string, body: Record<string, unknown> = {}) => 
 
 export async function openTerminal() {
   return (await api.openTerminal(view))?.id;
-}
-
-export function useSelectedTerminal() {
-  const [id, setId] = useState(sessionStorage.getItem("terminal-selected"));
-  const select = (next: string | null) => {
-    if (next) sessionStorage.setItem("terminal-selected", next);
-    else sessionStorage.removeItem("terminal-selected");
-    setId(next);
-  };
-  return [id, select] as const;
 }
 
 export function controlLabel(t: TerminalInfo) {
@@ -45,9 +38,9 @@ export function TerminalView({ id, onClose }: { id: string; onClose: () => void 
   useEffect(() => {
     const terminal = new Terminal({
       convertEol: false,
-      fontFamily: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace',
-      fontSize: 12.5,
-      theme: { background: "#141414", foreground: "#e4e1da", cursor: "#e4e1da", selectionBackground: "#3a4a7a" },
+      fontFamily: '"IBM Plex Mono", ui-monospace, monospace',
+      fontSize: 13,
+      theme: { background: "#0e1217", foreground: "#ced8e2", cursor: "#ced8e2", selectionBackground: "#2e3a48" },
     });
     const fitAddon = new FitAddon();
     terminal.loadAddon(fitAddon);
@@ -84,28 +77,38 @@ export function TerminalView({ id, onClose }: { id: string; onClose: () => void 
   const t = state?.terminal;
   const control = gone ? "gone" : t?.private ? "Private input active" : `Control: ${t?.controller ?? "free"}${state?.you ? " (this view)" : ""}`;
   return (
-    <section className={`place terminal-view${t?.private ? " private" : ""}`}>
-      <header className="place-head">
-        <div className="title">
-          <span className="kicker">Terminal</span>
-          <h1 className="mono" title={id}>{id.slice(0, 8)}</h1>
-          <span className={`control${state?.you ? " you" : ""}`}>{control}</span>
-        </div>
+    <section className={`terminal-view${t?.private ? " private" : ""}`}>
+      <header className="viewhead">
+        <div className="titles">
+          <h1 title={id}>Terminal {id.slice(0, 8)}</h1>
         {t && (
-          <p className="facts">
+          <p className="fact-line">
             <span>host {t.host}</span>
             <Path value={t.cwd} />
             <span>opened by {t.opened_by}</span>
             <span>foreground {state.foreground}</span>
           </p>
         )}
+        </div>
         <div className="actions">
-          <button onClick={onClose} title="Close this view; the terminal keeps running">Close view</button>
-          {t && !gone && <button className="stop" onClick={() => confirm(`Hang up terminal ${id.slice(0, 8)} on host ${t.host} and kill its processes?`) && act(id, "hangup")}>Hang up</button>}
+          <button className="btn" onClick={onClose} title="Close this view; the terminal keeps running">Close view</button>
+          {t && !gone && (
+            <button
+              className="btn stop"
+              onClick={async () => (await ask(`Hang up terminal ${id.slice(0, 8)}?`, `On host ${t.host}. Its shell and every process in it are killed.`, "Hang up")) && act(id, "hangup")}
+            >
+              Hang up
+            </button>
+          )}
         </div>
       </header>
+      <div className="term-wrap">
+      <div className="term-bar">
+        <span className={`control${state?.you ? " you" : ""}`}>{control}</span>
+        {t && <span>{t.cols}×{t.rows}</span>}
+      </div>
       {gone && <p className="banner error">This terminal is gone: {gone}</p>}
-      {t?.private && <p className="banner private">Private input. Agents, other views and records see nothing until you end it.</p>}
+      {t?.private && <p className="banner private">Private input is on. No agent, view or record sees what you type or what appears here; only a marker is kept.</p>}
       {t?.private_requested && !t.private && (
         <p className="banner request">
           {t.private_requested.by} asks for a private step: {t.private_requested.reason}
@@ -116,14 +119,15 @@ export function TerminalView({ id, onClose }: { id: string; onClose: () => void 
         <div className="terminal-actions">
           {state.you ? (
             <>
-              <button onClick={() => act(id, "input", { data: "\x03" })}>Send Ctrl-C</button>
-              {!t.private && <button onClick={() => act(id, "release")}>Give control back</button>}
+              <button className="btn" onClick={() => act(id, "input", { data: "\x03" })}>Send Ctrl-C</button>
+              {!t.private && <button className="btn" onClick={() => act(id, "release")}>Give control back</button>}
               {t.private ? (
-                <button className="primary" onClick={() => act(id, "public")}>End private input</button>
+                <button className="btn primary" onClick={() => act(id, "public")}>End private input</button>
               ) : (
                 <button
-                  onClick={() =>
-                    confirm(`Start private input in terminal ${id.slice(0, 8)} on host ${t.host}, foreground ${state.foreground}? Agents and other views see nothing until you end it.`) &&
+                  className="btn"
+                  onClick={async () =>
+                    (await ask(`Start private input in terminal ${id.slice(0, 8)}?`, `Host ${t.host}, foreground ${state.foreground}. Agents and other views see nothing until you end it.`, "Start private input")) &&
                     act(id, "private").then(() => term.current?.focus())
                   }
                 >
@@ -132,7 +136,7 @@ export function TerminalView({ id, onClose }: { id: string; onClose: () => void 
               )}
             </>
           ) : (
-            <button className="primary" onClick={() => act(id, "take")}>Take control</button>
+            <button className="btn primary" onClick={() => act(id, "take")}>Take control</button>
           )}
           {t.private_requested && !t.private && (
             <form
@@ -144,11 +148,12 @@ export function TerminalView({ id, onClose }: { id: string; onClose: () => void 
               }}
             >
               <input name="evidence" placeholder={`Nonsecret result for ${t.private_requested.by}`} />
-              <button>Share</button>
+              <button className="btn">Share</button>
             </form>
           )}
         </div>
       )}
+      </div>
     </section>
   );
 }

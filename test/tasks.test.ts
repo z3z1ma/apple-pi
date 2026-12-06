@@ -247,7 +247,7 @@ test("the web view lists tasks from host state and writes through the same host 
     const page = await browser.newPage();
     page.on("dialog", (dialog) => dialog.accept());
     await page.goto(server.launch());
-    await page.click("nav .new-task summary");
+    await page.click("nav [aria-label='Create a task']");
     await page.fill("form.create-task input[name=goal]", "Check the marker");
     await page.fill("form.create-task input[name=path]", dir);
     await page.click("form.create-task button");
@@ -266,7 +266,7 @@ test("the web view lists tasks from host state and writes through the same host 
     await page.fill("form.composer textarea", "Note for the record.");
     await page.click("form.composer button.send");
     await page.locator(".task-messages", { hasText: "Note for the record." }).waitFor();
-    await page.locator(".task-messages", { hasText: "to no one (task record)" }).waitFor();
+    await page.locator(".task-messages", { hasText: "→ no one (task record)" }).waitFor();
 
     await page.selectOption("form.status-form select", "closed");
     await page.click("form.status-form button");

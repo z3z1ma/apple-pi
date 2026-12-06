@@ -1,0 +1,9 @@
+.task-view { height: 100%; display: flex; flex-direction: column; min-height: 0; overflow: auto; }
+.task-bar { border-bottom: 1px solid var(--host-line); align-items: flex-end; }
+.task-bar .dir { display: inline-flex; gap: var(--s1); min-width: 0; max-width: 100%; }
+.status-form { display: flex; gap: var(--s2); align-items: center; }
+.status-form input { width: 200px; }
+.tabs.instruments { display: flex; gap: var(--s2); padding: var(--s3) var(--s5); flex-wrap: wrap; }
+.tabs .authored-tab { border-style: dashed; }
+.task-messages { padding-top: var(--s2); }
+.task-messages .said .prose { font-size: var(--prose); }

@@ -1,0 +1,24 @@
+.mark { width: 30px; height: 30px; position: relative; flex: none; display: inline-block; }
+/* the emblem's own shape: a rounded square in proportion to its size */
+.mark svg { width: 100%; height: 100%; display: block; border-radius: 28%; }
+.mark.xs { width: 16px; height: 16px; }
+.mark.sm { width: 20px; height: 20px; }
+.mark.lg { width: 44px; height: 44px; }
+
+/* an inference in flight: the only moving ring */
+.mark.inferring::before,
+.mark.inferring::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 2px solid transparent; }
+.mark.inferring::before { border-color: color-mix(in srgb, var(--a) 18%, transparent); }
+.mark.inferring::after { border-top-color: var(--a); border-right-color: var(--a); animation: spin 1.4s linear infinite; }
+.mark.sm.inferring::before, .mark.sm.inferring::after, .mark.xs.inferring::before, .mark.xs.inferring::after { inset: -3px; border-width: 1px; }
+
+/* waiting on budget or a watcher line: a still, thin ring */
+.mark.waiting::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 1px solid var(--a); opacity: 0.6; }
+.mark.sm.waiting::after, .mark.xs.waiting::after { inset: -3px; }
+.mark.settled svg { opacity: 0.6; }
+
+/* waits for the human */
+.mark .need-dot { position: absolute; right: -3px; top: -3px; width: 9px; height: 9px; border-radius: 50%; background: var(--attn-bright); box-shadow: 0 0 0 2px var(--vellum); }
+.mark.xs .need-dot { width: 7px; height: 7px; right: -2px; top: -2px; }
+
+@keyframes spin { to { transform: rotate(360deg); } }

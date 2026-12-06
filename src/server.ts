@@ -1,19 +1,23 @@
 import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { Host } from "./host.ts";
-import { choose, listInstruments, readTaskFile } from "./instruments/files.ts";
+import { choose, listInstruments, openChoices, readTaskFile } from "./instruments/files.ts";
 
 const root = join(import.meta.dirname, "..");
 // The page and its bundle hold no workspace data, so any request on the server's own host gets them.
+const page: [string, string] = [join(root, "src/ui/index.html"), "text/html"];
 const files: Record<string, [string, string]> = {
-  "/": [join(root, "src/ui/index.html"), "text/html"],
+  "/": page,
   "/app.js": [join(root, "dist/ui/app.js"), "text/javascript"],
-  "/xterm.css": [createRequire(import.meta.url).resolve("@xterm/xterm/css/xterm.css"), "text/css"],
+  "/app.css": [join(root, "dist/ui/app.css"), "text/css"],
 };
+// Each view of the workspace has its own address, and every one of them is the same page.
+const staticFile = (path: string): [string, string] | undefined =>
+  files[path] ??
+  (/^\/(t|task|terminal)\/[^/]+$/.test(path) ? page : /^\/fonts\/[\w.-]+\.woff2?$/.test(path) ? [join(root, "dist/ui/fonts", basename(path)), `font/${path.split(".").pop()}`] : undefined);
 
 async function readJson(request: IncomingMessage) {
   let body = "";
@@ -71,12 +75,14 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     ],
     ["GET", /^\/api\/trajectories\/([^/]+)\/entries$/, ({ params: [name] }) => host.entries(name)],
     ["GET", /^\/api\/trajectories\/([^/]+)\/inferences$/, ({ params: [name] }) => host.store.inferences(name)],
+    ["GET", /^\/api\/trajectories\/([^/]+)\/commands$/, ({ params: [name] }) => host.store.commands(name)],
     ["GET", /^\/api\/trajectories\/([^/]+)\/script-calls$/, ({ params: [name] }) => host.store.scriptCalls(name)],
     ["GET", /^\/api\/inferences\/(\d+)\/stack$/, ({ params: [id] }) => host.store.inferenceStack(Number(id)) ?? refuse(404, `No inference ${id}.`)],
     ["GET", /^\/api\/entries\/([^/]+)$/, ({ params: [id] }) => host.store.entryOwner(id) ?? refuse(404, `No entry ${id}.`)],
     ["GET", /^\/api\/mentions$/, ({ url }) => host.store.mentions(url.searchParams.get("text") ?? "")],
     ["GET", /^\/api\/tasks\/(\d+)\/messages$/, ({ params: [id] }) => host.store.taskMessages(Number(id))],
     ["GET", /^\/api\/tasks\/(\d+)\/instruments$/, ({ params: [id] }) => listInstruments(host, Number(id))],
+    ["GET", /^\/api\/choices\/open$/, () => openChoices(host)],
     [
       "GET",
       /^\/api\/file$/,
@@ -142,7 +148,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       // A page on another site or port, or a rebound DNS name, never reaches past this.
       if (`http://${request.headers.host}` !== origin) refuse(403, `This server answers only to ${origin}.`);
       if (request.headers.origin !== undefined && request.headers.origin !== origin) refuse(403, `Requests from ${request.headers.origin} are refused.`);
-      const file = files[path];
+      const file = staticFile(path);
       if (request.method === "GET" && file) return send(response, 200, file[1], await readFile(file[0]));
       if (request.method === "POST" && path === "/api/session") {
         if (!codes.delete((await readJson(request)).code)) refuse(401, "This launch code is used or unknown; press Enter in the host's terminal to open a new view.");

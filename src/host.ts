@@ -160,8 +160,14 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
       host: identity,
       model: `${model.provider}/${model.id}`,
       trajectories: store.trajectories().map((trajectory, _, all) => ({
+        id: trajectory.id,
         name: trajectory.name,
         started_by: all.find((t) => t.id === trajectory.started_by)?.name ?? null,
+        parent: all.find((t) => t.id === trajectory.parent_id)?.name ?? null,
+        parent_seq: trajectory.parent_seq,
+        inference: store.latestInference(trajectory.id) ?? null,
+        last_text: store.latestText(trajectory.id),
+        last_entry_at: store.lastEntryAt(trajectory.id),
         created_at: trajectory.created_at,
         state: trajectory.state,
         pending: store.pendingDeliveries(trajectory.id).filter((message) => message.wake).length,
@@ -283,12 +289,9 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
 
   async function reconcileModel(live: Live) {
     const { trajectory } = live;
-    let text = "";
     try {
-      text = readRegular(contexts.paths(trajectory).model);
-    } catch {}
-    if (text === modelFiles.get(trajectory.id)) return;
-    try {
+      const text = readRegular(contexts.paths(trajectory).model);
+      if (text === modelFiles.get(trajectory.id)) return;
       const edit = JSON.parse(text);
       if (typeof edit?.model !== "string" || !(edit.effort === null || typeof edit.effort === "string"))
         throw new Error('model.json must hold {"model": "<provider/id>", "effort": <effort or null>}');
@@ -382,7 +385,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
       run: async (caller, params, signal) => {
         const release = await admission.reserve(DEFAULT_LOAD, signal);
         try {
-          return await verify.run(caller, params, signal);
+          return await verify.run(caller.cwd, params, caller.trajectory ? { ...hostEnv, [TRAJECTORY_MARKER]: caller.trajectory.id } : hostEnv, signal);
         } finally {
           release();
         }

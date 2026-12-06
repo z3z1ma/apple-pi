@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { constants, copyFileSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { constants as sqlite, DatabaseSync } from "node:sqlite";
 import type { Message } from "@earendil-works/pi-ai";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
@@ -397,9 +398,27 @@ function sourceOf(entry: SessionEntry): Source {
   }
 }
 
-export function openStore(path: string) {
+const schemaId = createHash("sha256").update(schema).digest().readInt32BE(0);
+
+export class ForeignDatabase extends Error {}
+
+// Gives the schema to an empty database and refuses one that holds another schema, without changing it.
+function openDatabase(path: string) {
   const db = new DatabaseSync(path);
+  const empty = !db.prepare("SELECT 1 FROM sqlite_schema").get();
+  if (!empty && db.prepare("PRAGMA user_version").get()!.user_version !== schemaId) {
+    db.close();
+    throw new ForeignDatabase(
+      `${path} was written by a different build of Apple Pi. This build cannot open it. Move ${dirname(path)} away, or start with APPLE_PI_STATE_DIR set to another directory.`,
+    );
+  }
   db.exec(schema);
+  if (empty) db.exec(`PRAGMA user_version = ${schemaId}`);
+  return db;
+}
+
+export function openStore(path: string) {
+  const db = openDatabase(path);
 
   function transaction<T>(work: () => T): T {
     db.exec("BEGIN IMMEDIATE");
@@ -808,6 +827,49 @@ export function openStore(path: string) {
         )
         .all(trajectory) as unknown as Inference[],
 
+    latestInference: (trajectoryId: string) =>
+      db
+        .prepare("SELECT id, leaf_entry_id, model, effort, readings, stop_reason, error, created_at FROM inferences WHERE trajectory_id = ? ORDER BY id DESC LIMIT 1")
+        .get(trajectoryId) as unknown as Inference | undefined,
+
+    // The text of the trajectory's own latest assistant entry that has any.
+    latestText(trajectoryId: string) {
+      const rows = db.prepare("SELECT entry FROM entries WHERE trajectory_id = ? AND role = 'assistant' ORDER BY seq DESC").iterate(trajectoryId) as Iterable<{ entry: string }>;
+      for (const { entry } of rows) {
+        const content = (JSON.parse(entry) as { message: { content: { type: string; text?: string }[] } }).message.content;
+        const text = content.filter((block) => block.type === "text" && block.text?.trim()).map((block) => block.text).join("\n\n");
+        if (text) return text;
+      }
+      return null;
+    },
+
+    lastEntryAt: (trajectoryId: string) =>
+      (db.prepare("SELECT json_extract(entry, '$.timestamp') AS at FROM entries WHERE trajectory_id = ? ORDER BY seq DESC LIMIT 1").get(trajectoryId) as { at: string } | undefined)?.at ?? null,
+
+    // A trajectory's Bash launches with what the host recorded about each.
+    commands: (trajectory: string) =>
+      db
+        .prepare(
+          `SELECT c.id, c.call_id, c.command, c.background, c.steer_lines, c.load, c.expect, c.state, c.exit_code, c.mismatch, c.fork_entry_id, c.queued_at, c.started_at, c.ended_at
+           FROM commands c JOIN trajectories t ON t.id = c.trajectory_id WHERE t.name = ? ORDER BY c.id`,
+        )
+        .all(trajectory) as {
+        id: number;
+        call_id: string;
+        command: string;
+        background: number;
+        steer_lines: number;
+        load: number;
+        expect: "success" | "failure" | null;
+        state: string;
+        exit_code: number | null;
+        mismatch: number | null;
+        fork_entry_id: string | null;
+        queued_at: string;
+        started_at: string | null;
+        ended_at: string | null;
+      }[],
+
     // Exactly the messages an inference dispatched.
     inferenceStack(id: number) {
       const row = db.prepare("SELECT stack FROM inferences WHERE id = ?").get(id) as { stack: string } | undefined;
@@ -931,7 +993,18 @@ export function openStore(path: string) {
           `SELECT c.id, t.name AS trajectory, c.command, c.background, c.steer_lines, c.load, c.state, c.pgid, c.queued_at, c.started_at
            FROM commands c JOIN trajectories t ON t.id = c.trajectory_id WHERE c.host_id = ? AND c.state IN ('queued', 'running') ORDER BY c.id`,
         )
-        .all(hostId) as { id: number; trajectory: string; command: string; background: number; steer_lines: number; load: number; state: string; pgid: number | null }[],
+        .all(hostId) as {
+        id: number;
+        trajectory: string;
+        command: string;
+        background: number;
+        steer_lines: number;
+        load: number;
+        state: string;
+        pgid: number | null;
+        queued_at: string;
+        started_at: string | null;
+      }[],
 
     setBashReading: (hostId: string, reading: { reserved: number; total: number; queued: number }) =>
       db.prepare("UPDATE hosts SET bash_reserved = ?, bash_total = ?, bash_queued = ? WHERE id = ?").run(reading.reserved, reading.total, reading.queued, hostId),
@@ -963,7 +1036,7 @@ export type Store = ReturnType<typeof openStore>;
 // each task's directory becomes tasksRoot/<id>.
 export function restoreDatabase(checkpointDir: string, path: string, cwd: string, tasksRoot: string) {
   copyFileSync(join(checkpointDir, "workspace.db"), path, constants.COPYFILE_EXCL);
-  const db = new DatabaseSync(path);
+  const db = openDatabase(path);
   try {
     const { id, dependencies } = db.prepare("SELECT id, dependencies FROM checkpoints ORDER BY created_at DESC, rowid DESC LIMIT 1").get() as {
       id: string;

@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { clock, instruments, operation, taskMessages, type Instrument, type TaskInfo, type TaskMessage } from "./api.ts";
 import { InstrumentTabs, InstrumentView, Linked, Path } from "./instruments.tsx";
+import { setParam } from "./route.ts";
+import "./tasks.css";
 
 const audience = (message: TaskMessage) =>
   message.audience.map((a) => `${a.name} (${a.reason}, ${a.delivered ? "delivered" : "pending"})`).join(", ") || "no one (task record)";
@@ -11,25 +13,26 @@ function Messages({ task, version }: { task: TaskInfo; version: unknown }) {
     taskMessages(task.id).then(setMessages);
   }, [task.id, version]);
   return (
-    <div className="record task-messages">
+    <div className="doc task-messages">
       {messages.length === 0 && <p className="empty">No messages on this task yet. What you send here is kept as the task's record.</p>}
       {messages.map((message) => {
         const source = message.kind === "notice" ? "note" : message.sender ? "peer" : "human";
         return (
-          <article key={message.id} className={`entry ${source}${source === "note" ? " margin" : ""}`}>
-            <div className="gutter">
-              <span className="who">{message.sender ?? "human"}</span>
-              <span className="when" title={message.created_at}>
-                #{message.id} {clock(message.created_at)}
-              </span>
+          <article key={message.id} className={`entry ${source}`}>
+            <div className="mg">
+              <b>m{message.id}</b>
+              {clock(message.created_at)}
+              <br />
+              {message.kind}
             </div>
-            <div className="body">
-              <p className="meta">
-                {message.kind}
-                {message.responder && <span className="ask"> · response needed from {message.responder}</span>}
-                {message.answers !== null && ` · answers request ${message.answers}`} · to {audience(message)}
+            <div className="bd">
+              <p className="tool-line delivery">
+                <span className="dot hollow" />
+                {message.sender ?? "you"} → {audience(message)}
+                {message.responder && <span> · response needed from {message.responder}</span>}
+                {message.answers !== null && <span> · answers request {message.answers}</span>}
               </p>
-              <Linked text={message.body} />
+              {source === "note" ? <p className="host-note">{message.body}</p> : <div className="said"><Linked text={message.body} /></div>}
             </div>
           </article>
         );
@@ -38,8 +41,8 @@ function Messages({ task, version }: { task: TaskInfo; version: unknown }) {
   );
 }
 
-export function TaskView({ task, version, parentGoal }: { task: TaskInfo; version: unknown; parentGoal?: string }) {
-  const [instrument, setInstrument] = useState<string | null>(null);
+export function TaskView({ task, version, parentGoal, instrument }: { task: TaskInfo; version: unknown; parentGoal?: string; instrument: string | null }) {
+  const setInstrument = (path: string | null) => setParam("instrument", path);
   const [list, setList] = useState<Instrument[]>([]);
   useEffect(() => {
     instruments(task.id).then(setList);
@@ -54,15 +57,16 @@ export function TaskView({ task, version, parentGoal }: { task: TaskInfo; versio
   }
 
   return (
-    <section className="place task-view">
-      <header className="place-head task-bar">
-        <div className="title">
-          <span className="kicker">Task {task.id}</span>
-          <h1>{task.goal}</h1>
-          <span className={`state ${task.status}`}>{task.status}</span>
-        </div>
-        <p className="facts">
-          <span>
+    <section className="task-view">
+      <header className="viewhead task-bar">
+        <div className="titles">
+        <p className="fact-line">
+          <span>task {task.id}</span>
+          <span className={`status ${task.status}`}>{task.status}</span>
+        </p>
+        <h1>{task.goal}</h1>
+        <p className="fact-line">
+          <span className="dir">
             dir <Path value={task.dir} />
           </span>
           {task.parent_id !== null && <span>part of task {task.parent_id}{parentGoal && ` (${parentGoal})`}</span>}
@@ -70,6 +74,7 @@ export function TaskView({ task, version, parentGoal }: { task: TaskInfo; versio
             {task.participants.length ? task.participants.map((p) => `${p.name}${p.focused ? " (focus)" : ""}`).join(", ") : "no participants"}
           </span>
         </p>
+        </div>
         <form className="actions status-form" onSubmit={setStatus}>
           <select name="status" aria-label="Status" defaultValue={task.status === "closed" ? "ready" : "closed"}>
             <option>draft</option>
@@ -77,7 +82,7 @@ export function TaskView({ task, version, parentGoal }: { task: TaskInfo; versio
             <option>closed</option>
           </select>
           <input name="outcome" placeholder="outcome or reference" aria-label="Outcome" />
-          <button>Set status</button>
+          <button className="btn">Set status</button>
         </form>
       </header>
       <InstrumentTabs list={list} current={instrument} onOpen={setInstrument} />

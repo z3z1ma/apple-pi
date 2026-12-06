@@ -48,7 +48,7 @@ test("only the human's token does human actions; a trajectory token reads and ca
 
     const bearer = { authorization: `Bearer ${token}` };
     const humanHeaders = { authorization: `Bearer ${human}` };
-    const pages = ["", "app.js", "xterm.css"];
+    const pages = ["", "app.js", "app.css", "t/Mira"];
     const reads = [
       "api/state",
       "api/events",
@@ -170,12 +170,12 @@ test("a page on another local port finds no credential to replay and cannot act 
     const page = await context.newPage();
     const launch = server.launch();
     await page.goto(launch);
-    await page.locator(".topbar .host").waitFor();
+    await page.locator(".hostbar .brand").waitFor();
     assert.ok(!page.url().includes("code="), "the page removes the launch code from its address");
     const token = await page.evaluate(() => sessionStorage.getItem("apple-pi-token"));
     assert.ok(token && token.length >= 32);
     await page.reload();
-    await page.locator(".topbar .host").waitFor();
+    await page.locator(".hostbar .brand").waitFor();
 
     await page.goto(attackerUrl);
     await page.waitForFunction(() => performance.getEntriesByType("resource").filter((e) => e.name.includes("/leak?")).length >= 2);

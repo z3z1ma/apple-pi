@@ -4,6 +4,7 @@ import { catalog } from "../instruments/catalog.ts";
 import { choiceOptions, validateInstrument } from "../instruments/validate.ts";
 import * as api from "./api.ts";
 import type { Instrument, Mentions, TaskFile, TaskInfo } from "./api.ts";
+import "./instruments.css";
 
 // Host-owned navigation and selection, available to every view.
 export const Workspace = createContext<{ open: (ref: string) => void; pick: (ref: string) => void }>({ open() {}, pick() {} });
@@ -150,11 +151,11 @@ function Fallback({ path, revision, text, errors }: { path: string; revision: st
   return (
     <section className="fallback" role="alert">
       <h3>This instrument cannot be shown. Nothing in it was rendered or run.</h3>
-      <p className="faint mono">
+      <p className="fact-line">
         {path} @ {revision}
       </p>
       <ul>{errors.map((e) => <li key={e}>{e}</li>)}</ul>
-      <p className="faint">Its source, as written:</p>
+      <p className="label">Its source, as written</p>
       <pre>{text}</pre>
     </section>
   );
@@ -181,17 +182,17 @@ function Decision({ path, revision, task, mentions }: { path: string; revision: 
   const revisions = [revision, ...new Set(facts.map((f) => f.revision).filter((r) => r !== revision))];
   return (
     <aside className="decision">
-      <h2>Recorded</h2>
-      <p className="faint">Host records that cite this instrument, by revision. Nothing is tallied.</p>
+      <h2 className="label">Recorded</h2>
+      <p className="note">Host records that cite this instrument, by revision. Nothing is tallied.</p>
       {revisions.map((rev) => {
         const here = facts.filter((f) => f.revision === rev);
         return (
           <div key={rev} className="revision" data-revision={rev}>
             <h3 title={rev}>{rev === revision ? `Current revision ${rev.slice(7, 19)}` : `Earlier revision ${rev.slice(7, 19)} (not the current content; nothing here applies to it)`}</h3>
-            <p className="kicker">Human</p>
+            <p className="label">Human</p>
             {here.filter((f) => f.author === null).map((f) => <Fact key={f.id} {...f} />)}
             {!here.some((f) => f.author === null) && <p className="no-response">human: no choice recorded</p>}
-            <p className="kicker">Peers</p>
+            <p className="label">Peers</p>
             {peers.map((name) =>
               here.some((f) => f.author === name) ? (
                 here.filter((f) => f.author === name).map((f) => <Fact key={f.id} {...f} />)
@@ -222,9 +223,9 @@ function Fact({ author, what, text, entry }: { author: string | null; what: stri
 export function InstrumentTabs({ list, current, onOpen }: { list: Instrument[]; current: string | null; onOpen: (path: string | null) => void }) {
   return (
     <div className="tabs instruments" role="tablist">
-      <button aria-current={!current} onClick={() => onOpen(null)}>Messages</button>
+      <button className="btn" aria-current={!current} onClick={() => onOpen(null)}>Messages</button>
       {list.map((i) => (
-        <button key={i.path} aria-current={i.path === current} onClick={() => onOpen(i.path)} title="Instrument written by an agent">
+        <button key={i.path} className="btn authored-tab" aria-current={i.path === current} onClick={() => onOpen(i.path)} title="Instrument written by an agent">
           {i.name}
         </button>
       ))}
@@ -250,7 +251,7 @@ function Authored({ path, file, task, recorded }: { path: string; file: TaskFile
       {options.length > 0 && (
         <p className="options">
           {options.map((o) => (
-            <button key={o.id} className="small" title="Add this option to the message references" onClick={() => pick(`file:${path}@${file.revision}#option=${o.id}`)}>
+            <button key={o.id} className="btn small" title="Add this option to the message references" onClick={() => pick(`file:${path}@${file.revision}#option=${o.id}`)}>
               select option {o.id}
             </button>
           ))}
@@ -288,7 +289,7 @@ export function InstrumentView({ path, revision, task, version }: { path: string
     <div className="instrument">
       <div className="authored">
         <p className="authored-head">
-          <span className="kicker">Written by an agent</span>
+          <span>made by an agent</span>
           <span className="mono" title={file.revision}>
             {path.split("/").pop()} @ {file.revision.slice(7, 19)}
           </span>
@@ -318,23 +319,23 @@ export function FileView({ value, onClose }: { value: string; onClose: () => voi
   }, [path]);
   const choose = (n: number, extend: boolean) => setRange(extend && range.from ? { from: Math.min(range.from, n), to: Math.max(range.to, n) } : { from: n, to: n });
   return (
-    <section className="place file-place">
-      <header className="place-head">
-        <div className="title">
-          <span className="kicker">File</span>
-          <h1 className="mono">{path.split("/").pop()}</h1>
-        </div>
-        <p className="facts">
+    <section className="file-place">
+      <header className="panel-h">
+        <span className="label">File</span>
+        <button className="close" aria-label="Close the file" onClick={onClose}>
+          ✕
+        </button>
+      </header>
+      <div className="file-head">
+        <h2 className="panel-title">{path.split("/").pop()}</h2>
+        <p className="fact-line">
           <Path value={path} />
           <span className="mono" title={file?.revision}>
             revision {file?.revision.slice(7, 19)}
           </span>
-          {pinned && file && pinned !== file.revision && <span className="error">The reference names revision {pinned.slice(7, 19)}; the file has changed since.</span>}
+          {pinned && file && pinned !== file.revision && <span className="fail-fact">The reference names revision {pinned.slice(7, 19)}; the file has changed since.</span>}
         </p>
-        <div className="actions">
-          <button onClick={onClose}>Close</button>
-        </div>
-      </header>
+      </div>
       <div className="file-view">
         {file && isImage(path) && <TaskImage path={path} />}
         {file &&
@@ -362,7 +363,7 @@ export function FileView({ value, onClose }: { value: string; onClose: () => voi
               to <input name="to" type="number" min={1} value={shown.to} onChange={(e) => setRange({ ...shown, to: Number(e.target.value) })} />
             </>
           )}
-          <button>Add to references</button>
+          <button className="btn">Add to references</button>
         </form>
       )}
     </section>

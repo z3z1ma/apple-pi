@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { DEFAULT_MAX_BYTES } from "@earendil-works/pi-coding-agent";
 import { queryReadOnly } from "../src/store.ts";
@@ -64,7 +64,7 @@ test("line-steered watchers, host-wide admission, expectation fork points and re
   await until(() => host.state().bash.reserved === 0 && command(watcherId)[0] === "cancelled", "the watcher to be cancelled");
   await until(() => !alive(-watcherPgid), "the watcher's process group to die", 3000);
   const exitNote: string = await until(() => db(`SELECT body FROM messages WHERE kind = 'note' AND command_id = ${watcherId}`)[0]?.[0], "the exit note");
-  assert.match(exitNote, new RegExp(`stderr:\\ndiag-line\\nlate-diag\\n[\\s\\S]*Command ${watcherId} was cancelled by the human\\.$`));
+  assert.match(exitNote, new RegExp(`^Command ${watcherId} was cancelled by the human\\.\\n\\nstderr:\\ndiag-line\\nlate-diag\\n`));
   assert.doesNotMatch(exitNote, /marker-ready/, "a steered watcher's stdout is not repeated in its exit note");
   assert.equal(mira().length, 4, "the exit note does not wake Mira");
 
@@ -141,7 +141,7 @@ test("line-steered watchers, host-wide admission, expectation fork points and re
   assert.deepEqual(db("SELECT state FROM commands ORDER BY id DESC LIMIT 2"), [["cancelled"], ["cancelled"]]);
   assert.equal(existsSync(join(work, "never")), false, "the queued launch never ran");
   assert.deepEqual(
-    db("SELECT m.body FROM messages m JOIN commands c ON c.id = m.command_id WHERE m.kind = 'note' ORDER BY c.id DESC LIMIT 2").map(([body]) => body.split("\n").at(-1)),
+    db("SELECT m.body FROM messages m JOIN commands c ON c.id = m.command_id WHERE m.kind = 'note' ORDER BY c.id DESC LIMIT 2").map(([body]) => body.split("\n")[0]),
     db("SELECT id FROM commands ORDER BY id DESC LIMIT 2").map(([id]) => `Command ${id} was cancelled because the host stopped.`),
     "each background command stopped with the host leaves an exit fact for its trajectory",
   );
@@ -227,14 +227,17 @@ test("a long command's whole output is in its file while its note shows the end;
   await host.stop();
 });
 
-test("a launch the shell or its output files refuse ends as failed with the reason, and the host keeps running", async () => {
+test("a command the shell or its output files refuse, at launch or while it runs, ends as failed with the reason, and the host keeps running", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const db = (query: string) => queryReadOnly(join(stateDir, "workspace.db"), query).rows as unknown as any[][];
+  const pipe = join(stateDir, "commands", "5", "stdout");
   const { faux, requests } = scriptedProvider({
     Mira: [
       call("bash", { command: "echo a\u0000b" }),
       call("bash", { command: `mkdir -p ${join(stateDir, "commands", "3", "stdout")}` }),
       call("bash", { command: "echo never" }),
+      call("bash", { command: `mkdir -p ${dirname(pipe)} && mkfifo ${pipe} && (head -c 1 ${pipe} > /dev/null &)` }),
+      call("bash", { command: "yes" }),
       say("done"),
     ],
   });
@@ -243,7 +246,8 @@ test("a launch the shell or its output files refuse ends as failed with the reas
   await settled(host);
   assert.match(textOf(requests.Mira[1].at(-1)), /^Command 1 could not start: .*null bytes/);
   assert.match(textOf(requests.Mira[3].at(-1)), /^Command 3 could not start: EISDIR/);
-  assert.deepEqual(db("SELECT id, state FROM commands ORDER BY id"), [[1, "failed"], [2, "exited"], [3, "failed"]]);
+  assert.match(textOf(requests.Mira[5].at(-1)), /Command 5 failed writing its output: EPIPE: broken pipe, write\.$/);
+  assert.deepEqual(db("SELECT id, state FROM commands ORDER BY id"), [[1, "failed"], [2, "exited"], [3, "failed"], [4, "exited"], [5, "failed"]]);
   await host.stop();
 });
 

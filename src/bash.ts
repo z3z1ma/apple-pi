@@ -157,7 +157,7 @@ export function createCommands({
         : end.state === "timed_out"
           ? `Command ${id} timed out after ${params.timeout} seconds and was killed.`
           : end.state === "failed"
-            ? `Command ${id} could not start: ${end.error}.`
+            ? `Command ${id} ${end.error}.`
             : `Command ${id} was cancelled ${signal.reason}.`;
     const expectation =
       mismatch === null
@@ -165,9 +165,11 @@ export function createCommands({
         : mismatch
           ? ` It was expected to ${params.expect === "success" ? "succeed" : "fail"}: the entry holding this result is recorded as a fork point (commands.fork_entry_id of command ${id}).`
           : ` It was expected to ${params.expect === "success" ? "succeed" : "fail"}.`;
-    const text = [...(params.steer_lines ? [] : streamSection("stdout", stdout, paths.stdout)), ...streamSection("stderr", stderr, paths.stderr), status + expectation].join("\n\n");
-    // A background command's result reaches its trajectory as a fact at its next inference boundary, after its stdout lines.
-    if (params.background) store.addFact(caller.trajectory.id, text, { command: id });
+    const output = [...(params.steer_lines ? [] : streamSection("stdout", stdout, paths.stdout)), ...streamSection("stderr", stderr, paths.stderr)];
+    const text = [...output, status + expectation].join("\n\n");
+    // A background command's result reaches its trajectory as a fact at its next inference boundary, after its stdout
+    // lines. The fact opens with its outcome, which names the command.
+    if (params.background) store.addFact(caller.trajectory.id, [status + expectation, ...output].join("\n\n"), { command: id });
     return { end, text };
   }
 
