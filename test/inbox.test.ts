@@ -52,18 +52,13 @@ test("an agent-authored collector commits each source event once with its cursor
   const polls = () => readFileSync(join(taskDir, "polls.log"), "utf8").split("\n").length - 1;
   host.call(null, "create_task", { goal: "Watch the feed" });
 
-  // The first collector commits a duplicate-bearing batch, then crashes before its doorbell: nothing wakes.
+  // The first collector commits a duplicate-bearing batch, then crashes before its doorbell: its exit wakes Mira, who
+  // drains the committed items once and restarts the collector.
   writeFileSync(source, event("a") + event("b") + event("a"));
   writeFileSync(join(taskDir, "crash-after-commit"), "");
   await send(host, "Mira", "Start a collector for the feed.");
-  await until(() => existsSync(join(taskDir, "inbox.db")) && !existsSync(join(taskDir, "crash-after-commit")), "the collector to commit and crash");
-  await settled(host);
-  assert.deepEqual(inbox(taskDir), { items: ["a@1", "b@1"], cursor: 3, handled: 0 });
-  assert.equal(mira().length, 2, "a crash after commit wakes no one");
-
-  // An explicit resume drains the committed items once and restarts the collector.
-  await send(host, "Mira", "Resume the feed.");
   await until(() => mira().length === 5, "Mira to drain and restart the collector");
+  assert.match(textOf(mira()[2].at(-1)), /^Host: Command 1 exited with code [1-9]/, "the crash woke her");
   await settled(host);
   assert.deepEqual(JSON.parse(textOf(mira()[3].findLast((m: Message) => m.role === "toolResult")).match(/\[.*\]/)![0]).map((i: any) => i.source_id), ["a", "b"]);
 

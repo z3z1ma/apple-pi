@@ -131,7 +131,7 @@ test("the working stack is edited through context.json, history stays, forks cut
   const cutResult = before[req[1].length + 1];
   assert.equal(cutResult.role === "toolResult" && cutResult.toolCallId, editCallId, "the pending call is answered in the fork");
   assert.match(textOf(cutResult), /^No result in this fork: Before was forked from Mira at this call, before its result\. It was not run here/);
-  assert.match(textOf(before[req[1].length + 2]), /^Host: You are Before, forked from Mira at entry \S+\. The history before this note is Mira's through that entry; Mira continues independently\.$/);
+  assert.match(textOf(before[req[1].length + 2]), /^Host: You are Before, forked from Mira at entry \S+\. The history before this note is Mira's through that entry; Mira continues independently\. Your working directory and its files are shared with Mira, as they are now, not as of that entry\.$/);
   assert.match((before[req[1].length + 3] as any).sections.preamble, /^You are Before,/);
   assert.match(textOf(before.at(-1)), /^From: Mira · message \d+\n\nbrief before$/);
   assert.deepEqual(lines(join(witness, "edit-runs.txt")), ["edit"], "the edit command was not replayed");

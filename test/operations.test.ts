@@ -10,6 +10,7 @@ test("a script launched by an agent's Bash acts as that agent through the same o
   const work = tempDir("apple-pi-work-");
   mkdirSync(join(work, "out"));
   const script = [
+    `until [ -f go ]; do sleep 0.05; done`,
     `ap create_task '{"goal":"Review the parser"}' > out/create_task`,
     `ap start '{"name":"Sol","message":""}' > out/start`,
     `ap send '{"to":["Sol"],"message":"build finished"}' > out/send`,
@@ -19,7 +20,7 @@ test("a script launched by an agent's Bash acts as that agent through the same o
     `ap workspace_sql '{"query":"SELECT outcome FROM tasks"}' 2> out/bad-column`,
   ].join("\n");
   const { faux, requests } = scriptedProvider({
-    Mira: [call("bash", { command: script, background: true }), call("send", { to: ["Sol"] }), say("Launched.")],
+    Mira: [call("bash", { command: script, background: true }), call("send", { to: ["Sol"] }), say("Launched."), say("Done.")],
     Sol: [say("Got it.")],
   });
   const host = await startHost(stateDir, work, faux);
@@ -27,12 +28,15 @@ test("a script launched by an agent's Bash acts as that agent through the same o
   const out = (name: string) => readFileSync(join(work, "out", name), "utf8");
   try {
     await send(host, "Mira", "Run the build script.");
+    await settled(host);
+    writeFileSync(join(work, "go"), "");
     // Each call returned only after it woke its recipients, and the command exits after the last one.
     await until(() => rows(stateDir, "SELECT state FROM commands")[0]?.[0] === "exited", "the script to finish");
     await settled(host);
 
-    assert.equal(requests.Mira.length, 3, "the script's calls ran no inference for Mira");
-    assert.deepEqual(rows(stateDir, "SELECT t.name, count(*) FROM inferences i JOIN trajectories t ON t.id = i.trajectory_id GROUP BY t.name ORDER BY t.name"), [["Mira", 3], ["Sol", 1]]);
+    assert.equal(requests.Mira.length, 4, "the script's calls ran no inference for Mira; its exit woke her once");
+    assert.match(textOf(requests.Mira[3].at(-1)), /^Host: Command 1 exited with code 1\./, "its last line fails on purpose");
+    assert.deepEqual(rows(stateDir, "SELECT t.name, count(*) FROM inferences i JOIN trajectories t ON t.id = i.trajectory_id GROUP BY t.name ORDER BY t.name"), [["Mira", 4], ["Sol", 1]]);
     assert.match(textOf(requests.Sol[0].at(-1)), /^From: Mira · message \d+\n\nbuild finished$/, "the peer woke from the script's send");
 
     // Each effect is attributed to the trajectory whose Bash launched the script.
@@ -84,7 +88,7 @@ id=$(echo "$reply" | grep '^\[' | tr -d '[]')
 ap link '{"from":"task:1","relation":"reviewed-in","to":"message:'$id'"}'
 ap set_task_status '{"task":1,"status":"closed","outcome":"message:'$id'"}'`;
   const { faux, requests } = scriptedProvider({
-    Mira: [call("bash", { command: `cat > supervise.sh <<'EOF'\n${supervisor}\nEOF\nbash supervise.sh`, background: true }), say("Supervisor running.")],
+    Mira: [call("bash", { command: `cat > supervise.sh <<'EOF'\n${supervisor}\nEOF\nbash supervise.sh`, background: true }), say("Supervisor running."), say("Noted.")],
     Rev: [call("send", { to: ["Mira"], quiet: true, message: "LGTM: the parser handles empty input." }), say("Replied.")],
   });
   const host = await startHost(stateDir, work, faux);
@@ -99,10 +103,11 @@ ap set_task_status '{"task":1,"status":"closed","outcome":"message:'$id'"}'`;
     await until(() => rows(stateDir, "SELECT state FROM commands")[0]?.[0] === "exited", "the supervisor to close the task and exit", 20000);
     await settled(host);
 
-    assert.equal(requests.Mira.length, 2, "the supervisor's owner ran no inference while it worked");
+    assert.equal(requests.Mira.length, 3, "the supervisor's owner ran no inference while it worked; its exit woke her once");
+    assert.match(textOf(requests.Mira[2].at(-1)), /^Host: Command 1 exited with code 0\./);
     assert.match(textOf(requests.Rev[0].at(-1)), /^From: Mira · message \d+\n\nReview review-me\.txt and reply to Mira quietly\.$/);
     const reply = rows(stateDir, "SELECT m.id FROM messages m JOIN trajectories s ON s.id = m.sender_id WHERE s.name = 'Rev'")[0][0];
-    assert.deepEqual(rows(stateDir, `SELECT r.name, d.wake, d.entry_id IS NULL FROM deliveries d JOIN trajectories r ON r.id = d.trajectory_id WHERE d.message_id = ${reply}`), [["Mira", 0, 1]]);
+    assert.deepEqual(rows(stateDir, `SELECT r.name, d.wake, d.entry_id IS NULL FROM deliveries d JOIN trajectories r ON r.id = d.trajectory_id WHERE d.message_id = ${reply}`), [["Mira", 0, 0]], "the quiet reply reached Mira with the exit fact");
     assert.deepEqual(rows(stateDir, "SELECT t.name, p.name FROM trajectories t LEFT JOIN trajectories p ON p.id = t.started_by ORDER BY t.created_at"), [["Mira", null], ["Rev", "Mira"]]);
     assert.deepEqual(rows(stateDir, "SELECT t.status, s.outcome, c.name FROM tasks t JOIN task_status s ON s.task_id = t.id JOIN trajectories c ON c.id = s.changed_by"), [
       ["closed", `message:${reply}`, "Mira"],

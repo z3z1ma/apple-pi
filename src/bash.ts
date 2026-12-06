@@ -9,9 +9,9 @@ export const DEFAULT_LOAD = 1;
 
 const bashParameters = Type.Object({
   command: Type.String(),
-  timeout: Type.Optional(Type.Number({ description: "Seconds before the command is killed. No default." })),
+  timeout: Type.Optional(Type.Number({ description: "Seconds before the command is killed, background or not. No default." })),
   background: Type.Optional(
-    Type.Boolean({ description: "Return at once with the command's id. Its exit code and output arrive as a host fact at your next inference, without waking you." }),
+    Type.Boolean({ description: "Return at once with the command's id. Its exit code and output arrive as a host fact and wake you if idle." }),
   ),
   steer_lines: Type.Optional(
     Type.Boolean({ description: 'With background: each stdout line arrives at your next inference as "Host: Command <id> stdout: <line>" and wakes you if idle.' }),
@@ -94,6 +94,8 @@ export function createCommands({
   terminalCall: ReturnType<typeof createTerminals>["agentCall"];
 }) {
   const active = new Map<number, { trajectoryId: string; controller: AbortController; ran: Promise<unknown> }>();
+  // Commands a stop ended; the stop's own fact reports them.
+  const stopped = new Set<number>();
 
   async function run(trajectory: Trajectory, id: number, paths: { stdout: string; stderr: string }, params: BashParams, signal: AbortSignal, onOutput: (stdout: StreamTail, stderr: StreamTail) => void) {
     const stdout = streamTail();
@@ -160,12 +162,14 @@ export function createCommands({
           : ` It was expected to ${params.expect === "success" ? "succeed" : "fail"}.`;
     const output = [...(params.steer_lines ? [] : streamSection("stdout", stdout, paths.stdout)), ...streamSection("stderr", stderr, paths.stderr)];
     const text = [...output, status + expectation].join("\n\n");
-    // A background command's result reaches its trajectory as a fact at its next inference boundary, after its stdout
-    // lines. The fact opens with its outcome, which names the command.
+    // A background command's result reaches its trajectory as a waking fact, after its stdout lines. The fact opens
+    // with its outcome, which names the command.
+    const report = params.background && !stopped.delete(id);
     store.transaction(() => {
       store.endCommand(id, end.state, end.exitCode, mismatch);
-      if (params.background) store.addFact(trajectory.id, [status + expectation, ...output].join("\n\n"), { command: id });
+      if (report) store.addFact(trajectory.id, [status + expectation, ...output].join("\n\n"), { command: id, wake: true });
     });
+    if (report) deliver(trajectory).catch(() => {});
     changed();
     return { end, text };
   }
@@ -227,11 +231,16 @@ export function createCommands({
     command.controller.abort("by the human");
   }
 
-  // Cancels the trajectory's commands and resolves once each has ended; the reason ends the text "Command <id> was cancelled".
+  // Stops the trajectory's commands and resolves with their ids once each has ended; the reason ends the text
+  // "Command <id> was cancelled" of a foreground command's result.
   async function cancelOwned(trajectoryId: string, reason: string) {
-    const owned = [...active.values()].filter((command) => command.trajectoryId === trajectoryId);
-    for (const command of owned) command.controller.abort(reason);
-    await Promise.allSettled(owned.map((command) => command.ran));
+    const owned = [...active].filter(([, command]) => command.trajectoryId === trajectoryId);
+    for (const [id, command] of owned) {
+      stopped.add(id);
+      command.controller.abort(reason);
+    }
+    await Promise.allSettled(owned.map(([, command]) => command.ran));
+    return owned.map(([id]) => id);
   }
 
   return { tool, cancel, cancelOwned };

@@ -20,7 +20,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { createAdmission } from "./admission.ts";
 import { createCommands, DEFAULT_LOAD } from "./bash.ts";
-import { captureTasks, recoverCrashedHosts, revisionOf } from "./checkpoint.ts";
+import { captureTasks, interruptions, recoverCrashedHosts, revisionOf } from "./checkpoint.ts";
 import { createContexts, EFFORTS, type Effort } from "./context.ts";
 import { defineOperation, toTool, validate, type Caller } from "./operations.ts";
 import { createTerminals } from "./pty.ts";
@@ -51,6 +51,7 @@ interface Live {
   manager: SessionManager;
   synced: number;
   inference?: { id: number; stackVersionId: number };
+  stopping?: boolean;
 }
 
 const DEFAULT_TRAJECTORY = "Mira";
@@ -110,7 +111,8 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
   // The models this host can use: those in Pi's catalog whose provider has a credential, with prices in USD per million tokens.
   const modelsFile = join(stateDir, "models.tsv");
   const usable = (await Promise.all(modelRuntime.getProviders().map((provider) => modelRuntime.getAvailable(provider.id)))).flat();
-  const modelRows = usable.map((m) => [`${m.provider}/${m.id}`, m.contextWindow, m.cost?.input ?? "", m.cost?.output ?? ""].join("\t"));
+  const models = usable.map((m) => ({ model: `${m.provider}/${m.id}`, context_window: m.contextWindow, input_price: m.cost?.input ?? null, output_price: m.cost?.output ?? null }));
+  const modelRows = models.map((m) => [m.model, m.context_window, m.input_price ?? "", m.output_price ?? ""].join("\t"));
   writeFileSync(modelsFile, ["model\tcontext_window\tinput_price\toutput_price", ...modelRows, ""].join("\n"));
   store.interruptForeignCommands(identity.id);
 
@@ -225,6 +227,8 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
   }
 
   function onSessionEvent(live: Live, event: AgentSessionEvent) {
+    // A Stop is not a provider failure; Pi persists the message after its listeners run.
+    if (live.stopping && event.type === "message_end" && event.message.role === "assistant" && event.message.stopReason === "aborted") delete event.message.errorMessage;
     sync(live);
     const name = live.trajectory.name;
     if (event.type === "message_end" && event.message.role === "assistant" && live.inference) {
@@ -426,6 +430,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
       `Your model and effort for later inferences are in model.json there, as {"model": "<provider/id>", "effort": <${EFFORTS.join(", ")} or null for the model's default>}; edits are checked and reported the same way. ${modelsFile} lists the models this host can use.`,
       `A reply without a tool call ends your run; you are idle until a message or a waking host fact arrives.`,
       `Humans read your replies in your transcript; another trajectory receives only what you send it.`,
+      `Ask the human a question or for approval with \`send\` and \`request: "human"\`; it stays in front of them until answered.`,
       `Human messages arrive as plain text, or begin with "From: human" when they belong to a task or a request. Messages from other trajectories begin with "From: <name>". Host facts begin with "Host:".`,
       `Programs you run can call any operation except bash as you: \`ap <operation> '<JSON>'\` prints the result, or the error on stderr with a non-zero exit.`,
       `Processes you start end when host ${identity.hostname} stops.`,
@@ -596,7 +601,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     const fork = added(name);
     store.addFact(
       fork.id,
-      `You are ${name}, forked from ${from} at entry ${entryId}. The history before this note is ${from}'s through that entry; ${from} continues independently.`,
+      `You are ${name}, forked from ${from} at entry ${entryId}. The history before this note is ${from}'s through that entry; ${from} continues independently. Your working directory and its files are shared with ${from}, as they are now, not as of that entry.`,
     );
     if (message) await tasks.send(forkedBy, { to: [name], message });
   }
@@ -615,19 +620,30 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     return { id, dir, dependencies };
   }
 
-  // The reason ends the text "Command <id> was cancelled" of each command the run left.
+  // The reason ends the text "Command <id> was cancelled" of a command the run was waiting on. Resolves with whether
+  // the trajectory was running and the commands the stop ended.
   async function stopLive(live: Live, reason: string) {
+    const running = store.trajectory(live.trajectory.name)!.state === "running";
+    live.stopping = true;
     await live.session.abort();
-    await commands.cancelOwned(live.trajectory.id, reason);
+    live.stopping = false;
+    const ended = await commands.cancelOwned(live.trajectory.id, reason);
     sync(live);
+    return { running, ended };
   }
 
-  async function stopTrajectory(name: string) {
+  async function stopTrajectory(name: string, what = name) {
     const trajectory = store.requireTrajectory(name);
     const live = await liveOf(name);
-    if (live) await stopLive(live, "because its trajectory was stopped");
+    if (live) {
+      const { running, ended } = await stopLive(live, "because its trajectory was stopped");
+      const list = ended.length ? ` and ended command${ended.length > 1 ? "s" : ""} ${ended.join(", ")}` : "";
+      if (running || ended.length) store.addFact(trajectory.id, `The human stopped ${what}${list}.`);
+    }
     await endMarked(TRAJECTORY_MARKER, trajectory.id);
   }
+
+  const stopAll = () => Promise.all(store.trajectories().map((trajectory) => stopTrajectory(trajectory.name, "all work")));
 
   let stopping: Promise<void> | undefined;
   function stop() {
@@ -635,7 +651,10 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
       closed = true;
       instrumentWatches.forEach((watches) => watches.forEach((watcher) => watcher.close()));
       const all = await allLive();
+      all.forEach(sync);
+      const cutOff = interruptions(store, identity.id, "by a deliberate shutdown", "aborted by the stop");
       await Promise.all(all.map((live) => stopLive(live, "because the host stopped")));
+      for (const [trajectory, fact] of cutOff) store.addFact(trajectory, fact, { kind: "interruption" });
       all.forEach((live) => live.session.dispose());
       await terminals.stop();
       await endMarked(HOST_MARKER, identity.id);
@@ -667,6 +686,8 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     checkpoint,
     terminals,
     stopTrajectory,
+    stopAll,
+    models,
     stop,
     partials: () => [...partials].map(([trajectory, event]): HostEvent => ({ type: "partial", trajectory, event })),
     subscribe(listener: (event: HostEvent) => void) {

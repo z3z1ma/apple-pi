@@ -692,8 +692,8 @@ export function openStore(path: string) {
     // Background commands of the trajectory on that host that never ended.
     openBackgroundCommands: (trajectoryId: string, hostId: string) =>
       db
-        .prepare("SELECT id, command, steer_lines FROM commands WHERE trajectory_id = ? AND host_id = ? AND background = 1 AND state IN ('queued', 'running') ORDER BY id")
-        .all(trajectoryId, hostId) as { id: number; command: string; steer_lines: number }[],
+        .prepare("SELECT id, command, steer_lines, state FROM commands WHERE trajectory_id = ? AND host_id = ? AND background = 1 AND state IN ('queued', 'running') ORDER BY id")
+        .all(trajectoryId, hostId) as { id: number; command: string; steer_lines: number; state: "queued" | "running" }[],
 
     setInferencePayload: (id: number, payload: unknown) =>
       db.prepare("UPDATE inferences SET payload = ? WHERE id = ?").run(JSON.stringify(payload), id),

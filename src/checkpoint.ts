@@ -81,18 +81,28 @@ export function captureTasks(tasks: { id: number; dir: string }[], dir: string) 
 }
 
 // What the trajectory had in progress on a host that ended without finishing it.
-function priorWork(store: Store, trajectory: Trajectory, hostId: string) {
+function priorWork(store: Store, trajectory: Trajectory, hostId: string, inferenceEnd = "no response recorded") {
   const entries = store.entries(trajectory.id).map((row) => row.entry);
   // An unanswered call belongs to the host it was made on; a later host that also stopped does not report it again.
   const made = entries.findLast((entry) => entry.type === "message" && entry.message.role === "assistant")?.timestamp;
   const calls = made && made >= store.host(hostId).started_at ? unansweredCalls(entries, trajectory.parent_seq ?? -1) : [];
   return [
     ...calls.map((call) => `${call.name} call ${call.id} ${JSON.stringify(call.arguments)} (interrupted, outcome unknown, not rerun)`),
-    ...store.openInferences(trajectory.id, hostId).map((inference) => `inference ${inference.id} dispatched ${inference.created_at} (no response recorded)`),
+    ...store.openInferences(trajectory.id, hostId).map((inference) => `inference ${inference.id} dispatched ${inference.created_at} (${inferenceEnd})`),
     ...store
       .openBackgroundCommands(trajectory.id, hostId)
-      .map((command) => `command ${command.id} ${JSON.stringify(command.command)} (background${command.steer_lines ? ", steer_lines" : ""}) was running; not restored`),
+      .map((command) => `command ${command.id} ${JSON.stringify(command.command)} (background${command.steer_lines ? ", steer_lines" : ""}) ${command.state === "queued" ? "was queued; never started" : "was running; not restored"}`),
   ];
+}
+
+// The interruption fact of each trajectory the host left work open for, as [trajectory id, fact].
+export function interruptions(store: Store, hostId: string, how: string, inferenceEnd?: string) {
+  const host = store.host(hostId);
+  return store.trajectories().flatMap((trajectory): [string, string][] => {
+    const work = priorWork(store, trajectory, hostId, inferenceEnd);
+    const fact = `Interruption: host ${host.hostname} (host id ${hostId}, pid ${host.pid}, state directory ${host.state_dir}) stopped ${how}.`;
+    return work.length ? [[trajectory.id, `${fact}\nInterrupted or unknown prior work: ${work.join("; ")}.`]] : [];
+  });
 }
 
 // A host that never recorded its stop ended without a deliberate shutdown. Its processes are ended first; then
@@ -100,13 +110,8 @@ function priorWork(store: Store, trajectory: Trajectory, hostId: string) {
 export async function recoverCrashedHosts(store: Store, crashed: string[]) {
   for (const id of crashed) {
     await endMarked(HOST_MARKER, id);
-    const host = store.host(id);
     store.transaction(() => {
-      for (const trajectory of store.trajectories()) {
-        const work = priorWork(store, trajectory, id);
-        const fact = `Interruption: host ${host.hostname} (host id ${id}, pid ${host.pid}, state directory ${host.state_dir}) stopped without a deliberate shutdown.`;
-        if (work.length) store.addFact(trajectory.id, `${fact}\nInterrupted or unknown prior work: ${work.join("; ")}.`, { kind: "interruption" });
-      }
+      for (const [trajectory, fact] of interruptions(store, id, "without a deliberate shutdown")) store.addFact(trajectory, fact, { kind: "interruption" });
       store.markHostStopped(id, "crash");
     });
   }

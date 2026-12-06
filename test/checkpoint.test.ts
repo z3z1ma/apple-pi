@@ -173,7 +173,7 @@ test("a checkpoint carries whole task directories and records to an empty second
   assert.ok(cut > 0);
   assert.deepEqual(json(requests.Probe2[0].slice(0, cut - 1)), json(requests.Probe[0].slice(0, cut - 1)));
   for (const name of ["Probe", "Probe2"]) {
-    const fork = `Host: You are ${name}, forked from Mira at entry ${linkEntry}. The history before this note is Mira's through that entry; Mira continues independently.`;
+    const fork = `Host: You are ${name}, forked from Mira at entry ${linkEntry}. The history before this note is Mira's through that entry; Mira continues independently. Your working directory and its files are shared with Mira, as they are now, not as of that entry.`;
     assert.equal(textOf(requests[name][0][cut - 1]), fork, "each fork's first request states what it is");
   }
   await host.stop();
@@ -231,7 +231,7 @@ test("after an unclean host stop the next host kills its running job, reports th
     const hosts = rows(stateDir, "SELECT stop FROM hosts ORDER BY started_at");
     assert.deepEqual(hosts, [["crash"], ["crash"], [null]]);
 
-    // A deliberate stop kills the watcher and the running call and wakes no agent; the next host reports no interruption.
+    // A deliberate stop kills the watcher and the running call and wakes no agent; it records the call it cut off.
     await send(host, "Mira", "start a watcher");
     await settled(host);
     await send(host, "Mira", "run in the foreground");
@@ -245,12 +245,16 @@ test("after an unclean host stop the next host kills its running job, reports th
 
     host = await startHost(stateDir, work, faux);
     assert.equal(requests.Mira.length, before);
+    assert.equal(host.state().trajectories[0].interrupted, true, "host state shows the cut-off turn until it is reported");
     await send(host, "Mira", "hello again");
     await settled(host);
     const next = requests.Mira.at(-1)!;
     const sinceStop = JSON.stringify(next.slice(requests.Mira[before - 1].length));
     assert.match(sinceStop, /aborted/, "the stopped call's result records the abort");
-    assert.doesNotMatch(sinceStop, /Interruption:|Interrupted:/);
+    assert.match(
+      textOf(next.find((m) => textOf(m).includes("stopped by a deliberate shutdown"))),
+      /^Host: Interruption: host .* \(host id \S+, pid \d+, state directory .*\) stopped by a deliberate shutdown\.\nInterrupted or unknown prior work: bash call .*fg\.pid.* \(interrupted, outcome unknown, not rerun\)\.$/,
+    );
     assert.deepEqual(rows(stateDir, "SELECT stop FROM hosts ORDER BY started_at"), [["crash"], ["crash"], ["deliberate"], [null]]);
     await host.stop();
   } finally {

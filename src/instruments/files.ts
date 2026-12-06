@@ -57,25 +57,31 @@ export async function choose(host: Host, { path, revision, option, note }: { pat
   return host.call(null, "send", { task: task.id, message: body, broadcast: true, quiet: true });
 }
 
-// Each instrument of an open task that offers a choice and has no choice by the human recorded on its current revision.
+// Each view file with a choice control the human has not answered, once, while the task the file belongs to (the one a
+// choice records on) is not closed. A control is answered by a human choice, on any revision of the file, of an
+// option it still offers under the same label, so a rewrite asks again only when it changes the options.
 export async function openChoices(host: Host) {
-  const open = host.store.tasks().filter((task) => task.status !== "closed");
-  const found = await Promise.all(
-    open.map(async (task) =>
-      Promise.all(
-        (await listInstruments(host, task.id)).map(async ({ name, path, revision }) => {
-          if (!name.endsWith(".json")) return [];
-          const result = validateInstrument(await readFile(path, "utf8"));
-          if (!result.ok) return [];
-          const questions = Object.values(result.spec.elements).flatMap((el) => (el.type === "Choice" ? [(el.props as { question: string }).question] : []));
-          if (!questions.length) return [];
-          const chosen = host.store
-            .mentions(`file:${path}@${revision}#option=`)
-            .messages.some((m) => m.kind === "message" && m.author === null && m.task_id === task.id && m.body.startsWith("Chose "));
-          return chosen ? [] : [{ task: task.id, goal: task.goal, name, path, revision, questions, created_at: (await stat(path)).mtime.toISOString() }];
-        }),
-      ),
-    ),
-  );
-  return found.flat(2);
+  const seen = new Set<string>();
+  const found = [];
+  for (const listed of host.store.tasks())
+    for (const { name, path: listedPath, revision } of await listInstruments(host, listed.id)) {
+      if (!name.endsWith(".json")) continue;
+      const { task, real } = await owningTask(host, listedPath);
+      if (seen.has(real) || task.status === "closed") continue;
+      seen.add(real);
+      const result = validateInstrument(await readFile(real, "utf8"));
+      if (!result.ok) continue;
+      const path = join(task.dir, "instruments", name);
+      const chosen = host.store
+        .mentions(`file:${path}@`)
+        .messages.filter((m) => m.kind === "message" && m.author === null && m.task_id === task.id && m.body.startsWith("Chose "))
+        .map((m) => m.body);
+      const questions = Object.values(result.spec.elements).flatMap((el) => {
+        if (el.type !== "Choice") return [];
+        const { question, options } = el.props as { question: string; options: { id: string; label: string }[] };
+        return options.some((o) => chosen.some((body) => body.startsWith(`Chose ${o.label} (option ${o.id}): file:${path}@`))) ? [] : [question];
+      });
+      if (questions.length) found.push({ task: task.id, goal: task.goal, name, path, revision, questions, created_at: (await stat(real)).mtime.toISOString() });
+    }
+  return found;
 }

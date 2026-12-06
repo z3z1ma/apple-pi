@@ -61,6 +61,10 @@ process.on("SIGTERM", shutdown);
 const { hostname, pid } = host.state().host;
 console.log(`Apple Pi host ${hostname} pid ${pid}\nState: ${stateDir}\nModel: ${modelName}\nUI: ${server.url}\nEnter opens another view. Ctrl-C stops the host and its work.`);
 // Each view opens with a fresh single-use launch code, so a code seen later in ps or browser history is spent.
-const openView = () => spawn(process.platform === "darwin" ? "open" : "xdg-open", [server.launch()], { stdio: "ignore", detached: true }).unref();
+function openView() {
+  const url = server.launch();
+  console.log(`Sign in: ${url}`);
+  spawn(process.platform === "darwin" ? "open" : "xdg-open", [url], { stdio: "ignore", detached: true }).unref();
+}
 openView();
 process.stdin.on("data", openView);

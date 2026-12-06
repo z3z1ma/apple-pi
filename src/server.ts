@@ -64,6 +64,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
 
   const routes: [string, RegExp, (call: Call) => unknown][] = [
     ["GET", /^\/api\/state$/, () => host.state()],
+    ["GET", /^\/api\/models$/, () => host.models],
     [
       "GET",
       /^\/api\/events$/,
@@ -116,6 +117,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       },
     ],
     ["POST", /^\/api\/trajectories\/([^/]+)\/stop$/, async ({ params: [name] }) => (await host.stopTrajectory(name), {})],
+    ["POST", /^\/api\/stop$/, async () => (await host.stopAll(), {})],
     [
       "POST",
       /^\/api\/trajectories\/([^/]+)\/model$/,

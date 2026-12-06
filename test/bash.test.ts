@@ -21,6 +21,7 @@ test("line-steered watchers, host-wide admission, expectation fork points and re
       say("watching"),
       call("workspace_sql", { query: "SELECT id, state, pgid, load FROM commands WHERE steer_lines = 1" }),
       say("seen"),
+      say("noted"),
       call("bash", { command: `until [ -f ${work}/release ]; do sleep 0.05; done; echo first-done`, background: true, load: 1 }),
       call("bash", { command: "echo second-ran", load: 1 }),
       say("both done"),
@@ -59,14 +60,16 @@ test("line-steered watchers, host-wide admission, expectation fork points and re
   assert.deepEqual(JSON.parse(textOf(mira()[3].at(-1))).rows, [[watcherId, "running", watcherPgid, 1]], "the handle is visible to the agent in SQL");
   assert.deepEqual(host.state().bash, { reserved: 1, total: 500, queued: 0 });
 
-  // Cancelling the handle from the host kills the group, releases the reservation and wakes no one.
+  // Cancelling the handle from the host kills the group, releases the reservation and wakes Mira with the exit note.
   host.cancelCommand(watcherId);
   await until(() => host.state().bash.reserved === 0 && command(watcherId)[0] === "cancelled", "the watcher to be cancelled");
   await until(() => !alive(-watcherPgid), "the watcher's process group to die", 3000);
   const exitNote: string = await until(() => db(`SELECT body FROM messages WHERE kind = 'note' AND command_id = ${watcherId}`)[0]?.[0], "the exit note");
   assert.match(exitNote, new RegExp(`^Command ${watcherId} was cancelled by the human\\.\\n\\nstderr:\\ndiag-line\\nlate-diag\\n`));
   assert.doesNotMatch(exitNote, /marker-ready/, "a steered watcher's stdout is not repeated in its exit note");
-  assert.equal(mira().length, 4, "the exit note does not wake Mira");
+  await until(() => mira().length === 5, "the exit note to wake Mira");
+  assert.equal(textOf(mira()[4].at(-1)), `Host: ${exitNote}`);
+  await settled(host);
 
   // With a budget of 1, a second launch waits without inference; lowering the budget kills nothing.
   host.setBashBudget(1);
@@ -75,10 +78,10 @@ test("line-steered watchers, host-wide admission, expectation fork points and re
   const [[holdId, holdPgid], [queuedId]] = db("SELECT id, pgid FROM commands ORDER BY id DESC LIMIT 2").reverse();
   assert.equal(command(queuedId)[0], "queued");
   assert.deepEqual(db("SELECT bash_reserved, bash_total, bash_queued FROM hosts WHERE stopped_at IS NULL"), [[1, 1, 1]]);
-  assert.match(readings.Mira[5], /host Bash budget 1 of 1 reserved, 0 queued\./, "the reading at the inference that launched the second command");
-  const facts = mira()[4].map(textOf).filter((text) => text.startsWith("Host: "));
-  assert.deepEqual(facts, [`Host: Command ${watcherId} stdout: marker-ready`, `Host: ${exitNote}`], "the exit note reaches Mira at her next inference, after the watcher's lines");
-  assert.equal(textOf(mira()[4].at(-1)), "Run both.");
+  assert.match(readings.Mira[6], /host Bash budget 1 of 1 reserved, 0 queued\./, "the reading at the inference that launched the second command");
+  const facts = mira()[5].map(textOf).filter((text) => text.startsWith("Host: "));
+  assert.deepEqual(facts, [`Host: Command ${watcherId} stdout: marker-ready`, `Host: ${exitNote}`], "the exit note reaches Mira after the watcher's lines");
+  assert.equal(textOf(mira()[5].at(-1)), "Run both.");
   const inferencesWhileQueued = mira().length;
   host.setBashBudget(0.5);
   assert.equal(command(holdId)[0], "running");
@@ -110,7 +113,7 @@ test("line-steered watchers, host-wide admission, expectation fork points and re
   await settled(host);
   const probe = requests.Probe[0];
   assert.match(textOf(probe.findLast((message) => message.role === "toolResult")), /Command \d+ exited with code 3\. It was expected to succeed/, "the fork's stack ends with the result");
-  assert.equal(probe.filter((message) => message.role === "assistant").length, mira()[7].filter((message) => message.role === "assistant").length + 1, "and nothing after it");
+  assert.equal(probe.filter((message) => message.role === "assistant").length, mira()[8].filter((message) => message.role === "assistant").length + 1, "and nothing after it");
   assert.equal(textOf(probe.at(-1)), "Why did it fail?");
 
   // Readings join the last message of every request, so trimming context.json cannot remove them.
@@ -140,10 +143,12 @@ test("line-steered watchers, host-wide admission, expectation fork points and re
   assert.equal(Object.values(requests).flat().length, inferences, "host stop wakes no agent");
   assert.deepEqual(db("SELECT state FROM commands ORDER BY id DESC LIMIT 2"), [["cancelled"], ["cancelled"]]);
   assert.equal(existsSync(join(work, "never")), false, "the queued launch never ran");
-  assert.deepEqual(
-    db("SELECT m.body FROM messages m JOIN commands c ON c.id = m.command_id WHERE m.kind = 'note' ORDER BY c.id DESC LIMIT 2").map(([body]) => body.split("\n")[0]),
-    db("SELECT id FROM commands ORDER BY id DESC LIMIT 2").map(([id]) => `Command ${id} was cancelled because the host stopped.`),
-    "each background command stopped with the host leaves an exit fact for its trajectory",
+  const [[queuedLast], [watcherLast]] = db("SELECT id FROM commands ORDER BY id DESC LIMIT 2");
+  assert.deepEqual(db(`SELECT count(*) FROM messages WHERE command_id IN (${watcherLast}, ${queuedLast})`), [[0]], "the stop reports them, not each command");
+  assert.match(
+    db("SELECT body FROM messages WHERE kind = 'interruption'")[0][0],
+    new RegExp(`stopped by a deliberate shutdown\\.\\nInterrupted or unknown prior work: command ${watcherLast} .*was running; not restored; command ${queuedLast} .*was queued; never started\\.$`),
+    "the background commands the host stop ended are recorded for their trajectory",
   );
 });
 
@@ -221,19 +226,23 @@ test("a long command's whole output is in its file while its note shows the end;
   const db = (query: string) => queryReadOnly(join(stateDir, "workspace.db"), query).rows as unknown as any[][];
   const { faux, requests } = scriptedProvider({
     Mira: [
-      call("bash", { command: "seq 1 300000", background: true }),
+      call("bash", { command: `until [ -f ${work}/count ]; do sleep 0.05; done; seq 1 300000`, background: true }),
       say("counting"),
+      say("counted"),
       call("bash", { command: `(until [ -f ${work}/go ]; do sleep 0.05; done; echo late; echo survived > ${work}/after) & echo early` }),
       say("left"),
       call("bash", { command: `rm -rf ${work}` }),
       call("bash", { command: "echo never", background: true }),
       say("removed"),
+      say("seen"),
     ],
   });
   const host = await startHost(stateDir, work, faux);
   const note = (id: number) => db(`SELECT body FROM messages WHERE kind = 'note' AND command_id = ${id}`)[0]?.[0] as string | undefined;
 
   await send(host, "Mira", "Count.");
+  await settled(host);
+  writeFileSync(join(work, "count"), "");
   const counted = await until(() => note(1), "the count's exit note");
   const [[stdoutPath]] = db("SELECT stdout_path FROM commands WHERE id = 1");
   assert.equal(readFileSync(stdoutPath, "utf8"), Array.from({ length: 300000 }, (_, i) => `${i + 1}\n`).join(""));

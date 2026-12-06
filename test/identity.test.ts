@@ -51,6 +51,7 @@ test("only the human's token does human actions; a trajectory token reads and ca
     const pages = ["", "app.js", "app.css", "t/Mira"];
     const reads = [
       "api/state",
+      "api/models",
       "api/events",
       "api/trajectories/Mira/entries",
       "api/trajectories/Mira/inferences",
@@ -65,6 +66,7 @@ test("only the human's token does human actions; a trajectory token reads and ca
     ];
     const humanOnly: [string, unknown][] = [
       ["api/trajectories/Mira/stop", {}],
+      ["api/stop", {}],
       ["api/trajectories/Mira/model", { model: "", effort: "" }],
       ["api/bash/budget", { total: 500 }],
       ["api/commands/999/cancel", {}],
