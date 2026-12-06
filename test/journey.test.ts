@@ -16,7 +16,7 @@ test("Mira starts Sol, a busy Sol is steered while Mira runs, host stop kills ow
     Mira: [
       call("start", { name: "Sol", message: "Run the long job." }),
       call("bash", { command: "sleep 3; echo mira-step" }),
-      call("workspace_sql", { query: "SELECT name FROM trajectories ORDER BY name" }),
+      call("workspace_sql", { query: "SELECT name, state FROM trajectories ORDER BY name" }),
       say("Mira done."),
     ],
     Sol: [
@@ -55,7 +55,7 @@ test("Mira starts Sol, a busy Sol is steered while Mira runs, host stop kills ow
 
   const miraSql = requests.Mira[3].at(-1);
   assert.equal(miraSql?.role, "toolResult");
-  assert.deepEqual(JSON.parse(textOf(miraSql)), { columns: ["name"], rows: [["Mira"], ["Sol"]] });
+  assert.deepEqual(JSON.parse(textOf(miraSql)), { columns: ["name", "state"], rows: [["Mira", "running"], ["Sol", "idle"]] }, "SQL shows who is running");
 
   const solSources = host.entries("Sol").map(({ source, entry }) => [source, entry.type === "message" ? entry.message.role : entry.type]);
   assert.deepEqual(

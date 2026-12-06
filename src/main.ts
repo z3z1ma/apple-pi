@@ -5,6 +5,7 @@ import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { restoreCheckpoint } from "./checkpoint.ts";
 import { createHost } from "./host.ts";
 import { serve } from "./server.ts";
+import { useInstalledEngines } from "./verify.ts";
 
 const cwd = process.cwd();
 const stateDir = process.env.APPLE_PI_STATE_DIR ?? join(cwd, ".apple-pi");
@@ -28,10 +29,8 @@ const model = modelRuntime.getModel(provider, rest.join("/")) ?? unusable("it is
 // findEnvKeys lists only the variables that are set; an environment where every name is set yields all of them.
 const keyNames = () => findEnvKeys(provider, new Proxy({}, { get: () => "set" }))?.join(" or ") ?? `an API key for ${provider}`;
 if (!(await modelRuntime.checkAuth(provider))) unusable(`${keyNames()} is not set`);
-// A key can exist while its account has no credit or quota, which would otherwise surface only at the first message.
-const probe = await modelRuntime.completeSimple(model, { messages: [{ role: "user", content: "Reply with: ok", timestamp: Date.now() }] });
-if (probe.stopReason === "error") unusable(`a test request failed (${probe.errorMessage})`);
 
+useInstalledEngines();
 const host = await createHost({ stateDir, cwd, model, modelRuntime });
 const server = await serve(host, port, () => shutdown());
 

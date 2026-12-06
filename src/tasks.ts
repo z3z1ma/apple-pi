@@ -56,7 +56,7 @@ export function createTasks({
 
   function requireTrajectory(name: string) {
     const trajectory = store.trajectory(name);
-    if (!trajectory) throw new Error(`No trajectory named ${name}.`);
+    if (!trajectory) throw new Error(`No trajectory named ${name}; the trajectories are ${store.trajectories().map((t) => t.name).join(", ")}.`);
     return trajectory;
   }
 
@@ -241,7 +241,7 @@ export function createTasks({
     }),
   ];
 
-  return { send, operations };
+  return { send, operations, requireTrajectory };
 }
 
 export type Tasks = ReturnType<typeof createTasks>;

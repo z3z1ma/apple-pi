@@ -107,6 +107,15 @@ function runner(cwd: string, timeoutSeconds: number | undefined, signal: AbortSi
     });
 }
 
+// Engines installed by scripts/install-engines.sh are used unless the environment already names them.
+export function useInstalledEngines() {
+  const engines = join(import.meta.dirname, "..", ".engines");
+  process.env.TLA2TOOLS_JAR ??= join(engines, "tla2tools.jar");
+  process.env.ALLOY_JAR ??= join(engines, "org.alloytools.alloy.dist.jar");
+  if (existsSync(join(engines, "elan"))) process.env.ELAN_HOME ??= join(engines, "elan");
+  process.env.PATH = [join(engines, "apalache", "bin"), join(engines, "elan", "bin"), process.env.PATH].join(":");
+}
+
 function requireEnv(variable: string, engine: string) {
   const value = process.env[variable];
   if (!value) throw new Error(`${engine} is not available: the ${variable} environment variable is not set.`);

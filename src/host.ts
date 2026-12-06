@@ -120,6 +120,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
       if (unansweredCalls(entries, trajectory.parent_seq ?? -1).length || store.openInferences(trajectory.id, lastCrashed.id).length)
         store.setInterruptedBy(trajectory.id, lastCrashed.id);
     }
+  store.idleTrajectories();
   const identity = store.addHost({ id: randomUUID(), hostname: hostname(), pid: process.pid, state_dir: stateDir });
   store.interruptForeignCommands(identity.id);
 
@@ -128,7 +129,6 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
   const emitState = () => emit({ type: "state", state: state() });
 
   const lives = new Map<string, Promise<Live>>();
-  const running = new Set<string>();
   const contexts = createContexts({ store, root: join(stateDir, "trajectories"), contextWindow: model.contextWindow });
   let closed = false;
   const admission = createAdmission(BASH_BUDGET, (reading) => {
@@ -147,6 +147,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
   }
   const commands = createCommands({ store, hostId: identity.id, admission, dir: join(stateDir, "commands"), deliver, closed: () => closed, env: scriptEnv, changed: () => emitState() });
   const tasks = createTasks({ store, tasksRoot: join(stateDir, "tasks"), deliver, changed: () => emitState() });
+  const { requireTrajectory } = tasks;
   const terminals = createTerminals({
     store,
     host: identity,
@@ -165,7 +166,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
         name: trajectory.name,
         started_by: trajectory.started_by,
         created_at: trajectory.created_at,
-        state: running.has(trajectory.name) ? ("running" as const) : ("idle" as const),
+        state: trajectory.state,
         pending: store.pendingDeliveries(trajectory.id).filter((message) => message.wake).length,
         model: trajectory.model,
         effort: trajectory.effort,
@@ -203,7 +204,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
       live.inference = undefined;
     }
     if (event.type === "agent_settled") {
-      running.delete(name);
+      if (!closed) store.setTrajectoryState(live.trajectory.id, "idle");
       emit({ type: "partial", trajectory: name, event: null });
       // Messages that arrived after the run's last inference boundary, or a rollback fact, start the next run.
       if (!event.aborted) {
@@ -381,9 +382,10 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
       `Your working stack, the messages your next request sends, is at ${context}. Rewriting that file changes what later requests contain; the host validates each edit and reports whether it was adopted.`,
       `Your transcript is at ${transcript}. It is generated from the database; editing the stack never changes it.`,
       `Human messages arrive as plain text. Messages from other trajectories begin with "From: <name>".`,
+      `Your replies are recorded in your transcript, where humans read them; another trajectory receives only what you send it.`,
       `The workspace database holds trajectories, entries, stack_versions, inferences, hosts, checkpoints, tasks, task_status, participation, focus, messages, deliveries, links, script_calls, commands, terminals and terminal_events, with the views transcript, tool_calls, stack_messages, inference_messages and usage.`,
-      `Programs you run with bash can call any operation except bash as you, without an inference: \`ap <operation> '<JSON parameters>'\` prints the operation's result; it POSTs the parameters to $APPLE_PI_URL/api/ops/<operation> with the header "Authorization: Bearer $APPLE_PI_TOKEN".`,
-      `A JSON file in a task directory's instruments/ folder is shown to humans as an interactive view; its catalog and an example are in ${join(import.meta.dirname, "instruments")}.`,
+      `Programs you run with bash can call any operation except bash as you, without an inference: \`ap <operation> '<JSON parameters>'\` prints the same text the operation returns to you as a tool result, or exits non-zero after printing {"error": ...}; it POSTs the parameters to $APPLE_PI_URL/api/ops/<operation> with the header "Authorization: Bearer $APPLE_PI_TOKEN".`,
+      `A JSON file in a task directory's instruments/ folder is shown to humans as an interactive view; its catalog and an example are in ${join(import.meta.dirname, "instruments")}. Beside the view, humans see each message and link that cites the file's revision as file:<path>@sha256:<hex of its bytes>, with its author.`,
     ].join("\n");
   }
 
@@ -509,7 +511,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
   // one of them wakes it. An idle trajectory starts a turn when a message wakes it; quiet ones wait for it.
   function startTurn(live: Live, fact?: string) {
     const { name, id } = live.trajectory;
-    if (closed || running.has(name)) return;
+    if (closed || store.trajectory(name)!.state === "running") return;
     const pending = store.pendingDeliveries(id);
     if (!fact && !pending.some((message) => message.wake)) return;
     const messages = [
@@ -518,9 +520,9 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     ];
     const last = messages.pop()!;
     for (const message of messages) live.session.sendCustomMessage(message);
-    running.add(name);
+    store.setTrajectoryState(id, "running");
     live.session.sendCustomMessage(last, { triggerTurn: true }).catch((error: Error) => {
-      running.delete(name);
+      if (!closed) store.setTrajectoryState(id, "idle");
       live.manager.appendCustomEntry("host_error", { message: error.message });
       sync(live);
       emitState();
@@ -531,12 +533,6 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     if (closed) return;
     startTurn(await activate(trajectory));
     emitState();
-  }
-
-  function requireTrajectory(name: string) {
-    const trajectory = store.trajectory(name);
-    if (!trajectory) throw new Error(`No trajectory named ${name}.`);
-    return trajectory;
   }
 
   function resolveModel(name: string) {

@@ -19,6 +19,7 @@ export interface Trajectory {
   interrupted_by: string | null;
   model: string | null;
   effort: string | null;
+  state: "running" | "idle";
 }
 
 export interface StackVersion {
@@ -109,7 +110,9 @@ CREATE TABLE IF NOT EXISTS trajectories (
   interrupted_by TEXT REFERENCES hosts(id),
   -- The model (provider/id) and effort for its next inferences; null is the host's default.
   model TEXT,
-  effort TEXT
+  effort TEXT,
+  -- running from the moment the host starts a turn until the run settles; a starting host sets every one idle.
+  state TEXT NOT NULL DEFAULT 'idle' CHECK (state IN ('running', 'idle'))
 );
 -- A stack version stands for the ordered stack through base_seq; the stack at a later entry of the
 -- trajectory is the version's messages followed by the messages of the entries after base_seq.
@@ -819,6 +822,10 @@ export function openStore(path: string) {
     setBashReading: (hostId: string, reading: { reserved: number; total: number; queued: number }) =>
       db.prepare("UPDATE hosts SET bash_reserved = ?, bash_total = ?, bash_queued = ? WHERE id = ?").run(reading.reserved, reading.total, reading.queued, hostId),
 
+    setTrajectoryState: (id: string, state: Trajectory["state"]) => db.prepare("UPDATE trajectories SET state = ? WHERE id = ?").run(state, id),
+
+    idleTrajectories: () => db.prepare("UPDATE trajectories SET state = 'idle'").run(),
+
     setTrajectoryModel: (id: string, model: string | null, effort: string | null) =>
       db.prepare("UPDATE trajectories SET model = ?, effort = ? WHERE id = ?").run(model, effort, id),
 
@@ -865,6 +872,14 @@ export function queryReadOnly(path: string, query: string) {
     const statement = db.prepare(query);
     statement.setReturnArrays(true);
     return { columns: statement.columns().map((column) => column.name), rows: statement.all() };
+  } catch (error) {
+    const message = (error as Error).message;
+    if (!/^no such (table|column)/.test(message)) throw error;
+    // Names the columns of the tables and views the query mentions, or of all of them if it mentions none.
+    const names = db.prepare("SELECT name FROM sqlite_schema WHERE type IN ('table', 'view') ORDER BY name").all().map((row) => row.name as string);
+    const mentioned = names.filter((name) => new RegExp(`\\b${name}\\b`, "i").test(query));
+    const columns = (name: string) => db.prepare(`PRAGMA table_info(${name})`).all().map((column) => column.name).join(", ");
+    throw new Error(`${message}. Columns: ${(mentioned.length ? mentioned : names).map((name) => `${name}(${columns(name)})`).join("; ")}.`);
   } finally {
     db.close();
   }

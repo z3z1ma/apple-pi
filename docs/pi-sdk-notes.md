@@ -61,7 +61,7 @@ Observed on 2026-12-06 with the keys of this machine, driving the real host (`cr
 
 ### Accounts and limits
 
-- `openai/*`: every request ends with `stopReason: "error"`, "You have no credits remaining." The launcher's test request now reports this before the host starts.
+- `openai/*`: every request ends with `stopReason: "error"`, "You have no credits remaining." The launcher does not contact the provider, so this error now surfaces at a trajectory's first inference.
 - `google/*`: the key is on the free tier. `gemini-3.5-flash-lite`, `gemini-3.5-flash`, `gemini-3.8-flash` and `gemini-4-hydrogen` answer; `gemini-pro-latest`, `gemini-3.1-pro-preview`, `gemini-4-carbon` and `gemini-4-neon` return 429 "exceeded your current quota"; `gemini-4-argon` returns 404 "no longer available to new users". The limit is 15 requests per minute per model ("generate_content_free_tier_requests, limit: 15"). Two journeys run at once exceeded it.
 - Pi does not retry that 429: its message says "exceeded your current quota", and `isRetryableAssistantError` treats quota wording as a lasting account limit. A run that meets it ends with an error entry. Pi does retry plain rate limits, overloads and 5xx errors (default `retry`: enabled, 3 retries, 2 s base delay) within one run, without `agent_settled` in between (by reading `agent-session.js`; the faux rate-limit test shows one retry).
 - `before_provider_request` fired and the payload was stored for every inference on all three APIs.

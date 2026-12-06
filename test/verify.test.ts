@@ -4,20 +4,17 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fauxAssistantMessage, fauxToolCall, type JsonObject, type ToolResultMessage } from "@earendil-works/pi-ai";
+import { useInstalledEngines } from "../src/verify.ts";
 import { alive, descendants, scriptedProvider, startHost, tempDir, textOf, until, type Step } from "./harness.ts";
 
-// Engines installed by scripts/install-engines.sh are used unless the environment already names them.
+useInstalledEngines();
 const engines = join(import.meta.dirname, "..", ".engines");
-process.env.TLA2TOOLS_JAR ??= join(engines, "tla2tools.jar");
-process.env.ALLOY_JAR ??= join(engines, "org.alloytools.alloy.dist.jar");
-if (existsSync(join(engines, "elan"))) process.env.ELAN_HOME ??= join(engines, "elan");
-process.env.PATH = [join(engines, "apalache", "bin"), join(engines, "elan", "bin"), process.env.PATH].join(":");
 
 const runs = (command: string, args: string[]) => spawnSync(command, args).status === 0;
 const missing = {
-  tlc: existsSync(process.env.TLA2TOOLS_JAR) && runs("java", ["-version"]) ? false : `TLC needs java and TLA2TOOLS_JAR (${process.env.TLA2TOOLS_JAR})`,
+  tlc: existsSync(process.env.TLA2TOOLS_JAR!) && runs("java", ["-version"]) ? false : `TLC needs java and TLA2TOOLS_JAR (${process.env.TLA2TOOLS_JAR})`,
   apalache: runs("apalache-mc", ["version"]) ? false : "apalache-mc is not on PATH",
-  alloy: existsSync(process.env.ALLOY_JAR) && runs("java", ["-version"]) ? false : `Alloy needs java and ALLOY_JAR (${process.env.ALLOY_JAR})`,
+  alloy: existsSync(process.env.ALLOY_JAR!) && runs("java", ["-version"]) ? false : `Alloy needs java and ALLOY_JAR (${process.env.ALLOY_JAR})`,
   lean: runs("lean", ["--version"]) ? false : "lean is not on PATH",
 };
 

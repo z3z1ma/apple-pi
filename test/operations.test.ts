@@ -28,6 +28,7 @@ test("a script launched by an agent's Bash acts as that agent through the same o
     `ap link '{"from":"task:1","relation":"reviewed-by","to":"trajectory:Sol"}' > out/link`,
     `ap workspace_sql '{"query":"SELECT name, started_by FROM trajectories ORDER BY created_at"}' > out/workspace_sql`,
     `ap send '{"to":["Sol"]}' > out/invalid; echo $? > out/invalid-exit`,
+    `ap workspace_sql '{"query":"SELECT outcome FROM tasks"}' > out/bad-column`,
     `touch out/done`,
   ].join("\n");
   const { faux, requests } = scriptedProvider({
@@ -78,6 +79,7 @@ test("a script launched by an agent's Bash acts as that agent through the same o
     assert.equal(JSON.parse(out("invalid")).error, toolError);
     assert.match(toolError, /message/);
     assert.equal(out("invalid-exit"), "22\n");
+    assert.equal(JSON.parse(out("bad-column")).error, "no such column: outcome. Columns: tasks(id, goal, dir, parent_id, status, created_by, created_at).", "an unknown name gets the columns of the tables the query names");
   } finally {
     await host.stop();
     await server.close();

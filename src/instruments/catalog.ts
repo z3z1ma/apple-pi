@@ -4,6 +4,9 @@
 // {"$state": "/pointer"} (read state) or {"$bindState": "/pointer"} (read and write state); nothing
 // else is evaluated. See example.json next to this file. The host validates strictly and shows any
 // file that fails, with its errors, instead of rendering it.
+// Beside the view, the host lists each message and link citing file:<absolute path>@sha256:<hex of the file's
+// bytes>[#option=<id>] under the revision it cites; a human's choice is such a message. Rewriting the file
+// makes a new revision; records citing the old one stay with it.
 import { z } from "zod";
 import { schema } from "@json-render/react/schema";
 
