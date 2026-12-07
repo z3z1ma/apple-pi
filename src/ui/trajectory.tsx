@@ -10,10 +10,10 @@ import { activity, busy, contextOf, dollars, elapsed, focusOf, Live, origin, sto
 import { streamingText } from "./floor.tsx";
 import { FocusViews, Workspace } from "./instruments.tsx";
 import { agentStyle, Mark } from "./marks.tsx";
-import { Kbd, KEYS, pickedLines } from "./keys.tsx";
+import { Kbd, KEYS, pickedLines, typing } from "./keys.tsx";
 import { go, paths, setParam, useRoute } from "./route.ts";
 import { Copy, When } from "./shell.tsx";
-import { RefChip, Words } from "./words.tsx";
+import { RefChip, RefName, splitRefs, Words } from "./words.tsx";
 import "./record.css";
 
 export const text = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value, null, 2));
@@ -27,6 +27,20 @@ export type LineSelection = { entry: string; stream: string; from: number; to: n
 export type Selecting = { selection: LineSelection | null; select: (selection: LineSelection | null) => void };
 
 const lineRef = (name: string, s: LineSelection) => `entry:${name}/${s.entry}#${s.stream ? `${s.stream}:` : ""}L${s.from}-L${s.to}`;
+
+// The address of an entry, or of lines picked in it, that opens the record there.
+const linkOf = (owner: string, entry: string, s?: LineSelection | null) =>
+  `${location.origin}${paths.trajectory(owner, entry, s ? `${s.stream ? `${s.stream}:` : ""}${s.from}${s.to !== s.from ? `-${s.to}` : ""}` : undefined)}`;
+
+function CopyLink({ value }: { value: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const rest = setTimeout(() => setCopied(false), 1600);
+    return () => clearTimeout(rest);
+  }, [copied]);
+  return <button onClick={() => navigator.clipboard.writeText(value).then(() => setCopied(true))}>{copied ? "Copied" : "Copy link"}</button>;
+}
 
 const lineOf = (node: Node | null) => (node instanceof Element ? node : node?.parentElement)?.closest<HTMLElement>(".ln");
 
@@ -116,7 +130,7 @@ export function Output({
   }
   const fold = (where: string) => (
     <button className="out-fold" onClick={() => setOpen(true)}>
-      {hidden} {where} {hidden === 1 ? "line" : "lines"} · {lines.length} in all · {bytes(new Blob([value]).size)} · show all
+      {hidden} {where} {hidden === 1 ? "line" : "lines"} · {bytes(new Blob([value]).size)}
     </button>
   );
 
@@ -125,7 +139,7 @@ export function Output({
       {(kind || label) && <span className="stream-label">{label ?? kind}</span>}
       <span className="out-tools">
         {(long || !wrap) && (
-          <button type="button" aria-pressed={wrap} title="Wrap long lines" onClick={() => setWrap(!wrap)}>
+          <button type="button" aria-pressed={wrap} onClick={() => setWrap(!wrap)}>
             Wrap
           </button>
         )}
@@ -138,7 +152,7 @@ export function Output({
         tabIndex={entry ? 0 : undefined}
         data-entry={entry}
         data-stream={kind}
-        aria-label={entry ? `${label || kind || "output"}, ${lines.length} lines; arrow keys pick lines` : undefined}
+        aria-label={entry ? `${label || kind || "output"}, ${lines.length} lines` : undefined}
         onMouseUp={entry ? onMouseUp : undefined}
         onKeyDown={entry ? onKeyDown : undefined}
       >
@@ -155,7 +169,7 @@ export function Output({
       {hidden > 0 && head && fold("more")}
       {open && (
         <button className="out-fold" onClick={() => setOpen(false)}>
-          fold to the {head ? "head" : "end"}
+          fold
         </button>
       )}
       {end && <span className={`out-end${end.running ? " run" : end.ok ? " ok" : " bad"}`}>{end.label}</span>}
@@ -238,7 +252,7 @@ export function Picture({ src, alt, reference }: { src: string; alt: string; ref
         <div className="row">
           {reference && (
             <button className="btn" onClick={() => (pick(reference), dialog.current?.close())}>
-              Attach to my message
+              Attach
             </button>
           )}
           <button className="btn" autoFocus onClick={() => dialog.current?.close()}>
@@ -276,7 +290,7 @@ function BashCall({ args, record, outcome, live, scripts, selecting }: { args: a
         <p className="tool-line" data-tool="bash">
           <span className="dot" />
           <span className="verb">Typed into terminal {String(args.terminal).slice(0, 8)}</span>
-          <code>{args.command || "(nothing, observed only)"}</code>
+          <code>{args.command || "(nothing)"}</code>
           {args.private_step && <span className="attn-fact">asked you for a private step</span>}
         </p>
         {scripts}
@@ -296,7 +310,7 @@ function BashCall({ args, record, outcome, live, scripts, selecting }: { args: a
         {record && seconds(record.started_at, record.ended_at) && <span>{seconds(record.started_at, record.ended_at)}</span>}
         {record?.expect && <span className={record.mismatch ? "fail-fact" : ""}>expected {record.expect}</span>}
         {record && <span>command {record.id}</span>}
-        {record?.steer_lines ? <span>each stdout line wakes it</span> : null}
+        {record?.steer_lines ? <span>wakes on each line</span> : null}
       </p>
       {scripts}
       {details ? (
@@ -325,9 +339,11 @@ function OperationCall({ block, outcome, live, scripts, selecting }: { block: an
             {target}
           </button>
         )}
-        {target && block.name === "fork" && <span>
-            from <span data-agent={String(rest.from)}>{String(rest.from)}</span> at entry {String(rest.entry).slice(0, 8)}
-          </span>}
+        {target && block.name === "fork" && (
+          <span title={`entry ${rest.entry}`}>
+            from <span data-agent={String(rest.from)}>{String(rest.from)}</span>
+          </span>
+        )}
         {oneLine && !target && <span className="outcome">{outcome.value}</span>}
         {failed && <span className="exit bad">error</span>}
         {!outcome && <span>no result yet</span>}
@@ -602,12 +618,14 @@ export function MessageView({ message }: { message: any }) {
   );
 }
 
-// An operation a script of this agent called through ap. No model saw it, so it is not a transcript entry.
+// An operation a script of this agent called through the agent command. No model saw it, so it is not a transcript entry.
 function ScriptCallRow({ call, name }: { call: ScriptCall; name: string }) {
   return (
     <div className="entry script" data-script-call={call.id}>
       <p className="tool-line">
-        <span className="dot hollow" />A script of {name} called <span className="verb">{call.name}</span> without an inference
+        <span className="dot hollow" />
+        <span className="verb">{call.name}</span>
+        <span>by a script</span>
         <span>script call {call.id}</span>
         <When at={call.created_at} />
         {call.is_error ? <span className="exit bad">failed</span> : null}
@@ -629,7 +647,7 @@ function Readings({ inference, response, open }: { inference: Inference; respons
   const usage = (response?.entry as any)?.message?.usage;
   return (
     <div className="readings" title={inference.readings}>
-      <b>inference id {inference.id}</b>
+      <b>inference {inference.id}</b>
       <span>
         {inference.model.split("/").pop()}
         {inference.effort !== "off" && ` · ${inference.effort}`}
@@ -684,7 +702,7 @@ function TurnReadings({ answered, openStack }: { answered: { inference: Inferenc
       {usages.length > 0 && <span>{dollars(sum((u) => u.cost?.total))}</span>}
       <span>{(took / 1000).toFixed(1)}s in the model</span>
       <button className={`saw${openStack === last.id ? " open" : ""}`} aria-pressed={openStack === last.id} onClick={() => setParam("panel", openStack === last.id ? null : `stack:${last.id}`)}>
-        what the last saw
+        what it saw
       </button>
     </div>
   );
@@ -694,7 +712,7 @@ export const EFFORTS = ["off", "minimal", "low", "medium", "high", "xhigh", "max
 
 const price = (n: number | null) => (n === null ? "?" : `$${n}`);
 
-function ModelForm({ name, info, fallback }: { name: string; info?: TrajectoryInfo; fallback?: string }) {
+function ModelForm({ name, info, fallback, children }: { name: string; info?: TrajectoryInfo; fallback?: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const live = useContext(Live);
   const [models, setModels] = useState<Awaited<ReturnType<typeof api.models>>>([]);
@@ -706,12 +724,11 @@ function ModelForm({ name, info, fallback }: { name: string; info?: TrajectoryIn
   }
   return (
     <>
-      <button className="btn" popoverTarget="model-form" disabled={!live}>
-        Model
+      <button className="link model-fact" popoverTarget="model-form" disabled={!live}>
+        {children}
       </button>
       <div popover="auto" id="model-form" className="model-form" ref={ref} onToggle={(e) => e.newState === "open" && api.models().then(setModels, () => setModels([]))}>
         <form className="form" onSubmit={submit}>
-          <span className="label">Model and effort for {name}'s next inference</span>
           <label>
             Model <input name="model" list="host-models" defaultValue={info?.model ?? ""} placeholder={`${fallback} (host default)`} autoComplete="off" />
           </label>
@@ -720,7 +737,6 @@ function ModelForm({ name, info, fallback }: { name: string; info?: TrajectoryIn
               <option key={m.model} value={m.model} label={`${tokens(m.context_window)} context · ${price(m.input_price)} in · ${price(m.output_price)} out per M tokens`} />
             ))}
           </datalist>
-          <p>{models.length} models this host can use; any provider/id is accepted.</p>
           <label>
             Effort
             <select name="effort" defaultValue="">
@@ -731,7 +747,7 @@ function ModelForm({ name, info, fallback }: { name: string; info?: TrajectoryIn
             </select>
           </label>
           <div className="row">
-            <button className="btn primary">Use for next inference</button>
+            <button className="btn primary">Set</button>
           </div>
         </form>
       </div>
@@ -757,28 +773,20 @@ function ForkForm({ from, at }: { from: string; at: ForkPoint | null }) {
   }
   const edit = at?.edit;
   return (
-    <div popover="auto" id="fork-form" className="fork-form" ref={ref} onToggle={(e) => e.newState === "open" && ref.current?.querySelector<HTMLInputElement>("input")?.focus()}>
+    <div popover="auto" id="fork-form" className="entry-form" ref={ref} onToggle={(e) => e.newState === "open" && ref.current?.querySelector<HTMLInputElement>("input")?.focus()}>
       <form className="form fork" onSubmit={submit} key={at ? `${at.id}:${edit?.seq ?? ""}` : ""}>
         <span className="label">{edit ? `Edit and fork ${from} from #${edit.seq}` : `Fork ${from} from #${at?.seq}`}</span>
-        <p>
-          {edit
-            ? "The fork gets the history up to this message and shares the working directory as it is now. Your edited message is the first thing it reads."
-            : "The fork gets the history through this entry and shares the working directory as it is now."}
-        </p>
-        <p className="not-here">
-          It is a new agent; {from} does not change. To go on with {from} instead, write to {from} below.
-        </p>
-        <input name="name" placeholder="Name of the new agent" aria-label="Name of the new agent" required autoComplete="off" />
+        <input name="name" placeholder="Name" aria-label="Name of the new agent" required autoComplete="off" />
         <textarea
           name="message"
           className="words"
           rows={edit ? Math.min(12, linesIn(edit.text) + 1) : 2}
           defaultValue={edit?.text ?? ""}
-          placeholder={edit ? "Your message" : "First message (optional)"}
-          aria-label={edit ? "Your edited message" : "First message"}
+          placeholder="First message"
+          aria-label="First message"
         />
         <div className="row">
-          <button className="btn primary">{edit ? "Fork with this message" : "Fork"}</button>
+          <button className="btn primary">Fork</button>
         </div>
       </form>
     </div>
@@ -800,19 +808,19 @@ function SendForm({ from, reference, state }: { from: string; reference: string 
     ref.current?.hidePopover();
   }
   return (
-    <div popover="auto" id="send-form" ref={ref} onToggle={(e) => e.newState === "open" && ref.current?.querySelector<HTMLSelectElement>("select")?.focus()}>
+    <div popover="auto" id="send-form" className="entry-form" ref={ref} onToggle={(e) => e.newState === "open" && ref.current?.querySelector<HTMLSelectElement>("select")?.focus()}>
       <form className="form send-ref" onSubmit={submit}>
-        <span className="label">Send to another agent · send</span>
+        <span className="label">Send to an agent</span>
         {reference && <RefChip value={reference} />}
         <select name="to" aria-label="Send to" required defaultValue="">
           <option value="" disabled>
-            choose an agent
+            Agent
           </option>
           {others.map((t) => (
             <option key={t.name}>{t.name}</option>
           ))}
         </select>
-        <input name="message" className="words" placeholder="A few words (optional)" aria-label="Words to send with it" />
+        <input name="message" className="words" placeholder="Message" aria-label="Message" />
         <div className="row">
           <button className="btn primary">Send</button>
         </div>
@@ -890,6 +898,14 @@ const headText = (item: Item) => {
   return value.replace(/^From: [^\n]*\n\n/, "");
 };
 
+// An entry as the record prints it on one line: its words, then what it ran or called.
+export function entryLine(stored: StoredEntry) {
+  const item = { entries: [stored] };
+  const message = assistantOf(item);
+  const calls = callsOf(message).map((call) => (call.name === "bash" ? `Ran ${call.arguments?.command ?? ""}` : `Called ${call.name}`));
+  return [splitRefs(message ? wordsOf(message) : headText(item)).words, ...calls].filter(Boolean).join(" · ").replace(/\s+/g, " ").trim();
+}
+
 // A turn: a message that woke the agent and everything it did until it settled. Items before the first such
 // message form a turn without a head.
 type Turn = { key: number; head: Item | null; items: Item[] };
@@ -959,9 +975,7 @@ function Group({ items, open, onToggle, records, now, render }: { items: Item[];
     <div className={`group${open ? " open" : ""}`}>
       <div className="entry group-line">
         <div className="mg">
-          <b>
-            #{first.seq}–{items.at(-1)!.entries[0].seq}
-          </b>
+          <b>#{first.seq}</b>
           <When at={first.entry.timestamp} />
         </div>
         <button className="group-fold" aria-expanded={open} onClick={onToggle}>
@@ -972,7 +986,6 @@ function Group({ items, open, onToggle, records, now, render }: { items: Item[];
           <span className={facts.failed.length && !facts.running.length ? "fail-fact" : facts.running.length ? "" : "ok-fact"}>{outcome}</span>
           <span>{facts.took}</span>
           <code className="said-calls">{facts.said.join(" · ")}</code>
-          <span className="act">{open ? "fold" : "show"}</span>
         </button>
       </div>
       {open ? items.map(render) : items.filter((item) => facts.failed.includes(item) || facts.running.includes(item)).map(render)}
@@ -986,10 +999,10 @@ type Edit = { version: Timeline["stack_versions"][number]; before?: Timeline["in
 type Acts = {
   choose: (item: Item) => void;
   select: (selection: LineSelection | null) => void;
-  fork: (at: ForkPoint) => void;
+  fork: (item: Item, at: ForkPoint) => void;
   editFork: (item: Item) => void;
   attach: (reference: string) => void;
-  send: (reference: string) => void;
+  send: (item: Item, reference: string) => void;
   more: (item: Item, button: HTMLElement) => void;
 };
 
@@ -1025,6 +1038,7 @@ const sameProps = (a: ItemProps, b: ItemProps) =>
 
 const ItemView = memo(function ItemView({ item, name, owner, people, records, calls, live, picked, chosen, highlighted, inference, answers, orphans, openStack, edit, forked, cut, fresh, turn, act }: ItemProps) {
   const livePage = useContext(Live);
+  const articleRef = useRef<HTMLElement>(null);
   const first = item.entries[0];
   const last = item.entries.at(-1)!;
   const ancestral = owner !== name;
@@ -1048,20 +1062,23 @@ const ItemView = memo(function ItemView({ item, name, owner, people, records, ca
   const lines = picked ? `${picked.stream ? `${picked.stream} ` : ""}L${picked.from}${picked.to !== picked.from ? `–L${picked.to}` : ""}` : null;
   const reference = picked ? lineRef(owner, picked) : `entry:${owner}/${first.entry.id}`;
   const human = fromHuman(item);
-  const forkHere = () => (human ? act.editFork(item) : act.fork({ id: last.entry.id, seq: last.seq }));
+  const forkHere = () => (human ? act.editFork(item) : act.fork(item, { id: last.entry.id, seq: last.seq }));
   const keys: Record<string, () => void> = {
     a: () => act.attach(reference),
     w: () => inference && setParam("panel", `stack:${inference.id}`),
     c: () => compare && setParam("panel", compare),
+    ".": () => act.more(item, articleRef.current!.querySelector<HTMLElement>(".entry-actions .more")!),
+    ...(livePage && { f: forkHere, s: () => act.send(item, reference) }),
   };
   return (
     <div className={`item${ancestral ? " ancestral" : ""}`}>
       {fresh > 0 && (
         <p className="new-since" role="separator">
-          <span>{fresh} new since you last looked</span>
+          <span>{fresh} new</span>
         </p>
       )}
       <article
+        ref={articleRef}
         className={`entry ${first.source}${turn !== null ? " turn-head" : ""}${highlighted ? " arrived highlight" : ""}${chosen ? " chosen" : ""}${picked ? " has-lines" : ""}`}
         data-entry={first.entry.id}
         data-owner={owner}
@@ -1072,7 +1089,7 @@ const ItemView = memo(function ItemView({ item, name, owner, people, records, ca
         onFocus={(event) => event.target === event.currentTarget && act.choose(item)}
         onClick={(event) => !(event.target as HTMLElement).closest("button, a, summary, pre, input, textarea") && getSelection()?.isCollapsed !== false && act.choose(item)}
         onKeyDown={(event) => {
-          if (event.target !== event.currentTarget || event.metaKey || event.ctrlKey || event.altKey) return;
+          if (event.metaKey || event.ctrlKey || event.altKey || typing(event.target)) return;
           const step = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[event.key];
           if (step) {
             event.preventDefault();
@@ -1080,23 +1097,6 @@ const ItemView = memo(function ItemView({ item, name, owner, people, records, ca
             const next = all[all.indexOf(event.currentTarget) + step];
             next?.focus({ preventScroll: true });
             next?.scrollIntoView({ block: "nearest" });
-            return;
-          }
-          if (event.key === "f" && livePage) {
-            event.preventDefault();
-            forkHere();
-            document.getElementById("fork-form")?.showPopover();
-            return;
-          }
-          if (event.key === ".") {
-            event.preventDefault();
-            act.more(item, event.currentTarget.querySelector<HTMLElement>(".entry-actions .more")!);
-            return;
-          }
-          if (event.key === "s" && livePage) {
-            event.preventDefault();
-            act.send(reference);
-            document.getElementById("send-form")?.showPopover();
             return;
           }
           const run = keys[event.key];
@@ -1121,9 +1121,9 @@ const ItemView = memo(function ItemView({ item, name, owner, people, records, ca
           {edit && (
             <p className="host-note edit-fact">
               <span>
-                stack version {edit.version.id} · {edit.version.origin}
-                {edit.before && edit.after && ` · context ${tokens(edit.before.context)} → ${tokens(edit.after.context)}, the host's estimate`}
-                {!edit.after && " · no inference has sent it yet"}
+                stack {edit.version.origin} {edit.version.id}
+                {edit.before && edit.after && ` · context ≈ ${tokens(edit.before.context)} → ${tokens(edit.after.context)}`}
+                {!edit.after && " · not sent yet"}
               </span>
               {compare && (
                 <button className="link" onClick={() => setParam("panel", compare)}>
@@ -1135,15 +1135,16 @@ const ItemView = memo(function ItemView({ item, name, owner, people, records, ca
           {forked.map((fork) => (
             <button key={fork} className="forkpin" data-agent={fork} onClick={() => go(paths.trajectory(fork))}>
               {people && <Mark state={people} name={fork} size="sm" />}
-              {fork} was forked from this entry
+              {fork} forked here
             </button>
           ))}
           {item.entries.map((stored) => {
             const record = records.find((r) => r.mismatch && r.call_id === (stored.entry as any).message?.toolCallId);
             return record ? (
-              <p key={stored.seq} className="mismatch">
-                ✕ Expected {record.expect}, got {record.state === "exited" ? `exit ${record.exit_code}` : record.state}. The host recorded entry #{stored.seq} as a fork point.
-                <button className="btn small" popoverTarget="fork-form" disabled={!livePage} onClick={() => act.fork({ id: stored.entry.id, seq: stored.seq })}>
+              <p key={stored.seq} className="host-note mismatch">
+                <i aria-hidden="true" />
+                expected {record.expect}, got {record.state === "exited" ? `exit ${record.exit_code}` : record.state} · fork point #{stored.seq}
+                <button className="link" disabled={!livePage} onClick={() => act.fork(item, { id: stored.entry.id, seq: stored.seq })}>
                   Fork here
                 </button>
               </p>
@@ -1152,24 +1153,30 @@ const ItemView = memo(function ItemView({ item, name, owner, people, records, ca
         </div>
         <div className="entry-actions" role="toolbar" aria-label={lines ? `Actions for ${lines}` : "Actions for this entry"}>
           {lines && <span className="sel">{lines}</span>}
-          <button className={`fork-here${human ? " edit-fork" : ""}`} popoverTarget="fork-form" disabled={!livePage} onClick={forkHere}>
-            {human ? "Edit and fork from here" : "Fork from here"}
-            {chosen && <Kbd of={KEYS.record.fork} />}
-          </button>
+          {lines ? (
+            <CopyLink value={linkOf(owner, picked!.entry, picked)} />
+          ) : (
+            <button className={`fork-here${human ? " edit-fork" : ""}`} disabled={!livePage} onClick={forkHere}>
+              {human ? "Edit and fork" : "Fork"}
+              {chosen && <Kbd of={KEYS.record.fork} />}
+            </button>
+          )}
           <button className="pick" onClick={keys.a}>
-            {lines ? "Attach lines" : "Attach"}
-            {chosen && <Kbd of={KEYS.record.attach} />}
+            Attach
+            {(chosen || lines) && <Kbd of={KEYS.record.attach} />}
           </button>
-          <button className="saw-here" disabled={!inference} title={inference ? `Inference ${inference.id}` : "No inference has seen this entry yet"} onClick={keys.w}>
-            What it saw{chosen && <Kbd of={KEYS.record.saw} />}
-          </button>
-          {compare && (
+          {!lines && (
+            <button className="saw-here" disabled={!inference} onClick={keys.w}>
+              What it saw{chosen && <Kbd of={KEYS.record.saw} />}
+            </button>
+          )}
+          {compare && !lines && (
             <button className="compare" onClick={keys.c}>
-              Compare stack{chosen && <Kbd of={KEYS.record.compare} />}
+              Compare{chosen && <Kbd of={KEYS.record.compare} />}
             </button>
           )}
           <button className="more" aria-label="More actions" aria-haspopup="menu" onClick={(event) => act.more(item, event.currentTarget)}>
-            More{chosen && <Kbd of={KEYS.record.more} />}
+            More{(chosen || lines) && <Kbd of={KEYS.record.more} />}
           </button>
         </div>
       </article>
@@ -1217,13 +1224,6 @@ function markdownOf(item: Item, owner: string) {
   parts.push(`entry:${owner}/${entry.id}`);
   return parts.join("\n\n");
 }
-
-const quoteOf = (words: string, reference: string) =>
-  `${words
-    .trim()
-    .split("\n")
-    .map((line) => `> ${line}`)
-    .join("\n")}\n> ${reference}\n\n`;
 
 // The thread an item belongs to: between its sender and its recipient, or on its task.
 function exchangeOf(item: Item, owner: string) {
@@ -1284,7 +1284,7 @@ function keep<T>(previous: T[], next: T[]): T[] {
 function EndState({ name, state, info, empty, onWrite }: { name: string; state?: HostState; info?: TrajectoryInfo; empty: boolean; onWrite: (text: string) => void }) {
   const now = useNow();
   if (!state) return null;
-  if (!info) return <p className="end-state">No agent named {name} on this host.</p>;
+  if (!info) return <p className="end-state">No agent named {name}.</p>;
   if (info.state === "running") return null;
   const doing = activity(state, info, now);
   if (doing.request)
@@ -1306,7 +1306,7 @@ function EndState({ name, state, info, empty, onWrite }: { name: string; state?:
       <div className="end-state needs" role="status">
         <p className="end-fact">
           <i className="ask" aria-hidden="true" />
-          {name} asked you for a private step in terminal {doing.step.id.slice(0, 8)}: {doing.step.private_requested?.reason}
+          {name} asks for a private step: {doing.step.private_requested?.reason}
         </p>
         <p>
           <button className="btn primary" onClick={() => openNeeds(`private:${doing.step!.id}`)}>
@@ -1318,10 +1318,10 @@ function EndState({ name, state, info, empty, onWrite }: { name: string; state?:
   if (info.interrupted)
     return (
       <div className="end-state" role="status">
-        <p className="end-fact">A host restart cut {name} off. Its last call did not finish, and its outcome is unknown. {name} goes on when you write.</p>
+        <p className="end-fact">Cut off by a host restart · outcome of the last call unknown</p>
         <p>
           <button className="btn" onClick={() => onWrite("")}>
-            Write to continue
+            Write
           </button>
         </p>
       </div>
@@ -1330,26 +1330,19 @@ function EndState({ name, state, info, empty, onWrite }: { name: string; state?:
     return (
       <div className="end-state" role="status">
         <p className="end-fact">
-          <span>
-            <span className="fail-fact">Inference {info.inference!.id} failed.</span> The host did not retry it. A new message starts a new inference.
-          </span>
+          <i className="fail-mark" aria-hidden="true" />
+          Inference {info.inference!.id} failed
         </p>
         <p>
           <button className="btn" onClick={() => onWrite("Please try again.")}>
-            Write to retry
+            Retry
           </button>
         </p>
       </div>
     );
-  if (empty) return <p className="end-state">No entries yet. Write to {name} below to begin.</p>;
-  if (doing.watcher) return <p className="end-state">{name} waits for a line from command {doing.watcher.id}; each stdout line wakes it.</p>;
-  return (
-    <p className="end-state">
-      <span>
-        {name} is waiting for a message. <Kbd of={KEYS.anywhere.write} /> writes to it.
-      </span>
-    </p>
-  );
+  if (empty) return <p className="end-state">No entries yet.</p>;
+  if (doing.watcher) return <p className="end-state">Waiting for a line from command {doing.watcher.id}</p>;
+  return <p className="end-state">Waiting for a message</p>;
 }
 
 const Streaming = ({ state, name, text }: { state?: HostState; name: string; text: string }) => (
@@ -1378,6 +1371,7 @@ export function TrajectoryView({
   panel,
   onChoose,
   onWrite,
+  onQuote,
 }: {
   name: string;
   state?: HostState;
@@ -1387,6 +1381,7 @@ export function TrajectoryView({
   panel: string | null;
   onChoose: (entry: ChosenEntry | null) => void;
   onWrite: (text: string) => void;
+  onQuote: (words: string, reference: string) => void;
 }) {
   const { pick } = useContext(Workspace);
   const live = useContext(Live);
@@ -1543,23 +1538,45 @@ export function TrajectoryView({
   function choose(item: Item | null) {
     setChosen(item ? item.entries[0].seq : null);
     const last = item?.entries.at(-1);
-    if (last) setForkAt({ id: last.entry.id, seq: last.seq });
     onChoose(last ? { trajectory: name, id: last.entry.id, seq: last.seq } : null);
   }
-  const latest = useRef({ choose, entries, pick, ownerAt });
-  latest.current = { choose, entries, pick, ownerAt };
+  // A form for one entry opens beside it: the record first brings the entry into view and gives it focus, so the
+  // form never floats away from it and Escape returns there.
+  function float(id: string, item: Item) {
+    requestAnimationFrame(() => {
+      const log = logRef.current;
+      const article = log?.querySelector<HTMLElement>(`article.entry[data-seq="${item.entries[0].seq}"]`);
+      const layer = document.getElementById(id);
+      if (!log || !article || !layer || layer.matches(":popover-open")) return;
+      const margin = article.querySelector<HTMLElement>(".mg")!;
+      const [frame, at] = [log.getBoundingClientRect(), margin.getBoundingClientRect()];
+      if (at.top < frame.top || at.bottom > frame.bottom) article.scrollIntoView({ block: "start" });
+      article.focus({ preventScroll: true });
+      (layer.showPopover as (options: { source: HTMLElement }) => void)({ source: margin });
+    });
+  }
+  const latest = useRef({ choose, entries, pick, ownerAt, float });
+  latest.current = { choose, entries, pick, ownerAt, float };
   const act = useMemo<Acts>(
     () => ({
       choose: (item) => latest.current.choose(item),
       select,
-      fork: setForkAt,
+      fork: (item, at) => {
+        setForkAt(at);
+        latest.current.float("fork-form", item);
+      },
       editFork: (item) => {
         const all = latest.current.entries;
         const before = all[all.indexOf(item.entries[0]) - 1];
-        if (before) setForkAt({ id: before.entry.id, seq: before.seq, edit: { seq: item.entries[0].seq, text: headText(item) } });
+        if (!before) return;
+        setForkAt({ id: before.entry.id, seq: before.seq, edit: { seq: item.entries[0].seq, text: headText(item) } });
+        latest.current.float("fork-form", item);
       },
       attach: (reference) => latest.current.pick(reference),
-      send: setSendRef,
+      send: (item, reference) => {
+        setSendRef(reference);
+        latest.current.float("send-form", item);
+      },
       more: (item, button) => {
         setMenu({ item, owner: latest.current.ownerAt(item.entries[0].seq) });
         button.setAttribute("aria-expanded", "true");
@@ -1609,9 +1626,9 @@ export function TrajectoryView({
   }, [selection]);
   // A link to an output line picks it; once it is drawn it comes into view and fades from a tint, once.
   useEffect(() => {
-    const [, stream = "", n] = /^(?:(stdout|stderr):)?(\d+)$/.exec(line ?? "") ?? [];
-    if (!highlight || !n) return;
-    arriving.current = { entry: highlight, stream, from: Number(n), to: Number(n) };
+    const [, stream = "", from, to = from] = /^(?:(stdout|stderr):)?(\d+)(?:-(\d+))?$/.exec(line ?? "") ?? [];
+    if (!highlight || !from) return;
+    arriving.current = { entry: highlight, stream, from: Number(from), to: Number(to) };
     select(arriving.current);
   }, [highlight, line]);
   useEffect(() => {
@@ -1698,6 +1715,7 @@ export function TrajectoryView({
   function toTurn(index: number) {
     const log = logRef.current!;
     const turn = turns[index];
+    if (index < 0) return;
     if (!turn) return void (log.scrollTop = log.scrollHeight);
     log.querySelector<HTMLElement>(`article.entry[data-seq="${turn.key}"]`)?.scrollIntoView({ block: "start" });
   }
@@ -1718,6 +1736,26 @@ export function TrajectoryView({
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
   });
+  // On a record page the record's keys win wherever focus is outside a field: they go to the entry with picked lines,
+  // else the chosen entry, else the latest; the first j or k only chooses the latest.
+  useEffect(() => {
+    function onKey(event: globalThis.KeyboardEvent) {
+      const target = event.target as HTMLElement;
+      const log = logRef.current;
+      if (event.key.length !== 1 || !"jkfaswc.".includes(event.key) || event.metaKey || event.ctrlKey || event.altKey || typing(target)) return;
+      if (!log || target.closest?.("dialog, [popover], .log article.entry[tabindex]")) return;
+      const picked = log.querySelector<HTMLElement>("article.entry.has-lines") ?? log.querySelector<HTMLElement>("article.entry.chosen");
+      const article = picked ?? [...log.querySelectorAll<HTMLElement>("article.entry[tabindex]")].at(-1);
+      if (!article) return;
+      event.preventDefault();
+      event.stopPropagation();
+      article.focus({ preventScroll: true });
+      if (!picked && (event.key === "j" || event.key === "k")) return article.scrollIntoView({ block: "nearest" });
+      article.dispatchEvent(new KeyboardEvent("keydown", { key: event.key, bubbles: true, cancelable: true }));
+    }
+    addEventListener("keydown", onKey, true);
+    return () => removeEventListener("keydown", onKey, true);
+  }, []);
 
   // Text selected inside one entry can be quoted into the human's message with the entry's exact reference.
   useEffect(() => {
@@ -1796,7 +1834,7 @@ export function TrajectoryView({
         openStack={openStack}
         edit={item.entries.map((e) => edits.get(e.seq)).find(Boolean)}
         forked={forks.filter((t) => t.parent_seq !== null && item.entries.some((e) => e.seq === t.parent_seq)).map((t) => t.name)}
-        cut={info?.parent && item.entries.some((e) => e.seq === info.parent_seq) ? `history above is ${info.parent}'s, through #${info.parent_seq}; ${name} begins here` : null}
+        cut={info?.parent && item.entries.some((e) => e.seq === info.parent_seq) ? `${info.parent} until #${info.parent_seq} · ${name} from here` : null}
         fresh={item === newFrom ? newCount : 0}
         turn={turn}
         act={act}
@@ -1826,7 +1864,6 @@ export function TrajectoryView({
               </span>
               {facts.failed.length > 0 && <span className="fail-fact">{facts.failed.length} failed</span>}
               <span>{lasted(end - Date.parse(turn.head.entries[0].entry.timestamp))}</span>
-              <span className="act">{open ? "fold" : "show the work"}</span>
             </button>
           </div>
         )}
@@ -1846,12 +1883,18 @@ export function TrajectoryView({
 
   const current = turns[reading];
   const menuItem = menu?.item;
-  const menuReference = menu ? `entry:${menu.owner}/${menu.item.entries[0].entry.id}` : "";
+  const menuLines = selection && menu?.item.entries.some((e) => e.entry.id === selection.entry) ? selection : null;
+  const menuReference = menu ? (menuLines ? lineRef(menu.owner, menuLines) : `entry:${menu.owner}/${menu.item.entries[0].entry.id}`) : "";
   const exchange = menu ? exchangeOf(menu.item, menu.owner) : null;
   const menuEdit = menuItem?.entries.map((e) => edits.get(e.seq)).find(Boolean);
   const menuCompare = menuEdit?.before && menuEdit.after ? `compare:${menuEdit.before.id}:${menuEdit.after.id}` : null;
   const closeMenu = () => menuRef.current?.hidePopover();
   const copy = (value: string) => navigator.clipboard.writeText(value).then(closeMenu);
+  function quoteEntry(item: Item, reference: string) {
+    const words = splitRefs(assistantOf(item) ? wordsOf(assistantOf(item)) : headText(item)).words.trim();
+    if (words) onQuote(words, reference);
+    else pick(reference);
+  }
 
   return (
     <section className="record-view" style={agentStyle(state, name)}>
@@ -1859,7 +1902,8 @@ export function TrajectoryView({
         {state && <Mark state={state} name={name} size="lg" />}
         <div className="titles">
           <h1>{name}</h1>
-          <p className="fact-line">
+          {state && info && <span className="head-state">{activity(state, info, Date.now()).word}</span>}
+          <div popover="auto" id="record-facts" className="fact-line head-facts">
             <span>
               {info?.parent ? (
                 <>
@@ -1876,12 +1920,12 @@ export function TrajectoryView({
             </span>
             {state && info && (
               <>
-                <span>
-                  state <b>{activity(state, info, Date.now()).word}</b>
-                </span>
+                <b className="state-fact">{activity(state, info, Date.now()).word}</b>
                 {info.pending > 0 && <span>{info.pending} queued</span>}
                 <span>
-                  <b>{info.model ?? `${state.model} (host default)`}</b> · effort {info.effort ?? "default"}
+                  <ModelForm name={name} info={info} fallback={state.model}>
+                    {info.model ?? `${state.model} (host default)`} · effort {info.effort ?? "default"}
+                  </ModelForm>
                 </span>
                 <span>{dollars(info.cost ?? 0)}</span>
                 <span>{entries.length} entries</span>
@@ -1889,20 +1933,22 @@ export function TrajectoryView({
             )}
             {focus && (
               <span>
-                focus{" "}
+                task{" "}
                 <button className="link" onClick={() => go(paths.task(focus.id))}>
                   {focus.goal}
                 </button>
               </span>
             )}
             {state && <FocusViews state={state} name={name} />}
-          </p>
+          </div>
         </div>
         {info && (
           <div className="actions">
-            <ModelForm name={name} info={info} fallback={state?.model} />
             <button className="btn stop" disabled={!live} data-tip={state ? stops(state, name) : undefined} onClick={() => api.stopTrajectory(name)}>
-              Stop {name} <Kbd of={KEYS.anywhere.stop} />
+              Stop<span className="who"> {name}</span> <Kbd of={KEYS.anywhere.stop} />
+            </button>
+            <button className="btn head-more" popoverTarget="record-facts" aria-label="Details">
+              ⋯
             </button>
           </div>
         )}
@@ -1916,7 +1962,10 @@ export function TrajectoryView({
             {current.head ? (
               <>
                 <b>{fromHuman(current.head) ? "you" : ((current.head.entries[0].entry as any).details?.sender ?? "host")}</b>
-                <span>{headText(current.head).replace(/\s+/g, " ")}</span>
+                <span>{entryLine(current.head.entries[0])}</span>
+                {splitRefs(headText(current.head)).refs.map((ref) => (
+                  <RefName key={ref} value={ref} />
+                ))}
               </>
             ) : (
               <span>before the first message</span>
@@ -1960,18 +2009,18 @@ export function TrajectoryView({
             <span className="label">
               #{menu.item.entries[0].seq} · {menu.owner}
             </span>
-            <button role="menuitem" className="narrow" popoverTarget="fork-form" disabled={!live} onClick={() => (fromHuman(menu.item) ? act.editFork(menu.item) : act.fork({ id: menu.item.entries.at(-1)!.entry.id, seq: menu.item.entries.at(-1)!.seq }))}>
-              {fromHuman(menu.item) ? "Edit and fork from here" : "Fork from here"}
+            <button role="menuitem" className="narrow" disabled={!live} onClick={() => (fromHuman(menu.item) ? act.editFork(menu.item) : act.fork(menu.item, { id: menu.item.entries.at(-1)!.entry.id, seq: menu.item.entries.at(-1)!.seq }))}>
+              {fromHuman(menu.item) ? "Edit and fork" : "Fork"}
             </button>
             <button role="menuitem" className="narrow" onClick={() => (pick(menuReference), closeMenu())}>
-              Attach to my message
+              Attach
             </button>
-            <button role="menuitem" popoverTarget="send-form" disabled={!live} onClick={() => setSendRef(menuReference)}>
-              Send to another agent…
+            <button role="menuitem" disabled={!live} onClick={() => act.send(menu.item, menuReference)}>
+              Send to an agent
             </button>
             {exchange && (
               <button role="menuitem" className="show-exchange" onClick={() => (setParam("panel", exchange), closeMenu())}>
-                Show this exchange
+                Show exchange
               </button>
             )}
             {menuCompare && (
@@ -1979,14 +2028,14 @@ export function TrajectoryView({
                 Compare stack
               </button>
             )}
-            <button role="menuitem" className="quote-entry" onClick={() => (onWrite(quoteOf(assistantOf(menu.item) ? wordsOf(assistantOf(menu.item)) || markdownOf(menu.item, menu.owner) : headText(menu.item), menuReference)), closeMenu())}>
-              Quote in my message
+            <button role="menuitem" className="quote-entry" onClick={() => (quoteEntry(menu.item, menuReference), closeMenu())}>
+              Quote
             </button>
-            <button role="menuitem" onClick={() => copy(`${location.origin}${paths.trajectory(menu.owner, menu.item.entries[0].entry.id)}`)}>
-              Copy link to this entry
+            <button role="menuitem" onClick={() => copy(linkOf(menu.owner, menuLines?.entry ?? menu.item.entries[0].entry.id, menuLines))}>
+              Copy link
             </button>
             <button role="menuitem" onClick={() => copy(markdownOf(menu.item, menu.owner))}>
-              Copy as Markdown
+              Copy text
             </button>
           </>
         )}
@@ -1997,12 +2046,12 @@ export function TrajectoryView({
             <button
               className="quote"
               onClick={() => {
-                onWrite(quoteOf(quote.words, quote.reference));
+                onQuote(quote.words, quote.reference);
                 getSelection()?.removeAllRanges();
                 setQuote(null);
               }}
             >
-              Quote in my message
+              Quote
             </button>
             <Copy value={quote.words} />
           </>

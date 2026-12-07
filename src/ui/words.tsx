@@ -11,6 +11,13 @@ import "./words.css";
 // A reference ends at whitespace, a closing parenthesis or punctuation that ends a sentence.
 export const refPattern = /(\b(?:entry|file):[^\s)]*[^\s).,;:!?]|\bmessage:\d+)/g;
 
+// A sent message ends with the exact references the human attached, one per line under "References:".
+export function splitRefs(text: string) {
+  const block = /(?:^|\n\n)References:\n((?:- \S+(?:\n|$))+)$/.exec(text);
+  if (!block) return { words: text, refs: [] as string[] };
+  return { words: text.slice(0, block.index).trimEnd(), refs: block[1].trim().split("\n").map((line) => line.slice(2)) };
+}
+
 const isRef = (value: string) => /^(entry|file|message):/.test(value);
 
 type Parsed =
@@ -54,11 +61,11 @@ function useSeq(parsed: Parsed) {
 
 function label(parsed: Parsed, seq: number | null, value: string) {
   if (parsed.kind === "entry")
-    return `${parsed.trajectory} ${seq === null ? `entry ${parsed.id.slice(0, 8)}` : `#${seq}`}${parsed.lines ? ` · ${parsed.stream || "lines"} ${span(parsed.lines)}` : ""}`;
+    return `${parsed.trajectory} ${seq === null ? "entry" : `#${seq}`}${parsed.lines ? ` · ${parsed.stream || "lines"} ${span(parsed.lines)}` : ""}`;
   const view = viewOf(parsed);
   if (view) return `view ${view.split("/").pop()}`;
   if (parsed.kind === "file")
-    return `${parsed.path.split("/").pop()}${parsed.revision ? ` @${parsed.revision.replace(/^sha256:/, "").slice(0, 8)}` : ""}${parsed.lines ? ` · lines ${span(parsed.lines)}` : parsed.fragment ? ` · ${parsed.fragment.replace("=", " ")}` : ""}`;
+    return `${parsed.path.split("/").pop()}${parsed.lines ? ` · lines ${span(parsed.lines)}` : parsed.fragment ? ` · ${parsed.fragment.replace("=", " ")}` : ""}`;
   if (parsed.kind === "message") return `message ${parsed.id}`;
   return value;
 }
@@ -111,6 +118,12 @@ function Preview({ parsed }: { parsed: Parsed }) {
       </pre>
     </div>
   );
+}
+
+// A reference by what it points to, as plain text where a chip cannot go.
+export function RefName({ value }: { value: string }) {
+  const parsed = parse(value);
+  return <span className="ref-name">{label(parsed, useSeq(parsed), value)}</span>;
 }
 
 export function RefChip({ value }: { value: string }) {
@@ -203,13 +216,21 @@ function Code({ node, children }: { node?: any; children: ReactNode }) {
 }
 
 export function Words({ text, className = "", source = null, children }: { text: string; className?: string; source?: Source | null; children?: ReactNode }) {
+  const { words, refs } = splitRefs(text);
   return (
     <div className={`md prose ${className}`}>
       <Written.Provider value={source}>
         <Markdown remarkPlugins={[remarkGfm, remarkRefs]} components={components} urlTransform={(url) => url}>
-          {text}
+          {words}
         </Markdown>
       </Written.Provider>
+      {refs.length > 0 && (
+        <p className="refs">
+          {refs.map((ref) => (
+            <RefChip key={ref} value={ref} />
+          ))}
+        </p>
+      )}
       {children}
     </div>
   );

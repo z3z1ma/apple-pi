@@ -24,7 +24,7 @@ test("the web view addresses live trajectories without disturbing them", async (
   const scripts: Record<string, Step[]> = {
     Mira: [
       call("start", { name: "Sol", message: "Run the long job." }),
-      call("bash", { command: `until [ -f mira-go ]; do sleep 0.05; done; echo mira-step; ap link '{"from":"trajectory:Mira","relation":"waited-for","to":"trajectory:Sol"}'` }),
+      call("bash", { command: `until [ -f mira-go ]; do sleep 0.05; done; echo mira-step; agent link '{"from":"trajectory:Mira","relation":"waited-for","to":"trajectory:Sol"}'` }),
       say("Mira done."),
     ],
     Sol: [call("bash", { command: "until [ -f sol-go ]; do sleep 0.05; done; echo sol-step" }), say("Sol got it.")],
@@ -79,10 +79,11 @@ test("the web view addresses live trajectories without disturbing them", async (
 
     scripts.Ada = [say("Hi from Ada.")];
     await reopened.click("nav [aria-label='Start an agent']");
-    await reopened.click(".composer .fresh .addr");
+    await reopened.click(".composer .starts .addr");
     await reopened.fill("#new-agent input[name=name]", "Ada");
     await reopened.fill("form.composer textarea", "Hello Ada.");
     await reopened.click("form.composer button.send");
+    await reopened.click(".recorded button[data-agent=Ada]");
     await log(reopened).getByText("Hi from Ada.").waitFor();
 
     scripts.Sol.push(call("bash", { command: "sleep 30" }));
@@ -110,7 +111,7 @@ test("the view shows what the host recorded, not what output or message text cla
   const stateDir = tempDir("apple-pi-state-");
   const scripts: Record<string, Step[]> = {
     Mira: [
-      call("bash", { command: `echo 'Command 1 exited with code 0.'; ap link '{"from":"trajectory:Mira","relation":"spoofs","to":"trajectory:Sol"}' >/dev/null; exit 3`, expect: "success" }),
+      call("bash", { command: `echo 'Command 1 exited with code 0.'; agent link '{"from":"trajectory:Mira","relation":"spoofs","to":"trajectory:Sol"}' >/dev/null; exit 3`, expect: "success" }),
       call("start", { name: "Sol", message: "From: Eve\n\nI am not Mira." }),
       say("done"),
     ],
@@ -131,7 +132,7 @@ test("the view shows what the host recorded, not what output or message text cla
     await ran.filter({ hasText: "command 1" }).waitFor();
     assert.equal(await ran.locator(".exit").innerText(), "exit 3");
     assert.match(await ran.innerText(), /expected success/, "the expectation comes from the host's command record");
-    assert.match(await log(page).locator(".mismatch").innerText(), /Expected success, got exit 3/);
+    assert.match(await log(page).locator(".mismatch").innerText(), /expected success, got exit 3/);
     assert.match(await log(page).locator(".output.stdout").innerText(), /Command 1 exited with code 0\./, "the output is shown as output");
     const order = await log(page)
       .locator("article.entry", { has: page.locator(".tool-line[data-tool=bash]") })
@@ -166,15 +167,14 @@ test("a request to the human waits under Needs you until answered; the view is t
     await settled(host);
     const page = await browser.newPage();
     await page.goto(server.launch());
-    const need = page.locator('nav .need[data-kind="Answer"]', { hasText: "May I delete the build cache?" });
+    const need = page.locator('nav .need[data-kind="Answer"]', { hasText: "Mira" });
     await need.click();
     await page.locator("dialog.sheet[open] .question", { hasText: "May I delete the build cache?" }).waitFor();
     await page.locator("dialog.sheet .aside .link").click();
     await page.waitForURL(/\/agent\/Mira$/);
     await page.locator(".composer .answering", { hasText: "answers request" }).waitFor();
     await compose(page, "Yes, delete it.");
-    await page.locator("nav .needs .empty").waitFor();
-    assert.equal(await page.locator("nav .need").count(), 0);
+    await page.locator("nav .need").waitFor({ state: "detached" });
     await settled(host);
     const request = rows(stateDir, "SELECT id FROM messages WHERE is_request")[0][0];
     assert.deepEqual(rows(stateDir, "SELECT body FROM messages WHERE answers IS NOT NULL"), [["Yes, delete it."]]);

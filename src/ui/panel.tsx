@@ -48,12 +48,12 @@ function StackPanel({ id, inference, name }: { id: number; inference?: Inference
   const [error, setError] = useState("");
   useEffect(() => {
     setStack(null);
-    api.stack(id).then(setStack, (e: Error) => setError(e.message));
+    api.stack(id).then(setStack, () => setError("No such inference"));
   }, [id]);
   const context = inference && contextOf(inference.readings);
+  if (error) return <p className="panel-b fact-line">{error}</p>;
   return (
     <div className="panel-b">
-      <h2 className="panel-title">Inference id {id}, as dispatched</h2>
       {inference && (
         <dl className="factgrid">
           <div>
@@ -76,7 +76,7 @@ function StackPanel({ id, inference, name }: { id: number; inference?: Inference
           </div>
           {context && (
             <div>
-              <dt>context, the host's estimate</dt>
+              <dt>context</dt>
               <dd>
                 ≈ {tokens(context.used)} of {tokens(context.window)}
               </dd>
@@ -90,12 +90,11 @@ function StackPanel({ id, inference, name }: { id: number; inference?: Inference
       )}
       {inference && (
         <div className="readings-text">
-          <span className="label">Host readings, put first in the last message</span>
+          <span className="label">Host readings</span>
           <p>{inference.readings}</p>
         </div>
       )}
-      {error && <p className="fail-fact">{error}</p>}
-      <span className="label">The stack, in order</span>
+      <span className="label">Stack</span>
       <ol className="stack">{stack?.map((message, i) => <StackItem key={i} n={i + 1} message={message} name={name} />)}</ol>
     </div>
   );
@@ -144,9 +143,9 @@ function ComparePanel({ before, after }: { before: number; after: number }) {
             {MARK[change]}
           </span>
           <b>{whoOf(message, owner?.name)}</b>
-          {change === "new" && <span title="One of the edited stack version's own messages: the edit wrote it">written by the edit</span>}
-          {change === "later" && <span title="An entry recorded after the edit brought this message">recorded after the edit</span>}
-          {change === "removed" && <span>left the stack</span>}
+          {change === "new" && <span>written by the edit</span>}
+          {change === "later" && <span>after the edit</span>}
+          {change === "removed" && <span>removed</span>}
           <span>{bodyOf(message).length} chars</span>
           {removedEntry && owner && (
             <button className="link" onClick={() => go(paths.trajectory(owner.name, removedEntry.id))}>
@@ -166,18 +165,15 @@ function ComparePanel({ before, after }: { before: number; after: number }) {
   };
   return (
     <div className="panel-b">
-      <h2 className="panel-title">
-        {owner ? `${owner.name}'s` : "The"} stack before and after {version ? `stack version ${version.id} (${version.origin})` : "the edit"}
-      </h2>
-      {error && <p className="fail-fact">{error}</p>}
+      {error && <p className="fact-line">No such inference</p>}
       <div className="cmp-head">
         {[a, b].map((i, k) => (
           <p key={k} className="fact-line">
             <b>
-              {k ? "after" : "before"} · inference id {k ? after : before}
+              {k ? "after" : "before"} · inference {k ? after : before}
             </b>
             {i && <When at={i.created_at} />}
-            {i && <span>≈ {tokens(i.context)} tokens, the host's estimate</span>}
+            {i && <span>≈ {tokens(i.context)} tokens</span>}
             {stacks && <span>{stacks[k].length} messages</span>}
           </p>
         ))}
@@ -202,15 +198,14 @@ function ComparePanel({ before, after }: { before: number; after: number }) {
           );
         })}
       </ol>
-      {stacks && (
+      {stacks && ((owner && baseEntry) || version?.note) && (
         <p className="cmp-note">
-          Struck messages left the stack; the transcript still holds every removed entry.{" "}
           {owner && baseEntry && (
             <button className="link" onClick={() => go(paths.trajectory(owner.name, baseEntry.id))}>
-              Read {owner.name}'s record through #{baseEntry.seq}
+              {owner.name} through #{baseEntry.seq}
             </button>
           )}
-          {version?.note && <span> The host adopted the edit {version.note}.</span>}
+          {version?.note && <span> adopted {version.note}</span>}
         </p>
       )}
     </div>
@@ -318,16 +313,17 @@ export function Panel({ panel, place, state }: { panel: string; place: Place; st
     const [, before, after] = panel.split(":").map(Number);
     content = (
       <>
-        <PanelHead what="Stack comparison" whose={name} onClose={close} />
+        <PanelHead what="Stack edit" whose={name} onClose={close} />
         <ComparePanel key={panel} before={before} after={after} />
       </>
     );
   } else {
     const id = Number(panel.slice("stack:".length));
+    const known = Number.isInteger(id) && id > 0;
     content = (
       <>
-        <PanelHead what="What the model saw" whose={name && `${name} · inference ${id}`} onClose={close} />
-        <StackPanel id={id} inference={inferences.find((i) => i.id === id)} name={name} />
+        <PanelHead what="What the model saw" whose={known ? (name ? `${name} · inference ${id}` : `inference ${id}`) : undefined} onClose={close} />
+        {known ? <StackPanel id={id} inference={inferences.find((i) => i.id === id)} name={name} /> : <p className="panel-b fact-line">No such inference</p>}
       </>
     );
   }

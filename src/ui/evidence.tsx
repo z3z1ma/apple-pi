@@ -45,7 +45,7 @@ function FileEvidence({ value, onClose }: { value: string; onClose: () => void }
           <span title={file?.revision}>revision {file?.revision.slice(7, 15)}</span>
           {marked && <span>cited lines {marked[1]}–{marked[2]}</span>}
         </p>
-        {changed && <p className="fail-fact fact-line">The reference names revision {pinned.slice(7, 15)}. The file has changed since, and the host keeps only its current content.</p>}
+        {changed && <p className="fact-line">changed since revision {pinned.slice(7, 15)}</p>}
         {file && !file.ok && <p className="fail-fact fact-line">{file.text}</p>}
       </div>
       <div className="file-view">
@@ -58,7 +58,7 @@ function FileEvidence({ value, onClose }: { value: string; onClose: () => void }
           !isImage(path) &&
           file.text.split("\n").map((line, i) => (
             <div key={i} className={i + 1 >= range.from && i + 1 <= range.to ? "line marked" : "line"}>
-              <button className="n" tabIndex={-1} title="Select this line; Shift-click extends" onClick={(event) => choose(i + 1, event.shiftKey)}>
+              <button className="n" tabIndex={-1} onClick={(event) => choose(i + 1, event.shiftKey)}>
                 {i + 1}
               </button>
               <pre>{line}</pre>
@@ -79,7 +79,7 @@ function FileEvidence({ value, onClose }: { value: string; onClose: () => void }
               to <input name="to" type="number" min={1} value={shown.to} onChange={(e) => setRange({ ...shown, to: Number(e.target.value) })} />
             </>
           )}
-          <button className="btn">Attach to my message</button>
+          <button className="btn">Attach</button>
         </form>
       )}
     </section>
@@ -96,13 +96,13 @@ function EntryEvidence({ value, onClose }: { value: string; onClose: () => void 
     api
       .entryOwner(target.slice("entry:".length))
       .then(async (owner) => ({ trajectory: owner.trajectory, entry: (await api.entries(owner.trajectory)).find((e) => e.entry.id === id)! }))
-      .then(setFound, (error: Error) => setFound(error.message));
+      .then(setFound, () => setFound("No such entry"));
   }, [value]);
   const message = typeof found === "object" ? (found.entry.entry as any).message : undefined;
   return (
     <section className="evidence">
       <PanelHead what="Entry" whose={typeof found === "object" ? `${found.trajectory} · #${found.entry.seq}` : undefined} onClose={onClose} />
-      {typeof found === "string" && <p className="fail-fact fact-line evidence-head">{found}</p>}
+      {typeof found === "string" && <p className="fact-line evidence-head">{found}</p>}
       {typeof found === "object" && (
         <div className="evidence-body">
           <p className="tool-line">
@@ -110,7 +110,7 @@ function EntryEvidence({ value, onClose }: { value: string; onClose: () => void 
             <b>{found.trajectory}</b> · entry {found.entry.seq} · <When at={(found.entry.entry as any).timestamp} />
             {message && ` · ${message.role === "toolResult" ? `${message.toolName} result${message.isError ? " · error" : ""}` : message.role}`}
           </p>
-          {from && <p className="fact-line">cited {stream || "lines"} {from}–{to}</p>}
+          {from && <p className="fact-line">{stream || "lines"} {from}–{to}</p>}
           {message?.role === "toolResult" ? (
             stream && message.details?.[stream] !== undefined ? (
               <Output value={message.details[stream]} kind={stream as "stdout" | "stderr"} entry={id} selecting={{ selection: { entry: id, stream, from: Number(from), to: Number(to) }, select() {} }} />
@@ -125,8 +125,8 @@ function EntryEvidence({ value, onClose }: { value: string; onClose: () => void 
             <pre className="raw-entry">{JSON.stringify(found.entry.entry, null, 2)}</pre>
           )}
           <p className="evidence-actions">
-            <button className="btn" onClick={() => pick(value)}>Attach to my message</button>
-            <button className="btn" onClick={() => go(paths.trajectory(found.trajectory, id))}>Open in {found.trajectory}'s record</button>
+            <button className="btn" onClick={() => pick(value)}>Attach</button>
+            <button className="btn" onClick={() => go(paths.trajectory(found.trajectory, id, from ? `${stream ? `${stream}:` : ""}${from}-${to}` : undefined))}>Open in record</button>
           </p>
         </div>
       )}
@@ -138,13 +138,13 @@ function MessageEvidence({ value, state, onClose }: { value: string; state?: Hos
   const { pick } = useContext(Workspace);
   const [found, setFound] = useState<MessageRecord | string>();
   useEffect(() => {
-    api.message(Number(value.slice("message:".length))).then(setFound, (error: Error) => setFound(error.message));
+    api.message(Number(value.slice("message:".length))).then(setFound, () => setFound("No such message"));
   }, [value]);
   const name = (id: string | null) => state?.trajectories.find((t) => t.id === id)?.name;
   return (
     <section className="evidence">
       <PanelHead what="Message" whose={typeof found === "object" ? `message ${found.id}` : undefined} onClose={onClose} />
-      {typeof found === "string" && <p className="fail-fact fact-line evidence-head">{found}</p>}
+      {typeof found === "string" && <p className="fact-line evidence-head">{found}</p>}
       {typeof found === "object" && (
         <div className="evidence-body">
           <p className="tool-line">
@@ -156,7 +156,7 @@ function MessageEvidence({ value, state, onClose }: { value: string; state?: Hos
           </p>
           <div className={found.kind === "message" ? "said" : "host-note"}>{found.kind === "message" ? <Linked text={found.body} /> : found.body}</div>
           <p className="evidence-actions">
-            <button className="btn" onClick={() => pick(value)}>Attach to my message</button>
+            <button className="btn" onClick={() => pick(value)}>Attach</button>
           </p>
         </div>
       )}

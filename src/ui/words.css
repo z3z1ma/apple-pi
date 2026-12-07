@@ -34,3 +34,7 @@
 .md > .caret { display: none; }
 .md:has(> .caret) > :nth-last-child(2)::after { content: ""; display: inline-block; width: 2px; height: 1.1em; background: var(--a, var(--fg)); vertical-align: -3px; margin-left: 2px; animation: blink 1s steps(2) infinite; }
 .lost .md:has(> .caret) > :nth-last-child(2)::after { display: none; }
+
+/* the references a message carries, by what they point to */
+.md .refs { display: flex; flex-wrap: wrap; gap: var(--s1); white-space: normal; }
+.ref-name { font: 400 var(--mono-s)/1.3 var(--f-mono); color: var(--fg-3); white-space: nowrap; }

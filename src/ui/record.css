@@ -1,15 +1,29 @@
 /* the agent's hue on the one edge that identifies the record */
 .record-view { height: 100%; display: flex; flex-direction: column; min-height: 0; box-shadow: inset 0 2px var(--a); }
 .record-head { border-bottom: 1px solid var(--line); padding-top: 18px; anchor-name: --record-head; }
-/* the head keeps each fact a whole phrase; when the facts and the controls do not fit side by side, the controls take their own row */
+/* the head keeps each fact a whole phrase */
 .record-view { container-type: inline-size; }
-.record-head { flex-wrap: wrap; }
+.record-head { align-items: flex-start; }
+.record-head .actions { flex: none; }
 .record-head .fact-line > span { white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-@container (max-width: 56rem) {
-  .record-head .actions { flex-basis: 100%; }
-}
 .model-form { position-anchor: --record-head; position-area: bottom span-left; margin: 0 var(--s5) 0 0; }
-.model-form p { font-size: var(--mono-s); }
+.record-head .model-fact { font: inherit; color: var(--fg); }
+.record-head .state-fact { font-weight: 500; }
+.head-state, .head-more, .record-head .stop .who:empty { display: none; }
+/* wide, the facts are a line under the name; narrow, the head is one line and the facts open from ⋯ */
+@container (min-width: 30rem) {
+  .head-facts:not(:popover-open) { display: flex; position: static; opacity: 1; padding: 0; border: 0; background: none; box-shadow: none; width: auto; margin: 0; overflow: visible; }
+}
+@container (max-width: 30rem) {
+  .record-view .record-head { flex-wrap: nowrap; gap: var(--s2); padding: var(--s3) var(--s3) var(--s2); }
+  .record-view .record-head .titles { flex: 1; flex-basis: auto; display: flex; align-items: baseline; gap: var(--s2); min-width: 0; }
+  .record-view .record-head h1 { font-size: var(--sans-l); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .record-view .record-head .actions { flex-basis: auto; flex-wrap: nowrap; }
+  .head-state { display: inline; font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-2); white-space: nowrap; }
+  .head-more { display: inline-flex; }
+  .record-head .stop .who, .record-head .stop .kbd { display: none; }
+  .head-facts:popover-open { width: min(360px, calc(100vw - var(--s5))); flex-direction: column; align-items: flex-start; gap: var(--s2); }
+}
 .log-frame { position: relative; flex: 1; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
 .doc { min-height: 0; overflow: auto; padding: var(--s2) var(--s5) var(--s6) 0; container-type: size; }
 .log:focus { outline: 0; }
@@ -37,8 +51,8 @@
 .author .inf { border: 0; background: none; padding: 0; color: var(--fg-3); font: inherit; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; }
 .author .inf:hover, .author .inf[aria-expanded="true"] { color: var(--fg); text-decoration-color: currentColor; }
 .author .inf.bad { color: var(--fail); }
-.you-mark { width: 16px; height: 16px; flex: none; box-shadow: inset 0 0 0 1.5px var(--fg); display: grid; place-items: center; }
-.you-mark::after { content: ""; width: 6px; height: 6px; background: var(--fg); }
+/* the human: a solid ink disc */
+.you-mark { width: 14px; height: 14px; margin: 1px; flex: none; border-radius: 50%; background: var(--ink); }
 
 /* the actions on an item and on lines picked in it, floating at its top right */
 .entry-actions {
@@ -68,8 +82,11 @@
 .thinking .prose { font-size: var(--sans); color: var(--fg-2); margin-top: var(--s1); }
 
 /* a printed line: tool calls and script calls */
-.tool-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s2); font: 400 var(--mono)/1.5 var(--f-mono); color: var(--fg-2); min-width: 0; font-variant-numeric: tabular-nums; }
-.tool-line .dot { align-self: center; }
+/* a printed line flows as text, so a long command wraps after its verb instead of below it */
+.tool-line { font: 400 var(--mono)/1.5 var(--f-mono); color: var(--fg-2); min-width: 0; font-variant-numeric: tabular-nums; }
+.tool-line > * { margin-right: var(--s2); }
+.tool-line > span:not(.outcome) { white-space: nowrap; }
+.tool-line .dot { vertical-align: 1px; }
 .tool-line .dot.hollow, .tool-line .dot.pending { background: transparent; box-shadow: inset 0 0 0 1px var(--fg-2); }
 .tool-line .dot.pending { background-image: var(--hatch); }
 .tool-line .verb { color: var(--fg); font-weight: 600; }
@@ -133,9 +150,12 @@
 /* host facts printed in the record */
 .host-note { font: 400 var(--mono)/1.55 var(--f-mono); color: var(--fg-2); box-shadow: inset 2px 0 var(--line-2); padding: 2px var(--s3); white-space: pre-wrap; overflow-wrap: anywhere; max-width: 84ch; }
 .host-note.watcher { box-shadow: inset 1px 0 var(--fg-3), inset 3px 0 var(--bg), inset 4px 0 var(--fg-3); }
-.host-note.fail-fact { box-shadow: inset 2px 0 var(--fail); color: var(--fail); }
-.mismatch { display: flex; gap: var(--s3); align-items: center; border: 1px solid var(--fail); box-shadow: inset 2px 0 var(--fail); color: var(--fail); font: 500 var(--mono)/1.45 var(--f-mono); padding: var(--s2) var(--s3); max-width: 84ch; }
-.mismatch .btn { margin-left: auto; color: var(--fail); border-color: var(--fail); }
+.host-note.fail-fact { color: var(--fail); }
+/* a failure is a small red mark beside a printed line, never a frame */
+.fail-mark, .mismatch > i { display: inline-block; flex: none; width: 7px; height: 7px; background: var(--fail); }
+.mismatch { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s2); align-items: baseline; }
+.mismatch > i { align-self: center; }
+.mismatch .link { font: inherit; color: var(--fg); }
 .raw summary { font: 400 var(--mono)/1.4 var(--f-mono); color: var(--fg-2); }
 .raw > .output { margin-top: var(--s2); }
 .entry.setup .bd { gap: var(--s3); }
@@ -167,8 +187,8 @@
 
 .send-ref .ref { justify-self: start; }
 
-/* narrow: the margin's facts print above the body, and the actions sit beneath it */
-@media (max-width: 760px) {
+/* narrow, by the record's own width: the margin's facts print above the body, and the actions sit beneath it */
+@container (max-width: 40rem) {
   .doc { padding: 0 var(--s3) var(--s5); }
   .entry { grid-template-columns: minmax(0, 1fr); }
   .entry > .mg { flex-direction: row; flex-wrap: wrap; gap: 0 var(--s2); text-align: left; padding: var(--s3) 0 0; }
@@ -197,9 +217,7 @@
 .turn-fold .sq, .group-fold .sq { width: 7px; height: 8px; flex: none; background: var(--fg-3); clip-path: polygon(0 0, 100% 50%, 0 100%); }
 .turn-fold[aria-expanded="true"] .sq, .group-fold[aria-expanded="true"] .sq { width: 8px; height: 7px; clip-path: polygon(0 0, 100% 0, 50% 100%); }
 .turn-fold:hover .sq, .group-fold:hover .sq { background: var(--fg); }
-.turn-fold .act, .group-fold .act { margin-left: auto; flex: none; text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
 .turn-fold:hover, .group-fold:hover { color: var(--fg); }
-.turn-fold:hover .act, .group-fold:hover .act { text-decoration-color: currentColor; }
 .turn.working .turn-fold b::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; background: var(--ok); animation: blink 1.2s steps(2) infinite; }
 .turn.folded > .item:last-child .entry > .bd { padding-bottom: var(--s4); }
 
@@ -213,6 +231,7 @@
 /* how the record ends when the agent is not working, and the one thing to do */
 .end-state { margin: var(--s5) 0 var(--s4) calc(var(--margin) + var(--s5)); max-width: calc(var(--measure) - var(--margin) - var(--s5)); display: grid; gap: var(--s2); justify-items: start; font: 400 var(--mono)/1.5 var(--f-mono); color: var(--fg-2); }
 .end-state .end-fact { display: flex; align-items: baseline; gap: var(--s2); }
+.end-state .fail-mark { align-self: center; }
 .end-state .kbd { margin: 0 2px; }
 .ask { display: inline-block; flex: none; width: 7px; height: 7px; background: var(--attn-mark); align-self: center; }
 .lost .ask { background: var(--fg-3); }
@@ -253,10 +272,12 @@
 .quote-tools button:hover { background: var(--bg-3); }
 .entry-actions .more { min-width: 0; }
 
-/* the fork form: what a fork is, and that the agent here does not change */
-.fork-form { width: 400px; }
-.fork-form textarea { width: 100%; resize: vertical; padding: var(--s2); border: 1px solid var(--line-2); background: var(--bg); font: 400 var(--sans)/1.5 var(--f-sans); }
-.fork-form .not-here { color: var(--fg-3); font-size: var(--mono-s); }
+/* a form for one entry opens beside the entry's margin, over the start of its body, and goes with it */
+.entry-form { width: 400px; position-area: right span-bottom; margin: 0 0 0 var(--s5); position-try-fallbacks: flip-block; position-visibility: anchors-visible; }
+.entry-form textarea { width: 100%; resize: vertical; padding: var(--s2); border: 1px solid var(--line-2); background: var(--bg); font: 400 var(--sans)/1.5 var(--f-sans); }
+@container (max-width: 40rem) {
+  .entry-form { width: min(400px, calc(100vw - var(--s5))); position-area: bottom span-right; margin: var(--s1) 0 0; }
+}
 
 /* an image in a fixed frame, larger in a dialog */
 .picture { display: block; justify-self: start; width: min(100%, 320px); height: 200px; padding: 0; border: 1px solid var(--line); background: var(--bg-2); overflow: hidden; }
@@ -267,7 +288,7 @@
 .picture-dialog > img { justify-self: center; max-width: 100%; max-height: calc(100vh - 220px); object-fit: contain; }
 .picture-dialog .row { display: flex; gap: var(--s2); justify-content: flex-end; }
 
-@media (max-width: 760px), (hover: none) {
+@media (hover: none) {
   .entry-actions { display: flex; position: absolute; top: var(--s2); right: 0; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
   .entry-actions > :not(.more) { display: none; }
   .entry-actions .more { height: 28px; padding: 0 var(--s2); box-shadow: inset 0 0 0 1px var(--line-2); background: var(--bg); }
@@ -276,7 +297,16 @@
   .entry-menu .narrow { display: flex; }
   .out-tools { opacity: 1; }
 }
-@media (max-width: 760px) {
+@container (max-width: 40rem) {
+  .entry-actions { display: flex; position: absolute; top: var(--s2); right: 0; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
+  .entry-actions > :not(.more) { display: none; }
+  .entry-actions .more { height: 28px; padding: 0 var(--s2); box-shadow: inset 0 0 0 1px var(--line-2); background: var(--bg); }
+  .entry-actions .more .kbd { display: none; }
+  .entry:hover .entry-actions, .entry:has(.more[aria-expanded]) .entry-actions { display: flex; }
+  .entry-menu .narrow { display: flex; }
+  .out-tools { opacity: 1; }
+}
+@container (max-width: 40rem) {
   .turn-bar { padding: 0 var(--s3); gap: var(--s2); }
   .turn-at, .turn-step .kbd { display: none; }
   .turn-line, .end-state { margin-left: 0; margin-right: 0; }

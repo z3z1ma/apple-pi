@@ -108,7 +108,7 @@ test("a human shares a host PTY in the browser and does a private step that no r
 
     // A reload is a new view: it sees the human in control, not itself, until it takes control again.
     await page.reload();
-    await control(page).getByText("The human controls it in another view").waitFor();
+    await control(page).getByText("You control it in another tab").waitFor();
     await takeControl(page);
     await control(page).getByText("You control this terminal").waitFor();
     await screenShows(page, "after-42", "the reattached view to show the screen");
@@ -124,11 +124,11 @@ test("a human shares a host PTY in the browser and does a private step that no r
     await screenShows(page, "token:", "Mira's typing to show in the human view");
     assert.ok((await screen(page)).includes("agent-typed"));
     await page.locator(".asked", { hasText: "Mira asked" }).filter({ hasText: "Enter the test token at the token prompt." }).waitFor();
-    await page.locator(".control-card", { hasText: "Controlled by Mira" }).waitFor();
+    await control(page).getByText("Mira controls").waitFor();
     await page.reload();
     await screenShows(page, publicCanary, "the reattached view to show public output");
 
-    await page.locator(".control-card", { hasText: "Controlled by Mira" }).waitFor();
+    await control(page).getByText("Mira controls").waitFor();
     await takeControl(page);
     await control(page).getByText("You control this terminal").waitFor();
     assert.equal(host.state().terminals[0].controller, "human", "the card's Take control gave the human control on the host");
@@ -139,24 +139,25 @@ test("a human shares a host PTY in the browser and does a private step that no r
     await screenShows(page, `you typed: ${privateCanary}`, "the program to echo the private input to the private view");
     await selectScreen(page);
     assert.equal(await page.locator(".quote").count(), 0, "no quote action is offered during private input, even with a selection");
-    for (const part of [".others", ".control-history", ".presence"])
+    for (const part of [".others", ".control-history", ".term-bar"])
       assert.ok(!(await textOf(page, part)).includes(privateCanary), `${part} in the controlling view shows no private bytes`);
-    await page.getByRole("button", { name: "Resume public capture" }).click();
+    await page.getByRole("button", { name: "End private input" }).click();
     await control(page).getByText("You control this terminal").waitFor();
     assert.ok(!(await screen(page)).includes(privateCanary), "ending the private step cleared the private view");
     await page.locator(".control-history .private", { hasText: "not recorded" }).waitFor();
+    assert.equal(await page.locator(".control-history .private").evaluate((span) => getComputedStyle(span).backgroundImage), "none", "the private span's text sits on plain ground");
     const history = await textOf(page, ".control-history");
-    assert.match(history, /Mira \d\d:\d\d:\d\d–\d\d:\d\d:\d\d[\s\S]*human · not recorded \d\d:\d\d:\d\d–\d\d:\d\d:\d\d[\s\S]*human \d\d:\d\d:\d\d–now/, "the control history shows the handoff and the private span");
+    assert.match(history, /Mira \d\d:\d\d:\d\d–\d\d:\d\d:\d\d[\s\S]*you · not recorded \d\d:\d\d:\d\d–\d\d:\d\d:\d\d[\s\S]*you \d\d:\d\d:\d\d–now/, "the control history shows the handoff and the private span");
 
     // The human quotes public screen text into a message; it is marked as copied from the screen, not a host reference.
     await type(page, "echo quoted-$((1 + 1))\n");
     await screenShows(page, "quoted-2", "the public command after the private step");
     await selectScreen(page);
-    await page.getByRole("button", { name: "Quote selection in a message to Mira" }).click();
+    await page.getByRole("button", { name: "Quote to Mira" }).click();
     await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>("form.composer textarea")?.value);
     const quoted = await page.locator("form.composer textarea").inputValue();
     assert.match(quoted, /^> .*quoted-2/m);
-    assert.ok(quoted.includes(`copied by the human from the screen of terminal ${id}; screen text, not a host reference`));
+    assert.ok(quoted.includes(`(screen text from terminal ${id}; not a host record)`));
     assert.ok(!quoted.includes(privateCanary), "the quote holds no private bytes");
     await page.locator("form.composer textarea").fill("");
     await page.goBack();
@@ -179,20 +180,20 @@ test("a human shares a host PTY in the browser and does a private step that no r
     await page.click("dialog button[value=yes]");
     await control(page).getByText("Private input on").waitFor();
     const [duplicate] = await Promise.all([page.waitForEvent("popup"), page.evaluate(() => void window.open(location.href))]);
-    await duplicate.locator(".control-card", { hasText: "Private input in another view" }).waitFor();
+    await duplicate.locator(".control-card", { hasText: "Private input in another tab" }).waitFor();
     await type(page, `echo ${privateCanary}-again\n`);
     await screenShows(page, `${privateCanary}-again`, "the private view to show its own output");
     assert.ok(!(await screen(duplicate)).includes(privateCanary), "the duplicated tab received no private bytes");
     assert.ok(!(await textOf(duplicate, ".terminal-view")).includes(privateCanary), "nothing in the other view shows private bytes");
-    for (const part of [".others", ".control-history", ".presence"])
+    for (const part of [".others", ".control-history", ".term-bar"])
       assert.ok(!(await textOf(page, part)).includes(privateCanary), `${part} in the controlling view shows no private bytes`);
     await page.reload();
     await until(() => !host.state().terminals[0].private, "the private step to end with its view");
     assert.deepEqual(rows(stateDir, "SELECT note FROM terminal_events WHERE event = 'private step ended' ORDER BY id DESC LIMIT 1"), [
       ["its view went away; public capture resumed on a cleared screen"],
     ]);
-    await control(page).getByText("The human controls it in another view").waitFor();
-    await page.locator(".banner", { hasText: "Your private step ended" }).filter({ hasText: "because its view went away" }).waitFor();
+    await control(page).getByText("You control it in another tab").waitFor();
+    await page.locator(".banner", { hasText: "Private step ended" }).filter({ hasText: "its tab went away" }).waitFor();
     for (const view of [page, duplicate]) {
       assert.ok(!(await screen(view)).includes(privateCanary), "no view replays the private step");
       assert.ok(!(await textOf(view, ".terminal-view")).includes(privateCanary), "nothing in any view shows private bytes after the step");

@@ -91,19 +91,36 @@ test("the record keeps the human's place, folds finished turns, and forks and qu
     await page.waitForTimeout(300);
     assert.deepEqual(await firstShown(page), reading, "the record opens where the human was reading");
 
+    // The fork form opens at its entry, goes with it, and gives focus back to it.
     const human = log.locator("article.entry.human", { hasText: "Turn 5. Check part 5." });
     await human.scrollIntoViewIfNeeded();
-    await human.hover();
+    await human.focus();
     await human.locator(".edit-fork").click();
     const fork = page.locator("#fork-form:popover-open");
-    await fork.getByText("The fork gets the history up to this message and shares the working directory as it is now").waitFor();
+    await fork.waitFor();
     assert.equal(await fork.locator("textarea").inputValue(), "Turn 5. Check part 5.");
+    const beside = async () => {
+      const [form, entry, frame] = [(await fork.boundingBox())!, (await human.boundingBox())!, (await log.boundingBox())!];
+      return Math.abs(form.y - entry.y) < 48 && form.x > entry.x && form.y >= frame.y;
+    };
+    assert.ok(await beside(), "the form opens beside its entry");
+    await page.mouse.move(640, 700);
+    await log.evaluate((element) => (element.scrollTop -= 60));
+    await page.waitForTimeout(100);
+    assert.ok(await beside(), "the form goes with its entry when the record scrolls");
+    await page.keyboard.press("Escape");
+    await fork.waitFor({ state: "hidden" });
+    await page.waitForFunction(() => document.activeElement?.textContent?.includes("Turn 5. Check part 5.") && document.activeElement.matches("article.entry"));
+    await log.evaluate((element) => (element.scrollTop = element.scrollHeight));
+    await page.keyboard.press("f");
+    await fork.waitFor();
+    assert.ok(await beside(), "f brings the chosen entry back into view and opens the form beside it");
     await page.keyboard.press("Escape");
 
     const words = log.locator("article.entry", { hasText: "Part 6 is done." }).locator(".said p");
-    await words.scrollIntoViewIfNeeded();
     const tools = page.locator(".quote-tools:popover-open");
     const offer = async () => {
+      await words.evaluate((element) => element.scrollIntoView({ block: "center" }));
       await words.selectText();
       await page.mouse.up();
       await log.dispatchEvent("pointerup");
@@ -122,16 +139,52 @@ test("the record keeps the human's place, folds finished turns, and forks and qu
     const id = await log.locator("article.entry", { hasText: "Part 6 is done." }).getAttribute("data-entry");
     const draft = await page.locator("form.composer textarea").inputValue();
     assert.ok(draft.startsWith("> Part 6 is done. The scanner closes the string at the end of input."), draft);
-    assert.ok(draft.includes(`entry:Vera/${id}`), "the quote carries the exact entry reference");
+    assert.ok(!draft.includes("entry:"), "the message keeps only words");
+    await page.locator(`form.composer .ref[data-ref="entry:Vera/${id}"]`).waitFor();
 
     const open = log.locator("section.turn:not(.folded)").last();
     await open.locator(".turn-readings").waitFor();
     assert.equal(await open.locator(".readings").count(), 1, "an open turn has one readings line, at its head");
     await open.locator(".author .inf").first().click();
     const own = open.locator(".readings:not(.turn-readings)");
-    assert.match(await own.innerText(), /inference id \d+/, "each inference's mark opens its own readings");
+    assert.match(await own.innerText(), /inference \d+/, "each inference's mark opens its own readings");
     await own.locator(".saw").click();
     await page.waitForURL((url) => /^stack:\d+$/.test(url.searchParams.get("panel") ?? ""));
+
+    // A sent quote reads as words and a chip by what it points to, in the record and in the turn bar.
+    scripts.Vera.push(say("Noted."));
+    await page.locator("form.composer textarea").fill(`${draft}Why?`);
+    await page.click("form.composer button.send");
+    const sent = log.locator("article.entry.human", { hasText: "Why?" });
+    await sent.locator(`.ref[data-ref="entry:Vera/${id}"]`).waitFor();
+    await log.getByText("Noted.").waitFor();
+    await page.waitForTimeout(300);
+    assert.doesNotMatch(await log.innerText(), /References:|entry:Vera\//, "no raw reference is printed in the record");
+    assert.doesNotMatch(await page.locator(".turn-bar").innerText(), /References:|entry:/, "no raw reference is printed in the turn bar");
+
+    // On a fresh record page the record's keys work at once and win over the rail's.
+    await page.goto(`${origin}/t/Vera`);
+    await log.locator("article.entry").last().waitFor();
+    await page.keyboard.press("j");
+    await log.locator("article.entry.chosen").waitFor();
+    assert.equal(await log.locator("article.entry.chosen").getAttribute("data-seq"), await log.locator("article.entry[tabindex]").last().getAttribute("data-seq"), "the first j chooses the latest entry");
+    await page.keyboard.press("f");
+    await fork.waitFor();
+    await page.waitForFunction(() => document.querySelector("#fork-form")!.contains(document.activeElement));
+    assert.equal(await page.locator(".rail input:focus").count(), 0, "f forks the chosen entry, not the rail filter");
+    await page.keyboard.press("Escape");
+    await log.evaluate((element) => (element.scrollTop = 0));
+    await page.waitForTimeout(200);
+    await page.locator(".turn-bar .turn-at", { hasText: "turn 1 of" }).waitFor();
+    await page.keyboard.press("[");
+    await page.waitForTimeout(200);
+    assert.equal(await log.evaluate((element) => element.scrollTop), 0, "[ at the first turn does nothing");
+    const output = log.locator('pre[data-stream="stderr"]').first();
+    await output.focus();
+    await page.keyboard.press("ArrowDown");
+    await output.locator(".ln.picked").waitFor();
+    await page.keyboard.press("a");
+    await page.locator('form.composer .ref[data-ref*="#stderr:L1-L1"]').waitFor();
   } finally {
     await browser.close();
     await server.close();

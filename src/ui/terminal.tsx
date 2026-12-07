@@ -46,8 +46,12 @@ function controlSpans(events: TerminalEvent[]) {
     let who: string | null = e.actor;
     if (e.event === "released control") who = e.note?.startsWith("to ") ? e.note.slice(3) : null;
     else if (!["opened", "took control", "private step started", "private step ended", "ended"].includes(e.event)) continue;
+    if (e.event !== "ended") who = e.event.startsWith("private step") ? "human" : who;
+    const isPrivate = e.event === "private step started";
+    // The same holder again, in public, goes on the span it already has.
+    if (open && !open.private && !isPrivate && open.who === who && e.event !== "ended") continue;
     if (open && !open.to) open.to = e.created_at;
-    if (e.event !== "ended") spans.push({ who: e.event.startsWith("private step") ? "human" : who, from: e.created_at, to: null, private: e.event === "private step started" });
+    if (e.event !== "ended") spans.push({ who, from: e.created_at, to: null, private: isPrivate });
   }
   return spans;
 }
@@ -83,10 +87,11 @@ const theme = (box: HTMLElement) => ({
 // What a view that does not control sees during a private step; the same words in every such view.
 function PrivateCover({ since }: { since?: string }) {
   return (
-    <div className="private-cover">
-      <b>Private input in another view{since && ` since ${clock(since)}`}.</b> This screen stays as it was when the step began. Nothing typed or shown since reaches this view, any agent or
-      any record.
-    </div>
+    <p className="private-cover">
+      <i className="hatched" aria-hidden="true" />
+      <b>Private input in another tab</b>
+      {since && <span>since {clock(since)}</span>}
+    </p>
   );
 }
 
@@ -120,20 +125,13 @@ export function usePublicScreen(id: string) {
   return screen;
 }
 
-function OtherViews({ id, agent, since }: { id: string; agent: string | null; since?: string }) {
+function OtherViews({ id, agent }: { id: string; agent: string | null }) {
   const lines = [...usePublicScreen(id).lines];
   while (lines.length && !lines.at(-1)) lines.pop();
   return (
     <section className="others">
-      <h2 className="label">What {agent ?? "agents"} and other views see right now</h2>
+      <h2 className="label">What {agent ?? "others"} see{agent ? "s" : ""}</h2>
       <pre className="public-view">{lines.join("\n") || " "}</pre>
-      <PrivateCover since={since} />
-      {agent && (
-        <p className="fact-line">
-          If {agent} calls this terminal now, the host answers: “Terminal {id.slice(0, 8)} is in a private human step; it accepts no agent input and shows agents no output until the human ends
-          it.”
-        </p>
-      )}
     </section>
   );
 }
@@ -152,7 +150,6 @@ export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: ()
   const term = useRef<Terminal>(null);
   const fit = useRef<FitAddon>(null);
   const fontSize = useRef(0);
-  const history = useRef<HTMLOListElement>(null);
 
   const refresh = () => api.terminalRecord(id).then(setRecord, () => {});
 
@@ -170,10 +167,6 @@ export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: ()
     } else terminal.options.fontSize = fontSize.current * Math.min(1, fits.cols / terminal.cols, fits.rows / terminal.rows);
   };
   const resizeWindow = () => layout(true);
-
-  useEffect(() => {
-    history.current?.scrollTo({ left: history.current.scrollWidth });
-  }, [record]);
 
   useEffect(() => {
     let disposed = false;
@@ -279,22 +272,22 @@ export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: ()
   }
 
   async function hangUp() {
-    if (await ask(`Hang up terminal ${short}?`, `On host ${t!.host}. Its shell and every process in it are killed.`, "Hang up")) act(id, "hangup");
+    if (await ask(`Hang up terminal ${short}?`, "Its shell and every process in it are killed.", "Hang up")) act(id, "hangup");
   }
 
   function quote() {
     const lines = selection.trimEnd().split("\n").map((line) => `> ${line}`);
-    onQuote(agent, `${lines.join("\n")}\n(copied by the human from the screen of terminal ${id}; screen text, not a host reference: the host keeps no record of a terminal's screen)\n\n`);
+    onQuote(agent, `${lines.join("\n")}\n(screen text from terminal ${id}; not a host record)\n\n`);
   }
 
   let strip;
-  if (lost) strip = <span className="control lost">Host lost · last fact {lastFact ? clock(lastFact) : "none"} · no input</span>;
-  else if (ended) strip = <span className="control ended">Ended · {row!.state} at {clock(row!.ended_at!)} · no input</span>;
+  if (lost) strip = <span className="control lost">Host lost · last fact {lastFact ? clock(lastFact) : "none"}</span>;
+  else if (ended) strip = <span className="control ended">Ended · {row!.state} at {clock(row!.ended_at!)}</span>;
   else if (!t) strip = <span className="control">Connecting</span>;
   else if (t.private && mine) strip = <span className="control you">Private input on · since {privateSince && clock(privateSince)}</span>;
-  else if (t.private) strip = <span className="control">Private input in another view</span>;
+  else if (t.private) strip = <span className="control">Private input in another tab</span>;
   else if (mine) strip = <span className="control you">You control this terminal</span>;
-  else strip = <span className="control">{controller === "human" ? "The human controls it in another view" : controller ? `${controller} controls` : "Nobody controls"}</span>;
+  else strip = <span className="control">{controller === "human" ? "You control it in another tab" : controller ? `${controller} controls` : "Nobody controls"}</span>;
 
   return (
     <section className={`terminal-view${t?.private ? " private" : ""}${lost ? " gone" : ""}`}>
@@ -326,8 +319,8 @@ export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: ()
           )}
         </div>
         <div className="actions">
-          <button className="btn" onClick={onClose} title="Close this view; the terminal keeps running">
-            Close view
+          <button className="btn" onClick={onClose}>
+            Close
           </button>
           {active && (
             <button className="btn stop" onClick={hangUp}>
@@ -338,12 +331,12 @@ export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: ()
       </header>
 
       {events.length > 0 && (
-        <ol className="control-history" aria-label="Control history" ref={history}>
+        <ol className="control-history" aria-label="Control history">
           <li className="label">control</li>
           {spans.map((span) => (
             <li key={span.from} className={span.private ? "private" : span.who ? "" : "free"}>
-              <span className={`g${span.private ? " hatched" : ""}`} />
-              {span.private ? "human · not recorded" : (span.who ?? "nobody")} {clock(span.from)}–{span.to ? clock(span.to) : "now"}
+              <span className={`g${span.private ? " hatched" : span.who === "human" ? " you" : ""}`} />
+              {span.private ? "you · not recorded" : span.who === "human" ? "you" : (span.who ?? "nobody")} {clock(span.from)}–{span.to ? clock(span.to) : "now"}
             </li>
           ))}
         </ol>
@@ -368,34 +361,18 @@ export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: ()
                 {t!.private ? (
                   <PrivateCover since={privateSince} />
                 ) : (
-                  <>
-                    <p>
-                      <b>{controller === "human" ? "Controlled by the human in another view" : controller ? `Controlled by ${controller}` : "Nobody controls this terminal"}</b>{" "}
-                      {agentController ? `Taking control stops ${agentController} typing until you give it back.` : "Taking control sends your keys to the shell."}
-                    </p>
-                    <button className="btn primary" onClick={() => act(id, "take")}>
-                      Take control
-                    </button>
-                  </>
+                  <button className="btn primary" onClick={() => act(id, "take")}>
+                    Take control
+                  </button>
                 )}
               </div>
             )}
           </div>
-          {stale && active && !mine && <p className="banner">Control moved to another view{lastOf(events, "took control") && ` at ${clock(lastOf(events, "took control")!.created_at)}`}. This view now watches.</p>}
-          {endedByReload && !t?.private && (
-            <p className="banner">
-              Your private step ended at {clock(endedByReload.created_at)} because its view went away (a reload or a closed tab). Public capture resumed on a cleared screen; nothing from the
-              step was kept.
-            </p>
-          )}
-          {t?.private && mine && (
-            <p className="banner private">
-              <b>Private input is on.</b> What you type and what this screen shows is not recorded, not sent to any agent and not shown in any other view until you end it. Only a marker is kept.
-            </p>
-          )}
-          {ended && !t && <p className="banner">The host keeps no screen of an ended terminal; nothing was stored but the facts above.</p>}
-          {lost && <p className="banner">The host does not answer. This screen is the last one received; it takes no input.</p>}
-          {(active || ended) && (
+          {stale && active && !mine && <p className="banner">Control moved to another tab{lastOf(events, "took control") && ` at ${clock(lastOf(events, "took control")!.created_at)}`}</p>}
+          {endedByReload && !t?.private && <p className="banner">Private step ended at {clock(endedByReload.created_at)}: its tab went away · screen cleared, nothing kept</p>}
+          {t?.private && mine && <p className="banner">Not recorded · not sent to agents · not shown in other tabs</p>}
+          {ended && !t && <p className="banner">No screen kept</p>}
+          {((active && mine) || (selection.trim() && !t?.private)) && (
             <div className="terminal-actions">
               {active && mine && (
                 <button className="btn" onClick={() => act(id, "input", { data: "\x03" })}>
@@ -406,11 +383,7 @@ export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: ()
                 <button
                   className="btn"
                   onClick={async () =>
-                    (await ask(
-                      `Begin private input in terminal ${short}?`,
-                      `On host ${t!.host}, foreground ${t!.foreground}. What you type and what the screen shows will not be recorded, sent to any agent, or shown in any other view until you end it.`,
-                      "Begin private input",
-                    )) && beginPrivate()
+                    (await ask(`Begin private input in terminal ${short}?`, "Not recorded, not sent to agents, not shown in other tabs until you end it.", "Begin private input")) && beginPrivate()
                   }
                 >
                   Begin private input
@@ -418,13 +391,8 @@ export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: ()
               )}
               {selection.trim() && !t?.private && (
                 <button className="btn quote" onClick={quote}>
-                  Quote selection in a message{agent ? ` to ${agent}` : ""}
+                  Quote{agent ? ` to ${agent}` : ""}
                 </button>
-              )}
-              {active && (
-                <span className="presence">
-                  {t!.private ? "private input" : controller === "human" ? (mine ? "you" : "the human, in another view") : (controller ?? "nobody")} · {t!.foreground}
-                </span>
               )}
             </div>
           )}
@@ -445,29 +413,16 @@ export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: ()
                 <button className="btn primary" onClick={beginPrivate}>
                   {mine ? "Begin private input" : "Take control and begin private input"}
                 </button>
-                <p>
-                  On host {t!.host}, terminal {short}, foreground {t!.foreground}. What you type and what the screen shows will not be recorded, sent to any agent, or shown in any other view
-                  until you end it.
-                </p>
               </section>
             )}
-            {t!.private && mine && <OtherViews id={id} agent={request?.by ?? agent} since={privateSince} />}
             {t!.private && mine && (
               <section className="end">
-                <h2 className="label">End private input</h2>
                 <button className="btn primary" onClick={() => act(id, "public").then(() => term.current?.focus())}>
-                  Resume public capture
+                  End private input
                 </button>
-                <p>
-                  The screen is cleared first. {agent ?? "An agent"} sees the cleared screen the next time it looks at this terminal, and the record holds only that a private step started and
-                  ended.
-                </p>
-                <button className="btn stop" onClick={hangUp}>
-                  Hang up
-                </button>
-                <p>The shell and its processes are killed. {agent ?? "An agent"}’s next call to this terminal is refused with its exit code and who hung it up.</p>
               </section>
             )}
+            {t!.private && mine && <OtherViews id={id} agent={request?.by ?? agent} />}
             {request && !t!.private && (
               <form
                 className="share"
@@ -476,14 +431,10 @@ export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: ()
                   act(id, "share", { text: evidence }).then((done) => done && setEvidence(""));
                 }}
               >
-                <h2 className="label">After the step</h2>
-                <input name="evidence" placeholder={`Nonsecret result for ${request.by}`} value={evidence} onChange={(e) => setEvidence(e.target.value)} />
+                <input name="evidence" placeholder={`Nonsecret result for ${request.by}`} aria-label={`Nonsecret result for ${request.by}`} value={evidence} onChange={(e) => setEvidence(e.target.value)} />
                 <button className="btn" disabled={!evidence.trim()}>
                   Share
                 </button>
-                <p>
-                  Sends {request.by} only the line you write here and closes the request{returnsTo === request.by ? `; control goes back to ${request.by}` : ""}.
-                </p>
               </form>
             )}
           </aside>

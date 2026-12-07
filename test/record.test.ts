@@ -54,7 +54,7 @@ fs.writeFileSync(f, JSON.stringify(s.map((m) => m.role === "toolResult" && JSON.
     const end = page.locator(".end-state");
     await page.goto(`${origin}/agent/Sol`);
     await end.waitFor();
-    assert.match(await end.innerText(), /^Sol is waiting for a message\. \/ writes to it\.$/, "the idle line is one line with its key inline");
+    assert.equal(await end.innerText(), "Waiting for a message", "the idle line says what is absent, nothing more");
     await page.goto(`${origin}/agent/Ada`);
     await end.locator(".end-fact", { hasText: "Ada asked you" }).waitFor();
     assert.equal(await log.getByText("Should I keep the old fixture paths?").count(), 1, "the question is printed once");
