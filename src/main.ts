@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { findEnvKeys } from "@earendil-works/pi-ai/compat";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { restoreCheckpoint } from "./checkpoint.ts";
+import { EFFORTS } from "./parameters.ts";
 import { createHost, findModel } from "./host.ts";
 import { serve } from "./server.ts";
 import { Refusal } from "./store.ts";
@@ -13,13 +14,9 @@ import { useInstalledEngines } from "./verify.ts";
 const cwd = process.cwd();
 const stateDir = process.env.APPLE_PI_STATE_DIR ?? join(cwd, ".apple-pi");
 const piAgentDir = join(homedir(), ".pi", "agent");
-const piDefaultModel = () => {
-  const path = join(piAgentDir, "settings.json");
-  if (!existsSync(path)) return undefined;
-  const { defaultProvider, defaultModel } = JSON.parse(readFileSync(path, "utf8"));
-  return defaultProvider && defaultModel ? `${defaultProvider}/${defaultModel}` : undefined;
-};
-const modelName = process.env.APPLE_PI_MODEL ?? piDefaultModel() ?? "fireworks/accounts/fireworks/models/kimi-k3p1-pro";
+const piSettings = existsSync(join(piAgentDir, "settings.json")) ? JSON.parse(readFileSync(join(piAgentDir, "settings.json"), "utf8")) : {};
+const piDefaultModel = piSettings.defaultProvider && piSettings.defaultModel ? `${piSettings.defaultProvider}/${piSettings.defaultModel}` : undefined;
+const modelName = process.env.APPLE_PI_MODEL ?? piDefaultModel ?? "fireworks/accounts/fireworks/models/kimi-k3p1-pro";
 const port = Number(process.env.PORT ?? 4740);
 const [command, dir] = process.argv.slice(2);
 const refuse = (error: unknown): never => {
@@ -57,7 +54,7 @@ const keyNames = () => findEnvKeys(provider, new Proxy({}, { get: () => "set" })
 if (!(await modelRuntime.checkAuth(provider))) unusable(`${keyNames()} is not set`);
 
 useInstalledEngines();
-const host = await createHost({ stateDir, cwd, model, modelRuntime }).catch(refuse);
+const host = await createHost({ stateDir, cwd, model, modelRuntime, effort: EFFORTS.find((effort) => effort === piSettings.defaultThinkingLevel) }).catch(refuse);
 const server = await serve(host, port, () => shutdown());
 
 let shuttingDown = false;

@@ -37,6 +37,7 @@ import { unansweredCalls } from "./stack.ts";
 import { verify } from "./verify.ts";
 
 interface HostOptions {
+  effort?: Effort;
   stateDir: string;
   cwd: string;
   model: Model<Api>;
@@ -117,7 +118,7 @@ An executable file in operations/ is an operation named by its file name without
 An executable file in services/ runs as its owner while the host runs and its owner is not stopped; once it ends, it starts again when its file changes or the host starts. Each line it prints wakes its owner, if an agent, as a monitor's line does; a shared service wakes nobody. A service waits for the human to start it after a crash or a restore, after the human cancels it, and, if shared, after the human stops all work or when the host never ran its revision.
 `;
 
-export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOptions) {
+export async function createHost({ stateDir, cwd, model, modelRuntime, effort: defaultEffort = DEFAULT_EFFORT }: HostOptions) {
   const agentDir = join(stateDir, "agent");
   mkdirSync(agentDir, { recursive: true });
   process.env.PI_CODING_AGENT_DIR = agentDir;
@@ -171,7 +172,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
 
   const lives = new Map<string, Promise<Live>>();
   const agentsRoot = join(stateDir, "trajectories");
-  const contexts = createContexts({ store, root: agentsRoot, defaultModel: `${model.provider}/${model.id}` });
+  const contexts = createContexts({ store, root: agentsRoot, defaultModel: `${model.provider}/${model.id}`, defaultEffort });
   mkdirSync(agentsRoot, { recursive: true });
   let made: ReturnType<typeof createExtensions> | undefined;
   const views = agentViews(agentsRoot, () => (made?.reconcile(), emitState()));
@@ -581,7 +582,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
         `No result in this fork: ${trajectory.name} was forked from ${parent.name} at this call, before its result. It was not run here; whatever it did happened in ${parent.name}.`,
       );
     else answerCalls(live.manager, unansweredCalls(stored, trajectory.parent_seq ?? -1), "Interrupted: this call did not finish on the host that ran it. Its outcome is unknown; it was not run again.");
-    const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, cacheWarming: "off", steeringMode: "all", defaultThinkingLevel: DEFAULT_EFFORT });
+    const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, cacheWarming: "off", steeringMode: "all", defaultThinkingLevel: defaultEffort });
     const resourceLoader = new DefaultResourceLoader({
       cwd: trajectory.cwd,
       agentDir,
@@ -600,7 +601,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
       cwd: trajectory.cwd,
       agentDir,
       model: trajectory.model ? resolveModel(trajectory.model) : model,
-      thinkingLevel: (trajectory.effort as Effort | null) ?? DEFAULT_EFFORT,
+      thinkingLevel: (trajectory.effort as Effort | null) ?? defaultEffort,
       modelRuntime,
       resourceLoader,
       settingsManager,
@@ -697,7 +698,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     if (live) {
       const { session } = live;
       await session.setModel(chosen.model ? resolveModel(chosen.model) : model);
-      session.setThinkingLevel(chosen.effort ?? DEFAULT_EFFORT);
+      session.setThinkingLevel(chosen.effort ?? defaultEffort);
     }
     store.setTrajectoryModel(trajectory.id, chosen.model, chosen.effort);
     contexts.writeModel(trajectory);
@@ -1010,7 +1011,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     async setModel(name: string, choice: ModelChoice) {
       await setModel(name, choice);
       const changed = store.requireTrajectory(name);
-      store.addFact(changed.id, `The human set model ${changed.model ?? `${model.provider}/${model.id}`}, effort ${changed.effort ?? DEFAULT_EFFORT} from the next inference.`);
+      store.addFact(changed.id, `The human set model ${changed.model ?? `${model.provider}/${model.id}`}, effort ${changed.effort ?? defaultEffort} from the next inference.`);
     },
     setBashBudget: admission.setTotal,
     cancelCommand: commands.cancel,

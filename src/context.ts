@@ -46,7 +46,7 @@ export const DEFAULT_EFFORT: Effort = "medium";
 
 // Keeps each trajectory's context.json, model.json and transcript.jsonl in step with the database, adopts or
 // rejects edits to context.json and model.json as host facts, and builds the stack each request sends.
-export function createContexts({ store, root, defaultModel }: { store: Store; root: string; defaultModel: string }) {
+export function createContexts({ store, root, defaultModel, defaultEffort }: { store: Store; root: string; defaultModel: string; defaultEffort: Effort }) {
   // What the host last wrote to each context.json, and the last entry that text covers.
   const written = new Map<string, { text: string; through: number }>();
   const writtenModels = new Map<string, string>();
@@ -198,7 +198,7 @@ export function createContexts({ store, root, defaultModel }: { store: Store; ro
         throw new Error('model.json must hold {"model": "<provider/id>", "effort": <effort or null>}');
       await setModel(trajectory.name, { model: edit.model, effort: edit.effort ?? undefined });
       const chosen = store.trajectoryById(trajectory.id)!;
-      store.addFact(trajectory.id, `Adopted the model.json edit: model ${chosen.model ?? defaultModel}, effort ${chosen.effort ?? DEFAULT_EFFORT} from the next inference.`);
+      store.addFact(trajectory.id, `Adopted the model.json edit: model ${chosen.model ?? defaultModel}, effort ${chosen.effort ?? defaultEffort} from the next inference.`);
     } catch (error) {
       writeModel(trajectory);
       store.addFact(trajectory.id, `Rejected the model.json edit: ${(error as Error).message.replace(/\.$/, "")}. Nothing changed; model.json shows the current model and effort again.`);
