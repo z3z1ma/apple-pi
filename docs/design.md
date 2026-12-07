@@ -20,7 +20,8 @@ These rules govern the human interface in `src/ui/`. The values live in `src/ui/
 ## Names, input and things that pile up
 
 - Nobody is asked to name anything. The host derives every name. An agent has one short word, given by whoever started it or by the host, and a purpose line: the first line of the message that started it. A terminal is named by its agent and what runs in it. A task is named by the first line of its goal. A view is named by its file name in Title Case.
-- A name is an address. It does not change after it is given.
+- A name is an address. It does not change after it is given and it is never given again. The supply of names has no end.
+- Where a name is typed, case does not matter.
 - The interface asks for input only when no obvious answer exists. A field has the obvious value filled in. A form that only restates what a message to an agent would say does not exist: a task is worked out with an agent or by agents, not typed into a box.
 - Everything is found by one search: agents by name and purpose, tasks, views, terminals, commands, records.
 - What has ended leaves the face by itself and stays reachable: a closed task, an exited terminal, a finished command, a done agent. Each list shows what is live, then one folded count of the rest. The host never ends something only because it is old or idle.
@@ -59,7 +60,7 @@ Each device has one meaning. Do not use it for anything else.
 | Hatched fill | Pending or not recorded (a queued command, a private interval) |
 | Solid ink block | Recorded by the host, or the primary action. A count is never a block |
 | Solid ink disc | The human. Agents are square marks in their hue |
-| A small diamond before a name | A place an agent made (a view), in the hue of the agent that created its task |
+| A small diamond before a name | A place an agent made (a view), in the hue of the agent that owns it or that created its task |
 | Motion | Work in progress |
 
 Agent hues are distinct from each other and stay away from saffron, signal red and signal green. Focus is a solid halo.
@@ -96,12 +97,13 @@ The workspace must read as well with forty agents as with two. One derived notio
 
 ## Agent-made views
 
-- A view is a place in the interface, named by its file name in Title Case without the suffix, listed under its task in the rail and opened as a page.
+- A view is a place in the interface, named by its file name in Title Case without the suffix and opened as a page.
+- A view has one of two homes. A view in a task's folder is listed under its task. A view in an agent's own folder stands for the whole workspace: it sits in the primary navigation beside the host's own places, and more than fit go behind one overflow control.
 - A view is a tool, not a document. It can fill the height of its frame, with regions that scroll inside, and it can take the whole page under the top bar and the score.
 - A component adapts to the width of its own frame, never to the window. The two widths are narrow (under 30rem) and medium (under 56rem). The same view reads in a pane, beside a record and on a full page.
 - Nothing a view draws leaves its page.
 - What the human does in a view is a draft until they send it: a comment, an edited cell, a moved card and a filled form are drawn hatched, and one control places them in the composer. After Send, each becomes a recorded mark that carries its message.
-- A message sent from a view reaches the agents on its task, or the agent that created the task. Send names them.
+- A message sent from a view reaches the agents on its task, or the agent that created the task; from an agent's own view it reaches that agent. A view can name other recipients. The composer shows them and the human can change them before Send.
 - A series, a span or a node that stands for an agent uses that agent’s hue and mark. Other series are ink and greys, told apart by line style.
 - There is no hollow square mark. An agent’s state is its mark with the state ring.
 
