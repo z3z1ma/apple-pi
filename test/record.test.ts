@@ -21,6 +21,8 @@ fs.writeFileSync(f, JSON.stringify(s.map((m) => m.role === "toolResult" && JSON.
       say("Here is **bold** and ![chart](https://example.invalid/chart.png)."),
     ],
     Sol: [say("Waiting.")],
+    Ada: [call("send", { request: "human", message: "Should I keep the old fixture paths?" }), say("Asked.")],
+    Rex: [],
   };
   const { faux } = scriptedProvider(scripts);
   const host = await startHost(stateDir, work, faux);
@@ -28,6 +30,8 @@ fs.writeFileSync(f, JSON.stringify(s.map((m) => m.role === "toolResult" && JSON.
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   try {
     await host.call(null, "start", { name: "Sol", message: "Wait." });
+    await host.call(null, "start", { name: "Ada", message: "Ask me." });
+    await host.call(null, "start", { name: "Rex", message: "Fail." });
     await send(host, "Mira", "Go.");
     await settled(host);
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -40,6 +44,25 @@ fs.writeFileSync(f, JSON.stringify(s.map((m) => m.role === "toolResult" && JSON.
     const log = page.locator(".log");
 
     await log.locator("strong", { hasText: "bold" }).waitFor();
+
+    const result = host.entries("Mira").find(({ entry }) => (entry as any).message?.role === "toolResult")!.entry.id;
+    await page.goto(`${origin}/agent/Mira?entry=${result}&line=stdout:1`);
+    await log.locator(`pre[data-entry="${result}"][data-stream="stdout"] .ln.picked.arrived[data-n="1"]`).waitFor();
+    await page.keyboard.press("Escape");
+    await log.locator(".ln.picked").waitFor({ state: "detached" });
+
+    const end = page.locator(".end-state");
+    await page.goto(`${origin}/agent/Sol`);
+    await end.waitFor();
+    assert.match(await end.innerText(), /^Sol is waiting for a message\. \/ writes to it\.$/, "the idle line is one line with its key inline");
+    await page.goto(`${origin}/agent/Ada`);
+    await end.locator(".end-fact", { hasText: "Ada asked you" }).waitFor();
+    assert.equal(await log.getByText("Should I keep the old fixture paths?").count(), 1, "the question is printed once");
+    await page.goto(`${origin}/agent/Rex`);
+    await end.locator(".end-fact", { hasText: "failed" }).waitFor();
+    const error = (await log.locator(".host-note.fail-fact").innerText()).trim();
+    assert.equal((await log.innerText()).split(error).length - 1, 1, "the error is printed once");
+    await page.goto(`${origin}/t/Mira`);
     assert.doesNotMatch(await log.innerText(), /\*\*/, "Markdown marks are not printed");
     assert.ok(!fetched.some((url) => url.includes("example.invalid")), "an image in agent words is not fetched");
     await log.locator(".md-img", { hasText: "https://example.invalid/chart.png" }).waitFor();

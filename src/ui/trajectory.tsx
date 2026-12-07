@@ -10,7 +10,9 @@ import { activity, busy, contextOf, dollars, elapsed, focusOf, Live, origin, sto
 import { streamingText } from "./floor.tsx";
 import { FocusViews, Workspace } from "./instruments.tsx";
 import { agentStyle, Mark } from "./marks.tsx";
-import { go, paths, setParam } from "./route.ts";
+import { Kbd, KEYS, pickedLines } from "./keys.tsx";
+import { go, paths, setParam, useRoute } from "./route.ts";
+import { Copy, When } from "./shell.tsx";
 import { RefChip, Words } from "./words.tsx";
 import "./record.css";
 
@@ -30,22 +32,6 @@ const lineOf = (node: Node | null) => (node instanceof Element ? node : node?.pa
 
 // How a run of output ended, printed as a mark at the end of its rail; a run still going is marked as running.
 export type End = { ok: boolean; label: string; running?: boolean };
-
-// Copies on press and says so in place; both words take the same room, so nothing beside it moves.
-export function Copy({ text, label = "Copy" }: { text: () => string; label?: string }) {
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 1600);
-    return () => clearTimeout(timer);
-  }, [copied]);
-  return (
-    <button type="button" className="copy" data-copied={copied || undefined} onClick={() => navigator.clipboard.writeText(text()).then(() => setCopied(true))}>
-      <span>{label}</span>
-      <span aria-live="polite">Copied</span>
-    </button>
-  );
-}
 
 // Output on a hairline rail with numbered lines. Lines are picked with the mouse or, with the output focused, with
 // the arrow keys. Output taller than its place folds to whole lines at its end (or its head), with the count of the
@@ -96,6 +82,10 @@ export function Output({
   const hidden = open || measuring ? 0 : lines.length - fits!;
   const first = head ? 0 : hidden;
   const shown = lines.slice(first, first + lines.length - hidden);
+  // A picked line is always drawn: picking one in the folded part opens the output.
+  useLayoutEffect(() => {
+    if (picked && !measuring && (picked.from - start < first || picked.to - start >= first + shown.length)) setOpen(true);
+  }, [picked, measuring]);
   useLayoutEffect(() => {
     if (measuring) return;
     const pre = frame.current!;
@@ -139,7 +129,7 @@ export function Output({
             Wrap
           </button>
         )}
-        <Copy text={() => value} />
+        <Copy value={value} />
       </span>
       {hidden > 0 && !head && fold("earlier")}
       <pre
@@ -251,8 +241,8 @@ export function Picture({ src, alt, reference }: { src: string; alt: string; ref
               Attach to my message
             </button>
           )}
-          <button className="btn" onClick={() => dialog.current?.close()}>
-            Close <span className="kbd">Esc</span>
+          <button className="btn" autoFocus onClick={() => dialog.current?.close()}>
+            Close <Kbd of={KEYS.anywhere.close} />
           </button>
         </div>
       </dialog>
@@ -331,11 +321,13 @@ function OperationCall({ block, outcome, live, scripts, selecting }: { block: an
         <span className={`dot${!outcome ? " pending" : ""}`} />
         <span className="verb">{target ? (block.name === "fork" ? "Forked" : "Started") : block.name}</span>
         {target && (
-          <button className="link" onClick={() => go(paths.trajectory(target))}>
+          <button className="link" data-agent={target} onClick={() => go(paths.trajectory(target))}>
             {target}
           </button>
         )}
-        {target && block.name === "fork" && <span>from {String(rest.from)} at entry {String(rest.entry).slice(0, 8)}</span>}
+        {target && block.name === "fork" && <span>
+            from <span data-agent={String(rest.from)}>{String(rest.from)}</span> at entry {String(rest.entry).slice(0, 8)}
+          </span>}
         {oneLine && !target && <span className="outcome">{outcome.value}</span>}
         {failed && <span className="exit bad">error</span>}
         {!outcome && <span>no result yet</span>}
@@ -364,15 +356,29 @@ function OperationCall({ block, outcome, live, scripts, selecting }: { block: an
   );
 }
 
-type Context = { name: string; state?: HostState; records: CommandRecord[]; outcomes: Map<string, Outcome>; partial: AgentSessionEvent | null; scripts: (from: number, to: number) => ReactNode; selecting: Selecting };
+type Context = { name: string; state?: HostState; records: CommandRecord[]; outcomes: Map<string, Outcome>; partial: AgentSessionEvent | null; scripts: (from: number, to: number) => ReactNode; selecting: Selecting; marks?: ReactNode };
 
 // Who wrote an entry: an agent with its mark, or the human with theirs, and to whom it went.
 function Author({ state, who, to, children }: { state?: HostState; who: string | null; to?: string; children?: ReactNode }) {
   return (
     <p className={`author${to ? " delivery" : ""}`}>
-      {who ? <Mark state={state} name={who} size="xs" /> : <span className="you-mark" aria-hidden="true" />}
-      <b>{who ?? "you"}</b>
-      {to && ` → ${to}`}
+      {who ? (
+        <span className="by" data-agent={who}>
+          <Mark state={state} name={who} size="xs" />
+          <b>{who}</b>
+        </span>
+      ) : (
+        <span className="by">
+          <span className="you-mark" aria-hidden="true" />
+          <b>you</b>
+        </span>
+      )}
+      {to && (
+        <span className="to">
+          {" → "}
+          <span data-agent={to}>{to}</span>
+        </span>
+      )}
       {children}
     </p>
   );
@@ -397,7 +403,11 @@ function Blocks({ entry, seq, ctx, stopped }: { entry: SessionEntry; seq: number
   let line = 1;
   return (
     <>
-      {((content as any[]).length > 0 || message.errorMessage) && <Author state={ctx.state} who={ctx.name} />}
+      {((content as any[]).length > 0 || message.errorMessage) && (
+        <Author state={ctx.state} who={ctx.name}>
+          {ctx.marks}
+        </Author>
+      )}
       {(content as any[]).map((block, index) => {
         const at = line;
         line += block.type === "text" ? linesIn(block.text) : 1;
@@ -530,7 +540,7 @@ function Setup({ entries }: { entries: StoredEntry[] }) {
     <article className="entry setup" data-seq={entries[0].seq} data-last={entries.at(-1)!.seq}>
       <div className="mg">
         <b>setup</b>
-        <span>{clock(entries[0].entry.timestamp)}</span>
+        <When at={entries[0].entry.timestamp} />
       </div>
       <details className="bd raw">
         <summary>{parts.join(" · ")}</summary>
@@ -599,7 +609,7 @@ function ScriptCallRow({ call, name }: { call: ScriptCall; name: string }) {
       <p className="tool-line">
         <span className="dot hollow" />A script of {name} called <span className="verb">{call.name}</span> without an inference
         <span>script call {call.id}</span>
-        <span>{clock(call.created_at)}</span>
+        <When at={call.created_at} />
         {call.is_error ? <span className="exit bad">failed</span> : null}
       </p>
       <Output value={call.arguments} head />
@@ -635,11 +645,46 @@ function Readings({ inference, response, open }: { inference: Inference; respons
         </span>
       )}
       {usage?.cost && <span>{dollars(usage.cost.total)}</span>}
-      <span>{clock(inference.created_at)}</span>
+      <When at={inference.created_at} />
       {response && <span>{seconds(inference.created_at, response.entry.timestamp)}</span>}
       {inference.stop_reason === "error" && <span className="fail-fact">failed: {inference.error}</span>}
       <button className={`saw${open ? " open" : ""}`} aria-pressed={open} onClick={() => setParam("panel", open ? null : `stack:${inference.id}`)}>
         what it saw
+      </button>
+    </div>
+  );
+}
+
+// The readings of a turn's inferences on one line: the latest model and context, tokens, cost and model time summed.
+function TurnReadings({ answered, openStack }: { answered: { inference: Inference; response: StoredEntry }[]; openStack: number | null }) {
+  const last = answered.at(-1)!.inference;
+  const context = contextOf(last.readings);
+  const usages = answered.map(({ response }) => (response.entry as any).message?.usage).filter(Boolean);
+  const sum = (read: (usage: any) => number) => usages.reduce((total, usage) => total + (read(usage) ?? 0), 0);
+  const took = answered.reduce((total, { inference, response }) => total + Date.parse(response.entry.timestamp) - Date.parse(inference.created_at), 0);
+  return (
+    <div className="readings turn-readings">
+      <b>
+        {answered.length} {answered.length === 1 ? "inference" : "inferences"}
+      </b>
+      <span>
+        {last.model.split("/").pop()}
+        {last.effort !== "off" && ` · ${last.effort}`}
+      </span>
+      {context && (
+        <span title="The host's estimate at the latest inference">
+          ctx ≈ {tokens(context.used)} / {tokens(context.window)}
+        </span>
+      )}
+      {usages.length > 0 && (
+        <span>
+          in {tokens(sum((u) => u.input))} · out {tokens(sum((u) => u.output))}
+        </span>
+      )}
+      {usages.length > 0 && <span>{dollars(sum((u) => u.cost?.total))}</span>}
+      <span>{(took / 1000).toFixed(1)}s in the model</span>
+      <button className={`saw${openStack === last.id ? " open" : ""}`} aria-pressed={openStack === last.id} onClick={() => setParam("panel", openStack === last.id ? null : `stack:${last.id}`)}>
+        what the last saw
       </button>
     </div>
   );
@@ -917,7 +962,7 @@ function Group({ items, open, onToggle, records, now, render }: { items: Item[];
           <b>
             #{first.seq}–{items.at(-1)!.entries[0].seq}
           </b>
-          <span>{clock(first.entry.timestamp)}</span>
+          <When at={first.entry.timestamp} />
         </div>
         <button className="group-fold" aria-expanded={open} onClick={onToggle}>
           <span className="sq" aria-hidden="true" />
@@ -944,6 +989,7 @@ type Acts = {
   fork: (at: ForkPoint) => void;
   editFork: (item: Item) => void;
   attach: (reference: string) => void;
+  send: (reference: string) => void;
   more: (item: Item, button: HTMLElement) => void;
 };
 
@@ -960,8 +1006,8 @@ type ItemProps = {
   chosen: boolean;
   highlighted: boolean;
   inference?: Inference;
-  readings: Inference[];
-  response?: StoredEntry;
+  answers: Inference[];
+  orphans: Inference[];
   openStack: number | null;
   edit?: Edit;
   forked: string[];
@@ -977,7 +1023,7 @@ const sameProps = (a: ItemProps, b: ItemProps) =>
     return x === y || (Array.isArray(x) && Array.isArray(y) && x.length === y.length && x.every((value, i) => value === y[i]));
   });
 
-const ItemView = memo(function ItemView({ item, name, owner, people, records, calls, live, picked, chosen, highlighted, inference, readings, response, openStack, edit, forked, cut, fresh, turn, act }: ItemProps) {
+const ItemView = memo(function ItemView({ item, name, owner, people, records, calls, live, picked, chosen, highlighted, inference, answers, orphans, openStack, edit, forked, cut, fresh, turn, act }: ItemProps) {
   const livePage = useContext(Live);
   const first = item.entries[0];
   const last = item.entries.at(-1)!;
@@ -988,7 +1034,16 @@ const ItemView = memo(function ItemView({ item, name, owner, people, records, ca
     const shown = calls.filter((call) => call.seq >= from && call.seq < to);
     return shown.length ? shown.map((call) => <ScriptCallRow key={`c${call.id}`} call={call} name={name} />) : null;
   };
-  const ctx: Context = { name: owner, state: people, records, outcomes, partial: live, scripts, selecting: { selection: picked, select: act.select } };
+  const [shown, setShown] = useState<number[]>([]);
+  const marks = answers.map((answer) => {
+    const open = shown.includes(answer.id) || openStack === answer.id;
+    return (
+      <button key={answer.id} className={`inf${answer.stop_reason === "error" ? " bad" : ""}`} aria-expanded={open} title="Its readings and what it saw" onClick={() => setShown(open ? shown.filter((id) => id !== answer.id) : [...shown, answer.id])}>
+        inference {answer.id}
+      </button>
+    );
+  });
+  const ctx: Context = { name: owner, state: people, records, outcomes, partial: live, scripts, selecting: { selection: picked, select: act.select }, marks };
   const compare = edit?.before && edit.after ? `compare:${edit.before.id}:${edit.after.id}` : null;
   const lines = picked ? `${picked.stream ? `${picked.stream} ` : ""}L${picked.from}${picked.to !== picked.from ? `–L${picked.to}` : ""}` : null;
   const reference = picked ? lineRef(owner, picked) : `entry:${owner}/${first.entry.id}`;
@@ -1033,9 +1088,15 @@ const ItemView = memo(function ItemView({ item, name, owner, people, records, ca
             document.getElementById("fork-form")?.showPopover();
             return;
           }
-          if (event.key === "." || event.key === "s") {
+          if (event.key === ".") {
             event.preventDefault();
             act.more(item, event.currentTarget.querySelector<HTMLElement>(".entry-actions .more")!);
+            return;
+          }
+          if (event.key === "s" && livePage) {
+            event.preventDefault();
+            act.send(reference);
+            document.getElementById("send-form")?.showPopover();
             return;
           }
           const run = keys[event.key];
@@ -1046,7 +1107,7 @@ const ItemView = memo(function ItemView({ item, name, owner, people, records, ca
       >
         <div className="mg">
           <b>#{first.seq}</b>
-          <span>{clock(first.entry.timestamp)}</span>
+          <When at={first.entry.timestamp} />
           {turn !== null && <span className="turn-no">turn {turn}</span>}
           {kindOf(item, records)
             .split(" · ")
@@ -1072,7 +1133,7 @@ const ItemView = memo(function ItemView({ item, name, owner, people, records, ca
             </p>
           )}
           {forked.map((fork) => (
-            <button key={fork} className="forkpin" onClick={() => go(paths.trajectory(fork))}>
+            <button key={fork} className="forkpin" data-agent={fork} onClick={() => go(paths.trajectory(fork))}>
               {people && <Mark state={people} name={fork} size="sm" />}
               {fork} was forked from this entry
             </button>
@@ -1093,22 +1154,22 @@ const ItemView = memo(function ItemView({ item, name, owner, people, records, ca
           {lines && <span className="sel">{lines}</span>}
           <button className={`fork-here${human ? " edit-fork" : ""}`} popoverTarget="fork-form" disabled={!livePage} onClick={forkHere}>
             {human ? "Edit and fork from here" : "Fork from here"}
-            {chosen && <span className="kbd">f</span>}
+            {chosen && <Kbd of={KEYS.record.fork} />}
           </button>
           <button className="pick" onClick={keys.a}>
             {lines ? "Attach lines" : "Attach"}
-            {chosen && <span className="kbd">a</span>}
+            {chosen && <Kbd of={KEYS.record.attach} />}
           </button>
           <button className="saw-here" disabled={!inference} title={inference ? `Inference ${inference.id}` : "No inference has seen this entry yet"} onClick={keys.w}>
-            What it saw{chosen && <span className="kbd">w</span>}
+            What it saw{chosen && <Kbd of={KEYS.record.saw} />}
           </button>
           {compare && (
             <button className="compare" onClick={keys.c}>
-              Compare stack{chosen && <span className="kbd">c</span>}
+              Compare stack{chosen && <Kbd of={KEYS.record.compare} />}
             </button>
           )}
           <button className="more" aria-label="More actions" aria-haspopup="menu" onClick={(event) => act.more(item, event.currentTarget)}>
-            More{chosen && <span className="kbd">.</span>}
+            More{chosen && <Kbd of={KEYS.record.more} />}
           </button>
         </div>
       </article>
@@ -1117,8 +1178,13 @@ const ItemView = memo(function ItemView({ item, name, owner, people, records, ca
           {cut}
         </p>
       )}
-      {readings.map((reading) => (
-        <Readings key={reading.id} inference={reading} response={response} open={openStack === reading.id} />
+      {answers
+        .filter((answer) => shown.includes(answer.id) || openStack === answer.id)
+        .map((answer) => (
+          <Readings key={answer.id} inference={answer} response={first} open={openStack === answer.id} />
+        ))}
+      {orphans.map((orphan) => (
+        <Readings key={orphan.id} inference={orphan} open={openStack === orphan.id} />
       ))}
       {calls
         .filter((call) => call.seq === last.seq)
@@ -1226,9 +1292,8 @@ function EndState({ name, state, info, empty, onWrite }: { name: string; state?:
       <div className="end-state needs" role="status">
         <p className="end-fact">
           <i className="ask" aria-hidden="true" />
-          {name} asked you · request {doing.request.id} · {clock(doing.request.created_at)}
+          {name} asked you · request {doing.request.id} · <When at={doing.request.created_at} />
         </p>
-        <Words className="said" text={doing.request.body} />
         <p>
           <button className="btn primary" onClick={() => openNeeds(`request:${doing.request!.id}`)}>
             Answer
@@ -1264,10 +1329,11 @@ function EndState({ name, state, info, empty, onWrite }: { name: string; state?:
   if (doing.failed)
     return (
       <div className="end-state" role="status">
-        <p className="end-fact fail-fact">
-          Inference {info.inference!.id} failed{info.inference!.error ? `: ${info.inference!.error}` : "."}
+        <p className="end-fact">
+          <span>
+            <span className="fail-fact">Inference {info.inference!.id} failed.</span> The host did not retry it. A new message starts a new inference.
+          </span>
         </p>
-        <p className="end-fact">The host did not retry it. A new message starts a new inference.</p>
         <p>
           <button className="btn" onClick={() => onWrite("Please try again.")}>
             Write to retry
@@ -1279,7 +1345,9 @@ function EndState({ name, state, info, empty, onWrite }: { name: string; state?:
   if (doing.watcher) return <p className="end-state">{name} waits for a line from command {doing.watcher.id}; each stdout line wakes it.</p>;
   return (
     <p className="end-state">
-      {name} is waiting for a message. <span className="kbd">/</span> writes to it.
+      <span>
+        {name} is waiting for a message. <Kbd of={KEYS.anywhere.write} /> writes to it.
+      </span>
     </p>
   );
 }
@@ -1338,7 +1406,7 @@ export function TrajectoryView({
   const [away, setAway] = useState<number | null>(null);
   const [reading, setReading] = useState(0);
   const [menu, setMenu] = useState<{ item: Item; owner: string } | null>(null);
-  const [quote, setQuote] = useState<{ words: string; reference: string; x: number; y: number } | null>(null);
+  const [quote, setQuote] = useState<{ words: string; reference: string } | null>(null);
   const logRef = useRef<HTMLDivElement>(null);
   const innerRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -1352,6 +1420,8 @@ export function TrajectoryView({
   const lastSeq = useRef(-1);
   const itemCache = useRef(new Map<number, Item>());
   const openedAt = useRef<number | null>(null);
+  const { line } = useRoute();
+  const arriving = useRef<LineSelection | null>(null);
 
   useEffect(() => {
     if (!name) return;
@@ -1394,8 +1464,19 @@ export function TrajectoryView({
   const itemOf = useMemo(() => new Map(items.flatMap((item) => item.entries.map((e) => [e.entry.id, item] as const))), [items]);
   // The first inference whose stack holds an item, by the item's last seq.
   const sawAt = useMemo(() => {
-    const leaves = inferences.map((inference) => ({ inference, seq: inference.leaf_entry_id ? (seqOf.get(inference.leaf_entry_id) ?? -1) : -1 })).filter((x) => x.seq >= 0);
-    return (seq: number) => leaves.find((x) => x.seq >= seq)?.inference;
+    const leaves = inferences
+      .map((inference) => ({ inference, seq: inference.leaf_entry_id ? (seqOf.get(inference.leaf_entry_id) ?? -1) : -1 }))
+      .filter((x) => x.seq >= 0)
+      .sort((a, b) => a.seq - b.seq);
+    return (seq: number) => {
+      let [lo, hi] = [0, leaves.length];
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (leaves[mid].seq >= seq) hi = mid;
+        else lo = mid + 1;
+      }
+      return leaves[lo]?.inference;
+    };
   }, [inferences, seqOf]);
   // The response after each entry, for the readings drawn there: the next assistant entry.
   const responses = useMemo(() => {
@@ -1407,6 +1488,17 @@ export function TrajectoryView({
     }
     return map;
   }, [entries]);
+  // The inferences each response answers, by the response's entry: the assistant entry right after what it saw.
+  const byResponse = useMemo(() => {
+    const map = new Map<string, Inference[]>();
+    for (const inference of inferences) {
+      const leaf = inference.leaf_entry_id ? seqOf.get(inference.leaf_entry_id) : undefined;
+      const response = leaf === undefined ? undefined : responses.get(leaf);
+      if (response?.seq === leaf! + 1) map.set(response.entry.id, [...(map.get(response.entry.id) ?? []), inference]);
+    }
+    return map;
+  }, [inferences, seqOf, responses]);
+  const answered = useMemo(() => new Set([...byResponse.values()].flat().map((inference) => inference.id)), [byResponse]);
   const forks = state?.trajectories.filter((t) => t.parent === name) ?? [];
   const focus = state && focusOf(state, name);
   const openStack = panel?.startsWith("stack:") ? Number(panel.slice(6)) : null;
@@ -1467,6 +1559,7 @@ export function TrajectoryView({
         if (before) setForkAt({ id: before.entry.id, seq: before.seq, edit: { seq: item.entries[0].seq, text: headText(item) } });
       },
       attach: (reference) => latest.current.pick(reference),
+      send: setSendRef,
       more: (item, button) => {
         setMenu({ item, owner: latest.current.ownerAt(item.entries[0].seq) });
         button.setAttribute("aria-expanded", "true");
@@ -1509,6 +1602,26 @@ export function TrajectoryView({
     follow.current = false;
     setAway(lastSeq.current);
     element.scrollIntoView({ block: "start" });
+  });
+  useEffect(() => {
+    pickedLines.clear = selection ? () => select(null) : null;
+    return () => void (pickedLines.clear = null);
+  }, [selection]);
+  // A link to an output line picks it; once it is drawn it comes into view and fades from a tint, once.
+  useEffect(() => {
+    const [, stream = "", n] = /^(?:(stdout|stderr):)?(\d+)$/.exec(line ?? "") ?? [];
+    if (!highlight || !n) return;
+    arriving.current = { entry: highlight, stream, from: Number(n), to: Number(n) };
+    select(arriving.current);
+  }, [highlight, line]);
+  useEffect(() => {
+    const at = arriving.current;
+    const pre = at && logRef.current?.querySelector<HTMLElement>(`pre[data-entry="${at.entry}"][data-stream="${at.stream}"]:not(.measure)`);
+    const element = pre?.querySelector<HTMLElement>(`.ln[data-n="${at!.from}"]`);
+    if (!element) return;
+    arriving.current = null;
+    element.scrollIntoView({ block: "center" });
+    element.classList.add("arrived");
   });
   // The human's own new message brings the end back into view; other new entries only count while the human reads above.
   useLayoutEffect(() => {
@@ -1622,31 +1735,45 @@ export function TrajectoryView({
         pre && a && b && pre.contains(b)
           ? lineRef(owner, { entry: pre.dataset.entry!, stream: pre.dataset.stream ?? "", from: Math.min(Number(a.dataset.n), Number(b.dataset.n)), to: Math.max(Number(a.dataset.n), Number(b.dataset.n)) })
           : `entry:${owner}/${article.dataset.entry}`;
-      const rect = chosen.getRangeAt(0).getBoundingClientRect();
-      setQuote({ words: chosen.toString(), reference, x: rect.left, y: rect.bottom });
+      setQuote({ words: chosen.toString(), reference });
     }
     const clear = () => getSelection()?.isCollapsed && setQuote(null);
     const keyed = (event: globalThis.KeyboardEvent) => event.shiftKey && offer();
+    const log = logRef.current!;
     addEventListener("pointerup", offer);
     addEventListener("keyup", keyed);
     document.addEventListener("selectionchange", clear);
+    log.addEventListener("scroll", placeQuote);
     return () => {
       removeEventListener("pointerup", offer);
       removeEventListener("keyup", keyed);
       document.removeEventListener("selectionchange", clear);
+      log.removeEventListener("scroll", placeQuote);
     };
   }, []);
+  // The quote tools sit under the selected text and go with it; out of the record's view they are not drawn.
+  function placeQuote() {
+    const layer = quoteRef.current;
+    const chosen = getSelection();
+    if (!layer?.matches(":popover-open") || !chosen?.rangeCount) return;
+    const rect = chosen.getRangeAt(0).getBoundingClientRect();
+    const frame = logRef.current!.getBoundingClientRect();
+    layer.style.left = `${rect.left}px`;
+    layer.style.top = `${rect.bottom + 8}px`;
+    layer.style.visibility = rect.bottom < frame.top || rect.bottom > frame.bottom ? "hidden" : "";
+  }
   useEffect(() => {
     const layer = quoteRef.current;
     if (quote && layer && !layer.matches(":popover-open")) layer.showPopover();
     if (!quote && layer?.matches(":popover-open")) layer.hidePopover();
+    placeQuote();
   }, [quote]);
 
   const arrivals: Item[] = [];
   if (away !== null) for (let i = items.length - 1; i >= 0 && items[i].entries[0].seq > away; i--) if (!fromHuman(items[i])) arrivals.unshift(items[i]);
   const asking = arrivals.filter(asksHuman).length;
 
-  const draw = (item: Item, turn: number | null = null, readings = true) => {
+  const draw = (item: Item, turn: number | null = null) => {
     const first = item.entries[0];
     const last = item.entries.at(-1)!;
     const ids = item.entries.map((e) => e.entry.id);
@@ -1664,8 +1791,8 @@ export function TrajectoryView({
         chosen={chosen === first.seq}
         highlighted={highlight !== null && ids.includes(highlight)}
         inference={sawAt(last.seq)}
-        readings={readings ? item.entries.flatMap(({ entry }) => byLeaf.get(entry.id) ?? []) : []}
-        response={responses.get(last.seq)}
+        answers={byResponse.get(first.entry.id) ?? []}
+        orphans={item.entries.flatMap(({ entry }) => (byLeaf.get(entry.id) ?? []).filter((inference) => inference.stop_reason !== null && !answered.has(inference.id)))}
         openStack={openStack}
         edit={item.entries.map((e) => edits.get(e.seq)).find(Boolean)}
         forked={forks.filter((t) => t.parent_seq !== null && item.entries.some((e) => e.seq === t.parent_seq)).map((t) => t.name)}
@@ -1684,11 +1811,11 @@ export function TrajectoryView({
     const inProgress = turn === lastTurn && working;
     const facts = work.length ? factsOf(work, byCall, now) : null;
     const end = inProgress ? now : Date.parse(turn.items.at(-1)!.entries.at(-1)!.entry.timestamp);
-    const cost = turn.items.reduce((sum, item) => sum + (assistantOf(item)?.usage?.cost?.total ?? 0), 0);
+    const answers = open && turn.head ? turn.items.flatMap((item) => (byResponse.get(item.entries[0].entry.id) ?? []).map((inference) => ({ inference, response: item.entries[0] }))) : [];
     const groupOpen = (key: number) => isOpen(`g${key}`, turn.key >= opened);
     return (
       <section key={turn.key} className={`turn${inProgress ? " working" : ""}${open ? "" : " folded"}${turn === lastTurn ? " last" : ""}`} data-turn={index}>
-        {turn.head && draw(turn.head, index + 1, open)}
+        {turn.head && draw(turn.head, index + 1)}
         {turn.head && facts && (
           <div className="turn-line">
             <button className="turn-fold" aria-expanded={open} onClick={() => fold(`t${turn.key}`, !open)}>
@@ -1699,19 +1826,19 @@ export function TrajectoryView({
               </span>
               {facts.failed.length > 0 && <span className="fail-fact">{facts.failed.length} failed</span>}
               <span>{lasted(end - Date.parse(turn.head.entries[0].entry.timestamp))}</span>
-              {cost > 0 && <span>{dollars(cost)}</span>}
               <span className="act">{open ? "fold" : "show the work"}</span>
             </button>
           </div>
         )}
+        {answers.length > 0 && <TurnReadings answered={answers} openStack={openStack} />}
         {open
           ? partsOf(work).map((part) => {
               if (!("group" in part)) return draw(part.item);
               const key = part.group[0].entries[0].seq;
               return <Group key={`g${key}`} items={part.group} open={groupOpen(key)} onToggle={() => fold(`g${key}`, !groupOpen(key))} records={byCall} now={now} render={(item) => draw(item)} />;
             })
-          : facts?.failed.map((item) => draw(item, null, false))}
-        {final && draw(final, null, open)}
+          : facts?.failed.map((item) => draw(item))}
+        {final && draw(final)}
         {inProgress && streaming && <Streaming state={state} name={name} text={streaming} />}
       </section>
     );
@@ -1724,6 +1851,7 @@ export function TrajectoryView({
   const menuEdit = menuItem?.entries.map((e) => edits.get(e.seq)).find(Boolean);
   const menuCompare = menuEdit?.before && menuEdit.after ? `compare:${menuEdit.before.id}:${menuEdit.after.id}` : null;
   const closeMenu = () => menuRef.current?.hidePopover();
+  const copy = (value: string) => navigator.clipboard.writeText(value).then(closeMenu);
 
   return (
     <section className="record-view" style={agentStyle(state, name)}>
@@ -1736,7 +1864,7 @@ export function TrajectoryView({
               {info?.parent ? (
                 <>
                   forked from{" "}
-                  <button className="link" onClick={() => go(paths.trajectory(info.parent!))}>
+                  <button className="link" data-agent={info.parent} onClick={() => go(paths.trajectory(info.parent!))}>
                     {info.parent}
                   </button>{" "}
                   at #{info.parent_seq}
@@ -1744,7 +1872,7 @@ export function TrajectoryView({
               ) : (
                 <>{state && info ? origin(state, info) : ""}</>
               )}
-              {info && ` ${clock(info.created_at)}`}
+              {info && <> <When at={info.created_at} /></>}
             </span>
             {state && info && (
               <>
@@ -1774,7 +1902,7 @@ export function TrajectoryView({
           <div className="actions">
             <ModelForm name={name} info={info} fallback={state?.model} />
             <button className="btn stop" disabled={!live} data-tip={state ? stops(state, name) : undefined} onClick={() => api.stopTrajectory(name)}>
-              Stop {name} <span className="kbd">⌥.</span>
+              Stop {name} <Kbd of={KEYS.anywhere.stop} />
             </button>
           </div>
         )}
@@ -1795,10 +1923,10 @@ export function TrajectoryView({
             )}
           </button>
           <button className="turn-step" onClick={previousTurn}>
-            Previous <span className="kbd">[</span>
+            Previous <Kbd of={KEYS.record.previous} />
           </button>
           <button className="turn-step" onClick={() => toTurn(reading + 1)}>
-            {reading + 1 < turns.length ? "Next" : "End"} <span className="kbd">]</span>
+            {reading + 1 < turns.length ? "Next" : "End"} <Kbd of={KEYS.record.next} />
           </button>
         </nav>
       )}
@@ -1854,12 +1982,16 @@ export function TrajectoryView({
             <button role="menuitem" className="quote-entry" onClick={() => (onWrite(quoteOf(assistantOf(menu.item) ? wordsOf(assistantOf(menu.item)) || markdownOf(menu.item, menu.owner) : headText(menu.item), menuReference)), closeMenu())}>
               Quote in my message
             </button>
-            <Copy label="Copy link to this entry" text={() => `${location.origin}${paths.trajectory(menu.owner, menu.item.entries[0].entry.id)}`} />
-            <Copy label="Copy as Markdown" text={() => markdownOf(menu.item, menu.owner)} />
+            <button role="menuitem" onClick={() => copy(`${location.origin}${paths.trajectory(menu.owner, menu.item.entries[0].entry.id)}`)}>
+              Copy link to this entry
+            </button>
+            <button role="menuitem" onClick={() => copy(markdownOf(menu.item, menu.owner))}>
+              Copy as Markdown
+            </button>
           </>
         )}
       </div>
-      <div popover="manual" className="quote-tools" ref={quoteRef} style={quote ? { left: quote.x, top: quote.y + 6 } : undefined} onPointerDown={(event) => event.preventDefault()}>
+      <div popover="manual" className="quote-tools" ref={quoteRef} onPointerDown={(event) => event.preventDefault()}>
         {quote && (
           <>
             <button
@@ -1872,7 +2004,7 @@ export function TrajectoryView({
             >
               Quote in my message
             </button>
-            <Copy text={() => quote.words} />
+            <Copy value={quote.words} />
           </>
         )}
       </div>

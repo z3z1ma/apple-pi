@@ -102,14 +102,36 @@ test("the record keeps the human's place, folds finished turns, and forks and qu
 
     const words = log.locator("article.entry", { hasText: "Part 6 is done." }).locator(".said p");
     await words.scrollIntoViewIfNeeded();
-    await words.selectText();
-    await page.mouse.up();
-    await log.dispatchEvent("pointerup");
+    const tools = page.locator(".quote-tools:popover-open");
+    const offer = async () => {
+      await words.selectText();
+      await page.mouse.up();
+      await log.dispatchEvent("pointerup");
+      await tools.waitFor();
+    };
+    const below = async () => Math.round((await tools.boundingBox())!.y - (await words.boundingBox())!.y);
+    await offer();
+    const gap = await below();
+    await log.evaluate((element) => (element.scrollTop -= 40));
+    await page.waitForTimeout(100);
+    assert.equal(await below(), gap, "the quote tools stay with the selected text while the record scrolls");
+    await page.evaluate(() => getSelection()!.removeAllRanges());
+    await tools.waitFor({ state: "hidden" });
+    await offer();
     await page.locator(".quote-tools .quote").click();
     const id = await log.locator("article.entry", { hasText: "Part 6 is done." }).getAttribute("data-entry");
     const draft = await page.locator("form.composer textarea").inputValue();
     assert.ok(draft.startsWith("> Part 6 is done. The scanner closes the string at the end of input."), draft);
     assert.ok(draft.includes(`entry:Vera/${id}`), "the quote carries the exact entry reference");
+
+    const open = log.locator("section.turn:not(.folded)").last();
+    await open.locator(".turn-readings").waitFor();
+    assert.equal(await open.locator(".readings").count(), 1, "an open turn has one readings line, at its head");
+    await open.locator(".author .inf").first().click();
+    const own = open.locator(".readings:not(.turn-readings)");
+    assert.match(await own.innerText(), /inference id \d+/, "each inference's mark opens its own readings");
+    await own.locator(".saw").click();
+    await page.waitForURL((url) => /^stack:\d+$/.test(url.searchParams.get("panel") ?? ""));
   } finally {
     await browser.close();
     await server.close();

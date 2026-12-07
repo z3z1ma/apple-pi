@@ -31,6 +31,9 @@ function parse(value: string): Parsed {
   return { kind: "other" };
 }
 
+// A file directly in a task's instruments/ folder is a view: it opens as the view, not as its source.
+const viewOf = (parsed: Parsed) => (parsed.kind === "file" && /\/instruments\/[^/]+\.(json|html)$/.test(parsed.path) ? parsed.path : null);
+
 const span = ([from, to]: [number, number]) => (from === to ? `${from}` : `${from}-${to}`);
 
 // Reads shared by every chip and preview of the same target.
@@ -52,6 +55,8 @@ function useSeq(parsed: Parsed) {
 function label(parsed: Parsed, seq: number | null, value: string) {
   if (parsed.kind === "entry")
     return `${parsed.trajectory} ${seq === null ? `entry ${parsed.id.slice(0, 8)}` : `#${seq}`}${parsed.lines ? ` · ${parsed.stream || "lines"} ${span(parsed.lines)}` : ""}`;
+  const view = viewOf(parsed);
+  if (view) return `view ${view.split("/").pop()}`;
   if (parsed.kind === "file")
     return `${parsed.path.split("/").pop()}${parsed.revision ? ` @${parsed.revision.replace(/^sha256:/, "").slice(0, 8)}` : ""}${parsed.lines ? ` · lines ${span(parsed.lines)}` : parsed.fragment ? ` · ${parsed.fragment.replace("=", " ")}` : ""}`;
   if (parsed.kind === "message") return `message ${parsed.id}`;
@@ -118,11 +123,12 @@ export function RefChip({ value }: { value: string }) {
   useEffect(() => {
     if (previewing && layer.current && !layer.current.matches(":popover-open")) (layer.current.showPopover as (options: { source: HTMLElement }) => void)({ source: chip.current! });
   }, [previewing]);
-  const show = () => parsed.kind !== "other" && setPreviewing(true);
+  const view = viewOf(parsed);
+  const show = () => parsed.kind !== "other" && !view && setPreviewing(true);
   const hide = () => setPreviewing(false);
   return (
     <>
-      <button ref={chip} className="ref" data-ref={value} title={value} onClick={() => open(value)} onPointerEnter={show} onPointerLeave={hide} onFocus={show} onBlur={hide}>
+      <button ref={chip} className="ref" data-ref={value} title={value} onClick={() => open(view ? `view:${view}` : value)} onPointerEnter={show} onPointerLeave={hide} onFocus={show} onBlur={hide}>
         {label(parsed, seq, value)}
       </button>
       {previewing && (

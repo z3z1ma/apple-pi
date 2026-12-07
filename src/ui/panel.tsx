@@ -1,11 +1,12 @@
 // The side panel beside the main area: an inference's exact stack, a referenced file, or the messages between agents.
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import * as api from "./api.ts";
-import { clock, type HostState, type Inference, type Message, type Timeline } from "./api.ts";
+import { type HostState, type Inference, type Message, type Timeline } from "./api.ts";
 import { contextOf, tokens } from "./facts.ts";
 import { Evidence, PanelHead } from "./evidence.tsx";
 import { ViewBeside } from "./instruments.tsx";
 import { go, paths, setParam, type Place } from "./route.ts";
+import { When } from "./shell.tsx";
 import { blocksText, MessageView, Output, text } from "./trajectory.tsx";
 import { Words } from "./words.tsx";
 import "./panel.css";
@@ -65,7 +66,9 @@ function StackPanel({ id, inference, name }: { id: number; inference?: Inference
           </div>
           <div>
             <dt>dispatched</dt>
-            <dd>{clock(inference.created_at)}</dd>
+            <dd>
+              <When at={inference.created_at} />
+            </dd>
           </div>
           <div>
             <dt>outcome</dt>
@@ -173,7 +176,7 @@ function ComparePanel({ before, after }: { before: number; after: number }) {
             <b>
               {k ? "after" : "before"} · inference id {k ? after : before}
             </b>
-            {i && <span>{clock(i.created_at)}</span>}
+            {i && <When at={i.created_at} />}
             {i && <span>≈ {tokens(i.context)} tokens, the host's estimate</span>}
             {stacks && <span>{stacks[k].length} messages</span>}
           </p>
@@ -248,7 +251,7 @@ function ExchangePanel({ value, state }: { value: string; state?: HostState }) {
               <span>message {m.id}</span>
               {m.is_request ? <span className="asks">asks {m.responder_id ? nameOf(m.responder_id) : "you"}</span> : null}
               {m.answers !== null && <span>answers {m.answers}</span>}
-              <span>{clock(m.created_at)}</span>
+              <When at={m.created_at} />
             </p>
             <div className="said">
               <Words text={bodies.get(m.id) ?? m.line} />

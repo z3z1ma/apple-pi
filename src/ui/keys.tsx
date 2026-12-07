@@ -149,11 +149,12 @@ export function KeySheet() {
   );
 }
 
-// Escape closes the topmost transient layer and nothing else: the @ list, then a popover or menu, the agent card, a
-// sheet, dialog or the drawer; with none open, picked lines, then the side panel. It never navigates and never touches
-// a draft. Dialogs and auto popovers close themselves; this only keeps the key from everything beneath them, closes
-// manual popovers, and gives focus back to the element that opened a layer.
-const rank = (layer: HTMLElement) => (layer.id === "mention-list" ? 0 : layer.matches(".agent-card") ? 2 : layer.matches("dialog, #drawer") ? 3 : 1);
+// Escape closes the topmost transient layer and nothing else: of the @ list, popovers, menus, the agent card, sheets,
+// dialogs and the drawer, the one opened last; with none open, picked lines, then the side panel. It never navigates
+// and never touches a draft. Dialogs and auto popovers close themselves; this only keeps the key from everything
+// beneath them, closes manual popovers, and gives focus back to the element that opened a layer.
+// The record that shows picked lines puts here how to clear them.
+export const pickedLines: { clear: (() => void) | null } = { clear: null };
 const open: { layer: HTMLElement; opener: Element | null }[] = [];
 const shown = (layer: HTMLElement) => layer.isConnected && (layer.matches(":popover-open") || (layer instanceof HTMLDialogElement && layer.open));
 
@@ -183,21 +184,17 @@ addEventListener(
     if (event.key !== "Escape" || !event.isTrusted || event.defaultPrevented) return;
     const target = event.target as HTMLElement;
     const stop = () => (event.preventDefault(), event.stopPropagation());
-    const layer = open
-      .map((l, i) => ({ layer: l.layer, i }))
-      .filter(({ layer }) => shown(layer))
-      .sort((a, b) => rank(a.layer) - rank(b.layer) || b.i - a.i)[0]?.layer;
+    const layer = open.findLast((l) => shown(l.layer))?.layer;
     if (layer) {
       if (layer.id === "mention-list" || layer.contains(target)) return;
       if (layer.popover === "manual") return (stop(), layer.hidePopover());
       return event.stopPropagation();
     }
     if (typing(target)) return;
-    const lines = document.querySelector(".ln.picked");
-    if (lines) {
-      if (lines.parentElement!.contains(target)) return;
+    if (pickedLines.clear) {
+      if (document.querySelector(".ln.picked")?.parentElement!.contains(target)) return;
       stop();
-      return void lines.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      return pickedLines.clear();
     }
     if (new URLSearchParams(location.search).has("panel") && !target.closest(".panel")) {
       stop();

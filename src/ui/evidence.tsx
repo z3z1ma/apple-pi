@@ -2,9 +2,10 @@
 // entry or message drawn as the record draws it. Each can be attached to the human's next message.
 import { useContext, useEffect, useState } from "react";
 import * as api from "./api.ts";
-import { clock, type HostState, type MessageRecord, type StoredEntry, type TaskFile } from "./api.ts";
+import { type HostState, type MessageRecord, type StoredEntry, type TaskFile } from "./api.ts";
 import { isImage, Linked, Path, TaskImage, Workspace } from "./instruments.tsx";
 import { go, paths } from "./route.ts";
+import { When } from "./shell.tsx";
 import { blocksText, Output } from "./trajectory.tsx";
 import "./evidence.css";
 
@@ -106,7 +107,7 @@ function EntryEvidence({ value, onClose }: { value: string; onClose: () => void 
         <div className="evidence-body">
           <p className="tool-line">
             <span className="dot" />
-            <b>{found.trajectory}</b> · entry {found.entry.seq} · {clock((found.entry.entry as any).timestamp)}
+            <b>{found.trajectory}</b> · entry {found.entry.seq} · <When at={(found.entry.entry as any).timestamp} />
             {message && ` · ${message.role === "toolResult" ? `${message.toolName} result${message.isError ? " · error" : ""}` : message.role}`}
           </p>
           {from && <p className="fact-line">cited {stream || "lines"} {from}–{to}</p>}
@@ -149,7 +150,7 @@ function MessageEvidence({ value, state, onClose }: { value: string; state?: Hos
           <p className="tool-line">
             <span className="dot hollow" />
             <b>m{found.id}</b> · {found.sender_id ? name(found.sender_id) : found.kind === "message" ? "you" : "host"} · {found.kind}
-            {found.task_id !== null && ` · task ${found.task_id}`} · {clock(found.created_at)}
+            {found.task_id !== null && ` · task ${found.task_id}`} · <When at={found.created_at} />
             {found.is_request ? ` · request to ${name(found.responder_id) ?? "you"}` : ""}
             {found.answers !== null && ` · answers m${found.answers}`}
           </p>

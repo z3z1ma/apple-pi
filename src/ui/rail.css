@@ -135,6 +135,3 @@ button.proc:active { background: var(--line); }
   .rail [popover] { visibility: visible; position-area: none; inset: calc(var(--bar) + var(--s2)) var(--s3) auto; width: auto; margin: 0; }
 }
 .lost .proc, .lost .proc .c { color: var(--fg-3); }
-@media (max-width: 760px) {
-  .narrow-needs:has(.needs > .empty) { display: none; }
-}
