@@ -1,0 +1,60 @@
+ok 1 - fixture 101
+ok 2 - fixture 102
+ok 3 - fixture 103
+ok 4 - fixture 104
+ok 5 - fixture 105
+ok 6 - fixture 106
+ok 7 - fixture 107
+ok 8 - fixture 108
+ok 9 - fixture 109
+# subtest 1
+ok 11 - fixture 111
+ok 12 - fixture 112
+ok 13 - fixture 113
+not ok 14 - fixture 114: expected 4, got 3
+not ok 15 - fixture 115: expected 4, got 3
+ok 16 - fixture 116
+ok 17 - fixture 117
+ok 18 - fixture 118
+ok 19 - fixture 119
+# subtest 2
+ok 21 - fixture 121
+ok 22 - fixture 122
+ok 23 - fixture 123
+ok 24 - fixture 124
+ok 25 - fixture 125
+ok 26 - fixture 126
+ok 27 - fixture 127
+ok 28 - fixture 128
+ok 29 - fixture 129
+# subtest 3
+ok 31 - fixture 131
+ok 32 - fixture 132
+ok 33 - fixture 133
+ok 34 - fixture 134
+ok 35 - fixture 135
+ok 36 - fixture 136
+not ok 37 - fixture 137: expected 4, got 3
+ok 38 - fixture 138
+ok 39 - fixture 139
+# subtest 4
+ok 41 - fixture 141
+ok 42 - fixture 142
+ok 43 - fixture 143
+ok 44 - fixture 144
+ok 45 - fixture 145
+ok 46 - fixture 146
+ok 47 - fixture 147
+ok 48 - fixture 148
+ok 49 - fixture 149
+# subtest 5
+ok 51 - fixture 151
+ok 52 - fixture 152
+ok 53 - fixture 153
+ok 54 - fixture 154
+ok 55 - fixture 155
+ok 56 - fixture 156
+ok 57 - fixture 157
+ok 58 - fixture 158
+ok 59 - fixture 159
+# subtest 6

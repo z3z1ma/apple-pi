@@ -11,7 +11,7 @@
         "text": "Fixtures **117** and **204** end in a quote or an escape at the last byte, which `scanString` never examined. It now scans to `buf.length`, and a string token ends after its closing quote. `src/token.ts` becomes `src/tokens.ts`. Three new tests pass; **fixture 311** still fails, on byte offsets after a multi-byte character, which this change does not touch."
       }
     },
-    "screen": { "type": "Split", "props": { "sizes": [22, 78] }, "children": ["side", "main"] },
+    "screen": { "type": "Split", "props": { "sizes": [26, 74] }, "children": ["side", "main"] },
     "side": { "type": "Sticky", "props": { "edge": "top" }, "children": ["aside"] },
     "aside": { "type": "Stack", "props": {}, "children": ["tree", "review"] },
     "tree": { "type": "FileTree", "props": { "patch": "review/change.patch", "selected": { "$bindState": "/file" } } },

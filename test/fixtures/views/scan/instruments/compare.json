@@ -1,0 +1,18 @@
+{
+  "state": { "pattern": "not ok" },
+  "root": "page",
+  "elements": {
+    "page": { "type": "Stack", "props": {}, "children": ["title", "answers", "versions", "shot", "logs", "review"] },
+    "title": { "type": "Heading", "props": { "text": "Two answers, two versions, a screenshot and a log", "level": 1 } },
+    "answers": { "type": "Section", "props": { "title": "Kit and Ada on fixture 117" }, "children": ["prose"] },
+    "prose": { "type": "Diff", "props": { "before": "review/answer-kit.md", "after": "review/answer-ada.md", "annotations": [{ "line": 3, "author": "Mira", "text": "Ada says *examined*, as the fix does." }] } },
+    "versions": { "type": "Section", "props": { "title": "scan.ts before and after" }, "children": ["code"] },
+    "code": { "type": "Diff", "props": { "before": "review/scan.before.js", "after": "src/scan.ts" } },
+    "shot": { "type": "Section", "props": { "title": "Fixture 117, drawn" }, "children": ["image"] },
+    "image": { "type": "Image", "props": { "path": "review/after.svg" } },
+    "logs": { "type": "Section", "props": { "title": "The fixture run" }, "children": ["pattern", "log"] },
+    "pattern": { "type": "TextInput", "props": { "label": "Show lines matching", "value": { "$bindState": "/pattern" } } },
+    "log": { "type": "Code", "props": { "path": "instruments/logs/run.log", "filter": { "$state": "/pattern" }, "follow": true } },
+    "review": { "type": "Review", "props": {} }
+  }
+}

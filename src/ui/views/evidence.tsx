@@ -6,7 +6,7 @@ import { RefChip } from "../words.tsx";
 import { useView, within } from "./host.tsx";
 import { frameHead, scheme } from "./kit.ts";
 import type { Renderers } from "./registry.tsx";
-import { Code } from "./review.tsx";
+import { Code } from "./review-code.tsx";
 
 export const isImage = (path: string) => /\.(png|jpe?g|gif|webp|svg)$/i.test(path);
 const isHtml = (path: string) => /\.html$/i.test(path);
@@ -14,14 +14,14 @@ export const short = (revision: string) => revision.slice(7, 15);
 export const fileName = (path: string) => path.split("/").pop()!;
 
 // A task image, fetched with the human's token, as an object URL that lives as long as the component.
-export function TaskImage({ path, className }: { path: string; className?: string }) {
+export function TaskImage({ path, className, onLoad }: { path: string; className?: string; onLoad?: (image: HTMLImageElement) => void }) {
   const [url, setUrl] = useState("");
   useEffect(() => {
     let current = "";
     api.taskFileUrl(path).then((made) => setUrl((current = made)));
     return () => URL.revokeObjectURL(current);
   }, [path]);
-  return url ? <img className={className} src={url} alt={path} /> : null;
+  return url ? <img className={className} src={url} alt={path} draggable={false} onLoad={(e) => onLoad?.(e.currentTarget)} /> : null;
 }
 
 // Agent-made HTML runs in an opaque origin with no network: the frame cannot reach the page, its token or storage,
@@ -45,10 +45,10 @@ export function HtmlFrame({ html, title, onDraft, onError }: { html: string; tit
       if (source !== frame.current?.contentWindow) return;
       if (data?.type === "apple-pi:draft" && drafts.current && document.activeElement === frame.current && typeof data.text === "string") drafts.current(data.text);
       if (data?.type === "apple-pi:error" && typeof data.message === "string") errors.current?.(data.message);
-      const { id, sql } = data ?? {};
+      const { id, sql, params } = data ?? {};
       if (data?.type === "apple-pi:sql" && typeof sql === "string" && (typeof id === "string" || typeof id === "number"))
         reads = reads
-          .then(() => api.workspaceSql(sql))
+          .then(() => api.workspaceSql(sql, undefined, Array.isArray(params) ? params : []))
           .catch((error: Error) => ({ error: error.message }))
           .then((result) => tell({ type: "apple-pi:rows", id, ...result }));
     };
@@ -103,5 +103,5 @@ export const evidence: Renderers<typeof schemas> = {
       </span>
     );
   },
-  Code: ({ props }) => <Code path={props.path} annotations={props.annotations} />,
+  Code: ({ props }) => <Code path={props.path} annotations={props.annotations} filter={props.filter} follow={props.follow} />,
 };

@@ -22,7 +22,7 @@ export const evidence = {
   Code: {
     props: z.strictObject({ path: z.string().min(1), annotations: z.array(lineNote).optional(), filter, follow: z.boolean().optional() }),
     description:
-      "A file in the task directory as numbered, colored lines with its revision, live as it changes. The human finds, picks lines, comments (the Review collects comments) and attaches them as file:<path>@sha256:<hex>#L<a>-L<b>. annotations are your notes under their line. filter (a regular expression, bindable to state) shows only matching lines with their true numbers and the count hidden. follow keeps a growing file's end in view in a fixed frame: for a background command, redirect its output into the task directory (cmd > logs/run.log 2>&1) and show that file.",
-    example: { type: "Code", props: { path: "logs/run.log", filter: { $state: "/pattern" }, follow: true } },
+      "A file in the task directory as numbered, colored lines with its revision, read again at every host change. The human finds, picks lines, comments (the Review collects comments) and attaches them as file:<path>@sha256:<hex>#L<a>-L<b>. annotations are your notes under their line. filter (a regular expression, bindable to state) shows only matching lines with their true numbers and the count hidden. follow keeps a growing file's end in view in a fixed frame: for a background command, redirect its output under instruments/, which the host watches (cmd > instruments/logs/run.log 2>&1), and show that file.",
+    example: { type: "Code", props: { path: "instruments/logs/run.log", filter: { $state: "/pattern" }, follow: true } },
   },
 } satisfies Record<string, ComponentDef>;
