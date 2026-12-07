@@ -28,7 +28,7 @@ The current directory is the agents' working directory. To give agents another d
 | `APPLE_PI_STATE_DIR` | `.apple-pi` in the current directory | Where all state lives. |
 | `PORT` | `4740` | The port. The server listens on 127.0.0.1 only. |
 
-The state directory holds `workspace.db` (the record), `trajectories/<id>/` (each agent's `context.json`, `model.json`, `transcript.json`), `tasks/<id>/` (task directories), `commands/` (full command output), `models.tsv`, `views.md` and `agent/` (Pi's own files, including `auth.json`). One live host owns a state directory at a time.
+The state directory holds `workspace.db` (the record), `trajectories/<id>/` (each agent's `context.json`, `model.json`, `transcript.json`), `tasks/<id>/` (task directories), `commands/` (full command output), `models.tsv`, `views.md` with `views/<family>.md` (the generated view reference: an index and one part per component family) and `agent/` (Pi's own files, including `auth.json`). One live host owns a state directory at a time.
 
 There are no migrations. If the schema changed, the host refuses the old database: "`workspace.db` was written by a different build of Apple Pi". Move the state directory away, or set `APPLE_PI_STATE_DIR` to a new directory.
 
@@ -50,7 +50,7 @@ Other commands:
 
 **The working stack is a file the agent can edit.** `context.json` is the stack the next request sends. The agent may rewrite it to drop, summarize or reorder. The host checks each edit before the next inference and adopts or rejects it as a host fact. If the provider then refuses the edited stack, the host rolls back to the last known-good version. `transcript.json` is the full history; editing the stack never changes it. `model.json` holds the agent's model and effort; edits take effect at the next turn. `models.tsv` lists the models this host has credentials for, with context window and price.
 
-**Host facts.** The host speaks to an agent only through messages that begin `Host:`: adopted or rejected edits, command results, interruptions, a host change after restore. Each request also opens its last message with one line of readings: context size, usage and cost, age, and the Bash budget. Readings are not part of the stack.
+**Host facts.** The host speaks to an agent only through messages that begin `Host:`: adopted or rejected edits, command results, interruptions, a host change after restore. Each request also opens its last message with one line of readings: context size, usage and cost, age, and the Bash budget. Readings are not part of the stack. The `inference_readings` view gives each inference's model, effort, tokens, cost and duration to `workspace_sql`.
 
 **Messages, requests and wakes.** `send` records a message. A recipient gets it at its next inference and wakes if idle, unless the message is `quiet`. A message can be a request with one responder, an agent or `"human"`; it stays open until that responder answers. Human messages arrive as plain text; peer messages begin `From: <name>`.
 
@@ -72,13 +72,13 @@ APPLE_PI_STATE_DIR=<empty directory> node src/main.ts restore <checkpoint direct
 
 The host then starts on the restored state. Each agent gets a host-change fact: old and new host, directories, revision, and any symlinks that did not travel. Processes, terminals and credentials do not travel.
 
-**`ap`.** Programs an agent runs can call any operation except `bash` as that agent: `ap <operation> '<JSON>'`. The host injects `APPLE_PI_URL` and a per-agent token. Script calls are recorded in `script_calls`.
+**`agent`.** Programs an agent runs can call any operation except `bash` as that agent: `agent <operation> '<JSON>'`; `agent help` lists the operations and their parameters. The host injects `APPLE_PI_URL` and a per-agent token. Script calls are recorded in `script_calls`.
 
 **Stop.** Stop on an agent aborts its inference, cancels its commands and kills every process that carries its marker. Stop all does this for every agent. Stopping the host also ends terminals and every process it started.
 
 ## The agent surface
 
-The system prompt is eleven short lines: the agent's name and host, where its stack, transcript and model files are, how messages and host facts look, `ap`, and where `views.md` is. There are eleven tools:
+The system prompt is eleven short lines: the agent's name and host, where its stack, transcript and model files are, how messages and host facts look, the `agent` command, where `views.md` is, and that the host records a human's choices in a view while reviews and forms arrive as messages the human sends. There are eleven tools:
 
 | Tool | What it does |
 |---|---|
@@ -91,7 +91,7 @@ The system prompt is eleven short lines: the agent's name and host, where its st
 | `work_on` | Join a task and make it the caller's focus. |
 | `leave_task` | End participation in a task. |
 | `set_task_status` | Set a task to draft, ready or closed (closed needs an outcome). |
-| `workspace_sql` | One read-only SQLite query over the workspace's records. |
+| `workspace_sql` | One read-only SQLite query over the workspace's records; `params` bind its `?` placeholders. |
 | `verify` | Check a file with TLC, Apalache, Alloy or Lean. |
 
 The definitions are in `src/host.ts`, `src/bash.ts`, `src/tasks.ts` and `src/verify.ts`.
@@ -100,15 +100,17 @@ The definitions are in `src/host.ts`, `src/bash.ts`, `src/tasks.ts` and `src/ver
 
 An agent shows the human a view by writing a file in a task's `instruments/` folder. The host watches the folder; a rewrite is a new revision. There is no tool for this.
 
-- **JSON views** use the host's component library, rendered with json-render. Families: layout, data, display, evidence, review, inputs and live (live components draw host facts the agent only names, such as an agent, its record, messages, commands, usage). The library grows; the generated reference `<state>/views.md` is the source of truth for components, props and examples. A view can declare data sources (`sql` over `workspace_sql`, or a task `file`) that stay live with no agent involved. Its actions are `draft` (offer text to the human's composer), `open` (show an entry, file, task, agent or view) and `choose` (only on `Choice`; records the human's choice), plus local view state.
+- **JSON views** use the host's component library, rendered with json-render. Families: layout, data, display, evidence, review, inputs and live (live components draw host facts the agent only names, such as an agent, its record, messages, commands, usage). The library grows; the generated reference `<state>/views.md` is the source of truth for components, props and examples. A view can declare data sources (`sql` over `workspace_sql` with `params`, or a `file`) that stay live with no agent involved; a parameter or path bound to view state (`{"$state": "/agent"}`) reads the source again when the human's pick changes, which is how a view drills down, searches and filters. A path in a view is relative to the task directory, or absolute inside the working directory or a task directory. Its actions are `draft` (offer text to the human's composer), `open` (show an entry, file, task, agent or view) and `choose` (only on `Choice`; records the human's choice, or one choice per item when the Choice has `items`, an approval queue), plus local view state.
 - **HTML pages** run in a sandboxed frame (`allow-scripts` only, no network or storage) with the interface's CSS tokens and a small kit: `applePi.sql`, `applePi.onChange`, `applePi.draft`.
-- **The checker.** `node src/instruments/check.ts <view.json>` prints the errors the host would show and exits non-zero if the view cannot be shown.
+- **The checker.** `node src/instruments/check.ts <view.json>` prints the errors the host would show and exits non-zero if the view cannot be shown. It warns where `${…}` sits in a plain string, which is shown as written.
+- **Failures reach the author.** When a view fails on the human's page (a validation error, a component that cannot render, a failing data source, an uncaught error in an HTML page), the page reports it and the host records one waking host fact per revision and error to the task's participants.
 
 Trust:
 
 - Everything a view draws stays inside a hairline boundary labelled agent-made, with its file and revision.
+- A view can take the page (`/task/<id>?instrument=<path>&focus`, "full page" wherever a view is listed): one host line above it with its label, file, revision, task, the host's choice controls and Back (Escape); the rail steps aside and the composer is one line until used.
 - Only the human sends. A view can offer a draft; it cannot send.
-- Only a choice records. A button in a view authorizes nothing and starts no work.
+- Only a choice records. A button in a view authorizes nothing and starts no work. A choice wakes no one; the participants read it at their next inference.
 
 ## The workspace
 
@@ -127,7 +129,7 @@ Trust:
 ## Trust and limits
 
 - Agents run as the same OS user as the host, with no sandbox. Bash can do whatever you can do.
-- An agent can read the database file, `agent/auth.json`, other agents' files and task directories. `ps eww` shows other processes' environments, including other agents' `ap` tokens. Attribution of `ap` calls is a record, not a security boundary.
+- An agent can read the database file, `agent/auth.json`, other agents' files and task directories. `ps eww` shows other processes' environments, including other agents' tokens. Attribution of `agent` calls is a record, not a security boundary.
 - Stop reaches processes that carry the host's environment markers, even after `setsid` or a double fork. It does not reach a process that clears its environment, a process started by another service (launchd, cron, a Docker daemon, a remote machine), or an effect already outside the machine. Stop on an agent does not hang up a terminal it opened; stopping the host does.
 - Sign-in uses a single-use launch code in the URL fragment, exchanged for a bearer token held in memory. A host restart signs every view out; press Enter in the host's terminal for a new link. The server answers only to its own origin on 127.0.0.1.
 - There are no migrations. A new build refuses state written by an older one.
@@ -148,11 +150,11 @@ Trust:
 | `src/admission.ts` | The host-wide load budget. |
 | `src/pty.ts` | Host-owned terminals, control handoff and private steps. |
 | `src/tasks.ts` | `send`, `link` and the task operations. |
-| `src/operations.ts` | One operation definition for tools, `ap` and the human. |
+| `src/operations.ts` | One operation definition for tools, the `agent` command and the human. |
 | `src/verify.ts` | The `verify` tool and its engines. |
 | `src/checkpoint.ts` | Checkpoint capture, restore and crash recovery. |
 | `src/server.ts` | HTTP routes, identity and event streams. |
-| `src/bin/ap` | The `ap` command for agents' programs. |
+| `src/bin/agent` | The `agent` command for agents' programs. |
 | `src/instruments/` | The view library: catalog, components, validation, generated reference, checker, examples. |
 | `src/ui/` | The web workspace (React); `src/ui/views/` renders agent-made views. |
 | `test/` | `node:test` suites, the shared `harness.ts`, `demo.ts` and fixtures. |

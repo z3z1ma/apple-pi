@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall, type AssistantMessage, type Message, type RegisterFauxProviderOptions } from "@earendil-works/pi-ai";
@@ -53,8 +53,14 @@ export function scriptedProvider(scripts: Record<string, Step[]>, options?: Regi
   return { faux, requests, readings };
 }
 
+// Every directory made here is removed when the test process exits, whether its tests passed or not.
+const made: string[] = [];
+process.on("exit", () => made.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
+
 export function tempDir(prefix: string) {
-  return mkdtempSync(join(tmpdir(), prefix));
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  made.push(dir);
+  return dir;
 }
 
 // A host whose model is the faux provider's, or a real model from Pi's catalog named provider/id.

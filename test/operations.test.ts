@@ -11,13 +11,15 @@ test("a script launched by an agent's Bash acts as that agent through the same o
   mkdirSync(join(work, "out"));
   const script = [
     `until [ -f go ]; do sleep 0.05; done`,
-    `ap create_task '{"goal":"Review the parser"}' > out/create_task`,
-    `ap start '{"name":"Sol","message":""}' > out/start`,
-    `ap send '{"to":["Sol"],"message":"build finished"}' > out/send`,
-    `ap link '{"from":"task:1","relation":"reviewed-by","to":"trajectory:Sol"}' > out/link`,
-    `ap workspace_sql '{"query":"SELECT t.name, p.name AS started_by FROM trajectories t LEFT JOIN trajectories p ON p.id = t.started_by ORDER BY t.created_at"}' > out/workspace_sql`,
-    `ap send '{"to":["Sol"]}' > out/invalid-stdout 2> out/invalid; echo $? > out/invalid-exit`,
-    `ap workspace_sql '{"query":"SELECT outcome FROM tasks"}' 2> out/bad-column`,
+    `agent create_task '{"goal":"Review the parser"}' > out/create_task`,
+    `agent start '{"name":"Sol","message":""}' > out/start`,
+    `agent send '{"to":["Sol"],"message":"build finished"}' > out/send`,
+    `agent link '{"from":"task:1","relation":"reviewed-by","to":"trajectory:Sol"}' > out/link`,
+    `agent workspace_sql '{"query":"SELECT t.name, p.name AS started_by FROM trajectories t LEFT JOIN trajectories p ON p.id = t.started_by ORDER BY t.created_at"}' > out/workspace_sql`,
+    `agent send '{"to":["Sol"]}' > out/invalid-stdout 2> out/invalid; echo $? > out/invalid-exit`,
+    `agent help > out/help`,
+    `agent > out/bare`,
+    `agent workspace_sql '{"query":"SELECT outcome FROM tasks"}' 2> out/bad-column`,
   ].join("\n");
   const { faux, requests } = scriptedProvider({
     Mira: [call("bash", { command: script, background: true }), call("send", { to: ["Sol"] }), say("Launched."), say("Done.")],
@@ -71,6 +73,12 @@ test("a script launched by an agent's Bash acts as that agent through the same o
     assert.match(toolError, /message/);
     assert.equal(out("invalid-exit"), "1\n");
     assert.equal(out("bad-column").trim(), "no such column: outcome. Columns: tasks(id, goal, dir, parent_id, status, created_by, created_at).", "an unknown name gets the columns of the tables the query names");
+
+    // Without an operation, or with help, the command lists every operation with its meaning and parameters.
+    assert.equal(out("bare"), out("help"));
+    assert.match(out("help"), /^send \{message: string, to\?: string\[\], .*\}\n {2}Record a message\./m);
+    assert.match(out("help"), /^workspace_sql \{query: string, params\?: \(string \| number \| null\)\[\]\}\n {2}Run one read-only SQLite query/m);
+    assert.doesNotMatch(out("help"), /^bash /m);
   } finally {
     await host.stop();
     await server.close();
@@ -81,12 +89,12 @@ test("an agent-authored supervisor script starts a reviewer when a file appears 
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   const supervisor = String.raw`until [ -f review-me.txt ]; do sleep 0.05; done
-ap create_task '{"goal":"Review review-me.txt"}'
-ap start '{"name":"Rev","message":"Review review-me.txt and reply to Mira quietly."}'
-until reply=$(ap workspace_sql "{\"query\":\"SELECT m.id FROM messages m JOIN trajectories s ON s.id = m.sender_id WHERE s.name = 'Rev'\"}") && echo "$reply" | grep -q '^\['; do sleep 0.05; done
+agent create_task '{"goal":"Review review-me.txt"}'
+agent start '{"name":"Rev","message":"Review review-me.txt and reply to Mira quietly."}'
+until reply=$(agent workspace_sql "{\"query\":\"SELECT m.id FROM messages m JOIN trajectories s ON s.id = m.sender_id WHERE s.name = 'Rev'\"}") && echo "$reply" | grep -q '^\['; do sleep 0.05; done
 id=$(echo "$reply" | grep '^\[' | tr -d '[]')
-ap link '{"from":"task:1","relation":"reviewed-in","to":"message:'$id'"}'
-ap set_task_status '{"task":1,"status":"closed","outcome":"message:'$id'"}'`;
+agent link '{"from":"task:1","relation":"reviewed-in","to":"message:'$id'"}'
+agent set_task_status '{"task":1,"status":"closed","outcome":"message:'$id'"}'`;
   const { faux, requests } = scriptedProvider({
     Mira: [call("bash", { command: `cat > supervise.sh <<'EOF'\n${supervisor}\nEOF\nbash supervise.sh`, background: true }), say("Supervisor running."), say("Noted.")],
     Rev: [call("send", { to: ["Mira"], quiet: true, message: "LGTM: the parser handles empty input." }), say("Replied.")],

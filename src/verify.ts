@@ -275,15 +275,18 @@ export const verify = {
     const file = resolve(cwd, path);
     const config = (options: { config?: string }) => ({ ...options, config: options.config && resolve(cwd, options.config) });
     if (!existsSync(file)) throw new Error(`${path} does not exist.`);
-    const run = runner(dirname(file), env, timeoutSeconds, signal);
+    // An engine's own temporary files, such as those apalache-mc's launcher leaves, go in a directory removed after the call.
+    const scratch = mkdtempSync(join(tmpdir(), "verify-"));
+    const run = runner(dirname(file), { ...env, TMPDIR: scratch }, timeoutSeconds, signal);
     const { tlc, apalache, alloy, lean } = engine;
-    const result = tlc
-      ? await runTlc(run, file, config(tlc), timeoutSeconds)
+    const result = await (tlc
+      ? runTlc(run, file, config(tlc), timeoutSeconds)
       : apalache
-        ? await runApalache(run, file, config(apalache), timeoutSeconds)
+        ? runApalache(run, file, config(apalache), timeoutSeconds)
         : alloy
-          ? await runAlloy(run, file, alloy, timeoutSeconds)
-          : await runLean(run, file, lean!, timeoutSeconds);
+          ? runAlloy(run, file, alloy, timeoutSeconds)
+          : runLean(run, file, lean!, timeoutSeconds)
+    ).finally(() => rmSync(scratch, { recursive: true, force: true }));
     const report = { engine: Object.keys(engine)[0], path, timeoutSeconds: timeoutSeconds ?? null, ...result };
     return { text: JSON.stringify(report, null, 2), ...report };
   },

@@ -116,7 +116,8 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
   const modelRows = models.map((m) => [m.model, m.context_window, m.input_price ?? "", m.output_price ?? ""].join("\t"));
   writeFileSync(modelsFile, ["model\tcontext_window\tinput_price\toutput_price", ...modelRows, ""].join("\n"));
   const viewsFile = join(stateDir, "views.md");
-  writeFileSync(viewsFile, viewReference());
+  mkdirSync(join(stateDir, "views"), { recursive: true });
+  for (const [name, text] of Object.entries(viewReference(stateDir))) writeFileSync(join(stateDir, name), text);
   store.interruptForeignCommands(identity.id);
 
   const listeners = new Set<(event: HostEvent) => void>();
@@ -191,10 +192,11 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
   const commands = createCommands({ store, hostId: identity.id, admission, dir: join(stateDir, "commands"), deliver, env: scriptEnv, changed: () => emitState(), terminalCall: terminals.agentCall });
 
   // It had work open when an earlier host stopped: its interruption or host change fact has not reached it yet, or its
-  // latest inference, made before this host started, did not finish its run.
+  // latest inference, made before this host started, did not finish its run and no human Stop ended that run.
   function interrupted(trajectoryId: string) {
     const inference = store.latestInference(trajectoryId);
-    const cut = inference && inference.created_at < identity.started_at && [null, "toolUse", "aborted"].includes(inference.stop_reason);
+    const stopped = store.latestHumanStop(trajectoryId);
+    const cut = inference && inference.created_at < identity.started_at && [null, "toolUse", "aborted"].includes(inference.stop_reason) && !(stopped && stopped >= inference.created_at);
     return Boolean(cut) || store.pendingDeliveries(trajectoryId).some((message) => message.kind === "interruption");
   }
 
@@ -391,10 +393,10 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     defineOperation({
       name: "workspace_sql",
       description:
-        `Run one read-only SQLite query over the workspace's records. Returns column names and rows as JSON; a result over ${DEFAULT_MAX_LINES} lines or ${DEFAULT_MAX_BYTES / 1024}KB is cut and saved whole to a file named in the result. sqlite_schema and PRAGMA table_info show the schema.`,
-      parameters: Type.Object({ query: Type.String() }),
-      run: async (caller, { query }, signal) => {
-        const { columns, rows } = await queryInChild(store.path, query, signal, hostEnv);
+        `Run one read-only SQLite query over the workspace's records; params bind its ? placeholders in order. Returns column names and rows as JSON; a result over ${DEFAULT_MAX_LINES} lines or ${DEFAULT_MAX_BYTES / 1024}KB is cut and saved whole to a file named in the result. sqlite_schema and PRAGMA table_info show the schema.`,
+      parameters: Type.Object({ query: Type.String(), params: Type.Optional(Type.Array(Type.Union([Type.String(), Type.Number(), Type.Null()]))) }),
+      run: async (caller, { query, params = [] }, signal) => {
+        const { columns, rows } = await queryInChild(store.path, query, params, signal, hostEnv);
         const text = `{"columns":${JSON.stringify(columns)},"rows":[\n${rows.map((row) => JSON.stringify(row)).join(",\n")}\n]}`;
         const shown = truncateHead(text);
         if (!caller.trajectory || !shown.truncated) return { text };
@@ -454,9 +456,9 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
       `Humans read your replies in your transcript; another trajectory receives only what you send it.`,
       `Ask the human a question or for approval with \`send\` and \`request: "human"\`; it stays in front of them until answered.`,
       `Human messages arrive as plain text, or begin with "From: human" when they belong to a task or a request. Messages from other trajectories begin with "From: <name>". Host facts begin with "Host:".`,
-      `Programs you run can call any operation except bash as you: \`ap <operation> '<JSON>'\` prints the result, or the error on stderr with a non-zero exit.`,
+      `Programs you run can call any operation except bash as you: \`agent <operation> '<JSON>'\` prints the result, or the error on stderr with a non-zero exit.`,
       `Processes you start end when host ${identity.hostname} stops.`,
-      `A JSON or HTML file in a task directory's instruments/ folder is shown to humans as a view you design, which a human answers (choosing, reviewing line by line, filling a form) with host-recorded marks; how to write one: ${viewsFile}.`,
+      `A JSON or HTML file in a task directory's instruments/ folder is a view you design for humans; the host records their choices in it, and their reviews and forms arrive as messages they send; how to write one: ${viewsFile}.`,
     ].join("\n");
   }
 
@@ -712,6 +714,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     cwd,
     entries: (name: string) => store.entries(store.requireTrajectory(name).id),
     call,
+    operations,
     trajectoryOf: (token: string) => tokens.get(token),
     serving: (at: string) => void (url = at),
     store,

@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { actions, components, type ComponentDef } from "../src/instruments/catalog.ts";
+import { actions, components, families, type ComponentDef } from "../src/instruments/catalog.ts";
 import { viewReference } from "../src/instruments/reference.ts";
 import { validateInstrument } from "../src/instruments/validate.ts";
+import { tempDir } from "./harness.ts";
 
 const example = readFileSync(new URL("../src/instruments/example.json", import.meta.url), "utf8");
 const mutate = (change: (spec: any) => void) => {
@@ -74,7 +74,7 @@ test("a prop bound to a data source or a repeat item is checked when it renders,
 });
 
 test("the checker prints the errors the host shows and exits non-zero", () => {
-  const dir = mkdtempSync(join(tmpdir(), "apple-pi-view-"));
+  const dir = tempDir("apple-pi-view-");
   const file = join(dir, "broken.json");
   const text = view({ f: { type: "Facts", props: { items: 3 } }, g: { type: "Nope", props: {} } });
   writeFileSync(file, text);
@@ -87,15 +87,21 @@ test("the checker prints the errors the host shows and exits non-zero", () => {
   assert.equal(spawnSync(process.execPath, [new URL("../src/instruments/check.ts", import.meta.url).pathname, file]).status, 0);
 });
 
-test("the generated reference lists every registered component and action, with its example", () => {
-  const text = viewReference();
-  for (const [type, def] of Object.entries(components as Record<string, ComponentDef>)) assert.ok(text.includes(`\n${type} {`) && text.includes(JSON.stringify(def.example)), type);
-  for (const action of Object.keys(actions)) assert.ok(text.includes(`\n- ${action} {`), action);
-  assert.match(text, /check\.ts <file>/);
+test("the generated reference is an index with a line per component and every action, and a part per family with each component's example", () => {
+  const parts = viewReference("/state");
+  const index = parts["views.md"];
+  for (const [family, defs] of Object.entries(families as Record<string, Record<string, ComponentDef>>)) {
+    const part = parts[`views/${family}.md`];
+    assert.ok(index.includes(`### ${family}: /state/views/${family}.md`), family);
+    for (const [type, def] of Object.entries(defs)) assert.ok(index.includes(`\n- ${type}: `) && part.includes(`\n${type} {`) && part.includes(JSON.stringify(def.example)), type);
+  }
+  assert.deepEqual(Object.keys(parts).length, Object.keys(families).length + 1);
+  for (const action of Object.keys(actions)) assert.ok(index.includes(`\n- ${action} {`), action);
+  assert.match(index, /check\.ts <file>/);
 });
 
 test("the checker warns where ${…} sits in a plain string, which renders as written, and not inside $template", () => {
-  const dir = mkdtempSync(join(tmpdir(), "apple-pi-view-"));
+  const dir = tempDir("apple-pi-view-");
   const file = join(dir, "raw.json");
   const raw = "Total: ${/data/sum/0/n}";
   writeFileSync(
@@ -115,5 +121,5 @@ test("the checker warns where ${…} sits in a plain string, which renders as wr
       `warning: b/on/press/params/text: "Hello \${name}" is a plain string and is shown as written; {"$template": "Hello \${name}"} fills in \${…}`,
     ].join("\n"),
   );
-  assert.match(viewReference(), /Only \$template fills in \$\{…\}; any other string is shown as written/);
+  assert.match(viewReference("/state")["views.md"], /Only \$template fills in \$\{…\}; any other string is shown as written/);
 });

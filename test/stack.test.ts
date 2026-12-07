@@ -265,11 +265,14 @@ test("a link or directory put at context.json, transcript.json, model.json or th
     mkdirSync(join(model, "locked"), { recursive: true });
     writeFileSync(join(model, "locked", "file"), "");
     chmodSync(join(model, "locked"), 0o555);
-    await send(host, "Mira", "Again.");
-    const failure = await until(() => host.entries("Mira").find(({ entry }) => entry.type === "custom" && entry.customType === "host_error"), "the failed turn's reason");
-    assert.match(JSON.stringify(failure.entry), /ENOTEMPTY, Directory not empty: .*model\.json/);
-    assert.equal(host.state().trajectories[0].state, "idle");
-    chmodSync(join(model, "locked"), 0o755);
+    try {
+      await send(host, "Mira", "Again.");
+      const failure = await until(() => host.entries("Mira").find(({ entry }) => entry.type === "custom" && entry.customType === "host_error"), "the failed turn's reason");
+      assert.match(JSON.stringify(failure.entry), /ENOTEMPTY, Directory not empty: .*model\.json/);
+      assert.equal(host.state().trajectories[0].state, "idle");
+    } finally {
+      chmodSync(join(model, "locked"), 0o755);
+    }
   } finally {
     await host.stop();
   }

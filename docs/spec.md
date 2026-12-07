@@ -32,7 +32,7 @@ The task directory can be outside the repository. Its ordinary files travel with
 - A human choice in a view is a quiet task message from the human. It reaches participants at their next inference and wakes no agent.
 - The interface says "agent". The code and all model-facing text say "trajectory" (7023451).
 - There are no working groups. One host's database is one workspace: `workspace_sql` reads the whole database, and any agent can address any other.
-- Scripts an agent runs can call every operation except `bash` as that agent through `ap`. The human's actions use the same operation definitions (d12a4ca).
+- Scripts an agent runs can call every operation except `bash` as that agent through the `agent` command. The human's actions use the same operation definitions (d12a4ca).
 - Model and effort are chosen per agent, in `start`, `fork` or `model.json`, and apply from the next inference. There is no per-call model option.
 - Restore puts every task directory at `<state>/tasks/<id>` and gives every agent the restore's working directory. The host-change fact names the old and new paths.
 - There is no separate protection against underestimated or zero-cost Bash load. A launch may declare load 0. Stop and process markers are the only containment.

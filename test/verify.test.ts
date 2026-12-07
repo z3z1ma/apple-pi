@@ -11,7 +11,7 @@ import { alive, descendants, rows, scriptedProvider, send, startHost, tempDir, t
 useInstalledEngines();
 const engines = join(import.meta.dirname, "..", ".engines");
 
-const runs = (command: string, args: string[]) => spawnSync(command, args).status === 0;
+const runs = (command: string, args: string[]) => spawnSync(command, args, { env: { ...process.env, TMPDIR: tempDir("apple-pi-engine-") } }).status === 0;
 const missing = {
   tlc: existsSync(process.env.TLA2TOOLS_JAR!) && runs("java", ["-version"]) ? false : `TLC needs java and TLA2TOOLS_JAR (${process.env.TLA2TOOLS_JAR})`,
   apalache: runs("apalache-mc", ["version"]) ? false : "apalache-mc is not on PATH",
@@ -175,6 +175,35 @@ test("a host stop during a verify call kills the engine and wakes no one", { ski
   assert.equal(requests.Mira.length, 1);
 });
 
+test("a running Apalache check ends when its call is aborted, when its agent is stopped and when its host stops", { skip: missing.apalache }, async () => {
+  const big = { path: "Big.tla", engine: { apalache: { length: 200, inv: ["TypeOK"] } } };
+  const { faux } = scriptedProvider({ Mira: [() => fauxAssistantMessage(fauxToolCall("verify", big)), () => fauxAssistantMessage("stopped")] });
+  const host = await startHost(tempDir("apple-pi-state-"), fixtures, faux);
+  const running = (what: string) => until(() => descendants(/apalache/).length > 0 && descendants(/apalache/), what, 30_000);
+  const ended = (engines: number[], what: string) => until(() => engines.every((pid) => !alive(pid)), what, 5000);
+  try {
+    const aborted = new AbortController();
+    const call = host.call(null, "verify", big, aborted.signal);
+    const first = await running("the human's check to run");
+    aborted.abort();
+    await assert.rejects(call, /aborted/);
+    await ended(first, "the engine to end with its aborted call");
+
+    await send(host, "Mira", "Check Big.");
+    const second = await running("Mira's check to run");
+    await host.stopTrajectory("Mira");
+    await ended(second, "the engine to end with its stopped agent");
+
+    const last = host.call(null, "verify", big).catch((error: Error) => error);
+    const third = await running("the last check to run");
+    await host.stop();
+    await ended(third, "the engine to end with its host");
+    await last;
+  } finally {
+    await host.stop();
+  }
+});
+
 test("an engine process that left its process group ends with its host's stop", async () => {
   const bin = tempDir("apple-pi-engine-");
   const escapedPid = join(bin, "escaped.pid");
@@ -201,7 +230,7 @@ test("a verify call by a script ends its engine and releases its budget when the
   writeFileSync(join(bin, "lean"), `#!/bin/sh\necho $$ > ${enginePid}\nexec sleep 305\n`, { mode: 0o755 });
   const path = process.env.PATH;
   process.env.PATH = `${bin}:${path}`;
-  const verifyCall = `ap verify '{"path":"proofs.lean","engine":{"lean":{"theorems":["cheat"]}}}' &`;
+  const verifyCall = `agent verify '{"path":"proofs.lean","engine":{"lean":{"theorems":["cheat"]}}}' &`;
   const { faux } = scriptedProvider({ Mira: [() => fauxAssistantMessage(fauxToolCall("bash", { command: verifyCall })), () => fauxAssistantMessage("started")] });
   const stateDir = tempDir("apple-pi-state-");
   const host = await startHost(stateDir, fixtures, faux);

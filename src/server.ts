@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { basename, join } from "node:path";
 import type { Host } from "./host.ts";
+import { describe } from "./operations.ts";
 import { choose, listInstruments, openChoices, pathFacts, readTaskFile, reportViewError, taskSummary } from "./instruments/files.ts";
 
 const root = join(import.meta.dirname, "..");
@@ -13,6 +14,8 @@ const files: Record<string, [string, string]> = {
   "/": page,
   "/app.js": [join(root, "dist/ui/app.js"), "text/javascript"],
   "/app.css": [join(root, "dist/ui/app.css"), "text/css"],
+  "/app.js.map": [join(root, "dist/ui/app.js.map"), "application/json"],
+  "/app.css.map": [join(root, "dist/ui/app.css.map"), "application/json"],
 };
 // Each view of the workspace has its own address, and every one of them is the same page.
 const staticFile = (path: string): [string, string] | undefined =>
@@ -107,6 +110,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
         openEvents(response);
       },
     ],
+    ["GET", /^\/api\/ops$/, () => ({ text: describe(host.operations) })],
     [
       "POST",
       /^\/api\/ops\/([^/]+)$/,
@@ -151,8 +155,8 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
   const server = createServer(async (request, response) => {
     const url = new URL(request.url ?? "/", origin);
     const path = url.pathname;
-    // ap reads operation results as plain text; the page asks for JSON.
-    const plain = path.startsWith("/api/ops/") && !request.headers.accept?.includes("application/json");
+    // The agent command reads operation results as plain text; the page asks for JSON.
+    const plain = /^\/api\/ops(\/|$)/.test(path) && !request.headers.accept?.includes("application/json");
     try {
       // A page on another site or port, or a rebound DNS name, never reaches past this.
       if (`http://${request.headers.host}` !== origin) refuse(403, `This server answers only to ${origin}.`);
