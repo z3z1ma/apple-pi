@@ -44,5 +44,13 @@
     "test": "npm run build && node --test --test-timeout=300000 test/*.test.ts",
     "check": "tsc",
     "postinstall": "chmod +x node_modules/node-pty/prebuilds/*/spawn-helper"
+  },
+  "keywords": [
+    "pi-package"
+  ],
+  "pi": {
+    "extensions": [
+      "./extensions/apple-pi.ts"
+    ]
   }
 }

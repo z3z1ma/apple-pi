@@ -178,3 +178,13 @@ Trust:
 - `docs/json-render.md`: the first research on json-render. Historical.
 - `docs/task.md`, `docs/retrospective.md`: the undertaking's planning record. Historical.
 
+
+## Native Pi extension (experimental)
+
+The repository also exposes a local Pi package, independent of the web host. The native profile uses Pi's own transcript, tools and UI, with agent-managed working context and request readings. It does not launch the web server.
+
+Use Pi 1.8.0 on Node 26, install this repository's normal dependencies, and load it with `pi -e /absolute/path/to/apple-pi-v2` (or `pi install /absolute/path/to/apple-pi-v2` for a persistent installation). Pi may warn about the root package's standalone SDK dependencies; npm/Git package distribution is not supported yet.
+
+In the Pi profile's settings, explicitly set `"compaction": {"enabled": false}` and `"cacheWarming": "off"`. Use a persistent session and avoid other extensions that alter request context. `/apple-pi` reports whether the profile requirements are met. The extension does not change your settings. Native Pi session history remains the authoritative record. The web harness and its startup commands remain separate.
+
+This initial implementation is single-agent: the peer-agent design in `docs/plugin-spec.md` is research, not a shipped native feature. Native tree navigation and native fork/clone are disabled while editable context is active. On resume, an unaccepted draft is discarded in favor of the accepted native history. The current context file is stored under `.apple-pi-context/<session-id>/context.json` next to the native session record.
