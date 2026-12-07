@@ -29,13 +29,13 @@ test("the working stack is edited through context.json, history stays, forks cut
     Mira: [
       bash(() => "echo ORIGINAL-NOISE-7f3; seq 1 20"),
       bash((ctx) => `echo edit >> ${witness}/edit-runs.txt; touch ${work}/editing; until [ -f ${work}/mail-sent ]; do sleep 0.05; done; node ${work}/trim.cjs ${ctx}`),
-      call("workspace_sql", () => ({
+      call("introspect", () => ({
         query: `SELECT (SELECT count(*) FROM tool_calls c WHERE c.trajectory_id = t.id AND c.result LIKE '%ORIGINAL-NOISE%') AS original,
                        (SELECT max(m.inference_id) FROM inference_messages m WHERE m.trajectory_id = t.id AND m.message LIKE '%ORIGINAL-NOISE%') AS dispatched
                 FROM trajectories t WHERE t.name = 'Mira'`,
       })),
-      call("workspace_sql", () => ({ query: "SELECT type, name FROM sqlite_schema WHERE type IN ('table', 'view') ORDER BY name" })),
-      call("workspace_sql", () => ({ query: "PRAGMA table_info(entries)" })),
+      call("introspect", () => ({ query: "SELECT type, name FROM sqlite_schema WHERE type IN ('table', 'view') ORDER BY name" })),
+      call("introspect", () => ({ query: "PRAGMA table_info(entries)" })),
       bash((ctx) => `echo '[{broken' > ${ctx}`),
       bash((ctx) => `node ${work}/big.cjs ${ctx}`),
       bash((ctx) => `node ${work}/poison.cjs ${ctx}`),

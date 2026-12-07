@@ -75,12 +75,12 @@ test("a message records one cites link, by its sender, per reference it carries;
   }
 });
 
-test("a monitored loop that reads workspace_sql through the HTTP API wakes its idle agent when the human records an approval, and not before", async () => {
+test("a monitored loop that reads introspect through the HTTP API wakes its idle agent when the human records an approval, and not before", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const ready = join(tempDir("apple-pi-work-"), "ready");
   const sql = { query: "SELECT count(*) FROM links WHERE relation = ? AND from_kind = ? AND to_kind = ? AND to_key = ?", params: ["approves", "human", "task", "1"] };
   // The first count is the rows as they are; only a change is a reason to wake.
-  const command = `while :; do n=$(${opCall("workspace_sql")} '${JSON.stringify(sql)}' | grep '^\\['); if [ -z "$last" ]; then touch ${ready}; elif [ "$n" != "$last" ]; then echo "$n"; fi; last=$n; sleep 0.05; done`;
+  const command = `while :; do n=$(${opCall("introspect")} '${JSON.stringify(sql)}' | grep '^\\['); if [ -z "$last" ]; then touch ${ready}; elif [ "$n" != "$last" ]; then echo "$n"; fi; last=$n; sleep 0.05; done`;
   const { faux, requests } = scriptedProvider({
     Mira: [call("monitor", { command }), say("Watching for the approval."), say("Approved; starting the release.")],
   });
@@ -117,7 +117,7 @@ test("the review queue an agent writes now is requests without a verdict from th
     const { data } = JSON.parse(spec);
     assert.ok(validateInstrument(spec).ok);
     assert.doesNotMatch(data.waiting.sql, /\b(LIKE|GLOB|instr|substr|printf|format|replace)\b|\|\|/i, "no text matching and no string building");
-    const queue = async () => JSON.parse((await host.call(null, "workspace_sql", { query: data.waiting.sql })).text).rows.map(([, title, status, facts, ref]: unknown[]) => [title, status, facts, ref]);
+    const queue = async () => JSON.parse((await host.call(null, "introspect", { query: data.waiting.sql })).text).rows.map(([, title, status, facts, ref]: unknown[]) => [title, status, facts, ref]);
 
     await host.call(null, "start", { name: "Kit", message: "" });
     await host.call("Mira", "link", { from: parser, relation: "review-requested", to: "trajectory:Kit", note: "Parser rewrite" });

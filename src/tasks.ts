@@ -318,7 +318,7 @@ export function createTasks({
     defineOperation({
       name: "work_on",
       description:
-        "Join a task and make it your focus; other participants are unaffected. With `pickup`, join only if the task is ready and has no participants. With `when`, join only if that read-only workspace_sql query, `params` bound to its ?, returns a row. " +
+        "Join a task and make it your focus; other participants are unaffected. With `pickup`, join only if the task is ready and has no participants. With `when`, join only if that read-only introspect query, `params` bound to its ?, returns a row. " +
         "The check and the join are one atomic step with no other change between them: agents that want the same work under one rule cannot both take it. The result states the task's facts. Participants get a notice at their next inference.",
       parameters: Type.Object({
         task: Type.Integer(),

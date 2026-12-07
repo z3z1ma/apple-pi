@@ -20,7 +20,7 @@ test("monitors, host-wide admission, expectation fork points and readings at eve
     Mira: [
       call("monitor", { command: watcher }),
       say("watching"),
-      call("workspace_sql", { query: "SELECT id, state, pgid, load FROM commands WHERE steer_lines = 1" }),
+      call("introspect", { query: "SELECT id, state, pgid, load FROM commands WHERE steer_lines = 1" }),
       say("seen"),
       say("noted"),
       call("monitor", { command: `until [ -f ${work}/release ]; do sleep 0.05; done`, load: 1 }),

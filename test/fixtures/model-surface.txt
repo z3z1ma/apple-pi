@@ -273,7 +273,7 @@ Set a task's one-line title. Its description is task.md in its directory. Partic
 }
 
 # tool work_on
-Join a task and make it your focus; other participants are unaffected. With `pickup`, join only if the task is ready and has no participants. With `when`, join only if that read-only workspace_sql query, `params` bound to its ?, returns a row. The check and the join are one atomic step with no other change between them: agents that want the same work under one rule cannot both take it. The result states the task's facts. Participants get a notice at their next inference.
+Join a task and make it your focus; other participants are unaffected. With `pickup`, join only if the task is ready and has no participants. With `when`, join only if that read-only introspect query, `params` bound to its ?, returns a row. The check and the join are one atomic step with no other change between them: agents that want the same work under one rule cannot both take it. The result states the task's facts. Participants get a notice at their next inference.
 {
   "type": "object",
   "required": [
@@ -347,8 +347,8 @@ Set a task to draft, ready or closed. Closing needs an `outcome` and returns the
   }
 }
 
-# tool workspace_sql
-Run one read-only SQLite query over the workspace's records; params bind its ? placeholders in order. Returns column names and rows as JSON; a result over 2000 lines or 50KB is cut and saved whole to a file named in the result. sqlite_schema and PRAGMA table_info show the schema.
+# tool introspect
+Examine the workspace's recorded state with one read-only SQLite query (trajectories, messages, entries, inferences, tasks, commands and links, among others); params bind its ? placeholders in order. Returns column names and rows as JSON; a result over 2000 lines or 50KB is cut and saved whole to a file named in the result. sqlite_schema and PRAGMA table_info show the schema.
 {
   "type": "object",
   "required": [
@@ -511,4 +511,4 @@ Check a file with one formal engine. Returns JSON with the engine's version, the
 }
 
 # tokens
-3151
+3174

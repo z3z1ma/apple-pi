@@ -60,16 +60,17 @@ test("an executable in operations/ is an operation: an agent and the human call 
     assert.match(host.madeHelp("deploy"), /^No operation made by agents has deploy/);
 
     // A clash, a host operation's name and a bad name are refused with a fact to the author.
-    for (const name of ["request-review.py", "send", "Bad_Name"]) {
+    for (const name of ["request-review.py", "send", "Bad_Name", "introspect"]) {
       writeFileSync(join(dir, "operations", name), script("echo x"));
       chmodSync(join(dir, "operations", name), 0o755);
     }
     const facts = () => rows(stateDir, "SELECT m.body FROM messages m JOIN deliveries d ON d.message_id = m.id WHERE m.kind = 'note' AND d.trajectory_id = ? AND m.body LIKE 'The operation %' ORDER BY m.id".replace("?", `'${mira.id}'`)).flat();
-    await until(() => facts().length === 3, "three refusals");
+    await until(() => facts().length === 4, "four refusals");
     assert.deepEqual(
       facts().map((body) => body.replace(/ at revision sha256:\w+/, "")).sort(),
       [
         `The operation ${join(dir, "operations", "Bad_Name")} is refused: its name Bad_Name is not lower-case letters, digits and hyphens.`,
+        `The operation ${join(dir, "operations", "introspect")} is refused: introspect is a host operation.`,
         `The operation ${join(dir, "operations", "request-review.py")} is refused: ${path} has the name request-review.`,
         `The operation ${join(dir, "operations", "send")} is refused: send is a host operation.`,
       ],
@@ -122,7 +123,7 @@ test("an executable in services/ runs as its owner while the host runs: its line
     writeFileSync(join(dir, "operations", "approve"), script("echo ok"));
     chmodSync(join(dir, "operations", "approve"), 0o755);
     const count = JSON.stringify({ query: "SELECT count(*) FROM links WHERE relation = ?", params: ["approves"] });
-    const watcher = script(`while :; do n=$(${opCall("workspace_sql")} '${count}' | grep '^\\['); if [ -z "$last" ]; then echo >> ${watching}; elif [ "$n" != "$last" ]; then echo "changed $n"; fi; last=$n; sleep 0.05; done`);
+    const watcher = script(`while :; do n=$(${opCall("introspect")} '${count}' | grep '^\\['); if [ -z "$last" ]; then echo >> ${watching}; elif [ "$n" != "$last" ]; then echo "changed $n"; fi; last=$n; sleep 0.05; done`);
     writeFileSync(path, watcher);
     chmodSync(path, 0o755);
     await until(running, "the service to run");

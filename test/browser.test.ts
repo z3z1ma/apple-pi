@@ -203,3 +203,37 @@ test("a request to the human waits under Needs you until answered; the view is t
     await server.close();
   }
 });
+
+test("canonical and historical introspection results render as tables", async () => {
+  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), scriptedProvider({ Mira: [call("introspect", { query: "SELECT 42 AS answer" }), say("Done.")] }).faux);
+  await send(host, "Mira", "Read the answer.");
+  await settled(host);
+  const entries = host.entries("Mira");
+  const assistant = entries.find(({ entry }) => entry.type === "message" && entry.message.role === "assistant")!.entry;
+  const result = entries.find(({ entry }) => entry.type === "message" && entry.message.role === "toolResult")!.entry;
+  const id = host.store.trajectory("Mira")!.id;
+  // Seed a historical call/result pair, as it would have been stored before the rename.
+  const oldCall = { ...JSON.parse(JSON.stringify(assistant).replaceAll('"introspect"', '"workspace_sql"')), id: "legacy-call", parentId: entries.at(-1)!.entry.id };
+  const oldResult = { ...JSON.parse(JSON.stringify(result).replaceAll('"introspect"', '"workspace_sql"')), id: "legacy-result", parentId: oldCall.id };
+  const block = oldCall.message.content.find((b: { type: string }) => b.type === "toolCall");
+  block.id = oldResult.message.toolCallId = "legacy-tool-id";
+  host.store.addEntry(id, entries.at(-1)!.seq + 1, oldCall);
+  host.store.addEntry(id, entries.at(-1)!.seq + 2, oldResult);
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  try {
+    const page = await browser.newPage();
+    await page.goto(server.launch());
+    await nav(page, "Mira").click();
+    for (const name of ["introspect", "workspace_sql"]) {
+      const tool = log(page).locator(`.tool-call[data-tool=${name}]`);
+      await tool.locator(".call-open").click();
+      await tool.locator("table th", { hasText: "answer" }).waitFor();
+      assert.equal(await tool.locator("table td").innerText(), "42");
+    }
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});

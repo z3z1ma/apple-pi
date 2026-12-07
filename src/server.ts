@@ -206,7 +206,9 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     [
       "POST",
       /^\/api\/ops\/([^/]+)$/,
-      async ({ params: [name], body, caller, response, url }) => {
+      async ({ params: [requestedName], body, caller, response, url }) => {
+        // Legacy HTTP consumers use the same read-only operation, including proposal restrictions.
+        const name = requestedName === "workspace_sql" ? "introspect" : requestedName;
         // A client that goes away ends its call's work, such as a query still running.
         const gone = new AbortController();
         response.on("close", () => gone.abort());

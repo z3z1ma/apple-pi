@@ -17,11 +17,12 @@ test("a script launched by an agent's Bash acts as that agent through the same o
     `${opCall("start")} '{"name":"Sol","message":""}' > out/start`,
     `${opCall("send")} '{"to":["Sol"],"message":"build finished"}' > out/send`,
     `${opCall("link")} '{"from":"task:1","relation":"reviewed-by","to":"trajectory:Sol"}' > out/link`,
-    `${opCall("workspace_sql")} '{"query":"SELECT t.name, p.name AS started_by FROM trajectories t LEFT JOIN trajectories p ON p.id = t.started_by WHERE t.id != ? ORDER BY t.created_at","params":["workspace"]}' > out/workspace_sql`,
+    `${opCall("introspect")} '{"query":"SELECT t.name, p.name AS started_by FROM trajectories t LEFT JOIN trajectories p ON p.id = t.started_by WHERE t.id != ? ORDER BY t.created_at","params":["workspace"]}' > out/introspect`,
+    `${opCall("workspace_sql")} '{"query":"SELECT ? AS value","params":[42]}' > out/legacy`,
     `${opCall("send")} '{"to":["Sol"]}' > out/invalid; echo $? > out/invalid-exit`,
     `curl -sS -H "Authorization: Bearer $APPLE_PI_TOKEN" $APPLE_PI_URL/api/ops > out/help`,
     `curl -sS -H "Authorization: Bearer $APPLE_PI_TOKEN" -G --data-urlencode q=retire $APPLE_PI_URL/api/ops > out/help-retire`,
-    `${opCall("workspace_sql")} '{"query":"SELECT outcome FROM tasks"}' > out/bad-column`,
+    `${opCall("introspect")} '{"query":"SELECT outcome FROM tasks"}' > out/bad-column`,
   ].join("\n");
   const { faux, requests } = scriptedProvider({
     Mira: [call("monitor", { command: script }), call("send", { to: ["Sol"] }), say("Launched."), say("Done.")],
@@ -52,7 +53,7 @@ test("a script launched by an agent's Bash acts as that agent through the same o
     ]);
 
     // The call record says who called which operation with which parameters, and that a script did it, not an inference.
-    // A read-only workspace_sql call changes nothing and is not recorded.
+    // A read-only introspect call changes nothing and is not recorded.
     assert.deepEqual(
       rows(stateDir, "SELECT t.name, c.name, c.arguments, c.is_error FROM script_calls c JOIN trajectories t ON t.id = c.trajectory_id ORDER BY c.id"),
       [
@@ -69,7 +70,8 @@ test("a script launched by an agent's Bash acts as that agent through the same o
     const taskDir = join(stateDir, "tasks", "1");
     assert.equal(out("create_task"), `Created task 1. Its directory is ${taskDir}; its description is ${join(taskDir, "task.md")} (empty).\n`);
     assert.equal(out("send"), "Accepted message 2 for Sol (wakes).\n");
-    assert.equal(out("workspace_sql"), `{"columns":["name","started_by"],"rows":[\n["Mira",null],\n["Sol","Mira"]\n]}\n`, "one row per line");
+    assert.equal(out("introspect"), `{"columns":["name","started_by"],"rows":[\n["Mira",null],\n["Sol","Mira"]\n]}\n`, "one row per line");
+    assert.equal(out("legacy"), `{"columns":["value"],"rows":[\n[42]\n]}\n`);
     const toolError = textOf(requests.Mira[2].at(-1));
     assert.equal(out("invalid"), `${toolError}\n`, "a refusal is plain text with an error status");
     assert.match(toolError, /message/);
@@ -78,8 +80,8 @@ test("a script launched by an agent's Bash acts as that agent through the same o
 
     // The list has every operation with its meaning and parameters.
     assert.match(out("help"), /^send \{message: string, to\?: string\[\], .*\}\n {2}Record a message\./m);
-    assert.match(out("help"), /^workspace_sql \{query: string, params\?: \(string \| number \| null\)\[\]\}\n {2}Run one read-only SQLite query/m);
-    assert.doesNotMatch(out("help"), /^bash /m);
+    assert.match(out("help"), /^introspect \{query: string, params\?: \(string \| number \| null\)\[\]\}\n {2}Examine the workspace's recorded state with one read-only SQLite query/m);
+    assert.doesNotMatch(out("help"), /^(bash|workspace_sql) /m);
     assert.match(out("help"), /^POST \/api\/ops\/<operation> with the JSON parameters/);
     assert.match(out("help-retire"), /^retire \{names: string\[\]\}\n {2}Retire the named agents/m, "a word finds operations that are not tools");
   } finally {
@@ -94,7 +96,7 @@ test("an agent-authored supervisor script starts a reviewer when a file appears 
   const supervisor = String.raw`until [ -f review-me.txt ]; do sleep 0.05; done
 ${opCall("create_task")} '{"title":"Review review-me.txt"}'
 ${opCall("start")} '{"name":"Rev","message":"Review review-me.txt and reply to Mira quietly."}'
-until reply=$(${opCall("workspace_sql")} "{\"query\":\"SELECT m.id FROM messages m JOIN trajectories s ON s.id = m.sender_id WHERE s.name = 'Rev'\"}") && echo "$reply" | grep -q '^\['; do sleep 0.05; done
+until reply=$(${opCall("introspect")} "{\"query\":\"SELECT m.id FROM messages m JOIN trajectories s ON s.id = m.sender_id WHERE s.name = 'Rev'\"}") && echo "$reply" | grep -q '^\['; do sleep 0.05; done
 id=$(echo "$reply" | grep '^\[' | tr -d '[]')
 ${opCall("link")} '{"from":"task:1","relation":"reviewed-in","to":"message:'$id'"}'
 ${opCall("set_task_status")} '{"task":1,"status":"closed","outcome":"message:'$id'"}'`;
@@ -185,14 +187,14 @@ test("an agent's purpose is the first line of the message that started it; the h
   }
 });
 
-test("a lead starts five workers, waits on one monitor that polls workspace_sql through the HTTP API, and collects five results in a bounded number of inferences", async () => {
+test("a lead starts five workers, waits on one monitor that polls introspect through the HTTP API, and collects five results in a bounded number of inferences", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const names = ["W1", "W2", "W3", "W4", "W5"];
   const query = JSON.stringify({
     query: "SELECT count(*) FROM trajectories WHERE started_by = (SELECT id FROM trajectories WHERE name = ?) AND state = ?",
     params: ["Mira", "idle"],
   });
-  const poll = `until ${opCall("workspace_sql")} '${query}' | grep -qx '\\[5\\]'; do sleep 0.1; done`;
+  const poll = `until ${opCall("introspect")} '${query}' | grep -qx '\\[5\\]'; do sleep 0.1; done`;
   const { faux, requests } = scriptedProvider({
     Mira: [...names.map((name) => call("start", { name, message: "Report your name." })), call("monitor", { command: poll }), say("Waiting."), say("Collected.")],
     ...Object.fromEntries(names.map((name) => [name, [call("send", { to: ["Mira"], message: `result from ${name}`, quiet: true }), say("Sent.")]])),

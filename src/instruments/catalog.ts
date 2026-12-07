@@ -42,7 +42,7 @@ export const definition = (type: string): ComponentDef => (components as Record<
 const pointer = z.string().startsWith("/");
 export const reference = z.string().regex(/^((entry|file|task|agent):\S+|view:\S.*)$/, "a reference: entry:, file:, task:, agent: or view:");
 
-// The operations a view can propose: every host operation except workspace_sql and verify, which make no record to link
+// The operations a view can propose: every host operation except introspect and verify, which make no record to link
 // to the view, and work_on and leave_task, which only an agent can call. bash is a tool, not an operation.
 export const proposable = Object.keys(parameters) as [keyof typeof parameters, ...(keyof typeof parameters)[]];
 // The name of an operation an agent made: its file name without suffix.
@@ -59,7 +59,7 @@ export const actions = {
     description: "offers text to the human's composer on this task with a reference to this view's revision. Only the human sends it; it never replaces what they typed.",
   },
   propose: {
-    params: z.strictObject({ operation: z.union([z.enum(proposable), z.string().regex(madeName, "a host operation a view proposes, or an operation an agent made: lower-case letters, digits and hyphens")]), params: z.record(z.string(), z.unknown()).optional() }),
+    params: z.strictObject({ operation: z.union([z.enum(proposable), z.string().regex(madeName, "a host operation a view proposes, or an operation an agent made: lower-case letters, digits and hyphens").refine((name) => name !== "introspect", "a host operation a view proposes, or an operation an agent made")]), params: z.record(z.string(), z.unknown()).optional() }),
     description:
       "puts one call of a host operation, or of an operation an agent made, by the human in their composer, printed by the host from operation and params. On commit the host calls it as the human and links the record it made proposed-by this view's revision. A commit's acts run in order, not atomically: a refused one stays with the host's refusal. The checker checks params against the operation's parameters, as GET /api/ops lists them; a $template where a number goes is one \${…}.",
   },

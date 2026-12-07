@@ -1,9 +1,9 @@
 #!/bin/sh
 # Prints a line for each new verdict link, so its owner wakes only when one is recorded.
 query='{"query": "SELECT id, from_ref, relation FROM links WHERE relation IN (?, ?) ORDER BY id DESC LIMIT 1", "params": ["approves", "rejects"]}'
-last=$(curl -sS -H "Authorization: Bearer $APPLE_PI_TOKEN" -d "$query" "$APPLE_PI_URL/api/ops/workspace_sql")
+last=$(curl -sS -H "Authorization: Bearer $APPLE_PI_TOKEN" -d "$query" "$APPLE_PI_URL/api/ops/introspect")
 while sleep 0.1; do
-  now=$(curl -sS -H "Authorization: Bearer $APPLE_PI_TOKEN" -d "$query" "$APPLE_PI_URL/api/ops/workspace_sql")
+  now=$(curl -sS -H "Authorization: Bearer $APPLE_PI_TOKEN" -d "$query" "$APPLE_PI_URL/api/ops/introspect")
   [ "$now" = "$last" ] || echo "verdict $(printf '%s' "$now" | grep '^\[')"
   last=$now
 done

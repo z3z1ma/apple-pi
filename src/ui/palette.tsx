@@ -90,7 +90,7 @@ const literal = (text: string) => `'${text.replaceAll("'", "''")}'`;
 
 // Entries of every agent and messages on tasks that contain the text, newest first: where it matches, on which line,
 // the text around it and how many match in all. In a command's result the recorded stream wins over the text the model
-// was given, so the line number is the stream's. The host runs it read-only like any workspace_sql.
+// was given, so the line number is the stream's. The host runs it read-only like any introspect.
 function searchSql(text: string, limit: number) {
   const like = `${literal(`%${text.replace(/[\\%_]/g, "\\$&")}%`)} ESCAPE '\\'`;
   // The host's word index finds the entries, newest first; only those are read to place the match.
@@ -135,7 +135,7 @@ function useSearch(text: string, limit: number) {
   useEffect(() => {
     if (!text) return setFound({ text, hits: [] });
     const abort = new AbortController();
-    api.workspaceSql(searchSql(text, limit), abort.signal).then(
+    api.introspect(searchSql(text, limit), abort.signal).then(
       (result) =>
         setFound(
           "error" in result
@@ -156,7 +156,7 @@ function useQueried(text: string, query: string, params: unknown[], line: (row: 
     setFound([]);
     if (!text) return;
     const abort = new AbortController();
-    api.workspaceSql(query, abort.signal, params).then((result) => void ("error" in result || setFound(result.rows.map(line))), () => {});
+    api.introspect(query, abort.signal, params).then((result) => void ("error" in result || setFound(result.rows.map(line))), () => {});
     return () => abort.abort();
   }, [text]);
   return found;

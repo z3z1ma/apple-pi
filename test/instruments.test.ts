@@ -221,7 +221,7 @@ test("a task instrument written with Bash renders, records one attributed choice
     // Deleting the file discards the view, not the record.
     scripts.Mira.push(
       call("bash", { command: `rm ${design}` }),
-      call("workspace_sql", { query: "SELECT body FROM messages WHERE body LIKE 'Chose %' UNION ALL SELECT relation || ' ' || from_ref FROM links" }),
+      call("introspect", { query: "SELECT body FROM messages WHERE body LIKE 'Chose %' UNION ALL SELECT relation || ' ' || from_ref FROM links" }),
       say("Removed."),
     );
     await send(host, "Mira", "Discard the instrument.");
@@ -574,7 +574,7 @@ write.onclick = () => ask(7, "DELETE FROM tasks");
   try {
     const page = await browser.newPage();
     const reads: string[] = [];
-    page.on("request", (request) => request.url().endsWith("/api/ops/workspace_sql") && reads.push(request.postData() ?? ""));
+    page.on("request", (request) => request.url().endsWith("/api/ops/introspect") && reads.push(request.postData() ?? ""));
     await page.goto(server.launch());
     await openTask(page, "Live");
     await page.locator(".instruments button", { hasText: "live" }).click();

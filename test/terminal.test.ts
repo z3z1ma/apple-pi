@@ -287,7 +287,7 @@ test("a live terminal shows its opener, since when and its foreground command li
     await type("exit 3\r");
     await until(() => host.state().terminals.length === 0, "the exited shell to leave the live list");
     view.detach();
-    const { text } = await host.call(null, "workspace_sql", {
+    const { text } = await host.call(null, "introspect", {
       query: `SELECT coalesce(o.name, 'human'), t.created_at < t.ended_at, t.exit_code, e.note FROM terminals t LEFT JOIN trajectories o ON o.id = t.opened_by
               JOIN terminal_events e ON e.terminal_id = t.id AND e.event = 'ended'`,
     });

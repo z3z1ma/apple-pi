@@ -47,7 +47,7 @@ export const Workspace = createContext<{
 });
 
 // The workspace as the page holds it, and the reads a host-drawn live component may make; none of them writes.
-export const reads = { entries: api.entries, commands: api.commands, timeline: api.timeline, taskMessages: api.taskMessages, openChoices: api.openChoices, instruments: api.instruments, sql: api.workspaceSql };
+export const reads = { entries: api.entries, commands: api.commands, timeline: api.timeline, taskMessages: api.taskMessages, openChoices: api.openChoices, instruments: api.instruments, sql: api.introspect };
 export type Live = { state?: HostState; partials: Partials; read: typeof reads };
 
 // A message the human sent that cites the view's revision shown, with the exact references in it, oldest first.

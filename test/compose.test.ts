@@ -7,7 +7,7 @@ import type { Message } from "@earendil-works/pi-ai";
 import { estimateTokens } from "@earendil-works/pi-coding-agent";
 import { call, rows, say, scriptedProvider, send, settled, startHost, tempDir, textOf, until } from "./harness.ts";
 
-const TOOLS = ["bash", "create_task", "fork", "leave_task", "link", "monitor", "send", "set_task_status", "set_task_title", "start", "terminal", "verify", "work_on", "workspace_sql"];
+const TOOLS = ["bash", "create_task", "fork", "introspect", "leave_task", "link", "monitor", "send", "set_task_status", "set_task_title", "start", "terminal", "verify", "work_on"];
 
 // Every description string anywhere in a JSON schema.
 const descriptions = (schema: unknown): string[] =>

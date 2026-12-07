@@ -115,7 +115,7 @@ test("tasks, sends with attention and links are host records that SQL observes",
     await settled(host);
     scripts.Mira.push(
       call("leave_task", { task: 1 }),
-      call("workspace_sql", { query: "SELECT status, (SELECT count(*) FROM participation WHERE task_id = 1 AND left_at IS NULL) FROM tasks WHERE id = 1" }),
+      call("introspect", { query: "SELECT status, (SELECT count(*) FROM participation WHERE task_id = 1 AND left_at IS NULL) FROM tasks WHERE id = 1" }),
       call("set_task_status", { task: 1, status: "closed", outcome: "Marker is .ready; see repro.txt" }),
       say("Closed."),
     );
@@ -495,7 +495,7 @@ test("a when that never ends blocks neither the host nor a human Stop, which end
     await send(host, "Mira", "Take it.");
     await until(() => rows(stateDir, "SELECT 1 FROM entries WHERE entry LIKE '%WITH RECURSIVE%'").length, "the work_on call");
     await new Promise((resolve) => setTimeout(resolve, 300));
-    assert.match((await host.call(null, "workspace_sql", { query: "SELECT count(*) FROM tasks" })).text, /\[1\]/, "the host answers while the condition runs");
+    assert.match((await host.call(null, "introspect", { query: "SELECT count(*) FROM tasks" })).text, /\[1\]/, "the host answers while the condition runs");
     await host.stopTrajectory("Mira");
     await settled(host);
     const result = rows(stateDir, "SELECT entry FROM entries WHERE role = 'toolResult'").map(([entry]) => JSON.parse(entry as string).message);

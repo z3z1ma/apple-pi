@@ -81,7 +81,7 @@ The default Web preset `standard` (`packages/bundle/web-app/presets/standard.pat
 
 | dsh exposure | What it gives the model | Apple Pi composition, or gap |
 |---|---|---|
-| `subagent`, `subagent_fork`, `send_message`, `wait_agent`, `interrupt_agent`, `list_agents` (`packages/subagent/*`) | Delegate, fork, steer, wait for input, interrupt descendants, list the tree. Completion notice to the parent. | **Composition.** `start`, `fork` (from any entry, not only the latest), `send`; a reply without a tool call is the wait; a background `bash sleep N` gives a wait with a deadline; `agent stop` from a script; `workspace_sql` lists all agents. |
+| `subagent`, `subagent_fork`, `send_message`, `wait_agent`, `interrupt_agent`, `list_agents` (`packages/subagent/*`) | Delegate, fork, steer, wait for input, interrupt descendants, list the tree. Completion notice to the parent. | **Composition.** `start`, `fork` (from any entry, not only the latest), `send`; a reply without a tool call is the wait; a background `bash sleep N` gives a wait with a deadline; `agent stop` from a script; `introspect` lists all agents. |
 | External providers: Codex, Claude Code, ACP, DSH SDK (`packages/subagent/subagent-*`) | One-shot delegation to another product. | **Composition**, minus attribution: run that CLI with `bash`. |
 | `job_*` (`packages/jobs`) | Read, wait, kill background work; completion notice. | **Composition.** `bash background`, `steer_lines`, the command record. |
 | `workflow` (`packages/workflow/tool-workflow`) | A JS script with `agent(prompt, {schema})`, `pipeline`, `parallel`, `phase`. Validated structured child results. | **Composition.** A script that calls `agent start`, waits with `agent watch "SELECT state FROM trajectories WHERE name = ?"`, and reads the child's final entry or a JSON file it wrote. Schema validation is the script's own (`jq`, `ajv`). |
@@ -156,7 +156,7 @@ For agents building checks on each other ("nothing merges without a verdict link
 What `watch` already covers (after-the-fact, no inference): detect a `set_task_status closed` without a verdict link and reopen it or tell the human; detect repeated identical calls (dsh's `repeat-tool-reminder`, `packages/guard/repeat-tool-reminder`) and `send` a quiet note; summarize per-agent spend; enforce conventions socially.
 
 Prevention without in-process hooks, by composition:
-- Make the protected act go through something that checks the record. For merging: a bare integration repository whose `pre-receive` Git hook runs `agent workspace_sql` and refuses a push without a `verdict` link to the exact revision. Git enforces it; `--no-verify` does not bypass a server-side hook. This needs no Apple Pi change.
+- Make the protected act go through something that checks the record. For merging: a bare integration repository whose `pre-receive` Git hook runs `agent introspect` and refuses a push without a `verdict` link to the exact revision. Git enforces it; `--no-verify` does not bypass a server-side hook. This needs no Apple Pi change.
 
 Where records and `watch` are not enough:
 1. **Host operations themselves** (`set_task_status`, `send`, `start`, `link`, agent-made operations) cannot be vetoed by anyone before they commit; a watcher can only undo after. Smallest addition: deny-only SQL guards on operations (idea 6) and per-call SQL preconditions (idea 4).
@@ -236,7 +236,7 @@ The second smallest: a **standing command** — a background command the host re
 
 7. **Registrations as records.**
    - dsh: `cordis_inspect` (`packages/extensions/tool-cordis`, `cordis-host-runner` "Host inspect providers").
-   - Apple Pi: one `workspace_sql` view lists every agent-made thing (view, operation, guard, timed message, standing command) with owner, task, revision and state (active, failed, lapsed). "Is the check still running?" becomes a query, and the interface can show it.
+   - Apple Pi: one `introspect` view lists every agent-made thing (view, operation, guard, timed message, standing command) with owner, task, revision and state (active, failed, lapsed). "Is the check still running?" becomes a query, and the interface can show it.
    - Cost: 1 SQL view; 0 tokens.
    - Reason not to: it mostly duplicates `ls` plus the commands table, so it is worth it only once ideas 1, 2, 5 and 6 exist.
 

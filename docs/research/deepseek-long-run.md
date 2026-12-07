@@ -66,7 +66,7 @@ What dsh suggests adding:
 
 1. **State the cache cost of an edit as a fact.** When the host adopts an edit, the fact can say where the edit first differs from the previous stack (message index) and about how many tokens follow that point. Those tokens are what the next request pays for again, uncached. This is dsh's "KV Cache effect" turned into a per-edit fact. The agent decides whether the saving is worth it.
 2. **Show cache use per inference.** Readings today give *cumulative* usage. Adding the *previous* inference's split (uncached input, cache read, cache write, as disjoint numbers) lets the agent see what its last edit cost. `inference_readings` already holds it per row.
-3. **Edits cite what they replaced.** dsh's `sourceEventSeqs` makes every replacement point back to its originals. Apple Pi's transcript is already the full record, so a spill target exists: the agent can replace a tool result with "entry <id>" and get it back with `workspace_sql`. The host could record, per adopted stack version, which transcript entries the new stack no longer carries. That lets the human's "what the model saw" view and the agent see what was dropped. It also matches dsh's pruner promise: "the complete original result remains in the session log".
+3. **Edits cite what they replaced.** dsh's `sourceEventSeqs` makes every replacement point back to its originals. Apple Pi's transcript is already the full record, so a spill target exists: the agent can replace a tool result with "entry <id>" and get it back with `introspect`. The host could record, per adopted stack version, which transcript entries the new stack no longer carries. That lets the human's "what the model saw" view and the agent see what was dropped. It also matches dsh's pruner promise: "the complete original result remains in the session log".
 4. **The spill notice as a pattern, not a policy.** dsh's notice names the omitted bytes, the path and how to read it (offset/limit, grep). Apple Pi's bash note already says "the full stdout is in <path>". Adding "grep it or read a line range" costs one clause.
 5. **Facts for a model switch.** When the human or the agent changes `model.json` to a model with a smaller window, the host can state the current stack size against the new window before the next inference. Apple Pi's `reconcile` judges *edits* against the chosen model's window (`src/host.ts`). Whether a plain model switch states this is unproven.
 
@@ -306,7 +306,7 @@ What Apple Pi's suite should gain. It already has strong scale tests: `test/long
 
 **3. A lineage table instead of a recursive view.**
 - *dsh:* `segment_paths` filled by trigger, "reads and views need no recursion" (SQLite README "Understand the implementation").
-- *Apple Pi:* add `lineage(trajectory_id, ancestor_id, through_seq)`, written once at `forkTrajectory`. Rebuild the `transcript`, `tool_calls` and `inference_messages` views as plain joins. This removes per-query recursion over 2,500 or more agents and makes `workspace_sql` over the transcript predictable. It does not by itself stop forks copying ancestry into `transcript.jsonl`, which needs a separate decision about what that file promises the agent.
+- *Apple Pi:* add `lineage(trajectory_id, ancestor_id, through_seq)`, written once at `forkTrajectory`. Rebuild the `transcript`, `tool_calls` and `inference_messages` views as plain joins. This removes per-query recursion over 2,500 or more agents and makes `introspect` over the transcript predictable. It does not by itself stop forks copying ancestry into `transcript.jsonl`, which needs a separate decision about what that file promises the agent.
 - *Cost:* one small table and changed view text.
 - *Reason not to:* at today's fork depth (five or fewer) the recursion may be cheap; measure first.
 
@@ -336,7 +336,7 @@ What Apple Pi's suite should gain. It already has strong scale tests: `test/long
 
 **8. Edits cite what they dropped.**
 - *dsh:* `surfaceOp: replace` plus `sourceEventSeqs` (`docs/persistence-catalog.md`); the pruner promise "the complete original result remains in the session log".
-- *Apple Pi:* for each adopted `stack_versions` row, record which transcript entry ids the new stack no longer carries. Then "what the model saw" can show what was removed, and an agent can get a dropped result back by id with `workspace_sql`.
+- *Apple Pi:* for each adopted `stack_versions` row, record which transcript entry ids the new stack no longer carries. Then "what the model saw" can show what was removed, and an agent can get a dropped result back by id with `introspect`.
 - *Cost:* one column or table.
 - *Reason not to:* a free-form edit (summaries, reorders) has no exact correspondence to entries, so the record is approximate.
 

@@ -440,7 +440,7 @@ function OperationCall({ name, block, outcome, live, scripts, selecting }: { nam
       {open && typeof message === "string" && message && <Words className="said" text={message} said={sent ? { ref: `message:${sent}`, agent: name } : null} />}
       {scripts}
       {open && outcome && !oneLine && !(target && !failed) && (
-        block.name === "workspace_sql" && !failed ? (
+        (block.name === "introspect" || block.name === "workspace_sql") && !failed ? (
           <SqlRows value={outcome.value} entry={entry!} selecting={selecting} />
         ) : (
           <Output value={outcome.value} entry={entry} selecting={selecting} end={failed ? { ok: false, label: "error" } : undefined} />

@@ -729,7 +729,7 @@ export async function longWorkspace(stateDir: string) {
 
   function* sql(a: Agent) {
     const query = pick(["SELECT name, cost FROM usage ORDER BY cost DESC LIMIT 5", "SELECT state, count(*) FROM commands GROUP BY state", "SELECT count(*) FROM entries WHERE trajectory_id = ?"]);
-    yield* act(a, null, toolCall("workspace_sql", { query }), function* () {
+    yield* act(a, null, toolCall("introspect", { query }), function* () {
       yield 0;
       const text = `{"columns":["a","b"],"rows":[\n${Array.from({ length: int(1, 5) }, () => JSON.stringify([pick(["Mira", "exited", "Kit"]), int(1, 9999)])).join(",\n")}\n]}`;
       return { text, details: { text } };

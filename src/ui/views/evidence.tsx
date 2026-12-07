@@ -30,14 +30,14 @@ export function TaskImage({ path, className, onLoad }: { path: string; className
 
 // Agent-made HTML runs in an opaque origin with no network: the frame cannot reach the page, its token or storage,
 // the host, or any URL. The page's one channel to and from the host: the host tells it the theme and when the workspace
-// or its acts changed; it may read the workspace with workspace_sql, one query at a time, and the host state, and report
+// or its acts changed; it may read the workspace with introspect, one query at a time, and the host state, and report
 // its uncaught errors. On a view's own page it may also read files and run commands as the view's sources do, and, while
 // the human uses it, offer a draft, propose an act, open or attach a reference. The host's components it mounts read
 // through the relay below, which answers only the reads a JSON view's components make.
 export type FrameView = SourceView & { revision: string; owner: string | null; direct: boolean };
 
 const readable = /^\/api\/(state|events|timeline|choices\/open|file|path|mentions|watch|entries\/[^/]+|messages\/\d+|tasks\/\d+(\/messages|\/instruments)?|trajectories\/[^/]+(\/(entries|inferences|commands|script-calls))?)$/;
-const writable = ["/api/ops/workspace_sql", "/api/views/errors"];
+const writable = ["/api/ops/introspect", "/api/views/errors"];
 
 export function HtmlFrame({ html, title, view }: { html: string; title: string; view?: FrameView }) {
   const frame = useRef<HTMLIFrameElement>(null);
@@ -146,7 +146,7 @@ export function HtmlFrame({ html, title, view }: { html: string; title: string; 
       if (type === "apple-pi:fetch") relay(id, data.path, data.method, data.body);
       if (type === "apple-pi:sql" && typeof data.sql === "string")
         reads = reads
-          .then(() => api.workspaceSql(data.sql, undefined, Array.isArray(data.params) ? data.params : []))
+          .then(() => api.introspect(data.sql, undefined, Array.isArray(data.params) ? data.params : []))
           .catch((error: Error) => ({ error: error.message }))
           .then((result) => tell({ type: "apple-pi:rows", id, ...result }));
       if (type === "apple-pi:read") readSource(id, data.source);

@@ -8,12 +8,12 @@ const forever = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c) S
 const queries = () => descendants(/src\/reader\.ts/);
 
 test("a query that never ends blocks no one, and ends with its client, its trajectory's stop or its host's stop", async () => {
-  const { faux } = scriptedProvider({ Mira: [call("workspace_sql", { query: forever }), say("never reached")] });
+  const { faux } = scriptedProvider({ Mira: [call("introspect", { query: forever }), say("never reached")] });
   const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
   const server = await serve(host, 0, () => {});
   const token = await humanToken(server);
   const post = (query: string, signal?: AbortSignal) =>
-    fetch(`${server.url}api/ops/workspace_sql`, { method: "POST", headers: { authorization: `Bearer ${token}`, accept: "application/json" }, body: JSON.stringify({ query }), signal });
+    fetch(`${server.url}api/ops/introspect`, { method: "POST", headers: { authorization: `Bearer ${token}`, accept: "application/json" }, body: JSON.stringify({ query }), signal });
   try {
     await send(host, "Mira", "Count.");
     const [mira] = await until(() => queries().length === 1 && queries(), "Mira's query to run");
@@ -31,7 +31,7 @@ test("a query that never ends blocks no one, and ends with its client, its traje
     await until(() => !alive(mira), "Mira's query to end with her stop");
     assert.equal(host.state().trajectories[0].state, "idle");
 
-    const last = host.call(null, "workspace_sql", { query: forever }).catch((error: Error) => error);
+    const last = host.call(null, "introspect", { query: forever }).catch((error: Error) => error);
     await until(() => queries().length === 1, "the last query to run");
     await host.stop();
     assert.equal(queries().length, 0, "host stop ended it");
@@ -45,7 +45,7 @@ test("a query that never ends blocks no one, and ends with its client, its traje
 test("a query cannot write another file; the schema stays readable", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), scriptedProvider({}).faux);
-  const sql = async (query: string) => JSON.parse((await host.call(null, "workspace_sql", { query })).text);
+  const sql = async (query: string) => JSON.parse((await host.call(null, "introspect", { query })).text);
   const copy = join(tempDir("apple-pi-copy-"), "copy.db");
   try {
     await assert.rejects(sql(`VACUUM INTO '${copy}'`), /not authorized|denied/);
@@ -63,9 +63,9 @@ test("a result too long for an agent is cut for the agent and saved whole; the h
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), scriptedProvider({}).faux);
   const query = "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 2500) SELECT x FROM n";
   try {
-    assert.equal(JSON.parse((await host.call(null, "workspace_sql", { query })).text).rows.length, 2500);
+    assert.equal(JSON.parse((await host.call(null, "introspect", { query })).text).rows.length, 2500);
     assert.equal(existsSync(join(stateDir, "queries")), false);
-    const cut = (await host.call("Mira", "workspace_sql", { query })).text;
+    const cut = (await host.call("Mira", "introspect", { query })).text;
     const file = /the whole result is in (\S+)\]$/.exec(cut)![1];
     assert.equal(JSON.parse(readFileSync(file, "utf8")).rows.length, 2500);
   } finally {
@@ -73,11 +73,11 @@ test("a result too long for an agent is cut for the agent and saved whole; the h
   }
 });
 
-test("each inference's readings are columns an agent reads with workspace_sql, paired with the response it got, a fork's first included", async () => {
+test("each inference's readings are columns an agent reads with introspect, paired with the response it got, a fork's first included", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const { faux } = scriptedProvider({ Mira: [call("bash", { command: "echo hi" }), say("Done.")], Inez: [say("Forked.")] });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
-  const sql = async (query: string) => JSON.parse((await host.call("Mira", "workspace_sql", { query })).text).rows;
+  const sql = async (query: string) => JSON.parse((await host.call("Mira", "introspect", { query })).text).rows;
   try {
     await send(host, "Mira", "Go.");
     await settled(host);
@@ -101,5 +101,31 @@ test("each inference's readings are columns an agent reads with workspace_sql, p
     assert.deepEqual(new Set(readings.map((r: unknown[]) => r.slice(7).join(" "))), new Set(["faux/faux-1 off 1"]));
   } finally {
     await host.stop();
+  }
+});
+
+
+test("both HTTP query names are read-only and cannot be committed as proposals", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const host = await startHost(stateDir, tempDir("apple-pi-work-"), scriptedProvider({}).faux);
+  const server = await serve(host, 0, () => {});
+  try {
+    const token = await humanToken(server);
+    const post = (name: string, query: string, suffix = "") => fetch(`${server.url}api/ops/${name}${suffix}`, {
+      method: "POST", headers: { authorization: `Bearer ${token}`, accept: "application/json" }, body: JSON.stringify({ query }),
+    });
+    for (const name of ["introspect", "workspace_sql"]) {
+      const read = await post(name, "SELECT 42 AS answer");
+      assert.equal(read.status, 200);
+      assert.deepEqual(JSON.parse((await read.json()).text), { columns: ["answer"], rows: [[42]] });
+      assert.equal((await post(name, "DELETE FROM tasks")).status, 400);
+      const proposal = await post(name, "SELECT 1", "?proposed_by=message:1");
+      assert.equal(proposal.status, 400);
+      assert.match((await proposal.json()).error, /A view does not propose introspect/);
+    }
+    assert.deepEqual(rows(stateDir, "SELECT count(*) FROM script_calls"), [[0]]);
+  } finally {
+    await host.stop();
+    await server.close();
   }
 });

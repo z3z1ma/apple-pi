@@ -29,14 +29,14 @@ function table(value: unknown) {
   return { columns, rows: JSON.stringify(records.map((record) => columns.map((column) => record[column] ?? null))) };
 }
 
-// Rows of a workspace_sql query that also reads each of tables as a table of its name, ahead of the workspace's own: each
+// Rows of a introspect query that also reads each of tables as a table of its name, ahead of the workspace's own: each
 // a common table expression over the value as one JSON parameter, nested values as JSON text.
 async function query(host: Host, sql: string, params: unknown[], tables: Record<string, unknown>, signal?: AbortSignal) {
   const shaped = Object.entries(tables).map(([name, value]) => ({ name, ...table(value) }));
   const named = shaped.map((t) => `${quote(t.name)}(${t.columns.map(quote).join(", ")}) AS (SELECT ${t.columns.map((_, i) => `value->>${i}`).join(", ")} FROM json_each(?))`).join(", ");
   const opening = /^\s*WITH(\s+RECURSIVE)?\s/i.exec(sql)?.[0];
   const text = !shaped.length ? sql : opening ? `${opening}${named}, ${sql.slice(opening.length)}` : `WITH ${named} ${sql}`;
-  const result = await host.call(null, "workspace_sql", { query: text, params: [...shaped.map((t) => t.rows), ...params.map((value) => value ?? null)] }, signal);
+  const result = await host.call(null, "introspect", { query: text, params: [...shaped.map((t) => t.rows), ...params.map((value) => value ?? null)] }, signal);
   const { columns, rows } = JSON.parse(result.text) as { columns: string[]; rows: unknown[][] };
   return rows.map((row) => Object.fromEntries(columns.map((column, i) => [column, row[i]])));
 }

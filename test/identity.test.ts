@@ -75,7 +75,7 @@ test("only the human's token does human actions; a trajectory token reads and ca
       ["api/choices", { path: join(work, "token"), revision: "x", option: "a" }],
       ["api/host/stop", {}],
     ];
-    const ops: [string, unknown][] = [["api/ops/workspace_sql", { query: "SELECT 1" }]];
+    const ops: [string, unknown][] = [["api/ops/introspect", { query: "SELECT 1" }]];
 
     for (const path of pages) assert.equal(await status(path, {}), 200, `${path} holds no workspace data and needs no identity`);
     const strangers: Record<string, string>[] = [{}, { authorization: "Bearer not-a-token" }, { authorization: `Bearer ${code}` }];

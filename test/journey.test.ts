@@ -12,7 +12,7 @@ test("Mira starts Sol, a busy Sol is steered while Mira runs, host stop kills ow
     Mira: [
       call("start", { name: "Sol", message: "Run the long job." }),
       call("bash", { command: `until [ -f ${work}/mira-go ]; do sleep 0.05; done; echo mira-step` }),
-      call("workspace_sql", { query: "SELECT name, state FROM trajectories ORDER BY name" }),
+      call("introspect", { query: "SELECT name, state FROM trajectories ORDER BY name" }),
       say("Mira done."),
     ],
     Sol: [

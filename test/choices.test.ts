@@ -112,7 +112,7 @@ test("a queue records one attributed choice per item, Needs you lists it once wi
     ]);
     assert.match(host.store.mentions(`file:${view}@`).messages[1].body, new RegExp(`file:${view}@${revision}#option=hold&item=c2$`));
     // The choice itself is the human's link to the option's exact reference.
-    const links = await host.call(null, "workspace_sql", {
+    const links = await host.call(null, "introspect", {
       query: "SELECT from_ref, author_id, to_ref, to_revision, to_fragment, note FROM links WHERE relation = 'chose' AND to_kind = 'file' AND to_key = ? ORDER BY id",
       params: [view],
     });

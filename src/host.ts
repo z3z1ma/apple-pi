@@ -104,7 +104,7 @@ const hostReference = (stateDir: string) => `# Host
 
 Scripts you write can call the host's operations as you, your tools except bash, monitor and terminal among them, through its HTTP API: POST an operation's JSON parameters to $APPLE_PI_URL/api/ops/<operation> with the header "Authorization: Bearer $APPLE_PI_TOKEN". The result text comes back with status 200; a refusal comes back as text with an error status, so curl --fail-with-body prints it and exits non-zero:
 
-curl -sS --fail-with-body -H "Authorization: Bearer $APPLE_PI_TOKEN" -d '{"query": "SELECT name FROM trajectories"}' "$APPLE_PI_URL/api/ops/workspace_sql"
+curl -sS --fail-with-body -H "Authorization: Bearer $APPLE_PI_TOKEN" -d '{"query": "SELECT name FROM trajectories"}' "$APPLE_PI_URL/api/ops/introspect"
 
 GET $APPLE_PI_URL/api/ops, with the same header, lists every operation with its meaning and parameters: the tools except bash, monitor and terminal, and retire and stop, which are not tools. GET $APPLE_PI_URL/api/ops?q=<word> lists the operations whose name or description has the word, those agents made included.
 
@@ -467,9 +467,9 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     }),
     ...tasks.operations,
     defineOperation({
-      name: "workspace_sql",
+      name: "introspect",
       description:
-        `Run one read-only SQLite query over the workspace's records; params bind its ? placeholders in order. Returns column names and rows as JSON; a result over ${DEFAULT_MAX_LINES} lines or ${DEFAULT_MAX_BYTES / 1024}KB is cut and saved whole to a file named in the result. sqlite_schema and PRAGMA table_info show the schema.`,
+        `Examine the workspace's recorded state with one read-only SQLite query (trajectories, messages, entries, inferences, tasks, commands and links, among others); params bind its ? placeholders in order. Returns column names and rows as JSON; a result over ${DEFAULT_MAX_LINES} lines or ${DEFAULT_MAX_BYTES / 1024}KB is cut and saved whole to a file named in the result. sqlite_schema and PRAGMA table_info show the schema.`,
       parameters: Type.Object({ query: Type.String(), params: Type.Optional(Type.Array(Type.Union([Type.String(), Type.Number(), Type.Null()]))) }),
       run: async (caller, { query, params = [] }, signal) => {
         const { columns, rows } = await reader.query(query, params, signal);
@@ -499,7 +499,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
   const human: Caller = { trajectory: null, cwd, position: () => ({ seq: -1, entryId: null, callId: null }) };
 
   // Runs an operation for the human (null) or for a script of the named trajectory. A script's calls are recorded
-  // in script_calls, except read-only workspace_sql, which changes nothing, and so are the human's calls of operations
+  // in script_calls, except read-only introspect, which changes nothing, and so are the human's calls of operations
   // agents made.
   async function call(by: string | null, name: string, params: unknown, signal?: AbortSignal) {
     if (closed) throw new Error("The host is stopping; nothing was done.");
@@ -509,7 +509,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     const checked = () => (own ? validate(operation, params) : params);
     if (by === null && own) return operation.run(human, checked(), signal);
     const trajectory = by === null ? null : acting(by);
-    if (trajectory && name === "workspace_sql") return operation.run({ trajectory, cwd: trajectory.cwd, position: human.position }, checked(), signal);
+    if (trajectory && name === "introspect") return operation.run({ trajectory, cwd: trajectory.cwd, position: human.position }, checked(), signal);
     const live = trajectory && (await liveOf(trajectory.id));
     if (live) sync(live);
     const seq = trajectory ? (store.entries(trajectory.id).at(-1)?.seq ?? -1) : -1;
