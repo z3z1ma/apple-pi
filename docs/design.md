@@ -17,15 +17,26 @@ These rules govern the human interface in `src/ui/`. The values live in `src/ui/
 - Empty states say what is absent in a few words. They do not teach.
 - Detail that few need (a revision, a file path, an id) is one step away, not on the face.
 
+## A month of use
+
+The interface is judged on four weeks of continuous use: thousands of agents, hundreds of tasks and terminals, tens of thousands of commands and messages, billions of tokens. The first hour is the easy case.
+
+- No list on the face grows with history. What is on the face is bounded by what is live or what needs the human. Everything else is one folded count, its own page, or search.
+- Every number has room for its month value: a cost in thousands, tokens in billions, an age in weeks, an entry number in tens of thousands.
+- A time axis shows the span the human is working in. The whole month is reached by moving the span, not by squeezing it.
+- A mark is not repeated down a list. If every row carries it, it says nothing and it goes.
+- What the human comes back to after days away is what needs them and what changed, not everything that exists.
+
 ## Names, input and things that pile up
 
 - Nobody is asked to name anything. The host derives every name. An agent has one short word, given by whoever started it or by the host, and a purpose line: the first line of the message that started it. A terminal is named by its agent and what runs in it. A task is named by the first line of its goal. A view is named by its file name in Title Case.
-- A name is an address. It does not change after it is given and it is never given again. The supply of names has no end.
+- A name is an address among the agents that can still run. It does not change after it is given. When an agent is retired its name is free again; in the record, a name means the agent that held it at that time. The supply of names has no end.
 - Where a name is typed, case does not matter.
 - The interface asks for input only when no obvious answer exists. A field has the obvious value filled in. A form that only restates what a message to an agent would say does not exist: a task is worked out with an agent or by agents, not typed into a box.
 - Everything is found by one search: agents by name and purpose, tasks, views, terminals, commands, records.
-- What has ended leaves the face by itself and stays reachable: a closed task, an exited terminal, a finished command, a done agent. Each list shows what is live, then one folded count of the rest. The host never ends something only because it is old or idle.
-- Tasks are a list grouped by state (in work, ready, draft), nested by parent. A board is a view an agent can make.
+- What has ended leaves the face by itself and stays reachable: a closed task, an exited terminal, a finished command, a done agent. Each list shows what is live, then one folded count of the rest.
+- An agent that will not be needed again is retired: by the human, or by the agent that started it. Retiring reaches every agent it started. A retired agent cannot run again; its record stays and is found by search. The host does not retire anything by itself.
+- Tasks have their own page: one dense list grouped by state (in work, ready, draft), nested by parent, closed ones folded to a count. The rail holds only a link to it. A board is a view an agent can make.
 
 ## Look
 
@@ -39,7 +50,7 @@ These rules govern the human interface in `src/ui/`. The values live in `src/ui/
 ## Trust
 
 - Host chrome (the top bar, Stop, host identity, the addressee in the composer, Needs You) looks different from anything an agent authored and keeps working when an agent-made view breaks.
-- An agent-made view reads as part of the interface: a page with its own name, reached like any other place. It carries no "agent-made" label and no file suffix; one small glyph before its name marks it as made by an agent. Who made it, its file and its revision are one step away. Nothing it draws can reach the host chrome, and the host's own controls (Stop, the composer, Needs You, a recorded choice) are never drawn by a view.
+- An agent-made view reads as part of the interface: a page with its own name, reached like any other place. It carries no "agent-made" label, no file suffix and no glyph. On its page the maker's own mark sits at the end of the host line; its file and its revision are one step away. Nothing it draws can reach the host chrome, and the host's own controls (Stop, the composer, Needs You, a recorded choice) are never drawn by a view.
 - A pressed, picked, approved or sealed look is used only for something the host recorded.
 - A human choice, a peer's endorsement or objection, and silence are separate attributed records. Nothing is tallied.
 - Stop is always reachable: Stop all in the top bar, Stop on every agent.
@@ -60,7 +71,6 @@ Each device has one meaning. Do not use it for anything else.
 | Hatched fill | Pending or not recorded (a queued command, a private interval) |
 | Solid ink block | Recorded by the host, or the primary action. A count is never a block |
 | Solid ink disc | The human. Agents are square marks in their hue |
-| A small diamond before a name | A place an agent made (a view), in the hue of the agent that owns it or that created its task |
 | Motion | Work in progress |
 
 Agent hues are distinct from each other and stay away from saffron, signal red and signal green. Focus is a solid halo.
@@ -98,7 +108,7 @@ The workspace must read as well with forty agents as with two. One derived notio
 ## Agent-made views
 
 - A view is a place in the interface, named by its file name in Title Case without the suffix and opened as a page.
-- A view has one of two homes. A view in a task's folder is listed under its task. A view in an agent's own folder stands for the whole workspace: it sits in the primary navigation beside the host's own places, and more than fit go behind one overflow control.
+- A view has one of two homes. A view in a task's folder is a tab on its task's page and a name in its task's row. A view in an agent's own folder stands for the whole workspace: it sits in the primary navigation after the host's own places, and more than fit go behind one overflow control. It leaves when its owner is retired.
 - A view is a tool, not a document. It can fill the height of its frame, with regions that scroll inside, and it can take the whole page under the top bar and the score.
 - A component adapts to the width of its own frame, never to the window. The two widths are narrow (under 30rem) and medium (under 56rem). The same view reads in a pane, beside a record and on a full page.
 - Nothing a view draws leaves its page.
