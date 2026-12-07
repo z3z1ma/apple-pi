@@ -137,12 +137,13 @@ export const data: Renderers<typeof schemas> = {
     const sortBy = (by: number) => setSort((now) => (now?.by !== by ? { by, down: false } : now.down ? null : { by, down: true }));
     const none = !shown.length && !Children.count(children);
     const columnOf = (label: string) => columns.find((c) => c.label === label)!;
+    // The references in the changed rows' ref columns travel with the draft.
+    const refsOf = (changed: (typeof rows)[number][]) => [...new Set(changed.flatMap((row) => columns.flatMap((c, i) => (c.format === "ref" && isRef(valueOf(row, i)) ? [valueOf(row, i) as string] : []))))];
     return (
       <div className="view-table">
         {props.filter && (
           <label className="table-filter">
-            <span className="label">filter</span>
-            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <input type="search" placeholder="Filter" aria-label="Filter rows" value={query} onChange={(e) => setQuery(e.target.value)} />
             <span className="table-count">{words ? `${shown.length} of ${rows.length}` : rows.length} rows</span>
           </label>
         )}
@@ -175,12 +176,17 @@ export const data: Renderers<typeof schemas> = {
             </tbody>
           </table>
         </div>
-        {none && <p className="empty">{words ? `No row has “${query.trim()}”.` : (props.empty ?? "No rows.")}</p>}
+        {none && <p className="empty">{words ? "No match." : (props.empty ?? "No rows.")}</p>}
         <Pending
           count={changes.length}
           noun="changes"
           verb="Draft changes"
-          onDraft={() => draft(["Change these cells:", ...changes.map((x) => `${formatted(x.row)} · ${x.column}: ${printed(x.from, columnOf(x.column))} → ${printed(x.to, columnOf(x.column))}`)].join("\n"))}
+          onDraft={() =>
+            draft(
+              ["Change these cells:", ...changes.map((x) => `${formatted(x.row)} · ${x.column}: ${printed(x.from, columnOf(x.column))} → ${printed(x.to, columnOf(x.column))}`)].join("\n"),
+              refsOf(changes.map((x) => rows.find((r) => keyOf(r) === x.row)!)),
+            )
+          }
           onUndo={() => setChanges([])}
           lines={changes.map((x) => (
             <li key={`${x.row}\u0000${x.column}`}>

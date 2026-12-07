@@ -16,7 +16,7 @@
 // what the host recorded (the Choice tiles are host chrome for that reason). A button in a view authorizes nothing,
 // records nothing and sends nothing; only choose records, only the human sends.
 // Testing: the example must validate (test/instruments-validate.test.ts checks every one); the generated reference
-// lists it with no further work; put a browser test at the public seam in test/instruments.test.ts when it acts.
+// lists it in its family's part with no further work; put a browser test at the public seam in test/instruments.test.ts when it acts.
 import { z } from "zod";
 import { data } from "./components/data.ts";
 import { display } from "./components/display.ts";
@@ -28,6 +28,7 @@ import { review } from "./components/review.ts";
 
 export type ComponentDef = { props: z.ZodObject; description: string; example: Record<string, unknown>; children?: true; events?: string[] };
 
+export const families = { layout, data, display, evidence, review, inputs, live };
 export const components = { ...layout, ...data, ...display, ...evidence, ...review, ...inputs, ...live };
 export type ComponentName = keyof typeof components;
 export const componentNames = Object.keys(components) as [ComponentName, ...ComponentName[]];
@@ -38,9 +39,9 @@ export const reference = z.string().regex(/^(entry|file|task|agent|view):\S+$/, 
 
 export const actions = {
   choose: {
-    params: z.strictObject({ option: z.string().min(1), note: z.string().optional() }),
+    params: z.strictObject({ option: z.string().min(1).optional(), note: z.string().optional() }),
     description:
-      "(Choice select only) records the human's choice as a task message from the human: `Chose <label> (option <id>): file:<view path>@sha256:<hex>#option=<id>`, then the note. Participants get it at their next inference without being woken; it starts no work.",
+      "(Choice select only) records the option the human pressed in the host's control, as a task message from the human: `Chose <label> (option <id>): file:<view path>@sha256:<hex>#option=<id>`, in a queue `Chose <label> for <item label> (option <id>, item <item id>): file:…#option=<id>&item=<item id, URI-encoded>`, then the note. An option param, if given, must name the pressed option. Participants get it at their next inference without being woken; it starts no work.",
   },
   draft: {
     params: z.strictObject({ text: z.string().min(1) }),

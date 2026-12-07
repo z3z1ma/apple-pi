@@ -131,11 +131,12 @@
 
 /* a note: a mark and a hairline edge in the kind's colour; the words stay words */
 .view-note { --kind: var(--fg-3); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s3); align-items: baseline; padding: 2px 0 2px var(--s3); box-shadow: inset 1px 0 var(--kind); }
+.view-note[data-kind="info"] { grid-template-columns: minmax(0, 1fr); }
 .view-note[data-kind="warning"] { --kind: var(--fg); }
 .view-note[data-kind="failed"] { --kind: var(--fail); }
 .view-note[data-kind="ok"] { --kind: var(--ok); }
 .note-kind { display: inline-flex; gap: 6px; align-items: center; min-width: 9ch; font: 500 var(--mono-s)/1 var(--f-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--kind); }
-.view-note:not([data-kind="info"]) .note-kind::before { content: ""; flex: none; width: 6px; height: 6px; background: currentColor; }
+.note-kind::before { content: ""; flex: none; width: 6px; height: 6px; background: currentColor; }
 .view-note[data-kind="warning"] .note-kind::before { width: 8px; height: 7px; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .view-note .prose { font: 400 var(--sans-l)/1.5 var(--f-sans); }
 .view-note .prose > :last-child { margin-bottom: 0; }

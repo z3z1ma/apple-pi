@@ -2,6 +2,7 @@ import { Children, useId, useRef, useState, type CSSProperties, type KeyboardEve
 import type { UIElement } from "@json-render/core";
 import { useBoundProp } from "@json-render/react";
 import type { layout as schemas } from "../../instruments/components/layout.ts";
+import { Kbd as Keys } from "../keys.tsx";
 import { Words } from "../words.tsx";
 import "./layout.css";
 import type { Renderers } from "./registry.tsx";
@@ -13,7 +14,7 @@ export function useHeld<T>(value: T, path: string | undefined): [T, (next: T) =>
   return path ? [value, setBound] : [local, setLocal];
 }
 
-const notes = { info: "note", warning: "warning", failed: "failed", ok: "ok" };
+const notes = { warning: "warning", failed: "failed", ok: "ok" };
 
 const filled = (name: string, fill?: boolean) => (fill ? `${name} fill` : name);
 
@@ -185,7 +186,7 @@ export const layout: Renderers<typeof schemas> = {
   Markdown: ({ props }) => <Words text={props.text} className="view-md" />,
   Note: ({ props }) => (
     <div className="view-note" data-kind={props.kind} role="note">
-      <span className="note-kind">{notes[props.kind]}</span>
+      {props.kind !== "info" && <span className="note-kind">{notes[props.kind]}</span>}
       <Words text={props.text} />
     </div>
   ),
@@ -198,11 +199,7 @@ export const layout: Renderers<typeof schemas> = {
   Kbd: ({ props }) => (
     <span className="view-kbd">
       <span className="keys">
-        {props.keys.map((key, i) => (
-          <kbd key={i} className="kbd">
-            {key}
-          </kbd>
-        ))}
+        <Keys of={{ keys: [props.keys], does: props.label ?? "" }} />
       </span>
       {props.label && <span>{props.label}</span>}
     </span>

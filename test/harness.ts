@@ -67,7 +67,7 @@ export function tempDir(prefix: string) {
 export async function startHost(stateDir: string, cwd: string, from: ReturnType<typeof fauxProvider> | string) {
   const modelRuntime = await ModelRuntime.create({ authPath: join(stateDir, "auth.json"), modelsPath: null, refreshOnCreate: false });
   if (typeof from !== "string") modelRuntime.registerNativeProvider(from.provider);
-  const model = typeof from === "string" ? findModel(modelRuntime, from) : from.getModel();
+  const model = typeof from === "string" ? findModel(modelRuntime.getModels(), from) : from.getModel();
   if (!model) throw new Error(`${from} is not in Pi's model catalog`);
   return createHost({ stateDir, cwd, model, modelRuntime });
 }

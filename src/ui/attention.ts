@@ -3,8 +3,8 @@
 // page is not visible.
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
-import type { HostState, HumanRequest, OpenChoice, TerminalInfo, Timeline } from "./api.ts";
-import { quiet, topOf } from "./facts.ts";
+import type { HostState, HumanRequest, OpenChoice, TerminalInfo, Timeline, TrajectoryInfo } from "./api.ts";
+import { activity, originOf, quiet, topOf } from "./facts.ts";
 
 export type Need = {
   key: string;
@@ -57,7 +57,7 @@ export function needsOf(state: HostState, choices: OpenChoice[]): Need[] {
       who: null,
       task: c.task,
       what: c.questions.join(" · "),
-      detail: `task ${c.task} · ${c.name} · no choice recorded on this revision`,
+      detail: `${c.task !== null ? `task ${c.task}` : c.agent} · ${c.name} · waits for your choice`,
       choice: c,
     })),
   ];
@@ -134,13 +134,65 @@ function writtenBy(records: Timeline) {
   return written.get(records)!;
 }
 
-export type Tiers = { quiet: Set<string>; unseen: Map<string, number> };
+// The human's own marks on agents, kept in this browser: pins, and agents they are done with. A done agent is
+// stored with its last entry then, or null when the human took it back.
+const PINS = "apple-pi-pins";
+const DONE = "apple-pi-done";
+const local = <T,>(key: string, fallback: T): T => JSON.parse(localStorage.getItem(key) ?? "null") ?? fallback;
+const save = (key: string, value: unknown) => (localStorage.setItem(key, JSON.stringify(value)), dispatchEvent(new Event(key)));
 
-// Which agents are quiet and how many entries of each the human has not seen. An agent turns quiet only when the
-// view changes, so nothing leaves from under the human's eyes; it turns active at once.
+function useLocal<T>(key: string, fallback: T) {
+  const [value, setValue] = useState(() => local(key, fallback));
+  useEffect(() => {
+    const update = () => setValue(local(key, fallback));
+    addEventListener(key, update);
+    addEventListener("storage", update);
+    return () => {
+      removeEventListener(key, update);
+      removeEventListener("storage", update);
+    };
+  }, [key]);
+  return value;
+}
+
+export function togglePin(name: string) {
+  const pins = local<string[]>(PINS, []);
+  save(PINS, pins.includes(name) ? pins.filter((pin) => pin !== name) : [...pins, name]);
+}
+
+export const usePins = () => new Set(useLocal<string[]>(PINS, []));
+
+const subtree = (all: TrajectoryInfo[], name: string): TrajectoryInfo[] => all.filter((t) => originOf(t) === name).flatMap((t) => [t, ...subtree(all, t.name)]);
+
+// Done takes the agent and every agent under it off the floor and the rail, read and unpinned.
+export function markDone(state: HostState, name: string) {
+  const all = state.trajectories.filter((t) => t.name === name).flatMap((t) => [t, ...subtree(state.trajectories, t.name)]);
+  for (const t of all) if (t.last_seq !== null) markSeen(t.id, t.last_seq);
+  save(PINS, local<string[]>(PINS, []).filter((pin) => !all.some((t) => t.name === pin)));
+  save(DONE, { ...local(DONE, {}), ...Object.fromEntries(all.map((t) => [t.name, t.last_seq ?? -1])) });
+}
+
+export const notDone = (name: string) => save(DONE, { ...local(DONE, {}), [name]: null });
+
+// When the human last opened the workspace before this tab; a reload is the same visit.
+const VISIT = "apple-pi-visit";
+if (sessionStorage.getItem(VISIT) === null) {
+  sessionStorage.setItem(VISIT, localStorage.getItem(VISIT) ?? "");
+  localStorage.setItem(VISIT, new Date().toISOString());
+}
+const lastVisit = sessionStorage.getItem(VISIT) || null;
+
+export type Tiers = { quiet: Set<string>; unseen: Map<string, number>; done: Set<string> };
+
+// Which agents are quiet, how many entries of each the human has not seen, and which are done. An agent turns quiet
+// only when the view changes, so nothing leaves from under the human's eyes; it turns active at once. A done agent
+// comes back as soon as it works or asks again. A quiet subtree an agent started, that the human never wrote to and
+// that has been quiet since before their last visit, is done without a click.
 export function useTiers(state: HostState | undefined): Tiers | null {
   const seen = useSeen();
   const records = useRecords();
+  const pins = usePins();
+  const marked = useLocal<Record<string, number | null>>(DONE, {});
   const held = useRef<{ at: string; quiet: Set<string> } | null>(null);
   if (!state || !records) return null;
   const byId = writtenBy(records);
@@ -156,7 +208,18 @@ export function useTiers(state: HostState | undefined): Tiers | null {
   const at = location.pathname + location.search;
   const kept = held.current?.at === at ? new Set([...held.current.quiet].filter((name) => now.has(name))) : now;
   held.current = { at, quiet: kept };
-  return { quiet: kept, unseen };
+
+  const wroteTo = new Set(records.messages.filter((m) => m.sender_id === null).flatMap((m) => m.deliveries.map((d) => d.trajectory_id)));
+  const settledLong = (t: TrajectoryInfo) => kept.has(t.name) && lastVisit !== null && (t.last_entry_at ?? "") < lastVisit;
+  const forgotten = state.trajectories.filter((root) => originOf(root) && !wroteTo.has(root.id) && [root, ...subtree(state.trajectories, root.name)].every(settledLong));
+  const done = new Set<string>();
+  for (const t of state.trajectories) {
+    const mark = marked[t.name];
+    const back = t.state === "running" || activity(state, t, 0).needs || (typeof mark === "number" && (t.last_seq ?? -1) > mark);
+    const auto = mark !== null && forgotten.some((root) => root === t || subtree(state.trajectories, root.name).includes(t));
+    if (!pins.has(t.name) && !back && (typeof mark === "number" || auto)) done.add(t.name);
+  }
+  return { quiet: kept, unseen, done };
 }
 
 function resolved(color: string) {

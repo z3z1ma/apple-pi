@@ -7,7 +7,8 @@ import { useAgents, useView } from "./host.tsx";
 import type { Renderers } from "./registry.tsx";
 
 type Props = (typeof schemas)["Graph"]["props"]["_zod"]["output"];
-type Edge = { from: string; to: string; label?: string | null; chain: string[] };
+// An edge that closes a cycle is laid out upside down, from its target down to its source, with its arrow at its start.
+type Edge = { from: string; to: string; label?: string | null; chain: string[]; back: boolean };
 
 function layout({ nodes, edges }: Props) {
   const ids = nodes.map((n) => String(n.id));
@@ -17,23 +18,33 @@ function layout({ nodes, edges }: Props) {
   const into = new Map(ids.map((id) => [id, [] as string[]]));
   for (const e of edges) if (String(e.from) !== String(e.to)) into.get(String(e.to))!.push(String(e.from));
 
-  // Longest path from a source; an edge that closes a cycle is left out of the layering.
+  // An edge that closes a cycle, walking from the sources first, is left out of the layering.
+  const closing = new Set<string>();
+  const walked = new Map<string, "open" | "done">();
+  const walk = (id: string) => {
+    walked.set(id, "open");
+    for (const e of edges.filter((e) => String(e.from) === id && String(e.to) !== id)) {
+      const to = String(e.to);
+      if (walked.get(to) === "open") closing.add(`${id}\n${to}`);
+      else if (!walked.has(to)) walk(to);
+    }
+    walked.set(id, "done");
+  };
+  for (const id of [...ids.filter((id) => !into.get(id)!.length), ...ids]) if (!walked.has(id)) walk(id);
+
+  // Longest path from a source.
   const layer = new Map<string, number>();
-  const visiting = new Set<string>();
   const depth = (id: string): number => {
-    if (layer.has(id)) return layer.get(id)!;
-    visiting.add(id);
-    const d = Math.max(0, ...into.get(id)!.filter((p) => !visiting.has(p)).map((p) => depth(p) + 1));
-    visiting.delete(id);
-    layer.set(id, d);
-    return d;
+    if (!layer.has(id)) layer.set(id, Math.max(0, ...into.get(id)!.filter((p) => !closing.has(`${p}\n${id}`)).map((p) => depth(p) + 1)));
+    return layer.get(id)!;
   };
   ids.forEach(depth);
 
   const layers: string[][] = Array.from({ length: Math.max(0, ...layer.values()) + 1 }, () => []);
   for (const id of ids) layers[layer.get(id)!].push(id);
   const routed: Edge[] = edges.map((e, n) => {
-    const [from, to] = [String(e.from), String(e.to)];
+    const back = layer.get(String(e.from))! > layer.get(String(e.to))!;
+    const [from, to] = back ? [String(e.to), String(e.from)] : [String(e.from), String(e.to)];
     const chain = [from];
     for (let l = layer.get(from)! + 1; l < layer.get(to)!; l++) {
       const dummy = `\u0000${n}:${l}`;
@@ -42,7 +53,7 @@ function layout({ nodes, edges }: Props) {
       chain.push(dummy);
     }
     chain.push(to);
-    return { from, to, label: e.label, chain };
+    return { from, to, label: e.label, chain, back };
   });
   const near = new Map<string, { up: string[]; down: string[] }>();
   const link = (id: string) => near.get(id) ?? near.set(id, { up: [], down: [] }).get(id)!;
@@ -188,12 +199,18 @@ export const graph: Renderers<Graphs> = {
           {geometry && (
             <svg className="graph-edges" width={geometry.width} height={geometry.height} aria-hidden="true">
               <defs>
-                <marker id={arrow} viewBox="0 0 6 6" refX="6" refY="3" markerWidth="6" markerHeight="6" orient="auto">
+                <marker id={arrow} viewBox="0 0 6 6" refX="6" refY="3" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
                   <path className="arrow" d="M0,0 L6,3 L0,6 z" />
                 </marker>
               </defs>
               {geometry.paths.map((d, i) => (
-                <path key={i} d={d} className="graph-edge" data-active={hover !== null && (edges[i].from === hover || edges[i].to === hover) ? "" : undefined} markerEnd={`url(#${CSS.escape(arrow)})`} />
+                <path
+                  key={i}
+                  d={d}
+                  className="graph-edge"
+                  data-active={hover !== null && (edges[i].from === hover || edges[i].to === hover) ? "" : undefined}
+                  {...{ [edges[i].back ? "markerStart" : "markerEnd"]: `url(#${CSS.escape(arrow)})` }}
+                />
               ))}
             </svg>
           )}

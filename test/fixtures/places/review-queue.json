@@ -1,0 +1,15 @@
+{
+  "data": {
+    "ready": {
+      "sql": "SELECT 'task-' || t.id AS id, substr(t.goal, 1, instr(t.goal || char(10), char(10)) - 1) AS label, 'by ' || coalesce((SELECT name FROM trajectories WHERE id = t.created_by), 'you') AS detail FROM tasks t WHERE t.status = 'ready' ORDER BY t.id"
+    }
+  },
+  "root": "queue",
+  "elements": {
+    "queue": {
+      "type": "Choice",
+      "props": { "question": "Accept each ready task?", "options": [{ "id": "accept", "label": "Accept" }, { "id": "rework", "label": "Send back" }], "items": { "$state": "/data/ready" } },
+      "on": { "select": { "action": "choose" } }
+    }
+  }
+}

@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { randomUUID } from "node:crypto";
+import { LISTED, nameAt, SYLLABLES } from "../src/names.ts";
 import { serve } from "../src/server.ts";
 import { call, rows, say, scriptedProvider, send, settled, startHost, tempDir, textOf, until } from "./harness.ts";
 
@@ -130,14 +132,37 @@ agent set_task_status '{"task":1,"status":"closed","outcome":"message:'$id'"}'`;
   }
 });
 
-test("three hundred starts without a name get three hundred distinct names, none with a digit", async () => {
+test("two thousand starts without a name get two thousand names, distinct without regard to case, none with a digit", async () => {
   const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), scriptedProvider({}).faux);
   try {
-    for (let i = 0; i < 300; i++) await host.call(null, "start", { message: "" });
+    for (let i = 0; i < 2000; i++) await host.call(null, "start", { message: "" });
     const names = host.state().trajectories.map((t) => t.name).slice(1);
-    assert.equal(new Set(names).size, 300);
+    assert.equal(new Set(names.map((name) => name.toLowerCase())).size, 2000);
     assert.deepEqual(names.slice(0, 3), ["Kit", "Sol", "Ada"]);
     assert.deepEqual(names.filter((name) => /\d/.test(name)), []);
+    assert.deepEqual(names.filter((name) => !/^[A-Z][a-z]+$/.test(name)), [], "one capitalized word each");
+  } finally {
+    await host.stop();
+  }
+});
+
+test("built names follow the listed ones by syllable count, the name after the last two-syllable name has three, and neighbours differ from the first syllable", async () => {
+  const twoEnd = LISTED.length + SYLLABLES.length ** 2;
+  const fit = (from: number, step: number) => {
+    while (!nameAt(from)) from += step;
+    return nameAt(from)!;
+  };
+  assert.equal(fit(twoEnd - 1, -1).length, 4);
+  assert.equal(fit(twoEnd, 1).length, 6);
+  const neighbours = Array.from({ length: 100 }, (_, i) => nameAt(LISTED.length + i)).filter((name) => name !== null);
+  for (let i = 1; i < neighbours.length; i++) assert.notEqual(neighbours[i].slice(0, 2), neighbours[i - 1].slice(0, 2), `${neighbours[i - 1]} then ${neighbours[i]}`);
+
+  // The host continues from the position after the last name it gave.
+  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), scriptedProvider({}).faux);
+  try {
+    host.store.addTrajectory({ id: randomUUID(), name: "Placeholder", name_index: twoEnd - 1, started_by: null, cwd: host.cwd }, { base_seq: -1, messages: [], origin: "start", note: null });
+    const { name } = await host.call(null, "start", { message: "" });
+    assert.equal(name, fit(twoEnd, 1));
   } finally {
     await host.stop();
   }

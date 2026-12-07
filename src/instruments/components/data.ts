@@ -22,7 +22,7 @@ export const data = {
     children: true,
     events: ["press"],
     description: `Rows under typed columns, best straight from a data source ({"$state": "/data/x"}), each column reading its field (default: its label), or arrays by position. format: number, money (dollars), duration (seconds), time (ISO), status (a Status word), ref (opens). The human sorts, narrows with filter, and unfolds a long cell by selecting its row. Row children (repeat) follow the rows. ${selecting("row")}
-edit (text, number, check or a list of options) lets the human change a column's cells: each change is pending, recorded nowhere, and "Draft changes" offers the composer "<key> · <column>: <old> → <new>" per cell; key names the key field (default: the first column). Bind edits with $bindState to read them as [{row, column, from, to}].`,
+edit (text, number, check or a list of options) lets the human change a column's cells: each change is pending, put in the composer as "<key> · <column>: <old> → <new>" with the row's ref cells; key names the key field (default: the first column). Bind edits with $bindState to read them as [{row, column, from, to}].`,
     example: {
       type: "Table",
       props: {

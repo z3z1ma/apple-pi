@@ -1,0 +1,37 @@
+{
+  "state": {
+    "item": null
+  },
+  "data": {
+    "waiting": {
+      "sql": "WITH reviews AS (SELECT m.id, m.task_id, m.body, substr(m.body, instr(m.body, char(10) || 'References:' || char(10) || '- ') + 15) AS refs FROM messages m WHERE m.kind = 'message' AND m.sender_id IS NULL AND m.body LIKE '%References:%#%') SELECT id, title, status, facts, ref FROM (SELECT 'm' || m.id AS id, substr(m.body, 1, instr(m.body || char(10), char(10)) - 1) AS title, coalesce(r.name, 'you') AS status, coalesce(s.name, 'you') || ' asks · m' || m.id AS facts, coalesce((SELECT 'entry:' || s.name || '/' || k.call_entry_id FROM tool_calls k WHERE k.trajectory_id = m.sender_id AND k.name = 'send' AND k.result LIKE '%Accepted message ' || m.id || ' %' LIMIT 1), 'agent:' || s.name) AS ref FROM messages m LEFT JOIN trajectories s ON s.id = m.sender_id LEFT JOIN trajectories r ON r.id = m.responder_id WHERE m.kind = 'message' AND m.is_request AND NOT EXISTS (SELECT 1 FROM messages a WHERE a.answers = m.id) UNION ALL SELECT 'm' || v.id || ' ' || a.name, substr(v.body, 1, instr(v.body || char(10), char(10)) - 1), a.name, 'your review · m' || v.id, substr(v.refs, 1, instr(v.refs || char(10), char(10)) - 1) FROM reviews v JOIN trajectories a ON a.id IN (SELECT trajectory_id FROM deliveries WHERE message_id = v.id UNION SELECT trajectory_id FROM participation WHERE task_id = v.task_id AND left_at IS NULL) WHERE NOT EXISTS (SELECT 1 FROM messages x WHERE x.sender_id = a.id AND x.kind = 'message' AND x.id > v.id AND x.task_id IS v.task_id)) ORDER BY CAST(substr(id, 2) AS INTEGER)"
+    }
+  },
+  "root": "board",
+  "elements": {
+    "board": {
+      "type": "Board",
+      "props": {
+        "columns": [
+          "you"
+        ],
+        "items": {
+          "$state": "/data/waiting"
+        },
+        "selected": {
+          "$bindState": "/item"
+        }
+      },
+      "on": {
+        "press": {
+          "action": "open",
+          "params": {
+            "ref": {
+              "$state": "/item/ref"
+            }
+          }
+        }
+      }
+    }
+  }
+}

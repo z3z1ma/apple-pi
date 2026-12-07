@@ -176,12 +176,13 @@ export const cancelCommand = (id: number) => post(`/api/commands/${id}/cancel`);
 export const checkpoint = (dir: string) => post<Checkpoint>("/api/checkpoint", { dir });
 export const stopHost = () => post("/api/host/stop");
 export const stopAll = () => stopping(null, post("/api/stop"));
-export const choose = (choice: { task: number; path: string; revision: string; option: string; item?: string; note?: string }) => post<Result>("/api/choices", choice);
+export const choose = (choice: { task?: number; path: string; revision: string; option: string; item?: string; note?: string }) => post<Result>("/api/choices", choice);
 
-// A view's failure on this page goes to the host once per view revision and error; the host tells the agents on the task.
+// A view's failure on this page goes to the host once per view revision and error; the host tells the agents on the task,
+// or the agent whose own view it is.
 // The human already sees the failure in place, so a refusal of the report is not shown again.
 const reported = new Set<string>();
-export function reportViewError(failure: { task: number; path: string; revision: string; message: string }) {
+export function reportViewError(failure: { task?: number; path: string; revision: string; message: string }) {
   const key = JSON.stringify(failure);
   if (!failure.revision || reported.has(key)) return;
   reported.add(key);

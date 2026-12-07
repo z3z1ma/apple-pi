@@ -405,10 +405,10 @@ export function when(iso: string, now: number) {
 export const fullTime = (iso: string) => full.format(new Date(iso));
 
 // One clock for every time on the page, ticking each second while anything reads it.
-let now = Date.now();
+export let now = Date.now();
 const ticks = new Set<() => void>();
 let timer = 0;
-function onTick(tick: () => void) {
+export function onTick(tick: () => void) {
   ticks.add(tick);
   if (!timer) {
     now = Date.now();

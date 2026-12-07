@@ -5,7 +5,8 @@
   },
   "root": "room",
   "elements": {
-    "room": { "type": "Stack", "props": { "fill": true }, "children": ["glance", "panes"] },
+    "room": { "type": "Stack", "props": { "fill": true }, "children": ["glance", "score", "panes"] },
+    "score": { "type": "Score", "props": { "startedBy": "Mira" } },
     "glance": { "type": "Agents", "props": { "names": "all", "group": "state", "density": "marks", "selected": { "$bindState": "/agent" } } },
     "panes": { "type": "Split", "props": { "sizes": [55, 45], "fill": true }, "children": ["fleet", "detail"] },
     "fleet": { "type": "Stack", "props": {}, "children": ["show", "roster"] },

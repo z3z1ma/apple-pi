@@ -22,11 +22,13 @@ import { createAdmission } from "./admission.ts";
 import { createCommands, DEFAULT_LOAD } from "./bash.ts";
 import { captureTasks, interruptions, recoverCrashedHosts, revisionOf, uncommittedChanges } from "./checkpoint.ts";
 import { createContexts, DEFAULT_EFFORT, EFFORTS, type Effort } from "./context.ts";
+import { agentViews } from "./instruments/files.ts";
 import { viewReference } from "./instruments/reference.ts";
 import { defineOperation, toTool, validate, type Caller } from "./operations.ts";
+import { nameAt } from "./names.ts";
 import { createTerminals } from "./pty.ts";
 import { endMarked, HOST_MARKER, TRAJECTORY_MARKER } from "./shell.ts";
-import { openStore, queryInChild, type Delivery, type StoredEntry, type Trajectory } from "./store.ts";
+import { bareName, nearestOf, openStore, queryInChild, type Delivery, type Store, type StoredEntry, type Trajectory } from "./store.ts";
 import { createTasks, deliveryContent, deliveryDetails, deliverySource } from "./tasks.ts";
 import { unansweredCalls } from "./stack.ts";
 import { verify } from "./verify.ts";
@@ -58,8 +60,6 @@ interface Live {
   stops: number;
 }
 
-// The names the host gives a trajectory started without one, in order; a used-up list continues as Mira2, Kit2, …
-const NAMES = readFileSync(join(import.meta.dirname, "names.txt"), "utf8").split("\n").filter(Boolean);
 const BIN = join(import.meta.dirname, "bin");
 // The spec's suggested starting value for the host-wide Bash budget, not a measured safe capacity.
 const BASH_BUDGET = 500;
@@ -72,7 +72,7 @@ interface ModelChoice {
 const words = (items: string[]) => (items.length > 1 ? `${items.slice(0, -1).join(", ")} and ${items.at(-1)}` : (items[0] ?? ""));
 
 const modelParameters = {
-  model: Type.Optional(Type.String({ description: "provider/id; default: the host's model." })),
+  model: Type.Optional(Type.String({ description: "provider/id, or a unique ending of it; default: the host's model." })),
   effort: Type.Optional(Type.Enum([...EFFORTS], { description: "Thinking effort; the nearest level the model supports is used." })),
 };
 
@@ -82,10 +82,16 @@ function answerCalls(manager: SessionManager, calls: ToolCall[], text: string) {
     manager.appendMessage({ role: "toolResult", toolCallId: call.id, toolName: call.name, content: [{ type: "text", text }], isError: true, timestamp: Date.now() });
 }
 
-// The catalog's model named provider/id; an id may itself contain slashes.
-export function findModel(modelRuntime: ModelRuntime, name: string) {
-  const [provider, ...id] = name.split("/");
-  return modelRuntime.getModel(provider, id.join("/"));
+// The model named provider/id, or by a unique ending of it after a slash, without regard to case. An ambiguous
+// ending is refused.
+export function findModel(models: readonly Model<Api>[], name: string) {
+  const full = (m: Model<Api>) => `${m.provider}/${m.id}`;
+  const wanted = name.trim().toLowerCase();
+  const exact = models.find((m) => full(m).toLowerCase() === wanted);
+  if (exact) return exact;
+  const endings = models.filter((m) => full(m).toLowerCase().endsWith(`/${wanted}`));
+  if (endings.length > 1) throw new Error(`Model ${name} is ambiguous; it ends each of ${endings.map(full).join(", ")}.`);
+  return endings[0];
 }
 
 function processAlive(pid: number) {
@@ -128,10 +134,22 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
   const emit = (event: HostEvent) => listeners.forEach((listener) => listener(event));
   // Each trajectory's latest work in progress, for a view that connects while it streams.
   const partials = new Map<string, AgentSessionEvent>();
-  const emitState = () => emit({ type: "state", state: state() });
+  // The state is computed once for a burst of changes, and only while someone listens.
+  let stateQueued = false;
+  const emitState = () => {
+    if (!listeners.size || stateQueued) return;
+    stateQueued = true;
+    setImmediate(() => {
+      stateQueued = false;
+      if (listeners.size) emit({ type: "state", state: state() });
+    });
+  };
 
   const lives = new Map<string, Promise<Live>>();
-  const contexts = createContexts({ store, root: join(stateDir, "trajectories"), defaultModel: `${model.provider}/${model.id}` });
+  const agentsRoot = join(stateDir, "trajectories");
+  const contexts = createContexts({ store, root: agentsRoot, defaultModel: `${model.provider}/${model.id}` });
+  mkdirSync(agentsRoot, { recursive: true });
+  const views = agentViews(agentsRoot, () => emitState());
   let closed = false;
   const admission = createAdmission(BASH_BUDGET, (reading) => {
     store.setBashReading(identity.id, reading);
@@ -198,43 +216,43 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
 
   // It had work open when an earlier host stopped: its interruption or host change fact has not reached it yet, or its
   // latest inference, made before this host started, did not finish its run and no human Stop ended that run.
-  function interrupted(trajectoryId: string) {
-    const inference = store.latestInference(trajectoryId);
-    const stopped = store.latestHumanStop(trajectoryId);
+  function interrupted({ inference, human_stop_at: stopped, pending_interruption }: ReturnType<Store["trajectorySummaries"]>[number]) {
     const cut = inference && inference.created_at < identity.started_at && [null, "toolUse", "aborted"].includes(inference.stop_reason) && !(stopped && stopped >= inference.created_at);
-    return Boolean(cut) || store.pendingDeliveries(trajectoryId).some((message) => message.kind === "interruption");
+    return Boolean(cut) || pending_interruption === 1;
   }
 
   function state() {
-    const purposes = new Map(store.purposes().map((row) => [row.trajectory_id, row.body.trimStart().split("\n")[0]]));
+    const summaries = store.trajectorySummaries();
+    const names = new Map(summaries.map((t) => [t.id, t.name]));
     return {
       host: identity,
       cwd,
       model: `${model.provider}/${model.id}`,
-      trajectories: store.trajectories().map((trajectory, _, all) => ({
+      trajectories: summaries.map((trajectory) => ({
         id: trajectory.id,
         name: trajectory.name,
-        purpose: purposes.get(trajectory.id) ?? null,
-        started_by: all.find((t) => t.id === trajectory.started_by)?.name ?? null,
-        parent: all.find((t) => t.id === trajectory.parent_id)?.name ?? null,
+        purpose: trajectory.purpose?.trimStart().split("\n")[0] ?? null,
+        started_by: trajectory.started_by,
+        parent: trajectory.parent,
         parent_seq: trajectory.parent_seq,
-        inference: store.latestInference(trajectory.id) ?? null,
-        last_text: store.latestText(trajectory.id),
-        last_entry_at: store.lastEntryAt(trajectory.id),
-        last_seq: store.lastSeq(trajectory.id),
+        inference: trajectory.inference,
+        last_text: trajectory.last_text,
+        last_entry_at: trajectory.last_entry_at,
+        last_seq: trajectory.last_seq,
         created_at: trajectory.created_at,
         state: trajectory.state,
-        pending: store.pendingDeliveries(trajectory.id).filter((message) => message.wake).length,
+        pending: trajectory.pending,
         model: trajectory.model,
         effort: trajectory.effort,
-        cost: store.usage(trajectory.id).cost,
-        interrupted: interrupted(trajectory.id),
+        cost: trajectory.cost,
+        interrupted: interrupted(trajectory),
         held: trajectory.held === 1,
       })),
       requests: store.humanRequests(),
       bash: admission.reading(),
       commands: store.activeCommands(identity.id),
-      tasks: store.tasks().map((task) => ({ ...task, participants: store.participants(task.id) })),
+      tasks: store.taskSummaries(),
+      views: views.list().flatMap(({ trajectory, path, revision }) => (names.has(trajectory) ? [{ trajectory, agent: names.get(trajectory)!, path, revision }] : [])),
       terminals: terminals.list(),
       ended: store.endedCounts(),
     };
@@ -282,7 +300,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
       partials.delete(name);
       emit({ type: "partial", trajectory: name, event: null });
       // A waking message that arrived after the run's last inference boundary starts the next run.
-      if (!event.aborted) void startTurn(live);
+      if (!event.aborted) void startTurn(live).then(() => release(live));
       emitState();
     } else if (event.type === "message_update" || event.type === "tool_execution_update") {
       partials.set(name, event);
@@ -409,8 +427,8 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
         cwd: Type.Optional(Type.String({ description: "Working directory; default from's." })),
       }),
       run: async (caller, { name, from, entry, message, model, effort, cwd: dir }) => {
-        await forkTrajectory(name, from, entry, message || undefined, caller.trajectory, { model, effort }, dir === undefined ? undefined : workingDirectory(caller.cwd, dir));
-        return { text: `Forked ${name} from ${from} at entry ${entry}.` };
+        const fork = await forkTrajectory(name, from, entry, message || undefined, caller.trajectory, { model, effort }, dir === undefined ? undefined : workingDirectory(caller.cwd, dir));
+        return { text: `Forked ${fork.name} from ${fork.from} at entry ${fork.entry}.` };
       },
     }),
     ...tasks.operations,
@@ -451,12 +469,12 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
   async function call(by: string | null, name: string, params: unknown, signal?: AbortSignal) {
     if (closed) throw new Error("The host is stopping; nothing was done.");
     const operation = operations.find((candidate) => candidate.name === name);
-    if (!operation) throw new Error(`No operation ${name}; the operations are ${operations.map((o) => o.name).join(", ")}.`);
+    if (!operation) throw new Error(`No operation ${name}; ${nearestOf(name, operations.map((o) => o.name))}.`);
     if (by === null) return operation.run(human, validate(operation, params), signal);
     const trajectory = store.requireTrajectory(by);
-    if (trajectory.held) throw new Error(`The human stopped ${by}, and ${by} stays stopped until the human writes to it; nothing was done.`);
+    if (trajectory.held) throw new Error(`The human stopped ${trajectory.name}, and ${trajectory.name} stays stopped until the human writes to it; nothing was done.`);
     if (name === "workspace_sql") return operation.run({ trajectory, cwd: trajectory.cwd, position: human.position }, validate(operation, params), signal);
-    const live = await liveOf(by);
+    const live = await liveOf(trajectory.name);
     if (live) sync(live);
     const seq = store.entries(trajectory.id).at(-1)?.seq ?? -1;
     const callId = store.addScriptCall(trajectory.id, name, params, seq);
@@ -483,7 +501,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
       `Human messages arrive as plain text, or begin with "From: human" when they belong to a task or a request. Messages from other trajectories begin with "From: <name>". Host facts begin with "Host:".`,
       `Programs you run can call any operation except bash as you: \`agent <operation> '<JSON>'\` prints the result, or the error on stderr with a non-zero exit.`,
       `Processes you start end when host ${identity.hostname} stops.`,
-      `A JSON or HTML file in a task directory's instruments/ folder is a view you design for humans; the host records their choices in it, and their reviews and forms arrive as messages they send; how to write one: ${viewsFile}.`,
+      `A JSON or HTML file in instruments/ of a task directory or your stack's directory is a view you design for humans; the host records their choices in it, and their reviews and forms arrive as messages they send; see ${viewsFile}.`,
     ].join("\n");
   }
 
@@ -535,8 +553,6 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     live.session = session;
     session.subscribe((event) => onSessionEvent(live, event));
     sync(live);
-    reconcile(trajectory, "found when the trajectory was activated");
-    contexts.materialize(trajectory);
     return live;
   }
 
@@ -552,6 +568,16 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
   }
 
   const liveOf = async (name: string) => lives.get(name)?.catch(() => undefined);
+
+  // A settled trajectory that owns nothing gives its session back; activate rebuilds it from the store when it next runs.
+  function release(live: Live) {
+    const { id, name } = live.trajectory;
+    if (closed || live.stopping || live.inference || partials.has(name) || store.trajectory(name)!.state === "running" || commands.owns(id)) return;
+    if (store.pendingDeliveries(id).some((message) => message.wake)) return;
+    if (terminals.list().some((terminal) => terminal.controller === name || terminal.returns_to?.name === name)) return;
+    lives.delete(name);
+    live.session.dispose();
+  }
   const allLive = async () => (await Promise.all([...lives.keys()].map(liveOf))).filter((live) => live !== undefined);
 
   // A trajectory is running from the moment the host starts a turn until Pi reports the run settled. A running
@@ -592,23 +618,24 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
   }
 
   function resolveModel(name: string) {
-    const found = findModel(modelRuntime, name);
-    if (!found) throw new Error(`Unknown model ${name}; ${modelsFile} lists the models this host can use.`);
+    const found = findModel(usable, name);
+    if (!found) throw new Error(`Unknown model ${name}; ${nearestOf(name.trim(), models.map((m) => m.model))}; ${modelsFile} lists the models this host can use.`);
     return found;
   }
 
-  // Validates a model choice and returns it as stored: null fields mean the host's defaults.
+  // Validates a model choice and returns it as stored, the model as provider/id: null fields mean the host's defaults.
   function modelChoice({ model, effort }: ModelChoice) {
-    if (model) resolveModel(model);
-    if (effort && !EFFORTS.includes(effort)) throw new Error(`Unknown effort ${effort}; one of ${EFFORTS.join(", ")}.`);
-    return { model: model || null, effort: effort || null };
+    const found = model ? resolveModel(model) : undefined;
+    const level = effort?.trim().toLowerCase() as Effort | undefined;
+    if (level && !EFFORTS.includes(level)) throw new Error(`Unknown effort ${effort}; one of ${EFFORTS.join(", ")}.`);
+    return { model: found ? `${found.provider}/${found.id}` : null, effort: level || null };
   }
 
   // Changes the model and effort of the trajectory's next inferences.
   async function setModel(name: string, choice: ModelChoice) {
     const trajectory = store.requireTrajectory(name);
     const chosen = modelChoice(choice);
-    const live = await liveOf(name);
+    const live = await liveOf(trajectory.name);
     if (live) {
       const { session } = live;
       await session.setModel(chosen.model ? resolveModel(chosen.model) : model);
@@ -620,10 +647,11 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
   }
 
   function newName(name: string) {
-    name = name.trim();
+    name = bareName(name);
     if (!/^[\p{L}\p{N}_.-]+$/u.test(name)) throw new Error(`A name is one word of letters, digits, -, _ or .; "${name}" is not.`);
     if (name.toLowerCase() === "human") throw new Error("The name human is reserved for the human.");
-    if (store.trajectory(name)) throw new Error(`A trajectory named ${name} already exists.`);
+    const existing = store.trajectory(name);
+    if (existing) throw new Error(`A trajectory named ${existing.name} already exists.`);
     return name;
   }
 
@@ -635,12 +663,12 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     return trajectory;
   }
 
+  // The next name of the host's sequence that is fit and unused, with its position.
   function freeName() {
-    for (let round = 1; ; round++)
-      for (const base of NAMES) {
-        const name = round === 1 ? base : `${base}${round}`;
-        if (!store.trajectory(name)) return name;
-      }
+    for (let position = store.nextNameIndex(); ; position++) {
+      const name = nameAt(position);
+      if (name && !store.trajectory(name)) return { name, position };
+    }
   }
 
   // An agent started by a held agent is held from the start, so work started while a Stop runs does not escape it.
@@ -653,8 +681,12 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
   }
 
   async function startTrajectory(name: string | undefined, message: string | undefined, startedBy: Trajectory | null, choice: ModelChoice = {}, dir = cwd) {
-    name = name === undefined ? freeName() : newName(name);
-    store.addTrajectory({ id: randomUUID(), name, started_by: startedBy?.id ?? null, cwd: dir, held: heldBy(startedBy), ...modelChoice(choice) }, { base_seq: -1, messages: [], origin: "start", note: null });
+    const given = name === undefined ? freeName() : { name: newName(name), position: null };
+    name = given.name;
+    store.addTrajectory(
+      { id: randomUUID(), name, name_index: given.position, started_by: startedBy?.id ?? null, cwd: dir, held: heldBy(startedBy), ...modelChoice(choice) },
+      { base_seq: -1, messages: [], origin: "start", note: null },
+    );
     added(name);
     if (message) await tasks.send(startedBy, { to: [name], message });
     return name;
@@ -663,6 +695,8 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
   async function forkTrajectory(name: string, from: string, entryId: string, message: string | undefined, forkedBy: Trajectory | null, choice: ModelChoice = {}, dir?: string) {
     name = newName(name);
     const source = store.requireTrajectory(from);
+    from = source.name;
+    entryId = entryId.trim();
     const sourceLive = await liveOf(from);
     if (sourceLive) sync(sourceLive);
     const cut = store.entries(source.id).find(({ entry }) => entry.id === entryId);
@@ -681,6 +715,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
       }`,
     );
     if (message) await tasks.send(forkedBy, { to: [name], message });
+    return { name, from, entry: entryId };
   }
 
   // Captures every task directory and then the database into an empty directory, after reconciling every
@@ -736,6 +771,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
   async function stopTrajectory(name: string) {
     const all = store.trajectories();
     const lineage = [store.requireTrajectory(name)];
+    name = lineage[0].name;
     for (const trajectory of lineage) lineage.push(...all.filter((t) => t.started_by === trajectory.id));
     const started = lineage.slice(1).map((t) => t.name);
     await halt(lineage, started.length ? `${name} and the agents it started directly or indirectly (${words(started)})` : name);
@@ -752,6 +788,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     stopping ??= (async () => {
       closed = true;
       instrumentWatches.forEach((watches) => watches.forEach((watcher) => watcher.close()));
+      views.close();
       const all = await allLive();
       all.forEach(sync);
       const cutOff = interruptions(store, identity.id, "by a deliberate shutdown", "aborted by the stop");
@@ -782,6 +819,10 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     call,
     operations,
     trajectoryOf: (token: string) => tokens.get(token),
+    // The trajectories that hold a live session now.
+    sessions: () => [...lives.keys()],
+    agentsRoot,
+    views: views.list,
     serving: (at: string) => void (url = at),
     store,
     // The human's change, which the trajectory reads as a fact at its next inference.

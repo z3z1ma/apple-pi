@@ -75,9 +75,6 @@
 /* the human's pending changes: a hatched edge, each change with its old value, one draft for the composer */
 .pending-bar { position: relative; display: grid; gap: var(--s2); padding: var(--s2) var(--s3) var(--s2) calc(var(--s2) + var(--s3)); border: 1px solid var(--line-2); background: var(--bg); }
 .pending-bar::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: var(--s2); background: var(--hatch); box-shadow: inset -1px 0 var(--line-2); }
-.pending-head { display: flex; align-items: center; gap: var(--s2); margin: 0; font: 400 var(--mono-s)/1.3 var(--f-mono); color: var(--fg-3); }
-.pending-head i { width: 8px; height: 8px; background: repeating-linear-gradient(-45deg, var(--fg-3) 0 1px, transparent 1px 3px); box-shadow: inset 0 0 0 1px var(--fg-3); }
-.pending-head b { font-weight: 500; color: var(--fg); }
 .pending-list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; font: 400 var(--mono-s)/1.4 var(--f-mono); font-variant-numeric: tabular-nums; }
 .pending-list li { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr) auto; gap: var(--s3); align-items: baseline; }
 .pending-what { color: var(--fg-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -87,12 +84,12 @@
 .pending-undo:hover { color: var(--fg); }
 .pending-undo:focus-visible { outline: 2px solid var(--ink); }
 .pending-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0; }
-.pending-foot .does { font: 400 var(--mono-s)/1.3 var(--f-mono); color: var(--fg-3); }
 
 /* numbers */
 .stat { display: grid; gap: var(--s1); align-content: start; min-width: 0; padding: var(--s3) 0; }
 .stat-value { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--s1); font: 500 var(--display)/1.15 var(--f-mono); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--fg); }
 .stat-number { white-space: nowrap; }
+.stat-value[data-small] { font-size: var(--mono-l); letter-spacing: 0; }
 .stat-value small { font: 400 var(--mono)/1 var(--f-mono); letter-spacing: 0; color: var(--fg-3); white-space: nowrap; }
 .stat-compare { font: 400 var(--mono-s)/1.3 var(--f-mono); color: var(--fg-3); font-variant-numeric: tabular-nums; }
 .stat-compare b { font-weight: 500; color: var(--fg-2); }
@@ -172,6 +169,10 @@
 .legend[data-mark="line"] li[data-k="1"] i { background: repeating-linear-gradient(90deg, var(--fg-3) 0 6px, transparent 6px 9px); }
 .legend[data-mark="line"] li[data-k="2"] i { background: repeating-linear-gradient(90deg, var(--fg-2) 0 2px, transparent 2px 5px); }
 :is(.legend li, .readout-row)[data-agent] i { background: var(--a); }
+/* the faintest grey fills a bar but not a swatch: there it is a square with an edge, or the line's own grey */
+.chart:not([data-mark="line"], [data-mark="scatter"]) .readout-row i { width: 8px; height: 8px; }
+.chart:not([data-mark="line"], [data-mark="scatter"]) :is(.legend li, .readout-row)[data-k="2"] i { box-shadow: inset 0 0 0 1px var(--fg-3); }
+.chart:is([data-mark="line"], [data-mark="scatter"]) .readout-row[data-k="2"] i { background: var(--fg-2); }
 .heat-scale { display: flex; align-items: center; gap: var(--s2); margin: var(--s2) 0 0; font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-3); font-variant-numeric: tabular-nums; }
 .heat-scale i { width: calc(3 * var(--s6)); height: var(--s2); background: linear-gradient(90deg, color-mix(in srgb, var(--ink) 8%, var(--bg)), var(--ink)); }
 
@@ -219,7 +220,6 @@
 .card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); min-width: 0; }
 .card-foot .ref { margin-left: auto; flex: none; }
 .card-moved { font: 400 var(--mono-s)/1.4 var(--f-mono); color: var(--fg); }
-.board-keys { margin: 0; font: 400 var(--mono-s)/1.6 var(--f-mono); color: var(--fg-3); }
 @container (width < 30rem) {
   .board { grid-auto-flow: row; grid-auto-columns: auto; overflow: visible; }
   .board-column + .board-column { border-left: 0; border-top: 1px solid var(--line); }

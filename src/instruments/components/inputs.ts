@@ -10,7 +10,7 @@ export const inputs = {
     props: z.strictObject({ question: z.string(), options: z.array(option).min(1), items: z.array(item).optional(), selected: z.string().nullable().optional() }),
     events: ["select"],
     description:
-      'Pick one option, recorded by choose. The host draws it below the view as its own control: the question, the note the choose binding reads (from the TextInput bound to it), and one tile per option with its preview file (as Preview shows it). Options are written literally; IDs are unique in the view. Bind selected with $bindState; select fires after it changes. With items, an approval queue: the host draws a row per item with the options and records one choice per item; items is a list written in the view or {"$state": "/data/<source>"}, read by the host as the view starts: {"type": "Choice", "props": {"question": "Merge each change?", "options": [{"id": "merge", "label": "Merge"}, {"id": "hold", "label": "Hold"}], "items": {"$state": "/data/changes"}}, "on": {"select": {"action": "choose"}}}.',
+      'Pick one option, recorded by choose. The host draws it below the view as its own control: the question, the note the choose binding reads (from a TextInput bound to it), and a tile per option with its preview file. Options are written literally; ids are unique in the view. Bind selected with $bindState; select fires after it changes. With items, an approval queue: a row per item with the options, one choice recorded per item; items is a list in the view or {"$state": "/data/<source>"}, read as the view starts: {"type": "Choice", "props": {"question": "Merge each change?", "options": [{"id": "merge", "label": "Merge"}, {"id": "hold", "label": "Hold"}], "items": {"$state": "/data/changes"}}, "on": {"select": {"action": "choose"}}}.',
     example: {
       type: "Choice",
       props: { question: "Which layout?", options: [{ id: "A", label: "Layout A", preview: "a.html" }, { id: "B", label: "Layout B" }], selected: { $bindState: "/choice" } },
@@ -21,7 +21,7 @@ export const inputs = {
     props: z.strictObject({ title: z.string(), submit: z.string(), steps: z.array(z.string().min(1)).min(2).optional() }),
     children: true,
     description:
-      'Groups the inputs below it under its title. Its submit button (label it with what it does, such as "Put in my message") checks every input in place, prints how many it refused, and when all pass offers the human\'s composer one message: title, then a list of each label with its value (lists nested, a FilePick as its exact reference). The human reads and sends it; a Form never sends or records. Every input below must have a distinct label. A wizard: with steps, the nth child (a Stack of inputs) is the nth step; Next checks that step only, Back keeps every value, the last step submits: {"type": "Form", "props": {"title": "Brief", "submit": "Put in my message", "steps": ["Goal", "Limits"]}, "children": ["goal", "limits"]}',
+      'Groups the inputs below it under its title. submit (label it with what it does, such as "Put in my message") checks every input in place and, when all pass, puts one message in the composer: title, then each label with its value (a FilePick by its file name, with its exact reference). The human sends it; a Form never sends or records. Inputs need distinct labels. A wizard: with steps, the nth child (a Stack of inputs) is the nth step; Next checks that step only, Back keeps every value, the last step submits: {"type": "Form", "props": {"title": "Brief", "submit": "Put in my message", "steps": ["Goal", "Limits"]}, "children": ["goal", "limits"]}',
     example: { type: "Form", props: { title: "Brief for the board redesign", submit: "Put in my message" }, children: ["goal", "priorities"] },
   },
   TextInput: {
@@ -53,7 +53,7 @@ export const inputs = {
   },
   SelectList: {
     props: z.strictObject({ label: z.string(), items: z.array(item), selected: z.string().optional(), required }),
-    description: "A list the human selects one row of, with arrow keys or a click; each row a label and an optional detail fact. The list of a master-detail Split. Bind selected (an item id) with $bindState.",
+    description: "A list the human selects one row of; each row a label and an optional detail. The list of a master-detail Split. Bind selected (an item id) with $bindState.",
     example: { type: "SelectList", props: { label: "Fixtures", items: [{ id: "117", label: "Fixture 117", detail: "fails" }, { id: "204", label: "Fixture 204" }], selected: { $bindState: "/selected" } } },
   },
   Checkbox: {
@@ -88,18 +88,18 @@ export const inputs = {
   },
   RankList: {
     props: z.strictObject({ label: z.string(), items: z.array(z.string()) }),
-    description: "Items the human puts in order, by dragging or with Alt and the arrow keys; first is most important. Bind items with $bindState to an array in state; the order is written back there.",
+    description: "Items the human puts in order by dragging or with keys; first is most important. Bind items with $bindState to an array in state; the order is written back there.",
     example: { type: "RankList", props: { label: "Priorities", items: ["Speed", "Cost", "Polish"] } },
   },
   FilePick: {
     props: z.strictObject({ label: z.string(), files: z.array(z.string().min(1)).min(1), value: z.string().optional(), required }),
-    description: "One of the given task files (paths relative to the task directory), with a preview of the one picked. It yields the file's exact reference file:<path>@sha256:<hex>, never its content. Bind value (the path) with $bindState.",
+    description: "One of the given task files (paths relative to the task directory), with a preview of the one picked. A Form carries its exact reference, never its content. Bind value (the path) with $bindState.",
     example: { type: "FilePick", props: { label: "Reference layout", files: ["a.html", "b.html"], value: { $bindState: "/file" } } },
   },
   Button: {
     props: z.strictObject({ label: z.string() }),
     events: ["press"],
-    description: 'Runs draft, open or a state action on press. Label it with what it does ("Draft a check-in"); the host prints what it does beside it. It records nothing and authorizes nothing.',
+    description: 'Runs draft, open or a state action on press. Label it with what it does ("Draft a check-in"). It records and authorizes nothing.',
     example: { type: "Button", props: { label: "Ask Sol" }, on: { press: { action: "draft", params: { text: "Sol, what is left on 204?" } } } },
   },
 } satisfies Record<string, ComponentDef>;

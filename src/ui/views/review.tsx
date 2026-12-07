@@ -2,7 +2,7 @@ import { useContext, useState } from "react";
 import { useBoundProp } from "@json-render/react";
 import type { z } from "zod";
 import type { review as schemas } from "../../instruments/components/review.ts";
-import { clock } from "../api.ts";
+import { When } from "../shell.tsx";
 import { Output } from "../trajectory.tsx";
 import { RefChip } from "../words.tsx";
 import { useView, within } from "./host.tsx";
@@ -17,18 +17,18 @@ import { draftOf, useReview } from "./review-lines.tsx";
 
 // The human's draft comments, then what they sent from this revision of the view, as the host recorded it.
 function ReviewStrip() {
-  const { dir, draft, attach, open } = useView();
+  const { dir, draft, open } = useView();
   const { revision } = useContext(Loaded);
-  const { review, drafts, sent, set, remove } = useReview(dir);
+  const { drafts, sent, set, remove } = useReview(dir);
   const count = drafts.length;
   const reviews = sent.filter((m) => m.refs.some((ref) => ref.endsWith(`@${revision}`))).map((m) => ({ ...m, places: m.refs.filter((ref) => ref.includes("#")).length }));
   return (
     <section className="rv-strip" aria-label="Your review">
       <header className="rv-strip-head">
         <span className="label">Your review</span>
-        <span className="rv-fact">{count ? `${count} ${count === 1 ? "comment" : "comments"} · drafts, not sent` : "no drafts"}</span>
+        <span className="rv-fact">{count ? `${count} ${count === 1 ? "comment" : "comments"}` : "no comments"}</span>
       </header>
-      {count ? (
+      {count > 0 && (
         <ol className="rv-list">
           {drafts.map((c) => (
             <li key={c.id}>
@@ -42,30 +42,17 @@ function ReviewStrip() {
             </li>
           ))}
         </ol>
-      ) : (
-        <p className="rv-says">
-          Pick lines or a region and press <span className="kbd">c</span> to comment.
-        </p>
       )}
-      <button
-        className="btn primary"
-        disabled={!count}
-        onClick={() => {
-          drafts.forEach((c) => attach(c.ref));
-          draft(draftOf(drafts));
-          set((r) => ({ ...r, drafted: true }));
-        }}
-      >
+      <button className="btn primary" disabled={!count} onClick={() => draft(draftOf(drafts), drafts.map((c) => c.ref))}>
         Draft review
       </button>
-      <p className="rv-says">{review.drafted && count ? "In the composer as one message, each place as a reference. Only your Send records it." : "Puts every comment in the composer as one message. Only your Send records it."}</p>
       {reviews.map((m) => (
         <p key={m.id} className="rv-sent-line">
           <button className="rv-seal" title={`Host record: message ${m.id}`} onClick={() => open(`message:${m.id}`)}>
             sent · m{m.id}
           </button>
           <span className="rv-fact">
-            {m.places} {m.places === 1 ? "place" : "places"} · {clock(m.at)}
+            {m.places} {m.places === 1 ? "place" : "places"} · <When at={m.at} />
           </span>
         </p>
       ))}
@@ -109,7 +96,7 @@ function SuiteView({ suite }: { suite: Suite }) {
           rest.map(row)
         ) : (
           <button className="rv-more" onClick={() => setOpen(true)}>
-            {[["pass", "passed"], ["skip", "skipped"]].map(([s, w]) => rest.filter((c) => c.status === s).length && `${rest.filter((c) => c.status === s).length} ${w}`).filter(Boolean).join(" · ")} · show
+            {[["pass", "passed"], ["skip", "skipped"]].map(([s, w]) => rest.filter((c) => c.status === s).length && `${rest.filter((c) => c.status === s).length} ${w}`).filter(Boolean).join(" · ")}
           </button>
         ))}
     </div>
@@ -135,7 +122,6 @@ function Tests({ suites }: { suites: Suite[] }) {
           </span>
         )}
         {total > 0 && <span>{duration(total)}</span>}
-        <span className="rv-fact">as the agent reports</span>
       </p>
       {suites.map((s, i) => (
         <SuiteView key={i} suite={s} />

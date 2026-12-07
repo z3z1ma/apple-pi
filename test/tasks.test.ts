@@ -251,21 +251,17 @@ test("the web view lists tasks from host state and writes through the same host 
     const page = await browser.newPage();
     page.on("dialog", (dialog) => dialog.accept());
     await page.goto(server.launch());
-    await page.click("nav [aria-label='Create a task']");
-    await page.fill("form.create-task input[name=goal]", "Check the marker");
-    await page.fill("form.create-task input[name=path]", dir);
-    await page.click("form.create-task button");
+    await host.call(null, "create_task", { goal: "Check the marker\nThe marker moved after the last build.", path: dir });
     await page.locator('nav button.task[data-id="1"][data-status=draft]', { hasText: "Check the marker" }).waitFor();
-    await page.locator(".task-bar", { hasText: `dir ${dir}` }).waitFor();
+    await page.locator('nav button.task[data-id="1"]').click();
+    await page.locator(".task-bar h1", { hasText: /^Check the marker$/ }).waitFor();
+    await page.locator(".task-bar .view-info").click();
+    await page.locator(".task-bar .view-info-layer", { hasText: dir }).waitFor();
+    await page.keyboard.press("Escape");
     assert.ok(existsSync(dir));
 
-    assert.equal(await page.locator("form.status-form select").inputValue(), "draft", "the form starts at the task's status");
-    assert.equal(await page.locator("form.status-form button").isDisabled(), true, "Set status sends nothing until something changes");
-    await page.fill("form.status-form input[name=outcome]", "  ");
-    assert.equal(await page.locator("form.status-form button").isDisabled(), true);
-    await page.fill("form.status-form input[name=outcome]", "");
+    assert.equal(await page.locator("form.status-form select").inputValue(), "draft", "the control shows the task's state");
     await page.selectOption("form.status-form select", "ready");
-    await page.click("form.status-form button");
     await page.locator('nav button.task[data-id="1"][data-status=ready]').waitFor();
 
     await send(host, "Mira", "Work on task 1.");
@@ -284,16 +280,17 @@ test("the web view lists tasks from host state and writes through the same host 
     await page.locator(".task-messages", { hasText: "→ no one (task record)" }).waitFor();
 
     await page.selectOption("form.status-form select", "closed");
-    await page.click("form.status-form button");
-    await page.locator(".refusal", { hasText: "Closing a task needs an outcome" }).waitFor();
-    assert.deepEqual(rows(stateDir, "SELECT status FROM tasks"), [["ready"]], "closing without an outcome is refused");
-    await page.selectOption("form.status-form select", "closed");
+    assert.equal(await page.locator("form.status-form input[name=outcome]").inputValue(), "Closed by the human", "closing fills the obvious outcome");
+    await page.fill("form.status-form input[name=outcome]", "  ");
+    assert.equal(await page.locator("form.status-form button.primary").isDisabled(), true, "an empty outcome closes nothing");
+    assert.deepEqual(rows(stateDir, "SELECT status FROM tasks"), [["ready"]]);
     await page.fill("form.status-form input[name=outcome]", "Checked by hand");
-    await page.click("form.status-form button");
-    await page.locator('nav button.task[data-id="1"][data-status=closed]').waitFor();
+    await page.click("form.status-form button.primary");
+    await page.locator(".task-bar .status-fact", { hasText: /^closed by you/ }).waitFor();
     await page.locator(".task-messages", { hasText: "Status closed: Checked by hand" }).waitFor();
     await page.locator(".task-bar .status-fact", { hasText: /^closed by you at [\d:]+: Checked by hand$/ }).waitFor();
-    await page.locator(".task-bar", { hasText: "0 files" }).waitFor();
+    await page.locator(".task-bar .view-info").click();
+    await page.locator(".task-bar .view-info-layer", { hasText: "0 files" }).waitFor();
     assert.deepEqual(rows(stateDir, "SELECT status, outcome, changed_by FROM task_status ORDER BY id"), [["ready", null, null], ["closed", "Checked by hand", null]]);
     assert.deepEqual(rows(stateDir, "SELECT d.reason, d.wake FROM deliveries d JOIN messages m ON m.id = d.message_id WHERE m.body LIKE 'Status closed%'"), [["participant", 0]]);
   } finally {

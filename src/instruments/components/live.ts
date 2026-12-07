@@ -8,7 +8,7 @@ const who = z.union([z.array(name).min(1), z.literal("all")]).optional();
 export const live = {
   Agent: {
     props: z.strictObject({ name, tail: z.boolean().optional() }),
-    description: "One agent's desk, live: its mark and state ring, what it does, model, context and spend; with tail, its last words or running output. A press opens its record.",
+    description: "One agent's desk, live: mark and state, what it does, model, context and spend; with tail, its last words or running output. A press opens its record.",
     example: { type: "Agent", props: { name: "Mira", tail: true } },
   },
   Agents: {
@@ -21,7 +21,7 @@ export const live = {
       selected: z.string().optional(),
     }),
     description:
-      'Agents live, in creation order: names ("all" for every agent), or those startedBy started, else the agents on this view\'s task. group heads each origin tree, state or task with counts and spend; filter keeps one state; density is rows (default), desks with tails, or marks only. A press opens the record, or with selected bound sets it to the name.',
+      'Agents live, in creation order: names ("all" for every agent), or those startedBy started, else the agents on this view\'s task. group heads each origin tree, state or task with a count and spend. Grouped by state, an agent keeps its place while the human looks; heads count the agents in that state now. filter keeps one state; density is rows (default), desks with tails, or marks. A press opens the record, or with selected bound sets it to the name.',
     example: {
       type: "Agents",
       props: { names: "all", group: "state", filter: { $state: "/filter" }, selected: { $bindState: "/agent" } },
@@ -39,12 +39,12 @@ export const live = {
   },
   Messages: {
     props: z.strictObject({ between: names, from: name.optional(), last: z.number().int().min(1).optional() }),
-    description: "This view's task thread, live, requests marked open or answered, joins and leaves folded into one line: only those from one agent, or between some, or the last few.",
+    description: "This view's task thread, live, requests marked open or answered: only those from one agent, or between some, or the last few.",
     example: { type: "Messages", props: { between: ["Mira", "Sol"], last: 8 } },
   },
   Requests: {
     props: z.strictObject({ names: who }),
-    description: "Open requests asked by or of the agents (else those on this view's task): who asks whom, since when, the question. One to the human opens in Needs You; one to an agent opens the entry it was sent in.",
+    description: "Open requests asked by or of the agents (else those on this view's task): who asks whom, since when, the question. A press opens it in Needs You, or the entry it was sent in.",
     example: { type: "Requests", props: { names: "all" } },
   },
   Commands: {
@@ -54,12 +54,12 @@ export const live = {
   },
   Terminal: {
     props: z.strictObject({ id: z.string().min(1) }),
-    description: "A host terminal's public screen, live and read only, scaled to the frame's width; a private step shows hatched. It links to the terminal page.",
+    description: "A host terminal's public screen, live and read only, scaled to the frame; a private step shows hatched. It opens the terminal page.",
     example: { type: "Terminal", props: { id: "6c1e0b2a" } },
   },
   Usage: {
     props: z.strictObject({ names }),
-    description: "Spend and tokens of the named agents (else every agent): totals, per agent, per model, and over time.",
+    description: "Spend and tokens of the named agents (else every agent): totals, per agent, per model, over time.",
     example: { type: "Usage", props: {} },
   },
   Task: {
@@ -71,6 +71,11 @@ export const live = {
     props: z.strictObject({ ids: z.array(z.number().int()).min(1).optional() }),
     description: "Task cards: the ids given, or the tasks under this view's task.",
     example: { type: "Tasks", props: {} },
+  },
+  Score: {
+    props: z.strictObject({ names: who, startedBy: name.optional() }),
+    description: "The score for some agents, live: a lane each over the session with waits, failures, checkpoints and messages. names (\"all\" for every agent), or those startedBy started, else the agents on this view's task. A click opens the entry.",
+    example: { type: "Score", props: { startedBy: "Mira" } },
   },
   Lineage: {
     props: z.strictObject({ root: name }),

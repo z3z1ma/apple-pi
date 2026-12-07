@@ -184,7 +184,7 @@ test("start and fork name a model and effort; the human changes them for the nex
   await host.call(null, "start", { name: "Bea", message: "" });
   host.store.setTrajectoryModel(host.store.trajectory("Bea")!.id, "gone/model", null);
   const refused = await send(host, "Bea", "Are you there?");
-  assert.match(refused.text, /^Accepted message \d+ for Bea \(wakes\)\. Bea could not be activated: Unknown model gone\/model; \S+\/models\.tsv lists the models this host can use\.$/);
+  assert.match(refused.text, /^Accepted message \d+ for Bea \(wakes\)\. Bea could not be activated: Unknown model gone\/model; nearest of \d+: [^;]+; \S+\/models\.tsv lists the models this host can use\.$/);
   await host.setModel("Bea", { model: "faux/plain" });
   await send(host, "Bea", "Now?");
   await settled(host);

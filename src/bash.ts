@@ -1,6 +1,7 @@
 import { Type, type Static } from "typebox";
 import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, defineTool, truncateTail } from "@earendil-works/pi-coding-agent";
 import type { Admission } from "./admission.ts";
+import { coerce } from "./operations.ts";
 import type { createTerminals } from "./pty.ts";
 import { runCommand, TRAJECTORY_MARKER, type RunEnd } from "./shell.ts";
 import type { Store, Trajectory } from "./store.ts";
@@ -192,6 +193,7 @@ export function createCommands({
         `Run a command with bash -c in your working directory, stdin closed. Returns stdout and stderr, each cut to its last ${DEFAULT_MAX_LINES} lines or ${DEFAULT_MAX_BYTES / 1024}KB with the whole stream in a file named in the result, and the exit code. ` +
         "Each launch is a row in the commands table; `kill -- -<pgid>` ends a running one.",
       parameters: bashParameters,
+      prepareArguments: (args) => coerce(bashParameters, args),
       execute: async (callId, params, signal, onUpdate) => {
         if (params.terminal) return { content: [{ type: "text", text: await terminalCall(trajectory.name, params, trajectory.cwd, signal) }], details: {} };
         if (params.steer_lines && !params.background) throw new Error("steer_lines needs background.");
@@ -243,5 +245,7 @@ export function createCommands({
     return owned.map(([id]) => id);
   }
 
-  return { tool, cancel, cancelOwned };
+  const owns = (trajectoryId: string) => [...active.values()].some((command) => command.trajectoryId === trajectoryId);
+
+  return { tool, cancel, cancelOwned, owns };
 }

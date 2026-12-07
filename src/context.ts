@@ -135,7 +135,8 @@ export function createContexts({ store, root, defaultModel }: { store: Store; ro
       if (typeof edit?.model !== "string" || !(edit.effort === null || typeof edit.effort === "string"))
         throw new Error('model.json must hold {"model": "<provider/id>", "effort": <effort or null>}');
       await setModel(trajectory.name, { model: edit.model, effort: edit.effort ?? undefined });
-      store.addFact(trajectory.id, `Adopted the model.json edit: model ${edit.model}, effort ${edit.effort ?? DEFAULT_EFFORT} from the next inference.`);
+      const chosen = store.trajectoryById(trajectory.id)!;
+      store.addFact(trajectory.id, `Adopted the model.json edit: model ${chosen.model ?? defaultModel}, effort ${chosen.effort ?? DEFAULT_EFFORT} from the next inference.`);
     } catch (error) {
       writeModel(trajectory);
       store.addFact(trajectory.id, `Rejected the model.json edit: ${(error as Error).message.replace(/\.$/, "")}. Nothing changed; model.json shows the current model and effort again.`);

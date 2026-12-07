@@ -1,0 +1,16 @@
+{
+  "state": { "task": null, "moves": [] },
+  "data": {
+    "tasks": {
+      "sql": "SELECT t.id, substr(t.goal, 1, instr(t.goal || char(10), char(10)) - 1) AS title, t.status, (SELECT group_concat(a.name, ', ') FROM participation p JOIN trajectories a ON a.id = p.trajectory_id WHERE p.task_id = t.id AND p.left_at IS NULL) AS facts, 'task:' || t.id AS ref FROM tasks t ORDER BY t.id"
+    }
+  },
+  "root": "board",
+  "elements": {
+    "board": {
+      "type": "Board",
+      "props": { "columns": ["draft", "ready", "closed"], "items": { "$state": "/data/tasks" }, "selected": { "$bindState": "/task" }, "moves": { "$bindState": "/moves" } },
+      "on": { "press": { "action": "open", "params": { "ref": { "$state": "/task/ref" } } } }
+    }
+  }
+}

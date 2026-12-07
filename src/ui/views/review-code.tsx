@@ -1,9 +1,13 @@
 // Numbered lines the human reads, filters, picks and comments on: a file (Code) or a command's output (Output).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { StoredEntry } from "../api.ts";
-import { short } from "./evidence.tsx";
+import { entryLine } from "../trajectory.tsx";
+import { KEYS } from "../keys.tsx";
+import { keyTitle } from "./common.tsx";
+import { fileName } from "./evidence.tsx";
 import { useLive, useView, useViewFile, within } from "./host.tsx";
 import {
+  AgentNote,
   found,
   Hanging,
   keyOf,
@@ -79,9 +83,10 @@ function Lines({ lines, painted, source, prefix, label: labelOf, name, head, ann
   const needle = query.startsWith(":") ? "" : query.toLowerCase();
   const hits = needle ? shown.filter((n) => lines[n - 1].toLowerCase().includes(needle)) : [];
   const mine = drafts.filter((c) => c.source === source);
+  const replies = annotations.filter((a) => a.re);
   const recorded = sentAt(sent, prefix).flatMap((s) => {
     const span = linesOf(s.fragment);
-    return span ? [{ id: s.id, from: span[0], to: span[1], words: wordsOf(s.body, labelOf(span[0], span[1])) }] : [];
+    return span ? [{ id: s.id, ref: s.ref, from: span[0], to: span[1], words: wordsOf(s.body, labelOf(span[0], span[1])) }] : [];
   });
 
   const go = (line: number, extend = false) => {
@@ -146,6 +151,7 @@ function Lines({ lines, painted, source, prefix, label: labelOf, name, head, ann
         </div>
         <Hanging
           notes={annotations.filter((a) => a.line === n)}
+          replies={replies}
           sent={recorded.filter((s) => s.to === n)}
           comments={comments}
           editing={editing ?? false}
@@ -160,53 +166,53 @@ function Lines({ lines, painted, source, prefix, label: labelOf, name, head, ann
   });
   const tail = lines.length - (shown.at(-1) ?? 0);
   if (tail > 0 && shown.length) rows.push(<p key="tail" className="d-gap">{tail} hidden {tail === 1 ? "line" : "lines"}</p>);
+  const unplaced = replies.filter((note) => !recorded.some((s) => s.ref === note.re));
 
   return (
     <figure ref={root} className={`rv-code${wrap ? " wrap" : ""}${follow ? " follow" : ""}`} tabIndex={0} data-keys onKeyDown={onKey} aria-label={`${name}, ${lines.length} lines`}>
       <figcaption ref={bar} className="rv-bar">
         {head}
         {typeof pattern === "string" ? (
-          <span className="rv-fact fail-fact">filter is not a regular expression ({pattern}); every line shown</span>
+          <span className="rv-fact fail-fact" title={pattern}>
+            not a regular expression: /{filter}/
+          </span>
         ) : (
           pattern && (
             <span className="rv-fact" title={`filter: ${filter}`}>
-              {shown.length} of {lines.length} match /{filter}/ · {hidden} hidden
+              {shown.length} of {lines.length} match /{filter}/
             </span>
           )
         )}
-        {picked ? (
-          <PickActions label={label} onComment={comment} onAttach={() => attach(ref)} />
-        ) : (
-          <span className="rv-keys">
-            pick a line number, ⇧ extends · <span className="kbd">↑</span>
-            <span className="kbd">↓</span> line <span className="kbd">/</span> find
-          </span>
-        )}
+        {picked && <PickActions label={label} onComment={comment} onAttach={() => attach(ref)} />}
         <span className="rv-tools">
           {follow && !atEnd && (
             <button className="link" onClick={toEnd}>
-              follow the end
+              end
             </button>
           )}
           <label className="rv-find">
             <input
               ref={search}
               value={query}
-              placeholder="find, or :line"
+              placeholder="find or :line"
+              title={keyTitle(KEYS.view.find)}
               aria-label={`Find in ${name}, or :line to go to a line`}
               onChange={(e) => (setQuery(e.target.value), setHit(-1))}
               onKeyDown={onSearch}
             />
             {needle && <span className="rv-fact">{!hits.length ? "none" : hit < 0 ? `${hits.length} found` : `${hit + 1} of ${hits.length}`}</span>}
           </label>
-          <button className="rv-toggle" role="switch" aria-checked={wrap} onClick={() => setWrap(!wrap)}>
+          <button className="rv-toggle" role="switch" aria-checked={wrap} title={keyTitle(KEYS.view.wrap)} onClick={() => setWrap(!wrap)}>
             wrap
           </button>
         </span>
       </figcaption>
       <div ref={scroller} className="d-scroll" onScroll={(e) => follow && setAtEnd(e.currentTarget.scrollHeight - e.currentTarget.scrollTop - e.currentTarget.clientHeight < 1)}>
         {rows}
-        {!shown.length && <p className="rv-empty">{lines.length ? `No line matches /${filter}/; ${lines.length} hidden.` : "Empty."}</p>}
+        {!shown.length && <p className="rv-empty">{lines.length ? "No match." : "Empty."}</p>}
+        {unplaced.map((note, i) => (
+          <AgentNote key={i} note={note} where="reply" />
+        ))}
       </div>
     </figure>
   );
@@ -229,13 +235,13 @@ export function Code({ path, annotations, filter, follow }: { path: string; anno
       painted={painted}
       source={abs}
       prefix={`file:${abs}@${file.revision}#`}
-      label={(a, b) => `${path}:${lineLabel(a, b)}`}
+      label={(a, b) => `${path.startsWith("/") ? fileName(path) : path}:${lineLabel(a, b)}`}
       name={path}
       head={
         <>
           <PathName path={path} />
           <span className="rv-fact" title={file.revision}>
-            @ {short(file.revision)} · {lines.length} lines
+            {lines.length} lines
           </span>
         </>
       }
@@ -259,7 +265,9 @@ export function CommandOutput({ agent, command, filter }: { agent: string; comma
   if (!result) return <p className="view-error">{agent} has no recorded command {command}.</p>;
   const message = (result.entry as any).message;
   const details = message.details as { stdout: string; stderr: string; exitCode: number | null; state: string };
-  const call = entries.flatMap((e) => ((e.entry as any).message?.content ?? []) as any[]).find((b) => b?.type === "toolCall" && b.id === message.toolCallId);
+  const callOf = (e: StoredEntry) => [(e.entry as any).message?.content].flat().find((b) => b?.type === "toolCall" && b.id === message.toolCallId);
+  const caller = entries.find(callOf);
+  const call = caller && callOf(caller);
   const entry = result.entry.id;
   const end = { ok: details.exitCode === 0, label: details.exitCode === null ? details.state : `exit ${details.exitCode}` };
   const stream = (kind: "stdout" | "stderr") => {
@@ -286,8 +294,8 @@ export function CommandOutput({ agent, command, filter }: { agent: string; comma
         <code className="cmd">{call?.arguments?.command ?? `command ${command}`}</code>
         <span className={`exit${end.ok ? "" : " bad"}`}>{end.label}</span>
         <span>command {command}</span>
-        <button className="link" onClick={() => open(`entry:${agent}/${entry}`)}>
-          {agent}'s record
+        <button className="link" title={caller && entryLine(caller)} onClick={() => open(`entry:${agent}/${caller?.entry.id ?? entry}`)}>
+          {agent} #{(caller ?? result).seq}
         </button>
       </figcaption>
       {details.stdout && stream("stdout")}

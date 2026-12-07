@@ -2,9 +2,11 @@ import { Children, createContext, useContext, useEffect, useId, useRef, useState
 import { useBoundProp, useStateStore, useStateValue } from "@json-render/react";
 import type { inputs as schemas } from "../../instruments/components/inputs.ts";
 import type { Option } from "../../instruments/validate.ts";
-import { clock } from "../api.ts";
 import { Live } from "../facts.ts";
-import { fileName, Preview, short } from "./evidence.tsx";
+import { KEYS } from "../keys.tsx";
+import { When } from "../shell.tsx";
+import { keyTitle } from "./common.tsx";
+import { fileName, Preview } from "./evidence.tsx";
 import { does, useView, useViewFile, within } from "./host.tsx";
 import { useHeld } from "./layout.tsx";
 import "./inputs.css";
@@ -52,13 +54,8 @@ export function ChoiceTiles({
   disabled: boolean;
   onChoose: (option: string) => void;
 }) {
-  const [pointed, setPointed] = useState<string | null>(null);
   const chosen = options.some((o) => o.id === recorded?.option) ? recorded : null;
-  const says = finished
-    ? "This task is closed. The choice is shown as it stands and is not offered."
-    : bound
-      ? `Records your choice${pointed ? ` of ${pointed}` : ""} on revision ${short(revision)} as a task message. It starts nothing.`
-      : "This choice is connected to nothing. Choosing here records nothing.";
+  const says = finished ? "Task closed" : bound ? null : "Not connected: records nothing";
   return (
     <div className={`decision-frame${chosen ? " chosen" : ""}${finished ? " finished" : ""}`}>
       <fieldset className="choice">
@@ -66,7 +63,7 @@ export function ChoiceTiles({
         {note && !finished && (
           <label className="choice-note">
             <span className="label">{note.label}</span>
-            <textarea rows={2} value={note.value} onChange={(e) => note.onChange(e.target.value)} placeholder="Goes with your choice, as the message's text" />
+            <textarea rows={2} value={note.value} onChange={(e) => note.onChange(e.target.value)} />
           </label>
         )}
         <div className="tiles">
@@ -81,21 +78,17 @@ export function ChoiceTiles({
                 className="tile-press"
                 aria-pressed={o.id === chosen?.option}
                 disabled={disabled || !bound || finished}
-                onPointerEnter={() => setPointed(o.id)}
-                onPointerLeave={() => setPointed(null)}
-                onFocus={() => setPointed(o.id)}
-                onBlur={() => setPointed(null)}
                 onClick={() => onChoose(o.id)}
               >
                 <span className="tile-label">
                   {o.label} <span className="tile-id">{o.id}</span>
                 </span>
-                <span className="tile-do">{o.id === chosen?.option ? "recorded" : "choose"}</span>
+                {o.id === chosen?.option && <span className="tile-do">recorded</span>}
               </button>
             </div>
           ))}
         </div>
-        <p className="choose-says">{says}</p>
+        {says && <p className="choose-says">{says}</p>}
       </fieldset>
       {chosen && (
         <p className="host-mark seal" title={chosen.title}>
@@ -108,7 +101,7 @@ export function ChoiceTiles({
 
 // What a Form gathers from each input below it: the input's lines in the message, what keeps it from passing, and
 // the step it is on. changed tells the Form that a problem came or went.
-type Field = { control: string; line: string; problem: string | null; step: number };
+type Field = { control: string; line: string; problem: string | null; step: number; ref: string | null };
 const FormFields = createContext<{ fields: Map<string, Field>; attempted: boolean; changed: () => void } | null>(null);
 const FormStep = createContext(0);
 
@@ -120,12 +113,12 @@ const line = (label: string, value: string | string[] | null, ordered = false) =
 };
 
 // A labelled input: registered with its Form, its problem printed in place once the human left it or tried to submit.
-function useField(label: string, value: string | string[] | null, problem: string | null, ordered = false) {
+function useField(label: string, value: string | string[] | null, problem: string | null, ordered = false, ref: string | null = null) {
   const form = useContext(FormFields);
   const step = useContext(FormStep);
   const id = useId();
   const [left, setLeft] = useState(false);
-  form?.fields.set(id, { control: `${id}-c`, line: line(label, value, ordered), problem, step });
+  form?.fields.set(id, { control: `${id}-c`, line: line(label, value, ordered), problem, step, ref });
   useEffect(() => form?.changed(), [problem]);
   useEffect(() => () => void form?.fields.delete(id), [form?.fields, id]);
   const shown = left || form?.attempted ? problem : null;
@@ -134,21 +127,18 @@ function useField(label: string, value: string | string[] | null, problem: strin
 
 type Registered = ReturnType<typeof useField>;
 
-function Field({ field, label, required, group, children, fact }: { field: Registered; label: string; required?: boolean; group?: boolean; children: ReactNode; fact?: ReactNode }) {
+function Field({ field, label, required, group, children }: { field: Registered; label: string; required?: boolean; group?: boolean; children: ReactNode }) {
   const head = (
     <>
       {label}
       {required && <span className="field-required">required</span>}
     </>
   );
-  const foot = (field.shown || fact) && (
+  const foot = field.shown && (
     <div className="field-foot">
-      {field.shown && (
-        <p className="field-problem" id={`${field.id}-p`}>
-          {field.shown}
-        </p>
-      )}
-      {fact && <p className="field-fact">{fact}</p>}
+      <p className="field-problem" id={`${field.id}-p`}>
+        {field.shown}
+      </p>
     </div>
   );
   if (group)
@@ -183,7 +173,7 @@ function TextField({ props, bindings }: TextProps) {
   const field = useField(props.label, text.trim() || null, problem);
   const control = { ...field.aria, value: text, placeholder: props.placeholder, "aria-required": props.required, onChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setValue(e.target.value) };
   return (
-    <Field field={field} label={props.label} required={props.required} fact={props.multiline && text && `${text.length} characters`}>
+    <Field field={field} label={props.label} required={props.required}>
       {props.multiline ? <textarea rows={4} {...control} /> : <input type="text" {...control} />}
     </Field>
   );
@@ -197,7 +187,7 @@ function Picker({ label, options, value, placeholder, required, onPick }: { labe
   const typed = (text ?? "").trim().toLowerCase();
   const matches = options.filter((o) => o.label.toLowerCase().includes(typed));
   const exact = options.find((o) => o.label.toLowerCase() === typed);
-  const problem = text && !exact ? "Pick one of the options." : missing(required, !picked);
+  const problem = text && !exact ? "Not an option." : missing(required, !picked);
   const field = useField(label, picked?.label ?? null, problem);
   const pick = (o: { id: string } | undefined) => {
     onPick(o?.id);
@@ -250,7 +240,7 @@ function Picker({ label, options, value, placeholder, required, onPick }: { labe
                 {o.detail && <span className="detail">{o.detail}</span>}
               </li>
             ))}
-            {!matches.length && <li className="combo-none">No option matches “{text}”</li>}
+            {!matches.length && <li className="combo-none">No match</li>}
           </ul>
         )}
       </div>
@@ -279,7 +269,7 @@ function RankList({ props, bindings }: ViewProps<{ label: string; items: string[
     else (list.current!.children[i + by] as HTMLElement | undefined)?.focus();
   };
   return (
-    <Field field={field} label={props.label} group fact={<><kbd className="kbd">Alt</kbd> <kbd className="kbd">↑</kbd> <kbd className="kbd">↓</kbd> moves the focused item, or drag it</>}>
+    <Field field={field} label={props.label} group>
       <ol className="rank-list" ref={list}>
         {items.map((item, i) => (
           <li
@@ -287,6 +277,7 @@ function RankList({ props, bindings }: ViewProps<{ label: string; items: string[
             tabIndex={0}
             draggable
             aria-label={`${item}, ${i + 1} of ${items.length}`}
+            title={keyTitle(KEYS.view.rank)}
             data-dragged={dragged === i || undefined}
             data-over={over === i && dragged !== null && dragged !== i ? (dragged < i ? "after" : "before") : undefined}
             onKeyDown={keys(i)}
@@ -323,9 +314,9 @@ function FilePick({ props, bindings }: ViewProps<{ label: string; files: string[
   const [value, setValue] = useHeld(props.value, bindings?.value);
   const file = useViewFile(within(dir, value ?? props.files[0]));
   const ref = value && file?.ok ? `file:${within(dir, value)}@${file.revision}` : null;
-  const field = useField(props.label, ref, missing(props.required, !value) ?? (value && file && !file.ok ? file.text : null));
+  const field = useField(props.label, value ? fileName(value) : null, missing(props.required, !value) ?? (value && file && !file.ok ? file.text : null), false, ref);
   return (
-    <Field field={field} label={props.label} required={props.required} group fact={ref && "goes in the message as a reference to this revision"}>
+    <Field field={field} label={props.label} required={props.required} group>
       <div className="file-pick">
         <div className="file-options">
           {props.files.map((path, i) => (
@@ -336,7 +327,7 @@ function FilePick({ props, bindings }: ViewProps<{ label: string; files: string[
             </label>
           ))}
         </div>
-        <div className="file-preview">{value ? <Preview path={within(dir, value)} /> : <p className="field-fact">Pick a file to see it here.</p>}</div>
+        <div className="file-preview">{value && <Preview path={within(dir, value)} />}</div>
       </div>
     </Field>
   );
@@ -400,7 +391,7 @@ export const inputs: Renderers<typeof schemas> = {
       const failing = inOrder().find((f) => f.problem && f.step === step);
       if (failing) return document.getElementById(failing.control)?.focus();
       if (!last) return go(step + 1);
-      draft(`${props.title}\n\n${inOrder().map((f) => f.line).join("\n")}`);
+      draft(`${props.title}\n\n${inOrder().map((f) => f.line).join("\n")}`, inOrder().flatMap((f) => (f.ref ? [f.ref] : [])));
     };
     const parts = props.steps ? Children.toArray(children) : [children];
     return (
@@ -439,11 +430,11 @@ export const inputs: Renderers<typeof schemas> = {
                 {refused === 1 ? "1 field refused" : `${refused} fields refused`}
               </span>
             )}
-            <span className="does">{last ? "offers your composer one message built from these fields; only you send it" : `checks step ${step + 1} of ${steps.length} before the next opens`}</span>
           </div>
           {sent && (
             <p className="form-sent">
-              Your message {sent.key} cites this revision · {clock(sent.at)}
+              <span className="rv-seal">sent · {sent.key}</span>
+              <When at={sent.at} />
             </p>
           )}
         </form>
@@ -488,7 +479,7 @@ export const inputs: Renderers<typeof schemas> = {
       <Field field={field} label={props.label} required={props.required}>
         <select {...field.aria} aria-required={props.required} value={picked ? value : ""} onChange={(e) => setValue(e.target.value)}>
           <option value="" disabled>
-            Choose one
+            —
           </option>
           {props.options.map((o) => (
             <option key={o.id} value={o.id}>
@@ -524,7 +515,7 @@ export const inputs: Renderers<typeof schemas> = {
               {item.detail && <span className="detail">{item.detail}</span>}
             </li>
           ))}
-          {!props.items.length && <li className="combo-none">Nothing to select.</li>}
+          {!props.items.length && <li className="combo-none">None</li>}
         </ul>
       </Field>
     );
@@ -657,12 +648,9 @@ export const inputs: Renderers<typeof schemas> = {
   Button: ({ props, on, element }) => {
     const press = on("press");
     return (
-      <span className="view-button">
-        <button type="button" className="btn" disabled={!press.bound} onClick={press.emit}>
-          {props.label}
-        </button>
-        <span className="does">{press.bound ? does(element, "press") : "connected to nothing"}</span>
-      </span>
+      <button type="button" className="btn view-button" disabled={!press.bound} title={does(element, "press")} onClick={press.emit}>
+        {props.label}
+      </button>
     );
   },
 };

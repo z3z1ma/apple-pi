@@ -1,5 +1,7 @@
 // Images as evidence: one in a fixed frame the human fits, zooms and picks regions on, or two compared.
 import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { KEYS } from "../keys.tsx";
+import { keyTitle } from "./common.tsx";
 import { fileName, TaskImage } from "./evidence.tsx";
 import { useView, useViewFile, within } from "./host.tsx";
 import { Hanging, keyOf, PickActions, sentAt, useFocus, useReview, wordsOf, type Writing } from "./review-lines.tsx";
@@ -37,13 +39,13 @@ export function Picture({ path, caption }: { path: string; caption?: string }) {
   if (file && !file.ok) return <p className="view-error">{file.text}</p>;
 
   const prefix = file ? `file:${abs}@${file.revision}#` : "";
-  const label = (r: Rect) => `${path} ${r[2]}×${r[3]} at ${r[0]},${r[1]}`;
+  const label = (r: Rect) => `${path.startsWith("/") ? fileName(path) : path} ${r[2]}×${r[3]} at ${r[0]},${r[1]}`;
   const ref = picked && `${prefix}rect=${picked.join(",")}`;
   const mine = drafts.filter((c) => c.source === abs);
   const recorded = file
     ? sentAt(sent, prefix).flatMap((s) => {
         const rect = rectOf(s.fragment);
-        return rect ? [{ id: s.id, rect, words: wordsOf(s.body, label(rect)) }] : [];
+        return rect ? [{ id: s.id, ref: s.ref, rect, words: wordsOf(s.body, label(rect)) }] : [];
       })
     : [];
   const scale = size ? (zoom === "fit" ? Math.min(frame[0] / size[0], frame[1] / size[1]) : zoom) : 1;
@@ -86,13 +88,9 @@ export function Picture({ path, caption }: { path: string; caption?: string }) {
             {size[0]}×{size[1]} · {Math.round(scale * 100)}%
           </span>
         )}
-        {picked ? (
-          <PickActions label={label(picked)} onComment={comment} onAttach={() => ref && attach(ref)} />
-        ) : (
-          <span className="rv-keys">drag a region</span>
-        )}
+        {picked && <PickActions label={label(picked)} onComment={comment} onAttach={() => ref && attach(ref)} />}
         <span className="rv-tools">
-          <span className="rv-switch" role="radiogroup" aria-label="Zoom">
+          <span className="rv-switch" role="radiogroup" aria-label="Zoom" title={keyTitle(KEYS.view.zoom)}>
             {ZOOMS.map((z) => (
               <button key={z} role="radio" aria-checked={zoom === z} onClick={() => setZoom(z)}>
                 {z === "fit" ? "Fit" : `${z * 100}%`}
@@ -188,8 +186,7 @@ export function Compare({ before, after, layout }: { before: string; after: stri
             <input type="range" min={0} max={100} value={at} aria-label="Before and after: drag or use arrow keys" onChange={(e) => setAt(Number(e.target.value))} />
           </div>
           <figcaption>
-            <span className="label">before</span> {before} <span className="rv-fact">left of the line ·</span> <span className="label">after</span> {after}
-            <span className="rv-fact"> · pick regions side by side</span>
+            <span className="label">before</span> {fileName(before)} <span className="label">after</span> {fileName(after)}
           </figcaption>
         </div>
       )}

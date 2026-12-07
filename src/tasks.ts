@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { Type } from "typebox";
 import { defineOperation, type Caller } from "./operations.ts";
-import type { Audience, Delivery, Store, TaskStatus, Trajectory } from "./store.ts";
+import { bareName, type Audience, type Delivery, type Store, type TaskStatus, type Trajectory } from "./store.ts";
 
 interface SendOptions {
   message: string;
@@ -62,7 +62,7 @@ export function createTasks({
     const unreached: string[] = [];
     for (const { trajectory_id, wake } of audience) {
       if (!wake) continue;
-      const trajectory = store.trajectories().find((t) => t.id === trajectory_id)!;
+      const trajectory = store.trajectoryById(trajectory_id)!;
       await deliver(trajectory).catch((error: Error) => unreached.push(`${trajectory.name} could not be activated: ${error.message}`));
     }
     changed();
@@ -125,7 +125,8 @@ export function createTasks({
     if (broadcast && task === undefined) throw new Error("A broadcast needs a task.");
     if (!to.length && task === undefined && request === undefined && !reply) throw new Error("A message needs recipients or a task.");
     const record = task === undefined ? undefined : store.task(task);
-    const responder = request === undefined || request === "human" ? undefined : store.requireTrajectory(request);
+    const asksHuman = request !== undefined && bareName(request).toLowerCase() === "human";
+    const responder = request === undefined || asksHuman ? undefined : store.requireTrajectory(request);
     const audience: Audience[] = [];
     if (responder) audience.push({ trajectory_id: responder.id, reason: "responder", wake: !quiet });
     if (reply?.sender_id) audience.push({ trajectory_id: reply.sender_id, reason: "to", wake: !quiet });
@@ -148,7 +149,13 @@ export function createTasks({
       },
       recipients,
     );
-    return { ...result, recipients, human: request === "human" || (reply !== undefined && !reply.sender_id) };
+    return { ...result, recipients, human: asksHuman || (reply !== undefined && !reply.sender_id) };
+  }
+
+  // A reference that names a trajectory is recorded with the trajectory's name as stored.
+  function reference(ref: string) {
+    const [, kind, name, rest = ""] = /^(trajectory:|entry:)([^/]+)(\/.*)?$/.exec(ref.trim()) ?? [];
+    return kind ? `${kind}${store.requireTrajectory(name).name}${rest.trim()}` : ref;
   }
 
   function participant(caller: Caller) {
@@ -176,8 +183,7 @@ export function createTasks({
       run: async (caller, options) => {
         const { id, accepted, recipients, human, unreached } = await send(caller.trajectory, options);
         if (!accepted) return { text: `Message ${id} was already accepted with this send ID; nothing new was recorded.` };
-        const names = new Map(store.trajectories().map((t) => [t.id, t.name]));
-        const audience = [...recipients.map((r) => `${names.get(r.trajectory_id)} (${r.wake ? "wakes" : "at next turn"})`), ...(human ? ["the human"] : [])];
+        const audience = [...recipients.map((r) => `${store.trajectoryById(r.trajectory_id)!.name} (${r.wake ? "wakes" : "at next turn"})`), ...(human ? ["the human"] : [])];
         const text = audience.length ? `Accepted message ${id} for ${audience.join(", ")}.` : `Accepted message ${id} as a task record; no recipients.`;
         return { text: [text, ...unreached].join(" ") };
       },
@@ -190,7 +196,7 @@ export function createTasks({
       parameters: Type.Object({ from: Type.String(), relation: Type.String(), to: Type.String(), note: Type.Optional(Type.String()) }),
       run: (caller, { from, relation, to, note }) => {
         const { entryId, callId } = caller.position();
-        const id = store.addLink({ from_ref: from, relation, to_ref: to, note: note ?? null, author_id: caller.trajectory?.id ?? null, source_entry_id: entryId, script_call_id: callId });
+        const id = store.addLink({ from_ref: reference(from), relation, to_ref: reference(to), note: note ?? null, author_id: caller.trajectory?.id ?? null, source_entry_id: entryId, script_call_id: callId });
         changed();
         return { text: `Recorded link:${id}.` };
       },

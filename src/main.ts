@@ -35,7 +35,13 @@ const unusable = (reason: string): never => {
   console.error(`Model ${modelName} is not usable: ${reason}. Set APPLE_PI_MODEL to another provider/id.`);
   process.exit(1);
 };
-const model = findModel(modelRuntime, modelName) ?? unusable("it is not in Pi's model catalog");
+let found;
+try {
+  found = findModel(modelRuntime.getModels(), modelName);
+} catch (error) {
+  unusable((error as Error).message.replace(/\.$/, ""));
+}
+const model = found ?? unusable("it is not in Pi's model catalog");
 const { provider } = model;
 // findEnvKeys lists only the variables that are set; an environment where every name is set yields all of them.
 const keyNames = () => findEnvKeys(provider, new Proxy({}, { get: () => "set" }))?.join(" or ") ?? `an API key for ${provider}`;

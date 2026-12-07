@@ -26,7 +26,7 @@ test("a workspace dashboard lists commands from SQL, sorts them, shows the selec
     const page = await browser.newPage();
     await page.goto(server.launch());
     await page.locator("nav button.task", { hasText: "Watch the workspace" }).click();
-    await page.locator(".instruments button", { hasText: "dashboard.json" }).click();
+    await page.locator(".instruments button", { hasText: "dashboard" }).click();
     const canvas = page.locator(".instrument .authored .canvas");
     const table = canvas.locator(".view-table");
     const commands = () => table.locator("tbody tr td:nth-child(2)").allInnerTexts();
@@ -102,7 +102,7 @@ test("a SQL source bound to view state is read again when the human picks, one r
     page.on("requestfinished", (r) => r.postData()?.includes("FROM commands") && inFlight.now--);
     await page.goto(server.launch());
     await page.locator("nav button.task", { hasText: "Drill into an agent" }).click();
-    await page.locator(".instruments button", { hasText: "drill.json" }).click();
+    await page.locator(".instruments button", { hasText: "drill" }).click();
     const canvas = page.locator(".instrument .authored .canvas");
     const commands = () => canvas.locator(".view-table tbody tr").allInnerTexts();
     await canvas.locator(".view-table tbody tr", { hasText: "echo mira-two" }).waitFor();
@@ -161,7 +161,7 @@ test("a chart reads exact values, hides a series and binds a brushed range; a gr
     const page = await browser.newPage();
     await page.goto(server.launch());
     await page.locator("nav button.task", { hasText: "Look" }).click();
-    await page.locator(".instruments button", { hasText: "look.json" }).click();
+    await page.locator(".instruments button", { hasText: "look" }).click();
     const canvas = page.locator(".instrument .authored .canvas");
     const plot = canvas.locator(".chart-plot svg");
     await plot.waitFor();
@@ -218,7 +218,7 @@ test("the human's table edits and board moves stay pending in the view and draft
         },
       },
       count: { type: "Text", props: { text: { $template: "first change: ${/edits/0/row} ${/edits/0/column}" } }, visible: { $state: "/edits/0" } },
-      board: { type: "Board", props: { columns: ["draft", "ready", "closed"], items: [{ id: 1, title: "Write the note", status: "draft" }, { id: 2, title: "Ship", status: "ready" }], moves: { $bindState: "/moves" } } },
+      board: { type: "Board", props: { columns: ["draft", "ready", "closed"], items: [{ id: 1, title: "Write the note", status: "draft", ref: "task:1" }, { id: 2, title: "Ship", status: "ready" }], moves: { $bindState: "/moves" } } },
     },
   });
   const server = await serve(host, 0, () => {});
@@ -228,7 +228,7 @@ test("the human's table edits and board moves stay pending in the view and draft
     const page = await browser.newPage();
     await page.goto(server.launch());
     await page.locator("nav button.task", { hasText: "Edit" }).click();
-    await page.locator(".instruments button", { hasText: "edit.json" }).click();
+    await page.locator(".instruments button", { hasText: "edit" }).click();
     const canvas = page.locator(".instrument .authored .canvas");
     const field = page.locator(".composer textarea");
     const before = messages();
@@ -242,6 +242,8 @@ test("the human's table edits and board moves stay pending in the view and draft
     await board.locator('.board-column[aria-label="closed"] .card[data-pending]', { hasText: "Ship" }).waitFor();
     await board.getByRole("button", { name: "Draft moves" }).click();
     assert.equal(await field.inputValue(), "Move “Write the note” to ready\nMove “Ship” to closed");
+    const refs = await page.locator(".composer .refs-row .ref").evaluateAll((chips) => chips.map((c) => c.getAttribute("data-ref")));
+    assert.equal(refs[0], "task:1", "a moved card's ref travels with the draft");
     await board.getByRole("button", { name: "Undo all" }).click();
     assert.equal(await board.locator(".card[data-pending]").count(), 0);
     await field.fill("");

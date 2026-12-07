@@ -92,7 +92,7 @@ export async function crowd() {
     Kit: [...starts(helpers.Kit), say("Quin and Rho split the fixtures between them."), work("kit")],
     Quin: [say("Fixtures 1 to 120 pass."), work("quin")],
     Inez: [call("send", { request: "human", message: "At 320 px the filter row wraps to three lines. Is a horizontal scroll acceptable there?" }), say("Asked the human.")],
-    Ada: [...starts(helpers.Ada), say("The deploy check is split seven ways. **Cal's** bundle comparison is the one that matters for the 480 px pane.")],
+    Ada: [...starts(helpers.Ada), say("The deploy check is split seven ways. **Cal's** bundle comparison is the one that matters for the 480 px pane."), say("The bundle comparison failed. It can retry once the provider answers.")],
     Bea: [call("send", { request: "human", message: "Staging still uses the old token scope. May I rotate the deploy token?" }), say("Asked the human.")],
     Cal: [failure],
     Rex: [...starts(helpers.Rex), say("The survey is out to seven helpers.")],

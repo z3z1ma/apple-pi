@@ -15,14 +15,12 @@
     "overview": { "type": "Section", "props": { "title": "Readings" }, "children": ["facts"] },
     "facts": { "type": "Facts", "props": { "items": { "$item": "facts" } } },
     "keys": { "type": "Inline", "props": {}, "children": ["kbdList", "kbdTabs"] },
-    "kbdList": { "type": "Kbd", "props": { "keys": ["↑", "↓"], "label": "in the list picks a service" } },
-    "kbdTabs": { "type": "Kbd", "props": { "keys": ["←", "→"], "label": "on a tab moves between tabs" } },
+    "kbdList": { "type": "Kbd", "props": { "keys": ["↑", "↓"], "label": "service" } },
+    "kbdTabs": { "type": "Kbd", "props": { "keys": ["←", "→"], "label": "tab" } },
     "checks": { "type": "Section", "props": { "title": "Checks", "facts": [{ "label": "failing", "value": { "$item": "failing" } }] }, "children": ["table"] },
     "table": { "type": "Table", "props": { "columns": ["check", { "label": "result", "format": "status" }], "rows": { "$item": "checks" } } },
-    "notes": { "type": "Stack", "props": {}, "children": ["notesText", "noNotes", "more"] },
+    "notes": { "type": "Stack", "props": {}, "children": ["notesText", "noNotes"] },
     "notesText": { "type": "Markdown", "props": { "text": { "$item": "notes" } }, "visible": { "$item": "notes" } },
-    "noNotes": { "type": "Empty", "props": { "title": "No notes yet", "text": "Ask the owner to write down what they know." }, "visible": { "$item": "notes", "not": true } },
-    "more": { "type": "Disclosure", "props": { "label": "How this screen reads its data" }, "children": ["how"] },
-    "how": { "type": "Text", "props": { "text": "From instruments/data/services.json, read again whenever it changes." } }
+    "noNotes": { "type": "Empty", "props": { "title": "No notes", "text": "Ask the owner." }, "visible": { "$item": "notes", "not": true } }
   }
 }

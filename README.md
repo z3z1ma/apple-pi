@@ -24,7 +24,7 @@ The current directory is the agents' working directory. To give agents another d
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `APPLE_PI_MODEL` | `fireworks/accounts/fireworks/models/kimi-k3p1-pro` | The host's model, as `provider/id` from Pi's catalog. |
+| `APPLE_PI_MODEL` | `fireworks/accounts/fireworks/models/kimi-k3p1-pro` | The host's model, as `provider/id` from Pi's catalog, or a unique ending of it such as `kimi-k3p1-pro`. |
 | `APPLE_PI_STATE_DIR` | `.apple-pi` in the current directory | Where all state lives. |
 | `PORT` | `4740` | The port. The server listens on 127.0.0.1 only. |
 
@@ -44,7 +44,7 @@ Other commands:
 
 **One owning host.** One process owns the database, every agent, every process it starts and the web server. Agents run concurrently inside it.
 
-**Agents and their records.** An agent has a name (the host gives one, such as Mira or Kit) and a history of entries. The code calls an agent a *trajectory*. History is append-only. A host restart resumes each agent from its record; a call that did not finish is answered "Interrupted" and is not run again.
+**Agents and their records.** An agent has a name (the host gives one, such as Mira or Kit) and a history of entries. Names are unique without regard to case, and every place that names an agent matches it without regard to case and with a leading `@` ignored. After the 809 names in `src/names.txt`, the host builds names from consonant-vowel syllables, two syllables, then three, and so on; a name is never reused. A settled agent that owns no command, terminal or stream gives its session back, and the host rebuilds it from the record when the agent next runs. The code calls an agent a *trajectory*. History is append-only. A host restart resumes each agent from its record; a call that did not finish is answered "Interrupted" and is not run again.
 
 **Every request is built from the database.** Before each inference the host materializes the agent's working stack, records it with the request, and sends that. "What the model saw" in the interface is this record, not a reconstruction.
 

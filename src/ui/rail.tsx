@@ -1,16 +1,18 @@
-// The left rail: what waits for the human, the agents as a tree by origin, tasks, and the machine's commands and
-// terminals. Order is creation order, each agent under the one that forked or started it; nothing re-sorts on
-// activity. A subtree whose agents are all quiet folds to one line that counts them.
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+// The left rail: what waits for the human, the agents as a tree by origin, tasks with their views, and the machine's
+// commands and terminals. Order is creation order, each agent under the one that forked or started it; nothing
+// re-sorts on activity. A subtree whose agents are all quiet folds to one line that counts them; done agents leave
+// the tree for the list at the foot.
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import * as api from "./api.ts";
-import type { HostState, TaskInfo, TrajectoryInfo } from "./api.ts";
-import { useNotifyPermission, useTiers, type Need, type Tiers } from "./attention.ts";
-import { activity, busy, dollars, elapsed, Live, originOf, topOf, useNow } from "./facts.ts";
+import type { HostState, Instrument, TaskInfo, TrajectoryInfo } from "./api.ts";
+import { markDone, markSeen, notDone, togglePin, useNotifyPermission, usePins, useRecords, useTiers, type Need, type Tiers } from "./attention.ts";
+import { activity, dollars, elapsed, Live, needOf, originOf, topOf, useNow } from "./facts.ts";
 import { startAgent } from "./composer.tsx";
+import { openView, viewName, ViewName } from "./instruments.tsx";
 import { Kbd, KEYS, KeyHint, typing } from "./keys.tsx";
-import { Mark } from "./marks.tsx";
+import { HumanMark, Mark, PinGlyph } from "./marks.tsx";
 import { When } from "./shell.tsx";
-import { go, paths, type Place } from "./route.ts";
+import { go, paths, useRoute, type Place } from "./route.ts";
 import { openTerminal, terminalFacts } from "./terminal.tsx";
 import "./rail.css";
 
@@ -25,68 +27,36 @@ function taskTree(tasks: TaskInfo[], parent: number | null = null, depth = 0): {
   return tasks.filter((t) => t.parent_id === parent).flatMap((task) => [{ task, depth }, ...taskTree(tasks, task.id, depth + 1)]);
 }
 
-const field = (form: HTMLFormElement, name: string) => (form.elements.namedItem(name) as HTMLInputElement).value;
 
-function NotifyControl() {
-  const { supported, permission, ask } = useNotifyPermission();
-  if (!supported) return null;
-  if (permission === "granted") return <span className="notify">notifies when hidden</span>;
-  if (permission === "denied") return <span className="notify">notifications blocked</span>;
+export function Pin({ name, pinned }: { name: string; pinned: boolean }) {
   return (
-    <button className="notify-ask" onClick={ask} title="Show a notification for a new item while this page is not visible">
-      Notify me
+    <button className="pin" aria-pressed={pinned} aria-label={`${pinned ? "Unpin" : "Pin"} ${name}`} aria-keyshortcuts="p" title={`${pinned ? "Unpin" : "Pin"} · p`} onClick={() => togglePin(name)}>
+      <PinGlyph on={pinned} />
     </button>
   );
 }
 
+// An unread count: quiet text, never a block.
+export const Unread = ({ count }: { count: number }) => (count > 0 ? <span className="unread">{count} new</span> : null);
+
 export function NeedsYou({ state, needs }: { state: HostState; needs: Need[] }) {
-  const now = useNow();
+  if (!needs.length) return null;
   return (
     <section className="needs" aria-label="Needs you">
       <h2 className="label sec-h">
-        Needs you{" "}
-        <span className="count">
-          {needs.length}
-          {needs.length > 0 && (
-            <>
-              {" "}
-              · oldest <When at={needs[0].at} />
-            </>
-          )}
-        </span>
-        <NotifyControl />
+        Needs you <span className="count">{needs.length}</span>
       </h2>
-      {needs.length === 0 && <p className="empty">Nothing waits for you.</p>}
-      {needs.length > 0 && (
-        <p className="walk">
-          <KeyHint of={KEYS.anywhere.needs} />
-        </p>
-      )}
-      {needs.map((need) => (
+      {needs.map((need, i) => (
         <button key={need.key} className="need" data-kind={need.kind} onClick={need.act}>
-          <span className="kind label">{need.kind}</span>
+          {need.who ? <Mark state={state} name={need.who} size="xs" needs /> : <i className="need-dot" />}
+          <span className="who">{need.who ?? ("choice" in need ? viewName(need.choice.path) : "")}</span>
+          <span className="kind">{need.kind.toLowerCase()}</span>
           <When at={need.at} />
-          <span className="what">{need.what}</span>
-          <span className="who">
-            {need.who && <Mark state={state} name={need.who} size="xs" />}
-            {need.detail}
-          </span>
+          {i === 0 && <Kbd of={KEYS.anywhere.needs} />}
         </button>
       ))}
     </section>
   );
-}
-
-// One state line for a task: its status, who has it in focus, and what it waits for from the human.
-function taskLine(task: TaskInfo, needs: Need[]) {
-  const focused = task.participants.filter((p) => p.focused).map((p) => p.name);
-  const waits = needs.filter((need) => need.task === task.id);
-  return [
-    focused.length ? `focus ${focused.join(", ")}` : task.participants.length ? `${task.participants.length} joined, none in focus` : "nobody joined",
-    waits.length ? `waits for you: ${waits.map((need) => need.kind.toLowerCase()).join(", ")}` : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
 }
 
 const FOLDS = "apple-pi-folds";
@@ -102,89 +72,73 @@ function useFolds() {
   return [folds, setOpen] as const;
 }
 
-const PINS = "apple-pi-pins";
-const readPins = (): string[] => JSON.parse(localStorage.getItem(PINS) ?? "[]");
-
-// A pinned agent always has a desk and a row. Pins are the human's own view state, kept beside the folds.
-export function togglePin(name: string) {
-  const pins = readPins();
-  localStorage.setItem(PINS, JSON.stringify(pins.includes(name) ? pins.filter((pin) => pin !== name) : [...pins, name]));
-  dispatchEvent(new Event("pins"));
-}
-
-export function usePins() {
-  const [pins, setPins] = useState(() => new Set(readPins()));
-  useEffect(() => {
-    const update = () => setPins(new Set(readPins()));
-    addEventListener("pins", update);
-    addEventListener("storage", update);
-    return () => {
-      removeEventListener("pins", update);
-      removeEventListener("storage", update);
-    };
-  }, []);
-  return pins;
-}
-
-export function Pin({ name, pinned }: { name: string; pinned: boolean }) {
-  return (
-    <button className="pin" aria-pressed={pinned} aria-label={`${pinned ? "Unpin" : "Pin"} ${name}`} aria-keyshortcuts="p" title={`${pinned ? "Unpin" : "Pin"} ${name} · p`} onClick={() => togglePin(name)}>
-      <i />
-    </button>
-  );
-}
-
 function AgentRow({ state, t, depth, fresh, current, pinned, under }: { state: HostState; t: TrajectoryInfo; depth: number; fresh: number; current: boolean; pinned: boolean; under?: string }) {
   const now = useNow();
   const doing = activity(state, t, now);
+  const menu = `more-${t.id}`;
   return (
     <div className="agent-row" style={{ marginLeft: depth * 16 }} data-depth={depth} data-pinned={pinned}>
-    <button
-      className="row trajectory"
-      data-walk={t.name}
-      data-name={t.name}
-      data-agent={t.name}
-      data-state={t.state}
-      data-depth={depth}
-      data-fresh={fresh > 0}
-      data-waiting={doing.ring === "waiting" && t.state === "running"}
-      data-interrupted={t.interrupted}
-      data-pending={t.pending}
-      data-fork={Boolean(t.parent)}
-      aria-current={current}
-      onClick={() => go(paths.trajectory(t.name))}
-    >
-      <Mark state={state} name={t.name} size={depth ? "sm" : "md"} ring={doing.ring} needs={doing.needs} />
-      <span className="who">
-        <span className="nm">
-          {t.name}
-          {t.parent && (
-            <span className="from">
-              ⑂ {under ? `${t.parent} ` : ""}#{t.parent_seq}
-            </span>
-          )}
-          {under && !t.parent && <span className="from">under {under}</span>}
+      <button
+        className="row trajectory"
+        data-walk={t.name}
+        data-name={t.name}
+        data-agent={t.name}
+        data-state={t.state}
+        data-depth={depth}
+        data-fresh={fresh > 0}
+        data-waiting={doing.ring === "waiting" && t.state === "running"}
+        data-interrupted={t.interrupted}
+        data-pending={t.pending}
+        data-fork={Boolean(t.parent)}
+        aria-current={current}
+        onClick={() => go(paths.trajectory(t.name))}
+      >
+        <Mark state={state} name={t.name} size={depth ? "sm" : "md"} ring={doing.ring} needs={doing.needs} />
+        <span className="who">
+          <span className="nm">
+            {t.name}
+            {pinned && <PinGlyph on />}
+            {t.parent && (
+              <span className="from">
+                ⑂ {under ? `${t.parent} ` : ""}#{t.parent_seq}
+              </span>
+            )}
+            {under && !t.parent && <span className="from">under {under}</span>}
+            {t.purpose && <span className="purpose">{t.purpose}</span>}
+          </span>
+          <span className={`doing${doing.needs && t.state !== "running" ? " attn-fact" : doing.failed ? " fail-fact" : ""}`}>
+            {doing.words}
+            {t.pending > 0 && ` · ${t.pending} queued`}
+          </span>
         </span>
-        <span className={`doing${doing.needs && t.state !== "running" ? " attn-fact" : doing.failed ? " fail-fact" : ""}`}>
-          {doing.words}
-          {t.pending > 0 && ` · ${t.pending} queued`}
+        <span className="side">
+          <span className="cost">{dollars(t.cost)}</span>
+          <Unread count={fresh} />
         </span>
-      </span>
-      <span className="side">
-        <span className="cost">{dollars(t.cost)}</span>
-        {fresh > 0 && <span className="fresh">{fresh} new</span>}
-      </span>
-    </button>
-    <Pin name={t.name} pinned={pinned} />
+      </button>
+      <button className="row-more" popoverTarget={menu} aria-label={`More for ${t.name}`}>
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M3.5 8h.01M8 8h.01M12.5 8h.01" />
+        </svg>
+      </button>
+      <div popover="auto" id={menu} className="row-menu" role="menu">
+        <button role="menuitem" onClick={() => (togglePin(t.name), document.getElementById(menu)?.hidePopover())}>
+          {pinned ? "Unpin" : "Pin"} <Kbd of={KEYS.floor.pin} />
+        </button>
+        <button role="menuitem" onClick={() => markDone(state, t.name)}>
+          Done <Kbd of={KEYS.floor.done} />
+        </button>
+      </div>
     </div>
   );
 }
 
-// What a subtree holds, counted: how many work, how many are quiet, and a saffron mark when any asks.
+// What a subtree holds, counted: how many work, how many are quiet, a saffron mark when any asks, and its spend.
 function RollUp({ state, t, below, tiers, open, depth, onToggle }: { state: HostState; t: TrajectoryInfo; below: TrajectoryInfo[]; tiers: Tiers; open: boolean; depth: number; onToggle: () => void }) {
   const working = below.filter((x) => x.state === "running").length;
   const quiet = below.filter((x) => tiers.quiet.has(x.name)).length;
   const asks = below.filter((x) => activity(state, x, 0).needs).length;
+  const spend = [t, ...below].reduce((sum, x) => sum + x.cost, 0);
   return (
     <div className="rollup" style={{ marginLeft: depth * 16 }} data-name={t.name}>
       <button className="fold" aria-expanded={open} aria-label={`${open ? "Fold" : "Open"} the agents under ${t.name}: ${working} working, ${quiet} quiet${asks ? `, ${asks} ${asks === 1 ? "asks" : "ask"} you` : ""}`} onClick={onToggle}>
@@ -199,6 +153,7 @@ function RollUp({ state, t, below, tiers, open, depth, onToggle }: { state: Host
             {asks}
           </span>
         )}
+        <span className="spend">{dollars(spend)}</span>
       </button>
       {depth === 0 && (
         <button className="link team" onClick={() => go(teamPath(t.name))}>
@@ -224,12 +179,30 @@ function QuietLine({ state, agents, depth }: { state: HostState; agents: Traject
   );
 }
 
-// A filter word matches a state; any other word matches a name.
+const STATES: Record<string, (state: HostState, tiers: Tiers, t: TrajectoryInfo) => boolean> = {
+  working: (_, __, t) => t.state === "running",
+  active: (_, tiers, t) => !tiers.quiet.has(t.name),
+  asks: (state, _, t) => activity(state, t, 0).needs,
+  failed: (state, _, t) => activity(state, t, 0).failed,
+  interrupted: (_, __, t) => t.interrupted,
+  settled: (state, _, t) => activity(state, t, 0).word === "settled",
+  quiet: (_, tiers, t) => tiers.quiet.has(t.name),
+  done: (_, tiers, t) => tiers.done.has(t.name),
+};
+
+// Each word matches the start of a name or of a word of the purpose, or a state once only one state word starts with it.
 function matches(state: HostState, tiers: Tiers, t: TrajectoryInfo, words: string[]) {
-  const doing = activity(state, t, 0);
-  return words.every((word) =>
-    word === "working" ? t.state === "running" : word === "quiet" ? tiers.quiet.has(t.name) : word === "active" ? !tiers.quiet.has(t.name) : word === "asks" ? doing.needs : word === "failed" ? doing.failed : t.name.toLowerCase().includes(word),
-  );
+  return words.every((word) => {
+    const states = Object.keys(STATES).filter((s) => s.startsWith(word));
+    const named = [t.name, ...(t.purpose ?? "").split(/\W+/)].some((part) => part.toLowerCase().startsWith(word));
+    return named || (states.length === 1 && STATES[states[0]](state, tiers, t));
+  });
+}
+
+// The agents that have something new, in the floor's order of need.
+export function unreadOf(state: HostState, tiers: Tiers) {
+  const order = roster(state.trajectories).map(({ t }) => t);
+  return order.filter((t) => (tiers.unseen.get(t.name) ?? 0) > 0 && !tiers.done.has(t.name)).sort((a, b) => needOf(state, a) - needOf(state, b) || order.indexOf(a) - order.indexOf(b));
 }
 
 function Agents({ state, place, tiers }: { state: HostState; place: Place; tiers: Tiers }) {
@@ -241,8 +214,9 @@ function Agents({ state, place, tiers }: { state: HostState; place: Place; tiers
   const field = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const all = state.trajectories;
+  const shown = all.filter((t) => !tiers.done.has(t.name));
   const current = place.view === "trajectory" ? all.find((t) => t.name === place.name) : undefined;
-  const kids = (name: string) => all.filter((t) => originOf(t) === name);
+  const kids = (name: string) => shown.filter((t) => originOf(t) === name);
   const below = (name: string): TrajectoryInfo[] => kids(name).flatMap((k) => [k, ...below(k.name)]);
   const active = (t: TrajectoryInfo) => !tiers.quiet.has(t.name) || pins.has(t.name);
   const above = new Set<string>();
@@ -266,9 +240,12 @@ function Agents({ state, place, tiers }: { state: HostState; place: Place; tiers
   }
 
   // The switching keys walk the agents as they are shown; the fold keys fold or open the current agent's subtree.
+  // Pin and done act on the agent in focus, else the one whose record is open.
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (typing(event.target) || event.defaultPrevented) return;
+      const plain = !event.metaKey && !event.ctrlKey && !event.altKey;
+      const named = () => (event.target as HTMLElement).closest?.<HTMLElement>("[data-agent]")?.dataset.agent ?? current?.name;
       if (event.altKey && (event.code === "ArrowUp" || event.code === "ArrowDown")) {
         event.preventDefault();
         const names = [...document.querySelectorAll<HTMLElement>(".rail [data-walk]")].map((e) => e.dataset.walk!);
@@ -282,13 +259,22 @@ function Agents({ state, place, tiers }: { state: HostState; place: Place; tiers
         if (event.code === "ArrowRight" && hasKids) setOpen(current.id, true);
         else if (event.code === "ArrowLeft" && hasKids && isOpen(current)) setOpen(current.id, false);
         else if (event.code === "ArrowLeft" && parent) go(paths.trajectory(parent));
-      } else if (event.key === "f" && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      } else if (event.key === "f" && plain) {
         event.preventDefault();
         setAsked(true);
         requestAnimationFrame(() => field.current?.focus());
-      } else if (event.key === "p" && !event.metaKey && !event.ctrlKey && !event.altKey) {
-        const named = (event.target as HTMLElement).closest?.<HTMLElement>("[data-agent]")?.dataset.agent ?? current?.name;
-        if (named) (event.preventDefault(), togglePin(named));
+      } else if (event.key === "p" && plain && named()) {
+        event.preventDefault();
+        togglePin(named()!);
+      } else if (event.key === "d" && plain && named()) {
+        event.preventDefault();
+        markDone(state, named()!);
+      } else if (event.key === "u" && plain) {
+        const next = unreadOf(state, tiers).find((t) => t !== current);
+        if (!next) return;
+        event.preventDefault();
+        if (next.last_seq !== null) markSeen(next.id, next.last_seq);
+        go(paths.trajectory(next.name));
       }
     }
     addEventListener("keydown", onKey);
@@ -314,7 +300,7 @@ function Agents({ state, place, tiers }: { state: HostState; place: Place; tiers
         <input
           ref={field}
           type="search"
-          placeholder="Filter: name, working, quiet, asks"
+          placeholder="Filter"
           aria-label="Filter agents"
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
@@ -331,37 +317,236 @@ function Agents({ state, place, tiers }: { state: HostState; place: Place; tiers
       <div className="agents" ref={list}>
         {words.length > 0
           ? found.map(({ t }) => <AgentRow key={t.name} state={state} t={t} depth={0} fresh={fresh(t)} current={t === current} pinned={pins.has(t.name)} under={topOf(all, t)?.name} />)
-          : all.filter((t) => !originOf(t)).flatMap((t) => node(t, 0))}
-        {words.length > 0 && found.length === 0 && <p className="empty">No agent matches.</p>}
+          : shown.filter((t) => !shown.some((up) => up.name === originOf(t))).flatMap((t) => node(t, 0))}
+        {words.length > 0 && found.length === 0 && <p className="empty">No match</p>}
       </div>
     </>
   );
 }
 
-export function Rail({ state, place, needs }: { state?: HostState; place: Place; needs: Need[] }) {
-  const now = useNow();
-  const tiers = useTiers(state);
-  const lost = !useContext(Live);
-  async function createTask(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const parent = field(form, "parent");
-    const result = await busy(form, api.operation("create_task", {
-      goal: field(form, "goal"),
-      path: field(form, "path") || undefined,
-      parent: parent ? Number(parent) : undefined,
-    }));
-    if (!result) return;
-    form.reset();
-    (form.closest("[popover]") as HTMLElement).hidePopover();
-    go(paths.task(result.id as number));
-  }
+// The agents the human is done with, counted at the foot of the rail; the count opens them.
+function DoneList({ state, tiers }: { state: HostState; tiers: Tiers }) {
+  const done = roster(state.trajectories).filter(({ t }) => tiers.done.has(t.name));
+  if (!done.length) return null;
+  return (
+    <>
+      <button className="done-open" popoverTarget="done-list">
+        done <span className="count">{done.length}</span>
+      </button>
+      <div popover="auto" id="done-list" className="done-list">
+        {done.map(({ t }) => (
+          <div key={t.name} className="done-item">
+            <button className="chip" data-agent={t.name} onClick={() => go(paths.trajectory(t.name))}>
+              <Mark state={state} name={t.name} size="xs" />
+              {t.name}
+            </button>
+            {t.last_entry_at && <When at={t.last_entry_at} />}
+            <button className="link" onClick={() => notDone(t.name)}>
+              Not done
+            </button>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
 
+// A task's views, each a row by its name.
+function TaskViews({ task, state, depth }: { task: TaskInfo; state: HostState; depth: number }) {
+  const { place, instrument } = useRoute();
+  const [list, setList] = useState<Instrument[]>([]);
+  useEffect(() => {
+    api.instruments(task.id).then(setList, () => {});
+  }, [task.id, state]);
+  return list.map((view) => (
+    <button
+      key={view.path}
+      className="row view"
+      data-path={view.path}
+      style={{ marginLeft: (depth + 1) * 16 }}
+      aria-current={place.view === "task" && place.id === task.id && instrument === view.path}
+      onClick={() => openView(task.id, view.path)}
+    >
+      <ViewName path={view.path} task={task} />
+    </button>
+  ));
+}
+
+function NotifyControl() {
+  const { supported, permission, ask } = useNotifyPermission();
+  if (!supported || permission !== "default") return null;
+  return (
+    <button className="notify-ask" onClick={ask}>
+      Notify me
+    </button>
+  );
+}
+
+// A task row: the first line of its goal, who is on it, a saffron mark while something on it waits for the human,
+// and its views under it.
+function TaskRow({ state, task, depth, place, waits }: { state: HostState; task: TaskInfo; depth: number; place: Place; waits: boolean }) {
+  return (
+    <>
+      <button className="row task" data-id={task.id} data-status={task.status} style={{ marginLeft: depth * 16 }} aria-current={place.view === "task" && place.id === task.id} onClick={() => go(paths.task(task.id))}>
+        <span className="t">{task.goal.split("\n")[0]}</span>
+        {waits && <i className="need-dot" />}
+        <span className="on">
+          {task.participants.map((p) => (
+            <Mark key={p.name} state={state} name={p.name} size="xs" />
+          ))}
+        </span>
+      </button>
+      <TaskViews task={task} state={state} depth={depth} />
+    </>
+  );
+}
+
+const TASK_GROUPS = [
+  ["in work", (task: TaskInfo) => task.status !== "closed" && task.participants.length > 0],
+  ["ready", (task: TaskInfo) => task.status === "ready" && !task.participants.length],
+  ["draft", (task: TaskInfo) => task.status === "draft" && !task.participants.length],
+  ["closed", (task: TaskInfo) => task.status === "closed"],
+] as const;
+
+// Tasks by state, each nested under its parent where the parent is in the same group; closed tasks are one count.
+function Tasks({ state, place, needs }: { state: HostState; place: Place; needs: Need[] }) {
+  const [closedOpen, setClosedOpen] = useState(false);
+  const tree = taskTree(state.tasks);
+  return (
+    <section className="tasks">
+      <h2 className="label sec-h">
+        Tasks <span className="count">{state.tasks.filter((task) => task.status !== "closed").length}</span>
+      </h2>
+      {TASK_GROUPS.map(([name, holds]) => {
+        const group = tree.filter(({ task }) => holds(task));
+        if (!group.length) return null;
+        const depthOf = (task: TaskInfo): number => {
+          const parent = group.find(({ task: p }) => p.id === task.parent_id)?.task;
+          return parent ? depthOf(parent) + 1 : 0;
+        };
+        const rows = group.map(({ task }) => <TaskRow key={task.id} state={state} task={task} depth={depthOf(task)} place={place} waits={needs.some((need) => need.task === task.id)} />);
+        if (name === "closed")
+          return (
+            <div key={name} className="ended">
+              <button className="fold" aria-expanded={closedOpen} onClick={() => setClosedOpen(!closedOpen)}>
+                <span className="chev" aria-hidden="true">
+                  {closedOpen ? "▾" : "▸"}
+                </span>
+                <span>{group.length} closed</span>
+              </button>
+              {closedOpen && rows}
+            </div>
+          );
+        return (
+          <div key={name} className="task-group">
+            <p className="group-h">{name}</p>
+            {rows}
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+// The machine: running commands and live terminals under the agent they belong to, each named by what runs in it.
+// An agent's group folds to its counts; finished commands are one count that opens them.
+function Machine({ state, place }: { state: HostState; place: Place }) {
+  const now = useNow();
+  const lost = !useContext(Live);
+  const records = useRecords();
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [endedOpen, setEndedOpen] = useState(false);
+  const owners = [...new Set([...state.commands.map((c) => c.trajectory), ...state.terminals.map((t) => t.opened_by)])];
+  const ended = records?.commands.filter((c) => c.state !== "queued" && c.state !== "running") ?? [];
+  const nameOf = (id: string) => state.trajectories.find((t) => t.id === id)?.name ?? "";
   async function newTerminal() {
     const id = await openTerminal();
     if (id) go(paths.terminal(id));
   }
+  return (
+    <section className="machine" aria-label="Machine">
+      <h2 className="label sec-h">
+        Machine <span className="count">{state.host.hostname}</span>
+        <button className="add" aria-label="Open terminal" title="Open terminal" onClick={newTerminal}>
+          +
+        </button>
+      </h2>
+      {owners.map((owner) => {
+        const commands = state.commands.filter((c) => c.trajectory === owner);
+        const terminals = state.terminals.filter((t) => t.opened_by === owner);
+        const here = (place.view === "trajectory" && place.name === owner) || terminals.some((t) => place.view === "terminal" && place.id === t.id);
+        const shown = open[owner] ?? (owners.length === 1 || here);
+        const counts = [commands.length && `${commands.length} command${commands.length > 1 ? "s" : ""}`, terminals.length && `${terminals.length} terminal${terminals.length > 1 ? "s" : ""}`].filter(Boolean).join(" · ");
+        const waits = terminals.some((t) => t.private_requested && !t.private);
+        return (
+          <div key={owner} className="owner">
+            <button className="owner-h" aria-expanded={shown} onClick={() => setOpen({ ...open, [owner]: !shown })}>
+              <span className="chev" aria-hidden="true">
+                {shown ? "▾" : "▸"}
+              </span>
+              {state.trajectories.some((t) => t.name === owner) ? <Mark state={state} name={owner} size="xs" needs={waits} /> : <HumanMark size="xs" />}
+              <span className="nm">{owner === "human" ? "you" : owner}</span>
+              <span className="n">{counts}</span>
+            </button>
+            {shown &&
+              commands.map((c) => (
+                <div key={c.id} className="proc command" data-state={c.state}>
+                  <span className={`g ${c.state === "queued" ? "queue" : c.steer_lines ? "watch" : "run"}`} />
+                  <code className="c">{c.command}</code>
+                  <span className="x">load {c.load}</span>
+                  <span className="m">
+                    {c.state === "queued" ? (
+                      <>
+                        queued <When at={c.queued_at} />
+                      </>
+                    ) : (
+                      `${c.steer_lines ? "watcher" : c.background ? "background" : "running"} · ${elapsed(c.started_at ?? c.queued_at, now)}`
+                    )}
+                  </span>
+                  <button className="btn small cancel" disabled={lost} aria-label={`Cancel command ${c.id}`} onClick={() => api.cancelCommand(c.id)}>
+                    Cancel
+                  </button>
+                </div>
+              ))}
+            {shown &&
+              terminals.map((t) => (
+                <button key={t.id} className="proc terminal" aria-current={place.view === "terminal" && place.id === t.id} onClick={() => go(paths.terminal(t.id))}>
+                  <span className={`g pty${t.private ? " private" : ""}`} />
+                  <code className="c">{t.foreground}</code>
+                  <span className="x">
+                    {t.cols}×{t.rows}
+                  </span>
+                  <span className={`m${t.private_requested && !t.private ? " attn-fact" : ""}`}>{terminalFacts(t)}</span>
+                </button>
+              ))}
+          </div>
+        );
+      })}
+      {ended.length > 0 && (
+        <div className="ended">
+          <button className="fold" aria-expanded={endedOpen} onClick={() => setEndedOpen(!endedOpen)}>
+            <span className="chev" aria-hidden="true">
+              {endedOpen ? "▾" : "▸"}
+            </span>
+            <span>{ended.length} finished</span>
+          </button>
+          {endedOpen &&
+            ended.map((c) => (
+              <button key={c.id} className="proc finished" onClick={() => go(paths.trajectory(nameOf(c.trajectory_id)))}>
+                <span className={`g ${c.exit_code === 0 ? "ok" : "bad"}`} />
+                <code className="c">{c.command}</code>
+                <span className="x">{c.exit_code !== null ? `exit ${c.exit_code}` : c.state}</span>
+                <span className="m">{nameOf(c.trajectory_id)}</span>
+              </button>
+            ))}
+        </div>
+      )}
+    </section>
+  );
+}
 
+export function Rail({ state, place, needs }: { state?: HostState; place: Place; needs: Need[] }) {
+  const tiers = useTiers(state);
   return (
     <nav className="rail" aria-label="Places">
       <div className="rail-scroll">
@@ -377,101 +562,13 @@ export function Rail({ state, place, needs }: { state?: HostState; place: Place;
           {state && tiers && <Agents state={state} place={place} tiers={tiers} />}
         </section>
 
-        <section className="tasks">
-          <h2 className="label sec-h">
-            Tasks <span className="count">{state?.tasks.length ?? ""}</span>
-            <button className="add" popoverTarget="new-task" aria-label="Create a task" title="Create a task">
-              +
-            </button>
-          </h2>
-          <div popover="auto" id="new-task">
-            <form className="form create-task" onSubmit={createTask}>
-              <span className="label">Create a task</span>
-              <input name="goal" className="words" placeholder="Goal" required />
-              <input name="path" placeholder="Directory (optional)" />
-              <input name="parent" placeholder="Part of task (id, optional)" />
-              <div className="row">
-                <button className="btn primary">Create task</button>
-              </div>
-            </form>
-          </div>
-          {state && state.tasks.length === 0 && <p className="empty">Goals that agents work on together.</p>}
-          {state &&
-            taskTree(state.tasks).map(({ task, depth }) => (
-              <button
-                key={task.id}
-                className="row task"
-                data-id={task.id}
-                data-status={task.status}
-                style={{ marginLeft: depth * 16 }}
-                aria-current={place.view === "task" && place.id === task.id}
-                onClick={() => go(paths.task(task.id))}
-              >
-                <span className="t">
-                  <span className="id">{task.id}</span> {task.goal}
-                </span>
-                <span className={`status ${task.status}`}>{task.status}</span>
-                <span className={`state-line${needs.some((need) => need.task === task.id) ? " attn-fact" : ""}`}>
-                  <span className="on">
-                    {task.participants.map((p) => (
-                      <Mark key={p.name} state={state} name={p.name} size="xs" />
-                    ))}
-                  </span>
-                  {taskLine(task, needs)}
-                </span>
-              </button>
-            ))}
-        </section>
-
-        <section className="machine" aria-label="Machine">
-          <h2 className="label sec-h">
-            Machine <span className="count">{state?.host.hostname}</span>
-            <button className="add" aria-label="Open terminal" title="Open terminal" onClick={newTerminal}>
-              +
-            </button>
-          </h2>
-          {state && state.commands.length === 0 && state.terminals.length === 0 && <p className="empty">{lost ? "None when the host was last seen." : "No commands or terminals."}</p>}
-          {state?.commands.map((c) => (
-            <div key={c.id} className="proc command" data-state={c.state}>
-              <span className={`g ${c.state === "queued" ? "queue" : c.steer_lines ? "watch" : "run"}`} />
-              <code className="c">{c.command}</code>
-              <span className="x">load {c.load}</span>
-              <span className="m">
-                <Mark state={state} name={c.trajectory} size="xs" />
-                <button className="link" onClick={() => go(paths.trajectory(c.trajectory))}>
-                  {c.trajectory}
-                </button>
-                <span>
-                  command {c.id} ·{" "}
-                  {c.state === "queued"
-                    ? <>queued since <When at={c.queued_at} /></>
-                    : `${c.steer_lines ? "watcher, a stdout line wakes it" : c.background ? "background" : "running"} · ${elapsed(c.started_at ?? c.queued_at, now)}`}
-                </span>
-              </span>
-              <button className="btn small cancel" disabled={!state} aria-label={`Cancel command ${c.id}`} onClick={() => api.cancelCommand(c.id)}>
-                Cancel
-              </button>
-            </div>
-          ))}
-          {state?.terminals.map((t) => (
-            <button key={t.id} className="proc terminal" aria-current={place.view === "terminal" && place.id === t.id} onClick={() => go(paths.terminal(t.id))}>
-              <span className={`g pty${t.private ? " private" : ""}`} />
-              <code className="c">terminal {t.id.slice(0, 8)}</code>
-              <span className="x">
-                {t.cols}×{t.rows}
-              </span>
-              <span className={`m${t.private_requested && !t.private ? " attn-fact" : ""}`}>
-                {state?.trajectories.some((x) => x.name === t.opened_by) && <Mark state={state} name={t.opened_by} size="xs" />}
-                <span>
-                  opened by {t.opened_by} · {terminalFacts(t)}
-                </span>
-              </span>
-            </button>
-          ))}
-        </section>
+        {state && state.tasks.length > 0 && <Tasks state={state} place={place} needs={needs} />}
+        {state && <Machine state={state} place={place} />}
       </div>
       <p className="keys">
-        <KeyHint of={KEYS.anywhere.switch} /> <KeyHint of={KEYS.anywhere.help} />
+        {state && tiers && <DoneList state={state} tiers={tiers} />}
+        <NotifyControl />
+        <KeyHint of={KEYS.anywhere.help} />
       </p>
     </nav>
   );

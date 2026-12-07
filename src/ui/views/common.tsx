@@ -176,31 +176,21 @@ export const Title = ({ text, children }: { text?: string; children?: ReactNode 
 
 // The human's pending changes to what a view shows: each one undoable, all drafted as one message. Nothing is recorded.
 export function Pending({ count, noun, verb, lines, onDraft, onUndo }: { count: number; noun: string; verb: string; lines: ReactNode; onDraft: () => void; onUndo: () => void }) {
-  const [drafted, setDrafted] = useState(false);
   if (!count) return null;
   return (
     <div className="pending-bar" role="region" aria-label={`your ${noun}`}>
-      <p className="pending-head">
-        <i aria-hidden="true" />
-        <b>{`${count} ${count === 1 ? noun.replace(/s$/, "") : noun}`}</b> pending · not sent
-      </p>
       <ul className="pending-list">{lines}</ul>
       <p className="pending-foot">
-        <button
-          type="button"
-          className="btn primary small"
-          onClick={() => {
-            onDraft();
-            setDrafted(true);
-          }}
-        >
+        <button type="button" className="btn primary small" onClick={onDraft}>
           {verb}
         </button>
         <button type="button" className="btn small" onClick={onUndo}>
           Undo all
         </button>
-        <span className="does">{drafted ? "in the composer as one message; only your Send records it" : "offers your composer one message; only you send it"}</span>
       </p>
     </div>
   );
 }
+
+// A key binding from KEYS as a control's tooltip.
+export const keyTitle = (of: { keys: string[][]; does: string }) => `${of.does} · ${of.keys.map((keys) => keys.join(" ")).join(" or ")}`;

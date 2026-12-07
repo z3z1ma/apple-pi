@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
@@ -37,7 +37,7 @@ test("a review view: the diff shows the patch's files and line numbers; two comm
     const page = await browser.newPage({ viewport: { width: 1920, height: 1000 } });
     await page.goto(server.launch());
     await page.locator("nav button.task", { hasText: "Review the scan fix" }).click();
-    await page.locator(".instruments button", { hasText: "review.json" }).click();
+    await page.locator(".instruments button", { hasText: "review" }).click();
     const canvas = page.locator(".instrument .authored .canvas");
     const diff = canvas.locator(".rv-diff");
     await diff.locator(".d-file").first().waitFor();
@@ -47,7 +47,10 @@ test("a review view: the diff shows the patch's files and line numbers; two comm
     await diff.locator(".d-file-head", { hasText: "src/tokens.ts" }).getByText("renamed from src/token.ts").waitFor();
     const scan = diff.locator('.d-file[data-file="src/scan.ts"]');
     await scan.getByText("@@ -35,19 +35,18 @@").waitFor();
-    await scan.getByText("14 unchanged lines").waitFor();
+    // The patched file is readable at its path, so the lines the patch leaves out open in place.
+    await scan.getByRole("button", { name: "Show 14 unchanged lines" }).click();
+    await scan.locator(".d-row", { hasText: "function scanWord(buf: Uint8Array, from: number): number {" }).first().waitFor();
+    assert.equal(await scan.getByText("14 unchanged lines").count(), 0);
     assert.equal(await scan.getByRole("button", { name: "old line 44" }).count(), 1);
     assert.equal(await scan.getByRole("button", { name: "new line 49" }).count(), 1);
     assert.equal(await scan.locator(".rv-note").count(), 2, "the agent's two notes hang under their lines");
@@ -73,7 +76,7 @@ test("a review view: the diff shows the patch's files and line numbers; two comm
     await page.keyboard.press("c");
     await page.keyboard.type("Clamp once at the top of the loop instead?");
     await page.keyboard.press("Enter");
-    await scan.locator(".rv-mine", { hasText: "Clamp once at the top of the loop instead?" }).getByText("draft · not sent").waitFor();
+    await scan.locator(".rv-mine", { hasText: "Clamp once at the top of the loop instead?" }).getByText("draft", { exact: true }).waitFor();
 
     // Switching to split keeps the picked lines.
     await diff.getByRole("radio", { name: "Split" }).click();
@@ -90,7 +93,7 @@ test("a review view: the diff shows the patch's files and line numbers; two comm
     await page.keyboard.type("Was end + 1 ever right for an escaped quote?");
     await page.keyboard.press("Meta+Enter");
     const strip = canvas.locator(".rv-strip");
-    await strip.getByText("2 comments · drafts, not sent").waitFor();
+    await strip.getByText("2 comments", { exact: true }).waitFor();
 
     // Keys move between hunks and files; the strip jumps back to a comment's lines.
     await page.keyboard.press("j");
@@ -108,7 +111,7 @@ test("a review view: the diff shows the patch's files and line numbers; two comm
 
     await strip.getByRole("button", { name: "Draft review" }).click();
     const field = page.locator(".composer textarea");
-    await page.locator(".composer .drafting", { hasText: "draft from agent-made review.json" }).waitFor();
+    await page.locator(".composer .drafting", { hasText: "draft from review" }).waitFor();
     const rev = revision(patch);
     const first = `file:${patch}@${rev}#L${at("+  while (at < buf.length) {")}-L${at("+      at = Math.min(at + 2, buf.length);")}`;
     const second = `file:${patch}@${rev}#L${at('-      tokens.push(token("string", at, end));')}-L${at('-      tokens.push(token("string", at, end));')}`;
@@ -133,7 +136,7 @@ test("a review view: the diff shows the patch's files and line numbers; two comm
     const id = rows(stateDir, "SELECT id FROM messages WHERE task_id = 1")[0][0];
 
     // Each sent comment is now a solid mark at its lines carrying the message; the strip has no drafts left.
-    await strip.getByText("no drafts").waitFor();
+    await strip.getByText("no comments").waitFor();
     assert.equal(await strip.getByRole("button", { name: "Draft review" }).isDisabled(), true);
     await strip.getByRole("button", { name: `sent · m${id}` }).waitFor();
     const sent = scan.locator(".rv-sent");
@@ -146,18 +149,28 @@ test("a review view: the diff shows the patch's files and line numbers; two comm
     await sent.first().locator(".rv-seal").click();
     await page.locator(".panel").getByText("Clamp once at the top of the loop instead?").first().waitFor();
 
+    // The agent replies under the human's comment by naming the exact reference that comment carried.
+    const spec = JSON.parse(readFileSync(view, "utf8"));
+    spec.elements.diff.props.annotations.push({ re: first, author: "Mira", text: "Yes: one clamp at the loop head covers both branches." });
+    writeFileSync(view, JSON.stringify(spec));
+    await sent.filter({ hasText: "Clamp once at the top of the loop instead?" }).locator(".rv-note", { hasText: "one clamp at the loop head" }).waitFor();
+
     // A comment written after Send is a new draft.
     await scan.getByRole("button", { name: "new line 49" }).click();
     await page.keyboard.press("c");
     await page.keyboard.type("And this return?");
     await page.keyboard.press("Enter");
-    await strip.getByText("1 comment · drafts, not sent").waitFor();
+    await strip.getByText("1 comment", { exact: true }).waitFor();
 
     // Viewed folds a file and the tree shows it; a new revision of the patch clears the mark.
     const bin = diff.locator('.d-file[data-file="fixtures/117.bin"]');
     await bin.getByRole("checkbox", { name: "viewed" }).check();
     await bin.getByRole("button", { name: "Open fixtures/117.bin" }).waitFor();
     await tree.locator('.rv-file[data-viewed]', { hasText: "117.bin" }).getByText("viewed").waitFor();
+    // A viewed mark survives a reload.
+    await page.reload();
+    await bin.getByRole("button", { name: "Open fixtures/117.bin" }).waitFor();
+    assert.equal(await bin.getByRole("checkbox", { name: "viewed" }).isChecked(), true);
     // A change under instruments/ is a host change, at which the view reads its files again.
     appendFileSync(patch, "\n");
     mkdirSync(join(dir, "instruments", "data"), { recursive: true });
@@ -194,7 +207,7 @@ test("two texts compared, an image region and a filtered log: each comment trave
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     await page.goto(server.launch());
     await page.locator("nav button.task", { hasText: "Compare the answers" }).click();
-    await page.locator(".instruments button", { hasText: "compare.json" }).click();
+    await page.locator(".instruments button", { hasText: "compare" }).click();
     const canvas = page.locator(".instrument .authored .canvas");
 
     // Prose compared by word: the changed words are marked on both sides, and each side's lines are their own.
@@ -236,9 +249,9 @@ test("two texts compared, an image region and a filtered log: each comment trave
     await page.keyboard.press("Enter");
     await canvas.locator(".rv-image .rv-region.draft").waitFor();
 
-    // A log filtered through view state: matching lines keep their numbers, and the hidden lines are counted.
+    // A log filtered through view state: matching lines keep their numbers, and the gaps between them are counted.
     const log = canvas.locator(".rv-code");
-    await log.getByText("3 of 60 match /not ok/ · 57 hidden").waitFor();
+    await log.getByText("3 of 60 match /not ok/", { exact: true }).waitFor();
     assert.deepEqual(await log.locator(".d-ln").allInnerTexts(), ["14", "15", "37"]);
     assert.deepEqual(await log.locator(".d-gap").allInnerTexts(), ["13 hidden lines", "21 hidden lines", "23 hidden lines"]);
     await canvas.getByLabel("Show lines matching").fill("fixture 15\\d");
@@ -250,12 +263,12 @@ test("two texts compared, an image region and a filtered log: each comment trave
     await page.keyboard.press("Enter");
     // follow: the growing file is read again and its new matching line shows.
     appendFileSync(join(dir, "instruments", "logs", "run.log"), "not ok 61 - fixture 161: expected 4, got 3\n");
-    await log.getByText("4 of 61 match /not ok/ · 57 hidden").waitFor();
+    await log.getByText("4 of 61 match /not ok/", { exact: true }).waitFor();
 
     const strip = canvas.locator(".rv-strip");
-    await strip.getByText("4 comments · drafts, not sent").waitFor();
+    await strip.getByText("4 comments", { exact: true }).waitFor();
     await strip.getByRole("button", { name: "Draft review" }).click();
-    await page.locator(".composer .drafting", { hasText: "compare.json" }).waitFor();
+    await page.locator(".composer .drafting", { hasText: "Compare" }).waitFor();
     const text = await page.locator(".composer textarea").inputValue();
     assert.ok(!text.includes("sha256:") && !text.includes(dir), "the human's words carry no paths or hashes");
     for (const label of ["1. review/answer-ada.md:3", "2. review/answer-kit.md:7", `3. ${region}`, "4. instruments/logs/run.log:37"]) assert.ok(text.includes(label), label);
@@ -274,7 +287,7 @@ test("two texts compared, an image region and a filtered log: each comment trave
     await prose.locator(".rv-sent", { hasText: "Kit stops short here." }).waitFor();
     await canvas.locator(".rv-image .rv-region.sent", { hasText: `m${id}` }).waitFor();
     await canvas.locator(".rv-image .rv-sent", { hasText: "The quote sits inside the token now." }).waitFor();
-    await strip.getByText("no drafts").waitFor();
+    await strip.getByText("no comments").waitFor();
   } finally {
     await browser.close();
     await host.stop();

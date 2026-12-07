@@ -1,21 +1,13 @@
 // Plain words built from host facts, shared by every area that prints them.
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useSyncExternalStore } from "react";
 import type { HostState, TrajectoryInfo } from "./api.ts";
-import { when } from "./shell.tsx";
+import { now, onTick, when } from "./shell.tsx";
 
 // Whether the host answers. Nothing ticks while it does not.
 export const Live = createContext(true);
 
-export function useNow() {
-  const live = useContext(Live);
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    if (!live) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [live]);
-  return now;
-}
+const still = () => () => {};
+export const useNow = () => useSyncExternalStore(useContext(Live) ? onTick : still, () => now);
 
 export function elapsed(from: string, now: number) {
   const s = Math.max(0, Math.round((now - Date.parse(from)) / 1000));
@@ -53,7 +45,6 @@ export function contextOf(readings: string) {
 }
 
 export type Ring = "inferring" | "waiting" | "settled" | null;
-
 
 // What a trajectory is doing, in host facts: one short word, the words that follow it, the ring around its mark and
 // whether it waits for the human. Every place that names a trajectory's state takes its word from here.
@@ -117,6 +108,12 @@ export function activity(state: HostState, t: TrajectoryInfo, now: number) {
 export function quiet(state: HostState, t: TrajectoryInfo, unseen: number) {
   const doing = activity(state, t, 0);
   return (doing.word === "settled" || doing.word === "failed") && !doing.background && t.pending === 0 && unseen === 0;
+}
+
+// The floor's order of need: what asks the human, what failed, what was cut off, what works, then the rest.
+export function needOf(state: HostState, t: TrajectoryInfo) {
+  const doing = activity(state, t, 0);
+  return doing.needs ? 0 : doing.failed ? 1 : t.interrupted ? 2 : t.state === "running" || doing.watcher || doing.background ? 3 : 4;
 }
 
 // The agent a trajectory sits under: the one it was forked from, else the one that started it.

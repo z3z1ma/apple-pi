@@ -10,7 +10,7 @@ export const layout = {
     props: z.strictObject({ fill }),
     children: true,
     description:
-      'Children one below another. fill makes a full-height tool: it takes the height it is given and the page does not scroll; a Scroll without height or a fill child takes the rest and scrolls inside, the other children keep their height, so the first and last are bars pinned at the top and bottom. Height is given to the root, to a child of a fill Stack, and to a pane, cell or panel of a fill Split, Grid or Tabs; a narrow frame flows as a page. A list and a detail under a bar: {"type": "Stack", "props": {"fill": true}, "children": ["bar", "split"]} with "split" a Split with fill.',
+      'Children one below another. fill makes a full-height tool: the page does not scroll; a Scroll without height or a fill child takes the rest and scrolls inside, the other children keep their height, so the first and last are bars at the top and bottom. Height is given to the root, a child of a fill Stack, and a pane, cell or panel of a fill Split, Grid or Tabs; a narrow frame flows as a page. A list and a detail under a bar: {"type": "Stack", "props": {"fill": true}, "children": ["bar", "split"]} with "split" a Split with fill.',
     example: { type: "Stack", props: {}, children: ["intro", "table"] },
   },
   Inline: {
@@ -40,13 +40,13 @@ export const layout = {
     props: z.strictObject({ sizes: z.array(z.number().positive()).min(2).max(3), collapsible: z.boolean().optional(), fill }),
     children: true,
     description:
-      'An application screen in two or three panes, one per child, sized by sizes (relative, such as [30, 70]); the human drags the hairline between panes or focuses it and uses arrow keys. Bind sizes with $bindState to keep them in view state. collapsible lets the human fold the first pane. With fill each pane scrolls inside. Panes stack when the frame is too narrow for them. Master-detail: a SelectList bound to /selected in the first pane; in the second, an element with repeat over the same rows whose child has "visible": {"$item": "id", "eq": {"$state": "/selected"}}.',
+      'An application screen in two or three panes, one per child, sized by sizes (relative, such as [30, 70]); the human drags the hairline between them. Bind sizes with $bindState to keep them in view state. collapsible lets the human fold the first pane. With fill each pane scrolls inside. Panes stack when the frame is too narrow for them. Master-detail: a SelectList bound to /selected in the first pane; in the second, an element with repeat over the same rows whose child has "visible": {"$item": "id", "eq": {"$state": "/selected"}}.',
     example: { type: "Split", props: { sizes: [30, 70], collapsible: true }, children: ["list", "detail"] },
   },
   Tabs: {
     props: z.strictObject({ tabs: z.array(z.string().min(1)).min(2), selected: z.string().optional(), fill }),
     children: true,
-    description: "One child at a time, the nth child under the nth tab label. Arrow keys move between tabs. Bind selected (a label) with $bindState to read or set it. With fill the tab row stays and the panel scrolls inside.",
+    description: "One child at a time, the nth child under the nth tab label. Bind selected (a label) with $bindState to read or set it. With fill the tab row stays and the panel scrolls inside.",
     example: { type: "Tabs", props: { tabs: ["Overview", "Checks"], selected: { $bindState: "/tab" } }, children: ["overview", "checks"] },
   },
   Section: {
@@ -97,7 +97,7 @@ export const layout = {
   },
   Kbd: {
     props: z.strictObject({ keys: z.array(z.string().min(1)).min(1), label: z.string().optional() }),
-    description: "Printed keys, pressed together, with what they do.",
+    description: "Keys pressed together, with what they do.",
     example: { type: "Kbd", props: { keys: ["Alt", "↑"], label: "moves up" } },
   },
   Hint: {

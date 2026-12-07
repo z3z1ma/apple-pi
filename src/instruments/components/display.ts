@@ -30,7 +30,7 @@ export const display = {
       trend: z.array(z.union([z.number(), z.looseObject({ value: z.number() })])).optional(),
     }),
     description:
-      "One number, large, with its label and unit; its change from compare.value, printed as \"more than <compare.label>\"; trend: earlier values as a sparkline (numbers, or rows from SQL ... AS value). format: number (default), money (dollars), duration (seconds).",
+      "One number, large, with its label and unit. compare prints the change from its value, as \"▲ 17% · yesterday $3.50\". trend: earlier values as a sparkline (numbers, or rows from SQL ... AS value). format: number (default), money (dollars), duration (seconds).",
     example: { type: "Stat", props: { label: "spend today", value: 4.12, format: "money", compare: { value: 3.5, label: "yesterday" }, trend: [2.1, 3.5, 4.12] } },
   },
   Meter: {
@@ -73,7 +73,7 @@ export const display = {
     props: z.strictObject({ columns: z.array(z.string()).optional(), items: z.array(z.strictObject({ ...item, status })), selected: picked, moves: picked }),
     events: ["press"],
     description:
-      `Cards in one column per status, in the order of columns (an empty one still shows), then any other status as it appears. Bind moves with $bindState and the human may drag a card (or Shift ← → on it) to another column: that changes nothing, it places a pending move, and "Draft moves" offers the composer one line per move, "Move “<title>” to <column>". ${selecting("card")}`,
+      `Cards in one column per status, in the order of columns (an empty one still shows), then any other status as it appears. A column named for an agent carries its mark. Bind moves with $bindState and the human may drag a card to another column: a pending move, put in the composer as "Move “<title>” to <column>" with the card's ref. ${selecting("card")}`,
     example: { type: "Board", props: { columns: ["draft", "ready", "closed"], items: [{ id: 1, title: "Choose a board layout", status: "ready", facts: "task 1 · 3 agents", ref: "task:1" }], moves: { $bindState: "/moves" } } },
   },
   Timeline: {

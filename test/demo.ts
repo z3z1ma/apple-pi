@@ -3,7 +3,7 @@
 // each newline on stdin prints a fresh one, since a launch code works once. "ready" means everything is on screen.
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fauxAssistantMessage, fauxText, fauxToolCall, type JsonObject, type Message } from "@earendil-works/pi-ai";
 import { serve } from "../src/server.ts";
 import { contextPath, say, scriptedProvider, send, startHost, tempDir, textOf, until, type Step } from "./harness.ts";
@@ -12,6 +12,9 @@ const stateDir = tempDir("apple-pi-demo-state-");
 const work = tempDir("apple-pi-demo-work-");
 const taskDir = join(stateDir, "tasks", "1");
 const board = join(import.meta.dirname, "fixtures", "board");
+const places = join(import.meta.dirname, "fixtures", "places");
+// A view in the agent's own directory, beside its stack: a place of the whole workspace.
+const ownView = (file: string) => (messages: Message[]) => ({ command: `mkdir -p ${dirname(contextPath(messages))}/instruments && cp ${places}/${file} ${dirname(contextPath(messages))}/instruments/` });
 const design = join(taskDir, "instruments", "design.json");
 const designRef = () => `file:${design}@sha256:${createHash("sha256").update(readFileSync(design)).digest("hex")}`;
 const widthsRef = () => `file:${taskDir}/widths.txt@sha256:${createHash("sha256").update(readFileSync(join(taskDir, "widths.txt"))).digest("hex")}`;
@@ -72,6 +75,7 @@ const scripts: Record<string, Step[]> = {
     act("I'll set up the board layout decision first, so Sol can work on it while I look at the parser.", "create_task", { goal: "Choose a board layout" }),
     act("Taking the task as my focus.", "work_on", { task: 1 }),
     act("Writing the two options and the width measurements into the task directory.", "bash", { command: "sh setup-task.sh" }),
+    act("A board of every task in the workspace, in my own directory.", "bash", ownView("board.json")),
     act("Inez can check A at narrow widths independently.", "start", { name: "Inez", message: "Join task 1 and check option A of design.json at narrow widths." }),
     act("Ada deploys the dashboard that embeds the board; her view matters.", "send", () => ({
       task: 1,
@@ -95,6 +99,9 @@ const scripts: Record<string, Step[]> = {
   ],
   Kit: [
     act("A Python prompt for poking at the scanner by hand.", "bash", { terminal: "new", command: "PYTHON_BASIC_REPL=1 python3 -q\n", wait: 1 }),
+    act("The scanner fix is a task of its own, ready for review.", "create_task", { goal: "Review the scanner fix against fixture 204" }),
+    act("Ready for the human's review.", "set_task_status", (messages) => ({ task: Number(/Created task (\d+)/.exec(lastResult(messages))![1]), status: "ready" })),
+    act("A review queue of every ready task, in my own directory.", "bash", ownView("review-queue.json")),
     act("Checking Mira's patch against 204 too. 117 alone proves little.", "bash", { command: "sh fixtures-204.sh", load: 2 }), say("**204 passes** with the patch; the column counter is still off by one (`scan.ts:88`)."), ...spare()],
   Sol: [
     act("Joining the layout task.", "work_on", { task: 1 }),

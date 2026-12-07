@@ -9,14 +9,13 @@ type Box = { x: number; y: number; width: number; height: number };
 const overlap = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 const within = (a: Box, frame: Box) => a.x >= frame.x && a.x + a.width <= frame.x + frame.width;
 
-// Every part of a row of the origin tree has its own box, between the boundary's edges and clear of its label.
+// Every part of a row of the origin tree has its own box, between the boundary's edges.
 async function assertLaidOut(lineage: Locator, frame: Locator, width: number) {
   const boxes = await lineage.locator(".node, .came-by").evaluateAll((parts) => parts.map((p) => p.getBoundingClientRect().toJSON() as Box));
   const boundary = (await frame.boundingBox())!;
-  const label = (await frame.locator(".authored-head").boundingBox())!;
   assert.ok(boxes.length >= 6, `three agents, each a node and the edge it came by, at ${width}`);
   for (const [i, a] of boxes.entries()) {
-    assert.ok(within(a, boundary) && !overlap(a, label), `part ${i} stays inside the boundary and off its label at ${width}`);
+    assert.ok(within(a, boundary), `part ${i} stays inside the boundary at ${width}`);
     for (const b of boxes.slice(i + 1)) assert.ok(!overlap(a, b), `parts of the tree do not overlap at ${width}: ${JSON.stringify([a, b])}`);
   }
 }
@@ -52,7 +51,7 @@ test("a lead's control room shows its fleet live from host facts, filters and se
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     await page.goto(server.launch());
     await page.locator("nav button.task", { hasText: "Fix the parser" }).click();
-    await page.locator(".instruments button", { hasText: "control-room.json" }).click();
+    await page.locator(".instruments button", { hasText: "control room" }).click();
     const frame = page.locator(".authored");
     const view = page.locator(".authored .canvas");
 
@@ -76,10 +75,19 @@ test("a lead's control room shows its fleet live from host facts, filters and se
     assert.equal(await roster.locator(".live-row[aria-current=true]").getAttribute("data-name"), "Kit");
     assert.equal(new URL(page.url()).pathname, "/task/1");
 
+    // The score draws a lane for each agent Mira started, and the human's.
+    assert.deepEqual(await view.locator(".score [data-lane]").evaluateAll((lanes) => lanes.map((l) => l.getAttribute("data-lane"))), ["Ada", "Kit", "human"]);
+
     // When Kit starts working, its state changes in the view without a reload.
+    const glance = view.locator(".live-agents[data-density=marks]");
+    const settledGroup = glance.locator(".live-group[data-group=settled]");
+    assert.equal(await settledGroup.locator(".count").innerText(), "2 agents");
     scripts.Kit.push(call("bash", { command: "sleep 2" }), say("Slept."));
     await send(host, "Kit", "Sleep for two seconds.");
     await roster.locator(".live-row[data-name=Kit]", { hasText: "bash" }).waitFor();
+    // Grouped by state, Kit's mark stays where the human saw it; the head counts who is settled now.
+    assert.equal(await settledGroup.locator(".live-mark[data-name=Kit]").count(), 1, "a mark does not move under the reader");
+    assert.equal(await settledGroup.locator(".count").innerText(), "1 agent");
     await view.locator(".live-command", { hasText: "sleep 2" }).waitFor();
     await settled(host);
     await roster.locator(".live-row[data-name=Kit]", { hasText: "settled" }).waitFor();

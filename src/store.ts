@@ -22,6 +22,7 @@ export interface Trajectory {
   effort: string | null;
   state: "running" | "idle";
   held: 0 | 1;
+  name_index: number | null;
 }
 
 export interface StackVersion {
@@ -141,7 +142,10 @@ CREATE TABLE IF NOT EXISTS hosts (
 );
 CREATE TABLE IF NOT EXISTS trajectories (
   id TEXT PRIMARY KEY,
-  name TEXT NOT NULL UNIQUE,
+  -- Unique without regard to ASCII case; every lookup by name ignores case.
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  -- The position in the host's name sequence of a name the host gave; NULL for a name its starter chose.
+  name_index INTEGER UNIQUE,
   -- Actor columns throughout hold a trajectory id; NULL is the human.
   started_by TEXT REFERENCES trajectories(id),
   cwd TEXT NOT NULL,
@@ -191,6 +195,8 @@ CREATE TABLE IF NOT EXISTS entries (
   source TEXT NOT NULL,
   entry TEXT NOT NULL,
   stack_version_id INTEGER NOT NULL REFERENCES stack_versions(id),
+  -- An assistant entry's usage cost in USD, as in entry.
+  cost REAL,
   PRIMARY KEY (trajectory_id, seq),
   UNIQUE (trajectory_id, id)
 );
@@ -349,6 +355,15 @@ CREATE TABLE IF NOT EXISTS terminals (
   created_at TEXT NOT NULL,
   ended_at TEXT
 );
+CREATE INDEX IF NOT EXISTS entries_cost ON entries (trajectory_id, role, cost);
+CREATE INDEX IF NOT EXISTS deliveries_by_trajectory ON deliveries (trajectory_id, entry_id);
+CREATE INDEX IF NOT EXISTS deliveries_in_order ON deliveries (trajectory_id, message_id);
+CREATE INDEX IF NOT EXISTS commands_by_state ON commands (state);
+CREATE INDEX IF NOT EXISTS human_requests ON messages (id) WHERE is_request AND responder_id IS NULL;
+CREATE INDEX IF NOT EXISTS inferences_by_trajectory ON inferences (trajectory_id);
+CREATE INDEX IF NOT EXISTS messages_by_answers ON messages (answers);
+CREATE INDEX IF NOT EXISTS participation_by_task ON participation (task_id);
+CREATE INDEX IF NOT EXISTS focus_by_trajectory ON focus (trajectory_id);
 CREATE TABLE IF NOT EXISTS terminal_events (
   id INTEGER PRIMARY KEY,
   terminal_id TEXT NOT NULL REFERENCES terminals(id),
@@ -428,6 +443,33 @@ function sourceOf(entry: SessionEntry): Source {
   }
 }
 
+// A name as written to address a trajectory: surrounding whitespace and a leading @ are not part of it.
+export const bareName = (name: string) => name.trim().replace(/^@/, "");
+
+// How a wrong word relates to the words that exist: their count and the three nearest, by edit distance and then by
+// shared prefix, without regard to case.
+export function nearestOf(word: string, candidates: string[]) {
+  const a = word.toLowerCase();
+  const rank = (candidate: string) => {
+    const b = candidate.toLowerCase();
+    let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i++) {
+      const next = [i];
+      for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      row = next;
+    }
+    let prefix = 0;
+    while (prefix < a.length && a[prefix] === b[prefix]) prefix++;
+    return { candidate, distance: row[b.length], prefix };
+  };
+  const near = candidates
+    .map(rank)
+    .sort((x, y) => x.distance - y.distance || y.prefix - x.prefix || x.candidate.localeCompare(y.candidate))
+    .slice(0, 3)
+    .map((x) => x.candidate);
+  return `nearest of ${candidates.length}: ${near.join(", ")}`;
+}
+
 const schemaId = createHash("sha256").update(schema).digest().readInt32BE(0);
 
 // A state directory this host cannot use, with a message for the operator.
@@ -466,9 +508,11 @@ export function openStore(path: string) {
   }
 
   const trajectories = () => db.prepare("SELECT * FROM trajectories ORDER BY created_at").all() as unknown as Trajectory[];
-  const trajectory = (name: string) => db.prepare("SELECT * FROM trajectories WHERE name = ?").get(name) as unknown as Trajectory | undefined;
+  // The one lookup by name; the name column ignores case.
+  const trajectory = (name: string) => db.prepare("SELECT * FROM trajectories WHERE name = ?").get(bareName(name)) as unknown as Trajectory | undefined;
+  const idOf = (name: string) => trajectory(name)?.id ?? null;
 
-  const actorId = (name: string) => (name === "human" ? null : (db.prepare("SELECT id FROM trajectories WHERE name = ?").get(name) as { id: string }).id);
+  const actorId = (name: string) => (name === "human" ? null : trajectory(name)!.id);
 
   function stackVersion(id: number): StackVersion {
     const row = db.prepare("SELECT id, trajectory_id, base_seq, messages, origin, note FROM stack_versions WHERE id = ?").get(id) as any;
@@ -553,19 +597,23 @@ export function openStore(path: string) {
 
     trajectory,
 
+    trajectoryById: (id: string) => db.prepare("SELECT * FROM trajectories WHERE id = ?").get(id) as unknown as Trajectory | undefined,
+
+    nextNameIndex: () => (db.prepare("SELECT coalesce(max(name_index), -1) + 1 AS next FROM trajectories").get() as { next: number }).next,
+
     requireTrajectory(name: string) {
       const found = trajectory(name);
-      if (!found) throw new Error(`No trajectory named ${name}; the trajectories are ${trajectories().map((t) => t.name).join(", ")}.`);
+      if (!found) throw new Error(`No trajectory named ${name}; ${nearestOf(bareName(name), trajectories().map((t) => t.name))}.`);
       return found;
     },
 
     // Creates the trajectory with its first stack version: empty for a fresh start, the cut's stack for a fork.
     addTrajectory(
-      trajectory: Pick<Trajectory, "id" | "name" | "started_by" | "cwd"> & Partial<Pick<Trajectory, "parent_id" | "parent_seq" | "model" | "effort" | "held">>,
+      trajectory: Pick<Trajectory, "id" | "name" | "started_by" | "cwd"> & Partial<Pick<Trajectory, "parent_id" | "parent_seq" | "model" | "effort" | "held" | "name_index">>,
       stack: Pick<StackVersion, "base_seq" | "messages" | "origin" | "note">,
     ) {
       transaction(() => {
-        db.prepare("INSERT INTO trajectories (id, name, started_by, cwd, created_at, parent_id, parent_seq, model, effort, held) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
+        db.prepare("INSERT INTO trajectories (id, name, started_by, cwd, created_at, parent_id, parent_seq, model, effort, held, name_index) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
           trajectory.id,
           trajectory.name,
           trajectory.started_by,
@@ -576,6 +624,7 @@ export function openStore(path: string) {
           trajectory.model ?? null,
           trajectory.effort ?? null,
           trajectory.held ?? 0,
+          trajectory.name_index ?? null,
         );
         addStackVersion({ trajectory_id: trajectory.id, ...stack });
       });
@@ -625,8 +674,8 @@ export function openStore(path: string) {
         const role = entry.type === "message" ? entry.message.role : null;
         const version = db.prepare("SELECT max(id) AS id FROM stack_versions WHERE trajectory_id = ?").get(trajectoryId) as { id: number };
         db.prepare(
-          "INSERT INTO entries (trajectory_id, seq, id, parent_id, type, role, source, entry, stack_version_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        ).run(trajectoryId, seq, entry.id, entry.parentId, entry.type, role, source, JSON.stringify(entry), version.id);
+          "INSERT INTO entries (trajectory_id, seq, id, parent_id, type, role, source, entry, stack_version_id, cost) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ).run(trajectoryId, seq, entry.id, entry.parentId, entry.type, role, source, JSON.stringify(entry), version.id, entry.type === "message" && entry.message.role === "assistant" ? (entry.message.usage?.cost?.total ?? null) : null);
         const messageId = entry.type === "custom_message" ? (entry.details as { messageId?: number } | undefined)?.messageId : undefined;
         if (messageId !== undefined)
           db.prepare("UPDATE deliveries SET entry_id = ? WHERE message_id = ? AND trajectory_id = ?").run(entry.id, messageId, trajectoryId);
@@ -881,55 +930,26 @@ export function openStore(path: string) {
       db
         .prepare(
           `SELECT c.id, c.name, c.arguments, c.result, c.is_error, c.seq, c.created_at
-           FROM script_calls c JOIN trajectories t ON t.id = c.trajectory_id WHERE t.name = ? ORDER BY c.id`,
+           FROM script_calls c WHERE c.trajectory_id = ? ORDER BY c.id`,
         )
-        .all(trajectory) as unknown as ScriptCall[],
+        .all(idOf(trajectory)) as unknown as ScriptCall[],
 
     inferences: (trajectory: string) =>
       db
         .prepare(
           `SELECT i.id, i.leaf_entry_id, i.model, i.effort, i.readings, i.stop_reason, i.error, i.created_at
-           FROM inferences i JOIN trajectories t ON t.id = i.trajectory_id WHERE t.name = ? ORDER BY i.id`,
+           FROM inferences i WHERE i.trajectory_id = ? ORDER BY i.id`,
         )
-        .all(trajectory) as unknown as Inference[],
-
-    // When the human last stopped the trajectory, as the host fact that says so.
-    latestHumanStop: (trajectoryId: string) =>
-      (
-        db
-          .prepare("SELECT max(m.created_at) AS at FROM messages m JOIN deliveries d ON d.message_id = m.id WHERE d.trajectory_id = ? AND m.kind = 'note' AND m.sender_id IS NULL AND m.body LIKE 'The human stopped %'")
-          .get(trajectoryId) as { at: string | null }
-      ).at,
-
-    latestInference: (trajectoryId: string) =>
-      db
-        .prepare("SELECT id, leaf_entry_id, model, effort, readings, stop_reason, error, created_at FROM inferences WHERE trajectory_id = ? ORDER BY id DESC LIMIT 1")
-        .get(trajectoryId) as unknown as Inference | undefined,
-
-    // The text of the trajectory's own latest assistant entry that has any.
-    latestText(trajectoryId: string) {
-      const rows = db.prepare("SELECT entry FROM entries WHERE trajectory_id = ? AND role = 'assistant' ORDER BY seq DESC").iterate(trajectoryId) as Iterable<{ entry: string }>;
-      for (const { entry } of rows) {
-        const content = (JSON.parse(entry) as { message: { content: { type: string; text?: string }[] } }).message.content;
-        const text = content.filter((block) => block.type === "text" && block.text?.trim()).map((block) => block.text).join("\n\n");
-        if (text) return text;
-      }
-      return null;
-    },
-
-    lastSeq: (trajectoryId: string) => (db.prepare("SELECT max(seq) AS seq FROM entries WHERE trajectory_id = ?").get(trajectoryId) as { seq: number | null }).seq,
-
-    lastEntryAt: (trajectoryId: string) =>
-      (db.prepare("SELECT json_extract(entry, '$.timestamp') AS at FROM entries WHERE trajectory_id = ? ORDER BY seq DESC LIMIT 1").get(trajectoryId) as { at: string } | undefined)?.at ?? null,
+        .all(idOf(trajectory)) as unknown as Inference[],
 
     // A trajectory's Bash launches with what the host recorded about each.
     commands: (trajectory: string) =>
       db
         .prepare(
           `SELECT c.id, c.call_id, c.command, c.background, c.steer_lines, c.load, c.expect, c.state, c.exit_code, c.mismatch, c.fork_entry_id, c.queued_at, c.started_at, c.ended_at
-           FROM commands c JOIN trajectories t ON t.id = c.trajectory_id WHERE t.name = ? ORDER BY c.id`,
+           FROM commands c WHERE c.trajectory_id = ? ORDER BY c.id`,
         )
-        .all(trajectory) as {
+        .all(idOf(trajectory)) as {
         id: number;
         call_id: string;
         command: string;
@@ -996,19 +1016,70 @@ export function openStore(path: string) {
     entryOwner(reference: string) {
       const [, trajectory, id] = /^(?:entry:)?(.+)\/([^/]+)$/.exec(reference) ?? [];
       return db
-        .prepare("SELECT t.name AS trajectory, e.seq FROM entries e JOIN trajectories t ON t.id = e.trajectory_id WHERE t.name = ? AND e.id = ?")
-        .get(trajectory ?? null, id ?? null) as { trajectory: string; seq: number } | undefined;
+        .prepare("SELECT t.name AS trajectory, e.seq FROM entries e JOIN trajectories t ON t.id = e.trajectory_id WHERE t.id = ? AND e.id = ?")
+        .get(trajectory === undefined ? null : idOf(trajectory), id?.trim() ?? null) as { trajectory: string; seq: number } | undefined;
     },
 
-    // Each trajectory's first message from whoever started it: for the host's first trajectory, the human's first.
-    // SQLite takes body from the row that has the min(m.id).
-    purposes: () =>
+    // Each trajectory with the facts the interface shows about it, in one statement. The purpose is the first message
+    // from whoever started it; the latest text is that of its own latest assistant entry that has any.
+    trajectorySummaries: () =>
+      (
+        db
+          .prepare(
+            `WITH latest AS (
+               SELECT t.*, (SELECT max(i.id) FROM inferences i WHERE i.trajectory_id = t.id) AS inference_id,
+                 (SELECT max(e.seq) FROM entries e WHERE e.trajectory_id = t.id) AS last_seq
+               FROM trajectories t)
+             SELECT l.id, l.name, l.parent_seq, l.created_at, l.state, l.model, l.effort, l.held, s.name AS started_by, p.name AS parent, l.last_seq,
+               json_extract(e.entry, '$.timestamp') AS last_entry_at,
+               IIF(i.id IS NULL, NULL, json_object('id', i.id, 'leaf_entry_id', i.leaf_entry_id, 'model', i.model, 'effort', i.effort, 'readings', i.readings,
+                 'stop_reason', i.stop_reason, 'error', i.error, 'created_at', i.created_at)) AS inference,
+               (SELECT m.body FROM deliveries d JOIN messages m ON m.id = d.message_id
+                WHERE d.trajectory_id = l.id AND m.kind = 'message' AND m.sender_id IS l.started_by ORDER BY d.message_id LIMIT 1) AS purpose,
+               (SELECT x.text FROM (
+                  SELECT (SELECT group_concat(json_extract(b.value, '$.text'), char(10, 10)) FROM json_each(a.entry, '$.message.content') b
+                          WHERE json_extract(b.value, '$.type') = 'text' AND trim(json_extract(b.value, '$.text'), char(32, 9, 10, 13)) != '') AS text
+                  FROM entries a WHERE a.trajectory_id = l.id AND a.role = 'assistant' ORDER BY a.seq DESC) x
+                WHERE x.text IS NOT NULL LIMIT 1) AS last_text,
+               (SELECT count(*) FROM deliveries d WHERE d.trajectory_id = l.id AND d.entry_id IS NULL AND d.wake) AS pending,
+               (SELECT coalesce(sum(a.cost), 0) FROM entries a WHERE a.trajectory_id = l.id AND a.role = 'assistant') AS cost,
+               -- Read only where the latest inference did not end its run, the one case the human's last Stop decides.
+               IIF(i.id IS NOT NULL AND (i.stop_reason IS NULL OR i.stop_reason IN ('toolUse', 'aborted')), (SELECT m.created_at FROM deliveries d JOIN messages m ON m.id = d.message_id
+                WHERE d.trajectory_id = l.id AND m.kind = 'note' AND m.sender_id IS NULL AND m.body LIKE 'The human stopped %' ORDER BY d.message_id DESC LIMIT 1), NULL) AS human_stop_at,
+               EXISTS (SELECT 1 FROM deliveries d JOIN messages m ON m.id = d.message_id WHERE d.trajectory_id = l.id AND d.entry_id IS NULL AND m.kind = 'interruption') AS pending_interruption
+             FROM latest l LEFT JOIN trajectories s ON s.id = l.started_by LEFT JOIN trajectories p ON p.id = l.parent_id
+             LEFT JOIN inferences i ON i.id = l.inference_id LEFT JOIN entries e ON e.trajectory_id = l.id AND e.seq = l.last_seq
+             ORDER BY l.created_at`,
+          )
+          .all() as any[]
+      ).map((row) => ({ ...row, inference: row.inference === null ? null : (JSON.parse(row.inference) as Inference) })) as (Pick<
+        Trajectory,
+        "id" | "name" | "parent_seq" | "created_at" | "state" | "model" | "effort" | "held"
+      > & {
+        started_by: string | null;
+        parent: string | null;
+        last_seq: number | null;
+        last_entry_at: string | null;
+        inference: Inference | null;
+        purpose: string | null;
+        last_text: string | null;
+        pending: number;
+        cost: number;
+        human_stop_at: string | null;
+        pending_interruption: 0 | 1;
+      })[],
+
+    // Every task with its current participants, in one statement.
+    taskSummaries: () =>
       db
         .prepare(
-          `SELECT d.trajectory_id, m.body, min(m.id) FROM deliveries d JOIN messages m ON m.id = d.message_id JOIN trajectories t ON t.id = d.trajectory_id
-           WHERE m.kind = 'message' AND m.sender_id IS t.started_by GROUP BY d.trajectory_id`,
+          `SELECT t.*, (SELECT json_group_array(json_object('id', x.id, 'name', x.name, 'focused', x.focused)) FROM (
+             SELECT r.id, r.name, EXISTS (SELECT 1 FROM focus f WHERE f.trajectory_id = r.id AND f.task_id = p.task_id AND f.ended_at IS NULL) AS focused
+             FROM participation p JOIN trajectories r ON r.id = p.trajectory_id WHERE p.task_id = t.id AND p.left_at IS NULL ORDER BY p.id) x) AS participants
+           FROM tasks t ORDER BY t.id`,
         )
-        .all() as { trajectory_id: string; body: string }[],
+        .all()
+        .map((row) => ({ ...row, participants: JSON.parse(row.participants as string) })) as unknown as (Task & { participants: { id: string; name: string; focused: number }[] })[],
 
     endedCounts: () =>
       db

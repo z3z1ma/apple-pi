@@ -404,7 +404,7 @@ test("every key the chrome prints comes from KEYS", () => {
   for (const [, value] of source("palette.tsx").matchAll(/\bkey: ([^,}]+)/g)) assert.match(value, /KEYS\./, `a palette line's key comes from KEYS: ${value}`);
 });
 
-test("every key the other places print comes from KEYS", { todo: "the floor, record and view lanes still print some keys by hand" }, () => {
+test("every key the other places print comes from KEYS", () => {
   const offenders = others.filter((file) => printsKeysItself(source(file)) > 0);
   assert.deepEqual(offenders, []);
 });

@@ -7,7 +7,7 @@ import { useTiers } from "./attention.ts";
 import { activity, busy, focusOf } from "./facts.ts";
 import { fileName, RefChip, type Draft } from "./instruments.tsx";
 import { KEYS, KeyHint } from "./keys.tsx";
-import { agentStyle, Mark } from "./marks.tsx";
+import { agentStyle, Mark, viewTitle } from "./marks.tsx";
 import { go, paths } from "./route.ts";
 import { EFFORTS } from "./trajectory.tsx";
 import { refPattern } from "./words.tsx";
@@ -206,7 +206,8 @@ export function Composer({
   // human keeps it as a quiet record.
   const broadcast = message.broadcast ?? Boolean(base?.kind === "task" && taskInfo?.participants.length);
   const creator = base?.kind === "task" && message.broadcast === null && !broadcast ? state?.trajectories.find((t) => t.id === taskInfo?.created_by)?.name : undefined;
-  const agents = [...new Set([...(base?.kind === "trajectory" ? [base.name] : []), ...(creator ? [creator] : []), ...message.to])];
+  // A draft from a view that names its recipients goes to them instead of the page's addressee.
+  const agents = [...new Set([...(placed?.to ?? [...(base?.kind === "trajectory" ? [base.name] : []), ...(creator ? [creator] : [])]), ...message.to])];
   const reached = [...new Set([...agents, ...(broadcast ? (taskInfo?.participants.map((p) => p.name) ?? []) : [])])];
   const addressed = Boolean(message.fresh || agents.length || task !== null);
   const token = tokenAt(message.text, caret);
@@ -331,13 +332,13 @@ export function Composer({
     setPlaced(null);
   }
 
-  // A draft lands only in an empty field and only for its own task, or an agent on it; otherwise it waits as an
-  // offer, so text the human read never changes under Send.
+  // A draft lands only in an empty field and only for its own task, or an agent on it, or from an agent's own view, which
+  // only its page shows; otherwise it waits as an offer, so text the human read never changes under Send.
   useEffect(() => {
     handle.current = {
       draft: (next) => {
         const on = state?.tasks.find((t) => t.id === next.task)?.participants.some((p) => agents.includes(p.name));
-        if (task !== next.task && !on) return;
+        if (next.task !== null && task !== next.task && !on) return;
         if (message.text.trim()) setOffered(next);
         else use(next);
       },
@@ -484,8 +485,13 @@ export function Composer({
                 <Mark state={state} name={name} size="sm" />
                 {name}
               </span>
-              {message.to.includes(name) && (
-                <button type="button" className="remove" aria-label={`Do not send to ${name}`} onClick={() => update({ to: message.to.filter((n) => n !== name), text: message.text.replace(mention(name), "$1") })}>
+              {(message.to.includes(name) || placed?.to?.includes(name)) && (
+                <button
+                  type="button"
+                  className="remove"
+                  aria-label={`Do not send to ${name}`}
+                  onClick={() => (setPlaced((p) => p && { ...p, to: p.to?.filter((n) => n !== name) }), update({ to: message.to.filter((n) => n !== name), text: message.text.replace(mention(name), "$1") }))}
+                >
                   ×
                 </button>
               )}
@@ -576,7 +582,7 @@ export function Composer({
         {offered ? (
           <div className="drafting" title={reference(offered)}>
             <span className="from">
-              <span className="tag">agent-made</span> {fileName(offered.path)} offers a draft{lines(offered)}
+              {viewTitle(offered.path)} offers a draft{lines(offered)}
             </span>
             <span className="q">{offered.text}</span>
             <button type="button" className="btn small" onClick={() => use(offered)}>
@@ -590,7 +596,7 @@ export function Composer({
           placed && (
             <div className="drafting" title={reference(placed)}>
               <span className="from">
-                draft from <span className="tag">agent-made</span> {fileName(placed.path)}
+                draft from {viewTitle(placed.path)}
                 {lines(placed)}
               </span>
               {folded && (

@@ -7,7 +7,9 @@ import type { HostState, TaskFile } from "../api.ts";
 import { activity } from "../facts.ts";
 import { agentStyle, Mark } from "../marks.tsx";
 
-export type Draft = { task: number; path: string; revision: string; text: string };
+// A draft from a view: from a task's view (task) or an agent's own view (null), addressed to the agents the view names in
+// to, if any.
+export type Draft = { task: number | null; to?: string[]; path: string; revision: string; text: string; refs?: string[] };
 
 // Host-owned navigation, selection and drafting, available to every view.
 export type Partials = Record<string, AgentSessionEvent | null>;
@@ -24,10 +26,13 @@ export const Workspace = createContext<{ open: (ref: string) => void; pick: (ref
 export const reads = { entries: api.entries, commands: api.commands, timeline: api.timeline, taskMessages: api.taskMessages, openChoices: api.openChoices, instruments: api.instruments, sql: api.workspaceSql };
 export type Live = { state?: HostState; partials: Partials; read: typeof reads };
 
+// A message the human sent that cites the view's revision shown, with the exact references in it, oldest first.
+export type SentMessage = { id: number; body: string; refs: string[]; at: string };
+
 // What a view component may ask of the host: nothing else reaches the workspace. report tells the view's author that
 // it failed on this page.
-export type ViewHost = { dir: string; theme: "light" | "dark"; attach: (ref: string) => void; draft: (text: string) => void; open: (ref: string) => void; report: (message: string) => void; live: Live };
-export const ViewContext = createContext<ViewHost>({ dir: "", theme: "light", attach() {}, draft() {}, open() {}, report() {}, live: { partials: {}, read: reads } });
+export type ViewHost = { dir: string; theme: "light" | "dark"; attach: (ref: string) => void; draft: (text: string, refs?: string[]) => void; open: (ref: string) => void; report: (message: string) => void; sent: SentMessage[]; live: Live };
+export const ViewContext = createContext<ViewHost>({ dir: "", theme: "light", attach() {}, draft() {}, open() {}, report() {}, sent: [], live: { partials: {}, read: reads } });
 export const useView = () => useContext(ViewContext);
 
 // A path a view names: absolute as written, otherwise relative to the task directory. The host serves only files in

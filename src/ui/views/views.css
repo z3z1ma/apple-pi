@@ -14,7 +14,6 @@
 .preview-frame { height: 260px; min-height: 120px; resize: vertical; overflow: hidden; border: 1px solid var(--line); background: var(--bg); }
 .html-frame { display: block; width: 100%; height: 100%; border: 0; color-scheme: inherit; background: transparent; }
 .preview figcaption { font: 400 var(--mono-s)/1.3 var(--f-mono); color: var(--fg-3); }
-.preview figcaption .tag { letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-2); }
 .preview pre { margin: 0; padding: var(--s2) var(--s3); font: 400 var(--mono-s)/1.5 var(--f-mono); color: var(--fg); background: var(--bg-2); white-space: pre-wrap; max-height: 280px; overflow: auto; }
 .image-frame { height: 260px; display: grid; place-items: center; overflow: hidden; background: var(--bg-2); border: 1px solid var(--line); }
 .image-frame img { max-width: 100%; max-height: 100%; object-fit: contain; }
@@ -134,8 +133,6 @@
 .live-request .who b { font-weight: 500; color: var(--fg); }
 .live-request .who b.attn-fact { color: var(--attn); }
 .live-request .line { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font: 400 var(--sans)/1.45 var(--f-sans); color: var(--fg); overflow-wrap: anywhere; }
-.live-request .where { font: 400 var(--mono-s)/1.3 var(--f-mono); color: var(--fg-3); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
-.live-request:hover .where { color: var(--fg); text-decoration-color: currentColor; }
 
 /* commands now: one printed line of facts, the command, and the tail of its output on a fixed frame */
 .live-commands { display: grid; gap: var(--s2); min-width: 0; }
@@ -246,8 +243,6 @@
 .rv-fact { font: 400 var(--mono-s)/1.3 var(--f-mono); color: var(--fg-3); font-variant-numeric: tabular-nums; }
 .rv-hint { color: var(--fg-3); }
 .rv-tools { margin-left: auto; display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
-.rv-keys { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px var(--s1); color: var(--fg-3); font: 400 var(--mono-s)/1 var(--f-mono); }
-.rv-keys .kbd + :not(.kbd) { margin-right: var(--s2); }
 .rv-pick { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s2); min-width: 0; }
 .rv-picked { padding: 3px var(--s2); background: var(--select); box-shadow: inset 0 0 0 1px var(--ink); color: var(--fg); font: 500 var(--mono-s)/1.2 var(--f-mono); overflow-wrap: anywhere; }
 .rv-pick .btn .kbd { margin-right: -4px; }
@@ -291,6 +286,8 @@
 .d-split .d-hunk-head { padding-left: calc(var(--ln) + 2ch); }
 .d-fold { color: var(--fg-2); }
 .d-fold::before { content: "⋯ "; }
+button.d-fold { padding: 0; border: 0; background: none; font: inherit; color: var(--fg-2); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; cursor: pointer; }
+button.d-fold:hover { color: var(--fg); text-decoration-color: currentColor; }
 .d-section { color: var(--fg-2); }
 .d-gap { position: sticky; left: 0; padding: 2px var(--s3) 2px var(--ln); background: var(--bg-2); border-block: 1px solid var(--line); font: 400 var(--mono-s)/1.5 var(--f-mono); color: var(--fg-3); }
 .d-gap::before { content: "⋯ "; }
@@ -350,14 +347,12 @@ button.d-ln:focus-visible { outline-offset: -2px; }
 .rv-note { display: grid; gap: var(--s1); padding: 2px 0 2px var(--s3); box-shadow: inset 1px 0 var(--a, var(--fg-3)); }
 .rv-agent { width: 16px; height: 16px; flex: none; background: var(--fg-3); }
 .rv-mine { display: grid; gap: var(--s1); padding: 2px 0 2px calc(var(--s3) + 4px); background: var(--hatch) 0 0 / 5px 100% no-repeat; }
-.rv-mine .you-mark, .rv-sent .you-mark { width: 14px; height: 14px; }
 .rv-sent { display: grid; gap: var(--s1); padding: 2px 0 2px calc(var(--s3) + 4px); box-shadow: inset 5px 0 var(--ink); }
 .rv-seal { display: inline-flex; align-items: center; height: 20px; padding: 0 var(--s2); border: 0; background: var(--ink); color: var(--on-ink); font: 600 var(--mono-s)/1 var(--f-mono); }
 .rv-seal:hover { background: var(--fg-2); }
 .rv-editor textarea { width: 100%; min-height: 60px; padding: var(--s2); border: 1px solid var(--line-2); background: var(--bg); resize: vertical; font: 400 var(--sans)/1.5 var(--f-sans); }
 .rv-editor textarea:focus-visible { outline: 2px solid var(--ink); outline-offset: -1px; border-color: var(--ink); }
 .rv-editor-do { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
-.rv-editor-do .rv-keys { margin-left: var(--s2); }
 
 /* the human's review: their drafts, a jump to each, one draft for the composer, then what they sent */
 .rv-strip { display: grid; align-content: start; gap: var(--s2); min-width: 0; padding: var(--s3); border: 1px solid var(--line); background: var(--bg); }
@@ -373,7 +368,6 @@ button.d-ln:focus-visible { outline-offset: -2px; }
 .rv-text { font: 400 var(--sans)/1.45 var(--f-sans); overflow-wrap: anywhere; }
 .rv-remove { width: 28px; border: 0; background: none; color: var(--fg-3); font: 400 var(--sans-l)/1 var(--f-sans); }
 .rv-remove:hover { color: var(--fg); background: var(--bg-3); }
-.rv-says { font: 400 var(--sans-s)/1.45 var(--f-sans); color: var(--fg-3); }
 .rv-sent-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); padding-top: var(--s2); border-top: 1px solid var(--line); }
 
 /* changed files by folder; the pick is selected, never recorded; counts wrap under the name before they leave */
@@ -445,7 +439,6 @@ button.d-ln:focus-visible { outline-offset: -2px; }
   .rv-compare-side { grid-template-columns: minmax(0, 1fr); }
 }
 @container (width < 30rem) {
-  .rv-bar .rv-keys, .rv-editor-do .rv-keys { display: none; }
   .rv-tools { margin-left: 0; }
   .rv-diff, .rv-code { --ln: calc(3ch + var(--s2)); }
   .rv-hang, .d-split .rv-hang, .rv-code .rv-hang { padding-left: var(--s3); }

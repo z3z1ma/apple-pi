@@ -2,7 +2,8 @@
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type RefObject } from "react";
 import type { z } from "zod";
 import type { lineNote } from "../../instruments/components/review.ts";
-import { agentStyle, Mark } from "../marks.tsx";
+import { KEYS, Kbd } from "../keys.tsx";
+import { agentStyle, HumanMark, Mark } from "../marks.tsx";
 import { refPattern, Words } from "../words.tsx";
 import { fileName } from "./evidence.tsx";
 import { useLive, useView } from "./host.tsx";
@@ -125,7 +126,7 @@ export const isWide = (width: number) => width >= MEDIUM * parseFloat(getCompute
 // The human's comments, per task, in the page only: no view state an agent's action can write, nothing recorded.
 // A comment is a draft until a message the human sent after writing it carries its exact reference.
 export type Comment = { id: number; source: string; scope: string; from: number; to: number; label: string; ref: string; quote: string[]; text: string; after: number };
-type Review = { comments: Comment[]; focus: { id: number; at: number } | null; drafted: boolean; latest: number };
+type Review = { comments: Comment[]; focus: { id: number; at: number } | null; latest: number };
 const reviews = new Map<string, { value: Review; listeners: Set<() => void> }>();
 let made = 0;
 
@@ -145,7 +146,7 @@ function useSent() {
 }
 
 export function useReview(dir: string) {
-  if (!reviews.has(dir)) reviews.set(dir, { value: { comments: [], focus: null, drafted: false, latest: 0 }, listeners: new Set() });
+  if (!reviews.has(dir)) reviews.set(dir, { value: { comments: [], focus: null, latest: 0 }, listeners: new Set() });
   const store = reviews.get(dir)!;
   const value = useSyncExternalStore(
     (listener) => (store.listeners.add(listener), () => void store.listeners.delete(listener)),
@@ -162,10 +163,9 @@ export function useReview(dir: string) {
   const save = (comment: Omit<Comment, "id" | "after"> & { id?: number }) =>
     set((r) => ({
       ...r,
-      drafted: false,
       comments: comment.id ? r.comments.map((c) => (c.id === comment.id ? { ...c, text: comment.text } : c)) : [...r.comments, { ...comment, id: ++made, after: r.latest }],
     }));
-  const remove = (id: number) => set((r) => ({ ...r, drafted: false, comments: r.comments.filter((c) => c.id !== id) }));
+  const remove = (id: number) => set((r) => ({ ...r, comments: r.comments.filter((c) => c.id !== id) }));
   const drafts = value.comments.filter((c) => !sent.some((m) => m.id > c.after && m.refs.includes(c.ref)));
   return { review: value, drafts, sent, set, save, remove };
 }
@@ -180,9 +180,9 @@ export function useFocus(dir: string, source: string, show: (comment: Comment) =
 }
 
 // What the human sent about one place: each sent reference that starts with prefix, with the rest of it.
-export type Placed = { id: number; fragment: string; body: string };
+export type Placed = { id: number; ref: string; fragment: string; body: string };
 export const sentAt = (sent: Sent[], prefix: string): Placed[] =>
-  sent.flatMap((m) => m.refs.filter((ref) => ref.startsWith(prefix)).map((ref) => ({ id: m.id, fragment: ref.slice(prefix.length), body: m.body })));
+  sent.flatMap((m) => m.refs.filter((ref) => ref.startsWith(prefix)).map((ref) => ({ id: m.id, ref, fragment: ref.slice(prefix.length), body: m.body })));
 export const linesOf = (fragment: string) => {
   const m = /^L(\d+)-L(\d+)$/.exec(fragment);
   return m ? ([Number(m[1]), Number(m[2])] as const) : null;
@@ -208,9 +208,9 @@ function Editor({ label, initial, onSave, onCancel }: { label: string; initial: 
   return (
     <div className="rv-editor rv-mine">
       <p className="rv-who">
-        <span className="you-mark" />
+        <HumanMark size="xs" />
         <b>you</b>
-        <span>on {label} · a draft until you send it</span>
+        <span>{label}</span>
       </p>
       <textarea
         autoFocus
@@ -230,14 +230,11 @@ function Editor({ label, initial, onSave, onCancel }: { label: string; initial: 
       />
       <p className="rv-editor-do">
         <button className="btn small primary" disabled={!text.trim()} onClick={save}>
-          Save comment
+          Save <Kbd of={KEYS.view.save} />
         </button>
         <button className="btn small" onClick={onCancel}>
-          Cancel
+          Cancel <Kbd of={KEYS.anywhere.close} />
         </button>
-        <span className="rv-keys">
-          <span className="kbd">↵</span> save <span className="kbd">⇧↵</span> new line <span className="kbd">esc</span> cancel
-        </span>
       </p>
     </div>
   );
@@ -247,9 +244,9 @@ function Mine({ comment, onEdit, onRemove }: { comment: Comment; onEdit: () => v
   return (
     <div className="rv-mine" data-comment={comment.id}>
       <p className="rv-who">
-        <span className="you-mark" />
+        <HumanMark size="xs" />
         <b>you</b>
-        <span>draft · not sent</span>
+        <span>draft</span>
         <button className="link" onClick={onEdit}>
           edit
         </button>
@@ -262,19 +259,22 @@ function Mine({ comment, onEdit, onRemove }: { comment: Comment; onEdit: () => v
   );
 }
 
-// A comment the host recorded in a message: solid, and it opens the message.
-export function SentNote({ id, words }: { id: number; words: string }) {
+// A comment the host recorded in a message: solid, and it opens the message; the agents' replies to it hang under it.
+export function SentNote({ id, words, replies = [] }: { id: number; words: string; replies?: Note[] }) {
   const { open } = useView();
   return (
     <div className="rv-sent" data-sent={id}>
       <p className="rv-who">
-        <span className="you-mark" />
+        <HumanMark size="xs" />
         <b>you</b>
         <button className="rv-seal" title={`Host record: message ${id}`} onClick={() => open(`message:${id}`)}>
           sent · m{id}
         </button>
       </p>
       {words && <p className="rv-words">{words}</p>}
+      {replies.map((note, i) => (
+        <AgentNote key={i} note={note} />
+      ))}
     </div>
   );
 }
@@ -286,7 +286,7 @@ export function AgentNote({ note, where }: { note: Note; where?: string }) {
       <p className="rv-who">
         {note.author ? <Mark state={state} name={note.author} size="xs" /> : <span className="rv-agent" />}
         <b>{note.author ?? "agent"}</b>
-        <span>{where ? `note on ${where}` : "note"}</span>
+        {where && <span>{where}</span>}
       </p>
       <Words text={note.text} className="rv-words" />
     </div>
@@ -299,10 +299,10 @@ export function PickActions({ label, onComment, onAttach }: { label: string; onC
     <span className="rv-pick">
       <span className="rv-picked">{label}</span>
       <button className="btn small" onClick={onComment}>
-        Comment <span className="kbd">c</span>
+        Comment <Kbd of={KEYS.view.comment} />
       </button>
-      <button className="btn small" onClick={onAttach} title="Attach to your message as an exact reference">
-        Attach <span className="kbd">a</span>
+      <button className="btn small" onClick={onAttach}>
+        Attach <Kbd of={KEYS.view.attach} />
       </button>
     </span>
   );
@@ -328,9 +328,11 @@ export function Counts({ drafts, sent }: { drafts: number; sent: number }) {
 
 export type Writing = { id?: number; text: string } | null;
 
-// Notes, sent comments and drafts that hang under one place, and the editor when the human writes there.
+// Notes, sent comments with the replies to them, and drafts that hang under one place, and the editor when the human
+// writes there. A reply names the exact reference of the comment it answers.
 export function Hanging({
   notes,
+  replies = [],
   sent = [],
   comments,
   editing,
@@ -341,7 +343,8 @@ export function Hanging({
   onRemove,
 }: {
   notes: Note[];
-  sent?: { id: number; words: string }[];
+  replies?: Note[];
+  sent?: { id: number; ref: string; words: string }[];
   comments: Comment[];
   editing: Writing | false;
   label: string;
@@ -357,7 +360,7 @@ export function Hanging({
         <AgentNote key={i} note={note} />
       ))}
       {sent.map((s, i) => (
-        <SentNote key={i} id={s.id} words={s.words} />
+        <SentNote key={i} id={s.id} words={s.words} replies={replies.filter((note) => note.re === s.ref)} />
       ))}
       {comments.map((c) =>
         editing && editing.id === c.id ? (

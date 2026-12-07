@@ -20,7 +20,7 @@
     "goal-step": { "type": "Stack", "props": {}, "children": ["why", "goal", "pair", "context"] },
     "priorities-step": { "type": "Stack", "props": {}, "children": ["priorities", "confidence", "keepTags"] },
     "reference-step": { "type": "Stack", "props": {}, "children": ["reference", "keep"] },
-    "why": { "type": "Note", "props": { "kind": "info", "text": "Mira drafts two layouts from this brief. Fill in what you know; the brief goes into your composer, and nothing reaches Mira until you send it." } },
+    "why": { "type": "Note", "props": { "kind": "info", "text": "Mira drafts two layouts from this brief." } },
     "goal": { "type": "TextInput", "props": { "label": "Goal", "value": { "$bindState": "/goal" }, "placeholder": "What should the redesign achieve?", "required": true } },
     "pair": { "type": "Grid", "props": { "columns": 3 }, "children": ["ticket", "audience", "due"] },
     "ticket": {
@@ -37,14 +37,14 @@
       }
     },
     "due": { "type": "DateTime", "props": { "label": "Due", "kind": "date", "value": { "$bindState": "/due" } } },
-    "context": { "type": "TextInput", "props": { "label": "Context", "value": { "$bindState": "/context" }, "placeholder": "What Mira should know: constraints, history, people.", "multiline": true } },
+    "context": { "type": "TextInput", "props": { "label": "Context", "value": { "$bindState": "/context" }, "multiline": true } },
     "priorities": { "type": "RankList", "props": { "label": "Priorities, most important first", "items": { "$bindState": "/priorities" } } },
     "confidence": {
       "type": "Scale",
       "props": { "label": "Confidence in the goal", "points": ["Unsure", "Doubtful", "Fair", "Sure", "Certain"], "value": { "$bindState": "/confidence" }, "required": true }
     },
     "keepTags": { "type": "Grid", "props": { "columns": 2 }, "children": ["tags", "budget"] },
-    "tags": { "type": "TagInput", "props": { "label": "Must keep", "value": { "$bindState": "/tags" }, "placeholder": "Type a word, press Enter" } },
+    "tags": { "type": "TagInput", "props": { "label": "Must keep", "value": { "$bindState": "/tags" } } },
     "budget": { "type": "NumberInput", "props": { "label": "Budget", "value": { "$bindState": "/budget" }, "min": 1, "max": 40, "unit": "hours" } },
     "reference": { "type": "FilePick", "props": { "label": "Closest to what you want", "files": ["a.html", "b.html", "widths.txt"], "value": { "$bindState": "/reference" }, "required": true } },
     "keep": { "type": "Checkbox", "props": { "label": "Keep the current colours", "checked": { "$bindState": "/keep" } } }

@@ -440,13 +440,34 @@ export const charts: Renderers<Charts> = {
     const brush = useBrush(props.range, bindings?.range, (a, b) => ({ from: new Date(t0 + (a / width) * (t1 - t0)).toISOString(), to: new Date(t0 + (b / width) * (t1 - t0)).toISOString() }));
     const range = rangeOf(props.range);
     const reading = shown === null ? null : spans[shown];
+    // A link leaves its span's end, steps right, and runs on the lanes' edges to the next span's start.
+    const routes = (props.links ?? []).map((link) => {
+      const [a, b] = [byId.get(link.from), byId.get(link.to)];
+      if (!a || !b) throw new Error(`link ${link.from} → ${link.to}: no span has id ${a ? link.to : link.from}`);
+      const [p, q] = [box(a), box(b)];
+      const [ya, yb] = [p.y + p.h / 2, q.y + q.h / 2];
+      const out = p.left + p.width;
+      const edge = (ya + yb) / 2 + (yb > ya ? -LANE / 2 + 4 : LANE / 2 - 4);
+      return q.left - out >= 12
+        ? [[out, ya], [out + 6, ya], [out + 6, yb], [q.left, yb]]
+        : [[out, ya], [out + 6, ya], [out + 6, edge], [q.left - 6, edge], [q.left - 6, yb], [q.left, yb]];
+    });
+    // A label beside its span starts after the link lines on its row and ends before the next span.
     const labelOf = (s: (typeof spans)[number], i: number) => {
       if (!s.label) return null;
       const b = box(s);
       const need = s.label.length * CH + 8;
       if (b.width >= need) return { x: b.left + 4, inside: true };
+      const [top, bottom] = [b.y, b.y + b.h];
       const next = Math.min(width, ...spans.filter((o, j) => j !== i && o.lane === s.lane && o.from >= s.to).map((o) => x(o.from)));
-      return next - (b.left + b.width) >= need ? { x: b.left + b.width + 4, inside: false } : null;
+      const lines = routes
+        .flatMap((points) => points.slice(1).map((q, k) => [points[k], q]))
+        .filter(([p, q]) => Math.min(p[1], q[1]) <= bottom && Math.max(p[1], q[1]) >= top)
+        .map(([p, q]) => [Math.min(p[0], q[0]), Math.max(p[0], q[0])])
+        .sort((m, n) => m[0] - n[0]);
+      let at = b.left + b.width + 4;
+      for (const [from, to] of lines) if (to >= at && from - 4 < at + need) at = to + 4;
+      return at + need <= next ? { x: at, inside: false } : null;
     };
     if (!spans.length) return <p className="chart-empty" style={{ height: LANE * 2 }}>No spans yet.</p>;
     return (
@@ -457,7 +478,7 @@ export const charts: Renderers<Charts> = {
               ? [reading.lane, reading.label, `${clock(reading.from)} → ${reading.end == null ? "now" : clock(reading.to)}`, duration((reading.to - reading.from) / 1000), reading.status].filter(Boolean).join(" · ")
               : range
                 ? `${clock(when(range.from as string))} → ${clock(when(range.to as string))}`
-                : `${spans.length} spans · ${lanes.length} lanes`}
+                : ""}
           </span>
         </Title>
         <div className="timeline-grid" style={{ "--top": `${top}px` } as CSSProperties}>
@@ -497,18 +518,9 @@ export const charts: Renderers<Charts> = {
                   <line key={t} className="rule" x1={x(t)} x2={x(t)} y1={top} y2={top + lanes.length * LANE} />
                 ))}
                 <AxisLabels ticks={ticks.map((t) => ({ x: x(t), text: clock(t, step) }))} low={0} high={width} y={top + lanes.length * LANE + 16} />
-                {(props.links ?? []).map((link, i) => {
-                  const [a, b] = [byId.get(link.from), byId.get(link.to)];
-                  if (!a || !b) throw new Error(`link ${link.from} → ${link.to}: no span has id ${a ? link.to : link.from}`);
-                  const [p, q] = [box(a), box(b)];
-                  const [ya, yb] = [p.y + p.h / 2, q.y + q.h / 2];
-                  const out = p.left + p.width;
-                  const d =
-                    q.left - out >= 12
-                      ? `M${out},${ya} H${out + 6} V${yb} H${q.left}`
-                      : `M${out},${ya} H${out + 6} V${(ya + yb) / 2 + (yb > ya ? -LANE / 2 + 4 : LANE / 2 - 4)} H${q.left - 6} V${yb} H${q.left}`;
-                  return <path key={i} className="link" d={d} markerEnd={`url(#${CSS.escape(arrow)})`} />;
-                })}
+                {routes.map((points, i) => (
+                  <path key={i} className="link" d={`M${points.join(" L")}`} markerEnd={`url(#${CSS.escape(arrow)})`} />
+                ))}
                 {spans.map((s, i) => {
                   const b = box(s);
                   const state = tone(s.status ?? "");

@@ -1,5 +1,5 @@
 import type { Static, TObject } from "typebox";
-import { validateToolArguments, type ToolCall } from "@earendil-works/pi-ai";
+import { validateToolArguments } from "@earendil-works/pi-ai";
 import { defineTool } from "@earendil-works/pi-coding-agent";
 import type { Trajectory } from "./store.ts";
 
@@ -25,9 +25,19 @@ export interface Operation<T extends TObject = TObject> {
 
 export const defineOperation = <T extends TObject>(operation: Operation<T>) => operation as unknown as Operation;
 
+// Gives an enum value written with other case or surrounding whitespace its one declared spelling. Pi's validation
+// coerces the rest: a single value for a list, numbers and booleans written as text, a number for a string.
+export function coerce(schema: any, value: any): any {
+  if (typeof value === "string" && schema.enum) return schema.enum.find((option: unknown) => String(option).toLowerCase() === value.trim().toLowerCase()) ?? value;
+  if (Array.isArray(value) && schema.items) return value.map((item) => coerce(schema.items, item));
+  if (value && typeof value === "object" && schema.properties)
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, schema.properties[key] ? coerce(schema.properties[key], item) : item]));
+  return value;
+}
+
 // Validates parameters as Pi validates a model's tool call, coercion included.
 export const validate = (operation: Operation, params: unknown) =>
-  validateToolArguments(operation, { type: "toolCall", id: "", name: operation.name, arguments: params as ToolCall["arguments"] });
+  validateToolArguments(operation, { type: "toolCall", id: "", name: operation.name, arguments: coerce(operation.parameters, params) });
 
 export function toTool(operation: Operation, caller: Caller) {
   return defineTool({
@@ -35,6 +45,7 @@ export function toTool(operation: Operation, caller: Caller) {
     label: operation.name,
     description: operation.description,
     parameters: operation.parameters,
+    prepareArguments: (args) => coerce(operation.parameters, args),
     execute: async (_id, params, signal) => {
       const result = await operation.run(caller, params, signal);
       return { content: [{ type: "text" as const, text: result.text }], details: result };

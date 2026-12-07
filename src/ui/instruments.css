@@ -1,24 +1,9 @@
-/* an agent-made view: a hairline frame headed by a printed label that says so, with its file and revision */
+/* an agent-made view: drawn under the host's line, as a page of the interface */
 .instrument { display: grid; gap: var(--s5); padding: var(--s5); align-content: start; }
-.authored { position: relative; border: 1px solid var(--line-2); background: var(--bg); color: var(--fg); min-width: 0; }
-.authored-head {
-  display: flex; gap: 0; align-items: center; height: 32px; padding: 0 var(--s3) 0 0; border-bottom: 1px solid var(--line); background: var(--bg-2);
-  font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-2); white-space: nowrap; overflow: hidden; min-width: 0;
-}
-.authored-head > span { padding: 0 var(--s3); overflow: hidden; text-overflow: ellipsis; }
-.authored-head > span + span { border-left: 1px solid var(--line); }
-.authored-head .tag { align-self: stretch; display: flex; align-items: center; background: var(--bg); border-right: 1px solid var(--line); font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg); }
-.authored-head .tag + span { border-left: 0; color: var(--fg); }
+.authored { position: relative; background: var(--bg); color: var(--fg); min-width: 0; }
 
 /* the host's record of the human's choice: a solid ink block on the decision's edge, outside every agent boundary */
 .host-mark { position: absolute; right: var(--s4); top: -12px; z-index: 1; max-width: calc(100% - var(--s6)); overflow: hidden; text-overflow: ellipsis; box-shadow: 0 0 0 4px var(--bg); }
-.frame-foot { display: grid; gap: var(--s2); margin-top: calc(var(--s3) - var(--s5)); }
-.frame-foot .attach { color: var(--fg-3); font-size: var(--mono-s); }
-.frame-foot .attach summary { cursor: pointer; width: max-content; }
-.frame-foot .attach[open] summary { color: var(--fg); }
-.frame-foot .attach .fact-line { margin-top: var(--s2); align-items: center; }
-.frame-foot .chose-line { display: flex; gap: var(--s3); align-items: center; color: var(--fg); }
-.earlier-choice { color: var(--fg); }
 
 .canvas { padding: var(--s4) var(--s5) var(--s5); font: 400 var(--sans-l)/1.6 var(--f-sans); }
 /* the human's decision: host chrome, drawn by the host below the agent's view */
@@ -39,6 +24,7 @@
 .tile-preview + .tile-press { margin-top: var(--s3); border-top: 1px solid var(--line); }
 .tile-press:hover { background: var(--bg-3); }
 .tile-press:active { background: var(--line); }
+p.tile-press:hover, p.tile-press:active { background: none; }
 .tile-id { font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-3); }
 .tile-label { font: 600 var(--sans-l)/1.3 var(--f-sans); }
 .tile-do { font: 500 var(--mono-s)/1 var(--f-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-3); }
@@ -95,7 +81,62 @@
 
 /* a view beside an agent's record, in the side panel */
 .beside { overflow: auto; min-height: 0; flex: 1; display: flex; }
-.beside > .instrument { flex: 1; padding: var(--s3); gap: var(--s4); }
 .beside .canvas { padding: var(--s3); }
 .beside .position { grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
 .focus-view + .focus-view { margin-left: var(--s2); }
+
+/* a queue: one choice per item, drawn by the host below the view like the single Choice */
+.queue { container-type: inline-size; margin: 0; padding: var(--s4) var(--s5); border: 1px solid var(--ink); background: var(--bg-2); display: grid; gap: var(--s3); min-width: 0; }
+.queue-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s3); }
+.queue-h h3 { font: 600 var(--sans-l)/1.3 var(--f-sans); letter-spacing: -0.01em; color: var(--fg); }
+.queue-count { font: 500 var(--mono-s)/1 var(--f-mono); color: var(--fg-2); font-variant-numeric: tabular-nums; }
+.queue-items { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; border-top: 1px solid var(--line); }
+.queue-item { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; gap: var(--s2) var(--s4); align-items: center; padding: var(--s2) 0; border-bottom: 1px solid var(--line); }
+.queue-what { display: grid; gap: 2px; min-width: 0; }
+.queue-label { font: 500 var(--sans)/1.35 var(--f-sans); color: var(--fg); overflow-wrap: anywhere; }
+.queue-id { font: 400 var(--mono-s)/1.3 var(--f-mono); color: var(--fg-3); overflow-wrap: anywhere; }
+.queue-options { display: flex; flex-wrap: wrap; gap: var(--s1); }
+.queue-fact { font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.queue-item[data-open] .queue-fact { color: var(--fg-3); }
+/* recorded by the host: solid ink */
+button.btn.queue-option[data-recorded], button.btn.queue-option[data-recorded]:hover { background: var(--ink); color: var(--on-ink); border-color: var(--ink); box-shadow: none; }
+button.btn.queue-option[data-recorded]:disabled { opacity: 1; }
+@container (width < 30rem) {
+  .queue-items { grid-template-columns: minmax(0, 1fr) auto; }
+  .queue-fact { grid-column: 2; grid-row: 1; }
+  .queue-options { grid-column: 1 / -1; grid-row: 2; }
+}
+
+/* a view as a page: the host's line (the task's tabs, the view's detail one step away), the view, then the host's
+   choices */
+.view-page { flex: 1; height: 100%; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 0; padding: 0; overflow: auto; }
+.view-line { position: sticky; top: 0; z-index: 1; background: var(--bg); flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s1) var(--s3); min-height: 41px; padding: 0 var(--s3) 0 0; border-bottom: 1px solid var(--line); }
+.view-line > .tabs.instruments { flex: 1 1 auto; min-width: 0; border-bottom: 0; }
+.place-owner { display: inline-flex; }
+.view-line > .place-name { flex: 1 1 auto; min-width: 0; margin: 0; padding: 0 var(--s3); font: 600 var(--sans-l)/1 var(--f-sans); letter-spacing: -0.01em; }
+.view-info { width: 24px; justify-content: center; padding: 0; font: 600 var(--mono-s)/1 var(--f-mono); color: var(--fg-2); }
+.view-info-layer { position-area: bottom span-left; width: min(var(--panel), 100vw - 2 * var(--s3)); max-height: calc(100vh - 2 * var(--bar)); margin: var(--s1) 0 0; padding: var(--s3) var(--s4); overflow: auto; border: 1px solid var(--line-2); background: var(--bg); gap: var(--s3); box-shadow: var(--shadow); }
+.view-info-layer:popover-open { display: grid; }
+.view-facts-host { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--s2) var(--s4); align-items: baseline; margin: 0; font: 400 var(--mono-s)/1.4 var(--f-mono); color: var(--fg-2); }
+.view-facts-host > div { display: contents; }
+.view-facts-host dd { margin: 0; display: flex; flex-wrap: wrap; gap: var(--s1); min-width: 0; color: var(--fg); }
+.view-info-layer .position { grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
+.view-page > .authored { flex: none; display: flex; flex-direction: column; }
+/* a view that fills, and an HTML page, take the height left and scroll inside */
+.view-page:is(.whole, :has(> .authored > .canvas > .fill)) > .authored.authored { flex: 1 1 0; min-height: 0; }
+.view-page > .authored > .canvas { flex: none; }
+.view-page.instrument > .authored > .canvas:has(> .fill) { flex: 1 1 0; min-height: 0; overflow: auto; }
+.view-page > .authored > .html-frame { flex: 1 1 0; height: auto; min-height: 0; border: 0; }
+.view-page > .authored > .fallback { overflow: auto; }
+.view-page > :is(.decision-frame, .queue) { flex: none; margin: var(--s3) var(--s4) var(--s4); }
+.view-page.empty { flex: 1; }
+.page-refused { flex: none; padding: var(--s2) var(--s3); border-top: 1px solid var(--line); }
+.beside .view-line { padding-left: var(--s3); }
+
+/* while a view is the page the composer is one line until it holds something, so focus alone moves nothing */
+:root[data-view-page] .composer { margin: var(--s2) var(--s3); }
+:root[data-view-page] .composer:not(:has(textarea:not(:placeholder-shown), .drafting, .answering, .refs-row)) > :not(.write) { display: none; }
+:root[data-view-page] .composer:not(:has(textarea:not(:placeholder-shown), .drafting, .answering, .refs-row)) textarea { field-sizing: fixed; height: 44px; }
+
+/* a view's name after its diamond */
+.view-name { display: inline-flex; align-items: center; gap: var(--s1); min-width: 0; }

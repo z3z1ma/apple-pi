@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { useBoundProp } from "@json-render/react";
 import type { display as schemas } from "../../instruments/components/display.ts";
 import { charts } from "./chart.tsx";
-import { formatted, Pending, RefButton, rowKeys, StatusMark, tone, useSelection } from "./common.tsx";
+import { KEYS } from "../keys.tsx";
+import { formatted, keyTitle, Pending, RefButton, rowKeys, StatusMark, tone, useSelection } from "./common.tsx";
 import { graph } from "./graph.tsx";
 import { useAgents, useView } from "./host.tsx";
 import type { Renderers } from "./registry.tsx";
@@ -19,8 +20,25 @@ function Trend({ values }: { values: number[] }) {
   );
 }
 
+// A number at the display size, a size down when the frame is too narrow for it.
+function useFit(text: string) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    const fit = () => {
+      delete el.dataset.small;
+      if (el.scrollWidth > el.clientWidth) el.dataset.small = "";
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(el.parentElement!);
+    return () => observer.disconnect();
+  }, [text]);
+  return ref;
+}
+
 type Card = { id?: string | number; title: string; status: string; facts?: string | null; ref?: string | null };
-type Move = { card: string | number; title: string; from: string; to: string };
+type Move = { card: string | number; title: string; from: string; to: string; ref?: string | null };
 const cardKey = (card: Card) => card.id ?? card.title;
 
 export const display: Renderers<typeof schemas> = {
@@ -34,10 +52,11 @@ export const display: Renderers<typeof schemas> = {
     const change = value !== null && props.compare ? value - props.compare.value : null;
     const f = props.format ?? "number";
     const trend = props.trend?.map((t) => (typeof t === "number" ? t : t.value));
+    const fit = useFit(formatted(props.value, f));
     return (
       <div className="stat">
         <span className="label">{props.label}</span>
-        <span className="stat-value">
+        <span className="stat-value" ref={fit}>
           <span className="stat-number">{formatted(props.value, f)}</span>
           {props.unit && <small>{props.unit}</small>}
         </span>
@@ -46,7 +65,7 @@ export const display: Renderers<typeof schemas> = {
             <b>
               {change > 0 ? "▲" : change < 0 ? "▼" : "="} {props.compare.value ? `${Math.abs((change / props.compare.value) * 100).toFixed(1)}%` : formatted(Math.abs(change), f)}
             </b>{" "}
-            {change > 0 ? "more than" : change < 0 ? "less than" : "same as"} {props.compare.label} ({formatted(props.compare.value, f)})
+            · {props.compare.label} {formatted(props.compare.value, f)}
           </span>
         )}
         {trend && trend.length > 1 && <Trend values={trend} />}
@@ -189,7 +208,7 @@ export const display: Renderers<typeof schemas> = {
     const place = (card: Card) => pending(card)?.to ?? card.status;
     const move = (card: Card, to: string) => {
       const rest = moves.filter((m) => m.card !== cardKey(card));
-      setMoves(to === card.status ? rest : [...rest, { card: cardKey(card), title: card.title, from: card.status, to }]);
+      setMoves(to === card.status ? rest : [...rest, { card: cardKey(card), title: card.title, from: card.status, to, ref: card.ref }]);
       requestAnimationFrame(() => board.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(String(cardKey(card)))}"]`)?.focus());
     };
     return (
@@ -216,7 +235,14 @@ export const display: Renderers<typeof schemas> = {
                 }}
               >
                 <h4>
-                  <StatusMark status={column} />
+                  {agentOf(column) ? (
+                    <span className="card-title" style={agentOf(column)!.style}>
+                      {agentOf(column)!.mark}
+                      {column}
+                    </span>
+                  ) : (
+                    <StatusMark status={column} />
+                  )}
                   <span className="board-count">{cards.length}</span>
                 </h4>
                 <div className="board-cards" role="listbox" aria-label={column}>
@@ -232,6 +258,7 @@ export const display: Renderers<typeof schemas> = {
                         data-pending={moved ? "" : undefined}
                         draggable={movable}
                         aria-selected={selection.is(card)}
+                        title={movable ? keyTitle(KEYS.view.card) : undefined}
                         onDragStart={(e) => {
                           e.dataTransfer.setData("text/x-card", String(items.indexOf(card)));
                           e.dataTransfer.effectAllowed = "move";
@@ -254,7 +281,7 @@ export const display: Renderers<typeof schemas> = {
                         </span>
                         {(card.facts || card.ref || moved) && (
                           <span className="card-foot">
-                            {moved && <span className="card-moved">from {moved.from} · not sent</span>}
+                            {moved && <span className="card-moved">from {moved.from}</span>}
                             {card.facts && <span className="item-facts">{card.facts}</span>}
                             {card.ref && <RefButton value={card.ref} />}
                           </span>
@@ -267,16 +294,11 @@ export const display: Renderers<typeof schemas> = {
             );
           })}
         </div>
-        {movable && (
-          <p className="board-keys">
-            Drag a card, or <span className="kbd">Shift</span> <span className="kbd">←</span> <span className="kbd">→</span> on it, to place a move. <span className="kbd">Esc</span> takes it back.
-          </p>
-        )}
         <Pending
           count={moves.length}
           noun="moves"
           verb="Draft moves"
-          onDraft={() => draft(moves.map((m) => `Move “${m.title}” to ${m.to}`).join("\n"))}
+          onDraft={() => draft(moves.map((m) => `Move “${m.title}” to ${m.to}`).join("\n"), moves.flatMap((m) => (m.ref ? [m.ref] : [])))}
           onUndo={() => setMoves([])}
           lines={moves.map((m) => (
             <li key={String(m.card)}>

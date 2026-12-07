@@ -36,7 +36,7 @@ async function workspace(run: (page: Page, dir: string, messages: () => unknown[
 
 test("a form in steps checks each step before the next, counts what it refused, keeps values on Back and puts one message in the composer", () =>
   workspace(async (page, dir, messages) => {
-    await page.locator(".instruments button", { hasText: "intake.json" }).click();
+    await page.locator(".instruments button", { hasText: "intake" }).click();
     const form = page.locator(".instrument .canvas form.view-form");
     const field = page.locator(".composer textarea");
     const next = form.getByRole("button", { name: /^Next:/ });
@@ -68,7 +68,6 @@ test("a form in steps checks each step before the next, counts what it refused, 
     await refused.waitFor({ state: "detached" });
     await form.getByLabel("Due").fill("2026-12-20");
     await form.getByRole("textbox", { name: "Context" }).fill("Two lines\nof context");
-    await form.getByText("20 characters").waitFor();
     await next.click();
 
     const phone = form.locator(".rank-list li", { hasText: "Works on a phone" });
@@ -105,7 +104,6 @@ test("a form in steps checks each step before the next, counts what it refused, 
 
     const submit = form.getByRole("button", { name: "Put in my message" });
     await submit.waitFor();
-    assert.match(await form.locator(".form-foot").innerText(), /only you send it/);
     await form.locator(".file-option", { hasText: "b.html" }).click();
     await form.locator(".file-preview .preview-frame").waitFor();
     await form.getByRole("checkbox", { name: "Keep the current colours" }).check();
@@ -131,10 +129,10 @@ test("a form in steps checks each step before the next, counts what it refused, 
   - filters
   - dark mode
 - Budget: 12 hours
-- Closest to what you want: file:${dir}/b.html@${revision(join(dir, "b.html"))}
+- Closest to what you want: b.html
 - Keep the current colours: yes`;
     await submit.click();
-    await page.locator(".composer .drafting", { hasText: "draft from agent-made intake.json" }).waitFor();
+    await page.locator(".composer .drafting", { hasText: "draft from intake" }).waitFor();
     assert.equal(await field.inputValue(), text);
     await page.waitForTimeout(300);
     assert.deepEqual(messages(), [], "nothing is recorded before Send");
@@ -142,13 +140,13 @@ test("a form in steps checks each step before the next, counts what it refused, 
 
     await page.locator(".composer .send").click();
     await until(() => messages().length === 1, "the human's message");
-    assert.deepEqual(messages(), [[null, 1, `${text}\n\nReferences:\n- file:${view}@${revision(view)}`]]);
-    await form.locator(".form-sent", { hasText: /^Your message m\d+ cites this revision/ }).waitFor();
+    assert.deepEqual(messages(), [[null, 1, `${text}\n\nReferences:\n- file:${dir}/b.html@${revision(join(dir, "b.html"))}\n- file:${view}@${revision(view)}`]]);
+    await form.locator(".form-sent", { hasText: /^sent · m\d+/ }).waitFor();
   }));
 
 test("a split resizes by its handle and keeps the size through a data refresh; tabs move by arrow keys; the list drives the detail; narrow panes stack", () =>
   workspace(async (page, dir) => {
-    await page.locator(".instruments button", { hasText: "workbench.json" }).click();
+    await page.locator(".instruments button", { hasText: "workbench" }).click();
     const split = page.locator(".instrument .canvas .view-split");
     const [list, detail] = [split.locator(".split-pane").nth(0), split.locator(".split-pane").nth(1)];
     await detail.locator(".view-heading", { hasText: /^api$/ }).waitFor();
@@ -191,7 +189,7 @@ test("a split resizes by its handle and keeps the size through a data refresh; t
     await page.keyboard.press("ArrowRight");
     assert.equal(await tab("Overview").getAttribute("aria-selected"), "true", "arrows wrap");
     await page.keyboard.press("ArrowLeft");
-    await detail.getByRole("tabpanel").filter({ hasText: "No notes yet" }).waitFor();
+    await detail.getByRole("tabpanel").filter({ hasText: "No notes" }).waitFor();
 
     await split.getByRole("button", { name: "Fold the first pane" }).click();
     await list.waitFor({ state: "hidden" });
@@ -217,15 +215,15 @@ test("a split resizes by its handle and keeps the size through a data refresh; t
 
 test("a view whose root fills owns the frame's height: its panes scroll inside, its bars stay, the frame does not grow with the data", () =>
   workspace(async (page, dir) => {
-    await page.locator(".instruments button", { hasText: "workbench.json" }).click();
+    await page.locator(".instruments button", { hasText: "workbench" }).click();
     const canvas = page.locator(".instrument .canvas");
     const list = canvas.locator(".split-pane").nth(0);
     await list.locator("[role=option]", { hasText: "jobs" }).waitFor();
     const frame = async () => (await page.locator(".instrument .authored").boundingBox())!;
-    const scroller = page.locator(".task-view");
+    const scroller = page.locator(".view-page");
     const before = await frame();
     const room = await scroller.evaluate((el) => el.getBoundingClientRect().bottom);
-    assert.ok(Math.abs(before.y + before.height + 24 - room) <= 2, `the frame ends at the bottom of the space it is given (${before.y + before.height} of ${room})`);
+    assert.ok(Math.abs(before.y + before.height - room) <= 2, `the frame ends at the bottom of the space it is given (${before.y + before.height} of ${room})`);
 
     const services = join(dir, "instruments", "data", "services.json");
     const rows = JSON.parse(readFileSync(services, "utf8"));
@@ -250,7 +248,7 @@ test("a grid takes unequal columns and spans, and a narrow frame gives it one co
       });
     const path = join(dir, "instruments", "panels.json");
     writeFileSync(path, view({ a: { rows: 2 }, d: { columns: 2 } }));
-    await page.locator(".instruments button", { hasText: "panels.json" }).click();
+    await page.locator(".instruments button", { hasText: "panels" }).click();
     const cells = page.locator(".instrument .canvas .grid-cell");
     await cells.nth(3).waitFor();
     const [a, b, c, d] = await Promise.all([0, 1, 2, 3].map(async (i) => (await cells.nth(i).boundingBox())!));

@@ -2,7 +2,10 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import * as api from "../api.ts";
 import type { StoredEntry, TaskFile } from "../api.ts";
-import { fileName, short } from "./evidence.tsx";
+import { KEYS } from "../keys.tsx";
+import { entryLine } from "../trajectory.tsx";
+import { keyTitle } from "./common.tsx";
+import { fileName } from "./evidence.tsx";
 import { useLive, useView, useViewFile, within } from "./host.tsx";
 import {
   AgentNote,
@@ -31,7 +34,8 @@ import {
 type Side = "old" | "new";
 type Row = { kind: " " | "+" | "-"; text: string; old: number | null; new: number | null; at: number; marks?: [number, number][] };
 type Hunk = { head: string; section: string; gap: number; rows: Row[] };
-type FilePatch = { path: string; from: string | null; status: "modified" | "added" | "deleted" | "renamed" | "compared"; binary: boolean; facts: string[]; added: number; removed: number; hunks: Hunk[] };
+// full: the whole new side, when it is known, from which the unchanged lines between hunks are drawn.
+type FilePatch = { path: string; from: string | null; status: "modified" | "added" | "deleted" | "renamed" | "compared"; binary: boolean; facts: string[]; added: number; removed: number; hunks: Hunk[]; full?: string[] };
 
 const unquote = (path: string) => path.split("\t")[0].replace(/^"|"$/g, "");
 const tokens = (text: string) => text.match(/\w+|\s+|[^\w\s]/g) ?? [];
@@ -261,11 +265,13 @@ type Model = {
   title: string;
   hint: string;
   files: FilePatch[];
+  // The files whose new side the patch names, to read for the lines between its hunks.
+  sides: boolean;
   prose: boolean;
   viewed: string | null;
   place: (f: FilePatch, side: Side, from: number, to: number) => { ref: string; quote: string[]; label: string };
   // Where a sent reference sits: its file, side and lines, and the label it was drafted under.
-  find: (sent: Sent[]) => { id: number; file: string; side: Side; to: number; words: string }[];
+  find: (sent: Sent[]) => { id: number; ref: string; file: string; side: Side; to: number; words: string }[];
 };
 
 function patchModel(abs: string, file: TaskFile): Model {
@@ -276,9 +282,10 @@ function patchModel(abs: string, file: TaskFile): Model {
   return {
     source: abs,
     revision: file.revision,
-    title: `${fileName(abs)} @ ${short(file.revision)}`,
+    title: fileName(abs),
     hint: `${abs}\n${file.revision}`,
     files,
+    sides: true,
     prose: false,
     viewed: `apple-pi-viewed:${abs}@${file.revision}`,
     place: (f, side, from, to) => {
@@ -296,12 +303,12 @@ function patchModel(abs: string, file: TaskFile): Model {
         const rows = rowsOf(f).filter((r) => r.at >= span[0] && r.at <= span[1]);
         const side: Side = rows[0].new !== null && rows.at(-1)!.new !== null ? "new" : "old";
         const lines = rows.flatMap((r) => (r[side] === null ? [] : [r[side]!]));
-        return [{ id: s.id, file: f.path, side, to: lines.at(-1)!, words: wordsOf(s.body, label(f, side, lines[0], lines.at(-1)!)) }];
+        return [{ id: s.id, ref: s.ref, file: f.path, side, to: lines.at(-1)!, words: wordsOf(s.body, label(f, side, lines[0], lines.at(-1)!)) }];
       }),
   };
 }
 
-type Text = { name: string; prefix: string; lines: string[]; revision: string; prose: boolean };
+type Text = { name: string; hint: string; prefix: string; lines: string[]; revision: string; prose: boolean };
 
 function entryText({ entry }: StoredEntry) {
   const content = (entry as any).message?.content ?? (entry as any).content;
@@ -320,24 +327,26 @@ function useText(spec: string): Text | { error: string } | undefined {
     if ("error" in entries) return entries;
     const found = entries.find((e) => e.entry.id === entry[2]);
     if (!found) return { error: `${entry[1]} has no entry ${entry[2]}.` };
-    return { name: spec.slice(6), prefix: `${spec}#`, lines: entryText(found).replace(/\n$/, "").split("\n"), revision: entry[2], prose: true };
+    return { name: `${entry[1]} #${found.seq}`, hint: entryLine(found), prefix: `${spec}#`, lines: entryText(found).replace(/\n$/, "").split("\n"), revision: entry[2], prose: true };
   }
   if (!file) return;
   if (!file.ok) return { error: file.text };
-  return { name: spec, prefix: `file:${abs}@${file.revision}#`, lines: file.text.replace(/\n$/, "").split("\n"), revision: file.revision, prose: /\.(md|markdown|txt)$/i.test(spec) };
+  const name = spec.startsWith("/") ? fileName(spec) : spec;
+  return { name, hint: `${abs}\n${file.revision}`, prefix: `file:${abs}@${file.revision}#`, lines: file.text.replace(/\n$/, "").split("\n"), revision: file.revision, prose: /\.(md|markdown|txt)$/i.test(spec) };
 }
 
 function compareModel(a: Text, b: Text): Model {
   const { hunks, added, removed } = compareLines(a.lines, b.lines);
-  const files = marked([{ path: b.name, from: a.name, status: "compared", binary: false, facts: [], added, removed, hunks }]);
+  const files = marked([{ path: b.name, from: a.name, status: "compared", binary: false, facts: [], added, removed, hunks, full: b.lines }]);
   const text = { old: a, new: b };
   const label = (side: Side, from: number, to: number) => `${text[side].name}:${lineLabel(from, to)}`;
   return {
     source: `${a.prefix}|${b.prefix}`,
     revision: `${a.revision}|${b.revision}`,
     title: `${fileName(a.name)} → ${fileName(b.name)}`,
-    hint: `${a.prefix}\n${b.prefix}`,
+    hint: `${a.hint}\n${b.hint}`,
     files,
+    sides: false,
     prose: a.prose && b.prose,
     viewed: null,
     place: (_, side, from, to) => ({ ref: `${text[side].prefix}L${from}-L${to}`, quote: text[side].lines.slice(from - 1, to), label: label(side, from, to) }),
@@ -345,25 +354,41 @@ function compareModel(a: Text, b: Text): Model {
       (["old", "new"] as const).flatMap((side) =>
         sentAt(sent, text[side].prefix).flatMap((s) => {
           const span = linesOf(s.fragment);
-          return span ? [{ id: s.id, file: b.name, side, to: span[1], words: wordsOf(s.body, label(side, span[0], span[1])) }] : [];
+          return span ? [{ id: s.id, ref: s.ref, file: b.name, side, to: span[1], words: wordsOf(s.body, label(side, span[0], span[1])) }] : [];
         }),
       ),
   };
 }
 
+// The unchanged lines before each hunk and after the last, by their old and new numbers, given the whole new side.
+function unchanged(f: FilePatch, full: string[]) {
+  let delta = 0;
+  let end = 0;
+  const before = f.hunks.map((h) => {
+    const first = h.rows.find((r) => r.old !== null)?.old ?? h.rows[0].new! + delta;
+    const lines = Array.from({ length: h.gap }, (_, i) => ({ old: first - h.gap + i, new: first - h.gap + i - delta }));
+    delta += h.rows.filter((r) => r.kind === "-").length - h.rows.filter((r) => r.kind === "+").length;
+    end = first + h.rows.filter((r) => r.old !== null).length - 1 - delta;
+    return lines;
+  });
+  const after = Array.from({ length: Math.max(0, full.length - end) }, (_, i) => ({ old: end + 1 + i + delta, new: end + 1 + i }));
+  return { before, after };
+}
+
 // ---------- viewed files ----------
 
-// The human's own marks, per revision of a patch, kept in this tab only: a new revision starts with none.
+// The human's own marks, per revision of a patch, kept in this browser beside the pins: a new revision starts with none.
 const viewedListeners = new Set<() => void>();
+addEventListener("storage", () => viewedListeners.forEach((listener) => listener()));
 function useViewed(key: string | null) {
   const raw = useSyncExternalStore(
     (listener) => (viewedListeners.add(listener), () => void viewedListeners.delete(listener)),
-    () => (key && sessionStorage.getItem(key)) || "[]",
+    () => (key && localStorage.getItem(key)) || "[]",
   );
   const viewed = useMemo(() => new Set<string>(JSON.parse(raw)), [raw]);
   const toggle = (path: string) => {
     if (!key) return;
-    sessionStorage.setItem(key, JSON.stringify(viewed.has(path) ? [...viewed].filter((p) => p !== path) : [...viewed, path]));
+    localStorage.setItem(key, JSON.stringify(viewed.has(path) ? [...viewed].filter((p) => p !== path) : [...viewed, path]));
     viewedListeners.forEach((listener) => listener());
   };
   return [viewed, toggle] as const;
@@ -400,6 +425,8 @@ function Surface({ model, file, setFile, annotations, layout }: { model: Model; 
   const [viewed, toggleViewed] = useViewed(model.viewed);
   const [closed, setClosed] = useState<Set<string>>(() => new Set(viewed));
   const { drafts, sent, save, remove } = useReview(dir);
+  const [opened, setOpened] = useState<Set<string>>(new Set());
+  const sides = useLive(model.sides ? () => Promise.all(files.map((f) => api.taskFile(within(dir, f.path)))) : null, `sides ${source} ${model.revision}`);
   const root = useRef<HTMLElement>(null);
   const bar = useRef<HTMLElement>(null);
   const wide = isWide(useFrame(root, bar));
@@ -507,6 +534,15 @@ function Surface({ model, file, setFile, annotations, layout }: { model: Model; 
     setWriting(null);
     root.current?.focus();
   };
+  // A patched file's new side, when it is readable at its path and agrees with every line the patch shows of it.
+  const fullOf = (f: FilePatch) => {
+    if (f.full) return f.full;
+    const read = sides?.[files.indexOf(f)];
+    if (!read?.ok || f.binary || f.status === "deleted") return null;
+    const lines = read.text.replace(/\n$/, "").split("\n");
+    return rowsOf(f).every((r) => r.new === null || lines[r.new - 1] === r.text) ? lines : null;
+  };
+  const replies = annotations.filter((a) => a.re);
   const hang = (f: FilePatch, side: Side, line: number | null, placed: Set<Note>) => {
     if (line === null) return null;
     const notes = annotations.filter((a) => (!a.path || a.path === f.path) && (a.side ?? "new") === side && a.line === line);
@@ -517,6 +553,7 @@ function Surface({ model, file, setFile, annotations, layout }: { model: Model; 
     return (
       <Hanging
         notes={notes}
+        replies={replies}
         sent={recorded.filter((s) => s.file === f.path && s.side === side && s.to === line)}
         comments={comments}
         editing={editing ?? false}
@@ -543,12 +580,56 @@ function Surface({ model, file, setFile, annotations, layout }: { model: Model; 
   const sign = (r: Row | null) => <span className="d-sign">{r?.kind === "+" ? "+" : r?.kind === "-" ? "−" : ""}</span>;
   const code = (f: FilePatch, r: Row | null) => <code className="d-code">{r && <Segs segs={lang(f, r)} />}</code>;
 
+  const plain = (f: FilePatch, full: string[], line: { old: number; new: number }) => {
+    const r: Row = { kind: " ", text: full[line.new - 1], old: line.old, new: line.new, at: 0 };
+    const cell = (n: number) => <span className="d-ln">{n}</span>;
+    return sideBySide ? (
+      <div key={line.new} className="d-pair">
+        <div className="d-row" data-kind=" ">
+          {cell(line.old)}
+          {sign(r)}
+          {code(f, r)}
+        </div>
+        <div className="d-row" data-kind=" ">
+          {cell(line.new)}
+          {sign(r)}
+          {code(f, r)}
+        </div>
+      </div>
+    ) : (
+      <div key={line.new} className="d-line">
+        <div className="d-row" data-kind=" ">
+          {cell(line.old)}
+          {cell(line.new)}
+          {sign(r)}
+          {code(f, r)}
+        </div>
+      </div>
+    );
+  };
+  // The unchanged lines a patch leaves out: a count, which opens them when the file's new side is readable.
+  const gap = (f: FilePatch, full: string[] | null, key: string, lines: { old: number; new: number }[], count: number) => {
+    if (!count) return null;
+    const words = `${count} unchanged ${count === 1 ? "line" : "lines"}`;
+    if (!full) return <span className="d-fold">{words}</span>;
+    if (opened.has(`${f.path}\n${key}`)) return lines.map((line) => plain(f, full, line));
+    return (
+      <button className="d-fold" aria-label={`Show ${words}`} onClick={() => setOpened((now) => new Set(now).add(`${f.path}\n${key}`))}>
+        {words}
+      </button>
+    );
+  };
+
   const body = (f: FilePatch) => {
     const placed = new Set<Note>();
+    const full = fullOf(f);
+    const around = full ? unchanged(f, full) : null;
+    const shownGap = (hi: number) => (full && opened.has(`${f.path}\n${hi}`) ? gap(f, full, String(hi), around!.before[hi], f.hunks[hi].gap) : null);
     const rows = f.hunks.map((h, hi) => (
       <div key={hi} className="d-hunk">
+        {shownGap(hi)}
         <p className="d-hunk-head">
-          {h.gap > 0 && <span className="d-fold">{h.gap} unchanged {h.gap === 1 ? "line" : "lines"}</span>}
+          {!shownGap(hi) && gap(f, full, String(hi), around?.before[hi] ?? [], h.gap)}
           <span className="d-range">{h.head}</span>
           {h.section && <span className="d-section">{h.section}</span>}
         </p>
@@ -583,12 +664,14 @@ function Surface({ model, file, setFile, annotations, layout }: { model: Model; 
             ))}
       </div>
     ));
-    const unplaced = annotations.filter((a) => (!a.path || a.path === f.path) && !placed.has(a));
+    const unplaced = annotations.filter((a) => a.line !== undefined && (!a.path || a.path === f.path) && !placed.has(a));
+    const tail = around && around.after.length > 0 && <div className="d-hunk">{opened.has(`${f.path}\nend`) ? gap(f, full, "end", around.after, around.after.length) : <p className="d-hunk-head">{gap(f, full, "end", around.after, around.after.length)}</p>}</div>;
     return (
       <>
         {rows}
+        {tail}
         {unplaced.map((note, i) => (
-          <AgentNote key={i} note={note} where={`${note.side === "old" ? "old " : ""}line ${note.line}, not shown`} />
+          <AgentNote key={i} note={note} where={`${note.side === "old" ? "old " : ""}line ${note.line}`} />
         ))}
       </>
     );
@@ -612,19 +695,10 @@ function Surface({ model, file, setFile, annotations, layout }: { model: Model; 
           <span className="d-add">+{totals[0]}</span> <span className="d-del">−{totals[1]}</span>
           {model.viewed && viewed.size > 0 && ` · ${files.filter((f) => viewed.has(f.path)).length} viewed`}
         </span>
-        {place ? (
-          <PickActions label={place.label} onComment={comment} onAttach={attachPick} />
-        ) : (
-          <span className="rv-keys">
-            pick a line number, ⇧ extends · <span className="kbd">j</span>
-            <span className="kbd">k</span> change {model.viewed && <><span className="kbd">n</span>
-            <span className="kbd">p</span> file </>}<span className="kbd">↑</span>
-            <span className="kbd">↓</span> line
-          </span>
-        )}
+        {place && <PickActions label={place.label} onComment={comment} onAttach={attachPick} />}
         <span className="rv-tools">
           {wide && (
-            <span className="rv-switch" role="radiogroup" aria-label="Layout">
+            <span className="rv-switch" role="radiogroup" aria-label="Layout" title={keyTitle(KEYS.view.split)}>
               <button role="radio" aria-checked={!split} onClick={() => setSplit(false)}>
                 Unified
               </button>
@@ -633,13 +707,13 @@ function Surface({ model, file, setFile, annotations, layout }: { model: Model; 
               </button>
             </span>
           )}
-          <button className="rv-toggle" role="switch" aria-checked={wrap || sideBySide} disabled={sideBySide} onClick={() => setWrap(!wrap)}>
+          <button className="rv-toggle" role="switch" aria-checked={wrap || sideBySide} disabled={sideBySide} title={keyTitle(KEYS.view.wrap)} onClick={() => setWrap(!wrap)}>
             wrap
           </button>
         </span>
       </figcaption>
-      {!files.length && <p className="rv-empty">This patch changes nothing.</p>}
-      {model.files.length === 1 && !model.files[0].hunks.length && model.files[0].status === "compared" && <p className="rv-empty">The two are the same.</p>}
+      {!files.length && <p className="rv-empty">No changes.</p>}
+      {model.files.length === 1 && !model.files[0].hunks.length && model.files[0].status === "compared" && <p className="rv-empty">No difference.</p>}
       {shown.map((f) => {
         const open = !closed.has(f.path);
         const isViewed = viewed.has(f.path);
@@ -683,9 +757,9 @@ function Surface({ model, file, setFile, annotations, layout }: { model: Model; 
             {open && (
               <div className="d-body">
                 {f.binary ? (
-                  <p className="rv-empty">Binary file; the patch does not show its contents.</p>
+                  <p className="rv-empty">Binary</p>
                 ) : !f.hunks.length ? (
-                  f.status !== "compared" && <p className="rv-empty">{f.status === "renamed" ? "Renamed; the contents are unchanged." : "No line changes."}</p>
+                  f.status !== "compared" && <p className="rv-empty">{f.status === "renamed" ? "Contents unchanged." : "No line changes."}</p>
                 ) : (
                   <div className="d-scroll">{body(f)}</div>
                 )}
@@ -694,6 +768,11 @@ function Surface({ model, file, setFile, annotations, layout }: { model: Model; 
           </section>
         );
       })}
+      {replies
+        .filter((note) => !recorded.some((s) => s.ref === note.re))
+        .map((note, i) => (
+          <AgentNote key={i} note={note} where="reply" />
+        ))}
     </figure>
   );
 }

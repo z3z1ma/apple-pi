@@ -78,3 +78,46 @@ test("a choice is recorded on the task the page names; without one, on the open 
     await host.stop();
   }
 });
+
+const queue = {
+  root: "q",
+  data: { changes: { sql: "SELECT 'c1' AS id, 'Rename the parser' AS label UNION ALL SELECT 'c2', 'Clamp the slice' UNION ALL SELECT 'c3', 'Drop the flag'" } },
+  elements: {
+    q: {
+      type: "Choice",
+      props: { question: "Merge each change?", options: [{ id: "merge", label: "Merge" }, { id: "hold", label: "Hold" }], items: { $state: "/data/changes" } },
+      on: { select: { action: "choose" } },
+    },
+  },
+};
+
+test("a queue records one attributed choice per item, Needs you lists it once with the count still open, and an item it no longer offers is refused", async () => {
+  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), scriptedProvider({}).faux);
+  const dir = tempDir("apple-pi-task-");
+  const view = join(dir, "instruments", "queue.json");
+  const chosen = () => host.store.mentions(`file:${view}@`).messages.filter((m) => m.body.startsWith("Chose ")).map((m) => [m.author, m.task_id, m.body.split(": file:")[0]]);
+  try {
+    await host.call(null, "create_task", { goal: "Merge the parser changes", path: dir });
+    mkdirSync(join(dir, "instruments"));
+    writeFileSync(view, JSON.stringify(queue));
+    const revision = (await readTaskFile(host, view)).revision;
+    assert.deepEqual((await openChoices(host)).map((c) => c.questions), [["Merge each change? (3 of 3 open)"]]);
+
+    await choose(host, { path: view, revision, option: "merge", item: "c1" });
+    assert.deepEqual((await openChoices(host)).map((c) => c.questions), [["Merge each change? (2 of 3 open)"]], "one item per view, counting down");
+    await choose(host, { path: view, revision, option: "hold", item: "c2" });
+    assert.deepEqual(chosen(), [
+      [null, 1, "Chose Merge for Rename the parser (option merge, item c1)"],
+      [null, 1, "Chose Hold for Clamp the slice (option hold, item c2)"],
+    ]);
+    assert.match(host.store.mentions(`file:${view}@`).messages[1].body, new RegExp(`file:${view}@${revision}#option=hold&item=c2$`));
+    assert.deepEqual((await openChoices(host)).map((c) => c.questions), [["Merge each change? (1 of 3 open)"]]);
+
+    await assert.rejects(choose(host, { path: view, revision, option: "merge", item: "c9" }), /offers no item c9/);
+    await assert.rejects(choose(host, { path: view, revision, option: "merge" }), /names none/);
+    await choose(host, { path: view, revision, option: "merge", item: "c3" });
+    assert.deepEqual(await openChoices(host), [], "every item answered");
+  } finally {
+    await host.stop();
+  }
+});

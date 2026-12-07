@@ -7,7 +7,7 @@ import { openNeeds } from "./attention.ts";
 import { startAgent, writeTo } from "./composer.tsx";
 import { activity, stops, stopsAll, type Ring } from "./facts.ts";
 import { hue, Mark, ViewGlyph, viewTitle } from "./marks.tsx";
-import { openView } from "./instruments.tsx";
+import { openPlace, openView } from "./instruments.tsx";
 import { roster } from "./rail.tsx";
 import { Kbd, KEYS } from "./keys.tsx";
 import { toggleEven } from "./layout.tsx";
@@ -247,6 +247,7 @@ export function Palette({
       const by = state?.trajectories.find((t) => t.id === task?.created_by)?.name;
       return { id: `view:${v.path}`, group: "Go" as const, label: viewTitle(v.path), hint: `task ${v.task}`, view: by ? hue(state?.trajectories, by) : "", ended: task?.status === "closed", run: () => openView(v.task, v.path) };
     }),
+    ...(state?.views.map((v) => ({ id: `view:${v.path}`, group: "Go" as const, label: viewTitle(v.path), hint: v.agent, run: () => openPlace(v.agent, v.path) })) ?? []),
     ...(state?.terminals.map((term) => ({ id: `term:${term.id}`, group: "Go" as const, label: `Terminal ${term.opened_by} · ${term.foreground}`, hint: term.id.slice(0, 8), mark: state.trajectories.some((t) => t.name === term.opened_by) ? term.opened_by : undefined, run: () => go(paths.terminal(term.id)) })) ?? []),
     ...(state?.commands.map((c) => ({ id: `cmd:${c.id}`, group: "Go" as const, label: `${c.trajectory} $ ${c.command.split("\n")[0]}`, hint: c.state, mark: c.trajectory, run: () => go(paths.trajectory(c.trajectory)) })) ?? []),
     ...unsent,

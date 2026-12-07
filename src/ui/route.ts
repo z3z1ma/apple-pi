@@ -1,9 +1,10 @@
 // The view is the URL: / is the floor, /agent/<name> an agent's record (/t/<name> before it), /task/<id> a task, /terminal/<id> a
-// terminal. The query holds the side panel (panel=stack:<inference> or panel=file:<reference>) and the entry or
-// instrument to show; line=[stdout:|stderr:]<n> names an output line in that entry.
+// terminal, /view/<agent>/<name> a view in an agent's own directory. The query holds the side panel
+// (panel=stack:<inference> or panel=file:<reference>) and the entry or instrument to show; line=[stdout:|stderr:]<n>
+// names an output line in that entry.
 import { useEffect, useState } from "react";
 
-export type Place = { view: "floor" } | { view: "trajectory"; name: string } | { view: "task"; id: number } | { view: "terminal"; id: string } | { view: "timeline" };
+export type Place = { view: "floor" } | { view: "trajectory"; name: string } | { view: "task"; id: number } | { view: "terminal"; id: string } | { view: "timeline" } | { view: "place"; agent: string; name: string };
 
 const enc = encodeURIComponent;
 
@@ -13,9 +14,13 @@ export const paths = {
   trajectory: (name: string, entry?: string, line?: string) => `/agent/${enc(name)}${entry ? `?entry=${enc(entry)}${line ? `&line=${enc(line)}` : ""}` : ""}`,
   task: (id: number, instrument?: string) => `/task/${id}${instrument ? `?instrument=${enc(instrument)}` : ""}`,
   terminal: (id: string) => `/terminal/${enc(id)}`,
+  // A view's address is its owner and its file name without the suffix.
+  place: (agent: string, path: string) => `/view/${enc(agent)}/${enc(path.split("/").pop()!.replace(/\.(json|html)$/i, ""))}`,
 };
 
 function place(): Place {
+  const [, agent, name] = /^\/view\/([^/]+)\/([^/]+)$/.exec(location.pathname) ?? [];
+  if (agent) return { view: "place", agent: decodeURIComponent(agent), name: decodeURIComponent(name) };
   const [, kind, value] = /^\/(agent|t|task|terminal)\/([^/]+)$/.exec(location.pathname) ?? [];
   if (kind === "agent" || kind === "t") return { view: "trajectory", name: decodeURIComponent(value) };
   if (kind === "task") return { view: "task", id: Number(value) };

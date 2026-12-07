@@ -1,6 +1,6 @@
 // What every agent-made HTML page gets in its head: the interface tokens as CSS variables, quiet styles for plain
 // elements that any style of the page overrides, and `applePi` over the page's one message channel to the host,
-// which also carries the page's uncaught errors out.
+// which also carries the page's uncaught errors out with their line and column in the agent's file.
 
 const style = `
 :where(:root){background:var(--bg);color:var(--fg);font:400 var(--sans)/1.5 var(--f-sans);-webkit-font-smoothing:antialiased}
@@ -31,15 +31,15 @@ const style = `
 
 const script = `window.applePi=(()=>{let n=0;const asked=new Map(),changed=[];
 const failed=(message)=>parent.postMessage({type:"apple-pi:error",message:String(message)},"*");
-addEventListener("error",(e)=>failed(e.message));
+addEventListener("error",(e)=>failed(e.lineno?e.message+" (line "+(e.lineno-1)+", column "+e.colno+")":e.message));
 addEventListener("unhandledrejection",(e)=>failed("unhandled rejection: "+(e.reason instanceof Error?e.reason.message:String(e.reason))));
 addEventListener("message",({source,data})=>{if(source!==parent||!data)return;
 if(data.type==="apple-pi:scheme")document.querySelector('meta[name="color-scheme"]').content=data.scheme;
 if(data.type==="apple-pi:changed")changed.forEach((fn)=>fn());
 if(data.type==="apple-pi:rows"&&asked.has(data.id)){const[ok,no]=asked.get(data.id);asked.delete(data.id);
 data.error?no(new Error(data.error)):ok(data.rows.map((row)=>Object.fromEntries(data.columns.map((c,i)=>[c,row[i]]))))}});
-return{sql:(sql)=>new Promise((ok,no)=>{const id="applePi:"+n++;asked.set(id,[ok,no]);parent.postMessage({type:"apple-pi:sql",id,sql},"*")}),
-onChange:(fn)=>{let busy,again;changed.push(async()=>{if(busy)return void(again=true);busy=true;try{do{again=false;await fn()}while(again)}finally{busy=false}})},draft:(text)=>parent.postMessage({type:"apple-pi:draft",text},"*")}})()`;
+return{sql:(sql,params=[])=>new Promise((ok,no)=>{const id="applePi:"+n++;asked.set(id,[ok,no]);parent.postMessage({type:"apple-pi:sql",id,sql,params},"*")}),
+onChange:(fn)=>{let busy,again;changed.push(async()=>{if(busy)return void(again=true);busy=true;try{do{again=false;await fn()}while(again)}finally{busy=false}})},draft:(text,to)=>parent.postMessage({type:"apple-pi:draft",text,to},"*")}})()`;
 
 const framePolicy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; form-action 'none'";
 
@@ -48,5 +48,7 @@ export const scheme = () => document.documentElement.dataset.theme ?? "light dar
 export function frameHead() {
   const root = getComputedStyle(document.documentElement);
   const tokens = [...root].filter((name) => name.startsWith("--")).map((name) => `${name}:${root.getPropertyValue(name)}`);
-  return `<!doctype html><meta http-equiv="Content-Security-Policy" content="${framePolicy}"><meta name="color-scheme" content="${scheme()}"><style>:root{${tokens.join(";")}}${style}</style><script>${script}</script>`;
+  // One line, so line n of the agent's file is line n + 1 of the page and an error's place is the file's.
+  const head = `<!doctype html><meta http-equiv="Content-Security-Policy" content="${framePolicy}"><meta name="color-scheme" content="${scheme()}"><style>:root{${tokens.join(";")}}${style}</style><script>${script}</script>`;
+  return `${head.replaceAll("\n", " ")}\n`;
 }

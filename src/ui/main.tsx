@@ -12,7 +12,7 @@ import { AgentCard } from "./card.tsx";
 import { Composer, type Addressee, type ComposerHandle } from "./composer.tsx";
 import { Live } from "./facts.ts";
 import { Floor } from "./floor.tsx";
-import { Workspace, type Draft } from "./instruments.tsx";
+import { AgentPlace, openPlace, Workspace, type Draft } from "./instruments.tsx";
 import { KeySheet, typing } from "./keys.tsx";
 import { Layout } from "./layout.tsx";
 import { Palette } from "./palette.tsx";
@@ -153,6 +153,8 @@ function App() {
     if (ref.startsWith("agent:")) return go(paths.trajectory(ref.slice("agent:".length)));
     if (ref.startsWith("view:")) {
       const path = ref.slice("view:".length);
+      const own = state?.views.find((v) => v.path === path);
+      if (own) return openPlace(own.agent, path);
       const owner = state?.tasks.find((t) => path.startsWith(`${t.dir}/instruments/`));
       if (!owner) return setRefusal(`Cannot open ${ref}: no task has this view.`);
       return place.view === "trajectory" ? setParam("panel", `view:${path}`) : go(paths.task(owner.id, path));
@@ -198,10 +200,12 @@ function App() {
 
   if (signedIn === false) return <SignedOut />;
 
+  // An agent's own view is its owner's place: the composer there writes to the owner.
+  const owner = place.view === "place" ? place.agent : current;
   const to: Addressee | null = task
     ? { kind: "task", id: task.id, goal: task.goal }
-    : current
-      ? { kind: "trajectory", name: current }
+    : owner
+      ? { kind: "trajectory", name: owner }
       : state?.trajectories.length === 1
         ? { kind: "trajectory", name: state.trajectories[0].name }
         : null;
@@ -214,6 +218,7 @@ function App() {
 
   if (place.view === "timeline") view = state && <TimelineView state={state} />;
   else if (place.view === "terminal") view = <TerminalView key={place.id} id={place.id} onClose={() => go(paths.floor)} onQuote={quoteTerminal} />;
+  else if (place.view === "place") view = state && <AgentPlace state={state} agent={place.agent} name={place.name} />;
   else if (place.view === "task") view = task ? <TaskView key={task.id} task={task} version={state} parentGoal={state?.tasks.find((t) => t.id === task.parent_id)?.goal} instrument={instrument} /> : state && <p className="empty">No task {place.id}.</p>;
   else if (place.view === "trajectory")
     view = <TrajectoryView key={current} name={current} state={state} entries={log.name === current ? log.entries : []} partial={partials[current] ?? null} highlight={entry} panel={panel} onChoose={setChosen} onWrite={(text) => handle.current?.insert(text)} onQuote={(words, reference) => handle.current?.quote(words, reference)} />;
@@ -241,7 +246,7 @@ function App() {
                 <Composer
                   state={state}
                   to={to}
-                  context={task ? `task:${task.id}` : current ? `agent:${current}` : "floor"}
+                  context={task ? `task:${task.id}` : owner ? `agent:${owner}` : "floor"}
                   fromFile={Boolean(panel?.startsWith("file:"))}
                   answering={open}
                   onAnswered={() => setAnswering(null)}

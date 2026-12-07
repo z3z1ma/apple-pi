@@ -142,7 +142,7 @@ test("a draft from a view opened beside an agent's record lands in that record's
     await page.locator(".hostbar").waitFor();
     await page.goto(`${new URL(server.url).origin}/agent/Mira?panel=view:${view}`);
     await page.frameLocator(".panel iframe").locator("#ask").click();
-    await page.locator(".composer .drafting", { hasText: "draft from agent-made board.html" }).waitFor();
+    await page.locator(".composer .drafting", { hasText: "draft from board" }).waitFor();
     assert.equal(await page.locator("form.composer textarea").inputValue(), words);
     await page.locator(`.composer .refs-row button.ref[data-ref="file:${view}@${revision(view)}"]`).waitFor();
   } finally {
@@ -233,7 +233,7 @@ test("a long draft from a view rests folded with its references as chips, Send k
     assert.doesNotMatch((await send.getAttribute("class"))!, /primary/, "a record that reaches no one is quiet");
 
     await page.frameLocator(".instrument iframe").locator("#ask").click();
-    await page.locator(".composer .drafting", { hasText: "draft from agent-made board.html" }).waitFor();
+    await page.locator(".composer .drafting", { hasText: "draft from board" }).waitFor();
     assert.equal(await field.inputValue(), words, "the draft's text is what is sent");
     const viewChip = page.locator(`.composer .refs-row button.ref[data-ref="file:${view}@${revision(view)}"]`);
     await viewChip.waitFor();

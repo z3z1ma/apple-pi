@@ -7,13 +7,18 @@ import { actions, componentNames, definition, type ActionName } from "./catalog.
 // item, an action's live state) is checked when it renders, not here.
 
 const pointer = z.string().startsWith("/");
-const source = z.union([z.strictObject({ sql: z.string().min(1) }), z.strictObject({ file: z.string().min(1) })]);
+const read = z.strictObject({ $state: pointer });
+const source = z.union([
+  z.strictObject({ sql: z.string().min(1), params: z.array(z.union([z.string(), z.number(), z.null(), read])).optional() }),
+  z.strictObject({ file: z.union([z.string().min(1), read]) }),
+]);
 export type Source = z.infer<typeof source>;
 
 const binding = z.strictObject({ action: z.enum(Object.keys(actions) as [ActionName, ...ActionName[]]), params: z.record(z.string(), z.unknown()).optional() });
 
 const envelope = z.strictObject({
   root: z.string().min(1),
+  to: z.array(z.string().min(1)).optional(),
   state: z
     .record(z.string(), z.unknown())
     .refine((state) => !("data" in state), "state.data is where data sources load; name state something else")
@@ -94,7 +99,7 @@ function cycleErrors(spec: Spec): string[] {
 }
 
 export type Option = { id: string; label: string };
-export type View = Spec & { data?: Record<string, Source> };
+export type View = Spec & { data?: Record<string, Source>; to?: string[] };
 
 export function choiceOptions(spec: Spec): Option[] {
   return Object.values(spec.elements).flatMap((el) => (el.type === "Choice" ? (el.props as { options: Option[] }).options : []));
@@ -134,6 +139,9 @@ function check(text: string): Validated {
     scan(el.props, [], false, props);
     errors.push(...props.errors.map((e) => `${key}/props/${e}`), ...issues(def.props, resolveElementProps(el.props, { stateModel }), props.unknown, `${key}/props`));
     if (el.type === "Choice" && expressive(el.props.options)) errors.push(`${key}/props/options: written literally; the host records their labels`);
+    const items = el.type === "Choice" && expressive(el.props.items) ? (el.props.items as { $state?: unknown }).$state : null;
+    if (items !== null && !(typeof items === "string" && /^\/data\/[^/]+/.test(items) && spec.data?.[items.split("/")[2]]))
+      errors.push(`${key}/props/items: written in the view or {"$state": "/data/<source>"} of a declared source; the host reads them itself`);
     for (const [event, b] of Object.entries(el.on ?? {})) {
       const at = `${key}/on/${event}`;
       if (!def.events?.includes(event)) errors.push(`${at}: ${el.type} has no event "${event}"`);

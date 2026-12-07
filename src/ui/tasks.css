@@ -1,11 +1,16 @@
 .task-view { height: 100%; display: flex; flex-direction: column; min-height: 0; overflow: auto; }
-.task-bar { border-bottom: 1px solid var(--line); align-items: flex-end; padding-top: 18px; }
+/* the status control sits beside the titles while they fit, and on its own line when they do not */
+.task-bar { border-bottom: 1px solid var(--line); align-items: flex-end; flex-wrap: wrap; row-gap: var(--s3); padding-top: 18px; }
+.task-bar > .titles { flex: 1 1 auto; }
 .task-bar .status-fact { color: var(--fg); }
 
 /* the task's host facts: a micro-label, then the value */
 .task-facts { margin: var(--s1) 0 0; display: flex; flex-wrap: wrap; gap: var(--s2) var(--s5); align-items: center; min-width: 0; font: 400 var(--mono)/1 var(--f-mono); color: var(--fg-2); font-variant-numeric: tabular-nums; }
-.task-facts > div { display: flex; gap: var(--s2); align-items: center; min-width: 0; height: 22px; }
-.task-facts .dir { flex: 0 1 auto; max-width: 100%; }
+.task-facts > div { display: flex; gap: var(--s2); align-items: center; min-width: 0; min-height: 22px; }
+.task-facts dt { white-space: nowrap; }
+.task-facts .participants { align-items: flex-start; }
+.task-facts .participants dt { line-height: 22px; }
+.task-facts .participants dd { flex-wrap: wrap; gap: var(--s1) var(--s3); }
 .task-facts dd { margin: 0; display: flex; gap: var(--s2); align-items: center; min-width: 0; }
 .task-facts b { color: var(--fg); font-weight: 500; }
 .task-facts .path { color: var(--fg); user-select: all; }
@@ -13,15 +18,16 @@
 .participant { display: inline-flex; gap: 6px; align-items: center; height: 22px; padding: 0 var(--s2) 0 0; box-shadow: inset 0 -2px var(--a); }
 .participant b { font: 500 var(--sans)/1 var(--f-sans); color: var(--fg); }
 .participant .focus { font: 500 var(--mono-s)/1 var(--f-mono); color: var(--fg-2); padding: 2px 4px; border: 1px solid var(--line-2); }
-.status-form { display: flex; gap: var(--s2); align-items: center; }
-.status-form input { width: 200px; }
+.status-form { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; min-width: 0; }
+.status-form input { flex: 0 1 240px; min-width: 0; }
+.task-controls { display: flex; gap: var(--s2); align-items: center; }
+.task-goal { margin: var(--s1) 0 0; max-width: var(--measure); white-space: pre-line; font: 400 var(--sans)/1.5 var(--f-sans); color: var(--fg-2); }
 
-/* the task's places: its messages and each agent-made view, marked as such in the tab itself */
+/* the task's places: its messages and each view by name */
 .tabs.instruments { display: flex; gap: 0; padding: 0 var(--s5); flex-wrap: wrap; border-bottom: 1px solid var(--line); }
 .tabs.instruments .btn { height: 40px; border: 0; background: none; padding: 0 var(--s3); color: var(--fg-2); box-shadow: inset 0 -2px transparent; gap: var(--s2); }
 .tabs.instruments .btn:hover { color: var(--fg); background: none; box-shadow: inset 0 -2px var(--line-2); }
 .tabs.instruments .btn[aria-current="true"] { color: var(--fg); background: none; box-shadow: inset 0 -2px var(--ink); border: 0; }
-.tabs .tab-mark { font: 500 var(--mono-s)/1 var(--f-mono); letter-spacing: 0.04em; text-transform: uppercase; color: var(--fg-3); padding: 3px 4px; border: 1px solid var(--line-2); }
 .tabs .count { color: var(--fg-3); }
 
 /* the task's messages, as the record prints them: a margin of host facts, the body beside it */
