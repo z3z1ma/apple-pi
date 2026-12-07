@@ -1822,6 +1822,12 @@ export function TrajectoryView({
             <span className="label">
               #{menu.item.entries[0].seq} · {menu.owner}
             </span>
+            <button role="menuitem" className="narrow" popoverTarget="fork-form" disabled={!live} onClick={() => (fromHuman(menu.item) ? act.editFork(menu.item) : act.fork({ id: menu.item.entries.at(-1)!.entry.id, seq: menu.item.entries.at(-1)!.seq }))}>
+              {fromHuman(menu.item) ? "Edit and fork from here" : "Fork from here"}
+            </button>
+            <button role="menuitem" className="narrow" onClick={() => (pick(menuReference), closeMenu())}>
+              Attach to my message
+            </button>
             <button role="menuitem" popoverTarget="send-form" disabled={!live} onClick={() => setSendRef(menuReference)}>
               Send to another agent…
             </button>
@@ -1835,7 +1841,7 @@ export function TrajectoryView({
                 Compare stack
               </button>
             )}
-            <button role="menuitem" className="quote-entry" onClick={() => (onWrite(quoteOf(headText(menu.item) || markdownOf(menu.item, menu.owner), menuReference)), closeMenu())}>
+            <button role="menuitem" className="quote-entry" onClick={() => (onWrite(quoteOf(assistantOf(menu.item) ? wordsOf(assistantOf(menu.item)) || markdownOf(menu.item, menu.owner) : headText(menu.item), menuReference)), closeMenu())}>
               Quote in my message
             </button>
             <Copy label="Copy link to this entry" text={() => `${location.origin}${paths.trajectory(menu.owner, menu.item.entries[0].entry.id)}`} />
