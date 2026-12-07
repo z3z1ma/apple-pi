@@ -775,7 +775,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime, effort: d
     const cut = store.entries(source.id).find(({ entry }) => entry.id === entryId);
     if (!cut) throw new Error(`${from} has no entry ${entryId}.`);
     store.addTrajectory(
-      { id: randomUUID(), name, name_index: given.position, started_by: forkedBy?.id ?? null, cwd: dir ?? source.cwd, ...heldBy(forkedBy), parent_id: source.id, parent_seq: cut.seq, ...modelChoice({ model: choice.model || source.model || undefined, effort: choice.effort || (source.effort as Effort | null) || undefined }) },
+      { id: randomUUID(), name, name_index: given.position, started_by: forkedBy?.id ?? null, cwd: dir ?? source.cwd, ...heldBy(forkedBy), parent_id: source.id, parent_seq: cut.seq, ...modelChoice({ model: choice.model || source.model || `${model.provider}/${model.id}`, effort: choice.effort || (source.effort as Effort | null) || defaultEffort }) },
       { base_seq: cut.seq, messages: contexts.stackAt(source.id, cut.seq), origin: "fork", note: `forked from ${from} at entry ${entryId}` },
     );
     const fork = added(name);
