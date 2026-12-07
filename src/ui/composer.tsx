@@ -2,10 +2,10 @@
 // It always shows whom it addresses and when the message will arrive.
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type RefObject } from "react";
 import * as api from "./api.ts";
-import { operation, type HostState, type HumanRequest, type StoredEntry } from "./api.ts";
+import { operation, type HostState, type HumanRequest, type StoredEntry, type TrajectoryInfo } from "./api.ts";
 import { useTiers } from "./attention.ts";
 import { activity, busy, focusOf } from "./facts.ts";
-import { fileName, RefChip, short, type Draft } from "./instruments.tsx";
+import { fileName, RefChip, type Draft } from "./instruments.tsx";
 import { KEYS, KeyHint } from "./keys.tsx";
 import { agentStyle, Mark } from "./marks.tsx";
 import { go, paths } from "./route.ts";
@@ -14,13 +14,15 @@ import { refPattern } from "./words.tsx";
 import "./composer.css";
 
 export type Addressee = { kind: "trajectory"; name: string } | { kind: "task"; id: number; goal: string };
-export type ComposerHandle = { draft: (draft: Draft) => void; pick: (ref: string) => void; insert: (text: string) => void; toParticipants: (task: number) => void };
+// A draft a view places, with the exact references it cites.
+export type Placed = Draft & { refs?: string[] };
+export type ComposerHandle = { draft: (draft: Placed) => void; pick: (ref: string) => void; insert: (text: string) => void; quote: (words: string, ref: string) => void; toParticipants: (task: number) => void };
 
 type Fresh = { name: string; model: string; effort: string };
 // An unsent message: its words, the agents mentioned in them, a task it is filed on, whether it reaches those on the task
 // (null: the default), the picked references and a new agent it starts.
 type Message = { text: string; to: string[]; task: number | null; broadcast: boolean | null; refs: string[]; fresh: Fresh | null };
-type Row = { key: string; group: string; label: string; hint?: string; mark?: string; lead?: string; pick: () => void };
+type Row = { key: string; group: string; label: string; purpose?: string; hint?: string; mark?: string; lead?: string; pick: () => void };
 
 const EMPTY: Message = { text: "", to: [], task: null, broadcast: null, refs: [], fresh: null };
 const DRAFT = "apple-pi-draft:";
@@ -61,19 +63,52 @@ function caretPoint(area: HTMLTextAreaElement, at: number) {
   return point;
 }
 
+// An entry as one printed line: its words, or what it ran.
 function entryText({ entry }: StoredEntry) {
   const content = (entry as any).message?.content ?? (entry as any).content;
-  const text = typeof content === "string" ? content : Array.isArray(content) ? content.map((b: any) => (b.type === "text" ? b.text : b.type === "toolCall" ? `${b.name} ${JSON.stringify(b.arguments)}` : "")).join(" ") : "";
+  const call = (b: any) => (b.name === "bash" ? `Ran ${b.arguments?.command ?? ""}` : [b.name, ...Object.values(b.arguments ?? {}).filter((v) => typeof v === "string")].join(" "));
+  const text = typeof content === "string" ? content : Array.isArray(content) ? content.map((b: any) => (b.type === "text" ? b.text : b.type === "toolCall" ? call(b) : "")).join(" ") : "";
   return text.replace(/\s+/g, " ").trim();
 }
 
-const arrives = (state: HostState | undefined, name: string) =>
-  state?.trajectories.find((t) => t.name === name)?.state === "running" ? `${name} is busy · arrives at its next inference boundary` : `wakes ${name} now`;
+// A link to an entry, an output line, a file or a view of this interface, as the exact reference it shows.
+function linkedRef(text: string) {
+  if (!URL.canParse(text)) return null;
+  const url = new URL(text);
+  if (url.origin !== location.origin) return null;
+  const panel = url.searchParams.get("panel") ?? "";
+  if (panel.startsWith("file:")) return panel;
+  if (panel.startsWith("view:")) return `file:${panel.slice("view:".length)}`;
+  const view = url.searchParams.get("instrument");
+  if (view) return `file:${view}`;
+  const agent = /^\/(?:agent|t)\/([^/]+)$/.exec(url.pathname)?.[1];
+  const entry = url.searchParams.get("entry");
+  if (!agent || !entry) return null;
+  const line = /^(?:(stdout|stderr):)?(\d+)$/.exec(url.searchParams.get("line") ?? "");
+  return `entry:${decodeURIComponent(agent)}/${entry}${line ? `#${line[1] ? `${line[1]}:` : ""}L${line[2]}-L${line[2]}` : ""}`;
+}
+
+// The first line of the message that started an agent, which the host records beside its name.
+const purposeOf = (t: TrajectoryInfo) => (t as TrajectoryInfo & { purpose?: string | null }).purpose ?? "";
+
+const gets = (name: string) => `${name} gets it when it finishes this step`;
+const arrives = (state: HostState | undefined, name: string) => (state?.trajectories.find((t) => t.name === name)?.state === "running" ? gets(name) : `wakes ${name} now`);
 
 // The host's acceptance of a send, as one printed line: the message, then who gets it and when.
-function Recorded({ text }: { text: string }) {
+function Recorded({ text, state }: { text: string; state?: HostState }) {
+  const started = /^Started (\S+)/.exec(text)?.[1];
+  if (started)
+    return (
+      <p className="recorded" role="status">
+        <span className="label">started</span>
+        <button type="button" className="link" data-agent={started} onClick={() => go(paths.trajectory(started))}>
+          <Mark state={state} name={started} size="xs" />
+          {started}
+        </button>
+      </p>
+    );
   const id = /message (\d+)/.exec(text)?.[1];
-  const audience = [...text.matchAll(/(\S+) \((wakes|at next turn)\)/g)].map(([, name, when]) => (when === "wakes" ? `wakes ${name} now` : `arrives at ${name}'s next inference boundary`));
+  const audience = [...text.matchAll(/(\S+) \((wakes|at next turn)\)/g)].map(([, name, when]) => (when === "wakes" ? `wakes ${name} now` : gets(name)));
   if (/the human/.test(text)) audience.push("reaches you");
   return (
     <p className="recorded" role="status">
@@ -127,8 +162,9 @@ export function Composer({
 }) {
   const [message, setMessage] = useState<Message>(() => read(DRAFT + context, EMPTY));
   const [shownFor, setShownFor] = useState(context);
-  const [placed, setPlaced] = useState<Draft | null>(null);
-  const [offered, setOffered] = useState<Draft | null>(null);
+  const [placed, setPlaced] = useState<Placed | null>(null);
+  const [offered, setOffered] = useState<Placed | null>(null);
+  const [editing, setEditing] = useState(false);
   const [recorded, setRecorded] = useState<string | null>(null);
   const [recall, setRecall] = useState<number | null>(null);
   const [caret, setCaret] = useState(0);
@@ -201,6 +237,7 @@ export function Composer({
   }
 
   function pickAgent(name: string) {
+    if (agents.includes(name)) return update({ text: replaceToken("") });
     setMessage((m) => ({ ...m, text: replaceToken(`@${name} `), to: [...new Set([...m.to, name])] }));
   }
 
@@ -211,12 +248,11 @@ export function Composer({
   async function pickFile(path: string) {
     const text = replaceToken("");
     const at = await api.pathAt(path).catch(() => ({ revision: undefined }));
-    const ref = `file:${path}${at.revision ? `@${at.revision}` : ""}`;
-    setMessage((m) => ({ ...m, text, refs: m.refs.includes(ref) ? m.refs : [...m.refs, ref] }));
+    addRefs([`file:${path}${at.revision ? `@${at.revision}` : ""}`], { text });
   }
 
-  function addRef(ref: string, text = message.text) {
-    setMessage((m) => ({ ...m, text, refs: m.refs.includes(ref) ? m.refs : [...m.refs, ref] }));
+  function addRefs(refs: string[], change: Partial<Message> = {}) {
+    setMessage((m) => ({ ...m, ...change, refs: [...new Set([...m.refs, ...refs])] }));
   }
 
   const has = (value: string) => value.toLowerCase().includes(query);
@@ -231,11 +267,11 @@ export function Composer({
   if (open && state) {
     rows.push(
         ...state.trajectories
-          .filter((t) => !agents.includes(t.name) && has(t.name))
-          .sort((a, b) => rank(a.name) - rank(b.name))
-          .map((t) => ({ key: `agent:${t.name}`, group: "Agents", label: t.name, hint: activity(state, t, Date.now()).words, mark: t.name, pick: () => pickAgent(t.name) })),
+          .filter((t) => has(t.name) || has(purposeOf(t)))
+          .sort((a, b) => Number(agents.includes(a.name)) - Number(agents.includes(b.name)) || rank(a.name) - rank(b.name))
+          .map((t) => ({ key: `agent:${t.name}`, group: "Agents", label: t.name, purpose: purposeOf(t), hint: agents.includes(t.name) ? "added" : activity(state, t, Date.now()).words, mark: t.name, pick: () => pickAgent(t.name) })),
       );
-    const fresh = (name: string) => ({ key: "new", group: "A new agent", label: name ? `A new agent named ${name}` : "A new agent", hint: "Send starts it with this message", lead: "+", pick: () => pickFresh(name) });
+    const fresh = (name: string) => ({ key: "new", group: "A new agent", label: name ? `A new agent named ${name}` : "A new agent", lead: "+", pick: () => pickFresh(name) });
     if (!message.fresh && has("a new agent")) rows.push(fresh(""));
     if (base?.kind !== "task")
       rows.push(
@@ -261,7 +297,7 @@ export function Composer({
       for (const e of [...entries.list].reverse()) {
         const text = entryText(e);
         if (!text || !(/^#?\d+$/.test(query) ? String(e.seq).startsWith(query.replace("#", "")) : has(text))) continue;
-        rows.push({ key: `entry:${e.entry.id}`, group: `Entries of ${entries.name}`, label: text, lead: `#${e.seq}`, pick: () => addRef(`entry:${entries.name}/${e.entry.id}`, replaceToken("")) });
+        rows.push({ key: `entry:${e.entry.id}`, group: `Entries of ${entries.name}`, label: text, lead: `#${e.seq}`, pick: () => addRefs([`entry:${entries.name}/${e.entry.id}`], { text: replaceToken("") }) });
       }
     const named = token!.query;
     if (!message.fresh && !has("a new agent") && isName(named) && !state.trajectories.some((t) => t.name === named)) rows.push(fresh(named));
@@ -281,14 +317,17 @@ export function Composer({
     layer.querySelector(`[aria-selected="true"]`)?.scrollIntoView({ block: "nearest" });
   });
 
-  function use(next: Draft) {
-    setMessage((m) => ({ ...m, text: next.text, refs: m.refs.includes(reference(next)) ? m.refs : [...m.refs, reference(next)] }));
-    setPlaced(next);
+  // The draft keeps the references it brought, so Discard takes away those and no reference the human picked.
+  function use(next: Placed) {
+    const refs = [...(next.refs ?? []), reference(next)];
+    addRefs(refs, { text: next.text });
+    setPlaced({ ...next, refs: refs.filter((ref) => !message.refs.includes(ref)) });
     setOffered(null);
+    setEditing(false);
   }
 
   function discard() {
-    setMessage((m) => ({ ...m, text: "", refs: m.refs.filter((ref) => ref !== reference(placed!)) }));
+    setMessage((m) => ({ ...m, text: "", refs: m.refs.filter((ref) => !placed!.refs!.includes(ref)) }));
     setPlaced(null);
   }
 
@@ -302,9 +341,13 @@ export function Composer({
         if (message.text.trim()) setOffered(next);
         else use(next);
       },
-      pick: (ref) => addRef(ref),
+      pick: (ref) => addRefs([ref]),
       insert: (text) => {
         setMessage((m) => ({ ...m, text: text + m.text }));
+        input.current?.focus();
+      },
+      quote: (words, ref) => {
+        setMessage((m) => ({ ...m, text: `${words.trim().replace(/^/gm, "> ")}\n\n${m.text}`, refs: [...new Set([...m.refs, ref])] }));
         input.current?.focus();
       },
       toParticipants: (next) => {
@@ -342,9 +385,9 @@ export function Composer({
       const result = await busy(form, operation("start", { message: body, ...(name && { name }), ...(model && { model }), ...(effort && { effort }) }));
       if (!result) return;
       if (agents.length || task !== null) await operation("send", { message: body, to: agents, ...(task !== null && { task, broadcast }) });
-      remember(sent);
+      remember(sent, [`agent:${result.name}`]);
       setMessage(EMPTY);
-      go(paths.trajectory(result.name as string));
+      setRecorded(`Started ${result.name}`);
       return;
     }
     const answers = answering ? { answers: answering.id } : {};
@@ -358,8 +401,9 @@ export function Composer({
     if (answering) onAnswered();
   }
 
-  function remember(sent: Message) {
-    write(SENT + shownFor, [...read<Message[]>(SENT + shownFor, []), sent]);
+  // Up recalls the last message to an addressee wherever it was written: here, on its agent's record or its task's page.
+  function remember(sent: Message, more: string[] = []) {
+    for (const key of new Set([shownFor, ...more, ...reached.map((name) => `agent:${name}`), ...(task === null ? [] : [`task:${task}`])])) write(SENT + key, [...read<Message[]>(SENT + key, []), sent]);
     setRecall(null);
   }
 
@@ -400,9 +444,10 @@ export function Composer({
 
   function onPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
     const pasted = event.clipboardData.getData("text").trim();
-    if (!isRef(pasted)) return;
+    const ref = isRef(pasted) ? pasted : linkedRef(pasted);
+    if (!ref) return;
     event.preventDefault();
-    addRef(pasted);
+    addRefs([ref]);
   }
 
   function edit(text: string, at: number) {
@@ -411,28 +456,29 @@ export function Composer({
     setMessage((m) => ({ ...m, text, to: m.to.filter((name) => mention(name).test(text)) }));
   }
 
-  const t = agents.length === 1 ? state?.trajectories.find((x) => x.name === agents[0]) : undefined;
+  const t = reached.length === 1 ? state?.trajectories.find((x) => x.name === reached[0]) : undefined;
   const sendLabel = message.fresh
     ? `Start ${[message.fresh.name || "a new agent", ...agents].join(" + ")}`
     : reached.length
       ? `Send to ${reached.join(" + ")}${task !== null ? ` on task ${task}` : ""}`
       : task !== null
-        ? `Record on task ${task} · reaches no one`
+        ? `Record on task ${task}`
         : "Send";
   const facts = [
     ...(message.fresh ? [`starts ${message.fresh.name || "an agent the host names"} on ${message.fresh.model || state?.model}${message.fresh.effort ? ` · effort ${message.fresh.effort}` : ""}`] : []),
-    ...agents.map((name) => arrives(state, name)),
-    ...(task === null ? [] : [broadcast ? `wakes those on task ${task} · a busy one gets it at its next inference boundary` : `kept on task ${task}'s record${reached.length ? "" : " · reaches no one"}`]),
+    ...reached.map((name) => arrives(state, name)),
+    ...(task === null ? [] : [broadcast ? `to everyone on task ${task}` : `kept on task ${task}'s record${reached.length ? "" : " · reaches no one"}`]),
   ];
-  const why = !live ? "The host does not answer. Nothing can be sent until it does." : !addressed ? "Type @ to choose an agent, a task or a new agent." : "";
+  const folded = Boolean(placed && !editing);
+  const why = live ? "" : "The host does not answer";
 
   return (
     <>
-      {recorded && <Recorded text={recorded} />}
+      {recorded && <Recorded text={recorded} state={state} />}
       <form className="composer" onSubmit={(event) => (event.preventDefault(), send())} style={t ? agentStyle(state, t.name) : undefined} aria-disabled={!live}>
         <div className="to">
           <span className="label">To</span>
-          {agents.map((name) => (
+          {reached.map((name) => (
             <span key={name} className="picked recipient" data-name={name}>
               <span className="addr" tabIndex={0} data-agent={name}>
                 <Mark state={state} name={name} size="sm" />
@@ -460,7 +506,7 @@ export function Composer({
             </span>
           )}
           {message.fresh && (
-            <span className="picked fresh">
+            <span className="picked starts">
               <button type="button" className="addr" popoverTarget="new-agent" aria-label="Name, model and effort of the new agent">
                 <span className="plus">+</span>
                 {message.fresh.name || "new agent"}
@@ -493,7 +539,6 @@ export function Composer({
                       ))}
                     </select>
                   </label>
-                  <p>Name, model and effort are optional. Send starts the agent with this message.</p>
                 </div>
               </div>
             </span>
@@ -501,10 +546,6 @@ export function Composer({
           <span className="arrival" title={why || facts.join(" · ")}>
             {why || facts.join(" · ")}
             {fromFile && " · where this file was opened from"}
-          </span>
-          <span className="hint">
-            <KeyHint of={KEYS.composer.mention} />
-            <KeyHint of={KEYS.anywhere.help} />
           </span>
         </div>
         {answering && (
@@ -535,7 +576,7 @@ export function Composer({
         {offered ? (
           <div className="drafting" title={reference(offered)}>
             <span className="from">
-              <span className="tag">agent-made</span> {fileName(offered.path)} revision {short(offered.revision)} offers a draft{lines(offered)}
+              <span className="tag">agent-made</span> {fileName(offered.path)} offers a draft{lines(offered)}
             </span>
             <span className="q">{offered.text}</span>
             <button type="button" className="btn small" onClick={() => use(offered)}>
@@ -549,9 +590,14 @@ export function Composer({
           placed && (
             <div className="drafting" title={reference(placed)}>
               <span className="from">
-                draft from <span className="tag">agent-made</span> {fileName(placed.path)} revision {short(placed.revision)}
+                draft from <span className="tag">agent-made</span> {fileName(placed.path)}
                 {lines(placed)}
               </span>
+              {folded && (
+                <button type="button" className="link" onClick={() => input.current?.focus()}>
+                  Edit
+                </button>
+              )}
               <button type="button" className="link" onClick={discard}>
                 Discard
               </button>
@@ -562,6 +608,7 @@ export function Composer({
           <textarea
             ref={input}
             name="text"
+            className={folded ? "folded" : undefined}
             rows={1}
             disabled={!live}
             value={message.text}
@@ -574,13 +621,13 @@ export function Composer({
               !live
                 ? why
                 : message.fresh
-                  ? "Write the new agent's first message."
+                  ? "First message"
                   : base?.kind === "trajectory" && !message.to.length
-                    ? `Write to ${base.name}. @ adds agents, a task, files or entries.`
+                    ? `Write to ${base.name}`
                     : base?.kind === "task"
-                      ? `Write on task ${base.id}: ${base.goal}`
+                      ? `Write on task ${base.id}`
                       : addressed
-                        ? "Write your message."
+                        ? "Write"
                         : "Write to @…"
             }
             onChange={(e) => edit(e.target.value, e.target.selectionStart)}
@@ -588,10 +635,10 @@ export function Composer({
             onKeyDown={onKey}
             onPaste={onPaste}
             onBlur={() => setClosedAt(token?.start ?? -1)}
-            onFocus={() => setClosedAt(-1)}
+            onFocus={() => (setClosedAt(-1), setEditing(true))}
           />
-          <button className="btn primary send" disabled={!live || !addressed} title={why || undefined}>
-            {sendLabel}
+          <button className={`btn send${reached.length || message.fresh ? " primary" : ""}`} disabled={!live || !addressed} title={why || sendLabel}>
+            <span>{sendLabel}</span>
           </button>
         </div>
       </form>
@@ -606,7 +653,10 @@ export function Composer({
               )}
               <li id={`mention-${i}`} role="option" data-group={row.group} data-agent={row.mark} aria-selected={i === at} onPointerEnter={() => setActive(i)} onClick={row.pick}>
                 <span className="lead">{row.mark ? <Mark state={state} name={row.mark} size="xs" /> : row.lead}</span>
-                <span className="what">{row.label}</span>
+                <span className="what">
+                  {row.label}
+                  {row.purpose && <span className="purpose">{row.purpose}</span>}
+                </span>
                 {row.hint && <span className="hint">{row.hint}</span>}
               </li>
             </Fragment>

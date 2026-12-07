@@ -19,7 +19,7 @@ test("the composer addresses agents with @, keeps drafts per addressee, recalls,
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   writeFileSync(join(work, "notes.txt"), "the parser drops the last token\n");
-  const { faux } = scriptedProvider({ Mira: [say("Seen."), say("Read it.")], Sol: [say("Seen too.")], Kit: [say("Reviewing.")] });
+  const { faux } = scriptedProvider({ Mira: [call("bash", { command: "echo looked" }), say("Seen."), say("Read it."), say("Noted.")], Sol: [say("Seen too.")], Kit: [say("Reviewing.")] });
   const host = await startHost(stateDir, work, faux);
   await host.call(null, "start", { name: "Sol", message: "" });
   const server = await serve(host, 0, () => {});
@@ -39,6 +39,12 @@ test("the composer addresses agents with @, keeps drafts per addressee, recalls,
     await page.locator(".composer .recipient", { hasText: "Sol" }).waitFor();
     assert.equal(await field.inputValue(), "Look. @Sol ");
     assert.equal(await sendButton.innerText(), "Send to Mira + Sol");
+    await field.pressSequentially("@");
+    const agentRows = page.locator('#mention-list [role="option"][data-group="Agents"]');
+    await agentRows.first().waitFor();
+    assert.deepEqual(await agentRows.evaluateAll((rows) => rows.map((r) => [r.getAttribute("data-agent"), r.querySelector(".hint")?.textContent])), [["Mira", "added"], ["Sol", "added"]], "agents stay listed, the picked ones marked");
+    await page.keyboard.press("Enter");
+    assert.equal(await field.inputValue(), "Look. @Sol ", "picking an agent already added adds nothing");
     await sendButton.click();
     const recorded = await page.locator(".recorded").innerText();
     assert.match(recorded, /wakes Mira now/);
@@ -60,12 +66,17 @@ test("the composer addresses agents with @, keeps drafts per addressee, recalls,
     await page.locator(".hostbar").waitFor();
     assert.equal(await field.inputValue(), "Half a thought", "the draft returns with its addressee");
 
+    await field.fill("");
+    await field.pressSequentially("@ran");
+    await page.locator('#mention-list [role="option"][data-group="Entries of Mira"]', { hasText: /^#\d+Ran echo looked$/ }).waitFor();
+    await field.press("Escape");
     await field.fill("See ");
     await mention(page, "@not", "notes.txt");
     const reference = `file:${work}/notes.txt@${revision(join(work, "notes.txt"))}`;
     await page.locator(`.composer .refs-row button.ref[data-ref="${reference}"]`).waitFor();
     await sendButton.click();
     await until(() => bodies().includes(`See\n\nReferences:\n- ${reference}`), "the message with the exact file reference");
+    await page.waitForFunction(() => !document.querySelector<HTMLTextAreaElement>("form.composer textarea")!.value);
     await settled(host);
     await page.reload();
     await page.locator(".hostbar").waitFor();
@@ -74,18 +85,35 @@ test("the composer addresses agents with @, keeps drafts per addressee, recalls,
     await page.goto(`${origin}/`);
     await page.locator(".hostbar").waitFor();
     assert.equal(await field.getAttribute("placeholder"), "Write to @…");
+    await mention(page, "@Mi", "Mira");
+    await field.pressSequentially("from the floor");
+    await sendButton.click();
+    await page.locator(".recorded").waitFor();
+    await settled(host);
+    await page.goto(`${origin}/agent/Mira`);
+    await page.locator(".hostbar").waitFor();
+    await field.press("ArrowUp");
+    assert.equal(await field.inputValue(), "@Mira from the floor", "Up recalls the last message to Mira, wherever it was written");
+    await field.fill("");
+    await page.goto(`${origin}/`);
+    await page.locator(".hostbar").waitFor();
     assert.ok(await sendButton.isDisabled(), "nobody is addressed on the floor");
     await field.pressSequentially("@");
     await page.locator('#mention-list [role="option"]').first().filter({ hasText: "Mira" }).waitFor();
     await field.press("Escape");
     await field.fill("");
     await mention(page, "@new", "A new agent");
-    await page.locator(".composer .fresh").waitFor();
+    await page.locator(".composer .starts").waitFor();
     await field.pressSequentially("Review the parser.");
     assert.equal(await sendButton.innerText(), "Start a new agent");
     await sendButton.click();
-    await page.waitForURL((url) => url.pathname.endsWith("/Kit"));
+    const receipt = page.locator(".recorded button[data-agent=Kit]");
+    await receipt.waitFor();
+    assert.equal(new URL(page.url()).pathname, "/", "starting an agent stays on the floor");
     await until(() => host.entries("Kit").some(({ entry }) => JSON.stringify(entry).includes("Review the parser.")), "the new agent's first message");
+    await settled(host);
+    await receipt.click();
+    await page.waitForURL((url) => url.pathname.endsWith("/Kit"));
     assert.equal(host.state().trajectories.find((t) => t.name === "Kit")?.started_by, null, "the human started it");
   } finally {
     await browser.close();
@@ -163,6 +191,83 @@ test("writing to an agent from the Needs You card or the palette opens its recor
 
     await field.pressSequentially("@Mi");
     await page.locator("#mention-list [role=option][data-agent=Mira]").waitFor();
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});
+
+test("a long draft from a view rests folded with its references as chips, Send keeps its size, and Discard takes back only what the draft brought", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  const dir = join(work, "task");
+  const view = join(dir, "instruments", "board.html");
+  const notes = join(work, "notes.txt");
+  const words = Array.from({ length: 40 }, (_, i) => `Line ${i + 1} of the brief.`).join("\n");
+  writeFileSync(notes, "one\ntwo\nthree\n");
+  const host = await startHost(stateDir, work, scriptedProvider({}).faux);
+  await host.call(null, "create_task", { goal: "Triage", path: dir });
+  mkdirSync(join(dir, "instruments"));
+  writeFileSync(view, `<button id=ask>Draft</button><script>ask.onclick = () => parent.postMessage({ type: "apple-pi:draft", text: ${JSON.stringify(words)} }, "*");</script>`);
+  const server = await serve(host, 0, () => {});
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(server.launch());
+    await page.locator(".hostbar").waitFor();
+    await page.goto(`${new URL(server.url).origin}/task/1?instrument=${encodeURIComponent(view)}`);
+    const field = page.locator("form.composer textarea");
+    const send = page.locator("form.composer button.send");
+    const picked = `file:${notes}@${revision(notes)}#L2-L3`;
+    await field.focus();
+    await page.evaluate((ref) => {
+      const data = new DataTransfer();
+      data.setData("text", ref);
+      document.activeElement!.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    }, picked);
+    const pickedChip = page.locator(`.composer .refs-row button.ref[data-ref="${picked}"]`);
+    await pickedChip.waitFor();
+    const before = await send.boundingBox();
+    assert.equal(await send.innerText(), "Record on task 1");
+    assert.doesNotMatch((await send.getAttribute("class"))!, /primary/, "a record that reaches no one is quiet");
+
+    await page.frameLocator(".instrument iframe").locator("#ask").click();
+    await page.locator(".composer .drafting", { hasText: "draft from agent-made board.html" }).waitFor();
+    assert.equal(await field.inputValue(), words, "the draft's text is what is sent");
+    const viewChip = page.locator(`.composer .refs-row button.ref[data-ref="file:${view}@${revision(view)}"]`);
+    await viewChip.waitFor();
+    const after = await send.boundingBox();
+    assert.deepEqual([after!.width, after!.height], [before!.width, before!.height], "Send keeps its size");
+    const composer = (await page.locator("form.composer").boundingBox())!;
+    const frame = (await page.locator(".instrument iframe").boundingBox())!;
+    assert.ok(composer.y - Math.max(frame.y, 0) > composer.height, "more of the view shows above the composer than the composer takes");
+
+    for (const chip of [pickedChip, viewChip]) {
+      const label = await chip.innerText();
+      assert.ok(!label.includes("sha256") && !label.includes(work), `the chip reads as what it points to: ${label}`);
+    }
+    await pickedChip.focus();
+    assert.equal(await page.locator(".ref-preview:popover-open .ref-target").innerText(), picked, "the chip's detail has the exact reference");
+
+    await page.locator(".composer .drafting").getByRole("button", { name: "Discard" }).click();
+    assert.equal(await field.inputValue(), "");
+    await viewChip.waitFor({ state: "detached" });
+    assert.equal(await pickedChip.count(), 1, "a reference the human picked stays");
+
+    await field.focus();
+    await page.evaluate((link) => {
+      const data = new DataTransfer();
+      data.setData("text", link);
+      document.activeElement!.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    }, page.url());
+    await page.locator(`.composer .refs-row button.ref[data-ref="file:${view}"]`).waitFor();
+    assert.equal(await field.inputValue(), "", "a pasted link to a view becomes a chip");
+
+    await page.frameLocator(".instrument iframe").locator("#ask").click();
+    await page.locator(".composer .drafting").getByRole("button", { name: "Edit" }).click();
+    assert.equal(await field.evaluate((el) => el.matches(":focus:not(.folded)")), true, "Edit unfolds the draft into the field");
+    assert.ok((await page.locator("form.composer").boundingBox())!.height > composer.height);
   } finally {
     await browser.close();
     await host.stop();
