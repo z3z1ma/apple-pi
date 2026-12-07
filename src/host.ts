@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from "node:fs";
 import { hostname } from "node:os";
-import { join, resolve } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { Type } from "typebox";
 import { isContextOverflow, isRetryableAssistantError, type Api, type Model, type ToolCall } from "@earendil-works/pi-ai";
 import {
@@ -199,45 +199,29 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
   }
   const tasks = createTasks({ store, tasksRoot: join(stateDir, "tasks"), deliver, changed: () => (watchInstruments(), made?.tasksChanged(), emitState()), read: reader.query });
 
-  // A change in a task's instruments/ folder, subfolders included, is a state change, so a view or the data it reads,
-  // rewritten by a script, reaches the interface without other host activity. The task directory's watch notices the
-  // folder appear or be replaced, and task.md change.
-  const instrumentWatches = new Map<number, FSWatcher[]>();
+  // A change in a task's instruments/ folder, subfolders included, or of an entry of its operations/ or services/, is a
+  // state change, so a view or the data it reads, rewritten by a script, reaches the interface without other host
+  // activity. The watch covers the whole task directory: a watch started when a folder appears can go live after the
+  // folder's first files are written, and then misses it.
+  const instrumentWatches = new Map<number, FSWatcher>();
   const unwatch = (id: number) => {
-    instrumentWatches.get(id)?.forEach((watcher) => watcher.close());
+    instrumentWatches.get(id)?.close();
     instrumentWatches.delete(id);
   };
   function watchInstruments() {
     for (const { id, dir, status } of store.tasks()) {
       if (status === "closed") unwatch(id);
       if (status === "closed" || instrumentWatches.has(id)) continue;
-      const watches: FSWatcher[] = [];
-      const observe = (path: string, listener: (event: string, name: string | null) => void, recursive = false) =>
-        watches.push(watch(path, { recursive }, listener).on("error", () => unwatch(id)));
-      const watchFolder = () => {
-        watches.splice(1).forEach((watcher) => watcher.close());
-        try {
-          observe(join(dir, "instruments"), () => (made?.taskChanged(id), emitState()), true);
-        } catch {
-          // No folder yet.
-        }
-        for (const folder of ["operations", "services"])
-          try {
-            observe(join(dir, folder), () => (made?.taskChanged(id), emitState()));
-          } catch {
-            // No folder yet.
-          }
-      };
       try {
-        observe(dir, (_, name) => {
-          if (name === "task.md") tasks.refresh(id);
-          if (["instruments", "operations", "services"].includes(name!)) (watchFolder(), made?.taskChanged(id), emitState());
+        const watcher = watch(dir, { recursive: true }, (_, name) => {
+          const [first, ...deeper] = (name ?? "").split(sep);
+          if (first === "task.md" && !deeper.length) tasks.refresh(id);
+          if (first === "instruments" || (["operations", "services"].includes(first) && deeper.length <= 1)) (made?.taskChanged(id), emitState());
         });
+        instrumentWatches.set(id, watcher.on("error", () => unwatch(id)));
       } catch {
-        continue;
+        // No directory yet.
       }
-      watchFolder();
-      instrumentWatches.set(id, watches);
     }
   }
   const terminals = createTerminals({
@@ -949,7 +933,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
       await made?.close();
       watchers.forEach((evaluate) => evaluate());
       reader.close();
-      instrumentWatches.forEach((watches) => watches.forEach((watcher) => watcher.close()));
+      instrumentWatches.forEach((watcher) => watcher.close());
       views.close();
       shared.close();
       const all = await allLive();

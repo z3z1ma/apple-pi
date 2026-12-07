@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { DEFAULT_MAX_BYTES } from "@earendil-works/pi-coding-agent";
+import { runCommand } from "../src/shell.ts";
 import { queryReadOnly } from "../src/store.ts";
 import { alive, call, contextPath, rows, say, scriptedProvider, send, settled, startHost, tempDir, textOf, until } from "./harness.ts";
 
@@ -269,6 +270,29 @@ test("a long command's whole output is in its file while its result shows the en
   await host.stop();
 });
 
+test("a command's output reaches its result whole when many large outputs end at once", async () => {
+  const dir = tempDir("apple-pi-output-");
+  const printed = Array.from({ length: 300000 }, (_, i) => `${i + 1}\n`).join("").length;
+  const received = await Promise.all(
+    Array.from({ length: 100 }, async (_, i) => {
+      let length = 0;
+      const end = await runCommand("seq 1 300000", {
+        cwd: dir,
+        env: process.env,
+        stdoutPath: join(dir, `${i}.out`),
+        stderrPath: join(dir, `${i}.err`),
+        signal: new AbortController().signal,
+        onStart: () => {},
+        onStdout: (text) => (length += text.length),
+        onStderr: () => {},
+      });
+      assert.deepEqual(end, { state: "exited", exitCode: 0 });
+      return length;
+    }),
+  );
+  assert.deepEqual(received, received.map(() => printed));
+});
+
 test("kill <pid> from bash ends a monitor and everything in its process group, then its end fact wakes its agent; redirected output wakes no one; a monitor that waits for room returns its pid once it runs", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
@@ -321,7 +345,7 @@ test("kill <pid> from bash ends a monitor and everything in its process group, t
   }
 });
 
-test("a command the shell or its output files refuse, at launch or while it runs, ends as failed with the reason, and the host keeps running", async () => {
+test("a command the shell or its output files refuse, at launch or while it runs, or whose load is more than the whole Bash budget, ends as failed with the reason, and the host keeps running", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const db = (query: string) => queryReadOnly(join(stateDir, "workspace.db"), query).rows as unknown as any[][];
   const output = (id: number) => join(dirname(dirname(db("SELECT stdout_path FROM commands WHERE id = 1")[0][0])), String(id), "stdout");
@@ -332,6 +356,7 @@ test("a command the shell or its output files refuse, at launch or while it runs
       call("bash", { command: "echo never" }),
       call("bash", () => ({ command: `mkdir -p ${dirname(output(5))} && mkfifo ${output(5)} && (head -c 1 ${output(5)} > /dev/null &)` })),
       call("bash", { command: "yes" }),
+      call("bash", { command: "echo never", load: 501 }),
       say("done"),
     ],
   });
@@ -341,7 +366,8 @@ test("a command the shell or its output files refuse, at launch or while it runs
   assert.match(textOf(requests.Mira[1].at(-1)), /^Command 1 could not start: .*null bytes/);
   assert.match(textOf(requests.Mira[3].at(-1)), /^Command 3 could not start: EISDIR/);
   assert.match(textOf(requests.Mira[5].at(-1)), /Command 5 failed writing its output: EPIPE: broken pipe, write\.$/);
-  assert.deepEqual(db("SELECT id, state FROM commands ORDER BY id"), [[1, "failed"], [2, "exited"], [3, "failed"], [4, "exited"], [5, "failed"]]);
+  assert.equal(textOf(requests.Mira[6].at(-1)), "Command 6 was refused: its load 501 is more than the host's whole Bash budget of 500.");
+  assert.deepEqual(db("SELECT id, state FROM commands ORDER BY id"), [[1, "failed"], [2, "exited"], [3, "failed"], [4, "exited"], [5, "failed"], [6, "failed"]]);
   await host.stop();
 });
 

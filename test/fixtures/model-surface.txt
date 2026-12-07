@@ -31,7 +31,6 @@ Run a command with bash -c in your working directory, stdin closed, and wait for
     "load": {
       "type": "number",
       "minimum": 0,
-      "maximum": 10,
       "description": "Units of the host's Bash budget, shown in the host line, that the command holds while it runs; default 1. A heavy command can hold more, so fewer commands run beside it. It waits for room at no cost to you."
     },
     "expect": {
@@ -46,7 +45,7 @@ Run a command with bash -c in your working directory, stdin closed, and wait for
 }
 
 # tool monitor
-Start a command with bash -c in your working directory, stdin closed, and return with its process ID as soon as it runs. Each line it prints to stdout reaches you at your next inference as "Host: Process <pid> stdout: <line>" and wakes you if idle; so does its end, with its exit code and stderr. Output you redirect does not wake you. `kill <pid>` ends it. The commands table lists the ones that run; pgid is the pid.
+Start a command with bash -c in your working directory, stdin closed, and return with its process ID as soon as it runs. Each line it prints to stdout reaches you at your next inference as "Host: Process <pid> stdout: <line>" and wakes you if idle; so does its end, with its exit code and stderr. Output you redirect does not wake you. `kill <pid>` ends it. Its row in the commands table has the pid as pgid.
 {
   "type": "object",
   "required": [
@@ -63,7 +62,6 @@ Start a command with bash -c in your working directory, stdin closed, and return
     "load": {
       "type": "number",
       "minimum": 0,
-      "maximum": 10,
       "description": "Units of the host's Bash budget it holds while it runs; default 1. It waits for room at no cost to you."
     }
   },
@@ -513,4 +511,4 @@ Check a file with one formal engine. Returns JSON with the engine's version, the
 }
 
 # tokens
-3160
+3151

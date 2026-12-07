@@ -100,6 +100,7 @@ export async function runCommand(command: string, options: RunOptions): Promise<
     for (const file of files) file.on("error", (error) => ((writeError ??= error), kill()));
 
     let exitCode: number | null = null;
+    let exited = false;
     let done = false;
     const finish = () => {
       if (done) return;
@@ -112,17 +113,27 @@ export async function runCommand(command: string, options: RunOptions): Promise<
       else if (timedOut) resolve({ state: "timed_out", exitCode: null });
       else resolve({ state: "exited", exitCode: exitCode! });
     };
+    // Reading waits for a file that falls behind, except between the shell's exit and the result's end: what the
+    // shell left in the pipes is read then, by the event loop's next poll.
     const stream = (from: Socket, file: WriteStream, onText: (text: string) => void) => {
       from.setEncoding("utf8");
-      from.pipe(file);
-      from.on("data", (text: string) => done || onText(text));
+      from.on("data", (text: string) => {
+        if (!file.write(text) && (!exited || done)) {
+          from.pause();
+          file.once("drain", () => from.resume());
+        }
+        done || onText(text);
+      });
+      from.once("end", () => file.end());
     };
     stream(child.stdout, files[0], options.onStdout);
     stream(child.stderr, files[1], options.onStderr);
     child.once("exit", (code, signalName) => {
       exitCode = code ?? 128 + (signalName ? constants.signals[signalName] : 0);
-      // What the shell wrote before it exited is already readable and is read before the result ends.
-      setImmediate(finish);
+      exited = true;
+      child.stdout.resume();
+      child.stderr.resume();
+      setImmediate(() => setImmediate(finish));
     });
     child.once("close", () => ((closed = true), finish()));
   });

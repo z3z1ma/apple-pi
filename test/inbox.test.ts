@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import type { Message } from "@earendil-works/pi-ai";
 import { restoreCheckpoint } from "../src/checkpoint.ts";
-import { alive, call, say, scriptedProvider, send, settled, startHost, tempDir, textOf, until } from "./harness.ts";
+import { alive, call, rows, say, scriptedProvider, send, settled, startHost, tempDir, textOf, until } from "./harness.ts";
 
 const COLLECTOR = join(import.meta.dirname, "fixtures", "inbox", "collect.mjs");
 
@@ -75,7 +75,7 @@ test("an agent-authored collector commits each source event once with its cursor
   appendFileSync(source, event("e"));
   await until(() => inbox(taskDir).items.includes("e@1"), "e to commit");
   appendFileSync(source, event("f") + event("e"));
-  await until(() => inbox(taskDir).items.includes("f@1"), "f to commit");
+  await until(() => rows(stateDir, "SELECT count(*) FROM messages WHERE kind = 'watcher' AND body = 'inbox: 1 new'")[0][0] === 2, "f's doorbell");
   writeFileSync(join(work, "go"), "");
   await until(() => mira().length === 10, "Mira to drain both");
   await settled(host);

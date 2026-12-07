@@ -99,9 +99,15 @@ Search ingestion was super-linear because the open-time `PRAGMA optimize=0x10002
 
 ## Suite result
 
-Whole suite on a quiet tree, 2026-12-07, after commit `d5fb1d4` plus the test fixes that follow it: 231 tests, 229 pass, 1 fail, 1 skipped, in 194 s. `npm test` builds, then runs every file with a 300 s limit for each test; the harness closes every host, server and browser a test opened, so the run ends by itself.
+Whole suite on a quiet tree, 2026-12-07, after commit `5633199` plus the fixes that follow it: 231 tests, 229 pass, 1 fail, 1 skipped, in 188 s. `npm test` builds, then runs every file with a 300 s limit for each test; the harness closes every host, server and browser a test opened, so the run ends by itself.
 
-Failing in that run: `test/proposals.test.ts` "the human lets one view revision act directly…" timed out waiting for a column after the test rewrote the view file. It passes alone and in its whole file. Cause not proven. The weak point found: the interface opens the `/api/watch` stream once (`watchAgain` in `src/ui/api.ts`) and does not open it again if it ends, and the server drops watch errors (`src/instruments/files.ts`); `/api/events` reconnects.
+Failing in that run: `test/composer.test.ts` "a draft from a view opened beside an agent's record…" (see the flaky tests below).
+
+Flaky under load (found by running a file several times in parallel with itself):
+- Fixed, product: `test/proposals.test.ts` "the human lets one view revision act directly…" and part of the `composer` failures. The host watched a task's `instruments/` only after its directory watch reported the folder; a folder made just after the task was missed, because a macOS directory watch goes live late, and the folder was then never watched. The task directory is now one recursive watch (`watchInstruments` in `src/host.ts`). Alone, the proposals test went from 6 of 6 failing to 6 of 6 passing.
+- Fixed, test: `test/inbox.test.ts` waited for the collector's commit, which comes before its doorbell line; it now waits for the line.
+- Not explained: `test/composer.test.ts` "a draft from a view opened beside…" (about 1 run in 12 at 12 parallel copies, and in the suite run above). The first click on the frame's button does not run its handler; a second click works; the frame loads once. `test/attention.test.ts` "the palette forks… stops a trajectory by keyboard alone" timed out once in 4 parallel copies and never in 16 more. `test/reading.test.ts` "the record keeps the human's place…" timed out once in a suite run (the record did not follow to its end).
+- Not the cause of any of these, still open: the interface opens the `/api/watch` stream once (`watchAgain` in `src/ui/api.ts`) and does not open it again if it ends, and the server drops watch errors (`src/instruments/files.ts`); `/api/events` reconnects.
 
 Never wait on a whole-suite run without a guard: `perl -e 'alarm 1800; exec @ARGV' npm test`.
 
@@ -113,7 +119,7 @@ Never wait on a whole-suite run without a guard: `perl -e 'alarm 1800; exec @ARG
 - The large-history items named above.
 - Linux (file watches, process handling). Real provider payload hashes (the faux provider needs the harness to fire the hook).
 - A choice on a shared view in Needs You is built and has no test. The `@` typeahead and the floor with the `workspace` record are covered only through `state()`.
-- A view file written just before its task is created may not be picked up by the file watch.
+- On macOS a directory watch goes live some time after it is made; a change in that time is missed. A task directory is now watched whole (recursive), so only changes in the moment after the task is created or the host starts can be missed, not every later change in a folder that appeared then.
 
 ## Decisions taken that the owner has not confirmed
 
@@ -129,10 +135,12 @@ Never wait on a whole-suite run without a guard: `perl -e 'alarm 1800; exec @ARG
 - The host knows no relation word, task type or priority. `pinned` and `unpinned` from the human are the only relation words the interface reads, besides `chose`.
 - Retiring an agent deletes its command output files (the owner agreed).
 - A schema change needs a fresh state directory; the host refuses an old one. There are no migrations.
+- A command whose `load` is more than the whole Bash budget is refused at once ("Command N was refused: its load L is more than the host's whole Bash budget of B."), except at a budget of 0, which holds all work until the human raises it. `load` has no typed maximum; load 0 runs at once and holds nothing. A budget lowered below a queued load still only delays it.
+- The host watches each open task's directory whole (one recursive watch). On macOS this costs the same as before; on Linux, Node watches every subdirectory, which can be many in a large task directory.
 
 ## Next steps, in order
 
-1. Find the cause of the one failing test in "Suite result" (start at the watch stream that does not reconnect). Commit on a clean `npm run check`.
+1. Find the cause of the unexplained flaky tests in "Suite result" (start at the frame click in `composer`). Commit on a clean `npm run check`.
 2. Open `npm run long` and look at every place yourself; recheck the three large-history items named above.
 3. From the DeepSeek Harness research (`docs/research/deepseek-core.md`, `deepseek-interface.md`, `deepseek-long-run.md`: each ranks fifteen ideas with cost and a reason not to), not yet built:
    - a time on `send` (`at`): a message delivered later that survives a restart;
@@ -144,6 +152,7 @@ Never wait on a whole-suite run without a guard: `perl -e 'alarm 1800; exec @ARG
    - also offered and not built: cost per task from focus intervals; an erase act.
 4. The real-model run. First a long single-agent task, to see whether the agent edits its stack and waits without polling. Then several agents, each given one plain sentence ("give the human a way to review changes in this workspace") and no hints. Pass: each builds a different working tool from links, views, operations and scripts, and none parses prose. A part that stops one of them is the next thing to build. The owner set $6 for the earlier run; ask before spending.
 5. Smaller known defects:
+   - the `/api/watch` stream is not opened again when it ends, and the server drops watch errors;
    - the checker lets `bash` through as a proposable name (it is refused only at commit);
    - the Time view's Compare and Exchange panels load the whole history;
    - `openChoices` parses unanswered inline blocks again at each state change;

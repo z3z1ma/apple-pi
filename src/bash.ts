@@ -11,7 +11,7 @@ export const DEFAULT_LOAD = 1;
 const HUMAN_CANCEL = "by the human";
 
 const timeout = Type.Optional(Type.Number({ description: "Seconds before the command is killed. No default." }));
-const load = (description: string) => Type.Optional(Type.Number({ minimum: 0, maximum: 10, description }));
+const load = (description: string) => Type.Optional(Type.Number({ minimum: 0, description }));
 const commandLoad = load(
   `Units of the host's Bash budget, shown in the host line, that the command holds while it runs; default ${DEFAULT_LOAD}. A heavy command can hold more, so fewer commands run beside it. It waits for room at no cost to you.`,
 );
@@ -124,8 +124,11 @@ export function createCommands({
     };
 
     let end: RunEnd = { state: "cancelled", exitCode: null };
-    try {
-      const release = await admission.reserve(params.load ?? DEFAULT_LOAD, signal);
+    const load = params.load ?? DEFAULT_LOAD;
+    const { total } = admission.reading();
+    if (total > 0 && load > total) end = { state: "failed", exitCode: null, error: `was refused: its load ${load} is more than the host's whole Bash budget of ${total}` };
+    else try {
+      const release = await admission.reserve(load, signal);
       try {
         store.startCommand(id);
         changed();
@@ -246,7 +249,7 @@ export function createCommands({
       name: "monitor",
       label: "monitor",
       description:
-        'Start a command with bash -c in your working directory, stdin closed, and return with its process ID as soon as it runs. Each line it prints to stdout reaches you at your next inference as "Host: Process <pid> stdout: <line>" and wakes you if idle; so does its end, with its exit code and stderr. Output you redirect does not wake you. `kill <pid>` ends it. The commands table lists the ones that run; pgid is the pid.',
+        'Start a command with bash -c in your working directory, stdin closed, and return with its process ID as soon as it runs. Each line it prints to stdout reaches you at your next inference as "Host: Process <pid> stdout: <line>" and wakes you if idle; so does its end, with its exit code and stderr. Output you redirect does not wake you. `kill <pid>` ends it. Its row in the commands table has the pid as pgid.',
       parameters: monitorParameters,
       prepareArguments: (args) => coerce(monitorParameters, args),
       execute: async (callId, params, signal) => {
