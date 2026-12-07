@@ -11,7 +11,7 @@ import { createHost, findModel, type Host } from "../src/host.ts";
 import { serve as serveHost } from "../src/server.ts";
 import { queryReadOnly } from "../src/store.ts";
 
-export type Step = (messages: Message[]) => AssistantMessage;
+export type Step = (messages: Message[]) => AssistantMessage | Promise<AssistantMessage>;
 type Args = Parameters<typeof fauxToolCall>[1];
 
 // A scripted tool call, with arguments fixed or computed from the request that reaches it.

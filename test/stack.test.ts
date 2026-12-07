@@ -57,9 +57,9 @@ test("the working stack is edited through context.json, history stays, forks cut
       bash(() => `echo run >> ${witness}/runs.txt; sleep 30`),
       say("restored"),
     ],
-    Sol: [call("send", () => ({ to: ["Mira"], message: "peer news" })), say("sent")],
-    Before: [say("before done")],
-    After: [say("after done"), say("woken")],
+    Sol: [call("send", () => ({ to: ["Mira"], message: "peer news" })), say("sent"), say("Mira read it.")],
+    Before: [call("send", { to: ["Mira"], quiet: true, message: "before done" }), say("before done")],
+    After: [call("send", { to: ["Mira"], quiet: true, message: "after done" }), say("after done"), say("woken")],
   };
   const { faux, requests } = scriptedProvider(scripts);
   host = await startHost(stateDir, work, faux);
@@ -116,7 +116,7 @@ test("the working stack is edited through context.json, history stays, forks cut
   await until(() => existsSync(join(work, "background-done")), "the background edit");
   await send(host, "Mira", "continue");
   await until(() => mira().length === 13, "Mira's forks");
-  await until(() => requests.Before?.length === 1 && requests.After?.length === 1, "both forks' first requests");
+  await until(() => requests.Before?.length === 2 && requests.After?.length === 2, "both forks' runs");
   await settled(host);
   const next = mira()[11];
   assert.deepEqual(next.slice(0, req[10].length), req[10]);
@@ -147,11 +147,11 @@ test("the working stack is edited through context.json, history stays, forks cut
   assert.ok(!host.entries("After").slice(cutSeq + 1).some(({ entry }) => miraEntries.some((m) => m.entry.id === entry.id)), "the fork has its own head");
 
   // A settled fork stays idle and addressable until a deliberate wake: the wake is its second inference.
-  assert.equal(requests.After.length, 1);
+  assert.equal(requests.After.length, 2);
   assert.equal(host.state().trajectories.find((t) => t.name === "After")?.state, "idle");
   await send(host, "After", "wake");
   await settled(host);
-  assert.equal(requests.After.length, 2);
+  assert.equal(requests.After.length, 3);
 
   // History is intact and the transcript file is regenerated from the database.
   const transcriptPath = join(stateDir, "trajectories", host.store.trajectory("Mira")!.id, "transcript.jsonl");

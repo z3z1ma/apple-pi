@@ -70,7 +70,7 @@ test("a checkpoint carries whole task directories and records to an empty second
   await host.call(null, "fork", { name: "Probe", from: "Mira", entry: linkEntry, message: "compare" });
   await until(() => requests.Probe?.length === 1 && host.state().trajectories.find((t) => t.name === "Probe")?.state === "idle", "Probe");
   await send(host, "Mira", "queued while busy");
-  assert.equal(host.state().trajectories.find((t) => t.name === "Mira")?.pending, 1);
+  assert.equal(host.state().trajectories.find((t) => t.name === "Mira")?.pending, 2, "the message and the fact that Sol ended its run without answering");
   const beats = (file: string) => {
     const db = new DatabaseSync(file, { readOnly: true });
     try {
@@ -123,7 +123,7 @@ test("a checkpoint carries whole task directories and records to an empty second
 
   host = await startHost(destState, destRepo.dir, faux);
   assert.deepEqual(host.state().trajectories.map((t) => [t.name, t.state, t.pending]), [
-    ["Mira", "idle", 1],
+    ["Mira", "idle", 2],
     ["Sol", "idle", 0],
     ["Probe", "idle", 0],
   ]);
@@ -140,7 +140,10 @@ test("a checkpoint carries whole task directories and records to an empty second
     ["Can you confirm the repro?", "Sol"],
   ]);
   assert.deepEqual(rows(destState, "SELECT from_ref, relation, to_ref FROM links"), [["task:1", "reproduces", `file:${taskDir}/repro.txt@sha256:abcd`]]);
-  assert.deepEqual(rows(destState, "SELECT m.body FROM deliveries d JOIN messages m ON m.id = d.message_id WHERE d.entry_id IS NULL AND d.wake = 1"), [["queued while busy"]]);
+  assert.deepEqual(rows(destState, "SELECT m.kind, m.body FROM deliveries d JOIN messages m ON m.id = d.message_id WHERE d.entry_id IS NULL AND d.wake = 1 ORDER BY m.id").map(([kind, body]) => [kind, body.split(".")[0]]), [
+    ["note", "Sol ended its run and sent you nothing since you woke it"],
+    ["message", "queued while busy"],
+  ]);
   assert.deepEqual(rows(destState, "SELECT count(DISTINCT call_id) FROM tool_calls WHERE result LIKE '%Joined task 1%'"), [[2]], "restored history answers SQL");
   const grep = spawnSync("grep", ["-rl", "Can you confirm the repro", join(destState, "trajectories")], { encoding: "utf8" });
   assert.equal(grep.stdout.trim().split("\n").filter((file) => file.endsWith("transcript.jsonl")).length, 2, "and grep: Mira's and Sol's; the fork Probe's file holds only its own entries");

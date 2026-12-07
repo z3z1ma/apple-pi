@@ -179,6 +179,7 @@ test("forty agents: done, next unread, the filter by prefix, and subtrees that a
     await page.locator("nav .filter input:focus").waitFor();
     await page.keyboard.type("work");
     await row(page, "Ada").waitFor({ state: "detached" });
+    for (const name of ["Hal", "Juno"]) await row(page, name).waitFor();
     assert.deepEqual((await page.locator("nav .agents .row.trajectory").evaluateAll((all) => all.map((r) => (r as HTMLElement).dataset.name))).sort(), ["Hal", "Juno", "Kit", "Mira", "Quin", "Rex"], "the working agents, and those whose purpose has a word that starts with it");
     await page.locator("nav .filter input").fill("qu");
     await page.locator('nav .agents .row.trajectory[data-name="Quy"]').waitFor();

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fauxAssistantMessage } from "@earendil-works/pi-ai";
 import type { Timeline } from "../src/ui/api.ts";
 import { call, contextPath, humanToken, launchBrowser, say, scriptedProvider, send, serve, settled, startHost, tempDir, until } from "./harness.ts";
 
@@ -14,19 +15,26 @@ async function session() {
     `const fs = require("fs"); const f = process.argv[2]; const s = JSON.parse(fs.readFileSync(f, "utf8"));
 fs.writeFileSync(f, JSON.stringify(s.map((m) => m.role === "toolResult" && JSON.stringify(m.content).includes("NOISE") ? { ...m, content: [{ type: "text", text: "Summary: it failed." }] } : m)));`,
   );
-  const { faux } = scriptedProvider({
+  // Sol ends its run without a word to Mira only after Mira's run, so the fact wakes Mira for a run of its own.
+  let review!: () => void;
+  const reviewed = new Promise<void>((resolve) => (review = resolve));
+  const { faux, requests } = scriptedProvider({
     Mira: [
       call("start", { name: "Sol", message: "Review the parser." }),
       call("bash", { command: "echo NOISE; exit 2", expect: "success" }),
       call("bash", (messages) => ({ command: `node trim.cjs ${contextPath(messages)}` })),
       say("Trimmed."),
+      say("Read Sol's reply."),
     ],
-    Sol: [say("On it.")],
+    Sol: [async () => (await reviewed, fauxAssistantMessage("On it."))],
     Kit: [say("Forked.")],
   });
   const host = await startHost(stateDir, work, faux);
   const server = await serve(host, 0, () => {});
   await send(host, "Mira", "Fix the parser.");
+  await until(() => requests.Mira?.length === 4 && host.state().trajectories.find((t) => t.name === "Mira")!.state === "idle", "Mira's run");
+  review();
+  await until(() => requests.Mira.length === 5, "the fact about Sol to wake Mira");
   await settled(host);
   await host.checkpoint(join(tempDir("apple-pi-checkpoint-"), "ck"));
   const failed = host.entries("Mira").find(({ entry }) => (entry as any).message?.isError)!;
@@ -68,7 +76,7 @@ test("the timeline read holds exactly the session's timed records, with owners, 
     assert.equal(edits.length, 1);
     assert.equal(edits[0].trajectory_id, id("Mira"));
     const mira = read.inferences.filter((i) => i.trajectory_id === id("Mira"));
-    assert.equal(mira.length, 4);
+    assert.equal(mira.length, 5);
     ordered(mira.map((i) => i.created_at));
     const [before, after] = [mira.findLast((i) => i.created_at < edits[0].created_at)!, mira.find((i) => i.created_at > edits[0].created_at)!];
     assert.equal(after.stack_version_id, edits[0].id, "the inference after the edit sent the edited stack");

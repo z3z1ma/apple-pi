@@ -476,6 +476,14 @@ CREATE TABLE IF NOT EXISTS terminals (
   created_at TEXT NOT NULL,
   ended_at TEXT
 );
+-- Each agent woken by another agent's message that has sent it nothing since: debtor_id owes creditor_id a word.
+CREATE TABLE IF NOT EXISTS debts (
+  debtor_id TEXT NOT NULL REFERENCES trajectories(id),
+  creditor_id TEXT NOT NULL REFERENCES trajectories(id),
+  PRIMARY KEY (debtor_id, creditor_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS debts_by_creditor ON debts (creditor_id);
+CREATE INDEX IF NOT EXISTS requests_by_sender ON messages (sender_id) WHERE is_request;
 CREATE INDEX IF NOT EXISTS deliveries_by_trajectory ON deliveries (trajectory_id, entry_id);
 CREATE INDEX IF NOT EXISTS deliveries_in_order ON deliveries (trajectory_id, message_id);
 CREATE INDEX IF NOT EXISTS commands_by_state ON commands (state);
@@ -811,6 +819,14 @@ export function openStore(path: string) {
       if (message.kind === "message")
         for (const { trajectory_id } of audience)
           db.prepare("UPDATE trajectories SET purpose = ? WHERE id = ? AND purpose IS NULL AND started_by IS ?").run(message.body.trimStart().split("\n")[0], trajectory_id, message.sender_id);
+      // An agent's message pays its debts to its audience. A waking one opens each recipient's debt to it, unless it
+      // answers a request or, other than a request, pays that recipient's debt.
+      if (message.kind === "message" && message.sender_id && message.sender_id !== WORKSPACE)
+        for (const { trajectory_id, wake } of audience) {
+          const paid = db.prepare("DELETE FROM debts WHERE debtor_id = ? AND creditor_id = ?").run(message.sender_id, trajectory_id).changes;
+          if (wake && message.answers === null && (!paid || message.is_request) && trajectory_id !== message.sender_id)
+            db.prepare("INSERT OR IGNORE INTO debts SELECT id, ? FROM trajectories WHERE id = ? AND retired_at IS NULL AND id != 'workspace'").run(message.sender_id, trajectory_id);
+        }
       const from = { ref: `message:${id}`, kind: "message", key: String(id), agent: null, revision: null, fragment: null };
       for (const to of cites) addLink({ from, relation: "cites", to, note: null, author_id: message.sender_id, source_entry_id: null, script_call_id: null });
       // The human, or the agent whose Stop holds it, writing to a trajectory or answering its request ends its hold.
@@ -1646,6 +1662,7 @@ export function openStore(path: string) {
           `UPDATE focus SET ended_at = ?, end_seq = (SELECT coalesce(max(e.seq), -1) FROM entries e WHERE e.trajectory_id = focus.trajectory_id)
            WHERE ended_at IS NULL AND trajectory_id IN (SELECT value FROM json_each(?))`,
         ).run(at, retired);
+        db.prepare("DELETE FROM debts WHERE debtor_id IN (SELECT value FROM json_each(?1)) OR creditor_id IN (SELECT value FROM json_each(?1))").run(retired);
         const requests = db
           .prepare(
             `SELECT m.id, m.sender_id FROM messages m WHERE m.is_request AND m.responder_id IN (SELECT value FROM json_each(?))
@@ -1656,6 +1673,29 @@ export function openStore(path: string) {
       }),
 
     idleTrajectories: () => db.prepare("UPDATE trajectories SET state = 'idle'").run(),
+
+    // The debts whose debtor ended its last run itself, without a provider failure, is not held and waits on nothing the
+    // host knows will wake it: a pending waking message or interruption, a monitor, a service, an unanswered request, or
+    // an agent that owes it a word.
+    brokenDebts: () =>
+      db
+        .prepare(
+          `SELECT d.debtor_id, b.name AS debtor, d.creditor_id FROM debts d JOIN trajectories b ON b.id = d.debtor_id
+           WHERE b.state = 'idle' AND NOT b.held
+             AND (SELECT i.stop_reason FROM inferences i WHERE i.trajectory_id = b.id ORDER BY i.id DESC LIMIT 1) IN ('stop', 'length')
+             AND NOT EXISTS (SELECT 1 FROM deliveries p JOIN messages m ON m.id = p.message_id WHERE p.trajectory_id = b.id AND p.entry_id IS NULL AND (p.wake OR m.kind = 'interruption'))
+             AND b.id NOT IN (SELECT trajectory_id FROM commands WHERE state IN ('queued', 'running') AND background)
+             AND NOT EXISTS (SELECT 1 FROM extension_files f WHERE f.owner_id = b.id AND f.kind = 'service' AND f.state = 'running')
+             AND NOT EXISTS (SELECT 1 FROM messages r WHERE r.sender_id = b.id AND r.is_request AND NOT EXISTS (SELECT 1 FROM messages a WHERE a.answers = r.id))
+             AND NOT EXISTS (SELECT 1 FROM debts o WHERE o.creditor_id = b.id)`,
+        )
+        .all() as { debtor_id: string; debtor: string; creditor_id: string }[],
+
+    payDebt: (debtorId: string, creditorId: string) => db.prepare("DELETE FROM debts WHERE debtor_id = ? AND creditor_id = ?").run(debtorId, creditorId),
+
+    // The trajectory's own latest assistant entry.
+    lastReply: (trajectoryId: string) =>
+      db.prepare("SELECT id, entry FROM entries WHERE trajectory_id = ? AND role = 'assistant' ORDER BY seq DESC LIMIT 1").get(trajectoryId) as { id: string; entry: string } | undefined,
 
     setTrajectoryModel: (id: string, model: string | null, effort: string | null) =>
       db.prepare("UPDATE trajectories SET model = ?, effort = ? WHERE id = ?").run(model, effort, id),

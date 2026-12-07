@@ -26,7 +26,7 @@ test("a script launched by an agent's Bash acts as that agent through the same o
   ].join("\n");
   const { faux, requests } = scriptedProvider({
     Mira: [call("monitor", { command: script }), call("send", { to: ["Sol"] }), say("Launched."), say("Done.")],
-    Sol: [say("Got it.")],
+    Sol: [call("send", { to: ["Mira"], quiet: true, message: "Got it." }), say("Got it.")],
   });
   const host = await startHost(stateDir, work, faux);
   const server = await serve(host, 0, () => {});
@@ -41,13 +41,13 @@ test("a script launched by an agent's Bash acts as that agent through the same o
 
     assert.equal(requests.Mira.length, 4, "the script's calls ran no inference for Mira; its exit woke her once");
     assert.match(textOf(requests.Mira[3].at(-1)), /^Host: Process \d+ exited with code 22\./, "its last line fails on purpose");
-    assert.deepEqual(rows(stateDir, "SELECT t.name, count(*) FROM inferences i JOIN trajectories t ON t.id = i.trajectory_id GROUP BY t.name ORDER BY t.name"), [["Mira", 4], ["Sol", 1]]);
+    assert.deepEqual(rows(stateDir, "SELECT t.name, count(*) FROM inferences i JOIN trajectories t ON t.id = i.trajectory_id GROUP BY t.name ORDER BY t.name"), [["Mira", 4], ["Sol", 2]]);
     assert.match(textOf(requests.Sol[0].at(-1)), /^From: Mira · message \d+\n\nbuild finished$/, "the peer woke from the script's send");
 
     // Each effect is attributed to the trajectory whose Bash launched the script.
     assert.deepEqual(rows(stateDir, "SELECT t.title, c.name FROM tasks t JOIN trajectories c ON c.id = t.created_by"), [["Review the parser", "Mira"]]);
     assert.deepEqual(rows(stateDir, "SELECT t.name, p.name FROM trajectories t LEFT JOIN trajectories p ON p.id = t.started_by WHERE t.id != 'workspace' ORDER BY t.created_at"), [["Mira", null], ["Sol", "Mira"]]);
-    assert.deepEqual(rows(stateDir, "SELECT s.name, m.body FROM messages m JOIN trajectories s ON s.id = m.sender_id"), [["Mira", "build finished"]]);
+    assert.deepEqual(rows(stateDir, "SELECT s.name, m.body FROM messages m JOIN trajectories s ON s.id = m.sender_id"), [["Mira", "build finished"], ["Sol", "Got it."]]);
     assert.deepEqual(rows(stateDir, "SELECT a.name, l.source_entry_id, c.name FROM links l JOIN trajectories a ON a.id = l.author_id JOIN script_calls c ON c.id = l.script_call_id"), [
       ["Mira", null, "link"],
     ]);
@@ -64,7 +64,7 @@ test("a script launched by an agent's Bash acts as that agent through the same o
         ["Mira", "send", '{"to":["Sol"]}', 1],
       ],
     );
-    assert.deepEqual(rows(stateDir, "SELECT t.name, c.name FROM tool_calls c JOIN trajectories t ON t.id = c.trajectory_id ORDER BY c.call_seq"), [["Mira", "monitor"], ["Mira", "send"]]);
+    assert.deepEqual(rows(stateDir, "SELECT t.name, c.name FROM tool_calls c JOIN trajectories t ON t.id = c.trajectory_id ORDER BY t.name, c.call_seq"), [["Mira", "monitor"], ["Mira", "send"], ["Sol", "send"]]);
 
     // The command prints the operation's result, and refuses invalid parameters exactly as the tool does.
     const taskDir = join(stateDir, "tasks", "1");

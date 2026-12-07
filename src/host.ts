@@ -354,6 +354,22 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     deliver(starter).catch(() => {});
   }
 
+  // Each agent that ended its run owing a word to an agent that woke it, and now waits on nothing, is reported to that
+  // agent once, with its final reply. A host fact opens no debt, so these facts cannot wake agents in a cycle.
+  function reportBrokenDebts() {
+    if (closed) return;
+    for (const { debtor_id, debtor, creditor_id } of store.brokenDebts()) {
+      const reply = store.lastReply(debtor_id)!;
+      const { content } = (JSON.parse(reply.entry) as { message: { content: { type: string; text?: string }[] } }).message;
+      const text = content.flatMap((block) => (block.type === "text" && block.text?.trim() ? [block.text] : [])).join("\n\n");
+      store.transaction(() => {
+        store.payDebt(debtor_id, creditor_id);
+        store.addFact(creditor_id, `${debtor} ended its run and sent you nothing since you woke it. Its final reply, entry:${debtor}/${reply.id}${text ? `:\n\n${text}` : ", has no text."}`, { wake: true });
+      });
+      deliver(store.trajectoryById(creditor_id)!).catch(() => {});
+    }
+  }
+
   const recorder =
     (live: Live): ExtensionFactory =>
     (pi) => {
@@ -542,7 +558,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
       `Humans read your replies in your transcript; another trajectory receives only what you send it. Human messages are plain text, or begin "From: human" on a task or a request; other trajectories' begin "From: <name>"; host facts begin "Host:". Ask the human a question or for approval with \`send\` and \`request: "human"\`; it stays in front of them until answered.`,
       `Scripts you write can call your own tools except bash, monitor and terminal: \`curl -H "Authorization: Bearer $APPLE_PI_TOKEN" -d '<JSON parameters>' $APPLE_PI_URL/api/ops/<tool>\`. You can also make views for humans (a file in instruments/, or a \`\`\`view block in a reply), operations anyone calls, and services that wake you: ${viewsFile} and ${hostFile} say how. Processes you start end when host ${identity.hostname} stops.`,
       `Each request starts its last message with one host line: the inference number, your model, the context size and window, tokens and cost so far, elapsed time and the host's Bash budget.`,
-      `A reply without a tool call ends your run. Make one only when your goal, as you now understand it, is met, or when you wait for something that will wake you; until then, keep going. Before you end a run, send every trajectory that depends on your result what it needs to continue: a trajectory that waits on you stays idle until your send wakes it, and your reply alone reaches no one but the human. When you do end, say what you produced and where. You then wait, at no cost, until a waking message or host fact, such as a monitor's line or end, starts you again; to wait for one, end your run.`,
+      `A reply without a tool call ends your run. Make one only when your goal, as you now understand it, is met, or when you wait for something that will wake you; until then, keep going. Before you end a run, send every trajectory that depends on your result what it needs to continue: it waits for your send, and your reply is not one. When you do end, say what you produced and where. You then wait, at no cost, until a waking message or host fact, such as a monitor's line or end, starts you again; to wait for one, end your run.`,
     ].join("\n");
   }
 
@@ -959,6 +975,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     made = createExtensions({ store, hostId: identity.id, finder: views, shared, commands, hostOperations: [...operations, ...controls].map((o) => o.name), deliver, changed: emitState });
     // A held owner's services start again once it may act; every burst of host changes checks.
     watchers.add(made.reconcile);
+    watchers.add(reportBrokenDebts);
   } catch (error) {
     await stop();
     throw error;

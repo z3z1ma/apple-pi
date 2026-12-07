@@ -142,6 +142,7 @@ Never wait on a whole-suite run without a guard: `perl -e 'alarm 1800; exec @ARG
 - Retiring an agent deletes its command output files (the owner agreed).
 - A schema change needs a fresh state directory; the host refuses an old one. There are no migrations.
 - A command whose `load` is more than the whole Bash budget is refused at once ("Command N was refused: its load L is more than the host's whole Bash budget of B."), except at a budget of 0, which holds all work until the human raises it. `load` has no typed maximum; load 0 runs at once and holds nothing. A budget lowered below a queued load still only delays it.
+- Owed words (README, `debts` table, `reportBrokenDebts` in `src/host.ts`, `test/debts.test.ts`): a message that pays a debt opens none back unless it is a request, so a child's report does not make its parent owe it a word; a run a restart cut or a provider error ended is not reported until the agent ends a run itself; test scenes where a started agent replied only in its transcript now reply with a quiet `send` (crowd, timeline, tasks, stack, bash, operations), or count the fact (checkpoint, retire); the table changed the schema, so an old state directory is refused.
 - The host watches each open task's directory whole (one recursive watch). On macOS this costs the same as before; on Linux, Node watches every subdirectory, which can be many in a large task directory.
 
 ## Next steps, in order

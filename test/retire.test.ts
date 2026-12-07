@@ -141,7 +141,7 @@ test("names come back oldest first: never-held listed names, then the listed nam
 
 test("a retired agent's directory and owned views are gone, its record answers introspect, and a requester waiting on it gets one fact without being woken", async () => {
   const stateDir = tempDir("apple-pi-state-");
-  const { faux, requests } = scriptedProvider({ Mira: [call("send", { request: "Kit", message: "Review this?" }), say("Asked.")], Kit: [say("Later.")] });
+  const { faux, requests } = scriptedProvider({ Mira: [call("send", { request: "Kit", message: "Review this?" }), say("Asked."), say("Kit did not answer.")], Kit: [say("Later.")] });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   try {
     await host.call(null, "start", { name: "Kit", message: "" });
@@ -160,7 +160,8 @@ test("a retired agent's directory and owned views are gone, its record answers i
     await until(() => !host.state().views.length, "the view to leave the state");
     const { text } = await host.call(null, "introspect", { query: "SELECT name, retired_at IS NOT NULL, (SELECT count(*) FROM entries WHERE trajectory_id = t.id) FROM trajectories t WHERE id = ?", params: [kit.id] });
     assert.deepEqual(JSON.parse(text).rows, [["Kit", 1, host.store.entries(kit.id).length]]);
-    assert.deepEqual(rows(stateDir, `SELECT m.body, d.wake FROM deliveries d JOIN messages m ON m.id = d.message_id WHERE d.trajectory_id = '${host.store.trajectory("Mira")!.id}' AND m.kind = 'note'`), [
+    assert.deepEqual(rows(stateDir, `SELECT m.body, d.wake FROM deliveries d JOIN messages m ON m.id = d.message_id WHERE d.trajectory_id = '${host.store.trajectory("Mira")!.id}' AND m.kind = 'note' ORDER BY m.id`), [
+      [`Kit ended its run and sent you nothing since you woke it. Its final reply, entry:Kit/${host.store.entries(kit.id).at(-1)!.entry.id}:\n\nLater.`, 1],
       [`The human retired Kit. Request ${request} now has no responder.`, 0],
     ]);
     await new Promise((resolve) => setTimeout(resolve, 200));

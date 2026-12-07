@@ -84,23 +84,28 @@ const said: Record<string, string> = {
   Xan: "From the fork: the font is 61% of the cold start.",
 };
 
+// A helper sends its result to the agent that started it, quietly, then says it in its reply.
+const starterOf = Object.fromEntries(Object.entries(helpers).flatMap(([starter, started]) => Object.keys(started).map((name) => [name, starter])));
+const report = (name: string, text: string): Step[] =>
+  starterOf[name] ? [call("send", { to: [starterOf[name]], quiet: true, message: text }), say(text)] : [say(text)];
+
 export async function crowd() {
   const stateDir = tempDir("apple-pi-crowd-state-");
   const dir = tempDir("apple-pi-crowd-work-");
   const scripts: Record<string, Step[]> = {
     Mira: [...starts(helpers.Mira), say("Seven helpers are on the scanner fix. I'll **merge** once Kit's run of 204 is back.")],
-    Kit: [...starts(helpers.Kit), say("Quin and Rho split the fixtures between them."), work("kit")],
-    Quin: [say("Fixtures 1 to 120 pass."), work("quin")],
+    Kit: [...starts(helpers.Kit), ...report("Kit", "Quin and Rho split the fixtures between them."), work("kit")],
+    Quin: [...report("Quin", "Fixtures 1 to 120 pass."), work("quin")],
     Inez: [call("send", { request: "human", message: "At 320 px the filter row wraps to three lines. Is a horizontal scroll acceptable there?" }), say("Asked the human.")],
     Ada: [...starts(helpers.Ada), say("The deploy check is split seven ways. **Cal's** bundle comparison is the one that matters for the 480 px pane."), say("The bundle comparison failed. It can retry once the provider answers.")],
     Bea: [call("send", { request: "human", message: "Staging still uses the old token scope. May I rotate the deploy token?" }), say("Asked the human.")],
     Cal: [failure],
     Rex: [...starts(helpers.Rex), say("The survey is out to seven helpers.")],
-    Hal: [...starts(helpers.Hal), say("Max and Noa count the entries."), work("hal")],
+    Hal: [...starts(helpers.Hal), ...report("Hal", "Max and Noa count the entries."), work("hal")],
     Juno: [...starts(helpers.Juno), say("Six profiles are running."), work("juno")],
     Wes: [call("monitor", { command: "sleep 600" }), say("The sample runs in the background.")],
   };
-  for (const [name, text] of Object.entries(said)) scripts[name] = [say(text)];
+  for (const [name, text] of Object.entries(said)) scripts[name] = report(name, text);
   const { faux } = scriptedProvider(scripts);
   let host = await startHost(stateDir, dir, faux);
 

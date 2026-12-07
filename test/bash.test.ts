@@ -159,7 +159,7 @@ test("start and fork name a model and effort; the human changes them for the nex
   const { faux, requests, readings } = scriptedProvider(
     {
       Mira: [call("start", { name: "Ada", message: "hi", model: "faux/thinker", effort: "high" }), say("started"), say("again"), say("default")],
-      Ada: [say("hello")],
+      Ada: [call("send", { to: ["Mira"], quiet: true, message: "hello" }), say("hello")],
       Bea: [say("here")],
     },
     { models: [{ id: "plain" }, { id: "thinker", reasoning: true }] },
@@ -193,9 +193,10 @@ test("start and fork name a model and effort; the human changes them for the nex
   assert.equal(requests.Bea.length, 1);
   await host.stop();
   assert.deepEqual(queryReadOnly(join(stateDir, "workspace.db"), "SELECT stop FROM hosts").rows, [["deliberate"]]);
-  assert.equal(requests.Ada.length, 1);
+  assert.equal(requests.Ada.length, 2);
   const used = queryReadOnly(join(stateDir, "workspace.db"), "SELECT t.name, i.model, i.effort FROM inferences i JOIN trajectories t ON t.id = i.trajectory_id ORDER BY t.name, i.id").rows;
   assert.deepEqual(used, [
+    ["Ada", "faux/thinker", "high"],
     ["Ada", "faux/thinker", "high"],
     ["Bea", "faux/plain", "off"],
     ["Mira", "faux/plain", "off"],

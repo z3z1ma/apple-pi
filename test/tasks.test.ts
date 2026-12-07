@@ -37,7 +37,7 @@ test("tasks, sends with attention and links are host records that SQL observes",
       call("link", { from: "git:3f2a1c9", relation: "observed-revision-of", to: pr }),
       say("Mira ready."),
     ],
-    Ada: [say("Standing by.")],
+    Ada: [call("send", { to: ["Mira"], quiet: true, message: "Standing by." }), say("Standing by.")],
     Sol: [call("work_on", { task: 1 }), say("Joined.")],
   };
   const { faux, requests } = scriptedProvider(scripts);
@@ -65,7 +65,7 @@ test("tasks, sends with attention and links are host records that SQL observes",
     assert.deepEqual(linkEntry.message.content.find((block: any) => block.type === "toolCall").arguments, { from: pr, relation: "addresses", to: "task:1", note: "durable PR identity" });
     assert.deepEqual(rows(stateDir, "SELECT DISTINCT t.name FROM links l JOIN trajectories t ON t.id = l.author_id"), [["Mira"]]);
     assert.equal(fetches, 0);
-    assert.equal(value("SELECT count(*) FROM deliveries"), 2, "only Begin and Ada's start message were delivered");
+    assert.equal(value("SELECT count(*) FROM deliveries"), 3, "only Begin, Ada's start message and Ada's quiet reply were delivered");
     assert.equal(value("SELECT count(*) FROM task_status"), 0);
     assert.equal(inferences("Sol"), 0);
 
@@ -82,20 +82,20 @@ test("tasks, sends with attention and links are host records that SQL observes",
       call("send", { task: 1, request: "Mira", to: ["Ada"], message: "Which marker file?", id: "ask" }),
       say("Asked."),
     );
-    scripts.Mira.push(call("send", { task: 1, message: "Looking into it." }), say("Replied."));
-    scripts.Ada.push(call("send", () => ({ answers: sent("ask"), task: 1, message: "It is .ready" })), say("Tried."));
+    scripts.Mira.push(call("send", { task: 1, to: ["Sol"], quiet: true, message: "Looking into it." }), say("Replied."));
+    scripts.Ada.push(call("send", () => ({ answers: sent("ask"), task: 1, message: "It is .ready" })), call("send", { to: ["Sol"], quiet: true, message: "Mira answers that." }), say("Tried."));
     await send(host, "Sol", "Ask Mira.");
     await settled(host);
     const ask = sent("ask");
-    assert.match(textOf(lastResult("Sol")), new RegExp(`Message ${ask} was already accepted`));
+    assert.match(textOf(requests.Sol.at(-1)!.findLast((m) => m.role === "toolResult")), new RegExp(`Message ${ask} was already accepted`));
     assert.equal(value("SELECT count(*) FROM messages WHERE body = 'Which marker file?'"), 1);
     assert.deepEqual(rows(stateDir, `SELECT t.name, d.reason FROM deliveries d JOIN trajectories t ON t.id = d.trajectory_id WHERE message_id = ${ask} ORDER BY t.name`), [["Ada", "to"], ["Mira", "responder"]]);
     const miraWoken = requests.Mira[miraBefore].slice(-2).map(textOf);
     assert.match(miraWoken[0], /^Host: Notice from Sol · message \d+ · task 1: Sol joined\.$/, "the earlier quiet notice arrives first, at Mira's next turn");
     assert.match(miraWoken[1], new RegExp(`^From: Sol · message ${ask} · task 1 · response needed from Mira\n\nWhich marker file\\?`));
     assert.equal(miraWoken.filter((text) => text.includes("Which marker file?")).length, 1);
-    assert.equal(lastResult("Ada").isError, true, "a copy cannot answer the request");
-    assert.match(textOf(lastResult("Ada")), /Only the named responder/);
+    assert.equal(lastResult("Ada", 2).isError, true, "a copy cannot answer the request");
+    assert.match(textOf(lastResult("Ada", 2)), /Only the named responder/);
     assert.deepEqual(outstanding(), [ask], "an ordinary reply and a copy's attempt leave the request outstanding");
 
     // Another responder's request is answered separately.
@@ -130,7 +130,7 @@ test("tasks, sends with attention and links are host records that SQL observes",
     // A late request reaches the last closer quietly and does not reopen the task.
     const miraClosed = inferences("Mira");
     scripts.Ada.push(call("send", { task: 1, request: "Sol", message: "Can you rerun on main?", id: "late" }), say("Asked."));
-    scripts.Sol.push(say("Will do."));
+    scripts.Sol.push(call("send", { to: ["Ada"], quiet: true, message: "Will do." }), say("Will do."));
     await send(host, "Ada", "Ask Sol to rerun.");
     await settled(host);
     assert.equal(value("SELECT status FROM tasks WHERE id = 1"), "closed");
