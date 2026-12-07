@@ -15,7 +15,7 @@ It is built on the Pi SDK (`@earendil-works/pi-*`) and runs locally.
 You need:
 
 - Node 26. The repository is developed and tested on Node 26.7. The code runs TypeScript directly and uses `node:sqlite`; `package.json` names no engine.
-- An API key for the default model's provider. The default model is `fireworks/accounts/fireworks/models/kimi-k3p1-pro`, so set `FIREWORKS_API_KEY`. For another model, set `APPLE_PI_MODEL` and that provider's key. If the key is missing, the host names the variable it checks and exits. Providers you logged in to with `pi` work too: the host uses Pi's own credential file, `~/.pi/agent/auth.json`, and refreshes tokens in it.
+- A usable model configured in Pi. Apple Pi reads `defaultProvider`, `defaultModel` and `defaultThinkingLevel` from `~/.pi/agent/settings.json`, uses Pi's catalog plus custom providers and models from `~/.pi/agent/models.json`, and shares Pi's credentials in `~/.pi/agent/auth.json`. Existing Pi logins work; you can also use provider API keys via the environment. Set `APPLE_PI_MODEL` to override Pi's default model. If neither is configured, the current fallback is `fireworks/accounts/fireworks/models/kimi-k3p1-pro`, which requires Fireworks credentials.
 
 ```sh
 npm install
@@ -28,7 +28,7 @@ The current directory is the agents' working directory. To give agents another d
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `APPLE_PI_MODEL` | `fireworks/accounts/fireworks/models/kimi-k3p1-pro` | The host's model, as `provider/id` from Pi's catalog, or a unique ending of it such as `kimi-k3p1-pro`. |
+| `APPLE_PI_MODEL` | Pi's configured default model; Fireworks Kimi K3.1 Pro only as a fallback | Override the startup model with `provider/id` from Pi's built-in or custom model catalog, or a unique model-ID suffix. |
 | `APPLE_PI_STATE_DIR` | `.apple-pi` in the current directory | Where all state lives. |
 | `PORT` | `4740` | The port. The server listens on 127.0.0.1 only. |
 
