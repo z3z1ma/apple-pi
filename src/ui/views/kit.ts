@@ -1,5 +1,6 @@
 // What every agent-made HTML page gets in its head: the interface tokens as CSS variables, quiet styles for plain
-// elements that any style of the page overrides, and `applePi` over the page's one message channel to the host.
+// elements that any style of the page overrides, and `applePi` over the page's one message channel to the host,
+// which also carries the page's uncaught errors out.
 
 const style = `
 :where(:root){background:var(--bg);color:var(--fg);font:400 var(--sans)/1.5 var(--f-sans);-webkit-font-smoothing:antialiased}
@@ -29,6 +30,9 @@ const style = `
 ::selection{background:color-mix(in srgb,var(--ink) 18%,transparent)}`;
 
 const script = `window.applePi=(()=>{let n=0;const asked=new Map(),changed=[];
+const failed=(message)=>parent.postMessage({type:"apple-pi:error",message:String(message)},"*");
+addEventListener("error",(e)=>failed(e.message));
+addEventListener("unhandledrejection",(e)=>failed("unhandled rejection: "+(e.reason instanceof Error?e.reason.message:String(e.reason))));
 addEventListener("message",({source,data})=>{if(source!==parent||!data)return;
 if(data.type==="apple-pi:scheme")document.querySelector('meta[name="color-scheme"]').content=data.scheme;
 if(data.type==="apple-pi:changed")changed.forEach((fn)=>fn());

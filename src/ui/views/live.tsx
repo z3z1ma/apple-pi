@@ -427,7 +427,7 @@ function Origin({ state, read, t, root }: { state: HostState; read: Timeline | n
           <b>{t.name}</b>
           <span>{doing.word}</span>
         </button>
-        <span className="edge">
+        <span className="came-by">
           {root || !from ? (
             lineage(state, t)
           ) : (

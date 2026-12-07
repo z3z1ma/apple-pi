@@ -1,15 +1,15 @@
 // The left rail: what waits for the human, the agents as a tree by origin, tasks, and the machine's commands and
 // terminals. Order is creation order, each agent under the one that forked or started it; nothing re-sorts on
 // activity. A subtree whose agents are all quiet folds to one line that counts them.
-import { useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import * as api from "./api.ts";
 import type { HostState, TaskInfo, TrajectoryInfo } from "./api.ts";
-import { clock } from "./api.ts";
 import { useNotifyPermission, useTiers, type Need, type Tiers } from "./attention.ts";
-import { activity, age, busy, elapsed, Live, originOf, topOf, useNow } from "./facts.ts";
+import { activity, busy, dollars, elapsed, Live, originOf, topOf, useNow } from "./facts.ts";
 import { startAgent } from "./composer.tsx";
-import { KEYS, KeyHint } from "./keys.tsx";
+import { Kbd, KEYS, KeyHint, typing } from "./keys.tsx";
 import { Mark } from "./marks.tsx";
+import { When } from "./shell.tsx";
 import { go, paths, type Place } from "./route.ts";
 import { openTerminal, terminalFacts } from "./terminal.tsx";
 import "./rail.css";
@@ -47,22 +47,25 @@ export function NeedsYou({ state, needs }: { state: HostState; needs: Need[] }) 
         Needs you{" "}
         <span className="count">
           {needs.length}
-          {needs.length > 0 && ` · oldest ${age(needs[0].at, now)}`}
+          {needs.length > 0 && (
+            <>
+              {" "}
+              · oldest <When at={needs[0].at} />
+            </>
+          )}
         </span>
         <NotifyControl />
       </h2>
       {needs.length === 0 && <p className="empty">Nothing waits for you.</p>}
       {needs.length > 0 && (
         <p className="walk">
-          <span className="kbd">n</span> opens the oldest; answering moves to the next
+          <KeyHint of={KEYS.anywhere.needs} />
         </p>
       )}
       {needs.map((need) => (
         <button key={need.key} className="need" data-kind={need.kind} onClick={need.act}>
           <span className="kind label">{need.kind}</span>
-          <span className="age" title={need.at}>
-            {age(need.at, now)}
-          </span>
+          <When at={need.at} />
           <span className="what">{need.what}</span>
           <span className="who">
             {need.who && <Mark state={state} name={need.who} size="xs" />}
@@ -99,16 +102,48 @@ function useFolds() {
   return [folds, setOpen] as const;
 }
 
-const typing = (target: EventTarget | null) => target instanceof HTMLElement && (target.closest("input, textarea, select, .xterm") !== null || target.isContentEditable);
+const PINS = "apple-pi-pins";
+const readPins = (): string[] => JSON.parse(localStorage.getItem(PINS) ?? "[]");
 
-function AgentRow({ state, t, depth, fresh, current, under }: { state: HostState; t: TrajectoryInfo; depth: number; fresh: number; current: boolean; under?: string }) {
+// A pinned agent always has a desk and a row. Pins are the human's own view state, kept beside the folds.
+export function togglePin(name: string) {
+  const pins = readPins();
+  localStorage.setItem(PINS, JSON.stringify(pins.includes(name) ? pins.filter((pin) => pin !== name) : [...pins, name]));
+  dispatchEvent(new Event("pins"));
+}
+
+export function usePins() {
+  const [pins, setPins] = useState(() => new Set(readPins()));
+  useEffect(() => {
+    const update = () => setPins(new Set(readPins()));
+    addEventListener("pins", update);
+    addEventListener("storage", update);
+    return () => {
+      removeEventListener("pins", update);
+      removeEventListener("storage", update);
+    };
+  }, []);
+  return pins;
+}
+
+export function Pin({ name, pinned }: { name: string; pinned: boolean }) {
+  return (
+    <button className="pin" aria-pressed={pinned} aria-label={`${pinned ? "Unpin" : "Pin"} ${name}`} aria-keyshortcuts="p" title={`${pinned ? "Unpin" : "Pin"} ${name} · p`} onClick={() => togglePin(name)}>
+      <i />
+    </button>
+  );
+}
+
+function AgentRow({ state, t, depth, fresh, current, pinned, under }: { state: HostState; t: TrajectoryInfo; depth: number; fresh: number; current: boolean; pinned: boolean; under?: string }) {
   const now = useNow();
   const doing = activity(state, t, now);
   return (
+    <div className="agent-row" style={{ marginLeft: depth * 16 }} data-depth={depth} data-pinned={pinned}>
     <button
       className="row trajectory"
       data-walk={t.name}
       data-name={t.name}
+      data-agent={t.name}
       data-state={t.state}
       data-depth={depth}
       data-fresh={fresh > 0}
@@ -116,7 +151,6 @@ function AgentRow({ state, t, depth, fresh, current, under }: { state: HostState
       data-interrupted={t.interrupted}
       data-pending={t.pending}
       data-fork={Boolean(t.parent)}
-      style={{ marginLeft: depth * 16 }}
       aria-current={current}
       onClick={() => go(paths.trajectory(t.name))}
     >
@@ -136,8 +170,13 @@ function AgentRow({ state, t, depth, fresh, current, under }: { state: HostState
           {t.pending > 0 && ` · ${t.pending} queued`}
         </span>
       </span>
-      <span className="side">{fresh > 0 && <span className="fresh">{fresh} new</span>}</span>
+      <span className="side">
+        <span className="cost">{dollars(t.cost)}</span>
+        {fresh > 0 && <span className="fresh">{fresh} new</span>}
+      </span>
     </button>
+    <Pin name={t.name} pinned={pinned} />
+    </div>
   );
 }
 
@@ -175,7 +214,7 @@ function QuietLine({ state, agents, depth }: { state: HostState; agents: Traject
   return (
     <p className="quiet-line" style={{ marginLeft: depth * 16 }}>
       {agents.map((t) => (
-        <button key={t.name} className="chip" data-walk={t.name} data-name={t.name} title={`${t.parent ? `fork of ${t.parent} at #${t.parent_seq} · ` : ""}${activity(state, t, 0).words}`} onClick={() => go(paths.trajectory(t.name))}>
+        <button key={t.name} className="chip" data-walk={t.name} data-name={t.name} data-agent={t.name} onClick={() => go(paths.trajectory(t.name))}>
           <Mark state={state} name={t.name} size="xs" />
           {t.parent && <span className="from">⑂</span>}
           {t.name}
@@ -195,13 +234,17 @@ function matches(state: HostState, tiers: Tiers, t: TrajectoryInfo, words: strin
 
 function Agents({ state, place, tiers }: { state: HostState; place: Place; tiers: Tiers }) {
   const [folds, setOpen] = useFolds();
+  const pins = usePins();
   const [filter, setFilter] = useState("");
+  const [asked, setAsked] = useState(false);
+  const [long, setLong] = useState(false);
   const field = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const all = state.trajectories;
   const current = place.view === "trajectory" ? all.find((t) => t.name === place.name) : undefined;
   const kids = (name: string) => all.filter((t) => originOf(t) === name);
   const below = (name: string): TrajectoryInfo[] => kids(name).flatMap((k) => [k, ...below(k.name)]);
-  const active = (t: TrajectoryInfo) => !tiers.quiet.has(t.name);
+  const active = (t: TrajectoryInfo) => !tiers.quiet.has(t.name) || pins.has(t.name);
   const above = new Set<string>();
   for (let up = current && originOf(current); up; up = originOf(all.find((t) => t.name === up)!)) above.add(up);
   const isOpen = (t: TrajectoryInfo) => above.has(t.name) || (folds[t.id] ?? below(t.name).some(active));
@@ -210,7 +253,7 @@ function Agents({ state, place, tiers }: { state: HostState; place: Place; tiers
 
   function node(t: TrajectoryInfo, depth: number): ReactNode[] {
     const sub = below(t.name);
-    const out: ReactNode[] = [<AgentRow key={t.name} state={state} t={t} depth={depth} fresh={fresh(t)} current={t === current} />];
+    const out: ReactNode[] = [<AgentRow key={t.name} state={state} t={t} depth={depth} fresh={fresh(t)} current={t === current} pinned={pins.has(t.name)} />];
     if (!sub.length) return out;
     const open = isOpen(t);
     out.push(<RollUp key={`${t.name} rollup`} state={state} t={t} below={sub} tiers={tiers} open={open} depth={depth} onToggle={() => setOpen(t.id, !open)} />);
@@ -241,38 +284,56 @@ function Agents({ state, place, tiers }: { state: HostState; place: Place; tiers
         else if (event.code === "ArrowLeft" && parent) go(paths.trajectory(parent));
       } else if (event.key === "f" && !event.metaKey && !event.ctrlKey && !event.altKey) {
         event.preventDefault();
-        field.current?.focus();
+        setAsked(true);
+        requestAnimationFrame(() => field.current?.focus());
+      } else if (event.key === "p" && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        const named = (event.target as HTMLElement).closest?.<HTMLElement>("[data-agent]")?.dataset.agent ?? current?.name;
+        if (named) (event.preventDefault(), togglePin(named));
       }
     }
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
   });
 
+  // The filter is drawn only when the list is longer than the rail shows; f always brings it.
+  useLayoutEffect(() => {
+    const scroller = list.current?.closest(".rail-scroll");
+    if (!scroller) return;
+    const measure = () => setLong(list.current!.offsetHeight > scroller.clientHeight);
+    const observer = new ResizeObserver(measure);
+    observer.observe(list.current!);
+    observer.observe(scroller);
+    return () => observer.disconnect();
+  }, []);
+
   const words = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const found = words.length ? roster(all).filter(({ t }) => matches(state, tiers, t, words)) : [];
   return (
     <>
-      <label className="filter">
+      <label className="filter" hidden={!long && !asked && !filter}>
         <input
           ref={field}
           type="search"
-          placeholder="Filter: a name, working, quiet, asks"
+          placeholder="Filter: name, working, quiet, asks"
           aria-label="Filter agents"
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
+          onBlur={() => setAsked(false)}
           onKeyDown={(event) => {
-            if (event.key === "Escape") (setFilter(""), event.currentTarget.blur());
+            if (event.key === "Escape") (setFilter(""), setAsked(false), event.currentTarget.blur());
             if (event.key === "Enter" && found[0]) go(paths.trajectory(found[0].t.name));
           }}
           autoComplete="off"
           spellCheck={false}
         />
-        {!filter && <span className="kbd">f</span>}
+        {!filter && <Kbd of={KEYS.rail.filter} />}
       </label>
-      {words.length > 0
-        ? found.map(({ t }) => <AgentRow key={t.name} state={state} t={t} depth={0} fresh={fresh(t)} current={t === current} under={topOf(all, t)?.name} />)
-        : all.filter((t) => !originOf(t)).flatMap((t) => node(t, 0))}
-      {words.length > 0 && found.length === 0 && <p className="empty">No agent matches.</p>}
+      <div className="agents" ref={list}>
+        {words.length > 0
+          ? found.map(({ t }) => <AgentRow key={t.name} state={state} t={t} depth={0} fresh={fresh(t)} current={t === current} pinned={pins.has(t.name)} under={topOf(all, t)?.name} />)
+          : all.filter((t) => !originOf(t)).flatMap((t) => node(t, 0))}
+        {words.length > 0 && found.length === 0 && <p className="empty">No agent matches.</p>}
+      </div>
     </>
   );
 }
@@ -383,7 +444,7 @@ export function Rail({ state, place, needs }: { state?: HostState; place: Place;
                 <span>
                   command {c.id} ·{" "}
                   {c.state === "queued"
-                    ? `queued since ${clock(c.queued_at)}`
+                    ? <>queued since <When at={c.queued_at} /></>
                     : `${c.steer_lines ? "watcher, a stdout line wakes it" : c.background ? "background" : "running"} · ${elapsed(c.started_at ?? c.queued_at, now)}`}
                 </span>
               </span>

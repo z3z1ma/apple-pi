@@ -1,5 +1,5 @@
 // Every component's renderer, collected once. See the convention at the top of src/instruments/catalog.ts.
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import type { z } from "zod";
 import type { UIElement } from "@json-render/core";
 import type { ComponentRegistry, ComponentRenderProps, EventHandle } from "@json-render/react";
@@ -7,7 +7,7 @@ import { components, definition, type ComponentDef } from "../../instruments/cat
 import { data } from "./data.tsx";
 import { display } from "./display.tsx";
 import { evidence } from "./evidence.tsx";
-import { Contained } from "./host.tsx";
+import { Contained, useView } from "./host.tsx";
 import { inputs } from "./inputs.tsx";
 import { layout } from "./layout.tsx";
 import { live } from "./live.tsx";
@@ -19,11 +19,15 @@ export type Renderers<F extends Record<string, ComponentDef>> = { [K in keyof F]
 
 const renderers: Renderers<typeof components> = { ...layout, ...data, ...display, ...evidence, ...review, ...inputs, ...live };
 
-export const ViewError = ({ type, text }: { type: string; text: string }) => (
-  <p className="view-error" role="alert">
-    {type}: {text}
-  </p>
-);
+export function ViewError({ type, text }: { type: string; text: string }) {
+  const { report } = useView();
+  useEffect(() => report(`${type}: ${text}`), [type, text]);
+  return (
+    <p className="view-error" role="alert">
+      {type}: {text}
+    </p>
+  );
+}
 
 // Props reach a renderer only after they match its schema as resolved now, so data of the wrong shape prints an
 // error in the component's place; a renderer that throws does the same.

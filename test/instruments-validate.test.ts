@@ -93,3 +93,29 @@ test("the generated reference lists every registered component and action, with 
   for (const action of Object.keys(actions)) assert.ok(text.includes(`\n- ${action} {`), action);
   assert.match(text, /check\.ts <file>/);
 });
+
+test("the checker warns where ${…} sits in a plain string, which renders as written, and not inside $template", () => {
+  const dir = mkdtempSync(join(tmpdir(), "apple-pi-view-"));
+  const file = join(dir, "raw.json");
+  const raw = "Total: ${/data/sum/0/n}";
+  writeFileSync(
+    file,
+    view({
+      t: { type: "Text", props: { text: raw } },
+      u: { type: "Text", props: { text: { $template: raw } } },
+      b: { type: "Button", props: { label: "Ask" }, on: { press: { action: "draft", params: { text: "Hello ${name}" } } } },
+    }),
+  );
+  const run = spawnSync(process.execPath, [new URL("../src/instruments/check.ts", import.meta.url).pathname, file], { encoding: "utf8" });
+  assert.equal(run.status, 0, "a warning does not stop the view");
+  assert.equal(
+    run.stderr.trim(),
+    [
+      `warning: t/props/text: "${raw}" is a plain string and is shown as written; {"$template": "${raw}"} fills in \${…}`,
+      `warning: b/on/press/params/text: "Hello \${name}" is a plain string and is shown as written; {"$template": "Hello \${name}"} fills in \${…}`,
+    ].join("\n"),
+  );
+  assert.match(viewReference(), /Only \$template fills in \$\{…\}; any other string is shown as written/);
+});
+
+test("a file data source may name an absolute path", () => assert.equal(validateInstrument(view({}, { data: { notes: { file: "/abs/notes.md" } } })).ok, true));

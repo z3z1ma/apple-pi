@@ -37,7 +37,8 @@ export function Path({ value }: { value: string }) {
   );
 }
 
-function Fallback({ path, revision, text, errors }: { path: string; revision: string; text: string; errors: string[] }) {
+function Fallback({ path, revision, text, errors, report }: { path: string; revision: string; text: string; errors: string[]; report?: (message: string) => void }) {
+  useEffect(() => report?.(errors.join("; ")), [errors.join("\n")]);
   return (
     <section className="fallback" role="alert">
       <h3>This view cannot be shown. Nothing in it was rendered or run.</h3>
@@ -234,17 +235,18 @@ type Framing = { path: string; file: TaskFile; task: TaskInfo; recorded: Recorde
 // What the agent wrote, in its labelled boundary, then each of its choices drawn by the host below it. Validated and
 // rendered inside the error boundary, so no view can blank the page.
 function Framed(framing: Framing) {
-  const { path, file } = framing;
+  const { path, file, task } = framing;
+  const report = (message: string) => api.reportViewError({ task: task.id, path, revision: file.revision, message });
   const failed = (errors: string[]) => (
     <div className="authored">
       <Tab path={path} revision={file.revision} />
-      <Fallback path={path} revision={file.revision} text={file.text} errors={errors} />
+      <Fallback path={path} revision={file.revision} text={file.text} errors={errors} report={file.ok ? report : undefined} />
     </div>
   );
   if (!file.ok) return failed([file.text]);
   return (
     <Contained key={file.revision} fallback={(error) => failed([`render failed: ${error.message}`])}>
-      <Authored {...framing} failed={failed} />
+      <Authored {...framing} failed={failed} report={report} />
     </Contained>
   );
 }
@@ -252,12 +254,14 @@ function Framed(framing: Framing) {
 // A relative file is in the task directory and a view in its instruments/ folder; the host decides how to show it.
 const absolute = (ref: string, dir: string) => ref.replace(/^(file:|view:)(?!\/)/, (_, kind) => `${kind}${dir}/${kind === "view:" ? "instruments/" : ""}`);
 
-function Authored({ path, file, task, recorded, sent = null, finished, onRefused, onChosen, failed }: Framing & { failed: (errors: string[]) => ReactNode }) {
+function Authored({ path, file, task, recorded, sent = null, finished, onRefused, onChosen, failed, report }: Framing & { failed: (errors: string[]) => ReactNode; report: (message: string) => void }) {
   const workspace = useContext(Workspace);
   const result = useMemo(() => validateInstrument(file.text), [file.text]);
   const data = useData(result.ok ? result.spec.data : undefined, task.dir);
   const theme = useTheme();
   const clicked = useRef<string | null>(null);
+  const failing = Object.entries(data?.errors ?? {});
+  useEffect(() => failing.forEach(([name, error]) => report(`data ${name}: ${error}`)), [JSON.stringify(failing)]);
   if (!result.ok) return failed(result.errors);
   const head = <Tab path={path} revision={file.revision} />;
   if (!data)
@@ -273,6 +277,7 @@ function Authored({ path, file, task, recorded, sent = null, finished, onRefused
     attach: workspace.pick,
     draft: (text) => workspace.draft({ task: task.id, path, revision: file.revision, text }),
     open: (ref) => workspace.open(absolute(ref, task.dir)),
+    report,
     live: { state: workspace.state, partials: workspace.partials, read: reads },
   };
   const notes = notesOf(result.spec);
@@ -283,7 +288,7 @@ function Authored({ path, file, task, recorded, sent = null, finished, onRefused
       if (!parsed.success) return onRefused("The view's choice binding did not name an option; nothing was recorded.");
       if (parsed.data.option !== clicked.current) return onRefused(`The view's binding names option ${parsed.data.option}, not the ${clicked.current} you clicked; nothing was recorded.`);
       onRefused("");
-      const result = await api.choose({ path, revision: file.revision, ...parsed.data });
+      const result = await api.choose({ task: task.id, path, revision: file.revision, ...parsed.data });
       onChosen?.(result);
     },
     draft: (params: Record<string, unknown>) => {
@@ -297,7 +302,6 @@ function Authored({ path, file, task, recorded, sent = null, finished, onRefused
       else onRefused(`The view asked to open ${JSON.stringify(params.ref)}, which is not a reference; nothing was opened.`);
     },
   };
-  const failing = Object.entries(data.errors);
   return (
     <ViewContext.Provider value={host}>
       <Loaded.Provider value={{ revision: file.revision, clicked, notes, recorded, finished, sent }}>
@@ -360,7 +364,7 @@ export function AgentView({ path, task, onChosen }: { path: string; task: TaskIn
 
 // The file is read again only when the host lists a new revision; the records citing it, at every host change.
 export function InstrumentView({ path, revision, task, state, finished }: { path: string; revision: string; task: TaskInfo; state?: HostState; finished: boolean }) {
-  const { pick, draft } = useContext(Workspace);
+  const { pick, draft, writeTo } = useContext(Workspace);
   const [file, setFile] = useState<TaskFile>();
   const [mentions, setMentions] = useState<Mentions>({ messages: [], links: [] });
   const [refused, setRefused] = useState("");
@@ -378,7 +382,17 @@ export function InstrumentView({ path, revision, task, state, finished }: { path
       <div className="instrument whole">
         <div className="authored">
           <Tab path={path} revision={file.revision} />
-          {file.ok ? <HtmlFrame key={file.revision} html={file.text} title={fileName(path)} onDraft={(text) => draft({ task: task.id, path, revision: file.revision, text })} /> : fallback([file.text])}
+          {file.ok ? (
+            <HtmlFrame
+              key={file.revision}
+              html={file.text}
+              title={fileName(path)}
+              onDraft={(text) => draft({ task: task.id, path, revision: file.revision, text })}
+              onError={(message) => api.reportViewError({ task: task.id, path, revision: file.revision, message })}
+            />
+          ) : (
+            fallback([file.text])
+          )}
         </div>
       </div>
     );
@@ -405,18 +419,30 @@ export function InstrumentView({ path, revision, task, state, finished }: { path
             No choice recorded on this revision. Your choice of {earlier.option} ({earlier.key}, {clock(earlier.at)}) belongs to revision {short(earlier.revision)}.
           </p>
         )}
-        {file.ok && (
-          <p className="fact-line attach">
-            <span>Attach to my message</span>
-            {options.map((o) => (
-              <button key={o.id} className="btn small" onClick={() => pick(`file:${path}@${file.revision}#option=${o.id}`)}>
-                option {o.id}
+        {recorded && (
+          <p className="fact-line chose-line">
+            Recorded. Nobody was woken.
+            {!finished && (
+              <button className="btn small" onClick={() => writeTo(task.id)}>
+                Write to those on the task
               </button>
-            ))}
-            <button className="btn small" onClick={() => pick(`file:${path}@${file.revision}`)}>
-              this revision
-            </button>
+            )}
           </p>
+        )}
+        {file.ok && (
+          <details className="attach">
+            <summary className="fact-line">Attach to my message</summary>
+            <p className="fact-line">
+              {options.map((o) => (
+                <button key={o.id} className="btn small" onClick={() => pick(`file:${path}@${file.revision}#option=${o.id}`)}>
+                  option {o.id}
+                </button>
+              ))}
+              <button className="btn small" onClick={() => pick(`file:${path}@${file.revision}`)}>
+                this revision
+              </button>
+            </p>
+          </details>
         )}
       </div>
       <Positions name={fileName(path)} revision={file.revision} positions={positions} asked={asked} state={state} />

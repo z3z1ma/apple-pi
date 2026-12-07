@@ -3,7 +3,7 @@ import type { evidence as schemas } from "../../instruments/components/evidence.
 import * as api from "../api.ts";
 import type { TaskFile } from "../api.ts";
 import { RefChip } from "../words.tsx";
-import { useView } from "./host.tsx";
+import { useView, within } from "./host.tsx";
 import { frameHead, scheme } from "./kit.ts";
 import type { Renderers } from "./registry.tsx";
 import { Code } from "./review.tsx";
@@ -26,13 +26,15 @@ export function TaskImage({ path, className }: { path: string; className?: strin
 
 // Agent-made HTML runs in an opaque origin with no network: the frame cannot reach the page, its token or storage,
 // the host, or any URL. The page's one channel to and from the host: the host tells it the theme and when the
-// workspace changed; it may offer the human a draft while the human uses it, and read the workspace with
-// workspace_sql, one query at a time.
-export function HtmlFrame({ html, title, onDraft }: { html: string; title: string; onDraft?: (text: string) => void }) {
+// workspace changed; it may offer the human a draft while the human uses it, read the workspace with
+// workspace_sql, one query at a time, and report its uncaught errors.
+export function HtmlFrame({ html, title, onDraft, onError }: { html: string; title: string; onDraft?: (text: string) => void; onError?: (message: string) => void }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const doc = useMemo(() => frameHead() + html, [html]);
   const drafts = useRef(onDraft);
   drafts.current = onDraft;
+  const errors = useRef(onError);
+  errors.current = onError;
   useEffect(() => {
     const tell = (message: unknown) => frame.current?.contentWindow?.postMessage(message, "*");
     const themed = new MutationObserver(() => tell({ type: "apple-pi:scheme", scheme: scheme() }));
@@ -42,6 +44,7 @@ export function HtmlFrame({ html, title, onDraft }: { html: string; title: strin
     const receive = ({ source, data }: MessageEvent) => {
       if (source !== frame.current?.contentWindow) return;
       if (data?.type === "apple-pi:draft" && drafts.current && document.activeElement === frame.current && typeof data.text === "string") drafts.current(data.text);
+      if (data?.type === "apple-pi:error" && typeof data.message === "string") errors.current?.(data.message);
       const { id, sql } = data ?? {};
       if (data?.type === "apple-pi:sql" && typeof sql === "string" && (typeof id === "string" || typeof id === "number"))
         reads = reads
@@ -89,11 +92,11 @@ export function Preview({ path }: { path: string }) {
 }
 
 export const evidence: Renderers<typeof schemas> = {
-  Preview: ({ props }) => <Preview path={`${useView().dir}/${props.path}`} />,
+  Preview: ({ props }) => <Preview path={within(useView().dir, props.path)} />,
   Ref: ({ props }) => {
     const { dir } = useView();
     const t = props.target;
-    const ref = t.kind === "entry" ? `entry:${t.id}` : `file:${dir}/${t.path}${t.revision ? `@${t.revision}` : ""}`;
+    const ref = t.kind === "entry" ? `entry:${t.id}` : `file:${within(dir, t.path)}${t.revision ? `@${t.revision}` : ""}`;
     return (
       <span className="ref-line">
         {props.label} <RefChip value={ref} />

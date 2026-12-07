@@ -7,7 +7,7 @@ import { actions, componentNames, definition, type ActionName } from "./catalog.
 // item, an action's live state) is checked when it renders, not here.
 
 const pointer = z.string().startsWith("/");
-const source = z.union([z.strictObject({ sql: z.string().min(1) }), z.strictObject({ file: z.string().regex(/^[^/]/, "a path relative to the task directory") })]);
+const source = z.union([z.strictObject({ sql: z.string().min(1) }), z.strictObject({ file: z.string().min(1) })]);
 export type Source = z.infer<typeof source>;
 
 const binding = z.strictObject({ action: z.enum(Object.keys(actions) as [ActionName, ...ActionName[]]), params: z.record(z.string(), z.unknown()).optional() });
@@ -151,6 +151,22 @@ function check(text: string): Validated {
     for (const id of new Set(ids.filter((id, i) => ids.indexOf(id) !== i))) errors.push(`option "${id}" appears more than once`);
   }
   return errors.length ? { ok: false, errors } : { ok: true, spec: deepFreeze(spec) };
+}
+
+// json-render fills in \${…} only inside {"$template": "..."}; in any other string of props or action params it is
+// shown as written.
+export function templateWarnings(spec: View): string[] {
+  const warnings: string[] = [];
+  const walk = (value: unknown, at: string) => {
+    if (typeof value === "string" && /\$\{[^}]+\}/.test(value))
+      warnings.push(`${at}: ${JSON.stringify(value)} is a plain string and is shown as written; {"$template": ${JSON.stringify(value)}} fills in \${…}`);
+    if (value && typeof value === "object" && !("$template" in value)) Object.entries(value).forEach(([key, v]) => walk(v, `${at}/${key}`));
+  };
+  for (const [key, el] of Object.entries(spec.elements)) {
+    walk(el.props, `${key}/props`);
+    for (const [event, binding] of Object.entries(el.on ?? {})) [binding].flat().forEach((b) => walk(b.params ?? {}, `${key}/on/${event}/params`));
+  }
+  return warnings;
 }
 
 function deepFreeze<T>(value: T): T {

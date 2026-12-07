@@ -13,14 +13,15 @@ import { refPattern } from "./words.tsx";
 import "./composer.css";
 
 export type Addressee = { kind: "trajectory"; name: string } | { kind: "task"; id: number; goal: string };
-export type ComposerHandle = { draft: (draft: Draft) => void; pick: (ref: string) => void; insert: (text: string) => void };
+export type ComposerHandle = { draft: (draft: Draft) => void; pick: (ref: string) => void; insert: (text: string) => void; toParticipants: (task: number) => void };
 
 type Fresh = { name: string; model: string; effort: string };
-// An unsent message: its words, the agents mentioned in them, a task it is filed on, the picked references and a new agent it starts.
-type Message = { text: string; to: string[]; task: number | null; broadcast: boolean; refs: string[]; fresh: Fresh | null };
+// An unsent message: its words, the agents mentioned in them, a task it is filed on, whether it reaches those on the task
+// (null: the default), the picked references and a new agent it starts.
+type Message = { text: string; to: string[]; task: number | null; broadcast: boolean | null; refs: string[]; fresh: Fresh | null };
 type Row = { key: string; group: string; label: string; hint?: string; mark?: string; lead?: string; pick: () => void };
 
-const EMPTY: Message = { text: "", to: [], task: null, broadcast: false, refs: [], fresh: null };
+const EMPTY: Message = { text: "", to: [], task: null, broadcast: null, refs: [], fresh: null };
 const DRAFT = "apple-pi-draft:";
 const SENT = "apple-pi-sent:";
 const WRITTEN = "apple-pi-written";
@@ -156,6 +157,8 @@ export function Composer({
   const task = base?.kind === "task" ? base.id : message.task;
   const taskInfo = state?.tasks.find((t) => t.id === (task ?? (base?.kind === "trajectory" && state ? focusOf(state, base.name)?.id : undefined)));
   const addressed = Boolean(message.fresh || agents.length || task !== null);
+  // On a task's page a message reaches those on the task unless the human keeps it as a quiet record.
+  const broadcast = message.broadcast ?? Boolean(base?.kind === "task" && taskInfo?.participants.length);
   const token = tokenAt(message.text, caret);
   const open = Boolean(live && token && token.start !== closedAt);
   const query = token?.query.toLowerCase() ?? "";
@@ -290,6 +293,11 @@ export function Composer({
         setMessage((m) => ({ ...m, text: text + m.text }));
         input.current?.focus();
       },
+      toParticipants: (next) => {
+        if (task !== next) return;
+        update({ broadcast: true });
+        input.current?.focus();
+      },
     };
     newAgent = () => {
       setMessage((m) => ({ ...m, fresh: m.fresh ?? { name: "", model: "", effort: "" } }));
@@ -313,14 +321,14 @@ export function Composer({
       const name = message.fresh.name.trim();
       const result = await busy(form, operation("start", { message: body, ...(name && { name }), ...(model && { model }), ...(effort && { effort }) }));
       if (!result) return;
-      if (agents.length || task !== null) await operation("send", { message: body, to: agents, ...(task !== null && { task, broadcast: message.broadcast }) });
+      if (agents.length || task !== null) await operation("send", { message: body, to: agents, ...(task !== null && { task, broadcast }) });
       remember(sent);
       setMessage(EMPTY);
       go(paths.trajectory(result.name as string));
       return;
     }
     const answers = answering ? { answers: answering.id } : {};
-    const result = await busy(form, operation("send", { message: body, to: agents, ...(task !== null && { task, broadcast: message.broadcast }), ...answers }));
+    const result = await busy(form, operation("send", { message: body, to: agents, ...(task !== null && { task, broadcast }), ...answers }));
     if (!result) return;
     remember(sent);
     write(WRITTEN, [...new Set([...agents, ...written])]);
@@ -394,7 +402,7 @@ export function Composer({
   const facts = [
     ...(message.fresh ? [`starts ${message.fresh.name || "an agent the host names"} on ${message.fresh.model || state?.model}${message.fresh.effort ? ` · effort ${message.fresh.effort}` : ""}`] : []),
     ...agents.map((name) => arrives(state, name)),
-    ...(task === null ? [] : [message.broadcast ? `reaches those on task ${task} at their next inference boundary` : `kept on task ${task}'s record`]),
+    ...(task === null ? [] : [broadcast ? `wakes those on task ${task} · a busy one gets it at its next inference boundary` : `kept on task ${task}'s record`]),
   ];
   const why = !live ? "The host does not answer. Nothing can be sent until it does." : !addressed ? "Type @ to choose an agent, a task or a new agent." : "";
 
@@ -420,7 +428,7 @@ export function Composer({
           {task !== null && (
             <span className="picked task-chip">
               <span className="addr">task {task}</span>
-              <select name="delivery" aria-label="Delivery" value={message.broadcast ? "broadcast" : "quiet"} onChange={(e) => update({ broadcast: e.target.value === "broadcast" })}>
+              <select name="delivery" aria-label="Delivery" value={broadcast ? "broadcast" : "quiet"} onChange={(e) => update({ broadcast: e.target.value === "broadcast" })}>
                 <option value="quiet">quiet record</option>
                 <option value="broadcast">broadcast to those on it</option>
               </select>

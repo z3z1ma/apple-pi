@@ -25,6 +25,10 @@ export const KEYS = {
     fold: { keys: [["⌥←", "⌥→"]], does: "fold or open the agents below; ⌥← goes up" },
     filter: { keys: [["f"]], does: "filter agents" },
   },
+  floor: {
+    title: "The floor",
+    pin: { keys: [["p"]], does: "pin or unpin the agent you focus or read; a pinned agent keeps its desk" },
+  },
   record: {
     title: "A record",
     move: { keys: [["↑", "↓"], ["j", "k"]], does: "move between entries" },

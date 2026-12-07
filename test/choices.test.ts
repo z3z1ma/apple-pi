@@ -36,3 +36,20 @@ test("Needs you lists a view's open choice once, not after the human chose an op
     await host.stop();
   }
 });
+
+test("a view in a task directory inside another task's directory belongs to the inner task: Needs you lists it there and a choice clears it", async () => {
+  const work = tempDir("apple-pi-work-");
+  const host = await startHost(tempDir("apple-pi-state-"), work, scriptedProvider({}).faux);
+  const view = join(work, "docs", "instruments", "pick.json");
+  try {
+    await host.call(null, "create_task", { goal: "the repository", path: "." });
+    await host.call(null, "create_task", { goal: "the docs", path: "docs" });
+    mkdirSync(join(view, ".."));
+    writeFileSync(view, JSON.stringify(example));
+    assert.deepEqual((await openChoices(host)).map((c) => [c.task, c.path]), [[2, view]]);
+    await choose(host, { path: view, revision: (await readTaskFile(host, view)).revision, option: "A" });
+    assert.deepEqual(await openChoices(host), []);
+  } finally {
+    await host.stop();
+  }
+});

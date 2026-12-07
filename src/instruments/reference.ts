@@ -32,6 +32,8 @@ export const viewReference = () => `# Views
 
 A view is a file in <task directory>/instruments/: a .json view drawn from the components below, or an .html page. The human sees it on the task inside a boundary labelled agent-made with its file and revision; rewriting the file makes a new revision. Check a JSON view before a human sees it: node ${join(import.meta.dirname, "check.ts")} <file> prints the errors the host would show and exits non-zero.
 
+A path a view names (a file source, Code, Diff, Preview and the like) is relative to the task directory, or absolute inside the working directory or a task directory; the host refuses any other. Create the task without path so its directory is in the host's state directory, keep views and their data there, and point at project files by absolute path.
+
 ## JSON view
 
 { "root": key, "state"?: {...}, "data"?: { name: source }, "elements": { key: { "type", "props", "children"?: [keys], "visible"?, "repeat"?, "on"?: { event: { "action", "params"? } } } } }
@@ -39,11 +41,11 @@ Any other key is an error.
 
 Data sources load into state at /data/<name>, and stay live with no agent involved; the view shows once all have loaded, and a failing source prints its error in the view.
 - {"sql": "SELECT ..."}: rows of workspace_sql, the read-only read you have, as [{column: value}]; read again at every host change.
-- {"file": "path"}: a file relative to the task directory, parsed if it ends in .json, else its text; read again at every host change. A change under instruments/ is itself a host change, so keep files a script rewrites there, in a subfolder such as instruments/data/ (a .json or .html directly in instruments/ is a view).
+- {"file": "path"}: a file, parsed if it ends in .json, else its text; read again at every host change. A change under instruments/ is itself a host change, so keep files a script rewrites there, in a subfolder such as instruments/data/ (a .json or .html directly in instruments/ is a view).
 
 Values in props and params:
 - {"$state": "/pointer"} reads state; {"$bindState": "/pointer"} reads and writes it (inputs).
-- {"$template": "text \${/pointer} \${field}"} builds a string; a bare name reads the repeat item first, then state.
+- {"$template": "text \${/pointer} \${field}"} builds a string; a bare name reads the repeat item first, then state. Only $template fills in \${…}; any other string is shown as written, so "Total: \${/data/sum/0/n}" must be {"$template": "Total: \${/data/sum/0/n}"}.
 - {"$item": "field"} ("" for the whole item) and {"$index": true} read the repeat item; only below an element with repeat. In action params $item gives the item's state path, so pass values with $template.
 A prop bound to /data or to the item is checked each time it renders; a wrong type prints an error in place of that component.
 "repeat": {"statePath": "/data/rows", "key"?: "id"} draws the element's children once per item of the array.
@@ -54,6 +56,7 @@ ${Object.entries(actions)
   .map(([name, a]) => `- ${name} ${shape(a.params)}: ${a.description}`)
   .join("\n")}
 Only choose records anything; nothing in a view sends.
+A human's choice wakes no one: each participant gets it at its next inference as a task message from the human that begins "Chose", and workspace_sql reads it in messages. A message the human writes wakes the agents it reaches.
 
 ## Components
 

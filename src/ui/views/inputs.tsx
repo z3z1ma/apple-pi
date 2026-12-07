@@ -5,7 +5,7 @@ import type { Option } from "../../instruments/validate.ts";
 import { clock } from "../api.ts";
 import { Live } from "../facts.ts";
 import { fileName, Preview, short } from "./evidence.tsx";
-import { does, useView, useViewFile } from "./host.tsx";
+import { does, useView, useViewFile, within } from "./host.tsx";
 import { useHeld } from "./layout.tsx";
 import type { Renderers, ViewProps } from "./registry.tsx";
 
@@ -73,7 +73,7 @@ export function ChoiceTiles({
             <div key={o.id} className="tile" data-state={chosen ? (o.id === chosen.option ? "chosen" : "quiet") : undefined}>
               {o.preview && (
                 <div className="tile-preview">
-                  <Preview path={`${dir}/${o.preview}`} />
+                  <Preview path={within(dir, o.preview)} />
                 </div>
               )}
               <button
@@ -86,8 +86,9 @@ export function ChoiceTiles({
                 onBlur={() => setPointed(null)}
                 onClick={() => onChoose(o.id)}
               >
-                <span className="tile-id">{o.id}</span>
-                <span className="tile-label">{o.label}</span>
+                <span className="tile-label">
+                  {o.label} <span className="tile-id">{o.id}</span>
+                </span>
                 <span className="tile-do">{o.id === chosen?.option ? "recorded" : "choose"}</span>
               </button>
             </div>
@@ -315,8 +316,8 @@ function RankList({ props, bindings }: ViewProps<{ label: string; items: string[
 function FilePick({ props, bindings }: ViewProps<{ label: string; files: string[]; value?: string; required?: boolean }>) {
   const { dir } = useView();
   const [value, setValue] = useHeld(props.value, bindings?.value);
-  const file = useViewFile(`${dir}/${value ?? props.files[0]}`);
-  const ref = value && file?.ok ? `file:${dir}/${value}@${file.revision}` : null;
+  const file = useViewFile(within(dir, value ?? props.files[0]));
+  const ref = value && file?.ok ? `file:${within(dir, value)}@${file.revision}` : null;
   const field = useField(props.label, ref, missing(props.required, !value) ?? (value && file && !file.ok ? file.text : null));
   return (
     <Field field={field} label={props.label} required={props.required} group fact={ref && "goes in the message as a reference to this revision"}>
@@ -330,7 +331,7 @@ function FilePick({ props, bindings }: ViewProps<{ label: string; files: string[
             </label>
           ))}
         </div>
-        <div className="file-preview">{value ? <Preview path={`${dir}/${value}`} /> : <p className="field-fact">Pick a file to see it here.</p>}</div>
+        <div className="file-preview">{value ? <Preview path={within(dir, value)} /> : <p className="field-fact">Pick a file to see it here.</p>}</div>
       </div>
     </Field>
   );

@@ -126,7 +126,11 @@ function App() {
     if (!owner) return setRefusal(`Cannot open ${ref}: no such entry.`);
     go(paths.trajectory(owner.trajectory, address.slice(address.lastIndexOf("/") + 1)));
   }
-  const workspace = { open: openRef, pick: (ref: string) => handle.current?.pick(ref), draft: (draft: Draft) => handle.current?.draft(draft), state, partials };
+  function writeTo(task: number) {
+    if (place.view !== "task" || place.id !== task) go(paths.task(task));
+    requestAnimationFrame(() => handle.current?.toParticipants(task));
+  }
+  const workspace = { open: openRef, pick: (ref: string) => handle.current?.pick(ref), draft: (draft: Draft) => handle.current?.draft(draft), writeTo, state, partials };
 
   const needs = state ? needsOf(state, choices) : [];
   useTabSignals(needs.length);

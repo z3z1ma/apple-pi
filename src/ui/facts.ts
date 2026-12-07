@@ -1,6 +1,7 @@
 // Plain words built from host facts, shared by every area that prints them.
 import { createContext, useContext, useEffect, useState } from "react";
 import type { HostState, TrajectoryInfo } from "./api.ts";
+import { when } from "./shell.tsx";
 
 // Whether the host answers. Nothing ticks while it does not.
 export const Live = createContext(true);
@@ -20,11 +21,6 @@ export function elapsed(from: string, now: number) {
   const s = Math.max(0, Math.round((now - Date.parse(from)) / 1000));
   const [h, m, sec] = [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60];
   return h ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`;
-}
-
-export function age(from: string, now: number) {
-  const s = Math.max(0, Math.round((now - Date.parse(from)) / 1000));
-  return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`;
 }
 
 export const tokens = (n: number) => (n < 1000 ? String(n) : `${(n / 1000).toFixed(1)}k`);
@@ -53,7 +49,6 @@ export function contextOf(readings: string) {
 
 export type Ring = "inferring" | "waiting" | "settled" | null;
 
-const hhmm = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 
 // What a trajectory is doing, in host facts: one short word, the words that follow it, the ring around its mark and
 // whether it waits for the human. Every place that names a trajectory's state takes its word from here.
@@ -102,7 +97,7 @@ export function activity(state: HostState, t: TrajectoryInfo, now: number) {
     ring = "settled";
   } else if (t.last_entry_at) {
     word = "settled";
-    detail = background ? `command ${background.id} runs in the background` : hhmm(t.last_entry_at);
+    detail = background ? `command ${background.id} runs in the background` : when(t.last_entry_at, now);
     ring = "settled";
   } else {
     word = "no entries yet";

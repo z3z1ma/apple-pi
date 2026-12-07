@@ -387,6 +387,21 @@ SELECT t.id AS trajectory_id, t.name, count(e.seq) AS responses,
   coalesce(sum(json_extract(e.entry, '$.message.usage.cost.total')), 0) AS cost
 FROM trajectories t LEFT JOIN entries e ON e.trajectory_id = t.id AND e.role = 'assistant'
 GROUP BY t.id;
+-- Each inference with its response's readings: the trajectory's first assistant entry recorded after the inference
+-- began and before its next inference began; no response, no readings. seconds runs from dispatch to the response.
+CREATE VIEW IF NOT EXISTS inference_readings AS
+WITH spans AS (SELECT i.*, lead(i.created_at) OVER (PARTITION BY i.trajectory_id ORDER BY i.id) AS next_at FROM inferences i)
+SELECT i.id AS inference_id, i.trajectory_id, t.name, i.model, i.effort, i.context_tokens, i.stop_reason, i.error, i.created_at, r.id AS response_entry_id,
+  json_extract(r.entry, '$.message.usage.input') AS input_tokens,
+  json_extract(r.entry, '$.message.usage.output') AS output_tokens,
+  json_extract(r.entry, '$.message.usage.cacheRead') AS cache_read_tokens,
+  json_extract(r.entry, '$.message.usage.cacheWrite') AS cache_write_tokens,
+  json_extract(r.entry, '$.message.usage.cost.total') AS cost,
+  round((julianday(json_extract(r.entry, '$.timestamp')) - julianday(i.created_at)) * 86400, 3) AS seconds
+FROM spans i JOIN trajectories t ON t.id = i.trajectory_id
+LEFT JOIN entries r ON r.trajectory_id = i.trajectory_id AND r.seq = (
+  SELECT min(e.seq) FROM entries e WHERE e.trajectory_id = i.trajectory_id AND e.role = 'assistant'
+    AND json_extract(e.entry, '$.timestamp') >= i.created_at AND (i.next_at IS NULL OR json_extract(e.entry, '$.timestamp') < i.next_at));
 `;
 
 const now = () => new Date().toISOString();

@@ -157,7 +157,7 @@ test("a checkpoint carries whole task directories and records to an empty second
   assert.match(fact, new RegExp(`Repository revision: ${repo.head} at the checkpoint, ${destRepo.head} here \\(different\\)`));
   assert.match(fact, new RegExp(`Task directories: task 1 at ${destTask} \\(\\d+ entries\\), was ${taskDir}\\.`));
   assert.ok(fact.includes(`task 1 external -> ${external} (outside the checkpoint at the checkpoint; does not resolve here)`));
-  assert.match(fact, /\nInterrupted or unknown prior work: bash call .*runs\.txt.*\(interrupted, outcome unknown, not rerun\); command \d+ "sleep 60" \(background, steer_lines\) was running; not restored\.$/);
+  assert.match(fact, /\nInterrupted or unknown prior work: command \d+ "sleep 60" \(background, steer_lines\) was running; not restored\.$/);
   assert.deepEqual(tail.filter((m) => m.role === "user" || (m as any).role === "custom").map(textOf).slice(-3), ["queued while busy", fact, "after restore"]);
   assert.deepEqual(lines(join(witness, "runs.txt")), ["run"], "the interrupted command was not rerun");
   const miraIds = host.entries("Mira").map(({ entry }) => entry.id);
@@ -179,7 +179,7 @@ test("a checkpoint carries whole task directories and records to an empty second
   await host.stop();
 });
 
-test("after an unclean host stop the next host kills its running job, reports the interrupted call as a fact and reruns nothing, even after a host that died while recovering; a deliberate stop wakes no one", async () => {
+test("after an unclean host stop the next host kills its running job, answers the interrupted call and reruns nothing, even after a host that died while recovering; a deliberate stop wakes no one", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   const child = spawn(process.execPath, [join(import.meta.dirname, "fixtures", "crash-host.ts"), stateDir, work], { stdio: "inherit" });
@@ -224,14 +224,14 @@ test("after an unclean host stop the next host kills its running job, reports th
     const woken = requests.Mira[0] as Message[];
     assert.equal(textOf(woken.findLast((m) => m.role === "toolResult")), "Interrupted: this call did not finish on the host that ran it. Its outcome is unknown; it was not run again.");
     const fact = textOf(woken.find((m) => textOf(m).startsWith("Host: Interruption:")));
-    assert.match(fact, /^Host: Interruption: host .* \(host id \S+, pid \d+, state directory .*\) stopped without a deliberate shutdown\.\nInterrupted or unknown prior work: bash call .*runs\.txt.*\(interrupted, outcome unknown, not rerun\); command 1 ".*bg-watcher\.pid.*" \(background, steer_lines\) was running; not restored\.$/);
+    assert.match(fact, /^Host: Interruption: host .* \(host id \S+, pid \d+, state directory .*\) stopped without a deliberate shutdown\.\nInterrupted or unknown prior work: command 1 ".*bg-watcher\.pid.*" \(background, steer_lines\) was running; not restored\.$/);
     assert.deepEqual(woken.slice(-3).map(textOf), ["queued while busy", fact, "wake"]);
     assert.deepEqual(lines(join(work, "runs.txt")), ["run"]);
     assert.equal(host.entries("Mira").filter(({ entry }) => JSON.stringify(entry).includes("queued while busy")).length, 1);
     const hosts = rows(stateDir, "SELECT stop FROM hosts ORDER BY started_at");
     assert.deepEqual(hosts, [["crash"], ["crash"], [null]]);
 
-    // A deliberate stop kills the watcher and the running call and wakes no agent; it records the call it cut off.
+    // A deliberate stop kills the watcher and the running call and wakes no agent; the call's own result says the stop ended it.
     await send(host, "Mira", "start a watcher");
     await settled(host);
     await send(host, "Mira", "run in the foreground");
@@ -245,16 +245,11 @@ test("after an unclean host stop the next host kills its running job, reports th
 
     host = await startHost(stateDir, work, faux);
     assert.equal(requests.Mira.length, before);
-    assert.equal(host.state().trajectories[0].interrupted, true, "host state shows the cut-off turn until it is reported");
     await send(host, "Mira", "hello again");
     await settled(host);
-    const next = requests.Mira.at(-1)!;
-    const sinceStop = JSON.stringify(next.slice(requests.Mira[before - 1].length));
-    assert.match(sinceStop, /aborted/, "the stopped call's result records the abort");
-    assert.match(
-      textOf(next.find((m) => textOf(m).includes("stopped by a deliberate shutdown"))),
-      /^Host: Interruption: host .* \(host id \S+, pid \d+, state directory .*\) stopped by a deliberate shutdown\.\nInterrupted or unknown prior work: bash call .*fg\.pid.* \(interrupted, outcome unknown, not rerun\)\.$/,
-    );
+    const next = requests.Mira.at(-1)!.map(textOf);
+    assert.ok(next.some((text) => /^Command \d+ was cancelled because the host stopped\.$/.test(text)));
+    assert.ok(!next.some((text) => text.includes("stopped by a deliberate shutdown")), "no interruption fact claims otherwise");
     assert.deepEqual(rows(stateDir, "SELECT stop FROM hosts ORDER BY started_at"), [["crash"], ["crash"], ["deliberate"], [null]]);
     await host.stop();
   } finally {

@@ -1,6 +1,6 @@
 .rail { border-right: 1px solid var(--line); background: var(--bg-2); display: flex; flex-direction: column; min-height: 0; }
 .roster, .tasks { display: grid; }
-.roster { grid-template-columns: minmax(0, 1fr); gap: 1px; }
+.roster, .agents { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
 .rail-scroll { overflow: auto; flex: 1; min-height: 0; padding: var(--s3) var(--s3) var(--s5); }
 .sec-h { display: flex; align-items: center; gap: var(--s2); margin: var(--s5) var(--s1) var(--s2); min-height: 22px; }
 .rail-scroll > section:first-child .sec-h { margin-top: var(--s1); }
@@ -37,8 +37,18 @@
 .row .nm { font: 500 var(--sans)/1.35 var(--f-sans); display: flex; gap: var(--s2); align-items: baseline; color: var(--fg); min-width: 0; white-space: nowrap; }
 .row .nm .from { font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-3); overflow: hidden; text-overflow: ellipsis; }
 .row .doing { font: 400 var(--mono-s)/1.45 var(--f-mono); color: var(--fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
-.row .side { display: flex; align-items: center; gap: var(--s2); }
-.row .cost { font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-3); font-variant-numeric: tabular-nums; }
+/* the right column: spend on the name's line, what is new under it; spend leaves first when the row is narrow */
+.row .side { display: grid; justify-items: end; align-content: center; gap: var(--s1); min-width: 0; }
+.row .cost { font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.agent-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) var(--s5); align-items: center; container: agent / inline-size; }
+@container agent (width < 232px) { .row .cost { display: none; } }
+
+/* the pin: an outline on hover, a small solid ink mark once pinned */
+.pin { align-self: stretch; display: grid; place-items: center; padding: 0; border: 1px solid transparent; background: none; opacity: 0; }
+.pin i { width: 7px; height: 7px; box-shadow: inset 0 0 0 1px var(--fg-3); }
+.pin:hover i { box-shadow: inset 0 0 0 1px var(--fg); }
+.pin[aria-pressed="true"] i { background: var(--ink); box-shadow: none; }
+.pin:is(:hover, :focus-visible, [aria-pressed="true"]), .agent-row:hover .pin { opacity: 1; }
 .row.trajectory[data-fresh="false"] .nm { color: var(--fg-2); }
 .row.trajectory[data-fresh="false"] .doing { color: var(--fg-3); }
 .row .doing.attn-fact { color: var(--attn); }
@@ -50,7 +60,7 @@
 
 /* the line that counts a subtree; it folds and opens it */
 .rollup { display: flex; align-items: center; gap: var(--s2); padding-left: 40px; min-height: 22px; }
-.row.trajectory[data-depth]:not([data-depth="0"]) + .rollup { padding-left: 34px; }
+.agent-row:not([data-depth="0"]) + .rollup { padding-left: 34px; }
 .fold { display: flex; overflow: hidden; align-items: center; gap: var(--s2); min-width: 0; height: 22px; padding: 0 6px 0 2px; border: 1px solid transparent; background: none; font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .fold > span:not(.chev) + span:not(.rollup-asks)::before { content: "· "; }
 .fold:hover { color: var(--fg); background: var(--bg-3); }
@@ -74,6 +84,7 @@
 @starting-style { .row.trajectory, .quiet-line, .rollup { opacity: 0; } }
 
 .filter { position: relative; display: grid; margin: 0 0 var(--s1); }
+.filter[hidden] { display: none; }
 .filter input { height: 28px; padding: 0 30px 0 var(--s2); border: 1px solid var(--line); border-radius: 0; background: var(--bg); font: 400 var(--mono-s)/1 var(--f-mono); appearance: none; }
 .filter input:hover { border-color: var(--line-2); }
 .filter .kbd { position: absolute; right: 5px; top: 5px; pointer-events: none; }

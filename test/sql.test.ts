@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { serve } from "../src/server.ts";
@@ -54,6 +54,21 @@ test("a query cannot write another file; the schema stays readable", async () =>
     assert.equal(existsSync(copy), false);
     assert.ok((await sql("SELECT name FROM sqlite_schema WHERE name = 'commands'")).rows.length === 1);
     assert.ok((await sql("PRAGMA table_info(commands)")).rows.length > 0);
+  } finally {
+    await host.stop();
+  }
+});
+
+test("a result too long for an agent is cut for the agent and saved whole; the human gets it whole and nothing is saved", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const host = await startHost(stateDir, tempDir("apple-pi-work-"), scriptedProvider({}).faux);
+  const query = "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 2500) SELECT x FROM n";
+  try {
+    assert.equal(JSON.parse((await host.call(null, "workspace_sql", { query })).text).rows.length, 2500);
+    assert.equal(existsSync(join(stateDir, "queries")), false);
+    const cut = (await host.call("Mira", "workspace_sql", { query })).text;
+    const file = /the whole result is in (\S+)\]$/.exec(cut)![1];
+    assert.equal(JSON.parse(readFileSync(file, "utf8")).rows.length, 2500);
   } finally {
     await host.stop();
   }

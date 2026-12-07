@@ -98,7 +98,7 @@ export async function crowd() {
     Rex: [...starts(helpers.Rex), say("The survey is out to seven helpers.")],
     Hal: [...starts(helpers.Hal), say("Max and Noa count the entries."), work("hal")],
     Juno: [...starts(helpers.Juno), say("Six profiles are running."), work("juno")],
-    Wes: [call("bash", { command: "sleep 600" })],
+    Wes: [call("bash", { command: "sleep 600", background: true }), say("The sample runs in the background.")],
   };
   for (const [name, text] of Object.entries(said)) scripts[name] = [say(text)];
   const { faux } = scriptedProvider(scripts);
@@ -114,7 +114,7 @@ export async function crowd() {
   for (const [name, from] of [["Tam", "Mira"], ["Vic", "Kit"], ["Uma", "Ada"], ["Xan", "Juno"], ["Wes", "Rex"]])
     await host.call(null, "fork", { name, from, entry: entryOf(from), message: "Take it from here and report back." });
   await until(() => host.state().commands.some((c) => c.trajectory === "Wes" && c.state === "running"), "Wes's long command", 30_000);
-  await until(() => host.state().trajectories.every((t) => t.name === "Wes" || (t.state === "idle" && t.pending === 0)), "the forks", 30_000);
+  await until(() => host.state().trajectories.every((t) => t.state === "idle" && t.pending === 0), "the forks", 30_000);
 
   // A host restart cuts Wes off; the agents at work start after it.
   await host.stop();

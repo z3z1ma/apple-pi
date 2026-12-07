@@ -21,12 +21,12 @@ import {
 import { createAdmission } from "./admission.ts";
 import { createCommands, DEFAULT_LOAD } from "./bash.ts";
 import { captureTasks, interruptions, recoverCrashedHosts, revisionOf } from "./checkpoint.ts";
-import { createContexts, EFFORTS, type Effort } from "./context.ts";
+import { createContexts, DEFAULT_EFFORT, EFFORTS, type Effort } from "./context.ts";
 import { viewReference } from "./instruments/reference.ts";
 import { defineOperation, toTool, validate, type Caller } from "./operations.ts";
 import { createTerminals } from "./pty.ts";
 import { endMarked, HOST_MARKER, TRAJECTORY_MARKER } from "./shell.ts";
-import { openStore, queryInChild, type StoredEntry, type Trajectory } from "./store.ts";
+import { openStore, queryInChild, type Delivery, type StoredEntry, type Trajectory } from "./store.ts";
 import { createTasks, deliveryContent, deliveryDetails, deliverySource } from "./tasks.ts";
 import { unansweredCalls } from "./stack.ts";
 import { verify } from "./verify.ts";
@@ -61,8 +61,6 @@ const NAMES = ["Mira", "Kit", "Sol", "Ada", "Inez", "Otto", "Lena", "Juno", "Rem
 const BIN = join(import.meta.dirname, "bin");
 // The spec's suggested starting value for the host-wide Bash budget, not a measured safe capacity.
 const BASH_BUDGET = 500;
-// The effort of a trajectory that chose none; a model without it uses the nearest level it supports.
-const DEFAULT_EFFORT: Effort = "medium";
 
 interface ModelChoice {
   model?: string;
@@ -151,24 +149,27 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
   // rewritten by a script, reaches the interface without other host activity. The task directory's watch notices the
   // folder appear or be replaced.
   const instrumentWatches = new Map<number, FSWatcher[]>();
-  const observe = (path: string, listener: (event: string, name: string | null) => void, recursive = false) => {
-    const watcher = watch(path, { recursive }, listener);
-    return watcher.on("error", () => watcher.close());
+  const unwatch = (id: number) => {
+    instrumentWatches.get(id)?.forEach((watcher) => watcher.close());
+    instrumentWatches.delete(id);
   };
   function watchInstruments() {
-    for (const { id, dir } of store.tasks()) {
-      if (instrumentWatches.has(id)) continue;
+    for (const { id, dir, status } of store.tasks()) {
+      if (status === "closed") unwatch(id);
+      if (status === "closed" || instrumentWatches.has(id)) continue;
       const watches: FSWatcher[] = [];
+      const observe = (path: string, listener: (event: string, name: string | null) => void, recursive = false) =>
+        watches.push(watch(path, { recursive }, listener).on("error", () => unwatch(id)));
       const watchFolder = () => {
         watches.splice(1).forEach((watcher) => watcher.close());
         try {
-          watches.push(observe(join(dir, "instruments"), emitState, true));
+          observe(join(dir, "instruments"), emitState, true);
         } catch {
           // No folder yet.
         }
       };
       try {
-        watches.push(observe(dir, (_, name) => name === "instruments" && (watchFolder(), emitState())));
+        observe(dir, (_, name) => name === "instruments" && (watchFolder(), emitState()));
       } catch {
         continue;
       }
@@ -225,14 +226,21 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     const entries = live.manager.getEntries();
     if (live.synced === entries.length) return;
     let delivered = false;
-    for (; live.synced < entries.length; live.synced++) {
-      const entry = store.addEntry(live.trajectory.id, live.synced, entries[live.synced]);
-      partials.delete(live.trajectory.name);
-      emit({ type: "entry", trajectory: live.trajectory.name, entry });
-      delivered ||= entry.entry.type === "custom_message";
-    }
+    store.transaction(() => {
+      for (; live.synced < entries.length; live.synced++) {
+        const entry = store.addEntry(live.trajectory.id, live.synced, entries[live.synced]);
+        partials.delete(live.trajectory.name);
+        emit({ type: "entry", trajectory: live.trajectory.name, entry });
+        delivered ||= entry.entry.type === "custom_message";
+      }
+    });
     if (delivered) emitState();
     contexts.writeTranscript(live.trajectory);
+  }
+
+  function append(live: Live, messages: Delivery[]) {
+    for (const message of messages) live.manager.appendCustomMessageEntry(deliverySource(message), deliveryContent(message), true, deliveryDetails(message));
+    sync(live);
   }
 
   function onSessionEvent(live: Live, event: AgentSessionEvent) {
@@ -269,9 +277,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
         live.inference = undefined;
         if (ctx.signal?.aborted) return;
         reconcile(live.trajectory, "found before an inference");
-        for (const message of store.pendingDeliveries(live.trajectory.id))
-          live.manager.appendCustomMessageEntry(deliverySource(message), deliveryContent(message), true, deliveryDetails(message));
-        sync(live);
+        append(live, store.pendingDeliveries(live.trajectory.id));
         const { version, stack } = contexts.materialize(live.trajectory);
         const tokens = stack.reduce((sum, message) => sum + estimateTokens(message), 0);
         const reading = readings(live.trajectory, tokens, ctx.model!);
@@ -436,14 +442,14 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
       `You are ${trajectory.name}, a named trajectory in an Apple Pi workspace on host ${identity.hostname}, shared with other trajectories and a human.`,
       `Your working stack, the messages your next request sends, is at ${context}. The host checks each edit of it before your next inference and reports with a host fact whether it adopted it. An image block {"type": "image", "data": "<base64>", "mimeType": "image/png"} in a user message reaches a model that takes images.`,
       `Your transcript, generated from the database, is transcript.json in the same directory; editing the stack never changes it.`,
-      `Your model and effort for later inferences are in model.json there, as {"model": "<provider/id>", "effort": <${EFFORTS.join(", ")} or null for the model's default>}; edits are checked and reported the same way. ${modelsFile} lists the models this host can use.`,
+      `Your model and effort for later inferences are in model.json there, as {"model": "<provider/id>", "effort": <${EFFORTS.join(", ")} or null for ${DEFAULT_EFFORT}>}; edits are checked and reported the same way. ${modelsFile} lists the models this host can use.`,
       `A reply without a tool call ends your run; you are idle until a message or a waking host fact arrives.`,
       `Humans read your replies in your transcript; another trajectory receives only what you send it.`,
       `Ask the human a question or for approval with \`send\` and \`request: "human"\`; it stays in front of them until answered.`,
       `Human messages arrive as plain text, or begin with "From: human" when they belong to a task or a request. Messages from other trajectories begin with "From: <name>". Host facts begin with "Host:".`,
       `Programs you run can call any operation except bash as you: \`ap <operation> '<JSON>'\` prints the result, or the error on stderr with a non-zero exit.`,
       `Processes you start end when host ${identity.hostname} stops.`,
-      `A JSON or HTML file in a task directory's instruments/ folder is shown to humans as a view you design; how to write one: ${viewsFile}.`,
+      `A JSON or HTML file in a task directory's instruments/ folder is shown to humans as a view you design, which a human answers (choosing, reviewing line by line, filling a form) with host-recorded marks; how to write one: ${viewsFile}.`,
     ].join("\n");
   }
 
@@ -530,13 +536,15 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     };
     try {
       await contexts.reconcileModel(live.trajectory, setModel);
-      const messages = store
-        .pendingDeliveries(id)
-        .map((message) => ({ customType: deliverySource(message), content: deliveryContent(message), display: true, details: deliveryDetails(message) }));
+      if (live.stops !== stops) {
+        store.setTrajectoryState(id, "idle");
+        return emitState();
+      }
+      const messages = store.pendingDeliveries(id);
       const last = messages.pop()!;
-      for (const message of messages) await live.session.sendCustomMessage(message);
-      if (live.stops !== stops) return store.setTrajectoryState(id, "idle");
-      live.session.sendCustomMessage(last, { triggerTurn: true }).catch(failed);
+      append(live, messages);
+      const message = { customType: deliverySource(last), content: deliveryContent(last), display: true, details: deliveryDetails(last) };
+      live.session.sendCustomMessage(message, { triggerTurn: true }).catch(failed);
     } catch (error) {
       failed(error as Error);
     }
@@ -703,6 +711,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     setModel,
     setBashBudget: admission.setTotal,
     cancelCommand: commands.cancel,
+    deliver,
     checkpoint,
     terminals,
     stopTrajectory,

@@ -9,10 +9,12 @@ export type Draft = { task: number; path: string; revision: string; text: string
 
 // Host-owned navigation, selection and drafting, available to every view.
 export type Partials = Record<string, AgentSessionEvent | null>;
-export const Workspace = createContext<{ open: (ref: string) => void; pick: (ref: string) => void; draft: (draft: Draft) => void; state?: HostState; partials: Partials }>({
+// writeTo puts the cursor in the task's composer, addressed to those on the task.
+export const Workspace = createContext<{ open: (ref: string) => void; pick: (ref: string) => void; draft: (draft: Draft) => void; writeTo: (task: number) => void; state?: HostState; partials: Partials }>({
   open() {},
   pick() {},
   draft() {},
+  writeTo() {},
   partials: {},
 });
 
@@ -20,10 +22,15 @@ export const Workspace = createContext<{ open: (ref: string) => void; pick: (ref
 export const reads = { entries: api.entries, commands: api.commands, timeline: api.timeline, taskMessages: api.taskMessages, openChoices: api.openChoices, instruments: api.instruments, sql: api.workspaceSql };
 export type Live = { state?: HostState; partials: Partials; read: typeof reads };
 
-// What a view component may ask of the host: nothing else reaches the workspace.
-export type ViewHost = { dir: string; theme: "light" | "dark"; attach: (ref: string) => void; draft: (text: string) => void; open: (ref: string) => void; live: Live };
-export const ViewContext = createContext<ViewHost>({ dir: "", theme: "light", attach() {}, draft() {}, open() {}, live: { partials: {}, read: reads } });
+// What a view component may ask of the host: nothing else reaches the workspace. report tells the view's author that
+// it failed on this page.
+export type ViewHost = { dir: string; theme: "light" | "dark"; attach: (ref: string) => void; draft: (text: string) => void; open: (ref: string) => void; report: (message: string) => void; live: Live };
+export const ViewContext = createContext<ViewHost>({ dir: "", theme: "light", attach() {}, draft() {}, open() {}, report() {}, live: { partials: {}, read: reads } });
 export const useView = () => useContext(ViewContext);
+
+// A path a view names: absolute as written, otherwise relative to the task directory. The host serves only files in
+// the working directory or a task directory.
+export const within = (dir: string, path: string) => (path.startsWith("/") ? path : `${dir}/${path}`);
 
 // An agent's identity as the interface draws it, for a label in a view that names an agent: its hue (as --a) and its
 // mark. Any other label gets null.
@@ -83,7 +90,7 @@ async function load(source: Source, dir: string): Promise<{ value: unknown } | {
     if ("error" in result) return result;
     return { value: result.rows.map((row) => Object.fromEntries(result.columns.map((column, i) => [column, row[i]]))) };
   }
-  const file = await api.taskFile(`${dir}/${source.file}`);
+  const file = await api.taskFile(within(dir, source.file));
   if (!file.ok) return { error: file.text };
   if (!source.file.endsWith(".json")) return { value: file.text };
   try {

@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { basename, join } from "node:path";
 import type { Host } from "./host.ts";
-import { choose, listInstruments, openChoices, pathFacts, readTaskFile, taskSummary } from "./instruments/files.ts";
+import { choose, listInstruments, openChoices, pathFacts, readTaskFile, reportViewError, taskSummary } from "./instruments/files.ts";
 
 const root = join(import.meta.dirname, "..");
 // The page and its bundle hold no workspace data, so any request on the server's own host gets them.
@@ -127,6 +127,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     ["POST", /^\/api\/bash\/budget$/, ({ body }) => (host.setBashBudget(Number(body.total)), host.state().bash)],
     ["POST", /^\/api\/commands\/(\d+)\/cancel$/, ({ params: [id] }) => (host.cancelCommand(Number(id)), {})],
     ["POST", /^\/api\/choices$/, ({ body }) => choose(host, body)],
+    ["POST", /^\/api\/views\/errors$/, ({ body }) => reportViewError(host, body)],
     [
       "POST",
       /^\/api\/checkpoint$/,

@@ -194,7 +194,7 @@ test("the working stack is edited through context.json, history stays, forks cut
   const hostChange = added.map(textOf).find((text) => text.startsWith("Host: Host change"))!;
   assert.ok(hostChange.includes(stateDir) && hostChange.includes(destState), "source and destination");
   assert.match(hostChange, new RegExp(`Working directory: ${destWork} \\(verified to exist\\)`));
-  assert.match(hostChange, /bash call .*runs\.txt.*interrupted, outcome unknown, not rerun/);
+  assert.doesNotMatch(hostChange, /Interrupted or unknown prior work/, "the call's own result reports it");
   assert.ok(added.some((m) => m.role === "system" && m.sections?.preamble?.includes(destState)), "the prompt announces the destination paths");
   assert.deepEqual(added.filter((m) => m.role !== "system").slice(-3).map(textOf), ["queued while busy", hostChange, "after restore"]);
   assert.deepEqual(lines(join(witness, "runs.txt")), ["run"], "the interrupted command was not rerun");

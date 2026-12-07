@@ -7,7 +7,7 @@ import { agentStyle, Mark } from "../marks.tsx";
 import { Output, type LineSelection } from "../trajectory.tsx";
 import { RefChip, Words } from "../words.tsx";
 import { fileName, short, TaskImage } from "./evidence.tsx";
-import { useLive, useView, useViewFile } from "./host.tsx";
+import { useLive, useView, useViewFile, within } from "./host.tsx";
 import type { Renderers } from "./registry.tsx";
 
 type Seg = { text: string; cls: string };
@@ -422,7 +422,7 @@ function PathName({ path }: { path: string }) {
 
 function Diff({ path, file, setFile, annotations, layout }: { path: string; file: string | null; setFile: (path: string) => void; annotations: (Note & { path: string; side?: Side })[]; layout: "unified" | "split" }) {
   const { dir, attach } = useView();
-  const abs = `${dir}/${path}`;
+  const abs = within(dir, path);
   const patch = useViewFile(abs);
   const files = useMemo(() => (patch?.ok ? parsePatch(patch.text) : []), [patch?.text]);
   const source = useMemo(() => (patch?.ok ? patch.text.split("\n") : []), [patch?.text]);
@@ -682,7 +682,7 @@ function Diff({ path, file, setFile, annotations, layout }: { path: string; file
 
 export function Code({ path, annotations = [] }: { path: string; annotations?: Note[] }) {
   const { dir, attach } = useView();
-  const abs = `${dir}/${path}`;
+  const abs = within(dir, path);
   const file = useViewFile(abs);
   const painted = useMemo(() => (file?.ok ? paint(file.text.replace(/\n$/, ""), path) : []), [file?.text]);
   const text = useMemo(() => (file?.ok ? file.text.replace(/\n$/, "").split("\n") : []), [file?.text]);
@@ -1073,7 +1073,7 @@ function Compare({ before, after, layout }: { before: string; after: string; lay
   const frame = (path: string, word: string) => (
     <figure className="rv-shot">
       <div className="image-frame">
-        <TaskImage path={`${dir}/${path}`} />
+        <TaskImage path={within(dir, path)} />
       </div>
       <figcaption>
         <span className="label">{word}</span> {path}
@@ -1105,8 +1105,8 @@ function Compare({ before, after, layout }: { before: string; after: string; lay
       ) : (
         <div className="rv-shot">
           <div className="image-frame rv-slide" style={{ "--at": `${at}%` } as CSSProperties}>
-            <TaskImage path={`${dir}/${before}`} className="rv-under" />
-            <TaskImage path={`${dir}/${after}`} className="rv-over" />
+            <TaskImage path={within(dir, before)} className="rv-under" />
+            <TaskImage path={within(dir, after)} className="rv-over" />
             <input type="range" min={0} max={100} value={at} aria-label="Before and after: drag or use arrow keys" onChange={(e) => setAt(Number(e.target.value))} />
           </div>
           <figcaption>
@@ -1127,7 +1127,7 @@ export const review: Renderers<typeof schemas> = {
     const { dir } = useView();
     const [selected, setSelected] = useBoundProp<string | null>(props.selected ?? null, bindings?.selected);
     const select = (path: string | null) => setSelected(path);
-    if (props.patch) return <PatchFiles patch={`${dir}/${props.patch}`} selected={selected ?? null} onSelect={select} />;
+    if (props.patch) return <PatchFiles patch={within(dir, props.patch)} selected={selected ?? null} onSelect={select} />;
     return <Files items={props.files ?? []} source="" selected={selected ?? null} onSelect={select} />;
   },
   Review: () => <ReviewStrip />,

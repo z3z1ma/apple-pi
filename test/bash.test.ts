@@ -169,7 +169,7 @@ test("start and fork name a model and effort; the human changes them for the nex
   await host.setModel("Mira", { model: "faux/thinker", effort: "low" });
   await send(host, "Mira", "Again.");
   await settled(host);
-  // Choosing the model's default effort gives the next inference the effort a new session gets.
+  // Choosing the host's default effort gives the next inference the effort a new session gets.
   await host.setModel("Mira", { model: "faux/thinker" });
   await send(host, "Mira", "Default.");
   await settled(host);
@@ -204,7 +204,7 @@ test("an agent changes its own model and effort through model.json from the next
   let host: Awaited<ReturnType<typeof startHost>>;
   const write = (value: object) => call("bash", () => ({ command: `echo '${JSON.stringify(value)}' > ${join(stateDir, "trajectories", host.store.trajectory("Mira")!.id, "model.json")}` }));
   const { faux, requests } = scriptedProvider(
-    { Mira: [write({ model: "faux/thinker", effort: "high" }), write({ model: "faux/none", effort: "low" }), say("done")] },
+    { Mira: [write({ model: "faux/thinker", effort: "high" }), write({ model: "faux/none", effort: "low" }), write({ model: "faux/thinker", effort: null }), say("done")] },
     { models: [{ id: "plain" }, { id: "thinker", reasoning: true }] },
   );
   host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
@@ -214,10 +214,11 @@ test("an agent changes its own model and effort through model.json from the next
   await settled(host);
   await host.stop();
   const used = queryReadOnly(join(stateDir, "workspace.db"), "SELECT model, effort FROM inferences ORDER BY id").rows;
-  assert.deepEqual(used, [["faux/plain", "off"], ["faux/thinker", "high"], ["faux/thinker", "high"]]);
+  assert.deepEqual(used, [["faux/plain", "off"], ["faux/thinker", "high"], ["faux/thinker", "high"], ["faux/thinker", "medium"]]);
   assert.equal(textOf(requests.Mira[1].at(-1)), "Host: Adopted the model.json edit: model faux/thinker, effort high from the next inference.");
   assert.match(textOf(requests.Mira[2].at(-1)), /^Host: Rejected the model\.json edit: .*faux\/none.*\. Nothing changed; model\.json shows the current model and effort again\.$/);
-  assert.deepEqual(JSON.parse(readFileSync(modelFile, "utf8")), { model: "faux/thinker", effort: "high" });
+  assert.equal(textOf(requests.Mira[3].at(-1)), "Host: Adopted the model.json edit: model faux/thinker, effort medium from the next inference.");
+  assert.deepEqual(JSON.parse(readFileSync(modelFile, "utf8")), { model: "faux/thinker", effort: null });
 });
 
 test("a long command's whole output is in its file while its note shows the end; a job it leaves keeps writing to that file; a launch that cannot start ends as failed", async () => {
@@ -341,5 +342,22 @@ test("work that leaves its process group ends with its trajectory's stop and its
     assert.deepEqual([...sol, ...human].map(alive), [false, false, false, false, false, false], "stopping the host ended the rest");
   } finally {
     for (const pid of started.filter(alive)) process.kill(pid, "SIGKILL");
+  }
+});
+
+test("a burst of steer_lines output reaches its agent line by line without stalling the host", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const db = (query: string) => queryReadOnly(join(stateDir, "workspace.db"), query).rows as unknown as any[][];
+  const { faux, requests } = scriptedProvider({ Mira: [call("bash", { command: "seq 1 20000", background: true, steer_lines: true }), ...Array.from({ length: 50 }, () => say("ok"))] });
+  const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
+  try {
+    await send(host, "Mira", "Count.");
+    await until(() => db("SELECT state FROM commands")[0]?.[0] === "exited", "the command to end");
+    await settled(host);
+    const delivered = requests.Mira.at(-1)!.map(textOf).filter((text) => text.startsWith("Host: Command 1 stdout: "));
+    assert.equal(delivered.length, 20000);
+    assert.equal(delivered.at(-1), "Host: Command 1 stdout: 20000");
+  } finally {
+    await host.stop();
   }
 });
