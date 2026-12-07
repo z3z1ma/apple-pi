@@ -35,7 +35,7 @@ Use only native Pi commands/status/notifications for peer overview, record locat
 - Idle recipients wake, active recipients get messages at settlement or an earlier safe boundary and no session runs twice concurrently. Forked history is coherent and separately owned.
 - Human can inspect records and stop all plugin-owned work. Errors and interrupted operations are explicit.
 - Existing web build, typecheck and relevant tests remain green; extension typechecked as part of repository checks.
-- No effort to attain feature parity. Defer task system, arbitrary queries, PTYs, background monitoring, instruments, checkpointing, durable mailbox recovery and arbitrary historical fork until a concrete need appears.
+- Historical foundation scope: the initial slice did not include tasks, arbitrary queries, PTYs, background monitoring, instruments, checkpointing, durable mailbox recovery or arbitrary historical forks. This is not the endpoint for the native edition; see [capability map](plugin-capabilities.md) for the ongoing expansion.
 
 ## Validation commands
 

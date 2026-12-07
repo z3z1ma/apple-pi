@@ -1,0 +1,347 @@
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { Type } from "typebox";
+import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { Group } from "./peers.ts";
+import { listTasks } from "./tasks.ts";
+import { profileProblem } from "./profile.ts";
+
+/** The native counterpart of a harness reference. Agent identity is the group's canonical name. */
+export interface NativeReference {
+  ref: string;
+  kind: string;
+  key: string;
+  agent: string | null;
+  /** Native session identity at resolution time; names alone can be reused. */
+  session_id: string | null;
+  revision: string | null;
+  fragment: string | null;
+}
+
+export interface NativeLink {
+  id: number;
+  from_ref: string;
+  relation: string;
+  to_ref: string;
+  note: string | null;
+  /** The group member who made the assertion; this is independent of either reference. */
+  author: string;
+  author_session_id: string | null;
+  /** Name-based reference qualified by the immutable native session identity. */
+  author_ref: string | null;
+  /** The native session entry containing the link tool call, when one is available. */
+  source_entry_id: string | null;
+  created_at: string;
+  from_kind: string;
+  from_key: string;
+  from_agent: string | null;
+  from_session_id: string | null;
+  from_revision: string | null;
+  from_fragment: string | null;
+  to_kind: string;
+  to_key: string;
+  to_agent: string | null;
+  to_session_id: string | null;
+  to_revision: string | null;
+  to_fragment: string | null;
+}
+
+type Scalar = string | number | boolean | null;
+type Row = Record<string, Scalar>;
+type Source = "trajectories" | "peers" | "entries" | "messages" | "links" | "tasks" | "schema";
+export interface NativeQuery {
+  source: Source;
+  select?: string[];
+  where?: Record<string, Scalar>;
+  order_by?: string;
+  descending?: boolean;
+  limit?: number;
+  offset?: number;
+}
+interface NativeEntryRow extends Row {
+  trajectory: string;
+  session_id: string;
+  seq: number;
+  id: string;
+  parent_id: string | null;
+  type: string;
+  role: string | null;
+  timestamp: string;
+  tool_name: string | null;
+  tool_call_id: string | null;
+  text: string;
+  entry: string;
+}
+
+const OBJECT = { additionalProperties: false } as const;
+const SOURCES = ["trajectories", "peers", "entries", "messages", "links", "tasks", "schema"] as const;
+const LINK_COLUMNS = [
+  "id", "from_ref", "relation", "to_ref", "note", "author", "author_session_id", "author_ref", "source_entry_id", "created_at",
+  "from_kind", "from_key", "from_agent", "from_session_id", "from_revision", "from_fragment",
+  "to_kind", "to_key", "to_agent", "to_session_id", "to_revision", "to_fragment",
+] as const;
+const SCHEMA: Record<Exclude<Source, "peers">, Record<string, string>> = {
+  trajectories: {
+    name: "string", state: "string", started_by: "string|null", cwd: "string", session_id: "string|null",
+    session_file: "string", pending: "number", stopped: "boolean",
+  },
+  entries: {
+    trajectory: "string", session_id: "string", seq: "number", id: "string", parent_id: "string|null",
+    type: "string", role: "string|null", timestamp: "string", tool_name: "string|null",
+    tool_call_id: "string|null", text: "string", entry: "json",
+  },
+  messages: {
+    id: "string", sender: "string", recipient: "string", body: "string", entry_id: "string", created_at: "string",
+  },
+  links: Object.fromEntries(LINK_COLUMNS.map(column => [column,
+    column === "id" ? "number" : ["note", "author_session_id", "author_ref", "source_entry_id", "from_agent", "from_session_id", "from_revision", "from_fragment", "to_agent", "to_session_id", "to_revision", "to_fragment"].includes(column) ? "string|null" : "string",
+  ])),
+  tasks: {
+    version: "number", id: "number", title: "string", dir: "string", parent_id: "number|null", status: "string",
+    created_by: "string", created_session_id: "string", created_at: "string", source_entry_id: "string|null", source_task_id: "number|null",
+    outcome: "string|null", updated_at: "string", participants: "json", status_history: "json",
+  },
+  schema: { source: "string", column: "string", type: "string" },
+};
+
+const text = (value: string) => ({ content: [{ type: "text" as const, text: value }], details: undefined });
+const key = (name: string) => name.replace(/^@/, "").toLowerCase();
+const splitAt = (value: string, index: number): [string, string?] => index < 0 ? [value] : [value.slice(0, index), value.slice(index + 1)];
+type Member = Group["members"] extends Map<string, infer M> ? M : never;
+function memberSessionId(group: Group, member: Member): string | null {
+  return member.session?.sessionManager.getSessionId() ?? (member.origin === null ? group.sessionId : null);
+}
+
+/** Parse and canonicalize the harness reference grammar without resolving or opening its target. */
+export function nativeReference(written: string, group: Group): NativeReference {
+  const ref = written.trim();
+  if (ref.toLowerCase() === "human") return { ref: "human", kind: "human", key: "human", agent: null, session_id: null, revision: null, fragment: null };
+  const [, scheme, body] = /^([a-z][\w+.-]*):(.+)$/i.exec(ref) ?? [];
+  if (!scheme) throw Error(`${ref} is not a reference: <kind>:<id>, such as task:3, file:/abs/path or jira:PI-7, or human.`);
+  const kind = scheme.toLowerCase();
+  const [rest, fragment = null] = splitAt(body, body.indexOf("#"));
+  // An @ followed by a path (node_modules/@scope/name), or in a URL, is not a revision.
+  const at = rest.startsWith("//") ? -1 : rest.lastIndexOf("@");
+  const [referenceKey, revision = null] = at > 0 && !rest.includes("/", at) ? splitAt(rest, at) : [rest];
+  if (kind !== "trajectory" && kind !== "entry") return { ref, kind, key: referenceKey, agent: null, session_id: null, revision, fragment };
+  const [name, entry] = splitAt(referenceKey, referenceKey.indexOf("/"));
+  const member = group.members.get(key(name));
+  if (!member) throw Error(`No agent ${name} in this group; the reference was not recorded.`);
+  const stored = `${kind}:${member.name}${entry === undefined ? "" : `/${entry}`}${revision === null ? "" : `@${revision}`}${fragment === null ? "" : `#${fragment}`}`;
+  return { ref: stored, kind, key: entry ?? member.name, agent: member.name, session_id: memberSessionId(group, member), revision, fragment };
+}
+
+export function linksPath(group: Group): string {
+  return join(group.dir, "records", "links.jsonl");
+}
+
+function readLinks(group: Group): NativeLink[] {
+  const file = linksPath(group);
+  if (!existsSync(file)) return [];
+  const lines = readFileSync(file, "utf8").split("\n");
+  // A final partial append is not yet a record. Any complete malformed line is explicit corruption.
+  if (lines.at(-1) !== "") lines.pop();
+  return lines.filter(line => line.length).map((line, index) => {
+    let value: unknown;
+    try { value = JSON.parse(line); }
+    catch { throw Error(`Cannot introspect ${file}: malformed JSON at line ${index + 1}.`); }
+    if (!value || typeof value !== "object" || !Number.isSafeInteger((value as NativeLink).id)) {
+      throw Error(`Cannot introspect ${file}: invalid link at line ${index + 1}.`);
+    }
+    const link = value as NativeLink;
+    // Additive fields are null for records written before stable session provenance.
+    link.author_session_id ??= null;
+    link.author_ref ??= null;
+    link.from_session_id ??= null;
+    link.to_session_id ??= null;
+    return link;
+  });
+}
+
+function contentText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content.filter(block => block && typeof block === "object" && block.type === "text" && typeof block.text === "string")
+    .map(block => block.text).join("\n");
+}
+
+function entryText(entry: SessionEntry): string {
+  if (entry.type === "message") return "content" in entry.message ? contentText(entry.message.content) : "";
+  if (entry.type === "custom_message") return contentText(entry.content);
+  if (entry.type === "compaction" || entry.type === "branch_summary") return entry.summary;
+  return "";
+}
+
+function nativeFile(member: Member): { sessionId: string; entries: SessionEntry[] } {
+  const sessionId = member.session?.sessionManager.getSessionId() ?? "(unknown)";
+  if (member.sessionFile === "(in memory)" || !existsSync(member.sessionFile)) {
+    return { sessionId, entries: member.session?.sessionManager.getEntries() ?? [] };
+  }
+  let source: string;
+  try { source = readFileSync(member.sessionFile, "utf8"); }
+  catch (error) { throw Error(`Cannot introspect ${member.name}'s native session: ${error instanceof Error ? error.message : String(error)}`); }
+  const lines = source.split("\n");
+  if (lines.at(-1) !== "") lines.pop();
+  let session = sessionId;
+  const entries: SessionEntry[] = [];
+  for (const [index, line] of lines.entries()) {
+    if (!line) continue;
+    let record: any;
+    try { record = JSON.parse(line); }
+    catch { throw Error(`Cannot introspect ${member.sessionFile}: malformed JSON at line ${index + 1}.`); }
+    if (record?.type === "session" && typeof record.id === "string") session = record.id;
+    else if (record && typeof record.type === "string" && typeof record.id === "string") entries.push(record as SessionEntry);
+  }
+  return { sessionId: session, entries };
+}
+
+function trajectoryRows(group: Group): Row[] {
+  return [...group.members.values()].map(member => ({
+    name: member.name,
+    state: member.stopped ? "stopped" : member.stopping ? "stopping" : member.idle() ? "idle" : "running",
+    started_by: member.origin,
+    cwd: group.cwd,
+    session_id: memberSessionId(group, member),
+    session_file: member.sessionFile,
+    pending: member.mailbox.length,
+    stopped: member.stopped,
+  }));
+}
+
+function entryRows(group: Group): NativeEntryRow[] {
+  const rows: NativeEntryRow[] = [];
+  const seen = new Set<string>();
+  for (const member of group.members.values()) {
+    if (seen.has(member.sessionFile)) continue;
+    seen.add(member.sessionFile);
+    const { sessionId, entries } = nativeFile(member);
+    entries.forEach((entry, seq) => {
+      const message = entry.type === "message" ? entry.message : undefined;
+      const toolResult = message?.role === "toolResult" ? message : undefined;
+      rows.push({
+        trajectory: member.name, session_id: sessionId, seq, id: entry.id, parent_id: entry.parentId,
+        type: entry.type, role: message?.role ?? null, timestamp: entry.timestamp,
+        tool_name: toolResult?.toolName ?? null, tool_call_id: toolResult?.toolCallId ?? null,
+        text: entryText(entry), entry: JSON.stringify(entry),
+      });
+    });
+  }
+  return rows;
+}
+
+function messageRows(group: Group): Row[] {
+  return entryRows(group).flatMap(row => {
+    const entry = JSON.parse(row.entry) as SessionEntry;
+    if (entry.type !== "custom_message" || entry.customType !== "apple-pi.message") return [];
+    const details = entry.details && typeof entry.details === "object" ? entry.details as { id?: unknown; from?: unknown } : {};
+    return [{
+      id: typeof details.id === "string" ? details.id : entry.id,
+      sender: typeof details.from === "string" ? details.from : "unknown",
+      recipient: row.trajectory,
+      body: contentText(entry.content),
+      entry_id: entry.id,
+      created_at: entry.timestamp,
+    }];
+  });
+}
+
+function taskRows(group: Group): Row[] {
+  return listTasks(group).map(task => ({
+    version: task.version, id: task.id, title: task.title, dir: task.dir, parent_id: task.parent_id, status: task.status,
+    created_by: task.created_by, created_session_id: task.created_session_id, created_at: task.created_at, source_entry_id: task.source_entry_id,
+    source_task_id: task.source_task_id, outcome: task.outcome, updated_at: task.updated_at,
+    participants: JSON.stringify(task.participants), status_history: JSON.stringify(task.status_history),
+  }));
+}
+
+function schemaRows(): Row[] {
+  return Object.entries(SCHEMA).flatMap(([source, columns]) => Object.entries(columns).map(([column, type]) => ({ source, column, type })));
+}
+
+function compare(a: Scalar, b: Scalar): number {
+  if (a === b) return 0;
+  if (a === null) return -1;
+  if (b === null) return 1;
+  if (typeof a === "number" && typeof b === "number") return a - b;
+  return String(a).localeCompare(String(b));
+}
+
+export function queryRecords(group: Group, query: NativeQuery): { columns: string[]; rows: Scalar[][] } {
+  const source = query.source === "peers" ? "trajectories" : query.source;
+  const all = source === "trajectories" ? trajectoryRows(group) : source === "entries" ? entryRows(group) :
+    source === "messages" ? messageRows(group) : source === "links" ? readLinks(group) as unknown as Row[] :
+    source === "tasks" ? taskRows(group) : schemaRows();
+  const available = Object.keys(SCHEMA[source]);
+  for (const column of [...Object.keys(query.where ?? {}), ...(query.select ?? []), ...(query.order_by ? [query.order_by] : [])]) {
+    if (!available.includes(column)) throw Error(`No column ${column} in ${source}. Columns: ${available.join(", ")}.`);
+  }
+  const filtered = all.filter(row => Object.entries(query.where ?? {}).every(([column, value]) => row[column] === value));
+  if (query.order_by) {
+    const column = query.order_by;
+    const direction = query.descending ? -1 : 1;
+    filtered.sort((a, b) => direction * compare(a[column], b[column]));
+  }
+  const columns = query.select ?? available;
+  const rows = filtered.slice(query.offset ?? 0, (query.offset ?? 0) + (query.limit ?? 100)).map(row => columns.map(column => row[column]));
+  return { columns, rows };
+}
+
+/**
+ * Passive group-local records: native session inspection and attributed links. There is deliberately
+ * no SQL, host API, target resolution, notification, task mutation or other execution in a query.
+ */
+export function installRecords(pi: ExtensionAPI, current: () => { group: Group; name: string } | undefined): void {
+  const need = (ctx: ExtensionContext) => {
+    const problem = profileProblem(pi, ctx);
+    if (problem) throw Error(problem);
+    const me = current();
+    if (!me || me.group.closed) throw Error("No live Apple Pi peer group in this session.");
+    const member = me.group.members.get(key(me.name));
+    if (member?.stopped || member?.stopping) throw Error(`${me.name} is stopped and cannot inspect or create records.`);
+    return me;
+  };
+
+  pi.registerTool({
+    name: "link", label: "Record link",
+    description: "Record an attributed, directed assertion `from` one reference `relation` `to` another. The group records your name, the time and the current native entry; it delivers nothing and changes nothing else. References: task:<id>, trajectory:<name>, entry:<trajectory>/<id>, message:<id>, link:<id>, file:<absolute path>, concept:<name>, human, or a URL/provider ID; @<revision> and #<fragment> are retained.",
+    parameters: Type.Object({ from: Type.String(), relation: Type.String(), to: Type.String(), note: Type.Optional(Type.String()) }, OBJECT),
+    async execute(_id, { from, relation, to, note }, _signal, _update, ctx) {
+      const { group, name } = need(ctx);
+      const member = group.members.get(key(name))!;
+      const authorSessionId = memberSessionId(group, member);
+      const source = nativeReference(from, group);
+      const target = nativeReference(to, group);
+      const links = readLinks(group);
+      const id = links.reduce((maximum, link) => Math.max(maximum, link.id), 0) + 1;
+      const link: NativeLink = {
+        id, from_ref: source.ref, relation, to_ref: target.ref, note: note ?? null, author: name,
+        author_session_id: authorSessionId, author_ref: authorSessionId ? `trajectory:${name}@session:${authorSessionId}` : null,
+        source_entry_id: ctx.sessionManager.getEntries().at(-1)?.id ?? null, created_at: new Date().toISOString(),
+        from_kind: source.kind, from_key: source.key, from_agent: source.agent, from_session_id: source.session_id, from_revision: source.revision, from_fragment: source.fragment,
+        to_kind: target.kind, to_key: target.key, to_agent: target.agent, to_session_id: target.session_id, to_revision: target.revision, to_fragment: target.fragment,
+      };
+      const file = linksPath(group);
+      mkdirSync(join(group.dir, "records"), { recursive: true, mode: 0o700 });
+      // One synchronous append and no intervening await: peer tool calls in this process cannot duplicate an id.
+      appendFileSync(file, JSON.stringify(link) + "\n", { encoding: "utf8", mode: 0o600 });
+      return text(`Recorded link:${id}.`);
+    },
+  });
+
+  pi.registerTool({
+    name: "introspect", label: "Inspect native records",
+    description: "Read group-local native records with a structured, read-only query; no SQL or code is evaluated. `source` is trajectories (alias peers), entries, messages, links, tasks, or schema. Optional `where` is an object of exact column values; `select` chooses columns; `order_by`/`descending`, `offset` and `limit` (default 100, maximum 1000) shape the result. Entries and delivered messages come from native session JSONL; links are passive attributed assertions. Returns {columns,rows}.",
+    parameters: Type.Object({
+      source: Type.Enum([...SOURCES]),
+      select: Type.Optional(Type.Array(Type.String(), { minItems: 1 })),
+      where: Type.Optional(Type.Record(Type.String(), Type.Union([Type.String(), Type.Number(), Type.Boolean(), Type.Null()]))),
+      order_by: Type.Optional(Type.String()), descending: Type.Optional(Type.Boolean()),
+      offset: Type.Optional(Type.Integer({ minimum: 0 })), limit: Type.Optional(Type.Integer({ minimum: 0, maximum: 1000 })),
+    }, OBJECT),
+    async execute(_id, query, _signal, _update, ctx) {
+      const { group } = need(ctx);
+      const result = queryRecords(group, query);
+      return text(`{"columns":${JSON.stringify(result.columns)},"rows":[\n${result.rows.map(row => JSON.stringify(row)).join(",\n")}\n]}`);
+    },
+  });
+}

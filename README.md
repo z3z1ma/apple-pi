@@ -187,7 +187,23 @@ Use Pi 1.8.0 on Node 26, install this repository's normal dependencies, and load
 
 In the Pi profile's settings, explicitly set `"compaction": {"enabled": false}` and `"cacheWarming": "off"`. Use a persistent session and avoid other extensions that alter request context. `/apple-pi` reports whether the profile requirements are met. The extension does not change your settings. Native Pi session history remains the authoritative record. The web harness and its startup commands remain separate.
 
-Every agent gets four tools: `start` (a fresh peer with no conversation), `fork` (a peer with your history and accepted context through your last complete tool batch), `send` (asynchronous, attributed; an idle recipient wakes, a busy one gets the message when its run settles) and `peers`. Peers are independent native Pi sessions in the same process, recorded under `.apple-pi-peers/<session-id>/` next to the session file, and can start, fork and message each other. The human uses `/ap-peers`, `/ap-send <name> <message>` and `/ap-stop <name|all>`. Peers live as long as the foreground session: quit, reload or a session switch stops them (undelivered messages are reported, not run) and nothing restarts them. Peers use Pi's configured providers only, the foreground's model and effort, and no other extensions. Native tree navigation and native fork/clone are disabled while editable context is active. On resume, an unaccepted draft is discarded in favor of the accepted native history. The current context file is stored under `.apple-pi-context/<session-id>/context.json` next to the native session record.
+The native extension adds these peer tools: `start` (a fresh peer with no conversation), `fork` (a peer with your history and accepted context through your last complete tool batch), `send` (asynchronous, attributed; an idle recipient wakes, a busy one gets the message when its run settles) and `peers`. Peers are independent native Pi sessions in the same process, recorded under `.apple-pi-peers/<session-id>/` next to the session file, and can start, fork and message each other. The human uses `/ap-peers`, `/ap-send <name> <message>` and `/ap-stop <name|all>`. Peers live as long as the foreground session: quit, reload or a session switch stops them (undelivered messages are reported, not run) and nothing restarts them. Peers use Pi's configured providers only, the foreground's model and effort, and no other extensions. Native tree navigation and native fork/clone are disabled while editable context is active. On resume, an unaccepted draft is discarded in favor of the accepted native history. The current context file is stored under `.apple-pi-context/<session-id>/context.json` next to the native session record.
+
+### Shared workspace tools
+
+In addition to the peer tools and Pi's own built-ins, agents can use:
+
+| Tool | Purpose |
+|---|---|
+| `create_task`, `set_task_title` | Create a shared directory and Markdown task description; retitle it. |
+| `work_on`, `leave_task`, `set_task_status` | Explicit participation, focus and draft/ready/closed lifecycle. |
+| `tasks`, `read_task` | Inspect task metadata and descriptions. |
+| `link` | Attribute an assertion between references. |
+| `introspect` | Read structured native records, including tasks, entries, delivered messages and links. |
+| `verify` | Run a local formal verification engine (TLC, Apalache, Alloy or Lean). |
+| `ask_human` | Ask an explicit question using native Pi input or selection (foreground only). |
+
+Tasks live under the group's `tasks/` directory; links are saved in `records/links.jsonl`. The `introspect` query format is a structured read-only object, not SQL: e.g. `{ "source": "tasks", "where": { "status": "ready" }, "select": ["id", "title"] }`. The human can browse tasks through `/ap-tasks` and `/ap-task`, manage titles/status via `/ap-task-title` and `/ap-task-status`, create tasks with `/ap-task-new`, and inspect records through `/ap-review`. None of these operations requires a web host or SQLite. Task status and participation are explicit; a task mutation does not itself start or wake an agent.
 
 ### Try it
 
@@ -199,4 +215,4 @@ pi -e /absolute/path/to/apple-pi-v2
 
 For example, ask: “Review the README's setup instructions. Start a fresh peer to independently check the prerequisites, and fork yourself to review the usage examples. Ask both to send you their findings. Do not modify files.” The agents decide how to conduct the review. `/ap-peers` shows their live states and native record locations; `/ap-send Ada Please focus on Node versions` sends human-attributed input to a peer named Ada (use the actual name from the list). `/ap-stop all` stops background agents; use native Escape to interrupt the foreground.
 
-The native plugin is a trusted local collaboration mechanism, not a sandbox or an OS process supervisor. Peer records and context files remain after stop or quit; undelivered mail is not durable and stopped peers do not accept new messages. Slash commands follow Pi's own dispatch rules (they need not interrupt a foreground tool execution). For deterministic local tests, run `node --test test/plugin*.test.ts`; these use synthetic responses and isolated profiles, not your paid model credentials. See [the native specification](docs/plugin-spec.md) and [verification plan](docs/plugin-plan.md) for supported behavior and limitations.
+The native plugin is a trusted local collaboration mechanism, not a sandbox or an OS process supervisor. Peer records and context files remain after stop or quit; undelivered mail is not durable and stopped peers do not accept new messages. Slash commands follow Pi's own dispatch rules (they need not interrupt a foreground tool execution). For deterministic local tests, run `node --test test/plugin*.test.ts`; these use synthetic responses and isolated profiles, not your paid model credentials. See [the native specification](docs/plugin-spec.md), [capability map](docs/plugin-capabilities.md) and [verification plan](docs/plugin-plan.md) for supported behavior and limitations.

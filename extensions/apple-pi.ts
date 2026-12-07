@@ -3,14 +3,23 @@ import { installContext } from "./context.ts";
 import { installForeground, installPeerTools, setInstaller, type PeerOptions } from "./peers.ts";
 import { installReadings } from "./readings.ts";
 import { profileProblem } from "./profile.ts";
+import { installTasks } from "./tasks.ts";
+import { installRecords } from "./records.ts";
+import { installHuman } from "./human.ts";
+import { installVerify } from "./verify.ts";
 
 // Every agent, foreground or peer, gets the same stack: editable context, then readings
 // (request-only, applied after context), then the peer tools and identity.
-setInstaller((pi, current) => {
+const install: Parameters<typeof setInstaller>[0] = (pi, current) => {
   installContext(pi);
   installReadings(pi);
   installPeerTools(pi, current);
-});
+  installTasks(pi, current);
+  installRecords(pi, current);
+  installHuman(pi, current);
+  installVerify(pi, current);
+};
+setInstaller(install);
 
 export function createApplePi(options: PeerOptions = {}): ExtensionFactory {
   return (pi: ExtensionAPI) => {
@@ -25,9 +34,7 @@ export function createApplePi(options: PeerOptions = {}): ExtensionFactory {
       },
     });
     const current = installForeground(pi, options);
-    installContext(pi);
-    installReadings(pi);
-    installPeerTools(pi, current);
+    install(pi, current);
   };
 }
 

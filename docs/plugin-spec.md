@@ -1,6 +1,6 @@
 # Apple Pi, native Pi edition — specification
 
-Status: experimental native package; see [implementation plan and verification](plugin-plan.md) for acceptance results. Target: Pi 1.8.0 (`@earendil-works`), Node 26, local trusted workspace. The existing web harness remains the primary product and is unchanged.
+Status: implemented native foundation; [capability expansion](plugin-capabilities.md) supersedes the original minimal-scope endpoint. See [implementation plan and verification](plugin-plan.md) for acceptance results. Target: Pi 1.8.0 (`@earendil-works`), Node 26, local trusted workspace. The existing web harness remains the primary product and is unchanged.
 
 ## Purpose
 
