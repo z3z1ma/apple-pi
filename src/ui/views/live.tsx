@@ -29,7 +29,7 @@ const missing = (state: HostState, names: string[] | "all" = []) => (names === "
 const among = (state: HostState, dir: string, names?: string[] | "all") => (names === "all" ? () => true : (name: string) => (names ?? team(state, dir)).includes(name));
 
 // Where an agent stands for the human, from the same host facts as its state word; the order is the order of attention.
-const STANDINGS = { asks: ["asks you", "ask you"], failed: ["failed", "failed"], works: ["works", "work"], interrupted: ["was interrupted", "interrupted"], settled: ["is settled", "settled"] } as const;
+const STANDINGS = { asks: ["asks you", "ask you"], failed: ["failed", "failed"], works: ["at work", "at work"], interrupted: ["interrupted", "interrupted"], settled: ["settled", "settled"] } as const;
 type Standing = keyof typeof STANDINGS;
 function standing(state: HostState, t: TrajectoryInfo, now: number): Standing {
   const doing = activity(state, t, now);
@@ -124,8 +124,10 @@ function Roster({ state, list, press, selected }: { state: HostState; list: { t:
             aria-current={selected === t.name || undefined}
             onClick={() => press(t.name)}
           >
-            <Mark state={state} name={t.name} size="sm" ring={doing.ring} needs={doing.needs} />
-            <span className="nm">{t.name}</span>
+            <span className="who">
+              <Mark state={state} name={t.name} size="sm" ring={doing.ring} needs={doing.needs} />
+              <span className="nm">{t.name}</span>
+            </span>
             <StateWords state={state} t={t} now={now} />
             <Readings state={state} t={t} />
           </button>
@@ -142,9 +144,17 @@ function Marks({ state, list, press, selected }: { state: HostState; list: { t: 
       {list.map(({ t }) => {
         const doing = activity(state, t, now);
         return (
-          <button key={t.name} role="listitem" className="live-mark" data-name={t.name} title={`${t.name} · ${doing.words}`} aria-current={selected === t.name || undefined} onClick={() => press(t.name)}>
-            <Mark state={state} name={t.name} ring={doing.ring} needs={doing.needs} />
-            <span className="sr">{t.name}</span>
+          <button
+            key={t.name}
+            role="listitem"
+            className="live-mark"
+            data-name={t.name}
+            title={`${t.name} · ${doing.words}`}
+            aria-label={`${t.name}, ${doing.words}`}
+            aria-current={selected === t.name || undefined}
+            onClick={() => press(t.name)}
+          >
+            <Mark state={state} name={t.name} size="sm" ring={doing.ring} needs={doing.needs} />
           </button>
         );
       })}
@@ -153,7 +163,7 @@ function Marks({ state, list, press, selected }: { state: HostState; list: { t: 
 }
 
 // A group's head: what it is, how many it holds and where they stand, and what they spent.
-function Rollup({ state, title, list, now }: { state: HostState; title: ReactNode; list: { t: TrajectoryInfo }[]; now: number }) {
+function Rollup({ state, title, list, now, standings }: { state: HostState; title: ReactNode; list: { t: TrajectoryInfo }[]; now: number; standings: boolean }) {
   const counts = new Map<Standing, number>();
   for (const { t } of list) counts.set(standing(state, t, now), (counts.get(standing(state, t, now)) ?? 0) + 1);
   return (
@@ -162,6 +172,7 @@ function Rollup({ state, title, list, now }: { state: HostState; title: ReactNod
       <span className="count">{plural(list.length, "agent")}</span>
       {(["asks", "failed", "works"] as const).map(
         (s) =>
+          standings &&
           counts.has(s) && (
             <span key={s} className={s === "asks" ? "attn-fact" : s === "failed" ? "fail-fact" : ""}>
               {counts.get(s)} {STANDINGS[s][counts.get(s) === 1 ? 0 : 1]}
@@ -320,6 +331,10 @@ function Screen({ id }: { id: string }) {
     </figure>
   );
 }
+
+const OPEN_REQUESTS = `SELECT m.id, s.name, r.name, m.body, m.created_at FROM messages m
+  LEFT JOIN trajectories s ON s.id = m.sender_id LEFT JOIN trajectories r ON r.id = m.responder_id
+  WHERE m.kind = 'message' AND m.is_request AND NOT EXISTS (SELECT 1 FROM messages a WHERE a.answers = m.id) ORDER BY m.id`;
 
 const USAGE = `SELECT t.name, json_extract(e.entry, '$.timestamp') AS at, json_extract(e.entry, '$.message.model') AS model,
   coalesce(json_extract(e.entry, '$.message.usage.input'), 0) AS input,
@@ -516,7 +531,7 @@ type CameFrom = Map<string, { seq: number; id: string }>;
 
 // One row of the origin tree: the agent, then the edge it came by as a printed fact; the agents it started or forked
 // hang under it on hairline elbows.
-function Origin({ state, from: came, t, root }: { state: HostState; from: CameFrom; t: TrajectoryInfo; root?: boolean }) {
+function Origin({ state, from: came, t }: { state: HostState; from: CameFrom; t: TrajectoryInfo }) {
   const { open } = useView();
   const now = useNow();
   const doing = activity(state, t, now);
@@ -532,7 +547,7 @@ function Origin({ state, from: came, t, root }: { state: HostState; from: CameFr
           <span className={doing.needs && t.state !== "running" ? "attn-fact" : doing.failed ? "fail-fact" : ""}>{doing.word}</span>
         </button>
         <span className="came-by">
-          {root || !by ? (
+          {!by ? (
             lineage(state, t)
           ) : (
             <>
@@ -603,7 +618,7 @@ export const live: Renderers<typeof schemas> = {
     );
     const groups =
       props.group === "state"
-        ? (Object.keys(STANDINGS) as Standing[]).map((s) => ({ key: s, title: STANDINGS[s][1], list: list.filter(({ t }) => standing(state, t, now) === s) }))
+        ? (Object.keys(STANDINGS) as Standing[]).map((s) => ({ key: s, title: STANDINGS[s][0], list: list.filter(({ t }) => standing(state, t, now) === s) }))
         : props.group === "origin"
           ? [...new Set(list.map(({ t }) => (topOf(state.trajectories, t) ?? t).name))].map((top) => ({
               key: top,
@@ -634,7 +649,7 @@ export const live: Renderers<typeof schemas> = {
           (group) =>
             group.list.length > 0 && (
               <section key={group.key} className="live-group" data-group={group.key || undefined}>
-                {(props.group || density === "marks") && <Rollup state={state} title={group.title} list={group.list} now={now} />}
+                {(props.group || density === "marks") && <Rollup state={state} title={group.title} list={group.list} now={now} standings={props.group !== "state"} />}
                 {density === "desks" ? (
                   <div className="live-desks">
                     {group.list.map(({ t }) => (
@@ -679,47 +694,69 @@ export const live: Renderers<typeof schemas> = {
     const { live, dir } = useView();
     const task = live.state && taskOf(live.state, dir);
     const messages = useLive(task ? () => live.read.taskMessages(task.id).catch(() => []) : null, `messages ${task?.id}`);
-    if (!live.state) return reading;
+    const state = live.state;
+    if (!state) return reading;
     if (!task) return <None>This view is not on a task.</None>;
     if (!messages) return reading;
     const set = props.between && new Set(props.between);
-    const shown = set ? messages.filter((m) => m.sender && set.has(m.sender) && m.audience.some((a) => a.name !== m.sender && set.has(a.name))) : messages;
-    if (!shown.length) return <None>{set ? `No messages between ${props.between!.join(", ")} on this task yet.` : "No messages on this task yet."}</None>;
+    const kept = messages.filter(
+      (m) => (!props.from || m.sender === props.from) && (!set || (m.sender && set.has(m.sender) && m.audience.some((a) => a.name !== m.sender && set.has(a.name)))),
+    );
+    const shown = props.last ? kept.slice(-props.last) : kept;
+    if (!shown.length) return <None>{props.from || set ? "No messages of these agents on this task yet." : "No messages on this task yet."}</None>;
+    const runs: TaskMessage[][] = [];
+    for (const m of shown) {
+      const notice = m.kind === "notice" && MEMBERSHIP.test(m.body);
+      const run = runs.at(-1);
+      if (run && notice === (run[0].kind === "notice" && MEMBERSHIP.test(run[0].body))) run.push(m);
+      else runs.push([m]);
+    }
     return (
       <div className="live-thread">
-        <Thread messages={shown} state={live.state} />
+        {runs.map((run) =>
+          run[0].kind === "notice" && MEMBERSHIP.test(run[0].body) ? <Folded key={run[0].id} state={state} notices={run} /> : <Thread key={run[0].id} messages={run} state={state} />,
+        )}
       </div>
     );
   },
   Requests: ({ props }) => {
     const { live, dir, open } = useView();
     const now = useNow();
-    const read = useLive(() => live.read.timeline().catch(() => null), "timeline");
     const state = live.state;
-    if (!state || !read) return reading;
-    const name = new Map(read.trajectories.map((t) => [t.id, t.name]));
-    const set = new Set(props.names ?? team(state, dir));
-    const asked = read.messages
-      .filter((m) => m.is_request && !m.answered_at)
-      .map((m) => ({ m, from: m.sender_id ? name.get(m.sender_id)! : null, to: m.responder_id ? name.get(m.responder_id)! : null }))
-      .filter(({ from, to }) => (from !== null && set.has(from)) || (to !== null && set.has(to)));
+    // Requests between agents change only with a message, and every message changes the host's state.
+    const found = useReadAt(() => live.read.sql(OPEN_REQUESTS), "requests", state);
+    if (!state || !found) return reading;
+    if ("error" in found) return <p className="view-error">Requests: {found.error}</p>;
+    const named = among(state, dir, props.names);
+    const asked = found.rows
+      .map(([id, from, to, body, at]) => ({ id: Number(id), from: from as string | null, to: to as string | null, body: String(body), at: String(at) }))
+      .filter(({ from, to }) => (from !== null && named(from)) || (to !== null && named(to)));
     if (!asked.length) return <None>No open requests.</None>;
+    // The entry in which the asker sent it; the record of whom it reached when the human asked.
+    async function sent(id: number, from: string | null, to: string) {
+      if (from === null) return open(`agent:${to}`);
+      const call = await live.read.sql(
+        `SELECT k.call_entry_id FROM tool_calls k JOIN trajectories t ON t.id = k.trajectory_id WHERE t.name = ${quoted(from)} AND k.name = 'send' AND k.result LIKE '%Accepted message ${id} %' ORDER BY k.call_seq DESC LIMIT 1`,
+      );
+      const entry = "rows" in call ? call.rows[0]?.[0] : undefined;
+      open(entry ? `entry:${from}/${entry}` : `agent:${from}`);
+    }
     return (
       <ul className="live-requests">
-        {asked.map(({ m, from, to }) => (
-          <li key={m.id}>
-            <button className="live-request" data-to={to ?? "human"} onClick={() => (to === null ? openNeeds(`request:${m.id}`) : open(`agent:${from ?? to}`))}>
+        {asked.map(({ id, from, to, body, at }) => (
+          <li key={id}>
+            <button className="live-request" data-to={to ?? "human"} title={body} onClick={() => (to === null ? openNeeds(`request:${id}`) : sent(id, from, to))}>
               <span className="who">
                 {from ? <Mark state={state} name={from} size="xs" /> : <span className="you-mark" aria-hidden="true" />}
                 <b>{from ?? "you"}</b>
                 <span>asks</span>
                 <b className={to === null ? "attn-fact" : ""}>{to ?? "you"}</b>
-                <span>
-                  {age(m.created_at, now)} · request {m.id}
+                <span className="when">
+                  {age(at, now)} · request {id}
                 </span>
               </span>
-              <span className="line">{m.line}</span>
-              <span className="where">{to === null ? "answer in Needs You" : `open ${from ?? to}'s record`}</span>
+              <span className="line">{body}</span>
+              <span className="where">{to === null ? "answer in Needs You" : from ? `open ${from}'s message` : `open ${to}'s record`}</span>
             </button>
           </li>
         ))}
@@ -731,14 +768,14 @@ export const live: Renderers<typeof schemas> = {
     const now = useNow();
     const state = live.state;
     if (!state) return reading;
-    const names = props.names ?? team(state, dir);
-    const list = state.commands.filter((c) => names.includes(c.trajectory));
+    const named = among(state, dir, props.names);
+    const list = state.commands.filter((c) => named(c.trajectory));
     return (
       <div className="live-commands">
         {list.map((c) => (
           <CommandRow key={c.id} state={state} c={c} now={now} />
         ))}
-        <p className="live-none">{list.length ? "Stop is on each agent's desk and record." : `Nothing runs for ${names.join(", ") || "this task"}.`}</p>
+        <p className="live-none">{list.length ? "Stop is on each agent's desk and record." : "Nothing runs."}</p>
       </div>
     );
   },
@@ -773,14 +810,16 @@ export const live: Renderers<typeof schemas> = {
   },
   Lineage: ({ props }) => {
     const { live } = useView();
-    const read = useLive(() => live.read.timeline().catch(() => null), "timeline");
     const state = live.state;
+    // Where an agent came from never changes, so the read waits for a new agent.
+    const found = useReadAt(() => live.read.sql(CAME_FROM), "lineage", state?.trajectories.length);
     if (!state) return reading;
     const root = state.trajectories.find((t) => t.name === props.root);
     if (!root) return <None>No agent named {props.root}.</None>;
+    const came: CameFrom = new Map(found && "rows" in found ? found.rows.map(([name, seq, id]) => [String(name), { seq: Number(seq), id: String(id) }]) : []);
     return (
       <ol className="live-lineage">
-        <Origin state={state} read={read ?? null} t={root} root />
+        <Origin state={state} from={came} t={root} />
       </ol>
     );
   },

@@ -1,30 +1,43 @@
 {
+  "state": { "filter": "all", "agent": "Mira" },
   "data": {
-    "team": { "sql": "SELECT t.name FROM trajectories t JOIN trajectories lead ON lead.id = t.started_by WHERE lead.name = 'Mira' ORDER BY t.created_at" },
-    "terminals": { "sql": "SELECT k.id FROM terminals k JOIN trajectories t ON t.id = k.opened_by JOIN trajectories lead ON lead.id = t.started_by WHERE lead.name = 'Mira' AND k.state != 'ended' ORDER BY k.created_at" }
+    "terminals": { "sql": "SELECT id FROM terminals WHERE state != 'ended' ORDER BY created_at" }
   },
-  "root": "page",
+  "root": "room",
   "elements": {
-    "page": { "type": "Stack", "props": {}, "children": ["title", "team", "desks", "work"] },
-    "title": { "type": "Heading", "props": { "text": "Parser team", "level": 1 } },
-    "team": { "type": "Section", "props": { "title": "Team" }, "children": ["roster"] },
-    "roster": { "type": "Agents", "props": { "startedBy": "Mira" } },
-    "desks": { "type": "Grid", "props": { "columns": 3 }, "repeat": { "statePath": "/data/team", "key": "name" }, "children": ["desk"] },
-    "desk": { "type": "Agent", "props": { "name": { "$item": "name" }, "tail": true } },
-    "work": { "type": "Split", "props": { "sizes": [58, 42] }, "children": ["left", "right"] },
-    "left": { "type": "Stack", "props": {}, "children": ["asks", "running", "screens", "thread"] },
+    "room": { "type": "Stack", "props": { "fill": true }, "children": ["glance", "panes"] },
+    "glance": { "type": "Agents", "props": { "names": "all", "group": "state", "density": "marks", "selected": { "$bindState": "/agent" } } },
+    "panes": { "type": "Split", "props": { "sizes": [55, 45], "fill": true }, "children": ["fleet", "detail"] },
+    "fleet": { "type": "Stack", "props": {}, "children": ["show", "roster"] },
+    "show": {
+      "type": "Select",
+      "props": {
+        "label": "Show",
+        "options": [
+          { "id": "all", "label": "all" },
+          { "id": "asks", "label": "asks you" },
+          { "id": "failed", "label": "failed" },
+          { "id": "works", "label": "works" },
+          { "id": "settled", "label": "settled" }
+        ],
+        "value": { "$bindState": "/filter" }
+      }
+    },
+    "roster": { "type": "Agents", "props": { "names": "all", "group": "origin", "filter": { "$state": "/filter" }, "selected": { "$bindState": "/agent" } } },
+    "detail": { "type": "Stack", "props": {}, "children": ["picked", "asks", "running", "screens", "thread", "spend"] },
+    "picked": { "type": "Section", "props": { "title": { "$template": "${/agent}" } }, "children": ["desk", "tree", "last"] },
+    "desk": { "type": "Agent", "props": { "name": { "$state": "/agent" }, "tail": true } },
+    "tree": { "type": "Lineage", "props": { "root": { "$state": "/agent" } } },
+    "last": { "type": "Conversation", "props": { "agent": { "$state": "/agent" }, "last": 2 } },
     "asks": { "type": "Section", "props": { "title": "Open requests" }, "children": ["requests"] },
-    "requests": { "type": "Requests", "props": {} },
+    "requests": { "type": "Requests", "props": { "names": "all" } },
     "running": { "type": "Section", "props": { "title": "Running" }, "children": ["commands"] },
-    "commands": { "type": "Commands", "props": {} },
+    "commands": { "type": "Commands", "props": { "names": "all" } },
     "screens": { "type": "Section", "props": { "title": "Terminals" }, "repeat": { "statePath": "/data/terminals", "key": "id" }, "children": ["screen"] },
     "screen": { "type": "Terminal", "props": { "id": { "$item": "id" } } },
     "thread": { "type": "Section", "props": { "title": "Thread" }, "children": ["messages"] },
-    "messages": { "type": "Messages", "props": {} },
-    "right": { "type": "Stack", "props": {}, "children": ["spend", "origin"] },
-    "spend": { "type": "Section", "props": { "title": "Usage" }, "children": ["usage"] },
-    "usage": { "type": "Usage", "props": {} },
-    "origin": { "type": "Section", "props": { "title": "Lineage" }, "children": ["lineage"] },
-    "lineage": { "type": "Lineage", "props": { "root": "Mira" } }
+    "messages": { "type": "Messages", "props": { "last": 10 } },
+    "spend": { "type": "Section", "props": { "title": "Spend", "collapsed": true }, "children": ["usage"] },
+    "usage": { "type": "Usage", "props": {} }
   }
 }
