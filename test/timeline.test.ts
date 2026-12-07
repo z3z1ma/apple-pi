@@ -118,7 +118,7 @@ test("the score is on every view; a failure tick and the full view's lanes open 
     await page.goto(`${origin}/t/Sol`);
     await score.locator(".time-svg").focus();
     await page.keyboard.press("ArrowRight");
-    await score.locator(".time-tip .kbd", { hasText: "↵" }).waitFor();
+    await score.locator(".time-tip .kbd", { hasText: "Enter" }).waitFor();
     assert.equal(await score.locator(".time-tip").getAttribute("data-entry"), failed.entry.id, "the first mark is the failure");
     await page.keyboard.press("Enter");
     await page.waitForURL((url) => url.searchParams.get("entry") === failed.entry.id);
