@@ -4,9 +4,7 @@ import { createServer, request as httpRequest, Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
-import { chromium } from "playwright-core";
-import { serve } from "../src/server.ts";
-import { call, humanToken, rows, say, scriptedProvider, send, settled, startHost, tempDir } from "./harness.ts";
+import { call, humanToken, launchBrowser, rows, say, scriptedProvider, send, serve, settled, startHost, tempDir } from "./harness.ts";
 
 function filesContaining(dir: string, needle: string) {
   return readdirSync(dir, { recursive: true, encoding: "utf8" })
@@ -165,7 +163,7 @@ test("a page on another local port finds no credential to replay and cannot act 
   });
   await new Promise<void>((resolve) => attacker.listen(0, "127.0.0.1", () => resolve()));
   const attackerUrl = `http://127.0.0.1:${(attacker.address() as AddressInfo).port}/`;
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     const context = await browser.newContext();
     const page = await context.newPage();

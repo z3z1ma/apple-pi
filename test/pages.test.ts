@@ -2,10 +2,9 @@ import assert from "node:assert/strict";
 import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { chromium, type Page } from "playwright-core";
+import { type Page } from "playwright-core";
 import { viewReference } from "../src/instruments/reference.ts";
-import { serve } from "../src/server.ts";
-import { humanToken, openTask, rows, scriptedProvider, startHost, tempDir, until } from "./harness.ts";
+import { humanToken, launchBrowser, openTask, rows, scriptedProvider, serve, startHost, tempDir, until } from "./harness.ts";
 
 const shots = process.env.APPLE_PI_SHOTS;
 
@@ -73,7 +72,7 @@ async function workspace(run: (page: Page, dir: string, db: (query: string) => a
   for (const [name, text] of Object.entries(pages)) writeFileSync(join(dir, "instruments", name), text);
   copyFileSync(join(import.meta.dirname, "fixtures", "views", "workbench.html"), join(dir, "instruments", "workbench.html"));
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.goto(server.launch());

@@ -2,9 +2,8 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { chromium, type Page } from "playwright-core";
-import { serve } from "../src/server.ts";
-import { call, say, scriptedProvider, send, settled, startHost, tempDir, until, type Step } from "./harness.ts";
+import { type Page } from "playwright-core";
+import { call, launchBrowser, say, scriptedProvider, send, serve, settled, startHost, type Step, tempDir, until } from "./harness.ts";
 
 async function palette(page: Page, query: string) {
   await page.click(".hostbar .do-anything");
@@ -22,7 +21,7 @@ test("the Needs You tile and the palette's verbs do what they say; a Stop leaves
   const { faux } = scriptedProvider(scripts);
   const host = await startHost(stateDir, work, faux);
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     const page = await browser.newPage();
     await page.goto(server.launch());
@@ -84,7 +83,7 @@ test("the chrome: agents by name, a bar that fits, the keys, search, the folded 
   const { faux } = scriptedProvider(scripts);
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     await send(host, "Mira", "Look.");
     await settled(host);
@@ -137,7 +136,7 @@ test("the palette ranks a whole match first, offers Stop only for agents that wo
   const scripts: Record<string, Step[]> = { Mira: [call("bash", { command: "until [ -f go ]; do sleep 0.05; done" }), say("Done.")], Sol: [say("Here.")] };
   const host = await startHost(stateDir, work, scriptedProvider(scripts).faux);
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     await host.call(null, "start", { name: "Sol", message: "Be here." });
     await host.call(null, "create_task", { title: "Measure input rates" });
@@ -186,7 +185,7 @@ test("the palette ranks a whole match first, offers Stop only for agents that wo
 test("while the host does not answer, no key reaches the page and the banner, on plain ground, is what reacts", async () => {
   const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), scriptedProvider({ Mira: [say("Here.")] }).faux);
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     await send(host, "Mira", "Be here.");
     await settled(host);
@@ -223,7 +222,7 @@ test("Escape closes the topmost layer and nothing else, and focus returns to wha
   };
   const host = await startHost(stateDir, work, scriptedProvider(scripts).faux);
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     await send(host, "Mira", "Look.");
     await host.call(null, "start", { name: "Sol", message: "Be here." });
@@ -297,7 +296,7 @@ test("search pages through older matches, folds repeated sentences and opens an 
   const pings: Step[] = Array.from({ length: 55 }, () => call("bash", { command: "echo zephyr-ping" }));
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), scriptedProvider({ Mira: [...pings, call("bash", { command: "printf 'alpha\\nzephyr-line\\n'" }), say("Done.")] }).faux);
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     await send(host, "Mira", "Ping.");
     await settled(host);
@@ -334,7 +333,7 @@ test("at narrow widths the page is the current view, the rail is a drawer and st
   writeFileSync(join(work, "notes.txt"), "a note\n");
   const host = await startHost(stateDir, work, scriptedProvider({ Mira: [call("send", { request: "human", message: "May I go on?" }), say("Asked.")], Sol: [say("Here.")] }).faux);
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     await send(host, "Mira", "Ask.");
     await host.call(null, "start", { name: "Sol", message: "Be here." });

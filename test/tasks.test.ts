@@ -5,9 +5,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { Message } from "@earendil-works/pi-ai";
-import { chromium } from "playwright-core";
-import { serve } from "../src/server.ts";
-import { call, humanToken, rows, say, scriptedProvider, send, settled, startHost, tempDir, textOf, type Step } from "./harness.ts";
+import { call, humanToken, launchBrowser, rows, say, scriptedProvider, send, serve, settled, startHost, type Step, tempDir, textOf } from "./harness.ts";
 
 test("tasks, sends with attention and links are host records that SQL observes", async () => {
   const stateDir = tempDir("apple-pi-state-");
@@ -246,7 +244,7 @@ test("the web view lists tasks from host state and writes through the same host 
   const { faux } = scriptedProvider(scripts);
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     const page = await browser.newPage();
     page.on("dialog", (dialog) => dialog.accept());
@@ -344,7 +342,7 @@ test("set_task_title is a model tool; the task page shows the title, task.md as 
   });
   const host = await startHost(stateDir, work, faux);
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     await host.call(null, "create_task", { title: "Fix the marker", body: "It moved after:\n\n- the last build\n", path: dir });
     await host.call(null, "create_task", { title: "Ship the release" });

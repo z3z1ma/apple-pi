@@ -3,8 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { Host } from "../src/host.ts";
-import { serve } from "../src/server.ts";
-import { call, humanToken, rows, say, scriptedProvider, send, settled, startHost, tempDir, textOf, until } from "./harness.ts";
+import { call, humanToken, rows, say, scriptedProvider, send, serve, settled, startHost, tempDir, textOf, until } from "./harness.ts";
 
 const slow = { tokensPerSecond: 5, tokenSize: { min: 1, max: 1 } };
 const long = say("a reply that streams for a while ".repeat(20));

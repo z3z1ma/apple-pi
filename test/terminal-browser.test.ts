@@ -3,10 +3,9 @@ import { randomBytes } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { chromium, type Page } from "playwright-core";
+import { type Page } from "playwright-core";
 import type { JsonObject, Message } from "@earendil-works/pi-ai";
-import { serve } from "../src/server.ts";
-import { call, humanToken, rows, say, scriptedProvider, send, startHost, tempDir, textOf as resultText, until, type Step } from "./harness.ts";
+import { call, humanToken, launchBrowser, rows, say, scriptedProvider, send, serve, startHost, type Step, tempDir, textOf as resultText, until } from "./harness.ts";
 
 const pty = (args: (messages: Message[]) => JsonObject) => call("bash", args);
 const last = (messages: Message[]) => resultText(messages.filter((message) => message.role === "toolResult").at(-1));
@@ -74,7 +73,7 @@ test("a human shares a host PTY in the browser and does a private step that no r
   const { faux, requests } = scriptedProvider(scripts);
   const host = await startHost(stateDir, work, faux);
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   const logs: string[] = [];
   const write = { out: process.stdout.write, err: process.stderr.write };
   process.stdout.write = ((chunk: string, ...rest: any[]) => (logs.push(String(chunk)), write.out.call(process.stdout, chunk, ...rest))) as typeof process.stdout.write;

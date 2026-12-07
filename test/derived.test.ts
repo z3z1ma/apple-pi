@@ -3,9 +3,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { serve } from "../src/server.ts";
 import { openStore } from "../src/store.ts";
-import { call, contextPath, humanToken, rows, say, scriptedProvider, send, settled, startHost, tempDir } from "./harness.ts";
+import { call, contextPath, humanToken, rows, say, scriptedProvider, send, serve, settled, startHost, tempDir } from "./harness.ts";
 
 const DERIVED = ["lineage", "entry_usage", "usage_totals"];
 

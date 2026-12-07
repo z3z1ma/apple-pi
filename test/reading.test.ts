@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chromium, type Page } from "playwright-core";
+import { type Page } from "playwright-core";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
-import { serve } from "../src/server.ts";
-import { call, say, scriptedProvider, send, settled, startHost, tempDir, type Step } from "./harness.ts";
+import { call, launchBrowser, say, scriptedProvider, send, serve, settled, startHost, type Step, tempDir } from "./harness.ts";
 
 const act = (text: string, tool: string, args: Parameters<typeof fauxToolCall>[1]): Step => () => fauxAssistantMessage([fauxText(text), fauxToolCall(tool, args)]);
 const TURNS = 16;
@@ -30,7 +29,7 @@ test("the record keeps the human's place, folds finished turns, and forks and qu
   const { faux } = scriptedProvider(scripts);
   const host = await startHost(stateDir, work, faux);
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     await host.call(null, "start", { name: "Vera", message: "Turn 1. Read the scanner." });
     await settled(host);

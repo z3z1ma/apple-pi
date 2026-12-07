@@ -3,11 +3,9 @@ import { chmodSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } fro
 import { DatabaseSync } from "node:sqlite";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { chromium } from "playwright-core";
 import { readViewSource } from "../src/instruments/files.ts";
 import { validateInstrument } from "../src/instruments/validate.ts";
-import { serve } from "../src/server.ts";
-import { call, contextPath, openTask, rows, say, scriptedProvider, settled, startHost, tempDir, textOf, until } from "./harness.ts";
+import { call, contextPath, launchBrowser, openTask, rows, say, scriptedProvider, serve, settled, startHost, tempDir, textOf, until } from "./harness.ts";
 
 const script = (body: string) => `#!/bin/sh\n# Asks for a review of a file\n${body}\n`;
 
@@ -184,7 +182,7 @@ test("a small composition made only of files: an operation records a request, a 
   const { faux, requests } = scriptedProvider({ Mira: [say("Noted.")] });
   const host = await startHost(stateDir, work, faux);
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     const owner = host.state().trajectories[0].name;
     await host.call(owner, "create_task", { title: "Factory", path: dir });
@@ -228,7 +226,7 @@ test("the shared home outlives its author: an agent moves an operation, a servic
   });
   let host = await startHost(stateDir, work, faux);
   let server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   const ticker = join(shared, "services", "ticker");
   const late = join(shared, "services", "late");
   const running = (path: string) => host.state().commands.some((c) => c.command === path && c.state === "running");

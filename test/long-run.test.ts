@@ -5,8 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { applyChanges } from "../src/changes.ts";
 import type { HostState } from "../src/host.ts";
-import { serve } from "../src/server.ts";
-import { call, humanToken, rows, say, scriptedProvider, send, settled, startHost, tempDir, until } from "./harness.ts";
+import { call, humanToken, rows, say, scriptedProvider, send, serve, settled, startHost, tempDir, until } from "./harness.ts";
 import { longAgent, manyAgents } from "./long-agent.ts";
 
 const AGENTS = 2000;

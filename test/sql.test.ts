@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { serve } from "../src/server.ts";
-import { alive, call, descendants, humanToken, rows, say, scriptedProvider, send, settled, startHost, tempDir, until } from "./harness.ts";
+import { alive, call, descendants, humanToken, rows, say, scriptedProvider, send, serve, settled, startHost, tempDir, until } from "./harness.ts";
 
 const forever = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT count(*) FROM c";
 const queries = () => descendants(/src\/reader\.ts/);

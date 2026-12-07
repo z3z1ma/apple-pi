@@ -6,9 +6,8 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
-import { chromium, type Page } from "playwright-core";
-import { serve } from "../src/server.ts";
-import { call, humanToken, openTask, rows, say, scriptedProvider, send, settled, startHost, type Step, taskShown, tempDir, textOf, until } from "./harness.ts";
+import { type Page } from "playwright-core";
+import { call, humanToken, launchBrowser, openTask, rows, say, scriptedProvider, send, serve, settled, startHost, type Step, taskShown, tempDir, textOf, until } from "./harness.ts";
 
 const revision = (path: string) => `sha256:${createHash("sha256").update(readFileSync(path)).digest("hex")}`;
 
@@ -45,7 +44,7 @@ test("a task instrument written with Bash renders, records one attributed choice
   const { faux, requests } = scriptedProvider(scripts);
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   const inferences = () => Object.values(requests).reduce((sum, list) => sum + list.length, 0);
 
   const openInstrument = async (page: Page, name: string) => {
@@ -255,7 +254,7 @@ test("an instrument cannot preset a pressed choice, pass a watcher line off as t
   const host = await startHost(stateDir, work, faux);
   await host.call(null, "create_task", { title: "pick", path: dir });
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     await send(host, "Mira", "go");
     await until(() => rows(stateDir, "SELECT count(*) FROM messages WHERE body LIKE 'Chose %'")[0][0] === 1, "the watcher line");
@@ -332,7 +331,7 @@ Promise.all([
   await host.call(null, "create_task", { title: "views", path: dir });
   const served = await serve(host, 0, () => {});
   server.url = served.url;
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     await send(host, "Mira", "Write the views.");
     await settled(host);
@@ -478,7 +477,7 @@ test("an agent's HTML page offers a draft to the task composer with its revision
   );
   const reference = `file:${view}@${revision(view)}`;
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   const messages = () => rows(stateDir, "SELECT sender_id, task_id, body FROM messages WHERE task_id = 1");
   try {
     const page = await browser.newPage();
@@ -541,16 +540,16 @@ test("an agent's HTML page reads the workspace through the host, re-reads when t
 born.textContent = performance.timeOrigin;
 const ask = (id, sql) => parent.postMessage({ type: "apple-pi:sql", id, sql }, "*");
 addEventListener("message", ({ data }) => {
-  if (data.type === "apple-pi:changed") ask("names", "SELECT name FROM trajectories ORDER BY created_at");
+  if (data.type === "apple-pi:changed") ask("names", "SELECT name FROM trajectories WHERE id != 'workspace' ORDER BY created_at");
   if (data.type === "apple-pi:rows" && data.id === "names") names.textContent = data.rows.map(([name]) => name).join(" ");
   if (data.type === "apple-pi:rows" && data.id === 7) err.textContent = data.error;
 });
-ask("names", "SELECT name FROM trajectories ORDER BY created_at");
+ask("names", "SELECT name FROM trajectories WHERE id != 'workspace' ORDER BY created_at");
 write.onclick = () => ask(7, "DELETE FROM tasks");
 </script>`,
   );
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     const page = await browser.newPage();
     const reads: string[] = [];
@@ -601,7 +600,7 @@ applePi.onChange(async () => {
 </script>`,
   );
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     const page = await browser.newPage();
     await page.goto(server.launch());
@@ -609,7 +608,9 @@ applePi.onChange(async () => {
     await page.locator(".instruments button", { hasText: "live" }).click();
     const frame = page.frameLocator(".instrument.whole iframe");
     await frame.locator("#runs", { hasText: "0" }).waitFor();
-    for (let i = 0; i < 5; i++) await host.call(null, "create_task", { title: `Change ${i}` });
+    await host.call(null, "create_task", { title: "Change 0" });
+    await frame.locator("#busy", { hasText: "busy" }).waitFor();
+    for (let i = 1; i < 5; i++) await host.call(null, "create_task", { title: `Change ${i}` });
     await frame.locator("#runs", { hasText: /^2$/ }).waitFor();
     await frame.locator("#busy", { hasText: "idle" }).waitFor();
     await page.waitForTimeout(500);
@@ -635,7 +636,7 @@ test("a view's data sources stay live with no agent; its Button drafts with the 
   writeFileSync(join(dir, "scan.ts"), "const a = 1;\nconst b = 2;\nconst c = 3;\n");
   writeFileSync(join(dir, "instruments", "shape.json"), JSON.stringify({ data: { n: { sql: "SELECT 1 AS x" } }, root: "p", elements: { p: { type: "Stack", props: {}, children: ["f", "t"] }, f: { type: "Facts", props: { items: { $state: "/data/n" } } }, t: { type: "Text", props: { text: "still drawn" } } } }));
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   const messages = () => rows(stateDir, "SELECT sender_id, task_id, body FROM messages WHERE task_id = 1");
   try {
     const page = await browser.newPage();
@@ -703,7 +704,7 @@ test("an invalid view shows the errors the checker prints", async () => {
   writeFileSync(file, JSON.stringify({ root: "p", elements: { p: { type: "Stack", props: {}, children: ["b"] }, b: { type: "Button", props: { label: 3 }, on: { press: { action: "choose", params: { option: "A" } } } } } }));
   const checked = spawnSync(process.execPath, [join(import.meta.dirname, "..", "src", "instruments", "check.ts"), file], { encoding: "utf8" });
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     const page = await browser.newPage();
     await page.goto(server.launch());
@@ -730,7 +731,7 @@ test("a view that fails on the human's page tells the agents on its task once pe
   const { faux, requests } = scriptedProvider(scripts);
   const host = await startHost(stateDir, work, faux);
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   const facts = () => rows(stateDir, "SELECT m.body, d.wake, t.name FROM messages m JOIN deliveries d ON d.message_id = m.id JOIN trajectories t ON t.id = d.trajectory_id WHERE m.kind = 'note' AND m.body LIKE 'The view %' ORDER BY m.id");
   try {
     await host.call(null, "create_task", { title: "Board" });
@@ -798,7 +799,7 @@ test("a view in the host's state directory reads project files by absolute path;
   const work = tempDir("apple-pi-work-");
   const host = await startHost(stateDir, work, scriptedProvider({}).faux);
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     await host.call(null, "create_task", { title: "Project board" });
     const views = join(stateDir, "tasks", "1", "instruments");
@@ -841,7 +842,7 @@ test("a choice is recorded on the task whose page shows it; the host says it wok
   const { faux, requests } = scriptedProvider(scripts);
   const host = await startHost(stateDir, work, faux);
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     await host.call(null, "create_task", { title: "Pick a layout", path: dir });
     await host.call(null, "create_task", { title: "Same folder, newer", path: dir });
@@ -895,7 +896,7 @@ test("a draft sent from a view on a task nobody joined reaches the agent that cr
   const { faux, requests } = scriptedProvider(scripts);
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     await send(host, "Mira", "Make a view.");
     await settled(host);
@@ -929,7 +930,7 @@ test("a view is a page under the top bar and the score: the task's tabs by name 
   const stateDir = tempDir("apple-pi-state-");
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), scriptedProvider({}).faux);
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     await host.call(null, "create_task", { title: "Triage the fixtures" });
     const views = join(stateDir, "tasks", "1", "instruments");

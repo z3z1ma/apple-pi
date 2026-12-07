@@ -3,9 +3,8 @@ import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { chromium, type Page } from "playwright-core";
-import { serve } from "../src/server.ts";
-import { openTask, rows, scriptedProvider, startHost, tempDir, until } from "./harness.ts";
+import { type Page } from "playwright-core";
+import { launchBrowser, openTask, rows, scriptedProvider, serve, startHost, tempDir, until } from "./harness.ts";
 
 const fixtures = join(import.meta.dirname, "fixtures");
 const revision = (path: string) => `sha256:${createHash("sha256").update(readFileSync(path)).digest("hex")}`;
@@ -21,7 +20,7 @@ async function workspace(run: (page: Page, dir: string, messages: () => unknown[
   for (const file of ["intake.json", "workbench.json"]) copyFileSync(join(fixtures, "views", file), join(dir, "instruments", file));
   copyFileSync(join(fixtures, "views", "data", "services.json"), join(dir, "instruments", "data", "services.json"));
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.goto(server.launch());

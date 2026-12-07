@@ -5,9 +5,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { connect } from "node:net";
 import { test } from "node:test";
-import { chromium } from "playwright-core";
-import { serve } from "../src/server.ts";
-import { humanToken, scriptedProvider, startHost, tempDir } from "./harness.ts";
+import { humanToken, launchBrowser, scriptedProvider, serve, startHost, tempDir } from "./harness.ts";
 import { manyAgents } from "./long-agent.ts";
 
 const DAY = 86_400_000;
@@ -55,7 +53,7 @@ async function seed() {
 test("a long history: the state, the score, the record and the event stream stay the size of the screen", async () => {
   const host = await seed();
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     const token = await humanToken(server);
     const get = async (path: string) => {

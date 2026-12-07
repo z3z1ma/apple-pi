@@ -4,8 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { validateInstrument } from "../src/instruments/validate.ts";
-import { serve } from "../src/server.ts";
-import { call, rows, say, scriptedProvider, send, settled, startHost, tempDir, textOf, until } from "./harness.ts";
+import { call, rows, say, scriptedProvider, send, serve, settled, startHost, tempDir, textOf, until } from "./harness.ts";
 
 const PICTL = join(import.meta.dirname, "..", "src", "bin", "pictl");
 

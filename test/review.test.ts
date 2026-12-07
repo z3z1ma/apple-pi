@@ -3,9 +3,7 @@ import { createHash } from "node:crypto";
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { chromium } from "playwright-core";
-import { serve } from "../src/server.ts";
-import { call, openTask, rows, say, scriptedProvider, send, settled, startHost, tempDir, until } from "./harness.ts";
+import { call, launchBrowser, openTask, rows, say, scriptedProvider, send, serve, settled, startHost, tempDir, until } from "./harness.ts";
 
 const fixtures = join(import.meta.dirname, "fixtures", "views");
 const revision = (path: string) => `sha256:${createHash("sha256").update(readFileSync(path)).digest("hex")}`;
@@ -28,7 +26,7 @@ test("a review view: the diff shows the patch's files and line numbers; two comm
   await send(host, "Mira", "Run the checks and set up the review.");
   await settled(host);
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   const messages = () => rows(stateDir, "SELECT sender_id, task_id, body FROM messages WHERE task_id = 1");
   const patch = join(dir, "review", "change.patch");
   const patchLines = readFileSync(patch, "utf8").split("\n");
@@ -201,7 +199,7 @@ test("two texts compared, an image region and a filtered log: each comment trave
   await send(host, "Mira", "Set it up.");
   await settled(host);
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   const messages = () => rows(stateDir, "SELECT id, body FROM messages WHERE task_id = 1");
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });

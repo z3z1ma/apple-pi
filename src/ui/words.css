@@ -9,6 +9,7 @@
 .md ul, .md ol { margin: 0; padding-left: var(--s5); display: grid; gap: var(--s1); }
 .md li > ul, .md li > ol { margin-top: var(--s1); }
 .md li::marker { color: var(--fg-3); }
+.md li:has(> input[type="checkbox"]) { list-style: none; }
 .md code { font: 400 0.9em/1 var(--f-mono); color: var(--fg); padding: 0 2px; box-shadow: inset 0 -1px var(--line-2); }
 .md pre { margin: 0; padding: 2px 0 2px var(--s3); border-left: 1px solid var(--line-2); font: 400 var(--mono)/1.55 var(--f-mono); color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; }
 .md pre code { font: inherit; padding: 0; box-shadow: none; }

@@ -4,8 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { randomUUID } from "node:crypto";
 import { builtCount, LISTED, nameAt } from "../src/names.ts";
-import { serve } from "../src/server.ts";
-import { call, rows, say, scriptedProvider, send, settled, startHost, tempDir, textOf, until } from "./harness.ts";
+import { call, rows, say, scriptedProvider, send, serve, settled, startHost, tempDir, textOf, until } from "./harness.ts";
 
 test("a script launched by an agent's Bash acts as that agent through the same operations, without an inference", async () => {
   const stateDir = tempDir("apple-pi-state-");

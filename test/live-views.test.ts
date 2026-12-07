@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
-import { chromium, type Locator } from "playwright-core";
-import { serve } from "../src/server.ts";
-import { call, openTask, say, scriptedProvider, send, settled, startHost, type Step, tempDir, until } from "./harness.ts";
+import { type Locator } from "playwright-core";
+import { call, launchBrowser, openTask, say, scriptedProvider, send, serve, settled, startHost, type Step, tempDir, until } from "./harness.ts";
 
 type Box = { x: number; y: number; width: number; height: number };
 const overlap = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
@@ -44,7 +43,7 @@ test("a lead's control room shows its fleet live from host facts, filters and se
   const { faux } = scriptedProvider(scripts);
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     await send(host, "Mira", "Start the parser team.");
     await settled(host);

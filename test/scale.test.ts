@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chromium, type Page } from "playwright-core";
-import { serve } from "../src/server.ts";
+import { type Page } from "playwright-core";
 import { crowd } from "./crowd.ts";
 import { backlog, viewFile } from "./backlog.ts";
-import { say, scriptedProvider, send, startHost, tempDir } from "./harness.ts";
+import { launchBrowser, say, scriptedProvider, send, serve, startHost, tempDir } from "./harness.ts";
 
 const desks = (page: Page) => page.locator(".floor .desk").evaluateAll((all) => all.map((d) => (d as HTMLElement).dataset.name!));
 const lanes = (page: Page) => page.locator(".lanes .lane").evaluateAll((all) => all.map((d) => (d as HTMLElement).dataset.name!));
@@ -25,7 +24,7 @@ test("forty agents: a tree of roll-ups, the floor in order of need as rows or de
   const server = await serve(c.host, 0, () => {});
   const small = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), scriptedProvider({}).faux);
   const smallServer = await serve(small, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     await context.addInitScript((seen) => localStorage.getItem("apple-pi-seen") || Object.entries(seen).forEach(([key, value]) => localStorage.setItem(key, value)), c.seen);
@@ -167,7 +166,7 @@ test("forty agents: a tree of roll-ups, the floor in order of need as rows or de
 test("forty agents: done, next unread, the filter by prefix, and subtrees that are done without a click", async () => {
   const c = await crowd();
   const server = await serve(c.host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     await context.addInitScript((seen) => localStorage.getItem("apple-pi-seen") || Object.entries(seen).forEach(([key, value]) => localStorage.setItem(key, value)), c.seen);
@@ -246,7 +245,7 @@ test("forty agents: done, next unread, the filter by prefix, and subtrees that a
 test("a long history of tasks: the rail keeps its height, the Tasks page lists what is open, and the machine folds what ended", async (t) => {
   const m = await backlog();
   const server = await serve(m.host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   const lineIds = (page: Page) => page.locator(".task-line").evaluateAll((all) => all.map((l) => Number((l as HTMLElement).dataset.id)));
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });

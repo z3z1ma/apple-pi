@@ -2,10 +2,8 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { chromium } from "playwright-core";
-import { serve } from "../src/server.ts";
 import type { Timeline } from "../src/ui/api.ts";
-import { call, contextPath, humanToken, say, scriptedProvider, send, settled, startHost, tempDir, until } from "./harness.ts";
+import { call, contextPath, humanToken, launchBrowser, say, scriptedProvider, send, serve, settled, startHost, tempDir, until } from "./harness.ts";
 
 // A session with a start, a failed command, a stack edit followed by another inference, a checkpoint and a fork.
 async function session() {
@@ -98,7 +96,7 @@ test("the timeline read holds exactly the session's timed records, with owners, 
 
 test("the score is on every view; a failure tick and the full view's lanes open the entry hover names; the playhead forks and compares", async () => {
   const { host, server, failed } = await session();
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.goto(server.launch());
@@ -206,7 +204,7 @@ async function idleSession() {
 
 test("the score draws worked time: an idle stretch is one break with its length, a wait is drawn until answered, a mark opens its entry, a drag sets the range and names keep their lanes", async () => {
   const { host, server } = await idleSession();
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.goto(server.launch());

@@ -3,12 +3,11 @@ import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { chromium, type Page } from "playwright-core";
+import { type Page } from "playwright-core";
 import { proposable } from "../src/instruments/catalog.ts";
 import { validateInstrument } from "../src/instruments/validate.ts";
 import { parameters } from "../src/parameters.ts";
-import { serve } from "../src/server.ts";
-import { humanToken, openTask, rows, scriptedProvider, startHost, tempDir, until } from "./harness.ts";
+import { humanToken, launchBrowser, openTask, rows, scriptedProvider, serve, startHost, tempDir, until } from "./harness.ts";
 
 const revision = (path: string) => `sha256:${createHash("sha256").update(readFileSync(path)).digest("hex")}`;
 const shots = process.env.APPLE_PI_SHOTS;
@@ -92,7 +91,7 @@ no.onclick = () => ask("set_task_status", { task: 3, status: "closed" });
     `<button id=go>Approve</button><script>go.onclick = () => { applePi.propose("link", { from: "human", relation: "approves", to: "task:2" }); applePi.draft("Approved.", { refs: ["task:2"] }) }</script>`,
   );
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.goto(server.launch());

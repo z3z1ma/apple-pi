@@ -2,9 +2,7 @@ import assert from "node:assert/strict";
 import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { chromium } from "playwright-core";
-import { serve } from "../src/server.ts";
-import { call, openTask, rows, say, scriptedProvider, send, settled, startHost, tempDir } from "./harness.ts";
+import { call, launchBrowser, openTask, rows, say, scriptedProvider, send, serve, settled, startHost, tempDir } from "./harness.ts";
 
 test("a workspace dashboard lists commands from SQL, sorts them, shows the selected one's detail and opens its entry", async () => {
   const stateDir = tempDir("apple-pi-state-");
@@ -19,7 +17,7 @@ test("a workspace dashboard lists commands from SQL, sorts them, shows the selec
   mkdirSync(join(dir, "instruments"), { recursive: true });
   copyFileSync(join(import.meta.dirname, "fixtures", "views", "dashboard.json"), join(dir, "instruments", "dashboard.json"));
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     await send(host, "Mira", "Run the three checks.");
     await settled(host);
@@ -92,7 +90,7 @@ test("a SQL source bound to view state is read again when the human picks, one r
   };
   writeFileSync(join(dir, "instruments", "drill.json"), JSON.stringify(view));
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     await send(host, "Mira", "Work.");
     await settled(host);
@@ -156,7 +154,7 @@ test("a chart reads exact values, hides a series and binds a brushed range; a gr
     },
   });
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     const page = await browser.newPage();
     await page.goto(server.launch());
@@ -222,7 +220,7 @@ test("the human's table edits and board moves stay pending in the view and draft
     },
   });
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   const messages = () => rows(stateDir, "SELECT count(*) FROM messages")[0][0];
   try {
     const page = await browser.newPage();

@@ -4,9 +4,8 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fauxAssistantMessage, fauxToolCall, type JsonObject, type ToolResultMessage } from "@earendil-works/pi-ai";
-import { serve } from "../src/server.ts";
 import { useInstalledEngines } from "../src/verify.ts";
-import { alive, descendants, rows, scriptedProvider, send, startHost, tempDir, textOf, until, type Step } from "./harness.ts";
+import { alive, descendants, rows, scriptedProvider, send, serve, startHost, type Step, tempDir, textOf, until } from "./harness.ts";
 
 useInstalledEngines();
 const engines = join(import.meta.dirname, "..", ".engines");

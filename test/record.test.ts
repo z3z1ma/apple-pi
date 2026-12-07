@@ -2,9 +2,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { chromium } from "playwright-core";
-import { serve } from "../src/server.ts";
-import { call, contextPath, rows, say, scriptedProvider, send, settled, startHost, tempDir, until, type Step } from "./harness.ts";
+import { call, contextPath, launchBrowser, rows, say, scriptedProvider, send, serve, settled, startHost, type Step, tempDir, until } from "./harness.ts";
 
 test("the record draws words, what the model saw, stack edits, keys, sends to several and a stop as the host recorded them", async () => {
   const stateDir = tempDir("apple-pi-state-");
@@ -27,7 +25,7 @@ fs.writeFileSync(f, JSON.stringify(s.map((m) => m.role === "toolResult" && JSON.
   const { faux } = scriptedProvider(scripts);
   const host = await startHost(stateDir, work, faux);
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     await host.call(null, "start", { name: "Sol", message: "Wait." });
     await host.call(null, "start", { name: "Ada", message: "Ask me." });
@@ -134,7 +132,7 @@ test("an agent's table uses the record's width, keeps label words whole and draw
   const table = `| Area | Finding | Note |\n| --- | --- | --- |\n| Change-size | Small.<br>• ${long} | Fits one sitting. |\n| Correctness / Impact | Rounds the amount.<BR />• ${long} | Code \`a<br>b\` stays text. |\n| Best-practice alignment | Uses the shared formatter, ${long} | Good. |`;
   const host = await startHost(stateDir, work, scriptedProvider({ Mira: [say(`Some words first.\n\n${table}`)] }).faux);
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     await send(host, "Mira", "Review.");
     await settled(host);

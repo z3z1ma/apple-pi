@@ -1,7 +1,7 @@
 {
   "data": {
-    "agents": { "sql": "SELECT name, state, coalesce(model, 'host default') AS model FROM trajectories ORDER BY created_at" },
-    "counts": { "sql": "SELECT 'agents' AS label, count(*) AS value FROM trajectories UNION ALL SELECT 'running', count(*) FROM trajectories WHERE state = 'running'" },
+    "agents": { "sql": "SELECT name, state, coalesce(model, 'host default') AS model FROM trajectories WHERE id != 'workspace' ORDER BY created_at" },
+    "counts": { "sql": "SELECT 'agents' AS label, count(*) AS value FROM trajectories WHERE id != 'workspace' UNION ALL SELECT 'running', count(*) FROM trajectories WHERE state = 'running'" },
     "notes": { "file": "instruments/data/notes.md" }
   },
   "root": "page",

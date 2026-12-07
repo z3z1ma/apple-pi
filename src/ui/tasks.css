@@ -27,7 +27,7 @@
 .task-description > .mg span { overflow: hidden; text-overflow: ellipsis; }
 
 /* one level of the task's directory: its name, size and when it changed */
-.task-files { display: grid; gap: var(--s2); align-content: start; padding: var(--s3) var(--s5) var(--s6); min-width: 0; }
+.task-files { max-width: var(--measure); display: grid; gap: var(--s2); align-content: start; padding: var(--s3) var(--s5) var(--s6); min-width: 0; }
 .task-files .crumbs { gap: var(--s1); }
 .task-files .crumbs .link + .link::before { content: "/ "; color: var(--fg-3); }
 .file-rows { display: grid; gap: 1px; }

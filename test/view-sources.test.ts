@@ -3,9 +3,8 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { chromium, type Browser, type Page } from "playwright-core";
-import { serve } from "../src/server.ts";
-import { descendants, openTask, rows, scriptedProvider, startHost, tempDir, until } from "./harness.ts";
+import { type Browser, type Page } from "playwright-core";
+import { descendants, launchBrowser, openTask, rows, scriptedProvider, serve, startHost, tempDir, until } from "./harness.ts";
 
 const fixture = (name: string) => join(import.meta.dirname, "fixtures", "views", name);
 const review = (status: string, title: string) => `---\nstatus: ${status}\ntitle: "${title}"\nauthor: Mira\ntask: 1\n---\n# Summary\n\n${title} reads past the end.\n\n## Findings\n\n- one\n`;
@@ -22,7 +21,7 @@ test("a folder of Markdown reviews joined with the workspace's tasks in SQL is g
   writeFileSync(join(dir, "reviews", "parser.md"), review("open", "Parser EOF"));
   writeFileSync(join(dir, "reviews", "docs.md"), review("approved", "Docs typo"));
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     const page = await browser.newPage();
     await page.goto(server.launch());
@@ -90,7 +89,7 @@ test("a run source shows a command's output as its owner, runs again for a pick 
   const runs = () => (existsSync(join(dir, "runs.log")) ? readFileSync(join(dir, "runs.log"), "utf8").split("\n").filter(Boolean).length : 0);
   const viewRows = () => rows(stateDir, "SELECT call_id, args, state FROM commands WHERE call_id LIKE 'view:%' ORDER BY call_id");
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     await new Promise((resolve) => setTimeout(resolve, 1500));
     assert.equal(runs(), 0, "no page shows the view, so nothing ran");
@@ -175,7 +174,7 @@ show();
 </script>`,
   );
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     const page = await browser.newPage();
     await page.goto(server.launch());
@@ -213,7 +212,7 @@ test("the changes example is a log of the working directory's repository that th
   mkdirSync(join(dir, "instruments"), { recursive: true });
   copyFileSync(fixture("changes.json"), join(dir, "instruments", "changes.json"));
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     const page = await browser.newPage();
     await page.goto(server.launch());
@@ -271,7 +270,7 @@ test("a run on every second for a minute evaluates no other source and fires no 
   );
   const ticks = () => (existsSync(join(dir, "ticks.log")) ? readFileSync(join(dir, "ticks.log"), "utf8").split("\n").filter(Boolean).length : 0);
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     const pages = [await viewPage(browser, server, "Ticks", "ticks"), await viewPage(browser, server, "Ticks", "ticks")];
     const loop = await viewPage(browser, server, "Ticks", "loop");
@@ -317,7 +316,7 @@ test("a change of one file in a folder of 2,000 reaches the page having read tha
   };
   writeFileSync(join(dir, "instruments", "notes.json"), JSON.stringify(view));
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     const opened = Date.now();
     const page = await viewPage(browser, server, "Notes", "notes");
@@ -351,7 +350,7 @@ test("a streamed test run reaches the page as each line is printed, with pass an
   copyFileSync(fixture("tests-live.json"), join(dir, "instruments", "tests.json"));
   writeFileSync(join(dir, "tests.sh"), 'echo "ok 1 - parses"; echo "not ok 2 - scans at EOF"; while [ ! -e go ]; do sleep 0.05; done; echo "ok 3 - prints"; exec sleep 3600\n');
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     const page = await viewPage(browser, server, "Live", "tests");
     const stat = (label: string) => page.locator(".instrument .stat", { hasText: label }).locator(".stat-number");

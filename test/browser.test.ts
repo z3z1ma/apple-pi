@@ -2,9 +2,8 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { chromium, type Page } from "playwright-core";
-import { serve } from "../src/server.ts";
-import { call, rows, say, scriptedProvider, send, settled, startHost, tempDir, until, type Step } from "./harness.ts";
+import { type Page } from "playwright-core";
+import { call, launchBrowser, rows, say, scriptedProvider, send, serve, settled, startHost, type Step, tempDir, until } from "./harness.ts";
 
 const log = (page: Page) => page.locator(".log");
 // A label such as "Sol · running · 1 queued" names the row's trajectory, run state and queued messages.
@@ -33,7 +32,7 @@ test("the web view addresses live trajectories without disturbing them", async (
   const host = await startHost(stateDir, work, faux);
   let stopRequested = false;
   const server = await serve(host, 0, () => (stopRequested = true));
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
 
   try {
     const page = await browser.newPage();
@@ -123,7 +122,7 @@ test("the view shows what the host recorded, not what output or message text cla
   const { faux } = scriptedProvider(scripts);
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     await send(host, "Mira", "Go.");
     await settled(host);
@@ -164,7 +163,7 @@ test("a request to the human waits under Needs you until answered; the view is t
   const { faux } = scriptedProvider(scripts);
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     await send(host, "Mira", "Ask me first.");
     await settled(host);

@@ -6,8 +6,9 @@ import { join } from "node:path";
 import { afterEach } from "node:test";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall, type AssistantMessage, type FauxResponseFactory, type Message, type RegisterFauxProviderOptions } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import type { Page } from "playwright-core";
+import { chromium, type Browser, type Page } from "playwright-core";
 import { createHost, findModel, type Host } from "../src/host.ts";
+import { serve as serveHost } from "../src/server.ts";
 import { queryReadOnly } from "../src/store.ts";
 
 export type Step = (messages: Message[]) => AssistantMessage;
@@ -78,15 +79,33 @@ export async function startHost(stateDir: string, cwd: string, from: ReturnType<
   const model = typeof from === "string" ? findModel(modelRuntime.getModels(), from) : from.getModel();
   if (!model) throw new Error(`${from} is not in Pi's model catalog`);
   const host = await createHost({ stateDir, cwd, model, modelRuntime });
-  running.add(host);
+  hosts.add(host);
   return host;
 }
 
-// Every host a test started stops when the test ends, whether it passed or not.
-const running = new Set<Host>();
+export async function serve(...args: Parameters<typeof serveHost>) {
+  const server = await serveHost(...args);
+  servers.add(server);
+  return server;
+}
+
+export async function launchBrowser() {
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  browsers.add(browser);
+  return browser;
+}
+
+// Every browser, host and server a test opened closes when the test ends, whether it passed or not.
+const browsers = new Set<Browser>();
+const hosts = new Set<Host>();
+const servers = new Set<Awaited<ReturnType<typeof serveHost>>>();
 afterEach(async () => {
-  await Promise.all([...running].map((host) => host.stop()));
-  running.clear();
+  await Promise.all([...browsers].map((browser) => browser.close()));
+  await Promise.all([...hosts].map((host) => host.stop()));
+  await Promise.all([...servers].map((server) => server.close()));
+  browsers.clear();
+  hosts.clear();
+  servers.clear();
 });
 
 // Sends a message as the human does.

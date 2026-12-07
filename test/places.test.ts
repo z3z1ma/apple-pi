@@ -3,10 +3,8 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { chromium } from "playwright-core";
 import { agentViews } from "../src/instruments/files.ts";
-import { serve } from "../src/server.ts";
-import { call, contextPath, rows, say, scriptedProvider, send, settled, startHost, tempDir, textOf, until } from "./harness.ts";
+import { call, contextPath, launchBrowser, rows, say, scriptedProvider, send, serve, settled, startHost, tempDir, textOf, until } from "./harness.ts";
 
 const fixtures = join(import.meta.dirname, "fixtures", "places");
 const check = join(import.meta.dirname, "..", "src", "instruments", "check.ts");
@@ -36,7 +34,7 @@ test("a view in an agent's own directory is a place of the workspace: listed, op
   });
   const host = await startHost(stateDir, work, faux);
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   const toMira = () => rows(stateDir, "SELECT m.task_id, m.body, d.reason, d.wake FROM messages m JOIN deliveries d ON d.message_id = m.id JOIN trajectories t ON t.id = d.trajectory_id WHERE m.sender_id IS NULL AND m.kind = 'message' AND t.name = 'Mira' ORDER BY m.id");
   try {
     await host.call(null, "start", { name: "Sol", message: "" });

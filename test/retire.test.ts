@@ -3,12 +3,10 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { chromium } from "playwright-core";
 import { restoreCheckpoint } from "../src/checkpoint.ts";
 import type { Host } from "../src/host.ts";
 import { LISTED } from "../src/names.ts";
-import { serve } from "../src/server.ts";
-import { call, humanToken, rows, say, scriptedProvider, send, settled, startHost, tempDir, textOf, until } from "./harness.ts";
+import { call, humanToken, launchBrowser, rows, say, scriptedProvider, send, serve, settled, startHost, tempDir, textOf, until } from "./harness.ts";
 
 const retire = (host: Host, ...names: string[]) => host.call(null, "retire", { names });
 const refusal = (work: Promise<unknown>) => work.then(() => assert.fail("not refused"), (error: Error) => error.message);
@@ -205,7 +203,7 @@ test("the human retires an agent from its record's facts, is asked once when it 
   const { faux } = scriptedProvider({ Kit: [say("Kit's last words.")] });
   const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     await host.call(null, "start", { name: "Kit", message: "Hello." });
     seed(host, [["Rex", "Kit"]]);

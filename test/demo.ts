@@ -25,6 +25,8 @@ writeFileSync(
     `mkdir -p ${taskDir}/instruments && cp ${board}/design.json ${design}`,
     `cp ${board}/a.html ${board}/b.html ${board}/widths.txt ${taskDir}/ && cp ${board}/status.json ${taskDir}/instruments/`,
     `mkdir -p ${taskDir}/instruments/data && cp ${board}/notes.md ${taskDir}/instruments/data/`,
+    `cp task.md ${taskDir}/task.md`,
+    `mkdir -p ${taskDir}/research && cp ${board}/notes.md ${taskDir}/research/interviews.md && cp ${board}/widths.txt ${taskDir}/research/widths-raw.txt`,
     `echo "task files written to ${taskDir}"`,
   ].join("\n"),
 );
@@ -46,6 +48,72 @@ const out = stack.map((m) => m.role === "toolResult" && JSON.stringify(m.content
 fs.writeFileSync(f, JSON.stringify(out)); console.log("trimmed the fixture output in " + f);`,
 );
 writeFileSync(join(work, "fixtures-204.sh"), `for i in $(seq 1 600); do echo "204.txt pass $i/600: scanned $((i * 37)) bytes, no error token"; sleep 1; done`);
+
+// The board task's description, as an agent writes it into task.md: long, with an outline, a checklist, a table and code.
+const boardTask = `# Choose a board layout
+
+The task board is the first thing the deploy dashboard shows. Today it is a four-column kanban that collapses badly below 600 px: the filters scroll out of view, and cards in the last column are cut off. We need one layout that works from a 480 px dashboard pane up to a 2500 px monitor, without a second implementation for narrow widths.
+
+## Constraints
+
+- The board sits in a **480 px pane** in the deploy dashboard; that is the narrowest width that matters.
+- Filters must stay reachable at every width. People filter by agent and by state more than they scroll.
+- Cards keep their order across widths, so a screenshot at one width can be compared with another.
+- No new configuration: the layout is chosen once, not per user.
+
+## Options
+
+| option | layout | narrow (480 px) | wide (2500 px) | cost |
+| --- | --- | --- | --- | --- |
+| A | one column, filters pinned on top | all cards readable, filters visible | long single list, lots of space | small |
+| B | columns that wrap into rows | wraps into 2 rows of 2 | 4 columns, as now | medium |
+| C | columns with horizontal scroll | 1.2 columns visible | 4 columns | small, but hides cards |
+
+Option C is out: it hides cards by default, which is the problem we started with.
+
+## Measurements
+
+Inez measured both A and B in the preview at the widths in \`widths.txt\`. The narrow end is what decides:
+
+\`\`\`text
+width  A: cards visible  B: cards visible  B: filters visible
+480    12                7                 no
+600    12                9                 no
+768    12                12                yes
+\`\`\`
+
+B loses the filters below 768 px because the wrapped rows push them out of the pane.
+
+## Plan
+
+- [x] Write both options into \`instruments/design.json\`
+- [x] Measure A and B at 480, 600, 768, 1024 and 1440 px
+- [ ] Ask Ada how the board sits in the deploy dashboard
+- [ ] Settle the open question about files without a final newline
+- [ ] Choose, and record the choice with the measurements it rests on
+
+## How the board reads its data
+
+The board reads tasks through workspace SQL and redraws when the host changes:
+
+\`\`\`sql
+SELECT t.id, t.title, t.status,
+  (SELECT group_concat(a.name, ', ') FROM participation p JOIN trajectories a ON a.id = p.trajectory_id
+   WHERE p.task_id = t.id AND p.left_at IS NULL) AS facts
+FROM tasks t ORDER BY t.id
+\`\`\`
+
+## Open questions
+
+1. Does the deploy dashboard ever give the board less than 480 px?
+2. Should closed tasks fold to a count on the board, as they do on the Tasks page?
+3. Who owns the board once it ships: Sol, or whoever deploys the dashboard?
+
+## Notes
+
+The research folder holds the raw measurements and the interview notes. Option A is the current favourite, but nothing is chosen until Ada answers.
+`;
+writeFileSync(join(work, "task.md"), boardTask);
 
 const long = [
   [

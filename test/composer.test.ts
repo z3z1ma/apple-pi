@@ -3,9 +3,8 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { chromium, type Page } from "playwright-core";
-import { serve } from "../src/server.ts";
-import { call, rows, say, scriptedProvider, settled, startHost, tempDir, until } from "./harness.ts";
+import { type Page } from "playwright-core";
+import { call, launchBrowser, rows, say, scriptedProvider, serve, settled, startHost, tempDir, until } from "./harness.ts";
 
 const revision = (path: string) => `sha256:${createHash("sha256").update(readFileSync(path)).digest("hex")}`;
 
@@ -23,7 +22,7 @@ test("the composer addresses agents with @, keeps drafts per addressee, recalls,
   const host = await startHost(stateDir, work, faux);
   await host.call(null, "start", { name: "Sol", message: "" });
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   const bodies = () => rows(stateDir, "SELECT body FROM messages").map(([body]) => body as string);
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -135,7 +134,7 @@ test("a draft from a view opened beside an agent's record lands in that record's
   await host.call(null, "send", { to: ["Mira"], message: "Join task 1." });
   await settled(host);
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.goto(server.launch());
@@ -157,7 +156,7 @@ test("writing to an agent from the Needs You card or the palette opens its recor
   const { faux } = scriptedProvider({ Mira: [call("send", { request: "human", message: "May I go on?" }), say("Asked.")], Sol: [say("Here.")] });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     await host.call(null, "send", { to: ["Mira"], message: "Ask first." });
     await host.call(null, "start", { name: "Sol", message: "Be here." });
@@ -211,7 +210,7 @@ test("a long draft from a view rests folded with its references as chips, Send k
   mkdirSync(join(dir, "instruments"));
   writeFileSync(view, `<button id=ask>Draft</button><script>ask.onclick = () => parent.postMessage({ type: "apple-pi:draft", text: ${JSON.stringify(words)} }, "*");</script>`);
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.goto(server.launch());

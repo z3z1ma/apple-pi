@@ -3,9 +3,8 @@ import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { chromium, type Page } from "playwright-core";
-import { serve } from "../src/server.ts";
-import { call, rows, say, scriptedProvider, send, settled, startHost, tempDir, until, type Step } from "./harness.ts";
+import { type Page } from "playwright-core";
+import { call, launchBrowser, rows, say, scriptedProvider, send, serve, settled, startHost, type Step, tempDir, until } from "./harness.ts";
 
 const log = (page: Page) => page.locator(".log");
 const row = (page: Page, name: string) => page.locator(`nav button.trajectory[data-name="${name}"]`);
@@ -19,7 +18,7 @@ test("a call and its result are one item, and picked output lines travel as an e
   const { faux } = scriptedProvider(scripts);
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     await send(host, "Mira", "Go.");
     await settled(host);
@@ -69,7 +68,7 @@ test("the tab title counts what needs the human, one key walks it oldest first, 
   const { faux } = scriptedProvider(scripts);
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     await host.call(null, "start", { name: "Sol", message: "" });
     const page = await browser.newPage();
@@ -142,7 +141,7 @@ test("the palette forks from the chosen entry and stops a trajectory by keyboard
   const { faux } = scriptedProvider(scripts);
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     await send(host, "Mira", "Think.");
     await settled(host);
@@ -184,7 +183,7 @@ test("a new host's desk reads as a conversation, and reading it there counts as 
   const { faux } = scriptedProvider({ Mira: [call("bash", { command: "printf 'one\\ntwo\\n'" }), say("Hello.")] });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.goto(server.launch());
@@ -226,7 +225,7 @@ test("a desk's Stop stays where it is when its trajectory settles", async () => 
   });
   const host = await startHost(stateDir, work, faux);
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.goto(server.launch());
@@ -252,7 +251,7 @@ test("a choice made in the sheet records the same message as on the task page: t
   const { faux } = scriptedProvider({});
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   const server = await serve(host, 0, () => {});
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser();
   try {
     await host.call(null, "create_task", { title: "Choose a board layout" });
     const design = join(stateDir, "tasks", "1", "instruments", "design.json");
