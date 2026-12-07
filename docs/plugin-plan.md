@@ -1,6 +1,6 @@
-# Native extension implementation plan (draft)
+# Native extension implementation and verification plan
 
-Read [specification](plugin-spec.md) first. These are gated implementation slices, not a commitment to a parallel product. No implementation until the design is reviewed.
+Read [specification](plugin-spec.md) first. These are the implementation slices and acceptance criteria for the experimental native package, not a commitment to a parallel product. The original research gates are retained below; current evidence is recorded in the verification section.
 
 ## 0. Confirm feasibility with focused SDK probes
 
@@ -22,7 +22,7 @@ Add the smallest registry of peer handles, names and state. Native SDK peers sha
 
 ## 3. `fork`
 
-Add a consistent snapshot at a documented boundary. Fork from the caller's native history and accepted stack, not the mutable working directory or an in-flight tool execution. Preserve conversation pairing, change agent identity, use independent session history/files and do not copy mailbox or runtime handles. Test diverging context and history, pending calls, model changes if supported, parent and child independence. Add historical cuts only if they fall out naturally from native APIs and do not complicate the core contract.
+Add a consistent snapshot at a documented boundary. Fork from the caller's native history and accepted stack, not the mutable working directory or an in-flight tool execution. Preserve conversation pairing, change agent identity, use independent session history/files and do not copy mailbox or runtime handles. Rebind copied revision session IDs while retaining copied entry IDs/ancestry; never copy the parent's mutable context file. Test an edited parent projection, a diverging child edit, pending calls, and parent/child history and usage independence. Add historical cuts only if they fall out naturally from native APIs and do not complicate the core contract.
 
 ## 4. Human control and usability
 
@@ -37,9 +37,32 @@ Use only native Pi commands/status/notifications for peer overview, record locat
 - Existing web build, typecheck and relevant tests remain green; extension typechecked as part of repository checks.
 - No effort to attain feature parity. Defer task system, arbitrary queries, PTYs, background monitoring, instruments, checkpointing, durable mailbox recovery and arbitrary historical fork until a concrete need appears.
 
-## Suggested validation commands (once implemented)
+## Validation commands
 
 `npm run check`, focused `node --test test/plugin*.test.ts`, package/discovery smoke under an isolated Pi agent directory, then existing host regression suite. The lifecycle model, if adopted, checks abstract invariants separately; it does not substitute for SDK integration tests.
+
+## Current context and readings verification
+
+The focused SDK/faux-provider tests inspect actual provider-bound logical contexts, not just hook return values:
+
+- `test/plugin-context.test.ts` covers edit adoption with subsequent tool-tail preservation, native-history retention, malformed/stale/orphaned/symlink candidate rejection, resume with an unaccepted draft, deterministic provider refusal and explicit repair, bootstrap from a pre-existing canonical compaction, native compaction/tree/fork and cache-warming gates, and fail-closed handling of an unexpected native edit to an owned prefix.
+- `test/plugin-readings.test.ts` covers one transient readings prefix on user and tool-result carriers, editable/native records free of readings, model/window/effort/elapsed/request counts, observed usage after a response, inherited-usage exclusion, and assistant plus tool and standalone usage accounting.
+- `test/plugin-peers.test.ts` covers the general fork cut and peer lifecycle. The context suite’s real tool-fork case additionally verifies an edited parent projection, child session-ID/path rebinding, inherited usage exclusion, independent child edits, and unchanged parent history/context.
+
+These tests establish the pinned Pi 1.8.0 profile only. They do not claim provider-wire exactness, compatibility with other context-transforming extensions, durable mailbox recovery, or support for native tree/fork navigation while owned context is active.
+
+## Peer, package and regression verification
+
+The native package lives at the repository root (`package.json` → `extensions/apple-pi.ts`); the extension and its tests have no dependency on the web runtime. The supported profile is persistent TUI or RPC, Pi 1.8.0, with automatic compaction and cache warming disabled. Other modes refuse the profile. The peer registry and mailboxes are in memory; each peer owns its native persistent session manager. Native message records acknowledge envelope IDs, not the completion of a run. An ambiguous delivery is retained and reported rather than retried automatically. Peer cancellation is cooperative with a bounded teardown wait, not a process-tree kill.
+
+- `test/plugin-peers.test.ts`: fresh and nested peer creation, peer-to-peer and foreground wakes, FIFO and native envelope acknowledgements, name reservation and schema refusal, fork through a complete batch with an independently edited child, provider failure, human commands, busy-stop and shutdown (including admission in progress and foreground pending mail), foreground delivery rejection, and a deferred foreground preflight held past the acknowledgement deadline without a false failure.
+- `test/plugin-package.test.ts`: actual bundled Pi CLI, isolated HOME/profile, one-shot and installed discovery, removal, all four commands, and a real in-process SDK peer using a file-configured loopback model provider with a dummy key. The test checks native JSONL and attributed human send/stop via RPC. The CLI peer test also passed twelve consecutive stress repetitions. No real credentials or paid models needed.
+- Local root discovery works despite Pi's documented host-dependency warning. The root remains a private standalone application; npm packing/publication is not supported. No packaging dependency changes were needed.
+- `npm run check`, `npm run build`, `git diff --check`, and the final focused native test run (25 passed, 0 failed) passed. Full repository regression runs are recorded below rather than claiming an entirely green browser suite.
+
+### Web regression results
+
+Three full `npm test` runs were performed during implementation. Run 1: 247 passed, 2 failed, 1 skipped; both failures (attention stop timeout and cross-port identity assertion) passed in isolation. Run 2: 258 passed, 4 failed, 1 skipped; composer browser startup and reading timeout passed in isolation, the native fork test assertion was corrected (it had matched a tool declaration instead of a historical call), and the unrelated web timeline score drag test (`test/timeline.test.ts`, waitForURL around line 245) still failed in isolation. Run 3 (final native implementation): 263 passed, 3 failed, 1 skipped; all native plugin tests passed. The remaining failures were browser tests for composer long draft, instruments task draft, and timeline score. These results do not establish an all-green web suite. No unrelated web test or runtime changes are part of the native plugin work. A paid-provider smoke run was not requested and was not performed.
 
 ## Decision records to carry into implementation
 
@@ -56,6 +79,6 @@ Use only native Pi commands/status/notifications for peer overview, record locat
 | [Native peer sessions](plugin-peer-research.md) | Installed 1.8.0 source/declarations; existing web SDK experiments | Actual foreground + SDK peer run, legal fork, settlement and cleanup |
 | [Editable stack](plugin-stack-research.md) | Installed hooks and native persistence contracts | Actual projected requests, fail-closed behavior, supported profile and resume |
 | [Packaging](plugin-package-research.md) | Real bundled CLI local package install/list/RPC discovery/removal passed on stock example | Root repository discovery, public imports, independent model runtime and no dependency duplication |
-| [Lifecycle model](research/plugin-lifecycle.md) | TLC bounded finite-state exhaustive checks passed in both configurations | Queue invariants reflected in tests; real foreground/native settlement remains unproven |
+| [Lifecycle model](research/plugin-lifecycle.md) | TLC bounded finite-state exhaustive checks passed in both configurations | Queue invariants reflected in tests; SDK/CLI settlement tests supplement the model |
 
-Keep the model and research as design evidence, not runtime dependencies. Do not expand the implementation to cover optional research suggestions unless a core acceptance test demands it. The first implementation PR should focus on slice 0 and report its results before committing to remaining seams.
+Keep the model and research as design evidence, not runtime dependencies. Do not expand the implementation to cover optional research suggestions unless a core acceptance test demands it. The implementation uses the public SDK hooks and native session records; the tests, rather than the research alone, establish which seams are supported.

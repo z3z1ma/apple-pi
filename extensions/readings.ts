@@ -14,12 +14,17 @@ export function installReadings(pi: ExtensionAPI): void {
   let projectionWindow: number | undefined;
 
   function observed(ctx: ExtensionContext) {
-    let input = 0, output = 0, cacheRead = 0, cacheWrite = 0, cost = 0;
+    let input = 0, output = 0, cacheRead = 0, cacheWrite = 0, cost = 0, inferences = 0;
     for (const entry of ctx.sessionManager.getEntries()) {
       if (inherited.has(entry.id)) continue;
       let usage: Usage | undefined;
-      if (entry.type === "message" && entry.message.role === "assistant") usage = entry.message.usage;
-      else if (entry.type === "usage" || entry.type === "compaction" || entry.type === "branch_summary") usage = entry.usage;
+      if (entry.type === "message" && entry.message.role === "assistant") {
+        usage = entry.message.usage;
+        inferences++;
+      } else if (entry.type === "message" && entry.message.role === "toolResult") {
+        // Tools may report their own model spend; native session totals include it too.
+        usage = entry.message.usage;
+      } else if (entry.type === "usage" || entry.type === "compaction" || entry.type === "branch_summary") usage = entry.usage;
       if (!usage) continue;
       input += usage.input;
       output += usage.output;
@@ -27,7 +32,7 @@ export function installReadings(pi: ExtensionAPI): void {
       cacheWrite += usage.cacheWrite;
       cost += usage.cost.total;
     }
-    return { input, output, cacheRead, cacheWrite, cost };
+    return { input, output, cacheRead, cacheWrite, cost, inferences };
   }
 
   function status(ctx: ExtensionContext) {
@@ -70,8 +75,8 @@ export function installReadings(pi: ExtensionAPI): void {
     requests++;
     projection = event.messages.reduce((sum, message) => sum + estimateTokens(message), 0);
     projectionWindow = ctx.model?.contextWindow;
-    const { input, output, cacheRead, cacheWrite, cost } = observed(ctx);
-    const reading = `Host readings at this inference (not a request): request hook ${requests}; ${ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : "unknown model"}; effort ${ctx.thinkingLevel ?? pi.getThinkingLevel()}; projected tokens estimate ${projection}/${ctx.model?.contextWindow ?? "unknown"} (before readings); observed since load input ${input}, output ${output}, cache read ${cacheRead}, cache write ${cacheWrite}, cost $${cost.toFixed(4)} (reported or estimated); ${((performance.now() - started) / 1000).toFixed(1)}s elapsed this run.\n\n`;
+    const { input, output, cacheRead, cacheWrite, cost, inferences } = observed(ctx);
+    const reading = `Host readings at this inference (not a request): inference ${requests} (request-hook attempt), completed inferences ${inferences}; ${ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : "unknown model"}; effort ${ctx.thinkingLevel ?? pi.getThinkingLevel()}; projected tokens estimate ${projection}/${ctx.model?.contextWindow ?? "unknown"} (before readings); observed since load input ${input}, output ${output}, cache read ${cacheRead}, cache write ${cacheWrite}, cost $${cost.toFixed(4)} (reported or estimated); ${((performance.now() - started) / 1000).toFixed(1)}s elapsed this run.\n\n`;
     status(ctx);
 
     // Do not invent a new human turn or modify assistant reasoning/signatures.

@@ -43,7 +43,7 @@ test("native readings prefix actual requests only, after editable context", asyn
       const content = messages.at(-1)?.content;
       assert.ok(Array.isArray(content));
       assert.ok(content[0].type === "text" && content[0].text.startsWith(prefix));
-      assert.match(content[0].text, new RegExp(`request hook ${index + 1};`));
+      assert.match(content[0].text, new RegExp(`inference ${index + 1} \\(request-hook attempt\\), completed inferences ${index};`));
       assert.match(content[0].text, /projected tokens estimate \d+\/\d+/);
       assert.ok(JSON.stringify(messages).split(prefix).length === 2, "readings appear just once per request");
     }
@@ -58,6 +58,48 @@ test("native readings prefix actual requests only, after editable context", asyn
     const secondText = (second.at(-1)?.content as { type: string; text: string }[])[0].text;
     const usage = /observed since load input (\d+), output (\d+), cache read (\d+), cache write (\d+)/.exec(secondText);
     assert.ok(usage && usage.slice(1).some(value => Number(value) > 0), "observed usage is included after the first response");
+  } finally {
+    session.dispose();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("readings exclude inherited fork history and include tool and standalone usage", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "apple-pi-readings-usage-"));
+  const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, cacheWarming: "off" });
+  const faux = fauxProvider();
+  faux.setResponses([() => fauxAssistantMessage("done")]);
+  const modelRuntime = await ModelRuntime.create({ authPath: join(dir, "auth.json"), modelsPath: null, refreshOnCreate: false });
+  modelRuntime.registerNativeProvider(faux.provider);
+  const sessionManager = SessionManager.create(dir, dir);
+  const usage = (input: number, output: number, total: number) => ({
+    input, output, cacheRead: 0, cacheWrite: 0, totalTokens: input + output,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total },
+  });
+  const recordExchange = (id: string, tokens: ReturnType<typeof usage>) => {
+    const call = fauxToolCall("bash", { command: "true" }, { id });
+    sessionManager.appendMessage({ ...fauxAssistantMessage(call, { stopReason: "toolUse" }), usage: tokens });
+    sessionManager.appendMessage({ role: "toolResult", toolCallId: id, toolName: "bash", content: [{ type: "text", text: "ok" }], isError: false, timestamp: Date.now(), usage: tokens });
+  };
+  // These entries exist at session_start, exactly like copied fork ancestry.
+  recordExchange("inherited", usage(100, 10, 2));
+  const resourceLoader = new DefaultResourceLoader({ cwd: dir, agentDir: dir, settingsManager, noExtensions: true, noSkills: true, noContextFiles: true, noPromptTemplates: true, noThemes: true, extensionFactories: [applePi] });
+  await resourceLoader.reload();
+  const { session } = await createAgentSession({ cwd: dir, agentDir: dir, model: faux.getModel(), modelRuntime, resourceLoader, settingsManager, sessionManager, tools: ["bash"] });
+  let request: Message[] = [];
+  faux.setResponses([context => { request = structuredClone(context.messages); return fauxAssistantMessage("done"); }]);
+  try {
+    await session.bindExtensions({ mode: "rpc" });
+    // Usage recorded after load belongs to this session, including tool spend.
+    recordExchange("fresh", usage(7, 3, 0.7));
+    sessionManager.appendUsage("test", "faux", "faux-1", usage(5, 2, 0.3));
+    await session.prompt("Report readings.");
+    const content = request.at(-1)?.content;
+    assert.ok(Array.isArray(content) && content[0].type === "text");
+    const reading = content[0].text;
+    assert.match(reading, /inference 1 \(request-hook attempt\), completed inferences 1;/);
+    assert.match(reading, /observed since load input 19, output 8, cache read 0, cache write 0, cost \$1\.7000/);
+    assert.doesNotMatch(reading, /input 219|cost \$5\.7000/);
   } finally {
     session.dispose();
     rmSync(dir, { recursive: true, force: true });

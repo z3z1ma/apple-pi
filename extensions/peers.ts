@@ -1,0 +1,515 @@
+import { randomUUID } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { Type } from "typebox";
+import type { Model } from "@earendil-works/pi-ai";
+import {
+  createAgentSession, DefaultResourceLoader, getAgentDir, ModelRuntime, SessionManager, SettingsManager,
+  type AgentSession, type ExtensionAPI, type ExtensionContext, type ExtensionFactory, type SessionEntry,
+} from "@earendil-works/pi-coding-agent";
+import { profileProblem } from "./profile.ts";
+
+/**
+ * Peer agents: independent native SDK sessions in this process, one live group per foreground
+ * session generation. No database, no scheduler: a per-member FIFO mailbox that is drained only
+ * when its owner is idle (level-triggered; see docs/research/plugin-lifecycle.md).
+ */
+export interface PeerOptions {
+  /** Model/auth runtime for peers. Default: Pi's configured credentials and models. */
+  modelRuntime?: ModelRuntime;
+  agentDir?: string;
+}
+type State = "idle" | "running" | "stopping" | "stopped";
+type Delivery = "queued" | "sending" | "failed";
+interface Envelope { id: string; from: string; text: string; delivery: Delivery }
+interface Member {
+  name: string;
+  origin: string | null;
+  session?: AgentSession;
+  sessionFile: string;
+  recent?: string;
+  /** Accepted, but not yet acknowledged by a native custom_message record. */
+  mailbox: Envelope[];
+  stopped: boolean;
+  stopping: boolean;
+  stop?: Promise<void>;
+  pump(): void;
+  idle(): boolean;
+}
+export interface Group {
+  closed: boolean;
+  sessionId: string;
+  dir: string;
+  cwd: string;
+  members: Map<string, Member>;
+  reservations: Set<string>;
+  spawning: Set<Promise<Member>>;
+  runtime?: Promise<ModelRuntime>;
+  options: PeerOptions;
+  notifyHuman(text: string): void;
+  changed(): void;
+}
+
+const MESSAGE = "apple-pi.message";
+const NAME = /^[A-Za-z][A-Za-z0-9_-]{0,31}$/;
+const NAMES = "Ada Bo Cy Di Ed Flo Gus Hal Ivy Jo Kai Lu Mo Nia Oz Pip Quin Rae Sol Tam Uma Vic Wren Xan Yuri Zed".split(" ");
+const REVISION = "apple-pi.context.v1";
+const OBJECT = { additionalProperties: false } as const;
+
+const key = (name: string) => name.replace(/^@/, "").toLowerCase();
+function find(group: Group, name: string) { return group.members.get(key(name)); }
+function state(member: Member): State {
+  if (member.stopped) return "stopped";
+  if (member.stopping) return "stopping";
+  return member.idle() ? "idle" : "running";
+}
+function freshName(group: Group, wanted: string | undefined): string {
+  if (wanted !== undefined) {
+    const name = wanted.replace(/^@/, "");
+    if (!NAME.test(name)) throw Error(`Name ${JSON.stringify(wanted)} must be one word: a letter, then letters, digits, - or _ (at most 32).`);
+    if (find(group, name) || group.reservations.has(key(name))) throw Error(`The name ${name} is taken in this group.`);
+    return name;
+  }
+  for (let round = 1; ; round++) for (const base of NAMES) {
+    const name = round === 1 ? base : `${base}${round}`;
+    if (!find(group, name) && !group.reservations.has(key(name))) return name;
+  }
+}
+function text(t: string) { return { content: [{ type: "text" as const, text: t }], details: undefined }; }
+function deliverText(e: Envelope) { return `From: ${e.from}\n${e.text}`; }
+function customMessage(e: Envelope) {
+  return { customType: MESSAGE, content: deliverText(e), display: true, details: { id: e.id, from: e.from } };
+}
+function messageId(message: { role: string; customType?: string; details?: unknown }): string | undefined {
+  if (message.role !== "custom" || message.customType !== MESSAGE || !message.details || typeof message.details !== "object") return undefined;
+  const id = (message.details as { id?: unknown }).id;
+  return typeof id === "string" ? id : undefined;
+}
+
+/** Native records, not sendCustomMessage's run promise, acknowledge delivery. */
+function reconcile(group: Group, member: Member, branch: SessionEntry[]) {
+  if (!member.mailbox.length) return;
+  const recorded = new Set(branch.flatMap(e => {
+    if (e.type !== "custom_message" || e.customType !== MESSAGE || !e.details || typeof e.details !== "object") return [];
+    const id = (e.details as { id?: unknown }).id;
+    return typeof id === "string" ? [id] : [];
+  }));
+  const before = member.mailbox.length;
+  member.mailbox = member.mailbox.filter(e => !recorded.has(e.id));
+  if (member.mailbox.length !== before) group.changed();
+}
+
+/** Accepts a message into a recipient's mailbox. Acceptance is not delivery, and delivery is not a reply. */
+function accept(group: Group, to: Member, from: string, body: string) {
+  if (group.closed) throw Error("The peer group is closed.");
+  if (to.stopped || to.stopping) throw Error(`${to.name} is stopped and accepts no messages.`);
+  const envelope: Envelope = { id: randomUUID(), from, text: body, delivery: "queued" };
+  to.recent = `${from}: ${body}`;
+  to.mailbox.push(envelope);
+  to.pump();
+  group.changed();
+  return envelope.id;
+}
+
+function peerMember(group: Group, name: string, origin: string, session: AgentSession): Member {
+  const member: Member = {
+    name, origin, session, sessionFile: session.sessionManager.getSessionFile() ?? "(in memory)",
+    mailbox: [], stopped: false, stopping: false,
+    idle: () => session.isIdle && !session.isStreaming,
+    pump() {
+      if (group.closed || member.stopped || member.stopping || !member.idle()) return;
+      const batch = member.mailbox.filter(e => e.delivery === "queued");
+      if (!batch.length) return;
+      // Mark before calling the SDK. All but the last append without a turn; the last starts
+      // exactly one run. The mailbox entries remain until their IDs appear in native history.
+      for (const e of batch) e.delivery = "sending";
+      batch.forEach((e, i) => {
+        session.sendCustomMessage(customMessage(e), { triggerTurn: i === batch.length - 1 }).catch(error => {
+          // A rejection is ambiguous until the native record has been checked. Never retry it
+          // blindly: an already-recorded message may have run or may still be running.
+          setImmediate(() => {
+            if (member.stopped || group.closed) return;
+            reconcile(group, member, session.sessionManager.getBranch());
+            if (e.delivery === "sending" && member.mailbox.includes(e)) {
+              e.delivery = "failed";
+              report(group, member, `could not deliver ${e.id}: ${error instanceof Error ? error.message : String(error)}`);
+              group.changed();
+            }
+          });
+        });
+      });
+      group.changed();
+    },
+  };
+  session.subscribe(event => {
+    if (event.type === "message_end" && messageId(event.message)) {
+      // Public message_end can precede persistence for a run's starting message.
+      queueMicrotask(() => { if (!member.stopped) reconcile(group, member, session.sessionManager.getBranch()); });
+    }
+    if (event.type !== "agent_settled") return;
+    const last = session.messages.at(-1);
+    if (last?.role === "assistant" && last.stopReason === "error") report(group, member, `last inference failed: ${last.errorMessage ?? "unknown provider error"}`);
+    // Outside Pi's settlement emission, so a run started here is an ordinary new run.
+    setImmediate(() => {
+      if (member.stopped || group.closed) return;
+      reconcile(group, member, session.sessionManager.getBranch());
+      member.pump();
+      group.changed();
+    });
+  });
+  return member;
+}
+
+/** A failure is told to whoever started the agent, and to the human. Never silent. */
+function report(group: Group, member: Member, problem: string) {
+  const line = `Host: ${member.name} ${problem}`;
+  group.notifyHuman(line);
+  const origin = member.origin ? find(group, member.origin) : undefined;
+  if (origin && !origin.stopped && !origin.stopping && !group.closed) {
+    origin.recent = `host: ${line}`;
+    origin.mailbox.push({ id: randomUUID(), from: "host", text: line, delivery: "queued" });
+    origin.pump();
+  }
+}
+
+async function runtimeFor(group: Group) {
+  group.runtime ??= group.options.modelRuntime ? Promise.resolve(group.options.modelRuntime) : ModelRuntime.create();
+  return group.runtime;
+}
+
+async function spawn(group: Group, ctx: ExtensionContext, name: string, origin: string, sessionManager: SessionManager): Promise<Member> {
+  if (group.closed) throw Error("The peer group is closed.");
+  if (!ctx.model) throw Error("No current model to give the new agent.");
+  const runtime = await runtimeFor(group);
+  if (group.closed) throw Error("The peer group is closed.");
+  const model = runtime.getModel(ctx.model.provider, ctx.model.id) as Model<any> | undefined;
+  if (!model) throw Error(`Model ${ctx.model.provider}/${ctx.model.id} is not available to peers; only Pi's configured providers are supported.`);
+  if (!runtime.getRegisteredNativeProvider(model.provider) && !(await runtime.checkAuth(model.provider))) throw Error(`No credentials for ${model.provider} are configured for peers.`);
+  if (group.closed) throw Error("The peer group is closed.");
+  const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, cacheWarming: "off" });
+  const agentDir = group.options.agentDir ?? getAgentDir();
+  const resourceLoader = new DefaultResourceLoader({
+    cwd: group.cwd, agentDir, settingsManager,
+    noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true,
+    extensionFactories: [applePiFor(group, name)],
+  });
+  await resourceLoader.reload();
+  if (group.closed) throw Error("The peer group is closed.");
+  const { session } = await createAgentSession({ cwd: group.cwd, agentDir, model, thinkingLevel: ctx.thinkingLevel, modelRuntime: runtime, resourceLoader, settingsManager, sessionManager });
+  try {
+    if (group.closed) throw Error("The peer group is closed.");
+    await session.bindExtensions({ mode: "rpc", onError: error => { if (!group.closed) group.notifyHuman(`Host: ${name} extension error: ${error.error}`); } });
+    if (group.closed) throw Error("The peer group is closed.");
+    const member = peerMember(group, name, origin, session);
+    group.members.set(key(name), member);
+    group.changed();
+    return member;
+  } catch (error) {
+    session.dispose();
+    throw error;
+  }
+}
+
+/** Reserve a name synchronously, and make shutdown wait for every in-flight admission. */
+async function admit(group: Group, name: string, operation: () => Promise<Member>): Promise<Member> {
+  group.reservations.add(key(name));
+  const pending = Promise.resolve().then(operation);
+  group.spawning.add(pending);
+  try { return await pending; }
+  finally {
+    group.spawning.delete(pending);
+    group.reservations.delete(key(name));
+  }
+}
+
+/**
+ * The branch of `ctx` through its last complete tool batch: the entry before the assistant
+ * message that holds `toolCallId`. That message's own calls are never copied, so nothing is rerun.
+ */
+function forkBranch(ctx: ExtensionContext, toolCallId: string): SessionEntry[] {
+  const branch = ctx.sessionManager.getBranch();
+  const index = branch.findLastIndex(e => e.type === "message" && e.message.role === "assistant" &&
+    Array.isArray(e.message.content) && e.message.content.some(b => b.type === "toolCall" && b.id === toolCallId));
+  if (index < 0) throw Error("Cannot locate this fork call in the recorded history; nothing was forked.");
+  return branch.slice(0, index);
+}
+
+function writeFork(group: Group, ctx: ExtensionContext, entries: SessionEntry[]) {
+  const id = randomUUID();
+  const file = join(group.dir, `${new Date().toISOString().replace(/[:.]/g, "-")}_${id}.jsonl`);
+  const header = { type: "session", version: 3, id, timestamp: new Date().toISOString(), cwd: group.cwd, parentSession: ctx.sessionManager.getSessionFile() };
+  // Keep native IDs and ancestry intact. Accepted context revisions belong to the new session;
+  // the parent's materialized context.json and all of its mutable runtime state are not copied.
+  const copied = entries.map(e => e.type === "custom" && e.customType === REVISION && e.data && typeof e.data === "object" ? { ...e, data: { ...e.data, sessionId: id } } : e);
+  mkdirSync(group.dir, { recursive: true, mode: 0o700 });
+  writeFileSync(file, [header, ...copied].map(e => JSON.stringify(e)).join("\n") + "\n", { flag: "wx", mode: 0o600 });
+  return SessionManager.open(file, group.dir, group.cwd);
+}
+
+function newGroup(ctx: ExtensionContext, options: PeerOptions): Group {
+  const file = ctx.sessionManager.getSessionFile()!;
+  return {
+    closed: false, sessionId: ctx.sessionManager.getSessionId(), options, cwd: ctx.cwd, members: new Map(), reservations: new Set(), spawning: new Set(),
+    dir: resolve(dirname(file), ".apple-pi-peers", ctx.sessionManager.getSessionId()),
+    notifyHuman: t => { if (ctx.hasUI) ctx.ui.notify(t, "warning"); },
+    changed: () => {},
+  };
+}
+
+function cancellationTimeout() {
+  return new Promise<"timeout">(done => setTimeout(() => done("timeout"), 5000).unref());
+}
+
+/** Admission closes synchronously. Cancellation, acknowledgement and disposal share one path. */
+function stopMember(group: Group, member: Member): Promise<void> {
+  if (member.stopped) return Promise.resolve();
+  if (member.stop) return member.stop;
+  member.stopping = true;
+  group.changed();
+  member.stop = (async () => {
+    let problem: string | undefined;
+    if (member.session) {
+      const aborted = await Promise.race([member.session.abort().then(() => "aborted" as const).catch(error => { problem = error instanceof Error ? error.message : String(error); return "aborted" as const; }), cancellationTimeout()]);
+      if (aborted === "timeout") problem = "cancellation did not settle within 5s; the session handle was disposed (detached processes are not supervised)";
+      reconcile(group, member, member.session.sessionManager.getBranch());
+    }
+    const pending = member.mailbox.splice(0).length;
+    if (pending) group.notifyHuman(`Host: ${member.name} had ${pending} accepted but unacknowledged message(s) at stop; they were not knowingly run.`);
+    if (problem) group.notifyHuman(`Host: ${member.name} ${problem}.`);
+    member.session?.dispose();
+    member.stopped = true;
+    member.stopping = false;
+    group.changed();
+  })();
+  return member.stop;
+}
+
+async function closeGroup(group: Group) {
+  if (group.closed) return;
+  group.closed = true; // admission closes before any teardown is awaited
+  // Existing work is cancelled immediately; a slow new admission must not delay that cleanup.
+  // A spawn that was already admitted either registered before this snapshot or disposes itself.
+  const stopping = [...group.members.values()].map(m => stopMember(group, m));
+  if (group.spawning.size) {
+    const admitted = await Promise.race([Promise.allSettled([...group.spawning]).then(() => "settled" as const), cancellationTimeout()]);
+    if (admitted === "timeout") group.notifyHuman("Host: peer admission did not settle within 5s; it remains closed and any late SDK session will be disposed.");
+  }
+  await Promise.allSettled(stopping);
+  if (group.runtime) {
+    const loaded = await Promise.race([group.runtime.then(runtime => ({ runtime })).catch(() => ({})), cancellationTimeout().then(() => "timeout" as const)]);
+    if (loaded === "timeout") group.notifyHuman("Host: peer model runtime did not settle within 5s; no late peer admission is possible.");
+    else if ("runtime" in loaded) {
+      const settled = await Promise.race([loaded.runtime.settleCredentialWrites().then(() => true).catch(() => false), cancellationTimeout().then(() => false)]);
+      if (!settled) group.notifyHuman("Host: peer credential writes did not settle cleanly before shutdown.");
+    }
+  }
+}
+
+/** Tools and identity for one member of `group` (`name`), or for the foreground when group is undefined. */
+function installPeerTools(pi: ExtensionAPI, current: () => { group: Group; name: string } | undefined) {
+  const need = (ctx: ExtensionContext) => {
+    const problem = profileProblem(pi, ctx);
+    if (problem) throw Error(problem);
+    const me = current();
+    if (!me || me.group.closed) throw Error("No live Apple Pi peer group in this session.");
+    const member = find(me.group, me.name);
+    if (member?.stopped || member?.stopping) throw Error(`${me.name} is stopped and cannot initiate peer operations.`);
+    return me;
+  };
+  pi.on("before_agent_start", (event, ctx) => {
+    const me = current();
+    if (!me || profileProblem(pi, ctx)) return;
+    event.systemPromptOptions.customPrompt = `Your name is ${me.name}.\n${event.systemPromptOptions.customPrompt ?? ""}\nOther agents can work beside you: start a fresh one, fork yourself, and send messages; whether and how to use them is yours to decide. A message from another agent begins "From: <name>". They share your working directory.`;
+  });
+  pi.registerTool({
+    name: "start", label: "Start agent",
+    description: "Start a fresh agent: an independent Pi session with no conversation, whose first message is `message` from you. It runs concurrently and can message you or anyone in the group.",
+    parameters: Type.Object({ name: Type.Optional(Type.String()), message: Type.Optional(Type.String()) }, OBJECT),
+    async execute(_id, { name, message }, _signal, _update, ctx) {
+      const { group, name: me } = need(ctx);
+      const peer = freshName(group, name);
+      mkdirSync(group.dir, { recursive: true, mode: 0o700 });
+      const member = await admit(group, peer, () => spawn(group, ctx, peer, me, SessionManager.create(group.cwd, group.dir)));
+      if (message) accept(group, member, me, message);
+      return text(message ? `Started ${peer}.` : `Created ${peer}; it is idle until a message reaches it.`);
+    },
+  });
+  pi.registerTool({
+    name: "fork", label: "Fork agent",
+    description: "Fork yourself: a new agent with your history and working context through your last complete tool batch (this call and its siblings are not copied), then `message` from you. It runs concurrently.",
+    parameters: Type.Object({ name: Type.Optional(Type.String()), message: Type.Optional(Type.String()) }, OBJECT),
+    async execute(toolCallId, { name, message }, _signal, _update, ctx) {
+      const { group, name: me } = need(ctx);
+      const peer = freshName(group, name);
+      const entries = forkBranch(ctx, toolCallId);
+      const member = await admit(group, peer, () => spawn(group, ctx, peer, me, writeFork(group, ctx, entries)));
+      if (message) accept(group, member, me, message);
+      return text(`Forked ${peer} from ${me} through entry ${entries.at(-1)?.id ?? "(start)"}.`);
+    },
+  });
+  pi.registerTool({
+    name: "send", label: "Send message",
+    description: "Send `message` to the agents named in `to`. Each gets it at its next turn and wakes if idle; a busy agent gets it when its current run settles. Acceptance is not a reply.",
+    parameters: Type.Object({ to: Type.Array(Type.String(), { minItems: 1 }), message: Type.String() }, OBJECT),
+    async execute(_id, { to, message }, _signal, _update, ctx) {
+      const { group, name: me } = need(ctx);
+      const targets = to.map(n => find(group, n) ?? (() => { throw Error(`No agent ${n} in this group; nothing was sent.`); })());
+      if (targets.some(t => key(t.name) === key(me))) throw Error("You cannot send to yourself; nothing was sent.");
+      for (const t of targets) if (t.stopped || t.stopping) throw Error(`${t.name} is stopped; nothing was sent.`);
+      const lines = targets.map(t => { const wakes = t.idle(); const id = accept(group, t, me, message); return `${t.name} (${wakes ? "wakes" : "after its current run"}, ${id})`; });
+      return text(`Accepted for ${lines.join(", ")}.`);
+    },
+  });
+  pi.registerTool({
+    name: "peers", label: "List agents",
+    description: "List the agents in this group: name, state, who started them, pending messages and native session record.",
+    parameters: Type.Object({}, OBJECT),
+    async execute(_id, _params, _signal, _update, ctx) {
+      const { group } = need(ctx);
+      return text(describe(group));
+    },
+  });
+}
+
+function describe(group: Group) {
+  return [...group.members.values()].map(m => `${m.name}\t${state(m)}\t${m.origin ? `started by ${m.origin}` : "foreground"}\t${m.mailbox.length} unacknowledged\t${m.sessionFile}\trecent ${JSON.stringify(m.recent ?? "")}`).join("\n");
+}
+
+function applePiFor(group: Group, name: string): ExtensionFactory {
+  return (pi) => installAll(pi, () => ({ group, name }));
+}
+
+// Set by apple-pi.ts so peers get the same extension stack as the foreground.
+let installAll: (pi: ExtensionAPI, current: () => { group: Group; name: string } | undefined) => void;
+export function setInstaller(install: typeof installAll) { installAll = install; }
+export { installPeerTools };
+
+/** Foreground wiring: the group's lifetime, the foreground's mailbox and the human's commands. */
+export function installForeground(pi: ExtensionAPI, options: PeerOptions): () => { group: Group; name: string } | undefined {
+  let group: Group | undefined;
+  let fgCtx: ExtensionContext | undefined;
+  const NAME_FG = "main";
+  const status = () => {
+    if (!group || !fgCtx) return;
+    try { if (!fgCtx.hasUI) return; } catch { return; }
+    const peers = [...group.members.values()].filter(m => m.session && !m.stopped);
+    fgCtx.ui.setStatus("apple-pi.peers", peers.length ? `peers ${peers.length} · ${peers.filter(m => state(m) === "running").length} running` : undefined);
+  };
+  const reconcileForeground = (g: Group, ctx: ExtensionContext) => {
+    const fg = find(g, NAME_FG);
+    if (!fg) return;
+    try { reconcile(g, fg, ctx.sessionManager.getBranch()); } catch { /* stale session */ }
+  };
+  const checkForegroundDelivery = (g: Group, fg: Member, ctx: ExtensionContext, ids: ReadonlySet<string>, deadline: boolean) => {
+    if (group !== g) return; // stale timers and settlement callbacks cannot touch a replacement
+    reconcileForeground(g, ctx);
+    const pending = fg.mailbox.filter(e => ids.has(e.id) && e.delivery === "sending");
+    if (!pending.length) return;
+    if (!fg.idle()) {
+      if (deadline) g.notifyHuman(`Host: foreground message(s) ${pending.map(e => e.id).join(", ")} have no native acknowledgement after 5s; delivery remains pending or ambiguous and will not be retried automatically.`);
+      return;
+    }
+    // Idle with no native record is a rejected/failed admission, not a slow active run.
+    for (const e of pending) {
+      e.delivery = "failed";
+      g.notifyHuman(`Host: foreground message ${e.id} was not recorded; it will not be retried automatically.`);
+    }
+    status();
+  };
+  pi.on("session_start", (_event, ctx) => {
+    fgCtx = ctx;
+    if (profileProblem(pi, ctx)) return;
+    const g = group = newGroup(ctx, options);
+    g.changed = status;
+    const fg: Member = {
+      name: NAME_FG, origin: null, sessionFile: ctx.sessionManager.getSessionFile()!, mailbox: [], stopped: false, stopping: false,
+      idle: () => { try { return fgCtx?.isIdle() ?? false; } catch { return false; } }, // a stale ctx is not live
+      pump() {
+        if (g.closed || fg.stopped || fg.stopping || !fg.idle()) return;
+        const batch = fg.mailbox.filter(e => e.delivery === "queued");
+        if (!batch.length) return;
+        for (const e of batch) e.delivery = "sending";
+        try {
+          batch.forEach((e, i) => pi.sendMessage(customMessage(e), { triggerTurn: i === batch.length - 1 }));
+        } catch (error) {
+          if (fgCtx) reconcileForeground(g, fgCtx);
+          for (const e of batch) if (e.delivery === "sending" && fg.mailbox.includes(e)) e.delivery = "failed";
+          g.notifyHuman(`Host: foreground message delivery failed: ${error instanceof Error ? error.message : String(error)}`);
+        }
+        const ctx = fgCtx;
+        const ids = new Set(batch.map(e => e.id));
+        if (ctx) {
+          // pi.sendMessage returns void and routes async rejection only to onError. A failed
+          // _startRun need not emit agent_settled. Check this exact batch at idle; a busy run is
+          // never called failed. The one-shot deadline reports ambiguity without retrying.
+          setImmediate(() => checkForegroundDelivery(g, fg, ctx, ids, false));
+          setTimeout(() => checkForegroundDelivery(g, fg, ctx, ids, true), 5000).unref();
+        }
+        status();
+      },
+    };
+    g.members.set(key(NAME_FG), fg);
+  });
+  pi.on("message_end", (event, ctx) => {
+    const g = group;
+    if (!g || g.sessionId !== ctx.sessionManager.getSessionId() || !messageId(event.message)) return;
+    fgCtx = ctx;
+    // Extension message_end, like the SDK's public event, can precede persistence.
+    // Capture the generation: an old callback must never reconcile a replacement group.
+    setImmediate(() => { if (group === g) reconcileForeground(g, ctx); });
+  });
+  pi.on("agent_settled", (_event, ctx) => {
+    const g = group;
+    if (!g || g.sessionId !== ctx.sessionManager.getSessionId()) return;
+    fgCtx = ctx;
+    const fg = find(g, NAME_FG);
+    if (fg) setImmediate(() => {
+      if (group !== g) return;
+      try {
+        reconcileForeground(g, ctx);
+        fg.pump();
+        status();
+      } catch { /* session replaced or disposed */ }
+    });
+  });
+  pi.on("session_shutdown", async (_event, ctx) => {
+    const g = group;
+    if (!g || g.sessionId !== ctx.sessionManager.getSessionId()) return;
+    reconcileForeground(g, ctx);
+    await closeGroup(g);
+    if (ctx.hasUI) ctx.ui.setStatus("apple-pi.peers", undefined);
+    if (group === g) { group = undefined; fgCtx = undefined; }
+  });
+  pi.registerCommand("ap-peers", {
+    description: "List Apple Pi agents in this session",
+    handler: async (_args, ctx) => ctx.ui.notify(group ? describe(group) : "No live Apple Pi group.", "info"),
+  });
+  pi.registerCommand("ap-send", {
+    description: "Send a message to an Apple Pi agent: /ap-send <name> <message>",
+    handler: async (args, ctx) => {
+      const [name, ...rest] = args.trim().split(/\s+/);
+      const to = group && name ? find(group, name) : undefined;
+      if (!group || !to || !rest.length) return ctx.ui.notify("Usage: /ap-send <name> <message> (see /ap-peers).", "warning");
+      if (!to.session) return ctx.ui.notify("Write to the foreground agent directly.", "warning");
+      try { const id = accept(group, to, "human", rest.join(" ")); ctx.ui.notify(`Accepted for ${to.name} (${id}); delivery is not a reply.`, "info"); }
+      catch (error) { ctx.ui.notify(String(error instanceof Error ? error.message : error), "warning"); }
+    },
+  });
+  pi.registerCommand("ap-stop", {
+    description: "Stop an Apple Pi agent, or all of them: /ap-stop <name|all>",
+    handler: async (args, ctx) => {
+      if (!group) return ctx.ui.notify("No live Apple Pi group.", "warning");
+      const g = group;
+      const word = args.trim();
+      const targets = word === "all" ? [...g.members.values()].filter(m => m.session) : [find(g, word)].filter((m): m is Member => !!m?.session);
+      if (!targets.length) return ctx.ui.notify("Usage: /ap-stop <name|all>. Escape stops the foreground.", "warning");
+      await Promise.all(targets.map(async m => {
+        if (m.stopped) return;
+        await stopMember(g, m);
+        ctx.ui.notify(`Stopped ${m.name}.`, "info");
+      }));
+      status();
+    },
+  });
+  return () => (group && !group.closed ? { group, name: NAME_FG } : undefined);
+}
