@@ -68,6 +68,8 @@ Each device has one meaning. Do not use it for anything else.
 | Green | Live, exit 0 |
 | An agent's hue | That agent's mark and its lane |
 | Ink outline over a faint grey | Selected. Focus on a selected item thickens the same outline; there is never a second box |
+| Ink bar at the left edge of a navigation row | The place you are in |
+| A drawn icon | A built-in place in the navigation. Each is different; a place an agent made has none |
 | Ink tick on the score | A checkpoint |
 | Hatched fill | Pending or not recorded (a queued command, a private interval) |
 | Solid ink block | Recorded by the host, or the primary action. A count is never a block |
