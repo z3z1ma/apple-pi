@@ -252,3 +252,25 @@ test("a live terminal shows its opener, since when and its foreground command li
     await host.stop();
   }
 });
+
+test("a private step whose terminal the human hangs up without Share wakes the agent that asked with a fact that holds nothing from the private interval", async () => {
+  const { faux, requests } = scriptedProvider({ Mira: [pty(() => ({ terminal: "new", command: "", private_step: "Sign in." })), say("asked"), say("noted")] });
+  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
+  try {
+    await send(host, "Mira", "Open a terminal and ask for a private step.");
+    await settled(host);
+    const id = host.state().terminals[0].id;
+    await host.terminals.humanAction(id, "view", "take", {});
+    await host.terminals.humanAction(id, "view", "private", {});
+    await host.terminals.humanAction(id, "view", "input", { data: "echo PRIVATE-CANARY-77\r" });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await host.terminals.humanAction(id, "view", "public", {});
+    await host.terminals.humanAction(id, "view", "hangup", {});
+    await until(() => requests.Mira.length === 3, "the fact to wake Mira");
+    await settled(host);
+    assert.equal(textOf(requests.Mira[2].at(-1)), `Host: The private step you asked for in terminal ${id} on host ${host.state().host.hostname} ended with the terminal; nothing was shared.`);
+    assert.ok(!JSON.stringify(requests.Mira).includes("PRIVATE-CANARY-77"));
+  } finally {
+    await host.stop();
+  }
+});

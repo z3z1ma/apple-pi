@@ -50,13 +50,13 @@ Other commands:
 
 **The working stack is a file the agent can edit.** `context.json` is the stack the next request sends. The agent may rewrite it to drop, summarize or reorder. The host checks each edit before the next inference and adopts or rejects it as a host fact. If the provider then refuses the edited stack, the host rolls back to the last known-good version. `transcript.json` is the full history; editing the stack never changes it. `model.json` holds the agent's model and effort; edits take effect at the next turn. `models.tsv` lists the models this host has credentials for, with context window and price.
 
-**Host facts.** The host speaks to an agent only through messages that begin `Host:`: adopted or rejected edits, command results, interruptions, a host change after restore. Each request also opens its last message with one line of readings: context size, usage and cost, age, and the Bash budget. Readings are not part of the stack. The `inference_readings` view gives each inference's model, effort, tokens, cost and duration to `workspace_sql`.
+**Host facts.** The host speaks to an agent only through messages that begin `Host:`: adopted or rejected edits, command results, interruptions, a host change after restore, the human's change of its model, the final provider error of an agent it started, a private step that ended with its terminal and without Share. Each request also opens its last message with one line of readings: model, context size, usage and cost, age, and the Bash budget. Readings are not part of the stack. The `inference_readings` view gives each inference's model, effort, tokens, cost and duration to `workspace_sql`.
 
 **Messages, requests and wakes.** `send` records a message. A recipient gets it at its next inference and wakes if idle, unless the message is `quiet`. A message can be a request with one responder, an agent or `"human"`; it stays open until that responder answers. Human messages arrive as plain text; peer messages begin `From: <name>`.
 
 **Tasks.** A task is a goal and one directory, under `<state>/tasks/<id>` or at a path the agent names. It is draft, ready or closed. Agents join and leave; participants get notices without being woken. The task directory holds whatever the work needs, including views.
 
-**Forks.** `fork` makes a new named agent that shares another agent's history and stack through one exact entry. The working directory is shared as it is now, not as of that entry. A Bash call with `expect` that ends the other way records its entry as a fork point.
+**Forks.** `fork` makes a new named agent that shares another agent's history and stack through one exact entry. The working directory is shared as it is now, not as of that entry, unless the fork names its own `cwd`; `start` takes one too. A Bash call with `expect` that ends the other way records its entry as a fork point.
 
 **Bash.** Commands run with `bash -c` in their own process group, stdin closed. Full output goes to files; the agent sees the tail. All commands, terminals and `verify` calls share one host-wide load budget (500 units; a launch holds 1 by default, at most 10). A launch waits for room without inference. `background` returns at once; the result arrives later as a waking host fact. `steer_lines` delivers each stdout line of a background command as a host fact, which lets an agent write its own watcher.
 
@@ -64,7 +64,7 @@ Other commands:
 
 **`verify`.** Checks a file with one formal engine: TLC, Apalache, Alloy or Lean. It returns the engine's version, options, verdict, its meaning and evidence as JSON.
 
-**Checkpoints and restore.** From the top bar, a checkpoint copies every task directory (SQLite files as consistent snapshots) and the database into an empty directory. It also records the Git revision. To continue elsewhere:
+**Checkpoints and restore.** From the top bar, a checkpoint copies every task directory (SQLite files as consistent snapshots) and the database into an empty directory. It also records the Git revision and whether the working tree had uncommitted changes, which the checkpoint does not carry. To continue elsewhere:
 
 ```sh
 APPLE_PI_STATE_DIR=<empty directory> node src/main.ts restore <checkpoint directory>
@@ -74,7 +74,7 @@ The host then starts on the restored state. Each agent gets a host-change fact: 
 
 **`agent`.** Programs an agent runs can call any operation except `bash` as that agent: `agent <operation> '<JSON>'`; `agent help` lists the operations and their parameters. The host injects `APPLE_PI_URL` and a per-agent token. Script calls are recorded in `script_calls`.
 
-**Stop.** Stop on an agent aborts its inference, cancels its commands and kills every process that carries its marker. Stop all does this for every agent. Stopping the host also ends terminals and every process it started.
+**Stop.** Stop on an agent aborts its inference, cancels its commands and kills every process that carries its marker, for that agent and every agent it started or forked, in turn. Stop all does this for every agent; its fact names the terminals that are still live. A stopped agent stays stopped (`held` in the host state) until the human writes to it or answers its request: messages, facts and command ends wait for its next run, and calls made with its token are refused. The hold survives a restart and a restore. Stopping the host also ends terminals and every process it started.
 
 ## The agent surface
 
@@ -107,8 +107,9 @@ An agent shows the human a view by writing a file in a task's `instruments/` fol
 
 Trust:
 
-- Everything a view draws stays inside a hairline boundary labelled agent-made, with its file and revision.
-- A view can take the page (`/task/<id>?instrument=<path>&focus`, "full page" wherever a view is listed): one host line above it with its label, file, revision, task, the host's choice controls and Back (Escape); the rail steps aside and the composer is one line until used.
+- Everything a view draws stays inside its frame; host chrome is never drawn by a view.
+- A view is named by its file name in Title Case, after a small diamond in the hue of the agent that created its task. Who made it, its file, its revision and the records citing it are behind its info control.
+- A view is a page of its task (`/task/<id>?instrument=<path>`): the task's tabs on one host line, the view to the bottom, the host's choice controls below it. Escape returns; the composer is one line until used.
 - Only the human sends. A view can offer a draft; it cannot send.
 - Only a choice records. A button in a view authorizes nothing and starts no work. A choice wakes no one; the participants read it at their next inference.
 

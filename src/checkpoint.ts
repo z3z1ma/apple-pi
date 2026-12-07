@@ -22,6 +22,15 @@ export function revisionOf(cwd: string) {
   }
 }
 
+// Whether git status lists any change in cwd; null when cwd is not in a Git work tree.
+export function uncommittedChanges(cwd: string) {
+  try {
+    return execFileSync("git", ["-C", cwd, "status", "--porcelain"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }) !== "";
+  } catch {
+    return null;
+  }
+}
+
 const SQLITE_HEADER = Buffer.from("SQLite format 3\0");
 // How long a snapshot waits for a task's own writer to release its lock. Chosen, not measured.
 const SNAPSHOT_BUSY_TIMEOUT_MS = 5000;
@@ -125,12 +134,15 @@ export function restoreCheckpoint(checkpointDir: string, stateDir: string, cwd: 
   try {
     const source = store.checkpointSource(checkpoint);
     const revision = revisionOf(cwd);
+    const dirty = uncommittedChanges(cwd);
+    const changes = (changed: boolean | null) => (changed ? " with uncommitted changes" : "");
+    const comparison = source.revision !== revision ? "different" : source.dirty || dirty ? "same commit; uncommitted changes are not in the checkpoint, so working files can differ" : "same";
     const unresolved = resolved.map((d) => `task ${d.task} ${d.path} -> ${d.target} (${d.reason} at the checkpoint; ${d.resolves_here ? "resolves" : "does not resolve"} here)`);
     const facts = [
       `Host change: restored from checkpoint ${source.id}, taken ${source.created_at} on host ${source.hostname} (host id ${source.host_id}, state directory ${source.state_dir}).`,
       `Now on host ${hostname()}, state directory ${stateDir}.`,
       `Working directory: ${cwd} (verified to exist); at the checkpoint it was ${source.cwd}.`,
-      `Repository revision: ${source.revision ?? "not a Git checkout"} at the checkpoint, ${revision ?? "not a Git checkout"} here (${source.revision === revision ? "same" : "different"}).`,
+      `Repository revision: ${source.revision ?? "not a Git checkout"}${changes(source.dirty === 1)} at the checkpoint, ${revision ?? "not a Git checkout"}${changes(dirty)} here (${comparison}).`,
       `Task directories: ${tasks.map((task) => `task ${task.id} at ${task.dir} (${readdirSync(task.dir).length} entries), was ${task.source}`).join("; ") || "none"}.`,
       `Unresolved dependencies: ${unresolved.join("; ") || "none"}.`,
     ];

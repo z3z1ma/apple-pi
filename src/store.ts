@@ -21,6 +21,7 @@ export interface Trajectory {
   model: string | null;
   effort: string | null;
   state: "running" | "idle";
+  held: 0 | 1;
 }
 
 export interface StackVersion {
@@ -154,7 +155,9 @@ CREATE TABLE IF NOT EXISTS trajectories (
   model TEXT,
   effort TEXT,
   -- running from the moment the host starts a turn until the run settles; a starting host sets every one idle.
-  state TEXT NOT NULL DEFAULT 'idle' CHECK (state IN ('running', 'idle'))
+  state TEXT NOT NULL DEFAULT 'idle' CHECK (state IN ('running', 'idle')),
+  -- 1 from a human Stop until the human next writes to it: nothing starts a turn, and its token's calls are refused.
+  held INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS stack_versions (
   -- A stack version stands for the ordered stack through base_seq; the stack at a later entry of the
@@ -173,6 +176,8 @@ CREATE TABLE IF NOT EXISTS checkpoints (
   dir TEXT NOT NULL,
   cwd TEXT NOT NULL,
   revision TEXT,
+  -- 1: git status --porcelain listed changes in cwd at capture, which the checkpoint does not carry; NULL: not a Git work tree.
+  dirty INTEGER,
   dependencies TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
@@ -507,6 +512,9 @@ export function openStore(path: string) {
       );
       const insert = db.prepare("INSERT OR IGNORE INTO deliveries (message_id, trajectory_id, reason, wake) VALUES (?, ?, ?, ?)");
       for (const { trajectory_id, reason, wake } of audience) insert.run(id, trajectory_id, reason, wake ? 1 : 0);
+      // The human writing to a trajectory, or answering its request, ends its hold.
+      if (message.kind === "message" && message.sender_id === null)
+        for (const { trajectory_id, reason } of audience) if (reason !== "participant" && reason !== "closer") db.prepare("UPDATE trajectories SET held = 0 WHERE id = ?").run(trajectory_id);
       return { id, accepted: true };
     });
   }
@@ -553,11 +561,11 @@ export function openStore(path: string) {
 
     // Creates the trajectory with its first stack version: empty for a fresh start, the cut's stack for a fork.
     addTrajectory(
-      trajectory: Pick<Trajectory, "id" | "name" | "started_by" | "cwd"> & Partial<Pick<Trajectory, "parent_id" | "parent_seq" | "model" | "effort">>,
+      trajectory: Pick<Trajectory, "id" | "name" | "started_by" | "cwd"> & Partial<Pick<Trajectory, "parent_id" | "parent_seq" | "model" | "effort" | "held">>,
       stack: Pick<StackVersion, "base_seq" | "messages" | "origin" | "note">,
     ) {
       transaction(() => {
-        db.prepare("INSERT INTO trajectories (id, name, started_by, cwd, created_at, parent_id, parent_seq, model, effort) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
+        db.prepare("INSERT INTO trajectories (id, name, started_by, cwd, created_at, parent_id, parent_seq, model, effort, held) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
           trajectory.id,
           trajectory.name,
           trajectory.started_by,
@@ -567,6 +575,7 @@ export function openStore(path: string) {
           trajectory.parent_seq ?? null,
           trajectory.model ?? null,
           trajectory.effort ?? null,
+          trajectory.held ?? 0,
         );
         addStackVersion({ trajectory_id: trajectory.id, ...stack });
       });
@@ -668,13 +677,14 @@ export function openStore(path: string) {
       db.prepare("UPDATE inferences SET stop_reason = ?, error = ? WHERE id = ?").run(stopReason, error, id),
 
     // Writes a consistent copy of the whole database to dir/workspace.db, including this checkpoint's own record.
-    checkpoint(checkpoint: { id: string; host_id: string; dir: string; cwd: string; revision: string | null; dependencies: Dependency[] }) {
-      db.prepare("INSERT INTO checkpoints (id, host_id, dir, cwd, revision, dependencies, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)").run(
+    checkpoint(checkpoint: { id: string; host_id: string; dir: string; cwd: string; revision: string | null; dirty: boolean | null; dependencies: Dependency[] }) {
+      db.prepare("INSERT INTO checkpoints (id, host_id, dir, cwd, revision, dirty, dependencies, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(
         checkpoint.id,
         checkpoint.host_id,
         checkpoint.dir,
         checkpoint.cwd,
         checkpoint.revision,
+        checkpoint.dirty === null ? null : Number(checkpoint.dirty),
         JSON.stringify(checkpoint.dependencies),
         now(),
       );
@@ -684,7 +694,7 @@ export function openStore(path: string) {
     checkpointSource(id: string) {
       const row = db
         .prepare(
-          "SELECT c.id, c.host_id, c.created_at, c.cwd, c.revision, c.dependencies, h.hostname, h.state_dir FROM checkpoints c JOIN hosts h ON h.id = c.host_id WHERE c.id = ?",
+          "SELECT c.id, c.host_id, c.created_at, c.cwd, c.revision, c.dirty, c.dependencies, h.hostname, h.state_dir FROM checkpoints c JOIN hosts h ON h.id = c.host_id WHERE c.id = ?",
         )
         .get(id) as any;
       return { ...row, dependencies: JSON.parse(row.dependencies) } as {
@@ -693,6 +703,7 @@ export function openStore(path: string) {
         created_at: string;
         cwd: string;
         revision: string | null;
+        dirty: 0 | 1 | null;
         dependencies: Dependency[];
         hostname: string;
         state_dir: string;
@@ -717,11 +728,11 @@ export function openStore(path: string) {
 
     acceptMessage,
 
-    // Records a host fact for one trajectory; wake starts an idle trajectory for it.
-    addFact: (trajectoryId: string, body: string, { kind = "note", wake = false, command = null }: { kind?: "note" | "interruption"; wake?: boolean; command?: number | null } = {}) =>
+    // Records a host fact for one trajectory, or as one message for several; wake starts an idle trajectory for it.
+    addFact: (trajectoryIds: string | string[], body: string, { kind = "note", wake = false, command = null }: { kind?: "note" | "interruption"; wake?: boolean; command?: number | null } = {}) =>
       acceptMessage(
         { send_id: null, sender_id: null, task_id: null, kind, body, is_request: false, responder_id: null, answers: null, command_id: command },
-        [{ trajectory_id: trajectoryId, reason: "to", wake }],
+        [trajectoryIds].flat().map((trajectory_id) => ({ trajectory_id, reason: "to" as const, wake })),
       ),
 
     message: (id: number) => db.prepare("SELECT * FROM messages WHERE id = ?").get(id) as unknown as MessageRow | undefined,
@@ -1155,6 +1166,8 @@ export function openStore(path: string) {
       db.prepare("UPDATE hosts SET bash_reserved = ?, bash_total = ?, bash_queued = ? WHERE id = ?").run(reading.reserved, reading.total, reading.queued, hostId),
 
     setTrajectoryState: (id: string, state: Trajectory["state"]) => db.prepare("UPDATE trajectories SET state = ? WHERE id = ?").run(state, id),
+
+    hold: (ids: string[]) => transaction(() => ids.forEach((id) => db.prepare("UPDATE trajectories SET held = 1 WHERE id = ?").run(id))),
 
     idleTrajectories: () => db.prepare("UPDATE trajectories SET state = 'idle'").run(),
 

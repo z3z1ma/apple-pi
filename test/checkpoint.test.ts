@@ -256,7 +256,7 @@ test("after an unclean host stop the next host kills its running job, answers th
   }
 });
 
-test("an agent cut off in a call shows as interrupted after a crash and after a deliberate stop, without a fact to it, until it runs again", async () => {
+test("an agent cut off in a call shows as interrupted after a crash and after a deliberate stop, without a fact to it, until it runs again; one the human stopped does not", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   const inCall = (name: string) => `echo $$ > ${work}/${name}.pid; sleep 30`;
@@ -267,7 +267,7 @@ test("an agent cut off in a call shows as interrupted after a crash and after a 
   await until(() => existsSync(join(work, "crashed.pid")), "the crashing host's call").finally(() => child.kill("SIGKILL"));
   await exited;
 
-  const { faux } = scriptedProvider({ Mira: [say("Back."), call("bash", { command: inCall("stopped") }), say("Back again.")] });
+  const { faux } = scriptedProvider({ Mira: [say("Back."), call("bash", { command: inCall("stopped") }), say("Back again."), call("bash", { command: inCall("human") }), say("Stopped by you.")] });
   let host = await startHost(stateDir, work, faux);
   const interrupted = () => host.state().trajectories[0].interrupted;
   try {
@@ -286,6 +286,14 @@ test("an agent cut off in a call shows as interrupted after a crash and after a 
     await send(host, "Mira", "go on");
     await settled(host);
     assert.equal(interrupted(), false);
+
+    await send(host, "Mira", "run again");
+    await until(() => existsSync(join(work, "human.pid")), "the call the human stops");
+    await host.stopTrajectory("Mira");
+    await settled(host);
+    await host.stop();
+    host = await startHost(stateDir, work, faux);
+    assert.equal(interrupted(), false, "the human's Stop ended the run, not the host");
   } finally {
     await host.stop();
   }
@@ -313,4 +321,37 @@ test("a checkpoint waits for a task's SQLite writer to commit and snapshots the 
   assert.deepEqual(json(snapshot.prepare("SELECT n FROM rows").all()), [{ n: 1 }]);
   snapshot.close();
   await host.stop();
+});
+
+test("a human Stop's hold survives a host restart and a checkpoint restore; the host-change fact says the working tree had uncommitted changes", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const repo = gitRepo(1);
+  writeFileSync(join(repo.dir, "draft.txt"), "not committed");
+  const { faux, requests } = scriptedProvider({ Mira: [say("ok")] });
+  const held = () => host.state().trajectories.map((t) => [t.name, t.held]);
+  let host = await startHost(stateDir, repo.dir, faux);
+  try {
+    await host.stopTrajectory("Mira");
+    await host.stop();
+    host = await startHost(stateDir, repo.dir, faux);
+    assert.deepEqual(held(), [["Mira", true]], "after a restart");
+    const checkpointDir = join(tempDir("apple-pi-checkpoint-"), "cut");
+    await host.checkpoint(checkpointDir);
+    await host.stop();
+    const destState = join(tempDir("apple-pi-dest-"), "state");
+    restoreCheckpoint(checkpointDir, destState, repo.dir);
+    host = await startHost(destState, repo.dir, faux);
+    assert.deepEqual(held(), [["Mira", true]], "after a restore");
+    const [[fact]] = rows(destState, "SELECT body FROM messages WHERE kind = 'interruption'");
+    assert.ok(
+      fact.includes(`Repository revision: ${repo.head} with uncommitted changes at the checkpoint, ${repo.head} with uncommitted changes here (same commit; uncommitted changes are not in the checkpoint, so working files can differ).`),
+      fact,
+    );
+    await send(host, "Mira", "Go on.");
+    await settled(host);
+    assert.deepEqual(held(), [["Mira", false]]);
+    assert.equal(requests.Mira.length, 1);
+  } finally {
+    await host.stop();
+  }
 });

@@ -7,7 +7,7 @@ import { truncateTail } from "@earendil-works/pi-coding-agent";
 import type { Admission } from "./admission.ts";
 import { DEFAULT_LOAD, type BashParams } from "./bash.ts";
 import { endMarked, TERMINAL_MARKER } from "./shell.ts";
-import type { Store } from "./store.ts";
+import type { Store, Trajectory } from "./store.ts";
 
 // A human controller is one browser view; its view ID is known only to that view and never stored or broadcast.
 type Controller = { human: string } | { trajectory: string } | null;
@@ -65,6 +65,7 @@ export function createTerminals({
   reserve,
   changed,
   share,
+  deliver,
   env,
   hostEnv,
   stopping,
@@ -75,6 +76,7 @@ export function createTerminals({
   reserve: Admission["reserve"];
   changed: () => void;
   share: (trajectory: string, text: string) => Promise<unknown>;
+  deliver: (trajectory: Trajectory) => Promise<void>;
   env: (trajectory: string) => NodeJS.ProcessEnv;
   hostEnv: NodeJS.ProcessEnv;
   stopping: () => boolean;
@@ -185,6 +187,12 @@ export function createTerminals({
         live.delete(id);
         release();
         store.endTerminal(id, t.ending ?? "exited", exitCode);
+        // A private step that ends with its terminal ends without Share; its requester learns only that.
+        if (t.request && !stopping() && t.ending !== `hung up by ${t.request.by}`) {
+          const requester = store.requireTrajectory(t.request.by);
+          store.addFact(requester.id, `The private step you asked for in terminal ${id} on host ${host.hostname} ended with the terminal; nothing was shared.`, { wake: true });
+          deliver(requester).catch(() => {});
+        }
         const reason = `Terminal ${id} ${t.ending ?? "exited"}; its shell exited with code ${exitCode}.`;
         t.viewers.forEach((viewer) => viewer.send({ type: "gone", reason }));
         t.screen.dispose();

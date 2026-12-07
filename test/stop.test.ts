@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { Host } from "../src/host.ts";
@@ -145,6 +145,108 @@ test("a host stop mid-inference records the inference as aborted by the stop, no
     assert.match(rows(stateDir, "SELECT body FROM messages WHERE kind = 'interruption'")[0][0], /stopped by a deliberate shutdown\.\nInterrupted or unknown prior work: inference 1 dispatched \S+ \(aborted by the stop\)\.$/);
     assert.deepEqual(errors(host, "Mira"), []);
   } finally {
+    await host.stop();
+  }
+});
+
+const held = (host: Host) => host.state().trajectories.filter((t) => t.held).map((t) => t.name);
+const idle = (host: Host) => until(() => host.state().trajectories.every((t) => t.state === "idle"), "every trajectory idle");
+const noteBodies = (stateDir: string) => rows(stateDir, "SELECT body FROM messages WHERE kind = 'note' ORDER BY id").flat();
+const sleeping = call("bash", { command: "sleep 30" });
+const running = (stateDir: string, count: number) => until(() => rows(stateDir, "SELECT 1 FROM commands WHERE state = 'running'").length === count, `${count} commands to run`);
+
+test("a Stop on a lead stops and holds the workers it started with their commands; a worker's later send waits for the lead; writing to one releases only that one", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const { faux, requests } = scriptedProvider(
+    {
+      Mira: [call("start", { name: "Kit", message: "Work." }), call("start", { name: "Rex", message: "Work." }), sleeping, say("Seen.")],
+      Kit: [sleeping, call("send", { to: ["Mira"], message: "Kit's result" }), say("Sent.")],
+      Rex: [sleeping],
+    },
+  );
+  const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
+  try {
+    await send(host, "Mira", "Lead.");
+    await running(stateDir, 3);
+    await host.stopTrajectory("Mira");
+    await idle(host);
+    assert.deepEqual(held(host), ["Mira", "Kit", "Rex"]);
+    assert.deepEqual(noteBodies(stateDir), ["The human stopped Mira and the agents it started directly or indirectly (Kit and Rex) and ended commands 1, 2, 3."]);
+    assert.deepEqual(rows(stateDir, "SELECT count(*) FROM deliveries d JOIN messages m ON m.id = d.message_id WHERE m.kind = 'note'"), [[3]], "one fact, delivered to each");
+
+    await send(host, "Kit", "Go on.");
+    await until(() => requests.Kit.length === 3, "Kit to send");
+    await idle(host);
+    assert.equal(requests.Mira.length, 3, "Kit's message did not wake Mira");
+    assert.deepEqual(held(host), ["Mira", "Rex"]);
+
+    await send(host, "Mira", "Go on.");
+    await until(() => requests.Mira.length === 4, "Mira to run");
+    await idle(host);
+    const read = requests.Mira[3].map(textOf);
+    assert.ok(read.some((text) => text.endsWith("Kit's result")), "the pending message arrives when she runs");
+    assert.ok(read.includes("Host: The human stopped Mira and the agents it started directly or indirectly (Kit and Rex) and ended commands 1, 2, 3."));
+    assert.deepEqual(held(host), ["Rex"]);
+    assert.equal(requests.Rex.length, 1);
+  } finally {
+    await host.stop();
+  }
+});
+
+test("Stop all holds every agent and names the live terminals; a command in a terminal is refused as its agent and wakes nobody; an agent the human starts later is not held", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  const late = `until [ -f ${work}/go ]; do sleep 0.05; done; agent send '{"to":["Mira"],"message":"late"}' 2> ${work}/err; echo $? > ${work}/exit\n`;
+  const { faux, requests } = scriptedProvider({ Mira: [call("bash", { terminal: "new", command: late, wait: 0.3 }), say("Waiting.")], Sol: [sleeping], Rex: [say("Here.")] });
+  const host = await startHost(stateDir, work, faux);
+  const server = await serve(host, 0, () => {});
+  try {
+    await send(host, "Mira", "Open a terminal.");
+    await until(() => requests.Mira?.length === 2 && host.state().trajectories[0].state === "idle", "Mira to settle");
+    await host.call(null, "start", { name: "Sol", message: "Go." });
+    await running(stateDir, 1);
+    const terminal = host.state().terminals[0].id;
+    await host.stopAll();
+    await idle(host);
+    assert.deepEqual(held(host), ["Mira", "Sol"]);
+    assert.deepEqual(noteBodies(stateDir), [`The human stopped all work and ended command 1; terminal ${terminal} (opened by Mira) is still live.`]);
+
+    writeFileSync(join(work, "go"), "");
+    await until(() => existsSync(join(work, "exit")), "the terminal's command to end");
+    assert.notEqual(readFileSync(join(work, "exit"), "utf8").trim(), "0");
+    assert.equal(readFileSync(join(work, "err"), "utf8").trim(), "The human stopped Mira, and Mira stays stopped until the human writes to it; nothing was done.");
+    assert.deepEqual(rows(stateDir, "SELECT count(*) FROM messages WHERE body = 'late'"), [[0]]);
+    assert.deepEqual([requests.Mira.length, requests.Sol.length], [2, 1], "nobody woke");
+
+    await host.call(null, "start", { name: "Rex", message: "Go." });
+    await until(() => requests.Rex?.length === 1, "Rex to run");
+    await idle(host);
+    assert.deepEqual(held(host), ["Mira", "Sol"]);
+  } finally {
+    await server.close();
+    await host.stop();
+  }
+});
+
+test("an agent started by an agent while Stop all runs is held from the start, so nothing escapes the stop", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const loop = `i=0; while agent start "{\\"name\\":\\"W$i\\",\\"message\\":\\"go\\"}" > /dev/null; do i=$((i+1)); done`;
+  const workers = Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`W${i}`, [sleeping]]));
+  const { faux } = scriptedProvider({ Mira: [call("bash", { command: loop, background: true }), say("Looping.")], ...workers });
+  const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
+  const server = await serve(host, 0, () => {});
+  const inferences = () => rows(stateDir, "SELECT count(*) FROM inferences")[0][0];
+  try {
+    await send(host, "Mira", "Start workers.");
+    await until(() => host.state().trajectories.length > 4, "workers to start");
+    await host.stopAll();
+    await idle(host);
+    const counted = [host.state().trajectories.length, inferences()];
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.deepEqual([host.state().trajectories.length, inferences()], counted, "no agent started or inferred after the stop");
+    assert.deepEqual(host.state().trajectories.filter((t) => !t.held || t.state !== "idle"), []);
+  } finally {
+    await server.close();
     await host.stop();
   }
 });

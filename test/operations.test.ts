@@ -161,3 +161,31 @@ test("an agent's purpose is the first line of the message that started it; the h
     await host.stop();
   }
 });
+
+test("a lead starts five workers, waits on one background command that polls with agent workspace_sql, and collects five results in a bounded number of inferences", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const names = ["W1", "W2", "W3", "W4", "W5"];
+  const query = JSON.stringify({
+    query: "SELECT count(*) FROM trajectories WHERE started_by = (SELECT id FROM trajectories WHERE name = ?) AND state = ?",
+    params: ["Mira", "idle"],
+  });
+  const poll = `until agent workspace_sql '${query}' | grep -qx '\\[5\\]'; do sleep 0.1; done`;
+  const { faux, requests } = scriptedProvider({
+    Mira: [...names.map((name) => call("start", { name, message: "Report your name." })), call("bash", { command: poll, background: true }), say("Waiting."), say("Collected.")],
+    ...Object.fromEntries(names.map((name) => [name, [call("send", { to: ["Mira"], message: `result from ${name}`, quiet: true }), say("Sent.")]])),
+  });
+  const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
+  const server = await serve(host, 0, () => {});
+  try {
+    await send(host, "Mira", "Fan out to five workers and collect.");
+    await until(() => requests.Mira?.length === 8, "the poll's exit to wake Mira");
+    await settled(host);
+    assert.equal(requests.Mira.length, 8, "five starts, the poll, one wait and one collection");
+    const collected = requests.Mira[7].map(textOf);
+    assert.match(collected.at(-1)!, /^Host: Command 1 exited with code 0\./);
+    for (const name of names) assert.ok(collected.some((text) => text.endsWith(`result from ${name}`)), name);
+  } finally {
+    await server.close();
+    await host.stop();
+  }
+});

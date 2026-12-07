@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { DEFAULT_MAX_BYTES } from "@earendil-works/pi-coding-agent";
 import { queryReadOnly } from "../src/store.ts";
-import { alive, call, contextPath, say, scriptedProvider, send, settled, startHost, tempDir, textOf, until } from "./harness.ts";
+import { alive, call, contextPath, rows, say, scriptedProvider, send, settled, startHost, tempDir, textOf, until } from "./harness.ts";
 
 const read = (file: string) => (existsSync(file) ? readFileSync(file, "utf8") : "");
 
@@ -126,7 +126,7 @@ test("line-steered watchers, host-wide admission, expectation fork points and re
   assert.equal(readings.Mira.length, mira().length, "every request carries readings");
   assert.match(
     readings.Mira.at(-1)!,
-    /^\[Host readings at this inference, not part of the message: context about \d+ of 128000 tokens; usage so far \d+ input, \d+ output, \d+ cache-read and \d+ cache-write tokens, cost \$0\.0000; \d+ s since this trajectory started at \S+; host Bash budget 0 of 1 reserved, 0 queued\.\]$/,
+    /^\[Host readings at this inference, not part of the message: model faux\/faux-1, context about \d+ of 128000 tokens; usage so far \d+ input, \d+ output, \d+ cache-read and \d+ cache-write tokens, cost \$0\.0000; \d+ s since this trajectory started at \S+; host Bash budget 0 of 1 reserved, 0 queued\.\]$/,
   );
   assert.deepEqual(db("SELECT name, responses > 0, cost FROM usage ORDER BY name"), [["Mira", 1, 0], ["Probe", 1, 0]], "peer costs are visible in SQL");
   assert.deepEqual(host.state().trajectories.map((t) => [t.name, t.cost]), [["Mira", 0], ["Probe", 0]]);
@@ -152,9 +152,9 @@ test("line-steered watchers, host-wide admission, expectation fork points and re
   );
 });
 
-test("start and fork name a model and effort; the human changes them for the next inference; each inference records what it used", async () => {
+test("start and fork name a model and effort; the human changes them for the next inference, which reads it as a fact; each inference records and reads what it used", async () => {
   const stateDir = tempDir("apple-pi-state-");
-  const { faux, requests } = scriptedProvider(
+  const { faux, requests, readings } = scriptedProvider(
     {
       Mira: [call("start", { name: "Ada", message: "hi", model: "faux/thinker", effort: "high" }), say("started"), say("again"), say("default")],
       Ada: [say("hello")],
@@ -173,6 +173,11 @@ test("start and fork name a model and effort; the human changes them for the nex
   await host.setModel("Mira", { model: "faux/thinker" });
   await send(host, "Mira", "Default.");
   await settled(host);
+  assert.deepEqual(requests.Mira.slice(2).map((request) => request.map(textOf).slice(-2)), [
+    ["Host: The human set model faux/thinker, effort low from the next inference.", "Again."],
+    ["Host: The human set model faux/thinker, effort medium from the next inference.", "Default."],
+  ]);
+  assert.deepEqual(readings.Mira.map((reading) => /model (\S+),/.exec(reading)![1]), ["faux/plain", "faux/plain", "faux/thinker", "faux/thinker"]);
 
   // A stored model that is no longer in the catalog fails the activation: the message stays recorded, the sender
   // learns why it reached no one, and a later delivery activates again.
@@ -357,6 +362,35 @@ test("a burst of steer_lines output reaches its agent line by line without stall
     const delivered = requests.Mira.at(-1)!.map(textOf).filter((text) => text.startsWith("Host: Command 1 stdout: "));
     assert.equal(delivered.length, 20000);
     assert.equal(delivered.at(-1), "Host: Command 1 stdout: 20000");
+  } finally {
+    await host.stop();
+  }
+});
+
+test("start and fork take a working directory relative to the caller's; a fork in another directory is told so", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  mkdirSync(join(work, "sub"));
+  const { faux, requests } = scriptedProvider({
+    Mira: [call("start", { name: "Kit", message: "Where are you?", cwd: "sub" }), say("started")],
+    Kit: [call("bash", { command: "pwd" }), say("here")],
+    Probe: [say("shared")],
+    Apart: [say("apart")],
+  });
+  const host = await startHost(stateDir, work, faux);
+  try {
+    await send(host, "Mira", "Start Kit in sub.");
+    await settled(host);
+    assert.match(textOf(requests.Kit[1].at(-1)), /\/sub\n/);
+    await assert.rejects(host.call(null, "start", { message: "", cwd: "missing" }), new RegExp(`^Error: ${join(work, "missing")} is not a directory; nothing was started\\.$`));
+    const entry = host.entries("Kit").at(-1)!.entry.id;
+    await host.call(null, "fork", { name: "Probe", from: "Kit", entry, message: "Go." });
+    await host.call(null, "fork", { name: "Apart", from: "Kit", entry, message: "Go.", cwd: "." });
+    await settled(host);
+    assert.deepEqual(rows(stateDir, "SELECT name, cwd FROM trajectories ORDER BY created_at"), [["Mira", work], ["Kit", join(work, "sub")], ["Probe", join(work, "sub")], ["Apart", work]]);
+    const forkFact = (name: string) => requests[name][0].map(textOf).find((text) => text.startsWith(`Host: You are ${name}, forked`));
+    assert.match(forkFact("Probe")!, /Your working directory and its files are shared with Kit, as they are now, not as of that entry\.$/);
+    assert.match(forkFact("Apart")!, new RegExp(`Your working directory is ${work}; Kit's is ${join(work, "sub")}\\.$`));
   } finally {
     await host.stop();
   }

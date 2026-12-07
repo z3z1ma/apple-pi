@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { fauxAssistantMessage, fauxToolCall, type Message } from "@earendil-works/pi-ai";
 import { restoreCheckpoint } from "../src/checkpoint.ts";
-import { call, contextPath, say, scriptedProvider, send, settled, startHost, tempDir, textOf, until, type Step } from "./harness.ts";
+import { call, contextPath, rows, say, scriptedProvider, send, settled, startHost, tempDir, textOf, until, type Step } from "./harness.ts";
 
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const json = (value: unknown) => JSON.parse(JSON.stringify(value));
@@ -273,6 +273,46 @@ test("a link or directory put at context.json, transcript.json, model.json or th
     } finally {
       chmodSync(join(model, "locked"), 0o755);
     }
+  } finally {
+    await host.stop();
+  }
+});
+
+test("a final provider error wakes the agent that started the failed one with the error as given, and for an overflow the stack's size and the window; the next message fails once more, again told", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const tooLong = () => fauxAssistantMessage("", { stopReason: "error", errorMessage: "prompt is too long: 250000 tokens > 200000 maximum" });
+  const refused = () => fauxAssistantMessage("", { stopReason: "error", errorMessage: "invalid_request_error: unsupported block" });
+  const { faux, requests } = scriptedProvider({
+    Mira: [call("start", { name: "Kit", message: "Work." }), say("Started."), say("Seen."), say("Seen again."), say("Seen a third time.")],
+    Kit: [tooLong, tooLong, refused],
+    Rex: [refused],
+  });
+  const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
+  const facts = () => requests.Mira.flatMap((request) => request.map(textOf)).filter((text, i, all) => text.startsWith("Host: Kit's") && all.indexOf(text) === i);
+  const inferences = (name: string) => host.store.inferences(name).map((inference) => [inference.id, inference.stop_reason]);
+  try {
+    await send(host, "Mira", "Start Kit.");
+    await until(() => requests.Mira?.length === 3, "the failure to wake Mira");
+    await settled(host);
+    await send(host, "Kit", "Try again.");
+    await until(() => requests.Mira.length === 4, "the second failure to wake Mira");
+    await settled(host);
+    const [first, second] = inferences("Kit");
+    assert.deepEqual([first[1], second[1]], ["error", "error"], "one inference per message, no retry of an overflow");
+    const tokens = rows(stateDir, "SELECT context_tokens FROM inferences WHERE trajectory_id = (SELECT id FROM trajectories WHERE name = 'Kit') ORDER BY id").flat();
+    assert.deepEqual(facts(), [
+      `Host: Kit's inference ${first[0]} failed at a stack of about ${tokens[0]} tokens for a context window of 128000 tokens with this provider error: prompt is too long: 250000 tokens > 200000 maximum`,
+      `Host: Kit's inference ${second[0]} failed at a stack of about ${tokens[1]} tokens for a context window of 128000 tokens with this provider error: prompt is too long: 250000 tokens > 200000 maximum`,
+    ]);
+
+    await send(host, "Kit", "Once more.");
+    await until(() => requests.Mira.length === 5, "the third failure to wake Mira");
+    await settled(host);
+    assert.equal(facts().at(-1), `Host: Kit's inference ${inferences("Kit")[2][0]} failed with this provider error: invalid_request_error: unsupported block`);
+
+    await host.call(null, "start", { name: "Rex", message: "Work." });
+    await settled(host);
+    assert.deepEqual(rows(stateDir, "SELECT count(*) FROM messages WHERE body LIKE 'Rex''s inference%'"), [[0]], "the human started Rex and sees its failed state; no one is told");
   } finally {
     await host.stop();
   }
