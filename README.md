@@ -6,6 +6,10 @@ It gives the human a web workspace. There you see what actually happened, write 
 Everything the host knows is in one SQLite database. Each provider request is built from that database.
 It is built on the Pi SDK (`@earendil-works/pi-*`) and runs locally.
 
+![Apple Pi web workspace showing live agents, their conversations, tool output, requests and an activity score](docs/screenshots/agent-workspace.webp)
+
+*The live agent floor: six scripted agents, tool output and requests, with the workspace rail and activity score.*
+
 ## Run it
 
 You need:
@@ -34,7 +38,7 @@ There are no migrations. Data rebuilt from the record (lineage, usage totals, th
 
 Other commands:
 
-- `npm run demo`: a scripted session with no provider and no key. It seeds every agent state, some of it live for several minutes, and prints a sign-in URL. Enter prints a new one.
+- `npm run demo`: a scripted session with no provider and no key. It seeds every agent state, some of it live for several minutes, and prints a sign-in URL. Enter prints a new one. To regenerate the README screenshots, run `node scripts/capture-readme-screenshots.ts` (requires Chrome and `cwebp`).
 - `npm test`: builds, then runs `node --test test/*.test.ts`. The browser tests need Google Chrome installed (Playwright uses the `chrome` channel). The `verify` tests skip each engine that is not installed.
 - `npm run check`: `tsc`, type check only.
 - `APPLE_PI_REAL_MODEL=provider/id[,provider/id...] node --test test/real.test.ts`: the opt-in test against real providers. It spends money on your keys. Each later model takes over the same agent, so stacks cross provider formats.
@@ -105,6 +109,10 @@ The definitions are in `src/host.ts`, `src/bash.ts`, `src/tasks.ts` and `src/ver
 
 ## Agent-made views
 
+![A task design view showing measurements, decision evidence and side-by-side layout previews](docs/screenshots/task-evidence.webp)
+
+*A task’s Design view combines measured evidence, a decision and side-by-side layout previews.*
+
 An agent shows the human a view by writing a file in a task's `instruments/` folder. The host watches the folder; a rewrite is a new revision. There is no tool for this.
 
 - **JSON views** use the host's component library, rendered with json-render. Families: layout, data, display, evidence, review, inputs and live (live components draw host facts the agent only names, such as an agent, its record, messages, commands, usage). The library grows; the generated reference `<state>/reference/views.md` is the source of truth for components, props and examples. A view can declare data sources that stay live with no agent involved: `sql` over `introspect` with `params`; a `file` or the `files` of a glob, parsed `as` text, lines, JSON, JSON lines, CSV or Markdown (front matter and sections with their lines), read again when a file there changes; or the output of a `run`, a command with `args` as `$1`, `$2`… run as the view's owner like its own Bash while a page shows the view, on opening, on a changed argument and `every` given seconds (one stored row per view and source in `commands`); a parameter or path bound to view state (`{"$state": "/agent"}`) reads the source again when the human's pick changes, which is how a view drills down, searches and filters. A path in a view is relative to the task directory, or absolute inside the working directory or a task directory. Its actions are `draft` (offer text to the human's composer), `propose` (put one call of an operation by the human in the composer, such as `set_task_status` for a moved card), `open` (show an entry, file, task, agent or view) and `choose` (only on `Choice`; records the human's choice, or one choice per item when the Choice has `items`, an approval queue), plus local view state.
@@ -121,6 +129,10 @@ Trust:
 - Only a choice records. A button in a view authorizes nothing and starts no work. A choice wakes no one; the participants read it at their next inference.
 
 ## The workspace
+
+![Apple Pi timeline with agent lanes, runs, commands, forks, failures and requests](docs/screenshots/timeline.webp)
+
+*The timeline aligns agent activity and evidence in one record. All three screenshots are from the credential-free scripted demo.*
 
 - **Top bar.** Host identity and state, the Bash meter (the human can change the budget), spend, checkpoint, theme, Needs You, and **Stop all**. The host's own controls are host chrome and keep working when a view breaks.
 - **The score.** A strip under the top bar: a lane per active agent, one for the quiet agents, one for the human. Ticks mark waits, failures and checkpoints. `/timeline` is the full view.
