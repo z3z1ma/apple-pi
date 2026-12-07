@@ -9,8 +9,9 @@
 //    throw prints an error in its place without touching the rest of the view.
 // 3. List the family once here and once in src/ui/views/registry.tsx. Styles go in src/ui/views/views.css, tokens only.
 // What a renderer gets: useView() for the task directory, the theme, attach(ref) to put an exact reference in the
-// human's message, draft(text) to offer the composer text, open(ref) to ask the host to show something; and
-// useViewFile(path) for a task file read live with its revision. It reads nothing else and fetches nothing itself.
+// human's message, draft(text) to offer the composer text, open(ref) to ask the host to show something, live for the
+// workspace as the page holds it and the host's read-only reads (for components that draw host facts the agent only
+// names); and useViewFile(path) for a task file read live with its revision. It reads nothing else.
 // Trust: everything it draws stays inside the view's boundary. A pressed, picked, approved or sealed look is only for
 // what the host recorded (the Choice tiles are host chrome for that reason). A button in a view authorizes nothing,
 // records nothing and sends nothing; only choose records, only the human sends.
@@ -18,13 +19,16 @@
 // lists it with no further work; put a browser test at the public seam in test/instruments.test.ts when it acts.
 import { z } from "zod";
 import { data } from "./components/data.ts";
+import { display } from "./components/display.ts";
 import { evidence } from "./components/evidence.ts";
 import { inputs } from "./components/inputs.ts";
 import { layout } from "./components/layout.ts";
+import { live } from "./components/live.ts";
+import { review } from "./components/review.ts";
 
 export type ComponentDef = { props: z.ZodObject; description: string; example: Record<string, unknown>; children?: true; events?: string[] };
 
-export const components = { ...layout, ...data, ...evidence, ...inputs };
+export const components = { ...layout, ...data, ...display, ...evidence, ...review, ...inputs, ...live };
 export type ComponentName = keyof typeof components;
 export const componentNames = Object.keys(components) as [ComponentName, ...ComponentName[]];
 export const definition = (type: string): ComponentDef => (components as Record<string, ComponentDef>)[type];

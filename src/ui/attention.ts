@@ -1,8 +1,10 @@
-// How the page reaches the human: what waits for them, what each trajectory added since they last looked (kept in
-// this browser only, never sent to the host), the tab title and icon, and a notification when the page is not visible.
+// How the page reaches the human: what waits for them, what each agent added since they last looked (kept in this
+// browser only, never sent to the host), which agents are quiet, the tab title and icon, and a notification when the
+// page is not visible.
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
-import type { HostState, HumanRequest, OpenChoice, StoredEntry, TerminalInfo, TrajectoryInfo } from "./api.ts";
+import type { HostState, HumanRequest, OpenChoice, TerminalInfo, Timeline } from "./api.ts";
+import { quiet, topOf } from "./facts.ts";
 
 export type Need = {
   key: string;
@@ -20,6 +22,11 @@ export const openNeeds = (key?: string) => dispatchEvent(new CustomEvent("needs"
 
 // What waits for the human, oldest first, from host records only.
 export function needsOf(state: HostState, choices: OpenChoice[]): Need[] {
+  const under = (name: string | null) => {
+    const t = state.trajectories.find((x) => x.name === name);
+    const top = t && topOf(state.trajectories, t);
+    return top ? ` · under ${top.name}` : "";
+  };
   const needs = [
     ...state.requests.map((r) => ({
       key: `request:${r.id}`,
@@ -28,7 +35,7 @@ export function needsOf(state: HostState, choices: OpenChoice[]): Need[] {
       who: r.sender,
       task: r.task_id,
       what: r.body,
-      detail: `${r.sender ?? "you"} · request ${r.id}${r.task_id !== null ? ` · task ${r.task_id}` : ""}`,
+      detail: `${r.sender ?? "you"}${under(r.sender)} · request ${r.id}${r.task_id !== null ? ` · task ${r.task_id}` : ""}`,
       request: r,
     })),
     ...state.terminals
@@ -40,7 +47,7 @@ export function needsOf(state: HostState, choices: OpenChoice[]): Need[] {
         who: t.private_requested!.by,
         task: null,
         what: t.private_requested!.reason,
-        detail: `${t.private_requested!.by} · terminal ${t.id.slice(0, 8)}`,
+        detail: `${t.private_requested!.by}${under(t.private_requested!.by)} · terminal ${t.id.slice(0, 8)}`,
         terminal: t,
       })),
     ...choices.map((c) => ({
@@ -58,34 +65,16 @@ export function needsOf(state: HostState, choices: OpenChoice[]): Need[] {
 }
 
 const SEEN = "apple-pi-seen";
-const QUIET = "apple-pi-quiet";
 const read = (): Record<string, number> => JSON.parse(localStorage.getItem(SEEN) ?? "{}");
-const readQuiet = (): Record<string, number[]> => JSON.parse(localStorage.getItem(QUIET) ?? "{}");
 let seen = read();
 
-// The last entry of a trajectory the human has seen in its record, by trajectory id.
+// The last entry of an agent the human has seen in its record, by trajectory id.
 export function markSeen(id: string, seq: number) {
   if ((seen[id] ?? -1) >= seq) return;
   seen = { ...read(), [id]: seq };
   localStorage.setItem(SEEN, JSON.stringify(seen));
-  const quiet = readQuiet();
-  if (quiet[id]) localStorage.setItem(QUIET, JSON.stringify({ ...quiet, [id]: quiet[id].filter((s) => s > seq) }));
   dispatchEvent(new Event("seen"));
 }
-
-// The human's own messages and a run's setup entries, as each enters a transcript, so they never count as new.
-const quietEntry = ({ source, entry }: StoredEntry) =>
-  source === "human" || entry.type === "model_change" || entry.type === "thinking_level_change" || (entry.type === "message" && (entry.message as { role: string }).role === "system");
-const ids = new Map<string, string>();
-api.onHostEvent((event) => {
-  if (event.type === "state") for (const t of event.state.trajectories) ids.set(t.name, t.id);
-  else if (event.type === "entry" && quietEntry(event.entry) && ids.has(event.trajectory)) {
-    const id = ids.get(event.trajectory)!;
-    const quiet = readQuiet();
-    localStorage.setItem(QUIET, JSON.stringify({ ...quiet, [id]: [...(quiet[id] ?? []), event.entry.seq] }));
-    dispatchEvent(new Event("seen"));
-  }
-});
 
 export function useSeen() {
   const [value, setValue] = useState(seen);
@@ -101,10 +90,73 @@ export function useSeen() {
   return value;
 }
 
-export function unread(seen: Record<string, number>, t: TrajectoryInfo) {
-  if (t.last_seq === null) return 0;
-  const from = seen[t.id] ?? -1;
-  return t.last_seq - from - (readQuiet()[t.id] ?? []).filter((s) => s > from && s <= t.last_seq!).length;
+// The host's records of the whole workspace, one read shared by every reader and read again after each host event.
+let records: Timeline | null = null;
+const readers = new Set<(records: Timeline) => void>();
+let reading = false;
+let again = false;
+async function reload() {
+  if (reading) return void (again = true);
+  reading = true;
+  const next = await api.timeline().catch(() => null);
+  reading = false;
+  if (next) readers.forEach((reader) => reader((records = next)));
+  if (again) {
+    again = false;
+    reload();
+  }
+}
+api.onHostEvent((event) => event.type !== "partial" && readers.size > 0 && reload());
+
+export function useRecords() {
+  const [value, setValue] = useState(records);
+  useEffect(() => {
+    readers.add(setValue);
+    reload();
+    return () => void readers.delete(setValue);
+  }, []);
+  return value;
+}
+
+// The entries each agent wrote, by trajectory id: everything but the human's own messages and a run's setup.
+const written = new WeakMap<Timeline, Map<string, { seqs: number[]; last: number }>>();
+function writtenBy(records: Timeline) {
+  if (!written.has(records)) {
+    const byId = new Map<string, { seqs: number[]; last: number }>();
+    for (const e of records.entries) {
+      const own = byId.get(e.trajectory_id) ?? { seqs: [], last: -1 };
+      byId.set(e.trajectory_id, own);
+      own.last = e.seq;
+      if (e.source !== "human" && e.type !== "model_change" && e.type !== "thinking_level_change" && e.role !== "system") own.seqs.push(e.seq);
+    }
+    written.set(records, byId);
+  }
+  return written.get(records)!;
+}
+
+export type Tiers = { quiet: Set<string>; unseen: Map<string, number> };
+
+// Which agents are quiet and how many entries of each the human has not seen. An agent turns quiet only when the
+// view changes, so nothing leaves from under the human's eyes; it turns active at once.
+export function useTiers(state: HostState | undefined): Tiers | null {
+  const seen = useSeen();
+  const records = useRecords();
+  const held = useRef<{ at: string; quiet: Set<string> } | null>(null);
+  if (!state || !records) return null;
+  const byId = writtenBy(records);
+  const unseen = new Map<string, number>();
+  const now = new Set<string>();
+  for (const t of state.trajectories) {
+    const own = byId.get(t.id);
+    const count = (own?.seqs ?? []).filter((s) => s > (seen[t.id] ?? -1)).length;
+    const behind = t.last_seq !== null && (own?.last ?? -1) < t.last_seq;
+    unseen.set(t.name, count);
+    if (quiet(state, t, behind ? Infinity : count)) now.add(t.name);
+  }
+  const at = location.pathname + location.search;
+  const kept = held.current?.at === at ? new Set([...held.current.quiet].filter((name) => now.has(name))) : now;
+  held.current = { at, quiet: kept };
+  return { quiet: kept, unseen };
 }
 
 function resolved(color: string) {

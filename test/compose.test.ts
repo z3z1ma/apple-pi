@@ -124,3 +124,17 @@ test("a quiet one-shot fork reports to its parent without waking it, settles, an
   assert.equal(textOf(resumed.at(-1)), "Look again.");
   await host.stop();
 });
+
+test("start without a name gets a short distinct name from the host; a given name is one word", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const { faux } = scriptedProvider({ Mira: [call("start", { message: "Review it." }), say("Started.")], Kit: [say("On it.")] });
+  const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
+  await send(host, "Mira", "Get a reviewer.");
+  await settled(host);
+  const result = await host.call(null, "start", { message: "" });
+  assert.deepEqual([result.text, result.name], ["Created Sol; it is idle until a message reaches it.", "Sol"]);
+  assert.deepEqual(host.state().trajectories.map((t) => [t.name, t.started_by]), [["Mira", null], ["Kit", "Mira"], ["Sol", null]]);
+  await assert.rejects(host.call(null, "start", { name: "Read the work", message: "" }), /A name is one word of letters, digits, -, _ or \./);
+  await host.call(null, "start", { name: "test-runner_2.b", message: "" });
+  await host.stop();
+});

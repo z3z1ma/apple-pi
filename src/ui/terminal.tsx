@@ -90,33 +90,39 @@ function PrivateCover({ since }: { since?: string }) {
   );
 }
 
-// The public screen exactly as any other view receives it, read through this page's second identity.
-function OtherViews({ id, agent, since }: { id: string; agent: string | null; since?: string }) {
-  const [lines, setLines] = useState<string[]>([]);
+// The public screen exactly as any other view receives it, read through this page's second identity, row for row at
+// the PTY's size.
+export function usePublicScreen(id: string) {
+  const [screen, setScreen] = useState<{ lines: string[]; cols: number; rows: number }>({ lines: [], cols: 80, rows: 24 });
   useEffect(() => {
-    const screen = new Terminal({ allowProposedApi: true });
+    const term = new Terminal({ allowProposedApi: true });
     const read = () => {
-      const buffer = screen.buffer.active;
-      const rows = Array.from({ length: screen.rows }, (_, row) => buffer.getLine(buffer.viewportY + row)?.translateToString(true) ?? "");
-      while (rows.length && !rows.at(-1)) rows.pop();
-      setLines(rows);
+      const buffer = term.buffer.active;
+      const lines = Array.from({ length: term.rows }, (_, row) => buffer.getLine(buffer.viewportY + row)?.translateToString(true) ?? "");
+      setScreen({ lines, cols: term.cols, rows: term.rows });
     };
     const abort = new AbortController();
     api.watchTerminal(
       id,
       otherView,
       (event) => {
-        if (event.type === "state") screen.resize(event.terminal.cols, event.terminal.rows);
-        else if (event.type === "reset") (screen.reset(), screen.write(event.screen, read));
-        else if (event.type === "data") screen.write(event.data, read);
+        if (event.type === "state") (term.resize(event.terminal.cols, event.terminal.rows), read());
+        else if (event.type === "reset") (term.reset(), term.write(event.screen, read));
+        else if (event.type === "data") term.write(event.data, read);
       },
       abort.signal,
     );
     return () => {
       abort.abort();
-      screen.dispose();
+      term.dispose();
     };
   }, [id]);
+  return screen;
+}
+
+function OtherViews({ id, agent, since }: { id: string; agent: string | null; since?: string }) {
+  const lines = [...usePublicScreen(id).lines];
+  while (lines.length && !lines.at(-1)) lines.pop();
   return (
     <section className="others">
       <h2 className="label">What {agent ?? "agents"} and other views see right now</h2>

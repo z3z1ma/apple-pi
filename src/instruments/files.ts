@@ -8,20 +8,29 @@ const revisionOf = (bytes: Buffer) => `sha256:${createHash("sha256").update(byte
 
 const imageTypes: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml" };
 
-// The task whose directory holds the file. Only task files are served.
+// The task with the longest directory that holds the file. Only task files are served.
 async function owningTask(host: Host, path: string) {
   const real = await realpath(path);
-  for (const task of host.store.tasks()) {
-    const dir = await realpath(task.dir).catch(() => null);
-    if (dir && real.startsWith(dir + sep)) return { task, dir, real };
-  }
-  throw new Error(`${path} is not a file in a task directory.`);
+  const dirs = await Promise.all(host.store.tasks().map(async (task) => ({ task, dir: await realpath(task.dir).catch(() => "") })));
+  const owner = dirs.filter(({ dir }) => dir && real.startsWith(dir + sep)).sort((a, b) => b.dir.length - a.dir.length)[0];
+  if (!owner) throw new Error(`${path} is not a file in a task directory.`);
+  return { ...owner, real };
 }
 
 export async function readTaskFile(host: Host, path: string) {
   const { real } = await owningTask(host, path);
   const bytes = await readFile(real);
   return { bytes, revision: revisionOf(bytes), type: imageTypes[extname(real).toLowerCase()] ?? "text/plain; charset=utf-8" };
+}
+
+// What is at a path in a task directory or the working directory: a directory's entries, or a file's revision.
+export async function pathFacts(host: Host, path: string) {
+  const real = await realpath(path);
+  const roots = await Promise.all([host.cwd, ...host.store.tasks().map((task) => task.dir)].map((dir) => realpath(dir).catch(() => null)));
+  if (!roots.some((root) => root && (real === root || real.startsWith(root + sep)))) throw new Error(`${path} is in no task directory and not in the working directory.`);
+  if (!(await stat(real)).isDirectory()) return { revision: revisionOf(await readFile(real)) };
+  const entries = await readdir(real, { withFileTypes: true });
+  return { entries: entries.map((entry) => ({ name: entry.name, dir: entry.isDirectory() })).sort((a, b) => a.name.localeCompare(b.name)) };
 }
 
 export async function listInstruments(host: Host, taskId: number) {
@@ -58,20 +67,19 @@ export async function choose(host: Host, { path, revision, option, note }: { pat
 }
 
 // Each view file with a choice control the human has not answered, once, while the task the file belongs to (the one a
-// choice records on) is not closed. A control is answered by a human choice, on any revision of the file, of an
-// option it still offers under the same label, so a rewrite asks again only when it changes the options.
+// choice records on, the first of tasks sharing a directory) is not closed. A control is answered by a human choice, on
+// any revision of the file, of an option it still offers under the same label, so a rewrite asks again only when it
+// changes the options.
 export async function openChoices(host: Host) {
   const seen = new Set<string>();
   const found = [];
-  for (const listed of host.store.tasks())
-    for (const { name, path: listedPath, revision } of await listInstruments(host, listed.id)) {
-      if (!name.endsWith(".json")) continue;
-      const { task, real } = await owningTask(host, listedPath);
-      if (seen.has(real) || task.status === "closed") continue;
-      seen.add(real);
-      const result = validateInstrument(await readFile(real, "utf8"));
+  for (const task of host.store.tasks())
+    for (const { name, path, revision } of await listInstruments(host, task.id)) {
+      if (!name.endsWith(".json") || seen.has(path)) continue;
+      seen.add(path);
+      if (task.status === "closed") continue;
+      const result = validateInstrument(await readFile(path, "utf8"));
       if (!result.ok) continue;
-      const path = join(task.dir, "instruments", name);
       const chosen = host.store
         .mentions(`file:${path}@`)
         .messages.filter((m) => m.kind === "message" && m.author === null && m.task_id === task.id && m.body.startsWith("Chose "))
@@ -81,7 +89,7 @@ export async function openChoices(host: Host) {
         const { question, options } = el.props as { question: string; options: { id: string; label: string }[] };
         return options.some((o) => chosen.some((body) => body.startsWith(`Chose ${o.label} (option ${o.id}): file:${path}@`))) ? [] : [question];
       });
-      if (questions.length) found.push({ task: task.id, goal: task.goal, name, path, revision, questions, created_at: (await stat(real)).mtime.toISOString() });
+      if (questions.length) found.push({ task: task.id, goal: task.goal, name, path, revision, questions, created_at: (await stat(path)).mtime.toISOString() });
     }
   return found;
 }

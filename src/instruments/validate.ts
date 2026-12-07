@@ -122,7 +122,8 @@ function check(text: string): Validated {
   if (!shape.success) return { ok: false, errors: shape.error.issues.map((i) => `${i.path.join("/")}: ${i.message}`) };
   const spec = input as View;
   const stateModel = spec.state ?? {};
-  const errors = [...validateSpec(spec).issues.filter((i) => i.severity === "error").map((i) => i.message), ...cycleErrors(spec)];
+  const sources = Object.fromEntries(Object.keys(spec.data ?? {}).map((name) => [name, []]));
+  const errors = [...validateSpec(spec.state ? { ...spec, state: { ...spec.state, data: sources } } : spec).issues.filter((i) => i.severity === "error").map((i) => i.message), ...cycleErrors(spec)];
   const repeated = new Set<string>();
   const below = Object.values(spec.elements).flatMap((el) => (el.repeat ? (el.children ?? []) : []));
   for (let key = below.pop(); key !== undefined; key = below.pop()) if (!repeated.has(key)) repeated.add(key), below.push(...(spec.elements[key]?.children ?? []));

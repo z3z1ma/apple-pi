@@ -78,10 +78,11 @@ test("the web view addresses live trajectories without disturbing them", async (
     await log(reopened).getByText("Still here.").waitFor();
 
     scripts.Ada = [say("Hi from Ada.")];
-    await reopened.click("nav [aria-label='Start a trajectory']");
-    await reopened.fill("form.new-trajectory input[name=name]", "Ada");
-    await reopened.fill("form.new-trajectory input[name=message]", "Hello Ada.");
-    await reopened.click("form.new-trajectory button");
+    await reopened.click("nav [aria-label='Start an agent']");
+    await reopened.click(".composer .fresh .addr");
+    await reopened.fill("#new-agent input[name=name]", "Ada");
+    await reopened.fill("form.composer textarea", "Hello Ada.");
+    await reopened.click("form.composer button.send");
     await log(reopened).getByText("Hi from Ada.").waitFor();
 
     scripts.Sol.push(call("bash", { command: "sleep 30" }));
@@ -169,7 +170,7 @@ test("a request to the human waits under Needs you until answered; the view is t
     await need.click();
     await page.locator("dialog.sheet[open] .question", { hasText: "May I delete the build cache?" }).waitFor();
     await page.locator("dialog.sheet .aside .link").click();
-    await page.waitForURL(/\/t\/Mira$/);
+    await page.waitForURL(/\/agent\/Mira$/);
     await page.locator(".composer .answering", { hasText: "answers request" }).waitFor();
     await compose(page, "Yes, delete it.");
     await page.locator("nav .needs .empty").waitFor();

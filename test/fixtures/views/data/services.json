@@ -1,0 +1,23 @@
+[
+  {
+    "id": "api", "label": "api", "detail": "degraded", "kind": "warning", "summary": "p95 rose after the cache change in entry:Mira/4f2a; two checks fail.",
+    "facts": [{ "label": "p95", "value": "412 ms" }, { "label": "errors", "value": "0.8%" }, { "label": "owner", "value": "Mira" }],
+    "failing": 2,
+    "checks": [{ "check": "latency under 300 ms", "result": "failed" }, { "check": "error rate under 1%", "result": "passed" }, { "check": "cache hit over 90%", "result": "failed" }],
+    "notes": "- The cache key dropped the tenant id.\n- Sol is reverting it on a branch."
+  },
+  {
+    "id": "web", "label": "web", "detail": "ok", "kind": "ok", "summary": "All checks pass on the current deploy.",
+    "facts": [{ "label": "p95", "value": "96 ms" }, { "label": "errors", "value": "0.1%" }, { "label": "owner", "value": "Sol" }],
+    "failing": 0,
+    "checks": [{ "check": "latency under 300 ms", "result": "passed" }, { "check": "bundle under 300 kB", "result": "passed" }],
+    "notes": ""
+  },
+  {
+    "id": "jobs", "label": "jobs", "detail": "failed", "kind": "failed", "summary": "The nightly export stopped at 02:14 and has not run since.",
+    "facts": [{ "label": "queue", "value": 1840 }, { "label": "oldest", "value": "7 h" }, { "label": "owner", "value": "Ada" }],
+    "failing": 1,
+    "checks": [{ "check": "queue drains in an hour", "result": "failed" }],
+    "notes": "Ada thinks the export lost its lock after the 02:00 restart."
+  }
+]

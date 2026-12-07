@@ -160,8 +160,10 @@ test("a task instrument written with Bash renders, records one attributed choice
     await page.click("form.lines button");
     scripts.Mira.push(say("Looking."));
     await page.locator("form.composer", { hasText: "where this file was opened from" }).waitFor();
-    await page.fill("form.composer textarea", "These disagree.");
-    await page.fill("form.composer input[name=to]", "Mira");
+    await page.fill("form.composer textarea", "These disagree. ");
+    await page.locator("form.composer textarea").pressSequentially("@Mira");
+    await page.keyboard.press("Enter");
+    await page.locator(".composer .recipient", { hasText: "Mira" }).waitFor();
     await page.click("form.composer button.send");
     await until(() => scripts.Mira.length === 0, "Mira's reply");
     await settled(host);
@@ -179,8 +181,10 @@ test("a task instrument written with Bash renders, records one attributed choice
     assert.match(await instrument.locator(".fallback pre").innerText(), /"deploy"/);
     assert.equal(rows(stateDir, "SELECT count(*) FROM messages")[0][0], messagesBefore);
     scripts.Mira.push(call("bash", { command: "sleep 30" }));
-    await page.fill("form.composer textarea", "Run the long check.");
-    await page.fill("form.composer input[name=to]", "Mira");
+    await page.fill("form.composer textarea", "Run the long check. ");
+    await page.locator("form.composer textarea").pressSequentially("@Mira");
+    await page.keyboard.press("Enter");
+    await page.locator(".composer .recipient", { hasText: "Mira" }).waitFor();
     await page.click("form.composer button.send");
     await page.locator('nav button.trajectory[data-name="Mira"][data-state="running"]').click();
     await page.locator(".log").getByText("sleep 30").waitFor();
@@ -579,11 +583,11 @@ test("a view's data sources stay live with no agent; its Button drafts with the 
     await canvas.getByText("Fixture 117 passes now.").waitFor();
     assert.equal(rows(stateDir, "SELECT count(*) FROM inferences")[0][0], before, "the file source updated with no agent involved");
 
-    const code = canvas.locator("figure.code");
+    const code = canvas.locator("figure.rv-code");
     await code.getByRole("button", { name: "line 2" }).click();
     await code.getByRole("button", { name: "line 3" }).click({ modifiers: ["Shift"] });
-    await code.getByText("lines 2–3").waitFor();
-    await code.getByRole("button", { name: "Attach to my message" }).click();
+    await code.getByText("scan.ts:2–3").waitFor();
+    await code.getByRole("button", { name: /^Attach/ }).click();
     const lines = `file:${dir}/scan.ts@${revision(join(dir, "scan.ts"))}#L2-L3`;
     await page.locator(`.composer .refs-row button.ref[data-ref="${lines}"]`).waitFor();
 
@@ -605,7 +609,7 @@ test("a view's data sources stay live with no agent; its Button drafts with the 
 
     await page.locator(".instruments button", { hasText: "live.json" }).click();
     await canvas.locator("tr.pressable", { hasText: "Sol" }).click();
-    await page.waitForURL(/\/t\/Sol/);
+    await page.waitForURL(/\/agent\/Sol/);
   } finally {
     await browser.close();
     await host.stop();

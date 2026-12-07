@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { ComponentDef } from "../catalog.ts";
+import { lineNote } from "./review.ts";
 
 const target = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("entry"), id: z.string().min(1) }),
@@ -19,8 +20,9 @@ export const evidence = {
     example: { type: "Ref", props: { label: "measurements", target: { kind: "file", path: "widths.txt" } } },
   },
   Code: {
-    props: z.strictObject({ path: z.string().min(1) }),
-    description: "A file in the task directory as numbered lines, live as it changes. The human can pick lines and attach them to a message as file:<path>@sha256:<hex>#L<a>-L<b>.",
-    example: { type: "Code", props: { path: "src/scan.ts" } },
+    props: z.strictObject({ path: z.string().min(1), annotations: z.array(lineNote).optional() }),
+    description:
+      "A file in the task directory as numbered, colored lines with its revision, live as it changes. The human searches it, jumps to a line, picks lines, comments on them (the Review strip collects comments) and attaches them as file:<path>@sha256:<hex>#L<a>-L<b>. annotations are your notes, drawn under their line as yours.",
+    example: { type: "Code", props: { path: "src/scan.ts", annotations: [{ line: 3, text: "Reads past the last byte when the input ends in a quote." }] } },
   },
 } satisfies Record<string, ComponentDef>;

@@ -1,0 +1,18 @@
+{
+  "suites": [
+    {
+      "name": "test/scan.test.ts",
+      "cases": [
+        { "name": "a string that ends at the last byte keeps its closing quote", "status": "pass", "ms": 0.44 },
+        { "name": "an unterminated string ends at the input's end", "status": "pass", "ms": 0.06 },
+        { "name": "an escape at the last byte does not read past the input", "status": "pass", "ms": 0.05 },
+        {
+          "name": "fixture 311: offsets after a multi-byte character count characters",
+          "status": "fail",
+          "ms": 0.48,
+          "failure": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n+ actual - expected\n\n+ 'word@0-3 string@3-6'\n- 'word@0-2 string@2-5'\n          ^\n    at TestContext.<anonymous> (test/scan.test.ts:20:10)"
+        }
+      ]
+    }
+  ]
+}

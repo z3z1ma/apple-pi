@@ -3,9 +3,10 @@ import type { evidence as schemas } from "../../instruments/components/evidence.
 import * as api from "../api.ts";
 import type { TaskFile } from "../api.ts";
 import { RefChip } from "../words.tsx";
-import { useView, useViewFile } from "./host.tsx";
+import { useView } from "./host.tsx";
 import { frameHead, scheme } from "./kit.ts";
 import type { Renderers } from "./registry.tsx";
+import { Code } from "./review.tsx";
 
 export const isImage = (path: string) => /\.(png|jpe?g|gif|webp|svg)$/i.test(path);
 const isHtml = (path: string) => /\.html$/i.test(path);
@@ -87,55 +88,6 @@ export function Preview({ path }: { path: string }) {
   );
 }
 
-type Span = [number, number];
-
-// Numbered lines of a live file. A click on a number picks that line, shift extends; the pick is attached as the
-// exact reference to the revision shown, and a new revision clears it.
-function Code({ path }: { path: string }) {
-  const { attach } = useView();
-  const file = useViewFile(path);
-  const [picked, setPicked] = useState<Span | null>(null);
-  useEffect(() => setPicked(null), [file?.revision]);
-  if (!file) return null;
-  if (!file.ok) return <p className="view-error">{file.text}</p>;
-  const pick = (line: number, extend: boolean) =>
-    setPicked(extend && picked ? [Math.min(picked[0], line), Math.max(picked[1], line)] : picked?.[0] === line && picked[1] === line ? null : [line, line]);
-  const [from, to] = picked ?? [0, 0];
-  return (
-    <figure className="code">
-      <figcaption>
-        <span title={file.revision}>
-          {fileName(path)} @ {short(file.revision)}
-        </span>
-        {picked ? (
-          <>
-            <span>{from === to ? `line ${from}` : `lines ${from}–${to}`}</span>
-            <button className="btn small" onClick={() => attach(`file:${path}@${file.revision}#L${from}-L${to}`)}>
-              Attach to my message
-            </button>
-          </>
-        ) : (
-          <span>pick a line number · ⇧ extends</span>
-        )}
-      </figcaption>
-      <pre>
-        {file.text
-          .replace(/\n$/, "")
-          .split("\n")
-          .map((line, i) => (
-            <span key={i} className="code-line" aria-selected={i + 1 >= from && i + 1 <= to}>
-              <button className="ln" aria-label={`line ${i + 1}`} onClick={(e) => pick(i + 1, e.shiftKey)}>
-                {i + 1}
-              </button>
-              {line}
-              {"\n"}
-            </span>
-          ))}
-      </pre>
-    </figure>
-  );
-}
-
 export const evidence: Renderers<typeof schemas> = {
   Preview: ({ props }) => <Preview path={`${useView().dir}/${props.path}`} />,
   Ref: ({ props }) => {
@@ -148,5 +100,5 @@ export const evidence: Renderers<typeof schemas> = {
       </span>
     );
   },
-  Code: ({ props }) => <Code path={`${useView().dir}/${props.path}`} />,
+  Code: ({ props }) => <Code path={props.path} annotations={props.annotations} />,
 };

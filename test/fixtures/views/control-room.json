@@ -1,0 +1,30 @@
+{
+  "data": {
+    "team": { "sql": "SELECT t.name FROM trajectories t JOIN trajectories lead ON lead.id = t.started_by WHERE lead.name = 'Mira' ORDER BY t.created_at" },
+    "terminals": { "sql": "SELECT k.id FROM terminals k JOIN trajectories t ON t.id = k.opened_by JOIN trajectories lead ON lead.id = t.started_by WHERE lead.name = 'Mira' AND k.state != 'ended' ORDER BY k.created_at" }
+  },
+  "root": "page",
+  "elements": {
+    "page": { "type": "Stack", "props": {}, "children": ["title", "team", "desks", "work"] },
+    "title": { "type": "Heading", "props": { "text": "Parser team", "level": 1 } },
+    "team": { "type": "Section", "props": { "title": "Team" }, "children": ["roster"] },
+    "roster": { "type": "Agents", "props": { "startedBy": "Mira" } },
+    "desks": { "type": "Grid", "props": { "columns": 3 }, "repeat": { "statePath": "/data/team", "key": "name" }, "children": ["desk"] },
+    "desk": { "type": "Agent", "props": { "name": { "$item": "name" }, "tail": true } },
+    "work": { "type": "Split", "props": { "sizes": [58, 42] }, "children": ["left", "right"] },
+    "left": { "type": "Stack", "props": {}, "children": ["asks", "running", "screens", "thread"] },
+    "asks": { "type": "Section", "props": { "title": "Open requests" }, "children": ["requests"] },
+    "requests": { "type": "Requests", "props": {} },
+    "running": { "type": "Section", "props": { "title": "Running" }, "children": ["commands"] },
+    "commands": { "type": "Commands", "props": {} },
+    "screens": { "type": "Section", "props": { "title": "Terminals" }, "repeat": { "statePath": "/data/terminals", "key": "id" }, "children": ["screen"] },
+    "screen": { "type": "Terminal", "props": { "id": { "$item": "id" } } },
+    "thread": { "type": "Section", "props": { "title": "Thread" }, "children": ["messages"] },
+    "messages": { "type": "Messages", "props": {} },
+    "right": { "type": "Stack", "props": {}, "children": ["spend", "origin"] },
+    "spend": { "type": "Section", "props": { "title": "Usage" }, "children": ["usage"] },
+    "usage": { "type": "Usage", "props": {} },
+    "origin": { "type": "Section", "props": { "title": "Lineage" }, "children": ["lineage"] },
+    "lineage": { "type": "Lineage", "props": { "root": "Mira" } }
+  }
+}

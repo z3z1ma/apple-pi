@@ -1,17 +1,37 @@
 import { Component, createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import type { Source } from "../../instruments/validate.ts";
+import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import * as api from "../api.ts";
-import type { TaskFile } from "../api.ts";
+import type { HostState, TaskFile } from "../api.ts";
+import { agentStyle, Mark } from "../marks.tsx";
 
 export type Draft = { task: number; path: string; revision: string; text: string };
 
 // Host-owned navigation, selection and drafting, available to every view.
-export const Workspace = createContext<{ open: (ref: string) => void; pick: (ref: string) => void; draft: (draft: Draft) => void }>({ open() {}, pick() {}, draft() {} });
+export type Partials = Record<string, AgentSessionEvent | null>;
+export const Workspace = createContext<{ open: (ref: string) => void; pick: (ref: string) => void; draft: (draft: Draft) => void; state?: HostState; partials: Partials }>({
+  open() {},
+  pick() {},
+  draft() {},
+  partials: {},
+});
+
+// The workspace as the page holds it, and the reads a host-drawn live component may make; none of them writes.
+export const reads = { entries: api.entries, commands: api.commands, timeline: api.timeline, taskMessages: api.taskMessages, openChoices: api.openChoices, instruments: api.instruments, sql: api.workspaceSql };
+export type Live = { state?: HostState; partials: Partials; read: typeof reads };
 
 // What a view component may ask of the host: nothing else reaches the workspace.
-export type ViewHost = { dir: string; theme: "light" | "dark"; attach: (ref: string) => void; draft: (text: string) => void; open: (ref: string) => void };
-export const ViewContext = createContext<ViewHost>({ dir: "", theme: "light", attach() {}, draft() {}, open() {} });
+export type ViewHost = { dir: string; theme: "light" | "dark"; attach: (ref: string) => void; draft: (text: string) => void; open: (ref: string) => void; live: Live };
+export const ViewContext = createContext<ViewHost>({ dir: "", theme: "light", attach() {}, draft() {}, open() {}, live: { partials: {}, read: reads } });
 export const useView = () => useContext(ViewContext);
+
+// An agent's identity as the interface draws it, for a label in a view that names an agent: its hue (as --a) and its
+// mark. Any other label gets null.
+export function useAgents() {
+  const state = useContext(ViewContext).live.state;
+  return (label: unknown) =>
+    typeof label === "string" && state?.trajectories.some((t) => t.name === label) ? { style: agentStyle(state, label), mark: <Mark state={state} name={label} size="xs" /> } : null;
+}
 
 export class Contained extends Component<{ fallback: (error: Error) => ReactNode; children: ReactNode }, { error?: Error }> {
   state: { error?: Error } = {};
@@ -24,7 +44,7 @@ export class Contained extends Component<{ fallback: (error: Error) => ReactNode
 }
 
 // A read made now and again at every host change, one at a time; the value changes only when what was read changed.
-function useLive<T>(read: (() => Promise<T>) | null, key: string): T | undefined {
+export function useLive<T>(read: (() => Promise<T>) | null, key: string): T | undefined {
   const [value, setValue] = useState<{ key: string; text: string; value: T }>();
   useEffect(() => {
     if (!read) return;

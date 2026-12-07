@@ -130,7 +130,7 @@ const scripts: Record<string, Step[]> = {
   // Every other kind of record entry: a query result, a refused verify, a rejected stack edit, long output and a
   // call stopped while it ran.
   Rex: [
-    act("Counting entries per trajectory.", "workspace_sql", { query: "SELECT t.name, count(*) AS entries FROM entries e JOIN trajectories t ON t.id = e.trajectory_id GROUP BY t.name" }),
+    act("Counting entries per agent.", "workspace_sql", { query: "SELECT t.name, count(*) AS entries FROM entries e JOIN trajectories t ON t.id = e.trajectory_id GROUP BY t.name" }),
     act("Checking the scanner model.", "verify", { engine: { tlc: {} }, path: "scan.tla" }),
     act("Dropping the stale tail of my stack.", "bash", (messages) => ({ command: `printf '[{"role":' > ${contextPath(messages)}` })),
     act("The whole scan log.", "bash", { command: "seq 1 120 | sed 's/^/scan step /'" }),

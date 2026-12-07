@@ -145,15 +145,6 @@ dialog .form .row { width: calc(100% + 2 * var(--s5)); margin: var(--s3) calc(-1
 /* ---------- words someone wrote: on the page, at reading size ---------- */
 .prose { font: 400 var(--sans-l)/1.6 var(--f-sans); letter-spacing: -0.006em; color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; text-wrap: pretty; }
 
-/* machine output: a quiet well */
-.rail-out { background: var(--bg-2); padding: var(--s2) var(--s3); font: 400 var(--mono)/1.55 var(--f-mono); color: var(--fg); min-width: 0; }
-.rail-out pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
-.rail-out .err, .rail-out .err-lines { color: var(--fail); }
-.rail-out .stream-label { display: block; font: 500 var(--mono-s)/1 var(--f-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-3); margin: var(--s1) 0 6px; }
-.rail-out .output + .output .stream-label { margin-top: var(--s3); }
-.fold { border: 0; background: none; padding: var(--s1) 0 0; color: var(--fg-3); font: 400 var(--mono-s)/1.4 var(--f-mono); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
-.fold:hover { color: var(--fg); text-decoration-color: currentColor; }
-
 /* ---------- tables ---------- */
 .table-wrap { overflow: auto; max-width: 100%; }
 .table-wrap table { border-collapse: collapse; font: 400 var(--mono-s)/1.4 var(--f-mono); color: var(--fg); font-variant-numeric: tabular-nums; }

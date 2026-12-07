@@ -1,5 +1,6 @@
 .rail { border-right: 1px solid var(--line); background: var(--bg-2); display: flex; flex-direction: column; min-height: 0; }
 .roster, .tasks { display: grid; }
+.roster { grid-template-columns: minmax(0, 1fr); gap: 1px; }
 .rail-scroll { overflow: auto; flex: 1; min-height: 0; padding: var(--s3) var(--s3) var(--s5); }
 .sec-h { display: flex; align-items: center; gap: var(--s2); margin: var(--s5) var(--s1) var(--s2); min-height: 22px; }
 .rail-scroll > section:first-child .sec-h { margin-top: var(--s1); }
@@ -24,24 +25,58 @@
 .need .what { grid-column: 1 / -1; font: 500 var(--sans)/1.4 var(--f-sans); color: var(--fg); }
 .need .who { grid-column: 1 / -1; display: flex; gap: 6px; align-items: center; font: 400 var(--mono-s)/1.3 var(--f-mono); color: var(--fg-2); min-width: 0; }
 
-/* roster: two lines are kept for the status so a longer one never moves the rows */
+/* agents: every row keeps two lines, the state on one line cut at its end, so a longer state never moves the rows */
 .row { display: grid; width: 100%; text-align: left; border: 1px solid transparent; background: none; padding: var(--s2) 6px; color: var(--fg); white-space: normal; }
 .row:hover { background: var(--bg-3); }
 .row:active { background: var(--line); }
-.row.trajectory { grid-template-columns: 28px minmax(0, 1fr) auto; gap: 0 var(--s3); align-items: start; width: auto; min-width: 0; }
-.row.trajectory .mark { width: 28px; height: 28px; margin-top: 1px; }
-.row .who { display: grid; min-width: 0; gap: 1px; }
-.row .nm { font: 500 var(--sans)/1.35 var(--f-sans); display: flex; gap: var(--s2); align-items: baseline; color: var(--fg); }
-.row .nm .from { font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-3); }
-.row .doing { font: 400 var(--mono-s)/1.45 var(--f-mono); color: var(--fg-2); min-height: 2lh; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.row .side { display: grid; justify-items: end; gap: 6px; padding-top: 1px; }
+.row.trajectory { grid-template-columns: 28px minmax(0, 1fr) auto; gap: 0 var(--s3); align-items: center; width: auto; min-width: 0; padding: 6px; }
+.row.trajectory .mark { width: 28px; height: 28px; }
+.row.trajectory[data-depth]:not([data-depth="0"]) { grid-template-columns: 20px minmax(0, 1fr) auto; gap: 0 var(--s2); padding: var(--s1) 6px; }
+.row.trajectory[data-depth]:not([data-depth="0"]) .mark { width: 20px; height: 20px; }
+.row .who { display: grid; min-width: 0; }
+.row .nm { font: 500 var(--sans)/1.35 var(--f-sans); display: flex; gap: var(--s2); align-items: baseline; color: var(--fg); min-width: 0; white-space: nowrap; }
+.row .nm .from { font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-3); overflow: hidden; text-overflow: ellipsis; }
+.row .doing { font: 400 var(--mono-s)/1.45 var(--f-mono); color: var(--fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.row .side { display: flex; align-items: center; gap: var(--s2); }
 .row .cost { font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-3); font-variant-numeric: tabular-nums; }
 .row.trajectory[data-fresh="false"] .nm { color: var(--fg-2); }
 .row.trajectory[data-fresh="false"] .doing { color: var(--fg-3); }
 .row .doing.attn-fact { color: var(--attn); }
-/* a fork hangs from its parent on a hairline elbow */
-.row[data-fork="true"] { position: relative; }
-.row[data-fork="true"]::before { content: ""; position: absolute; left: -9px; top: -9px; width: 8px; height: 24px; border-left: 1px solid var(--line-2); border-bottom: 1px solid var(--line-2); }
+.row .doing.fail-fact { color: var(--fail); }
+/* an agent hangs from the one that started or forked it on a hairline elbow */
+.row.trajectory:not([data-depth="0"]), .quiet-line, .rollup { position: relative; }
+.row.trajectory:not([data-depth="0"])::before, .quiet-line::before { content: ""; position: absolute; left: -7px; top: 0; width: 6px; height: 50%; border-left: 1px solid var(--line-2); border-bottom: 1px solid var(--line-2); }
+.quiet-line::before { height: 13px; }
+
+/* the line that counts a subtree; it folds and opens it */
+.rollup { display: flex; align-items: center; gap: var(--s2); padding-left: 40px; min-height: 22px; }
+.row.trajectory[data-depth]:not([data-depth="0"]) + .rollup { padding-left: 34px; }
+.fold { display: flex; overflow: hidden; align-items: center; gap: var(--s2); min-width: 0; height: 22px; padding: 0 6px 0 2px; border: 1px solid transparent; background: none; font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.fold > span:not(.chev) + span:not(.rollup-asks)::before { content: "· "; }
+.fold:hover { color: var(--fg); background: var(--bg-3); }
+.fold:active { background: var(--line); }
+.fold .chev { width: 10px; font: 400 var(--sans-s)/1 var(--f-sans); text-align: center; }
+.fold .rollup-asks { display: inline-flex; align-items: center; gap: var(--s1); }
+.fold .need-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--attn-mark); }
+.rollup .team { margin-left: auto; margin-right: 6px; font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-3); }
+.rollup .team:hover { color: var(--fg); }
+
+/* the quiet agents of an open subtree: marks with names on one wrapping line */
+.quiet-line { display: flex; flex-wrap: wrap; gap: 2px var(--s1); margin: 0; padding: 2px 0 var(--s1); }
+.chip { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 6px 0 3px; border: 1px solid transparent; background: none; font: 400 var(--sans-s)/1 var(--f-sans); color: var(--fg-2); white-space: nowrap; }
+.chip .from { font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-3); margin-right: -2px; }
+.chip:hover { background: var(--bg-3); color: var(--fg); }
+.chip:active { background: var(--line); }
+.chip .mark svg { opacity: 0.78; }
+
+/* rows and lines that appear when a subtree opens fade in, and nothing slides */
+.row.trajectory, .quiet-line, .rollup { transition: opacity var(--fade); }
+@starting-style { .row.trajectory, .quiet-line, .rollup { opacity: 0; } }
+
+.filter { position: relative; display: grid; margin: 0 0 var(--s1); }
+.filter input { height: 28px; padding: 0 30px 0 var(--s2); border: 1px solid var(--line); border-radius: 0; background: var(--bg); font: 400 var(--mono-s)/1 var(--f-mono); appearance: none; }
+.filter input:hover { border-color: var(--line-2); }
+.filter .kbd { position: absolute; right: 5px; top: 5px; pointer-events: none; }
 
 /* tasks */
 .row.task { grid-template-columns: minmax(0, 1fr) auto; gap: 6px var(--s2); width: auto; }
@@ -87,8 +122,6 @@ button.proc:active { background: var(--line); }
   .rail { position: absolute; width: 0; height: 0; overflow: hidden; visibility: hidden; border: 0; }
   .rail [popover] { visibility: visible; position-area: none; inset: calc(var(--bar) + var(--s2)) var(--s3) auto; width: auto; margin: 0; }
 }
-.new-trajectory .refused { font: 400 var(--mono-s)/1.4 var(--f-mono); color: var(--fail); }
-.new-trajectory input[aria-invalid="true"] { border-color: var(--fail); }
 .lost .proc, .lost .proc .c { color: var(--fg-3); }
 @media (max-width: 760px) {
   .narrow-needs:has(.needs > .empty) { display: none; }

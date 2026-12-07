@@ -69,10 +69,11 @@ fs.writeFileSync(f, JSON.stringify(s.map((m) => m.role === "toolResult" && JSON.
     scripts.Mira.push(say("Seen."));
     scripts.Sol.push(say("Seen too."));
     await page.goto(`${origin}/t/Mira`);
-    await page.fill("form.composer textarea", "Both of you, look.");
-    await page.fill("form.composer input[name=to]", "Sol");
-    await page.press("form.composer input[name=to]", "Enter");
-    await page.locator(".composer .also-name", { hasText: "Sol" }).waitFor();
+    await page.fill("form.composer textarea", "Both of you, look. ");
+    await page.locator("form.composer textarea").pressSequentially("@So");
+    await page.locator('#mention-list [role="option"][aria-selected="true"]', { hasText: "Sol" }).waitFor();
+    await page.keyboard.press("Enter");
+    await page.locator(".composer .recipient", { hasText: "Sol" }).waitFor();
     assert.equal(await page.locator("form.composer button.send").innerText(), "Send to Mira + Sol");
     await page.click("form.composer button.send");
     const recorded = page.locator(".recorded");

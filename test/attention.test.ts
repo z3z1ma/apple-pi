@@ -155,7 +155,7 @@ test("the palette forks from the chosen entry and stops a trajectory by keyboard
     await page.locator("#fork-form:popover-open input[name=name]:focus").waitFor();
     await page.keyboard.type("Kit");
     await page.keyboard.press("Enter");
-    await page.waitForURL(/\/t\/Kit$/);
+    await page.waitForURL(/\/agent\/Kit$/);
     const entry = host.entries("Mira").find(({ entry }) => entry.type === "message" && JSON.stringify((entry.message as any).content).includes("First thought."))!;
     const kit = host.state().trajectories.find((t) => t.name === "Kit")!;
     assert.equal(kit.parent, "Mira");
@@ -194,11 +194,14 @@ test("a new host's floor tells the human what to do and its composer addresses t
     await desk.locator(".tail", { hasText: "Hello." }).waitFor();
     assert.equal(await desk.locator(".fresh").count() ? await desk.locator(".fresh").innerText() : "", "1 new", "the human's own message is not new to them");
 
-    await page.click("nav [aria-label='Start a trajectory']");
-    await page.locator("#new-trajectory input[name=name]:focus").waitFor();
-    await page.keyboard.type("Read the work");
-    await page.locator("#new-trajectory .refused", { hasText: "one word" }).waitFor();
-    assert.ok(await page.locator("#new-trajectory button.primary").isDisabled());
+    await page.click("nav [aria-label='Start an agent']");
+    await page.locator("form.composer textarea:focus").waitFor();
+    await page.click(".composer .fresh .addr");
+    await page.fill("#new-agent input[name=name]", "Read the work");
+    await page.fill("form.composer textarea", "Read it.");
+    await page.click("form.composer button.send");
+    await page.getByText("A name is one word of letters, digits, -, _ or .").waitFor();
+    assert.equal(host.state().trajectories.length, 1, "the host starts nothing");
   } finally {
     await browser.close();
     await host.stop();

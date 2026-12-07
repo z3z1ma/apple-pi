@@ -1,10 +1,11 @@
 // What somebody wrote, set as words: Markdown without raw HTML or remote images, with each exact reference
 // shown as a chip that names its target and previews it.
-import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import * as api from "./api.ts";
 import { Workspace } from "./instruments.tsx";
+import { Output, type Selecting } from "./trajectory.tsx";
 import "./words.css";
 
 // A reference ends at whitespace, a closing parenthesis or punctuation that ends a sentence.
@@ -169,14 +170,40 @@ const components: Components = {
       image{alt ? `: ${alt}` : ""} <span className="md-addr">{String(src ?? "")}</span>
     </span>
   ),
+  pre: ({ node, children }) => <Code node={node} children={children} />,
 };
 
-export function Words({ text, className = "", children }: { text: string; className?: string; children?: ReactNode }) {
+// The entry a text was written in, the line it starts at in that entry's text, and the record's line picking.
+export type Source = { entry: string; line: number; selecting: Selecting };
+const Written = createContext<Source | null>(null);
+
+// A fenced block drawn as output: numbered lines that can be picked, copy, wrap and the language its fence names.
+function Code({ node, children }: { node?: any; children: ReactNode }) {
+  const source = useContext(Written);
+  const code = (Array.isArray(children) ? children[0] : children) as any;
+  const value = String(code?.props?.children ?? "");
+  const language = /language-(\S+)/.exec(code?.props?.className ?? "")?.[1];
+  const fence = node?.position?.start.line;
+  return (
+    <Output
+      value={value}
+      label={language}
+      head
+      entry={source && fence ? source.entry : undefined}
+      selecting={source && fence ? source.selecting : undefined}
+      start={source && fence ? source.line + fence : 1}
+    />
+  );
+}
+
+export function Words({ text, className = "", source = null, children }: { text: string; className?: string; source?: Source | null; children?: ReactNode }) {
   return (
     <div className={`md prose ${className}`}>
-      <Markdown remarkPlugins={[remarkGfm, remarkRefs]} components={components} urlTransform={(url) => url}>
-        {text}
-      </Markdown>
+      <Written.Provider value={source}>
+        <Markdown remarkPlugins={[remarkGfm, remarkRefs]} components={components} urlTransform={(url) => url}>
+          {text}
+        </Markdown>
+      </Written.Provider>
       {children}
     </div>
   );

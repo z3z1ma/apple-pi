@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { useBoundProp } from "@json-render/react";
 import { reference, type display as schemas } from "../../instruments/components/display.ts";
 import { dollars } from "../facts.ts";
-import { useView } from "./host.tsx";
+import { useAgents, useView } from "./host.tsx";
 import type { Renderers, ViewProps } from "./registry.tsx";
 
 export type Format = "number" | "money" | "duration" | "time" | "status" | "ref";
@@ -263,13 +263,15 @@ export const display: Renderers<typeof schemas> = {
   },
 
   BarChart: ({ props }) => {
+    const agentOf = useAgents();
     const top = Math.max(0, ...props.items.map((i) => i.value));
     return (
       <figure className="bars">
         <Title text={props.title} />
         {props.items.map((item, i) => (
-          <div key={i} className="bar-row">
+          <div key={i} className="bar-row" style={agentOf(item.label)?.style} data-agent={agentOf(item.label) ? "" : undefined}>
             <span className="bar-label" title={item.label}>
+              {agentOf(item.label)?.mark}
               {item.label}
             </span>
             <span className="bar-track">
@@ -286,6 +288,7 @@ export const display: Renderers<typeof schemas> = {
   LineChart: ({ props }) => {
     const [ref, width] = useWidth<HTMLDivElement>();
     const [focus, setFocus] = useState<string | null>(null);
+    const agentOf = useAgents();
     const { series, xs, timed, label } = lineData(props.rows);
     const reading = useReading(xs.length);
     const f = props.format ?? "number";
@@ -341,7 +344,7 @@ export const display: Renderers<typeof schemas> = {
                 const end = s.points.at(-1)!;
                 const point = at === null ? undefined : s.points.find((p) => p.x === at);
                 return (
-                  <g key={s.name} className={`series${i === 0 ? " first" : ""}`} data-active={focus === s.name || undefined}>
+                  <g key={s.name} className={`series${i === 0 ? " first" : ""}`} data-active={focus === s.name || undefined} style={agentOf(s.name)?.style} data-agent={agentOf(s.name) ? "" : undefined}>
                     <polyline points={s.points.map((p) => `${sx(p.x).toFixed(1)},${sy(p.y).toFixed(1)}`).join(" ")} />
                     {s.points.length === 1 && <circle cx={sx(end.x)} cy={sy(end.y)} r="2.5" />}
                     {point && <circle className="reading-dot" cx={sx(point.x)} cy={sy(point.y)} r="3.5" />}
@@ -359,8 +362,9 @@ export const display: Renderers<typeof schemas> = {
         {named && (
           <ul className="legend">
             {series.map((s, i) => (
-              <li key={s.name} className={i === 0 ? "first" : undefined} onPointerEnter={() => setFocus(s.name)} onPointerLeave={() => setFocus(null)}>
+              <li key={s.name} className={i === 0 ? "first" : undefined} style={agentOf(s.name)?.style} data-agent={agentOf(s.name) ? "" : undefined} onPointerEnter={() => setFocus(s.name)} onPointerLeave={() => setFocus(null)}>
                 <i aria-hidden="true" />
+                {agentOf(s.name)?.mark}
                 {s.name}
               </li>
             ))}
@@ -407,6 +411,7 @@ export const display: Renderers<typeof schemas> = {
   },
 
   List: (view) => {
+    const agentOf = useAgents();
     const { items } = view.props;
     const selection = useSelection(view, items);
     return (
@@ -414,7 +419,10 @@ export const display: Renderers<typeof schemas> = {
         {items.map((item, i) => (
           <li key={i} role="option" tabIndex={0} aria-selected={selection.is(item)} onClick={() => selection.select(item)} onKeyDown={rowKeys((now) => selection.select(item, now))}>
             <span className="item-main">
-              <span className="item-title">{item.title}</span>
+              <span className="item-title" style={agentOf(item.title)?.style}>
+                {agentOf(item.title)?.mark}
+                {item.title}
+              </span>
               {item.text && <span className="item-text">{item.text}</span>}
               {item.facts && <span className="item-facts">{item.facts}</span>}
             </span>
@@ -536,6 +544,7 @@ export const display: Renderers<typeof schemas> = {
     const [shown, setShown] = useState<number | null>(null);
     const [now] = useState(Date.now);
     const spans = props.items.map((item) => ({ ...item, from: when(item.start), to: item.end == null ? Math.max(now, when(item.start)) : when(item.end) }));
+    const agentOf = useAgents();
     const lanes = [...new Set(spans.map((s) => s.lane))];
     const { step, ticks } = timeTicks(Math.min(...spans.map((s) => s.from)), Math.max(...spans.map((s) => s.to)), width / 112);
     const [t0, t1] = [ticks[0], ticks.at(-1)!];
@@ -555,8 +564,9 @@ export const display: Renderers<typeof schemas> = {
             {width > 0 && ticks.slice(1, -1).map((t) => <i key={t} style={{ left: x(t) }} />)}
           </span>
           {lanes.map((lane) => (
-            <div key={lane} className="lane">
+            <div key={lane} className="lane" style={agentOf(lane)?.style} data-agent={agentOf(lane) ? "" : undefined}>
               <span className="lane-name" title={lane}>
+                {agentOf(lane)?.mark}
                 {lane}
               </span>
               <span className="lane-track">

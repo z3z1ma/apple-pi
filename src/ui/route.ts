@@ -1,4 +1,4 @@
-// The view is the URL: / is the floor, /t/<name> a trajectory's record, /task/<id> a task, /terminal/<id> a
+// The view is the URL: / is the floor, /agent/<name> an agent's record (/t/<name> before it), /task/<id> a task, /terminal/<id> a
 // terminal. The query holds the side panel (panel=stack:<inference> or panel=file:<reference>) and the entry or
 // instrument to show.
 import { useEffect, useState } from "react";
@@ -10,14 +10,14 @@ const enc = encodeURIComponent;
 export const paths = {
   floor: "/",
   timeline: () => "/timeline",
-  trajectory: (name: string, entry?: string) => `/t/${enc(name)}${entry ? `?entry=${enc(entry)}` : ""}`,
+  trajectory: (name: string, entry?: string) => `/agent/${enc(name)}${entry ? `?entry=${enc(entry)}` : ""}`,
   task: (id: number, instrument?: string) => `/task/${id}${instrument ? `?instrument=${enc(instrument)}` : ""}`,
   terminal: (id: string) => `/terminal/${enc(id)}`,
 };
 
 function place(): Place {
-  const [, kind, value] = /^\/(t|task|terminal)\/([^/]+)$/.exec(location.pathname) ?? [];
-  if (kind === "t") return { view: "trajectory", name: decodeURIComponent(value) };
+  const [, kind, value] = /^\/(agent|t|task|terminal)\/([^/]+)$/.exec(location.pathname) ?? [];
+  if (kind === "agent" || kind === "t") return { view: "trajectory", name: decodeURIComponent(value) };
   if (kind === "task") return { view: "task", id: Number(value) };
   if (kind === "terminal") return { view: "terminal", id: decodeURIComponent(value) };
   if (location.pathname === "/timeline") return { view: "timeline" };

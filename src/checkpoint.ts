@@ -4,7 +4,6 @@ import { hostname } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { endMarked, HOST_MARKER } from "./shell.ts";
-import { unansweredCalls } from "./stack.ts";
 import { openStore, restoreDatabase, type Store, type Trajectory } from "./store.ts";
 
 // A symlink in a task directory whose target was not captured: outside every task directory, or missing.
@@ -81,13 +80,9 @@ export function captureTasks(tasks: { id: number; dir: string }[], dir: string) 
 }
 
 // What the trajectory had in progress on a host that ended without finishing it.
+// A call it left without a result is answered by its tool result when the trajectory next activates.
 function priorWork(store: Store, trajectory: Trajectory, hostId: string, inferenceEnd = "no response recorded") {
-  const entries = store.entries(trajectory.id).map((row) => row.entry);
-  // An unanswered call belongs to the host it was made on; a later host that also stopped does not report it again.
-  const made = entries.findLast((entry) => entry.type === "message" && entry.message.role === "assistant")?.timestamp;
-  const calls = made && made >= store.host(hostId).started_at ? unansweredCalls(entries, trajectory.parent_seq ?? -1) : [];
   return [
-    ...calls.map((call) => `${call.name} call ${call.id} ${JSON.stringify(call.arguments)} (interrupted, outcome unknown, not rerun)`),
     ...store.openInferences(trajectory.id, hostId).map((inference) => `inference ${inference.id} dispatched ${inference.created_at} (${inferenceEnd})`),
     ...store
       .openBackgroundCommands(trajectory.id, hostId)
@@ -141,7 +136,8 @@ export function restoreCheckpoint(checkpointDir: string, stateDir: string, cwd: 
     ];
     for (const trajectory of store.trajectories()) {
       const work = priorWork(store, trajectory, source.host_id);
-      store.addFact(trajectory.id, [...facts, `Interrupted or unknown prior work: ${work.join("; ") || "none"}.`].join("\n"), { kind: "interruption" });
+      const prior = work.length ? [`Interrupted or unknown prior work: ${work.join("; ")}.`] : [];
+      store.addFact(trajectory.id, [...facts, ...prior].join("\n"), { kind: "interruption" });
     }
   } finally {
     store.close();

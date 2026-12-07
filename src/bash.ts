@@ -6,6 +6,7 @@ import { runCommand, TRAJECTORY_MARKER, type RunEnd } from "./shell.ts";
 import type { Store, Trajectory } from "./store.ts";
 
 export const DEFAULT_LOAD = 1;
+const HUMAN_CANCEL = "by the human";
 
 const bashParameters = Type.Object({
   command: Type.String(),
@@ -94,18 +95,20 @@ export function createCommands({
   terminalCall: ReturnType<typeof createTerminals>["agentCall"];
 }) {
   const active = new Map<number, { trajectoryId: string; controller: AbortController; ran: Promise<unknown> }>();
-  // Commands a stop ended; the stop's own fact reports them.
-  const stopped = new Set<number>();
 
   async function run(trajectory: Trajectory, id: number, paths: { stdout: string; stderr: string }, params: BashParams, signal: AbortSignal, onOutput: (stdout: StreamTail, stderr: StreamTail) => void) {
     const stdout = streamTail();
     const stderr = streamTail();
     let partialLine = "";
-    const steerLine = (line: string) => {
-      store.acceptMessage(
-        { send_id: null, sender_id: trajectory.id, task_id: null, kind: "watcher", body: line, is_request: false, responder_id: null, answers: null, command_id: id },
-        [{ trajectory_id: trajectory.id, reason: "to", wake: true }],
-      );
+    const steer = (lines: string[]) => {
+      if (!lines.length) return;
+      store.transaction(() => {
+        for (const line of lines)
+          store.acceptMessage(
+            { send_id: null, sender_id: trajectory.id, task_id: null, kind: "watcher", body: line, is_request: false, responder_id: null, answers: null, command_id: id },
+            [{ trajectory_id: trajectory.id, reason: "to", wake: !signal.aborted }],
+          );
+      });
       deliver(trajectory).catch(() => {});
     };
 
@@ -129,7 +132,7 @@ export function createCommands({
               const lines = (partialLine + text).split("\n");
               partialLine = lines.pop()!;
               for (; partialLine.length >= DEFAULT_MAX_BYTES; partialLine = partialLine.slice(DEFAULT_MAX_BYTES)) lines.push(partialLine.slice(0, DEFAULT_MAX_BYTES));
-              lines.forEach(steerLine);
+              steer(lines);
             }
             onOutput(stdout, stderr);
           },
@@ -138,7 +141,7 @@ export function createCommands({
             onOutput(stdout, stderr);
           },
         });
-        if (partialLine) steerLine(partialLine);
+        if (partialLine) steer([partialLine]);
       } finally {
         release();
       }
@@ -162,9 +165,9 @@ export function createCommands({
           : ` It was expected to ${params.expect === "success" ? "succeed" : "fail"}.`;
     const output = [...(params.steer_lines ? [] : streamSection("stdout", stdout, paths.stdout)), ...streamSection("stderr", stderr, paths.stderr)];
     const text = [...output, status + expectation].join("\n\n");
-    // A background command's result reaches its trajectory as a waking fact, after its stdout lines. The fact opens
-    // with its outcome, which names the command.
-    const report = params.background && !stopped.delete(id);
+    // A background command's result reaches its trajectory as a waking fact, after its stdout lines, unless a stop
+    // ended it: the stop's own fact names it. The fact opens with its outcome, which names the command.
+    const report = params.background && (!signal.aborted || signal.reason === HUMAN_CANCEL);
     store.transaction(() => {
       store.endCommand(id, end.state, end.exitCode, mismatch);
       if (report) store.addFact(trajectory.id, [status + expectation, ...output].join("\n\n"), { command: id, wake: true });
@@ -228,17 +231,14 @@ export function createCommands({
   function cancel(id: number) {
     const command = active.get(id);
     if (!command) throw new Error(`Command ${id} is not queued or running on this host.`);
-    command.controller.abort("by the human");
+    command.controller.abort(HUMAN_CANCEL);
   }
 
   // Stops the trajectory's commands and resolves with their ids once each has ended; the reason ends the text
   // "Command <id> was cancelled" of a foreground command's result.
   async function cancelOwned(trajectoryId: string, reason: string) {
     const owned = [...active].filter(([, command]) => command.trajectoryId === trajectoryId);
-    for (const [id, command] of owned) {
-      stopped.add(id);
-      command.controller.abort(reason);
-    }
+    for (const [, command] of owned) command.controller.abort(reason);
     await Promise.allSettled(owned.map(([, command]) => command.ran));
     return owned.map(([id]) => id);
   }

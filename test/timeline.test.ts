@@ -113,7 +113,7 @@ test("the score is on every view; a failure tick and the full view's lanes open 
 
     await page.goto(`${origin}/t/Sol`);
     await score.locator(`.t-mark.t-fail[data-entry="${failed.entry.id}"]`).click();
-    await page.waitForURL((url) => url.pathname === "/t/Mira" && url.searchParams.get("entry") === failed.entry.id);
+    await page.waitForURL((url) => url.pathname === "/agent/Mira" && url.searchParams.get("entry") === failed.entry.id);
     await page.locator(".log .entry.highlight", { hasText: "exit 2" }).waitFor();
     await page.goto(`${origin}/t/Sol`);
     await score.locator(".time-svg").focus();
@@ -150,7 +150,7 @@ test("the score is on every view; a failure tick and the full view's lanes open 
     await form.locator("button", { hasText: "Create the fork" }).click();
     const tess = await until(() => host.state().trajectories.find((t) => t.name === "Tess"), "the fork Tess");
     assert.deepEqual([tess.parent, tess.parent_seq], ["Mira", failed.seq], "the fork's parent entry is the selected entry");
-    await page.waitForURL(`${origin}/t/Tess`);
+    await page.waitForURL(`${origin}/agent/Tess`);
     await score.locator('.t-lane[data-lane="Tess"]').waitFor({ state: "attached" });
     assert.equal((await score.boundingBox())!.height, height, "the score keeps its height when a trajectory is added");
 

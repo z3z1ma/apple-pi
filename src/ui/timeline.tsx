@@ -1,8 +1,10 @@
-// The score: under the top bar on every view, a thin lane per trajectory in roster order and one for the human, over
-// the whole session. /timeline is its full view, where messages, labels and the playhead are drawn as well.
+// The score: under the top bar on every view, a thin lane per active agent in roster order, one merged lane for the
+// quiet agents and one for the human, over the whole session. /timeline is its full view, with a lane for every
+// agent, where messages, labels and the playhead are drawn as well.
 import { useContext, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent, type WheelEvent } from "react";
 import * as api from "./api.ts";
 import { clock, type HostState, type Timeline as Read } from "./api.ts";
+import { useRecords, useTiers } from "./attention.ts";
 import { elapsed, Live, tokens, useNow } from "./facts.ts";
 import { agentStyle, Mark } from "./marks.tsx";
 import { go, paths, setParam } from "./route.ts";
@@ -16,6 +18,7 @@ type Edge = { kind: "fork" | "start" | "message"; from: string; to: string; at: 
 type Hit = { lane: string; at: number; ref?: Ref; tick?: Tick; fact: string };
 
 const HUMAN = "human";
+const QUIET = "quiet";
 const ON_SCORE = new Set<Tick["kind"]>(["wait", "fail", "fork", "checkpoint", "edit"]);
 const ROW = 32;
 const AXIS = 28;
@@ -26,35 +29,6 @@ const STEPS = [10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 2160
 const local = (t: number) => new Date(t).getTimezoneOffset() * 60000;
 const round = (t: number, step: number) => Math.ceil((t - local(t)) / step) * step + local(t);
 const hm = (t: number, seconds = false) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: seconds ? "2-digit" : undefined, hour12: false });
-
-// The host's records for the whole workspace, read again whenever the host reports a change of state or a new entry.
-function useRead() {
-  const [read, setRead] = useState<Read | null>(null);
-  useEffect(() => {
-    let busy = false;
-    let again = false;
-    let gone = false;
-    async function load() {
-      if (busy) return void (again = true);
-      busy = true;
-      const next = await api.timeline().catch(() => null);
-      busy = false;
-      if (gone) return;
-      if (next) setRead(next);
-      if (again) {
-        again = false;
-        load();
-      }
-    }
-    load();
-    const off = api.onHostEvent((event) => event.type !== "partial" && load());
-    return () => {
-      gone = true;
-      off();
-    };
-  }, []);
-  return read;
-}
 
 // Everything the score draws, in host facts, keyed by lane: a trajectory's name, or HUMAN.
 function model(read: Read, now: number, live: boolean) {
@@ -154,9 +128,9 @@ function model(read: Read, now: number, live: boolean) {
   });
   ticks.sort((a, b) => a.at - b.at);
 
-  // Creation order with forks under their parent, as the rail lists them.
+  // Creation order, each agent under the one that forked or started it, as the rail lists them.
   const roster = (parent: string | null, depth: number): { key: string; t?: Read["trajectories"][number]; depth: number; from: number }[] =>
-    read.trajectories.filter((t) => t.parent_id === parent).flatMap((t) => [{ key: t.name, t, depth, from: ms(t.created_at) }, ...roster(t.id, depth + 1)]);
+    read.trajectories.filter((t) => (t.parent_id ?? t.started_by) === parent).flatMap((t) => [{ key: t.name, t, depth, from: ms(t.created_at) }, ...roster(t.id, depth + 1)]);
   const lanes = [...roster(null, 0), { key: HUMAN, t: undefined, depth: 0, from: start }];
   return { lanes, spans, ticks, edges, own, start, last, present, working };
 }
@@ -188,7 +162,8 @@ function axis(start: number, present: number) {
 }
 
 function Time({ state, full, focus = null, entry = null, here, onPick }: { state: HostState; full?: boolean; focus?: string | null; entry?: string | null; here?: boolean; onPick?: (ref: Ref) => void }) {
-  const read = useRead();
+  const read = useRecords();
+  const tiers = useTiers(state);
   const live = useContext(Live);
   const now = useNow();
   const hatch = useId();
@@ -198,6 +173,8 @@ function Time({ state, full, focus = null, entry = null, here, onPick }: { state
   const [cursor, setCursor] = useState(-1);
   const [view, setView] = useState<{ from: number; to: number } | null>(null);
   const drag = useRef<{ x: number; from: number; to: number; moved: boolean } | null>(null);
+  // A click's coordinates are whole pixels; the press keeps the fractional position the hover resolved from.
+  const pressed = useRef<Hit | null>(null);
 
   useEffect(() => {
     const element = box.current;
@@ -209,6 +186,14 @@ function Time({ state, full, focus = null, entry = null, here, onPick }: { state
 
   if (!read || read.trajectories.length === 0) return <div className="time-plot" ref={box} />;
   const m: Model = model(read, now, live);
+  // On the strip the quiet agents share one lane, which keeps only their failures.
+  const merged = full ? new Set<string>() : (tiers?.quiet ?? new Set<string>());
+  const laneOf = (name: string) => (merged.has(name) ? QUIET : name);
+  if (merged.size) {
+    m.lanes = [...m.lanes.filter((l) => !merged.has(l.key) && l.key !== HUMAN), { key: QUIET, t: undefined, depth: 0, from: m.start }, m.lanes.at(-1)!];
+    m.spans = m.spans.filter((s) => !merged.has(s.lane));
+    m.ticks = m.ticks.filter((t) => !t.lane || !merged.has(t.lane) || t.kind === "fail");
+  }
   const a = axis(m.start, m.present);
   const from = view?.from ?? a.from;
   const to = view?.to ?? a.to;
@@ -218,21 +203,21 @@ function Time({ state, full, focus = null, entry = null, here, onPick }: { state
   const gap = Math.min(8, size.h / n);
   const height = full ? AXIS + n * ROW : size.h;
   const index = new Map(m.lanes.map((lane, i) => [lane.key, i]));
-  const y = (lane: string) => (full ? AXIS + index.get(lane)! * ROW + 12 : size.h / 2 + (index.get(lane)! - (n - 1) / 2) * gap);
+  const y = (lane: string) => (full ? AXIS + index.get(laneOf(lane))! * ROW + 12 : size.h / 2 + (index.get(laneOf(lane))! - (n - 1) / 2) * gap);
   const x = (t: number) => ((t - from) / (to - from)) * plot;
   const work = full ? 6 : Math.max(1.5, Math.min(4, gap - 2));
   const tickH = full ? 14 : Math.min(10, Math.max(6, gap + 2));
   const shown = m.ticks.filter((t) => full || ON_SCORE.has(t.kind));
   const marks = shown.filter((t) => t.ref || t.kind === "checkpoint");
   const selected = entry && focus ? m.own.get(focus)?.find((e) => e.id === entry) : undefined;
-  const strong = (lane: string) => full || !focus || lane === focus || lane === HUMAN;
+  const strong = (lane: string) => full || !focus || lane === focus || lane === HUMAN || lane === QUIET;
   const touches = (e: Edge, lane: string | undefined) => lane !== undefined && (e.from === lane || e.to === lane);
 
   // One resolver for hover, click and keys: the nearest mark on the nearest lane, else that lane's nearest entry.
   function pick(px: number, py: number): Hit | null {
     const lane = m.lanes.reduce((best, l) => (Math.abs(y(l.key) - py) < Math.abs(y(best.key) - py) ? l : best)).key;
     const tick = shown
-      .filter((t) => (t.lane === lane || t.lane === null) && Math.abs(x(t.at) - px) <= 6)
+      .filter((t) => (t.lane === null || laneOf(t.lane) === lane) && Math.abs(x(t.at) - px) <= 6)
       .sort((p, q) => Math.abs(x(p.at) - px) - Math.abs(x(q.at) - px) || Number(p.lane === null) - Number(q.lane === null))[0];
     if (tick) return { lane, at: tick.at, ref: tick.ref, tick, fact: tick.fact };
     const list = m.own.get(lane) ?? [];
@@ -305,7 +290,7 @@ function Time({ state, full, focus = null, entry = null, here, onPick }: { state
   const lane = (key: string, t?: Read["trajectories"][number], from0 = 0) => {
     const ly = y(key);
     return (
-      <g key={key} className={`t-lane${t ? "" : " t-human"}${strong(key) ? "" : " t-dim"}`} style={t ? agentStyle(state, key) : undefined} data-lane={key}>
+      <g key={key} className={`t-lane${t ? "" : key === QUIET ? " t-quiet" : " t-human"}${strong(key) ? "" : " t-dim"}`} style={t ? agentStyle(state, key) : undefined} data-lane={key}>
         <line className="t-idle" x1={x(from0)} x2={x(m.present)} y1={ly} y2={ly} />
         {m.spans
           .filter((s) => s.lane === key && (full || s.kind !== "background"))
@@ -336,6 +321,7 @@ function Time({ state, full, focus = null, entry = null, here, onPick }: { state
       onBlur={() => setHit(null)}
       onWheel={onWheel}
       onPointerDown={(event) => {
+        pressed.current = point(event);
         if (!full || event.button !== 0) return;
         drag.current = { x: event.clientX, from, to, moved: false };
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -343,7 +329,7 @@ function Time({ state, full, focus = null, entry = null, here, onPick }: { state
       onPointerMove={onPointerMove}
       onPointerLeave={() => setHit(null)}
       onPointerUp={() => setTimeout(() => (drag.current = null))}
-      onClick={(event) => !drag.current?.moved && open(point(event))}
+      onClick={() => !drag.current?.moved && open(pressed.current)}
     >
       <defs>
         <pattern id={`${hatch}p`} width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
@@ -557,7 +543,7 @@ function Playhead({ read, lane, entry }: { read: Read; lane: string; entry: Entr
 
 // The score's full view, for deep work: messages, labels and a playhead whose actions sit under the lanes.
 export function TimelineView({ state }: { state: HostState }) {
-  const read = useRead();
+  const read = useRecords();
   const at = new URLSearchParams(location.search).get("at");
   const [lane, entry] = at ? [at.slice(0, at.lastIndexOf("/")), at.slice(at.lastIndexOf("/") + 1)] : [null, null];
   const chosen = read && lane ? read.entries.find((e) => e.id === entry && read.trajectories.find((t) => t.id === e.trajectory_id)?.name === lane) : undefined;

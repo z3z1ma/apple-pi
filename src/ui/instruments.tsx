@@ -9,8 +9,8 @@ import { focusOf } from "./facts.ts";
 import { agentStyle, Mark } from "./marks.tsx";
 import { go, paths, setParam } from "./route.ts";
 import { fileName, HtmlFrame, short } from "./views/evidence.tsx";
-import { Contained, useData, useTheme, ViewContext, Workspace, type ViewHost } from "./views/host.tsx";
-import { DecisionKey, Loaded, type Recorded } from "./views/inputs.tsx";
+import { Contained, reads, useData, useTheme, ViewContext, Workspace, type ViewHost } from "./views/host.tsx";
+import { DecisionKey, Loaded, type Recorded, type Sent } from "./views/inputs.tsx";
 import { registry } from "./views/registry.tsx";
 import { RefChip, refPattern, Words as Linked } from "./words.tsx";
 import "./instruments.css";
@@ -229,7 +229,7 @@ function notesOf(spec: Spec) {
   );
 }
 
-type Framing = { path: string; file: TaskFile; task: TaskInfo; recorded: Recorded | null; finished: boolean; onRefused: (message: string) => void; onChosen?: (result: api.Result | null) => void };
+type Framing = { path: string; file: TaskFile; task: TaskInfo; recorded: Recorded | null; sent?: Sent | null; finished: boolean; onRefused: (message: string) => void; onChosen?: (result: api.Result | null) => void };
 
 // What the agent wrote, in its labelled boundary, then each of its choices drawn by the host below it. Validated and
 // rendered inside the error boundary, so no view can blank the page.
@@ -252,7 +252,7 @@ function Framed(framing: Framing) {
 // A relative file is in the task directory and a view in its instruments/ folder; the host decides how to show it.
 const absolute = (ref: string, dir: string) => ref.replace(/^(file:|view:)(?!\/)/, (_, kind) => `${kind}${dir}/${kind === "view:" ? "instruments/" : ""}`);
 
-function Authored({ path, file, task, recorded, finished, onRefused, onChosen, failed }: Framing & { failed: (errors: string[]) => ReactNode }) {
+function Authored({ path, file, task, recorded, sent = null, finished, onRefused, onChosen, failed }: Framing & { failed: (errors: string[]) => ReactNode }) {
   const workspace = useContext(Workspace);
   const result = useMemo(() => validateInstrument(file.text), [file.text]);
   const data = useData(result.ok ? result.spec.data : undefined, task.dir);
@@ -273,6 +273,7 @@ function Authored({ path, file, task, recorded, finished, onRefused, onChosen, f
     attach: workspace.pick,
     draft: (text) => workspace.draft({ task: task.id, path, revision: file.revision, text }),
     open: (ref) => workspace.open(absolute(ref, task.dir)),
+    live: { state: workspace.state, partials: workspace.partials, read: reads },
   };
   const notes = notesOf(result.spec);
   const decisions = Object.keys(result.spec.elements).filter((key) => result.spec.elements[key].type === "Choice");
@@ -299,7 +300,7 @@ function Authored({ path, file, task, recorded, finished, onRefused, onChosen, f
   const failing = Object.entries(data.errors);
   return (
     <ViewContext.Provider value={host}>
-      <Loaded.Provider value={{ revision: file.revision, clicked, notes, recorded, finished }}>
+      <Loaded.Provider value={{ revision: file.revision, clicked, notes, recorded, finished, sent }}>
         <JSONUIProvider registry={registry} initialState={{ ...result.spec.state, data: data.values }} handlers={handlers}>
           <Refresh values={data.values} />
           <div className="authored">
@@ -385,6 +386,7 @@ export function InstrumentView({ path, revision, task, state, finished }: { path
   const { positions, asked } = recordsOf(path, task, mentions);
   const choices = positions.filter((p) => p.choice);
   const recorded = choices.filter((p) => p.revision === file.revision).at(-1);
+  const sent = positions.filter((p) => p.author === null && !p.choice && p.revision === file.revision).at(-1);
   const earlier = !recorded ? choices.at(-1) : undefined;
   const validated = file.ok ? validateInstrument(file.text) : null;
   const options = validated?.ok ? choiceOptions(validated.spec) : [];
@@ -395,7 +397,7 @@ export function InstrumentView({ path, revision, task, state, finished }: { path
   };
   return (
     <div className="instrument">
-      <Framed path={path} file={file} task={task} recorded={seal ?? null} finished={finished} onRefused={setRefused} />
+      <Framed path={path} file={file} task={task} recorded={seal ?? null} sent={sent ?? null} finished={finished} onRefused={setRefused} />
       <div className="frame-foot">
         {refused && <p className="fail-fact fact-line">{refused}</p>}
         {earlier && (

@@ -1,22 +1,26 @@
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState, type ChangeEvent, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { useBoundProp, useStateStore, useStateValue } from "@json-render/react";
 import type { inputs as schemas } from "../../instruments/components/inputs.ts";
 import type { Option } from "../../instruments/validate.ts";
+import { clock } from "../api.ts";
 import { Live } from "../facts.ts";
-import { Preview, short } from "./evidence.tsx";
-import { does, useView } from "./host.tsx";
-import type { Renderers } from "./registry.tsx";
+import { fileName, Preview, short } from "./evidence.tsx";
+import { does, useView, useViewFile } from "./host.tsx";
+import { useHeld } from "./layout.tsx";
+import type { Renderers, ViewProps } from "./registry.tsx";
 
 type Note = { path: string; label: string };
 // The revision the host loaded, the option the human last clicked in it, the note each choice's binding reads, the
-// option the host recorded on this revision, and whether the task is finished.
+// option the host recorded on this revision, whether the task is finished, and the human's latest message citing it.
 export type Recorded = { option: string; seal: string; title: string };
-export const Loaded = createContext<{ revision: string; clicked: { current: string | null }; notes: Record<string, Note>; recorded: Recorded | null; finished: boolean }>({
+export type Sent = { key: string; at: string };
+export const Loaded = createContext<{ revision: string; clicked: { current: string | null }; notes: Record<string, Note>; recorded: Recorded | null; finished: boolean; sent: Sent | null }>({
   revision: "",
   clicked: { current: null },
   notes: {},
   recorded: null,
   finished: false,
+  sent: null,
 });
 // The Choice element the host is drawing as its own decision; none while the agent's view is drawn.
 export const DecisionKey = createContext<string | null>(null);
@@ -100,6 +104,238 @@ export function ChoiceTiles({
   );
 }
 
+// What a Form gathers from each input below it: the input's lines in the message, and what keeps it from passing.
+type Field = { control: string; line: string; problem: string | null };
+const FormFields = createContext<{ fields: Map<string, Field>; attempted: boolean } | null>(null);
+
+// One item of the message's list; a list or a text of several lines nests under its label.
+const line = (label: string, value: string | string[] | null, ordered = false) => {
+  if (value === null || value === "" || (Array.isArray(value) && !value.length)) return `- ${label}: none`;
+  if (Array.isArray(value)) return `- ${label}:\n${value.map((v, i) => `  ${ordered ? `${i + 1}.` : "-"} ${v}`).join("\n")}`;
+  return value.includes("\n") ? `- ${label}:\n${value.replace(/^/gm, "  ")}` : `- ${label}: ${value}`;
+};
+
+// A labelled input: registered with its Form, its problem printed in place once the human left it or tried to submit.
+function useField(label: string, value: string | string[] | null, problem: string | null, ordered = false) {
+  const form = useContext(FormFields);
+  const id = useId();
+  const [left, setLeft] = useState(false);
+  form?.fields.set(id, { control: `${id}-c`, line: line(label, value, ordered), problem });
+  useEffect(() => () => void form?.fields.delete(id), [form, id]);
+  const shown = left || form?.attempted ? problem : null;
+  return { id, shown, leave: () => setLeft(true), aria: { id: `${id}-c`, "aria-invalid": !!shown || undefined, "aria-describedby": shown ? `${id}-p` : undefined } };
+}
+
+type Registered = ReturnType<typeof useField>;
+
+function Field({ field, label, required, group, children, fact }: { field: Registered; label: string; required?: boolean; group?: boolean; children: ReactNode; fact?: ReactNode }) {
+  const head = (
+    <>
+      {label}
+      {required && <span className="field-required">required</span>}
+    </>
+  );
+  const foot = (field.shown || fact) && (
+    <div className="field-foot">
+      {field.shown && (
+        <p className="field-problem" id={`${field.id}-p`}>
+          {field.shown}
+        </p>
+      )}
+      {fact && <p className="field-fact">{fact}</p>}
+    </div>
+  );
+  if (group)
+    return (
+      <fieldset className="view-field" data-field={field.id} data-invalid={!!field.shown || undefined} onBlur={field.leave} aria-describedby={field.shown ? `${field.id}-p` : undefined}>
+        <legend className="field-label" id={`${field.id}-l`}>
+          {head}
+        </legend>
+        {children}
+        {foot}
+      </fieldset>
+    );
+  return (
+    <div className="view-field" data-field={field.id} data-invalid={!!field.shown || undefined} onBlur={field.leave}>
+      <label className="field-label" htmlFor={`${field.id}-c`}>
+        {head}
+      </label>
+      {children}
+      {foot}
+    </div>
+  );
+}
+
+const missing = (required: boolean | undefined, empty: boolean) => (required && empty ? "Required." : null);
+
+type TextProps = ViewProps<{ label: string; value?: string; placeholder?: string; multiline?: boolean; required?: boolean; pattern?: { regex: string; message: string } }>;
+
+function TextField({ props, bindings }: TextProps) {
+  const [value, setValue] = useHeld(props.value ?? "", bindings?.value);
+  const text = value ?? "";
+  const problem = missing(props.required, !text.trim()) ?? (props.pattern && text && !new RegExp(`^(?:${props.pattern.regex})$`).test(text) ? props.pattern.message : null);
+  const field = useField(props.label, text.trim() || null, problem);
+  const control = { ...field.aria, value: text, placeholder: props.placeholder, "aria-required": props.required, onChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setValue(e.target.value) };
+  return (
+    <Field field={field} label={props.label} required={props.required} fact={props.multiline && text && `${text.length} characters`}>
+      {props.multiline ? <textarea rows={4} {...control} /> : <input type="text" {...control} />}
+    </Field>
+  );
+}
+
+function Picker({ label, options, value, placeholder, required, onPick }: { label: string; options: { id: string; label: string; detail?: string | null }[]; value?: string; placeholder?: string; required?: boolean; onPick: (id: string | undefined) => void }) {
+  const picked = options.find((o) => o.id === value);
+  const [text, setText] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const typed = (text ?? "").trim().toLowerCase();
+  const matches = options.filter((o) => o.label.toLowerCase().includes(typed));
+  const exact = options.find((o) => o.label.toLowerCase() === typed);
+  const problem = text && !exact ? "Pick one of the options." : missing(required, !picked);
+  const field = useField(label, picked?.label ?? null, problem);
+  const pick = (o: { id: string } | undefined) => {
+    onPick(o?.id);
+    setText(null);
+    setOpen(false);
+  };
+  const keys = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      setOpen(true);
+      if (open) setActive((active + (e.key === "ArrowDown" ? 1 : -1) + matches.length) % Math.max(matches.length, 1));
+    } else if (e.key === "Enter" && open && matches[active]) {
+      e.preventDefault();
+      pick(matches[active]);
+    } else if (e.key === "Escape" && (open || text !== null)) {
+      e.preventDefault();
+      setOpen(false);
+      setText(null);
+    }
+  };
+  return (
+    <Field field={field} label={label} required={required}>
+      <div className="combo">
+        <input
+          type="text"
+          role="combobox"
+          {...field.aria}
+          aria-expanded={open}
+          aria-controls={`${field.id}-list`}
+          aria-autocomplete="list"
+          aria-activedescendant={open && matches[active] ? `${field.id}-o${active}` : undefined}
+          value={text ?? picked?.label ?? ""}
+          placeholder={placeholder}
+          onChange={(e) => {
+            setText(e.target.value);
+            setOpen(true);
+            setActive(0);
+            if (!e.target.value) onPick(undefined);
+          }}
+          onFocus={() => setOpen(true)}
+          onClick={() => setOpen(true)}
+          onBlur={() => (text !== null && exact ? pick(exact) : setOpen(false))}
+          onKeyDown={keys}
+        />
+        {open && (
+          <ul className="combo-list" role="listbox" id={`${field.id}-list`} aria-label={label}>
+            {matches.map((o, i) => (
+              <li key={o.id} id={`${field.id}-o${i}`} role="option" aria-selected={i === active} data-picked={o.id === value || undefined} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(o)} onPointerEnter={() => setActive(i)}>
+                <span>{o.label}</span>
+                {o.detail && <span className="detail">{o.detail}</span>}
+              </li>
+            ))}
+            {!matches.length && <li className="combo-none">No option matches “{text}”</li>}
+          </ul>
+        )}
+      </div>
+    </Field>
+  );
+}
+
+function RankList({ props, bindings }: ViewProps<{ label: string; items: string[] }>) {
+  const [items, setItems] = useHeld(props.items, bindings?.items);
+  const [dragged, setDragged] = useState<number | null>(null);
+  const [over, setOver] = useState<number | null>(null);
+  const list = useRef<HTMLOListElement>(null);
+  const field = useField(props.label, items, null, true);
+  const move = (from: number, to: number) => {
+    if (to < 0 || to >= items.length || from === to) return;
+    const next = [...items];
+    next.splice(to, 0, ...next.splice(from, 1));
+    setItems(next);
+  };
+  const keys = (i: number) => (e: KeyboardEvent) => {
+    const by = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+    if (!by) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.altKey) move(i, i + by);
+    else (list.current!.children[i + by] as HTMLElement | undefined)?.focus();
+  };
+  return (
+    <Field field={field} label={props.label} group fact={<><kbd className="kbd">Alt</kbd> <kbd className="kbd">↑</kbd> <kbd className="kbd">↓</kbd> moves the focused item, or drag it</>}>
+      <ol className="rank-list" ref={list}>
+        {items.map((item, i) => (
+          <li
+            key={item}
+            tabIndex={0}
+            draggable
+            aria-label={`${item}, ${i + 1} of ${items.length}`}
+            data-dragged={dragged === i || undefined}
+            data-over={over === i && dragged !== null && dragged !== i ? (dragged < i ? "after" : "before") : undefined}
+            onKeyDown={keys(i)}
+            onDragStart={(e) => {
+              e.dataTransfer.effectAllowed = "move";
+              e.dataTransfer.setData("text/plain", item);
+              setDragged(i);
+            }}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setOver(i);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              if (dragged !== null) move(dragged, i);
+            }}
+            onDragEnd={() => {
+              setDragged(null);
+              setOver(null);
+            }}
+          >
+            <span className="rank">{i + 1}</span>
+            <span className="grip" aria-hidden="true" />
+            <span className="rank-item">{item}</span>
+          </li>
+        ))}
+      </ol>
+    </Field>
+  );
+}
+
+function FilePick({ props, bindings }: ViewProps<{ label: string; files: string[]; value?: string; required?: boolean }>) {
+  const { dir } = useView();
+  const [value, setValue] = useHeld(props.value, bindings?.value);
+  const file = useViewFile(`${dir}/${value ?? props.files[0]}`);
+  const ref = value && file?.ok ? `file:${dir}/${value}@${file.revision}` : null;
+  const field = useField(props.label, ref, missing(props.required, !value) ?? (value && file && !file.ok ? file.text : null));
+  return (
+    <Field field={field} label={props.label} required={props.required} group fact={ref && "goes in the message as a reference to this revision"}>
+      <div className="file-pick">
+        <div className="file-options">
+          {props.files.map((path, i) => (
+            <label key={path} className="file-option">
+              <input type="radio" name={field.id} id={i ? undefined : field.aria.id} value={path} checked={value === path} onChange={() => setValue(path)} />
+              <span className="file-name">{fileName(path)}</span>
+              {path.includes("/") && <span className="detail">{path.slice(0, path.lastIndexOf("/") + 1)}</span>}
+            </label>
+          ))}
+        </div>
+        <div className="file-preview">{value ? <Preview path={`${dir}/${value}`} /> : <p className="field-fact">Pick a file to see it here.</p>}</div>
+      </div>
+    </Field>
+  );
+}
+
 export const inputs: Renderers<typeof schemas> = {
   // The agent's view leaves its Choice to the host, which draws it as its own decision below the view.
   Choice: ({ props, bindings, emit, on }) => {
@@ -131,21 +367,249 @@ export const inputs: Renderers<typeof schemas> = {
       />
     );
   },
-  TextInput: ({ props, bindings }) => {
-    const [value, setValue] = useBoundProp<string>(props.value, bindings?.value);
-    const { notes } = useContext(Loaded);
-    if (Object.values(notes).some((note) => note.path === bindings?.value)) return null;
+  Form: ({ props, children }) => {
+    const { draft } = useView();
+    const { sent } = useContext(Loaded);
+    const [fields] = useState(() => new Map<string, Field>());
+    const [attempted, setAttempted] = useState(false);
+    const form = useRef<HTMLFormElement>(null);
+    const submit = (e: FormEvent) => {
+      e.preventDefault();
+      setAttempted(true);
+      const ordered = [...form.current!.querySelectorAll<HTMLElement>("[data-field]")].flatMap((el) => fields.get(el.dataset.field!) ?? []);
+      const failing = ordered.find((f) => f.problem);
+      if (failing) return document.getElementById(failing.control)?.focus();
+      draft(`${props.title}\n\n${ordered.map((f) => f.line).join("\n")}`);
+    };
     return (
-      <label className="field">
-        <span>{props.label}</span> <input value={value ?? ""} onChange={(e) => setValue(e.target.value)} />
-      </label>
+      <FormFields.Provider value={{ fields, attempted }}>
+        <form className="view-form" ref={form} noValidate onSubmit={submit} aria-label={props.title}>
+          <h3 className="form-title">{props.title}</h3>
+          <div className="stack">{children}</div>
+          <div className="form-foot">
+            <button type="submit" className="btn">
+              {props.submit}
+            </button>
+            <span className="does">offers your composer one message built from these fields; only you send it</span>
+          </div>
+          {sent && (
+            <p className="form-sent">
+              Your message {sent.key} cites this revision · {clock(sent.at)}
+            </p>
+          )}
+        </form>
+      </FormFields.Provider>
     );
   },
+  TextInput: (view) => {
+    const { notes } = useContext(Loaded);
+    if (Object.values(notes).some((note) => note.path === view.bindings?.value)) return null;
+    return <TextField {...view} />;
+  },
+  NumberInput: ({ props, bindings }) => {
+    const [value, setValue] = useHeld(props.value ?? null, bindings?.value);
+    const unit = props.unit ? ` ${props.unit}` : "";
+    const problem =
+      missing(props.required, value === null) ??
+      (value !== null && props.min !== undefined && value < props.min ? `At least ${props.min}${unit}.` : value !== null && props.max !== undefined && value > props.max ? `At most ${props.max}${unit}.` : null);
+    const field = useField(props.label, value === null ? null : `${value}${unit}`, problem);
+    return (
+      <Field field={field} label={props.label} required={props.required}>
+        <span className="number-field">
+          <input
+            type="number"
+            {...field.aria}
+            aria-required={props.required}
+            value={value ?? ""}
+            min={props.min}
+            max={props.max}
+            step={props.step}
+            onChange={(e) => setValue(Number.isNaN(e.target.valueAsNumber) ? null : e.target.valueAsNumber)}
+          />
+          {props.unit && <span className="unit">{props.unit}</span>}
+        </span>
+      </Field>
+    );
+  },
+  Select: ({ props, bindings }) => {
+    const [value, setValue] = useHeld(props.value, bindings?.value);
+    const picked = props.options.find((o) => o.id === value);
+    const field = useField(props.label, picked?.label ?? null, missing(props.required, !picked));
+    return (
+      <Field field={field} label={props.label} required={props.required}>
+        <select {...field.aria} aria-required={props.required} value={picked ? value : ""} onChange={(e) => setValue(e.target.value)}>
+          <option value="" disabled>
+            Choose one
+          </option>
+          {props.options.map((o) => (
+            <option key={o.id} value={o.id}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      </Field>
+    );
+  },
+  Combobox: ({ props, bindings }) => {
+    const [value, setValue] = useHeld(props.value, bindings?.value);
+    return <Picker label={props.label} options={props.options} value={value} placeholder={props.placeholder} required={props.required} onPick={setValue} />;
+  },
+  SelectList: ({ props, bindings }) => {
+    const [selected, select] = useHeld(props.selected, bindings?.selected);
+    const picked = props.items.findIndex((item) => item.id === selected);
+    const field = useField(props.label, props.items[picked]?.label ?? null, missing(props.required, picked < 0));
+    const keys = (e: KeyboardEvent) => {
+      const to = { ArrowDown: picked + 1, ArrowUp: picked - 1, Home: 0, End: props.items.length - 1 }[e.key];
+      if (to === undefined || !props.items.length) return;
+      e.preventDefault();
+      const item = props.items[Math.min(Math.max(to, 0), props.items.length - 1)];
+      select(item.id);
+      document.getElementById(`${field.id}-${item.id}`)?.scrollIntoView({ block: "nearest" });
+    };
+    return (
+      <Field field={field} label={props.label} required={props.required} group>
+        <ul className="select-list" role="listbox" tabIndex={0} {...field.aria} aria-labelledby={`${field.id}-l`} aria-activedescendant={picked < 0 ? undefined : `${field.id}-${selected}`} onKeyDown={keys}>
+          {props.items.map((item) => (
+            <li key={item.id} id={`${field.id}-${item.id}`} role="option" aria-selected={item.id === selected} onClick={() => select(item.id)}>
+              <span className="item-label">{item.label}</span>
+              {item.detail && <span className="detail">{item.detail}</span>}
+            </li>
+          ))}
+          {!props.items.length && <li className="combo-none">Nothing to select.</li>}
+        </ul>
+      </Field>
+    );
+  },
+  Checkbox: ({ props, bindings }) => {
+    const [checked, setChecked] = useHeld(props.checked ?? false, bindings?.checked);
+    const field = useField(props.label, checked ? "yes" : "no", missing(props.required, !checked));
+    return (
+      <div className="view-field" data-field={field.id} data-invalid={!!field.shown || undefined} onBlur={field.leave}>
+        <label className="check-row">
+          <input type="checkbox" {...field.aria} aria-required={props.required} checked={!!checked} onChange={(e) => setChecked(e.target.checked)} />
+          <span>{props.label}</span>
+          {props.required && <span className="field-required">required</span>}
+        </label>
+        {field.shown && (
+          <p className="field-problem" id={`${field.id}-p`}>
+            {field.shown}
+          </p>
+        )}
+      </div>
+    );
+  },
+  RadioGroup: ({ props, bindings }) => {
+    const [value, setValue] = useHeld(props.value, bindings?.value);
+    const picked = props.options.find((o) => o.id === value);
+    const field = useField(props.label, picked?.label ?? null, missing(props.required, !picked));
+    return (
+      <Field field={field} label={props.label} required={props.required} group>
+        <div className="radio-list">
+          {props.options.map((o, i) => (
+            <label key={o.id} className="radio-row">
+              <input type="radio" name={field.id} id={i ? undefined : field.aria.id} value={o.id} checked={o.id === value} onChange={() => setValue(o.id)} />
+              <span>{o.label}</span>
+              {o.detail && <span className="detail">{o.detail}</span>}
+            </label>
+          ))}
+        </div>
+      </Field>
+    );
+  },
+  Scale: ({ props, bindings }) => {
+    const [value, setValue] = useHeld(props.value ?? null, bindings?.value);
+    const point = value ? props.points[value - 1] : undefined;
+    const said = point && (point === String(value) ? `${value} of ${props.points.length}` : `${value} of ${props.points.length} (${point})`);
+    const field = useField(props.label, said ?? null, missing(props.required, !point));
+    return (
+      <Field field={field} label={props.label} required={props.required} group>
+        <div className="scale" style={{ "--points": props.points.length } as CSSProperties}>
+          {props.points.map((p, i) => (
+            <label key={i} className="scale-point" data-selected={value === i + 1 || undefined}>
+              <input type="radio" name={field.id} id={i ? undefined : field.aria.id} checked={value === i + 1} onChange={() => setValue(i + 1)} />
+              <span>{p}</span>
+            </label>
+          ))}
+        </div>
+      </Field>
+    );
+  },
+  Slider: ({ props, bindings }) => {
+    const [value, setValue] = useHeld(props.value ?? props.min, bindings?.value);
+    const said = `${value}${props.unit ? ` ${props.unit}` : ""}`;
+    const field = useField(props.label, said, null);
+    return (
+      <Field field={field} label={props.label}>
+        <span className="slider">
+          <input
+            type="range"
+            {...field.aria}
+            min={props.min}
+            max={props.max}
+            step={props.step}
+            value={value}
+            style={{ "--fill": `${(100 * (value - props.min)) / (props.max - props.min)}%` } as CSSProperties}
+            onChange={(e) => setValue(e.target.valueAsNumber)}
+          />
+          <output htmlFor={field.aria.id}>{said}</output>
+        </span>
+      </Field>
+    );
+  },
+  DateTime: ({ props, bindings }) => {
+    const [value, setValue] = useHeld(props.value ?? "", bindings?.value);
+    const field = useField(props.label, value || null, missing(props.required, !value));
+    return (
+      <Field field={field} label={props.label} required={props.required}>
+        <input type={props.kind === "datetime" ? "datetime-local" : props.kind} className="date-field" {...field.aria} aria-required={props.required} value={value} onChange={(e) => setValue(e.target.value)} />
+      </Field>
+    );
+  },
+  TagInput: ({ props, bindings }) => {
+    const [tags, setTags] = useHeld(props.value ?? [], bindings?.value);
+    const [text, setText] = useState("");
+    const field = useField(props.label, tags, missing(props.required, !tags.length));
+    const add = () => {
+      const tag = text.trim();
+      if (tag && !tags.includes(tag)) setTags([...tags, tag]);
+      setText("");
+    };
+    return (
+      <Field field={field} label={props.label} required={props.required}>
+        <div className="tag-field">
+          {tags.map((tag) => (
+            <span key={tag} className="tag-chip">
+              {tag}
+              <button type="button" aria-label={`Remove ${tag}`} onClick={() => setTags(tags.filter((t) => t !== tag))}>
+                ×
+              </button>
+            </span>
+          ))}
+          <input
+            type="text"
+            {...field.aria}
+            value={text}
+            placeholder={props.placeholder}
+            onChange={(e) => setText(e.target.value)}
+            onBlur={add}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === ",") {
+                e.preventDefault();
+                add();
+              } else if (e.key === "Backspace" && !text && tags.length) setTags(tags.slice(0, -1));
+            }}
+          />
+        </div>
+      </Field>
+    );
+  },
+  RankList,
+  FilePick,
   Button: ({ props, on, element }) => {
     const press = on("press");
     return (
       <span className="view-button">
-        <button className="btn" disabled={!press.bound} onClick={press.emit}>
+        <button type="button" className="btn" disabled={!press.bound} onClick={press.emit}>
           {props.label}
         </button>
         <span className="does">{press.bound ? does(element, "press") : "connected to nothing"}</span>

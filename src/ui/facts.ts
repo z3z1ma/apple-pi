@@ -38,7 +38,7 @@ export function stopsAll(state: HostState) {
   const runs = state.trajectories.filter((t) => t.state === "running").length;
   const background = state.commands.filter((c) => c.background).length;
   const parts = [
-    runs && counted(runs, "working trajectory", "working trajectories"),
+    runs && counted(runs, "working agent", "working agents"),
     state.commands.length - background && counted(state.commands.length - background, "command", "commands"),
     background && counted(background, "background command", "background commands"),
   ].filter(Boolean);
@@ -110,6 +110,23 @@ export function activity(state: HostState, t: TrajectoryInfo, now: number) {
   }
   const words = `${word}${detail ? ` · ${detail}` : ""}`;
   return { word, detail, words, ring, needs, failed, request, step, foreground, watcher, background, inference };
+}
+
+// An agent is quiet when it is settled, asks nothing and the human has seen everything it wrote; every other agent
+// is active. An agent without entries is active: it waits for its first message.
+export function quiet(state: HostState, t: TrajectoryInfo, unseen: number) {
+  const doing = activity(state, t, 0);
+  return (doing.word === "settled" || doing.word === "failed") && !doing.background && t.pending === 0 && unseen === 0;
+}
+
+// The agent a trajectory sits under: the one it was forked from, else the one that started it.
+export const originOf = (t: TrajectoryInfo) => t.parent ?? t.started_by;
+
+// The top-level agent above a trajectory, or null when it is top level itself.
+export function topOf(all: TrajectoryInfo[], t: TrajectoryInfo) {
+  let top: TrajectoryInfo | null = null;
+  for (let up = originOf(t); up; up = originOf(top)) top = all.find((x) => x.name === up)!;
+  return top;
 }
 
 // Who made a trajectory, from host facts; null for a fork, which names its parent instead.

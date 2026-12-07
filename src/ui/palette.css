@@ -19,6 +19,16 @@ dialog.palette:not([open]) { display: none; }
 .palette-lines [aria-selected="true"] .hint, .palette-lines [aria-selected="true"] .op { color: var(--fg-2); }
 .palette-lines .empty { padding: var(--s3) var(--s2); }
 .palette-keys { border-top: 1px solid var(--line); background: var(--bg-2); padding: 10px var(--s4); font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-3); display: flex; gap: 6px; align-items: center; }
+.palette-keys .note { margin-left: auto; }
+
+/* search: the scope is printed before the field; results are grouped by the agent or task they belong to */
+.palette-head .scope { flex: none; height: 22px; display: inline-flex; align-items: center; padding: 0 var(--s2); background: var(--ink); color: var(--on-ink); font: 500 var(--mono-s)/1 var(--f-mono); letter-spacing: 0.06em; text-transform: uppercase; }
+.palette-status { padding: var(--s2) var(--s4); border-bottom: 1px solid var(--line); font: 400 var(--mono-s)/1.4 var(--f-mono); color: var(--fg-3); font-variant-numeric: tabular-nums; }
+.palette-lines .group-h.place { display: flex; align-items: center; gap: var(--s2); letter-spacing: 0; text-transform: none; font: 500 var(--sans-s)/1 var(--f-sans); color: var(--fg); }
+.palette[data-mode="search"] .palette-lines [role="option"] { padding-left: calc(var(--s2) + 16px + 10px); }
+.palette-lines .what.found { flex: 1; max-width: none; font: 400 var(--mono-s)/1.2 var(--f-mono); color: var(--fg-2); }
+.palette-lines .found mark { background: none; color: var(--fg); font-weight: 600; text-decoration: underline; text-decoration-color: var(--fg-3); text-underline-offset: 3px; }
+.palette[data-mode="search"] .hint { flex: none; }
 @media (max-width: 480px) {
   dialog.palette { margin-top: var(--s2); }
   .palette-lines .hint { display: none; }

@@ -1,0 +1,51 @@
+{
+  "state": {
+    "goal": "",
+    "ticket": "",
+    "context": "",
+    "priorities": ["Readable at a glance", "Fast on a slow laptop", "Works on a phone", "Matches the brand"],
+    "confidence": null,
+    "tags": [],
+    "budget": null,
+    "due": "",
+    "keep": false
+  },
+  "root": "page",
+  "elements": {
+    "page": { "type": "Stack", "props": {}, "children": ["title", "why", "form"] },
+    "title": { "type": "Heading", "props": { "text": "Brief for the task board redesign", "level": 1 } },
+    "why": { "type": "Note", "props": { "kind": "info", "text": "Mira drafts two layouts from this brief. Fill in what you know; the brief goes into your composer, and nothing reaches Mira until you send it." } },
+    "form": {
+      "type": "Form",
+      "props": { "title": "Brief: task board redesign", "submit": "Put in my message" },
+      "children": ["goal", "pair", "context", "priorities", "confidence", "keepTags", "reference", "keep"]
+    },
+    "goal": { "type": "TextInput", "props": { "label": "Goal", "value": { "$bindState": "/goal" }, "placeholder": "What should the redesign achieve?", "required": true } },
+    "pair": { "type": "Grid", "props": { "columns": 3 }, "children": ["ticket", "audience", "due"] },
+    "ticket": {
+      "type": "TextInput",
+      "props": { "label": "Ticket", "value": { "$bindState": "/ticket" }, "placeholder": "APP-123", "pattern": { "regex": "[A-Z]+-[0-9]+", "message": "A ticket id such as APP-123." } }
+    },
+    "audience": {
+      "type": "Select",
+      "props": {
+        "label": "Audience",
+        "options": [{ "id": "eng", "label": "Engineers" }, { "id": "ops", "label": "Operators" }, { "id": "lead", "label": "Team leads" }],
+        "value": { "$bindState": "/audience" },
+        "required": true
+      }
+    },
+    "due": { "type": "DateTime", "props": { "label": "Due", "kind": "date", "value": { "$bindState": "/due" } } },
+    "context": { "type": "TextInput", "props": { "label": "Context", "value": { "$bindState": "/context" }, "placeholder": "What Mira should know: constraints, history, people.", "multiline": true } },
+    "priorities": { "type": "RankList", "props": { "label": "Priorities, most important first", "items": { "$bindState": "/priorities" } } },
+    "confidence": {
+      "type": "Scale",
+      "props": { "label": "Confidence in the goal", "points": ["Unsure", "Doubtful", "Fair", "Sure", "Certain"], "value": { "$bindState": "/confidence" }, "required": true }
+    },
+    "keepTags": { "type": "Grid", "props": { "columns": 2 }, "children": ["tags", "budget"] },
+    "tags": { "type": "TagInput", "props": { "label": "Must keep", "value": { "$bindState": "/tags" }, "placeholder": "Type a word, press Enter" } },
+    "budget": { "type": "NumberInput", "props": { "label": "Budget", "value": { "$bindState": "/budget" }, "min": 1, "max": 40, "unit": "hours" } },
+    "reference": { "type": "FilePick", "props": { "label": "Closest to what you want", "files": ["a.html", "b.html", "widths.txt"], "value": { "$bindState": "/reference" }, "required": true } },
+    "keep": { "type": "Checkbox", "props": { "label": "Keep the current colours", "checked": { "$bindState": "/keep" } } }
+  }
+}

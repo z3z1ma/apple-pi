@@ -5,16 +5,19 @@ import type { UIElement } from "@json-render/core";
 import type { ComponentRegistry, ComponentRenderProps, EventHandle } from "@json-render/react";
 import { components, definition, type ComponentDef } from "../../instruments/catalog.ts";
 import { data } from "./data.tsx";
+import { display } from "./display.tsx";
 import { evidence } from "./evidence.tsx";
 import { Contained } from "./host.tsx";
 import { inputs } from "./inputs.tsx";
 import { layout } from "./layout.tsx";
+import { live } from "./live.tsx";
+import { review } from "./review.tsx";
 import "./views.css";
 
 export type ViewProps<P> = { props: P; children?: ReactNode; emit: (event: string) => void; on: (event: string) => EventHandle; bindings?: Record<string, string>; element: UIElement };
 export type Renderers<F extends Record<string, ComponentDef>> = { [K in keyof F]: (view: ViewProps<z.infer<F[K]["props"]>>) => ReactNode };
 
-const renderers: Renderers<typeof components> = { ...layout, ...data, ...evidence, ...inputs };
+const renderers: Renderers<typeof components> = { ...layout, ...data, ...display, ...evidence, ...review, ...inputs, ...live };
 
 export const ViewError = ({ type, text }: { type: string; text: string }) => (
   <p className="view-error" role="alert">

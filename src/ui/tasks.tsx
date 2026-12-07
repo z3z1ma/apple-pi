@@ -151,3 +151,5 @@ export function TaskView({ task, version: state, parentGoal, instrument }: { tas
     </Workspace.Provider>
   );
 }
+
+export { Messages };

@@ -1,0 +1,89 @@
+diff --git a/fixtures/117.bin b/fixtures/117.bin
+new file mode 100644
+index 0000000..029ace0
+Binary files /dev/null and b/fixtures/117.bin differ
+diff --git a/src/scan.ts b/src/scan.ts
+index 2eec6e1..cacf01f 100644
+--- a/src/scan.ts
++++ b/src/scan.ts
+@@ -1,5 +1,5 @@
+ // Scans a source buffer into string and word tokens for the fixture runner.
+-import { Token, token } from "./token.ts";
++import { type Token, token } from "./tokens.ts";
+ 
+ export type Scan = { tokens: Token[]; end: number };
+ 
+@@ -14,7 +14,7 @@ export function scan(buf: Uint8Array): Scan {
+     const byte = buf[at];
+     if (byte === QUOTE) {
+       const end = scanString(buf, at + 1);
+-      tokens.push(token("string", at, end));
++      tokens.push(token("string", at, Math.min(end + 1, buf.length)));
+       at = end + 1;
+       continue;
+     }
+@@ -35,19 +35,18 @@ function scanWord(buf: Uint8Array, from: number): number {
+   return at;
+ }
+ 
+-// Returns the index of the closing quote.
++// Returns the index of the closing quote, or buf.length when the input ends first.
+ function scanString(buf: Uint8Array, from: number): number {
+   let at = from;
+-  const last = buf.length - 1;
+-  while (at < last) {
++  while (at < buf.length) {
+     if (buf[at] === BACKSLASH) {
+-      at += 2;
++      at = Math.min(at + 2, buf.length);
+       continue;
+     }
+     if (buf[at] === QUOTE) return at;
+     at++;
+   }
+-  return at;
++  return buf.length;
+ }
+ 
+ export function describe(scan: Scan): string {
+diff --git a/src/token.ts b/src/tokens.ts
+similarity index 81%
+rename from src/token.ts
+rename to src/tokens.ts
+index 0ecfc69..7bef217 100644
+--- a/src/token.ts
++++ b/src/tokens.ts
+@@ -1,5 +1,6 @@
+ export type Kind = "string" | "word";
+ 
++// end is exclusive: the byte after the token.
+ export type Token = { kind: Kind; start: number; end: number };
+ 
+ export function token(kind: Kind, start: number, end: number): Token {
+diff --git a/test/scan.test.ts b/test/scan.test.ts
+new file mode 100644
+index 0000000..a534549
+--- /dev/null
++++ b/test/scan.test.ts
+@@ -0,0 +1,21 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++import { describe, scan } from "../src/scan.ts";
++
++const bytes = (text: string) => new TextEncoder().encode(text);
++
++test("a string that ends at the last byte keeps its closing quote", () => {
++  assert.equal(describe(scan(bytes('a "b"'))), "word@0-2 string@2-5");
++});
++
++test("an unterminated string ends at the input's end", () => {
++  assert.equal(scan(bytes('"abc')).end, 5);
++});
++
++test("an escape at the last byte does not read past the input", () => {
++  assert.equal(scan(bytes('"a\\')).tokens[0].end, 3);
++});
++
++test("fixture 311: offsets after a multi-byte character count characters", () => {
++  assert.equal(describe(scan(bytes('é "b"'))), "word@0-2 string@2-5");
++});

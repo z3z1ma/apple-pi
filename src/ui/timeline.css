@@ -81,3 +81,4 @@
   .time-panel { margin: 0 var(--s3) var(--s3); }
 }
 .t-chosen, .t-hover, .t-now, .t-grid, .t-label, .t-edge { pointer-events: none; }
+.t-quiet .t-idle { stroke: var(--line-2); }

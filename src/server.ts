@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { basename, join } from "node:path";
 import type { Host } from "./host.ts";
-import { choose, listInstruments, openChoices, readTaskFile, taskSummary } from "./instruments/files.ts";
+import { choose, listInstruments, openChoices, pathFacts, readTaskFile, taskSummary } from "./instruments/files.ts";
 
 const root = join(import.meta.dirname, "..");
 // The page and its bundle hold no workspace data, so any request on the server's own host gets them.
@@ -17,7 +17,7 @@ const files: Record<string, [string, string]> = {
 // Each view of the workspace has its own address, and every one of them is the same page.
 const staticFile = (path: string): [string, string] | undefined =>
   files[path] ??
-  (/^\/((t|task|terminal)\/[^/]+|timeline)$/.test(path) ? page : /^\/fonts\/[\w.-]+\.woff2?$/.test(path) ? [join(root, "dist/ui/fonts", basename(path)), `font/${path.split(".").pop()}`] : undefined);
+  (/^\/((agent|t|task|terminal)\/[^/]+|timeline)$/.test(path) ? page : /^\/fonts\/[\w.-]+\.woff2?$/.test(path) ? [join(root, "dist/ui/fonts", basename(path)), `font/${path.split(".").pop()}`] : undefined);
 
 async function readJson(request: IncomingMessage) {
   let body = "";
@@ -82,6 +82,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     ["GET", /^\/api\/timeline$/, () => host.store.timeline()],
     ["GET", /^\/api\/inferences\/(\d+)\/stack$/, ({ params: [id] }) => host.store.inferenceStack(Number(id)) ?? refuse(404, `No inference ${id}.`)],
     ["GET", /^\/api\/entries\/([^/]+)$/, ({ params: [id] }) => host.store.entryOwner(id) ?? refuse(404, `No entry ${id}.`)],
+    ["GET", /^\/api\/path$/, ({ url }) => pathFacts(host, url.searchParams.get("path") ?? "")],
     ["GET", /^\/api\/mentions$/, ({ url }) => host.store.mentions(url.searchParams.get("text") ?? "")],
     ["GET", /^\/api\/tasks\/(\d+)$/, ({ params: [id] }) => taskSummary(host, Number(id))],
     ["GET", /^\/api\/messages\/(\d+)$/, ({ params: [id] }) => host.store.message(Number(id)) ?? refuse(404, `No message ${id}.`)],

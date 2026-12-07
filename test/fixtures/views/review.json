@@ -1,0 +1,38 @@
+{
+  "state": { "file": null },
+  "data": { "tests": { "file": "review/tests.json" } },
+  "root": "page",
+  "elements": {
+    "page": { "type": "Stack", "props": {}, "children": ["title", "summary", "screen"] },
+    "title": { "type": "Heading", "props": { "text": "scanString reads to the last byte", "level": 1 } },
+    "summary": {
+      "type": "Markdown",
+      "props": {
+        "text": "Fixtures **117** and **204** end in a quote or an escape at the last byte, which `scanString` never examined. It now scans to `buf.length`, and a string token ends after its closing quote. `src/token.ts` becomes `src/tokens.ts`. Three new tests pass; **fixture 311** still fails, on byte offsets after a multi-byte character, which this change does not touch."
+      }
+    },
+    "screen": { "type": "Split", "props": { "sizes": [22, 78] }, "children": ["side", "main"] },
+    "side": { "type": "Sticky", "props": { "edge": "top" }, "children": ["aside"] },
+    "aside": { "type": "Stack", "props": {}, "children": ["tree", "review"] },
+    "tree": { "type": "FileTree", "props": { "patch": "review/change.patch", "selected": { "$bindState": "/file" } } },
+    "review": { "type": "Review", "props": {} },
+    "main": { "type": "Stack", "props": {}, "children": ["diff", "checks", "visual"] },
+    "diff": {
+      "type": "Diff",
+      "props": {
+        "path": "review/change.patch",
+        "file": { "$bindState": "/file" },
+        "annotations": [
+          { "path": "src/scan.ts", "line": 17, "author": "Mira", "text": "The token now ends **after** the closing quote, as `end` is exclusive everywhere else. `Math.min` keeps an unterminated string inside the buffer." },
+          { "path": "src/scan.ts", "line": 41, "author": "Mira", "text": "This was `at < last`, so the last byte was never examined: a quote or escape there was missed. That is fixtures 117 and 204." }
+        ]
+      }
+    },
+    "checks": { "type": "Section", "props": { "title": "Verification" }, "children": ["evidence"] },
+    "evidence": { "type": "Columns", "props": {}, "children": ["tests", "run"] },
+    "tests": { "type": "TestResults", "props": { "suites": { "$state": "/data/tests/suites" } } },
+    "run": { "type": "Output", "props": { "agent": "Mira", "command": 2 } },
+    "visual": { "type": "Section", "props": { "title": "Fixture 117, drawn" }, "children": ["shots"] },
+    "shots": { "type": "ImageCompare", "props": { "before": "review/before.svg", "after": "review/after.svg", "layout": "slider" } }
+  }
+}

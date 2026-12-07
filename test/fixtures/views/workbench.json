@@ -1,0 +1,28 @@
+{
+  "data": { "services": { "file": "instruments/data/services.json" } },
+  "state": { "selected": "api", "tab": "Overview", "split": [30, 70] },
+  "root": "page",
+  "elements": {
+    "page": { "type": "Stack", "props": {}, "children": ["title", "split"] },
+    "title": { "type": "Heading", "props": { "text": "Service health", "level": 1 } },
+    "split": { "type": "Split", "props": { "sizes": { "$bindState": "/split" }, "collapsible": true }, "children": ["list", "details"] },
+    "list": { "type": "SelectList", "props": { "label": "Services", "items": { "$state": "/data/services" }, "selected": { "$bindState": "/selected" } } },
+    "details": { "type": "Stack", "props": {}, "repeat": { "statePath": "/data/services", "key": "id" }, "children": ["service"] },
+    "service": { "type": "Stack", "props": {}, "visible": { "$item": "id", "eq": { "$state": "/selected" } }, "children": ["name", "summary", "tabs"] },
+    "name": { "type": "Heading", "props": { "text": { "$item": "label" }, "level": 2 } },
+    "summary": { "type": "Note", "props": { "kind": { "$item": "kind" }, "text": { "$item": "summary" } } },
+    "tabs": { "type": "Tabs", "props": { "tabs": ["Overview", "Checks", "Notes"], "selected": { "$bindState": "/tab" } }, "children": ["overview", "checks", "notes"] },
+    "overview": { "type": "Section", "props": { "title": "Readings" }, "children": ["facts", "keys"] },
+    "facts": { "type": "Facts", "props": { "items": { "$item": "facts" } } },
+    "keys": { "type": "Inline", "props": {}, "children": ["kbdList", "kbdTabs"] },
+    "kbdList": { "type": "Kbd", "props": { "keys": ["↑", "↓"], "label": "in the list picks a service" } },
+    "kbdTabs": { "type": "Kbd", "props": { "keys": ["←", "→"], "label": "on a tab moves between tabs" } },
+    "checks": { "type": "Section", "props": { "title": "Checks", "facts": [{ "label": "failing", "value": { "$item": "failing" } }] }, "children": ["table"] },
+    "table": { "type": "Table", "props": { "columns": ["check", { "label": "result", "format": "status" }], "rows": { "$item": "checks" } } },
+    "notes": { "type": "Stack", "props": {}, "children": ["notesText", "noNotes", "more"] },
+    "notesText": { "type": "Markdown", "props": { "text": { "$item": "notes" } }, "visible": { "$item": "notes" } },
+    "noNotes": { "type": "Empty", "props": { "title": "No notes yet", "text": "Ask the owner to write down what they know." }, "visible": { "$item": "notes", "not": true } },
+    "more": { "type": "Disclosure", "props": { "label": "How this screen reads its data" }, "children": ["how"] },
+    "how": { "type": "Text", "props": { "text": "From instruments/data/services.json, read again whenever it changes." } }
+  }
+}

@@ -1,20 +1,25 @@
-// The left rail: what waits for the human, the roster of trajectories, tasks, and the machine's commands and
-// terminals. Order is creation order, forks under their parent; nothing re-sorts on activity.
-import { useContext, useState, type FormEvent } from "react";
+// The left rail: what waits for the human, the agents as a tree by origin, tasks, and the machine's commands and
+// terminals. Order is creation order, each agent under the one that forked or started it; nothing re-sorts on
+// activity. A subtree whose agents are all quiet folds to one line that counts them.
+import { useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import * as api from "./api.ts";
 import type { HostState, TaskInfo, TrajectoryInfo } from "./api.ts";
 import { clock } from "./api.ts";
-import { unread, useNotifyPermission, useSeen, type Need } from "./attention.ts";
-import { activity, age, busy, dollars, elapsed, Live, useNow } from "./facts.ts";
+import { useNotifyPermission, useTiers, type Need, type Tiers } from "./attention.ts";
+import { activity, age, busy, elapsed, Live, originOf, topOf, useNow } from "./facts.ts";
+import { startAgent } from "./composer.tsx";
+import { KEYS, KeyHint } from "./keys.tsx";
 import { Mark } from "./marks.tsx";
 import { go, paths, type Place } from "./route.ts";
 import { openTerminal, terminalFacts } from "./terminal.tsx";
 import "./rail.css";
 
-// Each trajectory followed by its forks, in creation order.
+// Each agent followed by the agents it forked or started, in creation order.
 export function roster(all: TrajectoryInfo[], parent: string | null = null, depth = 0): { t: TrajectoryInfo; depth: number }[] {
-  return all.filter((t) => t.parent === parent).flatMap((t) => [{ t, depth }, ...roster(all, t.name, depth + 1)]);
+  return all.filter((t) => originOf(t) === parent).flatMap((t) => [{ t, depth }, ...roster(all, t.name, depth + 1)]);
 }
+
+export const teamPath = (name: string) => `/?team=${encodeURIComponent(name)}`;
 
 function taskTree(tasks: TaskInfo[], parent: number | null = null, depth = 0): { task: TaskInfo; depth: number }[] {
   return tasks.filter((t) => t.parent_id === parent).flatMap((task) => [{ task, depth }, ...taskTree(tasks, task.id, depth + 1)]);
@@ -81,34 +86,201 @@ function taskLine(task: TaskInfo, needs: Need[]) {
     .join(" · ");
 }
 
-// The host takes any name; the form asks for one word, since a name is how agents and the human address a trajectory.
-function nameProblem(state: HostState | undefined, name: string) {
-  if (!name) return "";
-  if (/\s/.test(name)) return "A name is one word, without spaces.";
-  if (name.toLowerCase() === "human") return "The name human is reserved for the human.";
-  if (state?.trajectories.some((t) => t.name === name)) return `A trajectory named ${name} already exists.`;
-  return "";
+const FOLDS = "apple-pi-folds";
+
+// The subtrees the human opened or closed, by agent id; the rest follow their default.
+function useFolds() {
+  const [folds, setFolds] = useState<Record<string, boolean>>(() => JSON.parse(localStorage.getItem(FOLDS) ?? "{}"));
+  function setOpen(id: string, open: boolean) {
+    const next = { ...JSON.parse(localStorage.getItem(FOLDS) ?? "{}"), [id]: open };
+    localStorage.setItem(FOLDS, JSON.stringify(next));
+    setFolds(next);
+  }
+  return [folds, setOpen] as const;
+}
+
+const typing = (target: EventTarget | null) => target instanceof HTMLElement && (target.closest("input, textarea, select, .xterm") !== null || target.isContentEditable);
+
+function AgentRow({ state, t, depth, fresh, current, under }: { state: HostState; t: TrajectoryInfo; depth: number; fresh: number; current: boolean; under?: string }) {
+  const now = useNow();
+  const doing = activity(state, t, now);
+  return (
+    <button
+      className="row trajectory"
+      data-walk={t.name}
+      data-name={t.name}
+      data-state={t.state}
+      data-depth={depth}
+      data-fresh={fresh > 0}
+      data-waiting={doing.ring === "waiting" && t.state === "running"}
+      data-interrupted={t.interrupted}
+      data-pending={t.pending}
+      data-fork={Boolean(t.parent)}
+      style={{ marginLeft: depth * 16 }}
+      aria-current={current}
+      onClick={() => go(paths.trajectory(t.name))}
+    >
+      <Mark state={state} name={t.name} size={depth ? "sm" : "md"} ring={doing.ring} needs={doing.needs} />
+      <span className="who">
+        <span className="nm">
+          {t.name}
+          {t.parent && (
+            <span className="from">
+              ⑂ {under ? `${t.parent} ` : ""}#{t.parent_seq}
+            </span>
+          )}
+          {under && !t.parent && <span className="from">under {under}</span>}
+        </span>
+        <span className={`doing${doing.needs && t.state !== "running" ? " attn-fact" : doing.failed ? " fail-fact" : ""}`}>
+          {doing.words}
+          {t.pending > 0 && ` · ${t.pending} queued`}
+        </span>
+      </span>
+      <span className="side">{fresh > 0 && <span className="fresh">{fresh} new</span>}</span>
+    </button>
+  );
+}
+
+// What a subtree holds, counted: how many work, how many are quiet, and a saffron mark when any asks.
+function RollUp({ state, t, below, tiers, open, depth, onToggle }: { state: HostState; t: TrajectoryInfo; below: TrajectoryInfo[]; tiers: Tiers; open: boolean; depth: number; onToggle: () => void }) {
+  const working = below.filter((x) => x.state === "running").length;
+  const quiet = below.filter((x) => tiers.quiet.has(x.name)).length;
+  const asks = below.filter((x) => activity(state, x, 0).needs).length;
+  return (
+    <div className="rollup" style={{ marginLeft: depth * 16 }} data-name={t.name}>
+      <button className="fold" aria-expanded={open} aria-label={`${open ? "Fold" : "Open"} the agents under ${t.name}: ${working} working, ${quiet} quiet${asks ? `, ${asks} ${asks === 1 ? "asks" : "ask"} you` : ""}`} onClick={onToggle}>
+        <span className="chev" aria-hidden="true">
+          {open ? "▾" : "▸"}
+        </span>
+        <span>{working} working</span>
+        <span>{quiet} quiet</span>
+        {asks > 0 && (
+          <span className="rollup-asks attn-fact">
+            <i className="need-dot" />
+            {asks}
+          </span>
+        )}
+      </button>
+      {depth === 0 && (
+        <button className="link team" onClick={() => go(teamPath(t.name))}>
+          team
+        </button>
+      )}
+    </div>
+  );
+}
+
+// The quiet agents of an open subtree, on one wrapping line of marks and names.
+function QuietLine({ state, agents, depth }: { state: HostState; agents: TrajectoryInfo[]; depth: number }) {
+  return (
+    <p className="quiet-line" style={{ marginLeft: depth * 16 }}>
+      {agents.map((t) => (
+        <button key={t.name} className="chip" data-walk={t.name} data-name={t.name} title={`${t.parent ? `fork of ${t.parent} at #${t.parent_seq} · ` : ""}${activity(state, t, 0).words}`} onClick={() => go(paths.trajectory(t.name))}>
+          <Mark state={state} name={t.name} size="xs" />
+          {t.parent && <span className="from">⑂</span>}
+          {t.name}
+        </button>
+      ))}
+    </p>
+  );
+}
+
+// A filter word matches a state; any other word matches a name.
+function matches(state: HostState, tiers: Tiers, t: TrajectoryInfo, words: string[]) {
+  const doing = activity(state, t, 0);
+  return words.every((word) =>
+    word === "working" ? t.state === "running" : word === "quiet" ? tiers.quiet.has(t.name) : word === "active" ? !tiers.quiet.has(t.name) : word === "asks" ? doing.needs : word === "failed" ? doing.failed : t.name.toLowerCase().includes(word),
+  );
+}
+
+function Agents({ state, place, tiers }: { state: HostState; place: Place; tiers: Tiers }) {
+  const [folds, setOpen] = useFolds();
+  const [filter, setFilter] = useState("");
+  const field = useRef<HTMLInputElement>(null);
+  const all = state.trajectories;
+  const current = place.view === "trajectory" ? all.find((t) => t.name === place.name) : undefined;
+  const kids = (name: string) => all.filter((t) => originOf(t) === name);
+  const below = (name: string): TrajectoryInfo[] => kids(name).flatMap((k) => [k, ...below(k.name)]);
+  const active = (t: TrajectoryInfo) => !tiers.quiet.has(t.name);
+  const above = new Set<string>();
+  for (let up = current && originOf(current); up; up = originOf(all.find((t) => t.name === up)!)) above.add(up);
+  const isOpen = (t: TrajectoryInfo) => above.has(t.name) || (folds[t.id] ?? below(t.name).some(active));
+  const asRow = (t: TrajectoryInfo) => active(t) || t === current || above.has(t.name) || below(t.name).some(active);
+  const fresh = (t: TrajectoryInfo) => tiers.unseen.get(t.name) ?? 0;
+
+  function node(t: TrajectoryInfo, depth: number): ReactNode[] {
+    const sub = below(t.name);
+    const out: ReactNode[] = [<AgentRow key={t.name} state={state} t={t} depth={depth} fresh={fresh(t)} current={t === current} />];
+    if (!sub.length) return out;
+    const open = isOpen(t);
+    out.push(<RollUp key={`${t.name} rollup`} state={state} t={t} below={sub} tiers={tiers} open={open} depth={depth} onToggle={() => setOpen(t.id, !open)} />);
+    if (!open) return out;
+    const direct = kids(t.name);
+    out.push(...direct.filter(asRow).flatMap((k) => node(k, depth + 1)));
+    const chips = direct.filter((k) => !asRow(k)).flatMap((k) => [k, ...below(k.name)]);
+    if (chips.length) out.push(<QuietLine key={`${t.name} quiet`} state={state} agents={chips} depth={depth + 1} />);
+    return out;
+  }
+
+  // The switching keys walk the agents as they are shown; the fold keys fold or open the current agent's subtree.
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (typing(event.target) || event.defaultPrevented) return;
+      if (event.altKey && (event.code === "ArrowUp" || event.code === "ArrowDown")) {
+        event.preventDefault();
+        const names = [...document.querySelectorAll<HTMLElement>(".rail [data-walk]")].map((e) => e.dataset.walk!);
+        const at = names.indexOf(current?.name ?? "");
+        const next = names[(at + (event.code === "ArrowUp" ? -1 : 1) + names.length) % names.length];
+        if (next) go(paths.trajectory(next));
+      } else if (event.altKey && (event.code === "ArrowLeft" || event.code === "ArrowRight") && current) {
+        event.preventDefault();
+        const parent = originOf(current);
+        const hasKids = below(current.name).length > 0;
+        if (event.code === "ArrowRight" && hasKids) setOpen(current.id, true);
+        else if (event.code === "ArrowLeft" && hasKids && isOpen(current)) setOpen(current.id, false);
+        else if (event.code === "ArrowLeft" && parent) go(paths.trajectory(parent));
+      } else if (event.key === "f" && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        event.preventDefault();
+        field.current?.focus();
+      }
+    }
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  });
+
+  const words = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const found = words.length ? roster(all).filter(({ t }) => matches(state, tiers, t, words)) : [];
+  return (
+    <>
+      <label className="filter">
+        <input
+          ref={field}
+          type="search"
+          placeholder="Filter: a name, working, quiet, asks"
+          aria-label="Filter agents"
+          value={filter}
+          onChange={(event) => setFilter(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") (setFilter(""), event.currentTarget.blur());
+            if (event.key === "Enter" && found[0]) go(paths.trajectory(found[0].t.name));
+          }}
+          autoComplete="off"
+          spellCheck={false}
+        />
+        {!filter && <span className="kbd">f</span>}
+      </label>
+      {words.length > 0
+        ? found.map(({ t }) => <AgentRow key={t.name} state={state} t={t} depth={0} fresh={fresh(t)} current={t === current} under={topOf(all, t)?.name} />)
+        : all.filter((t) => !originOf(t)).flatMap((t) => node(t, 0))}
+      {words.length > 0 && found.length === 0 && <p className="empty">No agent matches.</p>}
+    </>
+  );
 }
 
 export function Rail({ state, place, needs }: { state?: HostState; place: Place; needs: Need[] }) {
   const now = useNow();
-  const seen = useSeen();
+  const tiers = useTiers(state);
   const lost = !useContext(Live);
-  const [name, setName] = useState("");
-  const problem = nameProblem(state, name.trim());
-
-  async function startTrajectory(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const name = field(form, "name").trim();
-    if (problem) return;
-    if (!(await busy(form, api.operation("start", { name, message: field(form, "message") })))) return;
-    form.reset();
-    setName("");
-    (form.closest("[popover]") as HTMLElement).hidePopover();
-    go(paths.trajectory(name));
-  }
-
   async function createTask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -136,69 +308,12 @@ export function Rail({ state, place, needs }: { state?: HostState; place: Place;
 
         <section className="roster">
           <h2 className="label sec-h">
-            Trajectories <span className="count">{state?.trajectories.length ?? ""}</span>
-            <button className="add" popoverTarget="new-trajectory" aria-label="Start a trajectory" title="Start a trajectory">
+            Agents <span className="count">{state?.trajectories.length ?? ""}</span>
+            <button className="add" onClick={startAgent} aria-label="Start an agent" title="Start an agent">
               +
             </button>
           </h2>
-          <div popover="auto" id="new-trajectory">
-            <form className="form new-trajectory" onSubmit={startTrajectory}>
-              <span className="label">Start a trajectory</span>
-              <input ref={(input) => input?.setAttribute("autofocus", "")} name="name" placeholder="Name, one word" required value={name} onChange={(event) => setName(event.target.value)} aria-invalid={Boolean(problem)} aria-describedby="name-problem" autoComplete="off" spellCheck={false} />
-              {problem && (
-                <p id="name-problem" className="refused">
-                  {problem}
-                </p>
-              )}
-              <input name="message" className="words" placeholder="First message (optional)" />
-              <div className="row">
-                <button className="btn primary" disabled={Boolean(problem)}>
-                  Start
-                </button>
-              </div>
-            </form>
-          </div>
-          {state &&
-            roster(state.trajectories).map(({ t, depth }) => {
-              const doing = activity(state, t, now);
-              const fresh = unread(seen, t);
-              return (
-                <button
-                  key={t.name}
-                  className="row trajectory"
-                  data-fresh={fresh > 0}
-                  style={{ marginLeft: depth * 16 }}
-                  data-name={t.name}
-                  data-state={t.state}
-                  data-waiting={doing.ring === "waiting" && t.state === "running"}
-                  data-interrupted={t.interrupted}
-                  data-pending={t.pending}
-                  data-fork={Boolean(t.parent)}
-                  aria-current={place.view === "trajectory" && place.name === t.name}
-                  onClick={() => go(paths.trajectory(t.name))}
-                >
-                  <Mark state={state} name={t.name} ring={doing.ring} needs={doing.needs} />
-                  <span className="who">
-                    <span className="nm">
-                      {t.name}
-                      {t.parent && (
-                        <span className="from">
-                          ⑂ {t.parent} #{t.parent_seq}
-                        </span>
-                      )}
-                    </span>
-                    <span className={`doing${doing.needs && t.state !== "running" ? " attn-fact" : ""}`}>
-                      {doing.words}
-                      {t.pending > 0 && ` · ${t.pending} queued`}
-                    </span>
-                  </span>
-                  <span className="side">
-                    {fresh > 0 && <span className="fresh">{fresh} new</span>}
-                    <span className="cost">{dollars(t.cost)}</span>
-                  </span>
-                </button>
-              );
-            })}
+          {state && tiers && <Agents state={state} place={place} tiers={tiers} />}
         </section>
 
         <section className="tasks">
@@ -219,7 +334,7 @@ export function Rail({ state, place, needs }: { state?: HostState; place: Place;
               </div>
             </form>
           </div>
-          {state && state.tasks.length === 0 && <p className="empty">Goals that trajectories work on together.</p>}
+          {state && state.tasks.length === 0 && <p className="empty">Goals that agents work on together.</p>}
           {state &&
             taskTree(state.tasks).map(({ task, depth }) => (
               <button
@@ -295,8 +410,7 @@ export function Rail({ state, place, needs }: { state?: HostState; place: Place;
         </section>
       </div>
       <p className="keys">
-        <span className="kbd">⌥↑</span>
-        <span className="kbd">⌥↓</span> switch · <span className="kbd">/</span> write · <span className="kbd">⌥.</span> stop · <span className="kbd">⌘K</span> do anything
+        <KeyHint of={KEYS.anywhere.switch} /> <KeyHint of={KEYS.anywhere.help} />
       </p>
     </nav>
   );

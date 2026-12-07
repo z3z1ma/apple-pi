@@ -4,15 +4,19 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import type { HostState, Timeline } from "./api.ts";
 import { openNeeds } from "./attention.ts";
+import { startAgent } from "./composer.tsx";
 import { activity, stops, stopsAll, type Ring } from "./facts.ts";
 import { Mark } from "./marks.tsx";
 import { roster } from "./rail.tsx";
+import { KEYS, KeyHint } from "./keys.tsx";
+import { toggleEven } from "./layout.tsx";
 import { go, paths, setParam, type Place } from "./route.ts";
-import { openCheckpoint, stopAll, toggleTheme } from "./shell.tsx";
+import { openCheckpoint, stopAll, toggleTheme, When } from "./shell.tsx";
 import type { ChosenEntry } from "./trajectory.tsx";
 import "./palette.css";
 
-type Line = { id: string; group: "Go" | "Do"; label: string; hint?: string; op?: string; key?: string; mark?: string; ring?: Ring; needs?: boolean; stop?: boolean; run: () => void };
+type Line = { id: string; group: string; label: string; hint?: string; op?: string; key?: string; mark?: string; ring?: Ring; needs?: boolean; stop?: boolean; at?: string; found?: [number, number]; run: () => void };
+type Hit = { agent: string | null; task: number | null; entry: string | null; at: string; field: string; line: number; text: string; offset: number };
 
 // Every typed character must appear in the label, in order.
 export const matches = (label: string, query: string) => {
@@ -53,6 +57,57 @@ function useOpenParam(where: string) {
   }, [where]);
 }
 
+// The leaves of an entry a human reads as someone's words, a command or output; ids, models and the system prompt are not.
+const FIELDS = ["text", "thinking", "content", "command", "message", "note", "goal", "query", "private_step", "stdout", "stderr"].map((f) => `'${f}'`).join(", ");
+const literal = (text: string) => `'${text.replaceAll("'", "''")}'`;
+
+// Entries of every agent and messages on tasks that contain the text, newest first: where it matches, on which line, and
+// the text around it. The host runs it read-only like any workspace_sql.
+function searchSql(text: string) {
+  const like = `${literal(`%${text.replace(/[\\%_]/g, "\\$&")}%`)} ESCAPE '\\'`;
+  return `WITH hits AS (
+  SELECT t.name AS agent, NULL AS task, e.id AS entry, json_extract(e.entry, '$.timestamp') AS at, j.key AS field, j.value AS text, min(j.id)
+  FROM entries e JOIN trajectories t ON t.id = e.trajectory_id JOIN json_tree(e.entry) j
+  WHERE e.entry LIKE ${like} AND coalesce(e.role, '') <> 'system' AND NOT (e.type = 'custom_message' AND json_extract(e.entry, '$.details.task') IS NOT NULL)
+    AND j.type = 'text' AND j.key IN (${FIELDS}) AND j.value LIKE ${like}
+  GROUP BY e.trajectory_id, e.seq
+  UNION ALL
+  SELECT NULL, m.task_id, NULL, m.created_at, 'message', m.body, NULL FROM messages m WHERE m.task_id IS NOT NULL AND m.body LIKE ${like}
+), placed AS (SELECT *, instr(lower(text), lower(${literal(text)})) AS p FROM hits)
+SELECT agent, task, entry, at, field,
+  1 + length(substr(text, 1, p)) - length(replace(substr(text, 1, p), char(10), '')) AS line,
+  substr(text, max(1, p - 160), 320 + ${text.length}) AS text, p - max(1, p - 160) AS offset
+FROM placed ORDER BY at DESC LIMIT ${SHOWN}`;
+}
+const SHOWN = 50;
+
+// The matched line out of the text around a hit, cut so the match is in view, and where the match sits in it.
+function lineOf(hit: Hit, length: number): { text: string; found: [number, number] } {
+  const start = hit.text.lastIndexOf("\n", hit.offset - 1) + 1;
+  const end = hit.text.indexOf("\n", hit.offset + length);
+  let text = hit.text.slice(start, end < 0 ? undefined : end);
+  let at = hit.offset - start;
+  if (at > 48) [text, at] = [`…${text.slice(at - 40)}`, 41];
+  return { text, found: [at, at + length] };
+}
+
+const where = (hit: Hit) => (hit.field === "stdout" || hit.field === "stderr" ? `${hit.field} L${hit.line}` : hit.field === "command" ? "command" : hit.line > 1 ? `line ${hit.line}` : "");
+
+// Runs one search at a time: a newer text cancels the query still running for an older one.
+function useSearch(text: string) {
+  const [found, setFound] = useState<{ text: string; hits: Hit[]; error?: string }>({ text: "", hits: [] });
+  useEffect(() => {
+    if (!text) return setFound({ text, hits: [] });
+    const abort = new AbortController();
+    api.workspaceSql(searchSql(text), abort.signal).then(
+      (result) => setFound("error" in result ? { text, hits: [], error: result.error } : { text, hits: result.rows.map(([agent, task, entry, at, field, line, text, offset]) => ({ agent, task, entry, at, field, line, text, offset }) as Hit) }),
+      () => {},
+    );
+    return () => abort.abort();
+  }, [text]);
+  return { ...found, searching: found.text !== text };
+}
+
 // What the model saw at an entry and, when the entry follows a stack edit, the inferences before and after it.
 function stackAt(read: Timeline, trajectory: string, id: string) {
   const owner = read.trajectories.find((t) => t.name === trajectory);
@@ -88,6 +143,7 @@ export function Palette({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState("");
+  const [mode, setMode] = useState<"go" | "search">("go");
   const [active, setActive] = useState(0);
   const [stack, setStack] = useState<ReturnType<typeof stackAt>>({});
   const current = place.view === "trajectory" ? place.name : null;
@@ -101,12 +157,16 @@ export function Palette({
     }
     if (dialog.current!.open) dialog.current!.close();
     setQuery("");
+    setMode("go");
     setActive(0);
   }, [open]);
 
   useEffect(() => {
     setStack({});
-    if (open && picked) api.timeline().then((read) => setStack(stackAt(read, picked.trajectory, picked.id)), () => {});
+    if (!open || !picked) return;
+    let current = true;
+    api.timeline().then((read) => current && setStack(stackAt(read, picked.trajectory, picked.id)), () => {});
+    return () => void (current = false);
   }, [open, picked?.id]);
 
   const now = Date.now();
@@ -129,7 +189,7 @@ export function Palette({
     ...(state?.tasks.map((task) => ({ id: `task:${task.id}`, group: "Go" as const, label: `Task ${task.id}: ${task.goal}`, hint: task.status, run: () => go(paths.task(task.id)) })) ?? []),
     ...(state?.terminals.map((term) => ({ id: `term:${term.id}`, group: "Go" as const, label: `Terminal ${term.id.slice(0, 8)}`, hint: `opened by ${term.opened_by}`, run: () => go(paths.terminal(term.id)) })) ?? []),
 
-    { id: "start", group: "Do", label: "Start an agent", op: "start", run: () => openForm("new-trajectory") },
+    { id: "start", group: "Do", label: "Start an agent", op: "start", run: startAgent },
     ...order.map((t) => ({
       id: `send:${t.name}`,
       group: "Do" as const,
@@ -164,35 +224,51 @@ export function Palette({
     { id: "task", group: "Do", label: "Create a task", op: "create_task", run: () => openForm("new-task") },
     { id: "checkpoint", group: "Do", label: "Write a checkpoint", op: "checkpoint", run: openCheckpoint },
     { id: "theme", group: "Do", label: "Light or dark theme", op: "theme", run: toggleTheme },
+    ...(new URLSearchParams(location.search).has("panel") ? [{ id: "even", group: "Do" as const, label: "Side panel: share the page evenly, or back", op: "layout", run: toggleEven }] : []),
+    { id: "search", group: "Do", label: path ? `Search every record for “${path}”` : "Search every record", key: "Tab", run: () => setMode("search") },
   ];
+  const search = useSearch(mode === "search" ? path : "");
   const used = recent();
-  const shown = lines
-    .filter((line) => matches(line.label, query))
-    .map((line, i) => ({ line, i }))
-    .sort((a, b) => (a.line.group === b.line.group ? (used[b.line.id] ?? 0) - (used[a.line.id] ?? 0) || a.i - b.i : a.line.group === "Go" ? -1 : 1))
-    .map(({ line }) => line);
+  const groups = [...new Set(search.hits.map((hit) => hit.agent ?? `Task ${hit.task}`))];
+  const shown: Line[] =
+    mode === "search"
+      ? search.hits
+          .map((hit, i) => {
+            const { text, found } = lineOf(hit, path.length);
+            const group = hit.agent ?? `Task ${hit.task}`;
+            const run = () => (hit.agent ? go(paths.trajectory(hit.agent, hit.entry!)) : go(paths.task(hit.task!)));
+            return { id: `hit:${i}`, group, mark: hit.agent ?? undefined, label: text, found, hint: where(hit), at: hit.at, run };
+          })
+          .sort((a, b) => groups.indexOf(a.group) - groups.indexOf(b.group))
+      : lines
+          .filter((line) => line.id === "search" || matches(line.label, query))
+          .map((line, i) => ({ line, i }))
+          .sort((a, b) => (a.line.group === b.line.group ? (used[b.line.id] ?? 0) - (used[a.line.id] ?? 0) || a.i - b.i : a.line.group === "Go" ? -1 : 1))
+          .map(({ line }) => line);
   const at = Math.min(active, shown.length - 1);
 
   function run(line: Line | undefined) {
     if (!line) return;
-    localStorage.setItem(RECENT, JSON.stringify({ ...recent(), [line.id]: Date.now() }));
+    if (line.id === "search") return (setMode("search"), setActive(0));
+    if (mode === "go") localStorage.setItem(RECENT, JSON.stringify({ ...recent(), [line.id]: Date.now() }));
     onClose();
     requestAnimationFrame(line.run);
   }
 
   return (
-    <dialog ref={dialog} className="palette" aria-label="Go to or do anything" onClose={onClose} onClick={(e) => e.target === dialog.current && onClose()}>
+    <dialog ref={dialog} className="palette" data-mode={mode} aria-label="Go to or do anything" onClose={onClose} onClick={(e) => e.target === dialog.current && onClose()}>
       <div className="palette-head">
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <circle cx="7" cy="7" r="4.5" />
           <path d="M10.5 10.5 14 14" />
         </svg>
+        {mode === "search" && <span className="scope">Search</span>}
         <input
           className="palette-field"
           value={query}
           autoFocus
-          placeholder="Go to an agent, task, terminal or file; start, send, fork, stop…"
-          aria-label="Go to or do"
+          placeholder={mode === "search" ? "Words, commands and output of every agent, and task messages" : "Go to an agent, task, terminal or file; start, send, fork, stop…"}
+          aria-label={mode === "search" ? "Search every record" : "Go to or do"}
           role="combobox"
           aria-expanded="true"
           aria-controls="palette-lines"
@@ -205,33 +281,64 @@ export function Palette({
             } else if (e.key === "Enter") {
               e.preventDefault();
               run(shown[at]);
+            } else if (e.key === "Tab" && mode === "go" && !e.shiftKey) {
+              e.preventDefault();
+              setMode("search");
+              setActive(0);
+            } else if (mode === "search" && (e.key === "Escape" || (e.key === "Backspace" && !query))) {
+              e.preventDefault();
+              setMode("go");
+              setActive(0);
             }
           }}
         />
         <span className="kbd">Esc</span>
       </div>
+      {mode === "search" && (
+        <p className="palette-status" role="status">
+          {!path
+            ? "Type to search every agent's words, commands and output, and task messages."
+            : search.searching
+              ? "searching"
+              : search.error
+                ? `The host refused the search: ${search.error}`
+                : search.hits.length === 0
+                  ? `nothing found for “${path}”`
+                  : `${search.hits.length === SHOWN ? `newest ${SHOWN}` : search.hits.length} ${search.hits.length === 1 ? "entry" : "entries"} · ${groups.length} ${groups.length === 1 ? "place" : "places"} · newest first`}
+        </p>
+      )}
       <ul id="palette-lines" role="listbox" className="palette-lines">
-        {shown.length === 0 && <li className="empty">Nothing matches. A path that starts with / opens as a file.</li>}
+        {mode === "go" && shown.length === 0 && <li className="empty">Nothing matches. A path that starts with / opens as a file.</li>}
         {shown.map((line, i) => (
           <Fragment key={line.id}>
             {line.group !== shown[i - 1]?.group && (
-              <li role="presentation" className="label group-h">
-                {line.group === "Go" ? "Go to" : "Do"}
+              <li role="presentation" className={`label group-h${mode === "search" ? " place" : ""}`} data-agent={mode === "search" ? line.mark : undefined}>
+                {mode === "search" && line.mark && <Mark state={state} name={line.mark} size="xs" />}
+                {line.group === "Go" ? "Go to" : line.group}
               </li>
             )}
             <li id={`palette-line-${i}`} role="option" aria-selected={i === at} data-line={line.id} className={line.stop ? "stopping" : ""} onMouseMove={() => setActive(i)} onClick={() => run(line)}>
-              {line.mark ? <Mark state={state} name={line.mark} size="xs" ring={line.ring} needs={line.needs} /> : <span className={`glyph${line.needs ? " needs" : ""}`} />}
-              <span className="what">{line.label}</span>
+              {mode === "go" && (line.mark ? <Mark state={state} name={line.mark} size="xs" ring={line.ring} needs={line.needs} /> : <span className={`glyph${line.needs ? " needs" : ""}`} />)}
+              {line.found ? (
+                <span className="what found">
+                  {line.label.slice(0, line.found[0])}
+                  <mark>{line.label.slice(...line.found)}</mark>
+                  {line.label.slice(line.found[1])}
+                </span>
+              ) : (
+                <span className="what">{line.label}</span>
+              )}
               {line.hint && <span className={`hint${line.needs ? " attn-fact" : ""}`}>{line.hint}</span>}
               {line.op && <span className="op">{line.op}</span>}
+              {line.at && <When at={line.at} />}
               {line.key && <span className="kbd">{line.key}</span>}
             </li>
           </Fragment>
         ))}
       </ul>
       <p className="palette-keys">
-        <span className="kbd">↑</span>
-        <span className="kbd">↓</span> choose · <span className="kbd">Enter</span> go or do · recent first
+        <KeyHint of={KEYS.palette.choose} /> · <KeyHint of={mode === "go" ? KEYS.palette.run : KEYS.palette.open} /> · <KeyHint of={mode === "go" ? KEYS.palette.search : KEYS.palette.back} />
+        {mode === "go" && <span className="note">recent first</span>}
       </p>
     </dialog>
   );

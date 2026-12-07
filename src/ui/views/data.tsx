@@ -1,7 +1,7 @@
 import { Children, createContext, useContext, useState } from "react";
 import type { data as schemas } from "../../instruments/components/data.ts";
 import { formatted, isRef, RefButton, rowKeys, StatusMark, useSelection, type Format } from "./display.tsx";
-import { does } from "./host.tsx";
+import { does, useAgents } from "./host.tsx";
 import type { Renderers } from "./registry.tsx";
 
 type Column = { label: string; field?: string; format?: Format };
@@ -11,6 +11,14 @@ const Columns = createContext<Column[]>([]);
 function Shown({ value, format }: { value: Value | undefined; format?: Format }) {
   if (format === "status" && typeof value === "string") return <StatusMark status={value} />;
   if (format === "ref" && isRef(value)) return <RefButton value={value} />;
+  const agent = useAgents()(format ? null : value);
+  if (agent)
+    return (
+      <span className="cell-text cell-agent" style={agent.style}>
+        {agent.mark}
+        {value}
+      </span>
+    );
   return <span className="cell-text">{formatted(value, format)}</span>;
 }
 

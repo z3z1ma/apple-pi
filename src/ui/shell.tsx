@@ -6,6 +6,7 @@ import { openNeeds } from "./attention.ts";
 import type { Checkpoint, HostState } from "./api.ts";
 import { clock } from "./api.ts";
 import { busy, dollars, elapsed, NOTHING_RUNS, stopsAll, useNow } from "./facts.ts";
+import { KEYS, Kbd } from "./keys.tsx";
 import { Path } from "./instruments.tsx";
 import { go, paths, useRoute } from "./route.ts";
 import "./shell.css";
@@ -75,7 +76,7 @@ export function stopHost(state: HostState) {
     `Stop host ${hostname}?`,
     [
       `host process ${pid} exits`,
-      `${runs} of ${state.trajectories.length} trajectories are running; their runs end`,
+      `${runs} of ${state.trajectories.length} agents are running; their runs end`,
       `${state.commands.length} live ${state.commands.length === 1 ? "command is" : "commands are"} cancelled`,
       `${state.terminals.length} ${state.terminals.length === 1 ? "terminal hangs" : "terminals hang"} up`,
       "this view loses its host until it is started again from a terminal",
@@ -83,6 +84,8 @@ export function stopHost(state: HostState) {
     "Stop host",
   ).then((yes) => yes && api.stopHost());
 }
+
+const compact = new Intl.NumberFormat([], { notation: "compact", maximumFractionDigits: 1 }).format;
 
 const field = (form: HTMLFormElement, name: string) => (form.elements.namedItem(name) as HTMLInputElement).value;
 
@@ -105,8 +108,8 @@ function BashMeter({ bash, lost }: { bash: HostState["bash"]; lost: boolean }) {
           ))}
         </span>
         <span className="v">
-          {bash.reserved}
-          <span className="k">/{bash.total}</span>
+          {compact(bash.reserved)}
+          <span className="k">/{compact(bash.total)}</span>
         </span>
         <span className={`queued${bash.queued > 0 ? "" : " none"}`}>{bash.queued} queued</span>
       </button>
@@ -161,8 +164,11 @@ function CheckpointDialog({ lost }: { lost: boolean }) {
                   ? "No unresolved dependencies."
                   : `Unresolved dependencies, not captured:\n${written.dependencies.map((d) => `task ${d.task} ${d.path} → ${d.target} (${d.reason})`).join("\n")}`}
               </p>
-              <span className="label">Restore, from the working directory the restored trajectories will use</span>
-              <pre className="restore">{written.restore}</pre>
+              <span className="label">Restore, from the working directory the restored agents will use</span>
+              <div className="restore">
+                <pre>{written.restore}</pre>
+                <Copy value={written.restore} />
+              </div>
             </div>
           )}
           <div className="row">
@@ -194,7 +200,10 @@ function HostPlate({ state, live, lastEvent, working }: { state: HostState; live
           <dt>name</dt>
           <dd>{host.hostname}</dd>
           <dt>id</dt>
-          <dd>{host.id}</dd>
+          <dd className="copyable">
+            {host.id}
+            <Copy value={host.id} />
+          </dd>
           <dt>pid</dt>
           <dd>{host.pid}</dd>
           <dt>state</dt>
@@ -204,8 +213,9 @@ function HostPlate({ state, live, lastEvent, working }: { state: HostState; live
             {elapsed(host.started_at, now)} · since {clock(host.started_at)}
           </dd>
           <dt>dir</dt>
-          <dd>
+          <dd className="copyable">
             <Path value={host.state_dir} />
+            <Copy value={host.state_dir} />
           </dd>
         </dl>
         <div className="row">
@@ -261,7 +271,7 @@ export function HostBar({ state, connected, lastEvent, waiting, onPalette }: { s
               <path d="M10.5 10.5 14 14" />
             </svg>
             <span className="wide">Go to or do anything</span>
-            <span className="kbd">⌘K</span>
+            <Kbd of={KEYS.anywhere.palette} />
           </button>
           <button className="cell needs-tile" data-waiting={waiting > 0} aria-disabled={waiting === 0} onClick={() => waiting > 0 && openNeeds()} aria-label={waiting ? `${waiting} waiting for you; n opens the oldest` : "Nothing waits for you"}>
             <i />
@@ -271,7 +281,7 @@ export function HostBar({ state, connected, lastEvent, waiting, onPalette }: { s
           </button>
           <span className="group meters">
             <BashMeter bash={state.bash} lost={lost} />
-            <span className="cell spend" title="Spend of all trajectories, from their recorded usage">
+            <span className="cell spend" title="Spend of all agents, from their recorded usage">
               <span className="k">Spend</span>
               <span className="v">{dollars(spend)}</span>
             </span>
@@ -337,3 +347,43 @@ export function Refusal({ message, onDismiss }: { message: string; onDismiss: ()
 }
 
 export const lastKnown = (iso: string) => (iso ? clock(iso) : "—");
+
+// A time as people read it: seconds, minutes or hours ago while recent, the clock today, the date before; the full
+// time on hover. It keeps one width per kind, so a ticking value never moves what is beside it.
+export function when(iso: string, now: number) {
+  const at = new Date(iso);
+  const s = Math.max(0, Math.round((now - at.getTime()) / 1000));
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  if (s < 3 * 3600) return `${Math.floor(s / 3600)}h`;
+  const clock = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+  const today = new Date(now);
+  if (at.toDateString() === today.toDateString()) return clock;
+  return `${at.toLocaleDateString([], { day: "numeric", month: "short", year: at.getFullYear() === today.getFullYear() ? undefined : "numeric" })} ${clock}`;
+}
+
+export const fullTime = (iso: string) => new Date(iso).toLocaleString([], { dateStyle: "full", timeStyle: "medium", hour12: false });
+
+export function When({ at }: { at: string }) {
+  const text = when(at, useNow());
+  return (
+    <time className="when" dateTime={at} title={fullTime(at)} data-kind={/^\d+[smh]$/.test(text) ? "ago" : text.length === 5 ? "clock" : "date"}>
+      {text}
+    </time>
+  );
+}
+
+// Copies a value; the control says "copied" until it returns to rest.
+export function Copy({ value }: { value: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const rest = setTimeout(() => setCopied(false), 1600);
+    return () => clearTimeout(rest);
+  }, [copied]);
+  return (
+    <button type="button" className="copy" data-copied={copied} title={`Copy ${value}`} onClick={() => navigator.clipboard.writeText(value).then(() => setCopied(true))}>
+      <span aria-live="polite">{copied ? "copied" : "copy"}</span>
+    </button>
+  );
+}

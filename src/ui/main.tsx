@@ -8,13 +8,16 @@ import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import * as api from "./api.ts";
 import type { HostState, HumanRequest, OpenChoice, StoredEntry } from "./api.ts";
 import { needsOf, openNeeds, useNotifications, useTabSignals } from "./attention.ts";
-import { Composer, type Addressee } from "./composer.tsx";
+import { AgentCard } from "./card.tsx";
+import { Composer, type Addressee, type ComposerHandle } from "./composer.tsx";
 import { Live } from "./facts.ts";
 import { Floor } from "./floor.tsx";
 import { Workspace, type Draft } from "./instruments.tsx";
+import { KeySheet } from "./keys.tsx";
+import { Layout } from "./layout.tsx";
 import { Palette } from "./palette.tsx";
 import { Panel } from "./panel.tsx";
-import { NeedsYou, Rail, roster } from "./rail.tsx";
+import { NeedsYou, Rail } from "./rail.tsx";
 import { NeedsSheet } from "./sheet.tsx";
 import { go, paths, setParam, useRoute } from "./route.ts";
 import { applyTheme, HostBar, lastKnown, LostBanner, Refusal, SignedOut } from "./shell.tsx";
@@ -39,14 +42,12 @@ function App() {
   const [log, setLog] = useState<{ name: string; entries: StoredEntry[] }>({ name: "", entries: [] });
   const [partials, setPartials] = useState<Record<string, AgentSessionEvent | null>>({});
   const [choices, setChoices] = useState<OpenChoice[]>([]);
-  const [refs, setRefs] = useState<string[]>([]);
   const [answering, setAnswering] = useState<HumanRequest | null>(null);
-  const [floorTo, setFloorTo] = useState<string | null>(null);
   const [refusal, setRefusal] = useState("");
   const [chosen, setChosen] = useState<ChosenEntry | null>(null);
   const [palette, setPalette] = useState(false);
   const composer = useRef<HTMLTextAreaElement>(null);
-  const drafts = useRef<(draft: Draft) => void>(null);
+  const handle = useRef<ComposerHandle>(null);
   const { place, panel, entry, instrument } = useRoute();
   const current = place.view === "trajectory" ? place.name : "";
   const currentRef = useRef(current);
@@ -125,7 +126,7 @@ function App() {
     if (!owner) return setRefusal(`Cannot open ${ref}: no such entry.`);
     go(paths.trajectory(owner.trajectory, address.slice(address.lastIndexOf("/") + 1)));
   }
-  const workspace = { open: openRef, pick: (ref: string) => setRefs((refs) => (refs.includes(ref) ? refs : [...refs, ref])), draft: (draft: Draft) => drafts.current?.(draft) };
+  const workspace = { open: openRef, pick: (ref: string) => handle.current?.pick(ref), draft: (draft: Draft) => handle.current?.draft(draft), state, partials };
 
   const needs = state ? needsOf(state, choices) : [];
   useTabSignals(needs.length);
@@ -140,13 +141,7 @@ function App() {
       }
       // Text fields and the terminal receive every key, so no shortcut can take one from typing.
       if (typing(event.target)) return;
-      const names = state ? roster(state.trajectories).map(({ t }) => t.name) : [];
-      if (event.altKey && (event.code === "ArrowUp" || event.code === "ArrowDown")) {
-        event.preventDefault();
-        const at = names.indexOf(current);
-        const next = names[(at + (event.code === "ArrowUp" ? -1 : 1) + names.length) % names.length];
-        if (next) go(paths.trajectory(next));
-      } else if (event.altKey && event.code === "Period") {
+      if (event.altKey && event.code === "Period") {
         event.preventDefault();
         if (current && connected) api.stopTrajectory(current);
       } else if (event.key === "/") {
@@ -167,28 +162,21 @@ function App() {
     ? { kind: "task", id: task.id, goal: task.goal }
     : current
       ? { kind: "trajectory", name: current }
-      : (place.view === "floor" || place.view === "timeline") && floorTo && state?.trajectories.some((t) => t.name === floorTo)
-        ? { kind: "trajectory", name: floorTo }
-        : (place.view === "floor" || place.view === "timeline") && state?.trajectories.length === 1
-          ? { kind: "trajectory", name: state.trajectories[0].name }
-          : null;
+      : state?.trajectories.length === 1
+        ? { kind: "trajectory", name: state.trajectories[0].name }
+        : null;
 
   let view = null;
   function quoteTerminal(to: string | null, text: string) {
     go(to ? paths.trajectory(to) : paths.floor);
-    requestAnimationFrame(() => {
-      const box = composer.current;
-      if (!box) return;
-      box.value = text + box.value;
-      box.focus();
-    });
+    requestAnimationFrame(() => handle.current?.insert(text));
   }
 
   if (place.view === "timeline") view = state && <TimelineView state={state} />;
   else if (place.view === "terminal") view = <TerminalView key={place.id} id={place.id} onClose={() => go(paths.floor)} onQuote={quoteTerminal} />;
   else if (place.view === "task") view = task ? <TaskView key={task.id} task={task} version={state} parentGoal={state?.tasks.find((t) => t.id === task.parent_id)?.goal} instrument={instrument} /> : state && <p className="empty">No task {place.id}.</p>;
   else if (place.view === "trajectory")
-    view = <TrajectoryView key={current} name={current} state={state} entries={log.name === current ? log.entries : []} partial={partials[current] ?? null} highlight={entry} panel={panel} onChoose={setChosen} />;
+    view = <TrajectoryView key={current} name={current} state={state} entries={log.name === current ? log.entries : []} partial={partials[current] ?? null} highlight={entry} panel={panel} onChoose={setChosen} onWrite={(text) => handle.current?.insert(text)} />;
   else if (state) view = <Floor state={state} partials={partials} needs={needs} />;
 
   return (
@@ -217,14 +205,12 @@ function App() {
                 <Composer
                   state={state}
                   to={to}
-                  onChoose={(place.view === "floor" || place.view === "timeline") && state.trajectories.length > 1 ? setFloorTo : undefined}
+                  context={task ? `task:${task.id}` : current ? `agent:${current}` : "floor"}
                   fromFile={Boolean(panel?.startsWith("file:"))}
-                  refs={refs}
-                  onRefs={setRefs}
                   answering={open}
                   onAnswered={() => setAnswering(null)}
                   input={composer}
-                  drafts={drafts}
+                  handle={handle}
                   live={connected}
                 />
               )}
@@ -232,6 +218,9 @@ function App() {
             {panel && <Panel panel={panel} place={place} state={state} />}
             {state && <NeedsSheet state={state} needs={needs} onCompose={answer} />}
             <Palette state={state} place={place} chosen={chosen} open={palette} onClose={() => setPalette(false)} write={() => composer.current?.focus()} waiting={needs.length} />
+            <Layout state={state} place={place} needs={needs} panel={Boolean(panel)} />
+            <KeySheet />
+            <AgentCard state={state} />
           </div>
         </div>
       </Workspace.Provider>

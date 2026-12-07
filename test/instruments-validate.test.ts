@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -51,6 +51,14 @@ test("every registered component's example is a valid element", () => {
   for (const [type, def] of Object.entries(components as Record<string, ComponentDef>)) {
     const result = validateInstrument(view({ x: { ...def.example, children: [] } }, { state: { choice: null, note: "" } }));
     assert.equal(result.ok, true, `${type}: ${JSON.stringify(result)}`);
+  }
+});
+
+test("every example view under test/fixtures/views is valid", () => {
+  const dir = new URL("./fixtures/views/", import.meta.url);
+  for (const name of readdirSync(dir).filter((n) => n.endsWith(".json"))) {
+    const result = validateInstrument(readFileSync(new URL(name, dir), "utf8"));
+    assert.equal(result.ok, true, `${name}: ${JSON.stringify(result)}`);
   }
 });
 

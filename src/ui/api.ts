@@ -134,6 +134,7 @@ export const instruments = (task: number) => get<Instrument[]>(`/api/tasks/${tas
 export const taskSummary = (task: number) => get<TaskSummary>(`/api/tasks/${task}`);
 export const message = (id: number) => get<MessageRecord>(`/api/messages/${id}`);
 export const models = () => get<Host["models"]>("/api/models");
+export const pathAt = (path: string) => get<{ entries?: { name: string; dir: boolean }[]; revision?: string }>(`/api/path?path=${enc(path)}`);
 
 const fileUrl = (path: string) => `/api/file?path=${enc(path)}`;
 
@@ -154,8 +155,8 @@ export const operation = (name: string, params: Record<string, unknown>) => post
 
 // The read an agent-made page asks for: the same workspace_sql every agent has. Its refusal goes back to the page, not
 // to the human; a result too large to return whole answers with the host's note about it.
-export async function workspaceSql(query: string): Promise<{ columns: string[]; rows: unknown[][] } | { error: string }> {
-  const response = await request("/api/ops/workspace_sql", { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify({ query }) });
+export async function workspaceSql(query: string, signal?: AbortSignal): Promise<{ columns: string[]; rows: unknown[][] } | { error: string }> {
+  const response = await request("/api/ops/workspace_sql", { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify({ query }), signal });
   const result = await response.json().catch(() => ({}));
   if (!response.ok) return { error: result.error ?? `The host answered ${response.status}.` };
   try {

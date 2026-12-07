@@ -1,13 +1,14 @@
-// A trajectory's record, read as a document: a margin of host facts beside each item's body. A tool call and its
-// result are one item: a printed line with the outcome, its output beneath. Every message opens with its author.
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+// An agent's record, read as a conversation and as a document. A turn opens with a message to the agent and runs
+// until it settles; earlier turns fold to their head, their facts and the agent's last words. Each item has a margin
+// of host facts beside its body; a tool call and its result are one item; a run of calls without words is one group.
+import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import type { AgentSessionEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
 import * as api from "./api.ts";
 import { bytes, clock, type BashDetails, type CommandRecord, type DeliveryDetails, type HostState, type Inference, type ScriptCall, type StoredEntry, type Timeline, type TrajectoryInfo } from "./api.ts";
-import { markSeen, useSeen } from "./attention.ts";
+import { markSeen, openNeeds, useSeen } from "./attention.ts";
 import { activity, busy, contextOf, dollars, elapsed, focusOf, Live, origin, stops, tokens, useNow } from "./facts.ts";
 import { streamingText } from "./floor.tsx";
-import { Workspace } from "./instruments.tsx";
+import { FocusViews, Workspace } from "./instruments.tsx";
 import { agentStyle, Mark } from "./marks.tsx";
 import { go, paths, setParam } from "./route.ts";
 import { RefChip, Words } from "./words.tsx";
@@ -15,29 +16,68 @@ import "./record.css";
 
 export const text = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value, null, 2));
 export const blocksText = (content: unknown) =>
-  typeof content === "string" ? content : (content as any[]).map((block) => (block.type === "text" ? block.text : text(block))).join("\n\n");
+  typeof content === "string"
+    ? content
+    : (content as any[]).map((block) => (block.type === "text" ? block.text : block.type === "image" ? `[image, ${block.mimeType}]` : text(block))).join("\n\n");
 
 // Lines picked inside one entry's output: the entry that holds the output, which stream, and a 1-based range.
 export type LineSelection = { entry: string; stream: string; from: number; to: number };
-type Selecting = { selection: LineSelection | null; select: (selection: LineSelection | null) => void };
+export type Selecting = { selection: LineSelection | null; select: (selection: LineSelection | null) => void };
 
 const lineRef = (name: string, s: LineSelection) => `entry:${name}/${s.entry}#${s.stream ? `${s.stream}:` : ""}L${s.from}-L${s.to}`;
 
 const lineOf = (node: Node | null) => (node instanceof Element ? node : node?.parentElement)?.closest<HTMLElement>(".ln");
 
-// How a run of output ended, printed as a mark at the end of its rail.
-export type End = { ok: boolean; label: string };
+// How a run of output ended, printed as a mark at the end of its rail; a run still going is marked as running.
+export type End = { ok: boolean; label: string; running?: boolean };
+
+// Copies on press and says so in place; both words take the same room, so nothing beside it moves.
+export function Copy({ text, label = "Copy" }: { text: () => string; label?: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1600);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  return (
+    <button type="button" className="copy" data-copied={copied || undefined} onClick={() => navigator.clipboard.writeText(text()).then(() => setCopied(true))}>
+      <span>{label}</span>
+      <span aria-live="polite">Copied</span>
+    </button>
+  );
+}
 
 // Output on a hairline rail with numbered lines. Lines are picked with the mouse or, with the output focused, with
 // the arrow keys. Output taller than its place folds to whole lines at its end (or its head), with the count of the
-// rest printed on the rail; it expands in place.
-export function Output({ value, kind = "", entry, selecting, end, head = false }: { value: string; kind?: "stdout" | "stderr" | ""; entry?: string; selecting?: Selecting; end?: End; head?: boolean }) {
+// rest printed on the rail; it expands in place. Lines are numbered from start, so a code block counts the lines of
+// the message that holds it.
+export function Output({
+  value,
+  kind = "",
+  entry,
+  selecting,
+  end,
+  head = false,
+  start = 1,
+  label,
+}: {
+  value: string;
+  kind?: "stdout" | "stderr" | "";
+  entry?: string;
+  selecting?: Selecting;
+  end?: End;
+  head?: boolean;
+  start?: number;
+  label?: string;
+}) {
   const [open, setOpen] = useState(false);
+  const [wrap, setWrap] = useState(true);
+  const [long, setLong] = useState(false);
   const [fits, setFits] = useState<number | null>(null);
   const frame = useRef<HTMLPreElement>(null);
-  const lines = value.replace(/\n$/, "").split("\n");
+  const lines = useMemo(() => value.replace(/\n$/, "").split("\n"), [value]);
   const picked = selecting?.selection && selecting.selection.entry === entry && selecting.selection.stream === kind ? selecting.selection : null;
-  useLayoutEffect(() => setFits(null), [value, open]);
+  useLayoutEffect(() => setFits(null), [value, open, wrap]);
   useLayoutEffect(() => {
     if (fits !== null || open) return;
     const element = frame.current!;
@@ -56,6 +96,11 @@ export function Output({ value, kind = "", entry, selecting, end, head = false }
   const hidden = open || measuring ? 0 : lines.length - fits!;
   const first = head ? 0 : hidden;
   const shown = lines.slice(first, first + lines.length - hidden);
+  useLayoutEffect(() => {
+    if (measuring) return;
+    const pre = frame.current!;
+    setLong(wrap ? pre.scrollHeight > shown.length * parseFloat(getComputedStyle(pre).lineHeight) + 1 : pre.scrollWidth > pre.clientWidth);
+  }, [measuring, wrap, shown.length, value]);
 
   function pick(from: number, to: number) {
     if (entry && selecting) selecting.select({ entry, stream: kind, from: Math.min(from, to), to: Math.max(from, to) });
@@ -72,10 +117,10 @@ export function Output({ value, kind = "", entry, selecting, end, head = false }
     event.preventDefault();
     event.stopPropagation();
     const step = event.key === "ArrowDown" ? 1 : -1;
-    const head = picked ? (picked.to === picked.from || step > 0 ? picked.to : picked.from) : step > 0 ? first : first + shown.length + 1;
-    const next = Math.min(lines.length, Math.max(1, head + step));
-    const anchor = picked && event.shiftKey ? (head === picked.to ? picked.from : picked.to) : next;
-    if (next <= first || next > first + shown.length) setOpen(true);
+    const cursor = picked ? (picked.to === picked.from || step > 0 ? picked.to : picked.from) : step > 0 ? start + first - 1 : start + first + shown.length;
+    const next = Math.min(start + lines.length - 1, Math.max(start, cursor + step));
+    const anchor = picked && event.shiftKey ? (cursor === picked.to ? picked.from : picked.to) : next;
+    if (next - start < first || next - start >= first + shown.length) setOpen(true);
     pick(anchor, next);
     requestAnimationFrame(() => frame.current?.querySelector(`[data-n="${next}"]`)?.scrollIntoView({ block: "nearest" }));
   }
@@ -87,18 +132,28 @@ export function Output({ value, kind = "", entry, selecting, end, head = false }
 
   return (
     <div className={`output ${kind}`}>
-      {kind && <span className="stream-label">{kind}</span>}
+      {(kind || label) && <span className="stream-label">{label ?? kind}</span>}
+      <span className="out-tools">
+        {(long || !wrap) && (
+          <button type="button" aria-pressed={wrap} title="Wrap long lines" onClick={() => setWrap(!wrap)}>
+            Wrap
+          </button>
+        )}
+        <Copy text={() => value} />
+      </span>
       {hidden > 0 && !head && fold("earlier")}
       <pre
         ref={frame}
-        className={`${kind === "stderr" ? "err-lines" : ""}${measuring ? " measure" : ""}`}
+        className={`${kind === "stderr" ? "err-lines" : ""}${measuring ? " measure" : ""}${wrap ? "" : " nowrap"}`}
         tabIndex={entry ? 0 : undefined}
-        aria-label={entry ? `${kind || "output"}, ${lines.length} lines; arrow keys pick lines` : undefined}
+        data-entry={entry}
+        data-stream={kind}
+        aria-label={entry ? `${label || kind || "output"}, ${lines.length} lines; arrow keys pick lines` : undefined}
         onMouseUp={entry ? onMouseUp : undefined}
         onKeyDown={entry ? onKeyDown : undefined}
       >
         {shown.map((line, i) => {
-          const n = first + i + 1;
+          const n = start + first + i;
           return (
             <span key={n} className={`ln${picked && n >= picked.from && n <= picked.to ? " picked" : ""}`} data-n={n}>
               {line}
@@ -113,7 +168,7 @@ export function Output({ value, kind = "", entry, selecting, end, head = false }
           fold to the {head ? "head" : "end"}
         </button>
       )}
-      {end && <span className={`out-end${end.ok ? " ok" : " bad"}`}>{end.label}</span>}
+      {end && <span className={`out-end${end.running ? " run" : end.ok ? " ok" : " bad"}`}>{end.label}</span>}
     </div>
   );
 }
@@ -159,6 +214,12 @@ function SqlRows({ value, entry, selecting }: { value: string; entry: string; se
 
 const seconds = (from: string | null, to: string | null) => (from && to ? `${((Date.parse(to) - Date.parse(from)) / 1000).toFixed(1)}s` : null);
 
+// A duration as a reader says it: 41s, 3m 12s, 2h 5m.
+const lasted = (ms: number) => {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${Math.floor(s / 3600)}h ${Math.floor(s / 60) % 60}m`;
+};
+
 const VERB: Record<CommandRecord["state"], string> = {
   queued: "Queued",
   running: "Running",
@@ -169,12 +230,48 @@ const VERB: Record<CommandRecord["state"], string> = {
   interrupted: "Interrupted",
 };
 
+// An image in a fixed frame that opens larger in a dialog with its reference; with a reference it can be attached.
+export function Picture({ src, alt, reference }: { src: string; alt: string; reference?: string }) {
+  const { pick } = useContext(Workspace);
+  const dialog = useRef<HTMLDialogElement>(null);
+  return (
+    <>
+      <button type="button" className="picture" aria-label={`Open ${alt} larger`} onClick={() => dialog.current?.showModal()}>
+        <img src={src} alt={alt} />
+      </button>
+      <dialog ref={dialog} className="picture-dialog" onClick={(event) => event.target === dialog.current && dialog.current.close()}>
+        <img src={src} alt={alt} />
+        <p className="fact-line">
+          <span>{alt}</span>
+          {reference && <RefChip value={reference} />}
+        </p>
+        <div className="row">
+          {reference && (
+            <button className="btn" onClick={() => (pick(reference), dialog.current?.close())}>
+              Attach to my message
+            </button>
+          )}
+          <button className="btn" onClick={() => dialog.current?.close()}>
+            Close <span className="kbd">Esc</span>
+          </button>
+        </div>
+      </dialog>
+    </>
+  );
+}
+
+function Pictures({ content, reference }: { content: unknown; reference?: string }) {
+  if (!Array.isArray(content)) return null;
+  return content.map((block, i) => (block.type === "image" ? <Picture key={i} src={`data:${block.mimeType};base64,${block.data}`} alt={`image, ${block.mimeType}`} reference={reference} /> : null));
+}
+
 // A call's result as the item needs it: the entry that holds it, its text, and whether the host recorded an error.
 type Outcome = { entry: StoredEntry; message: any; value: string };
 
 function outcomeOf(entry: StoredEntry): Outcome {
   const message = (entry.entry as any).message;
-  return { entry, message, value: blocksText(message.content) };
+  const content = Array.isArray(message.content) ? message.content.filter((block: any) => block.type !== "image") : message.content;
+  return { entry, message, value: blocksText(content) };
 }
 
 // Operations whose result is a one-line acknowledgment printed on the call's line; start and fork already say it.
@@ -196,22 +293,27 @@ function BashCall({ args, record, outcome, live, scripts, selecting }: { args: a
         {outcome && <Output value={outcome.value} entry={outcome.entry.entry.id} selecting={selecting} />}
       </div>
     );
-  const verb = record ? (record.state === "running" && record.background ? "Runs in the background" : VERB[record.state]) : outcome ? "Called bash" : "Calling bash";
+  const running = record?.state === "running";
+  const verb = record ? (running && record.background ? "Runs in the background" : VERB[record.state]) : outcome ? "Called bash" : "Calling bash";
   return (
     <div className="tool-call" data-tool="bash">
       <p className={`tool-line${record?.state === "queued" ? " queued-fact" : ""}`} data-tool="bash">
-        <span className={`dot${record?.state === "running" ? " run" : ""}`} />
+        <span className={`dot${running ? " run" : ""}`} />
         <span className="verb">{verb}</span>
         <code className="cmd">{args.command}</code>
         {record?.exit_code != null && <span className={`exit${record.exit_code === 0 ? "" : " bad"}`}>exit {record.exit_code}</span>}
-        {record?.state === "running" && record.started_at && <span>{elapsed(record.started_at, now)}</span>}
+        {running && record.started_at && <span>{elapsed(record.started_at, now)}</span>}
         {record && seconds(record.started_at, record.ended_at) && <span>{seconds(record.started_at, record.ended_at)}</span>}
         {record?.expect && <span className={record.mismatch ? "fail-fact" : ""}>expected {record.expect}</span>}
         {record && <span>command {record.id}</span>}
         {record?.steer_lines ? <span>each stdout line wakes it</span> : null}
       </p>
       {scripts}
-      {details ? <BashOutput details={details} entry={outcome!.entry.entry.id} selecting={selecting} end={endOf(record)} /> : live ? <BashOutput details={live} /> : null}
+      {details ? (
+        <BashOutput details={details} entry={outcome!.entry.entry.id} selecting={selecting} end={endOf(record)} />
+      ) : live ? (
+        <BashOutput details={live} end={running && record.started_at ? { ok: true, running: true, label: `running · ${elapsed(record.started_at, now)}` } : undefined} />
+      ) : null}
       {outcome && !details && <Output value={outcome.value} entry={outcome.entry.entry.id} selecting={selecting} end={outcome.message.isError ? { ok: false, label: "error" } : undefined} />}
     </div>
   );
@@ -276,23 +378,30 @@ function Author({ state, who, to, children }: { state?: HostState; who: string |
   );
 }
 
+const linesIn = (value: string) => value.split("\n").length;
+
 function Blocks({ entry, seq, ctx, stopped }: { entry: SessionEntry; seq: number; ctx: Context; stopped: boolean }) {
   const message = (entry as any).message;
   const content = message.content;
+  const source = (line: number) => ({ entry: entry.id, selecting: ctx.selecting, line });
   if (typeof content === "string")
     return (
       <>
         <Author state={ctx.state} who={ctx.name} />
-        <Words className="said" text={content} />
+        <Words className="said" text={content} source={source(1)} />
       </>
     );
   // Script calls made while a call ran sit between its line and its output.
   let from = seq;
+  // A code block's lines are counted in the message's text, where its blocks are joined by line breaks.
+  let line = 1;
   return (
     <>
       {(content as any[]).length > 0 && <Author state={ctx.state} who={ctx.name} />}
       {(content as any[]).map((block, index) => {
-        if (block.type === "text") return block.text.trim() ? <Words key={index} className="said" text={block.text} /> : null;
+        const at = line;
+        line += block.type === "text" ? linesIn(block.text) : 1;
+        if (block.type === "text") return block.text.trim() ? <Words key={index} className="said" text={block.text} source={source(at)} /> : null;
         if (block.type === "thinking")
           return (
             <details key={index} className="thinking">
@@ -300,38 +409,55 @@ function Blocks({ entry, seq, ctx, stopped }: { entry: SessionEntry; seq: number
               <p className="prose">{block.thinking}</p>
             </details>
           );
+        if (block.type === "image") return <Picture key={index} src={`data:${block.mimeType};base64,${block.data}`} alt={`image, ${block.mimeType}`} reference={`entry:${ctx.name}/${entry.id}`} />;
         if (block.type === "toolCall") {
           const outcome = ctx.outcomes.get(block.id);
           const live = ctx.partial?.type === "tool_execution_update" && ctx.partial.toolCallId === block.id ? ctx.partial.partialResult : undefined;
           const scripts = ctx.scripts(from, outcome ? outcome.entry.seq : Infinity);
           if (outcome) from = outcome.entry.seq;
-          if (block.name === "bash")
-            return <BashCall key={index} args={block.arguments ?? {}} record={ctx.records.find((r) => r.call_id === block.id)} outcome={outcome} live={live?.details} scripts={scripts} selecting={ctx.selecting} />;
-          return <OperationCall key={index} block={block} outcome={outcome} live={live} scripts={scripts} selecting={ctx.selecting} />;
+          const pictures = outcome && <Pictures content={outcome.message.content} reference={`entry:${ctx.name}/${outcome.entry.entry.id}`} />;
+          return (
+            <div key={index} className="call">
+              {block.name === "bash" ? (
+                <BashCall args={block.arguments ?? {}} record={ctx.records.find((r) => r.call_id === block.id)} outcome={outcome} live={live?.details} scripts={scripts} selecting={ctx.selecting} />
+              ) : (
+                <OperationCall block={block} outcome={outcome} live={live} scripts={scripts} selecting={ctx.selecting} />
+              )}
+              {pictures}
+            </div>
+          );
         }
         return <Output key={index} value={text(block)} />;
       })}
       {message.errorMessage && <p className="host-note fail-fact">{message.errorMessage}</p>}
       {!stopped && message.stopReason === "aborted" && <p className="host-note">The host stopped this inference.</p>}
-      {message.stopReason && !["stop", "toolUse", "aborted"].includes(message.stopReason) && <p className="host-note">stopped: {message.stopReason}</p>}
+      {message.stopReason && !["stop", "toolUse", "aborted", "error"].includes(message.stopReason) && <p className="host-note">stopped: {message.stopReason}</p>}
     </>
   );
 }
 
-// A delivered message: who sent it is printed from its details; what was delivered is drawn beneath.
+// A delivered message: who sent it, its id and its other facts are printed from its details; what was delivered is
+// drawn beneath. The "From:" line the model reads repeats those facts, so it is not drawn when the details say them.
 function Delivery({ entry, source, name, state }: { entry: SessionEntry & { type: "custom_message" }; source: string; name: string; state?: HostState }) {
   const value = blocksText(entry.content);
   const details = entry.details as DeliveryDetails | undefined;
   if (source === "watcher" || source === "note") return <p className={`host-note${source === "watcher" ? " watcher" : ""}`}>{value}</p>;
   const [head, ...rest] = value.startsWith("From: ") ? value.split("\n\n") : ["", value];
+  const more = details && head ? head.split(" · ").slice(1).filter((part) => !/^(message|task) \d+$/.test(part)) : [];
   return (
     <>
       <Author state={state} who={details?.sender ?? null} to={name}>
         {details?.messageId !== undefined && <span>message {details.messageId}</span>}
         {details?.task != null && <span>task {details.task}</span>}
+        {more.map((part) => (
+          <span key={part} className={part === "response needed from human" ? "attn-fact" : undefined}>
+            {part}
+          </span>
+        ))}
       </Author>
-      {head && <p className="delivered-head">{head}</p>}
+      {head && !details && <p className="delivered-head">{head}</p>}
       <Words className="said" text={rest.join("\n\n")} />
+      <Pictures content={entry.content} reference={`entry:${name}/${entry.id}`} />
     </>
   );
 }
@@ -347,6 +473,7 @@ function LoneResult({ entry, ctx }: { entry: StoredEntry; ctx: Context }) {
         {outcome.message.isError && <span className="exit bad">error</span>}
       </p>
       <Output value={outcome.value} entry={entry.entry.id} selecting={ctx.selecting} end={outcome.message.isError ? { ok: false, label: "error" } : undefined} />
+      <Pictures content={outcome.message.content} reference={`entry:${ctx.name}/${entry.entry.id}`} />
     </>
   );
 }
@@ -367,7 +494,12 @@ function ItemBody({ item, ctx }: { item: Item; ctx: Context }) {
     return (
       <>
         <Author state={ctx.state} who={null} to={ctx.name} />
-        <Words className="said" text={blocksText(message.content)} />
+        <Words
+          className="said"
+          text={blocksText(typeof message.content === "string" ? message.content : message.content.filter((b: any) => b.type !== "image"))}
+          source={{ entry: entry.id, selecting: ctx.selecting, line: 1 }}
+        />
+        <Pictures content={message.content} reference={`entry:${ctx.name}/${entry.id}`} />
       </>
     );
   const notes = item.entries.filter((e) => e.entry.type === "custom_message");
@@ -383,7 +515,7 @@ function ItemBody({ item, ctx }: { item: Item; ctx: Context }) {
   );
 }
 
-// The notes Pi writes before a trajectory's first message: its model, thinking level, system prompt and tools.
+// The notes Pi writes before an agent's first message: its model, thinking level, system prompt and tools.
 const setupEntry = (entry: SessionEntry) =>
   entry.type === "model_change" || entry.type === "thinking_level_change" || (entry.type === "message" && (entry.message as any).role === "system");
 
@@ -453,19 +585,14 @@ export function MessageView({ message }: { message: any }) {
               <span>call {block.id}</span>
             </p>
           );
-        if (block.type === "image")
-          return (
-            <div key={i} className="image-frame">
-              <img src={`data:${block.mimeType};base64,${block.data}`} alt={`image, ${block.mimeType}`} />
-            </div>
-          );
+        if (block.type === "image") return <Picture key={i} src={`data:${block.mimeType};base64,${block.data}`} alt={`image, ${block.mimeType}`} />;
         return <Output key={i} value={text(block)} head />;
       })}
     </>
   );
 }
 
-// An operation a script of this trajectory called through ap. No model saw it, so it is not a transcript entry.
+// An operation a script of this agent called through ap. No model saw it, so it is not a transcript entry.
 function ScriptCallRow({ call, name }: { call: ScriptCall; name: string }) {
   return (
     <div className="entry script" data-script-call={call.id}>
@@ -518,7 +645,7 @@ function Readings({ inference, response, open }: { inference: Inference; respons
   );
 }
 
-const EFFORTS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+export const EFFORTS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
 const price = (n: number | null) => (n === null ? "?" : `$${n}`);
 
@@ -567,30 +694,46 @@ function ModelForm({ name, info, fallback }: { name: string; info?: TrajectoryIn
   );
 }
 
-function ForkForm({ from, entry }: { from: string; entry: { id: string; seq: number } | null }) {
+// Where a fork starts: the entry it is cut after, and for an edit of the human's message, that message and its text.
+type ForkPoint = { id: string; seq: number; edit?: { seq: number; text: string } };
+
+function ForkForm({ from, at }: { from: string; at: ForkPoint | null }) {
   const ref = useRef<HTMLDivElement>(null);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!entry) return;
+    if (!at) return;
     const form = event.currentTarget;
     const field = (key: string) => (form.elements.namedItem(key) as HTMLInputElement).value;
     const name = field("name").trim();
-    if (!(await busy(form, api.operation("fork", { name, from, entry: entry.id, message: field("message") })))) return;
+    if (!(await busy(form, api.operation("fork", { name, from, entry: at.id, message: field("message") })))) return;
     form.reset();
     ref.current?.hidePopover();
     go(paths.trajectory(name));
   }
+  const edit = at?.edit;
   return (
-    <div popover="auto" id="fork-form" ref={ref} onToggle={(e) => e.newState === "open" && ref.current?.querySelector<HTMLInputElement>("input")?.focus()}>
-      <form className="form fork" onSubmit={submit}>
-        <span className="label">
-          Fork {from} at entry #{entry?.seq} · fork
-        </span>
-        <p>The fork shares {from}'s history through this entry and starts from the stack it had there.</p>
-        <input name="name" placeholder="Name of the fork" aria-label="Name of the fork" required />
-        <input name="message" className="words" placeholder="First message (optional)" aria-label="First message" />
+    <div popover="auto" id="fork-form" className="fork-form" ref={ref} onToggle={(e) => e.newState === "open" && ref.current?.querySelector<HTMLInputElement>("input")?.focus()}>
+      <form className="form fork" onSubmit={submit} key={at ? `${at.id}:${edit?.seq ?? ""}` : ""}>
+        <span className="label">{edit ? `Edit and fork ${from} from #${edit.seq}` : `Fork ${from} from #${at?.seq}`}</span>
+        <p>
+          {edit
+            ? "The fork gets the history up to this message and shares the working directory as it is now. Your edited message is the first thing it reads."
+            : "The fork gets the history through this entry and shares the working directory as it is now."}
+        </p>
+        <p className="not-here">
+          It is a new agent; {from} does not change. To go on with {from} instead, write to {from} below.
+        </p>
+        <input name="name" placeholder="Name of the new agent" aria-label="Name of the new agent" required autoComplete="off" />
+        <textarea
+          name="message"
+          className="words"
+          rows={edit ? Math.min(12, linesIn(edit.text) + 1) : 2}
+          defaultValue={edit?.text ?? ""}
+          placeholder={edit ? "Your message" : "First message (optional)"}
+          aria-label={edit ? "Your edited message" : "First message"}
+        />
         <div className="row">
-          <button className="btn primary">Fork</button>
+          <button className="btn primary">{edit ? "Fork with this message" : "Fork"}</button>
         </div>
       </form>
     </div>
@@ -614,11 +757,11 @@ function SendForm({ from, reference, state }: { from: string; reference: string 
   return (
     <div popover="auto" id="send-form" ref={ref} onToggle={(e) => e.newState === "open" && ref.current?.querySelector<HTMLSelectElement>("select")?.focus()}>
       <form className="form send-ref" onSubmit={submit}>
-        <span className="label">Send to another trajectory · send</span>
+        <span className="label">Send to another agent · send</span>
         {reference && <RefChip value={reference} />}
         <select name="to" aria-label="Send to" required defaultValue="">
           <option value="" disabled>
-            choose a trajectory
+            choose an agent
           </option>
           {others.map((t) => (
             <option key={t.name}>{t.name}</option>
@@ -670,38 +813,491 @@ function kindOf(item: Item, records: CommandRecord[]): string {
   return calls.length ? calls.map((c: any) => c.name).join(" · ") : "prose";
 }
 
-function Actions({ chosen, lines, inference, compare, onFork, onAttach, onSend, onSaw }: { chosen: boolean; lines: string | null; inference: Inference | undefined; compare: string | null; onFork: () => void; onAttach: () => void; onSend: () => void; onSaw: () => void }) {
-  const live = useContext(Live);
+const assistantOf = (item: Item) => {
+  const { entry } = item.entries[0];
+  return entry.type === "message" && (entry.message as any).role === "assistant" ? (entry.message as any) : null;
+};
+const callsOf = (message: any): any[] => (Array.isArray(message?.content) ? message.content.filter((block: any) => block.type === "toolCall") : []);
+const wordsOf = (message: any): string =>
+  typeof message?.content === "string"
+    ? message.content
+    : Array.isArray(message?.content)
+      ? message.content
+          .filter((b: any) => b.type === "text")
+          .map((b: any) => b.text)
+          .join("\n\n")
+          .trim()
+      : "";
+const wakes = (item: Item) => {
+  const { entry, source } = item.entries[0];
+  return (entry.type === "custom_message" && (source === "human" || source === "peer" || source === "watcher")) || (entry.type === "message" && (entry.message as any).role === "user");
+};
+const fromHuman = (item: Item) => item.entries[0].source === "human" || (item.entries[0].entry.type === "message" && (item.entries[0].entry.message as any).role === "user");
+const asksHuman = (item: Item) => callsOf(assistantOf(item)).some((call) => call.name === "send" && call.arguments?.request === "human");
+// A call made without words, whose item holds nothing but the call and its results.
+const quiet = (item: Item) => {
+  const message = assistantOf(item);
+  return callsOf(message).length > 0 && !wordsOf(message) && item.entries.slice(1).every((e) => e.entry.type === "message");
+};
+const headText = (item: Item) => {
+  const { entry } = item.entries[0];
+  const value = entry.type === "custom_message" ? blocksText(entry.content) : entry.type === "message" ? blocksText((entry.message as any).content) : "";
+  return value.replace(/^From: [^\n]*\n\n/, "");
+};
+
+// A turn: a message that woke the agent and everything it did until it settled. Items before the first such
+// message form a turn without a head.
+type Turn = { key: number; head: Item | null; items: Item[] };
+
+function turnsOf(items: Item[]) {
+  const turns: Turn[] = [];
+  let settled = true;
+  for (const item of items) {
+    if (!turns.length || (settled && wakes(item))) turns.push({ key: item.entries[0].seq, head: wakes(item) ? item : null, items: [] });
+    turns.at(-1)!.items.push(item);
+    const message = assistantOf(item);
+    if (message) settled = callsOf(message).length === 0;
+  }
+  return turns;
+}
+
+// The agent's last words in a turn: its final message when that message makes no call.
+const finalOf = (turn: Turn) => {
+  const last = turn.items.at(-1)!;
+  return last !== turn.head && assistantOf(last) && !callsOf(assistantOf(last)).length ? last : null;
+};
+
+type Part = { item: Item } | { group: Item[] };
+
+function partsOf(items: Item[]) {
+  const parts: Part[] = [];
+  for (const item of items) {
+    const last = parts.at(-1);
+    if (quiet(item) && last && "group" in last) last.group.push(item);
+    else if (quiet(item) && last && "item" in last && quiet(last.item)) parts[parts.length - 1] = { group: [last.item, item] };
+    else parts.push({ item });
+  }
+  return parts;
+}
+
+// What a run of items did, from host facts: its calls, which failed or still run, how long it took.
+function factsOf(items: Item[], records: Map<string, CommandRecord>, now: number) {
+  let calls = 0;
+  let bash = 0;
+  const failed: Item[] = [];
+  const running: Item[] = [];
+  const said: string[] = [];
+  for (const item of items) {
+    for (const call of callsOf(assistantOf(item))) {
+      calls++;
+      const record = records.get(call.id);
+      const result = item.entries.find((e) => (e.entry as any).message?.toolCallId === call.id);
+      if (call.name === "bash") bash++;
+      said.push(call.name === "bash" ? String(call.arguments?.command ?? "") : call.name);
+      if (record?.state === "running" || record?.state === "queued" || !result) running.includes(item) || running.push(item);
+      else if ((result.entry as any).message.isError || endOf(record)?.ok === false) failed.includes(item) || failed.push(item);
+    }
+  }
+  const from = Date.parse(items[0].entries[0].entry.timestamp);
+  const to = running.length ? now : Date.parse(items.at(-1)!.entries.at(-1)!.entry.timestamp);
+  return { calls, bash, failed, running, said, took: lasted(to - from) };
+}
+
+// A run of calls without words between them, as one printed line that opens to the calls. Calls that failed or
+// still run are drawn while it is closed.
+function Group({ items, open, onToggle, records, now, render }: { items: Item[]; open: boolean; onToggle: () => void; records: Map<string, CommandRecord>; now: number; render: (item: Item) => ReactNode }) {
+  const facts = factsOf(items, records, now);
+  const commands = facts.bash === facts.calls;
+  const outcome = facts.running.length ? `${facts.running.length} running` : facts.failed.length ? `${facts.failed.length} failed` : commands ? "all exit 0" : "no errors";
+  const first = items[0].entries[0];
   return (
-    <div className="entry-actions" role="toolbar" aria-label={lines ? `Actions for ${lines}` : "Actions for this entry"}>
-      {lines && <span className="sel">{lines}</span>}
-      <button className="fork-here" popoverTarget="fork-form" disabled={!live} onClick={onFork}>
-        Fork from here{chosen && <span className="kbd">f</span>}
-      </button>
-      <button className="pick" onClick={onAttach}>
-        {lines ? "Attach lines" : "Attach"}
-        {chosen && <span className="kbd">a</span>}
-      </button>
-      <button className="send-to" popoverTarget="send-form" disabled={!live} onClick={onSend}>
-        Send to…{chosen && <span className="kbd">s</span>}
-      </button>
-      <button className="saw-here" disabled={!inference} title={inference ? `Inference ${inference.id}` : "No inference has seen this entry yet"} onClick={onSaw}>
-        What it saw{chosen && <span className="kbd">w</span>}
-      </button>
-      {compare && (
-        <button className="compare" onClick={() => setParam("panel", compare)}>
-          Compare stack{chosen && <span className="kbd">c</span>}
+    <div className={`group${open ? " open" : ""}`}>
+      <div className="entry group-line">
+        <div className="mg">
+          <b>
+            #{first.seq}–{items.at(-1)!.entries[0].seq}
+          </b>
+          <span>{clock(first.entry.timestamp)}</span>
+        </div>
+        <button className="bd group-fold" aria-expanded={open} onClick={onToggle}>
+          <span className="sq" aria-hidden="true" />
+          <b>
+            {facts.calls} {commands ? "commands" : "tool calls"}
+          </b>
+          <span className={facts.failed.length && !facts.running.length ? "fail-fact" : facts.running.length ? "" : "ok-fact"}>{outcome}</span>
+          <span>{facts.took}</span>
+          <code className="said-calls">{facts.said.join(" · ")}</code>
+          <span className="act">{open ? "fold" : "show"}</span>
         </button>
-      )}
-      {chosen && (
-        <span className="keys" aria-label="Arrow keys or j and k move between entries">
-          <span className="kbd">↑</span>
-          <span className="kbd">↓</span>
-        </span>
-      )}
+      </div>
+      {open ? items.map(render) : items.filter((item) => facts.failed.includes(item) || facts.running.includes(item)).map(render)}
     </div>
   );
 }
+
+type Edit = { version: Timeline["stack_versions"][number]; before?: Timeline["inferences"][number]; after?: Timeline["inferences"][number] };
+
+// What an item's controls do; one object for the record, so items need not be drawn again when it is.
+type Acts = {
+  choose: (item: Item) => void;
+  select: (selection: LineSelection | null) => void;
+  fork: (at: ForkPoint) => void;
+  editFork: (item: Item) => void;
+  attach: (reference: string) => void;
+  more: (item: Item, button: HTMLElement) => void;
+};
+
+// The props an item is drawn from; an item is drawn again only when one of them changes.
+type ItemProps = {
+  item: Item;
+  name: string;
+  owner: string;
+  people?: HostState;
+  records: CommandRecord[];
+  calls: ScriptCall[];
+  live: AgentSessionEvent | null;
+  picked: LineSelection | null;
+  chosen: boolean;
+  highlighted: boolean;
+  inference?: Inference;
+  readings: Inference[];
+  response?: StoredEntry;
+  openStack: number | null;
+  edit?: Edit;
+  forked: string[];
+  cut: string | null;
+  fresh: number;
+  turn: number | null;
+  act: Acts;
+};
+
+const sameProps = (a: ItemProps, b: ItemProps) =>
+  (Object.keys(a) as (keyof ItemProps)[]).every((key) => {
+    const [x, y] = [a[key], b[key]];
+    return x === y || (Array.isArray(x) && Array.isArray(y) && x.length === y.length && x.every((value, i) => value === y[i]));
+  });
+
+const ItemView = memo(function ItemView({ item, name, owner, people, records, calls, live, picked, chosen, highlighted, inference, readings, response, openStack, edit, forked, cut, fresh, turn, act }: ItemProps) {
+  const livePage = useContext(Live);
+  const first = item.entries[0];
+  const last = item.entries.at(-1)!;
+  const ancestral = owner !== name;
+  const outcomes = new Map<string, Outcome>();
+  for (const stored of item.entries.slice(1)) if (stored.entry.type === "message") outcomes.set((stored.entry.message as any).toolCallId, outcomeOf(stored));
+  const scripts = (from: number, to: number) => {
+    const shown = calls.filter((call) => call.seq >= from && call.seq < to);
+    return shown.length ? shown.map((call) => <ScriptCallRow key={`c${call.id}`} call={call} name={name} />) : null;
+  };
+  const ctx: Context = { name: owner, state: people, records, outcomes, partial: live, scripts, selecting: { selection: picked, select: act.select } };
+  const compare = edit?.before && edit.after ? `compare:${edit.before.id}:${edit.after.id}` : null;
+  const lines = picked ? `${picked.stream ? `${picked.stream} ` : ""}L${picked.from}${picked.to !== picked.from ? `–L${picked.to}` : ""}` : null;
+  const reference = picked ? lineRef(owner, picked) : `entry:${owner}/${first.entry.id}`;
+  const human = fromHuman(item);
+  const forkHere = () => (human ? act.editFork(item) : act.fork({ id: last.entry.id, seq: last.seq }));
+  const keys: Record<string, () => void> = {
+    a: () => act.attach(reference),
+    w: () => inference && setParam("panel", `stack:${inference.id}`),
+    c: () => compare && setParam("panel", compare),
+  };
+  return (
+    <div className={`item${ancestral ? " ancestral" : ""}`}>
+      {fresh > 0 && (
+        <p className="new-since" role="separator">
+          <span>{fresh} new since you last looked</span>
+        </p>
+      )}
+      <article
+        className={`entry ${first.source}${turn !== null ? " turn-head" : ""}${highlighted ? " arrived highlight" : ""}${chosen ? " chosen" : ""}${picked ? " has-lines" : ""}`}
+        data-entry={first.entry.id}
+        data-owner={owner}
+        data-seq={first.seq}
+        data-last={last.seq}
+        tabIndex={0}
+        aria-label={`Entry ${first.seq}`}
+        onFocus={(event) => event.target === event.currentTarget && act.choose(item)}
+        onClick={(event) => !(event.target as HTMLElement).closest("button, a, summary, pre, input, textarea") && getSelection()?.isCollapsed !== false && act.choose(item)}
+        onKeyDown={(event) => {
+          if (event.target !== event.currentTarget || event.metaKey || event.ctrlKey || event.altKey) return;
+          const step = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[event.key];
+          if (step) {
+            event.preventDefault();
+            const all = [...event.currentTarget.closest(".log")!.querySelectorAll<HTMLElement>("article.entry[tabindex]")];
+            const next = all[all.indexOf(event.currentTarget) + step];
+            next?.focus({ preventScroll: true });
+            next?.scrollIntoView({ block: "nearest" });
+            return;
+          }
+          if (event.key === "f" && livePage) {
+            event.preventDefault();
+            forkHere();
+            document.getElementById("fork-form")?.showPopover();
+            return;
+          }
+          if (event.key === "." || event.key === "s") {
+            event.preventDefault();
+            act.more(item, event.currentTarget.querySelector<HTMLElement>(".entry-actions .more")!);
+            return;
+          }
+          const run = keys[event.key];
+          if (!run) return;
+          event.preventDefault();
+          run();
+        }}
+      >
+        <div className="mg">
+          <b>#{first.seq}</b>
+          <span>{clock(first.entry.timestamp)}</span>
+          {turn !== null && <span className="turn-no">turn {turn}</span>}
+          {kindOf(item, records)
+            .split(" · ")
+            .map((part) => (
+              <span key={part}>{part}</span>
+            ))}
+          {ancestral && <span>{owner}'s</span>}
+        </div>
+        <div className="bd">
+          <ItemBody item={item} ctx={ctx} />
+          {edit && (
+            <p className="host-note edit-fact">
+              <span>
+                stack version {edit.version.id} · {edit.version.origin}
+                {edit.before && edit.after && ` · context ${tokens(edit.before.context)} → ${tokens(edit.after.context)}, the host's estimate`}
+                {!edit.after && " · no inference has sent it yet"}
+              </span>
+              {compare && (
+                <button className="link" onClick={() => setParam("panel", compare)}>
+                  Compare
+                </button>
+              )}
+            </p>
+          )}
+          {forked.map((fork) => (
+            <button key={fork} className="forkpin" onClick={() => go(paths.trajectory(fork))}>
+              {people && <Mark state={people} name={fork} size="sm" />}
+              {fork} was forked from this entry
+            </button>
+          ))}
+          {item.entries.map((stored) => {
+            const record = records.find((r) => r.mismatch && r.call_id === (stored.entry as any).message?.toolCallId);
+            return record ? (
+              <p key={stored.seq} className="mismatch">
+                ✕ Expected {record.expect}, got {record.state === "exited" ? `exit ${record.exit_code}` : record.state}. The host recorded entry #{stored.seq} as a fork point.
+                <button className="btn small" popoverTarget="fork-form" disabled={!livePage} onClick={() => act.fork({ id: stored.entry.id, seq: stored.seq })}>
+                  Fork here
+                </button>
+              </p>
+            ) : null;
+          })}
+        </div>
+        <div className="entry-actions" role="toolbar" aria-label={lines ? `Actions for ${lines}` : "Actions for this entry"}>
+          {lines && <span className="sel">{lines}</span>}
+          <button className={`fork-here${human ? " edit-fork" : ""}`} popoverTarget="fork-form" disabled={!livePage} onClick={forkHere}>
+            {human ? "Edit and fork from here" : "Fork from here"}
+            {chosen && <span className="kbd">f</span>}
+          </button>
+          <button className="pick" onClick={keys.a}>
+            {lines ? "Attach lines" : "Attach"}
+            {chosen && <span className="kbd">a</span>}
+          </button>
+          <button className="saw-here" disabled={!inference} title={inference ? `Inference ${inference.id}` : "No inference has seen this entry yet"} onClick={keys.w}>
+            What it saw{chosen && <span className="kbd">w</span>}
+          </button>
+          {compare && (
+            <button className="compare" onClick={keys.c}>
+              Compare stack{chosen && <span className="kbd">c</span>}
+            </button>
+          )}
+          <button className="more" aria-label="More actions" aria-haspopup="menu" onClick={(event) => act.more(item, event.currentTarget)}>
+            More{chosen && <span className="kbd">.</span>}
+          </button>
+        </div>
+      </article>
+      {cut && (
+        <p className="fork-cut" role="separator">
+          {cut}
+        </p>
+      )}
+      {readings.map((reading) => (
+        <Readings key={reading.id} inference={reading} response={response} open={openStack === reading.id} />
+      ))}
+      {calls
+        .filter((call) => call.seq === last.seq)
+        .map((call) => (
+          <ScriptCallRow key={`c${call.id}`} call={call} name={name} />
+        ))}
+    </div>
+  );
+}, sameProps);
+
+// An item as Markdown, with its exact reference, for pasting anywhere.
+function markdownOf(item: Item, owner: string) {
+  const { entry, seq, source } = item.entries[0];
+  const fence = (value: string, lang = "") => `\`\`\`\`${lang}\n${value.replace(/\n$/, "")}\n\`\`\`\``;
+  const parts: string[] = [];
+  if (entry.type === "custom_message") {
+    const details = entry.details as DeliveryDetails | undefined;
+    parts.push(`**${details?.sender ?? (source === "human" ? "you" : "host")}** → ${owner} · #${seq} · ${clock(entry.timestamp)}`, headText(item));
+  } else if (entry.type === "message") {
+    const message = entry.message as any;
+    parts.push(`**${message.role === "user" ? "you" : owner}** · #${seq} · ${clock(entry.timestamp)}`);
+    for (const block of typeof message.content === "string" ? [{ type: "text", text: message.content }] : message.content) {
+      if (block.type === "text" && block.text.trim()) parts.push(block.text);
+      if (block.type !== "toolCall") continue;
+      parts.push(block.name === "bash" ? fence(`$ ${block.arguments?.command ?? ""}`, "sh") : `\`${block.name}\` ${JSON.stringify(block.arguments)}`);
+      const result = item.entries.find((e) => (e.entry as any).message?.toolCallId === block.id);
+      if (result) parts.push(fence(outcomeOf(result).value));
+    }
+  }
+  parts.push(`entry:${owner}/${entry.id}`);
+  return parts.join("\n\n");
+}
+
+const quoteOf = (words: string, reference: string) =>
+  `${words
+    .trim()
+    .split("\n")
+    .map((line) => `> ${line}`)
+    .join("\n")}\n> ${reference}\n\n`;
+
+// The thread an item belongs to: between its sender and its recipient, or on its task.
+function exchangeOf(item: Item, owner: string) {
+  const { entry } = item.entries[0];
+  if (entry.type === "custom_message") {
+    const details = entry.details as DeliveryDetails | undefined;
+    if (details?.task != null) return `exchange:task:${details.task}`;
+    return details?.sender ? `exchange:${details.sender}:${owner}` : null;
+  }
+  const send = callsOf(assistantOf(item)).find((call) => call.name === "send");
+  if (!send) return null;
+  if (typeof send.arguments?.task === "number") return `exchange:task:${send.arguments.task}`;
+  const to = send.arguments?.to;
+  return Array.isArray(to) && to.length === 1 ? `exchange:${owner}:${to[0]}` : null;
+}
+
+// Where the human was reading each record and which turns and groups they opened or folded, for this tab's session.
+const PLACES = "apple-pi-reading";
+const FOLDS = "apple-pi-folds";
+type Place = { seq: number; offset: number; follow: boolean };
+const stored = <T,>(key: string): Record<string, T> => JSON.parse(sessionStorage.getItem(key) ?? "{}");
+const store = <T,>(key: string, name: string, value: T) => sessionStorage.setItem(key, JSON.stringify({ ...stored<T>(key), [name]: value }));
+
+// The items drawn in the log, top to bottom.
+const drawn = (log: HTMLElement) => [...log.querySelectorAll<HTMLElement>("article.entry[data-seq]")];
+// The first drawn item whose bottom is below the log's top edge.
+function firstVisible(log: HTMLElement) {
+  const top = log.getBoundingClientRect().top;
+  const all = drawn(log);
+  let [lo, hi, found] = [0, all.length - 1, -1];
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (all[mid].getBoundingClientRect().bottom > top) [found, hi] = [mid, mid - 1];
+    else lo = mid + 1;
+  }
+  return found < 0 ? null : { element: all[found], top };
+}
+// The drawn item at a seq, or the last drawn one before it when it is folded away.
+const drawnAt = (log: HTMLElement, seq: number) => drawn(log).findLast((element) => Number(element.dataset.seq) <= seq) ?? null;
+// The last item whose top is above the log's bottom edge: what the human has had in view.
+function lastInView(log: HTMLElement) {
+  const bottom = log.getBoundingClientRect().bottom;
+  return drawn(log).findLast((element) => element.getBoundingClientRect().top < bottom);
+}
+const placeAt = (log: HTMLElement, at: { seq: number; offset: number }) => {
+  const element = drawnAt(log, at.seq);
+  if (element) log.scrollTop += element.getBoundingClientRect().top - log.getBoundingClientRect().top - at.offset;
+};
+
+// Keeps an array's identity, and each element's, while the values are the same, so drawn items are not redrawn.
+function keep<T>(previous: T[], next: T[]): T[] {
+  const known = new Map(previous.map((value) => [JSON.stringify(value), value]));
+  const merged = next.map((value) => known.get(JSON.stringify(value)) ?? value);
+  return merged.length === previous.length && merged.every((value, i) => value === previous[i]) ? previous : merged;
+}
+
+// What the agent is doing at the end of its record when it is not working, and the one thing to do about it.
+function EndState({ name, state, info, empty, onWrite }: { name: string; state?: HostState; info?: TrajectoryInfo; empty: boolean; onWrite: (text: string) => void }) {
+  const now = useNow();
+  if (!state) return null;
+  if (!info) return <p className="end-state">No agent named {name} on this host.</p>;
+  if (info.state === "running") return null;
+  const doing = activity(state, info, now);
+  if (doing.request)
+    return (
+      <div className="end-state needs" role="status">
+        <p className="end-fact">
+          <i className="ask" aria-hidden="true" />
+          {name} asked you · request {doing.request.id} · {clock(doing.request.created_at)}
+        </p>
+        <Words className="said" text={doing.request.body} />
+        <p>
+          <button className="btn primary" onClick={() => openNeeds(`request:${doing.request!.id}`)}>
+            Answer
+          </button>
+        </p>
+      </div>
+    );
+  if (doing.step)
+    return (
+      <div className="end-state needs" role="status">
+        <p className="end-fact">
+          <i className="ask" aria-hidden="true" />
+          {name} asked you for a private step in terminal {doing.step.id.slice(0, 8)}: {doing.step.private_requested?.reason}
+        </p>
+        <p>
+          <button className="btn primary" onClick={() => openNeeds(`private:${doing.step!.id}`)}>
+            Open the step
+          </button>
+        </p>
+      </div>
+    );
+  if (info.interrupted)
+    return (
+      <div className="end-state" role="status">
+        <p className="end-fact">A host restart cut {name} off. Its last call did not finish, and its outcome is unknown. {name} goes on when you write.</p>
+        <p>
+          <button className="btn" onClick={() => onWrite("")}>
+            Write to continue
+          </button>
+        </p>
+      </div>
+    );
+  if (doing.failed)
+    return (
+      <div className="end-state" role="status">
+        <p className="end-fact fail-fact">
+          Inference {info.inference!.id} failed{info.inference!.error ? `: ${info.inference!.error}` : "."}
+        </p>
+        <p className="end-fact">The host did not retry it. A new message starts a new inference.</p>
+        <p>
+          <button className="btn" onClick={() => onWrite("Please try again.")}>
+            Write to retry
+          </button>
+        </p>
+      </div>
+    );
+  if (empty) return <p className="end-state">No entries yet. Write to {name} below to begin.</p>;
+  if (doing.watcher) return <p className="end-state">{name} waits for a line from command {doing.watcher.id}; each stdout line wakes it.</p>;
+  return (
+    <p className="end-state">
+      {name} is waiting for a message. <span className="kbd">/</span> writes to it.
+    </p>
+  );
+}
+
+const Streaming = ({ state, name, text }: { state?: HostState; name: string; text: string }) => (
+  <article className="entry self streaming">
+    <div className="mg">
+      <b>now</b>
+      <span>writing</span>
+    </div>
+    <div className="bd">
+      <Author state={state} who={name} />
+      <Words className="said" text={text}>
+        <span className="caret" />
+      </Words>
+    </div>
+  </article>
+);
 
 export type ChosenEntry = { trajectory: string; id: string; seq: number };
 
@@ -713,6 +1309,7 @@ export function TrajectoryView({
   highlight,
   panel,
   onChoose,
+  onWrite,
 }: {
   name: string;
   state?: HostState;
@@ -721,55 +1318,228 @@ export function TrajectoryView({
   highlight: string | null;
   panel: string | null;
   onChoose: (entry: ChosenEntry | null) => void;
+  onWrite: (text: string) => void;
 }) {
   const { pick } = useContext(Workspace);
   const live = useContext(Live);
+  const now = useNow();
   const info = state?.trajectories.find((t) => t.name === name);
   const seen = useSeen();
   const [inferences, setInferences] = useState<Inference[]>([]);
   const [calls, setCalls] = useState<ScriptCall[]>([]);
   const [records, setRecords] = useState<CommandRecord[]>([]);
   const [read, setRead] = useState<Timeline | null>(null);
-  const [forkAt, setForkAt] = useState<{ id: string; seq: number } | null>(null);
+  const [forkAt, setForkAt] = useState<ForkPoint | null>(null);
   const [sendRef, setSendRef] = useState<string | null>(null);
   const [chosen, setChosen] = useState<number | null>(null);
   const [selection, select] = useState<LineSelection | null>(null);
   const [since, setSince] = useState<number | null | undefined>(undefined);
+  const [folds, setFolds] = useState<Record<string, boolean>>(() => stored<Record<string, boolean>>(FOLDS)[name] ?? {});
+  const [away, setAway] = useState<number | null>(null);
+  const [reading, setReading] = useState(0);
+  const [menu, setMenu] = useState<{ item: Item; owner: string } | null>(null);
+  const [quote, setQuote] = useState<{ words: string; reference: string; x: number; y: number } | null>(null);
   const logRef = useRef<HTMLDivElement>(null);
-  const stick = useRef(!highlight);
-  const opened = useRef(false);
+  const innerRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const quoteRef = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
+  const placed = useRef(false);
+  const where = useRef<Place | null>(null);
+  const frame = useRef(0);
+  const toHighlight = useRef<string | null>(highlight);
+  const lastSeq = useRef(-1);
+  const itemCache = useRef(new Map<number, Item>());
+  const openedAt = useRef<number | null>(null);
 
   useEffect(() => {
     if (!name) return;
-    api.inferences(name).then(setInferences, () => setInferences([]));
+    api.inferences(name).then((next) => setInferences((previous) => keep(previous, next)), () => setInferences([]));
     api.timeline().then(setRead, () => setRead(null));
   }, [name, entries.length]);
   useEffect(() => {
     if (!name) return;
-    api.scriptCalls(name).then(setCalls, () => setCalls([]));
-    api.commands(name).then(setRecords, () => setRecords([]));
+    api.scriptCalls(name).then((next) => setCalls((previous) => keep(previous, next)), () => setCalls([]));
+    api.commands(name).then((next) => setRecords((previous) => keep(previous, next)), () => setRecords([]));
   }, [name, entries.length, state]);
-  useEffect(() => {
-    if (highlight) stick.current = false;
-  }, [highlight]);
   // Where "new since you last looked" begins is fixed when the record opens, so the line stays while it is read.
   useEffect(() => {
     if (info && since === undefined) setSince(info.id in seen ? seen[info.id] : null);
   }, [info, since, seen]);
+  useEffect(() => store(FOLDS, name, folds), [folds]);
+
+  const setupCount = entries.findIndex(({ entry }) => !setupEntry(entry));
+  const setup = entries.slice(0, setupCount < 0 ? entries.length : setupCount);
+  const items = useMemo(() => {
+    const cache = itemCache.current;
+    return itemsOf(entries.slice(setup.length)).map((item) => {
+      const known = cache.get(item.entries[0].seq);
+      if (known && known.entries.length === item.entries.length && known.entries.every((e, i) => e === item.entries[i])) return known;
+      cache.set(item.entries[0].seq, item);
+      return item;
+    });
+  }, [entries, setup.length]);
+  const turns = useMemo(() => turnsOf(items), [items]);
+  const turnsRef = useRef(turns);
+  turnsRef.current = turns;
+  if (openedAt.current === null && turns.length) openedAt.current = turns.at(-1)!.key;
+  const byCall = useMemo(() => new Map(records.map((r) => [r.call_id, r])), [records]);
+  const byLeaf = useMemo(() => {
+    const map = new Map<string, Inference[]>();
+    for (const inference of inferences) if (inference.leaf_entry_id) map.set(inference.leaf_entry_id, [...(map.get(inference.leaf_entry_id) ?? []), inference]);
+    return map;
+  }, [inferences]);
+  const seqOf = useMemo(() => new Map(entries.map((e) => [e.entry.id, e.seq])), [entries]);
+  const itemOf = useMemo(() => new Map(items.flatMap((item) => item.entries.map((e) => [e.entry.id, item] as const))), [items]);
+  // The first inference whose stack holds an item, by the item's last seq.
+  const sawAt = useMemo(() => {
+    const leaves = inferences.map((inference) => ({ inference, seq: inference.leaf_entry_id ? (seqOf.get(inference.leaf_entry_id) ?? -1) : -1 })).filter((x) => x.seq >= 0);
+    return (seq: number) => leaves.find((x) => x.seq >= seq)?.inference;
+  }, [inferences, seqOf]);
+  // The response after each entry, for the readings drawn there: the next assistant entry.
+  const responses = useMemo(() => {
+    const map = new Map<number, StoredEntry>();
+    let next: StoredEntry | undefined;
+    for (let i = entries.length - 1; i >= 0; i--) {
+      if (next) map.set(entries[i].seq, next);
+      if (entries[i].entry.type === "message" && (entries[i].entry as any).message.role === "assistant") next = entries[i];
+    }
+    return map;
+  }, [entries]);
+  const forks = state?.trajectories.filter((t) => t.parent === name) ?? [];
+  const focus = state && focusOf(state, name);
+  const openStack = panel?.startsWith("stack:") ? Number(panel.slice(6)) : null;
+  const streaming = streamingText(partial);
+  // The roster as marks need it: a new object only when an agent is added, renamed or forked.
+  const rosterKey = state?.trajectories.map((t) => `${t.id}:${t.name}:${t.parent}:${t.parent_seq}`).join() ?? "";
+  const people = useMemo(() => state, [rosterKey]);
+  // An inherited entry belongs to the agent it was recorded in: up the fork chain while its seq is at or before the fork point.
+  const ownerAt = (seq: number) => {
+    let t = info;
+    while (t?.parent && t.parent_seq !== null && seq <= t.parent_seq) t = state!.trajectories.find((x) => x.name === t!.parent);
+    return t?.name ?? name;
+  };
+  // Each stack edit of this agent, at the first entry recorded under the edited stack, with the inferences around it.
+  const edits = useMemo(() => {
+    const map = new Map<number, Edit>();
+    const me = read?.trajectories.find((t) => t.name === name);
+    const mine = read?.inferences.filter((i) => i.trajectory_id === me?.id) ?? [];
+    for (const version of read?.stack_versions ?? []) {
+      if (version.trajectory_id !== me?.id || (version.origin !== "edit" && version.origin !== "rollback")) continue;
+      const first = entries.find((e) => e.stack_version_id === version.id);
+      const after = mine.find((i) => i.stack_version_id === version.id);
+      const before = after ? mine.findLast((i) => i.id < after.id && i.stack_version_id !== version.id) : mine.findLast((i) => i.created_at < version.created_at);
+      if (first) map.set(first.seq, { version, before, after });
+    }
+    return map;
+  }, [read, entries, name]);
+  const newFrom = since === undefined || since === null ? null : (items.find((item) => item.entries[0].source !== "human" && item.entries.at(-1)!.seq > since) ?? null);
+  const newCount = newFrom ? entries.filter((e) => e.seq > since! && e.source !== "human").length : 0;
+  const highlightItem = highlight ? itemOf.get(highlight) : undefined;
+  const turnOf = (item: Item | null | undefined) => (item ? turns.findLast((turn) => turn.key <= item.entries[0].seq) : undefined);
+  const working = info?.state === "running" || Boolean(partial);
+  const lastTurn = turns.at(-1);
+  const opened = openedAt.current ?? 0;
+
+  // A turn or group is open as the human left it; otherwise what was finished before the record opened is folded.
+  const isOpen = (key: string, base: boolean) => folds[key] ?? base;
+  const turnOpen = (turn: Turn) =>
+    !turn.head || isOpen(`t${turn.key}`, turn.key >= opened || turn === turnOf(highlightItem) || turn === turnOf(newFrom) || (turn === lastTurn && working));
+  const fold = (key: string, open: boolean) => setFolds((all) => ({ ...all, [key]: open }));
+
+  function choose(item: Item | null) {
+    setChosen(item ? item.entries[0].seq : null);
+    const last = item?.entries.at(-1);
+    if (last) setForkAt({ id: last.entry.id, seq: last.seq });
+    onChoose(last ? { trajectory: name, id: last.entry.id, seq: last.seq } : null);
+  }
+  const latest = useRef({ choose, entries, pick, ownerAt });
+  latest.current = { choose, entries, pick, ownerAt };
+  const act = useMemo<Acts>(
+    () => ({
+      choose: (item) => latest.current.choose(item),
+      select,
+      fork: setForkAt,
+      editFork: (item) => {
+        const all = latest.current.entries;
+        const before = all[all.indexOf(item.entries[0]) - 1];
+        if (before) setForkAt({ id: before.entry.id, seq: before.seq, edit: { seq: item.entries[0].seq, text: headText(item) } });
+      },
+      attach: (reference) => latest.current.pick(reference),
+      more: (item, button) => {
+        setMenu({ item, owner: latest.current.ownerAt(item.entries[0].seq) });
+        requestAnimationFrame(() => (menuRef.current?.showPopover as ((options: { source: HTMLElement }) => void) | undefined)?.call(menuRef.current, { source: button }));
+      },
+    }),
+    [],
+  );
+
+  // Opening: at the entry the link names, else where the human was reading, else at what is new, else at the end.
   useLayoutEffect(() => {
     const log = logRef.current;
-    if (!log || since === undefined || !entries.length) return;
-    if (!opened.current) {
-      opened.current = true;
-      const marker = log.querySelector(".new-since");
-      if (marker && !highlight) {
-        marker.scrollIntoView({ block: "start" });
-        stick.current = false;
-        return;
-      }
-    }
-    if (stick.current) log.scrollTo(0, log.scrollHeight);
-  }, [entries, partial, inferences, since]);
+    if (!log || placed.current || since === undefined || !items.length || highlight) return;
+    placed.current = true;
+    lastSeq.current = entries.at(-1)!.seq;
+    const saved = stored<Place>(PLACES)[name];
+    const marker = log.querySelector(".new-since");
+    if (saved && !saved.follow) placeAt(log, saved);
+    else if (marker) marker.scrollIntoView({ block: "start" });
+    else return void (log.scrollTop = log.scrollHeight);
+    follow.current = false;
+    setAway(lastSeq.current);
+  }, [items.length, since]);
+  // A link to an entry opens its turn and group, then puts the entry under the header once.
+  useEffect(() => {
+    toHighlight.current = highlight;
+    const turn = turnOf(highlightItem);
+    if (!highlightItem || !turn) return;
+    const group = partsOf(turn.items).find((part) => "group" in part && part.group.includes(highlightItem));
+    setFolds((all) => ({ ...all, [`t${turn.key}`]: true, ...(group && "group" in group ? { [`g${group.group[0].entries[0].seq}`]: true } : {}) }));
+  }, [highlight, Boolean(highlightItem)]);
+  useLayoutEffect(() => {
+    const log = logRef.current;
+    const item = toHighlight.current ? itemOf.get(toHighlight.current) : undefined;
+    const element = item && log?.querySelector<HTMLElement>(`article.entry[data-seq="${item.entries[0].seq}"]`);
+    if (!log || !element || since === undefined) return;
+    toHighlight.current = null;
+    placed.current = true;
+    lastSeq.current = Math.max(lastSeq.current, entries.at(-1)?.seq ?? -1);
+    follow.current = false;
+    setAway(lastSeq.current);
+    element.scrollIntoView({ block: "start" });
+  });
+  // The human's own new message brings the end back into view; other new entries only count while the human reads above.
+  useLayoutEffect(() => {
+    const last = entries.at(-1);
+    if (!placed.current || !last || last.seq <= lastSeq.current) return;
+    const fresh = entries.filter((e) => e.seq > lastSeq.current);
+    lastSeq.current = last.seq;
+    if (!fresh.some((e) => e.source === "human")) return;
+    follow.current = true;
+    setAway(null);
+    logRef.current!.scrollTop = logRef.current!.scrollHeight;
+  }, [entries]);
+  // At the end the record follows what is written; above it nothing moves. When the log's width changes (the side
+  // panel, the window), the item at the top stays where it was.
+  useEffect(() => {
+    const log = logRef.current!;
+    const grow = new ResizeObserver(() => {
+      if (placed.current && follow.current) log.scrollTop = log.scrollHeight;
+    });
+    let width = log.clientWidth;
+    const resize = new ResizeObserver(() => {
+      if (log.clientWidth === width) return;
+      width = log.clientWidth;
+      if (follow.current) log.scrollTop = log.scrollHeight;
+      else if (where.current) placeAt(log, where.current);
+    });
+    grow.observe(innerRef.current!);
+    resize.observe(log);
+    return () => {
+      grow.disconnect();
+      resize.disconnect();
+    };
+  }, []);
   // Seeing an entry moves the point forward, only while the page is visible.
   useEffect(() => {
     const log = logRef.current;
@@ -784,56 +1554,172 @@ export function TrajectoryView({
     );
     log.querySelectorAll("[data-last]").forEach((element) => observer.observe(element));
     return () => observer.disconnect();
-  }, [entries, info?.id]);
+  }, [entries, folds, info?.id]);
 
-  const byLeaf = new Map<string, Inference[]>();
-  for (const inference of inferences) if (inference.leaf_entry_id) byLeaf.set(inference.leaf_entry_id, [...(byLeaf.get(inference.leaf_entry_id) ?? []), inference]);
-  const seqOf = new Map(entries.map((e) => [e.entry.id, e.seq]));
-  const sawAt = (seq: number) => inferences.find((inference) => inference.leaf_entry_id && (seqOf.get(inference.leaf_entry_id) ?? -1) >= seq);
-  const scripts = (from: number, to: number) => {
-    const shown = calls.filter((call) => call.seq >= from && call.seq < to);
-    return shown.length ? shown.map((call) => <ScriptCallRow key={`c${call.id}`} call={call} name={name} />) : null;
-  };
-  const scriptsAfter = (seq: number) => calls.filter((call) => call.seq === seq).map((call) => <ScriptCallRow key={`c${call.id}`} call={call} name={name} />);
-  const setupCount = entries.findIndex(({ entry }) => !setupEntry(entry));
-  const setup = entries.slice(0, setupCount < 0 ? entries.length : setupCount);
-  const items = itemsOf(entries.slice(setup.length));
-  const outcomes = new Map<string, Outcome>();
-  for (const item of items)
-    for (const stored of item.entries.slice(1)) if (stored.entry.type === "message") outcomes.set((stored.entry.message as any).toolCallId, outcomeOf(stored));
-  const responseAfter = (seq: number) => entries.find((e) => e.seq > seq && e.entry.type === "message" && (e.entry.message as any).role === "assistant");
-  const forks = state?.trajectories.filter((t) => t.parent === name) ?? [];
-  const focus = state && focusOf(state, name);
-  const openStack = panel?.startsWith("stack:") ? Number(panel.slice(6)) : null;
-  const selecting: Selecting = { selection, select };
-  const ctx: Context = { name, state, records, outcomes, partial, scripts, selecting };
-  const streaming = streamingText(partial);
-  // An inherited entry belongs to the trajectory it was recorded in: up the fork chain while its seq is at or before the fork point.
-  const ownerAt = (seq: number) => {
-    let t = info;
-    while (t?.parent && t.parent_seq !== null && seq <= t.parent_seq) t = state!.trajectories.find((x) => x.name === t!.parent);
-    return t?.name ?? name;
-  };
-  // Each stack edit of this trajectory, at the first entry recorded under the edited stack, with the inferences around it.
-  const me = read?.trajectories.find((t) => t.name === name);
-  const mine = read?.inferences.filter((i) => i.trajectory_id === me?.id) ?? [];
-  const edits = new Map<number, { version: Timeline["stack_versions"][number]; before?: Timeline["inferences"][number]; after?: Timeline["inferences"][number] }>();
-  for (const version of read?.stack_versions ?? []) {
-    if (version.trajectory_id !== me?.id || (version.origin !== "edit" && version.origin !== "rollback")) continue;
-    const first = entries.find((e) => e.stack_version_id === version.id);
-    const after = mine.find((i) => i.stack_version_id === version.id);
-    const before = after ? mine.findLast((i) => i.id < after.id && i.stack_version_id !== version.id) : mine.findLast((i) => i.created_at < version.created_at);
-    if (first) edits.set(first.seq, { version, before, after });
+  function onScroll() {
+    const log = logRef.current!;
+    const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 8;
+    if (placed.current && atEnd !== follow.current) {
+      follow.current = atEnd;
+      setAway(atEnd ? null : lastSeq.current);
+    }
+    if (frame.current) return;
+    frame.current = requestAnimationFrame(() => {
+      frame.current = 0;
+      const top = firstVisible(log);
+      if (top) {
+        const seq = Number(top.element.dataset.seq);
+        where.current = { seq, offset: top.element.getBoundingClientRect().top - top.top, follow: follow.current };
+        store(PLACES, name, where.current);
+        setReading(Math.max(0, turnsRef.current.findLastIndex((turn) => turn.key <= seq)));
+      }
+      const seenTo = lastInView(log);
+      if (seenTo) setAway((at) => (at === null ? at : Math.max(at, Number(seenTo.dataset.last))));
+    });
   }
-  const newFrom = since === undefined || since === null ? null : items.find((item) => item.entries[0].source !== "human" && item.entries.at(-1)!.seq > since);
-  const newCount = newFrom ? entries.filter((e) => e.seq > since! && e.source !== "human").length : 0;
 
-  function choose(item: Item | null) {
-    setChosen(item ? item.entries[0].seq : null);
-    const last = item?.entries.at(-1);
-    if (last) setForkAt({ id: last.entry.id, seq: last.seq });
-    onChoose(last ? { trajectory: name, id: last.entry.id, seq: last.seq } : null);
+  function toTurn(index: number) {
+    const log = logRef.current!;
+    const turn = turns[index];
+    if (!turn) return void (log.scrollTop = log.scrollHeight);
+    log.querySelector<HTMLElement>(`article.entry[data-seq="${turn.key}"]`)?.scrollIntoView({ block: "start" });
   }
+  function previousTurn() {
+    const log = logRef.current!;
+    const head = log.querySelector<HTMLElement>(`article.entry[data-seq="${turns[reading]?.key}"]`);
+    toTurn(head && head.getBoundingClientRect().top < log.getBoundingClientRect().top - 1 ? reading : reading - 1);
+  }
+  useEffect(() => {
+    function onKey(event: globalThis.KeyboardEvent) {
+      const target = event.target as HTMLElement;
+      if (event.metaKey || event.ctrlKey || event.altKey || target.closest?.("input, textarea, select, .xterm, [contenteditable], dialog")) return;
+      if (event.key === "[") previousTurn();
+      else if (event.key === "]") toTurn(reading + 1);
+      else return;
+      event.preventDefault();
+    }
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  });
+
+  // Text selected inside one entry can be quoted into the human's message with the entry's exact reference.
+  useEffect(() => {
+    function offer() {
+      const chosen = getSelection();
+      const log = logRef.current;
+      if (!chosen || chosen.isCollapsed || !log?.contains(chosen.anchorNode) || !chosen.toString().trim()) return;
+      const element = (node: Node | null) => (node instanceof Element ? node : node?.parentElement) ?? null;
+      const article = element(chosen.anchorNode)?.closest<HTMLElement>("article.entry[data-entry]");
+      if (!article || article !== element(chosen.focusNode)?.closest("article.entry[data-entry]")) return;
+      const pre = element(chosen.anchorNode)?.closest<HTMLElement>("pre[data-entry]");
+      const [a, b] = [lineOf(chosen.anchorNode), lineOf(chosen.focusNode)];
+      const owner = article.dataset.owner!;
+      const reference =
+        pre && a && b && pre.contains(b)
+          ? lineRef(owner, { entry: pre.dataset.entry!, stream: pre.dataset.stream ?? "", from: Math.min(Number(a.dataset.n), Number(b.dataset.n)), to: Math.max(Number(a.dataset.n), Number(b.dataset.n)) })
+          : `entry:${owner}/${article.dataset.entry}`;
+      const rect = chosen.getRangeAt(0).getBoundingClientRect();
+      setQuote({ words: chosen.toString(), reference, x: rect.left, y: rect.bottom });
+    }
+    const clear = () => getSelection()?.isCollapsed && setQuote(null);
+    const keyed = (event: globalThis.KeyboardEvent) => event.shiftKey && offer();
+    addEventListener("pointerup", offer);
+    addEventListener("keyup", keyed);
+    document.addEventListener("selectionchange", clear);
+    return () => {
+      removeEventListener("pointerup", offer);
+      removeEventListener("keyup", keyed);
+      document.removeEventListener("selectionchange", clear);
+    };
+  }, []);
+  useEffect(() => {
+    const layer = quoteRef.current;
+    if (quote && layer && !layer.matches(":popover-open")) layer.showPopover();
+    if (!quote && layer?.matches(":popover-open")) layer.hidePopover();
+  }, [quote]);
+
+  const arrivals: Item[] = [];
+  if (away !== null) for (let i = items.length - 1; i >= 0 && items[i].entries[0].seq > away; i--) if (!fromHuman(items[i])) arrivals.unshift(items[i]);
+  const asking = arrivals.filter(asksHuman).length;
+
+  const draw = (item: Item, turn: number | null = null, readings = true) => {
+    const first = item.entries[0];
+    const last = item.entries.at(-1)!;
+    const ids = item.entries.map((e) => e.entry.id);
+    return (
+      <ItemView
+        key={first.seq}
+        item={item}
+        name={name}
+        owner={ownerAt(first.seq)}
+        people={people}
+        records={records}
+        calls={calls}
+        live={partial?.type === "tool_execution_update" && callsOf(assistantOf(item)).some((call) => call.id === partial.toolCallId) ? partial : null}
+        picked={selection && ids.includes(selection.entry) ? selection : null}
+        chosen={chosen === first.seq}
+        highlighted={highlight !== null && ids.includes(highlight)}
+        inference={sawAt(last.seq)}
+        readings={readings ? item.entries.flatMap(({ entry }) => byLeaf.get(entry.id) ?? []) : []}
+        response={responses.get(last.seq)}
+        openStack={openStack}
+        edit={item.entries.map((e) => edits.get(e.seq)).find(Boolean)}
+        forked={forks.filter((t) => t.parent_seq !== null && item.entries.some((e) => e.seq === t.parent_seq)).map((t) => t.name)}
+        cut={info?.parent && item.entries.some((e) => e.seq === info.parent_seq) ? `history above is ${info.parent}'s, through #${info.parent_seq}; ${name} begins here` : null}
+        fresh={item === newFrom ? newCount : 0}
+        turn={turn}
+        act={act}
+      />
+    );
+  };
+
+  function drawTurn(turn: Turn, index: number) {
+    const open = turnOpen(turn);
+    const final = finalOf(turn);
+    const work = turn.items.filter((item) => item !== turn.head && item !== final);
+    const inProgress = turn === lastTurn && working;
+    const facts = work.length ? factsOf(work, byCall, now) : null;
+    const end = inProgress ? now : Date.parse(turn.items.at(-1)!.entries.at(-1)!.entry.timestamp);
+    const cost = turn.items.reduce((sum, item) => sum + (assistantOf(item)?.usage?.cost?.total ?? 0), 0);
+    const groupOpen = (key: number) => isOpen(`g${key}`, turn.key >= opened);
+    return (
+      <section key={turn.key} className={`turn${inProgress ? " working" : ""}${open ? "" : " folded"}${turn === lastTurn ? " last" : ""}`} data-turn={index}>
+        {turn.head && draw(turn.head, index + 1)}
+        {turn.head && facts && (
+          <div className="turn-line">
+            <button className="turn-fold" aria-expanded={open} onClick={() => fold(`t${turn.key}`, !open)}>
+              <span className="sq" aria-hidden="true" />
+              {inProgress && <b>working</b>}
+              <span>
+                {facts.calls} tool {facts.calls === 1 ? "call" : "calls"}
+              </span>
+              {facts.failed.length > 0 && <span className="fail-fact">{facts.failed.length} failed</span>}
+              <span>{lasted(end - Date.parse(turn.head.entries[0].entry.timestamp))}</span>
+              {cost > 0 && <span>{dollars(cost)}</span>}
+              <span className="act">{open ? "fold" : "show the work"}</span>
+            </button>
+          </div>
+        )}
+        {open
+          ? partsOf(work).map((part) => {
+              if (!("group" in part)) return draw(part.item);
+              const key = part.group[0].entries[0].seq;
+              return <Group key={`g${key}`} items={part.group} open={groupOpen(key)} onToggle={() => fold(`g${key}`, !groupOpen(key))} records={byCall} now={now} render={(item) => draw(item)} />;
+            })
+          : facts?.failed.map((item) => draw(item, null, false))}
+        {final && draw(final, null, open)}
+        {inProgress && streaming && <Streaming state={state} name={name} text={streaming} />}
+      </section>
+    );
+  }
+
+  const current = turns[reading];
+  const menuItem = menu?.item;
+  const menuReference = menu ? `entry:${menu.owner}/${menu.item.entries[0].entry.id}` : "";
+  const exchange = menu ? exchangeOf(menu.item, menu.owner) : null;
+  const menuEdit = menuItem?.entries.map((e) => edits.get(e.seq)).find(Boolean);
+  const menuCompare = menuEdit?.before && menuEdit.after ? `compare:${menuEdit.before.id}:${menuEdit.after.id}` : null;
+  const closeMenu = () => menuRef.current?.hidePopover();
 
   return (
     <section className="record-view" style={agentStyle(state, name)}>
@@ -873,6 +1759,7 @@ export function TrajectoryView({
                 </button>
               </span>
             )}
+            {state && <FocusViews state={state} name={name} />}
           </p>
         </div>
         <div className="actions">
@@ -882,147 +1769,99 @@ export function TrajectoryView({
           </button>
         </div>
       </header>
-      <ForkForm from={name} entry={forkAt} />
+      {turns.length > 1 && current && (
+        <nav className="turn-bar" aria-label="Turns">
+          <span className="turn-at">
+            turn {reading + 1} of {turns.length}
+          </span>
+          <button className="turn-name" onClick={() => toTurn(reading)} title={current.head ? headText(current.head) : undefined}>
+            {current.head ? (
+              <>
+                <b>{fromHuman(current.head) ? "you" : ((current.head.entries[0].entry as any).details?.sender ?? "host")}</b>
+                <span>{headText(current.head).replace(/\s+/g, " ")}</span>
+              </>
+            ) : (
+              <span>before the first message</span>
+            )}
+          </button>
+          <button className="turn-step" onClick={previousTurn}>
+            Previous <span className="kbd">[</span>
+          </button>
+          <button className="turn-step" onClick={() => toTurn(reading + 1)}>
+            {reading + 1 < turns.length ? "Next" : "End"} <span className="kbd">]</span>
+          </button>
+        </nav>
+      )}
+      <ForkForm from={name} at={forkAt} />
       <SendForm from={name} reference={sendRef} state={state} />
-      <div
-        className="doc log"
-        ref={logRef}
-        onScroll={(event) => {
-          const element = event.currentTarget;
-          stick.current = element.scrollHeight - element.scrollTop - element.clientHeight < 40;
-        }}
-      >
-        {entries.length === 0 && !partial && <p className="empty">No entries yet. Send {name} a message to begin.</p>}
-        {scriptsAfter(-1)}
-        {setup.length > 0 && <Setup entries={setup} />}
-        {setup.flatMap(({ seq }) => scriptsAfter(seq))}
-        {items.map((item) => {
-          const first = item.entries[0];
-          const last = item.entries.at(-1)!;
-          const owner = ownerAt(first.seq);
-          const ancestral = owner !== name;
-          const edit = item.entries.map((e) => edits.get(e.seq)).find(Boolean);
-          const compare = edit?.before && edit.after ? `compare:${edit.before.id}:${edit.after.id}` : null;
-          const isChosen = chosen === first.seq;
-          const ids = item.entries.map((e) => e.entry.id);
-          const picked = selection && ids.includes(selection.entry) ? selection : null;
-          const lines = picked ? `${picked.stream ? `${picked.stream} ` : ""}L${picked.from}${picked.to !== picked.from ? `–L${picked.to}` : ""}` : null;
-          const reference = picked ? lineRef(name, picked) : `entry:${name}/${first.entry.id}`;
-          const inference = sawAt(last.seq);
-          const act = {
-            onFork: () => setForkAt({ id: last.entry.id, seq: last.seq }),
-            onAttach: () => pick(reference),
-            onSend: () => setSendRef(reference),
-            onSaw: () => inference && setParam("panel", `stack:${inference.id}`),
-          };
-          const highlighted = highlight !== null && ids.includes(highlight);
-          return (
-            <div key={first.seq} className={ancestral ? "ancestral" : ""}>
-              {item === newFrom && (
-                <p className="new-since" role="separator">
-                  <span>{newCount} new since you last looked</span>
-                </p>
-              )}
-              <article
-                className={`entry ${first.source}${highlighted ? " arrived highlight" : ""}${isChosen ? " chosen" : ""}${picked ? " has-lines" : ""}`}
-                data-entry={first.entry.id}
-                data-seq={first.seq}
-                data-last={last.seq}
-                tabIndex={0}
-                aria-label={`Entry ${first.seq}`}
-                ref={highlighted ? (element) => element?.scrollIntoView({ block: "center" }) : undefined}
-                onFocus={(event) => event.target === event.currentTarget && choose(item)}
-                onClick={(event) => !(event.target as HTMLElement).closest("button, a, summary, pre, input") && choose(item)}
-                onKeyDown={(event) => {
-                  if (event.target !== event.currentTarget || event.metaKey || event.ctrlKey || event.altKey) return;
-                  const step = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[event.key];
-                  if (step) {
-                    event.preventDefault();
-                    const all = [...logRef.current!.querySelectorAll<HTMLElement>("article.entry[tabindex]")];
-                    const next = all[all.indexOf(event.currentTarget) + step];
-                    next?.focus({ preventScroll: true });
-                    next?.scrollIntoView({ block: "nearest" });
-                    return;
-                  }
-                  const button = { f: ".fork-here", a: ".pick", s: ".send-to", w: ".saw-here", c: ".compare" }[event.key];
-                  if (!button) return;
-                  event.preventDefault();
-                  event.currentTarget.querySelector<HTMLButtonElement>(`.entry-actions ${button}`)?.click();
-                }}
-              >
-                <div className="mg">
-                  <b>#{first.seq}</b>
-                  <span>{clock(first.entry.timestamp)}</span>
-                  {kindOf(item, records).split(" · ").map((part) => (
-                    <span key={part}>{part}</span>
-                  ))}
-                  {ancestral && <span>{owner}'s</span>}
-                </div>
-                <div className="bd">
-                  <ItemBody item={item} ctx={ancestral ? { ...ctx, name: owner } : ctx} />
-                  {edit && (
-                    <p className="host-note edit-fact">
-                      <span>
-                        stack version {edit.version.id} · {edit.version.origin}
-                        {edit.before && edit.after && ` · context ${tokens(edit.before.context)} → ${tokens(edit.after.context)}, the host's estimate`}
-                        {!edit.after && " · no inference has sent it yet"}
-                      </span>
-                      {compare && (
-                        <button className="link" onClick={() => setParam("panel", compare)}>
-                          Compare
-                        </button>
-                      )}
-                    </p>
-                  )}
-                  {forks
-                    .filter((t) => t.parent_seq !== null && ids.some((id) => seqOf.get(id) === t.parent_seq))
-                    .map((t) => (
-                      <button key={t.name} className="forkpin" onClick={() => go(paths.trajectory(t.name))}>
-                        {state && <Mark state={state} name={t.name} size="sm" />}
-                        {t.name} was forked from this entry
-                      </button>
-                    ))}
-                  {item.entries.map((stored) => {
-                    const record = records.find((r) => r.mismatch && r.call_id === (stored.entry as any).message?.toolCallId);
-                    return record ? (
-                      <p key={stored.seq} className="mismatch">
-                        ✕ Expected {record.expect}, got {record.state === "exited" ? `exit ${record.exit_code}` : record.state}. The host recorded entry #{stored.seq} as a fork point.
-                        <button className="btn small" popoverTarget="fork-form" disabled={!live} onClick={() => setForkAt({ id: stored.entry.id, seq: stored.seq })}>
-                          Fork here
-                        </button>
-                      </p>
-                    ) : null;
-                  })}
-                </div>
-                <Actions chosen={isChosen} lines={lines} inference={inference} compare={compare} {...act} />
-              </article>
-              {info?.parent && item.entries.some((e) => e.seq === info.parent_seq) && (
-                <p className="fork-cut" role="separator">
-                  history above is {info.parent}'s, through #{info.parent_seq}; {name} begins here
-                </p>
-              )}
-              {item.entries.flatMap(({ entry }) => byLeaf.get(entry.id) ?? []).map((inference) => (
-                <Readings key={inference.id} inference={inference} response={responseAfter(last.seq)} open={openStack === inference.id} />
+      <div className="log-frame">
+        <div className="doc log" ref={logRef} onScroll={onScroll} tabIndex={-1}>
+          <div className="log-in" ref={innerRef}>
+            {calls
+              .filter((call) => call.seq === -1)
+              .map((call) => (
+                <ScriptCallRow key={`c${call.id}`} call={call} name={name} />
               ))}
-              {scriptsAfter(last.seq)}
-            </div>
-          );
-        })}
-        {streaming && (
-          <article className="entry self streaming">
-            <div className="mg">
-              <b>now</b>
-              <span>writing</span>
-            </div>
-            <div className="bd">
-              <Author state={state} who={name} />
-              <Words className="said" text={streaming}>
-                <span className="caret" />
-              </Words>
-            </div>
-          </article>
+            {setup.length > 0 && <Setup entries={setup} />}
+            {setup.flatMap(({ seq }) => calls.filter((call) => call.seq === seq).map((call) => <ScriptCallRow key={`c${call.id}`} call={call} name={name} />))}
+            {turns.map(drawTurn)}
+            {!turns.length && streaming && <Streaming state={state} name={name} text={streaming} />}
+            <EndState name={name} state={state} info={info} empty={entries.length === 0 && !partial} onWrite={onWrite} />
+          </div>
+        </div>
+        {arrivals.length > 0 && (
+          <button className="arrivals" onClick={() => logRef.current && drawnAt(logRef.current, arrivals[0].entries[0].seq)?.scrollIntoView({ block: "start" })}>
+            {asking > 0 && <i className="ask" aria-hidden="true" />}
+            {arrivals.length} new{asking > 0 && ` · ${asking} ${asking === 1 ? "asks" : "ask"} you`} <span aria-hidden="true">↓</span>
+          </button>
+        )}
+      </div>
+      <div popover="auto" id="entry-menu" className="entry-menu" ref={menuRef} role="menu" onToggle={(e) => e.newState === "closed" && setMenu(null)}>
+        {menu && (
+          <>
+            <span className="label">
+              #{menu.item.entries[0].seq} · {menu.owner}
+            </span>
+            <button role="menuitem" popoverTarget="send-form" disabled={!live} onClick={() => setSendRef(menuReference)}>
+              Send to another agent…
+            </button>
+            {exchange && (
+              <button role="menuitem" className="show-exchange" onClick={() => (setParam("panel", exchange), closeMenu())}>
+                Show this exchange
+              </button>
+            )}
+            {menuCompare && (
+              <button role="menuitem" onClick={() => (setParam("panel", menuCompare), closeMenu())}>
+                Compare stack
+              </button>
+            )}
+            <button role="menuitem" className="quote-entry" onClick={() => (onWrite(quoteOf(headText(menu.item) || markdownOf(menu.item, menu.owner), menuReference)), closeMenu())}>
+              Quote in my message
+            </button>
+            <Copy label="Copy link to this entry" text={() => `${location.origin}${paths.trajectory(menu.owner, menu.item.entries[0].entry.id)}`} />
+            <Copy label="Copy as Markdown" text={() => markdownOf(menu.item, menu.owner)} />
+          </>
+        )}
+      </div>
+      <div popover="manual" className="quote-tools" ref={quoteRef} style={quote ? { left: quote.x, top: quote.y + 6 } : undefined} onPointerDown={(event) => event.preventDefault()}>
+        {quote && (
+          <>
+            <button
+              className="quote"
+              onClick={() => {
+                onWrite(quoteOf(quote.words, quote.reference));
+                getSelection()?.removeAllRanges();
+                setQuote(null);
+              }}
+            >
+              Quote in my message
+            </button>
+            <Copy text={() => quote.words} />
+          </>
         )}
       </div>
     </section>
   );
 }
+
+export { Author, itemsOf, ItemBody, kindOf, outcomeOf, setupEntry, type Context, type Outcome };
