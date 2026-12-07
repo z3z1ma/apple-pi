@@ -185,8 +185,8 @@ function Desk({ state, t, partial, now, fresh, needs, quiet, pinned }: { state: 
             {/* each fact is whole or absent: one that does not fit wraps onto the hidden second line */}
             <span className="state pieces">
               <b className={doing.needs && t.state !== "running" ? "attn-fact" : doing.failed ? "fail-fact" : ""}>{doing.word}</b>
-              {t.state === "running" && doing.request && <span className="attn-fact">asked you · request {doing.request.id}</span>}
               {!doing.failed && doing.detail.split(" · ").map((fact, i) => fact && <span key={i}>{fact}</span>)}
+              {t.state === "running" && doing.request && <span className="attn-fact">asked you · request {doing.request.id}</span>}
             </span>
           </span>
           {fresh > 0 && <span className="fresh">{fresh} new</span>}

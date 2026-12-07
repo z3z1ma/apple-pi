@@ -65,7 +65,7 @@
 .desk-h .lin { font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-3); letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; }
 /* facts on one line, each whole or absent: a fact that does not fit wraps onto a second line that is never shown */
 .pieces { display: flex; flex-wrap: wrap; column-gap: var(--s2); overflow: hidden; }
-.pieces > * { white-space: nowrap; }
+.pieces > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .desk-h .state { height: calc(var(--mono-s) * 1.4); font: 400 var(--mono-s)/1.4 var(--f-mono); color: var(--fg-2); font-variant-numeric: tabular-nums; }
 .desk-h .state b { color: var(--fg); font-weight: 600; }
 /* a quiet desk on the first row: the same frame, a quieter header, nothing moves */

@@ -95,8 +95,9 @@ function recordsOf(path: string, task: TaskInfo, mentions: Mentions) {
       what: `${m.kind === "message" ? "message" : m.kind} m${m.id}`,
       relation: null,
       at: m.created_at,
-      text: choice ? m.body.split("\n\n").slice(1).join("\n\n") : m.body,
-      evidence: [],
+      // The human's own message is named and opened, not repeated.
+      text: choice ? m.body.split("\n\n").slice(1).join("\n\n") : human ? "" : m.body,
+      evidence: human && !choice ? [`message:${m.id}`] : [],
       choice,
     });
   }

@@ -1,0 +1,206 @@
+// What the data and display components share: formats, the status mark, references, selection, measuring and ticks.
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useBoundProp } from "@json-render/react";
+import { reference } from "../../instruments/components/display.ts";
+import { dollars } from "../facts.ts";
+import { useView } from "./host.tsx";
+import type { ViewProps } from "./registry.tsx";
+
+export type Format = "number" | "money" | "duration" | "time" | "status" | "ref";
+
+const grouped = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+export const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+export function duration(s: number) {
+  if (s < 1) return `${Math.round(s * 1000)}ms`;
+  if (s < 60) return `${s.toFixed(s < 10 ? 1 : 0)}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ${String(Math.floor(s % 60)).padStart(2, "0")}s`;
+  if (m < 24 * 60) return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
+  return `${Math.floor(m / 1440)}d ${Math.floor((m % 1440) / 60)}h`;
+}
+
+export const when = (t: string | number) => (typeof t === "number" ? t : Date.parse(t));
+export const isTime = (v: unknown) => typeof v === "string" && /^\d{4}-\d\d-\d\d/.test(v) && !Number.isNaN(Date.parse(v));
+
+export function clock(t: number, step = 1000) {
+  const date = new Date(t);
+  if (step >= DAY) return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const time = date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: step < MINUTE ? "2-digit" : undefined, hourCycle: "h23" });
+  return new Date().toDateString() === date.toDateString() ? time : `${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })} ${time}`;
+}
+
+export function formatted(value: unknown, format?: Format): string {
+  if (value === null || value === undefined || value === "") return "—";
+  if (typeof value === "boolean") return value ? "yes" : "no";
+  if (format === "time") return Number.isNaN(when(value as string)) ? String(value) : clock(when(value as string));
+  if (typeof value !== "number") return String(value);
+  if (format === "money") return dollars(value);
+  if (format === "duration") return duration(value);
+  return format === "number" ? grouped.format(value) : String(value);
+}
+
+export function tone(status: string) {
+  const s = status.toLowerCase();
+  if (s === "exit 0" || ["ok", "done", "passed", "success"].includes(s)) return "ok";
+  if (/^exit -?\d+$/.test(s) || ["failed", "error", "timed_out", "interrupted"].includes(s)) return "failed";
+  if (s === "running") return "running";
+  if (["pending", "queued", "draft"].includes(s)) return "pending";
+  return s === "waiting" ? "waiting" : "plain";
+}
+
+export const StatusMark = ({ status, label }: { status: string; label?: string }) => {
+  const t = tone(status);
+  return (
+    <span className="state-word" data-tone={t}>
+      {t !== "plain" && <i aria-hidden="true" />}
+      {label ?? status.replace("_", " ")}
+    </span>
+  );
+};
+
+export const isRef = (value: unknown): value is string => reference.safeParse(value).success;
+
+function refLabel(ref: string) {
+  const [kind, target] = [ref.slice(0, ref.indexOf(":")), ref.slice(ref.indexOf(":") + 1)];
+  if (kind === "task") return `task ${target}`;
+  if (kind === "file" || kind === "view") return target.replace(/@sha256:\w+/, "").split("/").pop();
+  return target.replace(/\b([0-9a-f]{6})[0-9a-f]+/g, "$1");
+}
+
+export function RefButton({ value }: { value: string }) {
+  const { open } = useView();
+  return (
+    <button
+      type="button"
+      className="ref"
+      title={value}
+      onClick={(e) => {
+        e.stopPropagation();
+        open(value);
+      }}
+      onKeyDown={(e) => e.stopPropagation()}
+    >
+      {refLabel(value)}
+    </button>
+  );
+}
+
+// Space selects and Enter presses; arrows move focus to the neighbouring row.
+export const rowKeys = (select: (press?: boolean) => void) => (e: KeyboardEvent<HTMLElement>) => {
+  if (e.target !== e.currentTarget) return;
+  if (e.key === "Enter" || e.key === " ") {
+    e.preventDefault();
+    select(e.key === "Enter");
+  }
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    ((e.key === "ArrowDown" ? e.currentTarget.nextElementSibling : e.currentTarget.previousElementSibling) as HTMLElement | null)?.focus();
+  }
+};
+
+const same = (a: unknown, b: unknown) => {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  if ("id" in a && "id" in b) return a.id === b.id;
+  return JSON.stringify(a) === JSON.stringify(b);
+};
+
+// The item, written to the bound state path (or kept here when unbound). Bound, a click selects and a click on the
+// selected item presses; unbound, a click presses. An item with an id stays selected as its values change, and the
+// state follows its latest values.
+export function useSelection(view: ViewProps<{ selected?: unknown }>, items: unknown[]) {
+  const path = view.bindings?.selected;
+  const [bound, setBound] = useBoundProp<unknown>(view.props.selected, path);
+  const [local, setLocal] = useState<unknown>(null);
+  const selected = path ? bound : local;
+  const latest = items.find((item) => same(item, selected));
+  useEffect(() => {
+    if (path && latest !== undefined && JSON.stringify(latest) !== JSON.stringify(selected)) setBound(latest);
+  }, [latest, selected]);
+  const press = view.on("press");
+  return {
+    is: (item: unknown) => same(item, selected),
+    select: (item: unknown, now = false) => {
+      const again = same(item, selected);
+      if (path) setBound(item);
+      else setLocal(item);
+      if (!path || again || now) press.emit();
+    },
+  };
+}
+
+export function useWidth<E extends HTMLElement>() {
+  const ref = useRef<E>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(([entry]) => setWidth(Math.round(entry.contentRect.width)));
+    observer.observe(ref.current!);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, width] as const;
+}
+
+// Round steps that cover [low, high] in about `count` intervals.
+export function niceTicks(low: number, high: number, count: number) {
+  const span = high - low || Math.abs(high) || 1;
+  const rough = span / Math.max(1, count);
+  const magnitude = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 5, 10].map((m) => m * magnitude).find((s) => s >= rough)!;
+  const first = Math.floor(low / step) * step;
+  const last = Math.max(first + step, Math.ceil((low + span) / step) * step);
+  return Array.from({ length: Math.round((last - first) / step) + 1 }, (_, i) => +(first + i * step).toPrecision(12));
+}
+
+const TIME_STEPS = [1, 2, 5, 10, 15, 30].map((s) => s * 1000).concat([1, 2, 5, 10, 15, 30].map((m) => m * MINUTE), [1, 2, 3, 6, 12].map((h) => h * HOUR), [1, 2, 7, 14, 28].map((d) => d * DAY));
+
+// Round time steps that cover [low, high] with at most `count` intervals; the ends are round, so a growing range
+// moves only its present edge.
+export function timeTicks(low: number, high: number, count: number) {
+  const step = TIME_STEPS.find((s) => (high - low) / s <= Math.max(1, count)) ?? TIME_STEPS.at(-1)!;
+  const offset = new Date(low).getTimezoneOffset() * MINUTE;
+  const first = Math.floor((low - offset) / step) * step + offset;
+  const last = Math.max(first + step, Math.ceil((high - offset) / step) * step + offset);
+  return { step, ticks: Array.from({ length: Math.round((last - first) / step) + 1 }, (_, i) => first + i * step) };
+}
+
+export const Title = ({ text, children }: { text?: string; children?: ReactNode }) =>
+  text || children ? (
+    <figcaption className="chart-head">
+      {text && <span className="chart-title">{text}</span>}
+      {children}
+    </figcaption>
+  ) : null;
+
+// The human's pending changes to what a view shows: each one undoable, all drafted as one message. Nothing is recorded.
+export function Pending({ count, noun, verb, lines, onDraft, onUndo }: { count: number; noun: string; verb: string; lines: ReactNode; onDraft: () => void; onUndo: () => void }) {
+  const [drafted, setDrafted] = useState(false);
+  if (!count) return null;
+  return (
+    <div className="pending-bar" role="region" aria-label={`your ${noun}`}>
+      <p className="pending-head">
+        <i aria-hidden="true" />
+        <b>{`${count} ${count === 1 ? noun.replace(/s$/, "") : noun}`}</b> pending · not sent
+      </p>
+      <ul className="pending-list">{lines}</ul>
+      <p className="pending-foot">
+        <button
+          type="button"
+          className="btn primary small"
+          onClick={() => {
+            onDraft();
+            setDrafted(true);
+          }}
+        >
+          {verb}
+        </button>
+        <button type="button" className="btn small" onClick={onUndo}>
+          Undo all
+        </button>
+        <span className="does">{drafted ? "in the composer as one message; only your Send records it" : "offers your composer one message; only you send it"}</span>
+      </p>
+    </div>
+  );
+}

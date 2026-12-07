@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { ComponentDef } from "../catalog.ts";
-import { lineNote } from "./review.ts";
+import { filter, lineNote } from "./review.ts";
 
 const target = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("entry"), id: z.string().min(1) }),
@@ -20,9 +20,9 @@ export const evidence = {
     example: { type: "Ref", props: { label: "measurements", target: { kind: "file", path: "widths.txt" } } },
   },
   Code: {
-    props: z.strictObject({ path: z.string().min(1), annotations: z.array(lineNote).optional() }),
+    props: z.strictObject({ path: z.string().min(1), annotations: z.array(lineNote).optional(), filter, follow: z.boolean().optional() }),
     description:
-      "A file in the task directory as numbered, colored lines with its revision, live as it changes. The human searches it, jumps to a line, picks lines, comments on them (the Review strip collects comments) and attaches them as file:<path>@sha256:<hex>#L<a>-L<b>. annotations are your notes, drawn under their line as yours.",
-    example: { type: "Code", props: { path: "src/scan.ts", annotations: [{ line: 3, text: "Reads past the last byte when the input ends in a quote." }] } },
+      "A file in the task directory as numbered, colored lines with its revision, live as it changes. The human finds, picks lines, comments (the Review collects comments) and attaches them as file:<path>@sha256:<hex>#L<a>-L<b>. annotations are your notes under their line. filter (a regular expression, bindable to state) shows only matching lines with their true numbers and the count hidden. follow keeps a growing file's end in view in a fixed frame: for a background command, redirect its output into the task directory (cmd > logs/run.log 2>&1) and show that file.",
+    example: { type: "Code", props: { path: "logs/run.log", filter: { $state: "/pattern" }, follow: true } },
   },
 } satisfies Record<string, ComponentDef>;

@@ -164,12 +164,15 @@ export function Composer({
 
   const update = (change: Partial<Message>) => setMessage((m) => ({ ...m, ...change }));
   const base = message.fresh ? null : to;
-  const agents = [...new Set([...(base?.kind === "trajectory" ? [base.name] : []), ...message.to])];
   const task = base?.kind === "task" ? base.id : message.task;
   const taskInfo = state?.tasks.find((t) => t.id === (task ?? (base?.kind === "trajectory" && state ? focusOf(state, base.name)?.id : undefined)));
-  const addressed = Boolean(message.fresh || agents.length || task !== null);
-  // On a task's page a message reaches those on the task unless the human keeps it as a quiet record.
+  // On a task's page a message reaches those on the task or, when nobody is on it, the agent that created it, unless the
+  // human keeps it as a quiet record.
   const broadcast = message.broadcast ?? Boolean(base?.kind === "task" && taskInfo?.participants.length);
+  const creator = base?.kind === "task" && message.broadcast === null && !broadcast ? state?.trajectories.find((t) => t.id === taskInfo?.created_by)?.name : undefined;
+  const agents = [...new Set([...(base?.kind === "trajectory" ? [base.name] : []), ...(creator ? [creator] : []), ...message.to])];
+  const reached = [...new Set([...agents, ...(broadcast ? (taskInfo?.participants.map((p) => p.name) ?? []) : [])])];
+  const addressed = Boolean(message.fresh || agents.length || task !== null);
   const token = tokenAt(message.text, caret);
   const open = Boolean(live && token && token.start !== closedAt);
   const query = token?.query.toLowerCase() ?? "";
@@ -306,7 +309,7 @@ export function Composer({
       },
       toParticipants: (next) => {
         if (task !== next) return;
-        update({ broadcast: true });
+        update({ broadcast: taskInfo?.participants.length ? true : null });
         input.current?.focus();
       },
     };
@@ -411,15 +414,15 @@ export function Composer({
   const t = agents.length === 1 ? state?.trajectories.find((x) => x.name === agents[0]) : undefined;
   const sendLabel = message.fresh
     ? `Start ${[message.fresh.name || "a new agent", ...agents].join(" + ")}`
-    : agents.length
-      ? `Send to ${agents.join(" + ")}${task !== null ? ` on task ${task}` : ""}`
+    : reached.length
+      ? `Send to ${reached.join(" + ")}${task !== null ? ` on task ${task}` : ""}`
       : task !== null
-        ? `Send on task ${task}`
+        ? `Record on task ${task} · reaches no one`
         : "Send";
   const facts = [
     ...(message.fresh ? [`starts ${message.fresh.name || "an agent the host names"} on ${message.fresh.model || state?.model}${message.fresh.effort ? ` · effort ${message.fresh.effort}` : ""}`] : []),
     ...agents.map((name) => arrives(state, name)),
-    ...(task === null ? [] : [broadcast ? `wakes those on task ${task} · a busy one gets it at its next inference boundary` : `kept on task ${task}'s record`]),
+    ...(task === null ? [] : [broadcast ? `wakes those on task ${task} · a busy one gets it at its next inference boundary` : `kept on task ${task}'s record${reached.length ? "" : " · reaches no one"}`]),
   ];
   const why = !live ? "The host does not answer. Nothing can be sent until it does." : !addressed ? "Type @ to choose an agent, a task or a new agent." : "";
 

@@ -1,4 +1,5 @@
-import { Children, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { Children, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import type { UIElement } from "@json-render/core";
 import { useBoundProp } from "@json-render/react";
 import type { layout as schemas } from "../../instruments/components/layout.ts";
 import { Words } from "../words.tsx";
@@ -13,27 +14,52 @@ export function useHeld<T>(value: T, path: string | undefined): [T, (next: T) =>
 
 const notes = { info: "note", warning: "warning", failed: "failed", ok: "ok" };
 
+const filled = (name: string, fill?: boolean) => (fill ? `${name} fill` : name);
+
+// Each child in a frame of its own; children drawn by repeat go straight into the parent.
+const frames = (element: UIElement, children: ReactNode, frame: (child: ReactNode, key: string, i: number) => ReactNode) =>
+  element.repeat ? children : Children.toArray(children).map((child, i) => frame(child, element.children?.[i] ?? String(i), i));
+
 export const layout: Renderers<typeof schemas> = {
-  Stack: ({ children }) => <div className="stack">{children}</div>,
+  Stack: ({ props, children }) => <div className={filled("stack", props.fill)}>{children}</div>,
   Inline: ({ children }) => <div className="view-inline">{children}</div>,
-  Columns: ({ props, children }) => (
+  Columns: ({ props, element, children }) => (
     <section aria-label={props.title} className="columns">
       {props.title && <h3>{props.title}</h3>}
-      <div className="columns-row">{children}</div>
+      <div className="columns-row">
+        {frames(element, children, (child, key) => (
+          <div key={key} className="column">
+            {child}
+          </div>
+        ))}
+      </div>
     </section>
   ),
-  Grid: ({ props, children }) => (
-    <div className="view-grid" style={{ "--columns": props.columns } as CSSProperties}>
-      {children}
-    </div>
-  ),
+  Grid: ({ props, element, children }) => {
+    const stray = Object.keys(props.span ?? {}).find((key) => !element.children?.includes(key));
+    if (stray) throw new Error(`span names ${stray}, which is not a child of this Grid`);
+    const weights = typeof props.columns === "number" ? Array<number>(props.columns).fill(1) : props.columns;
+    return (
+      <div className={filled("view-grid", props.fill)} style={{ "--columns": weights.map((w) => `minmax(0, ${w}fr)`).join(" ") } as CSSProperties}>
+        {frames(element, children, (child, key) => {
+          const span = props.span?.[key];
+          const style = span && { "--span": span.columns ?? 1, "--span-2": Math.min(span.columns ?? 1, 2), "--rows": span.rows ?? 1 };
+          return (
+            <div key={key} className="grid-cell" style={style as CSSProperties}>
+              {child}
+            </div>
+          );
+        })}
+      </div>
+    );
+  },
   Split: ({ props, bindings, children }) => {
     const [sizes, setSizes] = useHeld(props.sizes, bindings?.sizes);
     const [folded, setFolded] = useState(false);
     const row = useRef<HTMLDivElement>(null);
     const panes = Children.toArray(children);
     const weights = panes.map((_, i) => sizes[i] ?? 100 / panes.length);
-    const template = weights.flatMap((w, i) => [...(i ? ["1px"] : []), `minmax(160px, ${w}fr)`]).slice(folded ? 1 : 0).join(" ");
+    const template = weights.flatMap((w, i) => [...(i ? [i === 1 && folded ? "var(--s5)" : "1px"] : []), `minmax(160px, ${w}fr)`]).slice(folded ? 1 : 0).join(" ");
     const share = (i: number) => Math.round((100 * weights[i]) / (weights[i] + weights[i + 1]));
     const resize = (i: number, by: number) => {
       const [a, b] = [row.current!.children[2 * i], row.current!.children[2 * i + 2]].map((pane) => pane.getBoundingClientRect().width);
@@ -58,7 +84,7 @@ export const layout: Renderers<typeof schemas> = {
       resize(i, e.shiftKey ? by * 4 : by);
     };
     return (
-      <div className="view-split" data-folded={folded || undefined}>
+      <div className={filled("view-split", props.fill)} data-panes={panes.length} data-folded={folded || undefined}>
         <div className="split-row" ref={row} style={{ "--split": template } as CSSProperties}>
           {panes.flatMap((pane, i) => [
             ...(i
@@ -97,7 +123,7 @@ export const layout: Renderers<typeof schemas> = {
       (list.current!.children[next] as HTMLElement).focus();
     };
     return (
-      <div className="view-tabs">
+      <div className={filled("view-tabs", props.fill)}>
         <div className="tab-row" role="tablist" ref={list} onKeyDown={move}>
           {props.tabs.map((tab, i) => (
             <button key={tab} id={`${id}-${i}`} role="tab" aria-selected={i === at} aria-controls={`${id}-p${i}`} tabIndex={i === at ? 0 : -1} onClick={() => select(tab)}>

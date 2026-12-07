@@ -152,6 +152,7 @@ test("a task instrument written with Bash renders, records one attributed choice
 
     // A selection across sources goes to a trajectory as resolvable references.
     await openInstrument(page, "design.json");
+    await instrument.locator(".attach summary").click();
     await instrument.locator(".attach button", { hasText: "option B" }).click();
     await instrument.locator(`button.ref[data-ref="file:${dir}/widths.txt"]`).click();
     await page.locator(".file-view").getByText("B overflows").waitFor();
@@ -164,6 +165,7 @@ test("a task instrument written with Bash renders, records one attributed choice
     await page.locator("form.composer textarea").pressSequentially("@Mira");
     await page.keyboard.press("Enter");
     await page.locator(".composer .recipient", { hasText: "Mira" }).waitFor();
+    await page.locator("form.composer select[name=delivery]").selectOption("quiet");
     await page.click("form.composer button.send");
     await until(() => scripts.Mira.length === 0, "Mira's reply");
     await settled(host);
@@ -171,20 +173,30 @@ test("a task instrument written with Bash renders, records one attributed choice
     for (const ref of [`entry:${evidence}`, `file:${design}@${rev1}#option=B`, `file:${dir}/widths.txt@${revision(join(dir, "widths.txt"))}#L2-L3`])
       assert.ok(received.includes(ref), `${ref} in ${received}`);
 
-    // Malformed and unknown-action instruments fall back to their source; nothing runs; host controls work.
-    const messagesBefore = rows(stateDir, "SELECT count(*) FROM messages")[0][0] as number;
-    await openInstrument(page, "broken.json");
-    await instrument.locator(".fallback", { hasText: 'references child "ghost"' }).waitFor();
-    await openInstrument(page, "deploy.json");
-    await instrument.locator(".fallback", { hasText: "action" }).waitFor();
+    // Malformed and unknown-action instruments fall back to their source; nothing runs but the host's report of the
+    // failure to those on the task; host controls work.
+    const messagesBefore = rows(stateDir, "SELECT count(*) FROM messages WHERE kind != 'note'")[0][0] as number;
+    const reports = () => rows(stateDir, "SELECT count(*) FROM messages WHERE kind = 'note' AND body LIKE 'The view %'")[0][0] as number;
+    const onTask = rows(stateDir, "SELECT t.name FROM participation p JOIN trajectories t ON t.id = p.trajectory_id WHERE p.task_id = 1 AND p.left_at IS NULL").map(([name]) => name as string);
+    for (const [name, shown, after] of [
+      ["broken.json", 'references child "ghost"', 1],
+      ["deploy.json", "action", 2],
+    ] as const) {
+      for (const agent of onTask) scripts[agent].push(say("Seen."));
+      await openInstrument(page, name);
+      await instrument.locator(".fallback", { hasText: shown }).waitFor();
+      await until(() => reports() === after * onTask.length, `the ${name} failure reported`);
+      await settled(host);
+    }
     assert.equal(await instrument.locator("fieldset").count(), 0);
     assert.match(await instrument.locator(".fallback pre").innerText(), /"deploy"/);
-    assert.equal(rows(stateDir, "SELECT count(*) FROM messages")[0][0], messagesBefore);
+    assert.equal(rows(stateDir, "SELECT count(*) FROM messages WHERE kind != 'note'")[0][0], messagesBefore);
     scripts.Mira.push(call("bash", { command: "sleep 30" }));
     await page.fill("form.composer textarea", "Run the long check. ");
     await page.locator("form.composer textarea").pressSequentially("@Mira");
     await page.keyboard.press("Enter");
     await page.locator(".composer .recipient", { hasText: "Mira" }).waitFor();
+    await page.locator("form.composer select[name=delivery]").selectOption("quiet");
     await page.click("form.composer button.send");
     await page.locator('nav button.trajectory[data-name="Mira"][data-state="running"]').click();
     await page.locator(".log").getByText("sleep 30").waitFor();
@@ -735,15 +747,18 @@ test("a view that fails on the human's page tells the agents on its task once pe
     await page.goto(server.launch());
     await page.locator("nav button.task", { hasText: "Board" }).click();
     const instrument = page.locator(".instrument");
-    for (const [name, shown] of [
-      ["data.json", instrument.locator(".view-error", { hasText: "data notes" })],
-      ["ghost.json", instrument.locator(".fallback")],
-      ["shape.json", instrument.locator(".view-error", { hasText: "Facts:" })],
-      ["page.html", instrument.locator("iframe")],
-    ] as const) {
-      await page.locator(".instruments button", { hasText: name }).click();
-      await shown.waitFor();
-    }
+    const openEach = async () => {
+      for (const [name, shown] of [
+        ["data.json", instrument.locator(".view-error", { hasText: "data notes" })],
+        ["ghost.json", instrument.locator(".fallback")],
+        ["shape.json", instrument.locator(".view-error", { hasText: "Facts:" })],
+        ["page.html", instrument.locator("iframe")],
+      ] as const) {
+        await page.locator(".instruments button", { hasText: name }).click();
+        await shown.waitFor();
+      }
+    };
+    await openEach();
     await until(() => facts().length === 6, "six failures recorded");
     const bodies = facts().map(([body]) => body as string);
     assert.deepEqual(new Set(facts().map(([, wake, name]) => `${wake} ${name}`)), new Set(["1 Mira"]), "each is a host fact to the participant, waking her");
@@ -759,8 +774,7 @@ test("a view that fails on the human's page tells the agents on its task once pe
     await until(() => requests.Mira.flat().some((m) => textOf(m).startsWith(`Host: ${at("shape.json")}`)), "Mira to read the failure");
 
     await page.reload();
-    for (const name of ["data.json", "shape.json", "page.html"]) await page.locator(".instruments button", { hasText: name }).click();
-    await page.locator(".instrument .canvas .view-error", { hasText: /^Facts: / }).waitFor();
+    await openEach();
     await page.waitForTimeout(500);
     assert.equal(facts().length, 6, "a repeat is dropped");
 
@@ -863,6 +877,47 @@ test("a choice is recorded on the task whose page shows it; the host says it wok
 
     await page.locator("nav button.task", { hasText: "Same folder, newer" }).click();
     assert.equal(await page.locator("form.composer select[name=delivery]").inputValue(), "quiet", "a task with no participants keeps a quiet record");
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});
+
+test("a draft sent from a view on a task nobody joined reaches the agent that created the task, and wakes it; a quiet record says it reaches no one", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const dir = join(stateDir, "tasks", "1");
+  const view = { root: "b", elements: { b: { type: "Button", props: { label: "Ask" }, on: { press: { action: "draft", params: { text: "Is the scan fixed?" } } } } } };
+  const scripts: Record<string, Step[]> = {
+    Mira: [call("create_task", { goal: "Ask about the scan" }), call("bash", { command: `mkdir -p ${dir}/instruments && echo '${JSON.stringify(view)}' > ${dir}/instruments/ask.json` }), say("Ready."), say("Yes.")],
+  };
+  const { faux, requests } = scriptedProvider(scripts);
+  const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
+  const server = await serve(host, 0, () => {});
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    await send(host, "Mira", "Make a view.");
+    await settled(host);
+    assert.deepEqual(host.state().tasks[0].participants, []);
+    const page = await browser.newPage();
+    await page.goto(server.launch());
+    await page.locator("nav button.task", { hasText: "Ask about the scan" }).click();
+    await page.locator(".instruments button", { hasText: "ask.json" }).click();
+    await page.locator(".instrument .view-button button", { hasText: "Ask" }).click();
+    await page.locator(".composer .drafting", { hasText: "ask.json" }).waitFor();
+    const sendButton = page.locator("form.composer button.send");
+    assert.equal(await sendButton.innerText(), "Send to Mira on task 1");
+
+    const before = requests.Mira.length;
+    await sendButton.click();
+    await until(() => requests.Mira.length > before, "Mira to wake");
+    assert.match(requests.Mira.at(-1)!.map(textOf).join("\n"), /Is the scan fixed\?/);
+    await settled(host);
+
+    await page.locator("form.composer textarea").fill("A note for the record.");
+    await page.locator("form.composer select[name=delivery]").selectOption("quiet");
+    assert.equal(await sendButton.innerText(), "Record on task 1 · reaches no one");
+    await page.locator("form.composer", { hasText: "kept on task 1's record · reaches no one" }).waitFor();
   } finally {
     await browser.close();
     await host.stop();

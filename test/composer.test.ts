@@ -123,3 +123,49 @@ test("a draft from a view opened beside an agent's record lands in that record's
     await server.close();
   }
 });
+
+test("writing to an agent from the Needs You card or the palette opens its record with the composer focused and its draft kept", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const { faux } = scriptedProvider({ Mira: [call("send", { request: "human", message: "May I go on?" }), say("Asked.")], Sol: [say("Here.")] });
+  const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
+  const server = await serve(host, 0, () => {});
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    await host.call(null, "send", { to: ["Mira"], message: "Ask first." });
+    await host.call(null, "start", { name: "Sol", message: "Be here." });
+    await settled(host);
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(server.launch());
+    await page.locator(".hostbar").waitFor();
+    const origin = new URL(server.url).origin;
+    const field = page.locator("form.composer textarea");
+    const focused = () => page.evaluate(() => document.activeElement?.matches("form.composer textarea"));
+
+    await page.goto(`${origin}/agent/Mira`);
+    await field.fill("A draft kept for Mira");
+    await page.goto(`${origin}/`);
+    await page.locator(".hostbar .needs-tile[data-waiting=true]").waitFor();
+    await page.keyboard.press("n");
+    await page.locator("dialog.sheet .who [data-agent=Mira]").hover();
+    await page.locator(".agent-card:popover-open").getByRole("button", { name: "Write to Mira" }).click();
+    await page.waitForURL((url) => url.pathname === "/agent/Mira");
+    await until(() => focused(), "the composer focused");
+    assert.equal(await page.locator("dialog.sheet[open]").count(), 0, "the sheet closes");
+    assert.equal(await field.inputValue(), "A draft kept for Mira");
+    await page.locator(".composer .recipient [data-agent=Mira]").waitFor();
+
+    await page.keyboard.press("Meta+k");
+    await page.keyboard.type("write to sol");
+    await page.keyboard.press("Enter");
+    await page.waitForURL((url) => url.pathname === "/agent/Sol");
+    await page.waitForFunction(() => document.activeElement?.matches("form.composer textarea"));
+    await page.locator(".composer .recipient [data-agent=Sol]").waitFor();
+
+    await field.pressSequentially("@Mi");
+    await page.locator("#mention-list [role=option][data-agent=Mira]").waitFor();
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});

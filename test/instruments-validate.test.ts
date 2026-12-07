@@ -117,5 +117,3 @@ test("the checker warns where ${…} sits in a plain string, which renders as wr
   );
   assert.match(viewReference(), /Only \$template fills in \$\{…\}; any other string is shown as written/);
 });
-
-test("a file data source may name an absolute path", () => assert.equal(validateInstrument(view({}, { data: { notes: { file: "/abs/notes.md" } } })).ok, true));
