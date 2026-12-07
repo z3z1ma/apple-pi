@@ -162,13 +162,13 @@ test("a human shares a host PTY in the browser and does a private step that no r
     await page.goBack();
     await control(page).getByText("You control this terminal").waitFor();
 
+    assert.equal(await page.getByRole("button", { name: "Share", exact: true }).isDisabled(), true, "an empty Share is refused in place");
     await page.fill("input[name=evidence]", "login complete: ok");
     await page.getByRole("button", { name: "Share", exact: true }).click();
     await until(() => requests.Mira?.length === 7, "the shared evidence to wake Mira, who looks at the terminal again");
-    assert.match(JSON.stringify(requests.Mira[5]), /login complete: ok/);
-    assert.match(last(requests.Mira[6]), /Foreground: process group/, "after the private step the agent sees the terminal again");
-    await page.click("text=Give control back");
     await control(page).getByText("Mira controls").waitFor();
+    assert.match(JSON.stringify(requests.Mira[5]), /login complete: ok[\s\S]*Control of the terminal is back with you/);
+    assert.match(last(requests.Mira[6]), /Foreground: process group/, "after the private step the agent sees the terminal again");
     await page.reload();
     await control(page).getByText("Mira controls").waitFor();
     const reattached = await screen(page);

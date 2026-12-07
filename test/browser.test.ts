@@ -94,6 +94,7 @@ test("the web view addresses live trajectories without disturbing them", async (
     await nav(reopened, "Sol · idle").waitFor();
     await log(reopened).locator(".tool-line[data-tool=bash]", { hasText: "Cancelled" }).waitFor();
 
+    await reopened.click(".hostbar .host-plate");
     await reopened.click("text=Stop host");
     await reopened.click("dialog button[value=yes]");
     await until(() => stopRequested, "host stop request");
@@ -166,6 +167,8 @@ test("a request to the human waits under Needs you until answered; the view is t
     await page.goto(server.launch());
     const need = page.locator('nav .need[data-kind="Answer"]', { hasText: "May I delete the build cache?" });
     await need.click();
+    await page.locator("dialog.sheet[open] .question", { hasText: "May I delete the build cache?" }).waitFor();
+    await page.locator("dialog.sheet .aside .link").click();
     await page.waitForURL(/\/t\/Mira$/);
     await page.locator(".composer .answering", { hasText: "answers request" }).waitFor();
     await compose(page, "Yes, delete it.");

@@ -29,14 +29,17 @@ interface Terminal {
   cwd: string;
   openedBy: string;
   load: number;
-  // The foreground program's name as of the last public output; a private step does not update it.
+  // The foreground program as ps names it, refreshed when public output shows the terminal's process changed and when
+  // the human takes control or starts or ends a private step.
   foreground: string;
+  process: string;
   pty: IPty;
   screen: headless.Terminal;
   serializer: SerializeAddon;
   controller: Controller;
-  // The trajectory that held control before a human took it; releasing gives control back to it.
+  // The trajectory that held control before a human took it, and when; releasing gives control back to it.
   previous: string | null;
+  taken: string;
   private: boolean;
   request: { by: string; reason: string; at: string } | null;
   ending: string | null;
@@ -83,6 +86,7 @@ export function createTerminals({
     cwd: t.cwd,
     opened_by: t.openedBy,
     controller: label(t.controller),
+    returns_to: t.previous && t.controller && "human" in t.controller ? { name: t.previous, since: t.taken } : null,
     private: t.private,
     private_requested: t.request,
     foreground: t.foreground,
@@ -104,6 +108,11 @@ export function createTerminals({
     } catch {
       return { pgid: -1, command: "none" };
     }
+  }
+
+  function refreshForeground(t: Terminal) {
+    t.process = t.pty.process;
+    t.foreground = foreground(t).command;
   }
 
   const isView = (t: Terminal, view: string) => !!t.controller && "human" in t.controller && t.controller.human === view;
@@ -144,7 +153,7 @@ export function createTerminals({
       rows: 24,
       env: { ...("trajectory" in by ? env(by.trajectory) : hostEnv), [TERMINAL_MARKER]: id, TERM: "xterm-256color", HISTFILE: "" },
     });
-    const t = { id, cwd, load, foreground: pty.process, pty, controller: by, previous: null, private: false, request: null, ending: null, viewers: new Set(), observers: new Set() } as unknown as Terminal;
+    const t = { id, cwd, load, foreground: pty.process, process: pty.process, pty, controller: by, previous: null, private: false, request: null, ending: null, viewers: new Set(), observers: new Set() } as unknown as Terminal;
     t.openedBy = label(by)!;
     newScreen(t);
     t.prompted = new Promise((resolve) => {
@@ -158,8 +167,8 @@ export function createTerminals({
       t.screen.write(data);
       t.observers.forEach((observe) => observe(data));
       for (const viewer of t.viewers) if (viewer.ready) viewer.send({ type: "data", data });
-      if (pty.process !== t.foreground) {
-        t.foreground = pty.process;
+      if (pty.process !== t.process) {
+        refreshForeground(t);
         publish(t);
       }
     });
@@ -297,7 +306,7 @@ export function createTerminals({
   // Public capture resumes on a cleared screen, so nothing typed or shown during the private step can be replayed.
   function endPrivate(t: Terminal, why: string) {
     t.private = false;
-    t.foreground = t.pty.process;
+    refreshForeground(t);
     newScreen(t);
     event(t, "human", "private step ended", `${why}; public capture resumed on a cleared screen`);
     for (const viewer of t.viewers) if (viewer.ready) viewer.send({ type: "reset", screen: "" });
@@ -322,8 +331,9 @@ export function createTerminals({
         return publish(t);
       case "take":
         if (t.private) throw new Error(`Terminal ${t.id} is in a private step; its controller must end it first.`);
-        if (t.controller && "trajectory" in t.controller) t.previous = t.controller.trajectory;
+        if (t.controller && "trajectory" in t.controller) [t.previous, t.taken] = [t.controller.trajectory, new Date().toISOString()];
         t.controller = { human: view };
+        refreshForeground(t);
         event(t, "human", "took control");
         return publish(t);
       case "release":
@@ -335,8 +345,9 @@ export function createTerminals({
         return publish(t);
       case "private":
         requireControl(t, view);
+        refreshForeground(t);
         t.private = true;
-        event(t, "human", "private step started", `foreground ${foreground(t).command}`);
+        event(t, "human", "private step started", `foreground ${t.foreground}`);
         return publish(t);
       case "public":
         requireControl(t, view);
@@ -344,11 +355,19 @@ export function createTerminals({
       case "share": {
         if (t.private) throw new Error("End the private step before sharing completion evidence.");
         if (!t.request) throw new Error(`No agent asked for a private step in terminal ${t.id}; send a message instead.`);
+        if (!body.text?.trim()) throw new Error(`Write the nonsecret result to share with ${t.request.by}; nothing was sent.`);
         const to = t.request.by;
         t.request = null;
         event(t, "human", "shared completion evidence", `to ${to}`);
+        // Sharing ends the step the agent asked for, so control goes back to it if the human took it from that agent.
+        const returned = !!t.controller && "human" in t.controller && t.previous === to;
+        if (returned) {
+          t.controller = { trajectory: to };
+          t.previous = null;
+          event(t, "human", "released control", `to ${to}`);
+        }
         publish(t);
-        await share(to, `The human shared completion evidence from terminal ${t.id} on host ${host.hostname} after a private step:\n${body.text ?? ""}`);
+        await share(to, `The human shared completion evidence from terminal ${t.id} on host ${host.hostname} after a private step:\n${body.text ?? ""}${returned ? "\nControl of the terminal is back with you." : ""}`);
         return;
       }
       case "hangup":

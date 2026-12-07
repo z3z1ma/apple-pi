@@ -4,8 +4,9 @@ import * as api from "./api.ts";
 import { clock, type HostState, type Inference, type Message, type Timeline } from "./api.ts";
 import { contextOf, tokens } from "./facts.ts";
 import { Evidence } from "./evidence.tsx";
+import { ViewBeside } from "./instruments.tsx";
 import { go, paths, setParam, type Place } from "./route.ts";
-import { blocksText, Output, text } from "./trajectory.tsx";
+import { blocksText, MessageView, Output, text } from "./trajectory.tsx";
 import "./panel.css";
 
 const bodyOf = (message: any) => (message.role === "system" ? text(message.sections ?? message.content) : blocksText(message.content));
@@ -15,28 +16,27 @@ const whoOf = (message: any, name?: string) =>
     : message.role === "toolResult"
       ? `${message.toolName} result`
       : message.role === "assistant"
-        ? (name ?? "assistant")
+        ? `assistant · ${name ?? message.model}`
         : message.role === "custom"
-          ? message.customType
+          ? `custom · ${message.customType}`
           : message.role;
 const previewOf = (message: any) => (message.role === "system" && message.sections ? Object.keys(message.sections).join(" · ") : bodyOf(message).replace(/\s+/g, " ").trim());
 
-function StackItem({ message, name }: { message: any; name?: string }) {
-  const [open, setOpen] = useState(false);
-  const body = bodyOf(message);
-  const who = whoOf(message, name);
-  const drawn = message.role === "assistant" || message.role === "user" || (message.role === "custom" && (message.customType === "human" || message.customType === "peer"));
+function StackItem({ message, name, n }: { message: any; name?: string; n: number }) {
+  const [raw, setRaw] = useState(false);
   return (
-    <li className={`si ${message.role}${drawn ? " drawn" : ""}`}>
-      <button className="si-h" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span className="who">{who}</span>
-        <span className="size">{body.length} chars</span>
-      </button>
-      {open ? (
-        <Output value={body} />
-      ) : (
-        <p className={drawn ? "preview prose" : "preview"}>{previewOf(message)}</p>
-      )}
+    <li className={`si ${message.role}`}>
+      <p className="si-h">
+        <b>
+          {n}. {whoOf(message, name)}
+        </b>
+        {message.role === "toolResult" && message.isError && <span className="fail-fact">error</span>}
+        <span>{bodyOf(message).length} chars</span>
+        <button className="si-raw" aria-pressed={raw} onClick={() => setRaw(!raw)}>
+          {raw ? "drawn" : "raw"}
+        </button>
+      </p>
+      {raw ? <Output value={JSON.stringify(message, null, 2)} head /> : <MessageView message={message} />}
     </li>
   );
 }
@@ -51,7 +51,7 @@ function StackPanel({ id, inference, name }: { id: number; inference?: Inference
   const context = inference && contextOf(inference.readings);
   return (
     <div className="panel-b">
-      <h2 className="panel-title">Inference {id}, as dispatched</h2>
+      <h2 className="panel-title">Inference id {id}, as dispatched</h2>
       {inference && (
         <dl className="factgrid">
           <div>
@@ -92,7 +92,7 @@ function StackPanel({ id, inference, name }: { id: number; inference?: Inference
       )}
       {error && <p className="fail-fact">{error}</p>}
       <span className="label">The stack, in order</span>
-      <ol className="stack">{stack?.map((message, i) => <StackItem key={i} message={message} name={name} />)}</ol>
+      <ol className="stack">{stack?.map((message, i) => <StackItem key={i} n={i + 1} message={message} name={name} />)}</ol>
     </div>
   );
 }
@@ -130,21 +130,32 @@ function ComparePanel({ before, after }: { before: number; after: number }) {
   const entryOf = (callId: string | undefined) => callId && read?.entries.find((e) => e.call_id === callId);
   const baseEntry = read?.entries.find((e) => e.trajectory_id === owner?.id && e.seq === version?.base_seq);
   const rows = stacks ? align(stacks[0].map((m) => JSON.stringify(m)), stacks[1].map((m) => JSON.stringify(m)), version?.message_count ?? 0) : [];
+  const MARK = { same: "", removed: "−", new: "+", later: "+" };
   const cell = (message: any, change: Row["change"]) => {
     const removedEntry = change === "removed" ? entryOf(message.toolCallId) : undefined;
     return (
       <div className={`cmp-cell ${change}`}>
-        <span className="who">
-          {whoOf(message, owner?.name)}
-          {change === "new" && <span className="label" title="One of the edited stack version's own messages: the edit wrote it"> new</span>}
-          {change === "later" && <span className="label" title="An entry recorded after the edit brought this message"> later</span>}
-        </span>
-        <span className="size">{bodyOf(message).length} chars</span>
-        <p className={change === "new" ? "cmp-preview prose" : "cmp-preview"}>{previewOf(message)}</p>
-        {removedEntry && owner && (
-          <button className="link" onClick={() => go(paths.trajectory(owner.name, removedEntry.id))}>
-            #{removedEntry.seq} in the record
-          </button>
+        <p className="cmp-h">
+          <span className="cmp-mark" aria-label={change}>
+            {MARK[change]}
+          </span>
+          <b>{whoOf(message, owner?.name)}</b>
+          {change === "new" && <span title="One of the edited stack version's own messages: the edit wrote it">written by the edit</span>}
+          {change === "later" && <span title="An entry recorded after the edit brought this message">recorded after the edit</span>}
+          {change === "removed" && <span>left the stack</span>}
+          <span>{bodyOf(message).length} chars</span>
+          {removedEntry && owner && (
+            <button className="link" onClick={() => go(paths.trajectory(owner.name, removedEntry.id))}>
+              #{removedEntry.seq} in the record
+            </button>
+          )}
+        </p>
+        {change === "same" ? (
+          <p className="cmp-preview">{previewOf(message)}</p>
+        ) : (
+          <div className="cmp-preview">
+            <MessageView message={message} />
+          </div>
         )}
       </div>
     );
@@ -158,7 +169,9 @@ function ComparePanel({ before, after }: { before: number; after: number }) {
       <div className="cmp-head">
         {[a, b].map((i, k) => (
           <p key={k} className="fact-line">
-            <b>inference {k ? after : before}</b>
+            <b>
+              {k ? "after" : "before"} · inference id {k ? after : before}
+            </b>
             {i && <span>{clock(i.created_at)}</span>}
             {i && <span>≈ {tokens(i.context)} tokens, the host's estimate</span>}
             {stacks && <span>{stacks[k].length} messages</span>}
@@ -173,15 +186,14 @@ function ComparePanel({ before, after }: { before: number; after: number }) {
           if (row.change === "same" && !unfolded)
             return (
               <li key={k} className="cmp-row same">
-                <button className="fold cmp-fold" onClick={() => setUnfolded(true)}>
+                <button className="cmp-fold" onClick={() => setUnfolded(true)}>
                   {count} {count === 1 ? "message" : "messages"} unchanged
                 </button>
               </li>
             );
           return (
             <li key={k} className={`cmp-row ${row.change}`} data-change={row.change}>
-              {row.before !== undefined ? cell(stacks![0][row.before], row.change) : <span />}
-              {row.after !== undefined ? cell(stacks![1][row.after], row.change) : <span />}
+              {cell(row.after !== undefined ? stacks![1][row.after] : stacks![0][row.before!], row.change)}
             </li>
           );
         })}
@@ -212,6 +224,13 @@ export function Panel({ panel, place, state }: { panel: string; place: Place; st
     return (
       <aside className="panel" aria-label="Side panel">
         <Evidence key={panel} value={panel} state={state} onClose={close} />
+      </aside>
+    );
+  }
+  if (panel.startsWith("view:")) {
+    return (
+      <aside className="panel" aria-label="Side panel">
+        <ViewBeside key={panel} path={panel.slice("view:".length)} state={state} onClose={close} />
       </aside>
     );
   }

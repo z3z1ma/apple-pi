@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState, type FormEvent } from "react";
+import { useContext, useEffect, useState } from "react";
 import { clock, instruments, operation, taskMessages, taskSummary, type HostState, type Instrument, type TaskInfo, type TaskMessage, type TaskSummary } from "./api.ts";
 import { InstrumentTabs, InstrumentView, Linked, Path, Workspace } from "./instruments.tsx";
 import { Live } from "./facts.ts";
@@ -60,9 +60,37 @@ function statusFact(summary: TaskSummary | undefined) {
   return `${s.status === "closed" ? "closed" : `set ${s.status}`} by ${s.changed_by ?? "you"} at ${clock(s.created_at)}${s.outcome ? `: ${s.outcome}` : ""}`;
 }
 
+const STATUSES = ["draft", "ready", "closed"];
+
+// Starts at the task's status and sends nothing until the status or the outcome changes.
+function StatusForm({ task }: { task: TaskInfo }) {
+  const live = useContext(Live);
+  const [status, setStatus] = useState(task.status);
+  const [outcome, setOutcome] = useState("");
+  const changed = status !== task.status || outcome.trim() !== "";
+  return (
+    <form
+      className="actions status-form"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        if (await operation("set_task_status", { task: task.id, status, outcome: outcome.trim() || undefined })) setOutcome("");
+      }}
+    >
+      <select name="status" aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value as TaskInfo["status"])}>
+        {STATUSES.map((s) => (
+          <option key={s}>{s}</option>
+        ))}
+      </select>
+      <input name="outcome" placeholder="outcome or reference" aria-label="Outcome" value={outcome} onChange={(e) => setOutcome(e.target.value)} />
+      <button className="btn" disabled={!live || !changed}>
+        Set status
+      </button>
+    </form>
+  );
+}
+
 export function TaskView({ task, version: state, parentGoal, instrument }: { task: TaskInfo; version?: HostState; parentGoal?: string; instrument: string | null }) {
   const workspace = useContext(Workspace);
-  const live = useContext(Live);
   const [list, setList] = useState<Instrument[]>([]);
   const [messages, setMessages] = useState<TaskMessage[]>([]);
   const [summary, setSummary] = useState<TaskSummary>();
@@ -73,15 +101,8 @@ export function TaskView({ task, version: state, parentGoal, instrument }: { tas
   }, [task.id, state]);
   const open = list.find((i) => i.path === instrument);
 
-  async function setStatus(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const field = (name: string) => (form.elements.namedItem(name) as HTMLInputElement).value;
-    if (await operation("set_task_status", { task: task.id, status: field("status"), outcome: field("outcome") || undefined })) form.reset();
-  }
-
   return (
-    <Workspace.Provider value={{ ...workspace, open: (ref) => setParam("panel", ref) }}>
+    <Workspace.Provider value={{ ...workspace, open: (ref) => (/^(file|entry|message):/.test(ref) ? setParam("panel", ref) : workspace.open(ref)) }}>
       <section className="task-view">
         <header className="viewhead task-bar">
           <div className="titles">
@@ -97,39 +118,35 @@ export function TaskView({ task, version: state, parentGoal, instrument }: { tas
               )}
             </p>
             <h1>{task.goal}</h1>
-            <p className="fact-line">
-              <span className="dir">
-                dir <Path value={task.dir} />
-              </span>
-              <span>{messages.length} messages</span>
-              <span>{summary ? `${summary.files} files` : "files …"}</span>
-            </p>
-            <p className="fact-line participants">
-              <span>on it</span>
-              {task.participants.length === 0 && <span>no participants</span>}
-              {task.participants.map((p) => (
-                <span key={p.id} className="participant" style={agentStyle(state, p.name)}>
-                  <Mark state={state} name={p.name} size="xs" />
-                  <b>{p.name}</b>
-                  {p.focused ? <span className="focus">focus</span> : null}
-                </span>
-              ))}
-            </p>
+            <dl className="task-facts">
+              <div className="dir">
+                <dt className="label">dir</dt> <dd><Path value={task.dir} /></dd>
+              </div>
+              <div>
+                <dt className="label">record</dt>{" "}
+                <dd>
+                  <b>{messages.length}</b> messages · <b>{summary ? summary.files : "…"}</b> files
+                </dd>
+              </div>
+              <div className="participants">
+                <dt className="label">on it</dt>{" "}
+                <dd>
+                  {task.participants.length === 0 && <span className="nobody">nobody</span>}
+                  {task.participants.map((p) => (
+                    <span key={p.id} className="participant" style={agentStyle(state, p.name)}>
+                      <Mark state={state} name={p.name} size="xs" />
+                      <b>{p.name}</b>
+                      {p.focused ? <span className="focus">focus</span> : null}
+                    </span>
+                  ))}
+                </dd>
+              </div>
+            </dl>
           </div>
-          <form className="actions status-form" onSubmit={setStatus}>
-            <select name="status" aria-label="Status" defaultValue={task.status === "closed" ? "ready" : "closed"}>
-              <option>draft</option>
-              <option>ready</option>
-              <option>closed</option>
-            </select>
-            <input name="outcome" placeholder="outcome or reference" aria-label="Outcome" />
-            <button className="btn" disabled={!live}>
-              Set status
-            </button>
-          </form>
+          <StatusForm key={`${task.id}:${task.status}`} task={task} />
         </header>
         <InstrumentTabs list={list} current={open ? open.path : null} messages={messages.length} onOpen={(path) => setParam("instrument", path)} />
-        {open ? <InstrumentView key={open.path} path={open.path} revision={open.revision} task={task} state={state} /> : <Messages messages={messages} state={state} />}
+        {open ? <InstrumentView key={open.path} path={open.path} revision={open.revision} task={task} state={state} finished={task.status === "closed"} /> : <Messages messages={messages} state={state} />}
       </section>
     </Workspace.Provider>
   );

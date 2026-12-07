@@ -1,0 +1,18 @@
+{
+  "data": {
+    "agents": { "sql": "SELECT name, state, coalesce(model, 'host default') AS model FROM trajectories ORDER BY created_at" },
+    "counts": { "sql": "SELECT 'agents' AS label, count(*) AS value FROM trajectories UNION ALL SELECT 'running', count(*) FROM trajectories WHERE state = 'running'" },
+    "notes": { "file": "instruments/data/notes.md" }
+  },
+  "root": "page",
+  "elements": {
+    "page": { "type": "Stack", "props": {}, "children": ["counts", "agents", "none", "notes", "source", "ask"] },
+    "counts": { "type": "Facts", "props": { "items": { "$state": "/data/counts" } } },
+    "agents": { "type": "Table", "props": { "columns": ["agent", "state", "model"] }, "repeat": { "statePath": "/data/agents", "key": "name" }, "children": ["agent"] },
+    "agent": { "type": "Row", "props": { "cells": [{ "$item": "name" }, { "$item": "state" }, { "$item": "model" }] }, "on": { "press": { "action": "open", "params": { "ref": { "$template": "agent:${name}" } } } } },
+    "none": { "type": "Text", "props": { "text": "No agent is working." }, "visible": { "$state": "/data/agents/0", "not": true } },
+    "notes": { "type": "Markdown", "props": { "text": { "$state": "/data/notes" } } },
+    "source": { "type": "Code", "props": { "path": "scan.ts" } },
+    "ask": { "type": "Button", "props": { "label": "Draft a check-in" }, "on": { "press": { "action": "draft", "params": { "text": { "$template": "${/data/agents/0/name}, what is left before you are done?" } } } } }
+  }
+}

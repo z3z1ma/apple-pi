@@ -15,7 +15,7 @@
 /* waiting on budget or a watcher line: a still, thin ring */
 .mark.waiting::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 1px solid var(--a); }
 .mark.sm.waiting::after, .mark.xs.waiting::after { inset: -3px; }
-.mark.settled svg { opacity: 0.55; }
+.mark.settled svg { opacity: 0.78; }
 
 /* waits for the human */
 .mark .need-dot { position: absolute; right: -3px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--attn-mark); box-shadow: 0 0 0 2px var(--ring, var(--bg)); }

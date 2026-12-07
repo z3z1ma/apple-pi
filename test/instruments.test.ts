@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -66,17 +67,20 @@ test("a task instrument written with Bash renders, records one attributed choice
     await openInstrument(page, "design.json");
     const instrument = page.locator(".instrument");
     await instrument.getByText("Two layouts for the task board.").waitFor();
-    const preview = instrument.locator(".preview-frame").first();
+    const preview = instrument.locator("fieldset .tile", { hasText: "Layout A" }).locator(".preview-frame");
     await preview.frameLocator("iframe").locator("main", { hasText: /^one column, drawn by its script at \d+px$/ }).waitFor();
     assert.equal(await preview.evaluate((el) => [getComputedStyle(el).resize, getComputedStyle(el).height].join(" ")), "vertical 260px", "a preview has a fixed frame the human can resize");
     assert.equal(await instrument.locator(".position").count(), 0, "a participant who was not asked is not shown as silent");
 
     // One click records one attributed choice at the revision the host read, and wakes no one.
     const before = inferences();
-    await instrument.getByLabel("Note").fill("narrow first");
+    await instrument.locator("fieldset").getByLabel("Note").fill("narrow first");
+    assert.equal(await instrument.locator(".authored input, .authored fieldset").count(), 0, "the host draws the choice and its note outside the agent's frame");
     await instrument.getByText("Records your choice on revision").waitFor();
-    await instrument.locator("fieldset button", { hasText: "Layout A" }).click();
+    await instrument.locator("fieldset .tile-press", { hasText: "Layout A" }).click();
     await instrument.locator(".position[data-author=human][data-choice]").waitFor();
+    await instrument.locator('.tile[data-state="chosen"] .tile-press[aria-pressed="true"]', { hasText: "Layout A" }).waitFor();
+    assert.equal(await instrument.locator('.tile[data-state="quiet"]', { hasText: "Layout B" }).count(), 1, "the other tile goes quiet");
     await need.waitFor({ state: "detached" });
     const choices = () => rows(stateDir, "SELECT id, sender_id, task_id, body FROM messages WHERE body LIKE 'Chose %'");
     assert.equal(choices().length, 1);
@@ -269,7 +273,7 @@ test("an instrument cannot preset a pressed choice, pass a watcher line off as t
     page.on("pageerror", (error) => errors.push(error.message));
     await page.locator(".instruments button", { hasText: "zdeep.json" }).click();
     await page.locator(".instrument .fallback, .instrument .canvas").first().waitFor();
-    await page.locator("button", { hasText: "Stop host" }).waitFor();
+    await page.locator(".hostbar button", { hasText: "Stop all" }).waitFor();
     assert.deepEqual(errors, [], "a deep instrument leaves the page and its host controls working");
   } finally {
     await browser.close();
@@ -348,6 +352,15 @@ Promise.all([
 
     // A whole-panel view runs its own script, fills the main area, and reloads only on a new revision.
     await openView("live.html");
+    // A page that sets no colors takes the interface's ground in its theme, as the theme toggle sets it.
+    const ground = () => page.frameLocator(".instrument.whole iframe").locator("html").evaluate((el) => getComputedStyle(el).backgroundColor);
+    const toggled = async (theme: string) => {
+      while ((await page.evaluate(() => document.documentElement.dataset.theme)) !== theme) await page.locator("button.theme").click();
+    };
+    await toggled("dark");
+    assert.equal(await ground(), "rgb(11, 11, 11)");
+    await toggled("light");
+    assert.equal(await ground(), "rgb(255, 255, 255)");
     const drawn = page.frameLocator(".instrument.whole iframe").locator("main", { hasText: "first drawn at" });
     const first = await drawn.innerText();
     const [viewBox, areaBox] = await Promise.all([page.locator(".instrument.whole iframe").boundingBox(), page.locator(".task-view").boundingBox()]);
@@ -403,6 +416,225 @@ test("a view a script rewrites with no agent activity reaches the event stream, 
     assert.deepEqual(rows(stateDir, "SELECT count(*) FROM inferences"), [[0]], "no agent was involved");
   } finally {
     stream.abort();
+    await host.stop();
+    await server.close();
+  }
+});
+
+test("an agent's HTML page offers a draft to the task composer with its revision; only the human's Send records it, and it never replaces the human's words", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  const dir = join(work, "task");
+  const view = join(dir, "instruments", "board.html");
+  const words = "Sol, what is left before you are done?";
+  const host = await startHost(stateDir, work, scriptedProvider({}).faux);
+  await host.call(null, "create_task", { goal: "Triage", path: dir });
+  mkdirSync(join(dir, "instruments"));
+  const other = "Ada, is the pane 480 px?\nIf not, say which width.";
+  const draft = (text: string) => `parent.postMessage({ type: "apple-pi:draft", text: ${JSON.stringify(text)} }, "*")`;
+  writeFileSync(
+    view,
+    `<button id=ask>Draft a check-in</button><button id=other>Draft a question</button><script>${draft("unasked")}; ask.onclick = () => ${draft(words)}; other.onclick = () => ${draft(other)};</script>`,
+  );
+  const reference = `file:${view}@${revision(view)}`;
+  const server = await serve(host, 0, () => {});
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const messages = () => rows(stateDir, "SELECT sender_id, task_id, body FROM messages WHERE task_id = 1");
+  try {
+    const page = await browser.newPage();
+    await page.goto(server.launch());
+    await page.locator("nav button.task", { hasText: "Triage" }).click();
+    await page.locator(".instruments button", { hasText: "board.html" }).click();
+    const ask = page.frameLocator(".instrument.whole iframe").locator("#ask");
+    const field = page.locator(".composer textarea");
+    const line = page.locator(".composer .drafting");
+
+    await ask.waitFor();
+    await page.waitForTimeout(300);
+    assert.equal(await field.inputValue(), "", "a draft posted before the human used the page is ignored");
+    assert.equal(await line.count(), 0);
+
+    await ask.click();
+    await line.getByText(`draft from agent-made board.html revision ${reference.slice(-64, -56)}`).waitFor();
+    assert.equal(await field.inputValue(), words);
+    await page.locator(`.composer .refs-row button.ref[data-ref="${reference}"]`).waitFor();
+    await page.waitForTimeout(300);
+    assert.deepEqual(messages(), [], "a draft records nothing before Send");
+
+    await page.frameLocator(".instrument.whole iframe").locator("#other").click();
+    await line.getByText("offers a draft · 2 lines").waitFor();
+    assert.equal(await field.inputValue(), words, "a placed draft is never replaced by the page");
+    await line.getByRole("button", { name: "Dismiss" }).click();
+    await line.getByText("draft from agent-made board.html").waitFor();
+
+    await page.locator(".composer .send").click();
+    await until(() => messages().length === 1, "the human's message");
+    assert.deepEqual(messages(), [[null, 1, `${words}\n\nReferences:\n- ${reference}`]]);
+    await line.waitFor({ state: "detached" });
+
+    await field.fill("my own words");
+    await ask.click();
+    await line.getByText("board.html revision").waitFor();
+    await line.getByText("offers a draft").waitFor();
+    assert.equal(await field.inputValue(), "my own words", "an offer leaves the human's words alone");
+    await line.getByRole("button", { name: "Use" }).click();
+    assert.equal(await field.inputValue(), words);
+    await line.getByText("draft from agent-made board.html").waitFor();
+    assert.equal(messages().length, 1);
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});
+
+test("an agent's HTML page reads the workspace through the host, re-reads when the host reports a change, and cannot write", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  const dir = join(work, "task");
+  const { faux } = scriptedProvider({ Sol: [say("Here.")] });
+  const host = await startHost(stateDir, work, faux);
+  await host.call(null, "create_task", { goal: "Live", path: dir });
+  mkdirSync(join(dir, "instruments"));
+  writeFileSync(
+    join(dir, "instruments", "live.html"),
+    `<p id=names></p><p id=err></p><p id=born></p><button id=write>Write</button><script>
+born.textContent = performance.timeOrigin;
+const ask = (id, sql) => parent.postMessage({ type: "apple-pi:sql", id, sql }, "*");
+addEventListener("message", ({ data }) => {
+  if (data.type === "apple-pi:changed") ask("names", "SELECT name FROM trajectories ORDER BY created_at");
+  if (data.type === "apple-pi:rows" && data.id === "names") names.textContent = data.rows.map(([name]) => name).join(" ");
+  if (data.type === "apple-pi:rows" && data.id === 7) err.textContent = data.error;
+});
+ask("names", "SELECT name FROM trajectories ORDER BY created_at");
+write.onclick = () => ask(7, "DELETE FROM tasks");
+</script>`,
+  );
+  const server = await serve(host, 0, () => {});
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    const page = await browser.newPage();
+    const reads: string[] = [];
+    page.on("request", (request) => request.url().endsWith("/api/ops/workspace_sql") && reads.push(request.postData() ?? ""));
+    await page.goto(server.launch());
+    await page.locator("nav button.task", { hasText: "Live" }).click();
+    await page.locator(".instruments button", { hasText: "live.html" }).click();
+    const frame = page.frameLocator(".instrument.whole iframe");
+    const first = host.state().trajectories[0].name;
+    await frame.locator("#names", { hasText: new RegExp(`^${first}$`) }).waitFor();
+    const born = await frame.locator("#born").innerText();
+
+    await host.call(null, "start", { name: "Sol", message: "Join." });
+    await frame.locator("#names", { hasText: `${first} Sol` }).waitFor();
+    assert.equal(await frame.locator("#born").innerText(), born, "the page re-read without a reload");
+
+    await frame.locator("#write").click();
+    await frame.locator("#err", { hasText: "readonly" }).waitFor();
+    assert.deepEqual(rows(stateDir, "SELECT goal FROM tasks"), [["Live"]], "a write statement changes nothing");
+
+    await page.evaluate(() => postMessage({ type: "apple-pi:sql", id: "x", sql: "SELECT 1" }, "*"));
+    await page.waitForTimeout(300);
+    assert.equal(reads.filter((body) => body.includes("SELECT 1")).length, 0, "a message from another window runs nothing");
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});
+
+test("a view's data sources stay live with no agent; its Button drafts with the view's revision, its Code attaches exact lines, and only Send records", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  const dir = join(work, "task");
+  const view = join(dir, "instruments", "live.json");
+  const { faux } = scriptedProvider({ Sol: [say("Here.")] });
+  const host = await startHost(stateDir, work, faux);
+  await host.call(null, "create_task", { goal: "Live board", path: dir });
+  mkdirSync(join(dir, "instruments", "data"), { recursive: true });
+  writeFileSync(view, readFileSync(join(import.meta.dirname, "..", "src", "instruments", "live.json")));
+  writeFileSync(join(dir, "instruments", "data", "notes.md"), "Fixture **117** fails.");
+  writeFileSync(join(dir, "scan.ts"), "const a = 1;\nconst b = 2;\nconst c = 3;\n");
+  writeFileSync(join(dir, "instruments", "shape.json"), JSON.stringify({ data: { n: { sql: "SELECT 1 AS x" } }, root: "p", elements: { p: { type: "Stack", props: {}, children: ["f", "t"] }, f: { type: "Facts", props: { items: { $state: "/data/n" } } }, t: { type: "Text", props: { text: "still drawn" } } } }));
+  const server = await serve(host, 0, () => {});
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const messages = () => rows(stateDir, "SELECT sender_id, task_id, body FROM messages WHERE task_id = 1");
+  try {
+    const page = await browser.newPage();
+    await page.goto(server.launch());
+    await page.locator("nav button.task", { hasText: "Live board" }).click();
+    await page.locator(".instruments button", { hasText: "live.json" }).click();
+    const canvas = page.locator(".instrument .authored .canvas");
+    const first = host.state().trajectories[0].name;
+    await canvas.locator("tr.pressable", { hasText: first }).waitFor();
+    await canvas.locator(".view-facts div", { hasText: /^agents\s*1$/ }).waitFor();
+    await canvas.getByText("Fixture 117 fails.").waitFor();
+    assert.equal(await canvas.getByText("No agent is working.").count(), 0, "visible follows the data");
+
+    await host.call(null, "start", { name: "Sol", message: "Join." });
+    await canvas.locator("tr.pressable", { hasText: "Sol" }).waitFor();
+    await canvas.locator(".view-facts div", { hasText: /^agents\s*2$/ }).waitFor();
+    await settled(host);
+    const before = rows(stateDir, "SELECT count(*) FROM inferences")[0][0];
+    writeFileSync(join(dir, "instruments", "data", "notes.md"), "Fixture **117** passes now.");
+    await canvas.getByText("Fixture 117 passes now.").waitFor();
+    assert.equal(rows(stateDir, "SELECT count(*) FROM inferences")[0][0], before, "the file source updated with no agent involved");
+
+    const code = canvas.locator("figure.code");
+    await code.getByRole("button", { name: "line 2" }).click();
+    await code.getByRole("button", { name: "line 3" }).click({ modifiers: ["Shift"] });
+    await code.getByText("lines 2–3").waitFor();
+    await code.getByRole("button", { name: "Attach to my message" }).click();
+    const lines = `file:${dir}/scan.ts@${revision(join(dir, "scan.ts"))}#L2-L3`;
+    await page.locator(`.composer .refs-row button.ref[data-ref="${lines}"]`).waitFor();
+
+    const button = canvas.locator(".view-button", { hasText: "Draft a check-in" });
+    assert.match(await button.innerText(), /drafts a message for you to send/);
+    await button.getByRole("button").click();
+    const text = `${first}, what is left before you are done?`;
+    await page.locator(".composer .drafting", { hasText: "draft from agent-made live.json" }).waitFor();
+    assert.equal(await page.locator(".composer textarea").inputValue(), text);
+    await page.waitForTimeout(300);
+    assert.deepEqual(messages(), [], "nothing is recorded before Send");
+    await page.locator(".composer .send").click();
+    await until(() => messages().length === 1, "the human's message");
+    assert.deepEqual(messages(), [[null, 1, `${text}\n\nReferences:\n- ${lines}\n- file:${view}@${revision(view)}`]]);
+
+    await page.locator(".instruments button", { hasText: "shape.json" }).click();
+    await page.locator(".instrument .canvas .view-error", { hasText: /^Facts: items\/0\/label/ }).waitFor();
+    await page.locator(".instrument .canvas").getByText("still drawn").waitFor();
+
+    await page.locator(".instruments button", { hasText: "live.json" }).click();
+    await canvas.locator("tr.pressable", { hasText: "Sol" }).click();
+    await page.waitForURL(/\/t\/Sol/);
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});
+
+test("an invalid view shows the errors the checker prints", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  const dir = join(work, "task");
+  const host = await startHost(stateDir, work, scriptedProvider({}).faux);
+  await host.call(null, "create_task", { goal: "Broken", path: dir });
+  mkdirSync(join(dir, "instruments"));
+  const file = join(dir, "instruments", "broken.json");
+  writeFileSync(file, JSON.stringify({ root: "p", elements: { p: { type: "Stack", props: {}, children: ["b"] }, b: { type: "Button", props: { label: 3 }, on: { press: { action: "choose", params: { option: "A" } } } } } }));
+  const checked = spawnSync(process.execPath, [join(import.meta.dirname, "..", "src", "instruments", "check.ts"), file], { encoding: "utf8" });
+  const server = await serve(host, 0, () => {});
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.goto(server.launch());
+    await page.locator("nav button.task", { hasText: "Broken" }).click();
+    await page.locator(".instruments button", { hasText: "broken.json" }).click();
+    await page.locator(".instrument .fallback li").first().waitFor();
+    assert.equal(checked.status, 1);
+    assert.deepEqual(await page.locator(".instrument .fallback li").allInnerTexts(), checked.stderr.trim().split("\n"));
+  } finally {
+    await browser.close();
     await host.stop();
     await server.close();
   }

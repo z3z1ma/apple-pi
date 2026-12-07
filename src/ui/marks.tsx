@@ -24,19 +24,20 @@ function grid(seed: string) {
   });
 }
 
-// Hues in creation order, chosen to stay apart from each other in both themes and from saffron (needs you),
-// green (live) and red (Stop): [lightness light, lightness dark, chroma light, chroma dark, hue].
+// Hues in creation order: blue, violet, magenta, cyan, slate and lime families, apart from each other in OKLab
+// in both themes and from saffron (needs you), green (live) and red (Stop). Dark is lighter.
+// [lightness light, lightness dark, chroma light, chroma dark, hue]
 const HUES = [
-  [0.53, 0.72, 0.17, 0.14, 262],
-  [0.56, 0.78, 0.1, 0.11, 196],
-  [0.55, 0.74, 0.2, 0.17, 340],
-  [0.4, 0.6, 0.14, 0.15, 278],
-  [0.72, 0.88, 0.11, 0.07, 212],
-  [0.68, 0.86, 0.13, 0.08, 312],
-  [0.64, 0.8, 0.15, 0.11, 356],
-  [0.42, 0.62, 0.11, 0.12, 324],
-  [0.5, 0.7, 0.18, 0.15, 298],
-  [0.66, 0.84, 0.12, 0.09, 232],
+  [0.44, 0.56, 0.23, 0.212, 264],
+  [0.48, 0.6, 0.2, 0.184, 336],
+  [0.56, 0.68, 0.09, 0.083, 208],
+  [0.66, 0.78, 0.12, 0.11, 118],
+  [0.42, 0.54, 0.16, 0.147, 300],
+  [0.42, 0.54, 0.09, 0.083, 236],
+  [0.62, 0.74, 0.12, 0.11, 272],
+  [0.7, 0.82, 0.12, 0.11, 336],
+  [0.44, 0.56, 0.09, 0.083, 118],
+  [0.72, 0.84, 0.09, 0.083, 236],
 ];
 
 export function hue(trajectories: TrajectoryInfo[] | undefined, name: string) {

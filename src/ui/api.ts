@@ -30,8 +30,6 @@ export type Checkpoint = { id: string; dir: string; restore: string; dependencie
 // The launcher opens the page with a single-use code in the fragment. It is exchanged once for the human's
 // token, which only this tab keeps (sessionStorage is per origin, port included).
 const TOKEN = "apple-pi-token";
-const code = new URLSearchParams(location.hash.slice(1)).get("code");
-if (code !== null) history.replaceState(null, "", location.pathname + location.search);
 let token = sessionStorage.getItem(TOKEN);
 
 let refuse = (message: string) => alert(message);
@@ -45,8 +43,11 @@ export function onSignedOut(handler: () => void) {
   signedOut = handler;
 }
 
+// Reads a launch code from the fragment, on load and whenever a fresh sign-in link is pasted into the tab.
 export async function signIn() {
+  const code = new URLSearchParams(location.hash.slice(1)).get("code");
   if (code !== null) {
+    history.replaceState(null, "", location.pathname + location.search);
     const response = await fetch("/api/session", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) });
     if (response.ok) {
       token = (await response.json()).token as string;
@@ -132,6 +133,7 @@ export const terminalRecord = (id: string) => get<TerminalRecord>(`/api/terminal
 export const instruments = (task: number) => get<Instrument[]>(`/api/tasks/${task}/instruments`);
 export const taskSummary = (task: number) => get<TaskSummary>(`/api/tasks/${task}`);
 export const message = (id: number) => get<MessageRecord>(`/api/messages/${id}`);
+export const models = () => get<Host["models"]>("/api/models");
 
 const fileUrl = (path: string) => `/api/file?path=${enc(path)}`;
 
@@ -150,12 +152,26 @@ export async function taskFileUrl(path: string) {
 // The model-facing operations, called as the human.
 export const operation = (name: string, params: Record<string, unknown>) => post<Result>(`/api/ops/${name}`, params);
 
+// The read an agent-made page asks for: the same workspace_sql every agent has. Its refusal goes back to the page, not
+// to the human; a result too large to return whole answers with the host's note about it.
+export async function workspaceSql(query: string): Promise<{ columns: string[]; rows: unknown[][] } | { error: string }> {
+  const response = await request("/api/ops/workspace_sql", { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify({ query }) });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) return { error: result.error ?? `The host answered ${response.status}.` };
+  try {
+    return JSON.parse(result.text);
+  } catch {
+    return { error: String(result.text).split("\n").at(-1)! };
+  }
+}
+
 export const stopTrajectory = (name: string) => post(`/api/trajectories/${enc(name)}/stop`);
 export const setModel = (name: string, choice: { model: string; effort: string }) => post(`/api/trajectories/${enc(name)}/model`, choice);
 export const setBashBudget = (total: number) => post<HostState["bash"]>("/api/bash/budget", { total });
 export const cancelCommand = (id: number) => post(`/api/commands/${id}/cancel`);
 export const checkpoint = (dir: string) => post<Checkpoint>("/api/checkpoint", { dir });
 export const stopHost = () => post("/api/host/stop");
+export const stopAll = () => post("/api/stop");
 export const choose = (choice: { path: string; revision: string; option: string; note?: string }) => post<Result>("/api/choices", choice);
 export const openTerminal = (view: string) => post<{ id: string }>("/api/terminals", { view });
 export const terminalAction = (id: string, view: string, action: string, body: Record<string, unknown> = {}) => post(`/api/terminals/${enc(id)}/${action}`, { view, ...body });

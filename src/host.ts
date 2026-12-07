@@ -22,6 +22,7 @@ import { createAdmission } from "./admission.ts";
 import { createCommands, DEFAULT_LOAD } from "./bash.ts";
 import { captureTasks, interruptions, recoverCrashedHosts, revisionOf } from "./checkpoint.ts";
 import { createContexts, EFFORTS, type Effort } from "./context.ts";
+import { viewReference } from "./instruments/reference.ts";
 import { defineOperation, toTool, validate, type Caller } from "./operations.ts";
 import { createTerminals } from "./pty.ts";
 import { endMarked, HOST_MARKER, TRAJECTORY_MARKER } from "./shell.ts";
@@ -114,6 +115,8 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
   const models = usable.map((m) => ({ model: `${m.provider}/${m.id}`, context_window: m.contextWindow, input_price: m.cost?.input ?? null, output_price: m.cost?.output ?? null }));
   const modelRows = models.map((m) => [m.model, m.context_window, m.input_price ?? "", m.output_price ?? ""].join("\t"));
   writeFileSync(modelsFile, ["model\tcontext_window\tinput_price\toutput_price", ...modelRows, ""].join("\n"));
+  const viewsFile = join(stateDir, "views.md");
+  writeFileSync(viewsFile, viewReference());
   store.interruptForeignCommands(identity.id);
 
   const listeners = new Set<(event: HostEvent) => void>();
@@ -142,11 +145,12 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
   }
   const tasks = createTasks({ store, tasksRoot: join(stateDir, "tasks"), deliver, changed: () => (watchInstruments(), emitState()) });
 
-  // A change in a task's instruments/ folder is a state change, so a view a script rewrites reaches the interface
-  // without other host activity. The task directory's watch notices the folder appear or be replaced.
+  // A change in a task's instruments/ folder, subfolders included, is a state change, so a view or the data it reads,
+  // rewritten by a script, reaches the interface without other host activity. The task directory's watch notices the
+  // folder appear or be replaced.
   const instrumentWatches = new Map<number, FSWatcher[]>();
-  const observe = (path: string, listener: (event: string, name: string | null) => void) => {
-    const watcher = watch(path, listener);
+  const observe = (path: string, listener: (event: string, name: string | null) => void, recursive = false) => {
+    const watcher = watch(path, { recursive }, listener);
     return watcher.on("error", () => watcher.close());
   };
   function watchInstruments() {
@@ -156,7 +160,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
       const watchFolder = () => {
         watches.splice(1).forEach((watcher) => watcher.close());
         try {
-          watches.push(observe(join(dir, "instruments"), emitState));
+          watches.push(observe(join(dir, "instruments"), emitState, true));
         } catch {
           // No folder yet.
         }
@@ -434,7 +438,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
       `Human messages arrive as plain text, or begin with "From: human" when they belong to a task or a request. Messages from other trajectories begin with "From: <name>". Host facts begin with "Host:".`,
       `Programs you run can call any operation except bash as you: \`ap <operation> '<JSON>'\` prints the result, or the error on stderr with a non-zero exit.`,
       `Processes you start end when host ${identity.hostname} stops.`,
-      `A JSON file in a task directory's instruments/ folder is shown to humans as an interactive view (catalog and example: ${join(import.meta.dirname, "instruments")}); an HTML file there as a live page in an isolated frame.`,
+      `A JSON or HTML file in a task directory's instruments/ folder is shown to humans as a view you design; how to write one: ${viewsFile}.`,
     ].join("\n");
   }
 

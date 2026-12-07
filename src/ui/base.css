@@ -18,6 +18,18 @@ h1, h2, h3, p { margin: 0; font-size: inherit; font-weight: inherit; }
 
 /* focus is a solid halo */
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.skip { position: fixed; left: var(--s2); top: var(--s2); z-index: 10; transform: translateY(-200%); }
+.skip:focus-visible { transform: none; }
+
+/* selected: an ink outline over a faint grey; focus on a selected item thickens the same outline, never a second box */
+:is(button, li):is(.btn[aria-pressed="true"], .btn[aria-current="true"], .need[aria-current="true"], .row[aria-current="true"], [role="option"][aria-selected="true"]) {
+  border-color: var(--ink); box-shadow: none; background: var(--select);
+}
+:is(button, li):is(.btn[aria-pressed="true"], .btn[aria-current="true"], .need[aria-current="true"], .row[aria-current="true"], [role="option"][aria-selected="true"]):focus-visible { outline: 0; box-shadow: inset 0 0 0 1px var(--ink); }
+button.proc[aria-current="true"] { outline: 1px solid var(--ink); outline-offset: -1px; background: var(--select); }
+button.proc[aria-current="true"]:focus-visible { outline-width: 2px; outline-offset: -2px; }
+.entry:is(.chosen, .highlight):focus-visible { outline: 0; }
+.entry:is(.chosen, .highlight):focus-visible > .bd { outline-width: 2px; }
 :disabled, [aria-disabled="true"] { opacity: 0.4; pointer-events: none; }
 [aria-busy="true"] { opacity: 0.6; pointer-events: none; }
 
@@ -37,7 +49,6 @@ h1, h2, h3, p { margin: 0; font-size: inherit; font-weight: inherit; }
 .btn.primary { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
 .btn.primary:hover { background: color-mix(in srgb, var(--ink) 86%, var(--bg)); }
 .btn.primary:active { background: color-mix(in srgb, var(--ink) 74%, var(--bg)); }
-.btn[aria-pressed="true"], .btn[aria-current="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 0.5px var(--ink); background: var(--select); }
 .stop { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 45%, var(--line-2)); }
 .stop::before { content: ""; width: 7px; height: 7px; background: var(--fail); flex: none; }
 .kbd {
@@ -49,27 +60,53 @@ h1, h2, h3, p { margin: 0; font-size: inherit; font-weight: inherit; }
 
 input, select, textarea { font: 400 var(--sans)/1.3 var(--f-sans); color: var(--fg); }
 input:not([type]), input[type="text"], input[type="number"], select {
-  height: 28px; padding: 0 var(--s2); border: 1px solid var(--line-2); border-radius: 0; background: var(--bg); min-width: 0;
+  height: 28px; padding: 0 var(--s2); border: 1px solid var(--line-2); border-radius: 0; background-color: var(--bg); min-width: 0; max-width: 100%;
 }
 input:hover, select:hover { border-color: var(--fg-3); }
 input:focus-visible, select:focus-visible { outline-offset: 1px; }
+/* the platform select, finished as a field: a hairline chevron in the one line weight */
+select {
+  appearance: none; padding-right: 28px; font-weight: 500; text-overflow: ellipsis;
+  background-image: linear-gradient(45deg, transparent calc(50% - 0.5px), var(--fg-2) calc(50% - 0.5px) calc(50% + 0.5px), transparent calc(50% + 0.5px)),
+    linear-gradient(-45deg, transparent calc(50% - 0.5px), var(--fg-2) calc(50% - 0.5px) calc(50% + 0.5px), transparent calc(50% + 0.5px));
+  background-size: 5px 5px; background-repeat: no-repeat; background-position: right 15px center, right 10px center;
+}
+select:active { background-color: var(--bg-3); }
+select:disabled { background-color: var(--bg-2); }
+select option { background: var(--bg-float); color: var(--fg); }
 ::placeholder { color: var(--fg-3); }
 
 /* ---------- floating layers ---------- */
 [popover], dialog {
-  border: 1px solid var(--line); background: var(--bg); color: var(--fg); box-shadow: var(--shadow); padding: var(--s4);
+  border: 1px solid var(--line); background: var(--bg-float); color: var(--fg); box-shadow: var(--shadow); padding: var(--s4); overflow-wrap: anywhere; white-space: normal; text-align: left; font: 400 var(--sans)/1.45 var(--f-sans);
   opacity: 0; transition: opacity var(--fade), display var(--fade) allow-discrete, overlay var(--fade) allow-discrete;
 }
 [popover]:popover-open, dialog[open] { opacity: 1; }
 @starting-style { [popover]:popover-open, dialog[open] { opacity: 0; } }
 [popover] { margin: 0; inset: auto; width: 320px; position-area: bottom span-left; margin-top: var(--s1); position-try-fallbacks: flip-block, flip-inline; }
-dialog { max-width: 560px; }
-dialog::backdrop { background: rgb(0 0 0 / 0.3); }
-.form { display: grid; gap: var(--s2); }
-.form label { display: grid; gap: var(--s1); font-weight: 500; }
-.form .row { display: flex; gap: var(--s2); justify-content: flex-end; margin-top: var(--s2); }
-.form h2 { font: 600 var(--sans-l)/1.3 var(--f-sans); letter-spacing: -0.01em; }
+dialog { width: min(560px, calc(100vw - var(--s5))); max-width: none; max-height: calc(100vh - var(--s6)); overflow-x: hidden; padding: var(--s5); }
+dialog::backdrop { background: var(--scrim); }
+.form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
+.form label { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s1); font-weight: 500; }
+.form :is(input, select) { width: 100%; }
+.form .row { display: flex; flex-wrap: wrap; gap: var(--s2); justify-content: flex-end; margin-top: var(--s2); }
+dialog .form .row { width: calc(100% + 2 * var(--s5)); margin: var(--s3) calc(-1 * var(--s5)) calc(-1 * var(--s5)); padding: var(--s3) var(--s5); border-top: 1px solid var(--line); background: var(--bg-2); }
+.form h2 { font: 600 var(--sans-l)/1.3 var(--f-sans); letter-spacing: -0.01em; color: var(--fg); }
 .form p { font: 400 var(--mono)/1.5 var(--f-mono); color: var(--fg-2); }
+.form .facts { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--s1); font: 400 var(--mono)/1.5 var(--f-mono); color: var(--fg-2); font-variant-numeric: tabular-nums; }
+.form .facts li { display: flex; gap: var(--s2); }
+.form .facts li::before { content: ""; width: 5px; height: 5px; margin-top: 0.6lh; flex: none; background: var(--fail); }
+.btn.primary.stop { background: var(--fail); border-color: var(--fail); color: var(--on-fail); }
+.btn.primary.stop::before { background: currentColor; }
+.btn.primary.stop:hover { background: color-mix(in srgb, var(--fail) 88%, var(--fg)); }
+
+/* a fact printed before a click: what this control will do */
+[data-tip] { position: relative; }
+[data-tip]:is(:hover, :focus-visible)::after {
+  content: attr(data-tip); position: absolute; top: calc(100% + var(--s1)); right: 0; z-index: 20; padding: 6px var(--s2);
+  background: var(--bg-float); color: var(--fg); border: 1px solid var(--line); box-shadow: var(--shadow);
+  font: 400 var(--mono-s)/1.4 var(--f-mono); letter-spacing: 0; text-transform: none; white-space: nowrap; pointer-events: none;
+}
 
 /* ---------- host facts ---------- */
 .fact-line { font: 400 var(--mono)/1.45 var(--f-mono); color: var(--fg-2); display: flex; gap: var(--s1) var(--s3); flex-wrap: wrap; align-items: baseline; font-variant-numeric: tabular-nums; }
@@ -134,7 +171,7 @@ dialog::backdrop { background: rgb(0 0 0 / 0.3); }
 
 /* ---------- the host does not answer: nothing moves, nothing reads live ---------- */
 .lost *, .lost *::before, .lost *::after { animation: none !important; }
-.lost .mark svg { filter: grayscale(1) contrast(0.8); opacity: 0.55; }
+.lost .mark svg { filter: grayscale(1) contrast(0.8); opacity: 0.7; }
 .lost .mark::before, .lost .mark::after, .lost .mark .need-dot { display: none; }
 .lost .caret { display: none; }
 .lost .attn-fact, .lost .attn-fact b { color: var(--fg-3) !important; }
@@ -142,7 +179,7 @@ dialog::backdrop { background: rgb(0 0 0 / 0.3); }
 .lost .record-view, .lost .desk { box-shadow: inset 0 2px var(--line-2); }
 
 /* work in progress: the only motion besides the in-flight ring */
-.dot { width: 6px; height: 6px; flex: none; background: var(--fg); display: inline-block; align-self: center; }
+.dot { width: 6px; height: 6px; flex: none; background: var(--meter); display: inline-block; align-self: center; }
 .dot.run { animation: blink 1.2s steps(2) infinite; }
 .caret { display: inline-block; width: 2px; height: 1.1em; background: var(--a, var(--fg)); vertical-align: -3px; margin-left: 2px; animation: blink 1s steps(2) infinite; }
 @keyframes blink { 50% { opacity: 0; } }

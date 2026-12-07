@@ -1,0 +1,45 @@
+<h1 id="title"></h1>
+<p><small id="sub"></small></p>
+<h2>On the task</h2>
+<table><thead><tr><th>agent</th><th>state</th><th>task messages</th><th>links</th><th>running</th><th></th></tr></thead><tbody id="people"></tbody></table>
+<h2>Open requests</h2>
+<ul id="open"></ul>
+<h2>Links into the task directory</h2>
+<ul id="links"></ul>
+<script>
+  // A status board of task 1, read live from workspace SQL through the host: it redraws whenever the host reports a change.
+  const people = `SELECT t.name, t.state,
+      (SELECT count(*) FROM messages m WHERE m.sender_id = t.id AND m.task_id = 1) AS said,
+      (SELECT count(*) FROM links l WHERE l.author_id = t.id) AS links,
+      (SELECT group_concat(substr(c.command, 1, 40), ' | ') FROM commands c WHERE c.trajectory_id = t.id AND c.state = 'running') AS running
+    FROM participation p JOIN trajectories t ON t.id = p.trajectory_id WHERE p.task_id = 1 AND p.left_at IS NULL ORDER BY p.id`;
+  const open = `SELECT m.id, coalesce(s.name, 'human') AS sender, coalesce(r.name, 'human') AS responder, substr(m.body, 1, 90) AS body FROM messages m
+    LEFT JOIN trajectories s ON s.id = m.sender_id LEFT JOIN trajectories r ON r.id = m.responder_id
+    WHERE m.task_id = 1 AND m.is_request AND NOT EXISTS (SELECT 1 FROM messages a WHERE a.answers = m.id)`;
+  const links = `SELECT l.id, a.name AS author, l.relation, substr(coalesce(l.note, ''), 1, 90) AS note FROM links l LEFT JOIN trajectories a ON a.id = l.author_id
+    WHERE l.from_ref LIKE '%/tasks/1/%' OR l.to_ref LIKE '%/tasks/1/%' ORDER BY l.id`;
+  const el = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
+  const items = (id, rows, line) => document.getElementById(id).replaceChildren(...(rows.length ? rows.map((row) => el("li", line(row))) : [el("li", "none")]));
+  async function draw() {
+    const [[task], team, asks, linked, [last]] = await Promise.all([
+      applePi.sql("SELECT id, goal, status FROM tasks WHERE id = 1"), applePi.sql(people), applePi.sql(open), applePi.sql(links),
+      applePi.sql("SELECT max(id) AS id FROM messages WHERE task_id = 1"),
+    ]);
+    if (!task) return;
+    title.textContent = `Task ${task.id} · ${task.goal}`;
+    sub.textContent = `${task.status} · live from workspace SQL as of message m${last.id} · ${team.length} on the task`;
+    document.getElementById("people").replaceChildren(...team.map((p) => {
+      const row = document.createElement("tr");
+      row.append(el("td", p.name), el("td", p.state), el("td", p.said), el("td", p.links), el("td", p.running ?? ""));
+      const ask = el("button", "Draft a check-in");
+      ask.onclick = () => applePi.draft(`${p.name}, the board shows you ${p.state} with ${p.said} task messages and ${p.links} links. What is left before you are done?`);
+      row.append(document.createElement("td"));
+      row.lastChild.append(ask);
+      return row;
+    }));
+    items("open", asks, (r) => `#${r.id} ${r.sender} asks ${r.responder}: ${r.body}`);
+    items("links", linked, (r) => `#${r.id} ${r.author} · ${r.relation}${r.note ? ": " + r.note : ""}`);
+  }
+  draw();
+  applePi.onChange(draw);
+</script>

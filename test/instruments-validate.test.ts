@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
+import { actions, components, type ComponentDef } from "../src/instruments/catalog.ts";
+import { viewReference } from "../src/instruments/reference.ts";
 import { validateInstrument } from "../src/instruments/validate.ts";
 
 const example = readFileSync(new URL("../src/instruments/example.json", import.meta.url), "utf8");
@@ -26,7 +31,8 @@ test("the validated instrument is the input itself, with state, bindings and act
 
 test("a field json-render would drop is rejected", () => rejects(mutate((s) => (s.elements.pick.watch = { "/choice": { action: "choose" } })), /Unrecognized/));
 test("an unknown action is rejected", () => rejects(mutate((s) => (s.elements.pick.on.select.action = "deployToProd")), /action/));
-test("a built-in state action is rejected", () => rejects(mutate((s) => (s.elements.pick.on.select.action = "setState")), /action/));
+test("a state action is checked against its params", () => rejects(mutate((s) => (s.elements.pick.on.select.action = "setState")), /params\/statePath/));
+test("choose is bound only to a Choice", () => rejects(mutate((s) => (s.elements.intro = { type: "Button", props: { label: "go" }, on: { press: { action: "choose", params: { option: "A" } } } })), /choose is bound only/));
 test("a child cycle is rejected", () => rejects(mutate((s) => s.elements.a.children.push("compare")), /cycle/));
 test("a wrong prop type is rejected", () => rejects(mutate((s) => (s.elements.intro.props.text = 42)), /intro\/props\/text/));
 test("a repeated option ID is rejected", () => rejects(mutate((s) => s.elements.pick.props.options.push({ id: "A", label: "again" })), /option "A"/));
@@ -38,3 +44,44 @@ const chain = (depth: number) => {
 };
 test("a deep chain of elements is checked", () => assert.equal(validateInstrument(chain(2000)).ok, true));
 test("input too deep to check is rejected, not thrown", () => rejects(chain(20000), /could not be checked/));
+
+const view = (elements: Record<string, unknown>, extra: Record<string, unknown> = {}) => JSON.stringify({ root: "page", ...extra, elements: { page: { type: "Stack", props: {}, children: Object.keys(elements) }, ...elements } });
+
+test("every registered component's example is a valid element", () => {
+  for (const [type, def] of Object.entries(components as Record<string, ComponentDef>)) {
+    const result = validateInstrument(view({ x: { ...def.example, children: [] } }, { state: { choice: null, note: "" } }));
+    assert.equal(result.ok, true, `${type}: ${JSON.stringify(result)}`);
+  }
+});
+
+test("a prop bound to a data source or a repeat item is checked when it renders, and a literal still here", () => {
+  const live = readFileSync(new URL("../src/instruments/live.json", import.meta.url), "utf8");
+  assert.equal(validateInstrument(live).ok, true, JSON.stringify(validateInstrument(live)));
+  rejects(view({ f: { type: "Facts", props: { items: [{ label: "x", value: true }] } } }), /f\/props\/items\/0\/value/);
+  rejects(view({ t: { type: "Text", props: { text: { $item: "name" } } } }), /only below an element with repeat/);
+  rejects(view({ t: { type: "Text", props: { text: { $state: "/missing" } } } }), /t\/props\/text/);
+  rejects(view({ r: { type: "Row", props: { cells: [] }, on: { press: { action: "open", params: { ref: "http://x" } } } } }), /a reference/);
+  rejects(view({}, { data: { rows: { sql: "SELECT 1", file: "x" } } }), /data\/rows/);
+  rejects(view({}, { state: { data: 1 } }), /state.data/);
+});
+
+test("the checker prints the errors the host shows and exits non-zero", () => {
+  const dir = mkdtempSync(join(tmpdir(), "apple-pi-view-"));
+  const file = join(dir, "broken.json");
+  const text = view({ f: { type: "Facts", props: { items: 3 } }, g: { type: "Nope", props: {} } });
+  writeFileSync(file, text);
+  const run = spawnSync(process.execPath, [new URL("../src/instruments/check.ts", import.meta.url).pathname, file], { encoding: "utf8" });
+  const result = validateInstrument(text);
+  assert.equal(run.status, 1);
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.equal(run.stderr.trim(), result.errors.join("\n"));
+  writeFileSync(file, readFileSync(new URL("../src/instruments/live.json", import.meta.url)));
+  assert.equal(spawnSync(process.execPath, [new URL("../src/instruments/check.ts", import.meta.url).pathname, file]).status, 0);
+});
+
+test("the generated reference lists every registered component and action, with its example", () => {
+  const text = viewReference();
+  for (const [type, def] of Object.entries(components as Record<string, ComponentDef>)) assert.ok(text.includes(`\n${type} {`) && text.includes(JSON.stringify(def.example)), type);
+  for (const action of Object.keys(actions)) assert.ok(text.includes(`\n- ${action} {`), action);
+  assert.match(text, /check\.ts <file>/);
+});

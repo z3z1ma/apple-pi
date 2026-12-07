@@ -1,6 +1,8 @@
 /* the agent's hue on the one edge that identifies the record */
 .record-view { height: 100%; display: flex; flex-direction: column; min-height: 0; box-shadow: inset 0 2px var(--a); }
-.record-head { border-bottom: 1px solid var(--line); padding-top: 18px; }
+.record-head { border-bottom: 1px solid var(--line); padding-top: 18px; anchor-name: --record-head; }
+.model-form { position-anchor: --record-head; position-area: bottom span-left; margin: 0 var(--s5) 0 0; }
+.model-form p { font-size: var(--mono-s); }
 .doc { flex: 1; min-height: 0; overflow: auto; padding: var(--s2) var(--s5) var(--s6) 0; container-type: size; }
 
 /* each item: a margin of host facts beside its body */
@@ -12,7 +14,6 @@
 .entry > .mg > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .entry > .mg b { color: var(--fg-2); font-weight: 500; }
 .entry > .bd { padding: 14px 0 var(--s3); min-width: 0; display: grid; gap: 10px; align-content: start; }
-.entry[tabindex]:focus-visible { outline-offset: -2px; }
 .entry.chosen > .bd, .entry.highlight > .bd { background: var(--select); box-shadow: 0 0 0 var(--s2) var(--select); outline: 1px solid var(--ink); outline-offset: var(--s2); }
 .ancestral .entry > .bd { opacity: 0.7; }
 
@@ -27,7 +28,7 @@
 /* the actions on an item and on lines picked in it, floating at its top right */
 .entry-actions {
   position: absolute; top: 8px; right: 0; z-index: 2; display: none; align-items: center; gap: 0; padding: 2px;
-  background: var(--bg); border: 1px solid var(--line-2); box-shadow: var(--shadow);
+  background: var(--bg-float); border: 1px solid var(--line-2); box-shadow: var(--shadow);
 }
 .entry:hover .entry-actions, .entry:focus-within .entry-actions, .entry.chosen .entry-actions, .entry.highlight .entry-actions, .entry.has-lines .entry-actions { display: flex; }
 .entry-actions button {
@@ -38,6 +39,7 @@
 .entry-actions button:hover { background: var(--bg-3); }
 .entry-actions button:active { background: var(--line); }
 .entry-actions .kbd { height: 16px; min-width: 16px; }
+.entry-actions .keys { display: inline-flex; gap: 2px; padding: 0 var(--s2); box-shadow: -1px 0 var(--line); height: 24px; align-items: center; }
 .entry-actions .sel { display: inline-flex; align-items: center; height: 24px; font: 500 var(--mono-s)/1 var(--f-mono); color: var(--on-ink); background: var(--ink); padding: 0 var(--s2); margin-right: 2px; }
 
 /* where "new since you last looked" begins */
@@ -64,22 +66,40 @@
 .delivered-head { font: 400 var(--mono-s)/1.4 var(--f-mono); color: var(--fg-3); }
 .tool-call { display: grid; gap: var(--s2); min-width: 0; }
 .args { margin: 0; padding-left: 14px; font: 400 var(--mono-s)/1.5 var(--f-mono); display: grid; gap: 2px; }
-.args div { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--s3); }
-.args dt { color: var(--fg-3); }
-.args dd { margin: 0; color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; }
-.rail-out.failed { box-shadow: inset 2px 0 var(--fail); color: var(--fail); }
+.args > div { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--s3); }
+.args > div > dt { color: var(--fg-3); }
+.args > div > dd { margin: 0; color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; }
 
-/* output lines: numbered, picked with an ink outline over a faint grey */
-.output pre { margin: 0; max-height: calc(100cqh - var(--s6) * 3); overflow: auto; counter-reset: ln; }
-.output pre.open { max-height: none; }
-.output pre:focus-visible { outline-color: var(--line-2); outline-offset: 0; }
-.output .ln { display: block; padding-left: calc(4ch + var(--s3)); text-indent: calc(-4ch - var(--s3)); }
-.output .ln::before { counter-increment: ln; content: counter(ln); display: inline-block; width: 4ch; margin-right: var(--s3); text-indent: 0; text-align: right; color: var(--fg-3); opacity: 0.7; user-select: none; }
+/* output on a hairline rail: line numbers in the gutter, the fold count on the rail, the exit state at its end; no fill */
+.outputs { display: grid; min-width: 0; }
+.output {
+  --gutter: calc(4ch + var(--s2)); --text: calc(var(--gutter) + 1px + var(--s3));
+  display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; min-width: 0; font: 400 var(--mono)/1.55 var(--f-mono); color: var(--fg); font-variant-numeric: tabular-nums;
+  background: linear-gradient(var(--line-2), var(--line-2)) var(--gutter) 0 / 1px 100% no-repeat;
+}
+.output > * { margin-left: var(--text); }
+.output > pre { margin: 0; justify-self: stretch; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+.output > pre.measure { max-height: calc(100cqh - var(--s6) * 3); overflow: hidden; }
+.output > pre:focus-visible { outline-offset: 0; }
+.output > pre:focus-visible:has(.picked) { outline: 0; }
+.output .err-lines { color: var(--fail); }
+.output .stream-label { font: 500 var(--mono-s)/1 var(--f-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-3); padding: var(--s1) 0 6px; }
+.output + .output .stream-label { padding-top: var(--s3); }
+.output .ln { display: block; padding-left: var(--text); text-indent: calc(-1 * var(--text)); }
+.output > pre { margin-left: 0; }
+.output .ln::before { content: attr(data-n); display: inline-block; box-sizing: border-box; width: var(--text); padding-right: calc(1px + var(--s3) + var(--s2)); text-indent: 0; text-align: right; color: var(--fg-3); user-select: none; }
 .output .ln.picked { background: var(--select); box-shadow: inset 1px 0 var(--ink), inset -1px 0 var(--ink); }
-.output .ln.picked::before { color: var(--fg); opacity: 1; }
+.output .ln.picked::before { color: var(--fg); }
 .output .ln.picked:has(+ .ln:not(.picked)), .output .ln.picked:last-child { box-shadow: inset 1px 0 var(--ink), inset -1px 0 var(--ink), inset 0 -1px var(--ink); }
 .output .ln:not(.picked) + .ln.picked, .output .ln.picked:first-child { box-shadow: inset 1px 0 var(--ink), inset -1px 0 var(--ink), inset 0 1px var(--ink); }
 .output .ln:not(.picked) + .ln.picked:has(+ .ln:not(.picked)), .output .ln.picked:only-child { box-shadow: inset 0 0 0 1px var(--ink); }
+.out-fold { position: relative; border: 0; background: none; padding: 2px 0; color: var(--fg-2); font: 400 var(--mono-s)/1.4 var(--f-mono); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+.out-fold::before { content: ""; position: absolute; left: calc(-1 * var(--s3) - 4px); top: calc(50% - 4px); width: 7px; height: 7px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--fg-3); }
+.out-fold:hover { color: var(--fg); text-decoration-color: currentColor; }
+.out-end { position: relative; font: 500 var(--mono-s)/1 var(--f-mono); padding: var(--s1) 0 2px; }
+.out-end::before { content: ""; position: absolute; left: calc(-1 * var(--s3) - 4px); bottom: 2px; width: 9px; height: 9px; background: currentColor; }
+.out-end.ok { color: var(--ok); }
+.out-end.bad { color: var(--fail); }
 
 /* host facts printed in the record */
 .host-note { font: 400 var(--mono)/1.55 var(--f-mono); color: var(--fg-2); box-shadow: inset 2px 0 var(--line-2); padding: 2px var(--s3); white-space: pre-wrap; overflow-wrap: anywhere; max-width: 84ch; }
@@ -88,16 +108,19 @@
 .mismatch { display: flex; gap: var(--s3); align-items: center; border: 1px solid var(--fail); box-shadow: inset 2px 0 var(--fail); color: var(--fail); font: 500 var(--mono)/1.45 var(--f-mono); padding: var(--s2) var(--s3); max-width: 84ch; }
 .mismatch .btn { margin-left: auto; color: var(--fail); border-color: var(--fail); }
 .raw summary { font: 400 var(--mono)/1.4 var(--f-mono); color: var(--fg-2); }
-.raw pre { margin: var(--s2) 0 0; font: 400 var(--mono-s)/1.5 var(--f-mono); color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; max-height: calc(100cqh - var(--s6) * 3); overflow: auto; background: var(--bg-2); padding: var(--s2) var(--s3); }
+.raw > .output { margin-top: var(--s2); }
+.entry.setup .bd { gap: var(--s3); }
+.msg-part { display: grid; gap: var(--s1); min-width: 0; }
+.edit-fact { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s3); align-items: baseline; }
+.edit-fact .link { color: var(--fg); }
 
 /* a script's call, printed inside the item it happened during or after its entry */
 .entry.script { display: grid; gap: var(--s1); grid-template-columns: minmax(0, 1fr); margin: var(--s1) 0; padding: var(--s2) var(--s3); box-shadow: inset 2px 0 var(--a, var(--fg)); max-width: 84ch; }
 .doc > div > .entry.script, .doc > .entry.script { margin-left: calc(var(--margin) + var(--s5)); }
-.entry.script .rail-out pre { font-size: var(--mono-s); }
 
 .forkpin { justify-self: start; display: inline-flex; align-items: center; gap: var(--s2); font: 500 var(--mono-s)/1 var(--f-mono); color: var(--fg); padding: 3px var(--s2) 3px 3px; border: 1px solid var(--line-2); background: var(--bg); }
 .forkpin:hover { background: var(--bg-3); }
-.fork-cut { margin: var(--s2) 0 var(--s2) calc(var(--margin) + var(--s5)); padding: var(--s2) 0; font: 500 var(--mono)/1.4 var(--f-mono); color: var(--fg); border-top: 1px solid var(--ink); max-width: calc(var(--measure) - var(--margin) - var(--s5)); }
+.fork-cut { margin: var(--s2) 0 var(--s2) calc(var(--margin) + var(--s5)); padding: var(--s2) 0; font: 400 var(--mono)/1.4 var(--f-mono); color: var(--fg-2); border-top: 1px solid var(--ink); max-width: calc(var(--measure) - var(--margin) - var(--s5)); }
 
 /* the readings line at each inference */
 .readings {

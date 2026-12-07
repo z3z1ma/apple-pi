@@ -1,43 +1,74 @@
 import { z } from "zod";
-import { resolveElementProps, validateSpec, type Spec } from "@json-render/core";
-import { catalog } from "./catalog.ts";
+import { resolveElementProps, validateSpec, VisibilityConditionStrictSchema, type Spec } from "@json-render/core";
+import { actions, componentNames, definition, type ActionName } from "./catalog.ts";
 
-// json-render's own catalog.validate strips `state` and `on` and skips prop types, so the host checks
-// the input strictly against the catalog and renders the checked input itself.
+// json-render's own catalog.validate strips `state` and `on` and skips prop types, so the host checks the input
+// strictly and renders the checked input itself. A value that is only known while the view runs (data, a repeat
+// item, an action's live state) is checked when it renders, not here.
 
-type ComponentDef = { props: z.ZodType; events?: string[] };
-const components = catalog.data.components as Record<string, ComponentDef>;
-const actionNames = Object.keys(catalog.data.actions) as [string, ...string[]];
+const pointer = z.string().startsWith("/");
+const source = z.union([z.strictObject({ sql: z.string().min(1) }), z.strictObject({ file: z.string().regex(/^[^/]/, "a path relative to the task directory") })]);
+export type Source = z.infer<typeof source>;
 
-const binding = z.strictObject({ action: z.enum(actionNames), params: z.record(z.string(), z.unknown()).optional() });
+const binding = z.strictObject({ action: z.enum(Object.keys(actions) as [ActionName, ...ActionName[]]), params: z.record(z.string(), z.unknown()).optional() });
 
 const envelope = z.strictObject({
   root: z.string().min(1),
-  state: z.record(z.string(), z.unknown()).optional(),
+  state: z
+    .record(z.string(), z.unknown())
+    .refine((state) => !("data" in state), "state.data is where data sources load; name state something else")
+    .optional(),
+  data: z.record(z.string().regex(/^[A-Za-z_][\w-]*$/, "a data name is letters, digits, _ or -"), source).optional(),
   elements: z.record(
     z.string(),
     z.strictObject({
-      type: z.enum(catalog.componentNames as [string, ...string[]]),
+      type: z.enum(componentNames),
       props: z.record(z.string(), z.unknown()),
-      children: z.array(z.string()),
+      children: z.array(z.string()).optional(),
+      visible: VisibilityConditionStrictSchema.optional(),
+      repeat: z.strictObject({ statePath: pointer, key: z.string().optional() }).optional(),
       on: z.record(z.string(), binding).optional(),
     }),
   ),
 });
 
-const pointer = z.string().startsWith("/");
-const allowedExpressions: Record<string, z.ZodType> = {
+const expressions: Record<string, z.ZodType> = {
   $state: z.strictObject({ $state: pointer }),
   $bindState: z.strictObject({ $bindState: pointer }),
+  $item: z.strictObject({ $item: z.string() }),
+  $index: z.strictObject({ $index: z.literal(true) }),
+  $template: z.strictObject({ $template: z.string() }),
 };
 
-function expressionErrors(value: unknown, at: string): string[] {
-  if (Array.isArray(value)) return value.flatMap((v, i) => expressionErrors(v, `${at}/${i}`));
-  if (!value || typeof value !== "object") return [];
+type Path = (string | number)[];
+type Found = { errors: string[]; unknown: Path[]; items: Path[]; scoped: boolean };
+const found = (): Found => ({ errors: [], unknown: [], items: [], scoped: false });
+const isData = (path: string) => path === "/data" || path.startsWith("/data/");
+
+// Every expression in a value: the unsupported ones as errors, and where the value is unknown until the view runs.
+function scan(value: unknown, at: Path, live: boolean, found: Found) {
+  if (Array.isArray(value)) return value.forEach((v, i) => scan(v, [...at, i], live, found));
+  if (!value || typeof value !== "object") return;
   const dollar = Object.keys(value).filter((k) => k.startsWith("$"));
-  if (dollar.length === 0) return Object.entries(value).flatMap(([k, v]) => expressionErrors(v, `${at}/${k}`));
-  const rule = dollar.length === 1 ? allowedExpressions[dollar[0]] : undefined;
-  return rule?.safeParse(value).success ? [] : [`${at}: unsupported expression ${JSON.stringify(value)}`];
+  if (dollar.length === 0) return Object.entries(value).forEach(([k, v]) => scan(v, [...at, k], live, found));
+  const rule = dollar.length === 1 ? expressions[dollar[0]] : undefined;
+  if (!rule?.safeParse(value).success) return void found.errors.push(`${at.join("/")}: unsupported expression ${JSON.stringify(value)}`);
+  const expression = value as Record<string, unknown>;
+  if ("$item" in expression) found.items.push(at);
+  if ("$item" in expression || "$index" in expression) found.scoped = true;
+  const state = expression.$state ?? expression.$bindState;
+  if ("$item" in expression || "$index" in expression || "$template" in expression || (typeof state === "string" && (live || isData(state)))) found.unknown.push(at);
+}
+
+const expressive = (value: unknown): boolean =>
+  Array.isArray(value) ? value.some(expressive) : !!value && typeof value === "object" && Object.entries(value).some(([k, v]) => k.startsWith("$") || expressive(v));
+
+// A schema's issues, except those at or under a value that is only known while the view runs.
+function issues(schema: z.ZodType, value: unknown, unknown: Path[], at: string) {
+  const result = schema.safeParse(value);
+  if (result.success) return [];
+  const known = result.error.issues.filter((i) => !unknown.some((u) => u.every((key, n) => i.path[n] === key)));
+  return known.map((i) => `${at}/${i.path.join("/")}: ${i.message}`);
 }
 
 function cycleErrors(spec: Spec): string[] {
@@ -63,12 +94,13 @@ function cycleErrors(spec: Spec): string[] {
 }
 
 export type Option = { id: string; label: string };
+export type View = Spec & { data?: Record<string, Source> };
 
 export function choiceOptions(spec: Spec): Option[] {
   return Object.values(spec.elements).flatMap((el) => (el.type === "Choice" ? (el.props as { options: Option[] }).options : []));
 }
 
-export type Validated = { ok: true; spec: Spec } | { ok: false; errors: string[] };
+export type Validated = { ok: true; spec: View } | { ok: false; errors: string[] };
 
 // Agent-authored input of any shape or depth becomes a result, never a throw.
 export function validateInstrument(text: string): Validated {
@@ -88,18 +120,30 @@ function check(text: string): Validated {
   }
   const shape = envelope.safeParse(input);
   if (!shape.success) return { ok: false, errors: shape.error.issues.map((i) => `${i.path.join("/")}: ${i.message}`) };
-  const spec = input as Spec;
-  const state = spec.state ?? {};
+  const spec = input as View;
+  const stateModel = spec.state ?? {};
   const errors = [...validateSpec(spec).issues.filter((i) => i.severity === "error").map((i) => i.message), ...cycleErrors(spec)];
+  const repeated = new Set<string>();
+  const below = Object.values(spec.elements).flatMap((el) => (el.repeat ? (el.children ?? []) : []));
+  for (let key = below.pop(); key !== undefined; key = below.pop()) if (!repeated.has(key)) repeated.add(key), below.push(...(spec.elements[key]?.children ?? []));
   for (const [key, el] of Object.entries(shape.data.elements)) {
-    const def = components[el.type];
-    errors.push(...expressionErrors(el.props, `${key}/props`));
-    const props = def.props.safeParse(resolveElementProps(el.props, { stateModel: state }));
-    if (!props.success) errors.push(...props.error.issues.map((i) => `${key}/props/${i.path.join("/")}: ${i.message}`));
+    const def = definition(el.type);
+    if (!def.children && (el.children?.length || el.repeat)) errors.push(`${key}: ${el.type} takes no children`);
+    const props = found();
+    scan(el.props, [], false, props);
+    errors.push(...props.errors.map((e) => `${key}/props/${e}`), ...issues(def.props, resolveElementProps(el.props, { stateModel }), props.unknown, `${key}/props`));
+    if (el.type === "Choice" && expressive(el.props.options)) errors.push(`${key}/props/options: written literally; the host records their labels`);
     for (const [event, b] of Object.entries(el.on ?? {})) {
-      if (!def.events?.includes(event)) errors.push(`${key}/on/${event}: ${el.type} has no event "${event}"`);
-      errors.push(...expressionErrors(b.params, `${key}/on/${event}/params`));
+      const at = `${key}/on/${event}`;
+      if (!def.events?.includes(event)) errors.push(`${at}: ${el.type} has no event "${event}"`);
+      if (b.action === "choose" && el.type !== "Choice") errors.push(`${at}: choose is bound only to a Choice's select`);
+      const params = found();
+      scan(b.params ?? {}, [], true, params);
+      props.scoped ||= params.scoped;
+      errors.push(...params.errors.map((e) => `${at}/params/${e}`), ...issues(actions[b.action].params, resolveElementProps(b.params ?? {}, { stateModel }), params.unknown, `${at}/params`));
+      if (!b.action.endsWith("State") && params.items.length) errors.push(`${at}/params: $item here gives the item's state path; pass a value with {"$template": "\${field}"}`);
     }
+    if (props.scoped && !repeated.has(key)) errors.push(`${key}: $item and $index work only below an element with repeat`);
   }
   if (!errors.length) {
     const ids = choiceOptions(spec).map((o) => o.id);

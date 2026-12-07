@@ -19,7 +19,6 @@
 .need::before { content: ""; position: absolute; left: -1px; top: -1px; bottom: -1px; width: 2px; background: var(--attn-mark); }
 .need:hover { border-color: var(--line-2); }
 .need:active { background: var(--bg-3); }
-.need[aria-current="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 0.5px var(--ink); background: var(--select); }
 .need .kind { color: var(--attn); }
 .need .age { font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-3); font-variant-numeric: tabular-nums; }
 .need .what { grid-column: 1 / -1; font: 500 var(--sans)/1.4 var(--f-sans); color: var(--fg); }
@@ -29,7 +28,6 @@
 .row { display: grid; width: 100%; text-align: left; border: 1px solid transparent; background: none; padding: var(--s2) 6px; color: var(--fg); white-space: normal; }
 .row:hover { background: var(--bg-3); }
 .row:active { background: var(--line); }
-.row[aria-current="true"] { border-color: var(--ink); background: var(--select); box-shadow: inset 0 0 0 0.5px var(--ink); }
 .row.trajectory { grid-template-columns: 28px minmax(0, 1fr) auto; gap: 0 var(--s3); align-items: start; width: auto; min-width: 0; }
 .row.trajectory .mark { width: 28px; height: 28px; margin-top: 1px; }
 .row .who { display: grid; min-width: 0; gap: 1px; }
@@ -61,7 +59,6 @@
 .machine .sec-h + .proc, .machine [popover] + .proc { border-top: 0; }
 button.proc:hover { background: var(--bg-3); }
 button.proc:active { background: var(--line); }
-button.proc[aria-current="true"] { outline: 1px solid var(--ink); outline-offset: -1px; background: var(--select); }
 .proc .g { width: 8px; height: 8px; margin-top: 4px; box-shadow: inset 0 0 0 1px var(--fg-2); }
 .proc .g.run { background: var(--fg); box-shadow: none; animation: tick 1.2s steps(2) infinite; }
 .proc .g.watch { border-radius: 50%; }
@@ -85,6 +82,14 @@ button.proc[aria-current="true"] { outline: 1px solid var(--ink); outline-offset
 .lost .row .doing::before { content: "last known · "; }
 .lost .proc .m::after { content: " · last known"; }
 
+/* at narrow widths the rail is hidden but its forms stay reachable from the palette and the floor */
 @media (max-width: 760px) {
-  .rail { display: none; }
+  .rail { position: absolute; width: 0; height: 0; overflow: hidden; visibility: hidden; border: 0; }
+  .rail [popover] { visibility: visible; position-area: none; inset: calc(var(--bar) + var(--s2)) var(--s3) auto; width: auto; margin: 0; }
+}
+.new-trajectory .refused { font: 400 var(--mono-s)/1.4 var(--f-mono); color: var(--fail); }
+.new-trajectory input[aria-invalid="true"] { border-color: var(--fail); }
+.lost .proc, .lost .proc .c { color: var(--fg-3); }
+@media (max-width: 760px) {
+  .narrow-needs:has(.needs > .empty) { display: none; }
 }

@@ -3,14 +3,14 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import type { AgentSessionEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
 import * as api from "./api.ts";
-import { bytes, clock, type BashDetails, type CommandRecord, type DeliveryDetails, type HostState, type Inference, type ScriptCall, type StoredEntry, type TrajectoryInfo } from "./api.ts";
+import { bytes, clock, type BashDetails, type CommandRecord, type DeliveryDetails, type HostState, type Inference, type ScriptCall, type StoredEntry, type Timeline, type TrajectoryInfo } from "./api.ts";
 import { markSeen, useSeen } from "./attention.ts";
-import { busy, contextOf, dollars, elapsed, focusOf, Live, tokens, useNow } from "./facts.ts";
+import { activity, busy, contextOf, dollars, elapsed, focusOf, Live, origin, stops, tokens, useNow } from "./facts.ts";
 import { streamingText } from "./floor.tsx";
-import { RefChip, Workspace } from "./instruments.tsx";
+import { Workspace } from "./instruments.tsx";
 import { agentStyle, Mark } from "./marks.tsx";
 import { go, paths, setParam } from "./route.ts";
-import { TimeBand } from "./timeline.tsx";
+import { RefChip, Words } from "./words.tsx";
 import "./record.css";
 
 export const text = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value, null, 2));
@@ -25,19 +25,37 @@ const lineRef = (name: string, s: LineSelection) => `entry:${name}/${s.entry}#${
 
 const lineOf = (node: Node | null) => (node instanceof Element ? node : node?.parentElement)?.closest<HTMLElement>(".ln");
 
-// Output with numbered lines. Lines are picked with the mouse or, with the output focused, with the arrow keys.
-// Output taller than the record folds to its end, so the call line and the end of its output fit on one screen.
-export function Output({ value, kind = "", entry, selecting }: { value: string; kind?: "stdout" | "stderr" | ""; entry?: string; selecting?: Selecting }) {
+// How a run of output ended, printed as a mark at the end of its rail.
+export type End = { ok: boolean; label: string };
+
+// Output on a hairline rail with numbered lines. Lines are picked with the mouse or, with the output focused, with
+// the arrow keys. Output taller than its place folds to whole lines at its end (or its head), with the count of the
+// rest printed on the rail; it expands in place.
+export function Output({ value, kind = "", entry, selecting, end, head = false }: { value: string; kind?: "stdout" | "stderr" | ""; entry?: string; selecting?: Selecting; end?: End; head?: boolean }) {
   const [open, setOpen] = useState(false);
-  const [overflows, setOverflows] = useState(false);
+  const [fits, setFits] = useState<number | null>(null);
   const frame = useRef<HTMLPreElement>(null);
   const lines = value.replace(/\n$/, "").split("\n");
   const picked = selecting?.selection && selecting.selection.entry === entry && selecting.selection.stream === kind ? selecting.selection : null;
+  useLayoutEffect(() => setFits(null), [value, open]);
   useLayoutEffect(() => {
+    if (fits !== null || open) return;
     const element = frame.current!;
-    setOverflows(element.scrollHeight > element.clientHeight + 1 || open);
-    if (!open) element.scrollTop = element.scrollHeight;
-  }, [value, open]);
+    if (element.scrollHeight <= element.clientHeight + 1) return setFits(lines.length);
+    const rows = [...element.children] as HTMLElement[];
+    let used = 0;
+    let count = 0;
+    for (const row of head ? rows : rows.reverse()) {
+      if (used + row.offsetHeight > element.clientHeight) break;
+      used += row.offsetHeight;
+      count++;
+    }
+    setFits(Math.max(1, count - 1));
+  }, [fits, open]);
+  const measuring = fits === null && !open;
+  const hidden = open || measuring ? 0 : lines.length - fits!;
+  const first = head ? 0 : hidden;
+  const shown = lines.slice(first, first + lines.length - hidden);
 
   function pick(from: number, to: number) {
     if (entry && selecting) selecting.select({ entry, stream: kind, from: Math.min(from, to), to: Math.max(from, to) });
@@ -52,49 +70,68 @@ export function Output({ value, kind = "", entry, selecting }: { value: string; 
     if (event.key === "Escape" && picked) return selecting!.select(null);
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
     event.preventDefault();
+    event.stopPropagation();
     const step = event.key === "ArrowDown" ? 1 : -1;
-    const head = picked ? (picked.to === picked.from || step > 0 ? picked.to : picked.from) : step > 0 ? 0 : lines.length + 1;
+    const head = picked ? (picked.to === picked.from || step > 0 ? picked.to : picked.from) : step > 0 ? first : first + shown.length + 1;
     const next = Math.min(lines.length, Math.max(1, head + step));
     const anchor = picked && event.shiftKey ? (head === picked.to ? picked.from : picked.to) : next;
+    if (next <= first || next > first + shown.length) setOpen(true);
     pick(anchor, next);
-    frame.current?.querySelector(`[data-n="${next}"]`)?.scrollIntoView({ block: "nearest" });
+    requestAnimationFrame(() => frame.current?.querySelector(`[data-n="${next}"]`)?.scrollIntoView({ block: "nearest" }));
   }
+  const fold = (where: string) => (
+    <button className="out-fold" onClick={() => setOpen(true)}>
+      {hidden} {where} {hidden === 1 ? "line" : "lines"} · {lines.length} in all · {bytes(new Blob([value]).size)} · show all
+    </button>
+  );
 
   return (
     <div className={`output ${kind}`}>
       {kind && <span className="stream-label">{kind}</span>}
+      {hidden > 0 && !head && fold("earlier")}
       <pre
         ref={frame}
-        className={`${kind === "stderr" ? "err-lines" : ""}${open ? " open" : ""}`}
+        className={`${kind === "stderr" ? "err-lines" : ""}${measuring ? " measure" : ""}`}
         tabIndex={entry ? 0 : undefined}
         aria-label={entry ? `${kind || "output"}, ${lines.length} lines; arrow keys pick lines` : undefined}
         onMouseUp={entry ? onMouseUp : undefined}
         onKeyDown={entry ? onKeyDown : undefined}
       >
-        {lines.map((line, i) => (
-          <span key={i} className={`ln${picked && i + 1 >= picked.from && i + 1 <= picked.to ? " picked" : ""}`} data-n={i + 1}>
-            {line}
-            {"\n"}
-          </span>
-        ))}
+        {shown.map((line, i) => {
+          const n = first + i + 1;
+          return (
+            <span key={n} className={`ln${picked && n >= picked.from && n <= picked.to ? " picked" : ""}`} data-n={n}>
+              {line}
+              {"\n"}
+            </span>
+          );
+        })}
       </pre>
-      {overflows && (
-        <button className="fold" onClick={() => setOpen(!open)}>
-          {open ? "fold to the end" : `${lines.length} lines · ${bytes(new Blob([value]).size)} · show all`}
+      {hidden > 0 && head && fold("more")}
+      {open && (
+        <button className="out-fold" onClick={() => setOpen(false)}>
+          fold to the {head ? "head" : "end"}
         </button>
       )}
+      {end && <span className={`out-end${end.ok ? " ok" : " bad"}`}>{end.label}</span>}
     </div>
   );
 }
 
-function BashOutput({ details, entry, selecting }: { details: BashDetails; entry?: string; selecting?: Selecting }) {
+function BashOutput({ details, entry, selecting, end }: { details: BashDetails; entry?: string; selecting?: Selecting; end?: End }) {
   if (!details.stdout && !details.stderr) return null;
   return (
-    <div className="rail-out">
-      {details.stdout && <Output value={details.stdout} kind="stdout" entry={entry} selecting={selecting} />}
-      {details.stderr && <Output value={details.stderr} kind="stderr" entry={entry} selecting={selecting} />}
+    <div className="outputs">
+      {details.stdout && <Output value={details.stdout} kind="stdout" entry={entry} selecting={selecting} end={details.stderr ? undefined : end} />}
+      {details.stderr && <Output value={details.stderr} kind="stderr" entry={entry} selecting={selecting} end={end} />}
     </div>
   );
+}
+
+function endOf(record?: CommandRecord): End | undefined {
+  if (!record || record.state === "queued" || record.state === "running") return undefined;
+  if (record.state === "exited") return { ok: record.exit_code === 0, label: `exit ${record.exit_code}` };
+  return { ok: false, label: VERB[record.state].toLowerCase() };
 }
 
 function SqlRows({ value, entry, selecting }: { value: string; entry: string; selecting: Selecting }) {
@@ -156,11 +193,7 @@ function BashCall({ args, record, outcome, live, scripts, selecting }: { args: a
           {args.private_step && <span className="attn-fact">asked you for a private step</span>}
         </p>
         {scripts}
-        {outcome && (
-          <div className="rail-out">
-            <Output value={outcome.value} entry={outcome.entry.entry.id} selecting={selecting} />
-          </div>
-        )}
+        {outcome && <Output value={outcome.value} entry={outcome.entry.entry.id} selecting={selecting} />}
       </div>
     );
   const verb = record ? (record.state === "running" && record.background ? "Runs in the background" : VERB[record.state]) : outcome ? "Called bash" : "Calling bash";
@@ -178,8 +211,8 @@ function BashCall({ args, record, outcome, live, scripts, selecting }: { args: a
         {record?.steer_lines ? <span>each stdout line wakes it</span> : null}
       </p>
       {scripts}
-      {details ? <BashOutput details={details} entry={outcome!.entry.entry.id} selecting={selecting} /> : live ? <BashOutput details={live} /> : null}
-      {outcome && !details && <div className="rail-out"><Output value={outcome.value} entry={outcome.entry.entry.id} selecting={selecting} /></div>}
+      {details ? <BashOutput details={details} entry={outcome!.entry.entry.id} selecting={selecting} end={endOf(record)} /> : live ? <BashOutput details={live} /> : null}
+      {outcome && !details && <Output value={outcome.value} entry={outcome.entry.entry.id} selecting={selecting} end={outcome.message.isError ? { ok: false, label: "error" } : undefined} />}
     </div>
   );
 }
@@ -210,23 +243,21 @@ function OperationCall({ block, outcome, live, scripts, selecting }: { block: an
           {Object.entries(rest).map(([key, value]) => (
             <div key={key}>
               <dt>{key}</dt>
-              <dd>{text(value)}</dd>
+              <dd>{typeof value === "string" && /^(entry|file|message):\S+$/.test(value) ? <RefChip value={value} /> : text(value)}</dd>
             </div>
           ))}
         </dl>
       )}
-      {typeof message === "string" && message && <p className="said prose">{message}</p>}
+      {typeof message === "string" && message && <Words className="said" text={message} />}
       {scripts}
       {outcome && !oneLine && !(target && !failed) && (
-        <div className={`rail-out${failed ? " failed" : ""}`}>
-          {block.name === "workspace_sql" && !failed ? (
-            <SqlRows value={outcome.value} entry={outcome.entry.entry.id} selecting={selecting} />
-          ) : (
-            <Output value={outcome.value} entry={outcome.entry.entry.id} selecting={selecting} />
-          )}
-        </div>
+        block.name === "workspace_sql" && !failed ? (
+          <SqlRows value={outcome.value} entry={outcome.entry.entry.id} selecting={selecting} />
+        ) : (
+          <Output value={outcome.value} entry={outcome.entry.entry.id} selecting={selecting} end={failed ? { ok: false, label: "error" } : undefined} />
+        )
       )}
-      {!outcome && live && <div className="rail-out"><Output value={blocksText(live.content ?? [])} /></div>}
+      {!outcome && live && <Output value={blocksText(live.content ?? [])} />}
     </div>
   );
 }
@@ -245,23 +276,23 @@ function Author({ state, who, to, children }: { state?: HostState; who: string |
   );
 }
 
-function Blocks({ entry, seq, ctx }: { entry: SessionEntry; seq: number; ctx: Context }) {
+function Blocks({ entry, seq, ctx, stopped }: { entry: SessionEntry; seq: number; ctx: Context; stopped: boolean }) {
   const message = (entry as any).message;
   const content = message.content;
   if (typeof content === "string")
     return (
       <>
         <Author state={ctx.state} who={ctx.name} />
-        <p className="said prose">{content}</p>
+        <Words className="said" text={content} />
       </>
     );
   // Script calls made while a call ran sit between its line and its output.
   let from = seq;
   return (
     <>
-      <Author state={ctx.state} who={ctx.name} />
+      {(content as any[]).length > 0 && <Author state={ctx.state} who={ctx.name} />}
       {(content as any[]).map((block, index) => {
-        if (block.type === "text") return block.text.trim() ? <p key={index} className="said prose">{block.text}</p> : null;
+        if (block.type === "text") return block.text.trim() ? <Words key={index} className="said" text={block.text} /> : null;
         if (block.type === "thinking")
           return (
             <details key={index} className="thinking">
@@ -281,7 +312,8 @@ function Blocks({ entry, seq, ctx }: { entry: SessionEntry; seq: number; ctx: Co
         return <Output key={index} value={text(block)} />;
       })}
       {message.errorMessage && <p className="host-note fail-fact">{message.errorMessage}</p>}
-      {message.stopReason && message.stopReason !== "stop" && message.stopReason !== "toolUse" && <p className="host-note">stopped: {message.stopReason}</p>}
+      {!stopped && message.stopReason === "aborted" && <p className="host-note">The host stopped this inference.</p>}
+      {message.stopReason && !["stop", "toolUse", "aborted"].includes(message.stopReason) && <p className="host-note">stopped: {message.stopReason}</p>}
     </>
   );
 }
@@ -299,7 +331,7 @@ function Delivery({ entry, source, name, state }: { entry: SessionEntry & { type
         {details?.task != null && <span>task {details.task}</span>}
       </Author>
       {head && <p className="delivered-head">{head}</p>}
-      <p className="said prose">{rest.join("\n\n")}</p>
+      <Words className="said" text={rest.join("\n\n")} />
     </>
   );
 }
@@ -314,9 +346,7 @@ function LoneResult({ entry, ctx }: { entry: StoredEntry; ctx: Context }) {
         <span className="verb">{outcome.message.toolName} result</span>
         {outcome.message.isError && <span className="exit bad">error</span>}
       </p>
-      <div className="rail-out">
-        <Output value={outcome.value} entry={entry.entry.id} selecting={ctx.selecting} />
-      </div>
+      <Output value={outcome.value} entry={entry.entry.id} selecting={ctx.selecting} end={outcome.message.isError ? { ok: false, label: "error" } : undefined} />
     </>
   );
 }
@@ -328,7 +358,7 @@ function ItemBody({ item, ctx }: { item: Item; ctx: Context }) {
     return (
       <details className="raw">
         <summary>{entry.type.replaceAll("_", " ")}</summary>
-        <pre>{text({ ...entry, id: undefined, parentId: undefined, timestamp: undefined })}</pre>
+        <Output value={text({ ...entry, id: undefined, parentId: undefined, timestamp: undefined })} head />
       </details>
     );
   const message = entry.message as any;
@@ -337,10 +367,20 @@ function ItemBody({ item, ctx }: { item: Item; ctx: Context }) {
     return (
       <>
         <Author state={ctx.state} who={null} to={ctx.name} />
-        <p className="said prose">{blocksText(message.content)}</p>
+        <Words className="said" text={blocksText(message.content)} />
       </>
     );
-  return <Blocks entry={entry} seq={seq} ctx={ctx} />;
+  const notes = item.entries.filter((e) => e.entry.type === "custom_message");
+  return (
+    <>
+      <Blocks entry={entry} seq={seq} ctx={ctx} stopped={notes.length > 0} />
+      {notes.map((note) => (
+        <p key={note.seq} className="host-note">
+          {blocksText((note.entry as any).content)}
+        </p>
+      ))}
+    </>
+  );
 }
 
 // The notes Pi writes before a trajectory's first message: its model, thinking level, system prompt and tools.
@@ -364,11 +404,64 @@ function Setup({ entries }: { entries: StoredEntry[] }) {
         <summary>{parts.join(" · ")}</summary>
         {entries.map(({ seq, entry }) => {
           const e = entry as any;
-          const shown = e.type === "message" ? { sections: e.message.sections, tools: e.message.toolsAdded } : { ...e, id: undefined, parentId: undefined };
-          return <pre key={seq}>{text(shown)}</pre>;
+          return e.type === "message" ? <MessageView key={seq} message={e.message} /> : null;
         })}
       </details>
     </article>
+  );
+}
+
+// One message as a model was sent it, drawn for a human and exact: text as text with its line breaks, a tool call
+// as the record's printed line, a tool result as output, an image in a fixed frame.
+export function MessageView({ message }: { message: any }) {
+  if (message.role === "system")
+    return (
+      <>
+        {Object.entries(message.sections ?? {}).map(([section, value]) => (
+          <div key={section} className="msg-part">
+            <span className="label">{section}</span>
+            <Output value={String(value)} head />
+          </div>
+        ))}
+        {typeof message.content === "string" && message.content && <Output value={message.content} head />}
+        {message.toolsAdded?.length > 0 && (
+          <div className="msg-part">
+            <span className="label">{message.toolsAdded.length} tools</span>
+            <Output value={text(message.toolsAdded)} head />
+          </div>
+        )}
+      </>
+    );
+  const blocks: any[] = typeof message.content === "string" ? [{ type: "text", text: message.content }] : (message.content ?? []);
+  return (
+    <>
+      {blocks.map((block, i) => {
+        if (block.type === "text") return <Output key={i} value={block.text} head end={message.role === "toolResult" && message.isError && i === blocks.length - 1 ? { ok: false, label: "error" } : undefined} />;
+        if (block.type === "thinking")
+          return (
+            <div key={i} className="msg-part">
+              <span className="label">thinking</span>
+              <Output value={block.thinking} head />
+            </div>
+          );
+        if (block.type === "toolCall")
+          return (
+            <p key={i} className="tool-line">
+              <span className="dot" />
+              <span className="verb">{block.name}</span>
+              <code>{block.name === "bash" && Object.keys(block.arguments ?? {}).length === 1 ? block.arguments.command : JSON.stringify(block.arguments)}</code>
+              <span>call {block.id}</span>
+            </p>
+          );
+        if (block.type === "image")
+          return (
+            <div key={i} className="image-frame">
+              <img src={`data:${block.mimeType};base64,${block.data}`} alt={`image, ${block.mimeType}`} />
+            </div>
+          );
+        return <Output key={i} value={text(block)} head />;
+      })}
+    </>
   );
 }
 
@@ -382,15 +475,13 @@ function ScriptCallRow({ call, name }: { call: ScriptCall; name: string }) {
         <span>{clock(call.created_at)}</span>
         {call.is_error ? <span className="exit bad">failed</span> : null}
       </p>
-      <div className="rail-out">
-        <pre>{call.arguments}</pre>
-        {call.result && (
-          <details className="raw">
-            <summary>result</summary>
-            <pre>{call.result}</pre>
-          </details>
-        )}
-      </div>
+      <Output value={call.arguments} head />
+      {call.result && (
+        <details className="raw">
+          <summary>result</summary>
+          <Output value={call.result} head />
+        </details>
+      )}
     </div>
   );
 }
@@ -401,7 +492,7 @@ function Readings({ inference, response, open }: { inference: Inference; respons
   const usage = (response?.entry as any)?.message?.usage;
   return (
     <div className="readings" title={inference.readings}>
-      <b>inference {inference.id}</b>
+      <b>inference id {inference.id}</b>
       <span>
         {inference.model.split("/").pop()}
         {inference.effort !== "off" && ` · ${inference.effort}`}
@@ -429,9 +520,12 @@ function Readings({ inference, response, open }: { inference: Inference; respons
 
 const EFFORTS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
+const price = (n: number | null) => (n === null ? "?" : `$${n}`);
+
 function ModelForm({ name, info, fallback }: { name: string; info?: TrajectoryInfo; fallback?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const live = useContext(Live);
+  const [models, setModels] = useState<Awaited<ReturnType<typeof api.models>>>([]);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -443,12 +537,18 @@ function ModelForm({ name, info, fallback }: { name: string; info?: TrajectoryIn
       <button className="btn" popoverTarget="model-form" disabled={!live}>
         Model
       </button>
-      <div popover="auto" id="model-form" ref={ref}>
+      <div popover="auto" id="model-form" className="model-form" ref={ref} onToggle={(e) => e.newState === "open" && api.models().then(setModels, () => setModels([]))}>
         <form className="form" onSubmit={submit}>
           <span className="label">Model and effort for {name}'s next inference</span>
           <label>
-            Model <input name="model" defaultValue={info?.model ?? ""} placeholder={`${fallback} (host default)`} />
+            Model <input name="model" list="host-models" defaultValue={info?.model ?? ""} placeholder={`${fallback} (host default)`} autoComplete="off" />
           </label>
+          <datalist id="host-models">
+            {models.map((m) => (
+              <option key={m.model} value={m.model} label={`${tokens(m.context_window)} context · ${price(m.input_price)} in · ${price(m.output_price)} out per M tokens`} />
+            ))}
+          </datalist>
+          <p>{models.length} models this host can use; any provider/id is accepted.</p>
           <label>
             Effort
             <select name="effort" defaultValue="">
@@ -541,7 +641,9 @@ function itemsOf(entries: StoredEntry[]) {
   const owner = new Map<string, Item>();
   for (const stored of entries) {
     const message = stored.entry.type === "message" ? (stored.entry.message as any) : null;
-    const item = message?.role === "toolResult" ? owner.get(message.toolCallId) : undefined;
+    const last = items.at(-1)?.entries[0];
+    const stopped = last?.entry.type === "message" && (last.entry.message as any).stopReason === "aborted";
+    const item = message?.role === "toolResult" ? owner.get(message.toolCallId) : stored.source === "note" && stopped ? items.at(-1) : undefined;
     if (item) {
       item.entries.push(stored);
       continue;
@@ -561,13 +663,14 @@ function kindOf(item: Item, records: CommandRecord[]): string {
   const message = entry.message as any;
   if (message.role === "toolResult") return "result";
   if (message.role === "user") return "you";
+  if (message.stopReason === "aborted" && !message.content?.length) return "stop";
   const calls = Array.isArray(message.content) ? message.content.filter((block: any) => block.type === "toolCall") : [];
   const record = calls[0] && records.find((r) => r.call_id === calls[0].id);
   if (record) return `bash · load ${record.load}`;
   return calls.length ? calls.map((c: any) => c.name).join(" · ") : "prose";
 }
 
-function Actions({ chosen, lines, inference, onFork, onAttach, onSend, onSaw }: { chosen: boolean; lines: string | null; inference: Inference | undefined; onFork: () => void; onAttach: () => void; onSend: () => void; onSaw: () => void }) {
+function Actions({ chosen, lines, inference, compare, onFork, onAttach, onSend, onSaw }: { chosen: boolean; lines: string | null; inference: Inference | undefined; compare: string | null; onFork: () => void; onAttach: () => void; onSend: () => void; onSaw: () => void }) {
   const live = useContext(Live);
   return (
     <div className="entry-actions" role="toolbar" aria-label={lines ? `Actions for ${lines}` : "Actions for this entry"}>
@@ -585,6 +688,17 @@ function Actions({ chosen, lines, inference, onFork, onAttach, onSend, onSaw }: 
       <button className="saw-here" disabled={!inference} title={inference ? `Inference ${inference.id}` : "No inference has seen this entry yet"} onClick={onSaw}>
         What it saw{chosen && <span className="kbd">w</span>}
       </button>
+      {compare && (
+        <button className="compare" onClick={() => setParam("panel", compare)}>
+          Compare stack{chosen && <span className="kbd">c</span>}
+        </button>
+      )}
+      {chosen && (
+        <span className="keys" aria-label="Arrow keys or j and k move between entries">
+          <span className="kbd">↑</span>
+          <span className="kbd">↓</span>
+        </span>
+      )}
     </div>
   );
 }
@@ -615,6 +729,7 @@ export function TrajectoryView({
   const [inferences, setInferences] = useState<Inference[]>([]);
   const [calls, setCalls] = useState<ScriptCall[]>([]);
   const [records, setRecords] = useState<CommandRecord[]>([]);
+  const [read, setRead] = useState<Timeline | null>(null);
   const [forkAt, setForkAt] = useState<{ id: string; seq: number } | null>(null);
   const [sendRef, setSendRef] = useState<string | null>(null);
   const [chosen, setChosen] = useState<number | null>(null);
@@ -625,7 +740,9 @@ export function TrajectoryView({
   const opened = useRef(false);
 
   useEffect(() => {
-    if (name) api.inferences(name).then(setInferences, () => setInferences([]));
+    if (!name) return;
+    api.inferences(name).then(setInferences, () => setInferences([]));
+    api.timeline().then(setRead, () => setRead(null));
   }, [name, entries.length]);
   useEffect(() => {
     if (!name) return;
@@ -683,7 +800,7 @@ export function TrajectoryView({
   const items = itemsOf(entries.slice(setup.length));
   const outcomes = new Map<string, Outcome>();
   for (const item of items)
-    for (const stored of item.entries.slice(1)) outcomes.set((stored.entry as any).message.toolCallId, outcomeOf(stored));
+    for (const stored of item.entries.slice(1)) if (stored.entry.type === "message") outcomes.set((stored.entry.message as any).toolCallId, outcomeOf(stored));
   const responseAfter = (seq: number) => entries.find((e) => e.seq > seq && e.entry.type === "message" && (e.entry.message as any).role === "assistant");
   const forks = state?.trajectories.filter((t) => t.parent === name) ?? [];
   const focus = state && focusOf(state, name);
@@ -691,8 +808,25 @@ export function TrajectoryView({
   const selecting: Selecting = { selection, select };
   const ctx: Context = { name, state, records, outcomes, partial, scripts, selecting };
   const streaming = streamingText(partial);
-  const newFrom = since === undefined || since === null ? null : items.find((item) => item.entries.at(-1)!.seq > since);
-  const newCount = newFrom && info?.last_seq != null ? info.last_seq - since! : 0;
+  // An inherited entry belongs to the trajectory it was recorded in: up the fork chain while its seq is at or before the fork point.
+  const ownerAt = (seq: number) => {
+    let t = info;
+    while (t?.parent && t.parent_seq !== null && seq <= t.parent_seq) t = state!.trajectories.find((x) => x.name === t!.parent);
+    return t?.name ?? name;
+  };
+  // Each stack edit of this trajectory, at the first entry recorded under the edited stack, with the inferences around it.
+  const me = read?.trajectories.find((t) => t.name === name);
+  const mine = read?.inferences.filter((i) => i.trajectory_id === me?.id) ?? [];
+  const edits = new Map<number, { version: Timeline["stack_versions"][number]; before?: Timeline["inferences"][number]; after?: Timeline["inferences"][number] }>();
+  for (const version of read?.stack_versions ?? []) {
+    if (version.trajectory_id !== me?.id || (version.origin !== "edit" && version.origin !== "rollback")) continue;
+    const first = entries.find((e) => e.stack_version_id === version.id);
+    const after = mine.find((i) => i.stack_version_id === version.id);
+    const before = after ? mine.findLast((i) => i.id < after.id && i.stack_version_id !== version.id) : mine.findLast((i) => i.created_at < version.created_at);
+    if (first) edits.set(first.seq, { version, before, after });
+  }
+  const newFrom = since === undefined || since === null ? null : items.find((item) => item.entries[0].source !== "human" && item.entries.at(-1)!.seq > since);
+  const newCount = newFrom ? entries.filter((e) => e.seq > since! && e.source !== "human").length : 0;
 
   function choose(item: Item | null) {
     setChosen(item ? item.entries[0].seq : null);
@@ -718,14 +852,13 @@ export function TrajectoryView({
                   at #{info.parent_seq}
                 </>
               ) : (
-                <>started by {info?.started_by ?? "you"}</>
+                <>{state && info ? origin(state, info) : ""}</>
               )}
               {info && ` ${clock(info.created_at)}`}
             </span>
             <span>
-              state <b>{info?.state ?? "unknown"}</b>
+              state <b>{state && info ? activity(state, info, Date.now()).word : "unknown"}</b>
             </span>
-            {info?.interrupted && <span className="fail-fact">interrupted: its host stopped without a deliberate shutdown, or the workspace was restored</span>}
             {info && info.pending > 0 && <span>{info.pending} queued</span>}
             <span>
               <b>{info?.model ?? `${state?.model} (host default)`}</b> · effort {info?.effort ?? "default"}
@@ -744,12 +877,11 @@ export function TrajectoryView({
         </div>
         <div className="actions">
           <ModelForm name={name} info={info} fallback={state?.model} />
-          <button className="btn stop" disabled={!live} title="Stop this trajectory's run and commands" onClick={() => api.stopTrajectory(name)}>
+          <button className="btn stop" disabled={!live} data-tip={state ? stops(state, name) : undefined} onClick={() => api.stopTrajectory(name)}>
             Stop {name} <span className="kbd">⌥.</span>
           </button>
         </div>
       </header>
-      {state && <TimeBand state={state} size="compact" focus={name} at={highlight ? { lane: name, entry: highlight } : null} />}
       <ForkForm from={name} entry={forkAt} />
       <SendForm from={name} reference={sendRef} state={state} />
       <div
@@ -767,7 +899,10 @@ export function TrajectoryView({
         {items.map((item) => {
           const first = item.entries[0];
           const last = item.entries.at(-1)!;
-          const ancestral = info?.parent && info.parent_seq !== null && first.seq <= info.parent_seq;
+          const owner = ownerAt(first.seq);
+          const ancestral = owner !== name;
+          const edit = item.entries.map((e) => edits.get(e.seq)).find(Boolean);
+          const compare = edit?.before && edit.after ? `compare:${edit.before.id}:${edit.after.id}` : null;
           const isChosen = chosen === first.seq;
           const ids = item.entries.map((e) => e.entry.id);
           const picked = selection && ids.includes(selection.entry) ? selection : null;
@@ -800,7 +935,16 @@ export function TrajectoryView({
                 onClick={(event) => !(event.target as HTMLElement).closest("button, a, summary, pre, input") && choose(item)}
                 onKeyDown={(event) => {
                   if (event.target !== event.currentTarget || event.metaKey || event.ctrlKey || event.altKey) return;
-                  const button = { f: ".fork-here", a: ".pick", s: ".send-to", w: ".saw-here" }[event.key];
+                  const step = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[event.key];
+                  if (step) {
+                    event.preventDefault();
+                    const all = [...logRef.current!.querySelectorAll<HTMLElement>("article.entry[tabindex]")];
+                    const next = all[all.indexOf(event.currentTarget) + step];
+                    next?.focus({ preventScroll: true });
+                    next?.scrollIntoView({ block: "nearest" });
+                    return;
+                  }
+                  const button = { f: ".fork-here", a: ".pick", s: ".send-to", w: ".saw-here", c: ".compare" }[event.key];
                   if (!button) return;
                   event.preventDefault();
                   event.currentTarget.querySelector<HTMLButtonElement>(`.entry-actions ${button}`)?.click();
@@ -812,10 +956,24 @@ export function TrajectoryView({
                   {kindOf(item, records).split(" · ").map((part) => (
                     <span key={part}>{part}</span>
                   ))}
-                  {ancestral && <span>{info!.parent}'s</span>}
+                  {ancestral && <span>{owner}'s</span>}
                 </div>
                 <div className="bd">
-                  <ItemBody item={item} ctx={ctx} />
+                  <ItemBody item={item} ctx={ancestral ? { ...ctx, name: owner } : ctx} />
+                  {edit && (
+                    <p className="host-note edit-fact">
+                      <span>
+                        stack version {edit.version.id} · {edit.version.origin}
+                        {edit.before && edit.after && ` · context ${tokens(edit.before.context)} → ${tokens(edit.after.context)}, the host's estimate`}
+                        {!edit.after && " · no inference has sent it yet"}
+                      </span>
+                      {compare && (
+                        <button className="link" onClick={() => setParam("panel", compare)}>
+                          Compare
+                        </button>
+                      )}
+                    </p>
+                  )}
                   {forks
                     .filter((t) => t.parent_seq !== null && ids.some((id) => seqOf.get(id) === t.parent_seq))
                     .map((t) => (
@@ -836,11 +994,11 @@ export function TrajectoryView({
                     ) : null;
                   })}
                 </div>
-                <Actions chosen={isChosen} lines={lines} inference={inference} {...act} />
+                <Actions chosen={isChosen} lines={lines} inference={inference} compare={compare} {...act} />
               </article>
               {info?.parent && item.entries.some((e) => e.seq === info.parent_seq) && (
-                <p className="fork-cut">
-                  ⑂ {name} was forked from {info.parent} here; the entries above are {info.parent}'s history through #{info.parent_seq}.
+                <p className="fork-cut" role="separator">
+                  history above is {info.parent}'s, through #{info.parent_seq}; {name} begins here
                 </p>
               )}
               {item.entries.flatMap(({ entry }) => byLeaf.get(entry.id) ?? []).map((inference) => (
@@ -858,10 +1016,9 @@ export function TrajectoryView({
             </div>
             <div className="bd">
               <Author state={state} who={name} />
-              <p className="said prose">
-                {streaming}
+              <Words className="said" text={streaming}>
                 <span className="caret" />
-              </p>
+              </Words>
             </div>
           </article>
         )}

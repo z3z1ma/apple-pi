@@ -259,6 +259,11 @@ test("the web view lists tasks from host state and writes through the same host 
     await page.locator(".task-bar", { hasText: `dir ${dir}` }).waitFor();
     assert.ok(existsSync(dir));
 
+    assert.equal(await page.locator("form.status-form select").inputValue(), "draft", "the form starts at the task's status");
+    assert.equal(await page.locator("form.status-form button").isDisabled(), true, "Set status sends nothing until something changes");
+    await page.fill("form.status-form input[name=outcome]", "  ");
+    assert.equal(await page.locator("form.status-form button").isDisabled(), true);
+    await page.fill("form.status-form input[name=outcome]", "");
     await page.selectOption("form.status-form select", "ready");
     await page.click("form.status-form button");
     await page.locator('nav button.task[data-id="1"][data-status=ready]').waitFor();

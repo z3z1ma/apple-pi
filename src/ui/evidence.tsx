@@ -84,11 +84,13 @@ function FileEvidence({ value, onClose }: { value: string; onClose: () => void }
 
 function EntryEvidence({ value, onClose }: { value: string; onClose: () => void }) {
   const { pick } = useContext(Workspace);
-  const id = value.slice(value.lastIndexOf("/") + 1);
+  const [target, fragment] = value.split("#");
+  const id = target.slice(target.lastIndexOf("/") + 1);
+  const [, stream = "", from, to] = /^(?:(stdout|stderr):)?L(\d+)-L(\d+)$/.exec(fragment ?? "") ?? [];
   const [found, setFound] = useState<{ trajectory: string; entry: StoredEntry } | string>();
   useEffect(() => {
     api
-      .entryOwner(value.slice("entry:".length))
+      .entryOwner(target.slice("entry:".length))
       .then(async (owner) => ({ trajectory: owner.trajectory, entry: (await api.entries(owner.trajectory)).find((e) => e.entry.id === id)! }))
       .then(setFound, (error: Error) => setFound(error.message));
   }, [value]);
@@ -104,10 +106,13 @@ function EntryEvidence({ value, onClose }: { value: string; onClose: () => void 
             <b>{found.trajectory}</b> · entry {found.entry.seq} · {clock((found.entry.entry as any).timestamp)}
             {message && ` · ${message.role === "toolResult" ? `${message.toolName} result${message.isError ? " · error" : ""}` : message.role}`}
           </p>
+          {from && <p className="fact-line">cited {stream || "lines"} {from}–{to}</p>}
           {message?.role === "toolResult" ? (
-            <div className="rail-out">
+            stream && message.details?.[stream] !== undefined ? (
+              <Output value={message.details[stream]} kind={stream as "stdout" | "stderr"} entry={id} selecting={{ selection: { entry: id, stream, from: Number(from), to: Number(to) }, select() {} }} />
+            ) : (
               <Output value={blocksText(message.content)} />
-            </div>
+            )
           ) : message ? (
             <div className="said">
               <Linked text={blocksText(typeof message.content === "string" ? message.content : message.content.filter((b: any) => b.type === "text"))} />

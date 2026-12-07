@@ -1,4 +1,4 @@
-.panel { border-left: 1px solid var(--line); background: var(--bg); display: flex; flex-direction: column; min-height: 0; min-width: 0; animation: appear var(--fade) ease-out; }
+.panel { border-left: 1px solid var(--line); background: var(--bg); container-type: size; display: flex; flex-direction: column; min-height: 0; min-width: 0; animation: appear var(--fade) ease-out; }
 @keyframes appear { from { opacity: 0; } }
 .panel-h { display: flex; align-items: center; gap: var(--s2); height: 44px; padding: 0 var(--s2) 0 var(--s4); border-bottom: 1px solid var(--line); flex: none; }
 .panel .close { margin-left: auto; border: 1px solid transparent; background: none; width: 28px; height: 28px; color: var(--fg-2); font-size: var(--sans-l); }
@@ -14,40 +14,37 @@
 .readings-text { display: grid; gap: 6px; }
 .readings-text p { font: 400 var(--mono-s)/1.55 var(--f-mono); color: var(--fg-2); }
 
-/* the stack as dispatched: one joined list, hairlines meeting */
+/* the stack as dispatched: one message per row, its role a printed fact, its content drawn as the record draws it */
 ol.stack { list-style: none; margin: 0; padding: 0; display: grid; }
-.si { border: 1px solid var(--line); min-width: 0; background: var(--bg); }
-.si + .si { margin-top: -1px; }
-.si.toolResult { background: var(--bg-2); }
-.si-h { display: flex; width: 100%; gap: var(--s2); align-items: baseline; border: 0; background: none; padding: var(--s2) var(--s3) var(--s1); text-align: left; }
-.si-h:hover { background: var(--bg-3); }
-.si-h .who { font: 600 var(--sans-s)/1.2 var(--f-sans); color: var(--fg); flex: 1; }
-.si-h .size { font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-3); font-variant-numeric: tabular-nums; }
-.si .preview { display: block; padding: 0 var(--s3) var(--s2); font: 400 var(--mono-s)/1.45 var(--f-mono); color: var(--fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.si .preview.prose { font: 400 var(--sans)/1.45 var(--f-sans); color: var(--fg); white-space: nowrap; }
-.si .output { padding: 0 var(--s3) var(--s2); font: 400 var(--mono-s)/1.5 var(--f-mono); color: var(--fg); }
-.si .output pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 420px; overflow: auto; }
+.si { display: grid; gap: var(--s2); padding: var(--s3) 0; border-top: 1px solid var(--line); min-width: 0; }
+.si-h, .cmp-h { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s3); align-items: baseline; font: 400 var(--mono-s)/1.4 var(--f-mono); color: var(--fg-3); font-variant-numeric: tabular-nums; }
+.si-h b, .cmp-h b { font-weight: 500; color: var(--fg); }
+.si-raw { margin-left: auto; border: 0; background: none; padding: 0 var(--s1); color: var(--fg-2); font: inherit; text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+.si-raw:hover { color: var(--fg); text-decoration-color: currentColor; }
+.si-raw[aria-pressed="true"] { color: var(--on-ink); background: var(--ink); text-decoration: none; }
+.msg-part { display: grid; gap: var(--s1); min-width: 0; }
+.si .image-frame, .cmp .image-frame { height: 200px; }
 
 @media (max-width: 760px) {
   .panel { position: fixed; inset: var(--bar) 0 0 0; z-index: 5; }
 }
 
-/* two stacks side by side: removed struck, new marked, kept quiet */
+/* the stack before and after an edit, in one column: removed struck and marked −, the edit's own messages marked +,
+   unchanged ones folded or reduced to one line */
 .cmp-head { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
 .cmp-head .fact-line { font-size: var(--mono-s); display: grid; gap: 2px; }
-.cmp { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
-.cmp-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s2); }
-.cmp-row + .cmp-row .cmp-cell { margin-top: -1px; }
-.cmp-cell { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px var(--s2); padding: 6px var(--s2); border: 1px solid var(--line); background: var(--bg); min-width: 0; }
-.cmp-cell .who { font: 600 var(--sans-s)/1.3 var(--f-sans); color: var(--fg); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cmp-cell .size { font: 400 var(--mono-s)/1.3 var(--f-mono); color: var(--fg-3); font-variant-numeric: tabular-nums; }
-.cmp-cell .cmp-preview { grid-column: 1 / -1; font: 400 var(--mono-s)/1.45 var(--f-mono); color: var(--fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cmp-cell .cmp-preview.prose { font: 400 var(--sans)/1.45 var(--f-sans); color: var(--fg); }
-.cmp-cell .link { grid-column: 1 / -1; justify-self: start; font: 400 var(--mono-s)/1.4 var(--f-mono); }
-.cmp-row.same .cmp-cell { border-color: transparent; }
-.cmp-row.same .cmp-cell .who, .cmp-row.same .cmp-cell .cmp-preview { color: var(--fg-3); }
-.cmp-cell.removed .who, .cmp-cell.removed .cmp-preview { text-decoration: line-through; color: var(--fg-3); }
-.cmp-cell.new { border-color: var(--ink); position: relative; z-index: 1; }
-.cmp-cell .label { color: var(--fg); margin-left: 6px; }
+.cmp { list-style: none; margin: 0; padding: 0; display: grid; }
+.cmp-row { border-top: 1px solid var(--line); min-width: 0; }
+.cmp-cell { display: grid; gap: var(--s2); padding: var(--s2) 0; min-width: 0; }
+.cmp-mark { width: 1ch; font: 600 var(--mono)/1 var(--f-mono); color: var(--fg); }
+.cmp-cell .cmp-preview { min-width: 0; display: grid; gap: var(--s2); }
+.cmp-row.same .cmp-cell { padding: var(--s1) 0; gap: 2px; }
+.cmp-row.same .cmp-h b, .cmp-row.same .cmp-preview { color: var(--fg-3); }
+p.cmp-preview { margin-left: calc(1ch + var(--s3)); font: 400 var(--mono-s)/1.45 var(--f-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cmp-cell.removed .cmp-preview { text-decoration: line-through; text-decoration-color: var(--fg-3); }
+.cmp-cell.removed .cmp-preview, .cmp-cell.removed .output { color: var(--fg-3); }
+.cmp-cell.removed .cmp-h b { color: var(--fg-2); }
+.cmp-cell .link { font: inherit; }
 .cmp-note { font: 400 var(--mono-s)/1.55 var(--f-mono); color: var(--fg-2); border-top: 1px solid var(--line); padding-top: var(--s2); }
-.cmp-fold { grid-column: 1 / -1; justify-self: start; }
+.cmp-fold { border: 0; background: none; padding: var(--s1) 0; color: var(--fg-2); font: 400 var(--mono-s)/1.4 var(--f-mono); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+.cmp-fold:hover { color: var(--fg); text-decoration-color: currentColor; }

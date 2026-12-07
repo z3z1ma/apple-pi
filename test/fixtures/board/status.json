@@ -1,0 +1,18 @@
+{
+  "data": {
+    "counts": { "sql": "SELECT 'on the task' AS label, count(*) AS value FROM participation WHERE task_id = 1 AND left_at IS NULL UNION ALL SELECT 'running', count(*) FROM participation p JOIN trajectories t ON t.id = p.trajectory_id WHERE p.task_id = 1 AND p.left_at IS NULL AND t.state = 'running' UNION ALL SELECT 'task messages', count(*) FROM messages WHERE task_id = 1 UNION ALL SELECT 'open requests', count(*) FROM messages m WHERE m.task_id = 1 AND m.is_request AND NOT EXISTS (SELECT 1 FROM messages a WHERE a.answers = m.id)" },
+    "people": { "sql": "SELECT t.name, t.state, (SELECT count(*) FROM commands c WHERE c.trajectory_id = t.id) AS commands FROM participation p JOIN trajectories t ON t.id = p.trajectory_id WHERE p.task_id = 1 AND p.left_at IS NULL ORDER BY p.id" },
+    "notes": { "file": "instruments/data/notes.md" }
+  },
+  "root": "page",
+  "elements": {
+    "page": { "type": "Stack", "props": {}, "children": ["intro", "counts", "people", "notes", "code", "ask"] },
+    "intro": { "type": "Markdown", "props": { "text": "**Where the layout decision stands**, read live from the workspace. Pick lines of layout A below to attach them to your message." } },
+    "counts": { "type": "Facts", "props": { "items": { "$state": "/data/counts" } } },
+    "people": { "type": "Table", "props": { "columns": ["agent", "state", "commands"] }, "repeat": { "statePath": "/data/people", "key": "name" }, "children": ["person"] },
+    "person": { "type": "Row", "props": { "cells": [{ "$item": "name" }, { "$item": "state" }, { "$item": "commands" }] }, "on": { "press": { "action": "open", "params": { "ref": { "$template": "agent:${name}" } } } } },
+    "notes": { "type": "Markdown", "props": { "text": { "$state": "/data/notes" } } },
+    "code": { "type": "Code", "props": { "path": "a.html" } },
+    "ask": { "type": "Button", "props": { "label": "Ask Ada about the 480 px pane" }, "on": { "press": { "action": "draft", "params": { "text": "Ada, does layout A hold in the 480 px pane of the deploy dashboard?" } } } }
+  }
+}

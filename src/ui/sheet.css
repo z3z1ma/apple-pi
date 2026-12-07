@@ -1,0 +1,47 @@
+dialog.sheet {
+  width: min(720px, 100vw - var(--s6)); max-width: none; max-height: calc(100vh - var(--bar) - var(--s6) * 2);
+  margin: calc(var(--bar) + var(--s6)) auto auto; padding: 0; overflow: auto;
+}
+.sheet-h { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: var(--s2); padding: var(--s3) var(--s3) var(--s3) var(--s5); background: var(--bg); border-bottom: 1px solid var(--line); }
+.sheet-h .label { display: inline-flex; align-items: center; gap: var(--s2); color: var(--fg); }
+.sheet-h .count { margin-right: auto; }
+.attn-sq { width: 8px; height: 8px; background: var(--attn-mark); }
+
+.sheet .receipt { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s5); border-bottom: 1px solid var(--line); background: var(--bg-2); font: 400 var(--mono-s)/1.4 var(--f-mono); color: var(--fg); }
+.sheet .receipt .seal { flex: none; }
+
+.sheet .item { display: grid; gap: var(--s4); padding: var(--s5) var(--s6) var(--s6); min-width: 0; }
+.sheet .who { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); font: 400 var(--mono-s)/1.4 var(--f-mono); color: var(--fg-3); font-variant-numeric: tabular-nums; }
+.sheet .who b { font: 600 var(--sans)/1 var(--f-sans); color: var(--fg); }
+.sheet .who > span:nth-of-type(2) { color: var(--fg-2); }
+.sheet .question { font: 500 var(--display)/1.3 var(--f-sans); letter-spacing: -0.02em; color: var(--fg); white-space: pre-wrap; overflow-wrap: break-word; text-wrap: pretty; }
+.sheet .facts { font: 400 var(--mono-s)/1.5 var(--f-mono); color: var(--fg-2); }
+.sheet .evidence { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.sheet .evidence .label { margin-right: var(--s1); }
+
+.sheet .words { display: grid; gap: var(--s2); margin-top: var(--s2); }
+.sheet .words textarea {
+  width: 100%; min-height: calc(var(--s6) * 3); padding: var(--s3); resize: vertical; border: 1px solid var(--line-2); border-radius: 0; background: var(--bg);
+  font: 400 var(--sans-l)/1.5 var(--f-sans); color: var(--fg);
+}
+.sheet .words textarea:hover { border-color: var(--fg-3); }
+.sheet .words textarea:focus-visible { outline-offset: 1px; }
+.sheet .refused { font: 400 var(--mono-s)/1.4 var(--f-mono); color: var(--fail); }
+.sheet .act, .sheet .primary-row { display: flex; align-items: center; gap: var(--s4); }
+.sheet .act .says { flex: 1; }
+.sheet .act .send { margin-left: auto; }
+.sheet .says { font: 400 var(--mono-s)/1.5 var(--f-mono); color: var(--fg-3); }
+.sheet .send { height: calc(var(--s6) + var(--s2)); padding: 0 var(--s4); font: 500 var(--sans-l)/1 var(--f-sans); gap: var(--s3); flex: none; }
+.sheet .send .kbd { background: transparent; color: var(--on-ink); border-color: color-mix(in srgb, var(--on-ink) 35%, transparent); }
+.sheet .after { margin-top: var(--s3); padding-top: var(--s4); border-top: 1px solid var(--line); }
+.sheet .after + .words { margin-top: 0; }
+.sheet .aside { font: 400 var(--mono-s)/1.5 var(--f-mono); color: var(--fg-3); }
+.sheet .view { min-width: 0; }
+.sheet .clear { padding: var(--s6); font: 400 var(--mono)/1.5 var(--f-mono); color: var(--fg-3); }
+
+@media (max-width: 760px) {
+  dialog.sheet { width: 100vw; max-height: calc(100vh - var(--bar)); margin-top: var(--bar); }
+  .sheet .item { padding: var(--s4); }
+  .sheet .act { flex-wrap: wrap; }
+}
+dialog.sheet:focus-visible { outline: none; }

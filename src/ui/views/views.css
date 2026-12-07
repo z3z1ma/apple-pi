@@ -1,0 +1,54 @@
+/* components drawn inside an agent-made view; tokens only */
+.canvas .stack { display: grid; gap: var(--s3); align-content: start; }
+.canvas h3 { font: 600 var(--sans-l)/1.3 var(--f-sans); letter-spacing: -0.01em; margin-bottom: var(--s2); }
+.columns-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0; }
+.columns-row > .stack { border: 1px solid var(--line); padding: var(--s3); }
+.columns-row > .stack + .stack { border-left: 0; }
+.canvas .field { display: grid; gap: var(--s1); font: 500 var(--sans-s)/1.3 var(--f-sans); color: var(--fg-2); }
+.canvas .field input { font-size: var(--sans); }
+.ref-line { display: inline-flex; flex-wrap: wrap; gap: var(--s2); align-items: center; font: 400 var(--sans)/1.4 var(--f-sans); }
+.view-md { white-space: normal; }
+
+.canvas .table-wrap { margin: var(--s1) 0; }
+.view-table tr.pressable:hover { background: var(--bg-3); }
+.view-table tr.pressable:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+
+.view-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(144px, 1fr)); gap: var(--s3) var(--s5); margin: 0; padding: var(--s3) 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.view-facts dd { margin: var(--s1) 0 0; font: 500 var(--mono-l)/1.3 var(--f-mono); font-variant-numeric: tabular-nums; color: var(--fg); overflow-wrap: anywhere; }
+
+.view-button { display: inline-flex; flex-wrap: wrap; gap: var(--s2); align-items: center; justify-self: start; }
+.view-button .does { font: 400 var(--mono-s)/1.3 var(--f-mono); color: var(--fg-3); }
+
+/* numbered lines; a picked range is selected, never recorded */
+.code { margin: 0; min-width: 0; border: 1px solid var(--line); }
+.code figcaption { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s3); align-items: center; min-height: 32px; padding: var(--s1) var(--s3); border-bottom: 1px solid var(--line); font: 400 var(--mono-s)/1.3 var(--f-mono); color: var(--fg-3); }
+.code figcaption > span:first-child { color: var(--fg); }
+.code figcaption .btn { margin-left: auto; }
+.code pre { margin: 0; padding: var(--s2) 0; overflow: auto; font: 400 var(--mono)/1.55 var(--f-mono); color: var(--fg); }
+.code-line { display: block; padding-right: var(--s3); white-space: pre; }
+.code-line[aria-selected="true"] { background: var(--select); box-shadow: inset 2px 0 var(--ink); }
+.code-line .ln {
+  display: inline-block; width: 6ch; margin-right: var(--s3); padding: 0 var(--s2) 0 0; border: 0; background: none; text-align: right;
+  font: inherit; color: var(--fg-3); user-select: none; font-variant-numeric: tabular-nums;
+}
+.code-line .ln:hover, .code-line[aria-selected="true"] .ln { color: var(--fg); }
+
+.view-error { padding: var(--s1) 0; font: 400 var(--mono-s)/1.4 var(--f-mono); color: var(--fail); overflow-wrap: anywhere; }
+.authored > .view-error { padding: var(--s2) var(--s5) 0; }
+.canvas.reading { font: 400 var(--mono)/1.5 var(--f-mono); color: var(--fg-3); }
+
+/* previews: a live page in a fixed frame the human can resize, an image in a fixed frame, or text */
+.preview { margin: 0; display: grid; gap: 6px; min-width: 0; }
+.preview-frame { height: 260px; min-height: 120px; resize: vertical; overflow: hidden; border: 1px solid var(--line); background: var(--bg); }
+.html-frame { display: block; width: 100%; height: 100%; border: 0; color-scheme: inherit; background: transparent; }
+.preview figcaption { font: 400 var(--mono-s)/1.3 var(--f-mono); color: var(--fg-3); }
+.preview figcaption .tag { letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-2); }
+.preview pre { margin: 0; padding: var(--s2) var(--s3); font: 400 var(--mono-s)/1.5 var(--f-mono); color: var(--fg); background: var(--bg-2); white-space: pre-wrap; max-height: 280px; overflow: auto; }
+.image-frame { height: 260px; display: grid; place-items: center; overflow: hidden; background: var(--bg-2); border: 1px solid var(--line); }
+.image-frame img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.preview.fail-fact { font: 400 var(--mono-s)/1.4 var(--f-mono); }
+
+@media (max-width: 760px) {
+  .columns-row { grid-auto-flow: row; }
+  .columns-row > .stack + .stack { border-left: 1px solid var(--line); border-top: 0; }
+}

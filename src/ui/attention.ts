@@ -1,11 +1,66 @@
-// How the page reaches the human: what each trajectory added since they last looked (kept in this browser only,
-// never sent to the host), the tab title and icon, and a notification when the page is not visible.
+// How the page reaches the human: what waits for them, what each trajectory added since they last looked (kept in
+// this browser only, never sent to the host), the tab title and icon, and a notification when the page is not visible.
 import { useEffect, useRef, useState } from "react";
-import type { TrajectoryInfo } from "./api.ts";
-import type { Need } from "./rail.tsx";
+import * as api from "./api.ts";
+import type { HostState, HumanRequest, OpenChoice, StoredEntry, TerminalInfo, TrajectoryInfo } from "./api.ts";
+
+export type Need = {
+  key: string;
+  kind: "Answer" | "Private step" | "Choose";
+  at: string;
+  who: string | null;
+  task: number | null;
+  what: string;
+  detail: string;
+  act: () => void;
+} & ({ request: HumanRequest } | { terminal: TerminalInfo } | { choice: OpenChoice });
+
+// The Needs You sheet opens at the item with this key, or at the oldest.
+export const openNeeds = (key?: string) => dispatchEvent(new CustomEvent("needs", { detail: key }));
+
+// What waits for the human, oldest first, from host records only.
+export function needsOf(state: HostState, choices: OpenChoice[]): Need[] {
+  const needs = [
+    ...state.requests.map((r) => ({
+      key: `request:${r.id}`,
+      kind: "Answer" as const,
+      at: r.created_at,
+      who: r.sender,
+      task: r.task_id,
+      what: r.body,
+      detail: `${r.sender ?? "you"} · request ${r.id}${r.task_id !== null ? ` · task ${r.task_id}` : ""}`,
+      request: r,
+    })),
+    ...state.terminals
+      .filter((t) => t.private_requested && !t.private)
+      .map((t) => ({
+        key: `private:${t.id}`,
+        kind: "Private step" as const,
+        at: t.private_requested!.at,
+        who: t.private_requested!.by,
+        task: null,
+        what: t.private_requested!.reason,
+        detail: `${t.private_requested!.by} · terminal ${t.id.slice(0, 8)}`,
+        terminal: t,
+      })),
+    ...choices.map((c) => ({
+      key: `choice:${c.path}@${c.revision}`,
+      kind: "Choose" as const,
+      at: c.created_at,
+      who: null,
+      task: c.task,
+      what: c.questions.join(" · "),
+      detail: `task ${c.task} · ${c.name} · no choice recorded on this revision`,
+      choice: c,
+    })),
+  ];
+  return needs.map((need) => ({ ...need, act: () => openNeeds(need.key) }) as Need).sort((a, b) => a.at.localeCompare(b.at));
+}
 
 const SEEN = "apple-pi-seen";
+const QUIET = "apple-pi-quiet";
 const read = (): Record<string, number> => JSON.parse(localStorage.getItem(SEEN) ?? "{}");
+const readQuiet = (): Record<string, number[]> => JSON.parse(localStorage.getItem(QUIET) ?? "{}");
 let seen = read();
 
 // The last entry of a trajectory the human has seen in its record, by trajectory id.
@@ -13,8 +68,24 @@ export function markSeen(id: string, seq: number) {
   if ((seen[id] ?? -1) >= seq) return;
   seen = { ...read(), [id]: seq };
   localStorage.setItem(SEEN, JSON.stringify(seen));
+  const quiet = readQuiet();
+  if (quiet[id]) localStorage.setItem(QUIET, JSON.stringify({ ...quiet, [id]: quiet[id].filter((s) => s > seq) }));
   dispatchEvent(new Event("seen"));
 }
+
+// The human's own messages and a run's setup entries, as each enters a transcript, so they never count as new.
+const quietEntry = ({ source, entry }: StoredEntry) =>
+  source === "human" || entry.type === "model_change" || entry.type === "thinking_level_change" || (entry.type === "message" && (entry.message as { role: string }).role === "system");
+const ids = new Map<string, string>();
+api.onHostEvent((event) => {
+  if (event.type === "state") for (const t of event.state.trajectories) ids.set(t.name, t.id);
+  else if (event.type === "entry" && quietEntry(event.entry) && ids.has(event.trajectory)) {
+    const id = ids.get(event.trajectory)!;
+    const quiet = readQuiet();
+    localStorage.setItem(QUIET, JSON.stringify({ ...quiet, [id]: [...(quiet[id] ?? []), event.entry.seq] }));
+    dispatchEvent(new Event("seen"));
+  }
+});
 
 export function useSeen() {
   const [value, setValue] = useState(seen);
@@ -30,7 +101,11 @@ export function useSeen() {
   return value;
 }
 
-export const unread = (seen: Record<string, number>, t: TrajectoryInfo) => (t.last_seq === null ? 0 : t.last_seq - (seen[t.id] ?? -1));
+export function unread(seen: Record<string, number>, t: TrajectoryInfo) {
+  if (t.last_seq === null) return 0;
+  const from = seen[t.id] ?? -1;
+  return t.last_seq - from - (readQuiet()[t.id] ?? []).filter((s) => s > from && s <= t.last_seq!).length;
+}
 
 function resolved(color: string) {
   const probe = document.createElement("i");

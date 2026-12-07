@@ -3,26 +3,34 @@
 :root {
   color-scheme: light dark;
 
-  --bg: light-dark(#ffffff, #0a0a0a);
-  --bg-2: light-dark(#fafafa, #111111);
-  --bg-3: light-dark(#f2f2f2, #1b1b1b);
-  --line: light-dark(#e8e8e8, #242424);
+  --bg: light-dark(#ffffff, #0b0b0b);
+  --bg-2: light-dark(#fafafa, #141414);
+  --bg-3: light-dark(#f2f2f2, #1c1c1c);
+  --bg-float: light-dark(#ffffff, #171717);
+  --line: light-dark(#e8e8e8, #262626);
   --line-2: light-dark(#d4d4d4, #363636);
   --fg: light-dark(#171717, #ededed);
-  --fg-2: light-dark(#5c5c5c, #a3a3a3);
-  --fg-3: light-dark(#7d7d7d, #7a7a7a);
+  --fg-2: light-dark(#525252, #b0b0b0);
+  --fg-3: light-dark(#6b6b6b, #8a8a8a);
 
   --ink: var(--fg);
   --on-ink: var(--bg);
-  --select: light-dark(rgb(0 0 0 / 0.045), rgb(255 255 255 / 0.065));
+  --select: light-dark(rgb(0 0 0 / 0.045), rgb(255 255 255 / 0.07));
+  --meter: light-dark(#171717, #9a9a9a);
 
   --ok: light-dark(#107d32, #45c46a);
   --fail: light-dark(#d1242f, #ff5b4f);
+  --on-fail: light-dark(#ffffff, #0b0b0b);
   --attn: light-dark(#a35200, #ffb224);
   --attn-mark: light-dark(#f5a524, #ffb224);
 
   --hatch: repeating-linear-gradient(-45deg, var(--line-2) 0 1px, transparent 1px 5px);
-  --shadow: light-dark(0 0 0 1px rgb(0 0 0 / 0.04), 0 0 0 1px rgb(255 255 255 / 0.04)), light-dark(0 16px 32px -12px rgb(0 0 0 / 0.16), 0 16px 32px -12px rgb(0 0 0 / 0.8));
+  --shadow-rim: light-dark(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.9));
+  --shadow-near: light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.5));
+  --shadow-far: light-dark(rgb(0 0 0 / 0.14), rgb(0 0 0 / 0.75));
+  --shadow-lift: light-dark(rgb(255 255 255 / 0), rgb(255 255 255 / 0.08));
+  --shadow: 0 0 0 1px var(--shadow-rim), 0 2px 4px -1px var(--shadow-near), 0 20px 40px -12px var(--shadow-far), inset 0 1px var(--shadow-lift);
+  --scrim: light-dark(rgb(10 10 10 / 0.24), rgb(0 0 0 / 0.62));
 
   --term-bg: #0a0a0a;
   --term-fg: #ededed;

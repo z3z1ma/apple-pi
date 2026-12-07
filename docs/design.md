@@ -13,7 +13,8 @@ These rules govern the human interface in `src/ui/`. The values live in `src/ui/
 ## Look
 
 - Grounds are neutral: white and near-black, with pure greys between. No tan, beige, cream or any warm tint on any surface, in the interface or in the demo's fixtures.
-- Ink is the accent. Edges are 1px hairlines. Corners are square. The only shadow is on layers that float above the page.
+- Dark is designed, not inverted: three grounds (page, raised, edge) give depth, agent hues are lighter, and an agent-made view follows the theme.
+- Ink is the accent. Edges are 1px hairlines. Corners are square. The only shadow is on layers that float above the page, and every floating layer has it.
 - No dashed borders anywhere.
 - Bold where it matters: primary actions and recorded marks are solid ink blocks. Everything else is quiet.
 - Chrome is finished in detail: the host bar, meters, state rings, selection, key hints and counts are drawn with care, not left as plain text.
@@ -37,12 +38,42 @@ Each device has one meaning. Do not use it for anything else.
 | Red | Failure, Stop |
 | Green | Live, exit 0 |
 | An agent's hue | That agent's mark and its lane |
-| Ink outline over a faint grey | Selected |
+| Ink outline over a faint grey | Selected. Focus on a selected item thickens the same outline; there is never a second box |
+| Ink tick on the score | A checkpoint |
 | Hatched fill | Pending or not recorded (a queued command, a private interval) |
 | Solid ink block | Recorded by the host, or the primary action |
 | Motion | Work in progress |
 
 Agent hues are distinct from each other and stay away from saffron, signal red and signal green. Focus is a solid halo.
+
+## Places
+
+- **The score** is one strip under the top bar on every view: a thin lane per trajectory in its hue and a lane for the human, over the whole session. It marks only what matters at a glance: a wait for the human (saffron tick), a failure (red tick), a checkpoint (ink tick), a fork. Messages between lanes and labels appear on hover and in the full Time view. Its height is fixed; lanes share it. The time axis ends at a round time and extends in steps, so only the present edge advances. A click opens the entry.
+- **The floor** is a grid of desks that fills the view: one trajectory gets the whole floor, six get three by two. A desk has a fixed frame; its live text is anchored to the bottom and clipped from the top, so its controls never move.
+- **Needs You** is a solid ink tile in the top bar at every width when something waits, and it is still when nothing does. The `n` key opens the oldest item as a sheet over the current view, with its evidence and the host's own controls to answer, choose or open the terminal; answering moves to the next item.
+- **The record** is one column of entries. Output hangs on a hairline rail with line numbers in the gutter, the exit state as a mark at the rail's end and the fold count on the rail. Output has no fill.
+
+## Words
+
+- The interface says **agent**. "Trajectory" is a word for the code, never for a human.
+
+## Attention at scale
+
+The workspace must read as well with forty agents as with two. One derived notion carries this, built only from host facts and what the human has seen:
+
+- An agent is **quiet** when it is settled, asks nothing, and the human has seen everything it wrote. Everything else is **active**.
+- **The rail** is a tree by origin: an agent sits under the agent that started or forked it; the agents the human started are the top level. A parent row carries a roll-up of its descendants (how many work, how many are quiet, and a saffron mark with a count if any of them asks). A subtree in which everything is quiet folds to its roll-up line; the human can open it.
+- **The floor** holds desks for active agents only, in the order they came onto the floor; a desk already there never moves. Quiet agents sit on **the bench**: one line of marks with names under the desks, each a link to its record.
+- **The score** draws a lane per active agent and one merged lane for the quiet ones.
+- An agent becomes quiet only through the human's own act (reading it) and becomes active through real work, so nothing leaves from under the cursor.
+
+## Writing to agents
+
+- The composer is one field. `@` opens a typeahead (agents with their live state, tasks, files, a new agent); arrows and Enter pick, Escape closes.
+- A mentioned agent receives the message. Recipients are shown as chips above the field, and Send names them. There is no separate recipient field.
+- Starting an agent is writing its first message to "a new agent". A name is optional; the host gives a short distinct one.
+- Evidence the human picked (lines, entries, files) shows as chips and travels as exact references.
+- A draft survives leaving the view and returns with its addressee. Up in an empty field recalls the human's last message to that addressee.
 
 ## Stillness
 
@@ -73,6 +104,8 @@ A component that needs a value outside the token sheet is wrong.
 
 - Every entry names its author: the human, or the agent with its mark.
 - A tool call is one printed past-tense line with its facts, then its output on a thin rail. Long output folds on the rail with a printed count and expands in place.
+- A Stop is one printed host line that names who stopped what. It is not drawn as a failure.
+- A reference is shown by what it points to ("Inez #6 · stdout 2-3"), with the target in a preview on hover. Raw ids and hashes stay in the detail.
 - A message between trajectories is one printed line (sender, recipient, message id) with the body beneath as words.
 - A line of readings sits at every inference, with the control that opens exactly what the model was sent.
 

@@ -1,20 +1,16 @@
-// The floor: one desk per trajectory in creation order. A live desk shows the work as it happens: the text as it
-// streams, a command with its newest output. A waiting desk states what it waits for; a settled desk is short.
-// Host facts are printed on the desk's frame; what the agent wrote sits on it as words.
+// The floor: one desk per trajectory in creation order, in a grid that fills the view. A desk is a fixed frame: its
+// newest text sits at the bottom and is clipped from the top, so its controls never move as the work changes.
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { useContext } from "react";
 import * as api from "./api.ts";
 import type { BashDetails, HostState, TrajectoryInfo } from "./api.ts";
-import { unread, useSeen } from "./attention.ts";
-import { activity, contextOf, dollars, elapsed, focusOf, Live, tokens, useNow } from "./facts.ts";
+import { openNeeds, unread, useSeen, type Need } from "./attention.ts";
+import { activity, contextOf, dollars, elapsed, focusOf, Live, origin, stops, tokens, useNow } from "./facts.ts";
 import { agentStyle, Mark } from "./marks.tsx";
 import { roster } from "./rail.tsx";
 import { go, paths } from "./route.ts";
 import { terminalFacts } from "./terminal.tsx";
-import { TimeBand } from "./timeline.tsx";
 import "./floor.css";
-
-export const lastSentence = (text: string) => text.trim().split(/(?<=[.!?])\s+/).filter(Boolean).at(-1) ?? "";
 
 export const streamingText = (event: AgentSessionEvent | null | undefined) =>
   event?.type === "message_update"
@@ -24,87 +20,99 @@ export const streamingText = (event: AgentSessionEvent | null | undefined) =>
         .join("\n\n")
     : "";
 
-const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+// While text streams, its last word may be half written; it appears once it is whole.
+const wholeWords = (text: string) => text.replace(/\S+$/, "").trimEnd();
 
-// One short printed word for what a trajectory is doing; the floor's head counts them.
-function stateWord(doing: ReturnType<typeof activity>, t: TrajectoryInfo) {
-  if (doing.foreground?.state === "queued") return "waits for Bash";
-  if (doing.foreground) return "bash";
-  if (doing.ring === "inferring") return "inferring";
-  if (doing.needs) return "waits for you";
-  if (doing.watcher) return "waits for a line";
-  return t.state === "running" ? "running" : "settled";
-}
-
-// The work in progress, newest end at the bottom of a frame the desk's row gives it, so nothing moves as it grows.
-function LiveWork({ state, t, partial, now }: { state: HostState; t: TrajectoryInfo; partial?: AgentSessionEvent | null; now: number }) {
-  const doing = activity(state, t, now);
+// The desk's frame for the newest text: output while a command runs, else the reply as it streams, else the last reply.
+function Tail({ t, partial, running }: { t: TrajectoryInfo; partial?: AgentSessionEvent | null; running: boolean }) {
+  const bash = partial?.type === "tool_execution_update" ? (partial.partialResult?.details as BashDetails | undefined) : undefined;
   const streamed = streamingText(partial);
+  if (running && bash)
+    return (
+      <div className="tail out">
+        <div className="clip">
+          <pre>
+            {bash.stdout.replace(/\n$/, "")}
+            {bash.stderr && <span className="err">{bash.stderr.replace(/\n$/, "")}</span>}
+          </pre>
+        </div>
+      </div>
+    );
   if (streamed)
     return (
-      <div className="live-stream">
-        <p className="prose">
-          {streamed}
-          <span className="caret" />
-        </p>
+      <div className="tail words">
+        <div className="clip">
+          <p>
+            {wholeWords(streamed)}
+            <span className="caret" />
+          </p>
+        </div>
       </div>
     );
-  const command = doing.foreground?.state === "running" ? doing.foreground : undefined;
-  const bash = partial?.type === "tool_execution_update" ? (partial.partialResult?.details as BashDetails | undefined) : undefined;
-  if (command)
-    return (
-      <div className="live-cmd">
-        <p className="line">
-          <span className="dot run" />
-          <span className="verb">Running</span>
-          <span>{elapsed(command.started_at ?? command.queued_at, now)}</span>
-          <span>load {command.load}</span>
-          <span>command {command.id}</span>
-        </p>
-        <code className="cmd">$ {command.command}</code>
-        <pre className="tail">
-          {bash?.stdout.replace(/\n$/, "")}
-          {bash?.stderr && <span className="err">{bash.stderr.replace(/\n$/, "")}</span>}
-        </pre>
+  return t.last_text ? (
+    <div className="tail words said">
+      <div className="clip">
+        <p>{t.last_text.trim()}</p>
       </div>
-    );
-  if (!doing.inference) return null;
-  return (
-    <p className="live-wait">
-      <span className="dot run" />
-      inference {doing.inference.id} sent {elapsed(doing.inference.created_at, now)} ago · nothing streamed yet
-    </p>
-  );
+    </div>
+  ) : null;
 }
 
-// What the desk waits for, stated from host records.
-function Waiting({ state, t, now }: { state: HostState; t: TrajectoryInfo; now: number }) {
+// What the desk is doing or waits for now, stated from host records, under the text.
+function Now({ state, t, now, needs }: { state: HostState; t: TrajectoryInfo; now: number; needs: Need[] }) {
   const doing = activity(state, t, now);
   const terminal = state.terminals.find((term) => term.opened_by === t.name || term.controller === t.name);
+  const command = doing.foreground;
+  const asks = needs.find((need) => need.kind === "Answer" && need.who === t.name);
   return (
-    <>
-      {doing.request && (
-        <button className="asks" onClick={() => go(paths.trajectory(t.name))}>
-          <span className="label">waits for you · request {doing.request.id}</span>
-          <span className="prose">{doing.request.body}</span>
-        </button>
-      )}
-      {doing.foreground?.state === "queued" && (
-        <div className="waits queued-fact">
-          <p>
-            Waits for Bash budget: command {doing.foreground.id} needs load {doing.foreground.load}; {Math.max(0, state.bash.total - state.bash.reserved)} of {state.bash.total} free,{" "}
-            {state.bash.queued} queued.
+    <div className="now">
+      {command?.state === "running" && (
+        <div className="cmd">
+          <p className="line">
+            <span className="dot run" />
+            <b>running</b>
+            <span>{elapsed(command.started_at ?? command.queued_at, now)}</span>
+            <span>load {command.load}</span>
+            <span>command {command.id}</span>
           </p>
-          <code>$ {doing.foreground.command}</code>
+          <code>$ {command.command}</code>
+        </div>
+      )}
+      {command?.state === "queued" && (
+        <div className="cmd queued-fact">
+          <p className="line">
+            <b>waits for Bash</b>
+            <span>
+              needs load {command.load} · {Math.max(0, state.bash.total - state.bash.reserved)} of {state.bash.total} free · {state.bash.queued} queued
+            </span>
+          </p>
+          <code>$ {command.command}</code>
         </div>
       )}
       {doing.watcher && (
-        <div className="waits">
-          <p>
-            Waits for a stdout line of command {doing.watcher.id} · {elapsed(doing.watcher.started_at ?? doing.watcher.queued_at, now)}
+        <div className="cmd">
+          <p className="line">
+            <b>waits for a stdout line</b>
+            <span>command {doing.watcher.id}</span>
+            <span>{elapsed(doing.watcher.started_at ?? doing.watcher.queued_at, now)}</span>
           </p>
           <code>$ {doing.watcher.command}</code>
         </div>
+      )}
+      {doing.failed && <p className="failed fail-fact">{doing.detail}</p>}
+      {t.pending > 0 && (
+        <p className="pending">
+          {t.pending} message{t.pending > 1 ? "s" : ""} queued · {t.state === "running" ? "arrives at the next inference boundary" : "wakes it now"}
+        </p>
+      )}
+      {asks && (
+        <button className="asks" onClick={() => openNeeds(asks.key)}>
+          <span className="label">asks you · request {doing.request?.id}</span>
+          <span className="q">{asks.what}</span>
+          <span className="go">
+            Answer
+          </span>
+        </button>
       )}
       {terminal && (
         <div className={`term-fact${doing.step ? " needs" : ""}`}>
@@ -112,75 +120,92 @@ function Waiting({ state, t, now }: { state: HostState; t: TrajectoryInfo; now: 
             terminal {terminal.id.slice(0, 8)} · {terminal.cols}×{terminal.rows} · {terminalFacts(terminal)}
           </p>
           {doing.step && <p className="private">{doing.step.private_requested!.reason}</p>}
-          <button className="btn small" onClick={() => go(paths.terminal(terminal.id))}>
-            Open terminal {terminal.id.slice(0, 8)}
+          <button className="btn small" onClick={() => (doing.step ? openNeeds(`private:${terminal.id}`) : go(paths.terminal(terminal.id)))}>
+            {doing.step ? "Take the private step" : `Open terminal ${terminal.id.slice(0, 8)}`}
           </button>
         </div>
       )}
-    </>
+    </div>
   );
 }
 
-function Desk({ state, t, partial, now, fresh }: { state: HostState; t: TrajectoryInfo; partial?: AgentSessionEvent | null; now: number; fresh: number }) {
+function FirstRun({ t }: { t: TrajectoryInfo }) {
+  return (
+    <div className="first-run">
+      <p className="lead">
+        Write to {t.name} below to begin.
+      </p>
+      <p className="more">Its replies, commands and their output appear on this desk as it works.</p>
+      <p className="more">
+        <button className="plus" popoverTarget="new-trajectory" aria-label="Start another agent">
+          +
+        </button>
+        starts another agent.
+      </p>
+    </div>
+  );
+}
+
+function Desk({ state, t, partial, now, fresh, needs }: { state: HostState; t: TrajectoryInfo; partial?: AgentSessionEvent | null; now: number; fresh: number; needs: Need[] }) {
   const doing = activity(state, t, now);
   const focus = focusOf(state, t.name);
   const context = t.inference ? contextOf(t.inference.readings) : null;
-  const streamed = streamingText(partial);
-  const live = Boolean(streamed) || doing.foreground?.state === "running" || doing.ring === "inferring";
-  const word = stateWord(doing, t);
-  const since = doing.inference ? elapsed(doing.inference.created_at, now) : t.last_entry_at && word === "settled" ? time(t.last_entry_at) : null;
-  const said = !streamed && t.last_text ? lastSentence(t.last_text) : "";
+  const running = doing.foreground?.state === "running";
+  const live = Boolean(streamingText(partial)) || running || doing.ring === "inferring";
   const reachable = useContext(Live);
+  const empty = t.last_seq === null && !partial;
   return (
-    <article className="desk" style={agentStyle(state, t.name)} data-name={t.name} data-live={live} data-quiet={!live && !doing.needs && fresh === 0 && t.state !== "running"}>
+    <article
+      className="desk"
+      style={agentStyle(state, t.name)}
+      data-name={t.name}
+      data-live={live}
+      data-quiet={!live && !doing.needs && fresh === 0 && t.state !== "running"}
+    >
       <button className="desk-h" onClick={() => go(paths.trajectory(t.name))}>
         <Mark state={state} name={t.name} size="lg" ring={doing.ring} needs={doing.needs} />
         <span className="titles">
           <span className="nm">
             {t.name}
-            <span className="lin">{t.parent ? `⑂ ${t.parent} #${t.parent_seq}` : `started by ${t.started_by ?? "you"}`}</span>
+            <span className="lin">{t.parent ? `⑂ ${t.parent} #${t.parent_seq}` : origin(state, t)}</span>
           </span>
-          <span className="fact-line">
-            <b className={word === "waits for you" ? "attn-fact" : ""}>{word}</b>
-            {t.inference && <span>inference {t.inference.id}</span>}
-            {word !== "waits for you" && doing.request && <span className="attn-fact">asked you · request {doing.request.id}</span>}
-            {since && <span>{since}</span>}
-            {t.pending > 0 && <span>{t.pending} queued</span>}
+          <span className="state">
+            <b className={doing.needs && t.state !== "running" ? "attn-fact" : doing.failed ? "fail-fact" : ""}>{doing.word}</b>
+            {doing.detail && !doing.failed && <span>{doing.detail}</span>}
+            {t.state === "running" && doing.request && <span className="attn-fact">asked you · request {doing.request.id}</span>}
           </span>
         </span>
         {fresh > 0 && <span className="fresh">{fresh} new</span>}
       </button>
-      {said && <p className="says prose">{said}</p>}
-      {live ? (
-        <div className="desk-b">
-          <LiveWork state={state} t={t} partial={partial} now={now} />
-        </div>
-      ) : (
-        <div className="desk-w">
-          <Waiting state={state} t={t} now={now} />
-        </div>
-      )}
+      <div className="desk-b">
+        {empty ? <FirstRun t={t} /> : <Tail t={t} partial={partial} running={running} />}
+        <Now state={state} t={t} now={now} needs={needs} />
+      </div>
       <footer className="desk-f">
-        <span className="focus" title={focus?.goal}>
-          {focus ? (
-            <>
+        <span className="facts">
+          {focus && (
+            <span className="focus" title={focus.goal}>
               focus <b>{focus.goal}</b>
-            </>
-          ) : (
-            "no focus task"
+            </span>
           )}
-        </span>
-        <span>
-          {(t.model ?? state.model).split("/").pop()} · effort {t.effort ?? "default"}
-        </span>
-        {context && (
-          <span className="ctx" title="The host's estimate of the context its last inference sent">
-            ctx ≈ <span className="bar"><i style={{ width: `${Math.min(100, (context.used / context.window) * 100)}%` }} /></span>
-            {tokens(context.used)} / {tokens(context.window)}
+          <span className="model">
+            {(t.model ?? state.model).split("/").pop()} · effort {t.effort ?? "default"}
           </span>
-        )}
-        <span>{dollars(t.cost)}</span>
-        <button className="btn small stop" disabled={!reachable} aria-label={`Stop ${t.name}`} title={`Stop ${t.name}'s run and commands`} onClick={() => api.stopTrajectory(t.name)}>
+          {context && (
+            <span className="ctx" title="The host's estimate of the context its last inference sent">
+              ctx ≈{" "}
+              <span className="bar">
+                <i style={{ width: `${Math.min(100, (context.used / context.window) * 100)}%` }} />
+              </span>
+              {tokens(context.used)} / {tokens(context.window)}
+            </span>
+          )}
+          <span>{dollars(t.cost)}</span>
+        </span>
+        <span className="stop-says" aria-hidden="true">
+          {stops(state, t.name)}
+        </span>
+        <button className="btn small stop" disabled={!reachable} aria-label={`Stop ${t.name}`} aria-description={stops(state, t.name)} onClick={() => api.stopTrajectory(t.name)}>
           Stop
         </button>
       </footer>
@@ -188,13 +213,46 @@ function Desk({ state, t, partial, now, fresh }: { state: HostState; t: Trajecto
   );
 }
 
-export function Floor({ state, partials }: { state: HostState; partials: Record<string, AgentSessionEvent | null> }) {
+// What changed since the human last looked, each clause naming what it counts.
+function Since({ state, needs, fresh, now }: { state: HostState; needs: Need[]; fresh: Map<string, number>; now: number }) {
+  const changed = state.trajectories.filter((t) => (fresh.get(t.name) ?? 0) > 0);
+  const finished = changed.filter((t) => activity(state, t, now).word === "settled");
+  const failed = changed.filter((t) => activity(state, t, now).failed);
+  const asking = needs.filter((need) => need.who && (fresh.get(need.who) ?? 0) > 0);
+  const clauses = [
+    { verb: "finished", items: finished.map((t) => ({ key: t.name, name: t.name, open: () => go(paths.trajectory(t.name)) })) },
+    { verb: "failed", items: failed.map((t) => ({ key: t.name, name: t.name, open: () => go(paths.trajectory(t.name)) })) },
+    { verb: asking.length > 1 ? "ask you" : "asks you", items: asking.map((need) => ({ key: need.key, name: need.who!, open: need.act })) },
+  ].filter((clause) => clause.items.length);
+  if (!clauses.length) return null;
+  return (
+    <p className="since fact-line">
+      <span className="label">since you looked</span>
+      {clauses.map((clause) => (
+        <span key={clause.verb} className={`clause ${clause.verb.replace(/ /g, "-")}`}>
+          <b>{clause.items.length}</b> {clause.verb}
+          {clause.items.map((item) => (
+            <button key={item.key} className="link" onClick={item.open}>
+              <Mark state={state} name={item.name} size="xs" />
+              {item.name}
+            </button>
+          ))}
+        </span>
+      ))}
+    </p>
+  );
+}
+
+const columns = (count: number) => (count <= 1 ? 1 : count === 2 || count === 4 ? 2 : 3);
+
+export function Floor({ state, partials, needs }: { state: HostState; partials: Record<string, AgentSessionEvent | null>; needs: Need[] }) {
   const now = useNow();
   const seen = useSeen();
   const order = roster(state.trajectories);
+  const fresh = new Map(order.map(({ t }) => [t.name, unread(seen, t)]));
   const tally = new Map<string, number>();
   for (const { t } of order) {
-    const word = stateWord(activity(state, t, now), t);
+    const word = activity(state, t, now).word;
     tally.set(word, (tally.get(word) ?? 0) + 1);
   }
   return (
@@ -203,29 +261,28 @@ export function Floor({ state, partials }: { state: HostState; partials: Record<
         <h1 className="label">Floor</h1>
         <p className="fact-line">
           {[...tally].map(([word, count]) => (
-            <span key={word} className={word === "waits for you" ? "attn-fact" : ""}>
+            <span key={word} className={word === "waits for you" ? "attn-fact" : word === "failed" ? "fail-fact" : ""}>
               <b>{count}</b> {word}
             </span>
           ))}
         </p>
+        <Since state={state} needs={needs} fresh={fresh} now={now} />
       </header>
-      <TimeBand state={state} size="medium" />
       <div className="narrow-roster">
         {order.map(({ t }) => {
           const doing = activity(state, t, now);
-          const fresh = unread(seen, t);
           return (
-            <button key={t.name} onClick={() => go(paths.trajectory(t.name))} data-fresh={fresh > 0}>
+            <button key={t.name} onClick={() => go(paths.trajectory(t.name))} data-fresh={fresh.get(t.name)! > 0}>
               <Mark state={state} name={t.name} ring={doing.ring} needs={doing.needs} />
               {t.name}
-              {fresh > 0 && <span className="fresh">{fresh} new</span>}
+              {fresh.get(t.name)! > 0 && <span className="fresh">{fresh.get(t.name)} new</span>}
             </button>
           );
         })}
       </div>
-      <div className="floor">
+      <div className="floor" data-cols={columns(order.length)}>
         {order.map(({ t }) => (
-          <Desk key={t.name} state={state} t={t} partial={partials[t.name]} now={now} fresh={unread(seen, t)} />
+          <Desk key={t.name} state={state} t={t} partial={partials[t.name]} now={now} fresh={fresh.get(t.name)!} needs={needs} />
         ))}
       </div>
     </section>

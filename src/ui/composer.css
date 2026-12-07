@@ -2,18 +2,25 @@
 .composer { margin: 0 var(--s5) var(--s4); border: 1px solid var(--line-2); background: var(--bg); display: grid; }
 .composer:focus-within { border-color: var(--fg-3); }
 .composer[aria-disabled="true"] { opacity: 0.6; }
-.composer .to { display: flex; align-items: center; gap: var(--s2); min-width: 0; height: 36px; padding: 0 var(--s2) 0 var(--s3); border-bottom: 1px solid var(--line); }
+.composer .to { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); min-width: 0; min-height: 36px; padding: 5px var(--s2) 5px var(--s3); border-bottom: 1px solid var(--line); }
 .composer .to > * { flex: none; }
 .addr { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 var(--s2) 0 3px; border: 1px solid var(--line-2); font: 600 var(--sans)/1 var(--f-sans); color: var(--fg); white-space: nowrap; }
 .addr:not(:has(.mark)) { padding-left: var(--s2); }
-.composer .choose-to { height: 24px; }
-.composer .when { flex: 0 1 auto; min-width: 0; font: 400 var(--mono-s)/1.3 var(--f-mono); color: var(--fg-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.composer .also { margin-left: auto; width: 150px; height: 24px; font-size: var(--sans-s); border-color: transparent; background: none; }
+.composer .choose-to { height: 22px; border: 0; background-color: transparent; padding-left: 0; font: 600 var(--sans)/1 var(--f-sans); }
+.addr:has(.choose-to) { padding-right: 0; }
+.also-name .addr { font-weight: 500; }
+.also-name .remove { height: 24px; }
+.composer .when { flex: 0 1 auto; min-width: 0; font: 400 var(--mono-s)/1.3 var(--f-mono); color: var(--fg-2); }
+.composer .also { margin-left: auto; width: 120px; height: 24px; font-size: var(--sans-s); border-color: transparent; background: none; }
 .composer .also:hover, .composer .also:focus { border-color: var(--line-2); }
 .composer .hint { font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-3); display: flex; gap: 6px; align-items: center; white-space: nowrap; padding-left: var(--s2); border-left: 1px solid var(--line); height: 20px; }
 .composer .hint .kbd { height: 16px; }
-.composer .answering { display: flex; gap: var(--s2); align-items: center; min-width: 0; padding: 6px var(--s3); border-bottom: 1px solid var(--line); }
-.composer .answering .q { font: 400 var(--sans)/1.3 var(--f-sans); color: var(--fg-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+.composer .answering, .composer .drafting { display: flex; gap: var(--s2); align-items: center; min-width: 0; padding: 6px var(--s3); border-bottom: 1px solid var(--line); }
+.composer .answering .q, .composer .drafting .q { font: 400 var(--sans)/1.3 var(--f-sans); color: var(--fg-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+.composer .drafting .from { flex: none; font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-2); white-space: nowrap; }
+.composer .drafting .tag { font: 500 var(--mono-s)/1 var(--f-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg); padding: 3px 4px; border: 1px solid var(--line-2); }
+.composer .drafting .link { font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-2); }
+.composer .drafting > :last-child { margin-left: auto; }
 .refs-row { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s2); align-items: center; padding: 6px var(--s3); border-bottom: 1px solid var(--line); }
 .picked { display: inline-flex; align-items: center; }
 .picked .remove { border: 1px solid var(--line-2); border-left: 0; background: var(--bg-2); height: 22px; width: 20px; padding: 0; color: var(--fg-2); }
@@ -33,6 +40,12 @@
 }
 @media (max-width: 760px) {
   .composer { margin: 0 var(--s2) var(--s2); }
-  .composer .also { display: none; }
   .composer .send { padding: 0 var(--s3); }
+}
+
+/* the host's acceptance of the last send, printed above the field until the next one */
+.recorded { margin: 0 var(--s5) var(--s1); display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); font: 400 var(--mono-s)/1.4 var(--f-mono); color: var(--fg-2); }
+.recorded .label { color: var(--on-ink); background: var(--ink); padding: 4px 6px; }
+@media (max-width: 760px) {
+  .recorded { margin: 0 var(--s2) var(--s1); }
 }

@@ -1,0 +1,104 @@
+import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { chromium } from "playwright-core";
+import { serve } from "../src/server.ts";
+import { call, contextPath, rows, say, scriptedProvider, send, settled, startHost, tempDir, until, type Step } from "./harness.ts";
+
+test("the record draws words, what the model saw, stack edits, keys, sends to several and a stop as the host recorded them", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  writeFileSync(
+    join(work, "trim.cjs"),
+    `const fs = require("fs"); const f = process.argv[2]; const s = JSON.parse(fs.readFileSync(f, "utf8"));
+fs.writeFileSync(f, JSON.stringify(s.map((m) => m.role === "toolResult" && JSON.stringify(m.content).includes("NOISE") ? { ...m, content: [{ type: "text", text: "Summary." }] } : m)));`,
+  );
+  const scripts: Record<string, Step[]> = {
+    Mira: [
+      call("bash", { command: "echo NOISE" }),
+      call("bash", (messages) => ({ command: `node trim.cjs ${contextPath(messages)}` })),
+      say("Here is **bold** and ![chart](https://example.invalid/chart.png)."),
+    ],
+    Sol: [say("Waiting.")],
+  };
+  const { faux } = scriptedProvider(scripts);
+  const host = await startHost(stateDir, work, faux);
+  const server = await serve(host, 0, () => {});
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    await host.call(null, "start", { name: "Sol", message: "Wait." });
+    await send(host, "Mira", "Go.");
+    await settled(host);
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const fetched: string[] = [];
+    page.on("request", (request) => fetched.push(request.url()));
+    await page.goto(server.launch());
+    await page.locator(".hostbar").waitFor();
+    const origin = new URL(server.url).origin;
+    await page.goto(`${origin}/t/Mira`);
+    const log = page.locator(".log");
+
+    await log.locator("strong", { hasText: "bold" }).waitFor();
+    assert.doesNotMatch(await log.innerText(), /\*\*/, "Markdown marks are not printed");
+    assert.ok(!fetched.some((url) => url.includes("example.invalid")), "an image in agent words is not fetched");
+    await log.locator(".md-img", { hasText: "https://example.invalid/chart.png" }).waitFor();
+
+    const entries = log.locator("article.entry[tabindex]");
+    await entries.first().focus();
+    await page.keyboard.press("ArrowDown");
+    await entries.nth(1).and(page.locator(".chosen")).waitFor();
+    assert.equal(await entries.nth(1).evaluate((element) => element === document.activeElement), true, "focus and selection move together");
+
+    const edited = log.locator("article.entry", { has: page.locator(".edit-fact") });
+    await edited.locator(".edit-fact", { hasText: "context" }).waitFor();
+    await edited.focus();
+    await page.keyboard.press("c");
+    await page.waitForURL((url) => /^compare:\d+:\d+$/.test(url.searchParams.get("panel") ?? ""));
+    await page.locator('.panel .cmp-row[data-change="new"]', { hasText: "Summary." }).waitFor();
+
+    const inference = Number(rows(stateDir, "SELECT max(id) FROM inferences")[0][0]);
+    await page.goto(`${origin}/t/Mira?panel=stack:${inference}`);
+    const token = await page.evaluate(() => sessionStorage.getItem("apple-pi-token"));
+    const stack = (await (await fetch(`${server.url}api/inferences/${inference}/stack`, { headers: { authorization: `Bearer ${token}` } })).json()) as unknown[];
+    await page.locator(".panel .si").first().waitFor();
+    assert.equal(await page.locator(".panel .si").count(), stack.length, "one row per message of the stack");
+    const system = await page.locator(".panel .si.system .output").first().innerText();
+    assert.ok(system.includes("\n") && !system.includes("\\n"), "the system prompt keeps its real line breaks");
+
+    scripts.Mira.push(say("Seen."));
+    scripts.Sol.push(say("Seen too."));
+    await page.goto(`${origin}/t/Mira`);
+    await page.fill("form.composer textarea", "Both of you, look.");
+    await page.fill("form.composer input[name=to]", "Sol");
+    await page.press("form.composer input[name=to]", "Enter");
+    await page.locator(".composer .also-name", { hasText: "Sol" }).waitFor();
+    assert.equal(await page.locator("form.composer button.send").innerText(), "Send to Mira + Sol");
+    await page.click("form.composer button.send");
+    const recorded = page.locator(".recorded");
+    await recorded.waitFor();
+    assert.match(await recorded.innerText(), /Mira/);
+    assert.match(await recorded.innerText(), /Sol/);
+    for (const name of ["Mira", "Sol"])
+      await until(() => host.entries(name).some(({ entry }) => JSON.stringify(entry).includes("Both of you, look.")), `the message in ${name}'s record`);
+    await settled(host);
+
+    scripts.Mira.push(call("bash", { command: "sleep 30" }));
+    await page.fill("form.composer textarea", "Run long.");
+    await page.click("form.composer button.send");
+    await until(() => host.state().commands.some((c) => c.command === "sleep 30" && c.state === "running"), "the long command");
+    await page.locator(".record-head button.stop").click();
+    const stopLine = log.locator(".host-note", { hasText: "stopped" });
+    await stopLine.waitFor();
+    await settled(host);
+    const last = log.locator("article.entry").last();
+    await last.locator(".host-note", { hasText: "stopped" }).waitFor();
+    assert.equal(await stopLine.count(), 1, "a stop is one printed host line");
+    assert.equal(await last.locator(".fail-fact, .out-end.bad, .exit.bad").count(), 0, "a stop is not drawn as a failure");
+    assert.doesNotMatch(await log.innerText(), /aborted/);
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});

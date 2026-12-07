@@ -1,15 +1,12 @@
 <style>
-  body { margin: 0; font: 12px/1.3 system-ui, sans-serif; background: #ffffff; color: #171717; }
-  header { padding: 8px 12px; font-weight: 600; border-bottom: 1px solid #e8e8e8; }
+  body { margin: 0; font-size: 12px; line-height: 1.3; }
+  :root { --line: color-mix(in srgb, currentColor 14%, transparent); --well: color-mix(in srgb, currentColor 4%, transparent); --quiet: color-mix(in srgb, currentColor 55%, transparent); }
+  header { padding: 8px 12px; font-weight: 600; border-bottom: 1px solid var(--line); }
   .filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px; }
-  .chip { padding: 2px 8px; border: 1px solid #d4d4d4; background: #fafafa; }
+  .chip { padding: 2px 8px; border: 1px solid var(--line); background: var(--well); }
   .cards { display: grid; gap: 8px; padding: 0 12px 12px; }
-  .card { background: #fafafa; border: 1px solid #e8e8e8; padding: 8px 10px; }
-  .card small { display: block; color: #7d7d7d; }
-  @media (prefers-color-scheme: dark) {
-    body { background: #0a0a0a; color: #ededed; } header { border-color: #242424; }
-    .chip, .card { background: #111111; border-color: #363636; } .card small { color: #7a7a7a; }
-  }
+  .card { background: var(--well); border: 1px solid var(--line); padding: 8px 10px; }
+  .card small { display: block; color: var(--quiet); }
 </style>
 <header>Board</header>
 <div class="filters"><span class="chip">Mine</span><span class="chip">Ready</span><span class="chip">Draft</span><span class="chip">Closed</span><span class="chip">search…</span></div>

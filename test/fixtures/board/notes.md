@@ -1,0 +1,3 @@
+- **A** keeps one column, so the filters stay reachable at 320 px.
+- **B** shows more at once on a laptop but needs a second layout under 720 px.
+- Open: does A hold in Ada's 480 px pane?

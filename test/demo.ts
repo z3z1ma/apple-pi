@@ -20,7 +20,8 @@ writeFileSync(
   join(work, "setup-task.sh"),
   [
     `mkdir -p ${taskDir}/instruments && cp ${board}/design.json ${design}`,
-    `cp ${board}/a.html ${board}/b.html ${board}/widths.txt ${taskDir}/ && cp ${board}/board.cjs .`,
+    `cp ${board}/a.html ${board}/b.html ${board}/widths.txt ${taskDir}/ && cp ${board}/status.json ${taskDir}/instruments/`,
+    `mkdir -p ${taskDir}/instruments/data && cp ${board}/notes.md ${taskDir}/instruments/data/`,
     `echo "task files written to ${taskDir}"`,
   ].join("\n"),
 );
@@ -46,13 +47,13 @@ writeFileSync(join(work, "fixtures-204.sh"), `for i in $(seq 1 600); do echo "20
 const long = [
   [
     "The tokenizer treats a newline as the last way to end a string. When a file ends inside a quoted string and has no final newline, scanString keeps reading past the end of the buffer, which is why both fixtures fail at exactly their last byte.",
-    "I changed scanString to close the string at the end of input and to emit an error token there instead of reading on. The fix is four lines and touches nothing else in the scanner.",
+    "I changed `scanString` so that at the end of input it:\n\n- closes the string instead of reading on,\n- emits an **error token** at the last byte,\n- touches nothing else in the scanner.\n\n```ts\nif (pos >= src.length) {\n  return token(ERROR, start, src.length);\n}\n```",
     "Before I call it done I want the whole suite again, not only 117. Fixture 204 has the same shape but a different encoding, and the byte offsets in its error report were off by one in the last run, which makes me suspect the column counter as well.",
     "If the column counter is wrong too, the error token will point one byte past the quote, and every editor that jumps to our error position will land on the wrong character. That is worth a separate fix with its own fixture rather than folding it into this one.",
   ],
   [
     "Kit is running 204 against the patch now, so I will not touch the scanner until that finishes. Meanwhile I am reading how the error token travels to the reporter, because the reporter assumes every token has a terminating character.",
-    "It does: the reporter slices the source from the token start to the token end plus one. At end of input that slice is one byte longer than the buffer, which is harmless in JavaScript but would be a crash in the Rust port.",
+    "It does: the reporter slices the source from the token start to the token end plus one. At end of input that slice is one byte longer than the buffer:\n\n| port | slice past the end |\n| --- | --- |\n| JavaScript | harmless, returns a shorter string |\n| Rust | panics |",
     "So the change I propose has two parts. The scanner closes an unterminated string at end of input with an error token, and the reporter clamps its slice to the buffer. Neither part changes what a well-formed file produces.",
     "I still need your answer on the open question: should a file that ends without a final newline parse cleanly, or report an error token? The patch reports a token today, and that is the more conservative choice.",
   ],
@@ -77,10 +78,8 @@ const scripts: Record<string, Step[]> = {
       request: "Ada",
       message: `Which layout works in the deploy dashboard, where the board sits in a 480 px pane? ${designRef()}`,
     })),
-    act("A live status board of the task, redrawn from workspace SQL when it changes.", "bash", {
-      command: `while :; do node board.cjs ${taskDir}/instruments/board.html; sleep 3; done`,
-      background: true,
-      load: 0.25,
+    act("A live status board of the task: it reads workspace SQL through the host and redraws when anything changes.", "bash", {
+      command: `cp ${board}/board.html ${taskDir}/instruments/board.html`,
     }),
     act("Now the fixture suite. It should pass.", "bash", { command: "sh fixtures.sh", expect: "success", load: 1 }),
     act("Both fixtures end inside a quoted string with no final newline. Sol can build the board preview meanwhile.", "start", {
@@ -96,7 +95,7 @@ const scripts: Record<string, Step[]> = {
   ],
   Kit: [
     act("A Python prompt for poking at the scanner by hand.", "bash", { terminal: "new", command: "PYTHON_BASIC_REPL=1 python3 -q\n", wait: 1 }),
-    act("Checking Mira's patch against 204 too. 117 alone proves little.", "bash", { command: "sh fixtures-204.sh", load: 2 }), say("204 passes with the patch."), ...spare()],
+    act("Checking Mira's patch against 204 too. 117 alone proves little.", "bash", { command: "sh fixtures-204.sh", load: 2 }), say("**204 passes** with the patch; the column counter is still off by one (`scan.ts:88`)."), ...spare()],
   Sol: [
     act("Joining the layout task.", "work_on", { task: 1 }),
     act("I measured both while building the preview.", "send", () => ({

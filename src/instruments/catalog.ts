@@ -1,53 +1,53 @@
-// The components and actions a task instrument can use. An instrument is a JSON file in a task
-// directory's instruments/ folder: { "root": key, "state"?: {...}, "elements": { key: { "type",
-// "props", "children": [keys], "on"?: { event: { "action", "params"? } } } } }. A prop or param can be
-// {"$state": "/pointer"} (read state) or {"$bindState": "/pointer"} (read and write state); nothing
-// else is evaluated. See example.json next to this file. The host validates strictly and shows any
-// file that fails, with its errors, instead of rendering it.
-// Beside the view, the host lists each message and link citing file:<absolute path>@sha256:<hex of the file's
-// bytes>[#option=<id>] under the revision it cites; a human's choice is such a message. Rewriting the file
-// makes a new revision; records citing the old one stay with it.
+// The registry of components and actions an agent-made view can use.
+//
+// Adding a component:
+// 1. Schema side, in the family file under components/ (or a new family file listed below): a strict zod props
+//    schema, a one-line description for agents, a minimal valid example element, `children: true` if it takes
+//    children, `events` if it emits any. This side never imports React; the host validates and documents from it.
+// 2. Renderer side, in the same-named family file under src/ui/views/: a function of ViewProps<props>. The props
+//    arrive checked against the schema; data-bound props are checked again on every render, and a mismatch or a
+//    throw prints an error in its place without touching the rest of the view.
+// 3. List the family once here and once in src/ui/views/registry.tsx. Styles go in src/ui/views/views.css, tokens only.
+// What a renderer gets: useView() for the task directory, the theme, attach(ref) to put an exact reference in the
+// human's message, draft(text) to offer the composer text, open(ref) to ask the host to show something; and
+// useViewFile(path) for a task file read live with its revision. It reads nothing else and fetches nothing itself.
+// Trust: everything it draws stays inside the view's boundary. A pressed, picked, approved or sealed look is only for
+// what the host recorded (the Choice tiles are host chrome for that reason). A button in a view authorizes nothing,
+// records nothing and sends nothing; only choose records, only the human sends.
+// Testing: the example must validate (test/instruments-validate.test.ts checks every one); the generated reference
+// lists it with no further work; put a browser test at the public seam in test/instruments.test.ts when it acts.
 import { z } from "zod";
-import { schema } from "@json-render/react/schema";
+import { data } from "./components/data.ts";
+import { evidence } from "./components/evidence.ts";
+import { inputs } from "./components/inputs.ts";
+import { layout } from "./components/layout.ts";
 
-const option = z.strictObject({ id: z.string().min(1), label: z.string() });
-const cell = z.union([z.string(), z.number()]);
+export type ComponentDef = { props: z.ZodObject; description: string; example: Record<string, unknown>; children?: true; events?: string[] };
 
-const target = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("entry"), id: z.string().min(1) }),
-  z.strictObject({ kind: z.literal("file"), path: z.string().min(1), revision: z.string().optional() }),
-]);
+export const components = { ...layout, ...data, ...evidence, ...inputs };
+export type ComponentName = keyof typeof components;
+export const componentNames = Object.keys(components) as [ComponentName, ...ComponentName[]];
+export const definition = (type: string): ComponentDef => (components as Record<string, ComponentDef>)[type];
 
-export const catalog = schema.createCatalog({
-  components: {
-    Stack: { props: z.strictObject({}), slots: ["default"], description: "Children one below another." },
-    Columns: { props: z.strictObject({ title: z.string().optional() }), slots: ["default"], description: "Children side by side, for comparison." },
-    Text: { props: z.strictObject({ text: z.string() }), slots: [], description: "A paragraph." },
-    Preview: {
-      props: z.strictObject({ path: z.string().min(1) }),
-      slots: [],
-      description:
-        "The content of a file in the task directory (path relative to it): an image as an image, an HTML file as a live page in an isolated frame that runs its scripts and cannot load other files or reach the network, any other file as text.",
-    },
-    Table: { props: z.strictObject({ columns: z.array(z.string()), rows: z.array(z.array(cell)) }), slots: [], description: "Rows of values." },
-    Choice: {
-      props: z.strictObject({ question: z.string(), options: z.array(option).min(1), selected: z.string().nullable() }),
-      slots: [],
-      events: ["select"],
-      description: "Pick one option. Bind selected with $bindState; emits select after the bound value changes. Option IDs are unique within an instrument.",
-    },
-    TextInput: { props: z.strictObject({ label: z.string(), value: z.string() }), slots: [], description: "Free text. Bind value with $bindState." },
-    Ref: {
-      props: z.strictObject({ label: z.string(), target }),
-      slots: [],
-      description: "A chip that opens exact evidence in the host view: an entry as <trajectory>/<entry id>, or a file (path relative to the task directory) with an optional sha256:<hex> revision.",
-    },
+const pointer = z.string().startsWith("/");
+export const reference = z.string().regex(/^(entry|file|task|agent|view):\S+$/, "a reference: entry:, file:, task:, agent: or view:");
+
+export const actions = {
+  choose: {
+    params: z.strictObject({ option: z.string().min(1), note: z.string().optional() }),
+    description:
+      "(Choice select only) records the human's choice as a task message from the human: `Chose <label> (option <id>): file:<view path>@sha256:<hex>#option=<id>`, then the note. Participants get it at their next inference without being woken; it starts no work.",
   },
-  actions: {
-    choose: {
-      params: z.strictObject({ option: z.string().min(1), note: z.string().optional() }),
-      description:
-        "Record the human's choice of an option as a task message from the human, with the body `Chose <label> (option <id>): file:<absolute path>@sha256:<hex>#option=<id>`, then a blank line and the note when one is given. Each current task participant gets it at its next inference boundary without being woken. It starts no work.",
-    },
+  draft: {
+    params: z.strictObject({ text: z.string().min(1) }),
+    description: "offers text to the human's composer on this task with a reference to this view's revision. Only the human sends it; it never replaces what they typed.",
   },
-});
+  open: {
+    params: z.strictObject({ ref: reference }),
+    description: "asks the host to show entry:<agent>/<id>[#stdout:L2-L3], file:<path>[@sha256:<hex>][#L1-L5] (relative to the task directory or absolute), task:<id>, agent:<name> or view:<file in instruments/>.",
+  },
+  setState: { params: z.strictObject({ statePath: pointer, value: z.unknown() }), description: "sets view state." },
+  pushState: { params: z.strictObject({ statePath: pointer, value: z.unknown(), clearStatePath: pointer.optional() }), description: "appends to an array in view state." },
+  removeState: { params: z.strictObject({ statePath: pointer, index: z.number().int() }), description: "removes an item from an array in view state." },
+};
+export type ActionName = keyof typeof actions;

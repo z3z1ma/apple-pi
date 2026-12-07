@@ -1,25 +1,31 @@
 // Host chrome: the top bar, confirmations, the lost-connection banner and the signed-out screen. Nothing an agent
 // wrote is drawn here, so these stay usable whatever a view shows.
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import * as api from "./api.ts";
+import { openNeeds } from "./attention.ts";
 import type { Checkpoint, HostState } from "./api.ts";
 import { clock } from "./api.ts";
-import { busy, dollars, elapsed, useNow } from "./facts.ts";
+import { busy, dollars, elapsed, NOTHING_RUNS, stopsAll, useNow } from "./facts.ts";
 import { Path } from "./instruments.tsx";
-import { go, paths } from "./route.ts";
+import { go, paths, useRoute } from "./route.ts";
 import "./shell.css";
 
-// A modal confirmation; resolves true only for the named action.
-export function ask(title: string, body: string, verb: string) {
+// A modal confirmation; resolves true only for the named action. A list body prints each consequence as a fact.
+export function ask(title: string, body: string | string[], verb: string) {
   return new Promise<boolean>((resolve) => {
     const dialog = document.createElement("dialog");
     dialog.className = "confirm";
     const form = document.createElement("form");
     form.method = "dialog";
+    form.className = "form";
     const heading = document.createElement("h2");
     heading.textContent = title;
-    const text = document.createElement("p");
-    text.textContent = body;
+    const text = document.createElement(typeof body === "string" ? "p" : "ul");
+    if (typeof body === "string") text.textContent = body;
+    else {
+      text.className = "facts";
+      text.append(...body.map((fact) => Object.assign(document.createElement("li"), { textContent: fact })));
+    }
     const row = document.createElement("div");
     row.className = "row";
     const no = document.createElement("button");
@@ -27,7 +33,7 @@ export function ask(title: string, body: string, verb: string) {
     no.value = "no";
     no.textContent = "Cancel";
     const yes = document.createElement("button");
-    yes.className = "btn stop";
+    yes.className = "btn primary stop";
     yes.value = "yes";
     yes.textContent = verb;
     row.append(no, yes);
@@ -48,17 +54,42 @@ export const applyTheme = () => {
   const chosen = localStorage.getItem(THEME);
   if (chosen) document.documentElement.dataset.theme = chosen;
 };
-function toggleTheme() {
+export function toggleTheme() {
   const dark = document.documentElement.dataset.theme ? document.documentElement.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
   localStorage.setItem(THEME, dark ? "light" : "dark");
   applyTheme();
+}
+
+export const openCheckpoint = () => document.querySelector<HTMLButtonElement>(".open-checkpoint")?.click();
+
+export function stopAll(state: HostState) {
+  const fact = stopsAll(state);
+  if (fact === NOTHING_RUNS) return Promise.resolve(NOTHING_RUNS);
+  return api.stopAll().then((done) => (done ? `${fact.replace(/^stops/, "stopped")} · ${clock(new Date().toISOString())}` : ""));
+}
+
+export function stopHost(state: HostState) {
+  const { hostname, pid } = state.host;
+  const runs = state.trajectories.filter((t) => t.state === "running").length;
+  return ask(
+    `Stop host ${hostname}?`,
+    [
+      `host process ${pid} exits`,
+      `${runs} of ${state.trajectories.length} trajectories are running; their runs end`,
+      `${state.commands.length} live ${state.commands.length === 1 ? "command is" : "commands are"} cancelled`,
+      `${state.terminals.length} ${state.terminals.length === 1 ? "terminal hangs" : "terminals hang"} up`,
+      "this view loses its host until it is started again from a terminal",
+    ],
+    "Stop host",
+  ).then((yes) => yes && api.stopHost());
 }
 
 const field = (form: HTMLFormElement, name: string) => (form.elements.namedItem(name) as HTMLInputElement).value;
 
 function BashMeter({ bash, lost }: { bash: HostState["bash"]; lost: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
-  const filled = bash.total > 0 ? Math.min(1, bash.reserved / bash.total) : bash.reserved > 0 ? 1 : 0;
+  const cells = bash.total > 0 && bash.total <= 16 ? Math.ceil(bash.total) : 16;
+  const filled = bash.total > 0 ? Math.min(1, bash.reserved / bash.total) * cells : 0;
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -66,18 +97,18 @@ function BashMeter({ bash, lost }: { bash: HostState["bash"]; lost: boolean }) {
   }
   return (
     <>
-      <button className="meter bash-meter" popoverTarget="bash-budget" title="Host-wide Bash budget" disabled={lost}>
+      <button className="cell bash-meter" popoverTarget="bash-budget" disabled={lost} aria-label={`Bash ${bash.reserved} of ${bash.total} reserved, ${bash.queued} queued`}>
         <span className="k">Bash</span>
-        <span className="gauge" aria-hidden="true">
-          <i style={{ width: `${filled * 100}%` }} />
-          {bash.total <= 12 && Array.from({ length: Math.max(0, Math.ceil(bash.total) - 1) }, (_, k) => <b key={k} style={{ left: `${((k + 1) / bash.total) * 100}%` }} />)}
+        <span className={`gauge${bash.total > 0 ? "" : " none"}`} aria-hidden="true">
+          {Array.from({ length: cells }, (_, k) => (
+            <i key={k} style={{ "--f": Math.max(0, Math.min(1, filled - k)) } as CSSProperties} />
+          ))}
         </span>
         <span className="v">
           {bash.reserved}
-          <span className="k"> / {bash.total}</span>
+          <span className="k">/{bash.total}</span>
         </span>
-        {bash.queued > 0 && <span className="queued">{bash.queued} queued</span>}
-        {lost && <span className="k">last known</span>}
+        <span className={`queued${bash.queued > 0 ? "" : " none"}`}>{bash.queued} queued</span>
       </button>
       <div popover="auto" id="bash-budget" ref={ref}>
         <form className="form" onSubmit={submit}>
@@ -90,7 +121,7 @@ function BashMeter({ bash, lost }: { bash: HostState["bash"]; lost: boolean }) {
             <input name="total" type="number" min={0} step="any" defaultValue={bash.total} />
           </label>
           <div className="row">
-            <button className="btn">Set budget</button>
+            <button className="btn primary">Set budget</button>
           </div>
         </form>
       </div>
@@ -115,67 +146,116 @@ function CheckpointDialog({ lost }: { lost: boolean }) {
         <form className="form" onSubmit={submit}>
           <h2>Write a checkpoint</h2>
           <p>Every task directory and the workspace database, copied into an empty directory.</p>
-          <input name="dir" placeholder="Empty directory for the checkpoint" aria-label="Checkpoint directory" required />
+          <label>
+            <span className="label">Directory</span>
+            <input name="dir" placeholder="/path/to/an/empty/directory" required />
+          </label>
+          {written && (
+            <div className="checkpoint-result">
+              <span className="seal">Checkpoint {written.id.slice(0, 8)}</span>
+              <p>
+                written to <Path value={written.dir} />
+              </p>
+              <p>
+                {written.dependencies.length === 0
+                  ? "No unresolved dependencies."
+                  : `Unresolved dependencies, not captured:\n${written.dependencies.map((d) => `task ${d.task} ${d.path} → ${d.target} (${d.reason})`).join("\n")}`}
+              </p>
+              <span className="label">Restore, from the working directory the restored trajectories will use</span>
+              <pre className="restore">{written.restore}</pre>
+            </div>
+          )}
           <div className="row">
             <button type="button" className="btn" onClick={() => ref.current?.close()}>
               Close
             </button>
-            <button className="btn">Write checkpoint</button>
+            <button className="btn primary">Write checkpoint</button>
           </div>
-          {written && (
-            <div className="hf checkpoint-result">
-              <pre>
-                Checkpoint {written.id.slice(0, 8)} written to <Path value={written.dir} />
-                {"\n"}
-                {written.dependencies.length === 0
-                  ? "No unresolved dependencies."
-                  : `Unresolved dependencies, not captured:\n${written.dependencies.map((d) => `task ${d.task} ${d.path} → ${d.target} (${d.reason})`).join("\n")}`}
-                {"\n\n"}Restore it, from the working directory the restored trajectories will use:
-              </pre>
-              <pre className="restore">{written.restore}</pre>
-            </div>
-          )}
         </form>
       </dialog>
     </>
   );
 }
 
-export function HostBar({ state, connected, lastEvent, onPalette }: { state?: HostState; connected: boolean; lastEvent: string; onPalette: () => void }) {
+function HostPlate({ state, live, lastEvent, working }: { state: HostState; live: boolean; lastEvent: string; working: boolean }) {
   const now = useNow();
+  const { host } = state;
+  return (
+    <>
+      <button className={`cell host-plate${live ? "" : " down"}`} popoverTarget="host-facts" aria-label={`Host ${host.hostname}, pid ${host.pid}, ${live ? "live" : "no answer"}`}>
+        <i className={`live-dot${live && working ? " working" : ""}`} />
+        <b className="hn">{host.hostname}</b>
+        <span className="pid">pid {host.pid}</span>
+        <span className="up">{live ? elapsed(host.started_at, now) : lastEvent}</span>
+      </button>
+      <div popover="auto" id="host-facts" className="host-facts">
+        <span className="label">Host</span>
+        <dl>
+          <dt>name</dt>
+          <dd>{host.hostname}</dd>
+          <dt>id</dt>
+          <dd>{host.id}</dd>
+          <dt>pid</dt>
+          <dd>{host.pid}</dd>
+          <dt>state</dt>
+          <dd>{live ? (working ? "live · work in progress" : "live · nothing running") : `no answer since ${lastEvent}`}</dd>
+          <dt>up</dt>
+          <dd>
+            {elapsed(host.started_at, now)} · since {clock(host.started_at)}
+          </dd>
+          <dt>dir</dt>
+          <dd>
+            <Path value={host.state_dir} />
+          </dd>
+        </dl>
+        <div className="row">
+          <button className="btn stop open-stop-host" disabled={!live} onClick={() => stopHost(state)}>
+            Stop host…
+          </button>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function StopAll({ state, lost }: { state: HostState; lost: boolean }) {
+  const [said, setSaid] = useState("");
+  const fact = stopsAll(state);
+  const working = fact !== NOTHING_RUNS;
+  useEffect(() => {
+    if (working) setSaid("");
+  }, [working]);
+  return (
+    <span className="stop-all">
+      <button className="btn stop" disabled={lost} data-tip={said ? undefined : fact} onClick={async () => setSaid(await stopAll(state))} onBlur={() => setSaid("")}>
+        Stop all
+      </button>
+      {said && (
+        <span className="said" role="status">
+          {said}
+        </span>
+      )}
+    </span>
+  );
+}
+
+export function HostBar({ state, connected, lastEvent, waiting, onPalette }: { state?: HostState; connected: boolean; lastEvent: string; waiting: number; onPalette: () => void }) {
+  const { place } = useRoute();
   const lost = Boolean(state) && !connected;
   const spend = state?.trajectories.reduce((sum, t) => sum + t.cost, 0) ?? 0;
+  const working = Boolean(state && (state.trajectories.some((t) => t.state === "running") || state.commands.some((c) => c.state === "running")));
   return (
     <header className="hostbar">
-      <a className="brand" href="/" aria-label="Apple Pi" onClick={(e) => (e.preventDefault(), go(paths.floor))}>
+      <a className="brand" href="/" aria-label="Floor" title="Floor" onClick={(e) => (e.preventDefault(), go(paths.floor))}>
         <Glyph />
-        <span>Apple Pi</span>
+        <span className="brand-name">Apple Pi</span>
+        {place.view !== "floor" && <span className="back">Floor</span>}
       </a>
-      {state && (
-        <span className="host-id" title={`host id ${state.host.id}\nstate ${state.host.state_dir}`}>
-          <b>{state.host.hostname}</b>
-          <span className="k wide">
-            {state.host.id.slice(0, 8)} · pid {state.host.pid}
-          </span>
-        </span>
-      )}
-      {state && connected && (
-        <span className="live">
-          <i />
-          live <span className="k">{elapsed(state.host.started_at, now)}</span>
-        </span>
-      )}
-      {lost && (
-        <span className="live down">
-          <i />
-          no answer since {lastEvent}
-        </span>
-      )}
-      {!state && <span className="live down">connecting</span>}
+      {state ? <HostPlate state={state} live={connected} lastEvent={lastEvent} working={working} /> : <span className="cell host-plate down">connecting</span>}
       <span className="spacer" />
       {state && (
         <>
-          <button className="do-anything" onClick={onPalette} title="Go anywhere or do anything" aria-label="Do anything">
+          <button className="cell do-anything" onClick={onPalette} title="Go anywhere or do anything" aria-label="Go to or do anything">
             <svg viewBox="0 0 16 16" aria-hidden="true">
               <circle cx="7" cy="7" r="4.5" />
               <path d="M10.5 10.5 14 14" />
@@ -183,14 +263,20 @@ export function HostBar({ state, connected, lastEvent, onPalette }: { state?: Ho
             <span className="wide">Go to or do anything</span>
             <span className="kbd">⌘K</span>
           </button>
-          <span className="group">
+          <button className="cell needs-tile" data-waiting={waiting > 0} aria-disabled={waiting === 0} onClick={() => waiting > 0 && openNeeds()} aria-label={waiting ? `${waiting} waiting for you; n opens the oldest` : "Nothing waits for you"}>
+            <i />
+            <b>{waiting}</b>
+            <span className="w">waiting</span>
+            <span className="kbd">n</span>
+          </button>
+          <span className="group meters">
             <BashMeter bash={state.bash} lost={lost} />
-            <span className="meter spend wide" title="Spend of all trajectories, from their recorded usage">
+            <span className="cell spend" title="Spend of all trajectories, from their recorded usage">
               <span className="k">Spend</span>
-              {dollars(spend)}
+              <span className="v">{dollars(spend)}</span>
             </span>
           </span>
-          <span className="group">
+          <span className="group acts">
             <CheckpointDialog lost={lost} />
             <button className="btn theme" title="Light or dark" aria-label="Light or dark" onClick={toggleTheme}>
               <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -198,19 +284,7 @@ export function HostBar({ state, connected, lastEvent, onPalette }: { state?: Ho
                 <path d="M8 2.5v11a5.5 5.5 0 0 0 0-11z" fill="currentColor" />
               </svg>
             </button>
-            <button
-              className="btn"
-              disabled={lost}
-              onClick={async () =>
-                (await ask(`Stop host ${state.host.hostname}?`, `Pid ${state.host.pid}. This ends every run, command and terminal it owns, and this view loses its host.`, "Stop host")) &&
-                api.stopHost()
-              }
-            >
-              Stop host…
-            </button>
-            <button className="btn stop" disabled={lost} title="Stop every trajectory's run and commands" onClick={() => state.trajectories.forEach((t) => api.stopTrajectory(t.name))}>
-              Stop all
-            </button>
+            <StopAll state={state} lost={lost} />
           </span>
         </>
       )}

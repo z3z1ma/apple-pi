@@ -1,0 +1,183 @@
+// What somebody wrote, set as words: Markdown without raw HTML or remote images, with each exact reference
+// shown as a chip that names its target and previews it.
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import Markdown, { type Components } from "react-markdown";
+import remarkGfm from "remark-gfm";
+import * as api from "./api.ts";
+import { Workspace } from "./instruments.tsx";
+import "./words.css";
+
+// A reference ends at whitespace, a closing parenthesis or punctuation that ends a sentence.
+export const refPattern = /(\b(?:entry|file):[^\s)]*[^\s).,;:!?]|\bmessage:\d+)/g;
+
+const isRef = (value: string) => /^(entry|file|message):/.test(value);
+
+type Parsed =
+  | { kind: "entry"; trajectory: string; id: string; stream: string; lines: [number, number] | null }
+  | { kind: "file"; path: string; revision: string | null; lines: [number, number] | null; fragment: string | null }
+  | { kind: "message"; id: number }
+  | { kind: "other" };
+
+function parse(value: string): Parsed {
+  const entry = /^entry:(.+)\/([^/#]+)(?:#(?:(stdout|stderr):)?L(\d+)-L(\d+))?$/.exec(value);
+  if (entry) return { kind: "entry", trajectory: entry[1], id: entry[2], stream: entry[3] ?? "", lines: entry[4] ? [Number(entry[4]), Number(entry[5])] : null };
+  const file = /^file:([^@#]+)(?:@([^#]+))?(?:#(.*))?$/.exec(value);
+  if (file) {
+    const lines = /^L(\d+)-L(\d+)$/.exec(file[3] ?? "");
+    return { kind: "file", path: file[1], revision: file[2] ?? null, lines: lines ? [Number(lines[1]), Number(lines[2])] : null, fragment: lines ? null : (file[3] ?? null) };
+  }
+  if (value.startsWith("message:")) return { kind: "message", id: Number(value.slice(8)) };
+  return { kind: "other" };
+}
+
+const span = ([from, to]: [number, number]) => (from === to ? `${from}` : `${from}-${to}`);
+
+// Reads shared by every chip and preview of the same target.
+const reads = new Map<string, Promise<any>>();
+const once = <T,>(key: string, read: () => Promise<T>): Promise<T & { error?: string }> => {
+  if (!reads.has(key)) reads.set(key, read().catch((error: Error) => ({ error: error.message })));
+  return reads.get(key)!;
+};
+const ownerOf = (trajectory: string, id: string) => once(`owner:${trajectory}/${id}`, () => api.entryOwner(`${trajectory}/${id}`));
+
+function useSeq(parsed: Parsed) {
+  const [seq, setSeq] = useState<number | null>(null);
+  useEffect(() => {
+    if (parsed.kind === "entry") ownerOf(parsed.trajectory, parsed.id).then((owner) => setSeq(owner?.seq ?? null));
+  }, [parsed.kind === "entry" ? `${parsed.trajectory}/${parsed.id}` : ""]);
+  return seq;
+}
+
+function label(parsed: Parsed, seq: number | null, value: string) {
+  if (parsed.kind === "entry")
+    return `${parsed.trajectory} ${seq === null ? `entry ${parsed.id.slice(0, 8)}` : `#${seq}`}${parsed.lines ? ` · ${parsed.stream || "lines"} ${span(parsed.lines)}` : ""}`;
+  if (parsed.kind === "file")
+    return `${parsed.path.split("/").pop()}${parsed.revision ? ` @${parsed.revision.replace(/^sha256:/, "").slice(0, 8)}` : ""}${parsed.lines ? ` · lines ${span(parsed.lines)}` : parsed.fragment ? ` · ${parsed.fragment.replace("=", " ")}` : ""}`;
+  if (parsed.kind === "message") return `message ${parsed.id}`;
+  return value;
+}
+
+const textOf = (content: unknown): string =>
+  typeof content === "string" ? content : Array.isArray(content) ? content.map((b: any) => (b.type === "text" ? b.text : "")).join("\n") : "";
+
+// The lines a reference points to, or the head of its target.
+async function previewOf(parsed: Parsed): Promise<{ lines: string[]; from: number } | { error: string }> {
+  const cut = (text: string, lines: [number, number] | null) => {
+    const all = text.replace(/\n$/, "").split("\n");
+    return lines ? { lines: all.slice(lines[0] - 1, lines[1]), from: lines[0] } : { lines: all, from: 1 };
+  };
+  if (parsed.kind === "entry") {
+    const owner = await ownerOf(parsed.trajectory, parsed.id);
+    if (!owner || owner.error) return { error: owner?.error ?? "No such entry." };
+    const entries = await once(`entries:${owner.trajectory}:${owner.seq}`, () => api.entries(owner.trajectory));
+    const message = (entries.find?.((e: api.StoredEntry) => e.entry.id === parsed.id)?.entry as any)?.message;
+    if (!message) return { error: "This entry has no message." };
+    const text = parsed.stream ? (message.details?.[parsed.stream] ?? "") : textOf(message.content);
+    return cut(text, parsed.lines);
+  }
+  if (parsed.kind === "file") {
+    const file = await once(`file:${parsed.path}`, () => api.taskFile(parsed.path));
+    return file.ok ? cut(file.text, parsed.lines) : { error: file.text };
+  }
+  if (parsed.kind === "message") {
+    const message = await once(`message:${parsed.id}`, () => api.message(parsed.id));
+    return message.error ? { error: message.error } : cut(message.body, null);
+  }
+  return { error: "No preview." };
+}
+
+function Preview({ parsed }: { parsed: Parsed }) {
+  const [shown, setShown] = useState<Awaited<ReturnType<typeof previewOf>> | null>(null);
+  useEffect(() => {
+    previewOf(parsed).then(setShown);
+  }, []);
+  if (!shown) return <p className="ref-wait">reading</p>;
+  if ("error" in shown) return <p className="fail-fact">{shown.error}</p>;
+  return (
+    <div className="output">
+      <pre>
+        {shown.lines.map((line, i) => (
+          <span key={i} className="ln" data-n={shown.from + i}>
+            {line}
+            {"\n"}
+          </span>
+        ))}
+      </pre>
+    </div>
+  );
+}
+
+export function RefChip({ value }: { value: string }) {
+  const { open } = useContext(Workspace);
+  const parsed = parse(value);
+  const seq = useSeq(parsed);
+  const [previewing, setPreviewing] = useState(false);
+  const chip = useRef<HTMLButtonElement>(null);
+  const layer = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (previewing && layer.current && !layer.current.matches(":popover-open")) (layer.current.showPopover as (options: { source: HTMLElement }) => void)({ source: chip.current! });
+  }, [previewing]);
+  const show = () => parsed.kind !== "other" && setPreviewing(true);
+  const hide = () => setPreviewing(false);
+  return (
+    <>
+      <button ref={chip} className="ref" data-ref={value} title={value} onClick={() => open(value)} onPointerEnter={show} onPointerLeave={hide} onFocus={show} onBlur={hide}>
+        {label(parsed, seq, value)}
+      </button>
+      {previewing && (
+        <div ref={layer} popover="manual" className="ref-preview" role="tooltip">
+          <p className="ref-target">{value}</p>
+          <Preview parsed={parsed} />
+        </div>
+      )}
+    </>
+  );
+}
+
+// Splits each text node at exact references, so they become links the renderer draws as chips.
+function remarkRefs() {
+  const walk = (node: any) => {
+    if (!node.children || node.type === "link") return;
+    node.children = node.children.flatMap((child: any) => {
+      if (child.type !== "text") return walk(child), [child];
+      return child.value
+        .split(refPattern)
+        .filter(Boolean)
+        .map((part: string) => (isRef(part) ? { type: "link", url: part, children: [{ type: "text", value: part }] } : { type: "text", value: part }));
+    });
+  };
+  return walk;
+}
+
+const components: Components = {
+  a: ({ href = "", children }) => {
+    if (isRef(href)) return <RefChip value={href} />;
+    if (/^https?:\/\//i.test(href))
+      return (
+        <a href={href} title={href} target="_blank" rel="noopener noreferrer">
+          {children}
+        </a>
+      );
+    return (
+      <span>
+        {children} <span className="md-addr">{href}</span>
+      </span>
+    );
+  },
+  img: ({ alt, src }) => (
+    <span className="md-img">
+      image{alt ? `: ${alt}` : ""} <span className="md-addr">{String(src ?? "")}</span>
+    </span>
+  ),
+};
+
+export function Words({ text, className = "", children }: { text: string; className?: string; children?: ReactNode }) {
+  return (
+    <div className={`md prose ${className}`}>
+      <Markdown remarkPlugins={[remarkGfm, remarkRefs]} components={components} urlTransform={(url) => url}>
+        {text}
+      </Markdown>
+      {children}
+    </div>
+  );
+}

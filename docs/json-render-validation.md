@@ -1,6 +1,6 @@
 # json-render: validation-to-render path (experiment)
 
-**Status:** experiment result, 2026-12-06. Resolves the caveat in [json-render.md](json-render.md) and [spec.md](spec.md#task-local-decision-surfaces). Spike (outside this repo): `/private/tmp/claude-502/s/605852170980/scratchpad/json-render-spike`. The spike is in a scratch folder and can be lost; copy what you need.
+**Status:** experiment result, 2026-12-06. Resolves the caveat in [json-render.md](json-render.md) and [spec.md](spec.md#task-local-decision-surfaces). Since then the validator (`src/instruments/validate.ts`) also accepts top-level `data` sources, `repeat`, `visible`, `$item`, `$index`, `$template` and the state actions; a value known only while the view runs is checked when it renders. The agent-facing description is generated from the registry into `<state>/views.md`. Spike (outside this repo): `/private/tmp/claude-502/s/605852170980/scratchpad/json-render-spike`. The spike is in a scratch folder and can be lost; copy what you need.
 
 ## Versions tested
 

@@ -28,7 +28,22 @@ export function age(from: string, now: number) {
 }
 
 export const tokens = (n: number) => (n < 1000 ? String(n) : `${(n / 1000).toFixed(1)}k`);
-export const dollars = (n: number) => `$${n.toFixed(n < 1 ? 4 : 2)}`;
+export const dollars = (n: number) => `$${n.toFixed(n > 0 && n < 0.01 ? 4 : 2)}`;
+
+const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+export const NOTHING_RUNS = "nothing is running";
+
+// What Stop all ends, from the state the page has.
+export function stopsAll(state: HostState) {
+  const runs = state.trajectories.filter((t) => t.state === "running").length;
+  const background = state.commands.filter((c) => c.background).length;
+  const parts = [
+    runs && counted(runs, "working trajectory", "working trajectories"),
+    state.commands.length - background && counted(state.commands.length - background, "command", "commands"),
+    background && counted(background, "background command", "background commands"),
+  ].filter(Boolean);
+  return parts.length ? `stops ${parts.slice(0, -1).join(", ")}${parts.length > 1 ? " and " : ""}${parts.at(-1)}` : NOTHING_RUNS;
+}
 
 // The context estimate the host printed in an inference's readings.
 export function contextOf(readings: string) {
@@ -38,7 +53,10 @@ export function contextOf(readings: string) {
 
 export type Ring = "inferring" | "waiting" | "settled" | null;
 
-// What a trajectory is doing, in host facts: the words, the ring around its mark and whether it waits for the human.
+const hhmm = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+
+// What a trajectory is doing, in host facts: one short word, the words that follow it, the ring around its mark and
+// whether it waits for the human. Every place that names a trajectory's state takes its word from here.
 export function activity(state: HostState, t: TrajectoryInfo, now: number) {
   const request = state.requests.find((r) => r.sender === t.name);
   const step = state.terminals.find((term) => term.private_requested?.by === t.name && !term.private);
@@ -47,29 +65,68 @@ export function activity(state: HostState, t: TrajectoryInfo, now: number) {
   const watcher = commands.find((c) => c.background && c.steer_lines && c.state === "running");
   const background = commands.find((c) => c.background && c.state === "running");
   const inference = t.inference && t.inference.stop_reason === null ? t.inference : null;
+  const failed = t.state !== "running" && t.inference?.stop_reason === "error";
   const needs = Boolean(request || step);
-  let words: string;
+  let word: string;
+  let detail = "";
   let ring: Ring = null;
   if (t.state === "running" && foreground?.state === "queued") {
-    words = `waits for Bash: needs ${foreground.load}, ${Math.max(0, state.bash.total - state.bash.reserved)} free`;
+    word = "waits for Bash";
+    detail = `needs ${foreground.load}, ${Math.max(0, state.bash.total - state.bash.reserved)} free`;
     ring = "waiting";
-  } else if (t.state === "running" && foreground) words = `bash ${elapsed(foreground.started_at ?? foreground.queued_at, now)} · ${foreground.command}`;
-  else if (t.state === "running" && inference) {
-    words = `inferring · inference ${inference.id} · ${elapsed(inference.created_at, now)}`;
+  } else if (t.state === "running" && foreground) {
+    word = "bash";
+    detail = `${elapsed(foreground.started_at ?? foreground.queued_at, now)} · ${foreground.command}`;
+  } else if (t.state === "running" && inference) {
+    word = "inferring";
+    detail = `inference ${inference.id} · ${elapsed(inference.created_at, now)}`;
     ring = "inferring";
-  } else if (t.state === "running") words = "running";
-  else if (request) words = `waits for you · request ${request.id}`;
-  else if (step) words = "waits for you · private step";
-  else if (watcher) {
-    words = `waits for a stdout line of command ${watcher.id}`;
+  } else if (t.state === "running") word = "running";
+  else if (request) {
+    word = "waits for you";
+    detail = `request ${request.id}`;
+  } else if (step) {
+    word = "waits for you";
+    detail = "private step";
+  } else if (watcher) {
+    word = "waits for a line";
+    detail = `stdout of command ${watcher.id}`;
     ring = "waiting";
-  } else if (background) words = `settled · command ${background.id} runs in the background`;
-  else {
-    words = t.last_entry_at ? `settled ${new Date(t.last_entry_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })}` : "no entries yet";
+  } else if (t.interrupted) {
+    word = "interrupted";
+    detail = "cut off by a host restart";
+    ring = "settled";
+  } else if (failed) {
+    word = "failed";
+    detail = `inference ${t.inference!.id}${t.inference!.error ? ` · ${t.inference!.error}` : ""}`;
+    ring = "settled";
+  } else if (t.last_entry_at) {
+    word = "settled";
+    detail = background ? `command ${background.id} runs in the background` : hhmm(t.last_entry_at);
+    ring = "settled";
+  } else {
+    word = "no entries yet";
     ring = "settled";
   }
-  if (t.interrupted) words = `interrupted · ${words}`;
-  return { words, ring, needs, request, step, foreground, watcher, inference };
+  const words = `${word}${detail ? ` · ${detail}` : ""}`;
+  return { word, detail, words, ring, needs, failed, request, step, foreground, watcher, background, inference };
+}
+
+// Who made a trajectory, from host facts; null for a fork, which names its parent instead.
+export function origin(state: HostState, t: TrajectoryInfo) {
+  if (t.parent) return null;
+  if (t.started_by) return `started by ${t.started_by}`;
+  const host = state.trajectories.find((x) => !x.started_by && !x.parent);
+  return host?.id === t.id ? "started by the host" : "started by you";
+}
+
+// What a Stop of this trajectory ends, said before it is pressed.
+export function stops(state: HostState, name: string) {
+  const commands = state.commands.filter((c) => c.trajectory === name);
+  const background = commands.filter((c) => c.background).length;
+  const foreground = commands.length - background;
+  const parts = [foreground && `${foreground} command${foreground > 1 ? "s" : ""}`, background && `${background} background command${background > 1 ? "s" : ""}`].filter(Boolean);
+  return `stops ${name}${parts.length ? ` and ${parts.join(" and ")}` : ""}`;
 }
 
 // A form or control reads busy while the host answers its request.

@@ -1,60 +1,25 @@
-import { Component, createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { defineRegistry, JSONUIProvider, Renderer, useBoundProp, type Components } from "@json-render/react";
-import { catalog } from "../instruments/catalog.ts";
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { JSONUIProvider, Renderer, useStateStore } from "@json-render/react";
+import type { Spec } from "@json-render/core";
+import { actions, reference } from "../instruments/catalog.ts";
 import { choiceOptions, validateInstrument } from "../instruments/validate.ts";
 import * as api from "./api.ts";
 import { clock, type HostState, type Instrument, type Mentions, type TaskFile, type TaskInfo } from "./api.ts";
-import { Live } from "./facts.ts";
+import { focusOf } from "./facts.ts";
 import { agentStyle, Mark } from "./marks.tsx";
+import { go, paths, setParam } from "./route.ts";
+import { fileName, HtmlFrame, short } from "./views/evidence.tsx";
+import { Contained, useData, useTheme, ViewContext, Workspace, type ViewHost } from "./views/host.tsx";
+import { DecisionKey, Loaded, type Recorded } from "./views/inputs.tsx";
+import { registry } from "./views/registry.tsx";
+import { RefChip, refPattern, Words as Linked } from "./words.tsx";
 import "./instruments.css";
 
-// Host-owned navigation and selection, available to every view.
-export const Workspace = createContext<{ open: (ref: string) => void; pick: (ref: string) => void }>({ open() {}, pick() {} });
-const TaskDir = createContext("");
-// The revision the host loaded, and the option the human last clicked in it.
-const Loaded = createContext<{ revision: string; clicked: { current: string | null } }>({ revision: "", clicked: { current: null } });
+export { Linked, RefChip, refPattern };
+export { fileName, isImage, short, TaskImage } from "./views/evidence.tsx";
+export { Workspace, type Draft } from "./views/host.tsx";
 
-export const isImage = (path: string) => /\.(png|jpe?g|gif|webp|svg)$/i.test(path);
 const isHtml = (path: string) => /\.html$/i.test(path);
-const short = (revision: string) => revision.slice(7, 15);
-const fileName = (path: string) => path.split("/").pop()!;
-
-// A task image, fetched with the human's token, as an object URL that lives as long as the component.
-export function TaskImage({ path, className }: { path: string; className?: string }) {
-  const [url, setUrl] = useState("");
-  useEffect(() => {
-    let current = "";
-    api.taskFileUrl(path).then((made) => setUrl((current = made)));
-    return () => URL.revokeObjectURL(current);
-  }, [path]);
-  return url ? <img className={className} src={url} alt={path} /> : null;
-}
-
-// A reference ends at whitespace, a closing parenthesis or punctuation that ends a sentence.
-const refPattern = /(\b(?:entry|file):[^\s)]*[^\s).,;:!?]|\bmessage:\d+)/g;
-
-// Prose with each exact reference shown as a chip that opens it.
-export function Linked({ text }: { text: string }) {
-  return <div className="prose">{text.split(refPattern).map((part, i) => (i % 2 ? <RefChip key={i} value={part} /> : part))}</div>;
-}
-
-// entry:<trajectory>/<id>, file:<path>@sha256:<hex>#<selection> and message:<id>, shortened for reading; the full reference is the title.
-export function shortRef(value: string) {
-  const file = /^file:(?:.*\/)?([^/@#]+)(?:@sha256:([0-9a-f]{8})[0-9a-f]*)?(#.*)?$/.exec(value);
-  if (file) return `${file[1]}${file[2] ? `@${file[2]}` : ""}${file[3] ?? ""}`;
-  const entry = /^entry:(.+)\/([^/#]{1,8})[^/#]*(#.*)?$/.exec(value);
-  if (entry) return `entry ${entry[1]}/${entry[2]}${entry[3] ?? ""}`;
-  return value.startsWith("message:") ? `m${value.slice(8)}` : value;
-}
-
-export function RefChip({ value }: { value: string }) {
-  const { open } = useContext(Workspace);
-  return (
-    <button className="ref" data-ref={value} title={value} onClick={() => open(value)}>
-      {shortRef(value)}
-    </button>
-  );
-}
 
 // A long path keeps its distinguishing end visible and gives way in the middle. One click selects all of it to copy.
 // The end is the last two names; a numeric id such as a task's stays with the name before it.
@@ -70,135 +35,6 @@ export function Path({ value }: { value: string }) {
       <span className="tail">{value.slice(cut)}</span>
     </span>
   );
-}
-
-// Agent-made HTML runs in an opaque origin with no network: the frame cannot reach the page, its token or
-// storage, the host, or any URL. The page's own policy forbids any frame navigating to a URL.
-const framePolicy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; form-action 'none'";
-
-function HtmlFrame({ html, title }: { html: string; title: string }) {
-  return <iframe className="html-frame" title={title} sandbox="allow-scripts" srcDoc={`<!doctype html><meta http-equiv="Content-Security-Policy" content="${framePolicy}">${html}`} />;
-}
-
-function Preview({ path }: { path: string }) {
-  const [file, setFile] = useState<TaskFile>();
-  useEffect(() => {
-    if (!isImage(path)) api.taskFile(path).then(setFile);
-  }, [path]);
-  if (isImage(path))
-    return (
-      <figure className="preview image-frame">
-        <TaskImage path={path} />
-      </figure>
-    );
-  if (!file) return null;
-  if (!file.ok) return <p className="preview fail-fact">{file.text}</p>;
-  return (
-    <figure className="preview">
-      {isHtml(path) ? (
-        <div className="preview-frame">
-          <HtmlFrame html={file.text} title={fileName(path)} />
-        </div>
-      ) : (
-        <pre>{file.text}</pre>
-      )}
-      <figcaption title={file.revision}>
-        {fileName(path)} @ {short(file.revision)}
-      </figcaption>
-    </figure>
-  );
-}
-
-const components: Components<typeof catalog> = {
-  Stack: ({ children }) => <div className="stack">{children}</div>,
-  Columns: ({ props, children }) => (
-    <section aria-label={props.title} className="columns">
-      {props.title && <h3>{props.title}</h3>}
-      <div className="columns-row">{children}</div>
-    </section>
-  ),
-  Text: ({ props }) => <p>{props.text}</p>,
-  Preview: ({ props }) => <Preview path={`${useContext(TaskDir)}/${props.path}`} />,
-  Table: ({ props }) => (
-    <div className="table-wrap">
-      <table>
-        <thead>
-          <tr>{props.columns.map((c, i) => <th key={i}>{c}</th>)}</tr>
-        </thead>
-        <tbody>
-          {props.rows.map((row, i) => (
-            <tr key={i}>{row.map((cell, j) => <td key={j}>{cell}</td>)}</tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  ),
-  // The human's control: host-drawn, never pressed by the view. The host's mark for a recorded choice sits outside the frame.
-  Choice: ({ props, bindings, emit, on }) => {
-    const [, setSelected] = useBoundProp<string | null>(props.selected, bindings?.selected);
-    const { revision, clicked } = useContext(Loaded);
-    const live = useContext(Live);
-    const [pointed, setPointed] = useState<string | null>(null);
-    const bound = on("select").bound;
-    return (
-      <fieldset className="choice">
-        <legend>{props.question}</legend>
-        <div className="choose">
-          {props.options.map((o) => (
-            <button
-              key={o.id}
-              className="btn choose-option"
-              disabled={!live || !bound}
-              onPointerEnter={() => setPointed(o.id)}
-              onPointerLeave={() => setPointed(null)}
-              onFocus={() => setPointed(o.id)}
-              onBlur={() => setPointed(null)}
-              onClick={() => {
-                clicked.current = o.id;
-                setSelected(o.id);
-                emit("select");
-              }}
-            >
-              Choose {o.label}
-            </button>
-          ))}
-        </div>
-        <p className="choose-says">
-          {bound ? `Records your choice${pointed ? ` of ${pointed}` : ""} on revision ${short(revision)} as a task message. It starts nothing.` : "This choice is connected to nothing. Choosing here records nothing."}
-        </p>
-      </fieldset>
-    );
-  },
-  TextInput: ({ props, bindings }) => {
-    const [value, setValue] = useBoundProp<string>(props.value, bindings?.value);
-    return (
-      <label className="field">
-        <span>{props.label}</span> <input value={value ?? ""} onChange={(e) => setValue(e.target.value)} />
-      </label>
-    );
-  },
-  Ref: ({ props }) => {
-    const dir = useContext(TaskDir);
-    const t = props.target;
-    const ref = t.kind === "entry" ? `entry:${t.id}` : `file:${dir}/${t.path}${t.revision ? `@${t.revision}` : ""}`;
-    return (
-      <span className="ref-line">
-        {props.label} <RefChip value={ref} />
-      </span>
-    );
-  },
-};
-
-const { registry } = defineRegistry(catalog, { components, actions: {} as never });
-
-class Contained extends Component<{ fallback: (error: Error) => ReactNode; children: ReactNode }, { error?: Error }> {
-  state: { error?: Error } = {};
-  static getDerivedStateFromError(error: Error) {
-    return { error };
-  }
-  render() {
-    return this.state.error ? this.props.fallback(this.state.error) : this.props.children;
-  }
 }
 
 function Fallback({ path, revision, text, errors }: { path: string; revision: string; text: string; errors: string[] }) {
@@ -379,31 +215,120 @@ export function InstrumentTabs({ list, current, messages, onOpen }: { list: Inst
   );
 }
 
-// What the agent wrote: validated and rendered inside the error boundary, so no view can blank the page.
-function Authored({ path, file, task, onRefused }: { path: string; file: TaskFile; task: TaskInfo; onRefused: (message: string) => void }) {
+// The note each Choice's binding reads from state, labelled as the agent's TextInput bound to it labels it.
+function notesOf(spec: Spec) {
+  const elements = Object.values(spec.elements);
+  return Object.fromEntries(
+    Object.entries(spec.elements).flatMap(([key, el]) => {
+      const select = el.on?.select;
+      const path = Array.isArray(select) ? undefined : (select?.params?.note as { $state?: unknown } | undefined)?.$state;
+      if (el.type !== "Choice" || typeof path !== "string") return [];
+      const input = elements.find((other) => other.type === "TextInput" && (other.props.value as { $bindState?: unknown } | undefined)?.$bindState === path);
+      return [[key, { path, label: input ? String(input.props.label) : "Note" }]];
+    }),
+  );
+}
+
+type Framing = { path: string; file: TaskFile; task: TaskInfo; recorded: Recorded | null; finished: boolean; onRefused: (message: string) => void; onChosen?: (result: api.Result | null) => void };
+
+// What the agent wrote, in its labelled boundary, then each of its choices drawn by the host below it. Validated and
+// rendered inside the error boundary, so no view can blank the page.
+function Framed(framing: Framing) {
+  const { path, file } = framing;
+  const failed = (errors: string[]) => (
+    <div className="authored">
+      <Tab path={path} revision={file.revision} />
+      <Fallback path={path} revision={file.revision} text={file.text} errors={errors} />
+    </div>
+  );
+  if (!file.ok) return failed([file.text]);
+  return (
+    <Contained key={file.revision} fallback={(error) => failed([`render failed: ${error.message}`])}>
+      <Authored {...framing} failed={failed} />
+    </Contained>
+  );
+}
+
+// A relative file is in the task directory and a view in its instruments/ folder; the host decides how to show it.
+const absolute = (ref: string, dir: string) => ref.replace(/^(file:|view:)(?!\/)/, (_, kind) => `${kind}${dir}/${kind === "view:" ? "instruments/" : ""}`);
+
+function Authored({ path, file, task, recorded, finished, onRefused, onChosen, failed }: Framing & { failed: (errors: string[]) => ReactNode }) {
+  const workspace = useContext(Workspace);
   const result = useMemo(() => validateInstrument(file.text), [file.text]);
+  const data = useData(result.ok ? result.spec.data : undefined, task.dir);
+  const theme = useTheme();
   const clicked = useRef<string | null>(null);
-  if (!result.ok) return <Fallback path={path} revision={file.revision} text={file.text} errors={result.errors} />;
+  if (!result.ok) return failed(result.errors);
+  const head = <Tab path={path} revision={file.revision} />;
+  if (!data)
+    return (
+      <div className="authored">
+        {head}
+        <p className="canvas reading">reading data</p>
+      </div>
+    );
+  const host: ViewHost = {
+    dir: task.dir,
+    theme,
+    attach: workspace.pick,
+    draft: (text) => workspace.draft({ task: task.id, path, revision: file.revision, text }),
+    open: (ref) => workspace.open(absolute(ref, task.dir)),
+  };
+  const notes = notesOf(result.spec);
+  const decisions = Object.keys(result.spec.elements).filter((key) => result.spec.elements[key].type === "Choice");
   const handlers = {
     choose: async (params: Record<string, unknown>) => {
-      const parsed = catalog.data.actions.choose.params.safeParse(params);
+      const parsed = actions.choose.params.safeParse(params);
       if (!parsed.success) return onRefused("The view's choice binding did not name an option; nothing was recorded.");
       if (parsed.data.option !== clicked.current) return onRefused(`The view's binding names option ${parsed.data.option}, not the ${clicked.current} you clicked; nothing was recorded.`);
       onRefused("");
-      await api.choose({ path, revision: file.revision, ...parsed.data });
+      const result = await api.choose({ path, revision: file.revision, ...parsed.data });
+      onChosen?.(result);
+    },
+    draft: (params: Record<string, unknown>) => {
+      const parsed = actions.draft.params.safeParse(params);
+      if (parsed.success) host.draft(parsed.data.text);
+      else onRefused("The view's draft had no text; nothing was offered.");
+    },
+    open: (params: Record<string, unknown>) => {
+      const parsed = reference.safeParse(params.ref);
+      if (parsed.success) host.open(parsed.data);
+      else onRefused(`The view asked to open ${JSON.stringify(params.ref)}, which is not a reference; nothing was opened.`);
     },
   };
+  const failing = Object.entries(data.errors);
   return (
-    <div className="canvas">
-      <TaskDir.Provider value={task.dir}>
-        <Loaded.Provider value={{ revision: file.revision, clicked }}>
-          <JSONUIProvider registry={registry} initialState={result.spec.state} handlers={handlers}>
-            <Renderer spec={result.spec} registry={registry} />
-          </JSONUIProvider>
-        </Loaded.Provider>
-      </TaskDir.Provider>
-    </div>
+    <ViewContext.Provider value={host}>
+      <Loaded.Provider value={{ revision: file.revision, clicked, notes, recorded, finished }}>
+        <JSONUIProvider registry={registry} initialState={{ ...result.spec.state, data: data.values }} handlers={handlers}>
+          <Refresh values={data.values} />
+          <div className="authored">
+            {head}
+            {failing.map(([name, error]) => (
+              <p key={name} className="view-error" role="alert">
+                data {name}: {error}
+              </p>
+            ))}
+            <div className="canvas">
+              <Renderer spec={result.spec} registry={registry} />
+            </div>
+          </div>
+          {decisions.map((key) => (
+            <DecisionKey.Provider key={key} value={key}>
+              <Renderer spec={{ ...result.spec, root: key }} registry={registry} />
+            </DecisionKey.Provider>
+          ))}
+        </JSONUIProvider>
+      </Loaded.Provider>
+    </ViewContext.Provider>
   );
+}
+
+// Each data source's latest value, written into view state at /data/<name>.
+function Refresh({ values }: { values: Record<string, unknown> }) {
+  const store = useStateStore();
+  useEffect(() => store.update(Object.fromEntries(Object.entries(values).map(([name, value]) => [`/data/${name}`, value]))), [values]);
+  return null;
 }
 
 function Tab({ path, revision }: { path: string; revision: string }) {
@@ -416,9 +341,25 @@ function Tab({ path, revision }: { path: string; revision: string }) {
   );
 }
 
+// An agent-made view alone in its labelled boundary, with the host's choice control and its guard, for the Needs You sheet.
+export function AgentView({ path, task, onChosen }: { path: string; task: TaskInfo; onChosen: (result: api.Result | null) => void }) {
+  const [file, setFile] = useState<TaskFile>();
+  const [refused, setRefused] = useState("");
+  useEffect(() => {
+    api.taskFile(path).then(setFile);
+  }, [path]);
+  if (!file) return null;
+  return (
+    <>
+      <Framed path={path} file={file} task={task} recorded={null} finished={false} onRefused={setRefused} onChosen={onChosen} />
+      {refused && <p className="fail-fact fact-line">{refused}</p>}
+    </>
+  );
+}
+
 // The file is read again only when the host lists a new revision; the records citing it, at every host change.
-export function InstrumentView({ path, revision, task, state }: { path: string; revision: string; task: TaskInfo; state?: HostState }) {
-  const { pick } = useContext(Workspace);
+export function InstrumentView({ path, revision, task, state, finished }: { path: string; revision: string; task: TaskInfo; state?: HostState; finished: boolean }) {
+  const { pick, draft } = useContext(Workspace);
   const [file, setFile] = useState<TaskFile>();
   const [mentions, setMentions] = useState<Mentions>({ messages: [], links: [] });
   const [refused, setRefused] = useState("");
@@ -436,7 +377,7 @@ export function InstrumentView({ path, revision, task, state }: { path: string; 
       <div className="instrument whole">
         <div className="authored">
           <Tab path={path} revision={file.revision} />
-          {file.ok ? <HtmlFrame key={file.revision} html={file.text} title={fileName(path)} /> : fallback([file.text])}
+          {file.ok ? <HtmlFrame key={file.revision} html={file.text} title={fileName(path)} onDraft={(text) => draft({ task: task.id, path, revision: file.revision, text })} /> : fallback([file.text])}
         </div>
       </div>
     );
@@ -447,25 +388,14 @@ export function InstrumentView({ path, revision, task, state }: { path: string; 
   const earlier = !recorded ? choices.at(-1) : undefined;
   const validated = file.ok ? validateInstrument(file.text) : null;
   const options = validated?.ok ? choiceOptions(validated.spec) : [];
+  const seal = recorded && {
+    option: recorded.option!,
+    seal: `✓ You chose ${recorded.option} · revision ${short(recorded.revision)} · ${clock(recorded.at)} · ${recorded.key}`,
+    title: `Host record: message ${recorded.key.slice(1)}`,
+  };
   return (
     <div className="instrument">
-      <div className="decision-frame">
-        <div className="authored">
-          <Tab path={path} revision={file.revision} />
-          {file.ok ? (
-            <Contained key={file.revision} fallback={(error) => fallback([`render failed: ${error.message}`])}>
-              <Authored path={path} file={file} task={task} onRefused={setRefused} />
-            </Contained>
-          ) : (
-            fallback([file.text])
-          )}
-        </div>
-        {recorded && (
-          <p className="host-mark seal" title={`Host record: message ${recorded.key.slice(1)}`}>
-            ✓ You chose {recorded.option} · revision {short(recorded.revision)} · {clock(recorded.at)} · {recorded.key}
-          </p>
-        )}
-      </div>
+      <Framed path={path} file={file} task={task} recorded={seal ?? null} finished={finished} onRefused={setRefused} />
       <div className="frame-foot">
         {refused && <p className="fail-fact fact-line">{refused}</p>}
         {earlier && (
@@ -489,5 +419,58 @@ export function InstrumentView({ path, revision, task, state }: { path: string; 
       </div>
       <Positions name={fileName(path)} revision={file.revision} positions={positions} asked={asked} state={state} />
     </div>
+  );
+}
+
+// A view in the side panel, beside an agent's record: the same view as on its task page, read again on each new revision.
+export function ViewBeside({ path, state, onClose }: { path: string; state?: HostState; onClose: () => void }) {
+  const task = state?.tasks.find((t) => path.startsWith(`${t.dir}/instruments/`));
+  const [list, setList] = useState<Instrument[]>([]);
+  useEffect(() => {
+    if (task) api.instruments(task.id).then(setList, () => {});
+  }, [task?.id, state]);
+  const listed = list.find((i) => i.path === path);
+  return (
+    <>
+      <header className="panel-h">
+        <span className="label">View on task {task?.id ?? "?"}</span>
+        {task && (
+          <button className="link" onClick={() => go(paths.task(task.id, path))}>
+            open full width
+          </button>
+        )}
+        <button className="close" aria-label="Close the side panel" onClick={onClose}>
+          ✕
+        </button>
+      </header>
+      {!task || !listed ? (
+        <p className="empty">{task ? "Reading the view…" : `No task has the view ${path}.`}</p>
+      ) : (
+        <div className="beside">
+          <InstrumentView key={path} path={path} revision={listed.revision} task={task} state={state} finished={task.status === "closed"} />
+        </div>
+      )}
+    </>
+  );
+}
+
+// The views of an agent's focus task, each opened beside its record.
+export function FocusViews({ state, name }: { state: HostState; name: string }) {
+  const task = focusOf(state, name);
+  const [list, setList] = useState<Instrument[]>([]);
+  useEffect(() => {
+    if (task) api.instruments(task.id).then(setList, () => {});
+    else setList([]);
+  }, [task?.id, state]);
+  if (!task || !list.length) return null;
+  return (
+    <span>
+      views{" "}
+      {list.map((i) => (
+        <button key={i.path} className="link focus-view" onClick={() => setParam("panel", `view:${i.path}`)}>
+          {i.name}
+        </button>
+      ))}
+    </span>
   );
 }

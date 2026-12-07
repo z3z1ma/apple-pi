@@ -1,11 +1,18 @@
 .task-view { height: 100%; display: flex; flex-direction: column; min-height: 0; overflow: auto; }
 .task-bar { border-bottom: 1px solid var(--line); align-items: flex-end; padding-top: 18px; }
-.task-bar .dir { display: inline-flex; gap: var(--s1); min-width: 0; max-width: 100%; }
 .task-bar .status-fact { color: var(--fg); }
-.participants { align-items: center; }
-.participant { display: inline-flex; gap: 6px; align-items: center; }
-.participant b { color: var(--fg); font-weight: 500; }
-.participant .focus { color: var(--fg-3); }
+
+/* the task's host facts: a micro-label, then the value */
+.task-facts { margin: var(--s1) 0 0; display: flex; flex-wrap: wrap; gap: var(--s2) var(--s5); align-items: center; min-width: 0; font: 400 var(--mono)/1 var(--f-mono); color: var(--fg-2); font-variant-numeric: tabular-nums; }
+.task-facts > div { display: flex; gap: var(--s2); align-items: center; min-width: 0; height: 22px; }
+.task-facts .dir { flex: 0 1 auto; max-width: 100%; }
+.task-facts dd { margin: 0; display: flex; gap: var(--s2); align-items: center; min-width: 0; }
+.task-facts b { color: var(--fg); font-weight: 500; }
+.task-facts .path { color: var(--fg); user-select: all; }
+.task-facts .nobody { color: var(--fg-3); }
+.participant { display: inline-flex; gap: 6px; align-items: center; height: 22px; padding: 0 var(--s2) 0 0; box-shadow: inset 0 -2px var(--a); }
+.participant b { font: 500 var(--sans)/1 var(--f-sans); color: var(--fg); }
+.participant .focus { font: 500 var(--mono-s)/1 var(--f-mono); color: var(--fg-2); padding: 2px 4px; border: 1px solid var(--line-2); }
 .status-form { display: flex; gap: var(--s2); align-items: center; }
 .status-form input { width: 200px; }
 

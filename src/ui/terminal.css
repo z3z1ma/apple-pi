@@ -4,7 +4,7 @@
 .terminal-view .live-fact::before { content: ""; width: 6px; height: 6px; background: var(--ok); }
 
 /* who held control, from when to when: printed from the host's terminal events */
-.control-history { list-style: none; margin: 0 var(--s5) var(--s3); padding: 0; display: flex; flex-wrap: wrap; border: 1px solid var(--line); font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg); font-variant-numeric: tabular-nums; }
+.control-history { list-style: none; margin: 0 var(--s5) var(--s3); padding: 0; display: flex; flex: none; overflow-x: auto; scrollbar-width: none; border: 1px solid var(--line); font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg); font-variant-numeric: tabular-nums; }
 .control-history li { display: inline-flex; align-items: center; gap: var(--s2); height: 30px; padding: 0 var(--s3); border-right: 1px solid var(--line); white-space: nowrap; }
 .control-history li.label { color: var(--fg-3); background: var(--bg-2); }
 .control-history .g { width: 7px; height: 7px; background: var(--fg); flex: none; }
@@ -16,22 +16,26 @@
 .term-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) var(--panel); gap: var(--s5); margin: 0 var(--s5) var(--s5); }
 .term-body.solo { grid-template-columns: minmax(0, 1fr); }
 
-.term-wrap { min-height: 0; border: 1px solid var(--line-2); display: flex; flex-direction: column; background: var(--bg); }
+.term-wrap { min-height: 0; border: 1px solid var(--line-2); display: flex; flex-direction: column; background: var(--bg-2); }
 /* hatched means not recorded: the private interval's border */
 .term-wrap.hatched { border-color: var(--fg-2); padding: 6px; background: repeating-linear-gradient(-45deg, var(--fg-3) 0 1px, transparent 1px 5px), var(--bg); }
 .term-wrap.hatched > * { background-color: var(--bg); }
 
-.term-bar { display: flex; gap: var(--s3); align-items: center; min-height: 40px; padding: 0 var(--s3); border-bottom: 1px solid var(--line); font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-2); }
-.term-bar .control { font: 500 var(--sans-s)/1 var(--f-sans); color: var(--fg); padding: 5px var(--s2); border: 1px solid var(--line-2); }
-.term-bar .control.you { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
+/* fixed geometry: one line that never wraps, so the screen below never moves */
+.term-bar { display: flex; flex: none; gap: var(--s3); align-items: center; height: 40px; padding: 0 var(--s3); border-bottom: 1px solid var(--line); font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-2); white-space: nowrap; overflow: hidden; }
+.term-bar > * { flex: none; }
+.term-bar .control { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font: 500 var(--sans-s)/1 var(--f-sans); color: var(--fg); padding: 5px var(--s2); border: 1px solid var(--line-2); }
+.term-bar .since { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.term-bar .control.you { border-color: var(--ink); box-shadow: inset 0 0 0 0.5px var(--ink); }
 .term-bar .control.ended, .term-bar .control.lost { color: var(--fg-3); }
 .term-bar .size { margin-left: auto; color: var(--fg-3); }
 
-.terminal-view .banner { padding: var(--s2) var(--s3); font: 400 var(--mono)/1.5 var(--f-mono); color: var(--fg); border-bottom: 1px solid var(--line); }
+.terminal-view .banner { padding: var(--s2) var(--s3); font: 400 var(--mono)/1.5 var(--f-mono); color: var(--fg); border-top: 1px solid var(--line); }
 .terminal-view .banner b { font-weight: 600; }
-.terminal-view .term-wrap.hatched .banner.private { border: 1px solid var(--fg-2); margin-bottom: 6px; }
+.terminal-view .term-wrap.hatched .banner.private { border: 1px solid var(--fg-2); margin-top: 6px; }
 
 .screen { flex: 1; min-height: 0; position: relative; background: var(--term-bg); }
+.term-wrap > .banner { flex: none; }
 .xterm-box { position: absolute; inset: 0; overflow: hidden; color-scheme: dark; }
 .xterm-box .xterm { height: 100%; padding: var(--s3) var(--s4); }
 .xterm-box .xterm .xterm-viewport { background-color: var(--term-bg); }

@@ -1,26 +1,15 @@
 // The left rail: what waits for the human, the roster of trajectories, tasks, and the machine's commands and
 // terminals. Order is creation order, forks under their parent; nothing re-sorts on activity.
-import type { FormEvent } from "react";
+import { useContext, useState, type FormEvent } from "react";
 import * as api from "./api.ts";
 import type { HostState, TaskInfo, TrajectoryInfo } from "./api.ts";
 import { clock } from "./api.ts";
-import { unread, useNotifyPermission, useSeen } from "./attention.ts";
-import { activity, age, busy, dollars, elapsed, useNow } from "./facts.ts";
+import { unread, useNotifyPermission, useSeen, type Need } from "./attention.ts";
+import { activity, age, busy, dollars, elapsed, Live, useNow } from "./facts.ts";
 import { Mark } from "./marks.tsx";
 import { go, paths, type Place } from "./route.ts";
 import { openTerminal, terminalFacts } from "./terminal.tsx";
 import "./rail.css";
-
-export type Need = {
-  key: string;
-  kind: "Answer" | "Private step" | "Choose";
-  at: string;
-  who: string | null;
-  task: number | null;
-  what: string;
-  detail: string;
-  act: () => void;
-};
 
 // Each trajectory followed by its forks, in creation order.
 export function roster(all: TrajectoryInfo[], parent: string | null = null, depth = 0): { t: TrajectoryInfo; depth: number }[] {
@@ -45,7 +34,7 @@ function NotifyControl() {
   );
 }
 
-export function NeedsYou({ state, needs, current }: { state: HostState; needs: Need[]; current: string | null }) {
+export function NeedsYou({ state, needs }: { state: HostState; needs: Need[] }) {
   const now = useNow();
   return (
     <section className="needs" aria-label="Needs you">
@@ -60,11 +49,11 @@ export function NeedsYou({ state, needs, current }: { state: HostState; needs: N
       {needs.length === 0 && <p className="empty">Nothing waits for you.</p>}
       {needs.length > 0 && (
         <p className="walk">
-          <span className="kbd">n</span> opens the next, oldest first
+          <span className="kbd">n</span> opens the oldest; answering moves to the next
         </p>
       )}
       {needs.map((need) => (
-        <button key={need.key} className="need" data-kind={need.kind} aria-current={need.key === current} onClick={need.act}>
+        <button key={need.key} className="need" data-kind={need.kind} onClick={need.act}>
           <span className="kind label">{need.kind}</span>
           <span className="age" title={need.at}>
             {age(need.at, now)}
@@ -92,16 +81,30 @@ function taskLine(task: TaskInfo, needs: Need[]) {
     .join(" · ");
 }
 
-export function Rail({ state, place, needs, current }: { state?: HostState; place: Place; needs: Need[]; current: string | null }) {
+// The host takes any name; the form asks for one word, since a name is how agents and the human address a trajectory.
+function nameProblem(state: HostState | undefined, name: string) {
+  if (!name) return "";
+  if (/\s/.test(name)) return "A name is one word, without spaces.";
+  if (name.toLowerCase() === "human") return "The name human is reserved for the human.";
+  if (state?.trajectories.some((t) => t.name === name)) return `A trajectory named ${name} already exists.`;
+  return "";
+}
+
+export function Rail({ state, place, needs }: { state?: HostState; place: Place; needs: Need[] }) {
   const now = useNow();
   const seen = useSeen();
+  const lost = !useContext(Live);
+  const [name, setName] = useState("");
+  const problem = nameProblem(state, name.trim());
 
   async function startTrajectory(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const name = field(form, "name").trim();
+    if (problem) return;
     if (!(await busy(form, api.operation("start", { name, message: field(form, "message") })))) return;
     form.reset();
+    setName("");
     (form.closest("[popover]") as HTMLElement).hidePopover();
     go(paths.trajectory(name));
   }
@@ -129,7 +132,7 @@ export function Rail({ state, place, needs, current }: { state?: HostState; plac
   return (
     <nav className="rail" aria-label="Places">
       <div className="rail-scroll">
-        {state && <NeedsYou state={state} needs={needs} current={current} />}
+        {state && <NeedsYou state={state} needs={needs} />}
 
         <section className="roster">
           <h2 className="label sec-h">
@@ -141,10 +144,17 @@ export function Rail({ state, place, needs, current }: { state?: HostState; plac
           <div popover="auto" id="new-trajectory">
             <form className="form new-trajectory" onSubmit={startTrajectory}>
               <span className="label">Start a trajectory</span>
-              <input name="name" placeholder="Name" required />
+              <input ref={(input) => input?.setAttribute("autofocus", "")} name="name" placeholder="Name, one word" required value={name} onChange={(event) => setName(event.target.value)} aria-invalid={Boolean(problem)} aria-describedby="name-problem" autoComplete="off" spellCheck={false} />
+              {problem && (
+                <p id="name-problem" className="refused">
+                  {problem}
+                </p>
+              )}
               <input name="message" className="words" placeholder="First message (optional)" />
               <div className="row">
-                <button className="btn primary">Start</button>
+                <button className="btn primary" disabled={Boolean(problem)}>
+                  Start
+                </button>
               </div>
             </form>
           </div>
@@ -244,7 +254,7 @@ export function Rail({ state, place, needs, current }: { state?: HostState; plac
               +
             </button>
           </h2>
-          {state && state.commands.length === 0 && state.terminals.length === 0 && <p className="empty">No commands or terminals.</p>}
+          {state && state.commands.length === 0 && state.terminals.length === 0 && <p className="empty">{lost ? "None when the host was last seen." : "No commands or terminals."}</p>}
           {state?.commands.map((c) => (
             <div key={c.id} className="proc command" data-state={c.state}>
               <span className={`g ${c.state === "queued" ? "queue" : c.steer_lines ? "watch" : "run"}`} />

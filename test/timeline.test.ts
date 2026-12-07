@@ -96,35 +96,67 @@ test("the timeline read holds exactly the session's timed records, with owners, 
   }
 });
 
-test("the time band opens a selected entry in the record, forks from it, and compares the stack around an edit", async () => {
+test("the score is on every view; a failure tick and the full view's lanes open the entry hover names; the playhead forks and compares", async () => {
   const { host, server, failed } = await session();
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.goto(server.launch());
-    await page.locator(".timeband.medium .tb-plot").waitFor();
     const origin = new URL(server.url).origin;
-    await page.goto(`${origin}/t/Mira`);
-    const band = page.locator(".timeband.compact");
+    const score = page.locator(".score");
+    await score.locator('.t-lane[data-lane="Mira"]').waitFor();
+    const height = (await score.boundingBox())!.height;
+    for (const path of ["/t/Sol", "/timeline"]) {
+      await page.goto(origin + path);
+      await score.locator('.t-lane[data-lane="Mira"]').waitFor();
+    }
 
-    await band.locator('.tb-lane[data-lane="Mira"]').waitFor();
-    await band.locator('.tb-mark[data-kind="command"].fail').click();
-    await page.waitForURL((url) => url.searchParams.get("entry") === failed.entry.id);
+    await page.goto(`${origin}/t/Sol`);
+    await score.locator(`.t-mark.t-fail[data-entry="${failed.entry.id}"]`).click();
+    await page.waitForURL((url) => url.pathname === "/t/Mira" && url.searchParams.get("entry") === failed.entry.id);
     await page.locator(".log .entry.highlight", { hasText: "exit 2" }).waitFor();
-    await band.locator(`.tb-play[data-entry="${failed.entry.id}"]`).waitFor();
+    await page.goto(`${origin}/t/Sol`);
+    await score.locator(".time-svg").focus();
+    await page.keyboard.press("ArrowRight");
+    await score.locator(".time-tip .kbd", { hasText: "↵" }).waitFor();
+    assert.equal(await score.locator(".time-tip").getAttribute("data-entry"), failed.entry.id, "the first mark is the failure");
+    await page.keyboard.press("Enter");
+    await page.waitForURL((url) => url.searchParams.get("entry") === failed.entry.id);
 
-    await band.locator(".tb-play button", { hasText: `Fork from #${failed.seq}` }).click();
+    await page.goto(`${origin}/timeline`);
+    const lanes = page.locator(".time-full .time-svg");
+    await lanes.locator('.t-lane[data-lane="Mira"]').waitFor();
+    const box = (await lanes.boundingBox())!;
+    const mira = (await lanes.locator('.t-lane[data-lane="Mira"] .t-idle').boundingBox())!;
+    for (const fraction of [0.2, 0.45, 0.7]) {
+      const point = { x: mira.x + mira.width * fraction, y: mira.y };
+      await page.mouse.move(0, 0);
+      await page.locator(".time-full .time-tip").waitFor({ state: "detached" });
+      await page.mouse.move(point.x, point.y);
+      const named = await page.locator(".time-full .time-tip").getAttribute("data-entry");
+      assert.ok(named, "the hover names an entry");
+      await page.mouse.click(point.x, point.y);
+      await page.locator(`.time-play[data-entry="${named}"]`).waitFor();
+    }
+    assert.equal((await lanes.boundingBox())!.height, box.height, "the playhead does not change the lanes");
+
+    await lanes.locator(`.t-mark.t-fail[data-entry="${failed.entry.id}"]`).click();
+    await page.locator(`.time-play[data-entry="${failed.entry.id}"]`).waitFor();
+    await page.locator(".time-play button", { hasText: `Fork from #${failed.seq}` }).click();
     const form = page.locator("#timeline-fork");
     await form.getByText(`entries #0–#${failed.seq}`).waitFor();
+    await form.getByText(`The fork gets the history through #${failed.seq} and shares the working directory as it is now.`).waitFor();
     await form.locator("input[name=name]").fill("Tess");
     await form.locator("button", { hasText: "Create the fork" }).click();
     const tess = await until(() => host.state().trajectories.find((t) => t.name === "Tess"), "the fork Tess");
     assert.deepEqual([tess.parent, tess.parent_seq], ["Mira", failed.seq], "the fork's parent entry is the selected entry");
     await page.waitForURL(`${origin}/t/Tess`);
+    await score.locator('.t-lane[data-lane="Tess"]').waitFor({ state: "attached" });
+    assert.equal((await score.boundingBox())!.height, height, "the score keeps its height when a trajectory is added");
 
-    await page.goto(`${origin}/t/Mira`);
-    await band.locator('.tb-mark[data-kind="edit"]').click();
-    await band.locator(".tb-play button", { hasText: "Compare stack" }).click();
+    await page.goto(`${origin}/timeline`);
+    await lanes.locator('.t-mark[data-kind="edit"]').click();
+    await page.locator(".time-play button", { hasText: "Compare stack" }).click();
     const removed = page.locator('.panel .cmp-row[data-change="removed"] .cmp-cell');
     await removed.waitFor();
     assert.equal(await removed.count(), 1);

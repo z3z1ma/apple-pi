@@ -20,6 +20,8 @@ type StateEvent = Extract<ViewerEvent, { type: "state" }>;
 type TerminalEvent = TerminalRecord["events"][number];
 type Span = { who: string | null; from: string; to: string | null; private: boolean };
 
+export const shareStep = (id: string, text: string) => act(id, "share", { text });
+
 export async function openTerminal() {
   return (await api.openTerminal(view))?.id;
 }
@@ -66,6 +68,17 @@ function face() {
   const root = getComputedStyle(document.documentElement);
   return { fontFamily: root.getPropertyValue("--f-mono"), fontSize: parseInt(root.getPropertyValue("--mono-l")) };
 }
+
+const theme = (box: HTMLElement) => ({
+  background: token(box, "--term-bg"),
+  foreground: token(box, "--term-fg"),
+  cursor: token(box, "--term-fg"),
+  selectionBackground: token(box, "--line-2"),
+  brightBlack: token(box, "--fg-3"),
+  red: token(box, "--fail"),
+  green: token(box, "--ok"),
+  yellow: token(box, "--attn"),
+});
 
 // What a view that does not control sees during a private step; the same words in every such view.
 function PrivateCover({ since }: { since?: string }) {
@@ -128,42 +141,52 @@ export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: ()
   const [lastFact, setLastFact] = useState<string>();
   const [stale, setStale] = useState(false);
   const [selection, setSelection] = useState("");
+  const [evidence, setEvidence] = useState("");
   const you = useRef(false);
   const term = useRef<Terminal>(null);
   const fit = useRef<FitAddon>(null);
+  const fontSize = useRef(0);
+  const history = useRef<HTMLOListElement>(null);
 
   const refresh = () => api.terminalRecord(id).then(setRecord, () => {});
 
-  const fitAndResize = () => {
-    if (!you.current || !fit.current) return;
-    fit.current.fit();
-    act(id, "resize", { cols: term.current!.cols, rows: term.current!.rows });
+  // The screen is always drawn at the PTY's size, scaled down to fit this view and never reflowed. Only the view in
+  // control sizes the PTY: when it gains control and when its window changes size.
+  const layout = (sizePty: boolean) => {
+    const terminal = term.current;
+    if (!terminal || !fit.current) return;
+    terminal.options.fontSize = fontSize.current;
+    const fits = fit.current.proposeDimensions();
+    if (!fits) return;
+    if (sizePty && you.current) {
+      terminal.resize(fits.cols, fits.rows);
+      act(id, "resize", { cols: fits.cols, rows: fits.rows });
+    } else terminal.options.fontSize = fontSize.current * Math.min(1, fits.cols / terminal.cols, fits.rows / terminal.rows);
   };
+  const resizeWindow = () => layout(true);
+
+  useEffect(() => {
+    history.current?.scrollTo({ left: history.current.scrollWidth });
+  }, [record]);
 
   useEffect(() => {
     let disposed = false;
     const abort = new AbortController();
-    const resized = new ResizeObserver(fitAndResize);
+    const resized = new ResizeObserver(() => layout(false));
+    const retheme = () => term.current && box.current && (term.current.options.theme = theme(box.current));
+    const themed = new MutationObserver(retheme);
+    const scheme = matchMedia("(prefers-color-scheme: dark)");
+    addEventListener("resize", resizeWindow);
+    themed.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    scheme.addEventListener("change", retheme);
     refresh();
     (async () => {
-      const { fontFamily, fontSize } = face();
-      await document.fonts.load(`${fontSize}px ${fontFamily}`);
+      const { fontFamily, fontSize: size } = face();
+      fontSize.current = size;
+      await document.fonts.load(`${size}px ${fontFamily}`);
       if (disposed) return;
       const el = box.current!;
-      const terminal = new Terminal({
-        fontFamily,
-        fontSize,
-        theme: {
-          background: token(el, "--term-bg"),
-          foreground: token(el, "--term-fg"),
-          cursor: token(el, "--term-fg"),
-          selectionBackground: token(el, "--line-2"),
-          brightBlack: token(el, "--fg-3"),
-          red: token(el, "--fail"),
-          green: token(el, "--ok"),
-          yellow: token(el, "--attn"),
-        },
-      });
+      const terminal = new Terminal({ fontFamily, fontSize: size, theme: theme(el) });
       const fitAddon = new FitAddon();
       terminal.loadAddon(fitAddon);
       terminal.open(el);
@@ -198,10 +221,9 @@ export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: ()
               you.current = event.you;
               setState(event);
               refresh();
-              if (gained) {
-                fitAndResize();
-                terminal.focus();
-              } else if (!event.you) terminal.resize(event.terminal.cols, event.terminal.rows);
+              terminal.resize(event.terminal.cols, event.terminal.rows);
+              layout(gained);
+              if (gained) terminal.focus();
             }
           },
           abort.signal,
@@ -218,6 +240,9 @@ export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: ()
     return () => {
       disposed = true;
       resized.disconnect();
+      themed.disconnect();
+      scheme.removeEventListener("change", retheme);
+      removeEventListener("resize", resizeWindow);
       abort.abort();
       term.current?.dispose();
     };
@@ -240,7 +265,7 @@ export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: ()
   const endedByReload = lastEvent?.event === "private step ended" && lastEvent.note?.startsWith("its view went away") ? lastEvent : null;
   const mine = Boolean(state?.you);
   const spans = controlSpans(events);
-  const returnsTo = spans.findLast((span) => span.who !== "human")?.who ?? null;
+  const returnsTo = t?.returns_to?.name ?? null;
 
   async function beginPrivate() {
     if (!mine && !(await act(id, "take"))) return;
@@ -262,7 +287,7 @@ export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: ()
   else if (!t) strip = <span className="control">Connecting</span>;
   else if (t.private && mine) strip = <span className="control you">Private input on · since {privateSince && clock(privateSince)}</span>;
   else if (t.private) strip = <span className="control">Private input in another view</span>;
-  else if (mine) strip = <span className="control you">You control this terminal · keys go to the shell</span>;
+  else if (mine) strip = <span className="control you">You control this terminal</span>;
   else strip = <span className="control">{controller === "human" ? "The human controls it in another view" : controller ? `${controller} controls` : "Nobody controls"}</span>;
 
   return (
@@ -307,7 +332,7 @@ export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: ()
       </header>
 
       {events.length > 0 && (
-        <ol className="control-history" aria-label="Control history">
+        <ol className="control-history" aria-label="Control history" ref={history}>
           <li className="label">control</li>
           {spans.map((span) => (
             <li key={span.from} className={span.private ? "private" : span.who ? "" : "free"}>
@@ -322,28 +347,14 @@ export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: ()
         <div className={`term-wrap${t?.private && mine ? " hatched" : ""}`}>
           <div className="term-bar">
             {strip}
-            {active && !t!.private && !mine && controlSince && controller && <span>since {clock(controlSince)}</span>}
+            {active && !t!.private && controlSince && (mine || controller) && <span className="since">since {clock(controlSince)}</span>}
             {active && mine && !t!.private && (
-              <button className="btn small" onClick={() => act(id, "release")}>
+              <button className={`btn small${returnsTo ? " primary" : ""}`} onClick={() => act(id, "release")}>
                 {returnsTo ? `Give control back to ${returnsTo}` : "Give control back"}
               </button>
             )}
             {t && <span className="size">{t.cols}×{t.rows}</span>}
           </div>
-          {stale && active && !mine && <p className="banner">Control moved to another view{lastOf(events, "took control") && ` at ${clock(lastOf(events, "took control")!.created_at)}`}. This view now watches.</p>}
-          {endedByReload && !t?.private && (
-            <p className="banner">
-              Your private step ended at {clock(endedByReload.created_at)} because its view went away (a reload or a closed tab). Public capture resumed on a cleared screen; nothing from the
-              step was kept.
-            </p>
-          )}
-          {t?.private && mine && (
-            <p className="banner private">
-              <b>Private input is on.</b> What you type and what this screen shows is not recorded, not sent to any agent and not shown in any other view until you end it. Only a marker is kept.
-            </p>
-          )}
-          {ended && !t && <p className="banner">The host keeps no screen of an ended terminal; nothing was stored but the facts above.</p>}
-          {lost && <p className="banner">The host does not answer. This screen is the last one received; it takes no input.</p>}
           <div className="screen">
             <div className="xterm-box" ref={box} />
             {active && !mine && (
@@ -364,6 +375,20 @@ export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: ()
               </div>
             )}
           </div>
+          {stale && active && !mine && <p className="banner">Control moved to another view{lastOf(events, "took control") && ` at ${clock(lastOf(events, "took control")!.created_at)}`}. This view now watches.</p>}
+          {endedByReload && !t?.private && (
+            <p className="banner">
+              Your private step ended at {clock(endedByReload.created_at)} because its view went away (a reload or a closed tab). Public capture resumed on a cleared screen; nothing from the
+              step was kept.
+            </p>
+          )}
+          {t?.private && mine && (
+            <p className="banner private">
+              <b>Private input is on.</b> What you type and what this screen shows is not recorded, not sent to any agent and not shown in any other view until you end it. Only a marker is kept.
+            </p>
+          )}
+          {ended && !t && <p className="banner">The host keeps no screen of an ended terminal; nothing was stored but the facts above.</p>}
+          {lost && <p className="banner">The host does not answer. This screen is the last one received; it takes no input.</p>}
           {(active || ended) && (
             <div className="terminal-actions">
               {active && mine && (
@@ -442,14 +467,17 @@ export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: ()
                 className="share"
                 onSubmit={(event) => {
                   event.preventDefault();
-                  const input = event.currentTarget.elements.namedItem("evidence") as HTMLInputElement;
-                  act(id, "share", { text: input.value }).then(() => (input.value = ""));
+                  act(id, "share", { text: evidence }).then((done) => done && setEvidence(""));
                 }}
               >
                 <h2 className="label">After the step</h2>
-                <input name="evidence" placeholder={`Nonsecret result for ${request.by}`} />
-                <button className="btn">Share</button>
-                <p>Sends {request.by} only the line you write here, and closes the request.</p>
+                <input name="evidence" placeholder={`Nonsecret result for ${request.by}`} value={evidence} onChange={(e) => setEvidence(e.target.value)} />
+                <button className="btn" disabled={!evidence.trim()}>
+                  Share
+                </button>
+                <p>
+                  Sends {request.by} only the line you write here and closes the request{returnsTo === request.by ? `; control goes back to ${request.by}` : ""}.
+                </p>
               </form>
             )}
           </aside>
