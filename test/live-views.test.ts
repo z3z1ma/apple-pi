@@ -99,9 +99,10 @@ test("a lead's control room shows its fleet live from host facts, filters and se
     assert.ok(fit.rows < 24, `only rows with text are drawn: ${fit.rows}`);
     assert.equal(await view.locator(".live-terminal").locator("input, textarea, [contenteditable]").count(), 0);
     await screen.click();
-    await page.keyboard.type("echo typed-here\n");
+    // Letters no page shortcut takes, so the view stays to show they reached nothing.
+    await page.keyboard.type("hello\n");
     await page.waitForTimeout(500);
-    assert.doesNotMatch(await screen.innerText(), /typed-here/);
+    assert.doesNotMatch(await screen.innerText(), /hello/);
     assert.equal(host.state().terminals[0].controller, "Kit", "the view took no control");
 
     // The origin tree under Mira: no part of a row covers another or leaves the boundary, wide or narrow.

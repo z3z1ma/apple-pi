@@ -279,7 +279,7 @@ export async function longWorkspace(stateDir: string) {
   const miraRow = store.trajectory("Mira")!;
   timings.firstHost = performance.now() - began;
 
-  const commandsDir = join(stateDir, "commands");
+  const commandsDir = (a: { id: string }) => join(stateDir, "trajectories", a.id, "commands");
   const tasksRoot = join(stateDir, "tasks");
   const agents: Agent[] = [];
   const byId = new Map<string, Agent>();
@@ -538,8 +538,8 @@ export async function longWorkspace(stateDir: string) {
     const background = !cut && chance(0.06);
     const c = toolCall("bash", { command: shape.command, ...(background ? { background: true } : {}), ...(chance(0.1) ? { load: int(2, 6) } : {}) });
     return yield* act(a, chance(0.5) ? pick(ACTIONS) : null, c, function* () {
-      const { id, stdout, stderr } = store.addCommand({ trajectory_id: a.id, host_id: hostId, call_id: c.id, command: shape.command, background, steer_lines: false, load: 1, expect: chance(0.05) ? "success" : null, dir: commandsDir });
-      mkdirSync(join(commandsDir, String(id)), { recursive: true });
+      const { id, stdout, stderr } = store.addCommand({ trajectory_id: a.id, host_id: hostId, call_id: c.id, command: shape.command, background, steer_lines: false, load: 1, expect: chance(0.05) ? "success" : null, dir: commandsDir(a) });
+      mkdirSync(join(commandsDir(a), String(id)), { recursive: true });
       yield int(0, 3) * SEC;
       store.startCommand(id);
       if (cut) return null;
@@ -547,7 +547,7 @@ export async function longWorkspace(stateDir: string) {
         writeFileSync(stdout, shape.stdout);
         writeFileSync(stderr, shape.stderr);
         store.endCommand(id, shape.exit === 137 ? "cancelled" : "exited", shape.exit === 137 ? null : shape.exit, null);
-        return bashText(id, shape.stdout, shape.stderr, shape.exit, commandsDir);
+        return bashText(id, shape.stdout, shape.stderr, shape.exit, commandsDir(a));
       };
       if (background) {
         schedule(clock() + shape.seconds * SEC * 4, () => {
@@ -596,7 +596,7 @@ export async function longWorkspace(stateDir: string) {
     const command = `for i in $(seq 1 ${count}); do pictl start "{\\"name\\":\\"${prefix}-$i\\",\\"message\\":\\"Run shard $i of ${count} against the patch; report failures only.\\"}"; done`;
     const c = toolCall("bash", { command });
     return yield* act(a, `Fanning out ${count} shards.`, c, function* () {
-      const { id, stdout, stderr } = store.addCommand({ trajectory_id: a.id, host_id: hostId, call_id: c.id, command, background: false, steer_lines: false, load: 1, expect: null, dir: commandsDir });
+      const { id, stdout, stderr } = store.addCommand({ trajectory_id: a.id, host_id: hostId, call_id: c.id, command, background: false, steer_lines: false, load: 1, expect: null, dir: commandsDir(a) });
       store.startCommand(id);
       const lines: string[] = [];
       for (let i = 1; i <= count; i++) {
@@ -608,11 +608,11 @@ export async function longWorkspace(stateDir: string) {
         lines.push(`Started ${helper.name}.`);
         yield int(200, 900);
       }
-      mkdirSync(join(commandsDir, String(id)), { recursive: true });
+      mkdirSync(join(commandsDir(a), String(id)), { recursive: true });
       writeFileSync(stdout, lines.join("\n") + "\n");
       writeFileSync(stderr, "");
       store.endCommand(id, "exited", 0, null);
-      const shown = bashText(id, lines.join("\n") + "\n", "", 0, commandsDir);
+      const shown = bashText(id, lines.join("\n") + "\n", "", 0, commandsDir(a));
       return { text: shown.text, details: { command: id, state: "exited", exitCode: 0, stdout: shown.stdout, stderr: "" } };
     });
   }

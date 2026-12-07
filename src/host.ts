@@ -232,7 +232,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     hostEnv,
     stopping: () => closed,
   });
-  const commands = createCommands({ store, hostId: identity.id, admission, dir: join(stateDir, "commands"), deliver, env: scriptEnv, changed: () => emitState(), terminalCall: terminals.agentCall });
+  const commands = createCommands({ store, hostId: identity.id, admission, root: agentsRoot, deliver, env: scriptEnv, changed: () => emitState(), terminalCall: terminals.agentCall });
 
   // It had work open when an earlier host stopped: its interruption or host change fact has not reached it yet, or its
   // latest inference, made before this host started, did not finish its run and no human Stop ended that run.
@@ -280,7 +280,6 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
         ...shared.all().flatMap(({ folder, path, revision }) => (folder === "instruments" ? [{ trajectory: WORKSPACE, agent: WORKSPACE, path, revision }] : [])),
       ],
       terminals: terminals.list(),
-      ended: store.endedCounts(),
       extensions: made?.list() ?? [],
     };
   }

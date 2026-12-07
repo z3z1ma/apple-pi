@@ -242,7 +242,7 @@ test("forty agents: done, next unread, the filter by prefix, and subtrees that a
   }
 });
 
-test("a long history of tasks: the rail keeps its height, the Tasks page lists what is open, and the machine folds what ended", async (t) => {
+test("a long history of tasks: the rail keeps its height, the Tasks page lists what is open, and the machine lists only what is live", async (t) => {
   const m = await backlog();
   const server = await serve(m.host, 0, () => {});
   const browser = await launchBrowser();
@@ -322,29 +322,18 @@ test("a long history of tasks: the rail keeps its height, the Tasks page lists w
     }
     await page.setViewportSize({ width: 1440, height: 900 });
 
-    // The machine: what ended is one count, read a page at a time, newest first, and the rail's filter reaches it.
+    // The machine lists only what is live: finished commands and ended terminals are neither listed nor counted there; an
+    // ended terminal opens from the palette.
     await m.pile({ terminals: 300, commands: 20_000 });
     await page.goto(server.url);
-    const ended = page.locator(".machine .ended > .fold");
-    await ended.filter({ hasText: "20300 ended" }).waitFor();
-    const opened = await page.evaluate(async () => {
-      const start = performance.now();
-      document.querySelector<HTMLButtonElement>(".machine .ended > .fold")!.click();
-      while (!document.querySelector(".machine .proc.finished")) await new Promise(requestAnimationFrame);
-      return { ms: Math.round(performance.now() - start), rail: document.querySelectorAll(".rail *").length };
-    });
-    t.diagnostic(`Rail with 300 ended terminals and 20000 finished commands: ${opened.ms} ms to open the ended list, ${opened.rail} nodes in the rail`);
-    assert.equal(await page.locator(".machine .proc.finished").count(), 50);
-    assert.match(await page.locator(".machine .proc.finished").first().innerText(), /fixture-19999/, "newest first");
-    await page.locator(".machine .ended .more", { hasText: "20250 older" }).click();
-    await page.waitForFunction(() => document.querySelectorAll(".machine .proc.finished").length === 100);
-    await page.keyboard.press("f");
-    await page.locator(".rail .filter input:focus").waitFor();
-    await page.keyboard.type("fixture-1999");
-    await page.waitForFunction(() => document.querySelectorAll(".machine .proc.finished").length === 11);
-    await page.locator(".rail .filter input").fill("bea fixtures/7");
-    await page.waitForFunction(() => document.querySelectorAll(".machine .proc.finished").length === 1);
-    await page.locator('.machine .proc.finished[data-kind="terminal"]', { hasText: "fixtures/7" }).waitFor();
+    await page.locator(".machine").waitFor();
+    assert.equal(await page.locator(".machine .proc").count(), 0);
+    assert.doesNotMatch(await page.locator(".machine").innerText(), /ended|fixture/);
+    await page.keyboard.press("Meta+k");
+    await page.fill("dialog.palette input", "fixtures/297");
+    await page.locator('dialog.palette [role=option][data-line="term:ended-297"]').click();
+    await page.waitForURL(/\/terminal\/ended-297$/);
+    await page.locator(".term-bar").waitFor();
   } finally {
     await browser.close();
     await m.host.stop();

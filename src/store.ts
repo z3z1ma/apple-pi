@@ -508,6 +508,10 @@ CREATE TABLE usage_totals (
   cost REAL NOT NULL DEFAULT 0
 );
 CREATE INDEX entries_by_role ON entries (trajectory_id, role, seq);
+CREATE INDEX commands_by_call ON commands (call_id, trajectory_id);
+CREATE INDEX commands_by_trajectory ON commands (trajectory_id);
+CREATE INDEX commands_by_end ON commands (ended_at);
+CREATE INDEX terminals_by_end ON terminals (ended_at);
 -- Each entry's time and role, for reading the record by time.
 CREATE TABLE entry_times (
   trajectory_id TEXT NOT NULL,
@@ -675,6 +679,8 @@ function openDatabase(path: string) {
   db.exec("PRAGMA optimize=0x10002");
   return db;
 }
+
+const outputPaths = (dir: string, id: number) => ({ stdout: join(dir, String(id), "stdout"), stderr: join(dir, String(id), "stderr") });
 
 export function openStore(path: string) {
   const db = openDatabase(path);
@@ -1367,14 +1373,6 @@ export function openStore(path: string) {
         .all()
         .map((row) => ({ ...row, participants: JSON.parse(row.participants as string) })) as unknown as (Task & { participants: { id: string; name: string; focused: number }[] })[],
 
-    endedCounts: () =>
-      db
-        .prepare(
-          `SELECT (SELECT count(*) FROM tasks WHERE status = 'closed') AS tasks, (SELECT count(*) FROM terminals WHERE ended_at IS NOT NULL) AS terminals,
-             (SELECT count(*) FROM commands WHERE state NOT IN ('queued', 'running')) AS commands, (SELECT count(*) FROM trajectories WHERE retired_at IS NOT NULL) AS agents`,
-        )
-        .get() as { tasks: number; terminals: number; commands: number; agents: number },
-
     // Requests whose responder is the human, that have no disposition, and whose sender is not retired.
     humanRequests: () =>
       db
@@ -1481,20 +1479,21 @@ export function openStore(path: string) {
             .run(command.trajectory_id, command.host_id, command.call_id, command.command, command.background ? 1 : 0, command.steer_lines ? 1 : 0, command.load, command.expect, now())
             .lastInsertRowid,
         );
-        const paths = { stdout: join(command.dir, String(id), "stdout"), stderr: join(command.dir, String(id), "stderr") };
+        const paths = outputPaths(command.dir, id);
         db.prepare("UPDATE commands SET stdout_path = ?, stderr_path = ? WHERE id = ?").run(paths.stdout, paths.stderr, id);
         return { id, ...paths };
       });
     },
 
-    // A view source's one row, made at its first run and reset to queued for each later one.
+    // A view source's one row, made at its first run and reset to queued, with its output in its runner's directory, for each later one.
     viewCommand(command: { trajectory_id: string; host_id: string; call_id: string; command: string; args: string[]; dir: string }) {
-      const found = db.prepare("SELECT id, stdout_path, stderr_path FROM commands WHERE call_id = ?").get(command.call_id) as { id: number; stdout_path: string; stderr_path: string } | undefined;
-      const made = found ? { id: found.id, stdout: found.stdout_path, stderr: found.stderr_path } : this.addCommand({ ...command, background: false, steer_lines: false, load: 1, expect: null });
+      const found = db.prepare("SELECT id FROM commands WHERE call_id = ?").get(command.call_id) as { id: number } | undefined;
+      const id = found?.id ?? this.addCommand({ ...command, background: false, steer_lines: false, load: 1, expect: null }).id;
+      const paths = outputPaths(command.dir, id);
       db.prepare(
-        "UPDATE commands SET trajectory_id = ?, host_id = ?, command = ?, args = ?, state = 'queued', pgid = NULL, exit_code = NULL, queued_at = ?, started_at = NULL, ended_at = NULL WHERE id = ?",
-      ).run(command.trajectory_id, command.host_id, command.command, JSON.stringify(command.args), now(), made.id);
-      return made;
+        "UPDATE commands SET trajectory_id = ?, host_id = ?, command = ?, args = ?, state = 'queued', pgid = NULL, exit_code = NULL, stdout_path = ?, stderr_path = ?, queued_at = ?, started_at = NULL, ended_at = NULL WHERE id = ?",
+      ).run(command.trajectory_id, command.host_id, command.command, JSON.stringify(command.args), paths.stdout, paths.stderr, now(), id);
+      return { id, ...paths };
     },
 
     startCommand: (id: number) => db.prepare("UPDATE commands SET state = 'running', started_at = ? WHERE id = ?").run(now(), id),
@@ -1782,9 +1781,6 @@ export function openStore(path: string) {
         inferences: all(
           `SELECT id, trajectory_id, leaf_entry_id, stack_version_id, model, stop_reason, error, created_at, context_tokens AS context FROM inferences ORDER BY id`,
         ) as { id: number; trajectory_id: string; leaf_entry_id: string | null; stack_version_id: number; model: string; stop_reason: string | null; error: string | null; created_at: string; context: number }[],
-        commands: all(
-          `SELECT id, trajectory_id, call_id, command, background, expect, state, exit_code, mismatch, queued_at, started_at, ended_at FROM commands ORDER BY id`,
-        ) as { id: number; trajectory_id: string; call_id: string; command: string; background: number; expect: string | null; state: string; exit_code: number | null; mismatch: number | null; queued_at: string; started_at: string | null; ended_at: string | null }[],
         stack_versions: all(`SELECT id, trajectory_id, base_seq, json_array_length(messages) AS message_count, origin, note, created_at FROM stack_versions ORDER BY id`) as {
           id: number;
           trajectory_id: string;

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, statSync, watch, type FSWatcher } from "node:fs";
 import { glob, readdir, readFile, realpath, stat } from "node:fs/promises";
-import { basename, dirname, extname, join, sep } from "node:path";
+import { basename, dirname, extname, join, relative, sep } from "node:path";
 import type { Host } from "../host.ts";
 import { WORKSPACE, type Task, type Trajectory } from "../store.ts";
 import { getByPath } from "@json-render/core";
@@ -110,11 +110,20 @@ export function homeViews(dir: string, changed: () => void) {
   return { all: () => files, close: () => watcher.close() };
 }
 
+// A path under a retired agent's directory went away with it.
+function removedWith(host: Host, path: string) {
+  const [id] = relative(host.agentsRoot, path).split(sep);
+  const owner = id && id !== ".." ? host.store.trajectoryById(id) : undefined;
+  return owner?.retired_at ? new Error(`${path} was removed with ${owner.name}'s directory when ${owner.name} was retired.`) : undefined;
+}
+
 // The real path of a file or directory in the working directory, a task directory, an agent's own directory or the
 // shared home; anything else is refused.
 const rootsOf = (host: Host) => Promise.all([host.cwd, host.agentsRoot, host.sharedRoot, ...host.store.tasks().map((task) => task.dir)].map((dir) => realpath(dir).catch(() => null)));
 export async function served(host: Host, path: string, roots?: (string | null)[]) {
-  const real = await realpath(path);
+  const real = await realpath(path).catch((error: Error) => {
+    throw removedWith(host, path) ?? error;
+  });
   roots ??= await rootsOf(host);
   if (!roots.some((root) => root && (real === root || real.startsWith(root + sep)))) throw new Error(`${path} is in no task directory, no agent's directory, not in the shared home and not in the working directory.`);
   return real;

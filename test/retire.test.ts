@@ -32,7 +32,6 @@ test("retiring an agent reaches three levels below it, and is refused as a whole
     await host.stopTrajectory("Kit");
     assert.equal((await retire(host, "Kit")).text, "Retired Kit and the agents it started directly or indirectly (Rex and Ada).");
     assert.deepEqual(host.state().trajectories.map((t) => t.name), ["Mira", "Sol"]);
-    assert.equal(host.state().ended.agents, 3);
     assert.deepEqual(rows(stateDir, "SELECT name FROM trajectories WHERE retired_at IS NOT NULL ORDER BY created_at").flat(), ["Kit", "Rex", "Ada"]);
     assert.equal(noteBodies(stateDir).at(-1), "The human retired Kit and the agents it started directly or indirectly (Rex and Ada).");
     assert.deepEqual(rows(stateDir, "SELECT t.name, d.wake FROM deliveries d JOIN trajectories t ON t.id = d.trajectory_id WHERE d.message_id = (SELECT max(id) FROM messages)"), [["Mira", 0]], "Mira, who started Kit, is told without being woken");

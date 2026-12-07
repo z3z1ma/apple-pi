@@ -370,8 +370,8 @@ function NotifyControl() {
 }
 
 // The machine: running and queued commands and live terminals under the agent they belong to, each named by what runs
-// in it. An agent's group folds to its counts; what ended is one count that opens it.
-function Machine({ state, place, words }: { state: HostState; place: Place; words: string[] }) {
+// in it. An agent's group folds to its counts.
+function Machine({ state, place }: { state: HostState; place: Place }) {
   const now = useNow();
   const lost = !useContext(Live);
   const [open, setOpen] = useState<Record<string, boolean>>({});
@@ -442,79 +442,7 @@ function Machine({ state, place, words }: { state: HostState; place: Place; word
           </div>
         );
       })}
-      <Ended state={state} place={place} words={words} />
     </section>
-  );
-}
-
-type EndedRow = { kind: "terminal" | "command"; id: string | number; who: string | null; what: string; code: number | null; state: string; at: string; total: number };
-
-// Ended terminals and finished commands, newest first, whose agent starts with each word or whose command or directory
-// holds it.
-function endedSql(words: string[], limit: number) {
-  const like = (text: string) => text.toLowerCase().replace(/[\\%_]/g, "\\$&");
-  return {
-    query: `SELECT kind, id, who, what, code, state, at, count(*) OVER () AS total FROM (
-  SELECT 'terminal' AS kind, x.id, t.name AS who, x.cwd AS what, x.exit_code AS code, x.state, x.ended_at AS at FROM terminals x LEFT JOIN trajectories t ON t.id = x.opened_by WHERE x.ended_at IS NOT NULL
-  UNION ALL
-  SELECT 'command', c.id, t.name, c.command, c.exit_code, c.state, coalesce(c.ended_at, c.started_at, c.queued_at) FROM commands c JOIN trajectories t ON t.id = c.trajectory_id WHERE c.state NOT IN ('queued', 'running')
-)${words.map((_, i) => `${i ? " AND" : " WHERE"} (lower(coalesce(who, 'you')) LIKE ? ESCAPE '\\' OR lower(what) LIKE ? ESCAPE '\\')`).join("")} ORDER BY at DESC LIMIT ${limit}`,
-    params: words.flatMap((word) => [`${like(word)}%`, `%${like(word)}%`]),
-  };
-}
-
-// What ended on the machine, as one count; opened, it reads a page at a time as the palette's search does.
-function Ended({ state, place, words }: { state: HostState; place: Place; words: string[] }) {
-  const [open, setOpen] = useState(false);
-  const [pages, setPages] = useState(1);
-  const [rows, setRows] = useState<EndedRow[]>([]);
-  const count = state.ended.terminals + state.ended.commands;
-  const filter = words.join(" ");
-  useEffect(() => {
-    if (!open) return;
-    const abort = new AbortController();
-    const { query, params } = endedSql(words, api.PAGE * pages);
-    api.workspaceSql(query, abort.signal, params).then((result) => {
-      if (!("error" in result)) setRows(result.rows.map(([kind, id, who, what, code, state, at, total]) => ({ kind, id, who, what, code, state, at, total }) as EndedRow));
-    }, () => {});
-    return () => abort.abort();
-  }, [open, filter, pages, count]);
-  useEffect(() => setPages(1), [filter]);
-  if (!count) return null;
-  const older = (rows[0]?.total ?? 0) - rows.length;
-  return (
-    <div className="ended">
-      <button className="fold" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span className="chev" aria-hidden="true">
-          {open ? "▾" : "▸"}
-        </span>
-        <span>{count} ended</span>
-      </button>
-      {open &&
-        rows.map((row) => (
-          <button
-            key={`${row.kind}:${row.id}`}
-            className="proc finished"
-            data-kind={row.kind}
-            aria-current={row.kind === "terminal" && place.view === "terminal" && place.id === row.id}
-            onClick={() => go(row.kind === "terminal" ? paths.terminal(String(row.id)) : row.who ? paths.trajectory(row.who) : paths.floor)}
-          >
-            <span className={`g ${row.kind === "terminal" ? "pty" : row.code === 0 ? "ok" : "bad"}`} />
-            <code className="c">{row.what}</code>
-            <span className="x">{row.code !== null ? `exit ${row.code}` : row.state}</span>
-            <span className="m">
-              {row.kind === "terminal" ? "terminal · " : ""}
-              {row.who ?? "you"} · <When at={row.at} />
-            </span>
-          </button>
-        ))}
-      {open && words.length > 0 && rows.length === 0 && <p className="empty">No match</p>}
-      {open && older > 0 && (
-        <button className="fold more" onClick={() => setPages(pages + 1)}>
-          {older} older · show more
-        </button>
-      )}
-    </div>
   );
 }
 
@@ -564,7 +492,6 @@ function Navigation({ state, place, needs }: { state?: HostState; place: Place; 
 export function Rail({ state, place, needs }: { state?: HostState; place: Place; needs: Need[] }) {
   const tiers = useTiers(state);
   const [filter, setFilter] = useState("");
-  const words = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
   return (
     <nav className="rail" aria-label="Places">
       <div className="rail-scroll">
@@ -581,7 +508,7 @@ export function Rail({ state, place, needs }: { state?: HostState; place: Place;
           {state && tiers && <Agents state={state} place={place} tiers={tiers} filter={filter} setFilter={setFilter} />}
         </section>
 
-        {state && <Machine state={state} place={place} words={words} />}
+        {state && <Machine state={state} place={place} />}
       </div>
       <p className="keys">
         {state && tiers && <DoneList state={state} tiers={tiers} />}

@@ -115,9 +115,6 @@
 .row.go .count { margin-left: auto; }
 .row.go > .need-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--attn-mark); }
 .agent-places:not(:empty) { margin-top: var(--s1); padding-top: var(--s1); border-top: 1px solid var(--line); }
-/* what ended: one folded count at the end of its list */
-.ended { display: grid; gap: 1px; margin-top: var(--s1); }
-.ended > .fold { justify-self: start; }
 
 /* machine: the host's commands and terminals */
 .machine { font: 400 var(--mono-s)/1.4 var(--f-mono); color: var(--fg-2); }
@@ -127,8 +124,6 @@
 .owner-h .chev { width: 10px; font: 400 var(--sans-s)/1 var(--f-sans); text-align: center; color: var(--fg-3); }
 .owner-h .nm { font: 500 var(--sans)/1 var(--f-sans); color: var(--fg); }
 .owner-h .n { margin-left: auto; color: var(--fg-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.proc .g.ok { background: var(--ok); box-shadow: none; }
-.proc .g.bad { background: var(--fail); box-shadow: none; }
 .proc { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: var(--s1) var(--s2); padding: var(--s2) 6px; border: 0; border-top: 1px solid var(--line); background: none; width: 100%; text-align: left; align-items: start; font: inherit; color: inherit; white-space: normal; }
 .owner-h + .proc { border-top: 0; }
 .owner .proc { margin-left: var(--s4); width: auto; }

@@ -47,7 +47,9 @@ test("line-steered watchers, host-wide admission, expectation fork points and re
   assert.equal(mira().length, 2);
   const [[watcherId, watcherPgid]] = db("SELECT id, pgid FROM commands WHERE steer_lines = 1");
   writeFileSync(join(work, "err-go"), "");
-  await until(() => read(join(stateDir, "commands", String(watcherId), "stderr")).includes("late-diag"), "the watcher's stderr");
+  const [[watcherStderr]] = db(`SELECT stderr_path FROM commands WHERE id = ${watcherId}`);
+  assert.equal(watcherStderr, join(stateDir, "trajectories", host.store.trajectory("Mira")!.id, "commands", String(watcherId), "stderr"), "a command's output is in its agent's directory");
+  await until(() => read(watcherStderr).includes("late-diag"), "the watcher's stderr");
   assert.deepEqual(db("SELECT count(*) FROM messages WHERE kind = 'watcher'"), [[0]], "stderr is never a wake line");
   assert.equal(mira().length, 2, "stderr does not wake Mira");
 
@@ -275,13 +277,13 @@ test("a long command's whole output is in its file while its note shows the end;
 test("a command the shell or its output files refuse, at launch or while it runs, ends as failed with the reason, and the host keeps running", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const db = (query: string) => queryReadOnly(join(stateDir, "workspace.db"), query).rows as unknown as any[][];
-  const pipe = join(stateDir, "commands", "5", "stdout");
+  const output = (id: number) => join(dirname(dirname(db("SELECT stdout_path FROM commands WHERE id = 1")[0][0])), String(id), "stdout");
   const { faux, requests } = scriptedProvider({
     Mira: [
       call("bash", { command: "echo a\u0000b" }),
-      call("bash", { command: `mkdir -p ${join(stateDir, "commands", "3", "stdout")}` }),
+      call("bash", () => ({ command: `mkdir -p ${output(3)}` })),
       call("bash", { command: "echo never" }),
-      call("bash", { command: `mkdir -p ${dirname(pipe)} && mkfifo ${pipe} && (head -c 1 ${pipe} > /dev/null &)` }),
+      call("bash", () => ({ command: `mkdir -p ${dirname(output(5))} && mkfifo ${output(5)} && (head -c 1 ${output(5)} > /dev/null &)` })),
       call("bash", { command: "yes" }),
       say("done"),
     ],

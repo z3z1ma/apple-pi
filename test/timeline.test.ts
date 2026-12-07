@@ -56,9 +56,10 @@ test("the timeline read holds exactly the session's timed records, with owners, 
     assert.ok(read.entries.every((e) => e.trajectory_id !== id("Kit") || e.seq > failed.seq), "a fork's read holds only its own entries");
     for (const t of read.trajectories) ordered(read.entries.filter((e) => e.trajectory_id === t.id).map((e) => e.at));
 
-    const [failedCommand, trim] = read.commands;
-    assert.equal(read.commands.length, 2);
-    assert.deepEqual([failedCommand.trajectory_id, failedCommand.state, failedCommand.exit_code, failedCommand.mismatch], [id("Mira"), "exited", 2, 1]);
+    const commands = host.store.commands("Mira");
+    const [failedCommand, trim] = commands;
+    assert.equal(commands.length, 2);
+    assert.deepEqual([failedCommand.state, failedCommand.exit_code, failedCommand.mismatch], ["exited", 2, 1]);
     assert.equal(read.entries.find((e) => e.call_id === failedCommand.call_id)?.id, failed.entry.id, "the failed command's result is the fork entry");
     assert.equal(trim.exit_code, 0);
     ordered([failedCommand.queued_at, failedCommand.started_at!, failedCommand.ended_at!, trim.queued_at]);

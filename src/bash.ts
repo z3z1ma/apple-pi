@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { Type, type Static } from "typebox";
 import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, defineTool, truncateTail } from "@earendil-works/pi-coding-agent";
 import type { Admission } from "./admission.ts";
@@ -81,7 +82,7 @@ export function createCommands({
   store,
   hostId,
   admission,
-  dir,
+  root,
   deliver,
   env,
   changed,
@@ -90,13 +91,14 @@ export function createCommands({
   store: Store;
   hostId: string;
   admission: Admission;
-  dir: string;
+  root: string;
   deliver: (trajectory: Trajectory) => Promise<void>;
   env: (trajectory: string) => NodeJS.ProcessEnv;
   changed: () => void;
   terminalCall: ReturnType<typeof createTerminals>["agentCall"];
 }) {
   const active = new Map<number, { trajectoryId: string; controller: AbortController; ran: Promise<unknown> }>();
+  const outputDir = (trajectory: Trajectory) => join(root, trajectory.id, "commands");
 
   async function run(trajectory: Trajectory, id: number, paths: { stdout: string; stderr: string }, params: Launch, signal: AbortSignal, onOutput: (stdout: StreamTail, stderr: StreamTail) => void) {
     const stdout = streamTail();
@@ -209,7 +211,7 @@ export function createCommands({
           steer_lines: params.steer_lines ?? false,
           load: params.load ?? DEFAULT_LOAD,
           expect: params.expect ?? null,
-          dir,
+          dir: outputDir(trajectory),
         });
         if (params.background) {
           launch(trajectory, id, paths, params, () => {}).ran.catch(() => {});
@@ -254,7 +256,7 @@ export function createCommands({
   // view source (key), which each run resets. Only the page that shows the view reads it, so it holds no Bash budget and
   // is no host change; Stop ends it like the trajectory's other commands.
   async function view(trajectory: Trajectory, key: string, { command, args, cwd }: { command: string; args: string[]; cwd: string }, signal: AbortSignal, onStdout?: (text: string) => void) {
-    const { id, ...paths } = store.viewCommand({ trajectory_id: trajectory.id, host_id: hostId, call_id: key, command, args, dir });
+    const { id, ...paths } = store.viewCommand({ trajectory_id: trajectory.id, host_id: hostId, call_id: key, command, args, dir: outputDir(trajectory) });
     const controller = new AbortController();
     const abort = () => controller.abort(signal.reason);
     if (signal.aborted) abort();
@@ -282,7 +284,7 @@ export function createCommands({
   // operation's call, its input on stdin, or a service, whose stdout lines reach the owner as a steer_lines
   // command's do. Its record is a commands row; Stop ends it like the owner's other commands.
   function script(trajectory: Trajectory, run: { callId: string; command: string; cwd: string; input?: string; env?: Record<string, string>; steer: boolean }, signal: AbortSignal) {
-    const { id, ...paths } = store.addCommand({ trajectory_id: trajectory.id, host_id: hostId, call_id: run.callId, command: run.command, background: false, steer_lines: run.steer, load: DEFAULT_LOAD, expect: null, dir });
+    const { id, ...paths } = store.addCommand({ trajectory_id: trajectory.id, host_id: hostId, call_id: run.callId, command: run.command, background: false, steer_lines: run.steer, load: DEFAULT_LOAD, expect: null, dir: outputDir(trajectory) });
     const { controller, ran } = launch(trajectory, id, paths, { command: run.command, cwd: run.cwd, input: run.input, env: run.env, steer_lines: run.steer }, () => {});
     signal.addEventListener("abort", () => controller.abort(signal.reason), { once: true });
     return { id, ...paths, ran };

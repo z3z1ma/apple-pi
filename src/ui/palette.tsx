@@ -147,32 +147,37 @@ function useSearch(text: string, limit: number) {
   return { ...found, total: found.hits[0]?.total ?? 0, searching: found.text !== text };
 }
 
-// Retired agents whose name or purpose holds the text, latest retired first.
-function useRetired(text: string) {
+// The lines a query finds for the text, read again as the text changes.
+function useQueried(text: string, query: string, params: unknown[], line: (row: any[]) => Line) {
   const [found, setFound] = useState<Line[]>([]);
   useEffect(() => {
     setFound([]);
     if (!text) return;
     const abort = new AbortController();
-    const query = "SELECT id, name, purpose, retired_at FROM trajectories WHERE retired_at IS NOT NULL AND (name LIKE ?1 OR purpose LIKE ?1) ORDER BY retired_at DESC LIMIT ?2";
-    api.workspaceSql(query, abort.signal, [`%${text}%`, api.PAGE]).then((result) => {
-      if ("error" in result) return;
-      setFound(
-        (result.rows as [string, string, string | null, string][]).map(([id, name, purpose, at]) => ({
-          id: `retired:${id}`,
-          group: "Go",
-          label: name,
-          sub: purpose ?? undefined,
-          hint: `retired ${at.slice(0, 10)}`,
-          ended: true,
-          run: () => go(paths.trajectory(id)),
-        })),
-      );
-    }, () => {});
+    api.workspaceSql(query, abort.signal, params).then((result) => void ("error" in result || setFound(result.rows.map(line))), () => {});
     return () => abort.abort();
   }, [text]);
   return found;
 }
+
+// Retired agents whose name or purpose holds the text, latest retired first.
+const useRetired = (text: string) =>
+  useQueried(
+    text,
+    "SELECT id, name, purpose, retired_at FROM trajectories WHERE retired_at IS NOT NULL AND (name LIKE ?1 OR purpose LIKE ?1) ORDER BY retired_at DESC LIMIT ?2",
+    [`%${text}%`, api.PAGE],
+    ([id, name, purpose, at]) => ({ id: `retired:${id}`, group: "Go", label: name, sub: purpose ?? undefined, hint: `retired ${at.slice(0, 10)}`, ended: true, run: () => go(paths.trajectory(id)) }),
+  );
+
+// Ended terminals whose line holds the text's characters in order, as matches reads it, latest ended first.
+const useEndedTerminals = (text: string) =>
+  useQueried(
+    text,
+    `SELECT x.id, 'Terminal ' || coalesce(t.name, 'human') || ' · ' || x.cwd AS label, x.ended_at FROM terminals x LEFT JOIN trajectories t ON t.id = x.opened_by
+     WHERE x.ended_at IS NOT NULL AND label LIKE ?1 ESCAPE '\\' ORDER BY x.ended_at DESC LIMIT ?2`,
+    [`%${[...text.replace(/\s/g, "")].map((c) => c.replace(/[\\%_]/g, "\\$&")).join("%")}%`, api.PAGE],
+    ([id, label, at]) => ({ id: `term:${id}`, group: "Go", label, hint: `ended ${at.slice(0, 10)}`, ended: true, run: () => go(paths.terminal(id)) }),
+  );
 
 // What the model saw at an entry and, when the entry follows a stack edit, the inferences before and after it.
 // What the model saw at an entry, and the inferences around the stack edit it was recorded under.
@@ -332,7 +337,7 @@ export function Palette({
     { id: "search", group: "Do", label: path ? `Search every record for “${path}”` : "Search every record", key: KEYS.palette.search, run: () => setMode("search") },
   ];
   const search = useSearch(mode === "search" ? path : "", api.PAGE * pages);
-  lines.push(...useRetired(open && mode === "go" ? path : ""));
+  lines.push(...useRetired(open && mode === "go" ? path : ""), ...useEndedTerminals(open && mode === "go" ? path : ""));
   const used = recent();
   const groups = [...new Set(search.hits.map((hit) => hit.agent ?? `Task ${hit.task}`))];
   const older = search.total - search.hits.length;

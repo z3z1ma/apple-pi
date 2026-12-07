@@ -243,7 +243,6 @@ test("with two thousand agents, fifty retires of thirty-eight agents each give b
     // times the memory.
     assert.equal(retired, 50 * 38);
     assert.equal(host.state().trajectories.length, AGENTS - retired);
-    assert.equal(host.state().ended.agents, retired);
     assert.ok(after.state < 22, `state took ${after.state.toFixed(1)} ms after the retires`);
     assert.ok(Math.max(...times) < 420, `the slowest retire took ${Math.max(...times).toFixed(0)} ms`);
     assert.ok((before.disk - after.disk) / retired > 26000, `${after.disk} bytes remain of ${before.disk}`);

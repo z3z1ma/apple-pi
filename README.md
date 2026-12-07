@@ -28,7 +28,7 @@ The current directory is the agents' working directory. To give agents another d
 | `APPLE_PI_STATE_DIR` | `.apple-pi` in the current directory | Where all state lives. |
 | `PORT` | `4740` | The port. The server listens on 127.0.0.1 only. |
 
-The state directory holds `workspace.db` (the record), `trajectories/<id>/` (each agent's `context.json`, `model.json`, `transcript.jsonl`), `tasks/<id>/` (task directories), `commands/` (full command output), `models.tsv`, `views.md` with `views/<family>.md` (the generated view reference: an index and one part per component family) and `agent/` (Pi's own files, including `auth.json`). One live host owns a state directory at a time.
+The state directory holds `workspace.db` (the record), `trajectories/<id>/` (each agent's `context.json`, `model.json`, `transcript.jsonl`, and `commands/<command id>/` with each of its commands' full output), `tasks/<id>/` (task directories), `models.tsv`, `views.md` with `views/<family>.md` (the generated view reference: an index and one part per component family) and `agent/` (Pi's own files, including `auth.json`). One live host owns a state directory at a time.
 
 There are no migrations. Data rebuilt from the record (lineage, usage totals, the views) is rebuilt when its definition changed. If the schema of the record changed, the host refuses the old database: "`workspace.db` was written by a different build of Apple Pi". Move the state directory away, or set `APPLE_PI_STATE_DIR` to a new directory.
 
