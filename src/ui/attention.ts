@@ -85,8 +85,8 @@ let read = stored(READ);
 // What the human has seen of an agent, by trajectory id: the last entry they saw in its record, and how many of the
 // entries it wrote they had seen then.
 export function markSeen(t: TrajectoryInfo, seq: number, written: number) {
-  if ((seen[t.id] ?? -1) >= seq) return;
-  seen = { ...stored(SEEN), [t.id]: seq };
+  if ((seen[t.id] ?? -1) >= seq && (read[t.id] ?? 0) >= written) return;
+  seen = { ...stored(SEEN), [t.id]: Math.max(seq, seen[t.id] ?? -1) };
   read = { ...stored(READ), [t.id]: written };
   localStorage.setItem(SEEN, JSON.stringify(seen));
   localStorage.setItem(READ, JSON.stringify(read));
@@ -97,8 +97,12 @@ export function markSeen(t: TrajectoryInfo, seq: number, written: number) {
 export const wrote = ({ source, entry }: StoredEntry) =>
   source !== "human" && entry.type !== "model_change" && entry.type !== "thinking_level_change" && !(entry.type === "message" && (entry.message as { role: string }).role === "system");
 
-// How many entries the agent had written through seq, from the newest entries the page holds.
-export const writtenThrough = (t: TrajectoryInfo, entries: StoredEntry[], seq: number) => t.written - entries.filter((e) => e.seq > seq && wrote(e)).length;
+// How many entries the agent had written through seq: the host's count at its last seq, corrected by the entries the
+// page holds between that seq and this one, as entries and state arrive apart.
+export const writtenThrough = (t: TrajectoryInfo, entries: StoredEntry[], seq: number) => {
+  const last = t.last_seq ?? -1;
+  return t.written + entries.filter((e) => wrote(e) && e.seq > last && e.seq <= seq).length - entries.filter((e) => wrote(e) && e.seq > seq && e.seq <= last).length;
+};
 
 export function useSeen() {
   const [value, setValue] = useState({ seen, read });
