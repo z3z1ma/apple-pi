@@ -34,6 +34,7 @@ test("a call and its result are one item, and picked output lines travel as an e
     for (const result of results) assert.equal(await log(page).locator(`article.entry[data-entry="${result.entry.id}"]`).count(), 0, "a result is not an item of its own");
     const bash = log(page).locator("article.entry", { has: page.locator(".tool-line[data-tool=bash]") });
     assert.equal(await bash.count(), 1);
+    await bash.locator(".tool-line .call-open").click();
     await bash.locator(".output.stdout", { hasText: "gamma" }).waitFor();
     const start = log(page).locator("article.entry", { has: page.locator(".tool-call[data-tool=start]") });
     assert.equal(await start.count(), 1);
@@ -148,8 +149,8 @@ test("the palette forks from the chosen entry and stops a trajectory by keyboard
     const page = await browser.newPage();
     await page.goto(server.launch());
     await row(page, "Mira").click();
-    const thought = log(page).locator("article.entry", { hasText: "First thought." });
-    await thought.focus();
+    await log(page).getByText("First thought.").click();
+    await log(page).locator("article.entry.chosen", { hasText: "First thought." }).waitFor();
     await page.keyboard.press("Meta+k");
     await page.locator("dialog.palette[open]").waitFor();
     await page.keyboard.type("fork");

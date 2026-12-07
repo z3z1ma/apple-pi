@@ -248,7 +248,7 @@ test("with two thousand agents, fifty retires of thirty-eight agents each give b
       for (let i = 0; i < 5; i++) host.state();
       return (performance.now() - started) / 5;
     };
-    const before = { state: perState(), disk: bytesUnder(host.agentsRoot) };
+    const before = { state: perState(), disk: bytesUnder(host.agentsRoot), rss: process.memoryUsage().rss };
     const times: number[] = [];
     for (const root of roots) {
       const started = performance.now();
@@ -256,7 +256,7 @@ test("with two thousand agents, fifty retires of thirty-eight agents each give b
       times.push(performance.now() - started);
     }
     const after = { state: perState(), disk: bytesUnder(host.agentsRoot) };
-    const resident = process.memoryUsage().rss / 1e6;
+    const grown = (process.memoryUsage().rss - before.rss) / 1e6;
     const [[retired, entryBytes, entries, databaseBytes]] = rows(
       stateDir,
       "SELECT (SELECT count(*) FROM trajectories WHERE retired_at IS NOT NULL), (SELECT sum(length(e.entry)) FROM entries e JOIN trajectories t ON t.id = e.trajectory_id WHERE t.retired_at IS NOT NULL), (SELECT count(*) FROM entries e JOIN trajectories t ON t.id = e.trajectory_id WHERE t.retired_at IS NOT NULL), (SELECT page_count * page_size FROM pragma_page_count, pragma_page_size)",
@@ -264,18 +264,18 @@ test("with two thousand agents, fifty retires of thirty-eight agents each give b
     t.diagnostic(
       `state ${before.state.toFixed(1)} ms at ${AGENTS} agents, ${after.state.toFixed(1)} ms after; retire ${Math.min(...times).toFixed(0)}-${Math.max(...times).toFixed(0)} ms each; ` +
         `disk ${before.disk} bytes before, ${after.disk} after (${((before.disk - after.disk) / retired).toFixed(0)} per retired agent); ` +
-        `retired agents hold ${entries} entries of ${entryBytes} bytes in a ${databaseBytes}-byte database; ${resident.toFixed(0)} MB resident`,
+        `retired agents hold ${entries} entries of ${entryBytes} bytes in a ${databaseBytes}-byte database; ${grown.toFixed(0)} MB of resident memory grown during the retires`,
     );
     // Measured on the development Mac in three runs: state 30-40 ms at 2,000 agents and 1.4-2.2 ms at the 100 that remain;
     // 20-42 ms per retire of 38 agents; 26.6 KB of disk given back per retired agent (53 MB to 2.4 MB); the retired agents
-    // still hold 24.8 MB of entries in a 46 MB database; 384-416 MB resident. The bounds allow ten times the times and three
-    // times the memory.
+    // still hold 24.8 MB of entries in a 46 MB database; 11-26 MB of resident memory grown during the retires, whatever ran before in the process.
+    // The bounds allow ten times the times and three times the memory.
     assert.equal(retired, 50 * 38);
     assert.equal(host.state().trajectories.length, AGENTS - retired);
     assert.ok(after.state < 22, `state took ${after.state.toFixed(1)} ms after the retires`);
     assert.ok(Math.max(...times) < 420, `the slowest retire took ${Math.max(...times).toFixed(0)} ms`);
     assert.ok((before.disk - after.disk) / retired > 26000, `${after.disk} bytes remain of ${before.disk}`);
-    assert.ok(resident < 1250, `resident memory ${resident.toFixed(0)} MB`);
+    assert.ok(grown < 80, `resident memory grew ${grown.toFixed(0)} MB during the retires`);
   } finally {
     await host.stop();
   }

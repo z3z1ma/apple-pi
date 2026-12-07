@@ -70,7 +70,7 @@ test("forty agents: a tree of roll-ups, the floor in order of need as rows or de
 
     // With ten active agents the score's lanes would be thinner than the lane pitch: a lane per team carries them.
     await page.locator('.score .time-svg[data-lanes="team"]').waitFor();
-    assert.equal(await page.locator(".score .t-lane").count(), 4 + 2, "four teams, the quiet lane and the human's");
+    assert.equal(await page.locator(".score .t-lane").count(), 4 + 1, "a lane per team and the human's");
 
     // One key switches to desks, and the choice is in the URL; desks keep the order of need.
     await page.locator("body").press("v");

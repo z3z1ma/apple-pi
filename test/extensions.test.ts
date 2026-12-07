@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmodSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -112,6 +112,8 @@ test("an executable in services/ runs as its owner while the host runs: its line
     server = await serve(host, 0, () => {});
   };
   const approve = () => host.call(null, "link", { from: "human", relation: "approves", to: `concept:${Math.random()}` });
+  const watching = join(work, "watching");
+  const watches = () => (existsSync(watching) ? readFileSync(watching, "utf8").length : 0);
   try {
     mkdirSync(join(dir, "services"), { recursive: true });
     mkdirSync(join(dir, "operations"));
@@ -119,7 +121,7 @@ test("an executable in services/ runs as its owner while the host runs: its line
     writeFileSync(join(dir, "instruments", "board.json"), JSON.stringify({ root: "t", elements: { t: { type: "Text", props: { text: "x" } } } }));
     writeFileSync(join(dir, "operations", "approve"), script("echo ok"));
     chmodSync(join(dir, "operations", "approve"), 0o755);
-    const watcher = script(`pictl watch '{"sql": "SELECT count(*) AS n FROM links WHERE relation = ''approves''"}' | { read -r first; while read -r line; do echo "changed $line"; done; }`.replaceAll("''", "'\\''"));
+    const watcher = script(`pictl watch '{"sql": "SELECT count(*) AS n FROM links WHERE relation = ''approves''"}' | { read -r first; echo >> ${watching}; while read -r line; do echo "changed $line"; done; }`.replaceAll("''", "'\\''"));
     writeFileSync(path, watcher);
     chmodSync(path, 0o755);
     await until(running, "the service to run");
@@ -128,14 +130,14 @@ test("an executable in services/ runs as its owner while the host runs: its line
       ["service", "approvals", mira.name, "running"],
       ["view", "board.json", mira.name, "live"],
     ]);
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await until(() => watches() === 1, "the service to watch");
     await approve();
     await until(() => woken() === 1, "the idle owner woken by its line");
     await settled(host);
 
     await restart();
     await until(running, "the service after a deliberate restart");
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await until(() => watches() === 2, "the service to watch after the restart");
     await approve();
     await until(() => woken() === 2, "the owner woken after the restart");
     await settled(host);

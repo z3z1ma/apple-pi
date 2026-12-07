@@ -7,7 +7,8 @@ Written 2026-12-07 by the orchestrating agent for whoever takes the work forward
 - "give a capable agent an environment in which it can invent its own way of working. Give the human a web workspace in which they can see what actually happened, address any live agent, point to exact evidence, and stop the work. A software factory is something agents can build here—not something you should hardcode."
 - "something more powerful, composable, expressive than ever created before".
 - The harness is a daily driver. Its database and state grow without bound, so nothing in the code or the interface may get worse because the history got longer.
-- The model-facing surface stays tiny: a system prompt of facts and exactly twelve tools (`bash, start, fork, send, workspace_sql, link, create_task, set_task_title, work_on, leave_task, set_task_status, verify`). Everything else is reached through the `pictl` command and files.
+- The model-facing surface stays small: a short system prompt and twelve tools (`bash, start, fork, send, workspace_sql, link, create_task, set_task_title, work_on, leave_task, set_task_status, verify`), about 3,000 tokens (`test/fixtures/model-surface.txt`). Everything else is reached through the `pictl` command and files. The count is not sacred: an act agents do often gets a model tool.
+- A task is a directory. `task.md` there is the description, of any length; the database holds only the index.
 - Worked examples (a review queue, a board) must be emergent: built by agents from general parts. No file under `src/` may know a domain word such as review, approve, queue or kanban.
 
 ## Standing rules from the owner
@@ -23,14 +24,19 @@ Written 2026-12-07 by the orchestrating agent for whoever takes the work forward
 ## The design in one page
 
 - **One attributed operation layer** (`src/operations.ts`, `src/tasks.ts`). Every model tool is an operation. The human calls it through `POST /api/ops/:name`. A program an agent runs calls it as that agent: `pictl <operation> '<JSON>'` (`src/bin/pictl`). Some operations are not model tools: `watch`, `retire`, `stop`. `pictl help` lists them.
+- **The prompt follows Freehand** (arXiv 2612.02442; `docs/research/freehand.md`). Order: the host is one minimal loop; "Nothing else is decided for you"; approach and context are the agent's to manage; the aim; the editable stack file (`context.json`, never shortened by the host) and why to manage it; the transcript; messages; `pictl`; one `[host]` line of readings at each request (inference number, model, context of window, tokens, cost, minutes, Bash budget); a reply without a tool call ends the run and the agent then waits at no cost. The prompt builder and `readings()` are in `src/host.ts`.
 - **One record** (`src/store.ts`): SQLite. Agents read it with `workspace_sql`. Each inference's request is rebuilt from the record and checked against a hash taken at dispatch.
 - **Links are the shared structured record.** `link {from, relation, to, note}` with a free vocabulary. Each end is stored parsed (`kind`, `key`, `agent` id, `revision`, `fragment`) with indexes, so joins need no text matching. A message's references are `cites` links. The human's choice in a view is `human chose <option>`.
-- **Scripts react to records.** `pictl watch '{"sql": …}'` prints the rows each time the result changes. Run in a line-steered background command it wakes its agent with no polling.
-- **Agent-made views** (`src/instruments/`, `src/ui/views/`). A JSON file (component catalog) or an HTML page in an `instruments/` folder is a page of the interface.
+- **Scripts react to records.** `pictl watch '{"sql": …}'` prints the rows each time the result changes. Run in a line-steered background command it wakes its agent with no polling. With `until_rows` it exits 0 at the first line that has rows, so one foreground command waits until a fact holds.
+- **Tasks** (`src/tasks.ts`). `create_task {title, body?, path?, parent?}` makes or adopts a directory and returns the path of `task.md`. The row indexes title, status (draft, ready, closed), directory, parent, creator, the entry and task it was made from, and the revision, line count and front matter of `task.md`. `work_on {task, pickup?, when?}` joins; `when` is the caller's own read-only SQL condition, run again inside the write transaction, so a claim is atomic without the host knowing any word such as blocked or priority. The result is a brief: description facts, participants, unanswered requests, link counts, parent, children. Retire ends participation. The task page draws `task.md` live, lists the directory, and shows links in both directions.
+- **Agent-made views** (`src/instruments/`, `src/ui/views/`). A JSON file (component catalog) or an HTML page in an `instruments/` folder is a page of the interface. A view is a place; a fenced `view` block in a reply or a `send` body is a statement: drawn in place, frozen (no data sources, no live parts), its choices recorded against the entry or message.
   - Reads: `sql` (also over the view's other sources, with `from`), `file`, `files` (a folder as rows; Markdown with front matter), `run` (a command as the owner, arguments bound to view state, optional `every` and `stream`). Evaluated on the host; each source re-runs on its own trigger.
   - Writes: `propose` offers a real operation. The host prints the real operation in the composer and the human commits it. The human can let one view revision act directly. A `proposed-by` link ties the new record to the view revision.
   - An HTML page gets `applePi` (the same reads and writes, plus `render` to mount host components).
-  - The reference agents read on demand is generated to `<state>/views.md` and `<state>/views/<family>.md` from `src/instruments/reference.ts`.
+  - Components: charts (line, area, bar, stacked, scatter, heat, histogram, box, pie, donut, radar, funnel, treemap, calendar, with facets), `Sparkline`, `Gauge`, `Flow`, `Pivot`, `Json`, `Feed`, `Calendar`, `Tags`, `Segmented`, `MultiSelect`, `DateRange`, `Drawer`, `Log`, `Gallery`, a windowed `Table`. Drawing languages, in views and as fences in any reply: `mermaid`, `vega-lite`, `svg`, `math`. Each loads on first use (`src/ui/drawing/`).
+  - `open` takes a view reference in any reasonable form; one resolver (`viewNamed` in `src/instruments/files.ts`) serves the interface, the checker and the host. A reference that names no view is refused at check time and reported to the author when drawn.
+  - An HTML page runs in a frame the host serves (`POST /frame`) with its policy in the response headers. The owner judged this good enough; do no more work on it without a request.
+  - The reference agents read on demand is generated to `<state>/reference/views.md` and `<state>/reference/views/<family>.md` from `src/instruments/reference.ts`.
 - **A directory extends the host** (`src/extensions.ts`). Three folders, the same in each home: `instruments/` (pages), `operations/` (an executable callable as `pictl <name>`, JSON on stdin), `services/` (an executable the host keeps running; each line it prints wakes its owner). Three homes:
 
   | Home | Owner | Lives as long as |
@@ -41,7 +47,9 @@ Written 2026-12-07 by the orchestrating agent for whoever takes the work forward
 
   An agent keeps a tool by moving it into the shared home. A shared view is at `/view/workspace/<name>`. A shared service wakes nobody. A service revision the host has not seen at start, and a service the human cancelled, wait for the human in Needs You.
 - **Lifecycle.** A human Stop holds an agent until the human writes to it and reaches the agents it started. `retire` is final, cascades the same way, frees the name (oldest-retired first), keeps the record, removes the agent's directory.
-- **Interface places** (`src/ui/`): the host bar (search field, waiting tile, meters, Stop all), the floor (desks or rows, ordered by need), the rail (navigation with drawn icons, Needs You, agent tree, machine), the score strip, the record page, the Tasks page, terminals with a private step, the palette, the composer.
+- **Commands at scale.** A command's output is in files under its owner's directory; the rail's machine section shows only live things; indexes serve every list by call, agent and end time. Search is an FTS5 index (`entry_text`).
+- **Interface places** (`src/ui/`): the host bar (search field, waiting tile, meters, Stop all), the floor (desks or rows, ordered by need), the rail (navigation with drawn icons, views with their age and pins, Needs You, agent tree, machine), the score strip (one lane per agent, idle gaps folded), the record page (each tool call one line until pressed), the Tasks page, terminals with a private step, the palette, the composer.
+- **Rail views.** Each shows the time since its last change, newest first, and dims after a week. A pin is the link `human pinned file:<view path>`; `unpinned` undoes it; the latest decides. Pinned views come first with no age and never fold.
 
 ## What is committed and proven
 
@@ -62,7 +70,13 @@ Written 2026-12-07 by the orchestrating agent for whoever takes the work forward
 | Retire, agent-side stop | `test/retire.test.ts` |
 | Tasks page and rail with 400 tasks and 20,000 finished commands | `test/scale.test.ts` |
 | The interface on a long history: state, score, record and event stream stay the size of the screen | `test/long-history.test.ts` |
-| Usage totals flat per inference, lineage table, dropped entries, wire hash, model-surface fixture (12 tools), real entry path | `test/derived.test.ts`, `test/compose.test.ts`, `test/main.test.ts` |
+| Usage totals flat per inference, lineage table, dropped entries, wire hash, model-surface fixture (12 tools, the prompt), real entry path | `test/derived.test.ts`, `test/compose.test.ts`, `test/main.test.ts` |
+| Tasks as directories, atomic `when`, the brief, provenance, no dead claims | `test/tasks.test.ts` |
+| Inline views, chart kinds, components, drawing languages | `test/inline-views.test.ts`, `test/charts.test.ts`, `test/view-parts.test.ts`, `test/drawing.test.ts` |
+| View references in every form, refusals with the nearest name | `test/view-references.test.ts` |
+| Commands at scale | `test/commands-scale.test.ts` |
+| `watch` with `until_rows` returns when the fact appears, not before | `test/links.test.ts` |
+| Rail ages, order, pins, fold | `test/places.test.ts` |
 | Record fills its width; tables do not break inside a word; `<br>` in agent Markdown | `test/record.test.ts` |
 
 ### The interface on a large history
@@ -79,18 +93,27 @@ Measured on that seed at 1440 px, before and after the fix lane:
 | Main thread idle | 2.7% | 93% |
 | Largest record (5,157 entries) | not measured | opens in about 0.9 s, 6.0k nodes |
 
-The lane was stopped by the owner before its final report, so its numbers come from its result files and its own account of what remains is lost. Not rechecked after the stop: the host's memory with several tabs open (it died once at 4.1 GB before the fix; the event stream had no backpressure), `/api/state` time on real-shaped data, and search (it scanned entry JSON with `LIKE`).
+The lane was stopped by the owner before its final report, so its numbers come from its result files and its own account of what remains is lost. Not rechecked after the stop: the host's memory with several tabs open (it died once at 4.1 GB before the fix; the event stream had no backpressure) and `/api/state` time on real-shaped data. None of these numbers was measured again after the later interface work (inline views, one-line tool calls, rail ages).
+
+Search ingestion was super-linear because the open-time `PRAGMA optimize=0x10002` recorded a two-row count for the FTS5 data table. With `0x02` the cost per entry at 40,000 entries fell from 2,358 µs to 123 µs.
 
 ## Suite result
 
-SUITE_RESULT
+Whole suite on a quiet tree, 2026-12-07, after commit `d5fb1d4` plus the test fixes that follow it: 231 tests, 229 pass, 1 fail, 1 skipped, in 194 s. `npm test` builds, then runs every file with a 300 s limit for each test; the harness closes every host, server and browser a test opened, so the run ends by itself.
+
+Failing in that run: `test/proposals.test.ts` "the human lets one view revision act directly…" timed out waiting for a column after the test rewrote the view file. It passes alone and in its whole file. Cause not proven. The weak point found: the interface opens the `/api/watch` stream once (`watchAgain` in `src/ui/api.ts`) and does not open it again if it ends, and the server drops watch errors (`src/instruments/files.ts`); `/api/events` reconnects.
+
+Never wait on a whole-suite run without a guard: `perl -e 'alarm 1800; exec @ARGV' npm test`.
 
 ## What is not proven
 
-- **Emergence with real models.** No real agent has yet built a tool (a review system, a board) from the parts without being told how. An earlier paid trial ($3 of $6) showed agents read `views.md` unprompted and write valid views. Nothing has been recorded of a real agent using `pictl`, `link` vocabularies, `watch`, `propose`, `operations/`, `services/` or the shared home.
+- **Emergence with real models.** No real agent has yet built a tool (a review system, a board) from the parts without being told how. Seen in the owner's own workspace: an agent read the views reference unprompted, made a workspace view and wrote an inline view with a button. Nothing has been recorded of a real agent using `link` vocabularies, `watch`, `propose`, `operations/`, `services/` or `when`.
+- **The new prompt with a real model.** No provider call was made. Unknown: whether agents now edit their stack on long work, and whether the `sleep` polling stops (one agent ran `sleep` 12 times in 137 commands while it waited for a message that would have woken it).
+- A stream that closes a fence while drawing (flicker). The second pass of `when` under contention from many hosts' worth of agents. Browsers other than Chrome for the HTML frame.
 - The large-history items named above.
 - Linux (file watches, process handling). Real provider payload hashes (the faux provider needs the harness to fire the hook).
-- A choice on a shared view in Needs You (`openChoices` reads only agents' views). The `@` typeahead and the floor with the `workspace` record are covered only through `state()`.
+- A choice on a shared view in Needs You is built and has no test. The `@` typeahead and the floor with the `workspace` record are covered only through `state()`.
+- A view file written just before its task is created may not be picked up by the file watch.
 
 ## Decisions taken that the owner has not confirmed
 
@@ -101,24 +124,34 @@ SUITE_RESULT
 - A service the human cancels waits for the human; it does not restart. This holds for agents' services too.
 - There is no user-global home for extensions (one per machine across workspaces). The widest home is the workspace's `<state>/shared/`.
 - In the record, tables, code and output use the full width; running prose keeps a measure of 72 characters (`--prose`).
-- The selected agent row in the rail keeps the ink outline; navigation rows use a left ink bar.
+- A chosen row or entry is a faint fill with a left ink bar; the outline is for keyboard focus only.
+- An inline view is frozen and cannot read data; a view that must stay current is a file.
+- The host knows no relation word, task type or priority. `pinned` and `unpinned` from the human are the only relation words the interface reads, besides `chose`.
+- Retiring an agent deletes its command output files (the owner agreed).
+- A schema change needs a fresh state directory; the host refuses an old one. There are no migrations.
 
 ## Next steps, in order
 
-1. Fix or delete each failing test in "Suite result". Commit on a clean `npm run check`.
+1. Find the cause of the one failing test in "Suite result" (start at the watch stream that does not reconnect). Commit on a clean `npm run check`.
 2. Open `npm run long` and look at every place yourself; recheck the three large-history items named above.
 3. From the DeepSeek Harness research (`docs/research/deepseek-core.md`, `deepseek-interface.md`, `deepseek-long-run.md`: each ranks fifteen ideas with cost and a reason not to), not yet built:
    - a time on `send` (`at`): a message delivered later that survives a restart;
-   - an atomic SQL precondition (`when`) on writing operations, for script and human callers only;
    - refuse-only SQL guards on operations;
    - provider keys kept out of agents' command environment;
    - Pi's hidden retries recorded; the time of the last stream byte as a fact (no stall timeout typed in code);
    - activation that loads only what the model reads (finding: `createLive` must give Pi the earlier system, `thinking_level_change` and `model_change` entries re-chained; see `sdk.js` near line 280 and `agent-session.js`);
-   - interface: a message to a busy agent shown as pending and editable until delivery; a run of tool calls folded to one line of facts; first and last lines of long output; an outline beside a long record; a non-hover path for the pin and the row menu.
-4. The real-model run: several agents, each given one plain sentence ("give the human a way to review changes in this workspace") and no hints. Pass: each builds a different working tool from links, views, operations and scripts, and none parses prose. A part that stops one of them is the next thing to build. The owner set $6 for the earlier run; ask before spending.
+   - interface: a message to a busy agent shown as pending and editable until delivery; an outline beside a long record.
+   - also offered and not built: cost per task from focus intervals; an erase act.
+4. The real-model run. First a long single-agent task, to see whether the agent edits its stack and waits without polling. Then several agents, each given one plain sentence ("give the human a way to review changes in this workspace") and no hints. Pass: each builds a different working tool from links, views, operations and scripts, and none parses prose. A part that stops one of them is the next thing to build. The owner set $6 for the earlier run; ask before spending.
 5. Smaller known defects:
    - the checker lets `bash` through as a proposable name (it is refused only at commit);
    - `pictl watch` always prints a first line (scripts skip it with `read -r _`);
+   - the Time view's Compare and Exchange panels load the whole history;
+   - `openChoices` parses unanswered inline blocks again at each state change;
+   - a new terminal that waits for Bash budget shows nothing;
+   - a `Choice` in the floor tail and in the side-panel thread is disabled;
+   - Vega's CSV parse throws inside an HTML frame;
+   - in the rail, a gap of about one row sits above "+N" when the views fold, and more pinned views than fit make the rail scroll;
    - `src/ui/views/live.tsx` finds a sent message's entry with `LIKE`;
    - the Time view groups records by name, not id;
    - `stop` facts from an agent are not counted by `human_stop_at` in `src/store.ts`;
@@ -129,11 +162,12 @@ SUITE_RESULT
    - the floor desk caps its whole conversation at 72 characters, so a table there does not get the width it gets in the record;
    - a `<br>` in a paragraph (not a table cell) gives a blank line, not a single break;
    - at 1000 px and below the Bash slot gauge is hidden; with a large Bash budget the meters have a wide empty stretch at 1024 px;
+   - record keys (`j`, `k`) do nothing while focus is on a rail row;
    - `docs/spec.md` still says `transcript.json`.
 
 ## How the work was run
 
 - One orchestrator, up to nine subagent lanes at a time on one tree. Each brief names: what to read first, the owner's words, the decisions already taken, the files the lane owns, the other lanes editing now ("re-read a shared file right before each edit"), the rules above, the proof required at the public seam, and the shape of the report. Each lane must also say what is not proven and what an agent still cannot build.
 - The orchestrator commits whenever `npm run check` is clean, so commits hold several lanes' work. Commit messages say so.
-- Tests that start a host leave `node watch.mjs` processes behind when a run is cut short (their working directory is under a temp folder named `apple-pi-outside-*`). Stop them by pid.
+- A test run that is killed from outside can leave `node watch.mjs` processes behind (their working directory is under a temp folder named `apple-pi-outside-*`). Stop them by pid.
 - Screenshots and reports from lanes were written to the session scratchpad (`/private/tmp/claude-502/s/605852170980/scratchpad/`), which a reboot can clear. Nothing there is needed to build or test.

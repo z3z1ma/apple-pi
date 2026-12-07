@@ -183,7 +183,7 @@ test("the workbench an agent wrote mounts a host Diff and Table, reads a SQL sou
   }));
 
 test("the page reference states facts", () => {
-  const html = viewReference("/state")["views/html.md"];
+  const html = viewReference("/state")["reference/views/html.md"];
   for (const member of ["sql", "file", "files", "run", "state", "acts", "onChange", "draft", "propose", "withdraw", "open", "attach", "render", "view", "theme"]) assert.match(html, new RegExp(`applePi\\.${member}\\b`), member);
   assert.doesNotMatch(html, /\b(should|must|always|never)\b/i);
 });

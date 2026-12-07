@@ -231,6 +231,7 @@ test("Escape closes the topmost layer and nothing else, and focus returns to wha
     await page.goto(server.launch());
     await page.locator(".hostbar .host-plate").waitFor();
     await page.evaluate((panel) => (history.pushState(null, "", `/agent/Mira?panel=${encodeURIComponent(panel)}`), dispatchEvent(new Event("route"))), `file:${join(work, "notes.txt")}`);
+    await page.locator(".log .tool-line[data-tool=bash] .call-open").click();
     const output = page.locator("pre[data-entry]").first();
     await output.focus();
     await page.keyboard.press("ArrowDown");
@@ -256,6 +257,16 @@ test("Escape closes the topmost layer and nothing else, and focus returns to wha
     assert.equal(new URL(page.url()).searchParams.has("panel"), false, "4: the side panel closes");
     await escape();
     assert.equal(new URL(page.url()).pathname, "/agent/Mira", "5: Escape never navigates");
+
+    const asked = page.locator(".log article.entry", { hasText: "Asked." });
+    await asked.getByText("Asked.").click();
+    await page.keyboard.press("Meta+k");
+    await page.locator("dialog.palette[open]").waitFor();
+    await escape();
+    assert.equal(await isOpen(page, "dialog.palette"), false, "6: the palette closes");
+    assert.match(await asked.getAttribute("class") ?? "", /\bchosen\b/, "6: the chosen entry stays");
+    await escape();
+    assert.equal(await page.locator(".log article.entry.chosen").count(), 0, "7: with no layer open, the choice clears");
 
     await page.locator(".hostbar .host-plate").click();
     await page.locator("#host-facts:popover-open").waitFor();
