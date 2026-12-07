@@ -435,7 +435,10 @@ export function ViewBeside({ path, state, onClose }: { path: string; state?: Hos
   return (
     <>
       <header className="panel-h">
-        <span className="label">View on task {task?.id ?? "?"}</span>
+        <span className="panel-what">
+          <span className="label">View</span>
+          <b>task {task?.id ?? "?"}</b>
+        </span>
         {task && (
           <button className="link" onClick={() => go(paths.task(task.id, path))}>
             open full width

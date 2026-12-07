@@ -1,0 +1,118 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { chromium, type Page } from "playwright-core";
+import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
+import { serve } from "../src/server.ts";
+import { call, say, scriptedProvider, send, settled, startHost, tempDir, type Step } from "./harness.ts";
+
+const act = (text: string, tool: string, args: Parameters<typeof fauxToolCall>[1]): Step => () => fauxAssistantMessage([fauxText(text), fauxToolCall(tool, args)]);
+const TURNS = 16;
+
+const gapToEnd = (page: Page) => page.locator(".log").evaluate((log) => log.scrollHeight - log.scrollTop - log.clientHeight);
+const firstShown = (page: Page) =>
+  page.locator(".log").evaluate((log) => {
+    const top = log.getBoundingClientRect().top;
+    const article = [...log.querySelectorAll<HTMLElement>("article.entry[data-seq]")].find((a) => a.getBoundingClientRect().bottom > top + 1);
+    return article && { seq: article.dataset.seq, offset: Math.round(article.getBoundingClientRect().top - top) };
+  });
+
+test("the record keeps the human's place, folds finished turns, and forks and quotes from what it shows", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  const scripts: Record<string, Step[]> = { Vera: [] };
+  for (let k = 1; k <= TURNS; k++)
+    scripts.Vera.push(
+      act(`Turn ${k}: looking at part ${k}.`, "bash", { command: `echo part ${k}` }),
+      call("bash", { command: k === 3 ? `echo "fixture ${k} missing" >&2; exit 1` : `echo "check ${k}: ok"` }),
+      call("bash", { command: `echo "again ${k}: ok"` }),
+      say(`Part ${k} is done. The scanner closes the string at the end of input.`),
+    );
+  const { faux } = scriptedProvider(scripts);
+  const host = await startHost(stateDir, work, faux);
+  const server = await serve(host, 0, () => {});
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    await host.call(null, "start", { name: "Vera", message: "Turn 1. Read the scanner." });
+    await settled(host);
+    for (let k = 2; k <= TURNS; k++) {
+      await send(host, "Vera", `Turn ${k}. Check part ${k}.`);
+      await settled(host);
+    }
+    const fromMira = async (message: string, answer: string) => {
+      scripts.Vera.push(say(answer));
+      await host.call("Mira", "send", { to: ["Vera"], message });
+    };
+
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    await page.goto(server.launch());
+    await page.locator(".hostbar").waitFor();
+    const origin = new URL(server.url).origin;
+    await page.goto(`${origin}/t/Vera`);
+    const log = page.locator(".log");
+    await log.locator("article.entry").last().waitFor();
+
+    const third = page.locator(".turn.folded", { has: page.getByText("Turn 3. Check part 3.") });
+    await third.locator(".turn-fold .fail-fact", { hasText: "1 failed" }).waitFor();
+    await third.locator(".output.stderr", { hasText: "fixture 3 missing" }).waitFor();
+    assert.equal(await third.getByText("echo part 3").count(), 0, "a folded turn hides the calls that did not fail");
+    await third.getByText("Part 3 is done.").waitFor();
+
+    assert.ok((await gapToEnd(page)) < 8, "the record opens at its end");
+    await fromMira("Vera, one more look.", "Looked once more.");
+    await log.getByText("Looked once more.").waitFor();
+    await page.waitForFunction(() => {
+      const element = document.querySelector(".log")!;
+      return element.scrollHeight - element.scrollTop - element.clientHeight < 8;
+    });
+
+    await log.evaluate((element) => (element.scrollTop = 400));
+    await page.waitForTimeout(300);
+    const before = await log.evaluate((element) => element.scrollTop);
+    await fromMira("Vera, and one more.", "Looked again.");
+    const arrivals = page.locator(".arrivals");
+    await arrivals.waitFor();
+    assert.match(await arrivals.innerText(), /new/);
+    assert.equal(await log.evaluate((element) => element.scrollTop), before, "nothing moves while the human reads above");
+    await arrivals.click();
+    await page.waitForFunction(() => {
+      const frame = document.querySelector(".log")!.getBoundingClientRect();
+      const unseen = [...document.querySelectorAll(".log article.entry")].find((a) => a.textContent!.includes("Vera, and one more."));
+      const box = unseen?.getBoundingClientRect();
+      return box && box.top >= frame.top - 1 && box.top < frame.bottom - box.height / 2;
+    });
+
+    await log.evaluate((element) => (element.scrollTop = 600));
+    await page.waitForTimeout(300);
+    const reading = await firstShown(page);
+    await page.goto(`${origin}/t/Mira`);
+    await page.locator(".record-view").waitFor();
+    await page.goto(`${origin}/t/Vera`);
+    await log.locator("article.entry").last().waitFor();
+    await page.waitForTimeout(300);
+    assert.deepEqual(await firstShown(page), reading, "the record opens where the human was reading");
+
+    const human = log.locator("article.entry.human", { hasText: "Turn 5. Check part 5." });
+    await human.scrollIntoViewIfNeeded();
+    await human.hover();
+    await human.locator(".edit-fork").click();
+    const fork = page.locator("#fork-form:popover-open");
+    await fork.getByText("The fork gets the history up to this message and shares the working directory as it is now").waitFor();
+    assert.equal(await fork.locator("textarea").inputValue(), "Turn 5. Check part 5.");
+    await page.keyboard.press("Escape");
+
+    const words = log.locator("article.entry", { hasText: "Part 6 is done." }).locator(".said p");
+    await words.scrollIntoViewIfNeeded();
+    await words.selectText();
+    await page.mouse.up();
+    await log.dispatchEvent("pointerup");
+    await page.locator(".quote-tools .quote").click();
+    const id = await log.locator("article.entry", { hasText: "Part 6 is done." }).getAttribute("data-entry");
+    const draft = await page.locator("form.composer textarea").inputValue();
+    assert.ok(draft.startsWith("> Part 6 is done. The scanner closes the string at the end of input."), draft);
+    assert.ok(draft.includes(`entry:Vera/${id}`), "the quote carries the exact entry reference");
+  } finally {
+    await browser.close();
+    await server.close();
+    await host.stop();
+  }
+});

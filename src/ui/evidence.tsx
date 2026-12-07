@@ -8,11 +8,14 @@ import { go, paths } from "./route.ts";
 import { blocksText, Output } from "./trajectory.tsx";
 import "./evidence.css";
 
-function Head({ kind, onClose }: { kind: string; onClose: () => void }) {
+export function PanelHead({ what, whose, onClose }: { what: string; whose?: string; onClose: () => void }) {
   return (
     <header className="panel-h">
-      <span className="label">{kind}</span>
-      <button className="close" aria-label="Close the side panel" onClick={onClose}>
+      <span className="panel-what">
+        <span className="label">{what}</span>
+        {whose && <b>{whose}</b>}
+      </span>
+      <button className="close" aria-label="Close the side panel" title="Close · Esc" onClick={onClose}>
         ✕
       </button>
     </header>
@@ -33,7 +36,7 @@ function FileEvidence({ value, onClose }: { value: string; onClose: () => void }
   const choose = (n: number, extend: boolean) => setRange(extend && range.from ? { from: Math.min(range.from, n), to: Math.max(range.to, n) } : { from: n, to: n });
   return (
     <section className="evidence file-place">
-      <Head kind="File" onClose={onClose} />
+      <PanelHead what="File" onClose={onClose} />
       <div className="evidence-head">
         <h2 className="panel-title">{path.split("/").pop()}</h2>
         <p className="fact-line">
@@ -97,7 +100,7 @@ function EntryEvidence({ value, onClose }: { value: string; onClose: () => void 
   const message = typeof found === "object" ? (found.entry.entry as any).message : undefined;
   return (
     <section className="evidence">
-      <Head kind="Entry" onClose={onClose} />
+      <PanelHead what="Entry" whose={typeof found === "object" ? `${found.trajectory} · #${found.entry.seq}` : undefined} onClose={onClose} />
       {typeof found === "string" && <p className="fail-fact fact-line evidence-head">{found}</p>}
       {typeof found === "object" && (
         <div className="evidence-body">
@@ -139,7 +142,7 @@ function MessageEvidence({ value, state, onClose }: { value: string; state?: Hos
   const name = (id: string | null) => state?.trajectories.find((t) => t.id === id)?.name;
   return (
     <section className="evidence">
-      <Head kind="Message" onClose={onClose} />
+      <PanelHead what="Message" whose={typeof found === "object" ? `message ${found.id}` : undefined} onClose={onClose} />
       {typeof found === "string" && <p className="fail-fact fact-line evidence-head">{found}</p>}
       {typeof found === "object" && (
         <div className="evidence-body">

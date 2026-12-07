@@ -421,7 +421,7 @@ function Origin({ state, read, t, root }: { state: HostState; read: Timeline | n
   const children = state.trajectories.filter((c) => c.parent === t.name || (!c.parent && c.started_by === t.name));
   return (
     <li style={agentStyle(state, t.name)} data-name={t.name}>
-      <div className="row">
+      <div className="origin">
         <button className="node" onClick={() => open(`agent:${t.name}`)}>
           <Mark state={state} name={t.name} size="sm" ring={doing.ring} needs={doing.needs} />
           <b>{t.name}</b>

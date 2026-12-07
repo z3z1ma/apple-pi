@@ -33,7 +33,7 @@
   position: absolute; top: 8px; right: 0; z-index: 2; display: none; align-items: center; gap: 0; padding: 2px;
   background: var(--bg-float); border: 1px solid var(--line-2); box-shadow: var(--shadow);
 }
-.entry:hover .entry-actions, .entry:focus-within .entry-actions, .entry.chosen .entry-actions, .entry.highlight .entry-actions, .entry.has-lines .entry-actions { display: flex; }
+.entry:hover .entry-actions, .entry:focus-within .entry-actions, .entry.chosen .entry-actions, .entry.highlight .entry-actions, .entry.has-lines .entry-actions, .entry:has(.more[aria-expanded]) .entry-actions { display: flex; }
 .entry-actions button {
   display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 var(--s2); border: 0; background: none;
   color: var(--fg); font: 500 var(--sans-s)/1 var(--f-sans);
@@ -177,12 +177,14 @@
 /* the line under a turn's head: what the agent did in it, and the control that folds it */
 .turn-line { margin: var(--s1) 0 var(--s2) calc(var(--margin) + var(--s5)); max-width: calc(var(--measure) - var(--margin) - var(--s5)); }
 .turn-fold, .group-fold {
-  display: flex; align-items: baseline; gap: var(--s1) var(--s3); width: 100%; min-width: 0; padding: var(--s1) 0; border: 0; background: none; text-align: left;
+  display: flex; align-items: center; gap: var(--s1) var(--s3); width: 100%; min-width: 0; padding: var(--s1) 0; border: 0; background: none; text-align: left;
   font: 400 var(--mono-s)/1.4 var(--f-mono); color: var(--fg-2); font-variant-numeric: tabular-nums;
 }
 .turn-fold b, .group-fold b { color: var(--fg); font-weight: 600; }
-.turn-fold .sq, .group-fold .sq { align-self: center; width: 7px; height: 7px; flex: none; box-shadow: inset 0 0 0 1px var(--fg-3); }
-.turn-fold[aria-expanded="true"] .sq, .group-fold[aria-expanded="true"] .sq { box-shadow: inset 0 0 0 1px var(--fg-3), inset 0 -3px 0 var(--fg-3); }
+/* the disclosure mark: a small triangle pointing at what opens, turned down while open */
+.turn-fold .sq, .group-fold .sq { width: 7px; height: 8px; flex: none; background: var(--fg-3); clip-path: polygon(0 0, 100% 50%, 0 100%); }
+.turn-fold[aria-expanded="true"] .sq, .group-fold[aria-expanded="true"] .sq { width: 8px; height: 7px; clip-path: polygon(0 0, 100% 0, 50% 100%); }
+.turn-fold:hover .sq, .group-fold:hover .sq { background: var(--fg); }
 .turn-fold .act, .group-fold .act { margin-left: auto; flex: none; text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
 .turn-fold:hover, .group-fold:hover { color: var(--fg); }
 .turn-fold:hover .act, .group-fold:hover .act { text-decoration-color: currentColor; }
@@ -191,7 +193,7 @@
 
 /* a run of calls without words: one printed line, its facts, the commands in brief */
 .entry.group-line > .mg { padding-top: 10px; }
-.group-fold { grid-column: 2; padding: var(--s2) 0; font-size: var(--mono); }
+.group-fold { grid-column: 2; padding: 10px 0 var(--s2); font-size: var(--mono); }
 .group-fold .ok-fact { color: var(--ok); }
 .group-fold .said-calls { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-3); font: inherit; }
 .group.open > .item:last-child { padding-bottom: var(--s2); }
@@ -258,7 +260,7 @@
   .entry-actions > :not(.more) { display: none; }
   .entry-actions .more { height: 28px; padding: 0 var(--s2); box-shadow: inset 0 0 0 1px var(--line-2); background: var(--bg); }
   .entry-actions .more .kbd { display: none; }
-  .entry:hover .entry-actions { display: flex; }
+  .entry:hover .entry-actions, .entry:has(.more[aria-expanded]) .entry-actions { display: flex; }
   .entry-menu .narrow { display: flex; }
   .out-tools { opacity: 1; }
 }

@@ -205,7 +205,7 @@
 .live-none { font: 400 var(--mono-s)/1.5 var(--f-mono); color: var(--fg-3); }
 .live-agents { display: grid; gap: var(--s2); min-width: 0; }
 
-.live-roster { display: grid; grid-template-columns: 20px max-content minmax(0, 1fr) max-content max-content max-content; border-top: 1px solid var(--line); }
+.live-roster { display: grid; grid-template-columns: 20px max-content minmax(0, 1fr) max-content max-content max-content; column-gap: var(--s3); border-top: 1px solid var(--line); }
 .live-row {
   grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; gap: var(--s3); align-items: center; height: 40px; padding: 0 var(--s2);
   border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; color: var(--fg); font: 400 var(--mono-s)/1 var(--f-mono); font-variant-numeric: tabular-nums;
@@ -240,6 +240,7 @@
 .live-desk-b { display: flex; min-height: 0; overflow: hidden; padding: 0 var(--s3) var(--s2); }
 .live-desk .tail.words { --lh: 20px; }
 .live-desk .tail.words p { font-size: var(--sans); }
+.live-desk .tail.out pre, .live-command .tail.out pre { white-space: pre; overflow: hidden; }
 .live-desk-f {
   display: flex; gap: var(--s3); align-items: center; height: var(--s6); padding: 0 var(--s3); border-top: 1px solid var(--line);
   font: 400 var(--mono-s)/1 var(--f-mono); white-space: nowrap; overflow: hidden; font-variant-numeric: tabular-nums;
@@ -295,7 +296,7 @@
 .live-screen-frame { position: relative; container-type: inline-size; overflow-x: auto; background: var(--term-bg); color-scheme: dark; }
 .live-screen {
   margin: 0; padding: var(--s3); box-sizing: content-box; width: calc(var(--cols) * 1ch); height: calc(var(--rows) * 1.35em); overflow: hidden;
-  font: 400 clamp(var(--mono-s), calc((100cqi - var(--s5)) / var(--cols) / 0.6), var(--mono-l)) / 1.35 var(--f-mono); color: var(--term-fg); white-space: pre; user-select: text;
+  font: 400 clamp(var(--mono-s), calc((100cqi - var(--s5)) / var(--cols) / 0.62), var(--mono-l)) / 1.35 var(--f-mono); color: var(--term-fg); white-space: pre; user-select: text;
 }
 .live-private {
   position: absolute; inset: 0; display: flex; align-items: flex-end; padding: var(--s3); background-image: var(--hatch); color: var(--term-fg);
@@ -344,7 +345,7 @@
 .live-lineage ol > li { position: relative; padding-left: var(--s5); border-left: 1px solid var(--line-2); }
 .live-lineage ol > li:last-child { border-left-color: transparent; }
 .live-lineage ol > li::before { content: ""; position: absolute; left: -1px; top: 0; width: 20px; height: 18px; border-left: 1px solid var(--line-2); border-bottom: 1px solid var(--line-2); }
-.live-lineage .row { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s3); align-items: center; padding: var(--s1) 0; }
+.live-lineage .origin { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s3); align-items: center; padding: var(--s1) 0; }
 .live-lineage .node {
   position: relative; display: inline-flex; gap: var(--s2); align-items: center; height: 28px; padding: 0 var(--s2) 0 var(--s1);
   border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: 400 var(--mono-s)/1 var(--f-mono); box-shadow: inset 0 -2px var(--a);

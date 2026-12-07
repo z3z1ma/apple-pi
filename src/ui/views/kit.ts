@@ -35,7 +35,7 @@ if(data.type==="apple-pi:changed")changed.forEach((fn)=>fn());
 if(data.type==="apple-pi:rows"&&asked.has(data.id)){const[ok,no]=asked.get(data.id);asked.delete(data.id);
 data.error?no(new Error(data.error)):ok(data.rows.map((row)=>Object.fromEntries(data.columns.map((c,i)=>[c,row[i]]))))}});
 return{sql:(sql)=>new Promise((ok,no)=>{const id="applePi:"+n++;asked.set(id,[ok,no]);parent.postMessage({type:"apple-pi:sql",id,sql},"*")}),
-onChange:(fn)=>void changed.push(fn),draft:(text)=>parent.postMessage({type:"apple-pi:draft",text},"*")}})()`;
+onChange:(fn)=>{let busy,again;changed.push(async()=>{if(busy)return void(again=true);busy=true;try{do{again=false;await fn()}while(again)}finally{busy=false}})},draft:(text)=>parent.postMessage({type:"apple-pi:draft",text},"*")}})()`;
 
 const framePolicy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; form-action 'none'";
 

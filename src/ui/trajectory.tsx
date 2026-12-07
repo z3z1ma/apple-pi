@@ -397,7 +397,7 @@ function Blocks({ entry, seq, ctx, stopped }: { entry: SessionEntry; seq: number
   let line = 1;
   return (
     <>
-      {(content as any[]).length > 0 && <Author state={ctx.state} who={ctx.name} />}
+      {((content as any[]).length > 0 || message.errorMessage) && <Author state={ctx.state} who={ctx.name} />}
       {(content as any[]).map((block, index) => {
         const at = line;
         line += block.type === "text" ? linesIn(block.text) : 1;
@@ -919,7 +919,7 @@ function Group({ items, open, onToggle, records, now, render }: { items: Item[];
           </b>
           <span>{clock(first.entry.timestamp)}</span>
         </div>
-        <button className="bd group-fold" aria-expanded={open} onClick={onToggle}>
+        <button className="group-fold" aria-expanded={open} onClick={onToggle}>
           <span className="sq" aria-hidden="true" />
           <b>
             {facts.calls} {commands ? "commands" : "tool calls"}
@@ -1347,6 +1347,7 @@ export function TrajectoryView({
   const placed = useRef(false);
   const where = useRef<Place | null>(null);
   const frame = useRef(0);
+  const lastTop = useRef(0);
   const toHighlight = useRef<string | null>(highlight);
   const lastSeq = useRef(-1);
   const itemCache = useRef(new Map<number, Item>());
@@ -1468,6 +1469,7 @@ export function TrajectoryView({
       attach: (reference) => latest.current.pick(reference),
       more: (item, button) => {
         setMenu({ item, owner: latest.current.ownerAt(item.entries[0].seq) });
+        button.setAttribute("aria-expanded", "true");
         requestAnimationFrame(() => (menuRef.current?.showPopover as ((options: { source: HTMLElement }) => void) | undefined)?.call(menuRef.current, { source: button }));
       },
     }),
@@ -1559,7 +1561,9 @@ export function TrajectoryView({
   function onScroll() {
     const log = logRef.current!;
     const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 8;
-    if (placed.current && atEnd !== follow.current) {
+    const up = log.scrollTop < lastTop.current - 1;
+    lastTop.current = log.scrollTop;
+    if (placed.current && (atEnd ? !follow.current : follow.current && up)) {
       follow.current = atEnd;
       setAway(atEnd ? null : lastSeq.current);
     }
@@ -1684,7 +1688,7 @@ export function TrajectoryView({
     const groupOpen = (key: number) => isOpen(`g${key}`, turn.key >= opened);
     return (
       <section key={turn.key} className={`turn${inProgress ? " working" : ""}${open ? "" : " folded"}${turn === lastTurn ? " last" : ""}`} data-turn={index}>
-        {turn.head && draw(turn.head, index + 1)}
+        {turn.head && draw(turn.head, index + 1, open)}
         {turn.head && facts && (
           <div className="turn-line">
             <button className="turn-fold" aria-expanded={open} onClick={() => fold(`t${turn.key}`, !open)}>
@@ -1742,15 +1746,19 @@ export function TrajectoryView({
               )}
               {info && ` ${clock(info.created_at)}`}
             </span>
-            <span>
-              state <b>{state && info ? activity(state, info, Date.now()).word : "unknown"}</b>
-            </span>
-            {info && info.pending > 0 && <span>{info.pending} queued</span>}
-            <span>
-              <b>{info?.model ?? `${state?.model} (host default)`}</b> · effort {info?.effort ?? "default"}
-            </span>
-            <span>{dollars(info?.cost ?? 0)}</span>
-            <span>{entries.length} entries</span>
+            {state && info && (
+              <>
+                <span>
+                  state <b>{activity(state, info, Date.now()).word}</b>
+                </span>
+                {info.pending > 0 && <span>{info.pending} queued</span>}
+                <span>
+                  <b>{info.model ?? `${state.model} (host default)`}</b> · effort {info.effort ?? "default"}
+                </span>
+                <span>{dollars(info.cost ?? 0)}</span>
+                <span>{entries.length} entries</span>
+              </>
+            )}
             {focus && (
               <span>
                 focus{" "}
@@ -1762,12 +1770,14 @@ export function TrajectoryView({
             {state && <FocusViews state={state} name={name} />}
           </p>
         </div>
-        <div className="actions">
-          <ModelForm name={name} info={info} fallback={state?.model} />
-          <button className="btn stop" disabled={!live} data-tip={state ? stops(state, name) : undefined} onClick={() => api.stopTrajectory(name)}>
-            Stop {name} <span className="kbd">⌥.</span>
-          </button>
-        </div>
+        {info && (
+          <div className="actions">
+            <ModelForm name={name} info={info} fallback={state?.model} />
+            <button className="btn stop" disabled={!live} data-tip={state ? stops(state, name) : undefined} onClick={() => api.stopTrajectory(name)}>
+              Stop {name} <span className="kbd">⌥.</span>
+            </button>
+          </div>
+        )}
       </header>
       {turns.length > 1 && current && (
         <nav className="turn-bar" aria-label="Turns">
@@ -1816,7 +1826,7 @@ export function TrajectoryView({
           </button>
         )}
       </div>
-      <div popover="auto" id="entry-menu" className="entry-menu" ref={menuRef} role="menu" onToggle={(e) => e.newState === "closed" && setMenu(null)}>
+      <div popover="auto" id="entry-menu" className="entry-menu" ref={menuRef} role="menu" onToggle={(e) => e.newState === "closed" && (setMenu(null), document.querySelector(".more[aria-expanded]")?.removeAttribute("aria-expanded"))}>
         {menu && (
           <>
             <span className="label">

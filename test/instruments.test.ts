@@ -425,6 +425,29 @@ test("a view a script rewrites with no agent activity reaches the event stream, 
   }
 });
 
+test("a closed task's views are no longer watched", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const view = join(stateDir, "tasks", "1", "instruments", "dashboard.html");
+  const host = await startHost(stateDir, tempDir("apple-pi-work-"), scriptedProvider({}).faux);
+  let states = 0;
+  host.subscribe((event) => void (event.type === "state" && states++));
+  try {
+    await host.call(null, "create_task", { goal: "Watch the build dashboard" });
+    mkdirSync(join(view, ".."));
+    let seen = states;
+    writeFileSync(view, "<p>build 1</p>");
+    await until(() => states > seen, "a state event for the new view");
+    await host.call(null, "set_task_status", { task: 1, status: "closed", outcome: "done" });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    seen = states;
+    writeFileSync(view, "<p>build 2</p>");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.equal(states, seen);
+  } finally {
+    await host.stop();
+  }
+});
+
 test("an agent's HTML page offers a draft to the task composer with its revision; only the human's Send records it, and it never replaces the human's words", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
@@ -539,6 +562,46 @@ write.onclick = () => ask(7, "DELETE FROM tasks");
     await page.evaluate(() => postMessage({ type: "apple-pi:sql", id: "x", sql: "SELECT 1" }, "*"));
     await page.waitForTimeout(300);
     assert.equal(reads.filter((body) => body.includes("SELECT 1")).length, 0, "a message from another window runs nothing");
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});
+
+test("an HTML page's change handler runs one at a time: changes during a run cause exactly one more run", async () => {
+  const work = tempDir("apple-pi-work-");
+  const dir = join(work, "task");
+  const host = await startHost(tempDir("apple-pi-state-"), work, scriptedProvider({}).faux);
+  await host.call(null, "create_task", { goal: "Live", path: dir });
+  mkdirSync(join(dir, "instruments"));
+  writeFileSync(
+    join(dir, "instruments", "live.html"),
+    `<p id=runs>0</p><p id=busy></p><script>
+let n = 0;
+applePi.onChange(async () => {
+  runs.textContent = ++n;
+  busy.textContent = "busy";
+  await applePi.sql("SELECT 1");
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  busy.textContent = "idle";
+});
+</script>`,
+  );
+  const server = await serve(host, 0, () => {});
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.goto(server.launch());
+    await page.locator("nav button.task", { hasText: "Live" }).click();
+    await page.locator(".instruments button", { hasText: "live.html" }).click();
+    const frame = page.frameLocator(".instrument.whole iframe");
+    await frame.locator("#runs", { hasText: "0" }).waitFor();
+    for (let i = 0; i < 5; i++) await host.call(null, "create_task", { goal: `Change ${i}` });
+    await frame.locator("#runs", { hasText: /^2$/ }).waitFor();
+    await frame.locator("#busy", { hasText: "idle" }).waitFor();
+    await page.waitForTimeout(500);
+    assert.equal(await frame.locator("#runs").innerText(), "2");
   } finally {
     await browser.close();
     await host.stop();

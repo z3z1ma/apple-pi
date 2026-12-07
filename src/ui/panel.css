@@ -1,7 +1,12 @@
 .panel { border-left: 1px solid var(--line); background: var(--bg); container-type: size; display: flex; flex-direction: column; min-height: 0; min-width: 0; animation: appear var(--fade) ease-out; }
 @keyframes appear { from { opacity: 0; } }
 .panel-h { display: flex; align-items: center; gap: var(--s2); height: 44px; padding: 0 var(--s2) 0 var(--s4); border-bottom: 1px solid var(--line); flex: none; }
-.panel .close { margin-left: auto; border: 1px solid transparent; background: none; width: 28px; height: 28px; color: var(--fg-2); font-size: var(--sans-l); }
+.panel:focus { outline: 0; }
+.panel-what { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--s2); white-space: nowrap; overflow: hidden; }
+.panel-what b { font: 500 var(--mono-s)/1 var(--f-mono); color: var(--fg); overflow: hidden; text-overflow: ellipsis; }
+.panel-h .link { white-space: nowrap; }
+.panel-h .close { margin-left: calc(28px + var(--s2)); }
+.panel .close { border: 1px solid transparent; background: none; width: 28px; height: 28px; color: var(--fg-2); font-size: var(--sans-l); }
 .panel .close:hover { border-color: var(--line-2); color: var(--fg); }
 .panel-b { overflow: auto; padding: var(--s4); display: grid; gap: var(--s3); align-content: start; }
 .panel-title { font: 600 var(--sans-l)/1.3 var(--f-sans); letter-spacing: -0.01em; color: var(--fg); }
@@ -27,7 +32,16 @@ ol.stack { list-style: none; margin: 0; padding: 0; display: grid; }
 
 @media (max-width: 760px) {
   .panel { position: fixed; inset: var(--bar) 0 0 0; z-index: 5; }
+  .panel-h .close { margin-left: 0; width: 44px; height: 44px; }
 }
+
+/* the messages between agents, in order */
+ol.thread { list-style: none; margin: 0; padding: 0; display: grid; }
+.thread-m { display: grid; gap: var(--s2); padding: var(--s3) 0; border-top: 1px solid var(--line); min-width: 0; }
+.thread-m .fact-line b { font-weight: 500; color: var(--fg); }
+.thread-m .asks { color: var(--fg); }
+.thread-m .asks::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; background: var(--attn-mark); }
+.thread-links { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s3); font: 400 var(--mono-s)/1.4 var(--f-mono); color: var(--fg-3); }
 
 /* the stack before and after an edit, in one column: removed struck and marked −, the edit's own messages marked +,
    unchanged ones folded or reduced to one line */

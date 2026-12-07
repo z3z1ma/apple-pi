@@ -1,12 +1,13 @@
-// The side panel beside the main area: an inference's exact stack, or a referenced file.
-import { useEffect, useState } from "react";
+// The side panel beside the main area: an inference's exact stack, a referenced file, or the messages between agents.
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import * as api from "./api.ts";
 import { clock, type HostState, type Inference, type Message, type Timeline } from "./api.ts";
 import { contextOf, tokens } from "./facts.ts";
-import { Evidence } from "./evidence.tsx";
+import { Evidence, PanelHead } from "./evidence.tsx";
 import { ViewBeside } from "./instruments.tsx";
 import { go, paths, setParam, type Place } from "./route.ts";
 import { blocksText, MessageView, Output, text } from "./trajectory.tsx";
+import { Words } from "./words.tsx";
 import "./panel.css";
 
 const bodyOf = (message: any) => (message.role === "system" ? text(message.sections ?? message.content) : blocksText(message.content));
@@ -213,51 +214,123 @@ function ComparePanel({ before, after }: { before: number; after: number }) {
   );
 }
 
+// The messages between two agents, or on one task, in the order the host recorded them; each links to where it arrived.
+function ExchangePanel({ value, state }: { value: string; state?: HostState }) {
+  const [, a, b] = value.split(":");
+  const [read, setRead] = useState<Timeline | null>(null);
+  const [bodies, setBodies] = useState<Map<number, string>>(new Map());
+  useEffect(() => {
+    api.timeline().then(setRead, () => {});
+  }, [value, state]);
+  const nameOf = (id: string | null) => (id ? (read?.trajectories.find((t) => t.id === id)?.name ?? id) : "you");
+  const between = (m: Timeline["messages"][number]) => {
+    const to = m.deliveries.map((d) => nameOf(d.trajectory_id));
+    const from = nameOf(m.sender_id);
+    return (from === a && to.includes(b)) || (from === b && to.includes(a));
+  };
+  const thread = read?.messages.filter((m) => (a === "task" ? m.task_id === Number(b) : between(m))) ?? [];
+  const wanted = thread.map((m) => m.id).join(",");
+  useEffect(() => {
+    if (!wanted) return;
+    Promise.all(wanted.split(",").map((id) => api.message(Number(id)))).then((found) => setBodies(new Map(found.map((m) => [m.id, m.body]))), () => {});
+  }, [wanted]);
+  const entryAt = (trajectory: string, seq: number | null) => read?.entries.find((e) => e.trajectory_id === trajectory && e.seq === seq);
+  return (
+    <div className="panel-b">
+      {read && !thread.length && <p className="fact-line">No messages yet.</p>}
+      <ol className="thread">
+        {thread.map((m) => (
+          <li key={m.id} className="thread-m" data-message={m.id}>
+            <p className="fact-line">
+              <b>
+                {nameOf(m.sender_id)} → {m.deliveries.map((d) => nameOf(d.trajectory_id)).join(", ") || "nobody yet"}
+              </b>
+              <span>message {m.id}</span>
+              {m.is_request ? <span className="asks">asks {m.responder_id ? nameOf(m.responder_id) : "you"}</span> : null}
+              {m.answers !== null && <span>answers {m.answers}</span>}
+              <span>{clock(m.created_at)}</span>
+            </p>
+            <div className="said">
+              <Words text={bodies.get(m.id) ?? m.line} />
+            </div>
+            <p className="thread-links">
+              {m.deliveries.map((d) => {
+                const entry = entryAt(d.trajectory_id, d.seq);
+                const name = nameOf(d.trajectory_id);
+                return entry ? (
+                  <button key={d.trajectory_id} className="link" onClick={() => go(paths.trajectory(name, entry.id))}>
+                    #{entry.seq} in {name}'s record
+                  </button>
+                ) : (
+                  <span key={d.trajectory_id}>not yet in {name}'s record</span>
+                );
+              })}
+            </p>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+const record = () => document.querySelector<HTMLElement>(".main .log, .main .view");
+
 export function Panel({ panel, place, state }: { panel: string; place: Place; state?: HostState }) {
   const [inferences, setInferences] = useState<Inference[]>([]);
+  const aside = useRef<HTMLElement>(null);
   const name = place.view === "trajectory" ? place.name : undefined;
   useEffect(() => {
     if (name) api.inferences(name).then(setInferences, () => setInferences([]));
   }, [name, state]);
-  const close = () => setParam("panel", null);
-  if (/^(file|entry|message):/.test(panel)) {
-    return (
-      <aside className="panel" aria-label="Side panel">
-        <Evidence key={panel} value={panel} state={state} onClose={close} />
-      </aside>
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "F6") return;
+      event.preventDefault();
+      if (aside.current?.contains(document.activeElement)) record()?.focus({ preventScroll: true });
+      else aside.current?.focus();
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, []);
+  const close = () => {
+    const inside = aside.current?.contains(document.activeElement);
+    setParam("panel", null);
+    if (inside) record()?.focus({ preventScroll: true });
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === "Escape" && !event.defaultPrevented) close();
+  };
+  let content;
+  if (/^(file|entry|message):/.test(panel)) content = <Evidence key={panel} value={panel} state={state} onClose={close} />;
+  else if (panel.startsWith("view:")) content = <ViewBeside key={panel} path={panel.slice("view:".length)} state={state} onClose={close} />;
+  else if (panel.startsWith("exchange:")) {
+    const [, a, b] = panel.split(":");
+    content = (
+      <>
+        <PanelHead what="Exchange" whose={a === "task" ? `task ${b}` : `${a} and ${b}`} onClose={close} />
+        <ExchangePanel key={panel} value={panel} state={state} />
+      </>
     );
-  }
-  if (panel.startsWith("view:")) {
-    return (
-      <aside className="panel" aria-label="Side panel">
-        <ViewBeside key={panel} path={panel.slice("view:".length)} state={state} onClose={close} />
-      </aside>
-    );
-  }
-  if (panel.startsWith("compare:")) {
+  } else if (panel.startsWith("compare:")) {
     const [, before, after] = panel.split(":").map(Number);
-    return (
-      <aside className="panel" aria-label="Side panel">
-        <header className="panel-h">
-          <span className="label">Stack comparison</span>
-          <button className="close" aria-label="Close the side panel" onClick={close}>
-            ✕
-          </button>
-        </header>
+    content = (
+      <>
+        <PanelHead what="Stack comparison" whose={name} onClose={close} />
         <ComparePanel key={panel} before={before} after={after} />
-      </aside>
+      </>
+    );
+  } else {
+    const id = Number(panel.slice("stack:".length));
+    content = (
+      <>
+        <PanelHead what="What the model saw" whose={name && `${name} · inference ${id}`} onClose={close} />
+        <StackPanel id={id} inference={inferences.find((i) => i.id === id)} name={name} />
+      </>
     );
   }
-  const id = Number(panel.slice("stack:".length));
   return (
-    <aside className="panel" aria-label="Side panel">
-      <header className="panel-h">
-        <span className="label">What the model saw</span>
-        <button className="close" aria-label="Close the side panel" onClick={close}>
-          ✕
-        </button>
-      </header>
-      <StackPanel id={id} inference={inferences.find((i) => i.id === id)} name={name} />
+    <aside ref={aside} className="panel" aria-label="Side panel" tabIndex={-1} onKeyDown={onKeyDown}>
+      {content}
     </aside>
   );
 }

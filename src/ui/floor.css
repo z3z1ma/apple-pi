@@ -103,7 +103,7 @@
 .asks .label { grid-column: 1 / -1; color: var(--attn); }
 .asks .q { font: 500 var(--sans-l)/1.45 var(--f-sans); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .asks .go { display: inline-flex; align-items: center; height: 28px; padding: 0 var(--s3); background: var(--ink); color: var(--on-ink); font: 500 var(--sans)/1 var(--f-sans); }
-.term-fact { position: relative; display: grid; gap: var(--s2); justify-items: start; padding: var(--s2) var(--s3); background: var(--term-bg); color: var(--term-fg); font: 400 var(--mono-s)/1.5 var(--f-mono); color-scheme: dark; }
+.term-fact { position: relative; display: grid; min-width: 0; overflow-wrap: anywhere; gap: var(--s2); justify-items: start; padding: var(--s2) var(--s3); background: var(--term-bg); color: var(--term-fg); font: 400 var(--mono-s)/1.5 var(--f-mono); color-scheme: dark; }
 .term-fact.needs::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--attn-mark); }
 .term-fact .private { padding: var(--s1) var(--s2); background: repeating-linear-gradient(-45deg, rgb(255 255 255 / 0.12) 0 1px, transparent 1px 5px); }
 .term-fact .btn { color: var(--term-fg); background: transparent; border-color: rgb(255 255 255 / 0.22); }
