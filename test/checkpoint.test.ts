@@ -256,6 +256,41 @@ test("after an unclean host stop the next host kills its running job, answers th
   }
 });
 
+test("an agent cut off in a call shows as interrupted after a crash and after a deliberate stop, without a fact to it, until it runs again", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  const inCall = (name: string) => `echo $$ > ${work}/${name}.pid; sleep 30`;
+  const harness = JSON.stringify(join(import.meta.dirname, "harness.ts"));
+  const crashing = `import { call, scriptedProvider, send, startHost } from ${harness}; const [stateDir, work, command] = process.argv.slice(1); await send(await startHost(stateDir, work, scriptedProvider({ Mira: [call("bash", { command })] }).faux), "Mira", "Go.");`;
+  const child = spawn(process.execPath, ["--input-type=module", "-e", crashing, stateDir, work, inCall("crashed")], { stdio: "inherit" });
+  const exited = new Promise((resolve) => child.once("exit", resolve));
+  await until(() => existsSync(join(work, "crashed.pid")), "the crashing host's call").finally(() => child.kill("SIGKILL"));
+  await exited;
+
+  const { faux } = scriptedProvider({ Mira: [say("Back."), call("bash", { command: inCall("stopped") }), say("Back again.")] });
+  let host = await startHost(stateDir, work, faux);
+  const interrupted = () => host.state().trajectories[0].interrupted;
+  try {
+    assert.equal(interrupted(), true, "after a crash");
+    assert.deepEqual(rows(stateDir, "SELECT count(*) FROM messages WHERE kind = 'interruption'"), [[0]]);
+    await send(host, "Mira", "wake");
+    await settled(host);
+    assert.equal(interrupted(), false);
+
+    await send(host, "Mira", "run");
+    await until(() => existsSync(join(work, "stopped.pid")), "the call");
+    await host.stop();
+    host = await startHost(stateDir, work, faux);
+    assert.equal(interrupted(), true, "after a deliberate stop");
+    assert.deepEqual(rows(stateDir, "SELECT count(*) FROM messages WHERE kind = 'interruption'"), [[0]]);
+    await send(host, "Mira", "go on");
+    await settled(host);
+    assert.equal(interrupted(), false);
+  } finally {
+    await host.stop();
+  }
+});
+
 test("a checkpoint waits for a task's SQLite writer to commit and snapshots the committed state", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const { faux } = scriptedProvider({});

@@ -12,7 +12,7 @@ type Args = Parameters<typeof fauxToolCall>[1];
 
 // A scripted tool call, with arguments fixed or computed from the request that reaches it.
 export const call = (name: string, args: Args | ((messages: Message[]) => Args)): Step => (messages) =>
-  fauxAssistantMessage(fauxToolCall(name, typeof args === "function" ? args(messages) : args));
+  fauxAssistantMessage(fauxToolCall(name, typeof args === "function" ? args(messages) : args), { stopReason: "toolUse" });
 export const say = (text: string): Step => () => fauxAssistantMessage(text);
 
 // The agent learns where its stack lives only from the session fact in its latest system prompt.

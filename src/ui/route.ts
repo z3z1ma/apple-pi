@@ -1,6 +1,6 @@
 // The view is the URL: / is the floor, /agent/<name> an agent's record (/t/<name> before it), /task/<id> a task, /terminal/<id> a
 // terminal. The query holds the side panel (panel=stack:<inference> or panel=file:<reference>) and the entry or
-// instrument to show.
+// instrument to show; line=[stdout:|stderr:]<n> names an output line in that entry.
 import { useEffect, useState } from "react";
 
 export type Place = { view: "floor" } | { view: "trajectory"; name: string } | { view: "task"; id: number } | { view: "terminal"; id: string } | { view: "timeline" };
@@ -10,7 +10,7 @@ const enc = encodeURIComponent;
 export const paths = {
   floor: "/",
   timeline: () => "/timeline",
-  trajectory: (name: string, entry?: string) => `/agent/${enc(name)}${entry ? `?entry=${enc(entry)}` : ""}`,
+  trajectory: (name: string, entry?: string, line?: string) => `/agent/${enc(name)}${entry ? `?entry=${enc(entry)}${line ? `&line=${enc(line)}` : ""}` : ""}`,
   task: (id: number, instrument?: string) => `/task/${id}${instrument ? `?instrument=${enc(instrument)}` : ""}`,
   terminal: (id: string) => `/terminal/${enc(id)}`,
 };
@@ -56,5 +56,5 @@ export function useRoute() {
     };
   }, []);
   const params = new URLSearchParams(location.search);
-  return { place: place(), panel: params.get("panel"), entry: params.get("entry"), instrument: params.get("instrument") };
+  return { place: place(), panel: params.get("panel"), entry: params.get("entry"), line: params.get("line"), instrument: params.get("instrument") };
 }

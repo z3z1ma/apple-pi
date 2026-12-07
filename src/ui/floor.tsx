@@ -283,13 +283,23 @@ function Bench({ state, agents, grouped, away }: { state: HostState; agents: Tra
   const list = (all: boolean) =>
     [...groups].map(([top, members]) => (
       <span key={top} className="bench-group">
-        {named && <span className="bench-of label">{top}</span>}
-        {members.map((t) => (
-          <button key={t.name} className="bench-item" data-name={all ? undefined : t.name} data-agent={t.name} hidden={away.has(t.name)} onClick={() => go(paths.trajectory(t.name))}>
-            <Mark state={state} name={t.name} size="xs" />
-            {t.name}
-          </button>
-        ))}
+        {members.map((t, i) => {
+          const item = (
+            <button key={t.name} className="bench-item" data-name={all ? undefined : t.name} data-agent={t.name} hidden={away.has(t.name)} onClick={() => go(paths.trajectory(t.name))}>
+              <Mark state={state} name={t.name} size="xs" />
+              {t.name}
+            </button>
+          );
+          // A group's name travels with its first agent, so it never ends a line alone.
+          return named && i === 0 ? (
+            <span key={t.name} className="bench-lead">
+              <span className="bench-of label">{top}</span>
+              {item}
+            </span>
+          ) : (
+            item
+          );
+        })}
       </span>
     ));
   return (

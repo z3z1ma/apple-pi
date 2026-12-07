@@ -706,3 +706,166 @@ test("an invalid view shows the errors the checker prints", async () => {
     await server.close();
   }
 });
+
+test("a view that fails on the human's page tells the agents on its task once per revision and error, and wakes them; an agent cannot report", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  const dir = join(stateDir, "tasks", "1");
+  const views = join(dir, "instruments");
+  const scripts: Record<string, Step[]> = {
+    Mira: [call("work_on", { task: 1 }), call("bash", { command: `printenv APPLE_PI_TOKEN > ${work}/token` }), say("Joined."), ...Array.from({ length: 12 }, () => say("Seen."))],
+  };
+  const { faux, requests } = scriptedProvider(scripts);
+  const host = await startHost(stateDir, work, faux);
+  const server = await serve(host, 0, () => {});
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const facts = () => rows(stateDir, "SELECT m.body, d.wake, t.name FROM messages m JOIN deliveries d ON d.message_id = m.id JOIN trajectories t ON t.id = d.trajectory_id WHERE m.kind = 'note' AND m.body LIKE 'The view %' ORDER BY m.id");
+  try {
+    await host.call(null, "create_task", { goal: "Board" });
+    await send(host, "Mira", "Join task 1.");
+    await settled(host);
+    mkdirSync(views);
+    writeFileSync(join(views, "data.json"), JSON.stringify({ data: { rows: { sql: "SELECT x FROM nowhere" }, notes: { file: "missing.md" } }, root: "p", elements: { p: { type: "Text", props: { text: "drawn" } } } }));
+    writeFileSync(join(views, "ghost.json"), JSON.stringify({ root: "p", elements: { p: { type: "Ghost", props: {} } } }));
+    writeFileSync(join(views, "shape.json"), JSON.stringify({ data: { n: { sql: "SELECT 1 AS x" } }, root: "p", elements: { p: { type: "Facts", props: { items: { $state: "/data/n" } } } } }));
+    writeFileSync(join(views, "page.html"), `<script>Promise.reject(new Error("later")); throw new Error("boom")</script>`);
+    const at = (name: string) => `The view ${join(views, name)} at revision ${revision(join(views, name))} failed on the human's page: `;
+
+    const page = await browser.newPage();
+    await page.goto(server.launch());
+    await page.locator("nav button.task", { hasText: "Board" }).click();
+    const instrument = page.locator(".instrument");
+    for (const [name, shown] of [
+      ["data.json", instrument.locator(".view-error", { hasText: "data notes" })],
+      ["ghost.json", instrument.locator(".fallback")],
+      ["shape.json", instrument.locator(".view-error", { hasText: "Facts:" })],
+      ["page.html", instrument.locator("iframe")],
+    ] as const) {
+      await page.locator(".instruments button", { hasText: name }).click();
+      await shown.waitFor();
+    }
+    await until(() => facts().length === 6, "six failures recorded");
+    const bodies = facts().map(([body]) => body as string);
+    assert.deepEqual(new Set(facts().map(([, wake, name]) => `${wake} ${name}`)), new Set(["1 Mira"]), "each is a host fact to the participant, waking her");
+    for (const [name, error] of [
+      ["data.json", /^data rows: no such table: nowhere/],
+      ["data.json", /^data notes: cannot load .*missing\.md/],
+      ["ghost.json", /^elements\/p\/type: Invalid option/],
+      ["shape.json", /^Facts: items\/0\/label: /],
+      ["page.html", /^Uncaught Error: boom$/],
+      ["page.html", /^unhandled rejection: later$/],
+    ] as const)
+      assert.ok(bodies.some((body) => body.startsWith(at(name)) && error.test(body.slice(at(name).length))), `${name} ${error} in ${bodies.join("\n")}`);
+    await until(() => requests.Mira.flat().some((m) => textOf(m).startsWith(`Host: ${at("shape.json")}`)), "Mira to read the failure");
+
+    await page.reload();
+    for (const name of ["data.json", "shape.json", "page.html"]) await page.locator(".instruments button", { hasText: name }).click();
+    await page.locator(".instrument .canvas .view-error", { hasText: /^Facts: / }).waitFor();
+    await page.waitForTimeout(500);
+    assert.equal(facts().length, 6, "a repeat is dropped");
+
+    const token = readFileSync(join(work, "token"), "utf8").trim();
+    const report = await fetch(`${server.url}api/views/errors`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ path: join(views, "ghost.json"), revision: revision(join(views, "ghost.json")), message: "made up", task: 1 }),
+    });
+    assert.equal(report.status, 403);
+    assert.equal(facts().length, 6);
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});
+
+test("a view in the host's state directory reads project files by absolute path; a path outside is refused", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  const host = await startHost(stateDir, work, scriptedProvider({}).faux);
+  const server = await serve(host, 0, () => {});
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    await host.call(null, "create_task", { goal: "Project board" });
+    const views = join(stateDir, "tasks", "1", "instruments");
+    mkdirSync(views);
+    writeFileSync(join(work, "notes.md"), "The scan **passes**.");
+    writeFileSync(join(work, "scan.ts"), "const a = 1;\nconst b = 2;\n");
+    const outside = join(tempDir("apple-pi-elsewhere-"), "secret.txt");
+    writeFileSync(outside, "not for views");
+    writeFileSync(
+      join(views, "project.json"),
+      JSON.stringify({
+        data: { notes: { file: join(work, "notes.md") }, secret: { file: outside } },
+        root: "p",
+        elements: { p: { type: "Stack", props: {}, children: ["n", "c", "o"] }, n: { type: "Markdown", props: { text: { $state: "/data/notes" } } }, c: { type: "Code", props: { path: join(work, "scan.ts") } }, o: { type: "Preview", props: { path: outside } } },
+      }),
+    );
+    const page = await browser.newPage();
+    await page.goto(server.launch());
+    await page.locator("nav button.task", { hasText: "Project board" }).click();
+    await page.locator(".instruments button", { hasText: "project.json" }).click();
+    const canvas = page.locator(".instrument .authored .canvas");
+    await canvas.getByText("The scan passes.").waitFor();
+    await canvas.locator("figure.rv-code").getByText("const b = 2;").waitFor();
+    await canvas.locator(".preview.fail-fact", { hasText: "is in no task directory and not in the working directory" }).waitFor();
+    await page.locator(".instrument .view-error", { hasText: /^data secret: cannot load .*is in no task directory and not in the working directory/ }).waitFor();
+    assert.equal(await page.getByText("not for views").count(), 0);
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});
+
+test("a choice is recorded on the task whose page shows it; the host says it woke nobody and offers to write to those on the task, who are the default addressees", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  const dir = join(work, "shared");
+  const view = join(dir, "instruments", "pick.json");
+  const scripts: Record<string, Step[]> = { Sol: [call("work_on", { task: 1 }), say("Joined."), say("Read it.")] };
+  const { faux, requests } = scriptedProvider(scripts);
+  const host = await startHost(stateDir, work, faux);
+  const server = await serve(host, 0, () => {});
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    await host.call(null, "create_task", { goal: "Pick a layout", path: dir });
+    await host.call(null, "create_task", { goal: "Same folder, newer", path: dir });
+    await host.call(null, "start", { name: "Sol", message: "Join task 1." });
+    await settled(host);
+    mkdirSync(join(dir, "instruments"));
+    writeFileSync(view, readFileSync(join(import.meta.dirname, "..", "src", "instruments", "example.json")));
+    const page = await browser.newPage();
+    await page.goto(server.launch());
+    await page.locator("nav button.task", { hasText: "Pick a layout" }).click();
+    await page.locator(".instruments button", { hasText: "pick.json" }).click();
+    const instrument = page.locator(".instrument");
+    assert.equal(await instrument.locator(".tile-press", { hasText: "Layout A" }).locator(".tile-label .tile-id").innerText(), "A", "the option id follows the label");
+    assert.equal(await instrument.locator(".attach button", { hasText: "option A" }).isVisible(), false, "attach chips are folded");
+    await instrument.locator(".attach summary", { hasText: "Attach to my message" }).click();
+    await instrument.locator(".attach button", { hasText: "option A" }).waitFor();
+    assert.equal(await page.locator("form.composer select[name=delivery]").inputValue(), "broadcast", "on a task with participants, they are the default addressees");
+
+    const inferences = requests.Sol.length;
+    await instrument.locator(".tile-press", { hasText: "Layout A" }).click();
+    await instrument.locator(".chose-line", { hasText: "Recorded. Nobody was woken." }).waitFor();
+    assert.deepEqual(rows(stateDir, "SELECT task_id FROM messages WHERE body LIKE 'Chose %'"), [[1]], "on the task the page showed, not the newest sharing its folder");
+    assert.equal(requests.Sol.length, inferences);
+
+    await page.locator("form.composer select[name=delivery]").selectOption("quiet");
+    await instrument.locator(".chose-line button", { hasText: "Write to those on the task" }).click();
+    await page.waitForFunction(() => document.activeElement?.matches("form.composer textarea"));
+    assert.equal(await page.locator("form.composer select[name=delivery]").inputValue(), "broadcast");
+    await page.keyboard.type("Go with A.");
+    await page.keyboard.press("Enter");
+    await until(() => requests.Sol.length > inferences, "Sol to wake");
+    await settled(host);
+
+    await page.locator("nav button.task", { hasText: "Same folder, newer" }).click();
+    assert.equal(await page.locator("form.composer select[name=delivery]").inputValue(), "quiet", "a task with no participants keeps a quiet record");
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});

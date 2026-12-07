@@ -26,8 +26,16 @@ function apply() {
   }
   root.toggleAttribute("data-rail-folded", Boolean(layout.folded));
   root.toggleAttribute("data-panel-even", Boolean(layout.even));
+  fit();
+}
+
+// The stored widths, taken in as far as this window needs so the record keeps its minimum; the stored values stay.
+function fit() {
+  if (!document.querySelector(".body")) return;
+  for (const side of ["panel", "rail"] as const) if (layout[side]) document.documentElement.style.setProperty(`--${side}`, `${clamp(side, layout[side])}px`);
 }
 apply();
+addEventListener("resize", fit);
 
 function save(change: Layout) {
   layout = { ...layout, ...change };
@@ -134,6 +142,7 @@ function Strip({ state, place, needs }: { state?: HostState; place: Place; needs
 
 export function Layout({ state, place, needs, panel }: { state?: HostState; place: Place; needs: Need[]; panel: boolean }) {
   const { folded, even } = useLayout();
+  useEffect(fit, [panel, folded]);
   useEffect(() => {
     function onKey(event: globalThis.KeyboardEvent) {
       if (!(event.metaKey || event.ctrlKey) || event.key !== "b" || (event.target instanceof HTMLElement && event.target.closest(".xterm"))) return;

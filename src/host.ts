@@ -190,6 +190,14 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
   });
   const commands = createCommands({ store, hostId: identity.id, admission, dir: join(stateDir, "commands"), deliver, env: scriptEnv, changed: () => emitState(), terminalCall: terminals.agentCall });
 
+  // It had work open when an earlier host stopped: its interruption or host change fact has not reached it yet, or its
+  // latest inference, made before this host started, did not finish its run.
+  function interrupted(trajectoryId: string) {
+    const inference = store.latestInference(trajectoryId);
+    const cut = inference && inference.created_at < identity.started_at && [null, "toolUse", "aborted"].includes(inference.stop_reason);
+    return Boolean(cut) || store.pendingDeliveries(trajectoryId).some((message) => message.kind === "interruption");
+  }
+
   function state() {
     return {
       host: identity,
@@ -211,8 +219,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
         model: trajectory.model,
         effort: trajectory.effort,
         cost: store.usage(trajectory.id).cost,
-        // Its interruption or host change fact has not reached it yet.
-        interrupted: store.pendingDeliveries(trajectory.id).some((message) => message.kind === "interruption"),
+        interrupted: interrupted(trajectory.id),
       })),
       requests: store.humanRequests(),
       bash: admission.reading(),

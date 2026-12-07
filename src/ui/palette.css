@@ -29,6 +29,9 @@ dialog.palette:not([open]) { display: none; }
 .palette-lines .what.found { flex: 1; max-width: none; font: 400 var(--mono-s)/1.2 var(--f-mono); color: var(--fg-2); }
 .palette-lines .found mark { background: none; color: var(--fg); font-weight: 600; text-decoration: underline; text-decoration-color: var(--fg-3); text-underline-offset: 3px; }
 .palette[data-mode="search"] .hint { flex: none; }
+.palette-lines .times { flex: none; font: 500 var(--mono-s)/1 var(--f-mono); color: var(--fg-2); font-variant-numeric: tabular-nums; }
+.palette-lines .more { margin-top: var(--s1); border-top-color: var(--line); }
+.palette-lines .more .what { font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-2); }
 @media (max-width: 480px) {
   dialog.palette { margin-top: var(--s2); }
   .palette-lines .hint { display: none; }

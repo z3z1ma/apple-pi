@@ -13,14 +13,14 @@ import { Composer, type Addressee, type ComposerHandle } from "./composer.tsx";
 import { Live } from "./facts.ts";
 import { Floor } from "./floor.tsx";
 import { Workspace, type Draft } from "./instruments.tsx";
-import { KeySheet } from "./keys.tsx";
+import { KeySheet, typing } from "./keys.tsx";
 import { Layout } from "./layout.tsx";
 import { Palette } from "./palette.tsx";
 import { Panel } from "./panel.tsx";
-import { NeedsYou, Rail } from "./rail.tsx";
+import { Rail } from "./rail.tsx";
 import { NeedsSheet } from "./sheet.tsx";
 import { go, paths, setParam, useRoute } from "./route.ts";
-import { applyTheme, HostBar, lastKnown, LostBanner, Refusal, SignedOut } from "./shell.tsx";
+import { applyTheme, HostBar, LostBanner, Refusal, SignedOut } from "./shell.tsx";
 import { TaskView } from "./tasks.tsx";
 import { TerminalView } from "./terminal.tsx";
 import { Score, TimelineView } from "./timeline.tsx";
@@ -31,8 +31,6 @@ applyTheme();
 function merge(a: StoredEntry[], b: StoredEntry[]) {
   return [...new Map([...a, ...b].map((entry) => [entry.seq, entry])).values()].sort((x, y) => x.seq - y.seq);
 }
-
-const typing = (target: EventTarget | null) => target instanceof HTMLElement && (target.closest("input, textarea, select, .xterm") !== null || target.isContentEditable);
 
 function App() {
   const [signedIn, setSignedIn] = useState<boolean>();
@@ -68,6 +66,12 @@ function App() {
     addEventListener("hashchange", signIn);
     return () => removeEventListener("hashchange", signIn);
   }, []);
+
+  // At narrow widths the rail is a drawer, and going anywhere closes it.
+  useEffect(() => {
+    const drawer = document.getElementById("drawer");
+    if (drawer?.matches(":popover-open")) drawer.hidePopover();
+  }, [location.pathname, location.search]);
 
   useEffect(() => {
     setLog({ name: current, entries: [] });
@@ -190,20 +194,15 @@ function App() {
           <a className="skip btn" href="#main" onClick={(e) => (e.preventDefault(), document.getElementById("main")?.focus())}>
             Skip to the main view
           </a>
-          <HostBar state={state} connected={connected} lastEvent={lastKnown(lastEvent)} waiting={needs.length} onPalette={() => setPalette(true)} />
+          <HostBar state={state} connected={connected} lastEvent={lastEvent} waiting={needs.length} onPalette={() => setPalette(true)} />
           {state && <Score state={state} focus={current || null} entry={entry} here={place.view === "timeline"} />}
           <div className={`body${panel ? " with-panel" : ""}`}>
-            <Rail state={state} place={place} needs={needs} />
+            <div id="drawer" className="drawer" popover="auto">
+              <Rail state={state} place={place} needs={needs} />
+            </div>
             <main className="main" id="main" tabIndex={-1}>
-              {lost && <LostBanner state={state!} lastEvent={lastKnown(lastEvent)} />}
-              <div className="view">
-                {place.view === "floor" && state && (
-                  <div className="narrow-needs">
-                    <NeedsYou state={state} needs={needs} />
-                  </div>
-                )}
-                {view}
-              </div>
+              {lost && <LostBanner state={state!} lastEvent={lastEvent} />}
+              <div className="view">{view}</div>
               {refusal && <Refusal message={refusal} onDismiss={() => setRefusal("")} />}
               {place.view !== "terminal" && state && (
                 <Composer
@@ -221,7 +220,7 @@ function App() {
             </main>
             {panel && <Panel panel={panel} place={place} state={state} />}
             {state && <NeedsSheet state={state} needs={needs} onCompose={answer} />}
-            <Palette state={state} place={place} chosen={chosen} open={palette} onClose={() => setPalette(false)} write={() => composer.current?.focus()} waiting={needs.length} />
+            <Palette state={state} place={place} chosen={chosen} open={palette} onClose={() => setPalette(false)} waiting={needs.length} />
             <Layout state={state} place={place} needs={needs} panel={Boolean(panel)} />
             <KeySheet />
             <AgentCard state={state} />

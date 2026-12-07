@@ -28,7 +28,7 @@ export const KEYS = {
   },
   floor: {
     title: "The floor",
-    pin: { keys: [["p"]], does: "pin or unpin the agent you focus or read; a pinned agent keeps its desk" },
+    pin: { keys: [["p"]], does: "pin the agent in focus to a desk" },
   },
   record: {
     title: "A record",
@@ -48,9 +48,10 @@ export const KEYS = {
     line: { keys: [["⇧Enter"]], does: "new line" },
     mention: { keys: [["@"]], does: "mention" },
     choose: { keys: [["↑", "↓"]], does: "move in the @ list" },
-    pick: { keys: [["Enter"], ["Tab"]], does: "pick" },
-    close: { keys: [["Esc"]], does: "close the @ list; again leaves the field" },
+    pick: { keys: [["Enter"], ["Tab"]], does: "pick from it" },
+    close: { keys: [["Esc"]], does: "close it" },
     recall: { keys: [["↑"]], does: "recall your last message, in an empty field" },
+    leave: { keys: [["Esc"]], does: "leave the field" },
   },
   needs: {
     title: "Needs you",

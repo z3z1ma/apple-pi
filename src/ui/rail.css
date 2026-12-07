@@ -9,6 +9,7 @@
 
 /* needs you: saffron as a mark on the card's edge, never a fill */
 .needs { display: grid; gap: 6px; }
+.walk .key-hint { white-space: normal; }
 .walk { font: 400 var(--mono-s)/1.4 var(--f-mono); color: var(--fg-3); margin: 0 var(--s1) 2px; display: flex; gap: 6px; align-items: center; }
 .notify { margin-left: auto; letter-spacing: 0; text-transform: none; color: var(--fg-3); }
 .notify-ask { margin-left: auto; height: 22px; padding: 0 var(--s2); border: 1px solid var(--line-2); background: var(--bg); color: var(--fg); font: 500 var(--sans-s)/1 var(--f-sans); letter-spacing: 0; text-transform: none; }

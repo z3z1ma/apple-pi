@@ -2,12 +2,14 @@
 // host's own control for its kind. Answering records what the other paths record and moves to the next item.
 import { useContext, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import * as api from "./api.ts";
-import { clock, type HostState, type HumanRequest } from "./api.ts";
+import { type HostState, type HumanRequest } from "./api.ts";
 import type { Need } from "./attention.ts";
-import { age, busy, Live, useNow } from "./facts.ts";
+import { busy, Live } from "./facts.ts";
 import { AgentView, refPattern, RefChip, Workspace } from "./instruments.tsx";
+import { Kbd, KEYS } from "./keys.tsx";
 import { agentStyle, Mark } from "./marks.tsx";
 import { go, paths } from "./route.ts";
+import { Copy, When } from "./shell.tsx";
 import { shareStep, terminalFacts } from "./terminal.tsx";
 import "./sheet.css";
 
@@ -51,7 +53,7 @@ function Words({ placeholder, verb, says, onSend }: { placeholder: string; verb:
       <div className="act">
         <p className="says">{says}</p>
         <button className="btn primary send" disabled={!live}>
-          {verb} <span className="kbd">Enter</span>
+          {verb} <Kbd of={KEYS.needs.answer} />
         </button>
       </div>
     </form>
@@ -97,8 +99,11 @@ function Step({ state, need, onDone, onClose }: { state: HostState; need: Extrac
   return (
     <>
       <Question text={t.private_requested!.reason} />
-      <p className="facts">
-        terminal {short} · {t.cols}×{t.rows} · {terminalFacts(t)}
+      <p className="facts copyable">
+        <span>
+          terminal {short} · {t.cols}×{t.rows} · {terminalFacts(t)}
+        </span>
+        <Copy value={t.id} />
       </p>
       <div className="primary-row">
         <button
@@ -161,7 +166,6 @@ function Evidence({ refs }: { refs: string[] }) {
 export function NeedsSheet({ state, needs, onCompose }: { state: HostState; needs: Need[]; onCompose: (request: HumanRequest) => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const workspace = useContext(Workspace);
-  const now = useNow();
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState<string | null>(null);
   const [answered, setAnswered] = useState<string[]>([]);
@@ -209,10 +213,10 @@ export function NeedsSheet({ state, needs, onCompose }: { state: HostState; need
           </span>
           <span className="count">{list.length ? `${index + 1} of ${list.length}` : "nothing waits"}</span>
           <button className="btn small later" disabled={list.length < 2} onClick={later} title="Show the next item; nothing is recorded">
-            Later <span className="kbd">⌥N</span>
+            Later <Kbd of={KEYS.needs.later} />
           </button>
           <button className="btn small" onClick={close}>
-            Close <span className="kbd">Esc</span>
+            Close <Kbd of={KEYS.needs.close} />
           </button>
         </header>
         {receipt && (
@@ -225,11 +229,11 @@ export function NeedsSheet({ state, needs, onCompose }: { state: HostState; need
           <article key={need.key} className="item" data-kind={need.kind} style={need.who ? agentStyle(state, need.who) : undefined}>
             <p className="who">
               {need.who ? <Mark state={state} name={need.who} size="sm" /> : <span className="tag">agent-made</span>}
-              <b>{need.who ?? `task ${need.task}`}</b>
+              <b data-agent={need.who ?? undefined} tabIndex={need.who ? 0 : undefined}>
+                {need.who ?? `task ${need.task}`}
+              </b>
               <span>{need.kind === "Answer" ? "asks you" : need.kind === "Private step" ? "asks you for a private step" : "asks you to choose"}</span>
-              <span title={need.at}>
-                {age(need.at, now)} ago · {clock(need.at)}
-              </span>
+              <When at={need.at} />
               <span>{need.detail.split(" · ").slice(1).join(" · ")}</span>
             </p>
             {"request" in need && <Ask state={state} need={need} request={need.request} onDone={done} onCompose={(request) => (close(), onCompose(request))} />}

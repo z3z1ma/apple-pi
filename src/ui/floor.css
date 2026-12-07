@@ -33,6 +33,7 @@
 .bench-line { position: relative; flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s1); height: var(--s5); overflow: hidden; min-width: 0; }
 .bench-line .bench-group { display: contents; }
 .bench-of { display: inline-flex; align-items: center; height: var(--s5); margin-right: var(--s1); }
+.bench-lead { display: inline-flex; align-items: center; }
 .bench-line .bench-group + .bench-group .bench-of { margin-left: var(--s3); padding-left: var(--s4); border-left: 1px solid var(--line); }
 .bench-item { display: inline-flex; align-items: center; gap: 5px; height: var(--s5); padding: 0 6px 0 var(--s1); border: 1px solid transparent; background: none; font: 400 var(--sans-s)/1 var(--f-sans); color: var(--fg-2); white-space: nowrap; }
 .bench-line .bench-item[hidden] { display: inline-flex; visibility: hidden; }

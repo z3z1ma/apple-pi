@@ -155,9 +155,15 @@ function CheckpointDialog({ lost }: { lost: boolean }) {
           </label>
           {written && (
             <div className="checkpoint-result">
-              <span className="seal">Checkpoint {written.id.slice(0, 8)}</span>
-              <p>
-                written to <Path value={written.dir} />
+              <span className="copyable">
+                <span className="seal">Checkpoint {written.id.slice(0, 8)}</span>
+                <Copy value={written.id} />
+              </span>
+              <p className="copyable">
+                <span>
+                  written to <Path value={written.dir} />
+                </span>
+                <Copy value={written.dir} />
               </p>
               <p>
                 {written.dependencies.length === 0
@@ -192,7 +198,7 @@ function HostPlate({ state, live, lastEvent, working }: { state: HostState; live
         <i className={`live-dot${live && working ? " working" : ""}`} />
         <b className="hn">{host.hostname}</b>
         <span className="pid">pid {host.pid}</span>
-        <span className="up">{live ? elapsed(host.started_at, now) : lastEvent}</span>
+        <span className="up">{live ? elapsed(host.started_at, now) : <Last at={lastEvent} />}</span>
       </button>
       <div popover="auto" id="host-facts" className="host-facts">
         <span className="label">Host</span>
@@ -205,12 +211,27 @@ function HostPlate({ state, live, lastEvent, working }: { state: HostState; live
             <Copy value={host.id} />
           </dd>
           <dt>pid</dt>
-          <dd>{host.pid}</dd>
+          <dd className="copyable">
+            {host.pid}
+            <Copy value={String(host.pid)} />
+          </dd>
           <dt>state</dt>
-          <dd>{live ? (working ? "live · work in progress" : "live · nothing running") : `no answer since ${lastEvent}`}</dd>
+          <dd>
+            {live ? (
+              working ? (
+                "live · work in progress"
+              ) : (
+                "live · nothing running"
+              )
+            ) : (
+              <>
+                no answer since <Last at={lastEvent} />
+              </>
+            )}
+          </dd>
           <dt>up</dt>
           <dd>
-            {elapsed(host.started_at, now)} · since {clock(host.started_at)}
+            {elapsed(host.started_at, now)} · since <When at={host.started_at} />
           </dd>
           <dt>dir</dt>
           <dd className="copyable">
@@ -256,6 +277,17 @@ export function HostBar({ state, connected, lastEvent, waiting, onPalette }: { s
   const working = Boolean(state && (state.trajectories.some((t) => t.state === "running") || state.commands.some((c) => c.state === "running")));
   return (
     <header className="hostbar">
+      <button className="cell drawer-open" popoverTarget="drawer" aria-label={waiting ? `Agents, tasks and machine; ${waiting} waiting for you` : "Agents, tasks and machine"}>
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" />
+        </svg>
+        {waiting > 0 && (
+          <span className="drawer-count">
+            <i />
+            {waiting}
+          </span>
+        )}
+      </button>
       <a className="brand" href="/" aria-label="Floor" title="Floor" onClick={(e) => (e.preventDefault(), go(paths.floor))}>
         <Glyph />
         <span className="brand-name">Apple Pi</span>
@@ -277,7 +309,7 @@ export function HostBar({ state, connected, lastEvent, waiting, onPalette }: { s
             <i />
             <b>{waiting}</b>
             <span className="w">waiting</span>
-            <span className="kbd">n</span>
+            <Kbd of={KEYS.anywhere.needs} />
           </button>
           <span className="group meters">
             <BashMeter bash={state.bash} lost={lost} />
@@ -318,7 +350,7 @@ export function LostBanner({ state, lastEvent }: { state: HostState; lastEvent: 
         <path d="M2 2l12 12M5 5.5A4 4 0 0 0 8 13M11 10.5A4 4 0 0 0 8 3" />
       </svg>
       <span>
-        <b>Host {state.host.hostname} does not answer.</b> Last event {lastEvent}. Nothing here is live; work may still run on that machine. To stop it, press Ctrl-C in the
+        <b>Host {state.host.hostname} does not answer.</b> Last event <Last at={lastEvent} />. Nothing here is live; work may still run on that machine. To stop it, press Ctrl-C in the
         host's own terminal (pid {state.host.pid}). This view reconnects when the host answers.
       </span>
     </div>
@@ -346,7 +378,8 @@ export function Refusal({ message, onDismiss }: { message: string; onDismiss: ()
   );
 }
 
-export const lastKnown = (iso: string) => (iso ? clock(iso) : "—");
+// The time of the last event from the host, if one came.
+const Last = ({ at }: { at: string }) => (at ? <When at={at} /> : "—");
 
 // A time as people read it: seconds, minutes or hours ago while recent, the clock today, the date before; the full
 // time on hover. It keeps one width per kind, so a ticking value never moves what is beside it.
