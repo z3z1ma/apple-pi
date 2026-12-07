@@ -158,7 +158,11 @@ export function createExtensions({
       running.delete(file.path);
       if (closing) return;
       const now = store.extensionFiles().find((f) => f.path === file.path && f.revision === file.revision);
-      if (end.state === "cancelled") {
+      if (end.state === "cancelled" && !controller.signal.aborted && !store.trajectoryById(file.owner_id!)!.held) {
+        // The human cancelled its command: it waits until the human starts it.
+        ended.set(file.path, file.revision);
+        if (now) store.updateExtensionFile(now.id, { state: "waiting" });
+      } else if (end.state === "cancelled") {
         if (now) store.updateExtensionFile(now.id, { state: "stopped" });
       } else {
         ended.set(file.path, file.revision);

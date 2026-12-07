@@ -116,7 +116,7 @@ const rootsOf = (host: Host) => Promise.all([host.cwd, host.agentsRoot, host.sha
 export async function served(host: Host, path: string, roots?: (string | null)[]) {
   const real = await realpath(path);
   roots ??= await rootsOf(host);
-  if (!roots.some((root) => root && (real === root || real.startsWith(root + sep)))) throw new Error(`${path} is in no task directory, no agent's directory and not in the working directory.`);
+  if (!roots.some((root) => root && (real === root || real.startsWith(root + sep)))) throw new Error(`${path} is in no task directory, no agent's directory, not in the shared home and not in the working directory.`);
   return real;
 }
 

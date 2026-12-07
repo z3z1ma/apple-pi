@@ -246,7 +246,7 @@ test("the shared home outlives its author: an agent moves an operation, a servic
     writeFileSync(join(dir, "operations", "notify"), script(`pictl send '{"to": ["Ada"], "message": "hello"}'`));
     writeFileSync(join(dir, "operations", "cull"), script(`pictl retire '{"names": ["Ada"]}'`));
     writeFileSync(join(dir, "services", "ticker"), script("echo tick; exec sleep 1000"));
-    writeFileSync(join(dir, "instruments", "board.json"), JSON.stringify({ root: "t", elements: { t: { type: "Text", props: { text: "x" } } } }));
+    writeFileSync(join(dir, "instruments", "board.json"), JSON.stringify({ root: "t", elements: { t: { type: "Text", props: { text: "kept board" } } } }));
     for (const name of ["operations/notify", "operations/cull", "services/ticker"]) chmodSync(join(dir, name), 0o755);
     await until(() => (requests[mira.name] ?? []).length === 1, "the agent's own service waking it");
     await settled(host);
@@ -309,6 +309,19 @@ test("the shared home outlives its author: an agent moves an operation, a servic
     await page.locator(".needs button.need[data-kind='Start']").click();
     await page.locator("button.send", { hasText: "Start" }).click();
     await until(() => running(late), "the service the human started");
+
+    // The shared view is a place with no owner mark; the machine lists the shared services as the workspace's, and the
+    // human's cancel leaves one waiting for the human.
+    await page.keyboard.press("Escape");
+    await page.locator("dialog.sheet").waitFor({ state: "hidden" });
+    await page.locator("nav.places a.place", { hasText: "board" }).click();
+    await page.waitForURL(`${server.url}view/workspace/board`);
+    await page.locator(".instrument", { hasText: "kept board" }).waitFor();
+    assert.equal(await page.locator(".place-owner").count(), 0);
+    const group = page.locator(".machine .owner", { hasText: "workspace" });
+    await group.locator(".proc.command", { hasText: late }).waitFor();
+    await group.locator(".proc.command", { hasText: late }).getByRole("button", { name: /Cancel/ }).click();
+    await until(() => !running(late) && host.state().extensions.some((e) => e.name === "late" && e.state === "waiting"), "the cancelled service to wait");
     assert.equal(await page.locator(".rail", { hasText: /\bworkspace\b/i }).count(), 0, "the rail lists no workspace agent");
 
     // Stop all ends the workspace's services; they wait for the human.

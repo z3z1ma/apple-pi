@@ -420,8 +420,8 @@ CREATE TABLE IF NOT EXISTS extension_files (
   owner_id TEXT REFERENCES trajectories(id),
   task_id INTEGER REFERENCES tasks(id),
   revision TEXT NOT NULL,
-  -- live, or refused for the reason in note; a service is running, waiting for the human after a crash or a
-  -- restore, left by the human, stopped with its owner, exited, or failed for the reason in note.
+  -- live, or refused for the reason in note; a service is running, waiting for the human (after a crash, a restore,
+  -- a Stop of all work, the human's cancel, or a revision of the workspace's that never ran here), left by the human, stopped with its owner, exited, or failed for the reason in note.
   state TEXT NOT NULL,
   note TEXT,
   -- The fact that told its author of this revision's refusal or failure.

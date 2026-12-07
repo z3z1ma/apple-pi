@@ -198,15 +198,15 @@ function App() {
 
   if (signedIn === false) return <SignedOut />;
 
-  // An agent's own view is its owner's place: the composer there writes to the owner.
-  const owner = place.view === "place" ? place.agent : current;
+  // An agent's own view is its owner's place: the composer there writes to the owner; the shared home has none.
+  const owner = place.view === "place" ? (state?.trajectories.some((t) => t.name === place.agent) ? place.agent : null) : current;
   const to: Addressee | null = task
     ? { kind: "task", id: task.id, goal: task.goal }
     : retired
       ? null
       : owner
       ? { kind: "trajectory", name: owner }
-      : state?.trajectories.length === 1
+      : place.view !== "place" && state?.trajectories.length === 1
         ? { kind: "trajectory", name: state.trajectories[0].name }
         : null;
 

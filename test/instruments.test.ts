@@ -822,8 +822,8 @@ test("a view in the host's state directory reads project files by absolute path;
     const canvas = page.locator(".instrument .authored .canvas");
     await canvas.getByText("The scan passes.").waitFor();
     await canvas.locator("figure.rv-code").getByText("const b = 2;").waitFor();
-    await canvas.locator(".preview.fail-fact", { hasText: "is in no task directory, no agent's directory and not in the working directory" }).waitFor();
-    await page.locator(".instrument .view-error", { hasText: /^data source secret: cannot load .*is in no task directory, no agent's directory and not in the working directory/ }).waitFor();
+    await canvas.locator(".preview.fail-fact", { hasText: "is in no task directory, no agent's directory, not in the shared home and not in the working directory" }).waitFor();
+    await page.locator(".instrument .view-error", { hasText: /^data source secret: cannot load .*is in no task directory, no agent's directory, not in the shared home and not in the working directory/ }).waitFor();
     assert.equal(await page.getByText("not for views").count(), 0);
   } finally {
     await browser.close();

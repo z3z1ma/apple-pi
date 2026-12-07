@@ -401,7 +401,7 @@ function Machine({ state, place, words }: { state: HostState; place: Place; word
               <span className="chev" aria-hidden="true">
                 {shown ? "▾" : "▸"}
               </span>
-              {state.trajectories.some((t) => t.name === owner) ? <Mark state={state} name={owner} size="xs" needs={waits} /> : <HumanMark size="xs" />}
+              {state.trajectories.some((t) => t.name === owner) ? <Mark state={state} name={owner} size="xs" needs={waits} /> : owner === "human" && <HumanMark size="xs" />}
               <span className="nm">{owner === "human" ? "you" : owner}</span>
               <span className="n">{counts}</span>
             </button>

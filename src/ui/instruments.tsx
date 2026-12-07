@@ -801,7 +801,9 @@ export function AgentPlace({ state, agent, name }: { state: HostState; agent: st
   const view = state.views.find((v) => v.agent === agent && paths.place(agent, v.path) === paths.place(agent, name));
   if (!view) return <p className="empty">No view {name} of {agent}</p>;
   const title = <h1 className="place-name">{viewTitle(view.path)}</h1>;
-  return <InstrumentView key={view.path} path={view.path} revision={view.revision} home={agentHome(agent, view.path)} state={state} finished={false} tabs={title} />;
+  // A view of the shared home belongs to no agent.
+  const home = state.trajectories.some((t) => t.name === agent) ? agentHome(agent, view.path) : { ...agentHome(agent, view.path), agent: null };
+  return <InstrumentView key={view.path} path={view.path} revision={view.revision} home={home} state={state} finished={false} tabs={title} />;
 }
 
 // A view in the side panel, beside an agent's record: the same view as on its page, read again on each new revision.

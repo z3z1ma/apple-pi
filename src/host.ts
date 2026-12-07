@@ -274,7 +274,10 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
       bash: admission.reading(),
       commands: store.activeCommands(identity.id),
       tasks: store.taskSummaries(),
-      views: views.list().flatMap(({ trajectory, path, revision }) => (names.has(trajectory) ? [{ trajectory, agent: names.get(trajectory)!, path, revision }] : [])),
+      views: [
+        ...views.list().flatMap(({ trajectory, path, revision }) => (names.has(trajectory) ? [{ trajectory, agent: names.get(trajectory)!, path, revision }] : [])),
+        ...shared.all().flatMap(({ folder, path, revision }) => (folder === "instruments" ? [{ trajectory: WORKSPACE, agent: WORKSPACE, path, revision }] : [])),
+      ],
       terminals: terminals.list(),
       ended: store.endedCounts(),
       extensions: made?.list() ?? [],
