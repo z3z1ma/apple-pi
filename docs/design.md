@@ -17,13 +17,14 @@ These rules govern the human interface in `src/ui/`. The values live in `src/ui/
 - Empty states say what is absent in a few words. They do not teach.
 - Detail that few need (a revision, a file path, an id) is one step away, not on the face.
 
-## A month of use
+## History without bound
 
-The interface is judged on four weeks of continuous use: thousands of agents, hundreds of tasks and terminals, tens of thousands of commands and messages, billions of tokens. The first hour is the easy case.
+This is a daily tool. Its record only grows: agents, tasks, terminals, commands, messages, tokens. Nothing in the interface may get worse because the history got longer.
 
 - No list on the face grows with history. What is on the face is bounded by what is live or what needs the human. Everything else is one folded count, its own page, or search.
-- Every number has room for its month value: a cost in thousands, tokens in billions, an age in weeks, an entry number in tens of thousands.
-- A time axis shows the span the human is working in. The whole month is reached by moving the span, not by squeezing it.
+- The page never asks the host for a whole history. It asks for what it shows.
+- Every number has room to grow: a cost in thousands, tokens in billions, an age in weeks, an entry number in tens of thousands.
+- A time axis shows the span the human is working in. Older time is reached by moving the span, not by squeezing it.
 - A mark is not repeated down a list. If every row carries it, it says nothing and it goes.
 - What the human comes back to after days away is what needs them and what changed, not everything that exists.
 
