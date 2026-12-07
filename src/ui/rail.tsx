@@ -375,7 +375,9 @@ function Machine({ state, place }: { state: HostState; place: Place }) {
   const now = useNow();
   const lost = !useContext(Live);
   const [open, setOpen] = useState<Record<string, boolean>>({});
-  const owners = [...new Set([...state.commands.map((c) => c.trajectory), ...state.terminals.map((t) => t.opened_by)])];
+  // A command that ends within two seconds never shows: it would only flash and move the rows below it.
+  const lasting = state.commands.filter((c) => now - Date.parse(c.queued_at) >= 2000);
+  const owners = [...new Set([...lasting.map((c) => c.trajectory), ...state.terminals.map((t) => t.opened_by)])];
   async function newTerminal() {
     const id = await openTerminal();
     if (id) go(paths.terminal(id));
@@ -392,7 +394,7 @@ function Machine({ state, place }: { state: HostState; place: Place }) {
         </button>
       </h2>
       {owners.map((owner) => {
-        const commands = state.commands.filter((c) => c.trajectory === owner);
+        const commands = lasting.filter((c) => c.trajectory === owner);
         const terminals = state.terminals.filter((t) => t.opened_by === owner);
         const here = (place.view === "trajectory" && place.name === owner) || terminals.some((t) => place.view === "terminal" && place.id === t.id);
         const shown = open[owner] ?? (owners.length === 1 || here);
