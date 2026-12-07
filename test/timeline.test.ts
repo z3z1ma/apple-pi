@@ -104,11 +104,11 @@ test("the score is on every view; a failure tick and the full view's lanes open 
     await page.goto(server.launch());
     const origin = new URL(server.url).origin;
     const score = page.locator(".score");
-    await score.locator('.t-lane[data-lane="Mira"]').waitFor();
+    await score.locator('.t-lane[data-lane="Mira"]').waitFor({ state: "attached" });
     const height = (await score.boundingBox())!.height;
     for (const path of ["/t/Sol", "/timeline"]) {
       await page.goto(origin + path);
-      await score.locator('.t-lane[data-lane="Mira"]').waitFor();
+      await score.locator(".time-svg").waitFor();
     }
 
     await page.goto(`${origin}/t/Sol`);
@@ -125,9 +125,9 @@ test("the score is on every view; a failure tick and the full view's lanes open 
 
     await page.goto(`${origin}/timeline`);
     const lanes = page.locator(".time-full .time-svg");
-    await lanes.locator('.t-lane[data-lane="Mira"]').waitFor();
+    await lanes.locator('.t-lane[data-lane="Mira"]').waitFor({ state: "attached" });
     const box = (await lanes.boundingBox())!;
-    const mira = (await lanes.locator('.t-lane[data-lane="Mira"] .t-idle').boundingBox())!;
+    const mira = (await lanes.locator('.t-lane[data-lane="Mira"] .t-work').boundingBox())!;
     for (const fraction of [0.2, 0.45, 0.7]) {
       const point = { x: mira.x + mira.width * fraction, y: mira.y };
       await page.mouse.move(0, 0);
@@ -168,6 +168,93 @@ test("the score is on every view; a failure tick and the full view's lanes open 
     const kept = page.locator('.panel .cmp-row[data-change="same"]');
     assert.ok((await kept.count()) >= 3, "the system prompt, the human's message and the start call are unchanged");
     assert.equal(await kept.locator(".cmp-preview").first().evaluate((el) => getComputedStyle(el).textDecorationLine), "none");
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});
+
+// A first stretch three hours ago in which Ada asks the human, then a second stretch now: the host's clock is shifted
+// for the first one only.
+async function idleSession() {
+  const { faux } = scriptedProvider({
+    Mira: [call("bash", { command: "echo one" }), say("Done."), say("Again.")],
+    Ada: [call("send", { request: "human", message: "May I rotate the token?" }), say("Asked."), say("Thanks.")],
+  });
+  const Real = Date;
+  const before = (3 * 3600 + 5 * 60) * 1000;
+  globalThis.Date = class extends Real {
+    constructor(...a: []) {
+      if (a.length) super(...a);
+      else super(Real.now() - before);
+    }
+    static now = () => Real.now() - before;
+  } as DateConstructor;
+  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
+  try {
+    await send(host, "Mira", "Look at the scanner.");
+    await host.call(null, "start", { name: "Ada", message: "Check the deploy." });
+    await settled(host);
+  } finally {
+    globalThis.Date = Real;
+  }
+  await send(host, "Mira", "Go on.");
+  await settled(host);
+  return { host, server: await serve(host, 0, () => {}) };
+}
+
+test("the score draws worked time: an idle stretch is one break with its length, a wait is drawn until answered, a mark opens its entry, a drag sets the range and names keep their lanes", async () => {
+  const { host, server } = await idleSession();
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(server.launch());
+    const origin = new URL(server.url).origin;
+    const score = page.locator(".score");
+    await score.locator('.t-lane[data-lane="Mira"]').waitFor({ state: "attached" });
+
+    await score.locator(".t-break").waitFor();
+    assert.equal(await score.locator(".t-break").count(), 1);
+    assert.equal(await score.locator(".t-break text").textContent(), "idle 3h");
+
+    const wait = score.locator(".t-mark.t-wait.t-open");
+    assert.equal(await wait.count(), 1);
+    await score.locator('.t-lane[data-lane="human"] .t-wait-line.t-open').waitFor({ state: "attached" });
+    const asked = await wait.getAttribute("data-entry");
+    await wait.click();
+    await page.waitForURL((url) => url.pathname === "/agent/Ada" && url.searchParams.get("entry") === asked);
+
+    const plot = (await score.locator(".time-svg").boundingBox())!;
+    const drag = async (box: { x: number; y: number; width: number; height: number }, a: number, b: number) => {
+      await page.mouse.move(box.x + box.width * a, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width * b, box.y + box.height / 2, { steps: 8 });
+      await page.mouse.up();
+    };
+    const range = () => new URL(page.url()).searchParams.get("range")!.split("-").map(Number);
+    await drag(plot, 0.5, 0.8);
+    await page.waitForURL((url) => url.pathname === "/timeline" && url.searchParams.has("range"));
+    const [from, to] = range();
+    assert.ok(from < to);
+    await page.locator(".time-foot button", { hasText: "Fit the session" }).waitFor();
+    await score.locator(".t-range").waitFor();
+    await drag((await page.locator(".time-full .time-svg").boundingBox())!, 0.25, 0.75);
+    await page.waitForURL((url) => url.searchParams.get("range") !== `${from}-${to}`);
+    const [inner, outer] = range();
+    assert.ok(from <= inner && inner < outer && outer <= to, "a drag in the Time view zooms into the range it shows");
+
+    await page.goto(`${origin}/timeline?names=Ada`);
+    const full = page.locator(".time-full .time-svg");
+    await full.locator('.t-lane[data-lane="Ada"]').waitFor({ state: "attached" });
+    assert.deepEqual(await full.locator(".t-lane").evaluateAll((all) => all.map((l) => (l as HTMLElement).dataset.lane)), ["Ada", "human"]);
+
+    await host.call(null, "send", { answers: host.state().requests[0].id, message: "Yes." });
+    await settled(host);
+    await page.goto(`${origin}/`);
+    await score.locator(".time-svg").waitFor();
+    await score.locator(".t-mark.t-wait").waitFor({ state: "detached" });
+    assert.equal(await score.locator(".t-wait-line").count(), 0, "an answered wait leaves the score");
   } finally {
     await browser.close();
     await host.stop();
