@@ -38,7 +38,7 @@
 
 /* the task's messages, as the record prints them: a margin of host facts, the body beside it */
 .task-messages { padding: var(--s2) var(--s5) var(--s6) 0; }
-.task-message { display: grid; grid-template-columns: var(--margin) minmax(0, 1fr); gap: 0 var(--s5); max-width: var(--measure); }
+.task-message { display: grid; grid-template-columns: var(--margin) minmax(0, 1fr); gap: 0 var(--s5); }
 .task-message > .mg { display: grid; align-content: start; font: 400 var(--mono-s)/16px var(--f-mono); color: var(--fg-3); text-align: right; padding: 16px 0 var(--s2); font-variant-numeric: tabular-nums; }
 .task-message > .mg b { color: var(--fg-2); font-weight: 500; }
 .task-message > .bd { padding: 14px 0 var(--s3); min-width: 0; display: grid; gap: 10px; align-content: start; }

@@ -83,7 +83,7 @@
 }
 .talk .clip[data-over="true"] { justify-content: flex-end; mask-image: linear-gradient(to bottom, rgb(0 0 0 / 0.15), #000 var(--s6)); }
 .lines { display: grid; gap: var(--s4); max-width: 72ch; }
-.lines .md { font: 400 var(--sans-l)/var(--s5) var(--f-sans); letter-spacing: -0.006em; color: var(--fg); overflow-wrap: break-word; }
+.lines .md { font: 400 var(--sans-l)/var(--s5) var(--f-sans); letter-spacing: -0.006em; color: var(--fg); }
 .lines .md p { text-wrap: pretty; }
 .said { display: grid; gap: var(--s1); }
 .said .md { color: var(--fg-2); }
@@ -104,7 +104,7 @@
   mask-image: linear-gradient(to bottom, rgb(0 0 0 / 0.3), #000 var(--lh));
 }
 .tail.words { --lh: var(--s5); }
-.tail.words .md { gap: var(--lh); font: 400 var(--sans-l)/var(--lh) var(--f-sans); letter-spacing: -0.006em; color: var(--fg); overflow-wrap: break-word; }
+.tail.words .md { gap: var(--lh); font: 400 var(--sans-l)/var(--lh) var(--f-sans); letter-spacing: -0.006em; color: var(--fg); }
 .tail.words .md p { text-wrap: pretty; }
 .tail.said .md { color: var(--fg-2); }
 .tail.out { --lh: var(--s4); }

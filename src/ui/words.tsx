@@ -169,6 +169,16 @@ function remarkRefs() {
   return walk;
 }
 
+// A line break written as a tag, as models write them in table cells; all other raw HTML stays text.
+function remarkBreaks() {
+  const walk = (node: any) =>
+    node.children?.forEach((child: any, index: number) => {
+      if (child.type === "html" && /^<br\s*\/?>$/i.test(child.value)) node.children[index] = { type: "break" };
+      else walk(child);
+    });
+  return walk;
+}
+
 const components: Components = {
   a: ({ href = "", children }) => {
     if (isRef(href)) return <RefChip value={href} />;
@@ -220,7 +230,7 @@ export function Words({ text, className = "", source = null, children }: { text:
   return (
     <div className={`md prose ${className}`}>
       <Written.Provider value={source}>
-        <Markdown remarkPlugins={[remarkGfm, remarkRefs]} components={components} urlTransform={(url) => url}>
+        <Markdown remarkPlugins={[remarkGfm, remarkBreaks, remarkRefs]} components={components} urlTransform={(url) => url}>
           {words}
         </Markdown>
       </Written.Provider>

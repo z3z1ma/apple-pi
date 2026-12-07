@@ -1,7 +1,8 @@
 /* words: Markdown set within the type scale; code hangs on a hairline rail like output, with no fill */
-.md { white-space: normal; display: grid; gap: var(--s3); align-content: start; min-width: 0; }
+.md { white-space: normal; overflow-wrap: break-word; display: grid; gap: var(--s3); align-content: start; min-width: 0; }
 .md > * { min-width: 0; }
-.md p, .md td, .md th { white-space: pre-line; }
+.md > :is(p, ul, ol, blockquote, h1, h2, h3, h4, h5, h6) { max-width: var(--prose); }
+.md p { white-space: pre-line; }
 .md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { font: 600 var(--sans-l)/1.4 var(--f-sans); letter-spacing: -0.01em; color: var(--fg); margin-top: var(--s2); }
 .md h4, .md h5, .md h6 { font-size: var(--sans); }
 .md strong { font-weight: 600; }

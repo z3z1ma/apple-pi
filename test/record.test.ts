@@ -126,3 +126,45 @@ fs.writeFileSync(f, JSON.stringify(s.map((m) => m.role === "toolResult" && JSON.
     await server.close();
   }
 });
+
+test("an agent's table uses the record's width, keeps label words whole and draws a written <br> as a line break", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  const long = "the total is re-assigned after each posting, which is right for the ledger but changes the order of operations in the loop that writes every line";
+  const table = `| Area | Finding | Note |\n| --- | --- | --- |\n| Change-size | Small.<br>• ${long} | Fits one sitting. |\n| Correctness / Impact | Rounds the amount.<BR />• ${long} | Code \`a<br>b\` stays text. |\n| Best-practice alignment | Uses the shared formatter, ${long} | Good. |`;
+  const host = await startHost(stateDir, work, scriptedProvider({ Mira: [say(`Some words first.\n\n${table}`)] }).faux);
+  const server = await serve(host, 0, () => {});
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    await send(host, "Mira", "Review.");
+    await settled(host);
+    const page = await browser.newPage({ viewport: { width: 2000, height: 1000 } });
+    await page.goto(server.launch());
+    await page.locator(".hostbar").waitFor();
+    await page.goto(`${new URL(server.url).origin}/agent/Mira`);
+    const drawn = page.locator(".log table");
+    await drawn.waitFor();
+    const { width, column, broken } = await drawn.evaluate((element) => ({
+      width: element.getBoundingClientRect().width,
+      column: element.closest(".bd")!.getBoundingClientRect().width,
+      broken: [...element.querySelectorAll("tbody td:first-child")].flatMap((cell) => {
+        const text = cell.firstChild!;
+        return [...text.textContent!.matchAll(/\S+/g)].filter((word) => {
+          const range = document.createRange();
+          range.setStart(text, word.index);
+          range.setEnd(text, word.index + word[0].length);
+          return range.getClientRects().length > 1;
+        }).map((word) => word[0]);
+      }),
+    }));
+    assert.ok(width > 1200 && width <= column, `the table is as wide as it needs within the column: ${width} of ${column}`);
+    assert.deepEqual(broken, [], "no label word breaks inside itself");
+    assert.equal(await drawn.locator("tbody tr").first().locator("td").nth(1).locator("br").count(), 1, "a written <br> is a line break");
+    assert.equal(await drawn.locator("code", { hasText: "a<br>b" }).count(), 1, "a <br> in code stays text");
+    assert.doesNotMatch((await drawn.innerText()).replace("a<br>b", ""), /<br/i, "no <br> is printed");
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});

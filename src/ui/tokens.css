@@ -59,6 +59,7 @@
   --bar: 48px;
   --margin: 88px;
   --measure: 1080px;
+  --prose: 72ch;
 
   --fade: 120ms;
 }

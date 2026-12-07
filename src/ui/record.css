@@ -30,7 +30,7 @@
 .log .entry { scroll-margin-top: var(--s4); }
 
 /* each item: a margin of host facts beside its body */
-.entry { display: grid; grid-template-columns: var(--margin) minmax(0, 1fr); gap: 0 var(--s5); position: relative; max-width: var(--measure); }
+.entry { display: grid; grid-template-columns: var(--margin) minmax(0, 1fr); gap: 0 var(--s5); position: relative; }
 .entry > .mg {
   font: 400 var(--mono-s)/16px var(--f-mono); color: var(--fg-3); text-align: right; padding: 16px 0 var(--s2);
   display: flex; flex-direction: column; overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
@@ -72,12 +72,10 @@
 .entry-actions .sel { display: inline-flex; align-items: center; height: 24px; font: 500 var(--mono-s)/1 var(--f-mono); color: var(--on-ink); background: var(--ink); padding: 0 var(--s2); margin-right: 2px; }
 
 /* where "new since you last looked" begins */
-.new-since { margin: var(--s4) 0 var(--s1) calc(var(--margin) + var(--s5)); max-width: calc(var(--measure) - var(--margin) - var(--s5)); display: flex; align-items: center; gap: 0; font: 500 var(--mono-s)/1 var(--f-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--on-ink); }
+.new-since { margin: var(--s4) 0 var(--s1) calc(var(--margin) + var(--s5)); display: flex; align-items: center; gap: 0; font: 500 var(--mono-s)/1 var(--f-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--on-ink); }
 .new-since > span { background: var(--ink); padding: 4px 6px; }
 .new-since::after { content: ""; flex: 1; border-top: 1px solid var(--ink); }
 
-/* words: on the page, at reading size */
-.said { max-width: 68ch; }
 .thinking { font: 400 var(--mono-s)/1.4 var(--f-mono); color: var(--fg-3); }
 .thinking .prose { font-size: var(--sans); color: var(--fg-2); margin-top: var(--s1); }
 
@@ -169,11 +167,11 @@
 
 .forkpin { justify-self: start; display: inline-flex; align-items: center; gap: var(--s2); font: 500 var(--mono-s)/1 var(--f-mono); color: var(--fg); padding: 3px var(--s2) 3px 3px; border: 1px solid var(--line-2); background: var(--bg); }
 .forkpin:hover { background: var(--bg-3); }
-.fork-cut { margin: var(--s2) 0 var(--s2) calc(var(--margin) + var(--s5)); padding: var(--s2) 0; font: 400 var(--mono)/1.4 var(--f-mono); color: var(--fg-2); border-top: 1px solid var(--ink); max-width: calc(var(--measure) - var(--margin) - var(--s5)); }
+.fork-cut { margin: var(--s2) 0 var(--s2) calc(var(--margin) + var(--s5)); padding: var(--s2) 0; font: 400 var(--mono)/1.4 var(--f-mono); color: var(--fg-2); border-top: 1px solid var(--ink); }
 
 /* the readings line at each inference */
 .readings {
-  margin-left: calc(var(--margin) + var(--s5)); max-width: calc(var(--measure) - var(--margin) - var(--s5)); display: flex; flex-wrap: wrap; gap: var(--s1) var(--s3); align-items: center;
+  margin-left: calc(var(--margin) + var(--s5)); display: flex; flex-wrap: wrap; gap: var(--s1) var(--s3); align-items: center;
   font: 400 var(--mono-s)/1.4 var(--f-mono); color: var(--fg-3); padding: 6px 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums;
 }
 .readings b { color: var(--fg-2); font-weight: 500; }
@@ -199,7 +197,7 @@
 /* turns: the message that woke the agent heads its turn, set apart by space and a hairline, not by a box */
 .turn { padding-top: var(--s3); content-visibility: auto; contain-intrinsic-size: auto 240px; overflow-clip-margin: var(--s4); }
 .turn.last { content-visibility: visible; }
-.turn + .turn { margin-top: var(--s5); border-top: 1px solid var(--line); max-width: var(--measure); }
+.turn + .turn { margin-top: var(--s5); border-top: 1px solid var(--line); }
 .entry.turn-head > .bd { padding-top: var(--s4); }
 .entry.turn-head > .mg { padding-top: 18px; }
 .entry.turn-head .said { font-weight: 500; }
@@ -207,7 +205,7 @@
 .mg .turn-no { color: var(--fg-2); }
 
 /* the line under a turn's head: what the agent did in it, and the control that folds it */
-.turn-line { margin: var(--s1) 0 var(--s2) calc(var(--margin) + var(--s5)); max-width: calc(var(--measure) - var(--margin) - var(--s5)); }
+.turn-line { margin: var(--s1) 0 var(--s2) calc(var(--margin) + var(--s5)); }
 .turn-fold, .group-fold {
   display: flex; align-items: center; gap: var(--s1) var(--s3); width: 100%; min-width: 0; padding: var(--s1) 0; border: 0; background: none; text-align: left;
   font: 400 var(--mono-s)/1.4 var(--f-mono); color: var(--fg-2); font-variant-numeric: tabular-nums;
@@ -229,7 +227,7 @@
 .group.open > .item:last-child { padding-bottom: var(--s2); }
 
 /* how the record ends when the agent is not working, and the one thing to do */
-.end-state { margin: var(--s5) 0 var(--s4) calc(var(--margin) + var(--s5)); max-width: calc(var(--measure) - var(--margin) - var(--s5)); display: grid; gap: var(--s2); justify-items: start; font: 400 var(--mono)/1.5 var(--f-mono); color: var(--fg-2); }
+.end-state { margin: var(--s5) 0 var(--s4) calc(var(--margin) + var(--s5)); display: grid; gap: var(--s2); justify-items: start; font: 400 var(--mono)/1.5 var(--f-mono); color: var(--fg-2); }
 .end-state .end-fact { display: flex; align-items: baseline; gap: var(--s2); }
 .end-state .fail-mark { align-self: center; }
 .end-state .kbd { margin: 0 2px; }
