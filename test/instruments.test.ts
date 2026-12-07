@@ -84,6 +84,8 @@ test("a task instrument written with Bash renders, records one attributed choice
     assert.equal(choices().length, 1);
     const [choiceId, sender, task, body] = choices()[0];
     assert.deepEqual([sender, task, body], [null, 1, `Chose Layout A (option A): ${optionA}\n\nnarrow first`]);
+    const [[chose, ...choice]] = rows(stateDir, "SELECT id, from_ref, author_id, to_ref, note FROM links WHERE relation = 'chose'");
+    assert.deepEqual(choice, ["human", null, optionA, "narrow first"], "the choice is the human's link to the option");
     const participants = rows(stateDir, "SELECT trajectory_id, 'participant', 0, 1 FROM participation WHERE task_id = 1 AND left_at IS NULL ORDER BY trajectory_id");
     assert.ok(participants.length > 0);
     assert.deepEqual(rows(stateDir, `SELECT trajectory_id, reason, wake, entry_id IS NULL FROM deliveries WHERE message_id = ${choiceId} ORDER BY trajectory_id`), participants, "each participant gets the choice at its next inference, unwoken");
@@ -96,7 +98,7 @@ test("a task instrument written with Bash renders, records one attributed choice
     await taskShown(page, host, "Unrelated");
     await page.reload();
     await openInstrument(page, "design.json");
-    await instrument.locator(".decision-frame > .host-mark", { hasText: new RegExp(`^✓ You chose A · revision ${rev1.slice(7, 15)} · [\\d:]+ · m${choiceId}$`) }).waitFor();
+    await instrument.locator(".decision-frame > .host-mark", { hasText: new RegExp(`^✓ You chose A · revision ${rev1.slice(7, 15)} · [\\d:]+ · l${chose}$`) }).waitFor();
     assert.equal(await instrument.locator(".host-mark").count(), 1, "after a reload the host mark shows the recorded choice once");
     assert.equal(await instrument.locator('.authored .host-mark, .authored .seal, .authored [aria-pressed="true"]').count(), 0, "nothing inside the agent's frame looks recorded");
     assert.equal(choices().length, 1);
@@ -215,7 +217,7 @@ test("a task instrument written with Bash renders, records one attributed choice
     assert.match(await earlier.innerText(), /earlier revision/);
     assert.equal(await earlier.locator(".position[data-author=human][data-choice]", { hasText: "narrow first" }).count(), 1);
     assert.equal(await instrument.locator(".host-mark").count(), 0, "the earlier choice does not mark the new revision");
-    await instrument.locator(".page-refused", { hasText: `Your choice of A (m${choiceId}) was on revision ${rev1.slice(7, 15)}.` }).waitFor();
+    await instrument.locator(".page-refused", { hasText: `Your choice of A (l${chose}) was on revision ${rev1.slice(7, 15)}.` }).waitFor();
 
     // Deleting the file discards the view, not the record.
     scripts.Mira.push(

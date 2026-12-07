@@ -103,7 +103,7 @@ test("a queue records one attributed choice per item, Needs you lists it once wi
     const revision = (await readTaskFile(host, view)).revision;
     assert.deepEqual((await openChoices(host)).map((c) => c.questions), [["Merge each change? (3 of 3 open)"]]);
 
-    await choose(host, { path: view, revision, option: "merge", item: "c1" });
+    await choose(host, { path: view, revision, option: "merge", item: "c1", note: " first " });
     assert.deepEqual((await openChoices(host)).map((c) => c.questions), [["Merge each change? (2 of 3 open)"]], "one item per view, counting down");
     await choose(host, { path: view, revision, option: "hold", item: "c2" });
     assert.deepEqual(chosen(), [
@@ -111,6 +111,15 @@ test("a queue records one attributed choice per item, Needs you lists it once wi
       [null, 1, "Chose Hold for Clamp the slice (option hold, item c2)"],
     ]);
     assert.match(host.store.mentions(`file:${view}@`).messages[1].body, new RegExp(`file:${view}@${revision}#option=hold&item=c2$`));
+    // The choice itself is the human's link to the option's exact reference.
+    const links = await host.call(null, "workspace_sql", {
+      query: "SELECT from_ref, author_id, to_ref, to_revision, to_fragment, note FROM links WHERE relation = 'chose' AND to_kind = 'file' AND to_key = ? ORDER BY id",
+      params: [view],
+    });
+    assert.deepEqual(JSON.parse(links.text).rows, [
+      ["human", null, `file:${view}@${revision}#option=merge&item=c1`, revision, "option=merge&item=c1", "first"],
+      ["human", null, `file:${view}@${revision}#option=hold&item=c2`, revision, "option=hold&item=c2", null],
+    ]);
     assert.deepEqual((await openChoices(host)).map((c) => c.questions), [["Merge each change? (1 of 3 open)"]]);
 
     await assert.rejects(choose(host, { path: view, revision, option: "merge", item: "c9" }), /offers no item c9/);

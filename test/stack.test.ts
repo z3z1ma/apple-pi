@@ -139,7 +139,7 @@ test("the working stack is edited through context.json, history stays, forks cut
   assert.deepEqual(after.slice(0, 5), req[2].slice(0, 5), "cut at the mail: the edited stack with its tail");
   assert.match(textOf(after[5]), /^Host: You are After, forked from Mira/);
   assert.match(textOf(after.at(-1)), /^From: Mira · message \d+\n\nbrief after$/);
-  assert.match(readFileSync(join(stateDir, "trajectories", host.store.trajectory("After")!.id, "transcript.json"), "utf8"), /ORIGINAL-NOISE/, "a fork's transcript includes its ancestry");
+  assert.match(readFileSync(join(stateDir, "trajectories", host.store.trajectory("After")!.id, "transcript.jsonl"), "utf8"), /ORIGINAL-NOISE/, "a fork's transcript includes its ancestry");
   const miraEntries = host.entries("Mira");
   const cutSeq = miraEntries.findIndex(({ entry }) => entry.type === "custom_message" && entry.customType === "peer");
   assert.deepEqual(host.entries("After").slice(0, cutSeq + 1), miraEntries.slice(0, cutSeq + 1));
@@ -153,7 +153,7 @@ test("the working stack is edited through context.json, history stays, forks cut
   assert.equal(requests.After.length, 2);
 
   // History is intact and the transcript file is regenerated from the database.
-  const transcriptPath = join(stateDir, "trajectories", host.store.trajectory("Mira")!.id, "transcript.json");
+  const transcriptPath = join(stateDir, "trajectories", host.store.trajectory("Mira")!.id, "transcript.jsonl");
   assert.match(readFileSync(transcriptPath, "utf8"), /ORIGINAL-NOISE-7f3/);
   writeFileSync(transcriptPath, "{}");
 
@@ -180,7 +180,7 @@ test("the working stack is edited through context.json, history stays, forks cut
   assert.deepEqual(host.state().trajectories.map((t) => [t.name, t.state, t.pending]), [["Mira", "idle", 1], ["Sol", "idle", 0], ["Before", "idle", 0], ["After", "idle", 0]]);
   const restoredDir = join(destState, "trajectories", host.store.trajectory("Mira")!.id);
   assert.ok(existsSync(join(restoredDir, "context.json")));
-  assert.match(readFileSync(join(restoredDir, "transcript.json"), "utf8"), /ORIGINAL-NOISE-7f3/);
+  assert.match(readFileSync(join(restoredDir, "transcript.jsonl"), "utf8"), /ORIGINAL-NOISE-7f3/);
 
   await send(host, "Mira", "after restore");
   await settled(host);
@@ -199,14 +199,13 @@ test("the working stack is edited through context.json, history stays, forks cut
   assert.deepEqual(added.filter((m) => m.role !== "system").slice(-3).map(textOf), ["queued while busy", hostChange, "after restore"]);
   assert.deepEqual(lines(join(witness, "runs.txt")), ["run"], "the interrupted command was not rerun");
   assert.equal(host.entries("Mira").filter(({ entry }) => entry.id === running.id).length, 1, "the head was not advanced twice");
-  await host.stop();
 
-  // Every Mira inference recorded exactly the stack the provider received, and the first trimmed stack is recoverable.
-  const db = new DatabaseSync(join(destState, "workspace.db"), { readOnly: true });
-  const stacks = db.prepare("SELECT i.id, i.stack FROM inferences i JOIN trajectories t ON t.id = i.trajectory_id WHERE t.name = 'Mira' ORDER BY i.id").all() as any[];
-  assert.deepEqual(stacks.map((row) => JSON.parse(row.stack)), json(mira()));
-  assert.deepEqual(JSON.parse(stacks.find((row) => row.id === dispatched).stack), json(req[1]));
-  db.close();
+  // Every Mira inference's stack, rebuilt from the records, is exactly what the provider received, the first trimmed stack included.
+  const rebuilt = host.store.inferences("Mira").map((inference) => host.dispatched(inference.id)!);
+  assert.deepEqual(json(rebuilt.map((r) => r.stack)), json(mira()));
+  assert.ok(rebuilt.every((r) => r.sha256 === r.recorded));
+  assert.deepEqual(json(host.dispatched(Number(dispatched))!.stack), json(req[1]));
+  await host.stop();
 });
 
 test("a rate-limited request after an edit is retried with the edited stack instead of rolling the edit back", async () => {
@@ -227,7 +226,7 @@ test("a rate-limited request after an edit is retried with the edited stack inst
   await host.stop();
 });
 
-test("a link or directory put at context.json, transcript.json, model.json or their directory is replaced, never written through, and the edit is rejected", async () => {
+test("a link or directory put at context.json, transcript.jsonl, model.json or their directory is replaced, never written through, and the edit is rejected", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   const canary = join(work, "canary.txt");
@@ -236,8 +235,8 @@ test("a link or directory put at context.json, transcript.json, model.json or th
   const db = join(stateDir, "workspace.db");
   const { faux, requests } = scriptedProvider({
     Mira: [
-      bash((context) => `ln -sf ${db} ${context}; cd ${join(context, "..")}; ln -sf ${canary} transcript.json; ln -sf ${canary} model.json`),
-      bash((context) => `cd ${join(context, "..")}; rm context.json transcript.json model.json; mkdir -p context.json/a transcript.json/a model.json/a`),
+      bash((context) => `ln -sf ${db} ${context}; cd ${join(context, "..")}; ln -sf ${canary} transcript.jsonl; ln -sf ${canary} model.json`),
+      bash((context) => `cd ${join(context, "..")}; rm context.json transcript.jsonl model.json; mkdir -p context.json/a transcript.jsonl/a model.json/a`),
       bash((context) => `rm -r ${join(context, "..")}; ln -s ${elsewhere} ${join(context, "..")}`),
       say("done"),
     ],
@@ -255,9 +254,9 @@ test("a link or directory put at context.json, transcript.json, model.json or th
       assert.match(facts.at(-2)!, new RegExp(`^Host: Rejected the context\\.json edit made during bash call \\S+: context\\.json ${reason}\\.`));
       assert.match(facts.at(-1)!, new RegExp(`^Host: Rejected the model\\.json edit: model\\.json ${reason}\\. Nothing changed;`));
     }
-    const [context, transcript, model] = ["context.json", "transcript.json", "model.json"].map((file) => join(stateDir, "trajectories", host.store.trajectory("Mira")!.id, file));
+    const [context, transcript, model] = ["context.json", "transcript.jsonl", "model.json"].map((file) => join(stateDir, "trajectories", host.store.trajectory("Mira")!.id, file));
     assert.match(readFileSync(context, "utf8"), /Link them/, "context.json is the stack again");
-    assert.ok(Array.isArray(JSON.parse(readFileSync(transcript, "utf8")).entries));
+    assert.deepEqual(readFileSync(transcript, "utf8").trim().split("\n").map((line) => JSON.parse(line).seq), host.entries("Mira").map((e) => e.seq));
     assert.deepEqual(JSON.parse(readFileSync(model, "utf8")), { model: "faux/faux-1", effort: null });
 
     // A model.json the host cannot replace fails the start of a turn: the trajectory stays idle with the reason recorded.

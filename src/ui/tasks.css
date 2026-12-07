@@ -25,7 +25,7 @@
 
 /* the task's places: its messages and each view by name */
 .tabs.instruments { display: flex; align-items: center; gap: var(--s1); padding: 0 var(--s5); border-bottom: 1px solid var(--line); min-width: 0; }
-.tabs-line { position: relative; flex: 0 1 auto; min-width: 0; display: flex; flex-wrap: wrap; height: 40px; overflow: hidden; }
+.tabs-line { position: relative; flex: 1 1 auto; contain: inline-size; min-width: 0; display: flex; flex-wrap: wrap; align-content: flex-start; height: 40px; overflow: hidden; }
 .tabs .tabs-more { flex: none; height: 24px; padding: 0 var(--s2); font: 500 var(--mono-s)/1 var(--f-mono); color: var(--fg-2); }
 .tabs-rest { position-area: bottom span-left; margin: var(--s1) 0 0; padding: var(--s1); min-width: calc(var(--s6) * 5); max-height: 60vh; overflow: auto; border: 1px solid var(--line-2); background: var(--bg); box-shadow: var(--shadow); }
 .tabs-rest:popover-open { display: grid; }
@@ -68,13 +68,13 @@
 .task-line > .need-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--attn-mark); }
 .task-line > .when { justify-self: end; font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-3); font-variant-numeric: tabular-nums; }
 .fits { display: flex; align-items: center; gap: var(--s1); min-width: 0; }
-.fits-line { position: relative; flex: 0 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s1); height: var(--s5); overflow: hidden; }
+.fits-line { position: relative; flex: 0 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-content: flex-start; align-items: center; gap: 0 var(--s1); height: var(--s5); overflow: hidden; }
 .fits > .count { flex: none; }
 .fits.on { justify-content: flex-end; }
 .fits.on .fits-line { gap: 0 2px; }
 .fits.on [data-fit] { display: inline-flex; height: var(--s5); align-items: center; }
-.task-view { height: var(--s5); padding: 0 6px; border: 1px solid transparent; background: none; font: 400 var(--sans-s)/1 var(--f-sans); color: var(--fg-2); }
-.task-view:hover { color: var(--fg); background: var(--bg); border-color: var(--line-2); }
+.view-link { height: var(--s5); padding: 0 6px; border: 1px solid transparent; background: none; font: 400 var(--sans-s)/1 var(--f-sans); color: var(--fg-2); }
+.view-link:hover { color: var(--fg); background: var(--bg); border-color: var(--line-2); }
 .tasks-page .ended > .fold { justify-self: start; }
 
 @media (max-width: 760px) {

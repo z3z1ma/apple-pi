@@ -2,6 +2,7 @@
 // of what the host sends.
 import type { Message } from "@earendil-works/pi-ai";
 import type { BashDetails } from "../bash.ts";
+import { applyChanges, type StateChanges } from "../changes.ts";
 import type { Host, HostEvent, HostState } from "../host.ts";
 import type { Result } from "../operations.ts";
 import type { TerminalInfo, ViewerEvent } from "../pty.ts";
@@ -107,10 +108,19 @@ export function onHostEvent(listener: (event: HostEvent) => void) {
   return () => void hostListeners.delete(listener);
 }
 
-// Host events for as long as the signal allows, reconnecting after a lost connection while the token is valid.
+// Host events for as long as the signal allows, reconnecting after a lost connection while the token is valid. A
+// stream's first state event is whole and each later one carries only changes, which are merged here into the whole state.
 export async function watchHost(onEvent: (event: HostEvent) => void, onLive: (live: boolean) => void, signal: AbortSignal) {
   while (!signal.aborted && token) {
-    await stream<HostEvent>("/api/events", (event) => (onLive(true), onEvent(event), hostListeners.forEach((listener) => listener(event))), signal).catch(() => {});
+    let state: HostState;
+    const receive = (received: HostEvent | { type: "state"; changes: StateChanges }) => {
+      const event: HostEvent = "changes" in received ? { type: "state", state: (state = applyChanges(state, received.changes)) } : received;
+      if (event.type === "state") state = event.state;
+      onLive(true);
+      onEvent(event);
+      hostListeners.forEach((listener) => listener(event));
+    };
+    await stream("/api/events", receive, signal).catch(() => {});
     onLive(false);
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
@@ -118,6 +128,34 @@ export async function watchHost(onEvent: (event: HostEvent) => void, onLive: (li
 
 export const watchTerminal = (id: string, view: string, onEvent: (event: ViewerEvent) => void, signal: AbortSignal) =>
   stream<ViewerEvent>(`/api/terminals/${enc(id)}/stream?view=${enc(view)}`, onEvent, signal).catch(() => {});
+
+// The directories the page's views read, watched over one stream for the whole page, opened again when the set changes;
+// a change calls the listeners of its directory. Returns the unsubscribe.
+const watched = new Map<string, { path: string; listeners: Set<() => void> }>();
+let watching: AbortController | undefined;
+let rewatch = false;
+function watchAgain() {
+  if (rewatch) return;
+  rewatch = true;
+  queueMicrotask(() => {
+    rewatch = false;
+    watching?.abort();
+    watching = watched.size ? new AbortController() : undefined;
+    if (!watching) return;
+    const changed = ({ path }: { path: string }) => watched.forEach((w) => w.path === path && w.listeners.forEach((listener) => listener()));
+    stream(`/api/watch?${[...watched.keys()].join("&")}`, changed, watching.signal).catch(() => {});
+  });
+}
+export function watchPath(path: string, deep: boolean, listener: () => void) {
+  const key = `${deep ? "deep" : "flat"}=${enc(path)}`;
+  if (!watched.has(key)) watched.set(key, { path, listeners: new Set() }), watchAgain();
+  watched.get(key)!.listeners.add(listener);
+  return () => {
+    const w = watched.get(key)!;
+    w.listeners.delete(listener);
+    if (!w.listeners.size) watched.delete(key), watchAgain();
+  };
+}
 
 export const entries = (name: string) => get<StoredEntry[]>(`/api/trajectories/${enc(name)}/entries`);
 export const inferences = (name: string) => get<Inference[]>(`/api/trajectories/${enc(name)}/inferences`);
@@ -153,8 +191,31 @@ export async function taskFileUrl(path: string) {
 // The model-facing operations, called as the human.
 export const operation = (name: string, params: Record<string, unknown>) => post<Result>(`/api/ops/${name}`, params);
 
+// An act a view proposed, committed by the human: the host's result, or its refusal for the act's own line.
+export async function commitAct(name: string, params: Record<string, unknown>, proposedBy: string): Promise<{ error: string } | { error?: undefined; text: string; ref?: string }> {
+  const response = await request(`/api/ops/${encodeURIComponent(name)}?proposed_by=${encodeURIComponent(proposedBy)}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify(params),
+  });
+  const result = await response.json().catch(() => ({}));
+  return response.ok ? result : { error: result.error ?? `The host answered ${response.status}.` };
+}
+
 // How many rows a paged read asks for at a time; each "show more" asks for one page more.
 export const PAGE = 50;
+
+// One data source of a view as the page binds it now: a file, the files of a glob, or a command run as the view's owner;
+// the value, or the error the view prints.
+export async function readViewSource(read: { path: string; task?: number; name?: string; source: unknown }): Promise<{ value: unknown } | { error: string }> {
+  try {
+    const response = await request("/api/views/read", { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(read) });
+    const result = await response.json().catch(() => ({}));
+    return response.ok ? result : { error: result.error ?? `The host answered ${response.status}.` };
+  } catch (error) {
+    return { error: (error as Error).message };
+  }
+}
 
 // The read an agent-made page asks for: the same workspace_sql every agent has. Its refusal goes back to the page, not
 // to the human; a result too large to return whole answers with the host's note about it.

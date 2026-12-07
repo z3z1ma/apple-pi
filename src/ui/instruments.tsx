@@ -10,7 +10,7 @@ import { focusOf, Live } from "./facts.ts";
 import { agentStyle, Mark, viewTitle } from "./marks.tsx";
 import { go, paths, setParam } from "./route.ts";
 import { fileName, HtmlFrame, Preview, short } from "./views/evidence.tsx";
-import { bindSources, within, Contained, reads, useData, useLive, useTheme, ViewContext, Workspace, type SentMessage, type ViewHost } from "./views/host.tsx";
+import { bindSources, within, Contained, reads, useData, useLive, useTheme, ViewContext, Workspace, type SentMessage, type SourceView, type ViewHost } from "./views/host.tsx";
 import { typing } from "./keys.tsx";
 import { DecisionKey, Loaded, type Recorded, type Sent } from "./views/inputs.tsx";
 import { registry } from "./views/registry.tsx";
@@ -19,7 +19,7 @@ import "./instruments.css";
 
 export { Linked, RefChip, refPattern };
 export { fileName, isImage, short, TaskImage } from "./views/evidence.tsx";
-export { Workspace, type Draft } from "./views/host.tsx";
+export { Workspace, type Draft, type Proposal } from "./views/host.tsx";
 
 const isHtml = (path: string) => /\.html$/i.test(path);
 
@@ -71,7 +71,9 @@ type Position = {
 type Asked = { key: string; revision: string; responder: string; asker: string | null; request: number; answeredBy: number | null; at: string };
 
 // Every message and link citing a revision of the file, sorted into attributed positions and the requests that asked someone.
-function recordsOf(path: string, home: Home, mentions: Mentions) {
+const isChoice = (l: Mentions["links"][number]) => l.relation === "chose" && l.author === null && l.from_ref === "human";
+
+function recordsOf(path: string, mentions: Mentions) {
   const prefix = `file:${path}@`;
   const cite = (text: string) => {
     const at = text.indexOf(prefix);
@@ -83,14 +85,17 @@ function recordsOf(path: string, home: Home, mentions: Mentions) {
   };
   const positions: Position[] = [];
   const asked: Asked[] = [];
+  // The host tells of a choice in a message from the human that cites the chosen option; the choice is its link.
+  const chosen = new Set(mentions.links.filter(isChoice).map((l) => l.to_ref));
+  const telling = new Set(mentions.links.filter((l) => l.relation === "cites" && chosen.has(l.to_ref)).map((l) => l.from_ref));
   for (const m of mentions.messages) {
     const c = cite(m.body)!;
+    if (m.author === null && telling.has(`message:${m.id}`)) continue;
     if (m.responder) {
       asked.push({ key: `r${m.id}`, revision: c.revision, responder: m.responder, asker: m.author, request: m.id, answeredBy: m.answered_by, at: m.created_at });
       continue;
     }
     const human = m.kind === "message" && m.author === null;
-    const choice = human && m.task_id === (home.task?.id ?? null) && m.body.startsWith("Chose ") && c.option !== null;
     positions.push({
       key: `m${m.id}`,
       revision: c.revision,
@@ -101,12 +106,15 @@ function recordsOf(path: string, home: Home, mentions: Mentions) {
       relation: null,
       at: m.created_at,
       // The human's own message is named and opened, not repeated.
-      text: choice ? m.body.split("\n\n").slice(1).join("\n\n") : human ? "" : m.body,
-      evidence: human && !choice ? [`message:${m.id}`] : [],
-      choice,
+      text: human ? "" : m.body,
+      evidence: human ? [`message:${m.id}`] : [],
+      choice: false,
     });
   }
   for (const l of mentions.links) {
+    // A message's citation is the message itself, listed above.
+    if (l.relation === "cites" && l.from_kind === "message") continue;
+    const choice = isChoice(l);
     const fromCites = l.from_ref.startsWith(prefix);
     const c = cite(fromCites ? l.from_ref : l.to_ref.startsWith(prefix) ? l.to_ref : (l.note ?? ""));
     if (!c) continue;
@@ -120,8 +128,8 @@ function recordsOf(path: string, home: Home, mentions: Mentions) {
       relation: l.relation,
       at: l.created_at,
       text: l.note ?? "",
-      evidence: [fromCites ? l.to_ref : l.from_ref, ...(l.source_entry_id && l.author ? [`entry:${l.author}/${l.source_entry_id}`] : [])],
-      choice: false,
+      evidence: choice ? [] : [fromCites ? l.to_ref : l.from_ref, ...(l.source_entry_id && l.author ? [`entry:${l.author}/${l.source_entry_id}`] : [])],
+      choice,
     });
   }
   return { positions, asked };
@@ -336,6 +344,11 @@ function Authored({
       if (parsed.success) host.draft(parsed.data.text);
       else onRefused("The view's draft had no text; nothing was offered.");
     },
+    propose: (params: Record<string, unknown>) => {
+      const parsed = actions.propose.params.safeParse(params);
+      if (parsed.success) workspace.propose({ task: home.task?.id ?? null, path, revision: file.revision, operation: parsed.data.operation, params: parsed.data.params ?? {} });
+      else onRefused(`The view proposed ${JSON.stringify(params.operation)}, which the host does not take from a view; nothing was proposed.`);
+    },
     open: (params: Record<string, unknown>) => {
       const parsed = reference.safeParse(params.ref);
       if (parsed.success) host.open(parsed.data);
@@ -346,7 +359,7 @@ function Authored({
     <ViewContext.Provider value={host}>
       <Loaded.Provider value={{ revision: file.revision, clicked, notes: notesOf(spec), recorded, finished, sent }}>
         <JSONUIProvider registry={registry} initialState={{ ...spec.state, data: {} }} handlers={handlers}>
-          <Sourced spec={spec} dir={home.dir} report={report} reading={frame(<p className="canvas reading">reading data</p>)}>
+          <Sourced spec={spec} view={{ path, task: home.task?.id, dir: home.dir }} report={report} reading={frame(<p className="canvas reading">reading data</p>)}>
             {(failing) => (
               <>
                 {frame(
@@ -403,9 +416,9 @@ function OptionPreviews({ options, dir }: { options: (Option & { preview?: strin
 
 // Each data source, read with the view state it is bound to and again when that state changes, written into view state
 // at /data/<name>. The view is drawn once every source has loaded.
-function Sourced({ spec, dir, report, reading, children }: { spec: View; dir: string; report: (message: string) => void; reading: ReactNode; children: (failing: [string, string][]) => ReactNode }) {
+function Sourced({ spec, view, report, reading, children }: { spec: View; view: SourceView; report: (message: string) => void; reading: ReactNode; children: (failing: [string, string][]) => ReactNode }) {
   const store = useStateStore();
-  const data = useData(spec.data && bindSources(spec.data, store.state), dir);
+  const data = useData(spec.data && bindSources(spec.data, store.state), view);
   const [shown, setShown] = useState<typeof data>();
   useEffect(() => {
     if (!data) return;
@@ -413,7 +426,9 @@ function Sourced({ spec, dir, report, reading, children }: { spec: View; dir: st
     setShown(data);
   }, [data]);
   const failing = Object.entries(shown?.errors ?? {});
-  useEffect(() => failing.forEach(([name, error]) => report(`data source ${name}: ${error}`)), [JSON.stringify(failing)]);
+  // The first failure of each source is told; the host records one per source and revision.
+  const told = useRef(new Set<string>());
+  useEffect(() => failing.forEach(([name, error]) => told.current.has(name) || (told.current.add(name), report(`data source ${name}: ${error}`))), [JSON.stringify(failing)]);
   return shown ? children(failing) : reading;
 }
 
@@ -437,10 +452,10 @@ function useRecord({ spec, path, revision, home, onRefused }: Choosing, id: stri
 }
 
 const itemList = z.array(z.object({ id: z.string().min(1), label: z.string(), detail: z.string().nullish() }));
-type Answer = { option: string; message: number; at: string; revision: string };
+type Answer = { option: string; link: number; at: string; revision: string };
 
 // A queue's items as the view holds them, and the latest choice the host recorded for each item in its home.
-function useQueue({ spec, path, home }: Choosing, id: string) {
+function useQueue({ spec, path }: Choosing, id: string) {
   const store = useStateStore();
   const written = spec.elements[id].props.items as unknown;
   const at = (written as { $state?: unknown }).$state;
@@ -448,13 +463,12 @@ function useQueue({ spec, path, home }: Choosing, id: string) {
   const mentions = useLive(() => api.mentions(`file:${path}@`), `queue ${path}`);
   const answers = new Map<string, Answer>();
   const prefix = `file:${path}@`;
-  for (const m of mentions?.messages ?? []) {
-    if (m.kind !== "message" || m.author !== null || m.task_id !== (home.task?.id ?? null) || !m.body.startsWith("Chose ")) continue;
-    const ref = m.body.slice(m.body.indexOf(prefix)).match(refPattern)?.[0] ?? "";
-    const [revision, selection = ""] = ref.slice(prefix.length).split("#");
+  for (const l of mentions?.links ?? []) {
+    if (!isChoice(l) || !l.to_ref.startsWith(prefix)) continue;
+    const [revision, selection = ""] = l.to_ref.slice(prefix.length).split("#");
     const chosen = new URLSearchParams(selection);
     const item = chosen.get("item");
-    if (item !== null) answers.set(item, { option: chosen.get("option")!, message: m.id, at: m.created_at, revision });
+    if (item !== null) answers.set(item, { option: chosen.get("option")!, link: l.id, at: l.created_at, revision });
   }
   const options = (spec.elements[id].props.options as Option[]).map((o) => o.id);
   const list = items.success ? items.data : [];
@@ -511,7 +525,7 @@ function Queue(props: Choosing & { id: string }) {
                   </button>
                 ))}
               </span>
-              <span className="queue-fact">{answer && `m${answer.message} · ${clock(answer.at)}${answer.revision === revision ? "" : ` · revision ${short(answer.revision)}`}`}</span>
+              <span className="queue-fact">{answer && `l${answer.link} · ${clock(answer.at)}${answer.revision === revision ? "" : ` · revision ${short(answer.revision)}`}`}</span>
             </li>
           );
         })}
@@ -587,7 +601,7 @@ export function AgentView({ path, home, onChosen }: { path: string; home: Home; 
 // is read again only when the host lists a new revision; the records citing it, at every host change. On its task's
 // page Escape returns to where the human came from.
 export function InstrumentView({ path, revision, home, state, finished, tabs }: { path: string; revision: string; home: Home; state?: HostState; finished: boolean; tabs?: ReactNode }) {
-  const { draft, writeTo } = useContext(Workspace);
+  const { draft, propose, writeTo } = useContext(Workspace);
   const [file, setFile] = useState<TaskFile>();
   const [mentions, setMentions] = useState<Mentions>({ messages: [], links: [] });
   const [refused, setRefused] = useState("");
@@ -634,7 +648,12 @@ export function InstrumentView({ path, revision, home, state, finished, tabs }: 
               key={file.revision}
               html={file.text}
               title={viewTitle(path)}
-              onDraft={(text, to) => draft({ task: home.task?.id ?? null, to, path, revision: file.revision, text })}
+              view={{ path, task: home.task?.id, dir: home.dir }}
+              onDraft={(text, refs, to) => draft({ task: home.task?.id ?? null, to, path, revision: file.revision, text, refs })}
+              onPropose={(operation, params) => {
+                const parsed = actions.propose.params.safeParse({ operation, params });
+                if (parsed.success) propose({ task: home.task?.id ?? null, path, revision: file.revision, operation: parsed.data.operation, params: parsed.data.params ?? {} });
+              }}
               onError={(message) => api.reportViewError({ task: home.task?.id, path, revision: file.revision, message })}
             />
           ) : (
@@ -644,7 +663,7 @@ export function InstrumentView({ path, revision, home, state, finished, tabs }: 
       </div>
     );
 
-  const { positions, asked } = recordsOf(path, home, mentions);
+  const { positions, asked } = recordsOf(path, mentions);
   const choices = positions.filter((p) => p.choice && p.item === null);
   const recorded = choices.filter((p) => p.revision === file.revision).at(-1);
   const sent = positions.filter((p) => p.author === null && !p.choice && p.revision === file.revision).at(-1);
@@ -654,7 +673,7 @@ export function InstrumentView({ path, revision, home, state, finished, tabs }: 
   const seal = recorded && {
     option: recorded.option!,
     seal: `✓ You chose ${recorded.option} · revision ${short(recorded.revision)} · ${clock(recorded.at)} · ${recorded.key}`,
-    title: `Host record: message ${recorded.key.slice(1)}`,
+    title: `Host record: ${recorded.what}`,
   };
   const messages = mentions.messages
     .filter((m) => m.kind === "message" && m.author === null && m.body.includes(`file:${path}@${file.revision}`))

@@ -1,6 +1,6 @@
 // What the data and display components share: formats, the status mark, references, selection, measuring and ticks.
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { useBoundProp } from "@json-render/react";
+import { useBoundProp, useStateStore } from "@json-render/react";
 import { reference } from "../../instruments/components/display.ts";
 import { dollars } from "../facts.ts";
 import { useView } from "./host.tsx";
@@ -111,6 +111,13 @@ const same = (a: unknown, b: unknown) => {
 // The item, written to the bound state path (or kept here when unbound). Bound, a click selects and a click on the
 // selected item presses; unbound, a click presses. An item with an id stays selected as its values change, and the
 // state follows its latest values.
+// An event that carries a value, when bound: the value is written to view state at /event, then the event's action runs.
+export function useCarried(view: ViewProps<unknown>, event: string) {
+  const store = useStateStore();
+  const handle = view.on(event);
+  return handle.bound ? async (value: unknown) => (store.set("/event", value), await handle.emit()) : null;
+}
+
 export function useSelection(view: ViewProps<{ selected?: unknown }>, items: unknown[]) {
   const path = view.bindings?.selected;
   const [bound, setBound] = useBoundProp<unknown>(view.props.selected, path);

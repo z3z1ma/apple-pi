@@ -37,9 +37,11 @@ addEventListener("message",({source,data})=>{if(source!==parent||!data)return;
 if(data.type==="apple-pi:scheme")document.querySelector('meta[name="color-scheme"]').content=data.scheme;
 if(data.type==="apple-pi:changed")changed.forEach((fn)=>fn());
 if(data.type==="apple-pi:rows"&&asked.has(data.id)){const[ok,no]=asked.get(data.id);asked.delete(data.id);
-data.error?no(new Error(data.error)):ok(data.rows.map((row)=>Object.fromEntries(data.columns.map((c,i)=>[c,row[i]]))))}});
-return{sql:(sql,params=[])=>new Promise((ok,no)=>{const id="applePi:"+n++;asked.set(id,[ok,no]);parent.postMessage({type:"apple-pi:sql",id,sql,params},"*")}),
-onChange:(fn)=>{let busy,again;changed.push(async()=>{if(busy)return void(again=true);busy=true;try{do{again=false;await fn()}while(again)}finally{busy=false}})},draft:(text,to)=>parent.postMessage({type:"apple-pi:draft",text,to},"*")}})()`;
+data.error?no(new Error(data.error)):ok(data.rows.map((row)=>Object.fromEntries(data.columns.map((c,i)=>[c,row[i]]))))}
+if(data.type==="apple-pi:value"&&asked.has(data.id)){const[ok,no]=asked.get(data.id);asked.delete(data.id);"error"in data?no(new Error(data.error)):ok(data.value)}});
+const read=(source)=>new Promise((ok,no)=>{const id="applePi:"+n++;asked.set(id,[ok,no]);parent.postMessage({type:"apple-pi:read",id,source},"*")});
+return{file:(path,as)=>read({file:path,as}),files:(glob,as)=>read({files:glob,as}),run:(command,args=[])=>read({run:command,args}),sql:(sql,params=[])=>new Promise((ok,no)=>{const id="applePi:"+n++;asked.set(id,[ok,no]);parent.postMessage({type:"apple-pi:sql",id,sql,params},"*")}),
+onChange:(fn)=>{let busy,again;changed.push(async()=>{if(busy)return void(again=true);busy=true;try{do{again=false;await fn()}while(again)}finally{busy=false}})},draft:(text,{refs,to}={})=>parent.postMessage({type:"apple-pi:draft",text,refs,to},"*"),propose:(operation,params)=>parent.postMessage({type:"apple-pi:propose",operation,params},"*")}})()`;
 
 const framePolicy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; form-action 'none'";
 

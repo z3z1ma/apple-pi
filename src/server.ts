@@ -3,9 +3,10 @@ import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { basename, join } from "node:path";
-import type { Host } from "./host.ts";
+import { stateChanges } from "./changes.ts";
+import { watching, type Host } from "./host.ts";
 import { describe } from "./operations.ts";
-import { choose, listInstruments, openChoices, pathFacts, readTaskFile, reportViewError, taskSummary } from "./instruments/files.ts";
+import { choose, listInstruments, openChoices, pathFacts, readTaskFile, readViewSource, reportViewError, taskSummary, watchPaths } from "./instruments/files.ts";
 
 const root = join(import.meta.dirname, "..");
 // The page and its bundle hold no workspace data, so any request on the server's own host gets them.
@@ -73,9 +74,18 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       /^\/api\/events$/,
       ({ request, response }) => {
         openEvents(response);
-        writeEvent(response)({ type: "state", state: host.state() });
-        host.partials().forEach(writeEvent(response));
-        request.on("close", host.subscribe(writeEvent(response)));
+        const write = writeEvent(response);
+        let sent = host.state();
+        write({ type: "state", state: sent });
+        host.partials().forEach(write);
+        request.on(
+          "close",
+          host.subscribe((event) => {
+            if (event.type !== "state") return write(event);
+            write({ type: "state", changes: stateChanges(sent, event.state) });
+            sent = event.state;
+          }),
+        );
       },
     ],
     ["GET", /^\/api\/trajectories\/([^/]+)\/entries$/, ({ params: [name] }) => host.entries(name)],
@@ -83,7 +93,14 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     ["GET", /^\/api\/trajectories\/([^/]+)\/commands$/, ({ params: [name] }) => host.store.commands(name)],
     ["GET", /^\/api\/trajectories\/([^/]+)\/script-calls$/, ({ params: [name] }) => host.store.scriptCalls(name)],
     ["GET", /^\/api\/timeline$/, () => host.store.timeline()],
-    ["GET", /^\/api\/inferences\/(\d+)\/stack$/, ({ params: [id] }) => host.store.inferenceStack(Number(id)) ?? refuse(404, `No inference ${id}.`)],
+    [
+      "GET",
+      /^\/api\/inferences\/(\d+)\/stack$/,
+      ({ params: [id] }) => {
+        const { stack, sha256, recorded } = host.dispatched(Number(id)) ?? refuse(404, `No inference ${id}.`);
+        return sha256 === recorded ? stack : refuse(409, `The request rebuilt for inference ${id} is not what was dispatched: its sha256 is ${sha256}, the one recorded at dispatch ${recorded}.`);
+      },
+    ],
     ["GET", /^\/api\/entries\/([^/]+)$/, ({ params: [id] }) => host.store.entryOwner(id) ?? refuse(404, `No entry ${id}.`)],
     ["GET", /^\/api\/path$/, ({ url }) => pathFacts(host, url.searchParams.get("path") ?? "")],
     ["GET", /^\/api\/mentions$/, ({ url }) => host.store.mentions(url.searchParams.get("text") ?? "")],
@@ -110,15 +127,32 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
         openEvents(response);
       },
     ],
-    ["GET", /^\/api\/ops$/, () => ({ text: describe(host.operations) })],
+    ["GET", /^\/api\/ops$/, () => ({ text: describe([...host.operations, watching]) })],
+    [
+      "POST",
+      /^\/api\/ops\/watch$/,
+      async ({ body, caller, response }) => {
+        const gone = new AbortController();
+        response.on("close", () => gone.abort());
+        const fact = await host.watch(caller, body, (line) => (response.headersSent || openEvents(response), response.write(`${line}\n`)), gone.signal);
+        response.end(fact === undefined ? "" : `${fact}\n`);
+      },
+    ],
     [
       "POST",
       /^\/api\/ops\/([^/]+)$/,
-      ({ params: [name], body, caller, response }) => {
+      async ({ params: [name], body, caller, response, url }) => {
         // A client that goes away ends its call's work, such as a query still running.
         const gone = new AbortController();
         response.on("close", () => gone.abort());
-        return host.call(caller, name, body, gone.signal);
+        // An act a view proposed and the human committed: the record it made is linked, by the human, to the view's revision.
+        const view = url.searchParams.get("proposed_by");
+        if (view !== null && (caller !== null || !/^file:\/\S+@sha256:[0-9a-f]{64}$/.test(view)))
+          refuse(400, "proposed_by names a view revision as file:<path>@sha256:<hex>, and only the human commits a proposal; nothing was done.");
+        const result = await host.call(caller, name, body, gone.signal);
+        if (!view || !result.ref) return result;
+        const link = await host.call(null, "link", { from: result.ref, relation: "proposed-by", to: view });
+        return { ...result, provenance: link.ref };
       },
     ],
     ["POST", /^\/api\/trajectories\/([^/]+)\/stop$/, async ({ params: [name] }) => (await host.stopTrajectory(name), {})],
@@ -132,6 +166,28 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     ["POST", /^\/api\/commands\/(\d+)\/cancel$/, ({ params: [id] }) => (host.cancelCommand(Number(id)), {})],
     ["POST", /^\/api\/choices$/, ({ body }) => choose(host, body)],
     ["POST", /^\/api\/views\/errors$/, ({ body }) => reportViewError(host, body)],
+    [
+      "POST",
+      /^\/api\/views\/read$/,
+      ({ body, response }) => {
+        // A page that goes away no longer waits for a command it asked for.
+        const gone = new AbortController();
+        response.on("close", () => gone.abort());
+        return readViewSource(host, body, gone.signal);
+      },
+    ],
+    [
+      "GET",
+      /^\/api\/watch$/,
+      async ({ request, response, url }) => {
+        // One event, naming the path as asked, per change in a directory a page's view reads, for as long as the page asks.
+        const paths = [...url.searchParams.getAll("flat").map((path) => ({ path, deep: false })), ...url.searchParams.getAll("deep").map((path) => ({ path, deep: true }))];
+        const close = await watchPaths(host, paths, (path) => writeEvent(response)({ path }));
+        if (request.destroyed) return close();
+        openEvents(response);
+        request.on("close", close);
+      },
+    ],
     [
       "POST",
       /^\/api\/checkpoint$/,

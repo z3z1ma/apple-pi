@@ -20,8 +20,9 @@ export const inputs = {
   Form: {
     props: z.strictObject({ title: z.string(), submit: z.string(), steps: z.array(z.string().min(1)).min(2).optional() }),
     children: true,
+    events: ["submit"],
     description:
-      'Groups the inputs below it under its title. submit (label it with what it does, such as "Put in my message") checks every input in place and, when all pass, puts one message in the composer: title, then each label with its value (a FilePick by its file name, with its exact reference). The human sends it; a Form never sends or records. Inputs need distinct labels. A wizard: with steps, the nth child (a Stack of inputs) is the nth step; Next checks that step only, Back keeps every value, the last step submits: {"type": "Form", "props": {"title": "Brief", "submit": "Put in my message", "steps": ["Goal", "Limits"]}, "children": ["goal", "limits"]}',
+      'Groups the inputs below it under its title. submit (label it with what it does, such as "Put in my message") checks every input in place and, when all pass, puts one message in the composer: title, then each label with its value (a FilePick by its file name, with its exact reference), or with submit bound runs its action, which reads the values from the state the inputs bind. The human sends it; a Form never sends or records. Inputs need distinct labels. A wizard: with steps, the nth child (a Stack of inputs) is the nth step; Next checks that step only, Back keeps every value, the last step submits: {"type": "Form", "props": {"title": "Brief", "submit": "Put in my message", "steps": ["Goal", "Limits"]}, "children": ["goal", "limits"]}',
     example: { type: "Form", props: { title: "Brief for the board redesign", submit: "Put in my message" }, children: ["goal", "priorities"] },
   },
   TextInput: {
@@ -99,7 +100,7 @@ export const inputs = {
   Button: {
     props: z.strictObject({ label: z.string() }),
     events: ["press"],
-    description: 'Runs draft, open or a state action on press. Label it with what it does ("Draft a check-in"). It records and authorizes nothing.',
+    description: 'Runs draft, propose, open or a state action on press. Label it with what it does ("Draft a check-in"). It records and authorizes nothing.',
     example: { type: "Button", props: { label: "Ask Sol" }, on: { press: { action: "draft", params: { text: "Sol, what is left on 204?" } } } },
   },
 } satisfies Record<string, ComponentDef>;

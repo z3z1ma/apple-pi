@@ -252,7 +252,7 @@ test("the web view lists tasks from host state and writes through the same host 
     page.on("dialog", (dialog) => dialog.accept());
     await page.goto(server.launch());
     await host.call(null, "create_task", { goal: "Check the marker\nThe marker moved after the last build.", path: dir });
-    await page.keyboard.press("t");
+    await page.locator('nav .go-to .row[data-place="tasks"]').click();
     await page.locator('.task-line[data-id="1"][data-status=draft]', { hasText: "Check the marker" }).waitFor();
     await page.locator('.task-line[data-id="1"] > .t').click();
     await page.locator(".task-bar h1", { hasText: /^Check the marker$/ }).waitFor();

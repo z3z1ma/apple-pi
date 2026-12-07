@@ -28,6 +28,20 @@
 .composer .drafting .link:first-of-type { margin-left: auto; }
 .refs-row { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s2); align-items: center; padding: 6px var(--s3); border-bottom: 1px solid var(--line); }
 
+/* acts a view proposed: each the call the host will make, printed as a fact with a hatched mark until the human commits */
+.composer .acts { list-style: none; margin: 0; padding: var(--s1) var(--s3); border-bottom: 1px solid var(--line); max-height: 30vh; overflow: auto; }
+.composer .acts li { display: flex; align-items: center; gap: var(--s2); min-height: 28px; min-width: 0; }
+.composer .acts li::before { content: ""; flex: none; width: 12px; height: 12px; background: repeating-linear-gradient(-45deg, var(--fg-3) 0 1px, transparent 1px 3px); }
+.composer .acts .remove { flex: none; margin-left: auto; border: 1px solid var(--line-2); background: var(--bg-2); height: 22px; width: 20px; padding: 0; color: var(--fg-2); }
+.composer .acts .remove:hover { background: var(--bg-3); color: var(--fg); }
+.act-line { display: flex; align-items: center; gap: var(--s2); min-width: 0; overflow: hidden; white-space: nowrap; font: 400 var(--mono-s)/1.4 var(--f-mono); color: var(--fg-2); }
+.act-line > * { flex: none; }
+.act-line .act-op { font-weight: 600; color: var(--fg); }
+.act-line .act-key { color: var(--fg-3); }
+.act-line .act-words { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font: 400 var(--sans)/1.3 var(--f-sans); color: var(--fg); }
+.composer .acts .act-refused { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 var(--mono-s)/1.4 var(--f-mono); color: var(--fail); }
+.composer .acts li[data-refused] .act-line { flex: 0 1 auto; }
+
 .composer .write { display: flex; align-items: stretch; min-width: 0; }
 .composer textarea {
   flex: 1; min-width: 0; resize: none; field-sizing: content; min-height: 44px; max-height: 30vh; padding: 12px var(--s3);
@@ -66,6 +80,12 @@
   .mentions .hint { display: none; }
 }
 
+/* the acts the last commit recorded, each line now a recorded mark */
+.acts-done { list-style: none; margin: 0 var(--s5) var(--s1); padding: var(--s2) 0 0; border-top: 1px solid var(--line); max-height: 20vh; overflow: auto; display: grid; gap: var(--s1); }
+.acts-done .recorded { margin: 0; padding: 0; border: 0; flex-wrap: nowrap; min-width: 0; }
+@media (max-width: 760px) {
+  .acts-done { margin: 0 var(--s2) var(--s1); }
+}
 /* the host's acceptance of the last send, printed above the field until the next one */
 .recorded { margin: 0 var(--s5) var(--s1); padding-top: var(--s2); border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); font: 400 var(--mono-s)/1.4 var(--f-mono); color: var(--fg-2); }
 .recorded .label { color: var(--on-ink); background: var(--ink); padding: 4px 6px; }

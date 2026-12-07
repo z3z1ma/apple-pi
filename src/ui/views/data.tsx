@@ -1,6 +1,6 @@
 import { Children, createContext, useContext, useEffect, useState } from "react";
 import type { data as schemas } from "../../instruments/components/data.ts";
-import { formatted, isRef, Pending, RefButton, rowKeys, StatusMark, useSelection, type Format } from "./common.tsx";
+import { formatted, isRef, Pending, RefButton, rowKeys, StatusMark, useCarried, useSelection, type Format } from "./common.tsx";
 import { does, useAgents, useView } from "./host.tsx";
 import { useHeld } from "./layout.tsx";
 import type { Renderers } from "./registry.tsx";
@@ -114,6 +114,7 @@ export const data: Renderers<typeof schemas> = {
     const [query, setQuery] = useState("");
     const selection = useSelection(view, rows);
     const [held, setChanges] = useHeld<unknown>(props.edits ?? [], view.bindings?.edits);
+    const carry = useCarried(view, "edit");
     const recorded = Array.isArray(held) ? (held as Change[]) : [];
     // A change stays pending until the row's recorded value is the one the human wrote.
     const changes = recorded.filter((c) => {
@@ -181,12 +182,14 @@ export const data: Renderers<typeof schemas> = {
           count={changes.length}
           noun="changes"
           verb="Draft changes"
-          onDraft={() =>
-            draft(
-              ["Change these cells:", ...changes.map((x) => `${formatted(x.row)} · ${x.column}: ${printed(x.from, columnOf(x.column))} → ${printed(x.to, columnOf(x.column))}`)].join("\n"),
-              refsOf(changes.map((x) => rows.find((r) => keyOf(r) === x.row)!)),
-            )
-          }
+          onDraft={async () => {
+            if (!carry)
+              return draft(
+                ["Change these cells:", ...changes.map((x) => `${formatted(x.row)} · ${x.column}: ${printed(x.from, columnOf(x.column))} → ${printed(x.to, columnOf(x.column))}`)].join("\n"),
+                refsOf(changes.map((x) => rows.find((r) => keyOf(r) === x.row)!)),
+              );
+            for (const x of changes) await carry({ row: rows.find((r) => keyOf(r) === x.row), column: x.column, from: x.from, to: x.to });
+          }}
           onUndo={() => setChanges([])}
           lines={changes.map((x) => (
             <li key={`${x.row}\u0000${x.column}`}>

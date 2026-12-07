@@ -1,11 +1,14 @@
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, watch } from "node:fs";
-import { readdir, readFile, realpath, stat } from "node:fs/promises";
+import { readdirSync, readFileSync, watch, type FSWatcher } from "node:fs";
+import { glob, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { basename, dirname, extname, join, sep } from "node:path";
 import type { Host } from "../host.ts";
+import type { Task, Trajectory } from "../store.ts";
 import { getByPath, resolvePropValue } from "@json-render/core";
 import { z } from "zod";
-import { validateInstrument, type Option, type Source, type View } from "./validate.ts";
+import { formatOf, formats, globBase, parse, type Format } from "./parse.ts";
+import { runView } from "./run.ts";
+import { validateInstrument, type Option, type View } from "./validate.ts";
 
 const revisionOf = (bytes: Buffer) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 
@@ -67,9 +70,10 @@ export function agentViews(root: string, changed: () => void) {
 
 // The real path of a file or directory in the working directory, a task directory or an agent's own directory; anything
 // else is refused.
-async function served(host: Host, path: string) {
+const rootsOf = (host: Host) => Promise.all([host.cwd, host.agentsRoot, ...host.store.tasks().map((task) => task.dir)].map((dir) => realpath(dir).catch(() => null)));
+export async function served(host: Host, path: string, roots?: (string | null)[]) {
   const real = await realpath(path);
-  const roots = await Promise.all([host.cwd, host.agentsRoot, ...host.store.tasks().map((task) => task.dir)].map((dir) => realpath(dir).catch(() => null)));
+  roots ??= await rootsOf(host);
   if (!roots.some((root) => root && (real === root || real.startsWith(root + sep)))) throw new Error(`${path} is in no task directory, no agent's directory and not in the working directory.`);
   return real;
 }
@@ -103,27 +107,110 @@ export async function taskSummary(host: Host, taskId: number) {
 // A choice's record names the option and, in a queue, the item by its id, in the reference's fragment.
 const fragment = (option: string, item?: string) =>
   `option=${option}${item === undefined ? "" : `&item=${encodeURIComponent(item).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`}`;
-const cited = (body: string) => {
-  const found = new URLSearchParams(/#(option=\S+)/.exec(body)?.[1]);
+const picked = (fragment: string | null) => {
+  const found = new URLSearchParams(fragment ?? "");
   return { option: found.get("option"), item: found.get("item") ?? undefined };
 };
-// Whether a recorded body is a choice of this option, for this item, on any revision of the view.
-const answers = (body: string, option: Option, item?: string) => {
-  const c = cited(body);
-  return body.startsWith(`Chose ${option.label} `) && c.option === option.id && c.item === item;
+
+// A source with its values bound, as the view states it now.
+type Bound = { sql: string; params?: unknown[] } | { file: unknown; as?: Format } | { files: unknown; as?: Format } | { run: unknown; args?: unknown[]; as?: Format };
+
+const pathIn = (dir: string, path: unknown) => {
+  if (typeof path !== "string" || !path) throw new Error(`its path is ${JSON.stringify(path ?? null)}, not a path`);
+  return path.startsWith("/") ? path : join(dir, path);
 };
 
-// A data source as the view starts, with the state it is written with.
-async function readSource(host: Host, source: Source, state: Record<string, unknown>, dir: string) {
-  const bound = resolvePropValue(source, { stateModel: state }) as { sql: string; params?: unknown[] } | { file: unknown };
+const parsed = (path: string, bytes: Buffer, as: Format) => {
+  try {
+    return parse(bytes.toString("utf8"), as);
+  } catch (error) {
+    throw new Error(`${path}: ${(error as Error).message}`);
+  }
+};
+
+// The nearest directory at or above a path that exists.
+async function nearest(path: string): Promise<string> {
+  return stat(path).then(
+    () => path,
+    () => (dirname(path) === path ? path : nearest(dirname(path))),
+  );
+}
+
+// Every file a glob matches, in path order, as a row: its path, name, revision, modified time and reference, then its
+// parsed value: a Markdown file's meta, body and sections, any other format's at value. The glob's directory obeys the
+// path rule; a directory it names that does not exist yet matches nothing.
+async function readFiles(host: Host, pattern: string, as?: Format) {
+  const roots = await rootsOf(host);
+  await served(host, await nearest(globBase(pattern).base), roots);
+  const paths: string[] = [];
+  for await (const path of glob(pattern)) paths.push(path);
+  const rows = [];
+  for (const path of paths.sort((a, b) => a.localeCompare(b))) {
+    const info = await stat(path);
+    if (!info.isFile()) continue;
+    const bytes = await readFile(await served(host, path, roots));
+    const revision = revisionOf(bytes);
+    const format = formatOf(path, as);
+    const value = parsed(path, bytes, format);
+    rows.push({ path, name: basename(path, extname(path)), revision, modified: info.mtime.toISOString(), ref: `file:${path}@${revision}`, ...(format === "markdown" ? (value as object) : { value }) });
+  }
+  return rows;
+}
+
+// Watches each directory, deep ones with everything under it, and calls changed with the path as asked. A directory
+// that does not exist yet is watched from its nearest existing parent, with everything under that.
+export async function watchPaths(host: Host, paths: { path: string; deep: boolean }[], changed: (path: string) => void) {
+  const roots = await rootsOf(host);
+  const watchers: FSWatcher[] = [];
+  const close = () => watchers.forEach((watcher) => watcher.close());
+  try {
+    for (const { path, deep } of paths) {
+      const at = await nearest(path);
+      watchers.push(watch(await served(host, at, roots), { recursive: deep || at !== path }, () => changed(path)).on("error", () => {}));
+    }
+  } catch (error) {
+    close();
+    throw error;
+  }
+  return close;
+}
+
+// A positional parameter: a string as it is, null or nothing as empty, a number or a boolean as written, anything else as JSON.
+const argument = (value: unknown) => (typeof value === "string" ? value : value == null ? "" : typeof value === "object" ? JSON.stringify(value) : String(value));
+
+// A source read once with its values bound: rows of workspace_sql, a file or the files a glob matches parsed as the
+// author says, or a command's output. Only a page that shows the view reads a run.
+async function readBound(host: Host, home: { task: Task | null; agent: Trajectory | null; dir: string }, bound: Bound, run?: { key: string; signal: AbortSignal }) {
+  if ("as" in bound && bound.as !== undefined && !formats.includes(bound.as)) throw new Error(`as is ${JSON.stringify(bound.as)}; it is one of ${formats.join(", ")}`);
   if ("sql" in bound) {
     const { text } = await host.call(null, "workspace_sql", { query: bound.sql, params: (bound.params ?? []).map((value) => value ?? null) });
     const { columns, rows } = JSON.parse(text) as { columns: string[]; rows: unknown[][] };
     return rows.map((row) => Object.fromEntries(columns.map((column, i) => [column, row[i]])));
   }
-  const path = String(bound.file);
-  const text = (await readTaskFile(host, path.startsWith("/") ? path : join(dir, path))).bytes.toString("utf8");
-  return path.endsWith(".json") ? JSON.parse(text) : text;
+  if ("file" in bound) {
+    const path = pathIn(home.dir, bound.file);
+    const file = await readTaskFile(host, path).catch((error: Error) => {
+      throw new Error(`cannot load ${path}: ${error.message}`);
+    });
+    return parsed(path, file.bytes, formatOf(path, bound.as));
+  }
+  if ("files" in bound) return readFiles(host, pathIn(home.dir, bound.files), bound.as);
+  if (typeof bound.run !== "string" || !bound.run) throw new Error(`run is ${JSON.stringify(bound.run ?? null)}, not a command`);
+  if (!run) throw new Error("a run source is read only for a page that shows the view");
+  const outcome = await runView(host, { home, key: run.key, command: bound.run, args: (bound.args ?? []).map(argument), as: bound.as }, run.signal);
+  if ("error" in outcome) throw new Error(outcome.error);
+  return outcome.value;
+}
+
+// One data source of a view as the human's page binds it now; a run source is the one the page names, or for an HTML
+// page its command. The value, or the error that the view prints.
+export async function readViewSource(host: Host, { path, task, name, source }: { path: string; task?: number; name?: string; source: Bound }, signal: AbortSignal) {
+  const home = await viewHome(host, path, task);
+  try {
+    return { value: await readBound(host, home, source, { key: `view:${path}#${name ?? String((source as { run?: unknown }).run)}`, signal }) };
+  } catch (error) {
+    return { error: (error as Error).message };
+  }
 }
 
 const itemList = z.array(z.object({ id: z.string().min(1), label: z.string() }));
@@ -134,13 +221,14 @@ async function itemsOf(host: Host, spec: View, choice: Record<string, unknown>, 
   const at = (choice.items as { $state?: unknown }).$state;
   if (typeof at !== "string") return itemList.parse(choice.items);
   const [, , name, ...rest] = at.split("/");
-  const value = await readSource(host, spec.data![name], spec.state ?? {}, dir);
+  const value = await readBound(host, { task: null, agent: null, dir }, resolvePropValue(spec.data![name], { stateModel: spec.state ?? {} }) as Bound);
   return itemList.parse(rest.length ? getByPath(value, `/${rest.join("/")}`) : value);
 }
 
 const choicesOf = (spec: View) => Object.values(spec.elements).filter((el) => el.type === "Choice") as unknown as { props: { question: string; options: Option[]; items?: unknown } }[];
 
-// Records the human's choice as a task message broadcast quietly to the task's participants, on the task the page showed
+// Records the human's choice as a link from human, relation chose, to the option's reference, with the note; then tells
+// of it in a task message broadcast quietly to the task's participants, on the task the page showed
 // the view for or, when the page does not say, on the view's owner; for an agent's own view, as a quiet message to that
 // agent. The revision is the one the host reads now; a choice
 // made on a view of an earlier revision is refused rather than moved to the changed content. In a queue the item must be
@@ -160,12 +248,13 @@ export async function choose(host: Host, { path, revision, option, item, note, t
   if (items && !asked) throw new Error(item === undefined ? "The choice is made per item and names none; nothing was recorded." : `The view offers no item ${item} now; nothing was recorded.`);
   if (!items && item !== undefined) throw new Error(`The choice of option ${option} is not made per item; nothing was recorded.`);
   const what = asked ? `Chose ${chosen.label} for ${asked.label} (option ${chosen.id}, item ${asked.id})` : `Chose ${chosen.label} (option ${chosen.id})`;
-  const body = `${what}: file:${path}@${current}#${fragment(chosen.id, asked?.id)}${note?.trim() ? `\n\n${note.trim()}` : ""}`;
-  const latest = host.store
-    .mentions(`file:${path}@${current}#option=`)
-    .messages.filter((m) => m.kind === "message" && m.author === null && m.task_id === (task?.id ?? null) && m.body.startsWith("Chose ") && cited(m.body).item === asked?.id)
-    .at(-1);
-  if (latest?.body === body) return { text: `This choice is already recorded as message ${latest.id}; nothing new was recorded.` };
+  const selection = fragment(chosen.id, asked?.id);
+  const words = note?.trim() || undefined;
+  const latest = host.store.choices(path).findLast((c) => c.revision === current && picked(c.fragment).item === asked?.id);
+  if (latest?.fragment === selection && (latest.note ?? undefined) === words) return { text: `This choice is already recorded as link:${latest.id}; nothing new was recorded.` };
+  const ref = `file:${path}@${current}#${selection}`;
+  await host.call(null, "link", { from: "human", relation: "chose", to: ref, note: words });
+  const body = `${what}: ${ref}${words ? `\n\n${words}` : ""}`;
   return host.call(null, "send", task ? { task: task.id, message: body, broadcast: true, quiet: true } : { to: [agent.name], message: body, quiet: true });
 }
 
@@ -175,7 +264,10 @@ export async function reportViewError(host: Host, { path, revision, message, tas
   const { task, agent, real } = await viewHome(host, path, taskId);
   if (revisionOf(await readFile(real)) !== revision) return { text: `${path} is no longer at ${revision}; nothing was recorded.` };
   const body = `The view ${path} at revision ${revision} failed on the human's page: ${message}`;
-  if (host.store.mentions(body).messages.some((m) => m.kind === "note" && m.body === body)) return { text: "This failure is already recorded; nothing new was recorded." };
+  // A data source's failure is reported once per revision, however its error text changes from read to read.
+  const source = /^data source [\w-]+: /.exec(message)?.[0];
+  const known = source ? body.slice(0, body.length - message.length) + source : body;
+  if (host.store.mentions(known).messages.some((m) => m.kind === "note" && (source ? m.body.startsWith(known) : m.body === body))) return { text: "This failure is already recorded; nothing new was recorded." };
   const recipients = task ? host.store.participants(task.id) : [agent];
   for (const p of recipients) host.store.addFact(p.id, body, { wake: true });
   await Promise.all(recipients.map((p) => host.deliver(host.store.requireTrajectory(p.name))));
@@ -183,9 +275,9 @@ export async function reportViewError(host: Host, { path, revision, message, tas
 }
 
 // Each view file with a choice control the human has not answered, once: an agent's own view under that agent, a task's
-// under the task a choice on it records on without a named task, while that task is open. A control, or an item of a queue, is answered by a human choice, on any
-// revision of the file, of an option it still offers under the same label, so a rewrite asks again only when it changes
-// the options; a queue is listed with how many of its items are still open.
+// under the task a choice on it records on without a named task, while that task is open. A control, or an item of a
+// queue, is answered by the human's choice, on any revision of the file, of an option id it still offers, so a rewrite
+// asks again only when it changes the options; a queue is listed with how many of its items are still open.
 export async function openChoices(host: Host) {
   const listed = host.views().map((view) => ({ ...view, name: basename(view.path) }));
   for (const listing of host.store.tasks()) listed.push(...(await listInstruments(host, listing.id)).map((view) => ({ ...view, trajectory: "" })));
@@ -199,11 +291,8 @@ export async function openChoices(host: Host) {
     const { task, agent, dir } = home;
     const result = validateInstrument(await readFile(path, "utf8"));
     if (!result.ok) continue;
-    const chosen = host.store
-      .mentions(`file:${path}@`)
-      .messages.filter((m) => m.kind === "message" && m.author === null && m.task_id === (task?.id ?? null) && m.body.startsWith("Chose ") && m.body.includes(`: file:${path}@`))
-      .map((m) => m.body);
-    const answered = (options: Option[], item?: string) => options.some((o) => chosen.some((body) => answers(body, o, item)));
+    const chosen = host.store.choices(path).map((c) => picked(c.fragment));
+    const answered = (options: Option[], item?: string) => options.some((o) => chosen.some((c) => c.option === o.id && c.item === item));
     const questions = [];
     for (const { props } of choicesOf(result.spec)) {
       const items = await itemsOf(host, result.spec, props, dir).catch(() => null);

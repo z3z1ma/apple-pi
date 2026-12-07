@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import { useBoundProp } from "@json-render/react";
 import type { display as schemas } from "../../instruments/components/display.ts";
 import { charts } from "./chart.tsx";
 import { KEYS } from "../keys.tsx";
-import { formatted, keyTitle, Pending, RefButton, rowKeys, StatusMark, tone, useSelection } from "./common.tsx";
+import { formatted, keyTitle, Pending, RefButton, rowKeys, StatusMark, tone, useCarried, useSelection } from "./common.tsx";
+import { useHeld } from "./layout.tsx";
 import { graph } from "./graph.tsx";
 import { useAgents, useView } from "./host.tsx";
 import type { Renderers } from "./registry.tsx";
@@ -193,8 +193,9 @@ export const display: Renderers<typeof schemas> = {
     const { draft } = useView();
     const agentOf = useAgents();
     const selection = useSelection(view, items);
-    const movable = !!view.bindings?.moves;
-    const [held, setMoves] = useBoundProp<unknown>(view.props.moves, view.bindings?.moves);
+    const carry = useCarried(view, "move");
+    const movable = !!view.bindings?.moves || !!carry;
+    const [held, setMoves] = useHeld<unknown>(view.props.moves, view.bindings?.moves);
     const [over, setOver] = useState<string | null>(null);
     const board = useRef<HTMLDivElement>(null);
     const recorded = Array.isArray(held) ? (held as Move[]) : [];
@@ -298,7 +299,10 @@ export const display: Renderers<typeof schemas> = {
           count={moves.length}
           noun="moves"
           verb="Draft moves"
-          onDraft={() => draft(moves.map((m) => `Move “${m.title}” to ${m.to}`).join("\n"), moves.flatMap((m) => (m.ref ? [m.ref] : [])))}
+          onDraft={async () => {
+            if (!carry) return draft(moves.map((m) => `Move “${m.title}” to ${m.to}`).join("\n"), moves.flatMap((m) => (m.ref ? [m.ref] : [])));
+            for (const m of moves) await carry({ item: items.find((c) => cardKey(c) === m.card), column: m.to, from: m.from });
+          }}
           onUndo={() => setMoves([])}
           lines={moves.map((m) => (
             <li key={String(m.card)}>

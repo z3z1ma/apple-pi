@@ -332,7 +332,7 @@ function TaskLine({ state, task, depth, views, waits, selected, onSelect }: { st
       </button>
       <Fits className="task-views">
         {views.map((view) => (
-          <button key={view.path} data-fit className="task-view" onClick={() => (onSelect(), openView(task.id, view.path))}>
+          <button key={view.path} data-fit className="view-link" onClick={() => (onSelect(), openView(task.id, view.path))}>
             {viewTitle(view.path)}
           </button>
         ))}

@@ -53,6 +53,8 @@ export interface RunOptions {
   stderrPath: string;
   signal: AbortSignal;
   timeout?: number;
+  // The positional parameters $1, $2… of the command.
+  args?: string[];
   onStart: (pgid: number) => void;
   onStdout: (text: string) => void;
   onStderr: (text: string) => void;
@@ -71,7 +73,7 @@ export async function runCommand(command: string, options: RunOptions): Promise<
   try {
     mkdirSync(dirname(options.stdoutPath), { recursive: true });
     for (const path of [options.stdoutPath, options.stderrPath]) files.push(createWriteStream(path, { fd: openSync(path, "w") }));
-    child = spawn("bash", ["-c", command], { cwd: options.cwd, env: options.env, detached: true, stdio: ["ignore", "pipe", "pipe"] }) as typeof child;
+    child = spawn("bash", ["-c", command, "bash", ...(options.args ?? [])], { cwd: options.cwd, env: options.env, detached: true, stdio: ["ignore", "pipe", "pipe"] }) as typeof child;
   } catch (error) {
     files.forEach((file) => file.destroy());
     return { state: "failed", exitCode: null, error: `could not start: ${(error as Error).message}` };

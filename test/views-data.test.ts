@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
 import { serve } from "../src/server.ts";
-import { call, rows, say, scriptedProvider, send, settled, startHost, tempDir } from "./harness.ts";
+import { call, openTask, rows, say, scriptedProvider, send, settled, startHost, tempDir } from "./harness.ts";
 
 test("a workspace dashboard lists commands from SQL, sorts them, shows the selected one's detail and opens its entry", async () => {
   const stateDir = tempDir("apple-pi-state-");
@@ -25,7 +25,7 @@ test("a workspace dashboard lists commands from SQL, sorts them, shows the selec
     await settled(host);
     const page = await browser.newPage();
     await page.goto(server.launch());
-    await page.locator("nav button.task", { hasText: "Watch the workspace" }).click();
+    await openTask(page, "Watch the workspace");
     await page.locator(".instruments button", { hasText: "dashboard" }).click();
     const canvas = page.locator(".instrument .authored .canvas");
     const table = canvas.locator(".view-table");
@@ -101,7 +101,7 @@ test("a SQL source bound to view state is read again when the human picks, one r
     page.on("request", (r) => r.postData()?.includes("FROM commands") && (inFlight.reads++, (inFlight.most = Math.max(inFlight.most, ++inFlight.now))));
     page.on("requestfinished", (r) => r.postData()?.includes("FROM commands") && inFlight.now--);
     await page.goto(server.launch());
-    await page.locator("nav button.task", { hasText: "Drill into an agent" }).click();
+    await openTask(page, "Drill into an agent");
     await page.locator(".instruments button", { hasText: "drill" }).click();
     const canvas = page.locator(".instrument .authored .canvas");
     const commands = () => canvas.locator(".view-table tbody tr").allInnerTexts();
@@ -160,7 +160,7 @@ test("a chart reads exact values, hides a series and binds a brushed range; a gr
   try {
     const page = await browser.newPage();
     await page.goto(server.launch());
-    await page.locator("nav button.task", { hasText: "Look" }).click();
+    await openTask(page, "Look");
     await page.locator(".instruments button", { hasText: "look" }).click();
     const canvas = page.locator(".instrument .authored .canvas");
     const plot = canvas.locator(".chart-plot svg");
@@ -227,7 +227,7 @@ test("the human's table edits and board moves stay pending in the view and draft
   try {
     const page = await browser.newPage();
     await page.goto(server.launch());
-    await page.locator("nav button.task", { hasText: "Edit" }).click();
+    await openTask(page, "Edit");
     await page.locator(".instruments button", { hasText: "edit" }).click();
     const canvas = page.locator(".instrument .authored .canvas");
     const field = page.locator(".composer textarea");

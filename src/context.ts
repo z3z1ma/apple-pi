@@ -1,8 +1,9 @@
-import { randomUUID } from "node:crypto";
-import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { appendFileSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import type { Message } from "@earendil-works/pi-ai";
 import { entryMessages, stackError } from "./stack.ts";
-import type { StackVersion, Store, Trajectory } from "./store.ts";
+import type { StackVersion, StoredEntry, Store, Trajectory } from "./store.ts";
 
 // Replaces the file instead of writing through it, so whatever was put at its path or its directory's path, a
 // link or a directory included, is replaced and never followed.
@@ -15,6 +16,19 @@ function replaceFile(file: string, text: string) {
   writeFileSync(temporary, text, { flag: "wx" });
   renameSync(temporary, file);
 }
+
+const regularFile = (file: string) => lstatSync(dirname(file), { throwIfNoEntry: false })?.isDirectory() === true && lstatSync(file, { throwIfNoEntry: false })?.isFile() === true;
+
+// The request as dispatched: the stack with the readings put first in its last message.
+export function withReadings(stack: Message[], readings: string) {
+  const last = stack.at(-1)!;
+  const content = typeof last.content === "string" ? [{ type: "text" as const, text: last.content }] : last.content;
+  return [...stack.slice(0, -1), { ...last, content: [{ type: "text", text: readings }, ...content] } as Message];
+}
+
+export const requestSha256 = (messages: Message[]) => createHash("sha256").update(JSON.stringify(messages)).digest("hex");
+
+const transcriptLines = (entries: StoredEntry[]) => entries.map((entry) => `${JSON.stringify(entry)}\n`).join("");
 
 // The file's text. A missing file, or anything but a regular file such as a link, is refused.
 function readRegular(file: string) {
@@ -29,7 +43,7 @@ export type Effort = (typeof EFFORTS)[number];
 // The effort of a trajectory that chose none; a model without it uses the nearest level it supports.
 export const DEFAULT_EFFORT: Effort = "medium";
 
-// Keeps each trajectory's context.json, model.json and transcript.json in step with the database, adopts or
+// Keeps each trajectory's context.json, model.json and transcript.jsonl in step with the database, adopts or
 // rejects edits to context.json and model.json as host facts, and builds the stack each request sends.
 export function createContexts({ store, root, defaultModel }: { store: Store; root: string; defaultModel: string }) {
   // What the host last wrote to each context.json, and the last entry that text covers.
@@ -38,37 +52,70 @@ export function createContexts({ store, root, defaultModel }: { store: Store; ro
 
   const paths = (trajectory: Trajectory) => ({
     context: join(root, trajectory.id, "context.json"),
-    transcript: join(root, trajectory.id, "transcript.json"),
+    transcript: join(root, trajectory.id, "transcript.jsonl"),
     model: join(root, trajectory.id, "model.json"),
   });
 
-  const stackFrom = (version: StackVersion, trajectoryId: string, throughSeq?: number) => [
-    ...version.messages,
-    ...store.entries(trajectoryId, version.base_seq, throughSeq).flatMap(({ entry }) => entryMessages(entry)),
-  ];
+  // The stack through an entry: the version's messages, then the messages of the entries after its base_seq.
+  function stackFrom(version: StackVersion, trajectoryId: string, throughSeq?: number) {
+    const entries = store.entries(trajectoryId, version.base_seq, throughSeq);
+    return { stack: [...version.messages, ...entries.flatMap(({ entry }) => entryMessages(entry))], through: entries.at(-1)?.seq ?? version.base_seq };
+  }
 
   function stackAt(trajectoryId: string, seq: number) {
     const [entry] = store.entries(trajectoryId, seq - 1, seq);
-    return stackFrom(store.stackVersion(entry.stack_version_id), trajectoryId, seq);
+    return stackFrom(store.stackVersion(entry.stack_version_id), trajectoryId, seq).stack;
+  }
+
+  // The stack an inference dispatched, rebuilt from its records, with the sha256 of the rebuilt request and the one recorded at dispatch.
+  function dispatched(id: number) {
+    const inference = store.inferenceRequest(id);
+    if (!inference) return undefined;
+    const { stack } = stackFrom(store.stackVersion(inference.stack_version_id), inference.trajectory_id, inference.through_seq);
+    const sha256 = requestSha256(withReadings(stack, inference.readings));
+    return { stack, sha256, recorded: inference.request_sha256 };
   }
 
   function writeTranscript(trajectory: Trajectory) {
-    const transcript = {
-      trajectory,
-      entries: store.entries(trajectory.id),
-      stack_versions: store.stackVersions(trajectory.id),
-    };
-    replaceFile(paths(trajectory).transcript, JSON.stringify(transcript, null, 2));
+    const text = transcriptLines(store.entries(trajectory.id));
+    replaceFile(paths(trajectory).transcript, text);
+    store.setTranscriptBytes(trajectory.id, Buffer.byteLength(text));
   }
 
-  // Writes the current stack to context.json and returns it with its version.
+  // Appends one line per new entry. A file that is not the regular file of the size last written is written whole again.
+  function appendTranscript(trajectory: Trajectory, entries: StoredEntry[]) {
+    const file = paths(trajectory).transcript;
+    const bytes = store.transcriptBytes(trajectory.id);
+    if (!regularFile(file) || lstatSync(file).size !== bytes) return writeTranscript(trajectory);
+    const text = transcriptLines(entries);
+    appendFileSync(file, text);
+    store.setTranscriptBytes(trajectory.id, bytes + Buffer.byteLength(text));
+  }
+
+  // Writes each of the trajectory's files that is missing, and transcript.jsonl when its size is not the size last
+  // written, without reading any of them.
+  function writeMissing(trajectory: Trajectory) {
+    const { context, transcript, model } = paths(trajectory);
+    if (!regularFile(context)) materialize(trajectory);
+    if (!regularFile(transcript) || lstatSync(transcript).size !== trajectory.transcript_bytes) writeTranscript(trajectory);
+    if (!regularFile(model)) writeModel(trajectory);
+  }
+
+  // Writes context.json and model.json where this host has not written them yet; an edit made since this host wrote
+  // them is left for reconcile and reconcileModel.
+  function writeUnwritten(trajectory: Trajectory) {
+    if (!written.has(trajectory.id)) materialize(trajectory);
+    if (!writtenModels.has(trajectory.id)) writeModel(trajectory);
+  }
+
+  // Writes the current stack to context.json and returns it with its version and the last entry it covers.
   function materialize(trajectory: Trajectory) {
     const version = store.latestStackVersion(trajectory.id);
-    const stack = stackFrom(version, trajectory.id);
+    const { stack, through } = stackFrom(version, trajectory.id);
     const text = JSON.stringify(stack, null, 2);
     replaceFile(paths(trajectory).context, text);
-    written.set(trajectory.id, { text, through: store.entries(trajectory.id).at(-1)?.seq ?? -1 });
-    return { version, stack };
+    written.set(trajectory.id, { text, through });
+    return { version, stack, through };
   }
 
   // Adopts or rejects a changed context.json. An adopted edit stands for the stack through the entry the
@@ -110,7 +157,7 @@ export function createContexts({ store, root, defaultModel }: { store: Store; ro
     const id = store.addStackVersion({
       trajectory_id: trajectory.id,
       base_seq: failed.base_seq,
-      messages: stackFrom(good, trajectory.id, failed.base_seq),
+      messages: stackFrom(good, trajectory.id, failed.base_seq).stack,
       origin: "rollback",
       note: `provider rejected stack version ${failed.id}: ${error}`,
     });
@@ -143,5 +190,5 @@ export function createContexts({ store, root, defaultModel }: { store: Store; ro
     }
   }
 
-  return { paths, stackAt, writeTranscript, materialize, reconcile, rollback, writeModel, reconcileModel };
+  return { paths, stackAt, dispatched, writeTranscript, appendTranscript, writeMissing, writeUnwritten, materialize, reconcile, rollback, writeModel, reconcileModel };
 }

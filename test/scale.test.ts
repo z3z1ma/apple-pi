@@ -271,16 +271,17 @@ test("four weeks of tasks and history: the rail keeps its height, the Tasks page
     });
     t.diagnostic(`Tasks page with 400 tasks: ${rendered.ms} ms to render, ${rendered.page} nodes in the page, ${rendered.all} in the document`);
     await page.waitForURL(/\/tasks$/);
-    assert.deepEqual(await page.locator(".task-group").evaluateAll((all) => all.map((g) => (g as HTMLElement).innerText.split("\n")[0])), ["in work 20", "ready 20", "draft 20"]);
+    assert.deepEqual(await page.locator(".task-group > .group-h").evaluateAll((all) => all.map((h) => h.textContent)), ["in work 20", "ready 20", "draft 20"]);
     await page.locator(".tasks-page .ended .fold", { hasText: /^▸\s*340 closed$/ }).waitFor();
     assert.equal(await page.locator('.task-line[data-status="closed"]').count(), 0);
     assert.match((await page.locator('.task-line[data-id="3"]').getAttribute("style"))!, /2 \* var\(--s4\)/, "task 3 is two levels under task 1");
-    await page.locator('.task-line[data-id="1"] .task-view', { hasText: "Design Review" }).waitFor();
+    await page.locator('.task-line[data-id="1"] .view-link', { hasText: "Design Review" }).waitFor();
     await page.locator('.task-line[data-id="2"] .need-dot').waitFor();
     assert.ok(!/\.(json|html)\b/.test(await page.locator(".tasks-page").innerText()), "views are named without their suffix");
 
     // One field filters by an agent's name and by a view's name.
     await page.keyboard.press("f");
+    await page.locator(".tasks-page .filter input:focus").waitFor();
     await page.keyboard.type("fay");
     await page.waitForFunction(() => document.querySelectorAll(".task-line").length === 3);
     assert.deepEqual(await lineIds(page), [5, 11, 17]);
@@ -315,9 +316,10 @@ test("four weeks of tasks and history: the rail keeps its height, the Tasks page
       await page.locator(".task-view .tabs-more").click();
       await page.locator(".tabs-rest button", { hasText: "View 30" }).click();
       await page.waitForURL(/instrument=/);
-      const current = page.locator('.tabs-line [aria-current="true"]', { hasText: "View 30" });
-      await current.waitFor();
-      assert.equal(await current.evaluate((e) => (e as HTMLElement).offsetTop < e.parentElement!.clientHeight), true, `the open view is on the line at ${width}`);
+      await page.waitForFunction(() => {
+        const tab = document.querySelector<HTMLElement>('.tabs-line [aria-current="true"]');
+        return tab?.textContent === "View 30" && tab.offsetTop < tab.parentElement!.clientHeight;
+      });
     }
     await page.setViewportSize({ width: 1440, height: 900 });
 
@@ -338,6 +340,7 @@ test("four weeks of tasks and history: the rail keeps its height, the Tasks page
     await page.locator(".machine .ended .more", { hasText: "20250 older" }).click();
     await page.waitForFunction(() => document.querySelectorAll(".machine .proc.finished").length === 100);
     await page.keyboard.press("f");
+    await page.locator(".rail .filter input:focus").waitFor();
     await page.keyboard.type("fixture-1999");
     await page.waitForFunction(() => document.querySelectorAll(".machine .proc.finished").length === 11);
     await page.locator(".rail .filter input").fill("bea fixtures/7");

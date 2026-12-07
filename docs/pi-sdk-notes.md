@@ -37,7 +37,7 @@ Consequence: anything that changes in the host's prompt (for example the hostnam
 
 ## What the host stores
 
-`entries` keeps every Pi session entry verbatim (JSON) in append order, and a restart rebuilds the `SessionManager` from these rows only. `inferences` keeps, for every dispatched turn, the provider-facing stack, the provider payload when the transport exposes it, model, effort and the leaf entry at dispatch. Pi's JSONL session files are never written (in-memory managers).
+`entries` keeps every Pi session entry verbatim (JSON) in append order, and a restart rebuilds the `SessionManager` from these rows only. `inferences` keeps, for every dispatched turn, what its request is rebuilt from (the stack version, the last transcript entry it included, the readings text), the sha256 of the messages dispatched, model, effort and the leaf entry at dispatch. Showing an inference's stack rebuilds it and checks it against that sha256; a mismatch is shown as such. The provider payload is not kept: it is Pi's conversion of those messages for the model's API. Pi's JSONL session files are never written (in-memory managers).
 
 Each entry row also carries `stack_version_id`, and each inference its `stack_version_id`, `stop_reason` and `error` (see "The host builds every request" below).
 

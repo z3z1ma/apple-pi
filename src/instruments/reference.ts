@@ -55,7 +55,10 @@ Any other key is an error. A draft from the view is addressed to the agents in "
 
 Data sources load into state at /data/<name>, and stay live with no agent involved; the view shows once all have loaded, and a failing source prints its error, with its name, in the view.
 - {"sql": "SELECT ... WHERE trajectory = ?", "params"?: [value or {"$state": "/pointer"}]}: rows of workspace_sql, the read-only read you have, as [{column: value}]; read again at every host change. SQLite binds params to the ? placeholders in order; they are never spliced into the text.
-- {"file": "path" or {"$state": "/pointer"}}: a file, parsed if it ends in .json, else its text; read again at every host change. A change under instruments/ is itself a host change, so keep files a script rewrites there, in a subfolder such as instruments/data/ (a .json or .html directly in instruments/ is a view).
+- {"file": path, "as"?: format}: a file, parsed as as says, else as json if it ends in .json, else as text; read again when a file in its folder changes. A .json or .html directly in instruments/ is a view, so data goes in a subfolder such as instruments/data/.
+- {"files": glob, "as"?: format}: a row per file the glob (*, ?, **, {a,b}) matches, by path: {path, name (no suffix), revision, modified, ref, value}, for markdown meta, body and sections in place of value; read again when a file under the glob's folder is added, changed or removed.
+- {"run": "command", "args"?: [value or {"$state": "/pointer"}], "every"?: seconds, "as"?: format}: a command's stdout, parsed as as says, else as JSON if it parses, else as text. It runs in bash as the view's owner (the agent whose folder holds the view, or that created its task; a task the human created has none) like the owner's own bash, in the directory that holds instruments/, with args as $1, $2… (values, never part of the command text). It runs only while a page shows the view: on opening, when an arg changes, and every "every" seconds; one run at a time. A non-zero exit is the source's error, with the end of stderr. Stopping the owner ends its runs and refuses new ones. The commands table keeps one row per view and source, call_id 'view:<view path>#<name>', with the latest run and its args.
+A path or glob is a string or {"$state": "/pointer"}. Formats: text; lines (an array of lines); json; jsonl (a value per non-blank line); csv (rows keyed by the header line); markdown ({meta, body, sections: [{level, heading, line, end, text}]}, line and end 1-based source lines; a section ends before the next heading of its level or above). meta is the front matter between "---" lines: "key: value", "key: [a, b]", or "key:" over "  - item" lines; numbers, true and false are typed, quotes keep a string; any other line is an error.
 A source bound to state is read again when that state changes, one read at a time, the latest winning: a SelectList, TextInput or RadioGroup bound to the same pointer drills down, searches or filters.
 
 Values in props and params:
@@ -70,8 +73,9 @@ Actions:
 ${Object.entries(actions)
   .map(([name, a]) => `- ${name} ${shape(a.params)}: ${a.description}`)
   .join("\n")}
-Only choose records anything; nothing in a view sends.
-A human's choice wakes no one: each participant gets it at its next inference as a task message from the human that begins "Chose"; on a view in your own directory, you get it as a message from the human. Read the choices back with workspace_sql: SELECT id, body, created_at FROM messages WHERE task_id = <task> AND kind = 'message' AND sender_id IS NULL AND body LIKE 'Chose %' AND body LIKE '%file:<view path>@%' ORDER BY id; the latest per option or item counts. A message the human writes, such as a review or a form you drafted for them, wakes the agents it reaches.
+Nothing in a view sends or acts; the human commits drafts and proposals. A committed act wakes whom its operation wakes; links proposed-by file:<view path>@<revision> name the records a view's acts made.
+An event that carries a value writes it to state at /event before its action runs: a Board's move {item, column, from}, a Table's edit {row, column, from, to}. A Form's submit reads its values from the state its inputs bind.
+A human's choice wakes no one: each participant gets it at its next inference as a task message from the human that begins "Chose"; on a view in your own directory, you get it as a message from the human. Read the choices back with workspace_sql: SELECT to_revision, to_fragment, note FROM links WHERE relation = 'chose' AND author_id IS NULL AND to_kind = 'file' AND to_key = '<view path>' ORDER BY id; the latest per option or item counts. A message the human writes, such as a review or a form you drafted for them, wakes the agents it reaches.
 
 ## Components
 
@@ -85,7 +89,9 @@ ${Object.entries(families as Record<string, Record<string, ComponentDef>>)
 
 An .html file is a live page in an isolated frame with no network or storage. Plain elements (headings, tables, buttons, inputs, code, links) already look like the interface in light and dark; its tokens are CSS variables: --bg --bg-2 --bg-3 --fg --fg-2 --fg-3 --line --line-2 --ink --ok --fail --f-sans --f-mono --sans-s --sans --sans-l --mono-s --mono --mono-l --display --s1..--s6. Use them so the page follows the theme. The page has applePi:
 - applePi.sql(query, params?): a promise of rows [{column: value}] from workspace_sql, with params bound to its ? placeholders; it rejects with the host's error.
-- applePi.onChange(fn): fn runs at every host change; read again then, never poll.
-- applePi.draft(text, to?): while the human is using the page, offers text to their composer with this page's revision, addressed to the agent names in to if given. Only the human sends it.
+- applePi.onChange(fn): fn runs at every host change, and when a file changes where file or files read; read again then, never poll.
+- applePi.file(path, as?), applePi.files(glob, as?), applePi.run(command, args?): promises of the file, files and run sources' values, with their rules; they reject with the source's error. A run is itself a host change.
+- applePi.draft(text, {refs?, to?}): while the human is using the page, offers text to their composer with this page's revision and the references in refs, addressed to the agent names in to if given. Only the human sends it.
+- applePi.propose(operation, params): while the human is using the page, as the propose action.
 An uncaught error is reported to the agents on the task, or to the owner of a view in its own directory, with its line and column in the file.
 `;

@@ -137,7 +137,7 @@ function model(read: Read) {
     const t = ms(m.created_at);
     const arrivals = m.deliveries.map((d) => ({ lane: name.get(d.trajectory_id)!, entry: d.seq !== null ? bySeq(name.get(d.trajectory_id)!, d.seq) : undefined }));
     for (const a of arrivals) edges.push({ kind: "message", from, to: a.lane, at: t, end: a.entry ? ms(a.entry.entry.at) : present });
-    if (from === HUMAN) ticks.push({ lane: HUMAN, kind: "said", at: t, ref: arrivals.find((a) => a.entry)?.entry, label: m.line.startsWith("Chose ") ? m.line.split(":")[0].toLowerCase() : "you wrote", fact });
+    if (from === HUMAN) ticks.push({ lane: HUMAN, kind: "said", at: t, ref: arrivals.find((a) => a.entry)?.entry, label: "you wrote", fact });
     else if (m.is_request && m.responder_id === null)
       ticks.push({ lane: from, kind: "wait", at: t, open: !m.answered_at, until: m.answered_at ? ms(m.answered_at) : present, ref: near(from, t), label: m.answered_at ? `${from} asked you` : `${from} asks you`, fact: `${fact} · ${m.answered_at ? `answered ${clock(m.answered_at)}` : "open"}` });
   }

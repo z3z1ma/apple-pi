@@ -1,5 +1,6 @@
-import { Component, createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { Component, createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { resolvePropValue, type StateModel } from "@json-render/core";
+import { globBase } from "../../instruments/parse.ts";
 import type { Source } from "../../instruments/validate.ts";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import * as api from "../api.ts";
@@ -10,14 +11,17 @@ import { agentStyle, Mark } from "../marks.tsx";
 // A draft from a view: from a task's view (task) or an agent's own view (null), addressed to the agents the view names in
 // to, if any.
 export type Draft = { task: number | null; to?: string[]; path: string; revision: string; text: string; refs?: string[] };
+// An act a view proposes: one call of a host operation by the human, done only when the human commits it.
+export type Proposal = { task: number | null; path: string; revision: string; operation: string; params: Record<string, unknown> };
 
 // Host-owned navigation, selection and drafting, available to every view.
 export type Partials = Record<string, AgentSessionEvent | null>;
 // writeTo puts the cursor in the task's composer, addressed to those on the task.
-export const Workspace = createContext<{ open: (ref: string) => void; pick: (ref: string) => void; draft: (draft: Draft) => void; writeTo: (task: number) => void; state?: HostState; partials: Partials }>({
+export const Workspace = createContext<{ open: (ref: string) => void; pick: (ref: string) => void; draft: (draft: Draft) => void; propose: (act: Proposal) => void; writeTo: (task: number) => void; state?: HostState; partials: Partials }>({
   open() {},
   pick() {},
   draft() {},
+  propose() {},
   writeTo() {},
   partials: {},
 });
@@ -61,9 +65,12 @@ export class Contained extends Component<{ fallback: (error: Error) => ReactNode
   }
 }
 
-// A read made now and again at every host change, and when poke changes, one at a time: a change while a read runs
-// makes exactly one more read, of the latest. The value changes only when what was read changed.
-export function useLive<T>(read: (() => Promise<T>) | null, key: string, poke?: string): T | undefined {
+const hostChanges = (changed: () => void) => api.onHostEvent((event) => event.type !== "partial" && changed());
+
+// A read made now and again at every change subscribe reports (by default every host change), and when poke changes, one
+// at a time: a change while a read runs makes exactly one more read, of the latest. The value changes only when what was
+// read changed.
+export function useLive<T>(read: (() => Promise<T>) | null, key: string, poke?: string, subscribe: (changed: () => void) => () => void = hostChanges): T | undefined {
   const [value, setValue] = useState<{ key: string; text: string; value: T }>();
   const latest = useRef(read);
   latest.current = read;
@@ -87,7 +94,7 @@ export function useLive<T>(read: (() => Promise<T>) | null, key: string, poke?: 
     };
     again.current = run;
     run();
-    const unwatch = api.onHostEvent((event) => event.type !== "partial" && run());
+    const unwatch = subscribe(run);
     return () => {
       alive = false;
       unwatch();
@@ -105,46 +112,65 @@ export function useLive<T>(read: (() => Promise<T>) | null, key: string, poke?: 
 export const useViewFile = (path: string): TaskFile | undefined => useLive(() => api.taskFile(path), path);
 
 export type Loaded = { values: Record<string, unknown>; errors: Record<string, string> };
-type Bound = { sql: string; params: unknown[] } | { file: unknown };
+type Bound = { sql: string; params: unknown[] } | { file: unknown; as?: string } | { files: unknown; as?: string } | { run: string; args: unknown[]; every?: number; as?: string };
+// The view a source belongs to: its file, the task the page shows it on, and the directory that holds instruments/.
+export type SourceView = { path: string; task?: number; dir: string };
 
-// Each source with the view state its params or path name read now.
+// Each source with the view state its params, path or args name read now.
 export const bindSources = (sources: Record<string, Source>, state: StateModel) =>
-  Object.fromEntries(Object.entries(sources).map(([name, source]) => [name, resolvePropValue("sql" in source ? { params: [], ...source } : source, { stateModel: state }) as Bound]));
+  Object.fromEntries(
+    Object.entries(sources).map(([name, source]) => [name, resolvePropValue("sql" in source ? { params: [], ...source } : "run" in source ? { args: [], ...source } : source, { stateModel: state }) as Bound]),
+  );
 
-async function load(source: Bound, dir: string): Promise<{ value: unknown } | { error: string }> {
-  if ("sql" in source) {
-    const result = await api.workspaceSql(source.sql, undefined, source.params.map((value) => value ?? null));
-    if ("error" in result) return result;
-    return { value: result.rows.map((row) => Object.fromEntries(result.columns.map((column, i) => [column, row[i]]))) };
+async function load(name: string, source: Bound, view: SourceView): Promise<{ value: unknown } | { error: string }> {
+  if (!("sql" in source)) return api.readViewSource({ path: view.path, task: view.task, name, source });
+  const result = await api.workspaceSql(source.sql, undefined, source.params.map((value) => value ?? null));
+  if ("error" in result) return result;
+  return { value: result.rows.map((row) => Object.fromEntries(result.columns.map((column, i) => [column, row[i]]))) };
+}
+
+// What makes a source read again: a host change for SQL, a change in the directory of a file or under a glob's
+// directory, and for a command only its own every.
+function changes(source: Bound, dir: string): { key: string; subscribe?: (changed: () => void) => () => void } {
+  if ("sql" in source) return { key: "host" };
+  if ("run" in source) {
+    const every = source.every;
+    return { key: `every ${every}`, subscribe: (changed) => (every ? ((timer) => () => clearInterval(timer))(setInterval(changed, every * 1000)) : () => {}) };
   }
-  if (typeof source.file !== "string" || !source.file) return { error: `its path is ${JSON.stringify(source.file ?? null)}, not a file path` };
-  const file = await api.taskFile(within(dir, source.file));
-  if (!file.ok) return { error: file.text };
-  if (!source.file.endsWith(".json")) return { value: file.text };
-  try {
-    return { value: JSON.parse(file.text) };
-  } catch (error) {
-    return { error: `${source.file}: ${(error as Error).message}` };
-  }
+  const at = watchedPath(source, dir);
+  if (!at) return { key: "none", subscribe: () => () => {} };
+  return { key: `${at.deep} ${at.path}`, subscribe: (changed) => api.watchPath(at.path, at.deep, changed) };
+}
+
+// The directory a file or files source reads in, and whether everything under it counts.
+export function watchedPath(source: { file?: unknown; files?: unknown }, dir: string) {
+  const path = "file" in source ? source.file : source.files;
+  if (typeof path !== "string" || !path) return null;
+  const { base, deep } = "file" in source ? { base: path.replace(/\/?[^/]*$/, "") || ".", deep: false } : globBase(path);
+  return { path: within(dir, base), deep };
+}
+
+function useSource(name: string, source: Bound, view: SourceView) {
+  const { key, subscribe } = changes(source, view.dir);
+  return useLive(() => load(name, source, view), JSON.stringify([view.path, name, key]), JSON.stringify(source), subscribe);
 }
 
 const none: Loaded = { values: {}, errors: {} };
 
-// Every data source of a view, loaded and kept current; undefined until each has loaded once. A source is read again
-// when the view state it is bound to changes.
-export function useData(sources: Record<string, Bound> | undefined, dir: string): Loaded | undefined {
-  const entries = Object.entries(sources ?? {});
-  const read = async () => {
-    const results = await Promise.all(entries.map(async ([name, source]) => [name, await load(source, dir)] as const));
+// Every data source of a view, each loaded and kept current on its own; undefined until each has loaded once. A source
+// is read again when the view state it is bound to changes. The sources of a view are fixed for its revision.
+export function useData(sources: Record<string, Bound> | undefined, view: SourceView): Loaded | undefined {
+  const results = Object.entries(sources ?? {}).map(([name, source]) => [name, useSource(name, source, view)] as const);
+  return useMemo(() => {
+    if (!results.length) return none;
+    if (results.some(([, result]) => result === undefined)) return undefined;
     const loaded: Loaded = { values: {}, errors: {} };
     for (const [name, result] of results) {
-      if ("error" in result) loaded.errors[name] = result.error;
-      loaded.values[name] = "value" in result ? result.value : null;
+      if ("error" in result!) loaded.errors[name] = result.error;
+      loaded.values[name] = "value" in result! ? result.value : null;
     }
     return loaded;
-  };
-  const live = useLive(entries.length ? read : null, JSON.stringify([dir, entries.map(([name]) => name)]), JSON.stringify(sources));
-  return entries.length ? live : none;
+  }, results.flat());
 }
 
 const darkNow = () => document.documentElement.dataset.theme === "dark" || (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches);
@@ -165,7 +191,7 @@ export function useTheme(): "light" | "dark" {
   return dark ? "dark" : "light";
 }
 
-const verbs: Record<string, string> = { choose: "records your choice", draft: "drafts a message for you to send", open: "opens", setState: "changes this view", pushState: "changes this view", removeState: "changes this view" };
+const verbs: Record<string, string> = { choose: "records your choice", draft: "drafts a message for you to send", propose: "proposes an act for you to commit", open: "opens", setState: "changes this view", pushState: "changes this view", removeState: "changes this view" };
 
 // What an event of an element does, in the host's words, printed beside the control the agent drew.
 export function does(element: { on?: Record<string, unknown> }, event: string) {

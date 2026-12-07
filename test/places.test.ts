@@ -26,7 +26,7 @@ test("a view in an agent's own directory is a place of the workspace: listed, op
             `mkdir -p ${views} && cp ${fixtures}/board.json ${fixtures}/review-queue.json ${views}/`,
             `echo '${JSON.stringify(notes)}' > ${views}/notes.json`,
             `echo '${JSON.stringify(broken)}' > ${views}/broken.json`,
-            `cat > ${views}/ask.html <<'EOF'\n<button id=b onclick='applePi.draft("From the page", ["Sol"])'>Ask Sol</button>\nEOF`,
+            `cat > ${views}/ask.html <<'EOF'\n<button id=b onclick='applePi.draft("From the page", { to: ["Sol"] })'>Ask Sol</button>\nEOF`,
           ].join("\n"),
         };
       }),
@@ -97,7 +97,7 @@ test("a view in an agent's own directory is a place of the workspace: listed, op
     await until(() => toMira().some(([, body]) => body.startsWith("Status?")), "the note sent to Mira");
     assert.deepEqual(rows(stateDir, "SELECT count(*) FROM deliveries d JOIN trajectories t ON t.id = d.trajectory_id WHERE t.name = 'Sol'"), [[0]]);
 
-    // An HTML page names its recipients as the second argument of applePi.draft.
+    // An HTML page names its recipients in the to of applePi.draft.
     await page.goto(`${server.url}view/Mira/ask`);
     await page.locator('.composer .send', { hasText: "Send to Mira" }).waitFor();
     await page.frameLocator(".authored iframe").locator("#b").click();

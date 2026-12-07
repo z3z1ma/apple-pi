@@ -48,7 +48,7 @@ function StackPanel({ id, inference, name }: { id: number; inference?: Inference
   const [error, setError] = useState("");
   useEffect(() => {
     setStack(null);
-    api.stack(id).then(setStack, () => setError("No such inference"));
+    api.stack(id).then(setStack, (e: Error) => setError(e.message));
   }, [id]);
   const context = inference && contextOf(inference.readings);
   if (error) return <p className="panel-b fact-line">{error}</p>;

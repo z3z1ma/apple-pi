@@ -364,8 +364,9 @@ export const inputs: Renderers<typeof schemas> = {
       />
     );
   },
-  Form: ({ props, children }) => {
+  Form: ({ props, children, on }) => {
     const { draft } = useView();
+    const submitted = on("submit");
     const { sent } = useContext(Loaded);
     const [fields] = useState(() => new Map<string, Field>());
     const [attempted, setAttempted] = useState(false);
@@ -391,6 +392,7 @@ export const inputs: Renderers<typeof schemas> = {
       const failing = inOrder().find((f) => f.problem && f.step === step);
       if (failing) return document.getElementById(failing.control)?.focus();
       if (!last) return go(step + 1);
+      if (submitted.bound) return submitted.emit();
       draft(`${props.title}\n\n${inOrder().map((f) => f.line).join("\n")}`, inOrder().flatMap((f) => (f.ref ? [f.ref] : [])));
     };
     const parts = props.steps ? Children.toArray(children) : [children];

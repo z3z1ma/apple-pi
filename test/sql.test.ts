@@ -3,10 +3,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { serve } from "../src/server.ts";
-import { call, descendants, humanToken, rows, say, scriptedProvider, send, settled, startHost, tempDir, until } from "./harness.ts";
+import { alive, call, descendants, humanToken, rows, say, scriptedProvider, send, settled, startHost, tempDir, until } from "./harness.ts";
 
 const forever = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT count(*) FROM c";
-const queries = () => descendants(/src\/store\.ts/);
+const queries = () => descendants(/src\/reader\.ts/);
 
 test("a query that never ends blocks no one, and ends with its client, its trajectory's stop or its host's stop", async () => {
   const { faux } = scriptedProvider({ Mira: [call("workspace_sql", { query: forever }), say("never reached")] });
@@ -17,19 +17,19 @@ test("a query that never ends blocks no one, and ends with its client, its traje
     fetch(`${server.url}api/ops/workspace_sql`, { method: "POST", headers: { authorization: `Bearer ${token}`, accept: "application/json" }, body: JSON.stringify({ query }), signal });
   try {
     await send(host, "Mira", "Count.");
-    await until(() => queries().length === 1, "Mira's query to run");
-    assert.equal((await fetch(`${server.url}api/state`, { headers: { authorization: `Bearer ${token}` } })).status, 200, "the host answers while it runs");
-    assert.match(((await (await post("SELECT name FROM trajectories")).json()) as { text: string }).text, /\["Mira"\]/, "and another query");
-
+    const [mira] = await until(() => queries().length === 1 && queries(), "Mira's query to run");
     const client = new AbortController();
     const human = post(forever, client.signal).catch(() => "gone");
-    await until(() => queries().length === 2, "the human's query to run");
+    const [mine] = await until(() => queries().length === 2 && queries().filter((pid) => pid !== mira), "the human's query to run");
+    assert.equal((await fetch(`${server.url}api/state`, { headers: { authorization: `Bearer ${token}` } })).status, 200, "the host answers while they run");
+    assert.match(((await (await post("SELECT name FROM trajectories")).json()) as { text: string }).text, /\["Mira"\]/, "and another query");
+
     client.abort();
     assert.equal(await human, "gone");
-    await until(() => queries().length === 1, "the human's query to end with its client");
+    await until(() => !alive(mine), "the human's query to end with its client");
 
     await host.stopTrajectory("Mira");
-    await until(() => queries().length === 0, "Mira's query to end with her stop");
+    await until(() => !alive(mira), "Mira's query to end with her stop");
     assert.equal(host.state().trajectories[0].state, "idle");
 
     const last = host.call(null, "workspace_sql", { query: forever }).catch((error: Error) => error);

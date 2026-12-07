@@ -171,8 +171,9 @@ test("a Stop on a lead stops and holds the workers it started with their command
     await host.stopTrajectory("Mira");
     await idle(host);
     assert.deepEqual(held(host), ["Mira", "Kit", "Rex"]);
-    assert.deepEqual(noteBodies(stateDir), ["The human stopped Mira and the agents it started directly or indirectly (Kit and Rex) and ended commands 1, 2, 3."]);
+    assert.deepEqual(noteBodies(stateDir), ["The human stopped Mira and the agents it started directly or indirectly (Kit and Rex) and ended commands 1, 2 and 3."]);
     assert.deepEqual(rows(stateDir, "SELECT count(*) FROM deliveries d JOIN messages m ON m.id = d.message_id WHERE m.kind = 'note'"), [[3]], "one fact, delivered to each");
+    assert.deepEqual(rows(stateDir, "SELECT c.id FROM commands c JOIN messages m ON m.id = c.stop_message WHERE m.kind = 'note' ORDER BY c.id"), [[1], [2], [3]], "each ended command records the Stop's fact");
 
     await send(host, "Kit", "Go on.");
     await until(() => requests.Kit.length === 3, "Kit to send");
@@ -185,7 +186,7 @@ test("a Stop on a lead stops and holds the workers it started with their command
     await idle(host);
     const read = requests.Mira[3].map(textOf);
     assert.ok(read.some((text) => text.endsWith("Kit's result")), "the pending message arrives when she runs");
-    assert.ok(read.includes("Host: The human stopped Mira and the agents it started directly or indirectly (Kit and Rex) and ended commands 1, 2, 3."));
+    assert.ok(read.includes("Host: The human stopped Mira and the agents it started directly or indirectly (Kit and Rex) and ended commands 1, 2 and 3."));
     assert.deepEqual(held(host), ["Rex"]);
     assert.equal(requests.Rex.length, 1);
   } finally {
@@ -247,6 +248,24 @@ test("an agent started by an agent while Stop all runs is held from the start, s
     assert.deepEqual(host.state().trajectories.filter((t) => !t.held || t.state !== "idle"), []);
   } finally {
     await server.close();
+    await host.stop();
+  }
+});
+
+test("a Stop's fact and a send's result name three agents and count the rest; the deliveries list every one", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const workers = Array.from({ length: 6 }, (_, i) => `W${i}`);
+  const { faux } = scriptedProvider(Object.fromEntries(workers.map((name) => [name, [say("ok")]])));
+  const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
+  try {
+    const lead = host.store.trajectory("Mira")!;
+    for (const name of workers) host.store.addTrajectory({ id: name, name, started_by: lead.id, cwd: host.cwd }, { base_seq: -1, messages: [], origin: "start", note: null });
+    assert.equal((await host.call(null, "send", { to: workers, message: "Go." })).text, "Accepted message 1 for W0 (wakes), W1 (wakes), W2 (wakes) and 3 more.");
+    await settled(host);
+    await host.stopTrajectory("Mira");
+    assert.deepEqual(noteBodies(stateDir), ["The human stopped Mira and the agents it started directly or indirectly (W0, W1, W2 and 3 more)."]);
+    assert.deepEqual(rows(stateDir, "SELECT m.id, count(*) FROM deliveries d JOIN messages m ON m.id = d.message_id GROUP BY m.id ORDER BY m.id"), [[1, 6], [2, 7]]);
+  } finally {
     await host.stop();
   }
 });

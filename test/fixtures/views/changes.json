@@ -1,0 +1,18 @@
+{
+  "state": { "path": "", "commit": null },
+  "data": {
+    "log": {
+      "run": "cd \"$(git rev-parse --show-toplevel)\" || exit; echo commit,author,date,subject; git log -n 50 --date=short --pretty=format:'%h%x09%an%x09%ad%x09%s%n' -- \"${1:-.}\" | awk -F'\\t' 'NF { gsub(/\"/, \"\\\"\\\"\"); printf \"%s,\\\"%s\\\",%s,\\\"%s\\\"\\n\", $1, $2, $3, $4 }'",
+      "args": [{ "$state": "/path" }],
+      "as": "csv"
+    },
+    "shown": { "run": "[ -z \"$1\" ] || git show --stat --format='%h %an %ad%n%n%B' --date=short \"$1\"", "args": [{ "$state": "/commit/commit" }], "as": "text" }
+  },
+  "root": "page",
+  "elements": {
+    "page": { "type": "Stack", "props": {}, "children": ["filter", "log", "shown"] },
+    "filter": { "type": "TextInput", "props": { "label": "Path", "placeholder": "src/", "value": { "$bindState": "/path" } } },
+    "log": { "type": "Table", "props": { "columns": ["commit", "author", "date", "subject"], "rows": { "$state": "/data/log" }, "selected": { "$bindState": "/commit" }, "empty": "No commits." } },
+    "shown": { "type": "Markdown", "props": { "text": { "$template": "```\n${/data/shown}\n```" } }, "visible": { "$state": "/commit" } }
+  }
+}

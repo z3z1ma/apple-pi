@@ -13,6 +13,8 @@ export interface Caller {
 
 export interface Result {
   text: string;
+  // The record the operation made, such as message:12, link:4, task:3 or trajectory:Kit.
+  ref?: string;
   [field: string]: unknown;
 }
 
@@ -22,6 +24,9 @@ export interface Operation<T extends TObject = TObject> {
   parameters: T;
   run: (caller: Caller, params: Static<T>, signal?: AbortSignal) => Result | Promise<Result>;
 }
+
+// What the agent command lists and checks of an operation.
+export type Described = Pick<Operation, "name" | "description" | "parameters">;
 
 export const defineOperation = <T extends TObject>(operation: Operation<T>) => operation as unknown as Operation;
 
@@ -36,7 +41,7 @@ export function coerce(schema: any, value: any): any {
 }
 
 // Validates parameters as Pi validates a model's tool call, coercion included.
-export const validate = (operation: Operation, params: unknown) =>
+export const validate = (operation: Described, params: unknown) =>
   validateToolArguments(operation, { type: "toolCall", id: "", name: operation.name, arguments: coerce(operation.parameters, params) });
 
 export function toTool(operation: Operation, caller: Caller) {
@@ -64,4 +69,4 @@ function shape(schema: any): string {
   return `{${fields.join(", ")}}`;
 }
 
-export const describe = (operations: Operation[]) => operations.map((o) => `${o.name} ${shape(o.parameters)}\n  ${o.description}`).join("\n");
+export const describe = (operations: Described[]) => operations.map((o) => `${o.name} ${shape(o.parameters)}\n  ${o.description}`).join("\n");

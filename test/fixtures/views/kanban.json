@@ -10,7 +10,10 @@
     "board": {
       "type": "Board",
       "props": { "columns": ["draft", "ready", "closed"], "items": { "$state": "/data/tasks" }, "selected": { "$bindState": "/task" }, "moves": { "$bindState": "/moves" } },
-      "on": { "press": { "action": "open", "params": { "ref": { "$state": "/task/ref" } } } }
+      "on": {
+        "press": { "action": "open", "params": { "ref": { "$state": "/task/ref" } } },
+        "move": { "action": "propose", "params": { "operation": "set_task_status", "params": { "task": { "$state": "/event/item/id" }, "status": { "$state": "/event/column" } } } }
+      }
     }
   }
 }

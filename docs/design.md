@@ -113,6 +113,7 @@ The workspace must read as well with forty agents as with two. One derived notio
 - A component adapts to the width of its own frame, never to the window. The two widths are narrow (under 30rem) and medium (under 56rem). The same view reads in a pane, beside a record and on a full page.
 - Nothing a view draws leaves its page.
 - What the human does in a view is a draft until they send it: a comment, an edited cell, a moved card and a filled form are drawn hatched, and one control places them in the composer. After Send, each becomes a recorded mark that carries its message.
+- A view can propose an act: one call of a host operation by the human. The composer prints it in the mono face from the operation and its parameters, never from the view's words, hatched until the human commits; then it is a recorded mark. A proposal is never drawn as a choice.
 - A message sent from a view reaches the agents on its task, or the agent that created the task; from an agent's own view it reaches that agent. A view can name other recipients. The composer shows them and the human can change them before Send.
 - A series, a span or a node that stands for an agent uses that agent’s hue and mark. Other series are ink and greys, told apart by line style.
 - There is no hollow square mark. An agent’s state is its mark with the state ring.

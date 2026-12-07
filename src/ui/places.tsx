@@ -16,7 +16,8 @@ export function PlacesNav() {
   const [fit, setFit] = useState(views.length);
   const here = (v: Place) => place.view === "place" && paths.place(place.agent, place.name) === paths.place(v.agent, v.path);
   useLayoutEffect(() => {
-    const box = list.current!;
+    const box = list.current;
+    if (!box) return;
     const items = [...box.children] as HTMLElement[];
     const inside = (item: HTMLElement) => item.offsetLeft + item.offsetWidth <= box.clientWidth && item.offsetTop + item.offsetHeight <= box.clientHeight;
     const observer = new ResizeObserver(() => setFit(items.filter(inside).length));

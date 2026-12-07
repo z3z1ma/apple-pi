@@ -15,7 +15,9 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fauxAssistantMessage, fauxToolCall, type Message } from "@earendil-works/pi-ai";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { requestSha256, withReadings } from "../src/context.ts";
 import { nameAt } from "../src/names.ts";
+import { reference } from "../src/references.ts";
 import { serve } from "../src/server.ts";
 import { entryMessages } from "../src/stack.ts";
 import type { Audience, Store } from "../src/store.ts";
@@ -402,7 +404,7 @@ export async function month(stateDir: string) {
   };
   const header = (id: string) => ({ type: "session" as const, version: 3, id, timestamp: iso(clock()), cwd: work });
   function make(row: { id: string; name: string }, kind: Kind, starter: Agent | null, depth: number, area: Area, manager: SessionManager, synced: number, stack: Message[]): Agent {
-    const model = kind === "long" ? pick([MODELS[1], MODELS[1], MODELS[0], MODELS[4]]) : chance(0.6) ? MODELS[0] : pick(MODELS);
+    const model = kind === "long" ? pick([MODELS[1], MODELS[1], MODELS[1], MODELS[4]]) : chance(0.3) ? MODELS[0] : pick([MODELS[1], MODELS[1], MODELS[2], MODELS[3], MODELS[4]]);
     const a: Agent = {
       ...row,
       kind,
@@ -415,7 +417,7 @@ export async function month(stateDir: string) {
       stack,
       stackBytes: JSON.stringify(stack).length,
       safe: null,
-      context: kind === "long" ? int(30_000, 60_000) : int(9_000, 20_000),
+      context: kind === "long" ? int(80_000, 140_000) : int(12_000, 30_000),
       usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 },
       createdAt: clock(),
       running: false,
@@ -491,20 +493,20 @@ export async function month(stateDir: string) {
       `${elapsed} s since this trajectory started at ${iso(a.createdAt)};`,
       `host Bash budget ${int(0, 40)} of 500 reserved, 0 queued.]`,
     ].join(" ");
-    return store.addInference({ trajectory_id: a.id, host_id: hostId, leaf_entry_id: a.manager.getLeafId(), model: `${a.model.provider}/${a.model.id}`, effort: "medium", stack_version_id: store.latestStackVersion(a.id).id, stack: a.stack, readings: { text }, context_tokens: a.context });
+    return store.addInference({ trajectory_id: a.id, host_id: hostId, leaf_entry_id: a.manager.getLeafId(), model: `${a.model.provider}/${a.model.id}`, effort: "medium", stack_version_id: store.latestStackVersion(a.id).id, through_seq: a.synced - 1, readings: text, request_sha256: requestSha256(withReadings(a.stack, text)), context_tokens: a.context });
   }
 
   // An agent keeps its stack in bounds by editing context.json; the host adopts the edit as a new stack version.
   function trim(a: Agent) {
     let from = a.stack.length - 16;
     while (from > 0 && a.stack[from].role !== "user") from--;
-    if (from <= 0) return;
-    const kept = [{ role: "user", content: [{ type: "text", text: `Summary of my earlier work on ${a.area.noun}: ${pick(SAID)}` }], timestamp: clock() } as Message, ...a.stack.slice(from)];
+    if (from <= 1) return;
+    const kept = [...a.stack.filter((m) => (m.role as string) === "system").slice(-1), { role: "user", content: [{ type: "text", text: `Summary of my earlier work on ${a.area.noun}: ${pick(SAID)}` }], timestamp: clock() } as Message, ...a.stack.slice(from)];
     const version = store.addStackVersion({ trajectory_id: a.id, base_seq: a.synced - 1, messages: kept, origin: "edit", note: "found before an inference" });
     store.addFact(a.id, `Adopted the context.json edit found before an inference as stack version ${version}. Events after it stay in the stack; context.json shows the result.`);
     a.stack = kept;
     a.stackBytes = JSON.stringify(kept).length;
-    a.context = Math.round(a.context * 0.35);
+    a.context = Math.round(a.context * (a.kind === "long" ? 0.7 : 0.4));
   }
 
   type Call = { type: "toolCall"; id: string; name: string; arguments: Record<string, unknown> };
@@ -736,23 +738,23 @@ export async function month(stateDir: string) {
     const to = chance(0.5) ? `file:${join(work, a.area.file)}@sha256:${hex(32)}#L${int(1, 80)}-L${int(81, 160)}` : `trajectory:${target.name}`;
     const relation = pick(["supports", "objects", "depends-on", "supersedes"]);
     yield* act(a, null, toolCall("link", { from, relation, to, note: pick(SAID).split("\n")[0] }), function* () {
-      const id = store.addLink({ from_ref: from, relation, to_ref: to, note: pick(SAID).split("\n")[0], author_id: a.id, source_entry_id: a.safe?.id ?? null, script_call_id: null });
+      const id = store.addLink({ from: reference(from, store.requireTrajectory), relation, to: reference(to, store.requireTrajectory), note: pick(SAID).split("\n")[0], author_id: a.id, source_entry_id: a.safe?.id ?? null, script_call_id: null });
       yield 0;
       return { text: `Recorded link:${id}.`, details: { text: `Recorded link:${id}.` } };
     });
   }
 
   // How many inferences a run takes: a run the human started is long, one a peer's report started is short.
-  const stepsOf = (a: Agent, byHuman: boolean) => (!byHuman ? int(1, 3) : a.kind === "long" ? (a.name === "Mira" ? int(14, 26) : int(6, 18)) : a.kind === "project" ? int(4, 12) : int(3, 8));
+  const stepsOf = (a: Agent, byHuman: boolean) => (!byHuman ? int(1, 3) : a.kind === "long" ? (a.name === "Mira" ? int(20, 32) : int(6, 18)) : a.kind === "project" ? int(5, 14) : int(4, 10));
 
   function* step(a: Agent, i: number) {
     const roll = random();
     const deep = a.depth < 5 && room();
-    if (a.kind !== "helper" && i === 0 && a.runs === 1 && deep) return yield* startHelpers(a, a.kind === "long" ? int(2, 6) : int(1, 5));
-    if (a.kind === "helper" && a.runs === 1 && i === 0 && deep && chance([0, 0.35, 0.22, 0.12, 0.06][a.depth] ?? 0)) return yield* startHelpers(a, int(1, 4));
-    if (a.kind !== "helper" && a.task === null && chance(0.2)) return yield* createTask(a, a.starter?.task ?? null);
-    if (a.kind === "helper" && a.task === null && chance(0.012)) return yield* createTask(a, a.starter?.task ?? null);
-    if (a.task !== null && chance(0.03)) return yield* setStatus(a, a.task, chance(0.4) ? "ready" : "closed");
+    if (a.kind !== "helper" && i === 0 && a.runs === 1 && deep) return yield* startHelpers(a, a.kind === "long" ? int(3, 8) : int(2, 6));
+    if (a.kind === "helper" && a.runs === 1 && i === 0 && deep && chance([0, 0.45, 0.3, 0.15, 0.08][a.depth] ?? 0)) return yield* startHelpers(a, int(1, 5));
+    if (a.kind !== "helper" && a.task === null && chance(0.1)) return yield* createTask(a, a.starter?.task ?? null);
+    if (a.kind === "helper" && a.task === null && chance(0.004)) return yield* createTask(a, a.starter?.task ?? null);
+    if (a.task !== null && chance(0.12)) return yield* setStatus(a, a.task, chance(0.2) ? "ready" : "closed");
     if (chance(a.kind === "long" ? 0.02 : 0.008)) return yield* terminal(a);
     if (a.kind !== "helper" && chance(0.006)) return yield* sendTo(a, [], pick(REQUESTS), { request: "human" });
     if (a.depth < 4 && room() && chance(0.008)) {
@@ -783,7 +785,7 @@ export async function month(stateDir: string) {
     for (let i = 0; ; i++) {
       takeDeliveries(a);
       if (a.held) break;
-      if (a.stackBytes > 30_000) trim(a);
+      if (a.stackBytes > 20_000) trim(a);
       if (a.fate === "cut" && END - clock() < 25 * MIN) {
         yield* bash(a, true);
         a.running = false;
@@ -816,12 +818,12 @@ export async function month(stateDir: string) {
     if (a.fate === "ask") a.fate = null;
     a.running = false;
     if (a.kind === "helper" && a.starter && a.runs === 1) {
-      if (a.task !== null && chance(0.7)) {
+      if (a.task !== null && chance(0.95)) {
         a.running = true;
         yield* setStatus(a, a.task, "closed");
         a.running = false;
       }
-      for (let i = int(1, 3); i > 1; i--) message(a, pick(SAID), { to: [a.starter], quiet: true });
+      for (let i = int(3, 9); i > 1; i--) message(a, pick(SAID), { to: [a.starter], quiet: true });
       message(a, pick(SAID), { to: [a.starter] });
     }
     if (store.pendingDeliveries(a.id).some((d) => d.wake)) wake(a);
@@ -920,7 +922,7 @@ export async function month(stateDir: string) {
   for (const h of human) schedule(h.at, h.act);
   // Checkpoints: written from the top bar about twice a working day.
   const checkpoints: number[] = [];
-  for (let day = 0; day < 28; day++) if (isWorkday(START + day * DAY)) for (let i = 0; i < int(1, 3); i++) checkpoints.push(atDesk(START + day * DAY + int(0, DAY)));
+  for (let day = 0; day < 28; day++) if (isWorkday(START + day * DAY)) for (let i = 0; i < int(2, 5); i++) checkpoints.push(atDesk(START + day * DAY + int(0, DAY)));
   wake(mira, 2 * SEC);
 
   const simulated = performance.now();
@@ -956,6 +958,8 @@ export async function month(stateDir: string) {
     entries.forEach((entry, seq) => Date.parse(entry.timestamp) <= CUTOFF && (last = seq));
     if (last >= 0) seen[a.id] = last;
   }
+  const asked = new Set(store.humanRequests().map((r) => r.sender));
+  const fit = agents.filter((a) => !a.held && !a.failed && a.fate !== "cut" && a.kind !== "helper" && !asked.has(a.name) && store.pendingDeliveries(a.id).length === 0).reverse();
   setClock(END);
   await history.stop();
   globalThis.Date = RealDate;
@@ -964,8 +968,6 @@ export async function month(stateDir: string) {
 
   // The present: a second host on the real clock, with agents at work, queued, streaming, asking for private steps,
   // holding terminals, and a pulse of activity at the month's busiest rate.
-  const asked = new Set(store.humanRequests().map((r) => r.sender));
-  const fit = agents.filter((a) => !a.held && !a.failed && a.fate !== "cut" && a.kind !== "helper" && !asked.has(a.name) && store.pendingDeliveries(a.id).length === 0).reverse();
   const used = new Set<string>(["Mira"]);
   const take = (count: number, from: Agent[]) => {
     const chosen = from.filter((a) => !used.has(a.name)).slice(0, count);
@@ -1080,6 +1082,7 @@ if (import.meta.main) {
   process.stdin.on("data", (chunk) => {
     for (const _ of String(chunk).matchAll(/\n/g)) console.log(server.launch());
   });
-  console.log(`Apple Pi month host, state ${stateDir}, seeded in ${(m.timings.total / 1000).toFixed(0)} s`);
+  const seconds = Object.entries(m.timings).map(([phase, ms]) => `${phase} ${(ms / 1000).toFixed(0)} s`);
+  console.log(`Apple Pi month host, state ${stateDir}, seeded: ${seconds.join(", ")}`);
   console.log(server.launch());
 }

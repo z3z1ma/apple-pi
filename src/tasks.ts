@@ -2,7 +2,8 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { Type } from "typebox";
 import { defineOperation, type Caller } from "./operations.ts";
-import { bareName, type Audience, type Delivery, type Store, type TaskStatus, type Trajectory } from "./store.ts";
+import { reference, referencesIn } from "./references.ts";
+import { bareName, fewOf, type Audience, type Delivery, type Store, type TaskStatus, type Trajectory } from "./store.ts";
 
 interface SendOptions {
   message: string;
@@ -56,8 +57,8 @@ export function createTasks({
   deliver: (trajectory: Trajectory) => Promise<void>;
   changed: () => void;
 }) {
-  async function accept(message: Parameters<Store["acceptMessage"]>[0], audience: Audience[]) {
-    const result = store.acceptMessage(message, audience);
+  async function accept(message: Parameters<Store["acceptMessage"]>[0], audience: Audience[], cites: string[] = []) {
+    const result = store.acceptMessage(message, audience, cites.flatMap((ref) => known(ref) ?? []));
     // A recipient that cannot be activated keeps the message pending; the others still get it.
     const unreached: string[] = [];
     for (const { trajectory_id, wake } of audience) {
@@ -108,8 +109,8 @@ export function createTasks({
     if (task.status === status) throw new Error(`Task ${taskId} is already ${status}.`);
     if (status === "closed" && !outcome?.trim()) throw new Error("Closing a task needs an outcome or reference.");
     const outstanding = store.setTaskStatus(taskId, status, outcome ?? null, actor?.id ?? null);
-    await notice(taskId, actor, outcome ? `Status ${status}: ${outcome}` : `Status ${status}.`);
-    return status === "closed" ? outstanding : [];
+    const { id } = await notice(taskId, actor, outcome ? `Status ${status}: ${outcome}` : `Status ${status}.`);
+    return { outstanding: status === "closed" ? outstanding : [], notice: id };
   }
 
   // Returns the accepted message with its audience; human is true when the human is asked or answered.
@@ -148,15 +149,20 @@ export function createTasks({
         answers: answers ?? null,
       },
       recipients,
+      referencesIn(message),
     );
     return { ...result, recipients, human: asksHuman || (reply !== undefined && !reply.sender_id) };
   }
 
-  // A reference that names a trajectory is recorded with the trajectory's name as stored.
-  function reference(ref: string) {
-    const [, kind, name, rest = ""] = /^(trajectory:|entry:)([^/]+)(\/.*)?$/.exec(ref.trim()) ?? [];
-    return kind ? `${kind}${store.requireTrajectory(name).name}${rest.trim()}` : ref;
-  }
+  const parse = (ref: string) => reference(ref, store.requireTrajectory);
+  // A reference in a message's text that names no trajectory the host knows is not one.
+  const known = (ref: string) => {
+    try {
+      return parse(ref);
+    } catch {
+      return undefined;
+    }
+  };
 
   function participant(caller: Caller) {
     if (!caller.trajectory) throw new Error("Only a trajectory can participate in a task.");
@@ -183,22 +189,22 @@ export function createTasks({
       run: async (caller, options) => {
         const { id, accepted, recipients, human, unreached } = await send(caller.trajectory, options);
         if (!accepted) return { text: `Message ${id} was already accepted with this send ID; nothing new was recorded.` };
-        const audience = [...recipients.map((r) => `${store.trajectoryById(r.trajectory_id)!.name} (${r.wake ? "wakes" : "at next turn"})`), ...(human ? ["the human"] : [])];
-        const text = audience.length ? `Accepted message ${id} for ${audience.join(", ")}.` : `Accepted message ${id} as a task record; no recipients.`;
-        return { text: [text, ...unreached].join(" ") };
+        const audience = [...(human ? ["the human"] : []), ...recipients.map((r) => `${store.trajectoryById(r.trajectory_id)!.name} (${r.wake ? "wakes" : "at next turn"})`)];
+        const text = audience.length ? `Accepted message ${id} for ${fewOf(audience)}.` : `Accepted message ${id} as a task record; no recipients.`;
+        return { text: [text, ...unreached].join(" "), ref: `message:${id}` };
       },
     }),
     defineOperation({
       name: "link",
       description:
         "Record an attributed, directed assertion `from` one reference `relation` `to` another, such as task:3 depends-on file:/abs/path@sha256:<hex>. The host records you, the time and your current entry; it delivers nothing and changes nothing else. " +
-        "References: task:<id>, trajectory:<name>, entry:<trajectory>/<id>, message:<id>, link:<id>, file:<absolute path>, concept:<name>, or a URL or provider ID such as jira:PI-7; @<revision> names an observed revision.",
+        "References: task:<id>, trajectory:<name>, entry:<trajectory>/<id>, message:<id>, link:<id>, file:<absolute path>, concept:<name>, human, or a URL or provider ID such as jira:PI-7; @<revision> names an observed revision.",
       parameters: Type.Object({ from: Type.String(), relation: Type.String(), to: Type.String(), note: Type.Optional(Type.String()) }),
       run: (caller, { from, relation, to, note }) => {
         const { entryId, callId } = caller.position();
-        const id = store.addLink({ from_ref: reference(from), relation, to_ref: reference(to), note: note ?? null, author_id: caller.trajectory?.id ?? null, source_entry_id: entryId, script_call_id: callId });
+        const id = store.addLink({ from: parse(from), relation, to: parse(to), note: note ?? null, author_id: caller.trajectory?.id ?? null, source_entry_id: entryId, script_call_id: callId });
         changed();
-        return { text: `Recorded link:${id}.` };
+        return { text: `Recorded link:${id}.`, ref: `link:${id}` };
       },
     }),
     defineOperation({
@@ -208,7 +214,7 @@ export function createTasks({
       parameters: Type.Object({ goal: Type.String(), path: Type.Optional(Type.String()), parent: Type.Optional(Type.Integer()) }),
       run: (caller, { goal, path, parent }) => {
         const task = createTask(caller.trajectory, goal, caller.cwd, path, parent);
-        return { text: `Created task ${task.id} with directory ${task.dir}.`, ...task };
+        return { text: `Created task ${task.id} with directory ${task.dir}.`, ...task, ref: `task:${task.id}` };
       },
     }),
     defineOperation({
@@ -241,9 +247,9 @@ export function createTasks({
         outcome: Type.Optional(Type.String()),
       }),
       run: async (caller, { task, status, outcome }) => {
-        const outstanding = await setTaskStatus(caller.trajectory, task, status, outcome || undefined);
+        const { outstanding, notice } = await setTaskStatus(caller.trajectory, task, status, outcome || undefined);
         const open = outstanding.map((r) => `message:${r.id} (response needed from ${r.responder})`).join(", ");
-        return { text: `Task ${task} is ${status}.${status === "closed" ? ` Requests without disposition: ${open || "none"}.` : ""}` };
+        return { text: `Task ${task} is ${status}.${status === "closed" ? ` Requests without disposition: ${open || "none"}.` : ""}`, ref: `message:${notice}` };
       },
     }),
   ];

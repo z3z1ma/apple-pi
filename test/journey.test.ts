@@ -70,14 +70,16 @@ test("Mira starts Sol, a busy Sol is steered while Mira runs, host stop kills ow
   assert.ok(alive(fgPid));
 
   const miraEntries = host.entries("Mira").length;
+  const first = host.dispatched(1)!;
+  assert.deepEqual(JSON.parse(JSON.stringify(first.stack)), JSON.parse(JSON.stringify(requests.Mira[0])), "the rebuilt stack is what the provider received");
+  assert.equal(first.sha256, first.recorded);
   await host.stop();
   await until(() => !alive(bgPid) && !alive(fgPid), "owned Bash processes to die", 3000);
 
   const db = new DatabaseSync(join(stateDir, "workspace.db"), { readOnly: true });
-  const inferences = db.prepare("SELECT t.name, i.model, i.effort, i.stack FROM inferences i JOIN trajectories t ON t.id = i.trajectory_id ORDER BY i.id").all() as any[];
+  const inferences = db.prepare("SELECT t.name, i.model, i.effort FROM inferences i JOIN trajectories t ON t.id = i.trajectory_id ORDER BY i.id").all() as any[];
   assert.equal(inferences.filter((i) => i.name === "Mira").length, 4);
   assert.equal(inferences.filter((i) => i.name === "Sol").length, 3);
-  assert.deepEqual(JSON.parse(inferences[0].stack), requests.Mira[0], "the recorded stack is what the provider received");
   assert.equal(inferences[0].model, `${faux.getModel().provider}/${faux.getModel().id}`);
   const solLast = db.prepare("SELECT e.entry FROM entries e JOIN trajectories t ON t.id = e.trajectory_id WHERE t.name = 'Sol' ORDER BY seq DESC LIMIT 2").all() as any[];
   assert.deepEqual(solLast.map((row) => JSON.parse(row.entry).message?.role), ["assistant", "toolResult"]);

@@ -40,6 +40,7 @@ const bashParameters = Type.Object({
 });
 
 export type BashParams = Static<typeof bashParameters>;
+type Launch = BashParams & { cwd?: string; args?: string[] };
 
 // What a bash tool result says about its command, beside the text the model reads. stdout and stderr are the
 // shown tails of each stream.
@@ -97,7 +98,7 @@ export function createCommands({
 }) {
   const active = new Map<number, { trajectoryId: string; controller: AbortController; ran: Promise<unknown> }>();
 
-  async function run(trajectory: Trajectory, id: number, paths: { stdout: string; stderr: string }, params: BashParams, signal: AbortSignal, onOutput: (stdout: StreamTail, stderr: StreamTail) => void) {
+  async function run(trajectory: Trajectory, id: number, paths: { stdout: string; stderr: string }, params: Launch, signal: AbortSignal, onOutput: (stdout: StreamTail, stderr: StreamTail) => void) {
     const stdout = streamTail();
     const stderr = streamTail();
     let partialLine = "";
@@ -120,7 +121,8 @@ export function createCommands({
         store.startCommand(id);
         changed();
         end = await runCommand(params.command, {
-          cwd: trajectory.cwd,
+          cwd: params.cwd ?? trajectory.cwd,
+          args: params.args,
           env: { ...env(trajectory.name), [TRAJECTORY_MARKER]: trajectory.id },
           stdoutPath: paths.stdout,
           stderrPath: paths.stderr,
@@ -178,7 +180,7 @@ export function createCommands({
     return { end, text };
   }
 
-  function launch(trajectory: Trajectory, id: number, paths: { stdout: string; stderr: string }, params: BashParams, onOutput: (stdout: StreamTail, stderr: StreamTail) => void) {
+  function launch(trajectory: Trajectory, id: number, paths: { stdout: string; stderr: string }, params: Launch, onOutput: (stdout: StreamTail, stderr: StreamTail) => void) {
     const controller = new AbortController();
     const ran = run(trajectory, id, paths, params, controller.signal, onOutput).finally(() => active.delete(id));
     active.set(id, { trajectoryId: trajectory.id, controller, ran });
@@ -247,5 +249,17 @@ export function createCommands({
 
   const owns = (trajectoryId: string) => [...active.values()].some((command) => command.trajectoryId === trajectoryId);
 
-  return { tool, cancel, cancelOwned, owns };
+  // A view's command: launched like the trajectory's own foreground Bash, in cwd with args as $1, $2…, on the one commands
+  // row of its view source (key), which each run resets.
+  async function view(trajectory: Trajectory, key: string, { command, args, cwd }: { command: string; args: string[]; cwd: string }, signal: AbortSignal) {
+    const { id, ...paths } = store.viewCommand({ trajectory_id: trajectory.id, host_id: hostId, call_id: key, command, args, dir });
+    const { controller, ran } = launch(trajectory, id, paths, { command, args, cwd, load: DEFAULT_LOAD }, () => {});
+    const abort = () => controller.abort(signal.reason);
+    if (signal.aborted) abort();
+    signal.addEventListener("abort", abort, { once: true });
+    const { end } = await ran;
+    return { end, ...paths };
+  }
+
+  return { tool, cancel, cancelOwned, owns, view };
 }

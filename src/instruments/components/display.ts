@@ -71,9 +71,9 @@ export const display = {
   },
   Board: {
     props: z.strictObject({ columns: z.array(z.string()).optional(), items: z.array(z.strictObject({ ...item, status })), selected: picked, moves: picked }),
-    events: ["press"],
+    events: ["press", "move"],
     description:
-      `Cards in one column per status, in the order of columns (an empty one still shows), then any other status as it appears. A column named for an agent carries its mark. Bind moves with $bindState and the human may drag a card to another column: a pending move, put in the composer as "Move “<title>” to <column>" with the card's ref. ${selecting("card")}`,
+      `Cards in one column per status, in the order of columns (an empty one still shows), then any other status as it appears. A column named for an agent carries its mark. Bind moves with $bindState, or move, and the human may drag a card to another column: a pending move, put in the composer as "Move “<title>” to <column>" with the card's ref, or with move bound as its action once per move, /event being {item, column, from}. ${selecting("card")}`,
     example: { type: "Board", props: { columns: ["draft", "ready", "closed"], items: [{ id: 1, title: "Choose a board layout", status: "ready", facts: "task 1 · 3 agents", ref: "task:1" }], moves: { $bindState: "/moves" } } },
   },
   Timeline: {

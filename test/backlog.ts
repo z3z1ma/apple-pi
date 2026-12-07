@@ -58,10 +58,15 @@ export async function backlog() {
   scripts.Bea.splice(-1, 0, call("send", { task: 2, request: "human", message: "May I rotate the deploy token?" }));
   const { faux } = scriptedProvider(scripts);
   const host = await startHost(stateDir, dir, faux);
-  await createTasks(host, 1, 4);
-  for (const name of AGENTS) await host.call(null, "start", { name, message: "Work on your tasks." });
-  await until(() => host.state().trajectories.length === AGENTS.length, "the agents");
-  await settled(host);
+  try {
+    await createTasks(host, 1, 4);
+    for (const name of AGENTS) await host.call(null, "start", { name, message: "Work on your tasks." });
+    await until(() => AGENTS.every((name) => host.state().trajectories.some((t) => t.name === name)), "the agents");
+    await settled(host);
+  } catch (error) {
+    await host.stop();
+    throw error;
+  }
 
   // The other 396 tasks, with the agents on tasks 5 to 20.
   async function grow() {

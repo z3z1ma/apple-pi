@@ -1,0 +1,63 @@
+import { fork, type ChildProcess } from "node:child_process";
+import type { SQLInputValue } from "node:sqlite";
+import { openReader } from "./store.ts";
+
+type Result = ReturnType<ReturnType<typeof openReader>["query"]>;
+
+// Read-only queries of the workspace database in child processes, each with its own read-only connection and one query
+// at a time, so a query that never ends blocks no other query and not the host, and is killed when its signal aborts (a
+// thread cannot stop SQLite mid-query). A child that finishes waits for the next query: starting a process or opening a
+// connection per query costs far more than the query when several watches read at once.
+export function createReader(path: string, env: NodeJS.ProcessEnv) {
+  const idle: ChildProcess[] = [];
+  const all = new Set<ChildProcess>();
+
+  function started() {
+    const child = fork(import.meta.filename, [path], { env, serialization: "advanced", stdio: ["ignore", "ignore", "inherit", "ipc"] });
+    all.add(child);
+    child.unref();
+    return child.on("exit", () => {
+      all.delete(child);
+      if (idle.includes(child)) idle.splice(idle.indexOf(child), 1);
+    });
+  }
+
+  function query(sql: string, params: SQLInputValue[], signal?: AbortSignal) {
+    return new Promise<Result>((resolve, reject) => {
+      if (signal?.aborted) return reject(new Error("aborted"));
+      const child = idle.pop() ?? started();
+      // An idle child keeps no one waiting for it.
+      child.channel?.ref();
+      const settle = (then: () => void) => {
+        child.off("message", answered).off("exit", exited);
+        signal?.removeEventListener("abort", aborted);
+        then();
+      };
+      const answered = (result: Result | { error: string }) =>
+        settle(() => {
+          child.channel?.unref();
+          idle.push(child);
+          if ("error" in result) reject(new Error(result.error));
+          else resolve(result);
+        });
+      const exited = () => settle(() => reject(new Error("The host stopped.")));
+      const aborted = () => settle(() => (child.kill("SIGKILL"), reject(new Error("aborted"))));
+      child.on("message", answered).on("exit", exited);
+      signal?.addEventListener("abort", aborted, { once: true });
+      child.send({ sql, params });
+    });
+  }
+
+  return { query, close: () => all.forEach((child) => child.kill("SIGKILL")) };
+}
+
+if (import.meta.main) {
+  const reader = openReader(process.argv[2]);
+  process.on("message", ({ sql, params }: { sql: string; params: SQLInputValue[] }) => {
+    try {
+      process.send!(reader.query(sql, params));
+    } catch (error) {
+      process.send!({ error: (error as Error).message });
+    }
+  });
+}

@@ -12,7 +12,7 @@ import { AgentCard } from "./card.tsx";
 import { Composer, type Addressee, type ComposerHandle } from "./composer.tsx";
 import { Live } from "./facts.ts";
 import { Floor } from "./floor.tsx";
-import { AgentPlace, openPlace, Workspace, type Draft } from "./instruments.tsx";
+import { AgentPlace, openPlace, Workspace, type Draft, type Proposal } from "./instruments.tsx";
 import { KeySheet, typing } from "./keys.tsx";
 import { Layout } from "./layout.tsx";
 import { Palette } from "./palette.tsx";
@@ -168,7 +168,7 @@ function App() {
     if (place.view !== "task" || place.id !== task) go(paths.task(task));
     requestAnimationFrame(() => handle.current?.toParticipants(task));
   }
-  const workspace = { open: openRef, pick: (ref: string) => handle.current?.pick(ref), draft: (draft: Draft) => handle.current?.draft(draft), writeTo, state, partials };
+  const workspace = { open: openRef, pick: (ref: string) => handle.current?.pick(ref), draft: (draft: Draft) => handle.current?.draft(draft), propose: (act: Proposal) => handle.current?.propose(act), writeTo, state, partials };
 
   const needs = state ? needsOf(state, choices) : [];
   useTabSignals(needs.length);

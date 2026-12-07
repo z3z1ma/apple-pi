@@ -170,7 +170,8 @@ test("built names follow the listed ones by syllable count, the name after the l
 
 test("an agent's purpose is the first line of the message that started it; the host's first agent's is the human's first message to it", async () => {
   const { faux } = scriptedProvider({ Mira: [say("On it."), say("Noted.")], Sol: [say("Reviewing.")], Ada: [say("Trying.")] });
-  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
+  const stateDir = tempDir("apple-pi-state-");
+  const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   const purpose = (name: string) => host.state().trajectories.find((t) => t.name === name)!.purpose;
   try {
     assert.equal(purpose("Mira"), null);
@@ -182,6 +183,7 @@ test("an agent's purpose is the first line of the message that started it; the h
     await send(host, "Mira", "Also the lexer.");
     await settled(host);
     assert.deepEqual(["Mira", "Sol", "Ada"].map(purpose), ["Fix the parser", "Review the diff", "Try a rewrite instead"]);
+    assert.deepEqual(rows(stateDir, "SELECT name, purpose FROM trajectories ORDER BY created_at"), [["Mira", "Fix the parser"], ["Sol", "Review the diff"], ["Ada", "Try a rewrite instead"]], "stored once on the agent's row");
   } finally {
     await host.stop();
   }

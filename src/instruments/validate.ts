@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { resolveElementProps, validateSpec, VisibilityConditionStrictSchema, type Spec } from "@json-render/core";
 import { actions, componentNames, definition, type ActionName } from "./catalog.ts";
+import { formats } from "./parse.ts";
 
 // json-render's own catalog.validate strips `state` and `on` and skips prop types, so the host checks the input
 // strictly and renders the checked input itself. A value that is only known while the view runs (data, a repeat
@@ -8,11 +9,22 @@ import { actions, componentNames, definition, type ActionName } from "./catalog.
 
 const pointer = z.string().startsWith("/");
 const read = z.strictObject({ $state: pointer });
-const source = z.union([
-  z.strictObject({ sql: z.string().min(1), params: z.array(z.union([z.string(), z.number(), z.null(), read])).optional() }),
-  z.strictObject({ file: z.union([z.string().min(1), read]) }),
-]);
-export type Source = z.infer<typeof source>;
+const value = z.union([z.string(), z.number(), z.null(), read]);
+const path = z.union([z.string().min(1), read]);
+const as = z.enum(formats).optional();
+const kinds = {
+  sql: z.strictObject({ sql: z.string().min(1), params: z.array(value).optional() }),
+  file: z.strictObject({ file: path, as }),
+  files: z.strictObject({ files: path, as }),
+  run: z.strictObject({ run: z.string().min(1), args: z.array(value).optional(), every: z.number().positive().optional(), as }),
+};
+export type Source = { [kind in keyof typeof kinds]: z.infer<(typeof kinds)[kind]> }[keyof typeof kinds];
+// A source is told apart by its one key sql, file, files or run, so an error names what is wrong with that kind.
+const source = z.custom<Source>().superRefine((value, context) => {
+  const kind = value && typeof value === "object" ? (Object.keys(kinds) as (keyof typeof kinds)[]).filter((k) => k in value) : [];
+  if (kind.length !== 1) return void context.addIssue({ code: "custom", message: 'a source has one of "sql", "file", "files" or "run"' });
+  for (const issue of kinds[kind[0]].safeParse(value).error?.issues ?? []) context.addIssue({ code: "custom", message: issue.message, path: issue.path });
+});
 
 const binding = z.strictObject({ action: z.enum(Object.keys(actions) as [ActionName, ...ActionName[]]), params: z.record(z.string(), z.unknown()).optional() });
 
@@ -142,6 +154,7 @@ function check(text: string): Validated {
     const items = el.type === "Choice" && expressive(el.props.items) ? (el.props.items as { $state?: unknown }).$state : null;
     if (items !== null && !(typeof items === "string" && /^\/data\/[^/]+/.test(items) && spec.data?.[items.split("/")[2]]))
       errors.push(`${key}/props/items: written in the view or {"$state": "/data/<source>"} of a declared source; the host reads them itself`);
+    else if (items !== null && "run" in spec.data![items.split("/")[2]]) errors.push(`${key}/props/items: read from a run source, which the host does not run to check a choice; use a sql, file or files source`);
     for (const [event, b] of Object.entries(el.on ?? {})) {
       const at = `${key}/on/${event}`;
       if (!def.events?.includes(event)) errors.push(`${at}: ${el.type} has no event "${event}"`);
