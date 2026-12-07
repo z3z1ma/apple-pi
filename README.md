@@ -181,7 +181,7 @@ Trust:
 
 ## Native Pi extension (experimental)
 
-The repository also exposes a local Pi package, independent of the web host. The native profile uses Pi's own transcript, tools and UI, with agent-managed working context and request readings. It does not launch the web server.
+The browser harness is the primary Apple Pi product. This repository also exposes a native Pi package: a lighter expression of the same approach to independent agents, shared tasks, editable working context and composable records. It uses Pi’s own transcript, tools, model providers and terminal UI. It needs no running Apple Pi host, SQLite database or web server.
 
 Use Pi 1.8.0 on Node 26, install this repository's normal dependencies, and load it with `pi -e /absolute/path/to/apple-pi-v2` (or `pi install /absolute/path/to/apple-pi-v2` for a persistent installation). Pi may warn about the root package's standalone SDK dependencies; npm/Git package distribution is not supported yet.
 
@@ -191,10 +191,12 @@ The native extension adds these peer tools: `start` (a fresh peer with no conver
 
 ### Shared workspace tools
 
-In addition to the peer tools and Pi's own built-ins, agents can use:
+The extension exposes 15 tools in total, alongside Pi’s own built-ins:
 
 | Tool | Purpose |
 |---|---|
+| `start`, `fork` | Create an independent peer or fork your accepted conversation and working context. |
+| `send`, `peers` | Exchange attributed messages and inspect live peers. |
 | `create_task`, `set_task_title` | Create a shared directory and Markdown task description; retitle it. |
 | `work_on`, `leave_task`, `set_task_status` | Explicit participation, focus and draft/ready/closed lifecycle. |
 | `tasks`, `read_task` | Inspect task metadata and descriptions. |
@@ -213,6 +215,6 @@ With the profile configured, open a normal persistent Pi session in a local work
 pi -e /absolute/path/to/apple-pi-v2
 ```
 
-For example, ask: “Review the README's setup instructions. Start a fresh peer to independently check the prerequisites, and fork yourself to review the usage examples. Ask both to send you their findings. Do not modify files.” The agents decide how to conduct the review. `/ap-peers` shows their live states and native record locations; `/ap-send Ada Please focus on Node versions` sends human-attributed input to a peer named Ada (use the actual name from the list). `/ap-stop all` stops background agents; use native Escape to interrupt the foreground.
+For example, ask: “Create a shared task to review the README’s setup instructions. Record the scope in task.md, join the task, and ask a peer to independently check the prerequisites. Compare the findings, link the relevant documentation, and close the task with a summary.” The agents decide how to conduct the review. `/ap-peers` shows their live states and native record locations; `/ap-send Ada Please focus on Node versions` sends human-attributed input to a peer named Ada (use the actual name from the list). `/ap-stop all` stops background agents; use native Escape to interrupt the foreground.
 
-The native plugin is a trusted local collaboration mechanism, not a sandbox or an OS process supervisor. Peer records and context files remain after stop or quit; undelivered mail is not durable and stopped peers do not accept new messages. Slash commands follow Pi's own dispatch rules (they need not interrupt a foreground tool execution). For deterministic local tests, run `node --test test/plugin*.test.ts`; these use synthetic responses and isolated profiles, not your paid model credentials. See [the native specification](docs/plugin-spec.md), [capability map](docs/plugin-capabilities.md) and [verification plan](docs/plugin-plan.md) for supported behavior and limitations.
+The native plugin is a trusted local collaboration mechanism, not a sandbox or an OS process supervisor. It does not yet offer the web harness’s background monitors, owned PTYs, task-routed messages, deferred requests, arbitrary historical fork cuts or custom services/instruments. Peer records and context files remain after stop or quit; undelivered mail is not durable and stopped peers do not accept new messages. Slash commands follow Pi's own dispatch rules (they need not interrupt a foreground tool execution). For deterministic local tests, run `node --test test/plugin*.test.ts`; these use synthetic responses and isolated profiles, not your paid model credentials. See [the native specification](docs/plugin-spec.md), [capability map](docs/plugin-capabilities.md) and [verification plan](docs/plugin-plan.md) for supported behavior and limitations.
