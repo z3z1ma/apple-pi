@@ -1,8 +1,10 @@
-import { Component, createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { Component, createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { resolvePropValue, type StateModel } from "@json-render/core";
 import type { Source } from "../../instruments/validate.ts";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import * as api from "../api.ts";
 import type { HostState, TaskFile } from "../api.ts";
+import { activity } from "../facts.ts";
 import { agentStyle, Mark } from "../marks.tsx";
 
 export type Draft = { task: number; path: string; revision: string; text: string };
@@ -33,11 +35,15 @@ export const useView = () => useContext(ViewContext);
 export const within = (dir: string, path: string) => (path.startsWith("/") ? path : `${dir}/${path}`);
 
 // An agent's identity as the interface draws it, for a label in a view that names an agent: its hue (as --a) and its
-// mark. Any other label gets null.
+// mark with its live state ring. Any other label gets null.
 export function useAgents() {
   const state = useContext(ViewContext).live.state;
-  return (label: unknown) =>
-    typeof label === "string" && state?.trajectories.some((t) => t.name === label) ? { style: agentStyle(state, label), mark: <Mark state={state} name={label} size="xs" /> } : null;
+  return (label: unknown) => {
+    const t = typeof label === "string" ? state?.trajectories.find((t) => t.name === label) : undefined;
+    if (!t || !state) return null;
+    const doing = activity(state, t, Date.now());
+    return { style: agentStyle(state, t.name), mark: <Mark state={state} name={t.name} size="xs" ring={doing.ring} needs={doing.needs} /> };
+  };
 }
 
 export class Contained extends Component<{ fallback: (error: Error) => ReactNode; children: ReactNode }, { error?: Error }> {
@@ -50,25 +56,31 @@ export class Contained extends Component<{ fallback: (error: Error) => ReactNode
   }
 }
 
-// A read made now and again at every host change, one at a time; the value changes only when what was read changed.
-export function useLive<T>(read: (() => Promise<T>) | null, key: string): T | undefined {
+// A read made now and again at every host change, and when poke changes, one at a time: a change while a read runs
+// makes exactly one more read, of the latest. The value changes only when what was read changed.
+export function useLive<T>(read: (() => Promise<T>) | null, key: string, poke?: string): T | undefined {
   const [value, setValue] = useState<{ key: string; text: string; value: T }>();
+  const latest = useRef(read);
+  latest.current = read;
+  const again = useRef<() => void>(undefined);
+  const poked = useRef(poke);
   useEffect(() => {
     if (!read) return;
     let alive = true;
     let running = false;
-    let again = false;
+    let more = false;
     const run = async () => {
-      if (running) return void (again = true);
+      if (running) return void (more = true);
       running = true;
       do {
-        again = false;
-        const next = await read();
+        more = false;
+        const next = await latest.current!();
         const text = JSON.stringify(next);
         if (alive) setValue((last) => (last?.key === key && last.text === text ? last : { key, text, value: next }));
-      } while (again && alive);
+      } while (more && alive);
       running = false;
     };
+    again.current = run;
     run();
     const unwatch = api.onHostEvent((event) => event.type !== "partial" && run());
     return () => {
@@ -76,6 +88,11 @@ export function useLive<T>(read: (() => Promise<T>) | null, key: string): T | un
       unwatch();
     };
   }, [key]);
+  useEffect(() => {
+    if (poked.current === poke) return;
+    poked.current = poke;
+    again.current?.();
+  }, [poke]);
   return value?.key === key ? value.value : undefined;
 }
 
@@ -83,13 +100,19 @@ export function useLive<T>(read: (() => Promise<T>) | null, key: string): T | un
 export const useViewFile = (path: string): TaskFile | undefined => useLive(() => api.taskFile(path), path);
 
 export type Loaded = { values: Record<string, unknown>; errors: Record<string, string> };
+type Bound = { sql: string; params: unknown[] } | { file: unknown };
 
-async function load(source: Source, dir: string): Promise<{ value: unknown } | { error: string }> {
+// Each source with the view state its params or path name read now.
+export const bindSources = (sources: Record<string, Source>, state: StateModel) =>
+  Object.fromEntries(Object.entries(sources).map(([name, source]) => [name, resolvePropValue("sql" in source ? { params: [], ...source } : source, { stateModel: state }) as Bound]));
+
+async function load(source: Bound, dir: string): Promise<{ value: unknown } | { error: string }> {
   if ("sql" in source) {
-    const result = await api.workspaceSql(source.sql);
+    const result = await api.workspaceSql(source.sql, undefined, source.params.map((value) => value ?? null));
     if ("error" in result) return result;
     return { value: result.rows.map((row) => Object.fromEntries(result.columns.map((column, i) => [column, row[i]]))) };
   }
+  if (typeof source.file !== "string" || !source.file) return { error: `its path is ${JSON.stringify(source.file ?? null)}, not a file path` };
   const file = await api.taskFile(within(dir, source.file));
   if (!file.ok) return { error: file.text };
   if (!source.file.endsWith(".json")) return { value: file.text };
@@ -100,8 +123,11 @@ async function load(source: Source, dir: string): Promise<{ value: unknown } | {
   }
 }
 
-// Every data source of a view, loaded and kept current; undefined until each has loaded once.
-export function useData(sources: Record<string, Source> | undefined, dir: string): Loaded | undefined {
+const none: Loaded = { values: {}, errors: {} };
+
+// Every data source of a view, loaded and kept current; undefined until each has loaded once. A source is read again
+// when the view state it is bound to changes.
+export function useData(sources: Record<string, Bound> | undefined, dir: string): Loaded | undefined {
   const entries = Object.entries(sources ?? {});
   const read = async () => {
     const results = await Promise.all(entries.map(async ([name, source]) => [name, await load(source, dir)] as const));
@@ -112,8 +138,8 @@ export function useData(sources: Record<string, Source> | undefined, dir: string
     }
     return loaded;
   };
-  const live = useLive(entries.length ? read : null, JSON.stringify([dir, sources]));
-  return entries.length ? live : { values: {}, errors: {} };
+  const live = useLive(entries.length ? read : null, JSON.stringify([dir, entries.map(([name]) => name)]), JSON.stringify(sources));
+  return entries.length ? live : none;
 }
 
 const darkNow = () => document.documentElement.dataset.theme === "dark" || (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches);

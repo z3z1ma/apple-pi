@@ -2,7 +2,8 @@ import { z } from "zod";
 import type { ComponentDef } from "../catalog.ts";
 import { format, selecting } from "./display.ts";
 
-export const cell = z.union([z.string(), z.number(), z.boolean(), z.null()]);
+export const cell = z.union([z.string(), z.number(), z.null()]);
+const value = z.union([cell, z.boolean()]);
 const formats = z.enum([...format.options, "time", "status", "ref"]);
 const edit = z.union([z.enum(["text", "number", "check"]), z.array(z.string()).min(1)]);
 const column = z.union([z.string(), z.strictObject({ label: z.string(), field: z.string().optional(), format: formats.optional(), edit: edit.optional() })]);
@@ -11,7 +12,7 @@ export const data = {
   Table: {
     props: z.strictObject({
       columns: z.array(column),
-      rows: z.array(z.union([z.array(cell), z.record(z.string(), cell)])).optional(),
+      rows: z.array(z.union([z.array(value), z.record(z.string(), value)])).optional(),
       key: z.string().optional(),
       filter: z.boolean().optional(),
       empty: z.string().optional(),
@@ -20,9 +21,8 @@ export const data = {
     }),
     children: true,
     events: ["press"],
-    description:
-      `Rows under typed columns. Best: rows straight from a data source, {\"$state\": \"/data/x\"}, each column reading its field (default: its label); rows may also be arrays by position. format: number, money (dollars), duration (seconds), time (ISO), status (a Status word), ref (opens). The human sorts by a column head, narrows rows by text with filter, and unfolds long cells by selecting the row. empty: words when there is no row. Row children, as from repeat, follow the rows unsorted. ${selecting("row")}
-edit on a column (text, number, check, or a list of options) lets the human change its cells: nothing changes, each change is pending, and "Draft changes" offers the composer one line per cell, "<key> · <column>: <old> → <new>", key being the row's key field (default: the first column). Bind edits with $bindState to read the pending changes [{row, column, from, to}].`,
+    description: `Rows under typed columns, best straight from a data source ({"$state": "/data/x"}), each column reading its field (default: its label), or arrays by position. format: number, money (dollars), duration (seconds), time (ISO), status (a Status word), ref (opens). The human sorts, narrows with filter, and unfolds a long cell by selecting its row. Row children (repeat) follow the rows. ${selecting("row")}
+edit (text, number, check or a list of options) lets the human change a column's cells: each change is pending, recorded nowhere, and "Draft changes" offers the composer "<key> · <column>: <old> → <new>" per cell; key names the key field (default: the first column). Bind edits with $bindState to read them as [{row, column, from, to}].`,
     example: {
       type: "Table",
       props: {

@@ -9,7 +9,7 @@ const picked = z.unknown().optional();
 const id = z.union([z.string(), z.number()]);
 const value = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 export const selecting = (what: string) => `Bind selected with $bindState: a click selects the ${what} into it (read {"$state": "/that/field"}); a second click or Enter fires press; with an id it stays selected as it changes. Unbound, a click fires press.`;
-const ranging = 'Bind range with $bindState and the human drags across the plot to set it to {from, to} in x\'s own terms (ISO for times), so other elements can read it; a click clears it.';
+const ranging = "Bind range with $bindState: the human drags across the plot to set it to {from, to} (ISO for times); a click clears it.";
 
 const item = { id: id.optional(), title: z.string(), status: status.optional(), facts: z.string().nullish(), ref: reference.nullish() };
 
@@ -50,7 +50,7 @@ export const display = {
       unit: z.string().optional(),
       range: picked,
     }),
-    description: `Flat rows, as SQL returns them, drawn by mark: line, area (stacked), bar (grouped), stacked (bars), scatter, or heat (a cell per x and series, shaded by y). x, y and series name fields of a row; x is a number, an ISO time or a category. A series named after an agent is drawn in its hue. The human reads exact values under the pointer, hides a series in the legend. ${ranging}`,
+    description: `Flat rows (as SQL returns them) drawn as line, area (stacked), bar (grouped), stacked (bars), scatter or heat (a cell per x and series, shaded by y). x, y and series name fields; x is a number, an ISO time or a category. An agent's series is in its hue. The human reads exact values at the pointer and hides series in the legend. ${ranging}`,
     example: {
       type: "Chart",
       props: { title: "commands per minute", mark: "line", rows: { $state: "/data/rate" }, x: "minute", y: "n", series: "agent", unit: "commands", range: { $bindState: "/window" } },
@@ -83,7 +83,7 @@ export const display = {
       links: z.array(z.strictObject({ from: id, to: id })).optional(),
       range: picked,
     }),
-    description: `Spans on a time axis, one row per lane, for runs, builds, incidents and plans (a gantt). A lane named after an agent is in its hue. No end: still going, drawn to now. start, end and at: ISO times or epoch milliseconds. markers: labelled instants. links: an arrow from the span with id from to the span with id to. A span with ref opens it. ${ranging}`,
+    description: `Spans on a time axis, a row per lane: runs, incidents, a gantt of work. An agent's lane is in its hue. No end: still going. Times: ISO or epoch milliseconds. markers: labelled instants. links: arrows between span ids. A span with ref opens it. ${ranging}`,
     example: {
       type: "Timeline",
       props: {
