@@ -6,3 +6,4 @@
 
 - `.ledger/202611042046-review-speed-and-robustness/task.md` — in-progress — Code review: why reviews fail, run incomplete and take long — Pipeline changes and historical paid-run measurements recorded; remains open for real-use feedback per Tadhg's reported wait, coordinated by Mengxue.
 
+- `.ledger/202612031853-clean-room-agent-harness/task.md` — planning — Clean-room agent harness — Specify the V2 agent contract: named trajectories, model-managed context, portable SQLite state, tasks, messaging, attributed links and Bash. Separate design artifacts from execution. One public harness acceptance seam.

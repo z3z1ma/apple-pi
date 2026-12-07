@@ -9,6 +9,7 @@
 
 ## Design
 
+- [[apple-pi-agent-direction]]: future agent-contract direction from the ongoing operator interview, including history, tasks, communication and execution; not current behavior.
 - [[tui-interaction-model]]: the historical glanceable work-panel design and reusable overlay facts. `/reviews` now replaces that panel; `docs/code-review.md` owns its current contract.
 - [[epistemic-grounding]]: why the harness ties beliefs to what actually ran; adopted, tried, untried, and rejected ideas, including what branch search showed.
 

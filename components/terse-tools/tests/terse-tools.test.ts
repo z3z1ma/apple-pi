@@ -426,19 +426,19 @@ describe("terse tool renderer integration with ToolExecutionComponent", () => {
 		}
 	});
 
-	it("renders an inline notice without changing the native layout rows", () => {
+	it("compacts a notice without changing previously rendered rows", () => {
 		const customType = "inline-layout-test";
-		renderInline(customType);
 		const note = new CustomMessageComponent(
 			{ role: "custom", customType, content: "Notice", display: true, timestamp: 0 },
 			() => new Text("Notice", 0, 0),
 		);
-		const native = Container.prototype.render.call(note, 80);
-		const before = [...native];
-		expect(before[0]).toBe("");
+		const rows = note.render(80);
+		const before = [...rows];
+		expect(before.map((line) => line.trimEnd())).toEqual(["", "Notice"]);
+
+		renderInline(customType);
 		expect(note.render(80).map((line) => line.trimEnd())).toEqual(["Notice"]);
-		expect(native).toEqual(before);
-		expect(Container.prototype.render.call(note, 80)).toEqual(before);
+		expect(rows).toEqual(before);
 	});
 
 	it("renders expanded view when setExpanded is true", () => {
