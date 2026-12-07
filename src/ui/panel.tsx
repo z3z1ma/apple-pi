@@ -273,7 +273,7 @@ function ExchangePanel({ value, state }: { value: string; state?: HostState }) {
   );
 }
 
-const record = () => document.querySelector<HTMLElement>(".main .log, .main .view");
+const record = () => document.querySelector<HTMLElement>(".main .log");
 
 export function Panel({ panel, place, state }: { panel: string; place: Place; state?: HostState }) {
   const [inferences, setInferences] = useState<Inference[]>([]);

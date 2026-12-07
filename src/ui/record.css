@@ -161,11 +161,11 @@
   .entry { grid-template-columns: minmax(0, 1fr); }
   .entry > .mg { flex-direction: row; flex-wrap: wrap; gap: 0 var(--s2); text-align: left; padding: var(--s3) 0 0; }
   .entry > .bd { padding-top: var(--s1); }
-  .new-since, .fork-cut, .readings, .item > .entry.script, .log-in > .entry.script, .turn-line, .end-state { margin-left: 0; }
+  .new-since, .fork-cut, .readings, .item > .entry.script, .log-in > .entry.script { margin-left: 0; }
 }
 
 /* turns: the message that woke the agent heads its turn, set apart by space and a hairline, not by a box */
-.turn { padding-top: var(--s3); content-visibility: auto; contain-intrinsic-size: auto 240px; }
+.turn { padding-top: var(--s3); content-visibility: auto; contain-intrinsic-size: auto 240px; overflow-clip-margin: var(--s4); }
 .turn.last { content-visibility: visible; }
 .turn + .turn { margin-top: var(--s5); border-top: 1px solid var(--line); max-width: var(--measure); }
 .entry.turn-head > .bd { padding-top: var(--s4); }
@@ -267,7 +267,9 @@
 @media (max-width: 760px) {
   .turn-bar { padding: 0 var(--s3); gap: var(--s2); }
   .turn-at, .turn-step .kbd { display: none; }
-  .turn-line, .end-state { margin-right: 0; }
+  .turn-line, .end-state { margin-left: 0; margin-right: 0; }
   .turn + .turn { margin-top: var(--s4); }
   .entry > .mg { padding-right: 76px; }
+  .entry.group-line > .mg { padding-right: 0; }
+  .group-fold { grid-column: 1; padding-top: var(--s1); }
 }
