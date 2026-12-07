@@ -227,3 +227,28 @@ test("only the view in control sizes the PTY; an empty Share is refused; Share g
     await host.stop();
   }
 });
+
+test("a live terminal shows its opener, since when and its foreground command line; a shell that exits by itself leaves the live list at once and its record stays queryable", async () => {
+  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), scriptedProvider({}).faux);
+  try {
+    const id = await host.terminals.openForHuman("view");
+    const type = (data: string) => host.terminals.humanAction(id, "view", "input", { data });
+    await type("perl -e '$|=1; print qq(ready); sleep 30'\r");
+    const live = await until(() => host.state().terminals.find((t) => t.command_line === "perl -e $|=1; print qq(ready); sleep 30"), "the foreground command line");
+    assert.equal(live.opened_by, "human");
+    assert.ok(Date.parse(live.opened_at) <= Date.now());
+    assert.equal(host.state().ended.terminals, 0);
+
+    await type("\u0003");
+    await type("exit 3\r");
+    await until(() => host.state().terminals.length === 0, "the exited shell to leave the live list");
+    assert.equal(host.state().ended.terminals, 1);
+    const { text } = await host.call(null, "workspace_sql", {
+      query: `SELECT coalesce(o.name, 'human'), t.created_at < t.ended_at, t.exit_code, e.note FROM terminals t LEFT JOIN trajectories o ON o.id = t.opened_by
+              JOIN terminal_events e ON e.terminal_id = t.id AND e.event = 'ended'`,
+    });
+    assert.deepEqual(JSON.parse(text).rows, [["human", 1, 3, "exited"]]);
+  } finally {
+    await host.stop();
+  }
+});

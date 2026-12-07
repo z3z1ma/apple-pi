@@ -32,6 +32,8 @@ interface Terminal {
   // The foreground program as ps names it, refreshed when public output shows the terminal's process changed and when
   // the human takes control or starts or ends a private step.
   foreground: string;
+  commandLine: string;
+  openedAt: string;
   process: string;
   pty: IPty;
   screen: headless.Terminal;
@@ -85,11 +87,13 @@ export function createTerminals({
     host_id: host.id,
     cwd: t.cwd,
     opened_by: t.openedBy,
+    opened_at: t.openedAt,
     controller: label(t.controller),
     returns_to: t.previous && t.controller && "human" in t.controller ? { name: t.previous, since: t.taken } : null,
     private: t.private,
     private_requested: t.request,
     foreground: t.foreground,
+    command_line: t.commandLine,
     load: t.load,
     cols: t.pty.cols,
     rows: t.pty.rows,
@@ -99,20 +103,24 @@ export function createTerminals({
     try {
       const pgid = Number(execFileSync("ps", ["-o", "tpgid=", "-p", String(t.pty.pid)], { encoding: "utf8" }).trim());
       let command = "unknown";
+      let args = "unknown";
       try {
         command = execFileSync("ps", ["-o", "comm=", "-p", String(pgid)], { encoding: "utf8" }).trim();
+        args = execFileSync("ps", ["-o", "args=", "-p", String(pgid)], { encoding: "utf8" }).trim();
       } catch {
         // The group's leader has exited while the group remains.
       }
-      return { pgid, command };
+      return { pgid, command, args };
     } catch {
-      return { pgid: -1, command: "none" };
+      return { pgid: -1, command: "none", args: "none" };
     }
   }
 
   function refreshForeground(t: Terminal) {
     t.process = t.pty.process;
-    t.foreground = foreground(t).command;
+    const now = foreground(t);
+    t.foreground = now.command;
+    t.commandLine = now.args;
   }
 
   const isView = (t: Terminal, view: string) => !!t.controller && "human" in t.controller && t.controller.human === view;
@@ -153,7 +161,7 @@ export function createTerminals({
       rows: 24,
       env: { ...("trajectory" in by ? env(by.trajectory) : hostEnv), [TERMINAL_MARKER]: id, TERM: "xterm-256color", HISTFILE: "" },
     });
-    const t = { id, cwd, load, foreground: pty.process, process: pty.process, pty, controller: by, previous: null, private: false, request: null, ending: null, viewers: new Set(), observers: new Set() } as unknown as Terminal;
+    const t = { id, cwd, load, foreground: pty.process, commandLine: pty.process, openedAt: new Date().toISOString(), process: pty.process, pty, controller: by, previous: null, private: false, request: null, ending: null, viewers: new Set(), observers: new Set() } as unknown as Terminal;
     t.openedBy = label(by)!;
     newScreen(t);
     t.prompted = new Promise((resolve) => {

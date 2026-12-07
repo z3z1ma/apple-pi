@@ -129,3 +129,35 @@ agent set_task_status '{"task":1,"status":"closed","outcome":"message:'$id'"}'`;
     await server.close();
   }
 });
+
+test("three hundred starts without a name get three hundred distinct names, none with a digit", async () => {
+  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), scriptedProvider({}).faux);
+  try {
+    for (let i = 0; i < 300; i++) await host.call(null, "start", { message: "" });
+    const names = host.state().trajectories.map((t) => t.name).slice(1);
+    assert.equal(new Set(names).size, 300);
+    assert.deepEqual(names.slice(0, 3), ["Kit", "Sol", "Ada"]);
+    assert.deepEqual(names.filter((name) => /\d/.test(name)), []);
+  } finally {
+    await host.stop();
+  }
+});
+
+test("an agent's purpose is the first line of the message that started it; the host's first agent's is the human's first message to it", async () => {
+  const { faux } = scriptedProvider({ Mira: [say("On it."), say("Noted.")], Sol: [say("Reviewing.")], Ada: [say("Trying.")] });
+  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
+  const purpose = (name: string) => host.state().trajectories.find((t) => t.name === name)!.purpose;
+  try {
+    assert.equal(purpose("Mira"), null);
+    await send(host, "Mira", "Fix the parser\nIt drops empty input.");
+    await settled(host);
+    await host.call(null, "start", { name: "Sol", message: "Review the diff\nFocus on errors." });
+    await host.call(null, "fork", { name: "Ada", from: "Mira", entry: host.entries("Mira").at(-1)!.entry.id, message: "Try a rewrite instead" });
+    await settled(host);
+    await send(host, "Mira", "Also the lexer.");
+    await settled(host);
+    assert.deepEqual(["Mira", "Sol", "Ada"].map(purpose), ["Fix the parser", "Review the diff", "Try a rewrite instead"]);
+  } finally {
+    await host.stop();
+  }
+});
