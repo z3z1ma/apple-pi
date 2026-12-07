@@ -76,6 +76,16 @@ The workspace must read as well with forty agents as with two. One derived notio
 - Evidence the human picked (lines, entries, files) shows as chips and travels as exact references.
 - A draft survives leaving the view and returns with its addressee. Up in an empty field recalls the human's last message to that addressee.
 
+## Agent-made views
+
+- A view is a tool, not a document. It can fill the height of its frame, with regions that scroll inside, and it can take the whole page under the top bar and the score.
+- A component adapts to the width of its own frame, never to the window. The two widths are narrow (under 30rem) and medium (under 56rem). The same view reads in a pane, beside a record and on a full page.
+- Nothing a view draws crosses or covers its boundary or its label.
+- What the human does in a view is a draft until they send it: a comment, an edited cell, a moved card and a filled form are drawn hatched, and one control places them in the composer. After Send, each becomes a recorded mark that carries its message.
+- A message sent from a view reaches the agents on its task, or the agent that created the task. Send names them.
+- A series, a span or a node that stands for an agent uses that agent’s hue and mark. Other series are ink and greys, told apart by line style.
+- There is no hollow square mark. An agent’s state is its mark with the state ring.
+
 ## Stillness
 
 - The only motion is for work in progress: an inference in flight, streaming text, a running command. Waiting, including waiting for the human, is drawn still.
