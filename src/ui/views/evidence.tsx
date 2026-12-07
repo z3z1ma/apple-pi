@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { evidence as schemas } from "../../instruments/components/evidence.ts";
 import * as api from "../api.ts";
 import type { TaskFile } from "../api.ts";
@@ -45,6 +45,14 @@ export function HtmlFrame({ html, title, view }: { html: string; title: string; 
   const doc = useMemo(() => frameHead(view && { path: view.path, revision: view.revision, owner: view.owner, task: view.task ?? null, dir: view.dir }), [html]) + html;
   const latest = useRef({ workspace, view });
   latest.current = { workspace, view };
+  const name = useId();
+  useEffect(() => {
+    const post = Object.assign(document.createElement("form"), { method: "post", action: "/frame", target: name });
+    post.append(Object.assign(document.createElement("input"), { type: "hidden", name: "doc", value: doc }));
+    document.body.append(post);
+    post.submit();
+    post.remove();
+  }, [doc]);
   // The page's proposals waiting for the human, by act: the asks each answers.
   const waiting = useRef(new Map<string, (string | number)[]>());
   const tell = (message: unknown, transfer: Transferable[] = []) => frame.current?.contentWindow?.postMessage(message, "*", transfer);
@@ -152,7 +160,7 @@ export function HtmlFrame({ html, title, view }: { html: string; title: string; 
       removeEventListener("message", receive);
     };
   }, []);
-  return <iframe ref={frame} className="html-frame" title={title} sandbox="allow-scripts" srcDoc={doc} />;
+  return <iframe ref={frame} name={name} className="html-frame" title={title} sandbox="allow-scripts" />;
 }
 
 export function Preview({ path }: { path: string }) {

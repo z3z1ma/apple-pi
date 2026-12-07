@@ -55,8 +55,6 @@ onChange:(fn)=>{let busy,again;changed.push(async()=>{if(busy)return void(again=
 draft:(text,{refs,to}={})=>post({type:"apple-pi:draft",text,refs,to}),propose:(operation,params,more={})=>ask({type:"apple-pi:propose",operation,params,...more}),
 withdraw:(act)=>post({type:"apple-pi:withdraw",act}),open:(ref)=>post({type:"apple-pi:open",ref}),attach:(ref)=>post({type:"apple-pi:attach",ref}),render}})()`;
 
-const framePolicy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; form-action 'none'";
-
 export const scheme = () => document.documentElement.dataset.theme ?? "light dark";
 
 // The page's own identity, as applePi.view: its file, revision, owner, task and the directory its paths are relative to.
@@ -66,6 +64,6 @@ export function frameHead(view?: FrameIdentity) {
   const root = getComputedStyle(document.documentElement);
   const tokens = [...root].filter((name) => name.startsWith("--")).map((name) => `${name}:${root.getPropertyValue(name)}`);
   // One line, so line n of the agent's file is line n + 1 of the page and an error's place is the file's.
-  const head = `<!doctype html><meta http-equiv="Content-Security-Policy" content="${framePolicy}"><meta name="color-scheme" content="${scheme()}"><style>:root{${tokens.join(";")}}${style}</style><script>${script(JSON.stringify(view ?? null).replaceAll("<", "\\u003c"))}</script>`;
+  const head = `<!doctype html><meta name="color-scheme" content="${scheme()}"><style>:root{${tokens.join(";")}}${style}</style><script>${script(JSON.stringify(view ?? null).replaceAll("<", "\\u003c"))}</script>`;
   return `${head.replaceAll("\n", " ")}\n`;
 }

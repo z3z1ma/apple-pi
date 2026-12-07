@@ -359,8 +359,8 @@ Promise.all([
     page.on("request", (request) => {
       if (request.url().includes("/api/file?")) reads.push(decodeURIComponent(request.url()));
     });
-    // A request the frame's policy blocks is still reported, failed as "csp"; one that left the browser is not.
-    const left = (request: Request) => request.frame() !== page.mainFrame() && request.failure()?.errorText !== "csp" && fromFrames.push(request.url());
+    // A request the frame's policy blocks is still reported, failed as "csp"; the page's post of the frame's document is the host's.
+    const left = (request: Request) => request.frame() !== page.mainFrame() && request.failure()?.errorText !== "csp" && request.url() !== `${served.url}frame` && fromFrames.push(request.url());
     page.on("requestfinished", left);
     page.on("requestfailed", left);
     await page.goto(served.launch());

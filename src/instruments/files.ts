@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, statSync, watch, type FSWatcher } from "node:fs";
 import { glob, readdir, readFile, realpath, stat } from "node:fs/promises";
-import { basename, dirname, extname, join, relative, sep } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Host } from "../host.ts";
-import { WORKSPACE, type Task, type Trajectory } from "../store.ts";
+import { fewOf, nearestOf, WORKSPACE, type Task, type Trajectory } from "../store.ts";
 import { getByPath } from "@json-render/core";
 import { z } from "zod";
 import { formatOf, formats, globBase, parse, type Format } from "./parse.ts";
@@ -193,6 +193,69 @@ export async function listInstruments(host: Host, taskId: number) {
   const dir = join(host.store.task(taskId).dir, "instruments");
   const names = (await readdir(dir).catch(() => [])).filter((name) => /\.(json|html)$/.test(name)).sort();
   return Promise.all(names.map(async (name) => ({ name, path: join(dir, name), revision: revisionOf(await readFile(join(dir, name))) })));
+}
+
+const viewName = /\.(json|html)$/i;
+const looseName = (path: string) => basename(path).replace(viewName, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+function viewsIn(dir: string) {
+  try {
+    return readdirSync(join(dir, "instruments")).filter((name) => viewName.test(name));
+  } catch {
+    return [];
+  }
+}
+
+// The view file at a path and its owner: an agent, the workspace for the shared home, or else a task.
+function viewFileAt(host: Host, path: string) {
+  if (!viewName.test(path) || basename(dirname(path)) !== "instruments" || !statSync(path, { throwIfNoEntry: false })?.isFile()) return null;
+  const dir = dirname(dirname(path));
+  if (dir === host.sharedRoot) return { path, agent: WORKSPACE as string, task: null };
+  const agent = dirname(dir) === host.agentsRoot ? host.store.trajectoryById(basename(dir)) : undefined;
+  if (agent) return agent.retired_at ? null : { path, agent: agent.name, task: null };
+  const task = host.store.tasks().findLast((t) => resolve(t.dir) === dir);
+  return task ? { path, agent: null, task: task.id } : null;
+}
+
+// The directory whose instruments/ folder a place keeps: the author's own for a record, the one that holds a view's folder.
+function placeDir(host: Host, from: string | null | undefined) {
+  if (!from) return null;
+  if (/^(entry|message):/.test(from)) {
+    try {
+      return join(host.agentsRoot, recordText(host, from.split("#")[0]).author.id);
+    } catch {
+      return null;
+    }
+  }
+  return basename(dirname(from)) === "instruments" ? dirname(dirname(from)) : from;
+}
+
+// The view a view: or file: reference names, read from the place it was written in (a view's path, the record that
+// holds it, or a directory): a path, absolute or relative to that place or its instruments/ folder, with or without
+// its suffix; else a name in any case and spacing, looked for in the place's views, then the shared home's, then in
+// the whole workspace, where it must name one.
+export function viewNamed(host: Host, ref: string, from?: string | null) {
+  const written = ref.replace(/^(view|file):/i, "").replace(/@sha256:[0-9a-f]*/, "").replace(/#.*$/, "").trim();
+  const dir = placeDir(host, from);
+  const label = (view: { path: string; agent: string | null; task: number | null }) => `${view.agent === null ? `task ${view.task}` : view.agent}'s ${basename(view.path)}`;
+  const one = (found: NonNullable<ReturnType<typeof viewFileAt>>[]) => {
+    const unique = [...new Map(found.map((view) => [view.path, view])).values()];
+    if (unique.length > 1) throw new Error(`View ${written} is ambiguous; it names each of ${fewOf(unique.map(label))}.`);
+    return unique[0];
+  };
+  const paths = isAbsolute(written) ? [written, ...(dir ? [join(dir, written)] : [])] : dir ? [join(dir, written), join(dir, "instruments", written)] : [];
+  const atPath = one(paths.flatMap((path) => (viewName.test(path) ? [path] : [`${path}.json`, `${path}.html`])).flatMap((path) => viewFileAt(host, resolve(path)) ?? []));
+  if (atPath) return atPath;
+  const inPlace = (place: string) => viewsIn(place).map((name) => join(place, "instruments", name));
+  const everywhere = [...host.views().map((view) => view.path), ...inPlace(host.sharedRoot), ...host.store.tasks().flatMap((task) => (task.status === "closed" ? [] : inPlace(task.dir)))];
+  const exact = viewName.test(written);
+  for (const views of [dir ? inPlace(dir) : [], inPlace(host.sharedRoot), everywhere]) {
+    const named = views.filter((path) => looseName(path) === looseName(written));
+    const suffixed = named.filter((path) => basename(path).toLowerCase() === basename(written).toLowerCase());
+    const found = one((exact && suffixed.length ? suffixed : named).flatMap((path) => viewFileAt(host, path) ?? []));
+    if (found) return found;
+  }
+  const names = [...new Set(everywhere.concat(dir ? inPlace(dir) : []).map((path) => basename(path).replace(viewName, "")))];
+  throw new Error(`No view named ${written}; ${nearestOf(basename(written).replace(viewName, ""), names)}.`);
 }
 
 // The task's latest status change.

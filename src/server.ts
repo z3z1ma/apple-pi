@@ -6,7 +6,7 @@ import { basename, join } from "node:path";
 import { stateChanges } from "./changes.ts";
 import { watching, type Host, type HostEvent, type HostState } from "./host.ts";
 import { describe } from "./operations.ts";
-import { choose, listInstruments, openChoices, pathFacts, readTaskFile, readViewSource, reportViewError, taskFiles, taskSummary, viewChoices, watchPaths } from "./instruments/files.ts";
+import { choose, listInstruments, openChoices, pathFacts, readTaskFile, readViewSource, reportViewError, taskFiles, taskSummary, viewChoices, viewNamed, watchPaths } from "./instruments/files.ts";
 import { showViews } from "./instruments/sources.ts";
 import { proposable } from "./instruments/catalog.ts";
 
@@ -32,9 +32,14 @@ const staticFile = (path: string): [string, string] | undefined =>
         ? [join(root, "dist/ui", path), path.endsWith(".map") ? "application/json" : "text/javascript"]
         : undefined);
 
-async function readJson(request: IncomingMessage) {
+async function readBody(request: IncomingMessage) {
   let body = "";
   for await (const chunk of request) body += chunk;
+  return body;
+}
+
+async function readJson(request: IncomingMessage) {
+  const body = await readBody(request);
   return body ? JSON.parse(body) : {};
 }
 
@@ -166,6 +171,8 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     ["GET", /^\/api\/tasks\/(\d+)\/links$/, ({ params: [id], url }) => host.store.taskLinks(Number(id), Number(url.searchParams.get("count")) || -1)],
     ["GET", /^\/api\/tasks\/(\d+)\/instruments$/, ({ params: [id] }) => listInstruments(host, Number(id))],
     ["GET", /^\/api\/choices\/open$/, () => openChoices(host)],
+    // A view reference as read where it was written; an agent's own reference is read from its own directory.
+    ["GET", /^\/api\/view$/, ({ url, caller }) => viewNamed(host, url.searchParams.get("ref") ?? "", url.searchParams.get("from") ?? (caller ? join(host.agentsRoot, host.store.requireTrajectory(caller).id) : null))],
     ["GET", /^\/api\/choices$/, ({ url }) => viewChoices(host, url.searchParams.get("view") ?? "")],
     [
       "GET",
@@ -303,9 +310,20 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       if (`http://${request.headers.host}` !== origin) refuse(403, `This server answers only to ${origin}.`);
       if (request.headers.origin !== undefined && request.headers.origin !== origin) refuse(403, `Requests from ${request.headers.origin} are refused.`);
       const file = staticFile(path);
-      // The page frames agent-made HTML only from srcdoc; no frame in it may navigate to any URL, and nothing an agent
-      // wrote (an image, a font, a chart's data) can make the page fetch from anywhere but this server.
-      if (file === page) response.setHeader("content-security-policy", "frame-src 'none'; img-src 'self' data: blob:; font-src 'self'; media-src 'self'; connect-src 'self'; object-src 'none'");
+      // The page frames only agent-made HTML pages it posts to /frame, and nothing an agent wrote (an image, a font, a
+      // chart's data) can make the page fetch from anywhere but this server.
+      if (file === page) response.setHeader("content-security-policy", "frame-src 'self'; img-src 'self' data: blob:; font-src 'self'; media-src 'self'; connect-src 'self'; object-src 'none'");
+      // An agent-made HTML page, as the page posts it into its frame: an opaque origin with no storage and no network,
+      // not even this server, in force before its first byte. The connection allowlist closes what no content security
+      // policy governs in Chrome: <link rel=prerender>, WebRTC, the frame navigating itself.
+      if (request.method === "POST" && path === "/frame") {
+        response.writeHead(200, {
+          "content-type": "text/html; charset=utf-8",
+          "content-security-policy": "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; form-action 'none'; base-uri 'none'",
+          "connection-allowlist": "()",
+        });
+        return response.end(new URLSearchParams(await readBody(request)).get("doc"));
+      }
       if (request.method === "GET" && file) return send(response, 200, file[1], await readFile(file[0]));
       if (request.method === "POST" && path === "/api/session") {
         if (!codes.delete((await readJson(request)).code)) refuse(401, "This launch code is used or unknown; press Enter in the host's terminal to open a new view.");
