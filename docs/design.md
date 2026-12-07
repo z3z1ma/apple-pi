@@ -25,7 +25,7 @@ These rules govern the human interface in `src/ui/`. The values live in `src/ui/
 - An agent-made view (a JSON view or an HTML page shown in a frame) has a hairline boundary and a printed label that says it is agent-made, with its file and revision. Nothing it draws leaves that boundary.
 - A pressed, picked, approved or sealed look is used only for something the host recorded. The host's mark for a human choice sits on or outside the agent's boundary, never inside it.
 - A human choice, a peer's endorsement or objection, and silence are separate attributed records. Nothing is tallied.
-- Stop is always reachable: Stop all in the top bar, Stop on every trajectory.
+- Stop is always reachable: Stop all in the top bar, Stop on every agent.
 - Every element shows something the host records. If the host does not record it, the element does not exist. An estimate is labelled as an estimate.
 
 ## Meaning of each visual device
@@ -48,8 +48,8 @@ Agent hues are distinct from each other and stay away from saffron, signal red a
 
 ## Places
 
-- **The score** is one strip under the top bar on every view: a thin lane per trajectory in its hue and a lane for the human, over the whole session. It marks only what matters at a glance: a wait for the human (saffron tick), a failure (red tick), a checkpoint (ink tick), a fork. Messages between lanes and labels appear on hover and in the full Time view. Its height is fixed; lanes share it. The time axis ends at a round time and extends in steps, so only the present edge advances. A click opens the entry.
-- **The floor** is a grid of desks that fills the view: one trajectory gets the whole floor, six get three by two. A desk has a fixed frame; its live text is anchored to the bottom and clipped from the top, so its controls never move.
+- **The score** is one strip under the top bar on every view: a thin lane per agent in its hue and a lane for the human, over the whole session. It marks only what matters at a glance: a wait for the human (saffron tick), a failure (red tick), a checkpoint (ink tick), a fork. Messages between lanes and labels appear on hover and in the full Time view. Its height is fixed; lanes share it. The time axis ends at a round time and extends in steps, so only the present edge advances. A click opens the entry.
+- **The floor** is a grid of desks that fills the view: one agent gets the whole floor, six get three by two. A desk has a fixed frame; its live text is anchored to the bottom and clipped from the top, so its controls never move.
 - **Needs You** is a solid ink tile in the top bar at every width when something waits, and it is still when nothing does. The `n` key opens the oldest item as a sheet over the current view, with its evidence and the host's own controls to answer, choose or open the terminal; answering moves to the next item.
 - **The record** is one column of entries. Output hangs on a hairline rail with line numbers in the gutter, the exit state as a mark at the rail's end and the fold count on the rail. Output has no fill.
 
@@ -63,8 +63,9 @@ The workspace must read as well with forty agents as with two. One derived notio
 
 - An agent is **quiet** when it is settled, asks nothing, and the human has seen everything it wrote. Everything else is **active**.
 - **The rail** is a tree by origin: an agent sits under the agent that started or forked it; the agents the human started are the top level. A parent row carries a roll-up of its descendants (how many work, how many are quiet, and a saffron mark with a count if any of them asks). A subtree in which everything is quiet folds to its roll-up line; the human can open it.
-- **The floor** holds desks for active agents only, in the order they came onto the floor; a desk already there never moves. Quiet agents sit on **the bench**: one line of marks with names under the desks, each a link to its record.
-- **The score** draws a lane per active agent and one merged lane for the quiet ones.
+- **The floor** holds desks for active agents, in the order they came onto the floor; a desk already there never moves. The first row is never empty while agents exist: its free cells hold the quiet agents that worked most recently, drawn as quiet desks. Other quiet agents sit on **the bench**: one line of marks with names under the desks, each a link to its record.
+- **A pin** is the human's own mark on an agent. A pinned agent keeps its desk and its rail row whatever its state.
+- **The score** draws a lane per active agent and one merged lane for the quiet ones. When lanes would be too thin to read, it draws a lane per top-level agent that carries the marks of everything under it. One crosshair runs through all lanes at the pointer.
 - An agent becomes quiet only through the human's own act (reading it) and becomes active through real work, so nothing leaves from under the cursor.
 
 ## Writing to agents
@@ -79,7 +80,7 @@ The workspace must read as well with forty agents as with two. One derived notio
 
 - The only motion is for work in progress: an inference in flight, streaming text, a running command. Waiting, including waiting for the human, is drawn still.
 - Nothing the human is reading or about to click moves. Live regions append or change a value in place. Images sit in fixed frames.
-- Rows never re-sort on activity. Trajectories are in creation order with forks under their parent. Needs You is oldest first.
+- Rows never re-sort on activity. Agents are in creation order with forks under their parent. Needs You is oldest first.
 - Menus, dialogs and the side panel appear by opacity only. Under `prefers-reduced-motion` nothing animates.
 - One exception: an item the human was just brought to fades from a faint tint, once.
 - When the host does not answer, everything is grey and still, states read "last known", and the screen gives the one thing to do.
@@ -106,7 +107,7 @@ A component that needs a value outside the token sheet is wrong.
 - A tool call is one printed past-tense line with its facts, then its output on a thin rail. Long output folds on the rail with a printed count and expands in place.
 - A Stop is one printed host line that names who stopped what. It is not drawn as a failure.
 - A reference is shown by what it points to ("Inez #6 · stdout 2-3"), with the target in a preview on hover. Raw ids and hashes stay in the detail.
-- A message between trajectories is one printed line (sender, recipient, message id) with the body beneath as words.
+- A message between agents is one printed line (sender, recipient, message id) with the body beneath as words.
 - A line of readings sits at every inference, with the control that opens exactly what the model was sent.
 
 ## Attention
