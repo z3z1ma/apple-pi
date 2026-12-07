@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import { spawn } from "node:child_process";
 import { join, resolve } from "node:path";
 import { findEnvKeys } from "@earendil-works/pi-ai/compat";
@@ -30,7 +31,7 @@ if (command === "restore") {
   console.log(`Restored ${dir} into ${stateDir}: ${JSON.stringify(restored)}`);
 } else if (command) throw new Error(`Unknown command ${command}. Commands: restore <dir>.`);
 
-const modelRuntime = await ModelRuntime.create({ authPath: join(stateDir, "agent", "auth.json"), modelsPath: null, refreshOnCreate: false });
+const modelRuntime = await ModelRuntime.create({ authPath: join(homedir(), ".pi", "agent", "auth.json"), modelsPath: null, refreshOnCreate: false });
 const unusable = (reason: string): never => {
   console.error(`Model ${modelName} is not usable: ${reason}. Set APPLE_PI_MODEL to another provider/id.`);
   process.exit(1);

@@ -11,7 +11,7 @@ It is built on the Pi SDK (`@earendil-works/pi-*`) and runs locally.
 You need:
 
 - Node 26. The repository is developed and tested on Node 26.7. The code runs TypeScript directly and uses `node:sqlite`; `package.json` names no engine.
-- An API key for the default model's provider. The default model is `fireworks/accounts/fireworks/models/kimi-k3p1-pro`, so set `FIREWORKS_API_KEY`. For another model, set `APPLE_PI_MODEL` and that provider's key. If the key is missing, the host names the variable it checks and exits.
+- An API key for the default model's provider. The default model is `fireworks/accounts/fireworks/models/kimi-k3p1-pro`, so set `FIREWORKS_API_KEY`. For another model, set `APPLE_PI_MODEL` and that provider's key. If the key is missing, the host names the variable it checks and exits. Providers you logged in to with `pi` work too: the host uses Pi's own credential file, `~/.pi/agent/auth.json`, and refreshes tokens in it.
 
 ```sh
 npm install
@@ -28,7 +28,7 @@ The current directory is the agents' working directory. To give agents another d
 | `APPLE_PI_STATE_DIR` | `.apple-pi` in the current directory | Where all state lives. |
 | `PORT` | `4740` | The port. The server listens on 127.0.0.1 only. |
 
-The state directory holds `workspace.db` (the record), `trajectories/<id>/` (each agent's `context.json`, `model.json`, `transcript.jsonl`, and `commands/<command id>/` with each of its commands' full output), `tasks/<id>/` (task directories), `models.tsv`, `reference/views.md` with `reference/views/<family>.md` (the generated view reference: an index and one part per component family) and `agent/` (Pi's own files, including `auth.json`). One live host owns a state directory at a time.
+The state directory holds `workspace.db` (the record), `trajectories/<id>/` (each agent's `context.json`, `model.json`, `transcript.jsonl`, and `commands/<command id>/` with each of its commands' full output), `tasks/<id>/` (task directories), `models.tsv`, `reference/views.md` with `reference/views/<family>.md` (the generated view reference: an index and one part per component family) and `agent/` (Pi's own files). One live host owns a state directory at a time.
 
 There are no migrations. Data rebuilt from the record (lineage, usage totals, the views) is rebuilt when its definition changed. If the schema of the record changed, the host refuses the old database: "`workspace.db` was written by a different build of Apple Pi". Move the state directory away, or set `APPLE_PI_STATE_DIR` to a new directory.
 
@@ -137,7 +137,7 @@ Trust:
 ## Trust and limits
 
 - Agents run as the same OS user as the host, with no sandbox. Bash can do whatever you can do.
-- An agent can read the database file, `agent/auth.json`, other agents' files and task directories. `ps eww` shows other processes' environments, including other agents' tokens. Attribution of script calls is a record, not a security boundary.
+- An agent can read the database file, `~/.pi/agent/auth.json`, other agents' files and task directories. `ps eww` shows other processes' environments, including other agents' tokens. Attribution of script calls is a record, not a security boundary.
 - Stop reaches processes that carry the host's environment markers, even after `setsid` or a double fork. It does not reach a process that clears its environment, a process started by another service (launchd, cron, a Docker daemon, a remote machine), or an effect already outside the machine. Stop on an agent does not hang up a terminal it opened; stopping the host does.
 - Sign-in uses a single-use launch code in the URL fragment, exchanged for a bearer token held in memory. A host restart signs every view out; press Enter in the host's terminal for a new link. The server answers only to its own origin on 127.0.0.1.
 - There are no migrations. A new build refuses state written by an older one.

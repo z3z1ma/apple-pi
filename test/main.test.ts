@@ -14,7 +14,7 @@ function environment(stateDir: string) {
   writeFileSync(join(bin, "open"), `#!/bin/sh\necho "$@" >> ${join(bin, "opened")}\n`);
   chmodSync(join(bin, "open"), 0o755);
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/_API_KEY$|^APPLE_PI_/.test(name)));
-  return { env: { ...env, PATH: `${bin}:${process.env.PATH}`, APPLE_PI_STATE_DIR: stateDir, PORT: "0" }, opened: join(bin, "opened") };
+  return { env: { ...env, PATH: `${bin}:${process.env.PATH}`, HOME: stateDir, APPLE_PI_STATE_DIR: stateDir, PORT: "0" }, opened: join(bin, "opened") };
 }
 
 test("src/main.ts without a key names the variable and exits; with one it serves the page and the state, opens sign-in links, refuses a second host and stops cleanly on SIGINT", async () => {
