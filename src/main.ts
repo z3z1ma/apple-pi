@@ -39,7 +39,7 @@ if (command === "restore") {
   console.log(`Restored ${dir} into ${stateDir}: ${JSON.stringify(restored)}`);
 } else if (command) throw new Error(`Unknown command ${command}. Commands: restore <dir>.`);
 
-const modelRuntime = await ModelRuntime.create({ authPath: join(piAgentDir, "auth.json"), modelsPath: null, refreshOnCreate: false });
+const modelRuntime = await ModelRuntime.create({ authPath: join(piAgentDir, "auth.json"), modelsPath: join(piAgentDir, "models.json"), refreshOnCreate: false });
 const unusable = (reason: string): never => {
   console.error(`Model ${modelName} is not usable: ${reason}. Set APPLE_PI_MODEL to another provider/id.`);
   process.exit(1);
