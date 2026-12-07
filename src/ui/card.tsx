@@ -1,6 +1,7 @@
 // One card for any agent the chrome names: rest the pointer or focus on an element with data-agent="<name>" and the
 // card shows what the host knows about that agent, with the two things one does next.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { HostState } from "./api.ts";
 import { activity, contextOf, dollars, focusOf, origin, tokens, useNow } from "./facts.ts";
 import { writeTo } from "./composer.tsx";
@@ -64,7 +65,8 @@ function Body({ state, name, onDone }: { state: HostState; name: string; onDone:
 
 export function AgentCard({ state }: { state?: HostState }) {
   const card = useRef<HTMLDivElement>(null);
-  const [name, setName] = useState<string | null>(null);
+  const [shown, setShown] = useState<{ name: string; anchor: HTMLElement } | null>(null);
+  const name = shown?.name;
   useEffect(() => {
     let timer = 0;
     let anchor: HTMLElement | null = null;
@@ -76,9 +78,7 @@ export function AgentCard({ state }: { state?: HostState }) {
         () => {
           if (shown()) card.current!.hidePopover();
           anchor = target;
-          card.current!.dataset.side = target.closest(".rail, .rail-strip, .mentions") ? "right" : "below";
-          setName(target.dataset.agent!);
-          (card.current as any).showPopover({ source: target });
+          setShown({ name: target.dataset.agent!, anchor: target });
         },
         shown() ? 0 : REST,
       );
@@ -110,9 +110,16 @@ export function AgentCard({ state }: { state?: HostState }) {
       document.removeEventListener("pointerdown", onDown);
     };
   }, []);
-  return (
+  useLayoutEffect(() => {
+    if (!shown) return;
+    card.current!.dataset.side = shown.anchor.closest(".rail, .rail-strip, .mentions") ? "right" : "below";
+    if (!card.current!.matches(":popover-open")) (card.current as any).showPopover({ source: shown.anchor });
+  }, [shown]);
+  // Inside a modal sheet the card lives in the sheet, or the sheet would make it inert.
+  return createPortal(
     <div ref={card} popover="manual" className="agent-card" role="dialog" aria-label={name ? `${name}, agent` : "Agent"}>
       {state && name && <Body state={state} name={name} onDone={() => card.current!.hidePopover()} />}
-    </div>
+    </div>,
+    shown?.anchor.closest("dialog") ?? document.body,
   );
 }

@@ -1,4 +1,4 @@
-dialog.palette { width: min(640px, calc(100vw - var(--s5))); padding: 0; margin: 12vh auto auto; display: grid; grid-template-columns: minmax(0, 1fr); }
+dialog.palette { width: min(640px, calc(100vw - var(--s5))); padding: 0; margin: 12vh auto auto; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; }
 dialog.palette:not([open]) { display: none; }
 .palette-head { display: flex; align-items: center; gap: var(--s3); height: 52px; padding: 0 var(--s4); border-bottom: 1px solid var(--line); }
 .palette-head svg { width: 16px; height: 16px; flex: none; fill: none; stroke: var(--fg-3); stroke-width: 1.5; }
@@ -35,4 +35,6 @@ dialog.palette:not([open]) { display: none; }
 @media (max-width: 480px) {
   dialog.palette { margin-top: var(--s2); }
   .palette-lines .hint { display: none; }
+  .palette-keys { flex-wrap: wrap; }
+  .palette-keys .does, .palette-keys .note { display: none; }
 }

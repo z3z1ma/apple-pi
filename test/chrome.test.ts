@@ -226,7 +226,7 @@ test("search pages through older matches, folds repeated sentences and opens an 
     await page.fill("dialog.palette input", "zephyr-line");
     await page.locator("dialog.palette li[aria-selected=true]", { hasText: "zephyr-line" }).waitFor();
     await page.keyboard.press("Enter");
-    await page.waitForURL((url) => (console.log(url.href), url.pathname === "/agent/Mira" && url.searchParams.get("line") === "2") && url.searchParams.has("entry"));
+    await page.waitForURL((url) => url.pathname === "/agent/Mira" && url.searchParams.get("line") === "stdout:2" && url.searchParams.has("entry"));
   } finally {
     await browser.close();
     await host.stop();

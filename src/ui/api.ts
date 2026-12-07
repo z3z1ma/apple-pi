@@ -155,8 +155,8 @@ export const operation = (name: string, params: Record<string, unknown>) => post
 
 // The read an agent-made page asks for: the same workspace_sql every agent has. Its refusal goes back to the page, not
 // to the human; a result too large to return whole answers with the host's note about it.
-export async function workspaceSql(query: string, signal?: AbortSignal): Promise<{ columns: string[]; rows: unknown[][] } | { error: string }> {
-  const response = await request("/api/ops/workspace_sql", { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify({ query }), signal });
+export async function workspaceSql(query: string, signal?: AbortSignal, params: unknown[] = []): Promise<{ columns: string[]; rows: unknown[][] } | { error: string }> {
+  const response = await request("/api/ops/workspace_sql", { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify({ query, params }), signal });
   const result = await response.json().catch(() => ({}));
   if (!response.ok) return { error: result.error ?? `The host answered ${response.status}.` };
   try {
@@ -173,7 +173,7 @@ export const cancelCommand = (id: number) => post(`/api/commands/${id}/cancel`);
 export const checkpoint = (dir: string) => post<Checkpoint>("/api/checkpoint", { dir });
 export const stopHost = () => post("/api/host/stop");
 export const stopAll = () => post("/api/stop");
-export const choose = (choice: { task: number; path: string; revision: string; option: string; note?: string }) => post<Result>("/api/choices", choice);
+export const choose = (choice: { task: number; path: string; revision: string; option: string; item?: string; note?: string }) => post<Result>("/api/choices", choice);
 
 // A view's failure on this page goes to the host once per view revision and error; the host tells the agents on the task.
 // The human already sees the failure in place, so a refusal of the report is not shown again.

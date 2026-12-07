@@ -63,11 +63,12 @@ const FIELDS = ["text", "thinking", "content", "command", "message", "note", "go
 const literal = (text: string) => `'${text.replaceAll("'", "''")}'`;
 
 // Entries of every agent and messages on tasks that contain the text, newest first: where it matches, on which line,
-// the text around it and how many match in all. The host runs it read-only like any workspace_sql.
+// the text around it and how many match in all. In a command's result the recorded stream wins over the text the model
+// was given, so the line number is the stream's. The host runs it read-only like any workspace_sql.
 function searchSql(text: string, limit: number) {
   const like = `${literal(`%${text.replace(/[\\%_]/g, "\\$&")}%`)} ESCAPE '\\'`;
   return `WITH hits AS (
-  SELECT t.name AS agent, NULL AS task, e.id AS entry, json_extract(e.entry, '$.timestamp') AS at, j.key AS field, e.role AS role, j.value AS text, min(j.id)
+  SELECT t.name AS agent, NULL AS task, e.id AS entry, json_extract(e.entry, '$.timestamp') AS at, j.key AS field, e.role AS role, j.value AS text, min((j.key NOT IN ('stdout', 'stderr')) * 1000000 + j.id)
   FROM entries e JOIN trajectories t ON t.id = e.trajectory_id JOIN json_tree(e.entry) j
   WHERE e.entry LIKE ${like} AND coalesce(e.role, '') <> 'system' AND NOT (e.type = 'custom_message' AND json_extract(e.entry, '$.details.task') IS NOT NULL)
     AND j.type = 'text' AND j.key IN (${FIELDS}) AND j.value LIKE ${like}

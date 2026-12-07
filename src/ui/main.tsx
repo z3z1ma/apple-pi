@@ -116,7 +116,7 @@ function App() {
   }
 
   async function openRef(ref: string) {
-    if (ref.startsWith("file:")) return setParam("panel", ref);
+    if (/^(file|message):/.test(ref)) return setParam("panel", ref);
     if (ref.startsWith("task:")) return go(paths.task(Number(ref.slice("task:".length))));
     if (ref.startsWith("agent:")) return go(paths.trajectory(ref.slice("agent:".length)));
     if (ref.startsWith("view:")) {
