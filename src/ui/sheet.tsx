@@ -179,11 +179,11 @@ function Choose({ state, need, onDone }: { state: HostState; need: Extract<Need,
   );
 }
 
-// Standing commands that did not start after a crash or a restore: start them all, or leave them until their files change.
-function Standing({ need, onDone }: { need: Extract<Need, { standing: unknown }>; onDone: (receipt: string) => void }) {
+// Services that did not start after a crash or a restore: start them all, or leave them until their files change.
+function Services({ need, onDone }: { need: Extract<Need, { services: unknown }>; onDone: (receipt: string) => void }) {
   const live = useContext(Live);
   const answer = async (start: boolean, button: HTMLElement) => {
-    const result = await busy(button, api.answerStanding(start));
+    const result = await busy(button, api.answerServices(start));
     if (result) onDone(result.text);
   };
   return (
@@ -306,7 +306,7 @@ export function NeedsSheet({ state, needs, onCompose }: { state: HostState; need
             {"request" in need && <Ask state={state} need={need} request={need.request} onDone={done} onCompose={(request) => (close(), onCompose(request))} />}
             {"terminal" in need && <Step state={state} need={need} onDone={done} onClose={close} />}
             {"choice" in need && <Choose state={state} need={need} onDone={done} />}
-            {"standing" in need && <Standing need={need} onDone={done} />}
+            {"services" in need && <Services need={need} onDone={done} />}
             <div className="refusals" />
           </article>
         ) : (

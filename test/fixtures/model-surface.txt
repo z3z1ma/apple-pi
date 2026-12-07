@@ -10,7 +10,7 @@ Human messages arrive as plain text, or begin with "From: human" when they belon
 Programs you run can call any operation except bash as you: `pictl <operation> '<JSON>'` prints the result, or the error on stderr with a non-zero exit; `pictl help` lists the operations.
 Processes you start end when host <host> stops.
 A JSON or HTML file in instruments/ of a task directory or your stack's directory is a view you design for humans; the host records their choices in it, and their reviews and forms arrive as messages they send; see <state>/views.md.
-There, an executable in operations/ is an operation anyone calls with `pictl <name>`, and one in standing/ runs while the host runs, each line it prints waking you; see `pictl help`.
+There, an executable in operations/ is an operation anyone calls with `pictl <name>`, and one in services/ runs while the host runs, each line it prints waking you; see `pictl help`.
 
 # section cwd
 <cwd>

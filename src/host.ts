@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from "node:fs";
 import { hostname } from "node:os";
 import { join, resolve } from "node:path";
 import { Type } from "typebox";
@@ -23,7 +23,7 @@ import { createCommands, DEFAULT_LOAD } from "./bash.ts";
 import { captureTasks, interruptions, recoverCrashedHosts, revisionOf, uncommittedChanges } from "./checkpoint.ts";
 import { createContexts, DEFAULT_EFFORT, EFFORTS, requestSha256, withReadings, type Effort } from "./context.ts";
 import { createExtensions } from "./extensions.ts";
-import { agentViews } from "./instruments/files.ts";
+import { agentViews, homeViews } from "./instruments/files.ts";
 import { viewReference } from "./instruments/reference.ts";
 import { defineOperation, toTool, validate, type Caller, type Described } from "./operations.ts";
 import { LISTED, listedPosition, nameAt } from "./names.ts";
@@ -31,7 +31,7 @@ import { parameters } from "./parameters.ts";
 import { createTerminals } from "./pty.ts";
 import { createReader } from "./reader.ts";
 import { endMarked, HOST_MARKER, TRAJECTORY_MARKER } from "./shell.ts";
-import { bareName, fewOf, nearestOf, openStore, type Delivery, type Store, type StoredEntry, type Trajectory } from "./store.ts";
+import { bareName, fewOf, nearestOf, openStore, WORKSPACE, type Delivery, type Store, type StoredEntry, type Trajectory } from "./store.ts";
 import { createTasks, deliveryContent, deliveryDetails, deliverySource } from "./tasks.ts";
 import { unansweredCalls } from "./stack.ts";
 import { verify } from "./verify.ts";
@@ -158,6 +158,11 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
   mkdirSync(agentsRoot, { recursive: true });
   let made: ReturnType<typeof createExtensions> | undefined;
   const views = agentViews(agentsRoot, () => (made?.reconcile(), emitState()));
+  // What the workspace keeps, owned by no agent; with the ignore file, the one part of the state directory Git keeps.
+  const sharedRoot = join(stateDir, "shared");
+  const shared = homeViews(sharedRoot, () => (made?.reconcile(), emitState()));
+  if (!existsSync(join(stateDir, ".gitignore"))) writeFileSync(join(stateDir, ".gitignore"), "/*\n!/.gitignore\n!/shared/\n");
+  store.addWorkspace(cwd);
   let closed = false;
   const admission = createAdmission(BASH_BUDGET, (reading) => {
     store.setBashReading(identity.id, reading);
@@ -199,7 +204,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
         } catch {
           // No folder yet.
         }
-        for (const folder of ["operations", "standing"])
+        for (const folder of ["operations", "services"])
           try {
             observe(join(dir, folder), () => (made?.taskChanged(id), emitState()));
           } catch {
@@ -207,7 +212,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
           }
       };
       try {
-        observe(dir, (_, name) => ["instruments", "operations", "standing"].includes(name!) && (watchFolder(), made?.taskChanged(id), emitState()));
+        observe(dir, (_, name) => ["instruments", "operations", "services"].includes(name!) && (watchFolder(), made?.taskChanged(id), emitState()));
       } catch {
         continue;
       }
@@ -501,7 +506,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
   }
 
   function acting(by: string) {
-    const trajectory = store.requireTrajectory(by);
+    const trajectory = by === WORKSPACE ? store.trajectoryById(WORKSPACE)! : store.requireTrajectory(by);
     const stopper = trajectory.held_by && store.trajectoryById(trajectory.held_by)!.name;
     if (trajectory.held)
       throw new Error(`${stopper ?? "The human"} stopped ${trajectory.name}, and ${trajectory.name} stays stopped until ${stopper ? `${stopper} or the human` : "the human"} writes to it; nothing was done.`);
@@ -558,8 +563,8 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
       `Human messages arrive as plain text, or begin with "From: human" when they belong to a task or a request. Messages from other trajectories begin with "From: <name>". Host facts begin with "Host:".`,
       `Programs you run can call any operation except bash as you: \`pictl <operation> '<JSON>'\` prints the result, or the error on stderr with a non-zero exit; \`pictl help\` lists the operations.`,
       `Processes you start end when host ${identity.hostname} stops.`,
-      `A JSON or HTML file in instruments/ of a task directory or your stack's directory is a view you design for humans; the host records their choices in it, and their reviews and forms arrive as messages they send; see ${viewsFile}.`,
-      `There, an executable in operations/ is an operation anyone calls with \`pictl <name>\`, and one in standing/ runs while the host runs, each line it prints waking you; see \`pictl help\`.`,
+      `A JSON or HTML file in instruments/ of a task directory, your stack's directory or ${sharedRoot}, which outlives you, is a view you design for humans; the host records their choices in it, and their reviews and forms arrive as messages they send; see ${viewsFile}.`,
+      `There, an executable in operations/ is an operation anyone calls with \`pictl <name>\`, and one in services/ runs while the host runs, each line it prints waking you unless it is shared; see \`pictl help\`.`,
     ].join("\n");
   }
 
@@ -671,7 +676,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
   }
 
   async function deliver(trajectory: Trajectory) {
-    if (closed || store.trajectoryById(trajectory.id)!.retired_at) return;
+    if (closed || trajectory.id === WORKSPACE || store.trajectoryById(trajectory.id)!.retired_at) return;
     await startTurn(await activate(trajectory));
     emitState();
   }
@@ -709,6 +714,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     name = bareName(name);
     if (!/^[\p{L}\p{N}_.-]+$/u.test(name)) throw new Error(`A name is one word of letters, digits, -, _ or .; "${name}" is not.`);
     if (name.toLowerCase() === "human") throw new Error("The name human is reserved for the human.");
+    if (name.toLowerCase() === WORKSPACE) throw new Error(`The name ${WORKSPACE} is reserved for the workspace.`);
     const existing = store.trajectory(name);
     if (existing) throw new Error(`A trajectory named ${existing.name} already exists.`);
     return { name, position: listedPosition(name) };
@@ -928,9 +934,13 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     }),
   ];
 
-  // Processes in terminals keep running; the fact names the terminals that are still live.
+  // Processes in terminals keep running; the fact names the terminals that are still live. The workspace's services
+  // wait for the human.
   async function stopAll() {
     const live = terminals.list().map((t) => `${t.id} (opened by ${t.opened_by})`);
+    await made!.pause();
+    await commands.cancelOwned(WORKSPACE, "because the human stopped all work");
+    await endMarked(TRAJECTORY_MARKER, WORKSPACE);
     await halt(null, store.trajectories(), "all work", live.length ? `; ${live.length > 1 ? "terminals" : "terminal"} ${fewOf(live)} ${live.length > 1 ? "are" : "is"} still live` : "");
   }
 
@@ -943,6 +953,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
       reader.close();
       instrumentWatches.forEach((watches) => watches.forEach((watcher) => watcher.close()));
       views.close();
+      shared.close();
       const all = await allLive();
       all.forEach(sync);
       const cutOff = interruptions(store, identity.id, "by a deliberate shutdown", "aborted by the stop");
@@ -961,8 +972,8 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
   if (store.trajectories().length === 0) await startTrajectory(undefined, undefined, null);
   for (const trajectory of store.trajectories()) contexts.writeMissing(trajectory);
   watchInstruments();
-  made = createExtensions({ store, hostId: identity.id, finder: views, commands, hostOperations: [...operations, ...controls, watching].map((o) => o.name), deliver, changed: emitState });
-  // A held owner's standing commands start again once it may act; every burst of host changes checks.
+  made = createExtensions({ store, hostId: identity.id, finder: views, shared, commands, hostOperations: [...operations, ...controls, watching].map((o) => o.name), deliver, changed: emitState });
+  // A held owner's services start again once it may act; every burst of host changes checks.
   watchers.add(made.reconcile);
 
   return {
@@ -982,10 +993,11 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     // The ids of the trajectories that hold a live session now.
     sessions: () => [...lives.keys()],
     agentsRoot,
+    sharedRoot,
     views: views.list,
     serving: (at: string) => ((url = at), made!.serve()),
-    // The human starts or leaves the standing commands that wait after a crash or a restore.
-    answerStanding: (start: boolean) => made!.answer(start),
+    // The human starts or leaves the services that wait after a crash or a restore.
+    answerServices: (start: boolean) => made!.answer(start),
     // What pictl help adds about operations agents made.
     madeHelp: (word: string) => made!.help(word),
     store,

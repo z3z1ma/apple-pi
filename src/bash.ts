@@ -279,7 +279,7 @@ export function createCommands({
   }
 
   // A program an agent made, run as its owner like the owner's own Bash, with the Bash budget's default load: an
-  // operation's call, its input on stdin, or a standing command, whose stdout lines reach the owner as a steer_lines
+  // operation's call, its input on stdin, or a service, whose stdout lines reach the owner as a steer_lines
   // command's do. Its record is a commands row; Stop ends it like the owner's other commands.
   function script(trajectory: Trajectory, run: { callId: string; command: string; cwd: string; input?: string; env?: Record<string, string>; steer: boolean }, signal: AbortSignal) {
     const { id, ...paths } = store.addCommand({ trajectory_id: trajectory.id, host_id: hostId, call_id: run.callId, command: run.command, background: false, steer_lines: run.steer, load: DEFAULT_LOAD, expect: null, dir });

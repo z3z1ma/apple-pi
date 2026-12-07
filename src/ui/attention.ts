@@ -14,7 +14,7 @@ export type Need = {
   what: string;
   detail: string;
   act: () => void;
-} & ({ request: HumanRequest } | { terminal: TerminalInfo } | { choice: OpenChoice } | { standing: string[] });
+} & ({ request: HumanRequest } | { terminal: TerminalInfo } | { choice: OpenChoice } | { services: string[] });
 
 // The Needs You sheet opens at the item with this key, or at the oldest.
 export const openNeeds = (key?: string) => dispatchEvent(new CustomEvent("needs", { detail: key }));
@@ -60,18 +60,18 @@ export function needsOf(state: HostState, choices: OpenChoice[]): Need[] {
       choice: c,
     })),
   ];
-  // Standing commands that did not start after a crash or a restore wait for the human as one item.
-  const waiting = state.extensions.filter((e) => e.kind === "standing" && e.state === "waiting");
+  // Services that did not start after a crash or a restore wait for the human as one item.
+  const waiting = state.extensions.filter((e) => e.kind === "service" && e.state === "waiting");
   if (waiting.length)
     needs.push({
-      key: "standing",
+      key: "services",
       kind: "Start" as const,
       at: state.host.started_at,
       who: null,
       task: null,
-      what: `${waiting.length} standing command${waiting.length === 1 ? "" : "s"}`,
+      what: `${waiting.length} service${waiting.length === 1 ? "" : "s"}`,
       detail: waiting.map((e) => `${e.owner} · ${e.name}`).join(" · "),
-      standing: waiting.map((e) => e.path),
+      services: waiting.map((e) => e.path),
     } as never);
   return needs.map((need) => ({ ...need, act: () => openNeeds(need.key) }) as Need).sort((a, b) => a.at.localeCompare(b.at));
 }

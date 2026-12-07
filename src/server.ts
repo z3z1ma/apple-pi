@@ -215,6 +215,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       },
     ],
     ["POST", /^\/api\/stop$/, async () => (await host.stopAll(), {})],
+    ["POST", /^\/api\/services$/, ({ body }) => host.answerServices(body.start === true)],
     [
       "POST",
       /^\/api\/trajectories\/([^/]+)\/model$/,

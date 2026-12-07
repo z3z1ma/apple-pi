@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, statSync, watch, type FSWatcher } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, statSync, watch, type FSWatcher } from "node:fs";
 import { glob, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { basename, dirname, extname, join, sep } from "node:path";
 import type { Host } from "../host.ts";
-import type { Task, Trajectory } from "../store.ts";
+import { WORKSPACE, type Task, type Trajectory } from "../store.ts";
 import { getByPath } from "@json-render/core";
 import { z } from "zod";
 import { formatOf, formats, globBase, parse, type Format } from "./parse.ts";
@@ -26,22 +26,30 @@ async function viewOwner(host: Host, path: string, taskId?: number) {
   return { ...owner, real };
 }
 
-// Where a view lives: the own directory of the agent whose instruments/ folder holds it, or else its task.
+// Where a view lives: the own directory of the agent whose instruments/ folder holds it, the shared home, whose agent is
+// the workspace, or else its task.
 export async function viewHome(host: Host, path: string, taskId?: number) {
   const real = await realpath(path);
   const dir = dirname(dirname(real));
-  const agent = basename(dirname(real)) === "instruments" && dirname(dir) === (await realpath(host.agentsRoot)) ? host.store.trajectories().find((t) => t.id === basename(dir)) : undefined;
+  const inFolder = basename(dirname(real)) === "instruments";
+  const agent = !inFolder
+    ? undefined
+    : dir === (await realpath(host.sharedRoot))
+      ? host.store.trajectoryById(WORKSPACE)
+      : dirname(dir) === (await realpath(host.agentsRoot))
+        ? host.store.trajectories().find((t) => t.id === basename(dir))
+        : undefined;
   if (agent) return { task: null, agent, dir, real };
   const owner = await viewOwner(host, path, taskId);
   return { task: owner.task, agent: null, dir: owner.task.dir, real };
 }
 
 // The files a directory extends the host with: views, JSON or HTML, in instruments/, and executables in operations/ and
-// standing/.
+// services/.
 const folders = {
   instruments: (name: string) => /\.(json|html)$/.test(name),
   operations: (name: string, mode: number) => !name.startsWith(".") && (mode & 0o111) !== 0,
-  standing: (name: string, mode: number) => !name.startsWith(".") && (mode & 0o111) !== 0,
+  services: (name: string, mode: number) => !name.startsWith(".") && (mode & 0o111) !== 0,
 };
 export type Folder = keyof typeof folders;
 export type HomeFile = { folder: Folder; path: string; revision: string };
@@ -94,9 +102,17 @@ export function agentViews(root: string, changed: () => void) {
   return { list: () => all().flatMap(({ folder, ...view }) => (folder === "instruments" ? [view] : [])), all, close: () => watcher.close() };
 }
 
-// The real path of a file or directory in the working directory, a task directory or an agent's own directory; anything
-// else is refused.
-const rootsOf = (host: Host) => Promise.all([host.cwd, host.agentsRoot, ...host.store.tasks().map((task) => task.dir)].map((dir) => realpath(dir).catch(() => null)));
+// The files of one directory, read again whenever anything under it changes.
+export function homeViews(dir: string, changed: () => void) {
+  mkdirSync(dir, { recursive: true });
+  let files = homeFiles(dir);
+  const watcher = watch(dir, { recursive: true }, () => ((files = homeFiles(dir)), changed())).on("error", () => {});
+  return { all: () => files, close: () => watcher.close() };
+}
+
+// The real path of a file or directory in the working directory, a task directory, an agent's own directory or the
+// shared home; anything else is refused.
+const rootsOf = (host: Host) => Promise.all([host.cwd, host.agentsRoot, host.sharedRoot, ...host.store.tasks().map((task) => task.dir)].map((dir) => realpath(dir).catch(() => null)));
 export async function served(host: Host, path: string, roots?: (string | null)[]) {
   const real = await realpath(path);
   roots ??= await rootsOf(host);
@@ -275,8 +291,9 @@ export async function choose(host: Host, { path, revision, option, item, note, t
   const latest = host.store.choices(path).findLast((c) => c.revision === current && picked(c.fragment).item === asked?.id);
   if (latest?.fragment === selection && (latest.note ?? undefined) === words) return { text: `This choice is already recorded as link:${latest.id}; nothing new was recorded.` };
   const ref = `file:${path}@${current}#${selection}`;
-  await host.call(null, "link", { from: "human", relation: "chose", to: ref, note: words });
+  const link = await host.call(null, "link", { from: "human", relation: "chose", to: ref, note: words });
   const body = `${what}: ${ref}${words ? `\n\n${words}` : ""}`;
+  if (agent?.id === WORKSPACE) return link;
   return host.call(null, "send", task ? { task: task.id, message: body, broadcast: true, quiet: true } : { to: [agent.name], message: body, quiet: true });
 }
 
@@ -290,6 +307,8 @@ export async function reportViewError(host: Host, { path, revision, message, tas
   const source = /^data source [\w-]+: /.exec(message)?.[0];
   const known = source ? body.slice(0, body.length - message.length) + source : body;
   if (host.store.mentions(known).messages.some((m) => m.kind === "note" && (source ? m.body.startsWith(known) : m.body === body))) return { text: "This failure is already recorded; nothing new was recorded." };
+  // A view of the shared home has no author to tell: its fact reaches no one and marks it failed.
+  if (agent?.id === WORKSPACE) return (host.store.addFact(WORKSPACE, body), { text: "Recorded." });
   const recipients = task ? host.store.participants(task.id) : [agent];
   for (const p of recipients) host.store.addFact(p.id, body, { wake: true });
   await Promise.all(recipients.map((p) => host.deliver(host.store.requireTrajectory(p.name))));

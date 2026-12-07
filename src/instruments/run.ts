@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { truncateTail } from "@earendil-works/pi-coding-agent";
 import type { Host } from "../host.ts";
-import type { Task, Trajectory } from "../store.ts";
+import { WORKSPACE, type Task, type Trajectory } from "../store.ts";
 import { parse, type Format } from "./parse.ts";
 
 // What a source gives a view: its value, the error the view prints, or the few words saying its owner is stopped.
@@ -20,17 +20,16 @@ function inTurn<T>(key: string, signal: AbortSignal, work: () => Promise<T>, unw
   return turn;
 }
 
-// The agent a view's commands run as: the agent whose own directory holds the view, or the agent that created its task.
+// The agent a view's commands run as: the agent whose own directory holds the view, the workspace for the shared home,
+// or the agent that created its task, the workspace if the human did.
 function ownerOf(host: Host, home: Home) {
-  if (home.agent) return host.store.requireTrajectory(home.agent.name);
-  const id = home.task!.created_by;
-  if (id === null) throw new Error(`the human created task ${home.task!.id}, so no agent owns the commands of its views; nothing ran`);
-  const owner = host.store.trajectoryById(id)!;
+  if (home.agent) return host.store.trajectoryById(home.agent.id)!;
+  const owner = host.store.trajectoryById(home.task!.created_by ?? WORKSPACE)!;
   if (owner.retired_at) throw new Error(`${owner.name}, which created task ${home.task!.id}, is retired, so no agent owns the commands of its views; nothing ran`);
   return owner;
 }
 
-const held = (host: Host, owner: Trajectory): Outcome | null => (host.store.requireTrajectory(owner.name).held ? { stopped: `${owner.name} is stopped` } : null);
+const held = (host: Host, owner: Trajectory): Outcome | null => (host.store.trajectoryById(owner.id)!.held ? { stopped: `${owner.name} is stopped` } : null);
 
 async function launch(host: Host, view: Command, signal: AbortSignal, onStdout?: (text: string) => void) {
   const owner = ownerOf(host, view.home);

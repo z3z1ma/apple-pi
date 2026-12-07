@@ -34,7 +34,7 @@
     "build": "esbuild src/ui/main.tsx --bundle --jsx=automatic --outdir=dist/ui --entry-names=app --loader:.woff2=file --loader:.woff=file --asset-names=fonts/[name]-[hash] --public-path=/ --minify --sourcemap --define:process.env.NODE_ENV='\"production\"' --log-level=warning && esbuild src/ui/views/frame.tsx --bundle --jsx=automatic --outfile=dist/ui/frame.js --minify --define:process.env.NODE_ENV='\"production\"' --log-level=warning",
     "start": "npm run build && node src/main.ts",
     "demo": "npm run build && node test/demo.ts",
-    "month": "npm run build && node test/month.ts",
+    "long": "npm run build && node test/long-workspace.ts",
     "test": "npm run build && node --test test/*.test.ts",
     "check": "tsc",
     "postinstall": "chmod +x node_modules/node-pty/prebuilds/*/spawn-helper"

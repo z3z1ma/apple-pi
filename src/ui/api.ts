@@ -293,7 +293,7 @@ export const cancelCommand = (id: number) => post(`/api/commands/${id}/cancel`);
 export const checkpoint = (dir: string) => post<Checkpoint>("/api/checkpoint", { dir });
 export const stopHost = () => post("/api/host/stop");
 export const stopAll = () => stopping(null, post("/api/stop"));
-export const answerStanding = (start: boolean) => post<Result>("/api/standing", { start });
+export const answerServices = (start: boolean) => post<Result>("/api/services", { start });
 export const choose = (choice: { task?: number; path: string; revision: string; option: string; item?: string; note?: string }) => post<Result>("/api/choices", choice);
 
 // A view's failure on this page goes to the host once per view revision and error; the host tells the agents on the task,

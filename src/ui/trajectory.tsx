@@ -1485,13 +1485,12 @@ export function TrajectoryView({
   const { line } = useRoute();
   const arriving = useRef<LineSelection | null>(null);
 
-  const endSeq = entries.at(-1)?.seq;
   useEffect(() => {
     if (!name) return;
     api.inferences(key).then((next) => setInferences((previous) => keep(previous, next)), () => setInferences([]));
     api.scriptCalls(key).then((next) => setCalls((previous) => keep(previous, next)), () => setCalls([]));
     api.commands(key).then((next) => setRecords((previous) => keep(previous, next)), () => setRecords([]));
-  }, [name, endSeq, info?.inference?.id, info?.state]);
+  }, [name, info?.last_seq, info?.inference?.id, info?.state]);
   useEffect(() => {
     if (name) api.stackEdits(key).then(setStackEdits, () => setStackEdits([]));
   }, [name, entries.at(-1)?.stack_version_id]);

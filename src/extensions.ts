@@ -1,20 +1,21 @@
 // What a directory adds to the host by convention, for as long as its owner lives: views in instruments/, operations
-// in operations/ and standing commands in standing/ of an agent's own directory or of a task directory. The finder keeps
-// the agents' files; this keeps the record of all of them (extension_files), runs an operation when it is called and
-// keeps each standing command running.
+// in operations/ and services in services/ of an agent's own directory, of a task directory or of the shared home,
+// which the workspace owns, as it owns the tasks the human created. The finders keep the agents' and the shared files;
+// this keeps the record of all of them (extension_files), runs an operation when it is called and keeps each service
+// running.
 import { readFileSync } from "node:fs";
 import { basename, dirname, extname } from "node:path";
 import { truncateTail } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import type { createCommands } from "./bash.ts";
-import { agentViews, homeFiles, revisionOf, type HomeFile } from "./instruments/files.ts";
+import { agentViews, homeFiles, homeViews, revisionOf, type HomeFile } from "./instruments/files.ts";
 import { madeName } from "./instruments/catalog.ts";
 import type { Caller, Operation } from "./operations.ts";
-import type { ExtensionFile, Store, Trajectory } from "./store.ts";
+import { WORKSPACE, type ExtensionFile, type Store, type Trajectory } from "./store.ts";
 
-const kinds = { instruments: "view", operations: "operation", standing: "standing" } as const;
+const kinds = { instruments: "view", operations: "operation", services: "service" } as const;
 const quoted = (path: string) => (/^[\w@%+=:,./-]+$/.test(path) ? path : `'${path.replaceAll("'", `'\\''`)}'`);
-const what = (file: ExtensionFile) => `The ${file.kind === "standing" ? "standing command" : file.kind} ${file.path} at revision ${file.revision}`;
+const what = (file: ExtensionFile) => `The ${file.kind} ${file.path} at revision ${file.revision}`;
 const stderrTail = (path: string) => truncateTail(readFileSync(path, "utf8")).content.trim();
 
 // The author's own words for an operation: the first comment line after the shebang.
@@ -31,6 +32,7 @@ export function createExtensions({
   store,
   hostId,
   finder,
+  shared,
   commands,
   hostOperations,
   deliver,
@@ -39,6 +41,7 @@ export function createExtensions({
   store: Store;
   hostId: string;
   finder: ReturnType<typeof agentViews>;
+  shared: ReturnType<typeof homeViews>;
   commands: ReturnType<typeof createCommands>;
   hostOperations: string[];
   deliver: (trajectory: Trajectory) => Promise<void>;
@@ -46,7 +49,7 @@ export function createExtensions({
 }) {
   // The open tasks' files, read when a task or one of its folders changes, not at every change of the host.
   const taskFiles = new Map<number, HomeFile[]>();
-  // Each standing command running on this host, by path, and the revision of each that ran to its end here or waits
+  // Each service running on this host, by path, and the revision of each that ran to its end here or waits
   // for the human: it starts again only when its file changes.
   const running = new Map<string, { revision: string; controller: AbortController; ran: Promise<unknown> }>();
   const ended = new Map<string, string>();
@@ -67,19 +70,20 @@ export function createExtensions({
   function found() {
     const files: (HomeFile & { owner_id: string | null; task_id: number | null })[] = [];
     for (const file of finder.all()) if (store.trajectoryById(file.trajectory)?.retired_at === null) files.push({ ...file, owner_id: file.trajectory, task_id: null });
+    for (const file of shared.all()) files.push({ ...file, owner_id: WORKSPACE, task_id: null });
     for (const [id, list] of taskFiles) {
       if (!list.length) continue;
-      const creator = store.task(id).created_by;
-      const retired = creator !== null && store.trajectoryById(creator)!.retired_at !== null;
+      const creator = store.task(id).created_by ?? WORKSPACE;
+      const retired = store.trajectoryById(creator)!.retired_at !== null;
       for (const file of list) if (!retired || file.folder === "instruments") files.push({ ...file, owner_id: retired ? null : creator, task_id: id });
     }
     return files;
   }
 
   // The author of a refused or failed file learns why, once per revision: the agent whose directory holds it, or the
-  // participants of its task, as with a view's failure.
+  // participants of its task, as with a view's failure. The shared home has no author to tell.
   function tell(file: ExtensionFile, body: string) {
-    const to = file.task_id === null ? [store.trajectoryById(file.owner_id!)!] : store.participants(file.task_id);
+    const to = file.task_id !== null ? store.participants(file.task_id) : file.owner_id === WORKSPACE ? [] : [store.trajectoryById(file.owner_id!)!];
     if (!to.length) return;
     const { id } = store.addFact(to.map((t) => t.id), body, { wake: true });
     store.updateExtensionFile(file.id, { fact_id: id });
@@ -88,8 +92,7 @@ export function createExtensions({
 
   function refusal(file: ExtensionFile, taken: Map<string, ExtensionFile>) {
     if (file.kind === "view") return null;
-    if (file.owner_id === null) return `the human created task ${file.task_id}, so no agent owns it`;
-    if (file.kind === "standing") return null;
+    if (file.kind === "service") return null;
     if (!madeName.test(file.name)) return `its name ${file.name} is not lower-case letters, digits and hyphens`;
     if (hostOperations.includes(file.name)) return `${file.name} is a host operation`;
     const holder = taken.get(file.name);
@@ -98,7 +101,7 @@ export function createExtensions({
     return null;
   }
 
-  // Brings the record and the standing commands in line with the files, their owners and tasks.
+  // Brings the record and the services in line with the files, their owners and tasks.
   function reconcile() {
     if (closing) return;
     let touched = false;
@@ -120,13 +123,13 @@ export function createExtensions({
       if (!refused && file.state === "refused") (store.updateExtensionFile(file.id, { state: "live", note: null }), (touched = true));
       if (refused && file.fact_id === null) tell(file, `${what(file)} is refused: ${refused}.`);
     }
-    if (standing() || touched) changed();
+    if (services() || touched) changed();
   }
 
-  // Ends each standing command whose file changed or went away or whose owner is held or retired; starts each whose
+  // Ends each service whose file changed or went away or whose owner is held or retired; starts each whose
   // owner can act and whose revision has not run to its end here. Nothing starts before the host serves the pictl command.
-  function standing() {
-    const files = store.extensionFiles().filter((file) => file.kind === "standing" && file.state !== "refused");
+  function services() {
+    const files = store.extensionFiles().filter((file) => file.kind === "service" && file.state !== "refused");
     const wanted = new Map(files.map((file) => [file.path, file]));
     const resting = (file: ExtensionFile) => {
       const owner = store.trajectoryById(file.owner_id!)!;
@@ -149,12 +152,12 @@ export function createExtensions({
   function start(file: ExtensionFile) {
     const owner = store.trajectoryById(file.owner_id!)!;
     const controller = new AbortController();
-    const run = commands.script(owner, { callId: `file:${file.path}@${file.revision}`, command: quoted(file.path), cwd: dirname(dirname(file.path)), steer: true }, controller.signal);
+    const run = commands.script(owner, { callId: `file:${file.path}@${file.revision}`, command: quoted(file.path), cwd: dirname(dirname(file.path)), steer: owner.id !== WORKSPACE }, controller.signal);
     store.updateExtensionFile(file.id, { state: "running", note: null, command_id: run.id });
     const ran = run.ran.then(({ end }) => {
       running.delete(file.path);
       if (closing) return;
-      const now = store.extensionFiles().find((f) => f.id === file.id && f.revision === file.revision);
+      const now = store.extensionFiles().find((f) => f.path === file.path && f.revision === file.revision);
       if (end.state === "cancelled") {
         if (now) store.updateExtensionFile(now.id, { state: "stopped" });
       } else {
@@ -212,35 +215,48 @@ export function createExtensions({
   function help(word: string) {
     const all = operations();
     if (!word)
-      return `\n${all.length} operation${all.length === 1 ? " was" : "s were"} made by agents: an executable file in operations/ of an agent's or a task's directory, named by its file name without suffix. pictl <name> '<JSON>' runs it as its owner in that directory: the JSON is its stdin, APPLE_PI_CALLER names the caller or human, stdout is the result, a non-zero exit is the error with the end of stderr, and a last line "Recorded <reference>." names the record it made. Its description is the first comment line after #!. An executable in standing/ runs as its owner while the host runs; each line it prints reaches its owner as a steer_lines command's line does. The extensions table lists what agents made. pictl help <word> lists the operations whose name or description has the word.`;
+      return `\n${all.length} operation${all.length === 1 ? " was" : "s were"} made by agents: an executable file in operations/ of an agent's, a task's or the shared directory, named by its file name without suffix. pictl <name> '<JSON>' runs it as its owner in that directory: the JSON is its stdin, APPLE_PI_CALLER names the caller or human, stdout is the result, a non-zero exit is the error with the end of stderr, and a last line "Recorded <reference>." names the record it made. Its description is the first comment line after #!. An executable in services/ runs as its owner while the host runs; each line it prints reaches its owner, if an agent, as a steer_lines command's line does. The extensions table lists what agents made. pictl help <word> lists the operations whose name or description has the word.`;
     const lower = word.toLowerCase();
     const matched = all.map((file) => ({ ...file, description: descriptionOf(file.path) })).filter((file) => `${file.name}\n${file.description}`.toLowerCase().includes(lower));
     if (!matched.length) return `No operation made by agents has ${word} in its name or description.`;
     return matched.map((file) => `${file.name} (by ${file.owner}${file.task === null ? "" : `, task ${file.task}`}${file.state === "stopped" ? ", stopped" : ""})\n  ${file.description}`).join("\n");
   }
 
-  // The human's answer to standing commands waiting after a crash or a restore: start them, or leave them until their
+  // Ends the workspace's services; they wait for the human.
+  async function pause() {
+    const files = store.extensionFiles().filter((file) => file.kind === "service" && file.owner_id === WORKSPACE && file.state !== "refused");
+    for (const file of files) ended.set(file.path, file.revision);
+    const runs = files.flatMap((file) => running.get(file.path) ?? []);
+    runs.forEach((run) => run.controller.abort("because the human stopped all work"));
+    await Promise.allSettled(runs.map((run) => run.ran));
+    for (const file of files) store.updateExtensionFile(file.id, { state: "waiting" });
+    changed();
+  }
+
+  // The human's answer to services waiting after a crash, a restore, a Stop of all work or a revision this workspace never ran: start them, or leave them until their
   // files change or the host starts again.
   function answer(start: boolean) {
-    const waiting = store.extensionFiles().filter((file) => file.kind === "standing" && file.state === "waiting");
-    if (!waiting.length) throw new Error("No standing command waits; nothing changed.");
+    const waiting = store.extensionFiles().filter((file) => file.kind === "service" && file.state === "waiting");
+    if (!waiting.length) throw new Error("No service waits; nothing changed.");
     for (const file of waiting) {
       if (start) ended.delete(file.path);
       else store.updateExtensionFile(file.id, { state: "left" });
     }
     reconcile();
     changed();
-    return { text: `${start ? "Started" : "Left"} ${waiting.length} standing command${waiting.length === 1 ? "" : "s"}.` };
+    return { text: `${start ? "Started" : "Left"} ${waiting.length} service${waiting.length === 1 ? "" : "s"}.` };
   }
 
+  // At start, a service waits for the human after a crash or a restore, and so does one of the workspace whose
+  // revision never ran here, such as one that came with a checkout.
   scanTasks();
   reconcile();
-  if (["crash", "checkpoint"].includes(store.previousStop(hostId) ?? ""))
-    for (const file of store.extensionFiles())
-      if (file.kind === "standing" && file.state !== "refused") {
-        ended.set(file.path, file.revision);
-        store.updateExtensionFile(file.id, { state: "waiting" });
-      }
+  const unsafe = ["crash", "checkpoint"].includes(store.previousStop(hostId) ?? "");
+  for (const file of store.extensionFiles())
+    if (file.kind === "service" && file.state !== "refused" && (unsafe || (file.owner_id === WORKSPACE && !store.ran(`file:${file.path}@${file.revision}`)))) {
+      ended.set(file.path, file.revision);
+      store.updateExtensionFile(file.id, { state: "waiting" });
+    }
 
   return {
     reconcile,
@@ -252,6 +268,7 @@ export function createExtensions({
     list,
     help,
     answer,
+    pause,
     async close() {
       closing = true;
       const runs = [...running.values()];

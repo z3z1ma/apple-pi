@@ -37,21 +37,22 @@ export const Unread = ({ count }: { count: number }) => (count > 0 ? <span class
 
 export function NeedsYou({ state, needs }: { state: HostState; needs: Need[] }) {
   if (!needs.length) return null;
+  const twice = new Set(needs.map((need) => need.who).filter((who, i, all) => who && all.indexOf(who) !== i));
   return (
     <section className="needs" aria-label="Needs you">
       <h2 className="label sec-h">
         Needs you <span className="count">{needs.length}</span>
       </h2>
       <div className="need-list">
-      {needs.map((need, i) => (
-        <button key={need.key} className="need" data-kind={need.kind} onClick={need.act}>
-          {need.who ? <Mark state={state} name={need.who} size="xs" needs /> : <i className="need-dot" />}
-          <span className="who">{need.who ?? ("choice" in need ? viewName(need.choice.path) : "")}</span>
-          <span className="kind">{need.kind.toLowerCase()}</span>
-          <When at={need.at} />
-          {i === 0 && <Kbd of={KEYS.anywhere.needs} />}
-        </button>
-      ))}
+        {needs.map((need, i) => (
+          <button key={need.key} className="need" data-kind={need.kind} onClick={need.act} title={need.what}>
+            {need.who ? <Mark state={state} name={need.who} size="xs" needs /> : <i className="need-dot" />}
+            <span className="who">{need.who ?? ("choice" in need ? viewName(need.choice.path) : "")}</span>
+            <span className="kind">{twice.has(need.who) ? need.what : need.kind.toLowerCase()}</span>
+            <When at={need.at} />
+            {i === 0 && <Kbd of={KEYS.anywhere.needs} />}
+          </button>
+        ))}
       </div>
     </section>
   );
@@ -331,6 +332,7 @@ function Agents({ state, place, tiers, filter, setFilter }: { state: HostState; 
 
 // The agents the human is done with, counted at the foot of the rail; the count opens them.
 function DoneList({ state, tiers }: { state: HostState; tiers: Tiers }) {
+  const [open, setOpen] = useState(false);
   const done = roster(state).filter(({ t }) => tiers.done.has(t.name));
   if (!done.length) return null;
   return (
@@ -338,19 +340,20 @@ function DoneList({ state, tiers }: { state: HostState; tiers: Tiers }) {
       <button className="done-open" popoverTarget="done-list">
         done <span className="count">{done.length}</span>
       </button>
-      <div popover="auto" id="done-list" className="done-list">
-        {done.map(({ t }) => (
-          <div key={t.name} className="done-item">
-            <button className="chip" data-agent={t.name} onClick={() => go(paths.trajectory(t.name))}>
-              <Mark state={state} name={t.name} size="xs" />
-              {t.name}
-            </button>
-            {t.last_entry_at && <When at={t.last_entry_at} />}
-            <button className="link" onClick={() => notDone(t.name)}>
-              Not done
-            </button>
-          </div>
-        ))}
+      <div popover="auto" id="done-list" className="done-list" onToggle={(event) => setOpen(event.newState === "open")}>
+        {open &&
+          done.map(({ t }) => (
+            <div key={t.name} className="done-item">
+              <button className="chip" data-agent={t.name} onClick={() => go(paths.trajectory(t.name))}>
+                <Mark state={state} name={t.name} size="xs" />
+                {t.name}
+              </button>
+              {t.last_entry_at && <When at={t.last_entry_at} />}
+              <button className="link" onClick={() => notDone(t.name)}>
+                Not done
+              </button>
+            </div>
+          ))}
       </div>
     </>
   );

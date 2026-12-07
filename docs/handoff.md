@@ -29,7 +29,7 @@ Written 2026-12-06 by the orchestrating agent for whoever takes the work forward
   - Reads: `sql` (also over the view's other sources, with `from`), `file`, `files` (a folder as rows; Markdown with front matter), `run` (a command as the owning agent, arguments bound to view state, optional `every` and `stream`). Evaluated on the host; each source re-runs on its own trigger.
   - Writes: `propose` offers a real operation. The host prints the real operation in the composer and the human commits it. A `proposed-by` link ties the new record to the view revision.
   - The reference agents read on demand is generated to `<state>/views.md` and `<state>/views/<family>.md` from `src/instruments/reference.ts`.
-- **A directory extends the host** (in progress, see below): `instruments/` (pages), `operations/` (an executable callable as `pictl <name>`), `standing/` (an executable the host keeps running; its lines wake its owner). What a directory adds lives as long as its owner.
+- **A directory extends the host** (in progress, see below): `instruments/` (pages), `operations/` (an executable callable as `pictl <name>`), `services/` (a service: an executable the host keeps running; its lines wake its owner). What a directory adds lives as long as its owner.
 - **Lifecycle.** A human Stop holds an agent until the human writes to it and reaches the agents it started. `retire` is final, cascades the same way, frees the name (oldest-retired first), keeps the record, removes the agent's directory.
 - **Interface places** (`src/ui/`): the floor (desks or rows, ordered by need), the rail (navigation, Needs You, agent tree, machine), the score strip, the record page, the Tasks page, terminals with a private step, the palette, the composer.
 
@@ -78,7 +78,7 @@ Each lane is a subagent with a written brief. Their final reports are in the orc
 
 | Lane | Scope | Where to look |
 |---|---|---|
-| Directory extensions | `operations/`, `standing/`, a registry SQL view of everything agents made, `propose` and palette integration, one prompt sentence | `src/extensions.ts`, `test/extensions.test.ts`, the finder in `src/instruments/files.ts` |
+| Directory extensions | `operations/`, `services/`, a registry SQL view of everything agents made, `propose` and palette integration, one prompt sentence | `src/extensions.ts`, `test/extensions.test.ts`, the finder in `src/instruments/files.ts` |
 | Acts 2 and HTML | one representation of a pending act; a view sees its own proposals; checker checks operation parameters (`src/parameters.ts`); composer says less; allow one view revision to act without asking; `applePi.render` mounts host components inside an HTML page (`src/ui/views/frame.tsx`, `frame-shim.ts`); isolation tests | `test/proposals.test.ts`, `test/fixtures/views/workbench.html` |
 | Month paint | the list in "The month" | `src/ui/attention.ts`, `timeline.tsx`, `rail.tsx`, `floor.tsx`, `trajectory.tsx`, `facts.ts`, `src/server.ts` |
 

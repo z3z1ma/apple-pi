@@ -1,6 +1,6 @@
-// Four weeks of believable use on the real host with the scripted provider, for looking at the workspace after a month:
+// A long-used workspace on the real host with the scripted provider, its history grown by daily use:
 // about 2,500 agents in trees up to five deep, 400 tasks, 300 terminals, 20,000 commands, 30,000 messages, checkpoints,
-// Needs You of every kind, and about thirty agents at work or waiting now. `npm run month [state dir]` seeds, starts the
+// Needs You of every kind, and about thirty agents at work or waiting now. `npm run long [state dir]` seeds, starts the
 // host and prints a sign-in URL; Enter prints a fresh one. Without a state directory it uses a temporary one.
 //
 // The history is written as the host writes it: entries through Pi's session manager into store.addEntry, deliveries as
@@ -44,7 +44,7 @@ const setClock = (ms: number) => void (offset = ms - RealDate.now());
 const clock = () => RealDate.now() + offset;
 const iso = (ms: number) => new RealDate(ms).toISOString();
 
-// A fixed seed, so two months seeded from the same build look the same.
+// A fixed seed, so two workspaces seeded from the same build look the same.
 let seed = 0x5eed2026;
 function random() {
   seed = (seed + 0x6d2b79f5) | 0;
@@ -248,7 +248,7 @@ interface Agent {
   children: Agent[];
 }
 
-export async function month(stateDir: string) {
+export async function longWorkspace(stateDir: string) {
   const timings: Record<string, number> = {};
   const began = performance.now();
   const work = join(stateDir, "work");
@@ -285,7 +285,7 @@ export async function month(stateDir: string) {
   const byId = new Map<string, Agent>();
   const TARGET = 2500;
 
-  // The events of the month, earliest first.
+  // The events of the history, earliest first.
   const queue: { at: number; n: number; act: () => void }[] = [];
   let order = 0;
   function schedule(at: number, act: () => void) {
@@ -574,7 +574,7 @@ export async function month(stateDir: string) {
     });
   }
 
-  // Agents are started at the pace of the month, so the last week has as many new ones as the first.
+  // Agents are started at the pace of the history, so the last week has as many new ones as the first.
   const room = () => agents.length < (TARGET * (clock() - START)) / (END - START) + 60;
 
   function* startHelpers(a: Agent, count: number) {
@@ -829,7 +829,7 @@ export async function month(stateDir: string) {
     if (store.pendingDeliveries(a.id).some((d) => d.wake)) wake(a);
   }
 
-  // The human's month: agents started at the desk, follow-ups, forks from the interface, answers, Stops and checkpoints.
+  // The human's history: agents started at the desk, follow-ups, forks from the interface, answers, Stops and checkpoints.
   setClock(clock() + 3 * MIN);
   const mira = make({ id: miraRow.id, name: "Mira" }, "long", null, 0, AREAS[0], SessionManager.inMemory(work, { id: miraRow.id }, [header(miraRow.id), ...history.entries("Mira").map(({ entry }) => entry)]), history.entries("Mira").length, history.entries("Mira").flatMap(({ entry }) => entryMessages(entry)));
   mira.createdAt = Date.parse(miraRow.created_at);
@@ -973,7 +973,7 @@ export async function month(stateDir: string) {
   const longNames = longs.map((a) => a.name);
 
   // The present: a second host on the real clock, with agents at work, queued, streaming, asking for private steps,
-  // holding terminals, and a pulse of activity at the month's busiest rate.
+  // holding terminals, and a pulse of activity at the history's busiest rate.
   const used = new Set<string>(["Mira"]);
   const take = (count: number, from: Agent[]) => {
     const chosen = from.filter((a) => !used.has(a.name)).slice(0, count);
@@ -1033,6 +1033,7 @@ export async function month(stateDir: string) {
   // One event every few seconds: a peer writes to an agent that answers, and now and then an agent starts a helper.
   let beat = 0;
   const pulseTimer = setInterval(() => {
+    if (!pulse.length) return;
     const from = pulse[beat % pulse.length];
     const to = pulse[(beat + 1) % pulse.length];
     beat++;
@@ -1068,12 +1069,12 @@ export async function month(stateDir: string) {
 
 if (import.meta.main) {
   const given = process.argv[2];
-  const stateDir = given ?? tempDir("apple-pi-month-state-");
+  const stateDir = given ?? tempDir("apple-pi-long-state-");
   if (given) {
     mkdirSync(given, { recursive: true });
-    if (readdirSync(given).length) throw new Error(`${given} is not empty; the month needs an empty state directory.`);
+    if (readdirSync(given).length) throw new Error(`${given} is not empty; the long workspace needs an empty state directory.`);
   }
-  const m = await month(stateDir);
+  const m = await longWorkspace(stateDir);
   const server = await serve(m.host, Number(process.env.PORT ?? 0), () => void shutdown());
   let stopping = false;
   async function shutdown() {
@@ -1090,6 +1091,6 @@ if (import.meta.main) {
     for (const _ of String(chunk).matchAll(/\n/g)) console.log(server.launch());
   });
   const seconds = Object.entries(m.timings).map(([phase, ms]) => `${phase} ${(ms / 1000).toFixed(0)} s`);
-  console.log(`Apple Pi month host, state ${stateDir}, seeded: ${seconds.join(", ")}`);
+  console.log(`Apple Pi long workspace host, state ${stateDir}, seeded: ${seconds.join(", ")}`);
   console.log(server.launch());
 }

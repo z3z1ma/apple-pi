@@ -1,6 +1,6 @@
 // What the page asks the host for stays the size of the screen, however long the history: 2,500 agents and one with
-// 5,000 entries and 1,000 failed inferences over 28 days. The budgets come from the numbers measured on this seed and
-// on the month seed (npm run month), with headroom; each message states the number it measured.
+// 5,000 entries and 1,000 failed inferences spread over weeks. The budgets come from the numbers measured on this seed
+// and on the long workspace (npm run long), with headroom; each message states the number it measured.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { connect } from "node:net";
@@ -52,7 +52,7 @@ async function seed() {
   return host;
 }
 
-test("a month of history: the state, the score, the record and the event stream stay the size of the screen", async () => {
+test("a long history: the state, the score, the record and the event stream stay the size of the screen", async () => {
   const host = await seed();
   const server = await serve(host, 0, () => {});
   const browser = await chromium.launch({ channel: "chrome", headless: true });
@@ -68,13 +68,13 @@ test("a month of history: the state, the score, the record and the event stream 
     assert.equal(state.value.trajectories.length, 2500);
     assert.ok(state.ms < 1000, `the state took ${state.ms.toFixed(0)} ms at 2,500 agents`);
 
-    // The whole 28 days at 1,440 columns: the failures merge to at most one mark per 8 columns.
+    // The whole history at 1,440 columns: the failures merge to at most one mark per 8 columns.
     const score = await get("api/score?buckets=1440&pitch=8");
     const marks = score.value.marks.filter((m: { lane: string }) => m.lane === "Long");
     assert.ok(marks.length <= 1440 / 8, `${marks.length} marks for 1,000 failures`);
     assert.equal(marks.reduce((sum: number, m: { count: number }) => sum + m.count, 0), 1000, "every failure is counted in a mark");
     assert.ok(score.value.entries.filter((e: { lane: string }) => e.lane === "Long").length <= 1440, "one entry per column at most");
-    assert.ok(score.bytes < 2_000_000 && score.ms < 3000, `the score of 28 days is ${score.bytes} bytes in ${score.ms.toFixed(0)} ms`);
+    assert.ok(score.bytes < 2_000_000 && score.ms < 3000, `the score of the whole history is ${score.bytes} bytes in ${score.ms.toFixed(0)} ms`);
 
     const end = await get("api/trajectories/Long/entries?count=50");
     assert.deepEqual([end.value[0].seq, end.value.at(-1).seq], [4950, 4999], "the end of the record is one page");

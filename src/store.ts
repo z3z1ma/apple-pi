@@ -9,6 +9,10 @@ import type { Reference } from "./references.ts";
 
 type Source = "human" | "peer" | "tool" | "self" | "note" | "watcher";
 
+// The id and name of the owner of what the workspace keeps: the shared home and the tasks the human created. It is a
+// trajectory row that never infers, takes no messages, is never retired and is in no list of agents.
+export const WORKSPACE = "workspace";
+
 export interface Trajectory {
   id: string;
   name: string;
@@ -114,7 +118,7 @@ export interface ScriptCall {
 
 export interface ExtensionFile {
   id: number;
-  kind: "view" | "operation" | "standing";
+  kind: "view" | "operation" | "service";
   name: string;
   path: string;
   owner_id: string | null;
@@ -403,30 +407,31 @@ CREATE TABLE IF NOT EXISTS script_calls (
   created_at TEXT NOT NULL
 );
 -- Each file agents made by convention, as the running host last found it: a view in instruments/, an operation or a
--- standing command (executables in operations/ and standing/) of an agent's own directory or of a task directory. Of two
+-- service (executables in operations/ and services/) of an agent's own directory, of a task directory or of the shared home. Of two
 -- operations with one name the one found first (lower id) keeps it.
 CREATE TABLE IF NOT EXISTS extension_files (
   id INTEGER PRIMARY KEY,
-  kind TEXT NOT NULL CHECK (kind IN ('view', 'operation', 'standing')),
+  kind TEXT NOT NULL CHECK (kind IN ('view', 'operation', 'service')),
   -- An operation's file name without suffix; otherwise the file name.
   name TEXT NOT NULL,
   path TEXT NOT NULL UNIQUE,
-  -- The agent whose directory holds it, or that created its task; NULL: the human created the task.
+  -- The agent whose directory holds it or that created its task, or the workspace for the shared home and the tasks
+  -- the human created; NULL: a view of a task whose creator is retired.
   owner_id TEXT REFERENCES trajectories(id),
   task_id INTEGER REFERENCES tasks(id),
   revision TEXT NOT NULL,
-  -- live, or refused for the reason in note; a standing command is running, waiting for the human after a crash or a
+  -- live, or refused for the reason in note; a service is running, waiting for the human after a crash or a
   -- restore, left by the human, stopped with its owner, exited, or failed for the reason in note.
   state TEXT NOT NULL,
   note TEXT,
   -- The fact that told its author of this revision's refusal or failure.
   fact_id INTEGER REFERENCES messages(id),
-  -- A standing command's latest run.
+  -- A service's latest run.
   command_id INTEGER REFERENCES commands(id),
   found_at TEXT NOT NULL
 );
 -- Everything agents made, with its owner's name. A view whose failure on the human's page was told for its revision is
--- failed; a live operation or running standing command of a held owner is stopped.
+-- failed; a live operation or running service of a held owner is stopped.
 CREATE VIEW IF NOT EXISTS extensions AS
 SELECT f.id, f.kind, f.name, f.owner_id, o.name AS owner, f.task_id, f.path, f.revision,
   CASE
@@ -689,12 +694,12 @@ export function openStore(path: string) {
   }
 
   // The agents that are not retired.
-  const trajectories = () => db.prepare("SELECT * FROM trajectories WHERE retired_at IS NULL ORDER BY created_at").all() as unknown as Trajectory[];
+  const trajectories = () => db.prepare("SELECT * FROM trajectories WHERE retired_at IS NULL AND id != 'workspace' ORDER BY created_at").all() as unknown as Trajectory[];
   // The one lookup by name: the agent that holds it now; the name column ignores case.
-  const trajectory = (name: string) => db.prepare("SELECT * FROM trajectories WHERE name = ? AND retired_at IS NULL").get(bareName(name)) as unknown as Trajectory | undefined;
+  const trajectory = (name: string) => db.prepare("SELECT * FROM trajectories WHERE name = ? AND retired_at IS NULL AND id != 'workspace'").get(bareName(name)) as unknown as Trajectory | undefined;
   // A record is read by the agent's id, retired or not, or by the name an agent holds now.
   const record = (key: string) =>
-    db.prepare("SELECT * FROM trajectories WHERE id = ?1 OR (name = ?2 AND retired_at IS NULL)").get(key, bareName(key)) as unknown as Trajectory | undefined;
+    db.prepare("SELECT * FROM trajectories WHERE id = ?1 OR (name = ?2 AND retired_at IS NULL AND id != 'workspace')").get(key, bareName(key)) as unknown as Trajectory | undefined;
   const idOf = (key: string) => record(key)?.id ?? null;
 
   const actorId = (name: string) => (name === "human" ? null : trajectory(name)!.id);
@@ -752,8 +757,8 @@ export function openStore(path: string) {
           )
           .lastInsertRowid,
       );
-      // A retired agent is written to by nothing.
-      const insert = db.prepare("INSERT OR IGNORE INTO deliveries (message_id, trajectory_id, reason, wake) SELECT ?, id, ?, ? FROM trajectories WHERE id = ? AND retired_at IS NULL");
+      // A retired agent and the workspace are written to by nothing.
+      const insert = db.prepare("INSERT OR IGNORE INTO deliveries (message_id, trajectory_id, reason, wake) SELECT ?, id, ?, ? FROM trajectories WHERE id = ? AND retired_at IS NULL AND id != 'workspace'");
       for (const { trajectory_id, reason, wake } of audience) insert.run(id, reason, wake ? 1 : 0, trajectory_id);
       if (message.kind === "message")
         for (const { trajectory_id } of audience)
@@ -1157,6 +1162,12 @@ export function openStore(path: string) {
 
     removeExtensionFile: (id: number) => db.prepare("DELETE FROM extension_files WHERE id = ?").run(id),
 
+    // Whether this workspace ever ran the command recorded under the call id, such as a file's revision.
+    ran: (callId: string) => db.prepare("SELECT 1 FROM commands WHERE call_id = ? AND started_at IS NOT NULL").get(callId) !== undefined,
+
+    addWorkspace: (cwd: string) =>
+      db.prepare("INSERT OR IGNORE INTO trajectories (id, name, cwd, created_at) VALUES (?1, ?1, ?2, ?3)").run(WORKSPACE, cwd, now()),
+
     // How the host before this one stopped.
     previousStop: (hostId: string) =>
       (db.prepare("SELECT stop FROM hosts WHERE id != ? ORDER BY started_at DESC LIMIT 1").get(hostId) as { stop: string | null } | undefined)?.stop ?? null,
@@ -1278,7 +1289,7 @@ export function openStore(path: string) {
             `WITH latest AS (
                SELECT t.*, (SELECT max(i.id) FROM inferences i WHERE i.trajectory_id = t.id) AS inference_id,
                  (SELECT max(e.seq) FROM entries e WHERE e.trajectory_id = t.id) AS last_seq
-               FROM trajectories t WHERE t.retired_at IS NULL)
+               FROM trajectories t WHERE t.retired_at IS NULL AND t.id != 'workspace')
              SELECT l.id, l.name, l.parent_seq, l.created_at, l.state, l.model, l.effort, l.held, l.purpose, s.name AS started_by, IIF(p.retired_at IS NULL, p.name, NULL) AS parent, l.last_seq,
                json_extract(e.entry, '$.timestamp') AS last_entry_at,
                IIF(i.id IS NULL, NULL, json_object('id', i.id, 'leaf_entry_id', i.leaf_entry_id, 'model', i.model, 'effort', i.effort, 'readings', i.readings,
@@ -1582,7 +1593,7 @@ export function openStore(path: string) {
       const [lo, hi] = [new Date(from).toISOString(), new Date(to).toISOString()];
       const size = (to - from) / Math.max(1, buckets);
       const bucket = (t: number) => Math.floor((Math.max(t, from) - from) / size);
-      const agents = all("SELECT id, name, parent_id, started_by, created_at FROM trajectories ORDER BY created_at") as { id: string; name: string; parent_id: string | null; started_by: string | null; created_at: string }[];
+      const agents = all("SELECT id, name, parent_id, started_by, created_at FROM trajectories WHERE id != 'workspace' ORDER BY created_at") as { id: string; name: string; parent_id: string | null; started_by: string | null; created_at: string }[];
       const name = new Map(agents.map((t) => [t.id, t.name]));
       const who = (id: string | null) => (id ? name.get(id)! : "you");
       const clock = (iso: string) => new Date(iso).toISOString().slice(11, 19);
@@ -1736,7 +1747,7 @@ export function openStore(path: string) {
              (SELECT e.seq FROM entries e, json_each(e.entry, '$.message.content') b
               WHERE t.parent_id IS NULL AND e.trajectory_id = t.started_by AND e.role = 'assistant' AND json_extract(b.value, '$.type') = 'toolCall'
                 AND json_extract(b.value, '$.name') = 'start' AND json_extract(b.value, '$.arguments.name') = t.name) AS start_seq
-           FROM trajectories t ORDER BY t.created_at`,
+           FROM trajectories t WHERE t.id != 'workspace' ORDER BY t.created_at`,
         ) as { id: string; name: string; parent_id: string | null; parent_seq: number | null; started_by: string | null; created_at: string; restored_from: string | null; start_seq: number | null }[],
         entries: all(
           `SELECT trajectory_id, seq, id, json_extract(entry, '$.timestamp') AS at, type, role, source, stack_version_id,

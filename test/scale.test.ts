@@ -243,7 +243,7 @@ test("forty agents: done, next unread, the filter by prefix, and subtrees that a
   }
 });
 
-test("four weeks of tasks and history: the rail keeps its height, the Tasks page lists what is open, and the machine folds what ended", async (t) => {
+test("a long history of tasks: the rail keeps its height, the Tasks page lists what is open, and the machine folds what ended", async (t) => {
   const m = await backlog();
   const server = await serve(m.host, 0, () => {});
   const browser = await chromium.launch({ channel: "chrome", headless: true });
