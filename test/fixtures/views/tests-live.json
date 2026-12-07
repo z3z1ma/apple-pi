@@ -1,0 +1,15 @@
+{
+  "data": {
+    "run": { "run": "bash tests.sh", "stream": true },
+    "counts": { "sql": "SELECT count(*) FILTER (WHERE value LIKE 'ok %') AS passed, count(*) FILTER (WHERE value LIKE 'not ok %') AS failed FROM run", "from": ["run"] },
+    "failures": { "sql": "SELECT substr(value, 8) AS test FROM run WHERE value LIKE 'not ok %'", "from": ["run"] }
+  },
+  "root": "page",
+  "elements": {
+    "page": { "type": "Stack", "props": {}, "children": ["counts", "failures"] },
+    "counts": { "type": "Inline", "props": {}, "children": ["passed", "failed"] },
+    "passed": { "type": "Stat", "props": { "label": "passed", "value": { "$state": "/data/counts/0/passed" } } },
+    "failed": { "type": "Stat", "props": { "label": "failed", "value": { "$state": "/data/counts/0/failed" } } },
+    "failures": { "type": "Table", "props": { "columns": ["test"], "rows": { "$state": "/data/failures" }, "empty": "No failures." } }
+  }
+}

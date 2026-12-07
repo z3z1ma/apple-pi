@@ -1,7 +1,10 @@
 import { z } from "zod";
+import type { TSchema } from "typebox";
+import { Value } from "typebox/value";
 import { resolveElementProps, validateSpec, VisibilityConditionStrictSchema, type Spec } from "@json-render/core";
 import { actions, componentNames, definition, type ActionName } from "./catalog.ts";
 import { formats } from "./parse.ts";
+import { parameters } from "../parameters.ts";
 
 // json-render's own catalog.validate strips `state` and `on` and skips prop types, so the host checks the input
 // strictly and renders the checked input itself. A value that is only known while the view runs (data, a repeat
@@ -13,10 +16,14 @@ const value = z.union([z.string(), z.number(), z.null(), read]);
 const path = z.union([z.string().min(1), read]);
 const as = z.enum(formats).optional();
 const kinds = {
-  sql: z.strictObject({ sql: z.string().min(1), params: z.array(value).optional() }),
+  sql: z.strictObject({ sql: z.string().min(1), params: z.array(value).optional(), from: z.array(z.string()).optional() }),
   file: z.strictObject({ file: path, as }),
   files: z.strictObject({ files: path, as }),
-  run: z.strictObject({ run: z.string().min(1), args: z.array(value).optional(), every: z.number().positive().optional(), as }),
+  run: z
+    .strictObject({ run: z.string().min(1), args: z.array(value).optional(), every: z.number().positive().optional(), as, stream: z.literal(true).optional(), last: z.number().int().positive().optional() })
+    .refine((run) => !(run.stream && run.every), "a streamed command runs once; every is for one that ends")
+    .refine((run) => !run.stream || run.as === undefined || run.as === "lines" || run.as === "jsonl", { message: "a streamed command's as is lines or jsonl", path: ["as"] })
+    .refine((run) => run.stream || run.last === undefined, { message: "last is for a streamed command", path: ["last"] }),
 };
 export type Source = { [kind in keyof typeof kinds]: z.infer<(typeof kinds)[kind]> }[keyof typeof kinds];
 // A source is told apart by its one key sql, file, files or run, so an error names what is wrong with that kind.
@@ -34,6 +41,7 @@ const envelope = z.strictObject({
   state: z
     .record(z.string(), z.unknown())
     .refine((state) => !("data" in state), "state.data is where data sources load; name state something else")
+    .refine((state) => !("acts" in state), "state.acts is where the host puts this view's acts; name state something else")
     .optional(),
   data: z.record(z.string().regex(/^[A-Za-z_][\w-]*$/, "a data name is letters, digits, _ or -"), source).optional(),
   elements: z.record(
@@ -61,6 +69,7 @@ type Path = (string | number)[];
 type Found = { errors: string[]; unknown: Path[]; items: Path[]; scoped: boolean };
 const found = (): Found => ({ errors: [], unknown: [], items: [], scoped: false });
 const isData = (path: string) => path === "/data" || path.startsWith("/data/");
+const isActs = (path: string) => path === "/acts" || path.startsWith("/acts/");
 
 // Every expression in a value: the unsupported ones as errors, and where the value is unknown until the view runs.
 function scan(value: unknown, at: Path, live: boolean, found: Found) {
@@ -74,7 +83,41 @@ function scan(value: unknown, at: Path, live: boolean, found: Found) {
   if ("$item" in expression) found.items.push(at);
   if ("$item" in expression || "$index" in expression) found.scoped = true;
   const state = expression.$state ?? expression.$bindState;
-  if ("$item" in expression || "$index" in expression || "$template" in expression || (typeof state === "string" && (live || isData(state)))) found.unknown.push(at);
+  if (typeof expression.$bindState === "string" && isActs(expression.$bindState)) found.errors.push(`${at.join("/")}: /acts is the host's; read it with $state`);
+  if ("$item" in expression || "$index" in expression || "$template" in expression || (typeof state === "string" && (live || isData(state) || isActs(state)))) found.unknown.push(at);
+}
+
+// A proposal's parameters, checked against the operation's own schema with the host's coercion. A value known only while
+// the view runs is checked when the human commits, except that a $template for a number is one \${…}, so it reads as one value.
+function proposalErrors({ operation, params = {} }: Record<string, unknown>, at: string): string[] {
+  if (typeof operation !== "string" || !Object.hasOwn(parameters, operation) || !params || typeof params !== "object" || Array.isArray(params)) return [];
+  const schema = parameters[operation as keyof typeof parameters];
+  const fields = schema.properties as Record<string, TSchema>;
+  const given = params as Record<string, unknown>;
+  const errors = [
+    ...Object.keys(given).flatMap((key) => (key in fields ? [] : [`${at}/params/${key}: ${operation} takes ${Object.keys(fields).join(", ")}`])),
+    ...(schema.required ?? []).flatMap((key: string) => (key in given ? [] : [`${at}/params: ${operation} needs ${key}`])),
+  ];
+  for (const [key, value] of Object.entries(given)) {
+    const field = fields[key];
+    if (!field) continue;
+    const template = (value as { $template?: unknown })?.$template;
+    if (expressive(value)) {
+      if (typeof template === "string" && /integer|number/.test(String((field as { type?: unknown }).type)) && !/^\$\{[^}]+\}$/.test(template)) errors.push(`${at}/params/${key}: a number; a $template here is one \${…}`);
+      continue;
+    }
+    errors.push(...[...Value.Errors(field, Value.Convert(field, value))].map((e) => `${at}/params/${key}${e.instancePath}: ${e.message}`));
+  }
+  return errors;
+}
+
+// An act as a view proposes it while it runs: its parameters with the host's coercion, so a $template that reads as one
+// number is that number, or the error that keeps it from the composer.
+export function proposal(operation: string, params: Record<string, unknown>): { params: Record<string, unknown> } | { error: string } {
+  // An operation an agent made takes any JSON; the host checks the name when the human commits.
+  if (!Object.hasOwn(parameters, operation)) return { params };
+  const errors = proposalErrors({ operation, params }, operation);
+  return errors.length ? { error: errors.join("; ") } : { params: Value.Convert(parameters[operation as keyof typeof parameters], params) as Record<string, unknown> };
 }
 
 const expressive = (value: unknown): boolean =>
@@ -87,6 +130,30 @@ function issues(schema: z.ZodType, value: unknown, unknown: Path[], at: string) 
   const known = result.error.issues.filter((i) => !unknown.some((u) => u.every((key, n) => i.path[n] === key)));
   return known.map((i) => `${at}/${i.path.join("/")}: ${i.message}`);
 }
+
+// The sources a sql source reads with from: each one declared, and none that leads back to the source itself.
+function inputErrors(data: Record<string, Source>): string[] {
+  const inputs = (name: string) => ("from" in data[name] ? (data[name].from ?? []) : []).filter((input) => input in data);
+  const back = (from: string, to: string, seen: Set<string>): string[] | null => {
+    for (const input of inputs(from)) {
+      if (input === to) return [input];
+      if (seen.has(input)) continue;
+      seen.add(input);
+      const rest = back(input, to, seen);
+      if (rest) return [input, ...rest];
+    }
+    return null;
+  };
+  return Object.keys(data).flatMap((name) => {
+    const unknown = ("from" in data[name] ? (data[name].from ?? []) : []).filter((input) => !(input in data)).map((input) => `data/${name}/from: no source ${JSON.stringify(input)}`);
+    const cycle = back(name, name, new Set());
+    return cycle ? [...unknown, `data/${name}/from: cycle ${[name, ...cycle].join(" -> ")}`] : unknown;
+  });
+}
+
+// The view state a source reads: each {"$state": pointer} in it, at any depth.
+export const statePointers = (value: unknown): string[] =>
+  Array.isArray(value) ? value.flatMap(statePointers) : value && typeof value === "object" ? ("$state" in value ? [String(value.$state)] : Object.values(value).flatMap(statePointers)) : [];
 
 function cycleErrors(spec: Spec): string[] {
   const errors: string[] = [];
@@ -109,6 +176,10 @@ function cycleErrors(spec: Spec): string[] {
   }
   return errors;
 }
+
+// Whether a source is a run or reads one, at any depth.
+const runs = (data: Record<string, Source>, name: string, seen = new Set<string>()): boolean =>
+  !seen.has(name) && !!data[name] && ("run" in data[name] || ("from" in data[name] && (data[name].from ?? []).some((input) => runs(data, input, seen.add(name)))));
 
 export type Option = { id: string; label: string };
 export type View = Spec & { data?: Record<string, Source>; to?: string[] };
@@ -140,7 +211,11 @@ function check(text: string): Validated {
   const spec = input as View;
   const stateModel = spec.state ?? {};
   const sources = Object.fromEntries(Object.keys(spec.data ?? {}).map((name) => [name, []]));
-  const errors = [...validateSpec(spec.state ? { ...spec, state: { ...spec.state, data: sources } } : spec).issues.filter((i) => i.severity === "error").map((i) => i.message), ...cycleErrors(spec)];
+  const errors = [
+    ...validateSpec(spec.state ? { ...spec, state: { ...spec.state, data: sources, acts: [] } } : spec).issues.filter((i) => i.severity === "error").map((i) => i.message),
+    ...cycleErrors(spec),
+    ...inputErrors(spec.data ?? {}),
+  ];
   const repeated = new Set<string>();
   const below = Object.values(spec.elements).flatMap((el) => (el.repeat ? (el.children ?? []) : []));
   for (let key = below.pop(); key !== undefined; key = below.pop()) if (!repeated.has(key)) repeated.add(key), below.push(...(spec.elements[key]?.children ?? []));
@@ -154,7 +229,7 @@ function check(text: string): Validated {
     const items = el.type === "Choice" && expressive(el.props.items) ? (el.props.items as { $state?: unknown }).$state : null;
     if (items !== null && !(typeof items === "string" && /^\/data\/[^/]+/.test(items) && spec.data?.[items.split("/")[2]]))
       errors.push(`${key}/props/items: written in the view or {"$state": "/data/<source>"} of a declared source; the host reads them itself`);
-    else if (items !== null && "run" in spec.data![items.split("/")[2]]) errors.push(`${key}/props/items: read from a run source, which the host does not run to check a choice; use a sql, file or files source`);
+    else if (items !== null && runs(spec.data!, items.split("/")[2])) errors.push(`${key}/props/items: read from a run source, which the host does not run to check a choice; use a sql, file or files source`);
     for (const [event, b] of Object.entries(el.on ?? {})) {
       const at = `${key}/on/${event}`;
       if (!def.events?.includes(event)) errors.push(`${at}: ${el.type} has no event "${event}"`);
@@ -164,6 +239,8 @@ function check(text: string): Validated {
       props.scoped ||= params.scoped;
       errors.push(...params.errors.map((e) => `${at}/params/${e}`), ...issues(actions[b.action].params, resolveElementProps(b.params ?? {}, { stateModel }), params.unknown, `${at}/params`));
       if (!b.action.endsWith("State") && params.items.length) errors.push(`${at}/params: $item here gives the item's state path; pass a value with {"$template": "\${field}"}`);
+      if (b.action.endsWith("State") && typeof b.params?.statePath === "string" && isActs(b.params.statePath)) errors.push(`${at}/params/statePath: /acts is the host's; read it with $state`);
+      if (b.action === "propose") errors.push(...proposalErrors(b.params ?? {}, `${at}/params`));
     }
     if (props.scoped && !repeated.has(key)) errors.push(`${key}: $item and $index work only below an element with repeat`);
   }

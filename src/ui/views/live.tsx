@@ -625,7 +625,7 @@ export const live: Renderers<typeof schemas> = {
     const at = placed.current.at;
     const placedAt = (t: TrajectoryInfo) => at.get(t.name) ?? at.set(t.name, standing(state, t, now)).get(t.name)!;
     const named = among(state, dir, props.names ?? (props.startedBy ? [] : undefined));
-    const mine = roster(state.trajectories).filter(({ t }) => named(t.name) || (props.startedBy !== undefined && t.started_by === props.startedBy));
+    const mine = roster(state).filter(({ t }) => named(t.name) || (props.startedBy !== undefined && t.started_by === props.startedBy));
     const list = mine.filter(({ t }) => !filter || placedAt(t) === filter);
     const groups =
       props.group === "state"
@@ -636,7 +636,7 @@ export const live: Renderers<typeof schemas> = {
             members: mine.filter(({ t }) => standing(state, t, now) === s),
           }))
         : props.group === "origin"
-          ? [...new Set(list.map(({ t }) => (topOf(state.trajectories, t) ?? t).name))].map((top) => ({
+          ? [...new Set(list.map(({ t }) => (topOf(state, t) ?? t).name))].map((top) => ({
               key: top,
               title: (
                 <>
@@ -644,8 +644,8 @@ export const live: Renderers<typeof schemas> = {
                   {top}
                 </>
               ),
-              list: list.filter(({ t }) => (topOf(state.trajectories, t) ?? t).name === top),
-              members: list.filter(({ t }) => (topOf(state.trajectories, t) ?? t).name === top),
+              list: list.filter(({ t }) => (topOf(state, t) ?? t).name === top),
+              members: list.filter(({ t }) => (topOf(state, t) ?? t).name === top),
             }))
           : props.group === "task"
             ? [...new Set(list.map(({ t }) => focusOf(state, t.name)))].map((task) => ({

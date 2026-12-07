@@ -1,12 +1,12 @@
-/* one hairline field: whom it addresses and when they get it on its first row, the words beneath, Send beside them */
+/* one hairline field: whom it addresses on its first row, the words beneath, Send beside them */
 .composer { margin: 0 var(--s5) var(--s4); border: 1px solid var(--line-2); background: var(--bg); display: grid; }
 .composer:focus-within { border-color: var(--fg-3); }
 .composer[aria-disabled="true"] { opacity: 0.6; }
 .composer .to { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); min-width: 0; min-height: 36px; padding: 5px var(--s2) 5px var(--s3); border-bottom: 1px solid var(--line); }
 .composer .to > * { flex: none; }
+.composer .to[hidden] { display: none; }
 .addr { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 var(--s2) 0 3px; border: 1px solid var(--line-2); background: var(--bg); font: 600 var(--sans)/1 var(--f-sans); color: var(--fg); white-space: nowrap; }
 .addr:not(:has(.mark, .plus)) { padding-left: var(--s2); }
-.composer .to > .arrival { flex: 1 1 0; min-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 var(--mono-s)/1.3 var(--f-mono); color: var(--fg-2); }
 .composer .addr .model { font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-3); }
 
 /* a chip: the addressee, then its removal; the delivery fact appears on hover or focus */
@@ -80,9 +80,14 @@
   .mentions .hint { display: none; }
 }
 
-/* the acts the last commit recorded, each line now a recorded mark */
+/* the acts done on this page, each a recorded mark, a running one hatched, a refused one with the host's words; the last few
+   on the face, the rest from their count */
 .acts-done { list-style: none; margin: 0 var(--s5) var(--s1); padding: var(--s2) 0 0; border-top: 1px solid var(--line); max-height: 20vh; overflow: auto; display: grid; gap: var(--s1); }
 .acts-done .recorded { margin: 0; padding: 0; border: 0; flex-wrap: nowrap; min-width: 0; }
+.acts-done [data-status="pending"] .label { color: var(--fg-2); background: var(--hatch); box-shadow: inset 0 0 0 1px var(--line-2); }
+.acts-done [data-status="refused"] .label { color: var(--fail); background: none; padding-left: 0; padding-right: 0; }
+.acts-done .act-refused { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fail); }
+.acts-done .acts-more { font: 400 var(--mono-s)/1.4 var(--f-mono); color: var(--fg-2); }
 @media (max-width: 760px) {
   .acts-done { margin: 0 var(--s2) var(--s1); }
 }

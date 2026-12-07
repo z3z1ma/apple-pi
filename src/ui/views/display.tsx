@@ -2,10 +2,10 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import type { display as schemas } from "../../instruments/components/display.ts";
 import { charts } from "./chart.tsx";
 import { KEYS } from "../keys.tsx";
-import { formatted, keyTitle, Pending, RefButton, rowKeys, StatusMark, tone, useCarried, useSelection } from "./common.tsx";
+import { formatted, keyTitle, Pending, proposes, RefButton, rowKeys, StatusMark, tone, useCarried, useSelection } from "./common.tsx";
 import { useHeld } from "./layout.tsx";
 import { graph } from "./graph.tsx";
-import { useAgents, useView } from "./host.tsx";
+import { useAgents, useView, type Act } from "./host.tsx";
 import type { Renderers } from "./registry.tsx";
 import "./data.css";
 
@@ -38,7 +38,7 @@ function useFit(text: string) {
 }
 
 type Card = { id?: string | number; title: string; status: string; facts?: string | null; ref?: string | null };
-type Move = { card: string | number; title: string; from: string; to: string; ref?: string | null };
+type Move = { card: string | number; title: string; from: string; to: string; ref?: string | null; act?: Act };
 const cardKey = (card: Card) => card.id ?? card.title;
 
 export const display: Renderers<typeof schemas> = {
@@ -190,26 +190,38 @@ export const display: Renderers<typeof schemas> = {
 
   Board: (view) => {
     const { items } = view.props;
-    const { draft } = useView();
+    const { draft, actsOf, withdraw } = useView();
     const agentOf = useAgents();
     const selection = useSelection(view, items);
     const carry = useCarried(view, "move");
+    const proposing = proposes(view, "move");
     const movable = !!view.bindings?.moves || !!carry;
     const [held, setMoves] = useHeld<unknown>(view.props.moves, view.bindings?.moves);
     const [over, setOver] = useState<string | null>(null);
     const board = useRef<HTMLDivElement>(null);
     const recorded = Array.isArray(held) ? (held as Move[]) : [];
+    // A move proposed through the composer is its act there: pending, it is drawn in place; recorded, the card stays put
+    // until its status reads where the human put it.
+    const proposed = actsOf(view.element).flatMap((act): Move[] => {
+      const { item, column, from } = (act.event ?? {}) as { item?: Card; column?: string; from?: string };
+      const card = item && items.find((c) => cardKey(c) === cardKey(item));
+      const shown = act.status === "pending" || (act.status === "recorded" && card?.status === from);
+      return card && column && from && shown ? [{ card: cardKey(card), title: card.title, from, to: column, ref: card.ref, act }] : [];
+    });
     // A move stays pending until the card's recorded status is where the human put it.
-    const moves = recorded.filter((m) => items.some((c) => cardKey(c) === m.card && c.status !== m.to));
+    const moves = proposing ? proposed : recorded.filter((m) => items.some((c) => cardKey(c) === m.card && c.status !== m.to));
     useEffect(() => {
-      if (moves.length !== recorded.length) setMoves(moves);
+      if (!proposing && moves.length !== recorded.length) setMoves(moves);
     }, [moves.length, recorded.length]);
     const columns = [...new Set([...(view.props.columns ?? []), ...items.map((i) => i.status)])];
     const pending = (card: Card) => moves.find((m) => m.card === cardKey(card));
     const place = (card: Card) => pending(card)?.to ?? card.status;
     const move = (card: Card, to: string) => {
       const rest = moves.filter((m) => m.card !== cardKey(card));
-      setMoves(to === card.status ? rest : [...rest, { card: cardKey(card), title: card.title, from: card.status, to, ref: card.ref }]);
+      if (proposing) {
+        for (const m of moves) if (m.card === cardKey(card) && m.act?.status === "pending") withdraw(m.act.id);
+        if (to !== card.status) carry!({ item: card, column: to, from: card.status });
+      } else setMoves(to === card.status ? rest : [...rest, { card: cardKey(card), title: card.title, from: card.status, to, ref: card.ref }]);
       requestAnimationFrame(() => board.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(String(cardKey(card)))}"]`)?.focus());
     };
     return (
@@ -249,6 +261,7 @@ export const display: Renderers<typeof schemas> = {
                 <div className="board-cards" role="listbox" aria-label={column}>
                   {cards.map((card) => {
                     const moved = pending(card);
+                    const waiting = moved && (!moved.act || moved.act.status === "pending");
                     return (
                       <div
                         key={String(cardKey(card))}
@@ -256,7 +269,7 @@ export const display: Renderers<typeof schemas> = {
                         role="option"
                         tabIndex={0}
                         data-card={String(cardKey(card))}
-                        data-pending={moved ? "" : undefined}
+                        data-pending={waiting ? "" : undefined}
                         draggable={movable}
                         aria-selected={selection.is(card)}
                         title={movable ? keyTitle(KEYS.view.card) : undefined}
@@ -272,7 +285,7 @@ export const display: Renderers<typeof schemas> = {
                             if (to) move(card, to);
                             return;
                           }
-                          if (movable && e.key === "Escape" && moved) return move(card, card.status);
+                          if (movable && e.key === "Escape" && waiting) return move(card, card.status);
                           rowKeys((now) => selection.select(card, now))(e);
                         }}
                       >
@@ -280,9 +293,9 @@ export const display: Renderers<typeof schemas> = {
                           {agentOf(card.title)?.mark}
                           {card.title}
                         </span>
-                        {(card.facts || card.ref || moved) && (
+                        {(card.facts || card.ref || waiting) && (
                           <span className="card-foot">
-                            {moved && <span className="card-moved">from {moved.from}</span>}
+                            {waiting && <span className="card-moved">from {moved.from}</span>}
                             {card.facts && <span className="item-facts">{card.facts}</span>}
                             {card.ref && <RefButton value={card.ref} />}
                           </span>
@@ -296,7 +309,7 @@ export const display: Renderers<typeof schemas> = {
           })}
         </div>
         <Pending
-          count={moves.length}
+          count={proposing ? 0 : moves.length}
           noun="moves"
           verb="Draft moves"
           onDraft={async () => {

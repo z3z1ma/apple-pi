@@ -1,7 +1,7 @@
 import { Component, createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { resolvePropValue, type StateModel } from "@json-render/core";
+import { getByPath, type StateModel, type UIElement } from "@json-render/core";
 import { globBase } from "../../instruments/parse.ts";
-import type { Source } from "../../instruments/validate.ts";
+import { statePointers, type View } from "../../instruments/validate.ts";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import * as api from "../api.ts";
 import type { HostState, TaskFile } from "../api.ts";
@@ -11,17 +11,33 @@ import { agentStyle, Mark } from "../marks.tsx";
 // A draft from a view: from a task's view (task) or an agent's own view (null), addressed to the agents the view names in
 // to, if any.
 export type Draft = { task: number | null; to?: string[]; path: string; revision: string; text: string; refs?: string[] };
-// An act a view proposes: one call of a host operation by the human, done only when the human commits it.
-export type Proposal = { task: number | null; path: string; revision: string; operation: string; params: Record<string, unknown> };
+// An act a view proposes: one call of a host operation by the human, done only when the human commits it, or at once when
+// the human lets this revision act directly. element and event name the component and the value its event carried.
+export type Proposal = { task: number | null; path: string; revision: string; operation: string; params: Record<string, unknown>; element?: string; event?: unknown; direct?: boolean };
+// An act on this page: pending until the human commits it, then recorded with the record it made, or refused with the host's words.
+export type Act = Proposal & { id: string; status: "pending" | "recorded" | "refused"; record?: string; refusal?: string };
 
 // Host-owned navigation, selection and drafting, available to every view.
 export type Partials = Record<string, AgentSessionEvent | null>;
 // writeTo puts the cursor in the task's composer, addressed to those on the task.
-export const Workspace = createContext<{ open: (ref: string) => void; pick: (ref: string) => void; draft: (draft: Draft) => void; propose: (act: Proposal) => void; writeTo: (task: number) => void; state?: HostState; partials: Partials }>({
+// propose answers the act's id, or nothing when the act cannot wait on this page; withdraw takes a pending act back.
+export const Workspace = createContext<{
+  open: (ref: string) => void;
+  pick: (ref: string) => void;
+  draft: (draft: Draft) => void;
+  propose: (act: Proposal) => string | undefined;
+  withdraw: (id: string) => void;
+  acts: Act[];
+  writeTo: (task: number) => void;
+  state?: HostState;
+  partials: Partials;
+}>({
   open() {},
   pick() {},
   draft() {},
-  propose() {},
+  propose: () => undefined,
+  withdraw() {},
+  acts: [],
   writeTo() {},
   partials: {},
 });
@@ -34,14 +50,30 @@ export type Live = { state?: HostState; partials: Partials; read: typeof reads }
 export type SentMessage = { id: number; body: string; refs: string[]; at: string };
 
 // What a view component may ask of the host: nothing else reaches the workspace. report tells the view's author that
-// it failed on this page.
-export type ViewHost = { dir: string; theme: "light" | "dark"; attach: (ref: string) => void; draft: (text: string, refs?: string[]) => void; open: (ref: string) => void; report: (message: string) => void; sent: SentMessage[]; live: Live };
-export const ViewContext = createContext<ViewHost>({ dir: "", theme: "light", attach() {}, draft() {}, open() {}, report() {}, sent: [], live: { partials: {}, read: reads } });
+// it failed on this page. actsOf gives the acts an element's events proposed on this page; emitting is set by a component
+// as its event fires, so the act it proposes names it and the value the event carried.
+export type Emitting = { current: { element: UIElement; event?: unknown } | null };
+export type ViewHost = {
+  dir: string;
+  theme: "light" | "dark";
+  attach: (ref: string) => void;
+  draft: (text: string, refs?: string[]) => void;
+  open: (ref: string) => void;
+  report: (message: string) => void;
+  sent: SentMessage[];
+  live: Live;
+  actsOf: (element: UIElement) => Act[];
+  withdraw: (id: string) => void;
+  emitting: Emitting;
+};
+export const ViewContext = createContext<ViewHost>({ dir: "", theme: "light", attach() {}, draft() {}, open() {}, report() {}, sent: [], live: { partials: {}, read: reads }, actsOf: () => [], withdraw() {}, emitting: { current: null } });
 export const useView = () => useContext(ViewContext);
 
 // A path a view names: absolute as written, otherwise relative to the task directory. The host serves only files in
 // the working directory or a task directory.
 export const within = (dir: string, path: string) => (path.startsWith("/") ? path : `${dir}/${path}`);
+// A relative file is in the task directory and a view in its instruments/ folder; the host decides how to show it.
+export const absolute = (ref: string, dir: string) => ref.replace(/^(file:|view:)(?!\/)/, (_, kind) => `${kind}${dir}/${kind === "view:" ? "instruments/" : ""}`);
 
 // An agent's identity as the interface draws it, for a label in a view that names an agent: its hue (as --a) and its
 // mark with its live state ring. Any other label gets null.
@@ -111,36 +143,9 @@ export function useLive<T>(read: (() => Promise<T>) | null, key: string, poke?: 
 // A task file by its absolute path, with the revision the host read.
 export const useViewFile = (path: string): TaskFile | undefined => useLive(() => api.taskFile(path), path);
 
-export type Loaded = { values: Record<string, unknown>; errors: Record<string, string> };
-type Bound = { sql: string; params: unknown[] } | { file: unknown; as?: string } | { files: unknown; as?: string } | { run: string; args: unknown[]; every?: number; as?: string };
+export type Loaded = { values: Record<string, unknown>; errors: Record<string, string>; stopped: string[] };
 // The view a source belongs to: its file, the task the page shows it on, and the directory that holds instruments/.
 export type SourceView = { path: string; task?: number; dir: string };
-
-// Each source with the view state its params, path or args name read now.
-export const bindSources = (sources: Record<string, Source>, state: StateModel) =>
-  Object.fromEntries(
-    Object.entries(sources).map(([name, source]) => [name, resolvePropValue("sql" in source ? { params: [], ...source } : "run" in source ? { args: [], ...source } : source, { stateModel: state }) as Bound]),
-  );
-
-async function load(name: string, source: Bound, view: SourceView): Promise<{ value: unknown } | { error: string }> {
-  if (!("sql" in source)) return api.readViewSource({ path: view.path, task: view.task, name, source });
-  const result = await api.workspaceSql(source.sql, undefined, source.params.map((value) => value ?? null));
-  if ("error" in result) return result;
-  return { value: result.rows.map((row) => Object.fromEntries(result.columns.map((column, i) => [column, row[i]]))) };
-}
-
-// What makes a source read again: a host change for SQL, a change in the directory of a file or under a glob's
-// directory, and for a command only its own every.
-function changes(source: Bound, dir: string): { key: string; subscribe?: (changed: () => void) => () => void } {
-  if ("sql" in source) return { key: "host" };
-  if ("run" in source) {
-    const every = source.every;
-    return { key: `every ${every}`, subscribe: (changed) => (every ? ((timer) => () => clearInterval(timer))(setInterval(changed, every * 1000)) : () => {}) };
-  }
-  const at = watchedPath(source, dir);
-  if (!at) return { key: "none", subscribe: () => () => {} };
-  return { key: `${at.deep} ${at.path}`, subscribe: (changed) => api.watchPath(at.path, at.deep, changed) };
-}
 
 // The directory a file or files source reads in, and whether everything under it counts.
 export function watchedPath(source: { file?: unknown; files?: unknown }, dir: string) {
@@ -150,27 +155,26 @@ export function watchedPath(source: { file?: unknown; files?: unknown }, dir: st
   return { path: within(dir, base), deep };
 }
 
-function useSource(name: string, source: Bound, view: SourceView) {
-  const { key, subscribe } = changes(source, view.dir);
-  return useLive(() => load(name, source, view), JSON.stringify([view.path, name, key]), JSON.stringify(source), subscribe);
-}
-
-const none: Loaded = { values: {}, errors: {} };
-
-// Every data source of a view, each loaded and kept current on its own; undefined until each has loaded once. A source
-// is read again when the view state it is bound to changes. The sources of a view are fixed for its revision.
-export function useData(sources: Record<string, Bound> | undefined, view: SourceView): Loaded | undefined {
-  const results = Object.entries(sources ?? {}).map(([name, source]) => [name, useSource(name, source, view)] as const);
+// Every data source of a view, which the host reads and keeps current, each on its own; undefined until each has given a
+// value once. The page tells the host the values of the view state the sources read; a change of one makes the host read
+// only the sources that read it, and the last values stay until the new ones arrive.
+export function useData(spec: View, view: SourceView & { revision: string }, state: StateModel): Loaded | undefined {
+  const names = Object.keys(spec.data ?? {});
+  const pointers = useMemo(() => [...new Set(statePointers(spec.data ?? {}))], [spec]);
+  const key = JSON.stringify({ path: view.path, task: view.task, revision: view.revision, state: Object.fromEntries(pointers.map((p) => [p, getByPath(state, p) ?? null])) });
+  const [outcomes, setOutcomes] = useState<Record<string, api.SourceOutcome>>({});
+  useEffect(() => (names.length ? api.showView(key, ({ view, name, ...outcome }) => setOutcomes((last) => ({ ...last, [name]: outcome }))) : undefined), [key]);
   return useMemo(() => {
-    if (!results.length) return none;
-    if (results.some(([, result]) => result === undefined)) return undefined;
-    const loaded: Loaded = { values: {}, errors: {} };
-    for (const [name, result] of results) {
-      if ("error" in result!) loaded.errors[name] = result.error;
-      loaded.values[name] = "value" in result! ? result.value : null;
+    if (names.some((name) => !outcomes[name])) return undefined;
+    const loaded: Loaded = { values: {}, errors: {}, stopped: [] };
+    for (const name of names) {
+      const outcome = outcomes[name];
+      loaded.values[name] = "value" in outcome ? outcome.value : null;
+      if ("error" in outcome) loaded.errors[name] = outcome.error;
+      if ("stopped" in outcome && !loaded.stopped.includes(outcome.stopped)) loaded.stopped.push(outcome.stopped);
     }
     return loaded;
-  }, results.flat());
+  }, [outcomes, spec]);
 }
 
 const darkNow = () => document.documentElement.dataset.theme === "dark" || (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches);

@@ -384,7 +384,6 @@ export function Refusal({ message, onDismiss }: { message: string; onDismiss: ()
 // The time of the last event from the host, if one came.
 const Last = ({ at }: { at: string }) => (at ? <When at={at} /> : "—");
 
-const hourMinute = new Intl.DateTimeFormat([], { hour: "2-digit", minute: "2-digit", hour12: false });
 const dayMonth = new Intl.DateTimeFormat([], { day: "numeric", month: "short" });
 const dayMonthYear = new Intl.DateTimeFormat([], { day: "numeric", month: "short", year: "numeric" });
 const full = new Intl.DateTimeFormat([], { dateStyle: "full", timeStyle: "medium", hour12: false });
@@ -396,10 +395,8 @@ export function when(iso: string, now: number) {
   const s = Math.max(0, Math.round((now - at.getTime()) / 1000));
   if (s < 60) return `${s}s`;
   if (s < 3600) return `${Math.floor(s / 60)}m`;
-  if (s < 3 * 3600) return `${Math.floor(s / 3600)}h`;
-  const today = new Date(now);
-  if (at.toDateString() === today.toDateString()) return hourMinute.format(at);
-  return `${(at.getFullYear() === today.getFullYear() ? dayMonth : dayMonthYear).format(at)} ${hourMinute.format(at)}`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h`;
+  return (at.getFullYear() === new Date(now).getFullYear() ? dayMonth : dayMonthYear).format(at);
 }
 
 export const fullTime = (iso: string) => full.format(new Date(iso));
@@ -431,7 +428,7 @@ export function When({ at }: { at: string }) {
     <time
       className="when"
       dateTime={at}
-      data-kind={/^\d+[smh]$/.test(text) ? "ago" : text.length === 5 ? "clock" : "date"}
+      data-kind={/^\d+[smh]$/.test(text) ? "ago" : "date"}
       onPointerEnter={(e) => (e.currentTarget.title ||= fullTime(at))}
     >
       {text}

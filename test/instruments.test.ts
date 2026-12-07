@@ -160,7 +160,7 @@ test("a task instrument written with Bash renders, records one attributed choice
     await page.fill("form.lines input[name=to]", "3");
     await page.click("form.lines button");
     scripts.Mira.push(say("Looking."));
-    await page.locator("form.composer", { hasText: "where this file was opened from" }).waitFor();
+    await page.locator("form.composer .refs-row button.ref").first().waitFor();
     await page.fill("form.composer textarea", "These disagree. ");
     await page.locator("form.composer textarea").pressSequentially("@Mira");
     await page.keyboard.press("Enter");
@@ -885,7 +885,7 @@ test("a choice is recorded on the task whose page shows it; the host says it wok
   }
 });
 
-test("a draft sent from a view on a task nobody joined reaches the agent that created the task, and wakes it; a quiet record says it reaches no one", async () => {
+test("a draft sent from a view on a task nobody joined reaches the agent that created the task, and wakes it; a quiet one is only recorded", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const dir = join(stateDir, "tasks", "1");
   const view = { root: "b", elements: { b: { type: "Button", props: { label: "Ask" }, on: { press: { action: "draft", params: { text: "Is the scan fixed?" } } } } } };
@@ -907,7 +907,7 @@ test("a draft sent from a view on a task nobody joined reaches the agent that cr
     await page.locator(".instrument button.view-button", { hasText: "Ask" }).click();
     await page.locator(".composer .drafting", { hasText: "Ask" }).waitFor();
     const sendButton = page.locator("form.composer button.send");
-    assert.equal(await sendButton.innerText(), "Send to Mira on task 1");
+    assert.equal(await sendButton.innerText(), "Send to Mira");
 
     const before = requests.Mira.length;
     await sendButton.click();
@@ -917,8 +917,7 @@ test("a draft sent from a view on a task nobody joined reaches the agent that cr
 
     await page.locator("form.composer textarea").fill("A note for the record.");
     await page.locator("form.composer select[name=delivery]").selectOption("quiet");
-    assert.equal(await sendButton.innerText(), "Record on task 1");
-    await page.locator("form.composer", { hasText: "kept on task 1's record · reaches no one" }).waitFor();
+    assert.equal(await sendButton.innerText(), "Record");
   } finally {
     await browser.close();
     await host.stop();

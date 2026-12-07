@@ -1,16 +1,17 @@
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, watch, type FSWatcher } from "node:fs";
+import { readdirSync, readFileSync, statSync, watch, type FSWatcher } from "node:fs";
 import { glob, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { basename, dirname, extname, join, sep } from "node:path";
 import type { Host } from "../host.ts";
 import type { Task, Trajectory } from "../store.ts";
-import { getByPath, resolvePropValue } from "@json-render/core";
+import { getByPath } from "@json-render/core";
 import { z } from "zod";
 import { formatOf, formats, globBase, parse, type Format } from "./parse.ts";
 import { runView } from "./run.ts";
+import { argument, readOnce } from "./sources.ts";
 import { validateInstrument, type Option, type View } from "./validate.ts";
 
-const revisionOf = (bytes: Buffer) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
+export const revisionOf = (bytes: Buffer) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 
 const imageTypes: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml" };
 
@@ -26,7 +27,7 @@ async function viewOwner(host: Host, path: string, taskId?: number) {
 }
 
 // Where a view lives: the own directory of the agent whose instruments/ folder holds it, or else its task.
-async function viewHome(host: Host, path: string, taskId?: number) {
+export async function viewHome(host: Host, path: string, taskId?: number) {
   const real = await realpath(path);
   const dir = dirname(dirname(real));
   const agent = basename(dirname(real)) === "instruments" && dirname(dir) === (await realpath(host.agentsRoot)) ? host.store.trajectories().find((t) => t.id === basename(dir)) : undefined;
@@ -35,37 +36,62 @@ async function viewHome(host: Host, path: string, taskId?: number) {
   return { task: owner.task, agent: null, dir: owner.task.dir, real };
 }
 
-// The views in agents' own directories (<root>/<trajectory id>/instruments/), read once at start and then kept by one
-// recursive watch of the root, so a change costs the same however many agents there are.
-export function agentViews(root: string, changed: () => void) {
-  const views = new Map<string, { trajectory: string; path: string; revision: string }>();
-  const read = (trajectory: string, name: string) => {
-    const path = join(root, trajectory, "instruments", name);
-    try {
-      views.set(path, { trajectory, path, revision: revisionOf(readFileSync(path)) });
-    } catch {
-      views.delete(path);
-    }
-  };
-  const scan = (trajectory: string) => {
-    for (const view of views.values()) if (view.trajectory === trajectory) views.delete(view.path);
+// The files a directory extends the host with: views, JSON or HTML, in instruments/, and executables in operations/ and
+// standing/.
+const folders = {
+  instruments: (name: string) => /\.(json|html)$/.test(name),
+  operations: (name: string, mode: number) => !name.startsWith(".") && (mode & 0o111) !== 0,
+  standing: (name: string, mode: number) => !name.startsWith(".") && (mode & 0o111) !== 0,
+};
+export type Folder = keyof typeof folders;
+export type HomeFile = { folder: Folder; path: string; revision: string };
+const isFolder = (folder: string | undefined): folder is Folder => folder !== undefined && Object.hasOwn(folders, folder);
+
+function homeFile(dir: string, folder: Folder, name: string): HomeFile | null {
+  const path = join(dir, folder, name);
+  try {
+    const info = statSync(path);
+    return info.isFile() && folders[folder](name, info.mode) ? { folder, path, revision: revisionOf(readFileSync(path)) } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function homeFiles(dir: string) {
+  return (Object.keys(folders) as Folder[]).flatMap((folder) => {
     let names: string[] = [];
     try {
-      names = readdirSync(join(root, trajectory, "instruments"));
+      names = readdirSync(join(dir, folder));
     } catch {
       // No folder.
     }
-    for (const name of names) if (/\.(json|html)$/.test(name)) read(trajectory, name);
+    return names.flatMap((name) => homeFile(dir, folder, name) ?? []);
+  });
+}
+
+// The files of agents' own directories (<root>/<trajectory id>/<folder>/), read once at start and then kept by one
+// recursive watch of the root, so a change costs the same however many agents there are.
+export function agentViews(root: string, changed: () => void) {
+  const files = new Map<string, HomeFile & { trajectory: string }>();
+  const read = (trajectory: string, folder: Folder, name: string) => {
+    const file = homeFile(join(root, trajectory), folder, name);
+    if (file) files.set(file.path, { ...file, trajectory });
+    else files.delete(join(root, trajectory, folder, name));
+  };
+  const scan = (trajectory: string) => {
+    for (const file of files.values()) if (file.trajectory === trajectory) files.delete(file.path);
+    for (const file of homeFiles(join(root, trajectory))) files.set(file.path, { ...file, trajectory });
   };
   readdirSync(root).forEach(scan);
   const watcher = watch(root, { recursive: true }, (_, file) => {
     const [trajectory, folder, name, ...deeper] = (file ?? "").split(sep);
-    if (!trajectory || (folder !== undefined && folder !== "instruments")) return;
-    if (name === undefined) scan(trajectory);
-    else if (!deeper.length && /\.(json|html)$/.test(name)) read(trajectory, name);
+    if (!trajectory || (folder !== undefined && !isFolder(folder))) return;
+    if (!isFolder(folder) || name === undefined) scan(trajectory);
+    else if (!deeper.length) read(trajectory, folder, name);
     changed();
   }).on("error", () => {});
-  return { list: () => [...views.values()].sort((a, b) => a.path.localeCompare(b.path)), close: () => watcher.close() };
+  const all = () => [...files.values()].sort((a, b) => a.path.localeCompare(b.path));
+  return { list: () => all().flatMap(({ folder, ...view }) => (folder === "instruments" ? [view] : [])), all, close: () => watcher.close() };
 }
 
 // The real path of a file or directory in the working directory, a task directory or an agent's own directory; anything
@@ -112,10 +138,9 @@ const picked = (fragment: string | null) => {
   return { option: found.get("option"), item: found.get("item") ?? undefined };
 };
 
-// A source with its values bound, as the view states it now.
-type Bound = { sql: string; params?: unknown[] } | { file: unknown; as?: Format } | { files: unknown; as?: Format } | { run: unknown; args?: unknown[]; as?: Format };
+export type Home = { task: Task | null; agent: Trajectory | null; dir: string };
 
-const pathIn = (dir: string, path: unknown) => {
+export const pathIn = (dir: string, path: unknown) => {
   if (typeof path !== "string" || !path) throw new Error(`its path is ${JSON.stringify(path ?? null)}, not a path`);
   return path.startsWith("/") ? path : join(dir, path);
 };
@@ -136,25 +161,43 @@ async function nearest(path: string): Promise<string> {
   );
 }
 
+// A file, parsed as the author says.
+export async function readFileValue(host: Host, path: string, as?: Format) {
+  const file = await readTaskFile(host, path).catch((error: Error) => {
+    throw new Error(`cannot load ${path}: ${error.message}`);
+  });
+  return parsed(path, file.bytes, formatOf(path, as));
+}
+
+// Each file's row as last read, kept while its modified time and size stay the same.
+export type FileRows = Map<string, { modified: number; size: number; row: object }>;
+
 // Every file a glob matches, in path order, as a row: its path, name, revision, modified time and reference, then its
-// parsed value: a Markdown file's meta, body and sections, any other format's at value. The glob's directory obeys the
-// path rule; a directory it names that does not exist yet matches nothing.
-async function readFiles(host: Host, pattern: string, as?: Format) {
+// parsed value: a Markdown file's meta, body and sections, any other format's at value. A file whose modified time and
+// size are those in known is not read again. The glob's directory obeys the path rule; a directory it names that does
+// not exist yet matches nothing.
+export async function readFiles(host: Host, pattern: string, as?: Format, known: FileRows = new Map()) {
   const roots = await rootsOf(host);
   await served(host, await nearest(globBase(pattern).base), roots);
   const paths: string[] = [];
   for await (const path of glob(pattern)) paths.push(path);
-  const rows = [];
+  const read: FileRows = new Map();
   for (const path of paths.sort((a, b) => a.localeCompare(b))) {
     const info = await stat(path);
     if (!info.isFile()) continue;
+    const last = known.get(path);
+    if (last && last.modified === info.mtimeMs && last.size === info.size) {
+      read.set(path, last);
+      continue;
+    }
     const bytes = await readFile(await served(host, path, roots));
     const revision = revisionOf(bytes);
     const format = formatOf(path, as);
     const value = parsed(path, bytes, format);
-    rows.push({ path, name: basename(path, extname(path)), revision, modified: info.mtime.toISOString(), ref: `file:${path}@${revision}`, ...(format === "markdown" ? (value as object) : { value }) });
+    const row = { path, name: basename(path, extname(path)), revision, modified: info.mtime.toISOString(), ref: `file:${path}@${revision}`, ...(format === "markdown" ? (value as object) : { value }) };
+    read.set(path, { modified: info.mtimeMs, size: info.size, row });
   }
-  return rows;
+  return read;
 }
 
 // Watches each directory, deep ones with everything under it, and calls changed with the path as asked. A directory
@@ -175,39 +218,18 @@ export async function watchPaths(host: Host, paths: { path: string; deep: boolea
   return close;
 }
 
-// A positional parameter: a string as it is, null or nothing as empty, a number or a boolean as written, anything else as JSON.
-const argument = (value: unknown) => (typeof value === "string" ? value : value == null ? "" : typeof value === "object" ? JSON.stringify(value) : String(value));
-
-// A source read once with its values bound: rows of workspace_sql, a file or the files a glob matches parsed as the
-// author says, or a command's output. Only a page that shows the view reads a run.
-async function readBound(host: Host, home: { task: Task | null; agent: Trajectory | null; dir: string }, bound: Bound, run?: { key: string; signal: AbortSignal }) {
-  if ("as" in bound && bound.as !== undefined && !formats.includes(bound.as)) throw new Error(`as is ${JSON.stringify(bound.as)}; it is one of ${formats.join(", ")}`);
-  if ("sql" in bound) {
-    const { text } = await host.call(null, "workspace_sql", { query: bound.sql, params: (bound.params ?? []).map((value) => value ?? null) });
-    const { columns, rows } = JSON.parse(text) as { columns: string[]; rows: unknown[][] };
-    return rows.map((row) => Object.fromEntries(columns.map((column, i) => [column, row[i]])));
-  }
-  if ("file" in bound) {
-    const path = pathIn(home.dir, bound.file);
-    const file = await readTaskFile(host, path).catch((error: Error) => {
-      throw new Error(`cannot load ${path}: ${error.message}`);
-    });
-    return parsed(path, file.bytes, formatOf(path, bound.as));
-  }
-  if ("files" in bound) return readFiles(host, pathIn(home.dir, bound.files), bound.as);
-  if (typeof bound.run !== "string" || !bound.run) throw new Error(`run is ${JSON.stringify(bound.run ?? null)}, not a command`);
-  if (!run) throw new Error("a run source is read only for a page that shows the view");
-  const outcome = await runView(host, { home, key: run.key, command: bound.run, args: (bound.args ?? []).map(argument), as: bound.as }, run.signal);
-  if ("error" in outcome) throw new Error(outcome.error);
-  return outcome.value;
-}
-
-// One data source of a view as the human's page binds it now; a run source is the one the page names, or for an HTML
-// page its command. The value, or the error that the view prints.
-export async function readViewSource(host: Host, { path, task, name, source }: { path: string; task?: number; name?: string; source: Bound }, signal: AbortSignal) {
+// A file, the files of a glob or a command's output, as an HTML page asks for it now, with the sources' rules; the
+// command runs on the one stored row of the page and its command. The value, or the error the page gets.
+export async function readViewSource(host: Host, { path, task, source }: { path: string; task?: number; source: { file?: unknown; files?: unknown; run?: unknown; args?: unknown; as?: Format } }, signal: AbortSignal) {
   const home = await viewHome(host, path, task);
   try {
-    return { value: await readBound(host, home, source, { key: `view:${path}#${name ?? String((source as { run?: unknown }).run)}`, signal }) };
+    if (source.as !== undefined && !formats.includes(source.as)) throw new Error(`as is ${JSON.stringify(source.as)}; it is one of ${formats.join(", ")}`);
+    if ("file" in source) return { value: await readFileValue(host, pathIn(home.dir, source.file), source.as) };
+    if ("files" in source) return { value: [...(await readFiles(host, pathIn(home.dir, source.files), source.as)).values()].map((file) => file.row) };
+    if (typeof source.run !== "string" || !source.run) throw new Error(`run is ${JSON.stringify(source.run ?? null)}, not a command`);
+    const args = Array.isArray(source.args) ? source.args.map(argument) : [];
+    const outcome = await runView(host, { home, key: `view:${path}#${source.run}`, command: source.run, args, as: source.as }, signal);
+    return "stopped" in outcome ? { error: outcome.stopped } : outcome;
   } catch (error) {
     return { error: (error as Error).message };
   }
@@ -221,7 +243,7 @@ async function itemsOf(host: Host, spec: View, choice: Record<string, unknown>, 
   const at = (choice.items as { $state?: unknown }).$state;
   if (typeof at !== "string") return itemList.parse(choice.items);
   const [, , name, ...rest] = at.split("/");
-  const value = await readBound(host, { task: null, agent: null, dir }, resolvePropValue(spec.data![name], { stateModel: spec.state ?? {} }) as Bound);
+  const value = await readOnce(host, { task: null, agent: null, dir }, spec, name);
   return itemList.parse(rest.length ? getByPath(value, `/${rest.join("/")}`) : value);
 }
 

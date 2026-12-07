@@ -1,23 +1,15 @@
 {
-  "data": { "reviews": { "files": "reviews/*.md", "as": "markdown" } },
+  "data": {
+    "reviews": { "files": "reviews/*.md", "as": "markdown" },
+    "open": { "sql": "SELECT r.name, r.meta->>'title' AS title, r.meta->>'author' AS author, t.status AS task, 'file:' || r.path || '#L' || (r.sections->'$[0]'->>'line') || '-L' || (r.sections->'$[0]'->>'end') AS ref FROM reviews r LEFT JOIN tasks t ON t.id = r.meta->>'task' WHERE r.meta->>'status' = 'open'", "from": ["reviews"] },
+    "approved": { "sql": "SELECT name, meta->>'title' AS title, meta->>'author' AS author FROM reviews WHERE meta->>'status' = 'approved'", "from": ["reviews"] }
+  },
   "root": "page",
   "elements": {
-    "page": { "type": "Stack", "props": {}, "children": ["open", "done"] },
+    "page": { "type": "Stack", "props": {}, "children": ["open", "approved"] },
     "open": { "type": "Section", "props": { "title": "Open" }, "children": ["open-table"] },
-    "open-table": { "type": "Table", "props": { "columns": ["review", "title", "author"] }, "repeat": { "statePath": "/data/reviews", "key": "path" }, "children": ["open-row"] },
-    "open-row": {
-      "type": "Row",
-      "props": { "cells": [{ "$item": "name" }, { "$item": "meta/title" }, { "$item": "meta/author" }] },
-      "visible": { "$item": "meta/status", "eq": "open" },
-      "on": { "press": { "action": "open", "params": { "ref": { "$template": "file:${path}#L${sections/0/line}-L${sections/0/end}" } } } }
-    },
-    "done": { "type": "Section", "props": { "title": "Approved", "collapsed": true }, "children": ["done-table"] },
-    "done-table": { "type": "Table", "props": { "columns": ["review", "title", "author"] }, "repeat": { "statePath": "/data/reviews", "key": "path" }, "children": ["done-row"] },
-    "done-row": {
-      "type": "Row",
-      "props": { "cells": [{ "$item": "name" }, { "$item": "meta/title" }, { "$item": "meta/author" }] },
-      "visible": { "$item": "meta/status", "eq": "approved" },
-      "on": { "press": { "action": "open", "params": { "ref": { "$template": "file:${path}#L${sections/0/line}-L${sections/0/end}" } } } }
-    }
+    "open-table": { "type": "Table", "props": { "columns": ["name", "title", "author", "task", { "label": "ref", "format": "ref" }], "rows": { "$state": "/data/open" } } },
+    "approved": { "type": "Section", "props": { "title": "Approved", "collapsed": true }, "children": ["approved-table"] },
+    "approved-table": { "type": "Table", "props": { "columns": ["name", "title", "author"], "rows": { "$state": "/data/approved" } } }
   }
 }

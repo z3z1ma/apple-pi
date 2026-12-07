@@ -1,5 +1,6 @@
 // What the data and display components share: formats, the status mark, references, selection, measuring and ticks.
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { getByPath } from "@json-render/core";
 import { useBoundProp, useStateStore } from "@json-render/react";
 import { reference } from "../../instruments/components/display.ts";
 import { dollars } from "../facts.ts";
@@ -7,6 +8,13 @@ import { useView } from "./host.tsx";
 import type { ViewProps } from "./registry.tsx";
 
 export type Format = "number" | "money" | "duration" | "time" | "status" | "ref";
+
+// The field of a row a prop names: a JSON pointer such as /meta/status reads a nested value, any other name the field of
+// that name. A nested object or list is its JSON text.
+export function field(row: unknown, name: string): string | number | boolean | null | undefined {
+  const value = name.startsWith("/") ? getByPath(row, name) : (row as Record<string, unknown> | null)?.[name];
+  return value !== null && typeof value === "object" ? JSON.stringify(value) : (value as string | number | boolean | null | undefined);
+}
 
 const grouped = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 export const MINUTE = 60_000;
@@ -114,9 +122,13 @@ const same = (a: unknown, b: unknown) => {
 // An event that carries a value, when bound: the value is written to view state at /event, then the event's action runs.
 export function useCarried(view: ViewProps<unknown>, event: string) {
   const store = useStateStore();
+  const { emitting } = useView();
   const handle = view.on(event);
-  return handle.bound ? async (value: unknown) => (store.set("/event", value), await handle.emit()) : null;
+  return handle.bound ? async (value: unknown) => (store.set("/event", value), (emitting.current = { element: view.element, event: value }), await handle.emit()) : null;
 }
+
+// Whether an event proposes an act: then what the human did waits in the composer, drawn in place, and nowhere else.
+export const proposes = (view: ViewProps<unknown>, event: string) => [view.element.on?.[event] ?? []].flat().some((b) => b.action === "propose");
 
 export function useSelection(view: ViewProps<{ selected?: unknown }>, items: unknown[]) {
   const path = view.bindings?.selected;
@@ -128,13 +140,14 @@ export function useSelection(view: ViewProps<{ selected?: unknown }>, items: unk
     if (path && latest !== undefined && JSON.stringify(latest) !== JSON.stringify(selected)) setBound(latest);
   }, [latest, selected]);
   const press = view.on("press");
+  const { emitting } = useView();
   return {
     is: (item: unknown) => same(item, selected),
     select: (item: unknown, now = false) => {
       const again = same(item, selected);
       if (path) setBound(item);
       else setLocal(item);
-      if (!path || again || now) press.emit();
+      if (!path || again || now) (emitting.current = { element: view.element, event: item }), press.emit();
     },
   };
 }

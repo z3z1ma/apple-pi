@@ -1,0 +1,58 @@
+<style>
+  body { margin: 0; height: 100vh; display: grid; grid-template: auto 1fr auto / minmax(260px, 1fr) 2fr; font: var(--sans)/1.5 var(--f-sans); }
+  header { grid-column: 1 / -1; display: flex; align-items: baseline; gap: var(--s3); padding: var(--s3) var(--s4); border-bottom: 1px solid var(--line); }
+  header h1 { margin: 0; font-size: var(--sans-l); }
+  header small { margin-left: auto; }
+  aside { border-right: 1px solid var(--line); overflow: auto; padding: var(--s3) var(--s4); }
+  main { overflow: auto; padding: var(--s3) var(--s4); }
+  .notes { margin: 0 0 var(--s3); color: var(--fg-2); }
+  footer { grid-column: 1 / -1; display: flex; gap: var(--s2); align-items: center; padding: var(--s2) var(--s4); border-top: 1px solid var(--line); background: var(--bg-2); }
+  footer input { flex: 1; }
+  #picked { font: var(--mono-s)/1 var(--f-mono); color: var(--fg-3); min-width: 8ch; }
+  #said { font: var(--mono-s)/1 var(--f-mono); color: var(--fg-2); }
+  @media (max-width: 640px) { body { grid-template: auto auto 1fr auto / 1fr; } aside { border-right: 0; border-bottom: 1px solid var(--line); max-height: 40vh; } }
+</style>
+<header><h1>Parser change</h1><span id="count"></span><small id="where"></small></header>
+<aside><p class="notes" id="notes"></p><div id="tasks"></div></aside>
+<main><div id="diff"></div></main>
+<footer>
+  <span id="picked">no task</span>
+  <input id="note" placeholder="Note" aria-label="Note" />
+  <button id="link" disabled>Link to task</button>
+  <span id="said"></span>
+</footer>
+<script>
+  const $ = (id) => document.getElementById(id);
+  let picked = null;
+  $("where").textContent = applePi.view.path.split("/").pop();
+  applePi.render($("diff"), { type: "Diff", props: { before: "parser-v1.ts", after: "parser-v2.ts" } });
+
+  async function draw() {
+    const [tasks, notes] = await Promise.all([applePi.sql("SELECT id, substr(goal, 1, 40) AS goal, status FROM tasks ORDER BY id"), applePi.file("notes.md", "markdown")]);
+    $("count").textContent = tasks.length + " tasks";
+    $("notes").textContent = notes.sections[0]?.text.trim() ?? "";
+    applePi.render($("tasks"), {
+      type: "Table",
+      props: { columns: [{ label: "id", format: "number" }, "goal", { label: "status", format: "status" }], rows: tasks, key: "id" },
+      on: {
+        press: (row) => {
+          picked = row;
+          $("picked").textContent = "task " + row.id;
+          $("link").disabled = false;
+        },
+      },
+    });
+  }
+  draw();
+  applePi.onChange(draw);
+
+  $("link").onclick = async () => {
+    $("said").textContent = "waiting for you";
+    try {
+      const record = await applePi.propose("link", { from: "file:" + applePi.view.dir + "/parser-v2.ts", relation: "reviewed-for", to: "task:" + picked.id, note: $("note").value });
+      $("said").textContent = "recorded " + record;
+    } catch (error) {
+      $("said").textContent = error.message;
+    }
+  };
+</script>

@@ -1,0 +1,9 @@
+{
+  "data": { "open": { "sql": "SELECT from_ref AS id, from_ref AS label FROM links WHERE relation = 'needs-review' AND from_ref NOT IN (SELECT to_ref FROM links WHERE relation IN ('approves', 'rejects')) ORDER BY id" } },
+  "root": "page",
+  "elements": {
+    "page": { "type": "Stack", "props": {}, "children": ["open", "ask"] },
+    "open": { "type": "SelectList", "props": { "label": "Open requests", "items": { "$state": "/data/open" } } },
+    "ask": { "type": "Button", "props": { "label": "Request a review of the task" }, "on": { "press": { "action": "propose", "params": { "operation": "request-review", "params": { "of": "task:1" } } } } }
+  }
+}

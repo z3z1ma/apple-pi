@@ -22,9 +22,11 @@ export interface Trajectory {
   effort: string | null;
   state: "running" | "idle";
   held: 0 | 1;
+  held_by: string | null;
   name_index: number | null;
   purpose: string | null;
   transcript_bytes: number;
+  retired_at: string | null;
 }
 
 export interface StackVersion {
@@ -110,6 +112,21 @@ export interface ScriptCall {
   created_at: string;
 }
 
+export interface ExtensionFile {
+  id: number;
+  kind: "view" | "operation" | "standing";
+  name: string;
+  path: string;
+  owner_id: string | null;
+  task_id: number | null;
+  revision: string;
+  state: string;
+  note: string | null;
+  fact_id: number | null;
+  command_id: number | null;
+  found_at: string;
+}
+
 export interface Delivery {
   id: number;
   kind: MessageKind;
@@ -144,10 +161,11 @@ CREATE TABLE IF NOT EXISTS hosts (
 );
 CREATE TABLE IF NOT EXISTS trajectories (
   id TEXT PRIMARY KEY,
-  -- Unique without regard to ASCII case; every lookup by name ignores case.
-  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
-  -- The position in the host's name sequence of a name the host gave; NULL for a name its starter chose.
-  name_index INTEGER UNIQUE,
+  -- Unique without regard to ASCII case among agents that are not retired; a lookup by name ignores case and finds the
+  -- agent that holds the name now.
+  name TEXT NOT NULL COLLATE NOCASE,
+  -- The name's position in the host's name sequence: a name the host gave, or a listed name its starter chose.
+  name_index INTEGER,
   -- Actor columns throughout hold a trajectory id; NULL is the human.
   started_by TEXT REFERENCES trajectories(id),
   cwd TEXT NOT NULL,
@@ -162,13 +180,19 @@ CREATE TABLE IF NOT EXISTS trajectories (
   effort TEXT,
   -- running from the moment the host starts a turn until the run settles; a starting host sets every one idle.
   state TEXT NOT NULL DEFAULT 'idle' CHECK (state IN ('running', 'idle')),
-  -- 1 from a human Stop until the human next writes to it: nothing starts a turn, and its token's calls are refused.
+  -- 1 from a Stop until its stopper or the human next writes to it: nothing starts a turn, and its token's calls are refused.
   held INTEGER NOT NULL DEFAULT 0,
+  -- The agent whose Stop holds it; NULL: the human.
+  held_by TEXT REFERENCES trajectories(id),
   -- The first line of the first message from whoever started it, once one arrives.
   purpose TEXT,
   -- The size of transcript.jsonl as the host last wrote it.
-  transcript_bytes INTEGER NOT NULL DEFAULT 0
+  transcript_bytes INTEGER NOT NULL DEFAULT 0,
+  -- Set when it was retired: it never runs again, its name is free and its directory is removed; its records stay.
+  retired_at TEXT
 );
+CREATE UNIQUE INDEX IF NOT EXISTS trajectories_name ON trajectories (name) WHERE retired_at IS NULL;
+CREATE INDEX IF NOT EXISTS trajectories_name_index ON trajectories (name_index);
 CREATE TABLE IF NOT EXISTS stack_versions (
   -- A stack version stands for the ordered stack through base_seq; the stack at a later entry of the
   -- trajectory is the version's messages followed by the messages of the entries after base_seq.
@@ -201,8 +225,6 @@ CREATE TABLE IF NOT EXISTS entries (
   source TEXT NOT NULL,
   entry TEXT NOT NULL,
   stack_version_id INTEGER NOT NULL REFERENCES stack_versions(id),
-  -- An assistant entry's usage cost in USD, as in entry.
-  cost REAL,
   PRIMARY KEY (trajectory_id, seq),
   UNIQUE (trajectory_id, id)
 );
@@ -222,12 +244,21 @@ CREATE TABLE IF NOT EXISTS inferences (
   readings TEXT NOT NULL,
   -- The sha256 of the JSON of the messages dispatched, which a rebuilt request is checked against.
   request_sha256 TEXT NOT NULL,
+  -- The sha256 of the JSON of the payload handed to the provider's SDK, when the SDK's payload hook fired.
+  wire_sha256 TEXT,
   -- The host's estimate of the stack's size in tokens.
   context_tokens INTEGER NOT NULL,
   stop_reason TEXT,
   error TEXT,
   created_at TEXT NOT NULL
 );
+-- Each entry, by its seq in the trajectory's transcript, that the stack before the version's adoption carried and the
+-- version does not.
+CREATE TABLE IF NOT EXISTS dropped_entries (
+  stack_version_id INTEGER NOT NULL REFERENCES stack_versions(id),
+  seq INTEGER NOT NULL,
+  PRIMARY KEY (stack_version_id, seq)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS tasks (
   id INTEGER PRIMARY KEY,
   goal TEXT NOT NULL,
@@ -357,18 +388,54 @@ CREATE INDEX IF NOT EXISTS links_to ON links (to_kind, to_key);
 CREATE INDEX IF NOT EXISTS links_from_agent ON links (from_agent) WHERE from_agent IS NOT NULL;
 CREATE INDEX IF NOT EXISTS links_to_agent ON links (to_agent) WHERE to_agent IS NOT NULL;
 CREATE TABLE IF NOT EXISTS script_calls (
-  -- Operations called by a script a trajectory launched, attributed to that trajectory. No model saw them,
-  -- so they are not transcript entries.
+  -- Operations called by a script a trajectory launched, attributed to that trajectory, and the human's calls of
+  -- operations agents made (trajectory_id NULL). No model saw them, so they are not transcript entries.
   id INTEGER PRIMARY KEY,
-  trajectory_id TEXT NOT NULL REFERENCES trajectories(id),
+  trajectory_id TEXT REFERENCES trajectories(id),
   name TEXT NOT NULL,
   arguments TEXT NOT NULL,
   result TEXT,
   is_error INTEGER,
-  -- The calling trajectory's latest entry seq when the call began; -1 before its first entry.
+  -- The calling trajectory's latest entry seq when the call began; -1 before its first entry or for the human.
   seq INTEGER NOT NULL,
+  -- The run of an operation an agent made: its owner, file revision (call_id), exit and times.
+  command_id INTEGER REFERENCES commands(id),
   created_at TEXT NOT NULL
 );
+-- Each file agents made by convention, as the running host last found it: a view in instruments/, an operation or a
+-- standing command (executables in operations/ and standing/) of an agent's own directory or of a task directory. Of two
+-- operations with one name the one found first (lower id) keeps it.
+CREATE TABLE IF NOT EXISTS extension_files (
+  id INTEGER PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('view', 'operation', 'standing')),
+  -- An operation's file name without suffix; otherwise the file name.
+  name TEXT NOT NULL,
+  path TEXT NOT NULL UNIQUE,
+  -- The agent whose directory holds it, or that created its task; NULL: the human created the task.
+  owner_id TEXT REFERENCES trajectories(id),
+  task_id INTEGER REFERENCES tasks(id),
+  revision TEXT NOT NULL,
+  -- live, or refused for the reason in note; a standing command is running, waiting for the human after a crash or a
+  -- restore, left by the human, stopped with its owner, exited, or failed for the reason in note.
+  state TEXT NOT NULL,
+  note TEXT,
+  -- The fact that told its author of this revision's refusal or failure.
+  fact_id INTEGER REFERENCES messages(id),
+  -- A standing command's latest run.
+  command_id INTEGER REFERENCES commands(id),
+  found_at TEXT NOT NULL
+);
+-- Everything agents made, with its owner's name. A view whose failure on the human's page was told for its revision is
+-- failed; a live operation or running standing command of a held owner is stopped.
+CREATE VIEW IF NOT EXISTS extensions AS
+SELECT f.id, f.kind, f.name, f.owner_id, o.name AS owner, f.task_id, f.path, f.revision,
+  CASE
+    WHEN f.kind = 'view' AND EXISTS (SELECT 1 FROM messages n WHERE n.kind = 'note' AND instr(n.body, 'The view ' || f.path || ' at revision ' || f.revision || ' failed') = 1) THEN 'failed'
+    WHEN o.held = 1 AND f.state IN ('live', 'running') AND f.kind != 'view' THEN 'stopped'
+    ELSE f.state
+  END AS state,
+  f.note, f.command_id, f.found_at
+FROM extension_files f LEFT JOIN trajectories o ON o.id = f.owner_id;
 -- Host-owned PTYs. No terminal bytes are stored.
 CREATE TABLE IF NOT EXISTS terminals (
   id TEXT PRIMARY KEY,
@@ -384,7 +451,6 @@ CREATE TABLE IF NOT EXISTS terminals (
   created_at TEXT NOT NULL,
   ended_at TEXT
 );
-CREATE INDEX IF NOT EXISTS entries_cost ON entries (trajectory_id, role, cost);
 CREATE INDEX IF NOT EXISTS deliveries_by_trajectory ON deliveries (trajectory_id, entry_id);
 CREATE INDEX IF NOT EXISTS deliveries_in_order ON deliveries (trajectory_id, message_id);
 CREATE INDEX IF NOT EXISTS commands_by_state ON commands (state);
@@ -402,17 +468,58 @@ CREATE TABLE IF NOT EXISTS terminal_events (
   note TEXT,
   created_at TEXT NOT NULL
 );
+`;
+
+// What is rebuilt from the record (rebuildDerived): a change here rebuilds it and never refuses a database.
+const derived = `
+CREATE TABLE derived (schema_id INTEGER NOT NULL);
+-- Each trajectory with itself and each of its ancestors, and the last seq of that ancestor's entries in its transcript
+-- (NULL: all of them).
+CREATE TABLE lineage (
+  trajectory_id TEXT NOT NULL,
+  ancestor_id TEXT NOT NULL,
+  through_seq INTEGER,
+  PRIMARY KEY (trajectory_id, ancestor_id)
+) WITHOUT ROWID;
+-- Each assistant entry's usage and its cost in USD, as in entry.
+CREATE TABLE entry_usage (
+  trajectory_id TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  input_tokens INTEGER,
+  output_tokens INTEGER,
+  cache_read_tokens INTEGER,
+  cache_write_tokens INTEGER,
+  cost REAL,
+  PRIMARY KEY (trajectory_id, seq)
+) WITHOUT ROWID;
+-- Each trajectory's entry_usage summed, and the count of its assistant entries.
+CREATE TABLE usage_totals (
+  trajectory_id TEXT PRIMARY KEY,
+  responses INTEGER NOT NULL DEFAULT 0,
+  input_tokens INTEGER NOT NULL DEFAULT 0,
+  output_tokens INTEGER NOT NULL DEFAULT 0,
+  cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+  cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+  cost REAL NOT NULL DEFAULT 0
+);
+CREATE INDEX entries_by_role ON entries (trajectory_id, role, seq);
+-- Each entry's time and role, for reading the record by time.
+CREATE TABLE entry_times (
+  trajectory_id TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  at TEXT NOT NULL,
+  role TEXT,
+  PRIMARY KEY (trajectory_id, seq)
+) WITHOUT ROWID;
+CREATE INDEX entry_times_by_time ON entry_times (at);
+CREATE INDEX entry_times_by_trajectory ON entry_times (trajectory_id, at);
+-- The words of each entry a human reads, by the entry's rowid, for search: its text, thinking, commands and output.
+CREATE VIRTUAL TABLE entry_text USING fts5(text, content='');
 -- Each trajectory's transcript: its own entries plus its ancestors' entries through each fork cut.
-CREATE VIEW IF NOT EXISTS transcript AS
-WITH RECURSIVE lineage(trajectory_id, ancestor_id, through_seq) AS (
-  SELECT id, id, NULL FROM trajectories
-  UNION ALL
-  SELECT l.trajectory_id, t.parent_id, MIN(COALESCE(l.through_seq, t.parent_seq), t.parent_seq)
-  FROM lineage l JOIN trajectories t ON t.id = l.ancestor_id WHERE t.parent_id IS NOT NULL
-)
+CREATE VIEW transcript AS
 SELECT l.trajectory_id, e.trajectory_id AS owner_id, e.seq, e.id AS entry_id, e.parent_id, e.type, e.role, e.source, e.stack_version_id, e.entry
 FROM lineage l JOIN entries e ON e.trajectory_id = l.ancestor_id AND (l.through_seq IS NULL OR e.seq <= l.through_seq);
-CREATE VIEW IF NOT EXISTS tool_calls AS
+CREATE VIEW tool_calls AS
 SELECT c.trajectory_id, c.seq AS call_seq, c.entry_id AS call_entry_id, json_extract(b.value, '$.id') AS call_id,
   json_extract(b.value, '$.name') AS name, json_extract(b.value, '$.arguments') AS arguments,
   r.seq AS result_seq, json_extract(r.entry, '$.message.isError') AS is_error, json_extract(r.entry, '$.message.content') AS result
@@ -420,31 +527,25 @@ FROM transcript c JOIN json_each(c.entry, '$.message.content') b ON json_extract
 LEFT JOIN transcript r ON r.trajectory_id = c.trajectory_id AND r.role = 'toolResult'
   AND json_extract(r.entry, '$.message.toolCallId') = json_extract(b.value, '$.id')
 WHERE c.role = 'assistant';
-CREATE VIEW IF NOT EXISTS stack_messages AS
+CREATE VIEW stack_messages AS
 SELECT v.id AS stack_version_id, v.trajectory_id, CAST(m.key AS INTEGER) AS position, json_extract(m.value, '$.role') AS role, m.value AS message
 FROM stack_versions v JOIN json_each(v.messages) m;
 -- What each inference sent, before its readings: the stack version's messages by position, then the transcript entries
 -- whose messages follow them, by seq.
-CREATE VIEW IF NOT EXISTS inference_messages AS
+CREATE VIEW inference_messages AS
 SELECT i.id AS inference_id, i.trajectory_id, CAST(m.key AS INTEGER) AS position, NULL AS seq, json_extract(m.value, '$.role') AS role, m.value AS message
 FROM inferences i JOIN stack_versions v ON v.id = i.stack_version_id JOIN json_each(v.messages) m
 UNION ALL
 SELECT i.id, i.trajectory_id, NULL, t.seq, t.role, t.entry
 FROM inferences i JOIN stack_versions v ON v.id = i.stack_version_id JOIN transcript t ON t.trajectory_id = i.trajectory_id AND t.seq > v.base_seq AND t.seq <= i.through_seq;
 -- Each trajectory's own model usage and cost, summed over its assistant entries (not its ancestors').
-CREATE VIEW IF NOT EXISTS usage AS
-SELECT t.id AS trajectory_id, t.name, count(e.seq) AS responses,
-  coalesce(sum(json_extract(e.entry, '$.message.usage.input')), 0) AS input_tokens,
-  coalesce(sum(json_extract(e.entry, '$.message.usage.output')), 0) AS output_tokens,
-  coalesce(sum(json_extract(e.entry, '$.message.usage.cacheRead')), 0) AS cache_read_tokens,
-  coalesce(sum(json_extract(e.entry, '$.message.usage.cacheWrite')), 0) AS cache_write_tokens,
-  coalesce(sum(json_extract(e.entry, '$.message.usage.cost.total')), 0) AS cost
-FROM trajectories t LEFT JOIN entries e ON e.trajectory_id = t.id AND e.role = 'assistant'
-GROUP BY t.id;
+CREATE VIEW usage AS
+SELECT t.id AS trajectory_id, t.name, u.responses, u.input_tokens, u.output_tokens, u.cache_read_tokens, u.cache_write_tokens, u.cost
+FROM trajectories t JOIN usage_totals u ON u.trajectory_id = t.id;
 -- Each inference with its response's readings. The response is the trajectory's first assistant entry after the entry
 -- the inference continued from, and not after the entry the next inference continued from; an inference that recorded
 -- no response has none. seconds runs from dispatch to the response's entry.
-CREATE VIEW IF NOT EXISTS inference_readings AS
+CREATE VIEW inference_readings AS
 WITH leaves AS (
   SELECT i.*, coalesce(l.seq, -1) AS leaf_seq FROM inferences i LEFT JOIN transcript l ON l.trajectory_id = i.trajectory_id AND l.entry_id = i.leaf_entry_id
 ), spans AS (SELECT *, lead(leaf_seq) OVER (PARTITION BY trajectory_id ORDER BY id) AS next_leaf_seq FROM leaves)
@@ -511,6 +612,43 @@ export function fewOf(items: string[]) {
 }
 
 const schemaId = createHash("sha256").update(schema).digest().readInt32BE(0);
+const derivedId = createHash("sha256").update(derived).digest().readInt32BE(0);
+
+// Indexes the searchable text of the entries the condition selects: the leaves a human reads as someone's words, a
+// command or output, of every entry but system messages and the copies of task messages.
+const searchable = (where: string) =>
+  `INSERT INTO entry_text (rowid, text) SELECT e.rowid, (SELECT group_concat(j.value, char(10)) FROM json_tree(e.entry) j WHERE j.type = 'text'
+     AND j.key IN ('text', 'thinking', 'content', 'command', 'message', 'note', 'goal', 'query', 'private_step', 'stdout', 'stderr'))
+   FROM entries e WHERE ${where} AND coalesce(e.role, '') <> 'system' AND NOT (e.type = 'custom_message' AND json_extract(e.entry, '$.details.task') IS NOT NULL)`;
+
+// Drops whatever derived objects exist and makes them again from the record.
+export function rebuildDerived(db: DatabaseSync) {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    for (const [, kind, name] of [...derived.matchAll(/CREATE (?:VIRTUAL )?(TABLE|VIEW|INDEX) (\w+)/g)].reverse()) db.exec(`DROP ${kind} IF EXISTS ${name}`);
+    db.exec(derived);
+    db.exec(`
+      INSERT INTO lineage WITH RECURSIVE up(trajectory_id, ancestor_id, through_seq) AS (
+        SELECT id, id, NULL FROM trajectories
+        UNION ALL
+        SELECT u.trajectory_id, t.parent_id, min(coalesce(u.through_seq, t.parent_seq), t.parent_seq)
+        FROM up u JOIN trajectories t ON t.id = u.ancestor_id WHERE t.parent_id IS NOT NULL)
+      SELECT * FROM up;
+      INSERT INTO entry_usage SELECT trajectory_id, seq, json_extract(entry, '$.message.usage.input'), json_extract(entry, '$.message.usage.output'),
+        json_extract(entry, '$.message.usage.cacheRead'), json_extract(entry, '$.message.usage.cacheWrite'), json_extract(entry, '$.message.usage.cost.total')
+      FROM entries WHERE role = 'assistant';
+      INSERT INTO usage_totals SELECT t.id, count(u.seq), coalesce(sum(u.input_tokens), 0), coalesce(sum(u.output_tokens), 0), coalesce(sum(u.cache_read_tokens), 0),
+        coalesce(sum(u.cache_write_tokens), 0), coalesce(sum(u.cost), 0)
+      FROM trajectories t LEFT JOIN entry_usage u ON u.trajectory_id = t.id GROUP BY t.id;
+      INSERT INTO entry_times SELECT trajectory_id, seq, json_extract(entry, '$.timestamp'), role FROM entries;
+      ${searchable("1")};
+      INSERT INTO derived VALUES (${derivedId});
+      COMMIT;`);
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
 
 // A state directory this host cannot use, with a message for the operator.
 export class Refusal extends Error {}
@@ -527,6 +665,9 @@ function openDatabase(path: string) {
   }
   db.exec(schema);
   if (empty) db.exec(`PRAGMA user_version = ${schemaId}`);
+  const built = db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'derived'").get() && db.prepare("SELECT schema_id FROM derived").get()?.schema_id;
+  if (built !== derivedId) rebuildDerived(db);
+  db.exec("PRAGMA optimize=0x10002");
   return db;
 }
 
@@ -547,10 +688,14 @@ export function openStore(path: string) {
     }
   }
 
-  const trajectories = () => db.prepare("SELECT * FROM trajectories ORDER BY created_at").all() as unknown as Trajectory[];
-  // The one lookup by name; the name column ignores case.
-  const trajectory = (name: string) => db.prepare("SELECT * FROM trajectories WHERE name = ?").get(bareName(name)) as unknown as Trajectory | undefined;
-  const idOf = (name: string) => trajectory(name)?.id ?? null;
+  // The agents that are not retired.
+  const trajectories = () => db.prepare("SELECT * FROM trajectories WHERE retired_at IS NULL ORDER BY created_at").all() as unknown as Trajectory[];
+  // The one lookup by name: the agent that holds it now; the name column ignores case.
+  const trajectory = (name: string) => db.prepare("SELECT * FROM trajectories WHERE name = ? AND retired_at IS NULL").get(bareName(name)) as unknown as Trajectory | undefined;
+  // A record is read by the agent's id, retired or not, or by the name an agent holds now.
+  const record = (key: string) =>
+    db.prepare("SELECT * FROM trajectories WHERE id = ?1 OR (name = ?2 AND retired_at IS NULL)").get(key, bareName(key)) as unknown as Trajectory | undefined;
+  const idOf = (key: string) => record(key)?.id ?? null;
 
   const actorId = (name: string) => (name === "human" ? null : trajectory(name)!.id);
 
@@ -607,16 +752,19 @@ export function openStore(path: string) {
           )
           .lastInsertRowid,
       );
-      const insert = db.prepare("INSERT OR IGNORE INTO deliveries (message_id, trajectory_id, reason, wake) VALUES (?, ?, ?, ?)");
-      for (const { trajectory_id, reason, wake } of audience) insert.run(id, trajectory_id, reason, wake ? 1 : 0);
+      // A retired agent is written to by nothing.
+      const insert = db.prepare("INSERT OR IGNORE INTO deliveries (message_id, trajectory_id, reason, wake) SELECT ?, id, ?, ? FROM trajectories WHERE id = ? AND retired_at IS NULL");
+      for (const { trajectory_id, reason, wake } of audience) insert.run(id, reason, wake ? 1 : 0, trajectory_id);
       if (message.kind === "message")
         for (const { trajectory_id } of audience)
           db.prepare("UPDATE trajectories SET purpose = ? WHERE id = ? AND purpose IS NULL AND started_by IS ?").run(message.body.trimStart().split("\n")[0], trajectory_id, message.sender_id);
       const from = { ref: `message:${id}`, kind: "message", key: String(id), agent: null, revision: null, fragment: null };
       for (const to of cites) addLink({ from, relation: "cites", to, note: null, author_id: message.sender_id, source_entry_id: null, script_call_id: null });
-      // The human writing to a trajectory, or answering its request, ends its hold.
-      if (message.kind === "message" && message.sender_id === null)
-        for (const { trajectory_id, reason } of audience) if (reason !== "participant" && reason !== "closer") db.prepare("UPDATE trajectories SET held = 0 WHERE id = ?").run(trajectory_id);
+      // The human, or the agent whose Stop holds it, writing to a trajectory or answering its request ends its hold.
+      if (message.kind === "message")
+        for (const { trajectory_id, reason } of audience)
+          if (reason !== "participant" && reason !== "closer")
+            db.prepare("UPDATE trajectories SET held = 0, held_by = NULL WHERE id = ?1 AND (?2 IS NULL OR held_by = ?2)").run(trajectory_id, message.sender_id);
       return { id, accepted: true };
     });
   }
@@ -657,6 +805,15 @@ export function openStore(path: string) {
 
     trajectoryById: (id: string) => db.prepare("SELECT * FROM trajectories WHERE id = ?").get(id) as unknown as Trajectory | undefined,
 
+    record,
+
+    // Each position of the name list that an agent has held: whether an agent that is not retired holds it, and when its
+    // last holder was retired.
+    listedNames: (count: number) =>
+      db
+        .prepare("SELECT name_index AS position, count(*) > count(retired_at) AS held, max(retired_at) AS retired_at FROM trajectories WHERE name_index < ? GROUP BY name_index")
+        .all(count) as { position: number; held: 0 | 1; retired_at: string | null }[],
+
     nextNameIndex: () => (db.prepare("SELECT coalesce(max(name_index), -1) + 1 AS next FROM trajectories").get() as { next: number }).next,
 
     requireTrajectory(name: string) {
@@ -667,11 +824,11 @@ export function openStore(path: string) {
 
     // Creates the trajectory with its first stack version: empty for a fresh start, the cut's stack for a fork.
     addTrajectory(
-      trajectory: Pick<Trajectory, "id" | "name" | "started_by" | "cwd"> & Partial<Pick<Trajectory, "parent_id" | "parent_seq" | "model" | "effort" | "held" | "name_index">>,
+      trajectory: Pick<Trajectory, "id" | "name" | "started_by" | "cwd"> & Partial<Pick<Trajectory, "parent_id" | "parent_seq" | "model" | "effort" | "held" | "held_by" | "name_index">>,
       stack: Pick<StackVersion, "base_seq" | "messages" | "origin" | "note">,
     ) {
       transaction(() => {
-        db.prepare("INSERT INTO trajectories (id, name, started_by, cwd, created_at, parent_id, parent_seq, model, effort, held, name_index) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
+        db.prepare("INSERT INTO trajectories (id, name, started_by, cwd, created_at, parent_id, parent_seq, model, effort, held, held_by, name_index) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
           trajectory.id,
           trajectory.name,
           trajectory.started_by,
@@ -682,9 +839,16 @@ export function openStore(path: string) {
           trajectory.model ?? null,
           trajectory.effort ?? null,
           trajectory.held ?? 0,
+          trajectory.held_by ?? null,
           trajectory.name_index ?? null,
         );
         addStackVersion({ trajectory_id: trajectory.id, ...stack });
+        db.prepare("INSERT INTO lineage SELECT ?1, ?1, NULL UNION ALL SELECT ?1, ancestor_id, min(coalesce(through_seq, ?3), ?3) FROM lineage WHERE trajectory_id = ?2").run(
+          trajectory.id,
+          trajectory.parent_id ?? null,
+          trajectory.parent_seq ?? null,
+        );
+        db.prepare("INSERT INTO usage_totals (trajectory_id) VALUES (?)").run(trajectory.id);
       });
     },
 
@@ -722,8 +886,19 @@ export function openStore(path: string) {
         const role = entry.type === "message" ? entry.message.role : null;
         const version = db.prepare("SELECT max(id) AS id FROM stack_versions WHERE trajectory_id = ?").get(trajectoryId) as { id: number };
         db.prepare(
-          "INSERT INTO entries (trajectory_id, seq, id, parent_id, type, role, source, entry, stack_version_id, cost) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        ).run(trajectoryId, seq, entry.id, entry.parentId, entry.type, role, source, JSON.stringify(entry), version.id, entry.type === "message" && entry.message.role === "assistant" ? (entry.message.usage?.cost?.total ?? null) : null);
+          "INSERT INTO entries (trajectory_id, seq, id, parent_id, type, role, source, entry, stack_version_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ).run(trajectoryId, seq, entry.id, entry.parentId, entry.type, role, source, JSON.stringify(entry), version.id);
+        db.prepare("INSERT INTO entry_times VALUES (?, ?, ?, ?)").run(trajectoryId, seq, entry.timestamp, role);
+        db.prepare(searchable("e.trajectory_id = ? AND e.seq = ?")).run(trajectoryId, seq);
+        if (entry.type === "message" && entry.message.role === "assistant") {
+          const { input = null, output = null, cacheRead = null, cacheWrite = null, cost } = entry.message.usage ?? {};
+          const usage = [input, output, cacheRead, cacheWrite, cost?.total ?? null];
+          db.prepare("INSERT INTO entry_usage VALUES (?, ?, ?, ?, ?, ?, ?)").run(trajectoryId, seq, ...usage);
+          db.prepare(
+            `UPDATE usage_totals SET responses = responses + 1, input_tokens = input_tokens + coalesce(?, 0), output_tokens = output_tokens + coalesce(?, 0),
+               cache_read_tokens = cache_read_tokens + coalesce(?, 0), cache_write_tokens = cache_write_tokens + coalesce(?, 0), cost = cost + coalesce(?, 0) WHERE trajectory_id = ?`,
+          ).run(...usage, trajectoryId);
+        }
         const messageId = entry.type === "custom_message" ? (entry.details as { messageId?: number } | undefined)?.messageId : undefined;
         if (messageId !== undefined)
           db.prepare("UPDATE deliveries SET entry_id = ? WHERE message_id = ? AND trajectory_id = ?").run(entry.id, messageId, trajectoryId);
@@ -961,12 +1136,30 @@ export function openStore(path: string) {
         )
         .all(path) as { id: number; revision: string | null; fragment: string | null; note: string | null; created_at: string }[],
 
-    addScriptCall: (trajectoryId: string, name: string, args: unknown, seq: number) =>
+    addScriptCall: (trajectoryId: string | null, name: string, args: unknown, seq: number) =>
       Number(
         db
           .prepare("INSERT INTO script_calls (trajectory_id, name, arguments, seq, created_at) VALUES (?, ?, ?, ?, ?)")
           .run(trajectoryId, name, JSON.stringify(args), seq, now()).lastInsertRowid,
       ),
+
+    setScriptCallCommand: (id: number, commandId: number) => db.prepare("UPDATE script_calls SET command_id = ? WHERE id = ?").run(commandId, id),
+
+    extensionFiles: () => db.prepare("SELECT * FROM extension_files ORDER BY id").all() as unknown as ExtensionFile[],
+
+    addExtensionFile: (file: Pick<ExtensionFile, "kind" | "name" | "path" | "owner_id" | "task_id" | "revision">) =>
+      db
+        .prepare("INSERT INTO extension_files (kind, name, path, owner_id, task_id, revision, state, found_at) VALUES (?, ?, ?, ?, ?, ?, 'live', ?)")
+        .run(file.kind, file.name, file.path, file.owner_id, file.task_id, file.revision, now()),
+
+    updateExtensionFile: (id: number, change: Partial<Pick<ExtensionFile, "owner_id" | "revision" | "state" | "note" | "fact_id" | "command_id">>) =>
+      db.prepare(`UPDATE extension_files SET ${Object.keys(change).map((key) => `${key} = ?`).join(", ")} WHERE id = ?`).run(...(Object.values(change) as (string | number | null)[]), id),
+
+    removeExtensionFile: (id: number) => db.prepare("DELETE FROM extension_files WHERE id = ?").run(id),
+
+    // How the host before this one stopped.
+    previousStop: (hostId: string) =>
+      (db.prepare("SELECT stop FROM hosts WHERE id != ? ORDER BY started_at DESC LIMIT 1").get(hostId) as { stop: string | null } | undefined)?.stop ?? null,
 
     scriptCalls: (trajectory: string) =>
       db
@@ -1010,9 +1203,14 @@ export function openStore(path: string) {
 
     // What an inference's request is rebuilt from.
     inferenceRequest: (id: number) =>
-      db.prepare("SELECT trajectory_id, stack_version_id, through_seq, readings, request_sha256 FROM inferences WHERE id = ?").get(id) as
-        | { trajectory_id: string; stack_version_id: number; through_seq: number; readings: string; request_sha256: string }
+      db.prepare("SELECT trajectory_id, stack_version_id, through_seq, readings, request_sha256, wire_sha256 FROM inferences WHERE id = ?").get(id) as
+        | { trajectory_id: string; stack_version_id: number; through_seq: number; readings: string; request_sha256: string; wire_sha256: string | null }
         | undefined,
+
+    setWireSha256: (id: number, sha256: string) => db.prepare("UPDATE inferences SET wire_sha256 = ? WHERE id = ?").run(sha256, id),
+
+    addDroppedEntries: (stackVersionId: number, seqs: number[]) =>
+      transaction(() => seqs.forEach((seq) => db.prepare("INSERT INTO dropped_entries (stack_version_id, seq) VALUES (?, ?)").run(stackVersionId, seq))),
 
     setTranscriptBytes: (id: string, bytes: number) => db.prepare("UPDATE trajectories SET transcript_bytes = ? WHERE id = ?").run(bytes, id),
 
@@ -1059,12 +1257,16 @@ export function openStore(path: string) {
       }[],
     }),
 
-    // The trajectory that recorded an entry, and the entry's position in it, from [entry:]<trajectory>/<id>.
+    // The trajectory that recorded an entry, and the entry's position in it, from [entry:]<trajectory>/<id>: of the agents
+    // that held the name, retired ones included, the one that recorded that entry id.
     entryOwner(reference: string) {
       const [, trajectory, id] = /^(?:entry:)?(.+)\/([^/]+)$/.exec(reference) ?? [];
       return db
-        .prepare("SELECT t.name AS trajectory, e.seq FROM entries e JOIN trajectories t ON t.id = e.trajectory_id WHERE t.id = ? AND e.id = ?")
-        .get(trajectory === undefined ? null : idOf(trajectory), id?.trim() ?? null) as { trajectory: string; seq: number } | undefined;
+        .prepare(
+          `SELECT t.name AS trajectory, t.id, t.retired_at, e.seq FROM trajectories t JOIN entries e ON e.trajectory_id = t.id AND e.id = ?2
+           WHERE t.id = ?1 OR t.name = ?1 ORDER BY t.retired_at IS NOT NULL, t.created_at DESC LIMIT 1`,
+        )
+        .get(trajectory === undefined ? null : bareName(trajectory), id?.trim() ?? null) as { trajectory: string; id: string; retired_at: string | null; seq: number } | undefined;
     },
 
     // Each trajectory with the facts the interface shows about it, in one statement. The purpose is the first message
@@ -1076,8 +1278,8 @@ export function openStore(path: string) {
             `WITH latest AS (
                SELECT t.*, (SELECT max(i.id) FROM inferences i WHERE i.trajectory_id = t.id) AS inference_id,
                  (SELECT max(e.seq) FROM entries e WHERE e.trajectory_id = t.id) AS last_seq
-               FROM trajectories t)
-             SELECT l.id, l.name, l.parent_seq, l.created_at, l.state, l.model, l.effort, l.held, l.purpose, s.name AS started_by, p.name AS parent, l.last_seq,
+               FROM trajectories t WHERE t.retired_at IS NULL)
+             SELECT l.id, l.name, l.parent_seq, l.created_at, l.state, l.model, l.effort, l.held, l.purpose, s.name AS started_by, IIF(p.retired_at IS NULL, p.name, NULL) AS parent, l.last_seq,
                json_extract(e.entry, '$.timestamp') AS last_entry_at,
                IIF(i.id IS NULL, NULL, json_object('id', i.id, 'leaf_entry_id', i.leaf_entry_id, 'model', i.model, 'effort', i.effort, 'readings', i.readings,
                  'stop_reason', i.stop_reason, 'error', i.error, 'created_at', i.created_at)) AS inference,
@@ -1087,7 +1289,11 @@ export function openStore(path: string) {
                   FROM entries a WHERE a.trajectory_id = l.id AND a.role = 'assistant' ORDER BY a.seq DESC) x
                 WHERE x.text IS NOT NULL LIMIT 1) AS last_text,
                (SELECT count(*) FROM deliveries d WHERE d.trajectory_id = l.id AND d.entry_id IS NULL AND d.wake) AS pending,
-               (SELECT coalesce(sum(a.cost), 0) FROM entries a WHERE a.trajectory_id = l.id AND a.role = 'assistant') AS cost,
+               -- The entries it wrote: all but the human's messages, model and effort changes, and system messages.
+               (SELECT count(*) FROM entries e WHERE e.trajectory_id = l.id AND e.source != 'human' AND e.type NOT IN ('model_change', 'thinking_level_change')
+                AND coalesce(e.role, '') != 'system') AS written,
+               EXISTS (SELECT 1 FROM deliveries d JOIN messages m ON m.id = d.message_id WHERE d.trajectory_id = l.id AND m.sender_id IS NULL AND m.kind = 'message') AS addressed,
+               (SELECT u.cost FROM usage_totals u WHERE u.trajectory_id = l.id) AS cost,
                -- Read only where the latest inference did not end its run, the one case the human's last Stop decides.
                IIF(i.id IS NOT NULL AND (i.stop_reason IS NULL OR i.stop_reason IN ('toolUse', 'aborted')), (SELECT m.created_at FROM deliveries d JOIN messages m ON m.id = d.message_id
                 WHERE d.trajectory_id = l.id AND m.kind = 'note' AND m.sender_id IS NULL AND m.body LIKE 'The human stopped %' ORDER BY d.message_id DESC LIMIT 1), NULL) AS human_stop_at,
@@ -1108,6 +1314,8 @@ export function openStore(path: string) {
         inference: Inference | null;
         last_text: string | null;
         pending: number;
+        written: number;
+        addressed: 0 | 1;
         cost: number;
         human_stop_at: string | null;
         pending_interruption: 0 | 1;
@@ -1129,16 +1337,16 @@ export function openStore(path: string) {
       db
         .prepare(
           `SELECT (SELECT count(*) FROM tasks WHERE status = 'closed') AS tasks, (SELECT count(*) FROM terminals WHERE ended_at IS NOT NULL) AS terminals,
-             (SELECT count(*) FROM commands WHERE state NOT IN ('queued', 'running')) AS commands`,
+             (SELECT count(*) FROM commands WHERE state NOT IN ('queued', 'running')) AS commands, (SELECT count(*) FROM trajectories WHERE retired_at IS NOT NULL) AS agents`,
         )
-        .get() as { tasks: number; terminals: number; commands: number },
+        .get() as { tasks: number; terminals: number; commands: number; agents: number },
 
-    // Requests whose responder is the human and that have no disposition.
+    // Requests whose responder is the human, that have no disposition, and whose sender is not retired.
     humanRequests: () =>
       db
         .prepare(
           `SELECT m.id, s.name AS sender, m.task_id, m.body, m.created_at FROM messages m LEFT JOIN trajectories s ON s.id = m.sender_id
-           WHERE m.is_request AND m.responder_id IS NULL AND NOT EXISTS (SELECT 1 FROM messages d WHERE d.answers = m.id) ORDER BY m.id`,
+           WHERE m.is_request AND m.responder_id IS NULL AND s.retired_at IS NULL AND NOT EXISTS (SELECT 1 FROM messages d WHERE d.answers = m.id) ORDER BY m.id`,
         )
         .all() as { id: number; sender: string | null; task_id: number | null; body: string; created_at: string }[],
 
@@ -1294,7 +1502,28 @@ export function openStore(path: string) {
 
     setTrajectoryState: (id: string, state: Trajectory["state"]) => db.prepare("UPDATE trajectories SET state = ? WHERE id = ?").run(state, id),
 
-    hold: (ids: string[]) => transaction(() => ids.forEach((id) => db.prepare("UPDATE trajectories SET held = 1 WHERE id = ?").run(id))),
+    // A hold by the human is not taken over by an agent's Stop.
+    hold: (ids: string[], by: string | null = null) =>
+      transaction(() => ids.forEach((id) => db.prepare("UPDATE trajectories SET held_by = IIF(held = 1 AND held_by IS NULL, NULL, ?), held = 1 WHERE id = ?").run(by, id))),
+
+    // Retires the trajectories and ends their task participation and focus. Returns the requests, unanswered, that one of
+    // them was to respond to, with their senders.
+    retire: (ids: string[]) =>
+      transaction(() => {
+        const [at, retired] = [now(), JSON.stringify(ids)];
+        db.prepare("UPDATE trajectories SET retired_at = ?, state = 'idle' WHERE id IN (SELECT value FROM json_each(?))").run(at, retired);
+        db.prepare("UPDATE participation SET left_at = ? WHERE left_at IS NULL AND trajectory_id IN (SELECT value FROM json_each(?))").run(at, retired);
+        db.prepare(
+          `UPDATE focus SET ended_at = ?, end_seq = (SELECT coalesce(max(e.seq), -1) FROM entries e WHERE e.trajectory_id = focus.trajectory_id)
+           WHERE ended_at IS NULL AND trajectory_id IN (SELECT value FROM json_each(?))`,
+        ).run(at, retired);
+        return db
+          .prepare(
+            `SELECT m.id, m.sender_id FROM messages m WHERE m.is_request AND m.responder_id IN (SELECT value FROM json_each(?))
+             AND NOT EXISTS (SELECT 1 FROM messages d WHERE d.answers = m.id) ORDER BY m.id`,
+          )
+          .all(retired) as { id: number; sender_id: string | null }[];
+      }),
 
     idleTrajectories: () => db.prepare("UPDATE trajectories SET state = 'idle'").run(),
 
@@ -1302,13 +1531,201 @@ export function openStore(path: string) {
       db.prepare("UPDATE trajectories SET model = ?, effort = ? WHERE id = ?").run(model, effort, id),
 
     usage: (trajectoryId: string) =>
-      db.prepare("SELECT input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost FROM usage WHERE trajectory_id = ?").get(trajectoryId) as {
+      db.prepare("SELECT input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost FROM usage_totals WHERE trajectory_id = ?").get(trajectoryId) as {
         input_tokens: number;
         output_tokens: number;
         cache_read_tokens: number;
         cache_write_tokens: number;
         cost: number;
       },
+
+    // A trajectory's transcript in a window of `count` entries: those after a seq, before a seq, around an entry or a
+    // seq, or at the end.
+    transcriptWindow(trajectoryId: string, at: { after?: number; before?: number; around?: string; at?: number }, count: number) {
+      const seqs = (query: string, ...params: (string | number)[]) => (db.prepare(query).all(trajectoryId, ...params) as { seq: number }[]).map((row) => row.seq);
+      const target = at.around !== undefined ? seqs("SELECT seq FROM transcript WHERE trajectory_id = ? AND entry_id = ?", at.around)[0] : at.after !== undefined ? at.after + 1 : at.at;
+      const end = target ?? at.before ?? Number.MAX_SAFE_INTEGER;
+      const half = at.after !== undefined ? 0 : target === undefined ? count : Math.ceil(count / 2);
+      const older = seqs("SELECT seq FROM transcript WHERE trajectory_id = ? AND seq < ? ORDER BY seq DESC LIMIT ?", end, half);
+      const newer = target === undefined ? [] : seqs("SELECT seq FROM transcript WHERE trajectory_id = ? AND seq >= ? ORDER BY seq LIMIT ?", target, count - older.length);
+      const all = [...older, ...newer];
+      return all.length ? this.entries(trajectoryId, Math.min(...all) - 1, Math.max(...all)) : [];
+    },
+
+    // Each edit and rollback of a trajectory's stack, with the first inference that sent it and the one before that.
+    stackEdits(trajectoryId: string) {
+      const versions = db.prepare("SELECT id, base_seq, origin, note, created_at FROM stack_versions WHERE trajectory_id = ? AND origin IN ('edit', 'rollback') ORDER BY id").all(trajectoryId) as (Pick<
+        StackVersion,
+        "id" | "base_seq" | "origin" | "note"
+      > & { created_at: string })[];
+      const sent = db.prepare("SELECT id, stack_version_id, created_at FROM inferences WHERE trajectory_id = ? ORDER BY id").all(trajectoryId) as { id: number; stack_version_id: number; created_at: string }[];
+      const first = new Map<number, number>();
+      sent.forEach((i, at) => first.has(i.stack_version_id) || first.set(i.stack_version_id, at));
+      return versions.map((v) => {
+        const after = first.get(v.id);
+        const at = after ?? sent.findLastIndex((i) => i.created_at < v.created_at) + 1;
+        return { ...v, before: at > 0 ? sent[at - 1].id : null, after: after === undefined ? null : sent[after].id };
+      });
+    },
+
+    // The score of [from, to], reduced to what a strip `buckets` wide can draw: each agent's work as runs no finer than
+    // one bucket, its first entry in each bucket to point at, and its marks merged when they fall in one bucket of
+    // `pitch` buckets. Times are ms; an open span ends at Infinity.
+    score(span: { from?: number; to?: number }, buckets: number, pitch: number) {
+      const all = (query: string, ...params: (string | number)[]) => db.prepare(query).all(...params) as any[];
+      const bounds = db.prepare("SELECT min(at) AS first, max(at) AS last FROM entry_times").get() as { first: string | null; last: string | null };
+      const ms = (iso: string | null) => (iso === null ? Infinity : Date.parse(iso));
+      const first = Math.min(ms(bounds.first), Date.now());
+      const last = bounds.last === null ? first : ms(bounds.last);
+      const from = span.from ?? first;
+      const to = Math.max(span.to ?? Date.now(), from + 1);
+      const [lo, hi] = [new Date(from).toISOString(), new Date(to).toISOString()];
+      const size = (to - from) / Math.max(1, buckets);
+      const bucket = (t: number) => Math.floor((Math.max(t, from) - from) / size);
+      const agents = all("SELECT id, name, parent_id, started_by, created_at FROM trajectories ORDER BY created_at") as { id: string; name: string; parent_id: string | null; started_by: string | null; created_at: string }[];
+      const name = new Map(agents.map((t) => [t.id, t.name]));
+      const who = (id: string | null) => (id ? name.get(id)! : "you");
+      const clock = (iso: string) => new Date(iso).toISOString().slice(11, 19);
+      const lanes = new Set<string>();
+
+      const entries = all(
+        `SELECT x.trajectory_id, x.seq, x.at, e.id FROM (SELECT trajectory_id, min(seq) AS seq, min(at) AS at FROM entry_times WHERE at BETWEEN ? AND ?
+           GROUP BY trajectory_id, CAST((julianday(at) - julianday(?)) * 86400000 / ? AS INTEGER)) x JOIN entries e ON e.trajectory_id = x.trajectory_id AND e.seq = x.seq ORDER BY x.at`,
+        lo, hi, lo, size,
+      ).map((row) => ({ lane: name.get(row.trajectory_id)!, seq: row.seq as number, id: row.id as string, at: ms(row.at) }));
+      const own = new Map<string, typeof entries>();
+      for (const e of entries) own.set(e.lane, [...(own.get(e.lane) ?? []), e]), lanes.add(e.lane);
+      const nearest = (lane: string, t: number) => {
+        const list = own.get(lane) ?? [];
+        let [low, high] = [0, list.length];
+        while (low < high) {
+          const mid = (low + high) >> 1;
+          if (list[mid].at < t) low = mid + 1;
+          else high = mid;
+        }
+        return [list[low - 1], list[low]].filter(Boolean).sort((a, b) => Math.abs(a.at - t) - Math.abs(b.at - t))[0];
+      };
+
+      type Run = { lane: string; kind: "work" | "command" | "background" | "private"; from: number; to: number; words: string; count: number };
+      const runs: Run[] = [];
+      const lastRun = new Map<string, Run>();
+      const run = (r: Omit<Run, "count">) => {
+        lanes.add(r.lane);
+        const before = lastRun.get(`${r.lane} ${r.kind}`);
+        if (before && bucket(r.from) <= bucket(before.to) + 1) {
+          before.to = Math.max(before.to, r.to);
+          before.count++;
+        } else {
+          runs.push({ ...r, count: 1 });
+          lastRun.set(`${r.lane} ${r.kind}`, runs.at(-1)!);
+        }
+      };
+      type Mark = { lane: string | null; kind: string; at: number; open?: boolean; until?: number; from?: string; entry?: (typeof entries)[number]; label: string; fact: string; count: number };
+      const marks = new Map<string, Mark>();
+      const mark = (m: Omit<Mark, "count">) => {
+        if (m.lane) lanes.add(m.lane);
+        const key = `${m.lane} ${m.kind} ${Boolean(m.open)} ${Math.floor(bucket(m.at) / pitch)}`;
+        const same = marks.get(key);
+        if (same) same.count++;
+        else marks.set(key, { ...m, count: 1 });
+      };
+
+      const inferences = all(
+        `SELECT i.id, i.trajectory_id, i.created_at, i.stop_reason, i.error, i.model,
+           (SELECT min(x.at) FROM entry_times x WHERE x.trajectory_id = i.trajectory_id AND x.role = 'assistant' AND x.at >= i.created_at) AS ended_at
+         FROM inferences i WHERE i.created_at <= ? AND (i.created_at >= ? OR i.stop_reason IS NULL) ORDER BY i.created_at`,
+        hi, lo,
+      );
+      for (const i of inferences) {
+        const lane = name.get(i.trajectory_id)!;
+        if (i.stop_reason === null || i.ended_at) run({ lane, kind: "work", from: ms(i.created_at), to: i.stop_reason === null ? Infinity : ms(i.ended_at), words: "inferring" });
+        if (i.stop_reason === "error")
+          mark({ lane, kind: "fail", at: ms(i.created_at), entry: nearest(lane, ms(i.created_at)), label: "inference failed", fact: `inference ${i.id} · ${lane} · ${clock(i.created_at)} · ${String(i.model).split("/").pop()} · failed: ${i.error}` });
+      }
+      const commands = all(
+        `SELECT id, trajectory_id, command, background, expect, state, exit_code, mismatch, queued_at, started_at, ended_at FROM commands
+         WHERE queued_at <= ? AND (ended_at IS NULL OR ended_at >= ?) ORDER BY queued_at`,
+        hi, lo,
+      );
+      for (const c of commands) {
+        const lane = name.get(c.trajectory_id)!;
+        const end = ms(c.ended_at);
+        const line = String(c.command).split("\n")[0];
+        run({ lane, kind: c.background ? "background" : "command", from: ms(c.queued_at), to: end, words: c.background ? `background · ${line}` : line });
+        const outcome = c.exit_code !== null ? `exit ${c.exit_code}` : String(c.state).replace("_", " ");
+        if (["failed", "timed_out"].includes(c.state) || (c.exit_code && c.mismatch !== 0))
+          mark({ lane, kind: "fail", at: end, entry: nearest(lane, end), label: outcome, fact: `command ${c.id} · ${lane} · ${clock(c.queued_at)} · ${line} · ${outcome}${c.expect ? ` · expected ${c.expect}` : ""}` });
+      }
+      for (const s of all("SELECT id, trajectory_id, name, created_at FROM script_calls WHERE is_error AND trajectory_id IS NOT NULL AND created_at BETWEEN ? AND ?", lo, hi)) {
+        const lane = name.get(s.trajectory_id)!;
+        mark({ lane, kind: "fail", at: ms(s.created_at), entry: nearest(lane, ms(s.created_at)), label: `agent ${s.name} failed`, fact: `script call ${s.id} · ${lane} · ${s.name} · ${clock(s.created_at)} · failed` });
+      }
+      for (const v of all("SELECT id, trajectory_id, base_seq, origin, note, created_at FROM stack_versions WHERE origin IN ('edit', 'rollback') AND created_at BETWEEN ? AND ?", lo, hi)) {
+        const lane = name.get(v.trajectory_id)!;
+        mark({ lane, kind: "edit", at: ms(v.created_at), entry: nearest(lane, ms(v.created_at)), label: v.origin, fact: `stack version ${v.id} · ${v.origin} · ${lane} · ${clock(v.created_at)} · stands for the stack through #${v.base_seq}${v.note ? ` · ${v.note}` : ""}` });
+      }
+      const messages = all(
+        `SELECT m.id, m.sender_id, m.task_id, m.is_request, m.responder_id, m.created_at, substr(m.body, 1, instr(m.body || char(10), char(10)) - 1) AS line,
+           (SELECT min(a.created_at) FROM messages a WHERE a.answers = m.id) AS answered_at,
+           (SELECT d.entry_id FROM deliveries d WHERE d.message_id = m.id AND d.entry_id IS NOT NULL LIMIT 1) AS entry_id,
+           (SELECT d.trajectory_id FROM deliveries d WHERE d.message_id = m.id AND d.entry_id IS NOT NULL LIMIT 1) AS to_id
+         FROM messages m WHERE m.kind = 'message' AND (m.sender_id IS NULL OR (m.is_request AND m.responder_id IS NULL)) AND m.created_at <= ?
+           AND (m.created_at >= ? OR (m.is_request AND m.responder_id IS NULL AND NOT EXISTS (SELECT 1 FROM messages a WHERE a.answers = m.id AND a.created_at < ?)))`,
+        hi, lo, lo,
+      );
+      for (const m of messages) {
+        const t = ms(m.created_at);
+        const fact = `${m.is_request ? "request" : "message"} ${m.id} · ${who(m.sender_id)}${m.is_request ? " asks you" : ` → ${m.to_id ? name.get(m.to_id) : m.task_id !== null ? `task ${m.task_id}` : "nobody"}`} · ${clock(m.created_at)} · “${m.line}”`;
+        if (m.sender_id === null) {
+          const lane = m.to_id ? name.get(m.to_id)! : null;
+          const entry = lane ? entries.find((e) => e.lane === lane && e.id === m.entry_id) ?? nearest(lane, t) : undefined;
+          mark({ lane: "human", kind: "said", at: t, entry, label: "you wrote", fact });
+        } else {
+          const lane = name.get(m.sender_id)!;
+          mark({ lane, kind: "wait", at: t, open: !m.answered_at, until: m.answered_at ? ms(m.answered_at) : Infinity, entry: nearest(lane, t), label: m.answered_at ? `${lane} asked you` : `${lane} asks you`, fact: `${fact} · ${m.answered_at ? `answered ${clock(m.answered_at)}` : "open"}` });
+        }
+      }
+      const steps = all(
+        `SELECT e.terminal_id, coalesce(t.name, 'human') AS actor, e.event, e.note, e.created_at,
+           (SELECT min(n.created_at) FROM terminal_events n WHERE n.terminal_id = e.terminal_id AND n.id > e.id AND n.event IN ('private step started', 'private step ended')) AS next_at
+         FROM terminal_events e LEFT JOIN trajectories t ON t.id = e.actor WHERE e.event IN ('private step requested', 'private step started') AND e.created_at <= ? ORDER BY e.id`,
+        hi,
+      ).filter((s) => ms(s.next_at) >= from);
+      for (const s of steps) {
+        const t = ms(s.created_at);
+        if (s.event === "private step started") run({ lane: "human", kind: "private", from: t, to: ms(s.next_at), words: "private step" });
+        else if (s.actor !== "human")
+          mark({ lane: s.actor, kind: "wait", at: t, open: !s.next_at, until: ms(s.next_at), entry: nearest(s.actor, t), label: `${s.actor} asks a private step`, fact: `private step asked by ${s.actor} in terminal ${String(s.terminal_id).slice(0, 8)} · ${clock(s.created_at)} · “${s.note ?? ""}” · ${s.next_at ? `begun ${clock(s.next_at)}` : "open"}` });
+      }
+      const edges: { kind: "fork" | "start"; from: string; to: string; at: number }[] = [];
+      for (const t of agents.filter((t) => (t.parent_id || t.started_by) && ms(t.created_at) >= from && ms(t.created_at) <= to)) {
+        const up = name.get((t.parent_id ?? t.started_by)!)!;
+        edges.push({ kind: t.parent_id ? "fork" : "start", from: up, to: t.name, at: ms(t.created_at) });
+        if (t.parent_id) mark({ lane: t.name, kind: "fork", at: ms(t.created_at), from: up, entry: nearest(t.name, ms(t.created_at)), label: `fork of ${up}`, fact: `fork · ${t.name} forked from ${up} by ${who(t.started_by)} · ${clock(t.created_at)}` });
+      }
+      for (const c of all("SELECT id, dir, created_at FROM checkpoints WHERE created_at BETWEEN ? AND ?", lo, hi))
+        mark({ lane: null, kind: "checkpoint", at: ms(c.created_at), label: "checkpoint", fact: `checkpoint ${c.id} · ${clock(c.created_at)} · ${c.dir}` });
+      for (const h of all("SELECT hostname, pid, started_at, stopped_at, stop FROM hosts WHERE started_at BETWEEN ? AND ? OR stopped_at BETWEEN ? AND ?", lo, hi, lo, hi)) {
+        if (ms(h.started_at) >= from) mark({ lane: null, kind: "host", at: ms(h.started_at), label: "host started", fact: `host ${h.hostname} pid ${h.pid} started · ${clock(h.started_at)}` });
+        if (h.stop && h.stop !== "crash" && h.stopped_at && ms(h.stopped_at) <= to)
+          mark({ lane: null, kind: "host", at: ms(h.stopped_at), label: h.stop === "checkpoint" ? "restored" : "host stopped", fact: `host ${h.hostname} pid ${h.pid} stopped · ${clock(h.stopped_at)}` });
+      }
+
+      // Idle: the buckets where nothing was recorded and nothing ran.
+      const busy = new Uint8Array(Math.max(1, buckets) + 1);
+      for (const e of entries) busy[bucket(e.at)] = 1;
+      for (const r of runs) if (r.kind === "work" || r.kind === "command") busy.fill(1, bucket(r.from), Math.min(busy.length, bucket(r.to) + 1));
+      for (const m of marks.values()) busy[Math.min(busy.length - 1, bucket(m.at))] = 1;
+      const gaps: { from: number; to: number }[] = [];
+      for (let b = 0; b < busy.length; b++) {
+        if (busy[b]) continue;
+        const start = b;
+        while (b < busy.length && !busy[b]) b++;
+        gaps.push({ from: from + start * size, to: Math.min(to, from + b * size) });
+      }
+      const working = inferences.some((i) => i.stop_reason === null) || commands.some((c) => !c.background && (c.state === "running" || c.state === "queued"));
+      return { from, to, first, last, working, agents: agents.filter((t) => lanes.has(t.name)), runs, marks: [...marks.values()].sort((a, b) => a.at - b.at), entries, edges, gaps };
+    },
 
     // Every timed record of the workspace, each trajectory's own entries only, for drawing them on one time axis.
     timeline() {
@@ -1387,7 +1804,10 @@ export function openStore(path: string) {
       };
     },
 
-    close: () => db.close(),
+    close: () => {
+      db.exec("PRAGMA optimize");
+      db.close();
+    },
   };
 }
 

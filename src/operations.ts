@@ -25,7 +25,7 @@ export interface Operation<T extends TObject = TObject> {
   run: (caller: Caller, params: Static<T>, signal?: AbortSignal) => Result | Promise<Result>;
 }
 
-// What the agent command lists and checks of an operation.
+// What the pictl command lists and checks of an operation.
 export type Described = Pick<Operation, "name" | "description" | "parameters">;
 
 export const defineOperation = <T extends TObject>(operation: Operation<T>) => operation as unknown as Operation;

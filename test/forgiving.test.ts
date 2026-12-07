@@ -28,7 +28,7 @@ test("a name matches without regard to case or a leading @, results print the st
     assert.equal((await host.call(null, "fork", { name: "Ada", from: "kit", entry: ` ${entry} `, message: "" })).text, `Forked Ada from Kit at entry ${entry}.`);
     await host.call(null, "link", { from: "trajectory:@kit", relation: "reviews", to: `entry:KIT/${entry}` });
     assert.deepEqual(rows(stateDir, "SELECT from_ref, to_ref FROM links"), [["trajectory:Kit", `entry:Kit/${entry}`]]);
-    assert.deepEqual({ ...host.store.entryOwner(`entry:kit/${entry}`) }, { trajectory: "Kit", seq: host.entries("Kit").at(-1)!.seq });
+    assert.deepEqual({ ...host.store.entryOwner(`entry:kit/${entry}`) }, { trajectory: "Kit", id: host.store.trajectory("Kit")!.id, retired_at: null, seq: host.entries("Kit").at(-1)!.seq });
     assert.equal(host.entries("@kit").length, host.entries("Kit").length);
 
     // A model's tool call is forgiven the same way: a single name for a list, a task id as text, an enum in other case.
@@ -77,7 +77,7 @@ test("with nine hundred agents a wrong name's refusal names the nearest few and 
     assert.match(refusal, /^No trajectory named Mria; nearest of 900: Mira, /);
     // The whole list was about 8,000 characters; three names and a count stay under 100.
     assert.ok(refusal.length < 100, refusal);
-    await assert.rejects(host.call(null, "sned", {}), { message: "No operation sned; nearest of 10: send, start, fork." });
+    await assert.rejects(host.call(null, "sned", {}), { message: "No operation sned; nearest of 12: send, stop, start." });
   } finally {
     await host.stop();
   }

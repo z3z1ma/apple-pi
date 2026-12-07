@@ -73,6 +73,17 @@ test("a prop bound to a data source or a repeat item is checked when it renders,
   rejects(view({}, { state: { data: 1 } }), /state.data/);
 });
 
+test("a sql source reads other sources by name; an unknown name and a cycle are refused, and a stream runs once", () => {
+  const sql = (from: string[]) => ({ sql: "SELECT 1", from });
+  assert.equal(validateInstrument(view({}, { data: { a: { files: "x/*.md" }, b: sql(["a"]), c: sql(["a", "b"]) } })).ok, true);
+  rejects(view({}, { data: { a: sql(["nope"]) } }), /data\/a\/from: no source "nope"/);
+  rejects(view({}, { data: { a: sql(["a"]) } }), /data\/a\/from: cycle a -> a/);
+  rejects(view({}, { data: { a: sql(["c"]), b: sql(["a"]), c: sql(["b"]) } }), /data\/a\/from: cycle a -> c -> b -> a/);
+  rejects(view({}, { data: { a: { run: "tail -f log", stream: true, every: 1 } } }), /every is for one that ends/);
+  rejects(view({}, { data: { a: { run: "tail -f log", stream: true, as: "csv" } } }), /lines or jsonl/);
+  rejects(view({}, { data: { a: { run: "date", last: 5 } } }), /last is for a streamed command/);
+});
+
 test("the checker prints the errors the host shows and exits non-zero", () => {
   const dir = tempDir("apple-pi-view-");
   const file = join(dir, "broken.json");
@@ -95,7 +106,7 @@ test("the generated reference is an index with a line per component and every ac
     assert.ok(index.includes(`### ${family}: /state/views/${family}.md`), family);
     for (const [type, def] of Object.entries(defs)) assert.ok(index.includes(`\n- ${type}: `) && part.includes(`\n${type} {`) && part.includes(JSON.stringify(def.example)), type);
   }
-  assert.deepEqual(Object.keys(parts).length, Object.keys(families).length + 1);
+  assert.deepEqual(Object.keys(parts).length, Object.keys(families).length + 2, "an index, a part per family and the HTML part");
   for (const action of Object.keys(actions)) assert.ok(index.includes(`\n- ${action} {`), action);
   assert.match(index, /check\.ts <file>/);
 });

@@ -1,0 +1,6 @@
+#!/bin/sh
+# Prints a line for each new verdict link, so its owner wakes only when one is recorded.
+pictl watch '{"sql": "SELECT id, from_ref, relation FROM links WHERE relation IN ('"'"'approves'"'"', '"'"'rejects'"'"') ORDER BY id DESC LIMIT 1"}' | {
+  read -r first
+  while read -r line; do echo "verdict $line"; done
+}

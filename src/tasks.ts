@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { Type } from "typebox";
 import { defineOperation, type Caller } from "./operations.ts";
+import { parameters } from "./parameters.ts";
 import { reference, referencesIn } from "./references.ts";
 import { bareName, fewOf, type Audience, type Delivery, type Store, type TaskStatus, type Trajectory } from "./store.ts";
 
@@ -176,16 +177,7 @@ export function createTasks({
         "Record a message. Each trajectory in `to` gets it at its next inference and is woken if idle, unless `quiet`. `task` files it on a task; `broadcast` also delivers it to the task's participants. " +
         '`request` names the one responder, a trajectory or "human", whose response it needs. `answers` marks the request with that message ID answered; only its responder can answer, and with no `to` or `task` the answer goes to the request\'s sender. ' +
         "A repeated `id` records nothing new. The result names who gets it and who wakes.",
-      parameters: Type.Object({
-        message: Type.String(),
-        to: Type.Optional(Type.Array(Type.String())),
-        task: Type.Optional(Type.Integer()),
-        broadcast: Type.Optional(Type.Boolean()),
-        quiet: Type.Optional(Type.Boolean()),
-        request: Type.Optional(Type.String()),
-        answers: Type.Optional(Type.Integer()),
-        id: Type.Optional(Type.String()),
-      }),
+      parameters: parameters.send,
       run: async (caller, options) => {
         const { id, accepted, recipients, human, unreached } = await send(caller.trajectory, options);
         if (!accepted) return { text: `Message ${id} was already accepted with this send ID; nothing new was recorded.` };
@@ -199,7 +191,7 @@ export function createTasks({
       description:
         "Record an attributed, directed assertion `from` one reference `relation` `to` another, such as task:3 depends-on file:/abs/path@sha256:<hex>. The host records you, the time and your current entry; it delivers nothing and changes nothing else. " +
         "References: task:<id>, trajectory:<name>, entry:<trajectory>/<id>, message:<id>, link:<id>, file:<absolute path>, concept:<name>, human, or a URL or provider ID such as jira:PI-7; @<revision> names an observed revision.",
-      parameters: Type.Object({ from: Type.String(), relation: Type.String(), to: Type.String(), note: Type.Optional(Type.String()) }),
+      parameters: parameters.link,
       run: (caller, { from, relation, to, note }) => {
         const { entryId, callId } = caller.position();
         const id = store.addLink({ from: parse(from), relation, to: parse(to), note: note ?? null, author_id: caller.trajectory?.id ?? null, source_entry_id: entryId, script_call_id: callId });
@@ -211,7 +203,7 @@ export function createTasks({
       name: "create_task",
       description:
         "Create a task: a goal with one directory, at `path` or under the workspace state directory. It starts as draft, with no participants. `parent` makes it part of another task.",
-      parameters: Type.Object({ goal: Type.String(), path: Type.Optional(Type.String()), parent: Type.Optional(Type.Integer()) }),
+      parameters: parameters.create_task,
       run: (caller, { goal, path, parent }) => {
         const task = createTask(caller.trajectory, goal, caller.cwd, path, parent);
         return { text: `Created task ${task.id} with directory ${task.dir}.`, ...task, ref: `task:${task.id}` };
@@ -241,11 +233,7 @@ export function createTasks({
       name: "set_task_status",
       description:
         "Set a task to draft, ready or closed. Closing needs an `outcome` and returns the task's unanswered requests; draft or ready reopens a closed task. Participants get a notice at their next inference.",
-      parameters: Type.Object({
-        task: Type.Integer(),
-        status: Type.Enum(["draft", "ready", "closed"]),
-        outcome: Type.Optional(Type.String()),
-      }),
+      parameters: parameters.set_task_status,
       run: async (caller, { task, status, outcome }) => {
         const { outstanding, notice } = await setTaskStatus(caller.trajectory, task, status, outcome || undefined);
         const open = outstanding.map((r) => `message:${r.id} (response needed from ${r.responder})`).join(", ");

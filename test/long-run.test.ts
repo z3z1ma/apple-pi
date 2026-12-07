@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { statSync } from "node:fs";
+import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { applyChanges } from "../src/changes.ts";
@@ -177,6 +177,79 @@ test("with two thousand agents a state event carries what changed: one agent's r
   } finally {
     stream.abort();
     await server.close();
+    await host.stop();
+  }
+});
+
+// The bytes of the files under a directory.
+const bytesUnder = (dir: string): number =>
+  readdirSync(dir, { withFileTypes: true }).reduce((sum, entry) => sum + (entry.isDirectory() ? bytesUnder(join(dir, entry.name)) : statSync(join(dir, entry.name)).size), 0);
+
+test("with two thousand agents, fifty retires of thirty-eight agents each give back their directories and leave a state of the hundred that remain, fast and in bounded memory", async (t) => {
+  const stateDir = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  const { faux } = scriptedProvider({});
+  let host = await startHost(stateDir, work, faux);
+  const roots: string[] = [];
+  host.store.transaction(() => {
+    const add = (name: string, by: string | null) => {
+      const id = randomUUID();
+      host.store.addTrajectory({ id, name, started_by: by, cwd: work }, { base_seq: -1, messages: [], origin: "start", note: null });
+      for (let seq = 0; seq < 20; seq++) {
+        const message = seq % 2 ? { role: "assistant", content: [{ type: "text", text: `Reply ${seq} of ${name}. `.repeat(40) }], stopReason: "stop", timestamp: Date.now() } : { role: "user", content: [{ type: "text", text: `Step ${seq}.` }], timestamp: Date.now() };
+        host.store.addEntry(id, seq, { type: "message", id: randomUUID().slice(0, 8), parentId: null, timestamp: new Date().toISOString(), message } as never);
+      }
+      return id;
+    };
+    for (let r = 0; r < 50; r++) {
+      roots.push(`Lead${r}`);
+      const lead = add(`Lead${r}`, null);
+      for (let c = 0; c < 7; c++) {
+        const child = add(`Lead${r}x${c}`, lead);
+        for (let g = 0; g < (c < 2 ? 5 : 4); g++) add(`Lead${r}x${c}x${g}`, child);
+      }
+    }
+    for (let i = 0; i < AGENTS - 1 - 50 * 38; i++) add(`Keep${i}`, null);
+  });
+  await host.stop();
+  host = await startHost(stateDir, work, faux);
+  try {
+    assert.equal(host.state().trajectories.length, AGENTS);
+    const perState = () => {
+      const started = performance.now();
+      for (let i = 0; i < 5; i++) host.state();
+      return (performance.now() - started) / 5;
+    };
+    const before = { state: perState(), disk: bytesUnder(host.agentsRoot) };
+    const times: number[] = [];
+    for (const root of roots) {
+      const started = performance.now();
+      await host.call(null, "retire", { names: [root] });
+      times.push(performance.now() - started);
+    }
+    const after = { state: perState(), disk: bytesUnder(host.agentsRoot) };
+    const resident = process.memoryUsage().rss / 1e6;
+    const [[retired, entryBytes, entries, databaseBytes]] = rows(
+      stateDir,
+      "SELECT (SELECT count(*) FROM trajectories WHERE retired_at IS NOT NULL), (SELECT sum(length(e.entry)) FROM entries e JOIN trajectories t ON t.id = e.trajectory_id WHERE t.retired_at IS NOT NULL), (SELECT count(*) FROM entries e JOIN trajectories t ON t.id = e.trajectory_id WHERE t.retired_at IS NOT NULL), (SELECT page_count * page_size FROM pragma_page_count, pragma_page_size)",
+    );
+    t.diagnostic(
+      `state ${before.state.toFixed(1)} ms at ${AGENTS} agents, ${after.state.toFixed(1)} ms after; retire ${Math.min(...times).toFixed(0)}-${Math.max(...times).toFixed(0)} ms each; ` +
+        `disk ${before.disk} bytes before, ${after.disk} after (${((before.disk - after.disk) / retired).toFixed(0)} per retired agent); ` +
+        `retired agents hold ${entries} entries of ${entryBytes} bytes in a ${databaseBytes}-byte database; ${resident.toFixed(0)} MB resident`,
+    );
+    // Measured on the development Mac in three runs: state 30-40 ms at 2,000 agents and 1.4-2.2 ms at the 100 that remain;
+    // 20-42 ms per retire of 38 agents; 26.6 KB of disk given back per retired agent (53 MB to 2.4 MB); the retired agents
+    // still hold 24.8 MB of entries in a 46 MB database; 384-416 MB resident. The bounds allow ten times the times and three
+    // times the memory.
+    assert.equal(retired, 50 * 38);
+    assert.equal(host.state().trajectories.length, AGENTS - retired);
+    assert.equal(host.state().ended.agents, retired);
+    assert.ok(after.state < 22, `state took ${after.state.toFixed(1)} ms after the retires`);
+    assert.ok(Math.max(...times) < 420, `the slowest retire took ${Math.max(...times).toFixed(0)} ms`);
+    assert.ok((before.disk - after.disk) / retired > 26000, `${after.disk} bytes remain of ${before.disk}`);
+    assert.ok(resident < 1250, `resident memory ${resident.toFixed(0)} MB`);
+  } finally {
     await host.stop();
   }
 });

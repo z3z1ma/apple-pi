@@ -591,9 +591,9 @@ export async function month(stateDir: string) {
     }
   }
 
-  // A script the agent runs that starts a wide fan-out with `agent start`, recorded as script calls.
+  // A script the agent runs that starts a wide fan-out with `pictl start`, recorded as script calls.
   function* fanOut(a: Agent, prefix: string, count: number) {
-    const command = `for i in $(seq 1 ${count}); do agent start "{\\"name\\":\\"${prefix}-$i\\",\\"message\\":\\"Run shard $i of ${count} against the patch; report failures only.\\"}"; done`;
+    const command = `for i in $(seq 1 ${count}); do pictl start "{\\"name\\":\\"${prefix}-$i\\",\\"message\\":\\"Run shard $i of ${count} against the patch; report failures only.\\"}"; done`;
     const c = toolCall("bash", { command });
     return yield* act(a, `Fanning out ${count} shards.`, c, function* () {
       const { id, stdout, stderr } = store.addCommand({ trajectory_id: a.id, host_id: hostId, call_id: c.id, command, background: false, steer_lines: false, load: 1, expect: null, dir: commandsDir });
@@ -952,11 +952,17 @@ export async function month(stateDir: string) {
 
   // What the human had read when they left on Friday evening, and what they read in the last hour.
   const seen: Record<string, number> = {};
+  const read: Record<string, number> = {};
   for (const a of agents) {
     const entries = a.manager.getEntries();
     let last = -1;
     entries.forEach((entry, seq) => Date.parse(entry.timestamp) <= CUTOFF && (last = seq));
-    if (last >= 0) seen[a.id] = last;
+    if (last < 0) continue;
+    seen[a.id] = last;
+    // As the host counts a trajectory's written entries.
+    read[a.id] = entries
+      .slice(0, last + 1)
+      .filter((e) => !(e.type === "custom_message" && e.customType === "human") && e.type !== "model_change" && e.type !== "thinking_level_change" && !(e.type === "message" && (e.message.role as string) === "system")).length;
   }
   const asked = new Set(store.humanRequests().map((r) => r.sender));
   const fit = agents.filter((a) => !a.held && !a.failed && a.fate !== "cut" && a.kind !== "helper" && !asked.has(a.name) && store.pendingDeliveries(a.id).length === 0).reverse();
@@ -1049,6 +1055,7 @@ export async function month(stateDir: string) {
 
   const storage = {
     "apple-pi-seen": JSON.stringify(seen),
+    "apple-pi-read": JSON.stringify(read),
     "apple-pi-visit": iso(CUTOFF),
     "apple-pi-pins": JSON.stringify(["Mira", longNames[1]]),
   };

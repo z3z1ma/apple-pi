@@ -3,6 +3,7 @@ import { promisify } from "node:util";
 import { createWriteStream, mkdirSync, openSync, type WriteStream } from "node:fs";
 import { dirname } from "node:path";
 import type { Socket } from "node:net";
+import type { Writable } from "node:stream";
 import { finished } from "node:stream/promises";
 import { constants } from "node:os";
 
@@ -55,6 +56,8 @@ export interface RunOptions {
   timeout?: number;
   // The positional parameters $1, $2… of the command.
   args?: string[];
+  // Text written to its stdin, which is otherwise closed.
+  input?: string;
   onStart: (pgid: number) => void;
   onStdout: (text: string) => void;
   onStderr: (text: string) => void;
@@ -69,11 +72,13 @@ export async function runCommand(command: string, options: RunOptions): Promise<
   const { signal, timeout } = options;
   if (signal.aborted) return { state: "cancelled", exitCode: null };
   const files: WriteStream[] = [];
-  let child: ChildProcessByStdio<null, Socket, Socket>;
+  let child: ChildProcessByStdio<Writable | null, Socket, Socket>;
   try {
     mkdirSync(dirname(options.stdoutPath), { recursive: true });
     for (const path of [options.stdoutPath, options.stderrPath]) files.push(createWriteStream(path, { fd: openSync(path, "w") }));
-    child = spawn("bash", ["-c", command, "bash", ...(options.args ?? [])], { cwd: options.cwd, env: options.env, detached: true, stdio: ["ignore", "pipe", "pipe"] }) as typeof child;
+    child = spawn("bash", ["-c", command, "bash", ...(options.args ?? [])], { cwd: options.cwd, env: options.env, detached: true, stdio: [options.input === undefined ? "ignore" : "pipe", "pipe", "pipe"] }) as typeof child;
+    // A command that exits without reading its stdin closes the pipe; that is no error.
+    child.stdin?.on("error", () => {}).end(options.input);
   } catch (error) {
     files.forEach((file) => file.destroy());
     return { state: "failed", exitCode: null, error: `could not start: ${(error as Error).message}` };

@@ -1,0 +1,103 @@
+// The host's components inside an agent's HTML page: applePi.render(node, spec) mounts one catalog component or a whole
+// JSON view into an element of the page, checked as the host checks a view, with the page's callbacks for its events.
+// The host page sends this bundle only to a page that calls render.
+import "./frame-shim.ts";
+import "../base.css";
+import "./frame.css";
+import { useState, useSyncExternalStore } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import * as api from "../api.ts";
+import type { HostState, TaskInfo } from "../api.ts";
+import { Live } from "../facts.ts";
+import { Framed } from "../instruments.tsx";
+import { Workspace, type Act, type Partials } from "./host.tsx";
+
+type Page = {
+  view: { path: string; revision: string; owner: string | null; task: number | null; dir: string };
+  theme: "light" | "dark";
+  acts: () => Promise<Act[]>;
+  onChange: (fn: () => unknown) => void;
+  propose: (operation: string, params: Record<string, unknown>, more: { element?: string; event?: unknown }) => Promise<unknown>;
+  withdraw: (id: string) => void;
+  draft: (text: string, options: { refs?: string[]; to?: string[] }) => void;
+  open: (ref: string) => void;
+  attach: (ref: string) => void;
+};
+const page = (window as unknown as { applePi: Page }).applePi;
+
+// The workspace as the page's components read it: the host state over the relayed event stream, and the page's acts.
+let now = { state: undefined as HostState | undefined, partials: {} as Partials, acts: [] as Act[], live: false };
+const listeners = new Set<() => void>();
+const change = (next: Partial<typeof now>) => ((now = { ...now, ...next }), listeners.forEach((listener) => listener()));
+const subscribe = (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener));
+api.watchHost(
+  (event) => {
+    if (event.type === "state") change({ state: event.state });
+    else change({ partials: { ...now.partials, [event.trajectory]: event.type === "entry" ? null : event.event } });
+  },
+  (live) => change({ live }),
+  new AbortController().signal,
+);
+const themed = () => (document.documentElement.dataset.theme = page.theme);
+themed();
+page.onChange(async () => (themed(), change({ acts: await page.acts() })));
+page.acts().then((acts) => change({ acts }));
+
+function Part({ text, events, state }: { text: string; events?: Record<string, (value: unknown) => void>; state?: Record<string, unknown> }) {
+  const { state: host, partials, acts, live } = useSyncExternalStore(subscribe, () => now);
+  const [refused, setRefused] = useState("");
+  const { view } = page;
+  const workspace = {
+    open: page.open,
+    pick: page.attach,
+    draft: ({ text, refs, to }: { text: string; refs?: string[]; to?: string[] }) => page.draft(text, { refs, to }),
+    // The host page ties the act to the page's revision and tells the page when the human commits it.
+    propose: ({ operation, params, element, event }: { operation: string; params: Record<string, unknown>; element?: string; event?: unknown }) => (page.propose(operation, params, { element, event }).catch(() => {}), undefined),
+    withdraw: page.withdraw,
+    acts,
+    writeTo() {},
+    state: host,
+    partials,
+  };
+  return (
+    <Live.Provider value={live}>
+      <Workspace.Provider value={workspace}>
+        <Framed
+          path={view.path}
+          file={{ revision: view.revision, text, ok: true }}
+          home={{ task: view.task === null ? null : ({ id: view.task } as TaskInfo), agent: null, dir: view.dir }}
+          recorded={null}
+          finished={false}
+          onRefused={setRefused}
+          events={events}
+          state={state}
+        />
+        {refused && <p className="fact-line page-refused">{refused}</p>}
+      </Workspace.Provider>
+    </Live.Provider>
+  );
+}
+
+const parts = new Map<Element, { root: Root; key: string }>();
+let made = 0;
+
+// spec: { type, props, on?: { event: (value) => void } } for one component, or a JSON view { root, elements, state? };
+// null unmounts. Rendering the same node again updates it in place.
+function render(node: Element, spec: Record<string, unknown> | null) {
+  if (!(node instanceof Element)) throw new TypeError("applePi.render takes an element of the page");
+  let part = parts.get(node);
+  if (spec === null) return part && (part.root.unmount(), parts.delete(node));
+  if (!part) {
+    node.setAttribute("data-apple-pi-part", "");
+    part = { root: createRoot(node), key: `part${++made}` };
+    parts.set(node, part);
+  }
+  const whole = typeof spec === "object" && "elements" in spec;
+  if (whole && "data" in spec) throw new TypeError("a view rendered by a page has no data sources: read with applePi.sql, file, files or run and pass the values in state or props");
+  const { on, ...element } = whole ? {} : spec;
+  const events = on && typeof on === "object" ? (on as Record<string, (value: unknown) => void>) : undefined;
+  const text = JSON.stringify(whole ? spec : { root: part.key, elements: { [part.key]: { props: {}, ...element } } });
+  part.root.render(<Part text={text} events={events} state={whole ? (spec.state as Record<string, unknown>) : undefined} />);
+}
+
+(window as unknown as { applePiKit: { render: typeof render } }).applePiKit = { render };

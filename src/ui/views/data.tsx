@@ -1,14 +1,14 @@
 import { Children, createContext, useContext, useEffect, useState } from "react";
 import type { data as schemas } from "../../instruments/components/data.ts";
-import { formatted, isRef, Pending, RefButton, rowKeys, StatusMark, useCarried, useSelection, type Format } from "./common.tsx";
-import { does, useAgents, useView } from "./host.tsx";
+import { field, formatted, isRef, Pending, proposes, RefButton, rowKeys, StatusMark, useCarried, useSelection, type Format } from "./common.tsx";
+import { does, useAgents, useView, type Act } from "./host.tsx";
 import { useHeld } from "./layout.tsx";
 import type { Renderers } from "./registry.tsx";
 
 type Value = string | number | boolean | null;
 type Editor = "text" | "number" | "check" | string[];
 type Column = { label: string; field?: string; format?: Format; edit?: Editor };
-type Change = { row: Value; column: string; from: Value; to: Value };
+type Change = { row: Value; column: string; from: Value; to: Value; act?: Act };
 const Columns = createContext<Column[]>([]);
 
 // Facts sit in columns as wide as their widest value; words take the rest of the row.
@@ -104,18 +104,24 @@ const order = (a: Value | undefined, b: Value | undefined) =>
 export const data: Renderers<typeof schemas> = {
   Table: (view) => {
     const { props, children } = view;
-    const { draft } = useView();
+    const { draft, actsOf, withdraw } = useView();
     const columns = props.columns.map((c): Column => (typeof c === "string" ? { label: c } : c));
     const rows = props.rows ?? [];
-    const valueOf = (row: (typeof rows)[number], i: number): Value | undefined => (Array.isArray(row) ? row[i] : row[columns[i].field ?? columns[i].label]);
+    const valueOf = (row: (typeof rows)[number], i: number): Value | undefined => (Array.isArray(row) ? row[i] : field(row, columns[i].field ?? columns[i].label));
     const keyAt = Math.max(0, props.key ? columns.findIndex((c) => (c.field ?? c.label) === props.key) : 0);
-    const keyOf = (row: (typeof rows)[number]) => (props.key && !Array.isArray(row) ? row[props.key] : valueOf(row, keyAt)) ?? null;
+    const keyOf = (row: (typeof rows)[number]) => (props.key && !Array.isArray(row) ? field(row, props.key) : valueOf(row, keyAt)) ?? null;
     const [sort, setSort] = useState<{ by: number; down: boolean } | null>(null);
     const [query, setQuery] = useState("");
     const selection = useSelection(view, rows);
     const [held, setChanges] = useHeld<unknown>(props.edits ?? [], view.bindings?.edits);
     const carry = useCarried(view, "edit");
-    const recorded = Array.isArray(held) ? (held as Change[]) : [];
+    const proposing = proposes(view, "edit");
+    // An edit proposed through the composer is its act there, drawn in its cell while pending.
+    const proposed = actsOf(view.element).flatMap((act): Change[] => {
+      const { row, column, from, to } = (act.event ?? {}) as { row?: (typeof rows)[number]; column?: string; from?: Value; to?: Value };
+      return act.status === "pending" && row !== undefined && column !== undefined ? [{ row: keyOf(row), column, from: from ?? null, to: to ?? null, act }] : [];
+    });
+    const recorded = proposing ? proposed : Array.isArray(held) ? (held as Change[]) : [];
     // A change stays pending until the row's recorded value is the one the human wrote.
     const changes = recorded.filter((c) => {
       const row = rows.find((r) => keyOf(r) === c.row);
@@ -123,14 +129,17 @@ export const data: Renderers<typeof schemas> = {
       return row !== undefined && i >= 0 && valueOf(row, i) !== c.to;
     });
     useEffect(() => {
-      if (changes.length !== recorded.length) setChanges(changes);
+      if (!proposing && changes.length !== recorded.length) setChanges(changes);
     }, [changes.length, recorded.length]);
     const changeAt = (row: (typeof rows)[number], c: Column) => changes.find((x) => x.row === keyOf(row) && x.column === c.label);
     const write = (row: (typeof rows)[number], i: number, to: Value) => {
       const column = columns[i];
       const rest = changes.filter((x) => !(x.row === keyOf(row) && x.column === column.label));
       const from = valueOf(row, i) ?? null;
-      setChanges(to === from || (column.edit === "check" && !!to === !!from) ? rest : [...rest, { row: keyOf(row), column: column.label, from, to }]);
+      const same = to === from || (column.edit === "check" && !!to === !!from);
+      if (!proposing) return setChanges(same ? rest : [...rest, { row: keyOf(row), column: column.label, from, to }]);
+      for (const x of changes) if (x.act && x.row === keyOf(row) && x.column === column.label) withdraw(x.act.id);
+      if (!same) carry!({ row, column: column.label, from, to });
     };
     const words = query.trim().toLowerCase();
     const shown = rows.filter((row) => !words || columns.some((c, i) => formatted(valueOf(row, i), c.format).toLowerCase().includes(words)));
@@ -179,7 +188,7 @@ export const data: Renderers<typeof schemas> = {
         </div>
         {none && <p className="empty">{words ? "No match." : (props.empty ?? "No rows.")}</p>}
         <Pending
-          count={changes.length}
+          count={proposing ? 0 : changes.length}
           noun="changes"
           verb="Draft changes"
           onDraft={async () => {

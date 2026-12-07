@@ -2,20 +2,19 @@
 // browser only, never sent to the host), which agents are quiet, the tab title and icon, and a notification when the
 // page is not visible.
 import { useEffect, useRef, useState } from "react";
-import * as api from "./api.ts";
-import type { HostState, HumanRequest, OpenChoice, TerminalInfo, Timeline, TrajectoryInfo } from "./api.ts";
-import { activity, originOf, quiet, topOf } from "./facts.ts";
+import type { HostState, HumanRequest, OpenChoice, StoredEntry, TerminalInfo, TrajectoryInfo } from "./api.ts";
+import { activity, below, indexOf, originOf, quiet, topOf } from "./facts.ts";
 
 export type Need = {
   key: string;
-  kind: "Answer" | "Private step" | "Choose";
+  kind: "Answer" | "Private step" | "Choose" | "Start";
   at: string;
   who: string | null;
   task: number | null;
   what: string;
   detail: string;
   act: () => void;
-} & ({ request: HumanRequest } | { terminal: TerminalInfo } | { choice: OpenChoice });
+} & ({ request: HumanRequest } | { terminal: TerminalInfo } | { choice: OpenChoice } | { standing: string[] });
 
 // The Needs You sheet opens at the item with this key, or at the oldest.
 export const openNeeds = (key?: string) => dispatchEvent(new CustomEvent("needs", { detail: key }));
@@ -23,8 +22,8 @@ export const openNeeds = (key?: string) => dispatchEvent(new CustomEvent("needs"
 // What waits for the human, oldest first, from host records only.
 export function needsOf(state: HostState, choices: OpenChoice[]): Need[] {
   const under = (name: string | null) => {
-    const t = state.trajectories.find((x) => x.name === name);
-    const top = t && topOf(state.trajectories, t);
+    const t = indexOf(state).byName.get(name ?? "");
+    const top = t && topOf(state, t);
     return top ? ` · under ${top.name}` : "";
   };
   const needs = [
@@ -61,25 +60,50 @@ export function needsOf(state: HostState, choices: OpenChoice[]): Need[] {
       choice: c,
     })),
   ];
+  // Standing commands that did not start after a crash or a restore wait for the human as one item.
+  const waiting = state.extensions.filter((e) => e.kind === "standing" && e.state === "waiting");
+  if (waiting.length)
+    needs.push({
+      key: "standing",
+      kind: "Start" as const,
+      at: state.host.started_at,
+      who: null,
+      task: null,
+      what: `${waiting.length} standing command${waiting.length === 1 ? "" : "s"}`,
+      detail: waiting.map((e) => `${e.owner} · ${e.name}`).join(" · "),
+      standing: waiting.map((e) => e.path),
+    } as never);
   return needs.map((need) => ({ ...need, act: () => openNeeds(need.key) }) as Need).sort((a, b) => a.at.localeCompare(b.at));
 }
 
 const SEEN = "apple-pi-seen";
-const read = (): Record<string, number> => JSON.parse(localStorage.getItem(SEEN) ?? "{}");
-let seen = read();
+const READ = "apple-pi-read";
+const stored = (key: string): Record<string, number> => JSON.parse(localStorage.getItem(key) ?? "{}");
+let seen = stored(SEEN);
+let read = stored(READ);
 
-// The last entry of an agent the human has seen in its record, by trajectory id.
-export function markSeen(id: string, seq: number) {
-  if ((seen[id] ?? -1) >= seq) return;
-  seen = { ...read(), [id]: seq };
+// What the human has seen of an agent, by trajectory id: the last entry they saw in its record, and how many of the
+// entries it wrote they had seen then.
+export function markSeen(t: TrajectoryInfo, seq: number, written: number) {
+  if ((seen[t.id] ?? -1) >= seq) return;
+  seen = { ...stored(SEEN), [t.id]: seq };
+  read = { ...stored(READ), [t.id]: written };
   localStorage.setItem(SEEN, JSON.stringify(seen));
+  localStorage.setItem(READ, JSON.stringify(read));
   dispatchEvent(new Event("seen"));
 }
 
+// Whether the agent wrote an entry, as the host counts them in a trajectory's written.
+export const wrote = ({ source, entry }: StoredEntry) =>
+  source !== "human" && entry.type !== "model_change" && entry.type !== "thinking_level_change" && !(entry.type === "message" && (entry.message as { role: string }).role === "system");
+
+// How many entries the agent had written through seq, from the newest entries the page holds.
+export const writtenThrough = (t: TrajectoryInfo, entries: StoredEntry[], seq: number) => t.written - entries.filter((e) => e.seq > seq && wrote(e)).length;
+
 export function useSeen() {
-  const [value, setValue] = useState(seen);
+  const [value, setValue] = useState({ seen, read });
   useEffect(() => {
-    const update = () => setValue((seen = read()));
+    const update = () => setValue({ seen: (seen = stored(SEEN)), read: (read = stored(READ)) });
     addEventListener("seen", update);
     addEventListener("storage", update);
     return () => {
@@ -88,50 +112,6 @@ export function useSeen() {
     };
   }, []);
   return value;
-}
-
-// The host's records of the whole workspace, one read shared by every reader and read again after each host event.
-let records: Timeline | null = null;
-const readers = new Set<(records: Timeline) => void>();
-let reading = false;
-let again = false;
-async function reload() {
-  if (reading) return void (again = true);
-  reading = true;
-  const next = await api.timeline().catch(() => null);
-  reading = false;
-  if (next) readers.forEach((reader) => reader((records = next)));
-  if (again) {
-    again = false;
-    reload();
-  }
-}
-api.onHostEvent((event) => event.type !== "partial" && readers.size > 0 && reload());
-
-export function useRecords() {
-  const [value, setValue] = useState(records);
-  useEffect(() => {
-    readers.add(setValue);
-    reload();
-    return () => void readers.delete(setValue);
-  }, []);
-  return value;
-}
-
-// The entries each agent wrote, by trajectory id: everything but the human's own messages and a run's setup.
-const written = new WeakMap<Timeline, Map<string, { seqs: number[]; last: number }>>();
-function writtenBy(records: Timeline) {
-  if (!written.has(records)) {
-    const byId = new Map<string, { seqs: number[]; last: number }>();
-    for (const e of records.entries) {
-      const own = byId.get(e.trajectory_id) ?? { seqs: [], last: -1 };
-      byId.set(e.trajectory_id, own);
-      own.last = e.seq;
-      if (e.source !== "human" && e.type !== "model_change" && e.type !== "thinking_level_change" && e.role !== "system") own.seqs.push(e.seq);
-    }
-    written.set(records, byId);
-  }
-  return written.get(records)!;
 }
 
 // The human's own marks on agents, kept in this browser: pins, and agents they are done with. A done agent is
@@ -162,12 +142,10 @@ export function togglePin(name: string) {
 
 export const usePins = () => new Set(useLocal<string[]>(PINS, []));
 
-const subtree = (all: TrajectoryInfo[], name: string): TrajectoryInfo[] => all.filter((t) => originOf(t) === name).flatMap((t) => [t, ...subtree(all, t.name)]);
-
 // Done takes the agent and every agent under it off the floor and the rail, read and unpinned.
 export function markDone(state: HostState, name: string) {
-  const all = state.trajectories.filter((t) => t.name === name).flatMap((t) => [t, ...subtree(state.trajectories, t.name)]);
-  for (const t of all) if (t.last_seq !== null) markSeen(t.id, t.last_seq);
+  const all = state.trajectories.filter((t) => t.name === name).flatMap((t) => [t, ...below(state, t.name)]);
+  for (const t of all) if (t.last_seq !== null) markSeen(t, t.last_seq, t.written);
   save(PINS, local<string[]>(PINS, []).filter((pin) => !all.some((t) => t.name === pin)));
   save(DONE, { ...local(DONE, {}), ...Object.fromEntries(all.map((t) => [t.name, t.last_seq ?? -1])) });
 }
@@ -180,7 +158,7 @@ if (sessionStorage.getItem(VISIT) === null) {
   sessionStorage.setItem(VISIT, localStorage.getItem(VISIT) ?? "");
   localStorage.setItem(VISIT, new Date().toISOString());
 }
-const lastVisit = sessionStorage.getItem(VISIT) || null;
+export const lastVisit = sessionStorage.getItem(VISIT) || null;
 
 export type Tiers = { quiet: Set<string>; unseen: Map<string, number>; done: Set<string> };
 
@@ -189,35 +167,34 @@ export type Tiers = { quiet: Set<string>; unseen: Map<string, number>; done: Set
 // comes back as soon as it works or asks again. A quiet subtree an agent started, that the human never wrote to and
 // that has been quiet since before their last visit, is done without a click.
 export function useTiers(state: HostState | undefined): Tiers | null {
-  const seen = useSeen();
-  const records = useRecords();
+  const { read } = useSeen();
   const pins = usePins();
   const marked = useLocal<Record<string, number | null>>(DONE, {});
   const held = useRef<{ at: string; quiet: Set<string> } | null>(null);
-  if (!state || !records) return null;
-  const byId = writtenBy(records);
+  if (!state) return null;
   const unseen = new Map<string, number>();
   const now = new Set<string>();
   for (const t of state.trajectories) {
-    const own = byId.get(t.id);
-    const count = (own?.seqs ?? []).filter((s) => s > (seen[t.id] ?? -1)).length;
-    const behind = t.last_seq !== null && (own?.last ?? -1) < t.last_seq;
+    const count = Math.max(0, t.written - (read[t.id] ?? 0));
     unseen.set(t.name, count);
-    if (quiet(state, t, behind ? Infinity : count)) now.add(t.name);
+    if (quiet(state, t, count)) now.add(t.name);
   }
   const at = location.pathname + location.search;
   const kept = held.current?.at === at ? new Set([...held.current.quiet].filter((name) => now.has(name))) : now;
   held.current = { at, quiet: kept };
 
-  const wroteTo = new Set(records.messages.filter((m) => m.sender_id === null).flatMap((m) => m.deliveries.map((d) => d.trajectory_id)));
-  const settledLong = (t: TrajectoryInfo) => kept.has(t.name) && lastVisit !== null && (t.last_entry_at ?? "") < lastVisit;
-  const forgotten = state.trajectories.filter((root) => originOf(root) && !wroteTo.has(root.id) && [root, ...subtree(state.trajectories, root.name)].every(settledLong));
+  const { kids, roster } = indexOf(state);
+  const settled = new Map<string, boolean>();
+  const settledLong = (t: TrajectoryInfo): boolean =>
+    settled.get(t.name) ??
+    (settled.set(t.name, kept.has(t.name) && lastVisit !== null && (t.last_entry_at ?? "") < lastVisit && (kids.get(t.name) ?? []).every(settledLong)), settled.get(t.name)!);
+  const auto = new Set<string>();
+  for (const { t } of roster) if (auto.has(originOf(t) ?? "") || (originOf(t) !== null && !t.addressed && settledLong(t))) auto.add(t.name);
   const done = new Set<string>();
   for (const t of state.trajectories) {
     const mark = marked[t.name];
     const back = t.state === "running" || activity(state, t, 0).needs || (typeof mark === "number" && (t.last_seq ?? -1) > mark);
-    const auto = mark !== null && forgotten.some((root) => root === t || subtree(state.trajectories, root.name).includes(t));
-    if (!pins.has(t.name) && !back && (typeof mark === "number" || auto)) done.add(t.name);
+    if (!pins.has(t.name) && !back && (typeof mark === "number" || (mark !== null && auto.has(t.name)))) done.add(t.name);
   }
   return { quiet: kept, unseen, done };
 }

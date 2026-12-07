@@ -364,8 +364,8 @@ export const inputs: Renderers<typeof schemas> = {
       />
     );
   },
-  Form: ({ props, children, on }) => {
-    const { draft } = useView();
+  Form: ({ props, children, on, element }) => {
+    const { draft, actsOf, emitting } = useView();
     const submitted = on("submit");
     const { sent } = useContext(Loaded);
     const [fields] = useState(() => new Map<string, Field>());
@@ -392,13 +392,13 @@ export const inputs: Renderers<typeof schemas> = {
       const failing = inOrder().find((f) => f.problem && f.step === step);
       if (failing) return document.getElementById(failing.control)?.focus();
       if (!last) return go(step + 1);
-      if (submitted.bound) return submitted.emit();
+      if (submitted.bound) return (emitting.current = { element }), submitted.emit();
       draft(`${props.title}\n\n${inOrder().map((f) => f.line).join("\n")}`, inOrder().flatMap((f) => (f.ref ? [f.ref] : [])));
     };
     const parts = props.steps ? Children.toArray(children) : [children];
     return (
       <FormFields.Provider value={{ fields, attempted, changed: () => setChanges((n) => n + 1) }}>
-        <form className="view-form" ref={form} noValidate onSubmit={submit} aria-label={props.title}>
+        <form className="view-form" ref={form} noValidate onSubmit={submit} aria-label={props.title} data-pending={actsOf(element).some((a) => a.status === "pending") || undefined}>
           <h3 className="form-title">{props.title}</h3>
           {props.steps && (
             <ol className="form-steps">

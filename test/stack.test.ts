@@ -139,7 +139,8 @@ test("the working stack is edited through context.json, history stays, forks cut
   assert.deepEqual(after.slice(0, 5), req[2].slice(0, 5), "cut at the mail: the edited stack with its tail");
   assert.match(textOf(after[5]), /^Host: You are After, forked from Mira/);
   assert.match(textOf(after.at(-1)), /^From: Mira · message \d+\n\nbrief after$/);
-  assert.match(readFileSync(join(stateDir, "trajectories", host.store.trajectory("After")!.id, "transcript.jsonl"), "utf8"), /ORIGINAL-NOISE/, "a fork's transcript includes its ancestry");
+  assert.doesNotMatch(readFileSync(join(stateDir, "trajectories", host.store.trajectory("After")!.id, "transcript.jsonl"), "utf8"), /ORIGINAL-NOISE/, "a fork's file holds only its own entries");
+  assert.match(JSON.stringify(host.entries("After")), /ORIGINAL-NOISE/, "a fork's transcript includes its ancestry");
   const miraEntries = host.entries("Mira");
   const cutSeq = miraEntries.findIndex(({ entry }) => entry.type === "custom_message" && entry.customType === "peer");
   assert.deepEqual(host.entries("After").slice(0, cutSeq + 1), miraEntries.slice(0, cutSeq + 1));

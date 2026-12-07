@@ -28,7 +28,7 @@ test("forty agents: a tree of roll-ups, the floor in order of need as rows or de
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-    await context.addInitScript((seen) => localStorage.getItem("apple-pi-seen") || localStorage.setItem("apple-pi-seen", JSON.stringify(seen)), c.seen);
+    await context.addInitScript((seen) => localStorage.getItem("apple-pi-seen") || Object.entries(seen).forEach(([key, value]) => localStorage.setItem(key, value)), c.seen);
     const page = await context.newPage();
     await page.goto(server.launch());
 
@@ -170,7 +170,7 @@ test("forty agents: done, next unread, the filter by prefix, and subtrees that a
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-    await context.addInitScript((seen) => localStorage.getItem("apple-pi-seen") || localStorage.setItem("apple-pi-seen", JSON.stringify(seen)), c.seen);
+    await context.addInitScript((seen) => localStorage.getItem("apple-pi-seen") || Object.entries(seen).forEach(([key, value]) => localStorage.setItem(key, value)), c.seen);
     const page = await context.newPage();
     await page.goto(server.launch());
     await page.locator(".sec-h", { hasText: "Agents 40" }).waitFor();
@@ -227,7 +227,7 @@ test("forty agents: done, next unread, the filter by prefix, and subtrees that a
     await later.addInitScript((seen) => {
       if (sessionStorage.getItem("visited")) return;
       sessionStorage.setItem("visited", "1");
-      localStorage.setItem("apple-pi-seen", JSON.stringify(seen));
+      Object.entries(seen).forEach(([key, value]) => localStorage.setItem(key, value));
       localStorage.setItem("apple-pi-visit", new Date().toISOString());
     }, c.seen);
     const next = await later.newPage();

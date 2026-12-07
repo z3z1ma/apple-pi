@@ -6,9 +6,9 @@
 // breaks off to see wall-clock time.
 import { useContext, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent, type WheelEvent } from "react";
 import * as api from "./api.ts";
-import { clock, type HostState, type Timeline as Read } from "./api.ts";
-import { useRecords, useTiers } from "./attention.ts";
-import { age, Live, tokens, topOf } from "./facts.ts";
+import { clock, type HostState, type Inference, type Score as Read, type StackEdit, type StoredEntry } from "./api.ts";
+import { lastVisit, useTiers } from "./attention.ts";
+import { age, contextOf, indexOf, Live, tokens, topOf } from "./facts.ts";
 import { KEYS, KeyHint } from "./keys.tsx";
 import { agentStyle, Mark } from "./marks.tsx";
 import { When } from "./shell.tsx";
@@ -29,7 +29,7 @@ type Tick = {
   label: string;
   fact: string;
 };
-type Edge = { kind: "fork" | "start" | "message"; from: string; to: string; at: number; end: number };
+type Edge = { kind: "fork" | "start"; from: string; to: string; at: number; end: number };
 type Hit = { lane: string; at: number; ref?: Ref; tick?: Tick; fact: string };
 type Gap = { from: number; to: number };
 
@@ -37,9 +37,7 @@ const HUMAN = "human";
 const QUIET = "quiet";
 const ON_SCORE = new Set<Tick["kind"]>(["wait", "fail", "fork", "checkpoint"]);
 const CHAR = 6.7;
-const ms = (iso: string) => Date.parse(iso);
 const iso = (t: number) => new Date(t).toISOString();
-const words = (line: string) => `“${line}”`;
 const STEPS = [10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400].map((s) => s * 1000);
 const local = (t: number) => new Date(t).getTimezoneOffset() * 60000;
 const round = (t: number, step: number) => Math.ceil((t - local(t)) / step) * step + local(t);
@@ -48,159 +46,96 @@ function firstFrom(list: Entry[], t: number) {
   let [lo, hi] = [0, list.length];
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
-    if (ms(list[mid].at) < t) lo = mid + 1;
+    if (list[mid].at < t) lo = mid + 1;
     else hi = mid;
   }
   return lo;
 }
 const hm = (t: number, seconds = false) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: seconds ? "2-digit" : undefined, hour12: false });
+// A span or wait still open reaches the host as null and is drawn to the present edge.
+const open = (t: number | null | undefined) => t ?? Infinity;
 
-// Everything the score draws, in host facts, keyed by lane: a trajectory's name, or HUMAN. It is built once per read
-// of the records; a span still open ends at Infinity and is drawn to the present edge.
-function model(read: Read) {
-  const name = new Map(read.trajectories.map((t) => [t.id, t.name]));
-  const who = (id: string | null) => (id ? name.get(id)! : "you");
-  const own = new Map(read.trajectories.map((t) => [t.name, [] as Entry[]]));
-  const replies = new Map(read.trajectories.map((t) => [t.name, [] as Entry[]]));
-  const seqs = new Map<string, Entry>();
-  const calls = new Map<string, Entry>();
-  const versions = new Map<string, Entry>();
-  for (const e of read.entries) {
-    const lane = name.get(e.trajectory_id)!;
-    own.get(lane)!.push(e);
-    if (e.role === "assistant") replies.get(lane)!.push(e);
-    seqs.set(`${lane} ${e.seq}`, e);
-    if (e.call_id && !calls.has(`${lane} ${e.call_id}`)) calls.set(`${lane} ${e.call_id}`, e);
-    if (!versions.has(`${lane} ${e.stack_version_id}`)) versions.set(`${lane} ${e.stack_version_id}`, e);
-  }
-  const at = (lane: string, entry: Entry | undefined) => entry && { lane, entry };
-  const near = (lane: string, t: number) => {
-    const list = own.get(lane)!;
-    const i = firstFrom(list, t);
-    return at(lane, i < list.length && ms(list[i].at) === t ? list[i] : (list[i - 1] ?? list[0]));
-  };
-  const bySeq = (lane: string, seq: number) => at(lane, seqs.get(`${lane} ${seq}`));
-  const times = [
-    ...read.entries.map((e) => ms(e.at)),
-    ...read.trajectories.map((t) => ms(t.created_at)),
-    ...read.commands.flatMap((c) => [c.queued_at, c.ended_at].filter((x): x is string => x !== null).map(ms)),
-    ...read.messages.map((m) => ms(m.created_at)),
-    ...read.checkpoints.map((c) => ms(c.created_at)),
-    ...read.hosts.flatMap((h) => [h.started_at, h.stopped_at].filter((x): x is string => x !== null).map(ms)),
-  ];
-  const start = times.reduce((a, b) => Math.min(a, b), Infinity);
-  const last = times.reduce((a, b) => Math.max(a, b), -Infinity);
-  const working = read.inferences.some((i) => i.stop_reason === null) || read.commands.some((c) => !c.background && (c.state === "running" || c.state === "queued"));
-  const present = Infinity;
-  const spans: Span[] = [];
-  const ticks: Tick[] = [];
-  const edges: Edge[] = [];
-
-  for (const i of read.inferences) {
-    const lane = name.get(i.trajectory_id)!;
-    const from = ms(i.created_at);
-    const reply = replies.get(lane)![firstFrom(replies.get(lane)!, from)];
-    if (i.stop_reason === null || reply) spans.push({ lane, kind: "work", from, to: i.stop_reason === null ? present : ms(reply!.at), words: "inferring" });
-    if (i.stop_reason === "error")
-      ticks.push({ lane, kind: "fail", at: from, ref: near(lane, from), label: "inference failed", fact: `inference ${i.id} · ${lane} · ${clock(i.created_at)} · ${i.model.split("/").pop()} · failed: ${i.error}` });
-  }
-  for (const c of read.commands) {
-    const lane = name.get(c.trajectory_id)!;
-    const end = c.ended_at ? ms(c.ended_at) : present;
-    const line = c.command.split("\n")[0];
-    spans.push({ lane, kind: c.background ? "background" : "command", from: ms(c.queued_at), to: end, words: c.background ? `background · ${line}` : line });
-    const outcome = c.exit_code !== null ? `exit ${c.exit_code}` : c.state.replace("_", " ");
-    if (["failed", "timed_out"].includes(c.state) || (c.exit_code && c.mismatch !== 0)) {
-      const result = calls.get(`${lane} ${c.call_id}`);
-      const took = c.started_at && c.ended_at ? ` · ${((end - ms(c.started_at)) / 1000).toFixed(1)}s` : "";
-      ticks.push({ lane, kind: "fail", at: end, ref: at(lane, result) ?? near(lane, end), label: outcome, fact: `command ${c.id} · ${lane} · ${clock(c.queued_at)} · ${line} · ${outcome}${took}${c.expect ? ` · expected ${c.expect}` : ""}` });
-    }
-  }
-  for (const s of read.script_calls.filter((s) => s.is_error)) {
-    const lane = name.get(s.trajectory_id)!;
-    ticks.push({ lane, kind: "fail", at: ms(s.created_at), ref: bySeq(lane, s.seq) ?? near(lane, ms(s.created_at)), label: `agent ${s.name} failed`, fact: `script call ${s.id} · ${lane} · ${s.name} · ${clock(s.created_at)} · failed` });
-  }
-  for (const v of read.stack_versions.filter((v) => v.origin === "edit" || v.origin === "rollback")) {
-    const lane = name.get(v.trajectory_id)!;
-    const first = versions.get(`${lane} ${v.id}`);
-    const mine = read.inferences.filter((i) => i.trajectory_id === v.trajectory_id);
-    const before = mine.findLast((i) => i.created_at < v.created_at);
-    const after = mine.find((i) => i.stack_version_id === v.id);
-    const context = before && after ? ` · context ${tokens(before.context)} → ${tokens(after.context)}` : "";
-    ticks.push({ lane, kind: "edit", at: ms(v.created_at), ref: at(lane, first) ?? bySeq(lane, v.base_seq), label: `${v.origin}${context}`, fact: `stack version ${v.id} · ${v.origin} · ${lane} · ${clock(v.created_at)} · stands for the stack through #${v.base_seq}${context ? `${context} tokens, the host's estimate` : ""}${v.note ? ` · ${v.note}` : ""}` });
-  }
-  for (const m of read.messages) {
-    const from = m.sender_id ? name.get(m.sender_id)! : HUMAN;
-    const to = m.deliveries.map((d) => name.get(d.trajectory_id)!);
-    const toWho = m.is_request ? `asks ${who(m.responder_id)}` : `→ ${to.join(", ") || (m.task_id !== null ? `task ${m.task_id}` : "nobody")}`;
-    const fact = `${m.is_request ? "request" : "message"} ${m.id} · ${who(m.sender_id)} ${toWho} · ${clock(m.created_at)} · ${words(m.line)}`;
-    const t = ms(m.created_at);
-    const arrivals = m.deliveries.map((d) => ({ lane: name.get(d.trajectory_id)!, entry: d.seq !== null ? bySeq(name.get(d.trajectory_id)!, d.seq) : undefined }));
-    for (const a of arrivals) edges.push({ kind: "message", from, to: a.lane, at: t, end: a.entry ? ms(a.entry.entry.at) : present });
-    if (from === HUMAN) ticks.push({ lane: HUMAN, kind: "said", at: t, ref: arrivals.find((a) => a.entry)?.entry, label: "you wrote", fact });
-    else if (m.is_request && m.responder_id === null)
-      ticks.push({ lane: from, kind: "wait", at: t, open: !m.answered_at, until: m.answered_at ? ms(m.answered_at) : present, ref: near(from, t), label: m.answered_at ? `${from} asked you` : `${from} asks you`, fact: `${fact} · ${m.answered_at ? `answered ${clock(m.answered_at)}` : "open"}` });
-  }
-  for (const [k, step] of read.private_steps.entries()) {
-    const terminal = step.terminal_id.slice(0, 8);
-    const next = read.private_steps.slice(k + 1).find((s) => s.terminal_id === step.terminal_id);
-    const t = ms(step.created_at);
-    if (step.event === "private step requested" && own.has(step.actor))
-      ticks.push({ lane: step.actor, kind: "wait", at: t, open: !next, until: next ? ms(next.created_at) : present, ref: near(step.actor, t), label: `${step.actor} asks a private step`, fact: `private step asked by ${step.actor} in terminal ${terminal} · ${clock(step.created_at)} · ${words(step.note ?? "")} · ${next ? `begun ${clock(next.created_at)}` : "open"}` });
-    else if (step.event === "private step started") spans.push({ lane: HUMAN, kind: "private", from: t, to: next ? ms(next.created_at) : present, words: "private step" });
-  }
-  for (const t of read.trajectories) {
-    const created = ms(t.created_at);
-    if (t.parent_id) {
-      const parent = name.get(t.parent_id)!;
-      const cut = bySeq(parent, t.parent_seq!);
-      edges.push({ kind: "fork", from: parent, to: t.name, at: cut ? ms(cut.entry.at) : created, end: created });
-      ticks.push({ lane: t.name, kind: "fork", at: created, from: parent, ref: at(t.name, own.get(t.name)![0]) ?? cut, label: `fork of ${parent} #${t.parent_seq}`, fact: `fork · ${t.name} forked from ${parent} at #${t.parent_seq} by ${who(t.started_by)} · ${clock(t.created_at)}` });
-    } else if (t.started_by) {
-      const from = name.get(t.started_by)!;
-      const call = t.start_seq !== null ? bySeq(from, t.start_seq) : undefined;
-      edges.push({ kind: "start", from, to: t.name, at: call ? ms(call.entry.at) : created, end: created });
-    }
-  }
-  for (const c of read.checkpoints) ticks.push({ lane: null, kind: "checkpoint", at: ms(c.created_at), label: "checkpoint", fact: `checkpoint ${c.id} · ${clock(c.created_at)} · ${c.dir}` });
-  read.hosts.forEach((h, index) => {
-    const before = read.hosts[index - 1];
-    if (index > 0) ticks.push({ lane: null, kind: "host", at: ms(h.started_at), label: "host started", fact: `host ${h.hostname} pid ${h.pid} started · ${clock(h.started_at)}${before?.stop === "crash" ? ` · found host ${before.hostname} pid ${before.pid} stopped without a deliberate shutdown` : ""}` });
-    if (h.stop && h.stop !== "crash" && h.stopped_at)
-      ticks.push({ lane: null, kind: "host", at: ms(h.stopped_at), label: h.stop === "checkpoint" ? "restored" : "host stopped", fact: `host ${h.hostname} pid ${h.pid} ${h.stop === "checkpoint" ? "was running when a checkpoint was restored" : "stopped deliberately"} · ${clock(h.stopped_at)}` });
-  });
-  ticks.sort((a, b) => a.at - b.at);
-
-  // Idle: no inference in flight, no command running and no recorded fact. The gaps are what lies between the work.
-  const busy = [...spans.filter((s) => s.kind === "work" || s.kind === "command").map((s) => [s.from, s.to]), ...times.map((t) => [t, t])].sort((a, b) => a[0] - b[0]);
-  const gaps: Gap[] = [];
-  let reach = start;
-  for (const [from, to] of busy) {
-    if (from > reach) gaps.push({ from: reach, to: from });
-    reach = Math.max(reach, to);
-  }
-
+// What the score draws, keyed by lane: a trajectory's name, or HUMAN. The host sends the span already reduced to the
+// strip's width; what happened since is added from the state as it changes (see useLive).
+function model(read: Read, live: { agents: Read["agents"]; spans: Span[]; ticks: Tick[] }) {
+  const known = new Set(read.agents.map((t) => t.id));
+  const agents = [...read.agents, ...live.agents.filter((t) => !known.has(t.id))];
+  const ids = new Map(agents.map((t) => [t.id, t.name]));
+  const own = new Map<string, Entry[]>(agents.map((t) => [t.name, []]));
+  for (const e of read.entries) own.get(e.lane)?.push(e);
+  const spans: Span[] = [...read.runs.map((r) => ({ lane: r.lane, kind: r.kind, from: r.from, to: open(r.to), words: r.count > 1 ? `${r.words} · ${r.count} runs` : r.words })), ...live.spans];
+  const ticks: Tick[] = [
+    ...read.marks.map((m) => ({
+      lane: m.lane,
+      kind: m.kind as Tick["kind"],
+      at: m.at,
+      open: m.open,
+      until: m.until === undefined ? undefined : open(m.until),
+      from: m.from,
+      ref: m.entry && { lane: m.entry.lane, entry: m.entry },
+      label: m.label,
+      fact: m.count > 1 ? `${m.fact} · ${m.count - 1} more here` : m.fact,
+    })),
+    ...live.ticks,
+  ].sort((a, b) => a.at - b.at);
+  const edges: Edge[] = read.edges.map((e) => ({ ...e, end: e.at }));
   // Creation order, each agent under the one that forked or started it, as the rail lists them.
-  const roster = (parent: string | null, depth: number): { key: string; t?: Read["trajectories"][number]; depth: number }[] =>
-    read.trajectories.filter((t) => (t.parent_id ?? t.started_by) === parent).flatMap((t) => [{ key: t.name, t, depth }, ...roster(t.id, depth + 1)]);
-  const lanes = [...roster(null, 0), { key: HUMAN, t: undefined, depth: 0 }];
-  return { lanes, spans, ticks, edges, own, start, last, working, gaps };
+  const kids = new Map<string | null, Read["agents"]>();
+  for (const t of agents) {
+    const up = t.parent_id ?? t.started_by;
+    const key = up && ids.has(up) ? up : null;
+    kids.set(key, [...(kids.get(key) ?? []), t]);
+  }
+  const lanes: { key: string; t?: Read["agents"][number]; depth: number }[] = [];
+  const walk = (parent: string | null, depth: number) => kids.get(parent)?.forEach((t) => (lanes.push({ key: t.name, t, depth }), walk(t.id, depth + 1)));
+  walk(null, 0);
+  lanes.push({ key: HUMAN, t: undefined, depth: 0 });
+  const last = Math.max(read.last, ...live.spans.map((s) => s.from), ...live.ticks.map((t) => t.at));
+  return { lanes, spans, ticks, edges, own, start: read.from, last, working: read.working || live.spans.some((s) => s.to === Infinity), gaps: read.gaps };
+}
+
+// What happened since the score was read, from the host state as it changes: work and commands that run now, what
+// ended since, and the failures and asks that came.
+function useLive(state: HostState, since: number) {
+  const seen = useRef<{ since: number; inferences: Map<string, NonNullable<HostState["trajectories"][number]["inference"]>>; commands: Map<number, HostState["commands"][number]>; spans: Span[]; ticks: Tick[] }>(null);
+  if (seen.current?.since !== since) seen.current = { since, inferences: new Map(), commands: new Map(), spans: [], ticks: [] };
+  const log = seen.current;
+  const now = Date.now();
+  for (const t of state.trajectories) {
+    const was = log.inferences.get(t.name);
+    if (was && was.id !== t.inference?.id) log.spans.push({ lane: t.name, kind: "work", from: Date.parse(was.created_at), to: Date.parse(t.last_entry_at ?? iso(now)), words: "inferring" });
+    if (was && t.inference?.id === was.id && t.inference.stop_reason !== null) {
+      log.spans.push({ lane: t.name, kind: "work", from: Date.parse(was.created_at), to: Date.parse(t.last_entry_at ?? iso(now)), words: "inferring" });
+      if (t.inference.stop_reason === "error") log.ticks.push({ lane: t.name, kind: "fail", at: Date.parse(t.inference.created_at), label: "inference failed", fact: `inference ${t.inference.id} · ${t.name} · failed: ${t.inference.error}` });
+    }
+    if (t.inference && t.inference.stop_reason === null && Date.parse(t.inference.created_at) >= since) log.inferences.set(t.name, t.inference);
+    else log.inferences.delete(t.name);
+  }
+  const running = new Set(state.commands.map((c) => c.id));
+  for (const [id, c] of log.commands)
+    if (!running.has(id)) {
+      log.spans.push({ lane: c.trajectory, kind: c.background ? "background" : "command", from: Date.parse(c.queued_at), to: now, words: c.command.split("\n")[0] });
+      log.commands.delete(id);
+    }
+  for (const c of state.commands) if (Date.parse(c.queued_at) >= since) log.commands.set(c.id, c);
+  const spans = [
+    ...log.spans,
+    ...[...log.inferences].map(([lane, i]) => ({ lane, kind: "work" as const, from: Date.parse(i.created_at), to: Infinity, words: "inferring" })),
+    ...[...log.commands.values()].map((c) => ({ lane: c.trajectory, kind: c.background ? ("background" as const) : ("command" as const), from: Date.parse(c.queued_at), to: Infinity, words: c.command.split("\n")[0] })),
+  ];
+  const asks = state.requests
+    .filter((r) => r.sender && Date.parse(r.created_at) >= since)
+    .map((r) => ({ lane: r.sender, kind: "wait" as const, at: Date.parse(r.created_at), open: true, until: Infinity, label: `${r.sender} asks you`, fact: `request ${r.id} · ${r.sender} asks you · “${r.body.split("\n")[0]}” · open` }));
+  const { byName } = indexOf(state);
+  const agents = state.trajectories
+    .filter((t) => Date.parse(t.created_at) >= since)
+    .map((t) => ({ id: t.id, name: t.name, parent_id: byName.get(t.parent ?? "")?.id ?? null, started_by: byName.get(t.started_by ?? "")?.id ?? null, created_at: t.created_at }));
+  const forks = agents.filter((t) => t.parent_id).map((t) => ({ lane: t.name, kind: "fork" as const, at: Date.parse(t.created_at), from: byName.get(t.name)!.parent!, label: `fork of ${byName.get(t.name)!.parent}`, fact: `fork · ${t.name} forked from ${byName.get(t.name)!.parent}` }));
+  return { agents, spans, ticks: [...log.ticks, ...asks, ...forks] };
 }
 
 // What the record prints for an entry, as one line of host facts.
-function entryFact(read: Read, { lane, entry: e }: Ref) {
-  const t = read.trajectories.find((x) => x.name === lane)!;
-  const command = e.call_id ? read.commands.find((c) => c.trajectory_id === t.id && c.call_id === e.call_id) : undefined;
-  const kind =
-    e.type === "custom_message"
-      ? e.source === "note" ? "host fact" : e.source === "watcher" ? "watcher line" : `message (${e.source})`
-      : e.role === "toolResult"
-        ? `${e.tool} result${command ? ` · command ${command.id} · ${command.exit_code !== null ? `exit ${command.exit_code}` : command.state}` : ""}${e.is_error ? " · error" : ""}`
-        : e.role === "assistant"
-          ? e.calls ? `called ${e.calls}` : "prose"
-          : e.role === "user" ? "message from you" : (e.role ?? e.type).replaceAll("_", " ");
-  return `${lane} #${e.seq} · ${clock(e.at)} · ${kind} · stack version ${e.stack_version_id}`;
-}
+const entryFact = ({ lane, entry: e }: Ref) => `${lane} #${e.seq} · ${clock(iso(e.at))}`;
 
 // The x of a time on an axis of worked time over [from, to] in a given width. The longest idle stretch becomes a break
 // of the given width while drawing it to scale would take more room than that; then the next longest, and so on.
@@ -255,7 +190,6 @@ function replaceRange(value: string) {
 type Props = { state: HostState; full?: boolean; names?: string[]; focus?: string | null; entry?: string | null; here?: boolean; onPick?: (ref: Ref) => void };
 
 function Time({ state, full, names, focus = null, entry = null, here, onPick }: Props) {
-  const read = useRecords();
   const tiers = useTiers(state);
   const live = useContext(Live);
   const box = useRef<HTMLDivElement>(null);
@@ -268,7 +202,20 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
   // A click's coordinates are whole pixels; the press keeps the fractional position the hover resolved from.
   const pressed = useRef<Hit | null>(null);
   const tip = useRef<HTMLParagraphElement>(null);
-  const m = useMemo(() => read && read.trajectories.length > 0 && model(read), [read]);
+  // The span is the one asked for, else the time since the human last looked, else the whole history.
+  const params = new URLSearchParams(location.search);
+  const range = parseRange(params.get("range"));
+  const span = full && range ? range : { from: lastVisit ? Date.parse(lastVisit) : undefined, to: undefined };
+  const width = Math.max(1, size.w - (full ? (size.w < 560 ? size.s6 : size.s6 * 5) : 0));
+  const [read, setRead] = useState<Read | null>(null);
+  useEffect(() => {
+    if (!size.w) return;
+    let current = true;
+    api.score(span, width, size.s2).then((next) => current && setRead(next), () => {});
+    return () => void (current = false);
+  }, [span.from, span.to, width, size.s2]);
+  const added = useLive(state, read && !(full && range) ? read.to : Infinity);
+  const m = read && model(read, added);
   // The present edge moves only while something works, and only as often as it moves a pixel.
   const [now, setNow] = useState(Date.now());
   const every = useRef(1000);
@@ -294,13 +241,11 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [read !== null]);
+  }, []);
 
-  if (!read || !m) return <div className="time-plot" ref={box} />;
+  if (!read || !m) return <div className={full ? "time-full" : "time-plot"} ref={box} />;
   const { s1, s2, s3, s4, s6 } = size;
-  const params = new URLSearchParams(location.search);
   const wall = full && params.get("clock") === "wall";
-  const range = parseRange(params.get("range"));
   const present = live && m.working ? Math.max(now, m.last) : m.last;
   const own = m.own;
   const end = (t: number) => Math.min(t, present);
@@ -312,9 +257,13 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
   const quiet = full || keep ? new Set<string>() : (tiers?.quiet ?? new Set<string>());
   const busy = m.lanes.filter((l) => l.t && !quiet.has(l.key) && (!keep || keep.has(l.key)));
   const team = !full && !keep && size.h / (busy.length + (quiet.size ? 1 : 0) + 1) < s2;
-  const all = state.trajectories;
+  const { byName } = indexOf(state);
   const lanesOf = new Map<string, string>();
-  for (const l of m.lanes) if (l.t) lanesOf.set(l.key, quiet.has(l.key) ? QUIET : team ? (topOf(all, all.find((t) => t.name === l.key)!)?.name ?? l.key) : l.key);
+  const topName = (name: string) => {
+    const t = byName.get(name);
+    return (t && topOf(state, t)?.name) ?? name;
+  };
+  for (const l of m.lanes) if (l.t) lanesOf.set(l.key, quiet.has(l.key) ? QUIET : team ? topName(l.key) : l.key);
   const laneOf = (name: string) => lanesOf.get(name) ?? name;
   const used = new Set(busy.map((l) => laneOf(l.key)));
   const lanes = [...m.lanes.filter((l) => l.t && used.has(l.key)).map((l) => ({ ...l, depth: team ? 0 : l.depth })), ...(quiet.size ? [{ key: QUIET, t: undefined, depth: 0 }] : []), m.lanes.at(-1)!];
@@ -358,9 +307,9 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
       if (laneOf(name) !== lane || !list.length || !kept(name)) continue;
       const i = firstFrom(list, axis.time(px));
       for (const e of [list[i - 1], list[i]])
-        if (e && (!near || Math.abs(x(ms(e.at)) - px) < Math.abs(x(ms(near.entry.at)) - px))) near = { lane: name, entry: e };
+        if (e && (!near || Math.abs(x(e.at) - px) < Math.abs(x(near.entry.at) - px))) near = { lane: name, entry: e };
     }
-    return near ? { lane, at: ms(near.entry.at), ref: near, fact: entryFact(read!, near) } : null;
+    return near ? { lane, at: near.entry.at, ref: near, fact: entryFact(near) } : null;
   }
   const local = (event: { clientX: number; clientY: number }) => {
     const r = box.current!.getBoundingClientRect();
@@ -460,7 +409,7 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
     return joined.map(([a, b]) => `M${a} ${ly}H${b}`).join("");
   }
 
-  const lane = (key: string, t?: Read["trajectories"][number]) => {
+  const lane = (key: string, t?: Read["agents"][number]) => {
     const ly = yLane(key);
     const waits = shown.filter((w) => w.kind === "wait" && key === HUMAN);
     return (
@@ -567,7 +516,7 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
           {l.text}
         </text>
       ))}
-      {selected && <line className="t-play" x1={x(ms(selected.at))} x2={x(ms(selected.at))} y1={top} y2={height} />}
+      {selected && <line className="t-play" x1={x(selected.at)} x2={x(selected.at)} y1={top} y2={height} />}
       {cross !== null && cross >= 0 && cross <= plot && <line className="t-cross" x1={Math.round(cross) + 0.5} x2={Math.round(cross) + 0.5} y1={top} y2={height} />}
       {brush && <rect className="t-range t-brush" x={Math.min(...brush)} y={0.5} width={Math.abs(brush[1] - brush[0])} height={height - 1} />}
       <line className={`t-now${m.working && live ? " t-moving" : ""}`} x1={x(present) + 0.5} x2={x(present) + 0.5} y1={top} y2={height} />
@@ -679,17 +628,20 @@ export function Score({ state, names, focus = null, entry = null, here = false }
 }
 
 // The selected entry and what the human can do from it: fork there, open what the model saw, compare a stack edit.
-function Playhead({ read, lane, entry }: { read: Read; lane: string; entry: Entry }) {
+function Playhead({ lane, entry: chosen }: { lane: string; entry: StoredEntry }) {
   const form = useRef<HTMLDivElement>(null);
   const live = useContext(Live);
-  const owner = read.trajectories.find((t) => t.name === lane)!;
-  const version = read.stack_versions.find((v) => v.id === entry.stack_version_id);
-  const mine = read.inferences.filter((i) => i.trajectory_id === owner.id);
-  const saw = mine.findLast((i) => ms(i.created_at) <= ms(entry.at));
-  const edited = version && (version.origin === "edit" || version.origin === "rollback") ? version : undefined;
-  const after = edited && mine.find((i) => i.stack_version_id === edited.id);
-  const before = after && mine.findLast((i) => i.id < after.id && i.stack_version_id !== edited!.id);
-  const first = owner.parent_id ? 0 : (read.entries.find((e) => e.trajectory_id === owner.id)?.seq ?? 0);
+  const [inferences, setInferences] = useState<Inference[]>([]);
+  const [edits, setEdits] = useState<StackEdit[]>([]);
+  useEffect(() => {
+    api.inferences(lane).then(setInferences, () => setInferences([]));
+    api.stackEdits(lane).then(setEdits, () => setEdits([]));
+  }, [lane]);
+  const entry = { lane, seq: chosen.seq, id: chosen.entry.id, at: Date.parse(chosen.entry.timestamp) };
+  const saw = inferences.findLast((i) => Date.parse(i.created_at) <= entry.at);
+  const edited = edits.find((v) => v.id === chosen.stack_version_id);
+  const [before, after] = [edited?.before, edited?.after];
+  const context = saw && contextOf(saw.readings);
 
   async function fork(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -704,7 +656,7 @@ function Playhead({ read, lane, entry }: { read: Read; lane: string; entry: Entr
   return (
     <div className="time-play" data-entry={entry.id}>
       <span className="label">Playhead</span>
-      <span className="fact-line">{entryFact(read, { lane, entry })}</span>
+      <span className="fact-line">{entryFact({ lane, entry })}</span>
       <span className="time-acts">
         <button className="btn small" popoverTarget="timeline-fork" disabled={!live}>
           Fork from #{entry.seq}
@@ -715,8 +667,8 @@ function Playhead({ read, lane, entry }: { read: Read; lane: string; entry: Entr
           </button>
         )}
         {edited && (
-          <button className="btn small" disabled={!before || !after} title={after ? "" : "No inference has sent the edited stack yet"} onClick={() => setParam("panel", `compare:${before!.id}:${after!.id}`)}>
-            Compare stack · inference {before?.id ?? "?"} → {after?.id ?? "?"}
+          <button className="btn small" disabled={!before || !after} title={after ? "" : "No inference has sent the edited stack yet"} onClick={() => setParam("panel", `compare:${before}:${after}`)}>
+            Compare stack · inference {before ?? "?"} → {after ?? "?"}
           </button>
         )}
         <button className="btn small" onClick={() => go(paths.trajectory(lane, entry.id))}>
@@ -733,20 +685,17 @@ function Playhead({ read, lane, entry }: { read: Read; lane: string; entry: Entr
             </dd>
             <dt>shares</dt>
             <dd>
-              entries #{first}–#{entry.seq}
+              entries #0–#{entry.seq}
             </dd>
-            {version && (
-              <>
-                <dt>stack</dt>
-                <dd>
-                  version {version.id} ({version.origin}){version.base_seq >= 0 ? `, which stands for the stack through #${version.base_seq}, then the entries through #${entry.seq}` : `, then the entries through #${entry.seq}`}
-                </dd>
-              </>
-            )}
-            {saw && (
+            <dt>stack</dt>
+            <dd>
+              version {chosen.stack_version_id}
+              {edited ? ` (${edited.origin})${edited.base_seq >= 0 ? `, which stands for the stack through #${edited.base_seq}` : ""}` : ""}, then the entries through #{entry.seq}
+            </dd>
+            {saw && context && (
               <>
                 <dt>context</dt>
-                <dd>≈ {tokens(saw.context)} tokens at inference {saw.id}, the host's estimate</dd>
+                <dd>≈ {tokens(context.used)} tokens at inference {saw.id}, the host's estimate</dd>
               </>
             )}
             <dt>not shared</dt>
@@ -768,11 +717,14 @@ function Playhead({ read, lane, entry }: { read: Read; lane: string; entry: Entr
 
 // The score's full view, for deep work: messages, labels and a playhead whose actions sit under the lanes.
 export function TimelineView({ state }: { state: HostState }) {
-  const read = useRecords();
   const params = new URLSearchParams(location.search);
   const [at, names] = [params.get("at"), params.get("names")];
   const [lane, entry] = at ? [at.slice(0, at.lastIndexOf("/")), at.slice(at.lastIndexOf("/") + 1)] : [null, null];
-  const chosen = read && lane ? read.entries.find((e) => e.id === entry && read.trajectories.find((t) => t.id === e.trajectory_id)?.name === lane) : undefined;
+  const [chosen, setChosen] = useState<StoredEntry | null>(null);
+  useEffect(() => {
+    setChosen(null);
+    if (lane && entry) api.entriesWindow(lane, { around: entry }).then((list) => setChosen(list.find((e) => e.entry.id === entry) ?? null), () => {});
+  }, [lane, entry]);
   return (
     <section className="timeline-view">
       <header className="viewhead">
@@ -782,7 +734,7 @@ export function TimelineView({ state }: { state: HostState }) {
       </header>
       <div className="time-panel">
         <Time state={state} full names={names?.split(",")} focus={lane} entry={entry} onPick={(ref) => setParam("at", `${ref.lane}/${ref.entry.id}`)} />
-        {read && chosen && lane ? <Playhead read={read} lane={lane} entry={chosen} /> : <p className="time-play empty-play fact-line">No playhead</p>}
+        {chosen && lane ? <Playhead lane={lane} entry={chosen} /> : <p className="time-play empty-play fact-line">No playhead</p>}
       </div>
     </section>
   );

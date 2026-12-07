@@ -4,9 +4,11 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { basename, join } from "node:path";
 import { stateChanges } from "./changes.ts";
-import { watching, type Host } from "./host.ts";
+import { watching, type Host, type HostEvent, type HostState } from "./host.ts";
 import { describe } from "./operations.ts";
 import { choose, listInstruments, openChoices, pathFacts, readTaskFile, readViewSource, reportViewError, taskSummary, watchPaths } from "./instruments/files.ts";
+import { showViews } from "./instruments/sources.ts";
+import { proposable } from "./instruments/catalog.ts";
 
 const root = join(import.meta.dirname, "..");
 // The page and its bundle hold no workspace data, so any request on the server's own host gets them.
@@ -17,6 +19,9 @@ const files: Record<string, [string, string]> = {
   "/app.css": [join(root, "dist/ui/app.css"), "text/css"],
   "/app.js.map": [join(root, "dist/ui/app.js.map"), "application/json"],
   "/app.css.map": [join(root, "dist/ui/app.css.map"), "application/json"],
+  // The host's components for an agent's HTML page, which the page's own frame cannot fetch; the page sends them to it.
+  "/frame.js": [join(root, "dist/ui/frame.js"), "text/javascript"],
+  "/frame.css": [join(root, "dist/ui/frame.css"), "text/css"],
 };
 // Each view of the workspace has its own address, and every one of them is the same page.
 const staticFile = (path: string): [string, string] | undefined =>
@@ -74,21 +79,65 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       /^\/api\/events$/,
       ({ request, response }) => {
         openEvents(response);
-        const write = writeEvent(response);
+        // A page that reads slower than the host changes holds no queue here: while its socket is full, only the latest
+        // state and each agent's latest partial wait, and an entry is dropped, since the state's last_seq tells the page
+        // to read it.
         let sent = host.state();
+        let stalled = false;
+        let latest: HostState | null = null;
+        const partials = new Map<string, HostEvent>();
+        const write = (event: unknown) => {
+          if (!response.write(`${JSON.stringify(event)}\n`) && !stalled) {
+            stalled = true;
+            response.once("drain", drain);
+          }
+        };
+        const send = (state: HostState) => {
+          write({ type: "state", changes: stateChanges(sent, state) });
+          sent = state;
+        };
+        function drain() {
+          stalled = false;
+          const waiting = [...partials.values()];
+          partials.clear();
+          if (latest) send(latest);
+          latest = null;
+          waiting.forEach(write);
+        }
         write({ type: "state", state: sent });
         host.partials().forEach(write);
         request.on(
           "close",
           host.subscribe((event) => {
-            if (event.type !== "state") return write(event);
-            write({ type: "state", changes: stateChanges(sent, event.state) });
-            sent = event.state;
+            if (!stalled) return event.type === "state" ? send(event.state) : write(event);
+            if (event.type === "state") latest = event.state;
+            else partials.set(event.trajectory, event.type === "partial" ? event : { type: "partial", trajectory: event.trajectory, event: null });
           }),
         );
       },
     ],
-    ["GET", /^\/api\/trajectories\/([^/]+)\/entries$/, ({ params: [name] }) => host.entries(name)],
+    ["GET", /^\/api\/trajectories\/([^/]+)$/, ({ params: [key] }) => host.store.record(key) ?? refuse(404, `No agent ${key}.`)],
+    [
+      "GET",
+      /^\/api\/trajectories\/([^/]+)\/entries$/,
+      ({ params: [key], url }) => {
+        // A window of the record: the entries after a seq, or `count` of them before a seq, around an entry, or at the end.
+        const count = url.searchParams.get("count");
+        if (count === null) return host.entries(key);
+        const seq = (name: string) => (url.searchParams.has(name) ? Number(url.searchParams.get(name)) : undefined);
+        const id = host.store.record(key)?.id ?? host.store.requireTrajectory(key).id;
+        return host.store.transcriptWindow(id, { after: seq("after"), before: seq("before"), at: seq("at"), around: url.searchParams.get("around") ?? undefined }, Number(count));
+      },
+    ],
+    ["GET", /^\/api\/trajectories\/([^/]+)\/edits$/, ({ params: [key] }) => host.store.stackEdits(host.store.record(key)?.id ?? host.store.requireTrajectory(key).id)],
+    [
+      "GET",
+      /^\/api\/score$/,
+      ({ url }) => {
+        const number = (name: string) => (url.searchParams.has(name) ? Number(url.searchParams.get(name)) : undefined);
+        return host.store.score({ from: number("from"), to: number("to") }, number("buckets") ?? 1, number("pitch") ?? 1);
+      },
+    ],
     ["GET", /^\/api\/trajectories\/([^/]+)\/inferences$/, ({ params: [name] }) => host.store.inferences(name)],
     ["GET", /^\/api\/trajectories\/([^/]+)\/commands$/, ({ params: [name] }) => host.store.commands(name)],
     ["GET", /^\/api\/trajectories\/([^/]+)\/script-calls$/, ({ params: [name] }) => host.store.scriptCalls(name)],
@@ -96,8 +145,10 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     [
       "GET",
       /^\/api\/inferences\/(\d+)\/stack$/,
-      ({ params: [id] }) => {
-        const { stack, sha256, recorded } = host.dispatched(Number(id)) ?? refuse(404, `No inference ${id}.`);
+      ({ params: [id], response }) => {
+        const { stack, sha256, recorded, wire } = host.dispatched(Number(id)) ?? refuse(404, `No inference ${id}.`);
+        response.setHeader("x-request-sha256", recorded);
+        if (wire) response.setHeader("x-wire-sha256", wire);
         return sha256 === recorded ? stack : refuse(409, `The request rebuilt for inference ${id} is not what was dispatched: its sha256 is ${sha256}, the one recorded at dispatch ${recorded}.`);
       },
     ],
@@ -127,7 +178,14 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
         openEvents(response);
       },
     ],
-    ["GET", /^\/api\/ops$/, () => ({ text: describe([...host.operations, watching]) })],
+    [
+      "GET",
+      /^\/api\/ops$/,
+      ({ url }) => {
+        const word = url.searchParams.get("q")?.trim() ?? "";
+        return { text: word ? host.madeHelp(word) : describe([...host.operations, ...host.controls, watching]) + host.madeHelp("") };
+      },
+    ],
     [
       "POST",
       /^\/api\/ops\/watch$/,
@@ -149,13 +207,13 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
         const view = url.searchParams.get("proposed_by");
         if (view !== null && (caller !== null || !/^file:\/\S+@sha256:[0-9a-f]{64}$/.test(view)))
           refuse(400, "proposed_by names a view revision as file:<path>@sha256:<hex>, and only the human commits a proposal; nothing was done.");
+        if (view !== null && [...host.operations, ...host.controls].some((o) => o.name === name) && !(proposable as string[]).includes(name)) refuse(400, `A view does not propose ${name}; nothing was done.`);
         const result = await host.call(caller, name, body, gone.signal);
         if (!view || !result.ref) return result;
         const link = await host.call(null, "link", { from: result.ref, relation: "proposed-by", to: view });
         return { ...result, provenance: link.ref };
       },
     ],
-    ["POST", /^\/api\/trajectories\/([^/]+)\/stop$/, async ({ params: [name] }) => (await host.stopTrajectory(name), {})],
     ["POST", /^\/api\/stop$/, async () => (await host.stopAll(), {})],
     [
       "POST",
@@ -174,6 +232,25 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
         const gone = new AbortController();
         response.on("close", () => gone.abort());
         return readViewSource(host, body, gone.signal);
+      },
+    ],
+    [
+      "POST",
+      /^\/api\/views\/data$/,
+      async ({ body, response }) => {
+        // Each source of the views a page shows, as it gives a new value, for as long as the page asks; a source shared
+        // with the stream this one replaces is not read again.
+        let gone = false;
+        response.on("close", () => (gone = true));
+        const sent: unknown[] = [];
+        let write: (event: unknown) => void = (event) => void sent.push(event);
+        const close = await showViews(host, Array.isArray(body.views) ? body.views.map(String) : [], (view, name, outcome) => write({ view, name, ...outcome }));
+        if (gone) return close();
+        response.on("close", close);
+        openEvents(response);
+        response.flushHeaders();
+        write = writeEvent(response);
+        sent.forEach(write);
       },
     ],
     [

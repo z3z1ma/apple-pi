@@ -179,6 +179,29 @@ function Choose({ state, need, onDone }: { state: HostState; need: Extract<Need,
   );
 }
 
+// Standing commands that did not start after a crash or a restore: start them all, or leave them until their files change.
+function Standing({ need, onDone }: { need: Extract<Need, { standing: unknown }>; onDone: (receipt: string) => void }) {
+  const live = useContext(Live);
+  const answer = async (start: boolean, button: HTMLElement) => {
+    const result = await busy(button, api.answerStanding(start));
+    if (result) onDone(result.text);
+  };
+  return (
+    <>
+      <Question text={`Start ${need.what}?`} />
+      <p className="facts">{need.detail}</p>
+      <div className="primary-row">
+        <button className="btn primary send" autoFocus disabled={!live} onClick={(e) => answer(true, e.currentTarget)}>
+          Start
+        </button>
+        <button className="btn" disabled={!live} onClick={(e) => answer(false, e.currentTarget)}>
+          Leave
+        </button>
+      </div>
+    </>
+  );
+}
+
 // Whose view it is: its owner, or the agent that created its task.
 
 const Question = ({ text }: { text: string }) => <h2 className="question">{text}</h2>;
@@ -283,6 +306,7 @@ export function NeedsSheet({ state, needs, onCompose }: { state: HostState; need
             {"request" in need && <Ask state={state} need={need} request={need.request} onDone={done} onCompose={(request) => (close(), onCompose(request))} />}
             {"terminal" in need && <Step state={state} need={need} onDone={done} onClose={close} />}
             {"choice" in need && <Choose state={state} need={need} onDone={done} />}
+            {"standing" in need && <Standing need={need} onDone={done} />}
             <div className="refusals" />
           </article>
         ) : (

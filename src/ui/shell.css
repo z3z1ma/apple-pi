@@ -183,7 +183,6 @@ dialog.key-sheet { width: min(880px, calc(100vw - var(--s5))); padding: 0; }
 
 /* ---------- a time, and copying a value ---------- */
 .when { display: inline-block; min-width: 3ch; text-align: right; font: 400 var(--mono-s)/1 var(--f-mono); font-variant-numeric: tabular-nums; color: var(--fg-3); white-space: nowrap; }
-.when[data-kind="clock"] { min-width: 5ch; }
 .copy { flex: none; height: 20px; min-width: 7ch; padding: 0 6px; border: 1px solid var(--line-2); background: var(--bg); color: var(--fg-2); font: 500 var(--mono-s)/1 var(--f-mono); }
 .copy:hover { background: var(--bg-3); color: var(--fg); }
 .copy[data-copied="true"] { border-color: var(--ink); color: var(--fg); }

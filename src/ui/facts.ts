@@ -20,8 +20,16 @@ export function age(from: string, now: number) {
   return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`;
 }
 
-export const tokens = (n: number) => (n < 1000 ? String(n) : `${(n / 1000).toFixed(1)}k`);
-export const dollars = (n: number) => `$${n.toFixed(n > 0 && n < 0.01 ? 4 : 2)}`;
+const STEPS: [number, string][] = [
+  [1e9, "B"],
+  [1e6, "M"],
+  [1e3, "k"],
+];
+export const tokens = (n: number) => {
+  const [size, unit] = STEPS.find(([size]) => n >= size) ?? [1, ""];
+  return size === 1 ? String(n) : `${(n / size).toFixed(1)}${unit}`;
+};
+export const dollars = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: n > 0 && n < 0.01 ? 4 : 2, maximumFractionDigits: n > 0 && n < 0.01 ? 4 : 2 })}`;
 
 const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 export const NOTHING_RUNS = "nothing is running";
@@ -49,9 +57,10 @@ export type Ring = "inferring" | "waiting" | "settled" | null;
 // What a trajectory is doing, in host facts: one short word, the words that follow it, the ring around its mark and
 // whether it waits for the human. Every place that names a trajectory's state takes its word from here.
 export function activity(state: HostState, t: TrajectoryInfo, now: number) {
-  const request = state.requests.find((r) => r.sender === t.name);
-  const step = state.terminals.find((term) => term.private_requested?.by === t.name && !term.private);
-  const commands = state.commands.filter((c) => c.trajectory === t.name);
+  const { requests, steps, commandsOf } = indexOf(state);
+  const request = requests.get(t.name);
+  const step = steps.get(t.name);
+  const commands = commandsOf.get(t.name) ?? [];
   const foreground = commands.find((c) => !c.background);
   const watcher = commands.find((c) => c.background && c.steer_lines && c.state === "running");
   const background = commands.find((c) => c.background && c.state === "running");
@@ -103,6 +112,36 @@ export function activity(state: HostState, t: TrajectoryInfo, now: number) {
   return { word, detail, words, ring, needs, failed, request, step, foreground, watcher, background, inference };
 }
 
+// The state's facts by agent name and the agent tree, built once per state.
+const indexes = new WeakMap<HostState, ReturnType<typeof buildIndex>>();
+export const indexOf = (state: HostState) => indexes.get(state) ?? (indexes.set(state, buildIndex(state)), indexes.get(state)!);
+
+function buildIndex(state: HostState) {
+  const byName = new Map(state.trajectories.map((t) => [t.name, t]));
+  const kids = new Map<string | null, TrajectoryInfo[]>();
+  for (const t of state.trajectories) {
+    const up = originOf(t);
+    const key = up !== null && byName.has(up) ? up : null;
+    kids.set(key, [...(kids.get(key) ?? []), t]);
+  }
+  const roster: { t: TrajectoryInfo; depth: number }[] = [];
+  const walk = (parent: string | null, depth: number) => kids.get(parent)?.forEach((t) => (roster.push({ t, depth }), walk(t.name, depth + 1)));
+  walk(null, 0);
+  const requests = new Map<string | null, HostState["requests"][number]>();
+  for (const r of state.requests) if (!requests.has(r.sender)) requests.set(r.sender, r);
+  const steps = new Map<string, HostState["terminals"][number]>();
+  for (const term of state.terminals) if (term.private_requested && !term.private && !steps.has(term.private_requested.by)) steps.set(term.private_requested.by, term);
+  const commandsOf = new Map<string, HostState["commands"]>();
+  for (const c of state.commands) commandsOf.set(c.trajectory, [...(commandsOf.get(c.trajectory) ?? []), c]);
+  return { byName, kids, roster, order: new Map(roster.map(({ t }, i) => [t.name, i])), requests, steps, commandsOf };
+}
+
+// Every agent under one, in roster order.
+export function below(state: HostState, name: string): TrajectoryInfo[] {
+  const { kids } = indexOf(state);
+  return (kids.get(name) ?? []).flatMap((t) => [t, ...below(state, t.name)]);
+}
+
 // An agent is quiet when it is settled, asks nothing and the human has seen everything it wrote; every other agent
 // is active. An agent without entries is active: it waits for its first message.
 export function quiet(state: HostState, t: TrajectoryInfo, unseen: number) {
@@ -120,9 +159,10 @@ export function needOf(state: HostState, t: TrajectoryInfo) {
 export const originOf = (t: TrajectoryInfo) => t.parent ?? t.started_by;
 
 // The top-level agent above a trajectory, or null when it is top level itself.
-export function topOf(all: TrajectoryInfo[], t: TrajectoryInfo) {
+export function topOf(state: HostState, t: TrajectoryInfo) {
+  const { byName } = indexOf(state);
   let top: TrajectoryInfo | null = null;
-  for (let up = originOf(t); up; up = originOf(top)) top = all.find((x) => x.name === up)!;
+  for (let up = byName.get(originOf(t) ?? ""); up; up = byName.get(originOf(up) ?? "")) top = up;
   return top;
 }
 

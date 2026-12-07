@@ -41,7 +41,7 @@ export const display = {
   Chart: {
     props: z.strictObject({
       mark: z.enum(["line", "area", "bar", "stacked", "scatter", "heat"]),
-      rows: z.array(z.record(z.string(), value)),
+      rows: z.array(z.record(z.string(), z.unknown())),
       x: z.string(),
       y: z.string(),
       series: z.string().optional(),
@@ -50,7 +50,7 @@ export const display = {
       unit: z.string().optional(),
       range: picked,
     }),
-    description: `Flat rows (as SQL returns them) drawn as line, area (stacked), bar (grouped), stacked (bars), scatter or heat (a cell per x and series, shaded by y). x, y and series name fields; x is a number, an ISO time or a category. An agent's series is in its hue. The human reads exact values at the pointer and hides series in the legend. ${ranging}`,
+    description: `Flat rows (as SQL returns them) drawn as line, area (stacked), bar (grouped), stacked (bars), scatter or heat (a cell per x and series, shaded by y). x, y and series name fields, or paths such as /meta/cost; x is a number, an ISO time or a category. An agent's series is in its hue. The human reads exact values at the pointer and hides series in the legend. ${ranging}`,
     example: {
       type: "Chart",
       props: { title: "commands per minute", mark: "line", rows: { $state: "/data/rate" }, x: "minute", y: "n", series: "agent", unit: "commands", range: { $bindState: "/window" } },

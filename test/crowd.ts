@@ -1,7 +1,7 @@
 // A workspace with forty agents in the shape a real one grows into: four top-level agents the human talks to, each
 // with helpers it started, some helpers with helpers of their own, a handful of short-lived forks, a few agents at
 // work, two asking the human, one failed, one cut off by a host restart, and most of them settled and read.
-// `seen` is what the human has read, as the page keeps it in localStorage under "apple-pi-seen".
+// `seen` is what the human has read, as the page keeps it in localStorage under "apple-pi-seen" and "apple-pi-read".
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { call, say, scriptedProvider, send, settled, startHost, tempDir, until, type Step } from "./harness.ts";
@@ -123,7 +123,8 @@ export async function crowd() {
   await until(() => ["Kit", "Quin", "Hal", "Juno"].every((name) => host.state().commands.some((c) => c.trajectory === name && c.state === "running")), "the running agents", 30_000);
 
   const active = new Set(["Mira", "Kit", "Quin", "Inez", "Ada", "Bea", "Cal", "Hal", "Wes", "Juno"]);
-  const seen = Object.fromEntries(host.state().trajectories.filter((t) => !active.has(t.name)).map((t) => [t.id, t.last_seq]));
+  const read = host.state().trajectories.filter((t) => !active.has(t.name));
+  const seen = { "apple-pi-seen": JSON.stringify(Object.fromEntries(read.map((t) => [t.id, t.last_seq]))), "apple-pi-read": JSON.stringify(Object.fromEntries(read.map((t) => [t.id, t.written]))) };
   const finish = (name: string) => writeFileSync(join(dir, `${name.toLowerCase()}.go`), "");
   return { host, stateDir, dir, scripts, seen, active, finish };
 }

@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { Message } from "@earendil-works/pi-ai";
+import { estimateTokens } from "@earendil-works/pi-coding-agent";
 import { call, rows, say, scriptedProvider, send, settled, startHost, tempDir, textOf, until } from "./harness.ts";
 
 const TOOLS = ["bash", "create_task", "fork", "leave_task", "link", "send", "set_task_status", "start", "verify", "work_on", "workspace_sql"];
@@ -137,4 +139,29 @@ test("start without a name gets a short distinct name from the host; a given nam
   await assert.rejects(host.call(null, "start", { name: "Read the work", message: "" }), /A name is one word of letters, digits, -, _ or \./);
   await host.call(null, "start", { name: "test-runner_2.b", message: "" });
   await host.stop();
+});
+
+// What every inference pays: the system prompt's sections and the eleven tool declarations as the first request sends
+// them, with the host's token estimate. Paths, the host name and the agent's id are replaced by their names.
+test("the system prompt and tool schemas the model receives are exactly the committed fixture", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  const { faux, requests } = scriptedProvider({ Mira: [say("ok")] });
+  const host = await startHost(stateDir, work, faux);
+  const id = host.store.trajectory("Mira")!.id;
+  await send(host, "Mira", "hello");
+  await settled(host);
+  await host.stop();
+  const system = requests.Mira[0][0] as unknown as Message & { sections: Record<string, string>; toolsAdded: { name: string; description: string; parameters: unknown }[] };
+  const normal = (text: string) => text.replaceAll(id, "<agent id>").replaceAll(stateDir, "<state>").replaceAll(work, "<work>").replaceAll(hostname(), "<host>");
+  const message = JSON.parse(normal(JSON.stringify(system)));
+  const surface = [
+    ...Object.entries(message.sections).map(([name, text]) => `# section ${name}\n${text}`),
+    ...message.toolsAdded.map((tool: { name: string; description: string; parameters: unknown }) => `# tool ${tool.name}\n${tool.description}\n${JSON.stringify(tool.parameters, null, 2)}`),
+    `# tokens\n${estimateTokens(message)}`,
+  ].join("\n\n") + "\n";
+  const fixture = join(import.meta.dirname, "fixtures", "model-surface.txt");
+  const actual = join(tmpdir(), "apple-pi-model-surface.txt");
+  writeFileSync(actual, surface);
+  assert.equal(surface, existsSync(fixture) ? readFileSync(fixture, "utf8") : "", `What every request sends changed. If that is intended, copy ${actual} to ${fixture}.`);
 });

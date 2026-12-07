@@ -2,7 +2,7 @@
 import { useId, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { useBoundProp } from "@json-render/react";
 import type { display as schemas } from "../../instruments/components/display.ts";
-import { clock, duration, formatted, isTime, niceTicks, timeTicks, Title, tone, useWidth, when, type Format } from "./common.tsx";
+import { clock, duration, field, formatted, isTime, niceTicks, timeTicks, Title, tone, useWidth, when, type Format } from "./common.tsx";
 import { useAgents, useView } from "./host.tsx";
 import type { Renderers } from "./registry.tsx";
 
@@ -108,15 +108,16 @@ function Readout({ x, width, head, rows }: { x: number; width: number; head: str
   );
 }
 
-function shape(rows: Record<string, Value>[], xField: string, yField: string, seriesField?: string) {
-  const usable = rows.filter((r) => typeof r[yField] === "number" && r[xField] != null && r[xField] !== "");
-  const raw = usable.map((r) => r[xField]);
+function shape(all: Record<string, unknown>[], xField: string, yField: string, seriesField?: string) {
+  const rows = all.map((r) => ({ x: field(r, xField) ?? null, y: field(r, yField) ?? null, series: seriesField ? field(r, seriesField) : null }));
+  const usable = rows.filter((r) => typeof r.y === "number" && r.x != null && r.x !== "");
+  const raw = usable.map((r) => r.x);
   const kind = raw.every((v) => typeof v === "number") ? "number" : raw.every(isTime) ? "time" : "category";
   const categories = [...new Set(raw.map(String))];
   const xOf = (v: Value) => (kind === "number" ? (v as number) : kind === "time" ? Date.parse(v as string) : categories.indexOf(String(v)));
-  const nameOf = (r: Record<string, Value>) => (seriesField ? String(r[seriesField] ?? "—") : yField);
+  const nameOf = (r: (typeof rows)[number]) => (seriesField ? String(r.series ?? "—") : yField);
   const names = [...new Set(usable.map(nameOf))];
-  const points = usable.map((r) => ({ x: xOf(r[xField]), y: r[yField] as number, s: names.indexOf(nameOf(r)) }));
+  const points = usable.map((r) => ({ x: xOf(r.x), y: r.y as number, s: names.indexOf(nameOf(r)) }));
   const xs = [...new Set(points.map((p) => p.x))].sort((a, b) => a - b);
   const sums = new Map<string, number>();
   for (const p of points) sums.set(`${p.x}|${p.s}`, (sums.get(`${p.x}|${p.s}`) ?? 0) + p.y);

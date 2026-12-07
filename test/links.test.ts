@@ -7,7 +7,7 @@ import { validateInstrument } from "../src/instruments/validate.ts";
 import { serve } from "../src/server.ts";
 import { call, rows, say, scriptedProvider, send, settled, startHost, tempDir, textOf, until } from "./harness.ts";
 
-const AGENT = join(import.meta.dirname, "..", "src", "bin", "agent");
+const PICTL = join(import.meta.dirname, "..", "src", "bin", "pictl");
 
 test("a link from an agent, the human and a script is found by an equality join on each end's kind and key; an end that names an agent keeps the agent's id", async () => {
   const stateDir = tempDir("apple-pi-state-");
@@ -15,7 +15,7 @@ test("a link from an agent, the human and a script is found by an equality join 
   const { faux } = scriptedProvider({
     Mira: [
       call("link", { from: "trajectory:kit", relation: "reviews", to: "task:1" }),
-      call("bash", { command: `agent link '${JSON.stringify({ from: file, relation: "cites", to: "task:1" })}'` }),
+      call("bash", { command: `pictl link '${JSON.stringify({ from: file, relation: "cites", to: "task:1" })}'` }),
       say("Linked."),
     ],
   });
@@ -79,10 +79,10 @@ test("a message records one cites link, by its sender, per reference it carries;
   }
 });
 
-// Runs `agent watch` as the agent whose URL and token are in creds, collecting its stdout lines.
+// Runs `pictl watch` as the agent whose URL and token are in creds, collecting its stdout lines.
 function watch(creds: string, params: unknown) {
   const [url, token] = readFileSync(creds, "utf8").trim().split("\n");
-  const child = spawn(AGENT, ["watch", JSON.stringify(params)], { env: { PATH: process.env.PATH, APPLE_PI_URL: url, APPLE_PI_TOKEN: token } });
+  const child = spawn(PICTL, ["watch", JSON.stringify(params)], { env: { PATH: process.env.PATH, APPLE_PI_URL: url, APPLE_PI_TOKEN: token } });
   const lines: string[] = [];
   let stderr = "";
   child.stdout.on("data", (chunk) => lines.push(...String(chunk).split("\n").filter(Boolean)));
@@ -91,7 +91,7 @@ function watch(creds: string, params: unknown) {
   return { lines, stderr: () => stderr, exit, child };
 }
 
-test("agent watch prints the rows, then a line when a change makes them differ and none for a change that does not; a stopped agent's watch ends with the fact", async () => {
+test("pictl watch prints the rows, then a line when a change makes them differ and none for a change that does not; a stopped agent's watch ends with the fact", async () => {
   const work = tempDir("apple-pi-work-");
   const creds = join(work, "creds");
   const { faux } = scriptedProvider({ Mira: [call("bash", { command: `printf '%s\\n%s\\n' "$APPLE_PI_URL" "$APPLE_PI_TOKEN" > ${creds}` }), say("Saved.")] });
@@ -123,12 +123,12 @@ test("agent watch prints the rows, then a line when a change makes them differ a
   }
 });
 
-test("a line-steered agent watch in the background wakes its idle agent when the human records an approval, and not before", async () => {
+test("a line-steered pictl watch in the background wakes its idle agent when the human records an approval, and not before", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const ready = join(tempDir("apple-pi-work-"), "ready");
   const sql = { sql: "SELECT count(*) AS n FROM links WHERE relation = ? AND from_kind = ? AND to_kind = ? AND to_key = ?", params: ["approves", "human", "task", "1"] };
   // The first line is the rows as they are; only a change is a reason to wake.
-  const command = `agent watch '${JSON.stringify(sql)}' | { read -r _; touch ${ready}; while IFS= read -r line; do printf '%s\\n' "$line"; done; }`;
+  const command = `pictl watch '${JSON.stringify(sql)}' | { read -r _; touch ${ready}; while IFS= read -r line; do printf '%s\\n' "$line"; done; }`;
   const { faux, requests } = scriptedProvider({
     Mira: [call("bash", { command, background: true, steer_lines: true }), say("Watching for the approval."), say("Approved; starting the release.")],
   });

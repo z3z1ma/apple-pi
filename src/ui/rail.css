@@ -7,7 +7,9 @@
 .sec-h .add:hover { border-color: var(--line-2); background: var(--bg); color: var(--fg); }
 
 /* needs you: one line per item, a saffron mark beside who asks; the full text is in the sheet */
-.needs { display: grid; gap: 1px; }
+.needs { display: grid; }
+/* the first few items, then the list scrolls inside itself; a half row shows there is more */
+.need-list { display: grid; gap: 1px; max-height: calc(3.5 * 31px); overflow-y: auto; overscroll-behavior: contain; }
 .need {
   display: grid; grid-template-columns: 16px auto minmax(0, 1fr) auto auto; gap: var(--s2); align-items: center; height: 30px; padding: 0 6px;
   border: 1px solid transparent; background: none; text-align: left; font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-2); font-variant-numeric: tabular-nums;

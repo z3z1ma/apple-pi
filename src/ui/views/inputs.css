@@ -3,6 +3,9 @@
 .canvas .form-title { margin: 0; font: 600 var(--sans-l)/1.3 var(--f-sans); letter-spacing: -0.01em; }
 .view-form > .stack { gap: var(--s5); }
 .view-form > .stack[hidden] { display: none; }
+/* its submitted act waits in the composer */
+.view-form[data-pending] { position: relative; padding-left: var(--s4); }
+.view-form[data-pending]::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: var(--s2); background: var(--hatch); box-shadow: inset -1px 0 var(--line-2); }
 .form-steps { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s5); margin: 0; padding: 0; list-style: none; border-bottom: 1px solid var(--line); }
 .form-steps button { display: inline-flex; gap: var(--s2); align-items: baseline; height: 32px; padding: 0; border: 0; background: none; font: 500 var(--sans)/32px var(--f-sans); color: var(--fg-2); }
 .form-steps button:hover:enabled { color: var(--fg); box-shadow: inset 0 -2px var(--line-2); }

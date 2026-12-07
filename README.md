@@ -30,7 +30,7 @@ The current directory is the agents' working directory. To give agents another d
 
 The state directory holds `workspace.db` (the record), `trajectories/<id>/` (each agent's `context.json`, `model.json`, `transcript.jsonl`), `tasks/<id>/` (task directories), `commands/` (full command output), `models.tsv`, `views.md` with `views/<family>.md` (the generated view reference: an index and one part per component family) and `agent/` (Pi's own files, including `auth.json`). One live host owns a state directory at a time.
 
-There are no migrations. If the schema changed, the host refuses the old database: "`workspace.db` was written by a different build of Apple Pi". Move the state directory away, or set `APPLE_PI_STATE_DIR` to a new directory.
+There are no migrations. Data rebuilt from the record (lineage, usage totals, the views) is rebuilt when its definition changed. If the schema of the record changed, the host refuses the old database: "`workspace.db` was written by a different build of Apple Pi". Move the state directory away, or set `APPLE_PI_STATE_DIR` to a new directory.
 
 Other commands:
 
@@ -44,11 +44,11 @@ Other commands:
 
 **One owning host.** One process owns the database, every agent, every process it starts and the web server. Agents run concurrently inside it.
 
-**Agents and their records.** An agent has a name (the host gives one, such as Mira or Kit) and a history of entries. Names are unique without regard to case, and every place that names an agent matches it without regard to case and with a leading `@` ignored. After the 809 names in `src/names.txt`, the host builds names from consonant-vowel syllables, two syllables, then three, and so on; a name is never reused. A settled agent that owns no command, terminal or stream gives its session back, and the host rebuilds it from the record when the agent next runs. The code calls an agent a *trajectory*. History is append-only. A host restart resumes each agent from its record; a call that did not finish is answered "Interrupted" and is not run again.
+**Agents and their records.** An agent has a name (the host gives one, such as Mira or Kit) and a history of entries. Names are unique without regard to case among agents that are not retired, and every place that names an agent matches it without regard to case and with a leading `@` ignored; a name means the agent that holds it now, and every record points to an agent by its id. The host gives the first name of `src/names.txt` (809 names) that no agent has held, then the listed name whose last holder was retired longest ago, then names built from syllables of a consonant and a vowel with an optional final n, l or r, two syllables, then three, and so on, no syllable sharing its consonant or vowel with the one before. A settled agent that owns no command, terminal or stream gives its session back, and the host rebuilds it from the record when the agent next runs. The code calls an agent a *trajectory*. History is append-only. A host restart resumes each agent from its record; a call that did not finish is answered "Interrupted" and is not run again.
 
 **Every request is built from the database.** Before each inference the host materializes the agent's working stack, records it with the request, and sends that. "What the model saw" in the interface is this record, not a reconstruction.
 
-**The working stack is a file the agent can edit.** `context.json` is the stack the next request sends. The agent may rewrite it to drop, summarize or reorder. The host checks each edit before the next inference and adopts or rejects it as a host fact. If the provider then refuses the edited stack, the host rolls back to the last known-good version. `transcript.jsonl` is the full history, one entry per line, appended as each entry is recorded; editing the stack never changes it. `model.json` holds the agent's model and effort; edits take effect at the next turn. `models.tsv` lists the models this host has credentials for, with context window and price.
+**The working stack is a file the agent can edit.** `context.json` is the stack the next request sends. The agent may rewrite it to drop, summarize or reorder. The host checks each edit before the next inference and adopts or rejects it as a host fact. If the provider then refuses the edited stack, the host rolls back to the last known-good version. `transcript.jsonl` is the agent's own history, one entry per line, appended as each entry is recorded; a fork's file starts after its cut, and the `transcript` view holds the whole. Editing the stack never changes it. `model.json` holds the agent's model and effort; edits take effect at the next turn. `models.tsv` lists the models this host has credentials for, with context window and price.
 
 **Host facts.** The host speaks to an agent only through messages that begin `Host:`: adopted or rejected edits, command results, interruptions, a host change after restore, the human's change of its model, the final provider error of an agent it started, a private step that ended with its terminal and without Share. Each request also opens its last message with one line of readings: model, context size, usage and cost, age, and the Bash budget. Readings are not part of the stack. The `inference_readings` view gives each inference's model, effort, tokens, cost and duration to `workspace_sql`.
 
@@ -74,13 +74,15 @@ APPLE_PI_STATE_DIR=<empty directory> node src/main.ts restore <checkpoint direct
 
 The host then starts on the restored state. Each agent gets a host-change fact: old and new host, directories, revision, and any symlinks that did not travel. Processes, terminals and credentials do not travel.
 
-**`agent`.** Programs an agent runs can call any operation except `bash` as that agent: `agent <operation> '<JSON>'`; `agent help` lists the operations and their parameters. The host injects `APPLE_PI_URL` and a per-agent token. Script calls are recorded in `script_calls`. `agent watch '{"sql": "…", "params": […]}'` is not a model tool: it prints the query's rows as one JSON line, then a line each time a host change alters them, until ended; the fact that ends it (the agent was stopped, the host stopped) goes to stderr. As a background `bash` command with `steer_lines`, it wakes the agent on a change of the record with no polling and no inference. Queries run in long-lived read-only child processes, one query at a time each.
+**`pictl`.** Programs an agent runs can call any operation except `bash` as that agent: `pictl <operation> '<JSON>'`; `pictl help` lists the operations and their parameters. The host injects `APPLE_PI_URL` and a per-agent token. Script calls are recorded in `script_calls`. `pictl watch '{"sql": "…", "params": […]}'` is not a model tool: it prints the query's rows as one JSON line, then a line each time a host change alters them, until ended; the fact that ends it (the agent was stopped, the host stopped) goes to stderr. As a background `bash` command with `steer_lines`, it wakes the agent on a change of the record with no polling and no inference. Queries run in long-lived read-only child processes, one query at a time each.
 
-**Stop.** Stop on an agent aborts its inference, cancels its commands and kills every process that carries its marker, for that agent and every agent it started or forked, in turn. Stop all does this for every agent; its fact names the terminals that are still live. A stopped agent stays stopped (`held` in the host state) until the human writes to it or answers its request: messages, facts and command ends wait for its next run, and calls made with its token are refused. The hold survives a restart and a restore. Stopping the host also ends terminals and every process it started.
+**Stop.** Stop on an agent aborts its inference, cancels its commands and kills every process that carries its marker, for that agent and every agent it started or forked, in turn. Stop all does this for every agent; its fact names the terminals that are still live. An agent can stop agents it started, directly or indirectly, with `pictl stop '{"names": [...]}'`; the human's Stop is the same operation. A stopped agent stays stopped (`held` in the host state, `held_by` its stopper) until its stopper or the human writes to it or answers its request: messages, facts and command ends wait for its next run, and calls made with its token are refused. The hold survives a restart and a restore. Stopping the host also ends terminals and every process it started.
+
+**Retire.** `retire {names}` retires agents with every agent they started or forked, directly or indirectly: the human any agent, an agent only agents it started. The whole act is refused while any of them is not at rest (running, a queued or running command, a live terminal it opened or controls, a waking message pending while not held). A retired agent never runs again and is addressed by nothing; its name is free; its session is released and its directory (transcript, stack, model and owned views) is removed; its task participation ends. Its records stay in the database (`retired_at` on `trajectories`) and open at `/agent/<id>`. Each other agent that started one of them, or waits on one for a response, gets one fact without being woken. The host retires nothing by itself. `stop` and `retire` are operations of the `pictl` command and the human's route, not model tools.
 
 ## The agent surface
 
-The system prompt is eleven short lines: the agent's name and host, where its stack, transcript and model files are, how messages and host facts look, the `agent` command, where `views.md` is, and that the host records a human's choices in a view while reviews and forms arrive as messages the human sends. There are eleven tools:
+The system prompt is eleven short lines: the agent's name and host, where its stack, transcript and model files are, how messages and host facts look, the `pictl` command, where `views.md` is, and that the host records a human's choices in a view while reviews and forms arrive as messages the human sends. There are eleven tools:
 
 | Tool | What it does |
 |---|---|
@@ -132,7 +134,7 @@ Trust:
 ## Trust and limits
 
 - Agents run as the same OS user as the host, with no sandbox. Bash can do whatever you can do.
-- An agent can read the database file, `agent/auth.json`, other agents' files and task directories. `ps eww` shows other processes' environments, including other agents' tokens. Attribution of `agent` calls is a record, not a security boundary.
+- An agent can read the database file, `agent/auth.json`, other agents' files and task directories. `ps eww` shows other processes' environments, including other agents' tokens. Attribution of `pictl` calls is a record, not a security boundary.
 - Stop reaches processes that carry the host's environment markers, even after `setsid` or a double fork. It does not reach a process that clears its environment, a process started by another service (launchd, cron, a Docker daemon, a remote machine), or an effect already outside the machine. Stop on an agent does not hang up a terminal it opened; stopping the host does.
 - Sign-in uses a single-use launch code in the URL fragment, exchanged for a bearer token held in memory. A host restart signs every view out; press Enter in the host's terminal for a new link. The server answers only to its own origin on 127.0.0.1.
 - There are no migrations. A new build refuses state written by an older one.
@@ -153,11 +155,11 @@ Trust:
 | `src/admission.ts` | The host-wide load budget. |
 | `src/pty.ts` | Host-owned terminals, control handoff and private steps. |
 | `src/tasks.ts` | `send`, `link` and the task operations. |
-| `src/operations.ts` | One operation definition for tools, the `agent` command and the human. |
+| `src/operations.ts` | One operation definition for tools, the `pictl` command and the human. |
 | `src/verify.ts` | The `verify` tool and its engines. |
 | `src/checkpoint.ts` | Checkpoint capture, restore and crash recovery. |
 | `src/server.ts` | HTTP routes, identity and event streams. |
-| `src/bin/agent` | The `agent` command for agents' programs. |
+| `src/bin/pictl` | The `pictl` command for agents' programs. |
 | `src/instruments/` | The view library: catalog, components, validation, generated reference, checker, examples. |
 | `src/ui/` | The web workspace (React); `src/ui/views/` renders agent-made views. |
 | `test/` | `node:test` suites, the shared `harness.ts`, `demo.ts` and fixtures. |

@@ -229,7 +229,7 @@ test("a long draft from a view rests folded with its references as chips, Send k
     const pickedChip = page.locator(`.composer .refs-row button.ref[data-ref="${picked}"]`);
     await pickedChip.waitFor();
     const before = await send.boundingBox();
-    assert.equal(await send.innerText(), "Record on task 1");
+    assert.equal(await send.innerText(), "Record");
     assert.doesNotMatch((await send.getAttribute("class"))!, /primary/, "a record that reaches no one is quiet");
 
     await page.frameLocator(".instrument iframe").locator("#ask").click();

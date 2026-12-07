@@ -4,10 +4,41 @@ import { delimiter, join } from "node:path";
 // The names the host gives first, in order.
 export const LISTED = readFileSync(join(import.meta.dirname, "names.txt"), "utf8").split("\n").filter(Boolean);
 
-// After the listed names, names built from consonant-vowel syllables: all of two syllables, then all of three, and so on.
+// After the listed names, names built from syllables of a consonant and a vowel with an optional final consonant: all of
+// two syllables, then all of three, and so on. A syllable shares neither its consonant nor its vowel with the one before.
 const CONSONANTS = "bdfgklmnprstvz";
 const VOWELS = "aeiou";
-export const SYLLABLES = [...CONSONANTS].flatMap((consonant) => [...VOWELS].map((vowel) => consonant + vowel));
+const FINALS = ["", "n", "l", "r"];
+const FIRST = BigInt(CONSONANTS.length * VOWELS.length);
+const NEXT = BigInt((CONSONANTS.length - 1) * (VOWELS.length - 1));
+const ENDS = BigInt(FINALS.length);
+
+// How many built names have this many syllables.
+export const builtCount = (syllables: number) => FIRST * ENDS * NEXT ** BigInt(syllables - 1);
+
+// The digit-th letter of letters other than the one at skip.
+const other = (letters: string, digit: number, skip: number) => letters[digit < skip ? digit : digit + 1];
+
+// The built word at an index below builtCount(syllables): the first syllable is its lowest digit, so neighbouring indexes
+// begin differently.
+function builtWord(index: bigint, syllables: number) {
+  const digit = (base: bigint) => {
+    const d = Number(index % base);
+    index /= base;
+    return d;
+  };
+  const first = digit(FIRST);
+  let [c, v] = [Math.floor(first / VOWELS.length), first % VOWELS.length];
+  const end = FINALS[digit(ENDS)];
+  let word = CONSONANTS[c] + VOWELS[v];
+  for (let i = 1; i < syllables; i++) {
+    const next = digit(NEXT);
+    const [nc, nv] = [Math.floor(next / (VOWELS.length - 1)), next % (VOWELS.length - 1)];
+    [c, v] = [CONSONANTS.indexOf(other(CONSONANTS, nc, c)), VOWELS.indexOf(other(VOWELS, nv, v))];
+    word += CONSONANTS[c] + VOWELS[v];
+  }
+  return word + end;
+}
 
 // Built words that are shell or developer tool names, or vulgar in a major language.
 const UNFIT = new Set(
@@ -28,7 +59,8 @@ const onPath = (word: string) =>
     }),
   )).has(word);
 
-// Built names of one length are visited by a fixed stride coprime to their count, so consecutive names differ early.
+// Built names of one length are visited by a fixed stride coprime to their count, from the stride itself rather than
+// from index 0, so consecutive names differ early.
 function stride(count: bigint) {
   const gcd = (a: bigint, b: bigint): bigint => (b === 0n ? a : gcd(b, a % b));
   let step = (count * 618n) / 1000n;
@@ -39,14 +71,15 @@ function stride(count: bigint) {
 // The name at a position of the host's name sequence, or null where the built name there is unfit.
 export function nameAt(position: number) {
   if (position < LISTED.length) return LISTED[position];
-  const base = BigInt(SYLLABLES.length);
   let rest = BigInt(position - LISTED.length);
-  let length = 2;
-  let count = base ** 2n;
-  for (; rest >= count; length++, count *= base) rest -= count;
-  let index = (rest * stride(count)) % count;
-  let word = "";
-  for (let i = 0; i < length; i++, index /= base) word = SYLLABLES[Number(index % base)] + word;
+  let syllables = 2;
+  for (; rest >= builtCount(syllables); syllables++) rest -= builtCount(syllables);
+  const count = builtCount(syllables);
+  const word = builtWord(((rest + 1n) * stride(count)) % count, syllables);
   if (listed.has(word) || UNFIT.has(word) || onPath(word)) return null;
   return word[0].toUpperCase() + word.slice(1);
 }
+
+const positions = new Map(LISTED.map((name, i) => [name.toLowerCase(), i]));
+// A listed name's position, without regard to case; null for any other name.
+export const listedPosition = (name: string) => positions.get(name.toLowerCase()) ?? null;

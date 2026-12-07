@@ -40,7 +40,7 @@ const bashParameters = Type.Object({
 });
 
 export type BashParams = Static<typeof bashParameters>;
-type Launch = BashParams & { cwd?: string; args?: string[] };
+type Launch = BashParams & { cwd?: string; args?: string[]; input?: string; env?: Record<string, string> };
 
 // What a bash tool result says about its command, beside the text the model reads. stdout and stderr are the
 // shown tails of each stream.
@@ -123,7 +123,8 @@ export function createCommands({
         end = await runCommand(params.command, {
           cwd: params.cwd ?? trajectory.cwd,
           args: params.args,
-          env: { ...env(trajectory.name), [TRAJECTORY_MARKER]: trajectory.id },
+          input: params.input,
+          env: { ...env(trajectory.name), ...params.env, [TRAJECTORY_MARKER]: trajectory.id },
           stdoutPath: paths.stdout,
           stderrPath: paths.stderr,
           signal,
@@ -249,17 +250,43 @@ export function createCommands({
 
   const owns = (trajectoryId: string) => [...active.values()].some((command) => command.trajectoryId === trajectoryId);
 
-  // A view's command: launched like the trajectory's own foreground Bash, in cwd with args as $1, $2…, on the one commands
-  // row of its view source (key), which each run resets.
-  async function view(trajectory: Trajectory, key: string, { command, args, cwd }: { command: string; args: string[]; cwd: string }, signal: AbortSignal) {
+  // A view's command: run as the trajectory like its own Bash, in cwd with args as $1, $2…, on the one commands row of its
+  // view source (key), which each run resets. Only the page that shows the view reads it, so it holds no Bash budget and
+  // is no host change; Stop ends it like the trajectory's other commands.
+  async function view(trajectory: Trajectory, key: string, { command, args, cwd }: { command: string; args: string[]; cwd: string }, signal: AbortSignal, onStdout?: (text: string) => void) {
     const { id, ...paths } = store.viewCommand({ trajectory_id: trajectory.id, host_id: hostId, call_id: key, command, args, dir });
-    const { controller, ran } = launch(trajectory, id, paths, { command, args, cwd, load: DEFAULT_LOAD }, () => {});
+    const controller = new AbortController();
     const abort = () => controller.abort(signal.reason);
     if (signal.aborted) abort();
     signal.addEventListener("abort", abort, { once: true });
-    const { end } = await ran;
+    store.startCommand(id);
+    const ran = runCommand(command, {
+      cwd,
+      args,
+      env: { ...env(trajectory.name), [TRAJECTORY_MARKER]: trajectory.id },
+      stdoutPath: paths.stdout,
+      stderrPath: paths.stderr,
+      signal: controller.signal,
+      onStart: (pgid) => store.setCommandPgid(id, pgid),
+      onStdout: onStdout ?? (() => {}),
+      onStderr: () => {},
+    }).finally(() => active.delete(id));
+    active.set(id, { trajectoryId: trajectory.id, controller, ran });
+    const end = await ran;
+    signal.removeEventListener("abort", abort);
+    store.endCommand(id, end.state, end.exitCode, null);
     return { end, ...paths };
   }
 
-  return { tool, cancel, cancelOwned, owns, view };
+  // A program an agent made, run as its owner like the owner's own Bash, with the Bash budget's default load: an
+  // operation's call, its input on stdin, or a standing command, whose stdout lines reach the owner as a steer_lines
+  // command's do. Its record is a commands row; Stop ends it like the owner's other commands.
+  function script(trajectory: Trajectory, run: { callId: string; command: string; cwd: string; input?: string; env?: Record<string, string>; steer: boolean }, signal: AbortSignal) {
+    const { id, ...paths } = store.addCommand({ trajectory_id: trajectory.id, host_id: hostId, call_id: run.callId, command: run.command, background: false, steer_lines: run.steer, load: DEFAULT_LOAD, expect: null, dir });
+    const { controller, ran } = launch(trajectory, id, paths, { command: run.command, cwd: run.cwd, input: run.input, env: run.env, steer_lines: run.steer }, () => {});
+    signal.addEventListener("abort", () => controller.abort(signal.reason), { once: true });
+    return { id, ...paths, ran };
+  }
+
+  return { tool, cancel, cancelOwned, owns, view, script };
 }

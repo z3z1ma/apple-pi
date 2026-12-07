@@ -39,7 +39,7 @@ export function viewReference(stateDir: string): Record<string, string> {
     `views/${family}.md`,
     `# Views: ${family} components\n\nHow views work: ${join(stateDir, "views.md")}. Each component: name, props [events] [+children]; what it is; an example element.\n\n${Object.entries(defs).map(component).join("\n\n")}${examples[family] ? `\n\n${examples[family]}` : ""}\n`,
   ]);
-  return { "views.md": index(stateDir, part), ...Object.fromEntries(parts) };
+  return { "views.md": index(stateDir, part), ...Object.fromEntries(parts), "views/html.md": html(stateDir) };
 }
 
 const index = (stateDir: string, part: (family: string) => string) => `# Views
@@ -53,17 +53,20 @@ A path a view names (a file source, Code, Diff, Preview and the like) is relativ
 { "root": key, "to"?: [agent names], "state"?: {...}, "data"?: { name: source }, "elements": { key: { "type", "props", "children"?: [keys], "visible"?, "repeat"?, "on"?: { event: { "action", "params"? } } } } }
 Any other key is an error. A draft from the view is addressed to the agents in "to"; without it, to those on the task, or to the owner of a view in its own directory.
 
-Data sources load into state at /data/<name>, and stay live with no agent involved; the view shows once all have loaded, and a failing source prints its error, with its name, in the view.
-- {"sql": "SELECT ... WHERE trajectory = ?", "params"?: [value or {"$state": "/pointer"}]}: rows of workspace_sql, the read-only read you have, as [{column: value}]; read again at every host change. SQLite binds params to the ? placeholders in order; they are never spliced into the text.
-- {"file": path, "as"?: format}: a file, parsed as as says, else as json if it ends in .json, else as text; read again when a file in its folder changes. A .json or .html directly in instruments/ is a view, so data goes in a subfolder such as instruments/data/.
-- {"files": glob, "as"?: format}: a row per file the glob (*, ?, **, {a,b}) matches, by path: {path, name (no suffix), revision, modified, ref, value}, for markdown meta, body and sections in place of value; read again when a file under the glob's folder is added, changed or removed.
-- {"run": "command", "args"?: [value or {"$state": "/pointer"}], "every"?: seconds, "as"?: format}: a command's stdout, parsed as as says, else as JSON if it parses, else as text. It runs in bash as the view's owner (the agent whose folder holds the view, or that created its task; a task the human created has none) like the owner's own bash, in the directory that holds instruments/, with args as $1, $2… (values, never part of the command text). It runs only while a page shows the view: on opening, when an arg changes, and every "every" seconds; one run at a time. A non-zero exit is the source's error, with the end of stderr. Stopping the owner ends its runs and refuses new ones. The commands table keeps one row per view and source, call_id 'view:<view path>#<name>', with the latest run and its args.
+Data sources load into state at /data/<name>, read by the host while a page shows the view, each again only on its own trigger; pages showing the view in the same state share each read. The view shows once each source has a value; a failing source prints its error in the view, one whose owner is stopped says so.
+- {"sql": query, "params"?: [value or {"$state": "/pointer"}], "from"?: [source names]}: rows [{column: value}] of workspace_sql (read-only), params bound to its ? in order; read again at each host change. from makes each named source a table of its name in the query, ahead of a workspace table: a row per array item (an object is one row), a column per object key, nested values as JSON text for -> and ->>, any other item or text in the column value; read again when one of them changes. A cycle or an unknown name is an error.
+- {"file": path, "as"?: format}: a file, parsed as as says, else as json for .json, else text; read again when a file in its folder changes. A .json or .html directly in instruments/ is a view, so data goes in a subfolder such as instruments/data/.
+- {"files": glob, "as"?: format}: a row per file the glob (*, ?, **, {a,b}) matches, by path: {path, name (no suffix), revision, modified, ref, value}, for markdown meta, body and sections in place of value; read again when a file under the glob's folder changes, which reads that file only.
+- {"run": command, "args"?: [value or {"$state": "/pointer"}], "every"?: seconds, "as"?: format}: the command's stdout, parsed as as says, else as JSON if it parses, else text; run on opening, when an arg changes and every "every" seconds, one at a time. A non-zero exit is the error, with the end of stderr.
+- {"run": command, "args"?, "stream": true, "as"?: "lines" or "jsonl", "last"?: n}: the lines printed so far (the last n), strings or jsonl values, as each arrives; the command runs while a page shows the view and restarts when an arg changes.
+A command runs as the view's owner (the agent whose folder holds the view, or that created its task; none for a task the human created) like its own bash, in the directory that holds instruments/, args as $1, $2… (never part of the command text). A run is no host change and holds no Bash budget. Stopping the owner ends its runs and refuses new ones. The commands table keeps one row per view and source, call_id 'view:<view path>#<name>', with the latest run and its args.
 A path or glob is a string or {"$state": "/pointer"}. Formats: text; lines (an array of lines); json; jsonl (a value per non-blank line); csv (rows keyed by the header line); markdown ({meta, body, sections: [{level, heading, line, end, text}]}, line and end 1-based source lines; a section ends before the next heading of its level or above). meta is the front matter between "---" lines: "key: value", "key: [a, b]", or "key:" over "  - item" lines; numbers, true and false are typed, quotes keep a string; any other line is an error.
-A source bound to state is read again when that state changes, one read at a time, the latest winning: a SelectList, TextInput or RadioGroup bound to the same pointer drills down, searches or filters.
+A source bound to state is read again when that state changes, the latest winning: a SelectList, TextInput or RadioGroup bound to the same pointer drills down, searches or filters.
+A prop naming a field of a row (a Table column's field and key, a Chart's x, y and series) takes a name or a path such as /meta/status.
 
 Values in props and params:
 - {"$state": "/pointer"} reads state; {"$bindState": "/pointer"} reads and writes it (inputs).
-- {"$template": "text \${/pointer} \${field}"} builds a string; a bare name reads the repeat item first, then state. Only $template fills in \${…}; any other string is shown as written, so "Total: \${/data/sum/0/n}" must be {"$template": "Total: \${/data/sum/0/n}"}.
+- {"$template": "text \${/pointer} \${field}"} builds a string; a bare name reads the repeat item first, then state. Only $template fills in \${…}; any other string is shown as written, such as "Total: \${/data/sum/0/n}".
 - {"$item": "field"} ("" for the whole item) and {"$index": true} read the repeat item; only below an element with repeat. In action params $item gives the item's state path, so pass values with $template.
 A prop bound to /data or to the item is checked each time it renders; a wrong type prints an error in place of that component.
 "repeat": {"statePath": "/data/rows", "key"?: "id"} draws the element's children once per item of the array.
@@ -74,6 +77,7 @@ ${Object.entries(actions)
   .map(([name, a]) => `- ${name} ${shape(a.params)}: ${a.description}`)
   .join("\n")}
 Nothing in a view sends or acts; the human commits drafts and proposals. A committed act wakes whom its operation wakes; links proposed-by file:<view path>@<revision> name the records a view's acts made.
+State /acts holds the view's acts on the human's page, read-only, in the order proposed: [{operation, params, status: "pending", "recorded" or "refused", record?, refusal?, event?}], event being the value the proposing event carried. A Board move, Table edit or Form submit bound to propose waits in the composer only, drawn in place. The human can let one revision act directly: its acts are then done at once, and a rewritten file asks again. That permission is the human's latest link allows-acts or revokes-acts to file:<view path>@<revision>.
 An event that carries a value writes it to state at /event before its action runs: a Board's move {item, column, from}, a Table's edit {row, column, from, to}. A Form's submit reads its values from the state its inputs bind.
 A human's choice wakes no one: each participant gets it at its next inference as a task message from the human that begins "Chose"; on a view in your own directory, you get it as a message from the human. Read the choices back with workspace_sql: SELECT to_revision, to_fragment, note FROM links WHERE relation = 'chose' AND author_id IS NULL AND to_kind = 'file' AND to_key = '<view path>' ORDER BY id; the latest per option or item counts. A message the human writes, such as a review or a form you drafted for them, wakes the agents it reaches.
 
@@ -87,11 +91,25 @@ ${Object.entries(families as Record<string, Record<string, ComponentDef>>)
 
 ## HTML page
 
-An .html file is a live page in an isolated frame with no network or storage. Plain elements (headings, tables, buttons, inputs, code, links) already look like the interface in light and dark; its tokens are CSS variables: --bg --bg-2 --bg-3 --fg --fg-2 --fg-3 --line --line-2 --ink --ok --fail --f-sans --f-mono --sans-s --sans --sans-l --mono-s --mono --mono-l --display --s1..--s6. Use them so the page follows the theme. The page has applePi:
-- applePi.sql(query, params?): a promise of rows [{column: value}] from workspace_sql, with params bound to its ? placeholders; it rejects with the host's error.
-- applePi.onChange(fn): fn runs at every host change, and when a file changes where file or files read; read again then, never poll.
-- applePi.file(path, as?), applePi.files(glob, as?), applePi.run(command, args?): promises of the file, files and run sources' values, with their rules; they reject with the source's error. A run is itself a host change.
-- applePi.draft(text, {refs?, to?}): while the human is using the page, offers text to their composer with this page's revision and the references in refs, addressed to the agent names in to if given. Only the human sends it.
-- applePi.propose(operation, params): while the human is using the page, as the propose action.
+An .html file is a live page in a frame with no network or storage; applePi in it reads the workspace, offers drafts, proposes acts and mounts the components above: ${join(stateDir, "views", "html.md")}.
+`;
+
+const html = (stateDir: string) => `# Views: HTML pages
+
+How views work: ${join(stateDir, "views.md")}.
+
+An .html file in instruments/ is a live page in a frame with no network or storage. Plain elements (headings, tables, buttons, inputs, code, links) look like the interface in light and dark; its tokens are CSS variables: --bg --bg-2 --bg-3 --fg --fg-2 --fg-3 --line --line-2 --ink --ok --fail --f-sans --f-mono --sans-s --sans --sans-l --mono-s --mono --mono-l --display --s1..--s6, and they follow the theme. The page has applePi:
+- applePi.view: {path, revision, owner, task, dir} of this page; a path it names is relative to dir.
+- applePi.theme: "light" or "dark".
+- applePi.sql(query, params?): a promise of rows [{column: value}] from workspace_sql, params bound to its ? placeholders; it rejects with the host's error.
+- applePi.file(path, as?), applePi.files(glob, as?), applePi.run(command, args?): promises of the file, files and run sources' values, with their rules; they reject with the source's error.
+- applePi.state(): a promise of the host state the interface draws: host, model, trajectories (each agent's name, state, purpose, cost and more), tasks (with participants), requests (what asks the human), commands, terminals, views. The human's picks in other views are not in it.
+- applePi.acts(): a promise of this page's acts, as /acts in a JSON view, each with its id.
+- applePi.onChange(fn): fn runs at each host change, each change of a file a file or files read, each change of this page's acts and of the theme; read again then. Runs of fn do not overlap.
+- applePi.draft(text, {refs?, to?}): while the human uses the page, offers text to their composer with this page's revision and the references in refs, addressed to the agent names in to. Only the human sends it.
+- applePi.propose(operation, params): while the human uses the page, as the propose action: a promise of the record the act made, such as message:12, or null; it rejects with the host's refusal, or when the human removes the act.
+- applePi.withdraw(id): takes back a pending act of this page.
+- applePi.open(ref): while the human uses the page, as the open action. applePi.attach(ref): puts the reference in the human's message.
+- applePi.render(node, spec): mounts host components into an element of the page. spec is {type, props, on?: {event: function}} for one component, or a JSON view {root, elements, state?} with its actions and no data. It is checked as a view; errors print in its place. An event calls its function with the value it carries: a Board's move, a Table's edit, the item pressed. Calling render again on the node updates it in place, keeping what the human did in it; null removes it. The first call loads the components into the page, about 1.7 MB.
 An uncaught error is reported to the agents on the task, or to the owner of a view in its own directory, with its line and column in the file.
 `;

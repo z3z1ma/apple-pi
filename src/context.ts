@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { Message } from "@earendil-works/pi-ai";
+import { EFFORTS } from "./parameters.ts";
 import { entryMessages, stackError } from "./stack.ts";
 import type { StackVersion, StoredEntry, Store, Trajectory } from "./store.ts";
 
@@ -38,7 +39,7 @@ function readRegular(file: string) {
   return readFileSync(file, "utf8");
 }
 
-export const EFFORTS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+export { EFFORTS };
 export type Effort = (typeof EFFORTS)[number];
 // The effort of a trajectory that chose none; a model without it uses the nearest level it supports.
 export const DEFAULT_EFFORT: Effort = "medium";
@@ -73,11 +74,12 @@ export function createContexts({ store, root, defaultModel }: { store: Store; ro
     if (!inference) return undefined;
     const { stack } = stackFrom(store.stackVersion(inference.stack_version_id), inference.trajectory_id, inference.through_seq);
     const sha256 = requestSha256(withReadings(stack, inference.readings));
-    return { stack, sha256, recorded: inference.request_sha256 };
+    return { stack, sha256, recorded: inference.request_sha256, wire: inference.wire_sha256 };
   }
 
+  // A fork's file holds its own entries; its ancestors' are in theirs and in the transcript view.
   function writeTranscript(trajectory: Trajectory) {
-    const text = transcriptLines(store.entries(trajectory.id));
+    const text = transcriptLines(store.entries(trajectory.id, trajectory.parent_seq ?? -1));
     replaceFile(paths(trajectory).transcript, text);
     store.setTranscriptBytes(trajectory.id, Buffer.byteLength(text));
   }
@@ -118,6 +120,21 @@ export function createContexts({ store, root, defaultModel }: { store: Store; ro
     return { version, stack, through };
   }
 
+  // Records each entry through base_seq that the previous stack carried and the version adopted after it does not; an
+  // entry is carried when each of its messages is in the stack as written.
+  function recordDropped(trajectory: Trajectory, previous: Message[], version: number, messages: Message[], baseSeq: number) {
+    const carried = (stack: Message[]) => {
+      const texts = new Set(stack.map((message) => JSON.stringify(message)));
+      return (messages: Message[]) => messages.length > 0 && messages.every((message) => texts.has(JSON.stringify(message)));
+    };
+    const [before, after] = [carried(previous), carried(messages)];
+    const dropped = store.entries(trajectory.id, -1, baseSeq).filter(({ entry }) => {
+      const own = entryMessages(entry);
+      return before(own) && !after(own);
+    });
+    store.addDroppedEntries(version, dropped.map((entry) => entry.seq));
+  }
+
   // Adopts or rejects a changed context.json. An adopted edit stands for the stack through the entry the
   // file showed; every later entry stays in the stack after it.
   function reconcile(trajectory: Trajectory, cause: string, contextWindow: number) {
@@ -142,7 +159,9 @@ export function createContexts({ store, root, defaultModel }: { store: Store; ro
     if (error) {
       store.addFact(trajectory.id, `Rejected the context.json edit ${cause}: ${error}. The stack stays at version ${store.latestStackVersion(trajectory.id).id}; context.json shows it again.`);
     } else {
+      const previous = stackFrom(store.latestStackVersion(trajectory.id), trajectory.id, last.through).stack;
       const id = store.addStackVersion({ trajectory_id: trajectory.id, base_seq: last.through, messages: candidate as any[], origin: "edit", note: cause });
+      recordDropped(trajectory, previous, id, candidate as Message[], last.through);
       store.addFact(trajectory.id, `Adopted the context.json edit ${cause} as stack version ${id}. Events after it stay in the stack; context.json shows the result.`);
     }
     materialize(trajectory);
@@ -154,13 +173,9 @@ export function createContexts({ store, root, defaultModel }: { store: Store; ro
     const failed = store.stackVersion(failedVersionId);
     const good = store.knownGoodStackVersion(trajectory.id);
     if (failed.id !== store.latestStackVersion(trajectory.id).id || good.id === failed.id) return;
-    const id = store.addStackVersion({
-      trajectory_id: trajectory.id,
-      base_seq: failed.base_seq,
-      messages: stackFrom(good, trajectory.id, failed.base_seq).stack,
-      origin: "rollback",
-      note: `provider rejected stack version ${failed.id}: ${error}`,
-    });
+    const messages = stackFrom(good, trajectory.id, failed.base_seq).stack;
+    const id = store.addStackVersion({ trajectory_id: trajectory.id, base_seq: failed.base_seq, messages, origin: "rollback", note: `provider rejected stack version ${failed.id}: ${error}` });
+    recordDropped(trajectory, failed.messages, id, messages, failed.base_seq);
     materialize(trajectory);
     const fact = `The provider rejected stack version ${failed.id} (${error}). The stack was rolled back to known-good version ${good.id} plus every later event, as stack version ${id}; context.json shows it.`;
     store.addFact(trajectory.id, fact, { wake: true });
@@ -168,7 +183,7 @@ export function createContexts({ store, root, defaultModel }: { store: Store; ro
 
   // model.json holds the model and effort of the trajectory's next inferences.
   function writeModel(trajectory: Trajectory) {
-    const stored = store.trajectory(trajectory.name)!;
+    const stored = store.trajectoryById(trajectory.id)!;
     const text = JSON.stringify({ model: stored.model ?? defaultModel, effort: stored.effort });
     replaceFile(paths(trajectory).model, text);
     writtenModels.set(trajectory.id, text);

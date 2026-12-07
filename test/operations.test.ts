@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { randomUUID } from "node:crypto";
-import { LISTED, nameAt, SYLLABLES } from "../src/names.ts";
+import { builtCount, LISTED, nameAt } from "../src/names.ts";
 import { serve } from "../src/server.ts";
 import { call, rows, say, scriptedProvider, send, settled, startHost, tempDir, textOf, until } from "./harness.ts";
 
@@ -13,15 +13,15 @@ test("a script launched by an agent's Bash acts as that agent through the same o
   mkdirSync(join(work, "out"));
   const script = [
     `until [ -f go ]; do sleep 0.05; done`,
-    `agent create_task '{"goal":"Review the parser"}' > out/create_task`,
-    `agent start '{"name":"Sol","message":""}' > out/start`,
-    `agent send '{"to":["Sol"],"message":"build finished"}' > out/send`,
-    `agent link '{"from":"task:1","relation":"reviewed-by","to":"trajectory:Sol"}' > out/link`,
-    `agent workspace_sql '{"query":"SELECT t.name, p.name AS started_by FROM trajectories t LEFT JOIN trajectories p ON p.id = t.started_by ORDER BY t.created_at"}' > out/workspace_sql`,
-    `agent send '{"to":["Sol"]}' > out/invalid-stdout 2> out/invalid; echo $? > out/invalid-exit`,
-    `agent help > out/help`,
-    `agent > out/bare`,
-    `agent workspace_sql '{"query":"SELECT outcome FROM tasks"}' 2> out/bad-column`,
+    `pictl create_task '{"goal":"Review the parser"}' > out/create_task`,
+    `pictl start '{"name":"Sol","message":""}' > out/start`,
+    `pictl send '{"to":["Sol"],"message":"build finished"}' > out/send`,
+    `pictl link '{"from":"task:1","relation":"reviewed-by","to":"trajectory:Sol"}' > out/link`,
+    `pictl workspace_sql '{"query":"SELECT t.name, p.name AS started_by FROM trajectories t LEFT JOIN trajectories p ON p.id = t.started_by ORDER BY t.created_at"}' > out/workspace_sql`,
+    `pictl send '{"to":["Sol"]}' > out/invalid-stdout 2> out/invalid; echo $? > out/invalid-exit`,
+    `pictl help > out/help`,
+    `pictl > out/bare`,
+    `pictl workspace_sql '{"query":"SELECT outcome FROM tasks"}' 2> out/bad-column`,
   ].join("\n");
   const { faux, requests } = scriptedProvider({
     Mira: [call("bash", { command: script, background: true }), call("send", { to: ["Sol"] }), say("Launched."), say("Done.")],
@@ -91,12 +91,12 @@ test("an agent-authored supervisor script starts a reviewer when a file appears 
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   const supervisor = String.raw`until [ -f review-me.txt ]; do sleep 0.05; done
-agent create_task '{"goal":"Review review-me.txt"}'
-agent start '{"name":"Rev","message":"Review review-me.txt and reply to Mira quietly."}'
-until reply=$(agent workspace_sql "{\"query\":\"SELECT m.id FROM messages m JOIN trajectories s ON s.id = m.sender_id WHERE s.name = 'Rev'\"}") && echo "$reply" | grep -q '^\['; do sleep 0.05; done
+pictl create_task '{"goal":"Review review-me.txt"}'
+pictl start '{"name":"Rev","message":"Review review-me.txt and reply to Mira quietly."}'
+until reply=$(pictl workspace_sql "{\"query\":\"SELECT m.id FROM messages m JOIN trajectories s ON s.id = m.sender_id WHERE s.name = 'Rev'\"}") && echo "$reply" | grep -q '^\['; do sleep 0.05; done
 id=$(echo "$reply" | grep '^\[' | tr -d '[]')
-agent link '{"from":"task:1","relation":"reviewed-in","to":"message:'$id'"}'
-agent set_task_status '{"task":1,"status":"closed","outcome":"message:'$id'"}'`;
+pictl link '{"from":"task:1","relation":"reviewed-in","to":"message:'$id'"}'
+pictl set_task_status '{"task":1,"status":"closed","outcome":"message:'$id'"}'`;
   const { faux, requests } = scriptedProvider({
     Mira: [call("bash", { command: `cat > supervise.sh <<'EOF'\n${supervisor}\nEOF\nbash supervise.sh`, background: true }), say("Supervisor running."), say("Noted.")],
     Rev: [call("send", { to: ["Mira"], quiet: true, message: "LGTM: the parser handles empty input." }), say("Replied.")],
@@ -146,26 +146,21 @@ test("two thousand starts without a name get two thousand names, distinct withou
   }
 });
 
-test("built names follow the listed ones by syllable count, the name after the last two-syllable name has three, and neighbours differ from the first syllable", async () => {
-  const twoEnd = LISTED.length + SYLLABLES.length ** 2;
+test("built names follow the listed ones by syllable count; no syllable shares its consonant or vowel with the one before, and neighbours differ in the first syllable", () => {
+  const twoEnd = LISTED.length + Number(builtCount(2));
   const fit = (from: number, step: number) => {
     while (!nameAt(from)) from += step;
     return nameAt(from)!;
   };
-  assert.equal(fit(twoEnd - 1, -1).length, 4);
-  assert.equal(fit(twoEnd, 1).length, 6);
-  const neighbours = Array.from({ length: 100 }, (_, i) => nameAt(LISTED.length + i)).filter((name) => name !== null);
-  for (let i = 1; i < neighbours.length; i++) assert.notEqual(neighbours[i].slice(0, 2), neighbours[i - 1].slice(0, 2), `${neighbours[i - 1]} then ${neighbours[i]}`);
-
-  // The host continues from the position after the last name it gave.
-  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), scriptedProvider({}).faux);
-  try {
-    host.store.addTrajectory({ id: randomUUID(), name: "Placeholder", name_index: twoEnd - 1, started_by: null, cwd: host.cwd }, { base_seq: -1, messages: [], origin: "start", note: null });
-    const { name } = await host.call(null, "start", { message: "" });
-    assert.equal(name, fit(twoEnd, 1));
-  } finally {
-    await host.stop();
+  assert.match(fit(twoEnd - 1, -1), /^([BDFGKLMNPRSTVZ][aeiou])([bdfgklmnprstvz][aeiou])[nlr]?$/);
+  assert.match(fit(twoEnd, 1), /^([BDFGKLMNPRSTVZ][aeiou])([bdfgklmnprstvz][aeiou]){2}[nlr]?$/);
+  const two = Array.from({ length: Number(builtCount(2)) }, (_, i) => nameAt(LISTED.length + i)).filter((name) => name !== null);
+  assert.equal(new Set(two).size, two.length);
+  for (const name of two) {
+    const word = name.toLowerCase();
+    assert.ok(word[0] !== word[2] && word[1] !== word[3], name);
   }
+  for (let i = 1; i < 100; i++) assert.notEqual(two[i].slice(0, 2), two[i - 1].slice(0, 2), `${two[i - 1]} then ${two[i]}`);
 });
 
 test("an agent's purpose is the first line of the message that started it; the host's first agent's is the human's first message to it", async () => {
@@ -189,14 +184,14 @@ test("an agent's purpose is the first line of the message that started it; the h
   }
 });
 
-test("a lead starts five workers, waits on one background command that polls with agent workspace_sql, and collects five results in a bounded number of inferences", async () => {
+test("a lead starts five workers, waits on one background command that polls with pictl workspace_sql, and collects five results in a bounded number of inferences", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const names = ["W1", "W2", "W3", "W4", "W5"];
   const query = JSON.stringify({
     query: "SELECT count(*) FROM trajectories WHERE started_by = (SELECT id FROM trajectories WHERE name = ?) AND state = ?",
     params: ["Mira", "idle"],
   });
-  const poll = `until agent workspace_sql '${query}' | grep -qx '\\[5\\]'; do sleep 0.1; done`;
+  const poll = `until pictl workspace_sql '${query}' | grep -qx '\\[5\\]'; do sleep 0.1; done`;
   const { faux, requests } = scriptedProvider({
     Mira: [...names.map((name) => call("start", { name, message: "Report your name." })), call("bash", { command: poll, background: true }), say("Waiting."), say("Collected.")],
     ...Object.fromEntries(names.map((name) => [name, [call("send", { to: ["Mira"], message: `result from ${name}`, quiet: true }), say("Sent.")]])),

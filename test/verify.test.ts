@@ -230,7 +230,7 @@ test("a verify call by a script ends its engine and releases its budget when the
   writeFileSync(join(bin, "lean"), `#!/bin/sh\necho $$ > ${enginePid}\nexec sleep 305\n`, { mode: 0o755 });
   const path = process.env.PATH;
   process.env.PATH = `${bin}:${path}`;
-  const verifyCall = `agent verify '{"path":"proofs.lean","engine":{"lean":{"theorems":["cheat"]}}}' &`;
+  const verifyCall = `pictl verify '{"path":"proofs.lean","engine":{"lean":{"theorems":["cheat"]}}}' &`;
   const { faux } = scriptedProvider({ Mira: [() => fauxAssistantMessage(fauxToolCall("bash", { command: verifyCall })), () => fauxAssistantMessage("started")] });
   const stateDir = tempDir("apple-pi-state-");
   const host = await startHost(stateDir, fixtures, faux);

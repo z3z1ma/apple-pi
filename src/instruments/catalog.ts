@@ -20,6 +20,7 @@
 // Testing: the example must validate (test/instruments-validate.test.ts checks every one); the generated reference
 // lists it in its family's part with no further work; put a browser test at the public seam in test/instruments.test.ts when it acts.
 import { z } from "zod";
+import { parameters } from "../parameters.ts";
 import { data } from "./components/data.ts";
 import { display } from "./components/display.ts";
 import { evidence } from "./components/evidence.ts";
@@ -39,9 +40,11 @@ export const definition = (type: string): ComponentDef => (components as Record<
 const pointer = z.string().startsWith("/");
 export const reference = z.string().regex(/^(entry|file|task|agent|view):\S+$/, "a reference: entry:, file:, task:, agent: or view:");
 
-// The operations a view can propose: every one the human can call, except bash and the reads and task membership that
-// only an agent has.
-export const proposable = ["send", "link", "create_task", "set_task_status", "start", "fork", "verify"] as const;
+// The operations a view can propose: every host operation except workspace_sql and verify, which make no record to link
+// to the view, and work_on and leave_task, which only an agent can call. bash is a tool, not an operation.
+export const proposable = Object.keys(parameters) as [keyof typeof parameters, ...(keyof typeof parameters)[]];
+// The name of an operation an agent made: its file name without suffix.
+export const madeName = /^[a-z0-9-]+$/;
 
 export const actions = {
   choose: {
@@ -54,9 +57,9 @@ export const actions = {
     description: "offers text to the human's composer on this task with a reference to this view's revision. Only the human sends it; it never replaces what they typed.",
   },
   propose: {
-    params: z.strictObject({ operation: z.enum(proposable), params: z.record(z.string(), z.unknown()).optional() }),
+    params: z.strictObject({ operation: z.union([z.enum(proposable), z.string().regex(madeName, "a host operation a view proposes, or an operation an agent made: lower-case letters, digits and hyphens")]), params: z.record(z.string(), z.unknown()).optional() }),
     description:
-      "puts one call of a host operation by the human in their composer, printed by the host from operation and params. On commit the host calls it as the human and links the record it made proposed-by this view's revision. A commit's acts run in order, not atomically: a refused one stays with the host's refusal.",
+      "puts one call of a host operation, or of an operation an agent made, by the human in their composer, printed by the host from operation and params. On commit the host calls it as the human and links the record it made proposed-by this view's revision. A commit's acts run in order, not atomically: a refused one stays with the host's refusal. The checker checks params against the operation's parameters, as pictl help lists them; a $template where a number goes is one \${…}.",
   },
   open: {
     params: z.strictObject({ ref: reference }),

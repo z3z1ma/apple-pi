@@ -4,15 +4,15 @@
 import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import type { AgentSessionEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
 import * as api from "./api.ts";
-import { bytes, clock, type BashDetails, type CommandRecord, type DeliveryDetails, type HostState, type Inference, type ScriptCall, type StoredEntry, type Timeline, type TrajectoryInfo } from "./api.ts";
-import { markSeen, openNeeds, useSeen } from "./attention.ts";
+import { bytes, clock, type BashDetails, type CommandRecord, type DeliveryDetails, type HostState, type Inference, type ScriptCall, type StackEdit, type StoredEntry, type TrajectoryInfo } from "./api.ts";
+import { markSeen, openNeeds, useSeen, writtenThrough } from "./attention.ts";
 import { activity, busy, contextOf, dollars, elapsed, focusOf, Live, origin, stops, tokens, useNow } from "./facts.ts";
 import { streamingText } from "./floor.tsx";
 import { FocusViews, Workspace } from "./instruments.tsx";
 import { agentStyle, Mark } from "./marks.tsx";
 import { Kbd, KEYS, pickedLines, typing } from "./keys.tsx";
 import { go, paths, setParam, useRoute } from "./route.ts";
-import { Copy, When } from "./shell.tsx";
+import { ask, Copy, When } from "./shell.tsx";
 import { RefChip, RefName, splitRefs, Words } from "./words.tsx";
 import "./record.css";
 
@@ -618,7 +618,7 @@ export function MessageView({ message }: { message: any }) {
   );
 }
 
-// An operation a script of this agent called through the agent command. No model saw it, so it is not a transcript entry.
+// An operation a script of this agent called through the pictl command. No model saw it, so it is not a transcript entry.
 function ScriptCallRow({ call, name }: { call: ScriptCall; name: string }) {
   return (
     <div className="entry script" data-script-call={call.id}>
@@ -993,7 +993,7 @@ function Group({ items, open, onToggle, records, now, render }: { items: Item[];
   );
 }
 
-type Edit = { version: Timeline["stack_versions"][number]; before?: Timeline["inferences"][number]; after?: Timeline["inferences"][number] };
+type Edit = { version: StackEdit; before?: Inference; after?: Inference };
 
 // What an item's controls do; one object for the record, so items need not be drawn again when it is.
 type Acts = {
@@ -1122,7 +1122,7 @@ const ItemView = memo(function ItemView({ item, name, owner, people, records, ca
             <p className="host-note edit-fact">
               <span>
                 stack {edit.version.origin} {edit.version.id}
-                {edit.before && edit.after && ` · context ≈ ${tokens(edit.before.context)} → ${tokens(edit.after.context)}`}
+                {edit.before && edit.after && ` · context ≈ ${tokens(contextOf(edit.before.readings)?.used ?? 0)} → ${tokens(contextOf(edit.after.readings)?.used ?? 0)}`}
                 {!edit.after && " · not sent yet"}
               </span>
               {compare && (
@@ -1281,6 +1281,23 @@ function keep<T>(previous: T[], next: T[]): T[] {
 }
 
 // What the agent is doing at the end of its record when it is not working, and the one thing to do about it.
+// Retires the agent with every agent it started; asks first when that is more than the one.
+function RetireButton({ state, info }: { state: HostState; info: TrajectoryInfo }) {
+  const reach = [info.name];
+  for (const name of reach) reach.push(...state.trajectories.filter((t) => t.started_by === name).map((t) => t.name));
+  async function retire() {
+    if (reach.length > 1 && !(await ask(`Retire ${reach.length} agents?`, `${info.name} and the ${reach.length - 1} it started`, "Retire"))) return;
+    if (await api.retire(info.name)) go(paths.trajectory(info.id));
+  }
+  return (
+    <span>
+      <button className="link" onClick={retire}>
+        Retire{reach.length > 1 ? ` ${reach.length} agents` : ""}
+      </button>
+    </span>
+  );
+}
+
 function EndState({ name, state, info, empty, onWrite }: { name: string; state?: HostState; info?: TrajectoryInfo; empty: boolean; onWrite: (text: string) => void }) {
   const now = useNow();
   if (!state) return null;
@@ -1362,10 +1379,49 @@ const Streaming = ({ state, name, text }: { state?: HostState; name: string; tex
 
 export type ChosenEntry = { trajectory: string; id: string; seq: number };
 
+// The record is read as a window: a page where it opens, a page more when the reading reaches either edge, and what is
+// written while the window holds the end. Undefined `from` waits; null opens at the end.
+function useRecordWindow(key: string, name: string, from: { around?: string; at?: number } | null | undefined, last: number | null) {
+  const [entries, setEntries] = useState<StoredEntry[]>([]);
+  const reading = useRef(false);
+  const whole = useRef(true);
+  const opened = from === undefined ? undefined : JSON.stringify(from);
+  useEffect(() => {
+    if (from === undefined) return;
+    let current = true;
+    api.entriesWindow(key, from ?? {}).then((list) => current && (setEntries(list), (whole.current = from !== null)), () => {});
+    return () => void (current = false);
+  }, [key, opened]);
+  const merge = (list: StoredEntry[]) => setEntries((was) => [...new Map([...was, ...list].map((e) => [e.seq, e])).values()].sort((a, b) => a.seq - b.seq));
+  const read = (at: { before?: number; after?: number }) => {
+    if (reading.current) return;
+    reading.current = true;
+    api.entriesWindow(key, at).then(
+      (list) => {
+        reading.current = false;
+        if (at.after !== undefined) whole.current = list.length === api.PAGE;
+        merge(list);
+      },
+      () => void (reading.current = false),
+    );
+  };
+  const end = entries.at(-1)?.seq;
+  const newer = end !== undefined && (last !== null ? end < last : whole.current);
+  const older = (entries[0]?.seq ?? 0) > 0;
+  useEffect(() => api.onHostEvent((event) => event.type === "entry" && event.trajectory === name && setEntries((was) => (was.length && event.entry.seq === was.at(-1)!.seq + 1 ? [...was, event.entry] : was))), [name]);
+  // An entry whose event was missed is read once the state's last seq passes the window's end, if the end was in it.
+  const known = useRef(last);
+  useEffect(() => {
+    if (end !== undefined && last !== null && known.current !== null && end >= known.current && end < last) read({ after: end });
+    known.current = last;
+  }, [last]);
+  return { entries, older: older ? () => read({ before: entries[0].seq }) : null, newer: newer ? () => read({ after: end }) : null };
+}
+
 export function TrajectoryView({
   name,
+  retired,
   state,
-  entries,
   partial,
   highlight,
   panel,
@@ -1374,8 +1430,9 @@ export function TrajectoryView({
   onQuote,
 }: {
   name: string;
+  // A retired agent's record, read by its id: its name may have a new holder.
+  retired?: { id: string; retired_at: string };
   state?: HostState;
-  entries: StoredEntry[];
   partial: AgentSessionEvent | null;
   highlight: string | null;
   panel: string | null;
@@ -1386,17 +1443,27 @@ export function TrajectoryView({
   const { pick } = useContext(Workspace);
   const live = useContext(Live);
   const now = useNow();
-  const info = state?.trajectories.find((t) => t.name === name);
-  const seen = useSeen();
+  const info = retired ? undefined : state?.trajectories.find((t) => t.name === name);
+  const key = retired?.id ?? name;
+  const { seen } = useSeen();
+  const [since, setSince] = useState<number | null | undefined>(undefined);
+  // Where the record opens: at the entry the link names, else where the human was reading, else at what is new, else at the end.
+  const opening = useMemo(() => {
+    if (highlight) return { around: highlight };
+    if (since === undefined) return retired ? null : undefined;
+    const saved = stored<Place>(PLACES)[name];
+    if (saved && !saved.follow) return { at: saved.seq };
+    return since !== null && info && info.last_seq !== null && since < info.last_seq ? { at: since + 1 } : null;
+  }, [highlight, since === undefined]);
+  const { entries, older, newer } = useRecordWindow(key, name, opening, retired ? null : (info?.last_seq ?? null));
   const [inferences, setInferences] = useState<Inference[]>([]);
   const [calls, setCalls] = useState<ScriptCall[]>([]);
   const [records, setRecords] = useState<CommandRecord[]>([]);
-  const [read, setRead] = useState<Timeline | null>(null);
+  const [stackEdits, setStackEdits] = useState<StackEdit[]>([]);
   const [forkAt, setForkAt] = useState<ForkPoint | null>(null);
   const [sendRef, setSendRef] = useState<string | null>(null);
   const [chosen, setChosen] = useState<number | null>(null);
   const [selection, select] = useState<LineSelection | null>(null);
-  const [since, setSince] = useState<number | null | undefined>(undefined);
   const [folds, setFolds] = useState<Record<string, boolean>>(() => stored<Record<string, boolean>>(FOLDS)[name] ?? {});
   const [away, setAway] = useState<number | null>(null);
   const [reading, setReading] = useState(0);
@@ -1418,16 +1485,16 @@ export function TrajectoryView({
   const { line } = useRoute();
   const arriving = useRef<LineSelection | null>(null);
 
+  const endSeq = entries.at(-1)?.seq;
   useEffect(() => {
     if (!name) return;
-    api.inferences(name).then((next) => setInferences((previous) => keep(previous, next)), () => setInferences([]));
-    api.timeline().then(setRead, () => setRead(null));
-  }, [name, entries.length]);
+    api.inferences(key).then((next) => setInferences((previous) => keep(previous, next)), () => setInferences([]));
+    api.scriptCalls(key).then((next) => setCalls((previous) => keep(previous, next)), () => setCalls([]));
+    api.commands(key).then((next) => setRecords((previous) => keep(previous, next)), () => setRecords([]));
+  }, [name, endSeq, info?.inference?.id, info?.state]);
   useEffect(() => {
-    if (!name) return;
-    api.scriptCalls(name).then((next) => setCalls((previous) => keep(previous, next)), () => setCalls([]));
-    api.commands(name).then((next) => setRecords((previous) => keep(previous, next)), () => setRecords([]));
-  }, [name, entries.length, state]);
+    if (name) api.stackEdits(key).then(setStackEdits, () => setStackEdits([]));
+  }, [name, entries.at(-1)?.stack_version_id]);
   // Where "new since you last looked" begins is fixed when the record opens, so the line stays while it is read.
   useEffect(() => {
     if (info && since === undefined) setSince(info.id in seen ? seen[info.id] : null);
@@ -1495,7 +1562,7 @@ export function TrajectoryView({
   }, [inferences, seqOf, responses]);
   const answered = useMemo(() => new Set([...byResponse.values()].flat().map((inference) => inference.id)), [byResponse]);
   const forks = state?.trajectories.filter((t) => t.parent === name) ?? [];
-  const focus = state && focusOf(state, name);
+  const focus = info && state && focusOf(state, name);
   const openStack = panel?.startsWith("stack:") ? Number(panel.slice(6)) : null;
   const streaming = streamingText(partial);
   // The roster as marks need it: a new object only when an agent is added, renamed or forked.
@@ -1510,17 +1577,13 @@ export function TrajectoryView({
   // Each stack edit of this agent, at the first entry recorded under the edited stack, with the inferences around it.
   const edits = useMemo(() => {
     const map = new Map<number, Edit>();
-    const me = read?.trajectories.find((t) => t.name === name);
-    const mine = read?.inferences.filter((i) => i.trajectory_id === me?.id) ?? [];
-    for (const version of read?.stack_versions ?? []) {
-      if (version.trajectory_id !== me?.id || (version.origin !== "edit" && version.origin !== "rollback")) continue;
+    const byId = new Map(inferences.map((i) => [i.id, i]));
+    for (const version of stackEdits) {
       const first = entries.find((e) => e.stack_version_id === version.id);
-      const after = mine.find((i) => i.stack_version_id === version.id);
-      const before = after ? mine.findLast((i) => i.id < after.id && i.stack_version_id !== version.id) : mine.findLast((i) => i.created_at < version.created_at);
-      if (first) map.set(first.seq, { version, before, after });
+      if (first) map.set(first.seq, { version, before: byId.get(version.before ?? -1), after: byId.get(version.after ?? -1) });
     }
     return map;
-  }, [read, entries, name]);
+  }, [stackEdits, inferences, entries]);
   const newFrom = since === undefined || since === null ? null : (items.find((item) => item.entries[0].source !== "human" && item.entries.at(-1)!.seq > since) ?? null);
   const newCount = newFrom ? entries.filter((e) => e.seq > since! && e.source !== "human").length : 0;
   const highlightItem = highlight ? itemOf.get(highlight) : undefined;
@@ -1680,7 +1743,7 @@ export function TrajectoryView({
       (changes) => {
         if (document.visibilityState !== "visible") return;
         const last = Math.max(-1, ...changes.filter((c) => c.isIntersecting).map((c) => Number((c.target as HTMLElement).dataset.last)));
-        if (last >= 0) markSeen(info.id, last);
+        if (last >= 0) markSeen(info, last, writtenThrough(info, entries, last));
       },
       { root: log },
     );
@@ -1688,8 +1751,16 @@ export function TrajectoryView({
     return () => observer.disconnect();
   }, [entries, folds, info?.id]);
 
+  // A window shorter than the view reads further back until it fills the view.
+  useEffect(() => {
+    const log = logRef.current;
+    if (log && placed.current && log.scrollHeight < 2 * log.clientHeight) older?.();
+  }, [entries, Boolean(older)]);
+
   function onScroll() {
     const log = logRef.current!;
+    if (placed.current && log.scrollTop < log.clientHeight) older?.();
+    if (placed.current && log.scrollHeight - log.scrollTop - log.clientHeight < log.clientHeight) newer?.();
     const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 8;
     const up = log.scrollTop < lastTop.current - 1;
     lastTop.current = log.scrollTop;
@@ -1917,6 +1988,11 @@ export function TrajectoryView({
                 <>{state && info ? origin(state, info) : ""}</>
               )}
               {info && <> <When at={info.created_at} /></>}
+              {retired && (
+                <>
+                  retired <When at={retired.retired_at} />
+                </>
+              )}
             </span>
             {state && info && (
               <>
@@ -1939,7 +2015,8 @@ export function TrajectoryView({
                 </button>
               </span>
             )}
-            {state && <FocusViews state={state} name={name} />}
+            {info && state && <FocusViews state={state} name={name} />}
+            {info && state && <RetireButton state={state} info={info} />}
           </div>
         </div>
         {info && (
@@ -1979,7 +2056,7 @@ export function TrajectoryView({
           </button>
         </nav>
       )}
-      <ForkForm from={name} at={forkAt} />
+      {!retired && <ForkForm from={name} at={forkAt} />}
       <SendForm from={name} reference={sendRef} state={state} />
       <div className="log-frame">
         <div className="doc log" ref={logRef} onScroll={onScroll} tabIndex={-1}>
@@ -1993,7 +2070,7 @@ export function TrajectoryView({
             {setup.flatMap(({ seq }) => calls.filter((call) => call.seq === seq).map((call) => <ScriptCallRow key={`c${call.id}`} call={call} name={name} />))}
             {turns.map(drawTurn)}
             {!turns.length && streaming && <Streaming state={state} name={name} text={streaming} />}
-            <EndState name={name} state={state} info={info} empty={entries.length === 0 && !partial} onWrite={onWrite} />
+            {!retired && <EndState name={name} state={state} info={info} empty={entries.length === 0 && !partial} onWrite={onWrite} />}
           </div>
         </div>
         {arrivals.length > 0 && (

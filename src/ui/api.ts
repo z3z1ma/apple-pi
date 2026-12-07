@@ -25,6 +25,8 @@ export type TaskSummary = Awaited<ReturnType<typeof import("../instruments/files
 export type MessageRecord = NonNullable<ReturnType<Store["message"]>>;
 export type TaskFile = { revision: string; text: string; ok: boolean };
 export type Timeline = ReturnType<Store["timeline"]>;
+export type Score = ReturnType<Store["score"]>;
+export type StackEdit = ReturnType<Store["stackEdits"]>[number];
 export type TerminalRecord = ReturnType<Host["terminals"]["record"]>;
 export type Checkpoint = { id: string; dir: string; restore: string; dependencies: { task: number; path: string; target: string; reason: string }[] };
 
@@ -58,7 +60,7 @@ export async function signIn() {
   return token !== null;
 }
 
-async function request(path: string, init: RequestInit = {}) {
+export async function request(path: string, init: RequestInit = {}) {
   const response = await fetch(path, { ...init, headers: { ...init.headers, authorization: `Bearer ${token}` } });
   if (response.status === 401) {
     token = null;
@@ -87,6 +89,10 @@ async function post<T>(path: string, body: unknown = {}): Promise<T | null> {
 async function stream<T>(path: string, onEvent: (event: T) => void, signal: AbortSignal) {
   const response = await request(path, { signal });
   if (!response.ok) throw new Error(`The host answered ${response.status}.`);
+  return readEvents(response, onEvent);
+}
+
+async function readEvents<T>(response: Response, onEvent: (event: T) => void) {
   const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
   for (;;) {
@@ -157,14 +163,58 @@ export function watchPath(path: string, deep: boolean, listener: () => void) {
   };
 }
 
+// What a view's data source gives the page: its value, the error the view prints, or the words saying its owner is stopped.
+export type SourceOutcome = { value: unknown } | { error: string } | { stopped: string };
+type SourceEvent = SourceOutcome & { view: string; name: string };
+
+// The views the page shows, each as {path, task?, revision, state}, read by the host over one stream for the whole page.
+// When the set changes the page opens a new stream and closes the old one once the new one is open, so the host goes on
+// with each source both share instead of reading it again. Returns the unsubscribe.
+const shown = new Map<string, Set<(event: SourceEvent) => void>>();
+let showing: AbortController | undefined;
+let reshow = false;
+function showAgain() {
+  if (reshow) return;
+  reshow = true;
+  queueMicrotask(() => {
+    reshow = false;
+    const previous = showing;
+    showing = shown.size ? new AbortController() : undefined;
+    if (!showing) return previous?.abort();
+    const body = JSON.stringify({ views: [...shown.keys()] });
+    request("/api/views/data", { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body, signal: showing.signal })
+      .then((response) => {
+        previous?.abort();
+        if (response.ok) return readEvents<SourceEvent>(response, (event) => shown.get(event.view)?.forEach((listener) => listener(event)));
+      })
+      .catch(() => previous?.abort());
+  });
+}
+export function showView(view: string, listener: (event: SourceEvent) => void) {
+  if (!shown.has(view)) shown.set(view, new Set()), showAgain();
+  shown.get(view)!.add(listener);
+  return () => {
+    const listeners = shown.get(view)!;
+    listeners.delete(listener);
+    if (!listeners.size) shown.delete(view), showAgain();
+  };
+}
+
 export const entries = (name: string) => get<StoredEntry[]>(`/api/trajectories/${enc(name)}/entries`);
+// A window of a record: the entries after a seq, or a page of them before a seq, around an entry or at the end.
+export const entriesWindow = (name: string, at: { after?: number; before?: number; around?: string; at?: number } = {}) =>
+  get<StoredEntry[]>(`/api/trajectories/${enc(name)}/entries?${new URLSearchParams({ count: String(PAGE), ...Object.fromEntries(Object.entries(at).map(([k, v]) => [k, String(v)])) })}`);
+export const stackEdits = (name: string) => get<StackEdit[]>(`/api/trajectories/${enc(name)}/edits`);
+// The score of a span, reduced by the host to `buckets` columns, its marks merged within `pitch` of them.
+export const score = (span: { from?: number; to?: number }, buckets: number, pitch: number) =>
+  get<Score>(`/api/score?${new URLSearchParams({ buckets: String(buckets), pitch: String(pitch), ...Object.fromEntries(Object.entries(span).flatMap(([k, v]) => (v === undefined ? [] : [[k, String(Math.round(v))]]))) })}`);
 export const inferences = (name: string) => get<Inference[]>(`/api/trajectories/${enc(name)}/inferences`);
 export const commands = (name: string) => get<CommandRecord[]>(`/api/trajectories/${enc(name)}/commands`);
 export const openChoices = () => get<OpenChoice[]>("/api/choices/open");
 export const scriptCalls = (name: string) => get<ScriptCall[]>(`/api/trajectories/${enc(name)}/script-calls`);
 export const timeline = () => get<Timeline>("/api/timeline");
 export const stack = (inference: number) => get<Message[]>(`/api/inferences/${inference}/stack`);
-export const entryOwner = (id: string) => get<{ trajectory: string; seq: number }>(`/api/entries/${enc(id)}`);
+export const entryOwner = (id: string) => get<NonNullable<ReturnType<Store["entryOwner"]>>>(`/api/entries/${enc(id)}`);
 export const mentions = (text: string) => get<Mentions>(`/api/mentions?text=${enc(text)}`);
 export const taskMessages = (task: number) => get<TaskMessage[]>(`/api/tasks/${task}/messages`);
 export const terminalRecord = (id: string) => get<TerminalRecord>(`/api/terminals/${enc(id)}`);
@@ -205,9 +255,9 @@ export async function commitAct(name: string, params: Record<string, unknown>, p
 // How many rows a paged read asks for at a time; each "show more" asks for one page more.
 export const PAGE = 50;
 
-// One data source of a view as the page binds it now: a file, the files of a glob, or a command run as the view's owner;
-// the value, or the error the view prints.
-export async function readViewSource(read: { path: string; task?: number; name?: string; source: unknown }): Promise<{ value: unknown } | { error: string }> {
+// What an HTML page reads with the sources' rules: a file, the files of a glob, or a command run as the view's owner;
+// the value, or the error the page gets.
+export async function readViewSource(read: { path: string; task?: number; source: unknown }): Promise<{ value: unknown } | { error: string }> {
   try {
     const response = await request("/api/views/read", { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(read) });
     const result = await response.json().catch(() => ({}));
@@ -233,13 +283,17 @@ export async function workspaceSql(query: string, signal?: AbortSignal, params: 
 // Each Stop is announced with whom it stops (null: everything) and the request, so the chrome prints one receipt for
 // every place that stops.
 const stopping = (name: string | null, request: Promise<unknown>) => (dispatchEvent(new CustomEvent("stop", { detail: { name, request } })), request);
-export const stopTrajectory = (name: string) => stopping(name, post(`/api/trajectories/${enc(name)}/stop`));
+export const stopTrajectory = (name: string) => stopping(name, post("/api/ops/stop", { names: [name] }));
+export const retire = (name: string) => post<Result>("/api/ops/retire", { names: [name] });
+export type AgentRecord = NonNullable<ReturnType<Store["record"]>>;
+export const agentRecord = (key: string) => get<AgentRecord>(`/api/trajectories/${enc(key)}`);
 export const setModel = (name: string, choice: { model: string; effort: string }) => post(`/api/trajectories/${enc(name)}/model`, choice);
 export const setBashBudget = (total: number) => post<HostState["bash"]>("/api/bash/budget", { total });
 export const cancelCommand = (id: number) => post(`/api/commands/${id}/cancel`);
 export const checkpoint = (dir: string) => post<Checkpoint>("/api/checkpoint", { dir });
 export const stopHost = () => post("/api/host/stop");
 export const stopAll = () => stopping(null, post("/api/stop"));
+export const answerStanding = (start: boolean) => post<Result>("/api/standing", { start });
 export const choose = (choice: { task?: number; path: string; revision: string; option: string; item?: string; note?: string }) => post<Result>("/api/choices", choice);
 
 // A view's failure on this page goes to the host once per view revision and error; the host tells the agents on the task,

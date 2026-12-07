@@ -6,7 +6,7 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNod
 import * as api from "./api.ts";
 import type { HostState, TrajectoryInfo } from "./api.ts";
 import { markDone, markSeen, notDone, togglePin, useNotifyPermission, usePins, useTiers, type Need, type Tiers } from "./attention.ts";
-import { activity, dollars, elapsed, Live, needOf, originOf, topOf, useNow } from "./facts.ts";
+import { activity, dollars, elapsed, indexOf, Live, needOf, originOf, topOf, useNow } from "./facts.ts";
 import { startAgent } from "./composer.tsx";
 import { viewName } from "./instruments.tsx";
 import { Kbd, KEYS, KeyHint, typing } from "./keys.tsx";
@@ -15,12 +15,11 @@ import { PlacesNav } from "./places.tsx";
 import { When } from "./shell.tsx";
 import { go, paths, type Place } from "./route.ts";
 import { openTerminal, terminalFacts } from "./terminal.tsx";
+import { useGrowing } from "./windowing.ts";
 import "./rail.css";
 
 // Each agent followed by the agents it forked or started, in creation order.
-export function roster(all: TrajectoryInfo[], parent: string | null = null, depth = 0): { t: TrajectoryInfo; depth: number }[] {
-  return all.filter((t) => originOf(t) === parent).flatMap((t) => [{ t, depth }, ...roster(all, t.name, depth + 1)]);
-}
+export const roster = (state: HostState) => indexOf(state).roster;
 
 export const teamPath = (name: string) => `/?team=${encodeURIComponent(name)}`;
 
@@ -43,6 +42,7 @@ export function NeedsYou({ state, needs }: { state: HostState; needs: Need[] }) 
       <h2 className="label sec-h">
         Needs you <span className="count">{needs.length}</span>
       </h2>
+      <div className="need-list">
       {needs.map((need, i) => (
         <button key={need.key} className="need" data-kind={need.kind} onClick={need.act}>
           {need.who ? <Mark state={state} name={need.who} size="xs" needs /> : <i className="need-dot" />}
@@ -52,6 +52,7 @@ export function NeedsYou({ state, needs }: { state: HostState; needs: Need[] }) 
           {i === 0 && <Kbd of={KEYS.anywhere.needs} />}
         </button>
       ))}
+      </div>
     </section>
   );
 }
@@ -198,8 +199,11 @@ function matches(state: HostState, tiers: Tiers, t: TrajectoryInfo, words: strin
 
 // The agents that have something new, in the floor's order of need.
 export function unreadOf(state: HostState, tiers: Tiers) {
-  const order = roster(state.trajectories).map(({ t }) => t);
-  return order.filter((t) => (tiers.unseen.get(t.name) ?? 0) > 0 && !tiers.done.has(t.name)).sort((a, b) => needOf(state, a) - needOf(state, b) || order.indexOf(a) - order.indexOf(b));
+  const { order } = indexOf(state);
+  return roster(state)
+    .map(({ t }) => t)
+    .filter((t) => (tiers.unseen.get(t.name) ?? 0) > 0 && !tiers.done.has(t.name))
+    .sort((a, b) => needOf(state, a) - needOf(state, b) || order.get(a.name)! - order.get(b.name)!);
 }
 
 function Agents({ state, place, tiers, filter, setFilter }: { state: HostState; place: Place; tiers: Tiers; filter: string; setFilter: (filter: string) => void }) {
@@ -209,14 +213,15 @@ function Agents({ state, place, tiers, filter, setFilter }: { state: HostState; 
   const [long, setLong] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const all = state.trajectories;
-  const shown = all.filter((t) => !tiers.done.has(t.name));
-  const current = place.view === "trajectory" ? all.find((t) => t.name === place.name) : undefined;
-  const kids = (name: string) => shown.filter((t) => originOf(t) === name);
-  const below = (name: string): TrajectoryInfo[] => kids(name).flatMap((k) => [k, ...below(k.name)]);
+  const { byName, kids: tree } = indexOf(state);
+  const shown = state.trajectories.filter((t) => !tiers.done.has(t.name));
+  const current = place.view === "trajectory" ? byName.get(place.name) : undefined;
+  const kids = (name: string) => (tree.get(name) ?? []).filter((t) => !tiers.done.has(t.name));
+  const subtrees = new Map<string, TrajectoryInfo[]>();
+  const below = (name: string): TrajectoryInfo[] => subtrees.get(name) ?? (subtrees.set(name, kids(name).flatMap((k) => [k, ...below(k.name)])), subtrees.get(name)!);
   const active = (t: TrajectoryInfo) => !tiers.quiet.has(t.name) || pins.has(t.name);
   const above = new Set<string>();
-  for (let up = current && originOf(current); up; up = originOf(all.find((t) => t.name === up)!)) above.add(up);
+  for (let up = current && byName.get(originOf(current) ?? ""); up; up = byName.get(originOf(up) ?? "")) above.add(up.name);
   const isOpen = (t: TrajectoryInfo) => above.has(t.name) || (folds[t.id] ?? below(t.name).some(active));
   const asRow = (t: TrajectoryInfo) => active(t) || t === current || above.has(t.name) || below(t.name).some(active);
   const fresh = (t: TrajectoryInfo) => tiers.unseen.get(t.name) ?? 0;
@@ -269,7 +274,7 @@ function Agents({ state, place, tiers, filter, setFilter }: { state: HostState; 
         const next = unreadOf(state, tiers).find((t) => t !== current);
         if (!next) return;
         event.preventDefault();
-        if (next.last_seq !== null) markSeen(next.id, next.last_seq);
+        if (next.last_seq !== null) markSeen(next, next.last_seq, next.written);
         go(paths.trajectory(next.name));
       }
     }
@@ -289,7 +294,12 @@ function Agents({ state, place, tiers, filter, setFilter }: { state: HostState; 
   }, []);
 
   const words = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const found = words.length ? roster(all).filter(({ t }) => matches(state, tiers, t, words)) : [];
+  const found = words.length ? roster(state).filter(({ t }) => matches(state, tiers, t, words)) : [];
+  const rows =
+    words.length > 0
+      ? found.map(({ t }) => <AgentRow key={t.name} state={state} t={t} depth={0} fresh={fresh(t)} current={t === current} pinned={pins.has(t.name)} under={topOf(state, t)?.name} />)
+      : shown.filter((t) => !byName.has(originOf(t) ?? "") || tiers.done.has(originOf(t)!)).flatMap((t) => node(t, 0));
+  const { marker, drawn } = useGrowing<HTMLParagraphElement>(rows.length);
   return (
     <>
       <label className="filter" hidden={!long && !asked && !filter}>
@@ -311,9 +321,8 @@ function Agents({ state, place, tiers, filter, setFilter }: { state: HostState; 
         {!filter && <Kbd of={KEYS.rail.filter} />}
       </label>
       <div className="agents" ref={list}>
-        {words.length > 0
-          ? found.map(({ t }) => <AgentRow key={t.name} state={state} t={t} depth={0} fresh={fresh(t)} current={t === current} pinned={pins.has(t.name)} under={topOf(all, t)?.name} />)
-          : shown.filter((t) => !shown.some((up) => up.name === originOf(t))).flatMap((t) => node(t, 0))}
+        {rows.slice(0, drawn)}
+        {drawn < rows.length && <p ref={marker} />}
         {words.length > 0 && found.length === 0 && <p className="empty">No match</p>}
       </div>
     </>
@@ -322,7 +331,7 @@ function Agents({ state, place, tiers, filter, setFilter }: { state: HostState; 
 
 // The agents the human is done with, counted at the foot of the rail; the count opens them.
 function DoneList({ state, tiers }: { state: HostState; tiers: Tiers }) {
-  const done = roster(state.trajectories).filter(({ t }) => tiers.done.has(t.name));
+  const done = roster(state).filter(({ t }) => tiers.done.has(t.name));
   if (!done.length) return null;
   return (
     <>

@@ -4,84 +4,109 @@ import type { Host } from "../host.ts";
 import type { Task, Trajectory } from "../store.ts";
 import { parse, type Format } from "./parse.ts";
 
-type Outcome = { value: unknown } | { error: string };
-type Pending = { start: (signal: AbortSignal) => Promise<Outcome>; waiting: number; controller: AbortController; result: Promise<Outcome>; settle: (outcome: Promise<Outcome>) => void };
+// What a source gives a view: its value, the error the view prints, or the few words saying its owner is stopped.
+export type Outcome = { value: unknown } | { error: string } | { stopped: string };
 
-function pending(start: Pending["start"]): Pending {
-  let settle!: Pending["settle"];
-  const result = new Promise<Outcome>((resolve) => (settle = resolve));
-  return { start, waiting: 0, controller: new AbortController(), result, settle };
-}
+type Home = { task: Task | null; agent: Trajectory | null; dir: string };
+type Command = { home: Home; key: string; command: string; args: string[] };
 
-// One run at a time per view source. A request during a run waits for exactly one more run, with the latest request's
-// command and arguments, and shares its outcome. A run ends when no request waits for it any more, and a run nobody
-// waits for by its turn does not start.
-const lines = new Map<string, { next?: Pending }>();
-
-function begin(key: string, run: Pending) {
-  lines.set(key, {});
-  run.settle(run.waiting ? run.start(run.controller.signal) : Promise.resolve({ error: "no page shows the view; nothing ran" }));
-  run.result.finally(() => {
-    const next = lines.get(key)!.next;
-    if (next) begin(key, next);
-    else lines.delete(key);
-  });
-}
-
-function enqueue(key: string, start: Pending["start"], signal: AbortSignal) {
-  const line = lines.get(key);
-  const run = line ? (line.next ??= pending(start)) : pending(start);
-  run.start = start;
-  run.waiting++;
-  signal.addEventListener("abort", () => --run.waiting || run.controller.abort("because no page shows the view"), { once: true });
-  if (!line) begin(key, run);
-  return run.result;
+// One run at a time per stored row: a run waits for the one before it on its key, and starts only if still wanted.
+const queues = new Map<string, Promise<unknown>>();
+function inTurn<T>(key: string, signal: AbortSignal, work: () => Promise<T>, unwanted: T): Promise<T> {
+  const turn = (queues.get(key) ?? Promise.resolve()).then(() => (signal.aborted ? unwanted : work()));
+  const settled = turn.catch(() => {});
+  queues.set(key, settled);
+  settled.then(() => queues.get(key) === settled && queues.delete(key));
+  return turn;
 }
 
 // The agent a view's commands run as: the agent whose own directory holds the view, or the agent that created its task.
-function ownerOf(host: Host, home: { task: Task | null; agent: Trajectory | null }) {
-  if (home.agent) return home.agent.name;
+function ownerOf(host: Host, home: Home) {
+  if (home.agent) return host.store.requireTrajectory(home.agent.name);
   const id = home.task!.created_by;
   if (id === null) throw new Error(`the human created task ${home.task!.id}, so no agent owns the commands of its views; nothing ran`);
-  return host.store.trajectories().find((t) => t.id === id)!.name;
+  const owner = host.store.trajectoryById(id)!;
+  if (owner.retired_at) throw new Error(`${owner.name}, which created task ${home.task!.id}, is retired, so no agent owns the commands of its views; nothing ran`);
+  return owner;
 }
 
-const stopped = (name: string) => `the human stopped ${name}; nothing runs as ${name} until the human writes to it`;
+const held = (host: Host, owner: Trajectory): Outcome | null => (host.store.requireTrajectory(owner.name).held ? { stopped: `${owner.name} is stopped` } : null);
+
+async function launch(host: Host, view: Command, signal: AbortSignal, onStdout?: (text: string) => void) {
+  const owner = ownerOf(host, view.home);
+  const stopped = held(host, owner);
+  if (stopped) return { outcome: stopped };
+  const run = await host.viewCommand(owner, view.key, { command: view.command, args: view.args, cwd: view.home.dir }, signal, onStdout);
+  const { end } = run;
+  const outcome: Outcome | null =
+    held(host, owner) ??
+    (end.state === "failed" ? { error: end.error } : end.state !== "exited" ? { error: `the command was cancelled ${signal.reason ?? ""}`.trim() } : null);
+  if (outcome || end.state !== "exited" || end.exitCode === 0) return { outcome, run };
+  const stderr = truncateTail(await readFile(run.stderr, "utf8")).content.trim();
+  return { outcome: { error: `exited with code ${end.exitCode}${stderr ? `: ${stderr}` : ""}` }, run };
+}
+
+const failed = (error: unknown): Outcome => ({ error: (error as Error).message });
+const unwanted: Outcome = { error: "no page shows the view; nothing ran" };
 
 // A view's command, run as the view's owner in the directory that holds instruments/, with args as $1, $2…; its stdout
 // parsed as the author says, or else as JSON if it parses and as text if not. Its one record is the commands row keyed
 // by the view and source, which each run resets.
-export function runView(host: Host, view: { home: { task: Task | null; agent: Trajectory | null; dir: string }; key: string; command: string; args: string[]; as?: Format }, signal: AbortSignal) {
-  const owner = ownerOf(host, view.home);
-  return enqueue(
+export function runView(host: Host, view: Command & { as?: Format }, signal: AbortSignal): Promise<Outcome> {
+  return inTurn(
     view.key,
-    async (ended) => {
+    signal,
+    async () => {
+      const { outcome, run } = await launch(host, view, signal);
+      if (outcome || !run) return outcome!;
+      const stdout = await readFile(run.stdout, "utf8");
       try {
-        if (host.store.requireTrajectory(owner).held) return { error: stopped(owner) };
-        const run = await host.viewCommand(host.store.requireTrajectory(owner), view.key, { command: view.command, args: view.args, cwd: view.home.dir }, ended);
-        if (host.store.requireTrajectory(owner).held) return { error: stopped(owner) };
-        const { end } = run;
-        if (end.state === "failed") return { error: end.error };
-        if (end.state !== "exited") return { error: `the command was cancelled ${ended.reason ?? ""}`.trim() };
-        if (end.exitCode !== 0) {
-          const stderr = truncateTail(await readFile(run.stderr, "utf8")).content.trim();
-          return { error: `exited with code ${end.exitCode}${stderr ? `: ${stderr}` : ""}` };
-        }
-        const stdout = await readFile(run.stdout, "utf8");
-        try {
-          if (view.as) return { value: parse(stdout, view.as) };
-        } catch (error) {
-          return { error: `stdout ${(error as Error).message}` };
-        }
-        try {
-          return { value: JSON.parse(stdout) };
-        } catch {
-          return { value: stdout };
-        }
+        if (view.as) return { value: parse(stdout, view.as) };
       } catch (error) {
-        return { error: (error as Error).message };
+        return { error: `stdout ${(error as Error).message}` };
+      }
+      try {
+        return { value: JSON.parse(stdout) };
+      } catch {
+        return { value: stdout };
       }
     },
+    unwanted,
+  ).catch(failed);
+}
+
+// A command that keeps running while it is wanted: its value is the lines it has printed so far, the last `last` of them
+// if given, each a string or, as jsonl, a value; told as each line arrives. Its end leaves the value as it is.
+export function streamView(host: Host, view: Command & { as?: "lines" | "jsonl"; last?: number }, told: (outcome: Outcome) => void, signal: AbortSignal) {
+  const lines: unknown[] = [];
+  let partial = "";
+  let count = 0;
+  let broken: Outcome | null = null;
+  const take = (text: string) => {
+    const complete = (partial + text).split("\n");
+    partial = complete.pop()!;
+    for (const line of complete) {
+      count++;
+      if (view.as !== "jsonl") lines.push(line);
+      else if (line.trim())
+        try {
+          lines.push(JSON.parse(line));
+        } catch (error) {
+          broken ??= { error: `stdout line ${count}: ${(error as Error).message}` };
+        }
+      if (view.last !== undefined && lines.length > view.last) lines.shift();
+    }
+    if (complete.length) told(broken ?? { value: [...lines] });
+  };
+  return inTurn(
+    view.key,
     signal,
-  );
+    async () => {
+      told({ value: [] });
+      const { outcome, run } = await launch(host, view, signal, take);
+      if (partial) take("\n");
+      if (outcome && !signal.aborted && (run?.end.state !== "exited" || "stopped" in outcome)) told(outcome);
+    },
+    undefined,
+  ).catch((error) => told(failed(error)));
 }

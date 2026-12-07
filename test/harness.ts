@@ -1,8 +1,9 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fauxAssistantMessage, fauxProvider, fauxToolCall, type AssistantMessage, type Message, type RegisterFauxProviderOptions } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage, fauxProvider, fauxToolCall, type AssistantMessage, type FauxResponseFactory, type Message, type RegisterFauxProviderOptions } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type { Page } from "playwright-core";
 import { createHost, findModel, type Host } from "../src/host.ts";
@@ -28,14 +29,19 @@ export const rows = (stateDir: string, query: string) => queryReadOnly(join(stat
 // trajectory named in its latest system prompt, and every request the provider received is kept.
 // The last message of a request starts with the host's readings block: `requests` keeps each request without it
 // and `readings` keeps its text, so stack assertions do not depend on readings that change every inference.
+// Like a real provider, each request first hands its payload, here the context, to the SDK's payload hook; `wire`
+// keeps the sha256 of each payload's JSON.
 export function scriptedProvider(scripts: Record<string, Step[]>, options?: RegisterFauxProviderOptions) {
   const faux = fauxProvider(options);
   const requests: Record<string, Message[][]> = {};
   const readings: Record<string, string[]> = {};
-  const route = (context: { messages: Message[] }) => {
+  const wire: Record<string, string[]> = {};
+  const route: FauxResponseFactory = async (context, stream, _state, model) => {
     faux.appendResponses([route]);
     const preamble = (context.messages as { sections?: Record<string, string> }[]).findLast((message) => message.sections?.preamble)?.sections?.preamble;
     const name = /^You are (\S+),/.exec(preamble ?? "")?.[1] ?? "unknown";
+    (wire[name] ??= []).push(createHash("sha256").update(JSON.stringify(context)).digest("hex"));
+    await stream?.onPayload?.(context, model);
     const messages = structuredClone(context.messages);
     const content = messages.at(-1)?.content;
     const reading = Array.isArray(content) ? content[0] : undefined;
@@ -51,7 +57,7 @@ export function scriptedProvider(scripts: Record<string, Step[]>, options?: Regi
   // The faux provider takes a queued response when a request starts and runs it later, so each
   // scripted trajectory gets a queued route to let all of them request at the same time.
   faux.setResponses(Object.keys(scripts).map(() => route));
-  return { faux, requests, readings };
+  return { faux, requests, readings, wire };
 }
 
 // Every directory made here is removed when the test process exits, whether its tests passed or not.
@@ -83,10 +89,10 @@ export async function humanToken(server: { url: string; launch: () => string }) 
   return ((await response.json()) as { token: string }).token;
 }
 
-export async function until<T>(check: () => T | undefined | false, what: string, timeoutMs = 15000): Promise<T> {
+export async function until<T>(check: () => T | undefined | false | Promise<T | undefined | false>, what: string, timeoutMs = 15000): Promise<T> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
-    const value = check();
+    const value = await check();
     if (value) return value;
     if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
     await new Promise((resolve) => setTimeout(resolve, 20));

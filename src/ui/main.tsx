@@ -6,13 +6,13 @@ import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import * as api from "./api.ts";
-import type { HostState, HumanRequest, OpenChoice, StoredEntry } from "./api.ts";
+import type { HostState, HumanRequest, OpenChoice } from "./api.ts";
 import { needsOf, openNeeds, useNotifications, useTabSignals } from "./attention.ts";
 import { AgentCard } from "./card.tsx";
 import { Composer, type Addressee, type ComposerHandle } from "./composer.tsx";
 import { Live } from "./facts.ts";
 import { Floor } from "./floor.tsx";
-import { AgentPlace, openPlace, Workspace, type Draft, type Proposal } from "./instruments.tsx";
+import { AgentPlace, openPlace, Workspace, type Act, type Draft, type Proposal } from "./instruments.tsx";
 import { KeySheet, typing } from "./keys.tsx";
 import { Layout } from "./layout.tsx";
 import { Palette } from "./palette.tsx";
@@ -41,16 +41,11 @@ addEventListener(
   true,
 );
 
-function merge(a: StoredEntry[], b: StoredEntry[]) {
-  return [...new Map([...a, ...b].map((entry) => [entry.seq, entry])).values()].sort((x, y) => x.seq - y.seq);
-}
-
 function App() {
   const [signedIn, setSignedIn] = useState<boolean>();
   const [state, setState] = useState<HostState>();
   const [connected, setConnected] = useState(false);
   const [lastEvent, setLastEvent] = useState("");
-  const [log, setLog] = useState<{ name: string; entries: StoredEntry[] }>({ name: "", entries: [] });
   const [partials, setPartials] = useState<Record<string, AgentSessionEvent | null>>({});
   const [choices, setChoices] = useState<OpenChoice[]>([]);
   const [answering, setAnswering] = useState<HumanRequest | null>(null);
@@ -58,23 +53,24 @@ function App() {
   const [chosen, setChosen] = useState<ChosenEntry | null>(null);
   const [palette, setPalette] = useState(false);
   const [stopped, setStopped] = useState<Stopped | null>(null);
+  const [acts, setActs] = useState<Act[]>([]);
   const stateRef = useRef(state);
   stateRef.current = state;
   const composer = useRef<HTMLTextAreaElement>(null);
   const handle = useRef<ComposerHandle>(null);
   const { place, panel, entry, instrument } = useRoute();
   const current = place.view === "trajectory" ? place.name : "";
-  const currentRef = useRef(current);
-  currentRef.current = current;
+  // A record the address names that no agent in the state holds: a retired agent's, by its id.
+  const [record, setRecord] = useState<api.AgentRecord | null>(null);
+  const unheld = Boolean(current && state && !state.trajectories.some((t) => t.name === current));
+  useEffect(() => {
+    setRecord(null);
+    if (unheld) api.agentRecord(current).then((found) => setRecord(found.retired_at ? found : null), () => {});
+  }, [current, unheld]);
+  const retired = record?.id === current && record.retired_at ? { id: record.id, retired_at: record.retired_at } : undefined;
   const liveRef = useRef(false);
   api.onRefusal(setRefusal);
   api.onSignedOut(() => setSignedIn(false));
-
-  async function load(name: string) {
-    if (!name) return;
-    const entries = await api.entries(name).catch(() => null);
-    if (entries) setLog((log) => ({ name, entries: merge(log.name === name ? log.entries : [], entries) }));
-  }
 
   useEffect(() => {
     const signIn = () => void api.signIn().then(setSignedIn);
@@ -106,24 +102,16 @@ function App() {
   }, []);
 
   useEffect(() => {
-    setLog({ name: current, entries: [] });
-    load(current);
-  }, [current]);
-
-  useEffect(() => {
     if (!signedIn) return;
     const abort = new AbortController();
     api.watchHost(
       (event) => {
         setLastEvent(new Date().toISOString());
         if (event.type === "state") setState(event.state);
-        else if (event.type === "entry") {
-          setPartials((p) => ({ ...p, [event.trajectory]: null }));
-          if (event.trajectory === currentRef.current) setLog((log) => (log.name === event.trajectory ? { name: log.name, entries: merge(log.entries, [event.entry]) } : log));
-        } else setPartials((p) => ({ ...p, [event.trajectory]: event.event }));
+        else if (event.type === "entry") setPartials((p) => ({ ...p, [event.trajectory]: null }));
+        else setPartials((p) => ({ ...p, [event.trajectory]: event.event }));
       },
       (live) => {
-        if (live && !liveRef.current) load(currentRef.current);
         liveRef.current = live;
         setConnected(live);
       },
@@ -162,13 +150,23 @@ function App() {
     const address = ref.slice("entry:".length).replace(/#.*$/, "");
     const owner = await api.entryOwner(address).catch(() => null);
     if (!owner) return setRefusal(`Cannot open ${ref}: no such entry.`);
-    go(paths.trajectory(owner.trajectory, address.slice(address.lastIndexOf("/") + 1)));
+    go(paths.trajectory(owner.retired_at ? owner.id : owner.trajectory, address.slice(address.lastIndexOf("/") + 1)));
   }
   function writeTo(task: number) {
     if (place.view !== "task" || place.id !== task) go(paths.task(task));
     requestAnimationFrame(() => handle.current?.toParticipants(task));
   }
-  const workspace = { open: openRef, pick: (ref: string) => handle.current?.pick(ref), draft: (draft: Draft) => handle.current?.draft(draft), propose: (act: Proposal) => handle.current?.propose(act), writeTo, state, partials };
+  const workspace = {
+    open: openRef,
+    pick: (ref: string) => handle.current?.pick(ref),
+    draft: (draft: Draft) => handle.current?.draft(draft),
+    propose: (act: Proposal) => handle.current?.propose(act),
+    withdraw: (id: string) => handle.current?.withdraw(id),
+    acts,
+    writeTo,
+    state,
+    partials,
+  };
 
   const needs = state ? needsOf(state, choices) : [];
   useTabSignals(needs.length);
@@ -204,7 +202,9 @@ function App() {
   const owner = place.view === "place" ? place.agent : current;
   const to: Addressee | null = task
     ? { kind: "task", id: task.id, goal: task.goal }
-    : owner
+    : retired
+      ? null
+      : owner
       ? { kind: "trajectory", name: owner }
       : state?.trajectories.length === 1
         ? { kind: "trajectory", name: state.trajectories[0].name }
@@ -222,7 +222,7 @@ function App() {
   else if (place.view === "place") view = state && <AgentPlace state={state} agent={place.agent} name={place.name} />;
   else if (place.view === "task") view = task ? <TaskView key={task.id} task={task} version={state} parentGoal={state?.tasks.find((t) => t.id === task.parent_id)?.goal} instrument={instrument} /> : state && <p className="empty">No task {place.id}.</p>;
   else if (place.view === "trajectory")
-    view = <TrajectoryView key={current} name={current} state={state} entries={log.name === current ? log.entries : []} partial={partials[current] ?? null} highlight={entry} panel={panel} onChoose={setChosen} onWrite={(text) => handle.current?.insert(text)} onQuote={(words, reference) => handle.current?.quote(words, reference)} />;
+    view = <TrajectoryView key={current} name={retired ? record!.name : current} retired={retired} state={state} partial={partials[current] ?? null} highlight={entry} panel={panel} onChoose={setChosen} onWrite={(text) => handle.current?.insert(text)} onQuote={(words, reference) => handle.current?.quote(words, reference)} />;
   else if (state) view = <Floor state={state} partials={partials} needs={needs} />;
 
   return (
@@ -248,12 +248,12 @@ function App() {
                   state={state}
                   to={to}
                   context={task ? `task:${task.id}` : owner ? `agent:${owner}` : "floor"}
-                  fromFile={Boolean(panel?.startsWith("file:"))}
                   answering={open}
                   onAnswered={() => setAnswering(null)}
                   input={composer}
                   handle={handle}
                   live={connected}
+                  onActs={setActs}
                 />
               )}
             </main>

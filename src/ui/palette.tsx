@@ -1,13 +1,13 @@
 // One field that reaches every place and every operation the human has. It only calls existing operations and
 // routes; a control that lives elsewhere is opened in its place through the URL (?open=<popover id>).
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useContext, useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
-import type { HostState, Instrument, Timeline } from "./api.ts";
+import type { HostState, Instrument } from "./api.ts";
 import { openNeeds } from "./attention.ts";
 import { startAgent, writeTo } from "./composer.tsx";
-import { activity, stops, stopsAll, type Ring } from "./facts.ts";
+import { activity, indexOf, stops, stopsAll, type Ring } from "./facts.ts";
 import { Mark, viewTitle } from "./marks.tsx";
-import { openPlace, openView } from "./instruments.tsx";
+import { openPlace, openView, Workspace } from "./instruments.tsx";
 import { roster } from "./rail.tsx";
 import { Kbd, KEYS } from "./keys.tsx";
 import { toggleEven } from "./layout.tsx";
@@ -18,7 +18,8 @@ import "./palette.css";
 
 type Binding = { keys: string[][]; does: string };
 type Line = { id: string; group: string; label: string; sub?: string; hint?: string; key?: Binding; ended?: boolean; mark?: string; ring?: Ring; needs?: boolean; stop?: boolean; at?: string; found?: [number, number]; times?: number; run: () => void };
-type Hit = { agent: string | null; task: number | null; entry: string | null; at: string; field: string; role: string | null; line: number; text: string; offset: number; total: number };
+// address: the agent's name, or a retired agent's id.
+type Hit = { agent: string | null; task: number | null; entry: string | null; at: string; field: string; role: string | null; line: number; text: string; offset: number; total: number; address: string | null };
 
 // Every typed character must appear in the label, in order.
 export const matches = (label: string, query: string) => {
@@ -86,18 +87,19 @@ const literal = (text: string) => `'${text.replaceAll("'", "''")}'`;
 // was given, so the line number is the stream's. The host runs it read-only like any workspace_sql.
 function searchSql(text: string, limit: number) {
   const like = `${literal(`%${text.replace(/[\\%_]/g, "\\$&")}%`)} ESCAPE '\\'`;
-  return `WITH hits AS (
-  SELECT t.name AS agent, NULL AS task, e.id AS entry, json_extract(e.entry, '$.timestamp') AS at, j.key AS field, e.role AS role, j.value AS text, min((j.key NOT IN ('stdout', 'stderr')) * 1000000 + j.id)
-  FROM entries e JOIN trajectories t ON t.id = e.trajectory_id JOIN json_tree(e.entry) j
-  WHERE e.entry LIKE ${like} AND coalesce(e.role, '') <> 'system' AND NOT (e.type = 'custom_message' AND json_extract(e.entry, '$.details.task') IS NOT NULL)
-    AND j.type = 'text' AND j.key IN (${FIELDS}) AND j.value LIKE ${like}
+  // The host's word index finds the entries, newest first; only those are read to place the match.
+  const words = literal(`"${text.replaceAll('"', '""')}"*`);
+  return `WITH found AS (SELECT rowid FROM entry_text WHERE entry_text MATCH ${words} ORDER BY rowid DESC LIMIT ${limit}), hits AS (
+  SELECT t.name AS agent, NULL AS task, e.id AS entry, json_extract(e.entry, '$.timestamp') AS at, j.key AS field, e.role AS role, j.value AS text, IIF(t.retired_at IS NULL, t.name, t.id) AS address, min((j.key NOT IN ('stdout', 'stderr')) * 1000000 + j.id)
+  FROM found f JOIN entries e ON e.rowid = f.rowid JOIN trajectories t ON t.id = e.trajectory_id JOIN json_tree(e.entry) j
+  WHERE j.type = 'text' AND j.key IN (${FIELDS}) AND j.value LIKE ${like}
   GROUP BY e.trajectory_id, e.seq
   UNION ALL
-  SELECT NULL, m.task_id, NULL, m.created_at, 'message', NULL, m.body, NULL FROM messages m WHERE m.task_id IS NOT NULL AND m.body LIKE ${like}
+  SELECT NULL, m.task_id, NULL, m.created_at, 'message', NULL, m.body, NULL, NULL FROM messages m WHERE m.task_id IS NOT NULL AND m.body LIKE ${like}
 ), placed AS (SELECT *, instr(lower(text), lower(${literal(text)})) AS p FROM hits)
 SELECT agent, task, entry, at, field, role,
   1 + length(substr(text, 1, p)) - length(replace(substr(text, 1, p), char(10), '')) AS line,
-  substr(text, max(1, p - 160), 320 + ${text.length}) AS text, p - max(1, p - 160) AS offset, count(*) OVER () AS total
+  substr(text, max(1, p - 160), 320 + ${text.length}) AS text, p - max(1, p - 160) AS offset, (SELECT count(*) FROM entry_text WHERE entry_text MATCH ${words}) + sum(task IS NOT NULL) OVER () AS total, address
 FROM placed ORDER BY at DESC LIMIT ${limit}`;
 }
 const GROUPS = ["Go", "Drafts", "Do"];
@@ -132,7 +134,7 @@ function useSearch(text: string, limit: number) {
         setFound(
           "error" in result
             ? { text, hits: [], error: result.error }
-            : { text, hits: result.rows.map(([agent, task, entry, at, field, role, line, text, offset, total]) => ({ agent, task, entry, at, field, role, line, text, offset, total }) as Hit) },
+            : { text, hits: result.rows.map(([agent, task, entry, at, field, role, line, text, offset, total, address]) => ({ agent, task, entry, at, field, role, line, text, offset, total, address }) as Hit) },
         ),
       () => {},
     );
@@ -141,19 +143,44 @@ function useSearch(text: string, limit: number) {
   return { ...found, total: found.hits[0]?.total ?? 0, searching: found.text !== text };
 }
 
+// Retired agents whose name or purpose holds the text, latest retired first.
+function useRetired(text: string) {
+  const [found, setFound] = useState<Line[]>([]);
+  useEffect(() => {
+    setFound([]);
+    if (!text) return;
+    const abort = new AbortController();
+    const query = "SELECT id, name, purpose, retired_at FROM trajectories WHERE retired_at IS NOT NULL AND (name LIKE ?1 OR purpose LIKE ?1) ORDER BY retired_at DESC LIMIT ?2";
+    api.workspaceSql(query, abort.signal, [`%${text}%`, api.PAGE]).then((result) => {
+      if ("error" in result) return;
+      setFound(
+        (result.rows as [string, string, string | null, string][]).map(([id, name, purpose, at]) => ({
+          id: `retired:${id}`,
+          group: "Go",
+          label: name,
+          sub: purpose ?? undefined,
+          hint: `retired ${at.slice(0, 10)}`,
+          ended: true,
+          run: () => go(paths.trajectory(id)),
+        })),
+      );
+    }, () => {});
+    return () => abort.abort();
+  }, [text]);
+  return found;
+}
+
 // What the model saw at an entry and, when the entry follows a stack edit, the inferences before and after it.
-function stackAt(read: Timeline, trajectory: string, id: string) {
-  const owner = read.trajectories.find((t) => t.name === trajectory);
-  const entry = read.entries.find((e) => e.trajectory_id === owner?.id && e.id === id);
-  if (!owner || !entry) return {};
-  const mine = read.inferences.filter((i) => i.trajectory_id === owner.id);
-  const version = read.stack_versions.find((v) => v.id === entry.stack_version_id);
-  const edited = version && (version.origin === "edit" || version.origin === "rollback") ? version : undefined;
-  const after = edited && mine.find((i) => i.stack_version_id === edited.id);
+// What the model saw at an entry, and the inferences around the stack edit it was recorded under.
+async function stackAt(trajectory: string, id: string) {
+  const [entries, inferences, edits] = await Promise.all([api.entriesWindow(trajectory, { around: id }), api.inferences(trajectory), api.stackEdits(trajectory)]);
+  const entry = entries.find((e) => e.entry.id === id);
+  if (!entry) return {};
+  const edit = edits.find((v) => v.id === entry.stack_version_id);
   return {
-    saw: mine.findLast((i) => Date.parse(i.created_at) <= Date.parse(entry.at)),
-    after,
-    before: after && mine.findLast((i) => i.id < after.id && i.stack_version_id !== edited!.id),
+    saw: inferences.findLast((i) => Date.parse(i.created_at) <= Date.parse(entry.entry.timestamp)),
+    after: inferences.find((i) => i.id === edit?.after),
+    before: inferences.find((i) => i.id === edit?.before),
   };
 }
 
@@ -177,10 +204,11 @@ export function Palette({
   const [mode, setMode] = useState<"go" | "search">("go");
   const [active, setActive] = useState(0);
   const [pages, setPages] = useState(1);
-  const [stack, setStack] = useState<ReturnType<typeof stackAt>>({});
+  const [stack, setStack] = useState<Awaited<ReturnType<typeof stackAt>>>({});
   const current = place.view === "trajectory" ? place.name : null;
   const picked = chosen && chosen.trajectory === current ? chosen : null;
   const [views, setViews] = useState<(Instrument & { task: number })[]>([]);
+  const workspace = useContext(Workspace);
   useOpenParam(location.pathname + location.search);
 
   useEffect(() => {
@@ -207,16 +235,13 @@ export function Palette({
     setStack({});
     if (!open || !picked) return;
     let current = true;
-    api.timeline().then((read) => current && setStack(stackAt(read, picked.trajectory, picked.id)), () => {});
+    stackAt(picked.trajectory, picked.id).then((found) => current && setStack(found), () => {});
     return () => void (current = false);
   }, [open, picked?.id]);
 
   const now = Date.now();
-  const order = state ? roster(state.trajectories).map(({ t }) => t) : [];
-  const doing = (name: string) => {
-    const t = state!.trajectories.find((x) => x.name === name)!;
-    return activity(state!, t, now);
-  };
+  const order = state ? roster(state).map(({ t }) => t) : [];
+  const doing = (name: string) => activity(state!, indexOf(state!).byName.get(name)!, now);
   const path = query.trim();
   const working = (name: string) => state!.trajectories.some((t) => t.name === name && t.state === "running") || state!.commands.some((c) => c.trajectory === name);
   const unsent = open
@@ -283,12 +308,27 @@ export function Palette({
         run: () => api.stopTrajectory(t.name),
       })),
     ...order.map((t) => ({ id: `model:${t.name}`, group: "Do" as const, label: `Model for ${t.name}`, hint: `${(t.model ?? state!.model).split("/").pop()} · effort ${t.effort ?? "default"}`, mark: t.name, run: () => go(`${paths.trajectory(t.name)}?open=model-form`) })),
+    // An operation an agent made waits in the composer as a pending act; JSON typed after its name is its parameters.
+    ...(state?.extensions ?? [])
+      .filter((e) => e.kind === "operation" && e.state !== "refused")
+      .map((e) => {
+        const typed = path.startsWith(`${e.name} `) ? path.slice(e.name.length + 1) : "";
+        const params = (() => {
+          try {
+            return typed ? JSON.parse(typed) : {};
+          } catch {
+            return null;
+          }
+        })();
+        return { id: `made:${e.name}`, group: "Do" as const, label: `${e.name}${typed ? ` ${typed}` : ""}`, hint: e.owner ?? undefined, mark: e.owner ?? undefined, run: () => params && workspace.propose({ task: null, path: e.path, revision: e.revision, operation: e.name, params }) };
+      }),
     { id: "checkpoint", group: "Do", label: "Write a checkpoint", run: openCheckpoint },
     { id: "theme", group: "Do", label: open && isDark() ? "Light theme" : "Dark theme", run: toggleTheme },
     ...(new URLSearchParams(location.search).has("panel") ? [{ id: "even", group: "Do" as const, label: "Split the page evenly with the panel", run: toggleEven }] : []),
     { id: "search", group: "Do", label: path ? `Search every record for “${path}”` : "Search every record", key: KEYS.palette.search, run: () => setMode("search") },
   ];
   const search = useSearch(mode === "search" ? path : "", api.PAGE * pages);
+  lines.push(...useRetired(open && mode === "go" ? path : ""));
   const used = recent();
   const groups = [...new Set(search.hits.map((hit) => hit.agent ?? `Task ${hit.task}`))];
   const older = search.total - search.hits.length;
@@ -301,11 +341,12 @@ export function Palette({
       same.times = (same.times ?? 1) + 1;
       continue;
     }
-    const run = () => (hit.agent ? go(paths.trajectory(hit.agent, hit.entry!, outputLine(hit))) : go(paths.task(hit.task!)));
+    const run = () => (hit.address ? go(paths.trajectory(hit.address, hit.entry!, outputLine(hit))) : go(paths.task(hit.task!)));
     collapsed.set(`${group}\n${text}`, { id: `hit:${i}`, group, mark: hit.agent ?? undefined, label: text, found, hint: where(hit), at: hit.at, run });
   }
-  const shown: Line[] =
-    mode === "search"
+  const shown: Line[] = !open
+    ? []
+    : mode === "search"
       ? [
           ...[...collapsed.values()].sort((a, b) => groups.indexOf(a.group) - groups.indexOf(b.group)),
           ...(older > 0 ? [{ id: "more", group: "", label: `${older} older ${older === 1 ? "match" : "matches"} · show more`, run: () => setPages((n) => n + 1) }] : []),
