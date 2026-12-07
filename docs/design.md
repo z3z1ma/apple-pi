@@ -10,6 +10,13 @@ These rules govern the human interface in `src/ui/`. The values live in `src/ui/
 - Words are what an agent or a human wrote: prose, a message body. Words are set in the sans face at reading size, directly on the page.
 - The difference is carried by typeface, size, weight, tone and spacing. It is never carried by a box, a tinted background or a dashed border around text.
 
+## Say less
+
+- Obvious things are not explained. There is no instruction text, no sentence that says what a control does, and no label on a thing whose value says what it is.
+- A label exists only where a value alone would be ambiguous. Keys live in the `?` sheet and on the control itself, not in sentences.
+- Empty states say what is absent in a few words. They do not teach.
+- Detail that few need (a revision, a file path, an id) is one step away, not on the face.
+
 ## Look
 
 - Grounds are neutral: white and near-black, with pure greys between. No tan, beige, cream or any warm tint on any surface, in the interface or in the demo's fixtures.
@@ -22,8 +29,8 @@ These rules govern the human interface in `src/ui/`. The values live in `src/ui/
 ## Trust
 
 - Host chrome (the top bar, Stop, host identity, the addressee in the composer, Needs You) looks different from anything an agent authored and keeps working when an agent-made view breaks.
-- An agent-made view (a JSON view or an HTML page shown in a frame) has a hairline boundary and a printed label that says it is agent-made, with its file and revision. Nothing it draws leaves that boundary.
-- A pressed, picked, approved or sealed look is used only for something the host recorded. The host's mark for a human choice sits on or outside the agent's boundary, never inside it.
+- An agent-made view reads as part of the interface: a page with its own name, reached like any other place. It carries no "agent-made" label and no file suffix. Who made it, its file and its revision are one step away. Nothing it draws can reach the host chrome, and the host's own controls (Stop, the composer, Needs You, a recorded choice) are never drawn by a view.
+- A pressed, picked, approved or sealed look is used only for something the host recorded.
 - A human choice, a peer's endorsement or objection, and silence are separate attributed records. Nothing is tallied.
 - Stop is always reachable: Stop all in the top bar, Stop on every agent.
 - Every element shows something the host records. If the host does not record it, the element does not exist. An estimate is labelled as an estimate.
@@ -34,14 +41,15 @@ Each device has one meaning. Do not use it for anything else.
 
 | Device | Meaning |
 |---|---|
-| Saffron, as a small mark, never a background | Needs the human |
-| Red | Failure, Stop |
+| Saffron, as a small mark, never a background or a frame | Needs the human |
+| Red, as a mark or a word, never a frame | Failure, Stop |
 | Green | Live, exit 0 |
 | An agent's hue | That agent's mark and its lane |
 | Ink outline over a faint grey | Selected. Focus on a selected item thickens the same outline; there is never a second box |
 | Ink tick on the score | A checkpoint |
 | Hatched fill | Pending or not recorded (a queued command, a private interval) |
-| Solid ink block | Recorded by the host, or the primary action |
+| Solid ink block | Recorded by the host, or the primary action. A count is never a block |
+| Solid ink disc | The human. Agents are square marks in their hue |
 | Motion | Work in progress |
 
 Agent hues are distinct from each other and stay away from saffron, signal red and signal green. Focus is a solid halo.
@@ -63,7 +71,7 @@ The workspace must read as well with forty agents as with two. One derived notio
 
 - An agent is **quiet** when it is settled, asks nothing, and the human has seen everything it wrote. Everything else is **active**.
 - **The rail** is a tree by origin: an agent sits under the agent that started or forked it; the agents the human started are the top level. A parent row carries a roll-up of its descendants (how many work, how many are quiet, and a saffron mark with a count if any of them asks). A subtree in which everything is quiet folds to its roll-up line; the human can open it.
-- **The floor** holds desks for active agents, in the order they came onto the floor; a desk already there never moves. The first row is never empty while agents exist: its free cells hold the quiet agents that worked most recently, drawn as quiet desks. Other quiet agents sit on **the bench**: one line of marks with names under the desks, each a link to its record.
+- **The floor** holds desks for active agents. The order is set when the human arrives: what asks them, what failed, what was cut off, what works, then the rest. While they look, a desk already there never moves and a new one takes the next free cell. The floor has two densities, desks and rows; in rows forty agents fit one screen. The first row is never empty while agents exist: its free cells hold the quiet agents that worked most recently, drawn as quiet desks. Other quiet agents sit on **the bench**: one line of marks with names under the desks, each a link to its record.
 - **A pin** is the human's own mark on an agent. A pinned agent keeps its desk and its rail row whatever its state.
 - **The score** draws a lane per active agent and one merged lane for the quiet ones. When lanes would be too thin to read, it draws a lane per top-level agent that carries the marks of everything under it. One crosshair runs through all lanes at the pointer.
 - An agent becomes quiet only through the human's own act (reading it) and becomes active through real work, so nothing leaves from under the cursor.
@@ -78,9 +86,10 @@ The workspace must read as well with forty agents as with two. One derived notio
 
 ## Agent-made views
 
+- A view is a place in the interface, named by its file name without the suffix, listed under its task in the rail and opened as a page.
 - A view is a tool, not a document. It can fill the height of its frame, with regions that scroll inside, and it can take the whole page under the top bar and the score.
 - A component adapts to the width of its own frame, never to the window. The two widths are narrow (under 30rem) and medium (under 56rem). The same view reads in a pane, beside a record and on a full page.
-- Nothing a view draws crosses or covers its boundary or its label.
+- Nothing a view draws leaves its page.
 - What the human does in a view is a draft until they send it: a comment, an edited cell, a moved card and a filled form are drawn hatched, and one control places them in the composer. After Send, each becomes a recorded mark that carries its message.
 - A message sent from a view reaches the agents on its task, or the agent that created the task. Send names them.
 - A series, a span or a node that stands for an agent uses that agent’s hue and mark. Other series are ink and greys, told apart by line style.
