@@ -61,7 +61,9 @@ function openForm(id: string) {
 }
 
 // Acts on the chosen entry as its own key does, so the entry's form knows which entry it is for.
-const pressOnChosen = (key: string) => () => void document.querySelector("article.entry.chosen")?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+function pressOnChosen({ keys: [[key]] }: { keys: string[][] }) {
+  return () => void document.querySelector("article.entry.chosen")?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+}
 
 // The popover a URL names in ?open= opens once its place has drawn it; the parameter is then consumed.
 function useOpenParam(where: string) {
@@ -296,8 +298,8 @@ export function Palette({
     })),
     ...(picked
       ? [
-          { id: "fork", group: "Do" as const, label: `Fork ${picked.trajectory} from #${picked.seq}`, key: KEYS.record.fork, run: pressOnChosen("f") },
-          { id: "send-entry", group: "Do" as const, label: `Send #${picked.seq} to another agent`, key: KEYS.record.send, run: pressOnChosen("s") },
+          { id: "fork", group: "Do" as const, label: `Fork ${picked.trajectory} from #${picked.seq}`, key: KEYS.record.fork, run: pressOnChosen(KEYS.record.fork) },
+          { id: "send-entry", group: "Do" as const, label: `Send #${picked.seq} to another agent`, key: KEYS.record.send, run: pressOnChosen(KEYS.record.send) },
         ]
       : []),
     ...(stack.before && stack.after

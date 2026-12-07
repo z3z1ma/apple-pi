@@ -180,11 +180,11 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     if (!token) tokens.set((token = randomBytes(32).toString("base64url")), trajectory);
     return { ...hostEnv, PATH: `${BIN}:${process.env.PATH}`, APPLE_PI_URL: url, APPLE_PI_TOKEN: token };
   }
-  const tasks = createTasks({ store, tasksRoot: join(stateDir, "tasks"), deliver, changed: () => (watchInstruments(), made?.tasksChanged(), emitState()) });
+  const tasks = createTasks({ store, tasksRoot: join(stateDir, "tasks"), deliver, changed: () => (watchInstruments(), made?.tasksChanged(), emitState()), read: reader.query });
 
   // A change in a task's instruments/ folder, subfolders included, is a state change, so a view or the data it reads,
   // rewritten by a script, reaches the interface without other host activity. The task directory's watch notices the
-  // folder appear or be replaced.
+  // folder appear or be replaced, and task.md change.
   const instrumentWatches = new Map<number, FSWatcher[]>();
   const unwatch = (id: number) => {
     instrumentWatches.get(id)?.forEach((watcher) => watcher.close());
@@ -212,7 +212,10 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
           }
       };
       try {
-        observe(dir, (_, name) => ["instruments", "operations", "services"].includes(name!) && (watchFolder(), made?.taskChanged(id), emitState()));
+        observe(dir, (_, name) => {
+          if (name === "task.md") tasks.refresh(id);
+          if (["instruments", "operations", "services"].includes(name!)) (watchFolder(), made?.taskChanged(id), emitState());
+        });
       } catch {
         continue;
       }
@@ -900,7 +903,11 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     });
     if (busy.length) throw new Error(`${busy.length > 1 ? `${busy.length} agents` : "1 agent"} in reach ${busy.length > 1 ? "are" : "is"} not at rest: ${fewOf(busy)}; nothing was retired.`);
     const ids = new Set(lineage.map((t) => t.id));
-    const orphaned = store.retire([...ids]);
+    const { requests: orphaned } = store.transaction(() => {
+      const ended = store.retire([...ids]);
+      tasks.retired(ended.left);
+      return ended;
+    });
     const told = new Map<string, number[]>();
     for (const t of lineage) if (t.started_by && !ids.has(t.started_by)) told.set(t.started_by, []);
     for (const request of orphaned) if (request.sender_id && !ids.has(request.sender_id)) told.set(request.sender_id, [...(told.get(request.sender_id) ?? []), request.id]);
@@ -975,6 +982,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
   try {
     if (store.trajectories().length === 0) await startTrajectory(undefined, undefined, null);
     for (const trajectory of store.trajectories()) contexts.writeMissing(trajectory);
+    for (const task of store.tasks()) if (task.status !== "closed") tasks.refresh(task.id, true);
     watchInstruments();
     made = createExtensions({ store, hostId: identity.id, finder: views, shared, commands, hostOperations: [...operations, ...controls, watching].map((o) => o.name), deliver, changed: emitState });
     // A held owner's services start again once it may act; every burst of host changes checks.

@@ -1767,10 +1767,10 @@ export function TrajectoryView({
     return () => observer.disconnect();
   }, [entries, folds, info?.id]);
 
-  // A window shorter than the view reads further back until it fills the view.
+  // A window shorter than the view, or read back to within a view of its top, reads further back.
   useEffect(() => {
     const log = logRef.current;
-    if (log && placed.current && log.scrollHeight < 2 * log.clientHeight) older?.();
+    if (log && placed.current && (log.scrollHeight < 2 * log.clientHeight || log.scrollTop < log.clientHeight)) older?.();
   }, [entries, Boolean(older)]);
 
   function onScroll() {

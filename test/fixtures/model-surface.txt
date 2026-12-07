@@ -202,7 +202,7 @@ Record a message. Each trajectory in `to` gets it at its next inference and is w
 }
 
 # tool link
-Record an attributed, directed assertion `from` one reference `relation` `to` another, such as task:3 depends-on file:/abs/path@sha256:<hex>. The host records you, the time and your current entry; it delivers nothing and changes nothing else. References: task:<id>, trajectory:<name>, entry:<trajectory>/<id>, message:<id>, link:<id>, file:<absolute path>, concept:<name>, human, or a URL or provider ID such as jira:PI-7; @<revision> names an observed revision.
+Record an attributed, directed assertion `from` one reference `relation` `to` another, such as task:3 rhymes-with file:/abs/path@sha256:<hex>; `relation` is any word you choose. The host records you, the time and your current entry; it delivers nothing and changes nothing else. References: task:<id>, trajectory:<name>, entry:<trajectory>/<id>, message:<id>, link:<id>, file:<absolute path>, concept:<name>, human, or a URL or provider ID such as jira:PI-7; @<revision> names an observed revision.
 {
   "type": "object",
   "required": [
@@ -268,7 +268,7 @@ Set a task's one-line title. Its description is task.md in its directory. Partic
 }
 
 # tool work_on
-Join a task and make it your focus; other participants are unaffected. With `pickup`, join only if the task is ready and has no participants, checked atomically. Participants get a notice at their next inference.
+Join a task and make it your focus; other participants are unaffected. With `pickup`, join only if the task is ready and has no participants. With `when`, join only if that read-only workspace_sql query, `params` bound to its ?, returns a row. The check and the join are one atomic step with no other change between them: agents that want the same work under one rule cannot both take it. The result states the task's facts. Participants get a notice at their next inference.
 {
   "type": "object",
   "required": [
@@ -280,6 +280,25 @@ Join a task and make it your focus; other participants are unaffected. With `pic
     },
     "pickup": {
       "type": "boolean"
+    },
+    "when": {
+      "type": "string"
+    },
+    "params": {
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
     }
   }
 }
@@ -299,7 +318,7 @@ End your participation in a task. Its status does not change. Participants get a
 }
 
 # tool set_task_status
-Set a task to draft, ready or closed. Closing needs an `outcome` and returns the task's unanswered requests; draft or ready reopens a closed task. Participants get a notice at their next inference.
+Set a task to draft, ready or closed. Closing needs an `outcome` and returns the task's unanswered requests and its tasks that are not closed; draft or ready reopens a closed task. Participants get a notice at their next inference.
 {
   "type": "object",
   "required": [
@@ -487,4 +506,4 @@ Check a file with one formal engine. Returns JSON with the engine's version, the
 }
 
 # tokens
-2773
+2887

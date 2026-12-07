@@ -150,8 +150,8 @@ test("the score is on every view; a failure tick and the full view's lanes open 
     const tess = await until(() => host.state().trajectories.find((t) => t.name === "Tess"), "the fork Tess");
     assert.deepEqual([tess.parent, tess.parent_seq], ["Mira", failed.seq], "the fork's parent entry is the selected entry");
     await page.waitForURL(`${origin}/agent/Tess`);
-    await score.locator('.t-lane[data-lane="Tess"]').waitFor({ state: "attached" });
-    assert.equal((await score.boundingBox())!.height, height, "the score keeps its height when a trajectory is added");
+    await score.locator('.time-svg[data-lanes="team"]').waitFor();
+    assert.equal((await score.boundingBox())!.height, height, "the score keeps its height when a trajectory is added: the lanes carry their teams");
 
     await page.goto(`${origin}/timeline`);
     await lanes.locator('.t-mark[data-kind="edit"]').click();
@@ -213,9 +213,10 @@ test("the score draws worked time: an idle stretch is one break with its length,
     const score = page.locator(".score");
     await score.locator('.t-lane[data-lane="Mira"]').waitFor({ state: "attached" });
 
-    await score.locator(".t-break").waitFor();
-    assert.equal(await score.locator(".t-break").count(), 1);
-    assert.equal(await score.locator(".t-break text").textContent(), "idle 3h");
+    await score.locator(".t-break").first().waitFor();
+    const idle = await score.locator(".t-break text").allTextContents();
+    assert.equal(idle[0], "idle 3h");
+    assert.ok(idle.length <= 2, "beside it only the stretch until now");
 
     const wait = score.locator(".t-mark.t-wait.t-open");
     assert.equal(await wait.count(), 1);
@@ -254,6 +255,84 @@ test("the score draws worked time: an idle stretch is one break with its length,
     await score.locator(".time-svg").waitFor();
     await score.locator(".t-mark.t-wait").waitFor({ state: "detached" });
     assert.equal(await score.locator(".t-wait-line").count(), 0, "an answered wait leaves the score");
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});
+
+// Mira's three short turns 42, 30 and 20 minutes ago, settled since: the host's clock is shifted for each turn.
+async function settledSession() {
+  const { faux } = scriptedProvider({ Mira: [call("bash", { command: "echo one" }), say("One."), say("Two."), call("bash", { command: "echo three" }), say("Three.")] });
+  const Real = Date;
+  let ago = 42 * 60000;
+  globalThis.Date = class extends Real {
+    constructor(...a: []) {
+      if (a.length) super(...a);
+      else super(Real.now() - ago);
+    }
+    static now = () => Real.now() - ago;
+  } as DateConstructor;
+  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
+  try {
+    for (const [minutes, message] of [[42, "First."], [30, "Second."], [20, "Third."]] as const) {
+      ago = minutes * 60000;
+      await send(host, "Mira", message);
+      await settled(host);
+    }
+  } finally {
+    globalThis.Date = Real;
+  }
+  return { host, server: await serve(host, 0, () => {}) };
+}
+
+// Each drawn stretch of a lane's work, and each break, as [left, right] on the strip.
+async function strip(page: import("playwright-core").Page, lane: string) {
+  const score = page.locator(".score");
+  await score.locator(`.t-lane[data-lane="${lane}"] .t-work`).waitFor({ state: "attached" });
+  return score.locator(".time-svg").evaluate((svg, lane) => {
+    const d = svg.querySelector(`.t-lane[data-lane="${lane}"] .t-work`)!.getAttribute("d")!;
+    const work = [...d.matchAll(/M([\d.]+) [\d.]+H([\d.]+)/g)].map((m) => [Number(m[1]), Number(m[2])]);
+    const breaks = [...svg.querySelectorAll(".t-break")].map((b) => [...b.querySelectorAll("line")].map((l) => Number(l.getAttribute("x1"))));
+    const idle = [...svg.querySelectorAll(".t-break")].map((b) => Number((b as SVGElement).dataset.idle));
+    const s1 = parseFloat(getComputedStyle(svg).getPropertyValue("--s1"));
+    return { work, breaks, idle, s1, width: Number(svg.getAttribute("width")) };
+  }, lane);
+}
+
+test("the score is the full view reduced: each short turn of a settled agent is drawn in its lane, the idle stretches between them and the one until now are breaks beside the work", async () => {
+  const { host, server } = await settledSession();
+  const browser = await launchBrowser();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(server.launch());
+    const { work, breaks, idle, s1, width } = await strip(page, "Mira");
+    assert.equal(work.length, 3, "a stretch of work per turn");
+    for (const [a, b] of work) assert.ok(b - a >= s1 / 2, `a turn is drawn ${b - a} px wide`);
+    for (const [a, b] of work) for (const [l, r] of breaks) assert.ok(b <= l + 1 || a >= r - 1, `no break covers work: ${JSON.stringify({ work, breaks })}`);
+    assert.equal(breaks.length, 3);
+    assert.ok(breaks.at(-1)![1] >= width - 1 && idle.at(-1)! >= 19 * 60000, "the stretch from the last work until now is a break at the present edge");
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});
+
+test("the score of one agent that answered once is one visible stretch of its work", async () => {
+  const { faux } = scriptedProvider({ Mira: [say("Hello.")] });
+  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
+  await send(host, "Mira", "Hi.");
+  await settled(host);
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(server.launch());
+    const { work, s1 } = await strip(page, "Mira");
+    assert.equal(work.length, 1);
+    assert.ok(work[0][1] - work[0][0] >= s1 / 2);
   } finally {
     await browser.close();
     await host.stop();

@@ -95,18 +95,20 @@ export async function launchBrowser() {
   return browser;
 }
 
-// Every browser, host and server a test opened closes when the test ends, whether it passed or not.
+// Every browser, host and server a test opened closes when the test ends, whether it passed or not. A script that is not
+// a test file, such as the demo or a host a test runs in another process, closes its own.
 const browsers = new Set<Browser>();
 const hosts = new Set<Host>();
 const servers = new Set<Awaited<ReturnType<typeof serveHost>>>();
-afterEach(async () => {
-  await Promise.all([...browsers].map((browser) => browser.close()));
-  await Promise.all([...hosts].map((host) => host.stop()));
-  await Promise.all([...servers].map((server) => server.close()));
-  browsers.clear();
-  hosts.clear();
-  servers.clear();
-});
+if (process.argv[1]?.endsWith(".test.ts"))
+  afterEach(async () => {
+    await Promise.all([...browsers].map((browser) => browser.close()));
+    await Promise.all([...hosts].map((host) => host.stop()));
+    await Promise.all([...servers].map((server) => server.close()));
+    browsers.clear();
+    hosts.clear();
+    servers.clear();
+  });
 
 // Sends a message as the human does.
 export const send = (host: Host, to: string, message: string) => host.call(null, "send", { to: [to], message });

@@ -1,4 +1,5 @@
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as KeyEvent, type ReactNode } from "react";
+import { parse } from "../instruments/parse.ts";
 import { bytes, clock, instruments, operation, PAGE, taskFile, taskFiles, taskLinks, taskMessages, taskSummary, watchPath, type HostState, type Instrument, type TaskFile, type TaskFiles, type TaskInfo, type TaskLinks, type TaskMessage, type TaskSummary } from "./api.ts";
 import type { Need } from "./attention.ts";
 import { InstrumentView, Linked, openView, Path, taskHome, Workspace } from "./instruments.tsx";
@@ -172,6 +173,7 @@ export function TaskView({ task, version: state, parentTitle, instrument }: { ta
             <p className="fact-line">
               {statusFact(summary) && <span className="status-fact">{statusFact(summary)}</span>}
               {parentTitle && <span>part of {parentTitle}</span>}
+              {task.creator && <Origin task={task} state={state} />}
               <Path value={task.dir} />
             </p>
             <h1>{task.title}</h1>
@@ -214,6 +216,25 @@ export function TaskView({ task, version: state, parentTitle, instrument }: { ta
 
 export { Messages };
 
+// The agent that made the task, at its entry then, and the task it was focused on.
+function Origin({ task, state }: { task: TaskInfo; state?: HostState }) {
+  const { open } = useContext(Workspace);
+  const from = task.source_task_id;
+  return (
+    <span>
+      made by {task.source_entry_id ? <RefChip value={`entry:${task.creator}/${task.source_entry_id}`} /> : task.creator}
+      {from !== null && (
+        <>
+          {" · while on "}
+          <button className="ref" onClick={() => open(`task:${from}`)}>
+            {state?.tasks.find((t) => t.id === from)?.title ?? `task ${from}`}
+          </button>
+        </>
+      )}
+    </span>
+  );
+}
+
 // The task's description: task.md in its directory, read again when the directory changes, set as words.
 function Description({ dir }: { dir: string }) {
   const path = `${dir}/task.md`;
@@ -224,6 +245,12 @@ function Description({ dir }: { dir: string }) {
     taskFile(path).then(setFile, () => {});
   }, [path, changes]);
   if (!file?.ok || !file.text.trim()) return null;
+  let invalid = "";
+  try {
+    parse(file.text, "markdown");
+  } catch (error) {
+    invalid = `front matter does not parse: ${(error as Error).message}`;
+  }
   return (
     <article className="task-message task-description">
       <div className="mg">
@@ -231,6 +258,7 @@ function Description({ dir }: { dir: string }) {
         <span title={file.revision}>{file.revision.slice(7, 15)}</span>
       </div>
       <div className="bd">
+        {invalid && <p className="fail-fact fact-line">{invalid}</p>}
         <Words text={file.text} />
       </div>
     </article>

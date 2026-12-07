@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { Message } from "@earendil-works/pi-ai";
-import { call, humanToken, launchBrowser, rows, say, scriptedProvider, send, serve, settled, startHost, type Step, tempDir, textOf } from "./harness.ts";
+import { call, humanToken, launchBrowser, rows, say, scriptedProvider, send, serve, settled, startHost, type Step, tempDir, textOf, until } from "./harness.ts";
 
 test("tasks, sends with attention and links are host records that SQL observes", async () => {
   const stateDir = tempDir("apple-pi-state-");
@@ -121,7 +122,7 @@ test("tasks, sends with attention and links are host records that SQL observes",
     await send(host, "Mira", "Wrap up task 1.");
     await settled(host);
     assert.deepEqual(JSON.parse(textOf(lastResult("Mira", 2))).rows, [["draft", 0]]);
-    assert.equal(textOf(lastResult("Mira")), `Task 1 is closed. Requests without disposition: message:${ask} (response needed from Mira).`);
+    assert.equal(textOf(lastResult("Mira")), `Task 1 is closed. Requests without disposition: message:${ask} (response needed from Mira). Tasks in it not closed: 2 (draft).`);
     assert.deepEqual(rows(stateDir, "SELECT body, (SELECT count(*) FROM deliveries WHERE message_id = m.id) FROM messages m WHERE kind = 'notice' ORDER BY id DESC LIMIT 1"), [
       ["Status closed: Marker is .ready; see repro.txt", 0],
     ]);
@@ -402,9 +403,201 @@ test("set_task_title is a model tool; the task page shows the title, task.md as 
       assert.equal(refused.ok, false, path);
       assert.match(((await refused.json()) as { error: string }).error, /is in no task directory/, path);
     }
+
+    await host.call("Mira", "create_task", { title: "Note the cause" });
+    await page.locator('nav .go-to .row[data-place="tasks"]').click();
+    await page.locator('.task-line[data-id="3"] > .t').click();
+    await page.locator(".task-bar .fact-line span", { hasText: /^made by Mira · while on Fix the marker for good$/ }).waitFor();
   } finally {
     await browser.close();
     await host.stop();
     await server.close();
+  }
+});
+
+test("work_on with when: of two agents racing one rule, one joins; a condition with no row, a write or bad SQL refuses with nothing changed; the result states the task's facts", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const free = "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM participation WHERE task_id = ? AND left_at IS NULL)";
+  const scripts: Record<string, Step[]> = {
+    Mira: [call("work_on", { task: 2, when: free, params: [2] }), say("Tried.")],
+    Sol: [call("work_on", { task: 2, when: free, params: [2] }), say("Tried.")],
+  };
+  const { faux, requests } = scriptedProvider(scripts);
+  const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
+  const lastResult = (name: string) => requests[name].at(-1)!.at(-1) as Message & { isError?: boolean };
+  const state = () => rows(stateDir, "SELECT (SELECT count(*) FROM participation), (SELECT count(*) FROM focus), (SELECT count(*) FROM messages WHERE kind = 'notice')");
+  try {
+    await host.call(null, "create_task", { title: "Ship the parser" });
+    await host.call(null, "create_task", { title: "Build the parser", parent: 1, body: "---\nowner-note: kept\nsize: 3\n---\n# Parser\n\nTokens in, tree out.\n" });
+    await host.call(null, "create_task", { title: "Lexer", parent: 2 });
+    await host.call(null, "create_task", { title: "Grammar", parent: 2 });
+    await host.call(null, "set_task_status", { task: 4, status: "ready" });
+    await host.call(null, "link", { from: "task:2", relation: "rhymes-with", to: "task:4" });
+    await host.call(null, "link", { from: "task:3", relation: "echoes", to: "task:2" });
+    await host.call(null, "start", { name: "Sol", message: "" });
+    await host.call(null, "send", { task: 2, request: "Sol", message: "Which grammar?", quiet: true });
+
+    await Promise.all([send(host, "Mira", "Take task 2."), send(host, "Sol", "Take task 2.")]);
+    await settled(host);
+    const winners = rows(stateDir, "SELECT t.name FROM participation p JOIN trajectories t ON t.id = p.trajectory_id WHERE task_id = 2").flat() as string[];
+    assert.equal(winners.length, 1);
+    const [winner, loser] = winners[0] === "Mira" ? ["Mira", "Sol"] : ["Sol", "Mira"];
+    assert.equal(lastResult(loser).isError, true);
+    assert.equal(textOf(lastResult(loser)), "Task 2: the condition returned no row; nothing changed.");
+    assert.equal(rows(stateDir, `SELECT count(*) FROM focus f JOIN trajectories t ON t.id = f.trajectory_id WHERE t.name = '${loser}'`)[0][0], 0);
+
+    const brief = textOf(lastResult(winner));
+    const dir = join(stateDir, "tasks", "2");
+    const [revision, changedAt] = rows(stateDir, "SELECT description_revision, description_changed_at FROM tasks WHERE id = 2")[0];
+    assert.match(brief, /^Joined task 2; it is your focus\.$/m);
+    assert.match(brief, new RegExp(`^Task 2 “Build the parser” · draft · ${dir}$`, "m"));
+    assert.ok(brief.includes(`${dir}/task.md: 7 lines · ${(revision as string).slice(0, 15)} · changed ${changedAt} · meta {"owner-note":"kept","size":3}`), brief);
+    assert.match(brief, /^On it: you \(running, focused here\)$/m);
+    assert.match(brief, /^Requests without answer: message:\d+ \(response needed from Sol\)$/m);
+    assert.match(brief, /^Links: 1 from it, 1 to it$/m);
+    assert.match(brief, /^Part of task 1 “Ship the parser” \(draft\)$/m);
+    assert.match(brief, /^Tasks in it: 3 “Lexer” \(draft\) and 4 “Grammar” \(ready\)$/m);
+    assert.ok(!brief.includes("Tokens in"), "the brief does not carry the description's content");
+
+    const before = state();
+    scripts[loser].push(
+      call("work_on", { task: 3, when: "SELECT 1 WHERE 0" }),
+      call("work_on", { task: 3, when: "DELETE FROM tasks" }),
+      call("work_on", { task: 3, when: "SELEC 1" }),
+      say("Refused."),
+    );
+    await send(host, loser, "Try task 3.");
+    await settled(host);
+    const results = requests[loser].slice(-3).map((r) => r.at(-1) as Message & { isError?: boolean });
+    assert.deepEqual(results.map((r) => r.isError), [true, true, true]);
+    assert.equal(textOf(results[0]), "Task 3: the condition returned no row; nothing changed.");
+    assert.match(textOf(results[1]), /readonly database|not authorized/);
+    assert.match(textOf(results[2]), /syntax error/);
+    assert.deepEqual(state(), before, "no refusal changed anything");
+
+    // On the host's connection, a condition compiles only to read and runs with query_only set.
+    const sol = host.store.trajectory("Sol")!.id;
+    for (const sql of ["DELETE FROM tasks RETURNING 1", "REINDEX", "PRAGMA user_version = 1"])
+      assert.throws(() => host.store.joinTask(3, sol, 0, false, { sql, params: [] }), /not authorized/, sql);
+    assert.deepEqual(state(), before);
+  } finally {
+    await host.stop();
+  }
+});
+
+test("a when that never ends blocks neither the host nor a human Stop, which ends it with nothing joined", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const endless = "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r) SELECT n FROM r WHERE n < 0";
+  const { faux, requests } = scriptedProvider({ Mira: [call("work_on", { task: 1, when: endless }), say("Done.")] });
+  const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
+  try {
+    await host.call(null, "create_task", { title: "Wait on nothing" });
+    await send(host, "Mira", "Take it.");
+    await until(() => rows(stateDir, "SELECT 1 FROM entries WHERE entry LIKE '%WITH RECURSIVE%'").length, "the work_on call");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.match((await host.call(null, "workspace_sql", { query: "SELECT count(*) FROM tasks" })).text, /\[1\]/, "the host answers while the condition runs");
+    await host.stopTrajectory("Mira");
+    await settled(host);
+    const result = rows(stateDir, "SELECT entry FROM entries WHERE role = 'toolResult'").map(([entry]) => JSON.parse(entry as string).message);
+    assert.equal(result.length, 1);
+    assert.equal(result[0].isError, true);
+    assert.equal(rows(stateDir, "SELECT count(*) FROM participation")[0][0], 0);
+    assert.equal(requests.Mira.length, 1, "the stop ended the run");
+  } finally {
+    await host.stop();
+  }
+});
+
+test("create_task records the creator's entry and focused task; the human's task has neither", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const { faux } = scriptedProvider({ Mira: [call("work_on", { task: 1 }), call("create_task", { title: "Note the cause" }), say("Noted.")] });
+  const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
+  try {
+    await host.call(null, "create_task", { title: "Find the cause" });
+    await send(host, "Mira", "Work on task 1 and note what you find.");
+    await settled(host);
+    const [[entry]] = rows(stateDir, "SELECT e.id FROM entries e JOIN trajectories t ON t.id = e.trajectory_id WHERE t.name = 'Mira' AND e.entry LIKE '%\"create_task\"%' AND e.role = 'assistant'");
+    assert.deepEqual(rows(stateDir, "SELECT id, source_entry_id, source_task_id FROM tasks ORDER BY id"), [
+      [1, null, null],
+      [2, entry, 1],
+    ]);
+  } finally {
+    await host.stop();
+  }
+});
+
+test("the task row follows task.md as any writer changes it while the task is not closed, and catches up when reopened or after a restart", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  const dir = join(work, "plan");
+  const file = join(dir, "task.md");
+  const { faux, requests } = scriptedProvider({
+    Mira: [call("bash", { command: `printf -- '---\\ncolour: teal\\n---\\nFirst.\\nSecond.\\n' > ${file}` }), say("Wrote."), call("work_on", { task: 1 }), say("Joined.")],
+  });
+  let host = await startHost(stateDir, work, faux);
+  const row = () => rows(stateDir, "SELECT meta ->> '$.colour', description_lines, description_revision FROM tasks WHERE id = 1")[0];
+  const sha = (text: string) => `sha256:${createHash("sha256").update(text).digest("hex")}`;
+  const controller = new AbortController();
+  try {
+    await host.call(null, "create_task", { title: "Plan", path: dir, body: "Draft.\n" });
+    assert.deepEqual(row(), [null, 1, sha("Draft.\n")]);
+    const printed: string[] = [];
+    const watching = host.watch(null, { sql: "SELECT meta ->> '$.colour' AS colour FROM tasks WHERE id = 1" }, (line) => printed.push(line), controller.signal);
+    await until(() => printed.length === 1, "the first rows");
+
+    await send(host, "Mira", "Rewrite the plan.");
+    await settled(host);
+    await until(() => row()[0] === "teal", "the agent's rewrite in the row");
+    assert.deepEqual(row(), ["teal", 5, sha("---\ncolour: teal\n---\nFirst.\nSecond.\n")]);
+    await until(() => printed.length === 2, "the watch's change");
+    assert.deepEqual(printed, ['[{"colour":null}]', '[{"colour":"teal"}]']);
+
+    writeFileSync(file, "---\ncolour teal\n---\nBroken.\n");
+    await until(() => row()[2] === sha("---\ncolour teal\n---\nBroken.\n"), "the terminal's rewrite in the row");
+    assert.deepEqual(row().slice(0, 2), [null, 4]);
+    await send(host, "Mira", "Join.");
+    await settled(host);
+    assert.match(textOf(requests.Mira.at(-1)!.at(-1)), /front matter does not parse: line 2: "colour teal" is not "key: value"/);
+
+    await host.call(null, "set_task_status", { task: 1, status: "closed", outcome: "Planned" });
+    writeFileSync(file, "Closed now.\n");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.deepEqual(row().slice(0, 2), [null, 4], "a closed task is not watched");
+    await host.call(null, "set_task_status", { task: 1, status: "ready" });
+    assert.deepEqual(row(), [null, 1, sha("Closed now.\n")], "reopening brings it up to date");
+
+    controller.abort();
+    await watching;
+    await host.stop();
+    writeFileSync(file, "Written while stopped.\nTwo.\n");
+    host = await startHost(stateDir, work, faux);
+    assert.deepEqual(row(), [null, 2, sha("Written while stopped.\nTwo.\n")], "a start brings open tasks up to date");
+  } finally {
+    controller.abort();
+    await host.stop();
+  }
+});
+
+test("retiring an agent ends its participation with a notice to the others, and its task can be picked up", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const { faux } = scriptedProvider({ Kit: [call("work_on", { task: 1 }), call("work_on", { task: 2 }), say("On both.")], Sol: [call("work_on", { task: 1 }), say("On it.")] });
+  const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
+  try {
+    await host.call(null, "create_task", { title: "Shared" });
+    await host.call(null, "create_task", { title: "Alone" });
+    await host.call(null, "set_task_status", { task: 2, status: "ready" });
+    await host.call(null, "start", { name: "Kit", message: "Join both." });
+    await host.call(null, "start", { name: "Sol", message: "Join task 1." });
+    await settled(host);
+    await host.call(null, "retire", { names: ["Kit"] });
+    assert.deepEqual(rows(stateDir, "SELECT task_id, count(*) FROM participation WHERE left_at IS NULL GROUP BY task_id"), [[1, 1]]);
+    assert.deepEqual(
+      rows(stateDir, "SELECT m.task_id, s.name, m.body, (SELECT group_concat(t.name) FROM deliveries d JOIN trajectories t ON t.id = d.trajectory_id WHERE d.message_id = m.id) FROM messages m JOIN trajectories s ON s.id = m.sender_id WHERE m.body LIKE '%retired.'"),
+      [[1, "Kit", "Kit left: retired.", "Sol"], [2, "Kit", "Kit left: retired.", null]],
+    );
+    const picked = await host.call("Sol", "work_on", { task: 2, pickup: true });
+    assert.match(picked.text, /^Joined task 2; it is your focus\./);
+  } finally {
+    await host.stop();
   }
 });

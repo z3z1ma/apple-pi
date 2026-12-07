@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type Page } from "playwright-core";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
-import { call, launchBrowser, say, scriptedProvider, send, serve, settled, startHost, type Step, tempDir } from "./harness.ts";
+import { call, launchBrowser, say, scriptedProvider, send, serve, settled, startHost, type Step, tempDir, until } from "./harness.ts";
 
 const act = (text: string, tool: string, args: Parameters<typeof fauxToolCall>[1]): Step => () => fauxAssistantMessage([fauxText(text), fauxToolCall(tool, args)]);
 const TURNS = 16;
@@ -50,13 +50,15 @@ test("the record keeps the human's place, folds finished turns, and forks and qu
     const log = page.locator(".log");
     await log.locator("article.entry").last().waitFor();
 
+    assert.ok((await gapToEnd(page)) < 8, "the record opens at its end");
     const third = page.locator(".turn.folded", { has: page.getByText("Turn 3. Check part 3.") });
+    const first = log.getByText("Turn 1. Read the scanner.");
+    await until(async () => (await log.evaluate((element) => (element.scrollTop = 0)), (await first.count()) > 0), "the record to read back to its start");
     await third.locator(".turn-fold .fail-fact", { hasText: "1 failed" }).waitFor();
     await third.locator(".output.stderr", { hasText: "fixture 3 missing" }).waitFor();
     assert.equal(await third.getByText("echo part 3").count(), 0, "a folded turn hides the calls that did not fail");
     await third.getByText("Part 3 is done.").waitFor();
-
-    assert.ok((await gapToEnd(page)) < 8, "the record opens at its end");
+    await until(async () => (await log.evaluate((element) => (element.scrollTop = element.scrollHeight)), (await gapToEnd(page)) < 8), "the record back at its end");
     await fromMira("Vera, one more look.", "Looked once more.");
     await log.getByText("Looked once more.").waitFor();
     await page.waitForFunction(() => {
@@ -104,7 +106,7 @@ test("the record keeps the human's place, folds finished turns, and forks and qu
     };
     assert.ok(await beside(), "the form opens beside its entry");
     await page.mouse.move(640, 700);
-    await log.evaluate((element) => (element.scrollTop -= 60));
+    await log.evaluate((element) => (element.scrollTop += 60));
     await page.waitForTimeout(100);
     assert.ok(await beside(), "the form goes with its entry when the record scrolls");
     await page.keyboard.press("Escape");

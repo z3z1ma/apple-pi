@@ -1,13 +1,13 @@
-// The score: under the top bar on every view, a thin lane per active agent in roster order, one merged lane for the
-// quiet agents and one for the human. A lane is drawn only where its agent worked. When the lanes would sit closer
-// than the lane pitch, each top-level agent's lane carries its whole team. Time is worked time: an idle stretch that
-// would take more room than its break mark is drawn as that mark, with its length. /timeline is its full view, with
+// The score: under the top bar on every view, a thin lane per agent in roster order and one for the human. A lane is
+// drawn only where its agent worked. When the lanes would sit closer than the lane pitch, each top-level agent's lane
+// carries its whole team. Time is worked time: an idle stretch that would take more room than its break mark, the one
+// from the last work to now included, is drawn as that mark, with its length. /timeline is its full view, with
 // a lane for every agent, where messages, labels and the playhead are drawn as well; there the human can turn the
 // breaks off to see wall-clock time.
 import { useContext, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent, type WheelEvent } from "react";
 import * as api from "./api.ts";
 import { clock, type HostState, type Inference, type Score as Read, type StackEdit, type StoredEntry } from "./api.ts";
-import { lastVisit, useTiers } from "./attention.ts";
+import { lastVisit } from "./attention.ts";
 import { age, contextOf, indexOf, Live, tokens, topOf } from "./facts.ts";
 import { KEYS, KeyHint } from "./keys.tsx";
 import { agentStyle, Mark } from "./marks.tsx";
@@ -35,7 +35,6 @@ type Hit = { lane: string; at: number; ref?: Ref; tick?: Tick; fact: string };
 type Gap = { from: number; to: number };
 
 const HUMAN = "human";
-const QUIET = "quiet";
 const ON_SCORE = new Set<Tick["kind"]>(["wait", "fail", "fork", "checkpoint"]);
 const CHAR = 6.7;
 const iso = (t: number) => new Date(t).toISOString();
@@ -92,7 +91,16 @@ function model(read: Read, live: { agents: Read["agents"]; spans: Span[]; ticks:
   walk(null, 0);
   lanes.push({ key: HUMAN, t: undefined, depth: 0 });
   const last = Math.max(read.last, ...live.spans.map((s) => s.from), ...live.ticks.map((t) => t.at));
-  return { lanes, spans, ticks, edges, own, start: read.from, last, working: read.working || live.spans.some((s) => s.to === Infinity), gaps: read.gaps };
+  // Idle: no work or command running and no recorded fact. The last gap reaches the present.
+  const busy = [...spans.filter((s) => s.kind === "work" || s.kind === "command").map((s) => [s.from, s.to]), ...[...read.entries, ...ticks].map((e) => [e.at, e.at])].sort((a, b) => a[0] - b[0]);
+  const gaps: Gap[] = [];
+  let reach = read.from;
+  for (const [from, to] of busy) {
+    if (from > reach) gaps.push({ from: reach, to: from });
+    reach = Math.max(reach, to);
+  }
+  gaps.push({ from: reach, to: Infinity });
+  return { lanes, spans, ticks, edges, own, start: read.from, last, working: read.working || live.spans.some((s) => s.to === Infinity), gaps };
 }
 
 // What happened since the score was read, from the host state as it changes: work and commands that run now, what
@@ -139,8 +147,9 @@ function useLive(state: HostState, since: number) {
 const entryFact = ({ lane, entry: e }: Ref) => `${lane} #${e.seq} · ${clock(iso(e.at))}`;
 
 // The x of a time on an axis of worked time over [from, to] in a given width. The longest idle stretch becomes a break
-// of the given width while drawing it to scale would take more room than that; then the next longest, and so on.
-function scale(from: number, to: number, gaps: Gap[], width: number, room: (label: string) => number) {
+// of the given width while drawing it to scale would take more room than that; then the next longest, and so on. Each
+// stretch of work between them takes at least the least width work is drawn with.
+function scale(from: number, to: number, gaps: Gap[], width: number, room: (label: string) => number, least: number) {
   const inside = gaps
     .map((g) => ({ from: Math.max(g.from, from), to: Math.min(g.to, to) }))
     .filter((g) => g.to > g.from)
@@ -150,27 +159,34 @@ function scale(from: number, to: number, gaps: Gap[], width: number, room: (labe
   for (const g of inside) {
     const label = `idle ${age(iso(g.from), g.to)}`;
     const w = room(label);
-    if ((g.to - g.from) * (rest / live) <= w || rest <= w) break;
+    if ((g.to - g.from) * (rest / live) <= w || rest - w <= least * (breaks.length + 2) || label === "idle 0s") break;
     breaks.push({ ...g, label, w, x: 0 });
     live -= g.to - g.from;
     rest -= w;
   }
   breaks.sort((a, b) => a.from - b.from);
-  const k = rest / live;
-  let [px, at] = [0, from];
-  for (const b of breaks) {
-    b.x = px + (b.from - at) * k;
-    [px, at] = [b.x + b.w, b.to];
-  }
+  const bounds = [from, ...breaks.flatMap((b) => [b.from, b.to]), to];
+  const stretches = breaks.length ? bounds.flatMap((t, i) => (i % 2 ? [] : [{ from: t, to: bounds[i + 1], pad: bounds[i + 1] > t || (i > 0 && i < bounds.length - 2) ? least : 0 }])) : [{ from, to, pad: 0 }];
+  const k = (rest - stretches.reduce((sum, s) => sum + s.pad, 0)) / live;
+  const pieces: (Gap & { x: number; w: number; idle: boolean })[] = [];
+  let px = 0;
+  stretches.forEach((s, i) => {
+    pieces.push({ from: s.from, to: s.to, x: px, w: (s.to - s.from) * k + s.pad, idle: false });
+    px += pieces.at(-1)!.w;
+    const b = breaks[i];
+    if (b) (pieces.push({ from: b.from, to: b.to, x: (b.x = px), w: b.w, idle: true }), (px += b.w));
+  });
   const x = (t: number) => {
-    const b = breaks.findLast((b) => b.from <= t);
-    if (!b) return (t - from) * k;
-    return t < b.to ? b.x + ((t - b.from) / (b.to - b.from)) * b.w : b.x + b.w + (t - b.to) * k;
+    const p = pieces.findLast((p) => p.from < t || (p.from === t && !p.idle)) ?? pieces[0];
+    if (t > p.to) return p.x + p.w + (t - p.to) * k;
+    if (t < p.from) return p.x + (t - p.from) * k;
+    return p.x + (p.to > p.from ? ((t - p.from) / (p.to - p.from)) * p.w : 0);
   };
-  const time = (p: number) => {
-    const b = breaks.findLast((b) => b.x <= p);
-    if (!b) return from + p / k;
-    return p < b.x + b.w ? b.from + ((p - b.x) / b.w) * (b.to - b.from) : b.to + (p - b.x - b.w) / k;
+  const time = (q: number) => {
+    const p = pieces.findLast((p) => p.x <= q) ?? pieces[0];
+    if (q > p.x + p.w) return p.to + (q - p.x - p.w) / k;
+    if (q < p.x) return p.from + (q - p.x) / k;
+    return p.from + (p.w ? ((q - p.x) / p.w) * (p.to - p.from) : 0);
   };
   return { x, time, breaks, k };
 }
@@ -191,7 +207,6 @@ function replaceRange(value: string) {
 type Props = { state: HostState; full?: boolean; names?: string[]; focus?: string | null; entry?: string | null; here?: boolean; onPick?: (ref: Ref) => void };
 
 function Time({ state, full, names, focus = null, entry = null, here, onPick }: Props) {
-  const tiers = useTiers(state);
   const live = useContext(Live);
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0, s1: 4, s2: 8, s3: 12, s4: 16, s6: 32 });
@@ -212,7 +227,7 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
   useEffect(() => {
     if (!size.w) return;
     let current = true;
-    api.score(span, width, size.s2).then((next) => current && setRead(next), () => {});
+    api.score(span, width, size.s2).then((next) => current && (setRead(next), setNow(Date.now())), () => {});
     return () => void (current = false);
   }, [span.from, span.to, width, size.s2]);
   const added = useLive(state, read && !(full && range) ? read.to : Infinity);
@@ -247,35 +262,33 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
   if (!read || !m) return <div className={full ? "time-full" : "time-plot"} ref={box} />;
   const { s1, s2, s3, s4, s6 } = size;
   const wall = full && params.get("clock") === "wall";
-  const present = live && m.working ? Math.max(now, m.last) : m.last;
+  const present = live ? Math.max(now, m.last) : m.last;
   const own = m.own;
   const end = (t: number) => Math.min(t, present);
 
-  // On the strip the quiet agents share one lane, which keeps their work and their failures. When the other lanes would sit
-  // closer than the lane pitch, each top-level agent's lane carries the marks of its whole team. A score for a set
-  // of agents keeps a lane for each of them and the human's.
+  // On the strip, when the lanes would sit closer than the lane pitch, each top-level agent's lane carries the marks of
+  // its whole team. A score for a set of agents keeps a lane for each of them and the human's.
   const keep = names && new Set([...names, HUMAN]);
-  const quiet = full || keep ? new Set<string>() : (tiers?.quiet ?? new Set<string>());
-  const busy = m.lanes.filter((l) => l.t && !quiet.has(l.key) && (!keep || keep.has(l.key)));
-  const team = !full && !keep && size.h / (busy.length + (quiet.size ? 1 : 0) + 1) < s2;
+  const busy = m.lanes.filter((l) => l.t && (!keep || keep.has(l.key)));
+  const team = !full && !keep && size.h / (busy.length + 1) < s2;
   const { byName } = indexOf(state);
   const lanesOf = new Map<string, string>();
   const topName = (name: string) => {
     const t = byName.get(name);
     return (t && topOf(state, t)?.name) ?? name;
   };
-  for (const l of m.lanes) if (l.t) lanesOf.set(l.key, quiet.has(l.key) ? QUIET : team ? topName(l.key) : l.key);
+  for (const l of m.lanes) if (l.t) lanesOf.set(l.key, team ? topName(l.key) : l.key);
   const laneOf = (name: string) => lanesOf.get(name) ?? name;
   const used = new Set(busy.map((l) => laneOf(l.key)));
-  const lanes = [...m.lanes.filter((l) => l.t && used.has(l.key)).map((l) => ({ ...l, depth: team ? 0 : l.depth })), ...(quiet.size ? [{ key: QUIET, t: undefined, depth: 0 }] : []), m.lanes.at(-1)!];
+  const lanes = [...m.lanes.filter((l) => l.t && used.has(l.key)).map((l) => ({ ...l, depth: team ? 0 : l.depth })), m.lanes.at(-1)!];
   const kept = (lane: string | null) => !keep || lane === null || keep.has(lane);
   const spans = m.spans.filter((s) => kept(s.lane));
-  const ticks = m.ticks.filter((t) => (!t.lane || !quiet.has(t.lane) || t.kind === "fail") && (t.lane === HUMAN ? kept(t.ref?.lane ?? null) : kept(t.lane)));
+  const ticks = m.ticks.filter((t) => (t.lane === HUMAN ? kept(t.ref?.lane ?? null) : kept(t.lane)));
 
-  const worked = present - m.start - m.gaps.reduce((sum, g) => sum + g.to - g.from, 0);
+  const worked = present - m.start - m.gaps.reduce((sum, g) => sum + Math.max(0, Math.min(g.to, present) - g.from), 0);
   const step = STEPS.find((s) => s * 4 >= (wall ? present - m.start : worked)) ?? STEPS.at(-1)!;
   const from = full && range ? range.from : m.start;
-  const to = full && range ? range.to : round(present + 1, step);
+  const to = full && range ? range.to : full ? round(present + 1, step) : present;
   const gutter = full ? (size.w < 560 ? s6 : s6 * 5) : 0;
   const plot = Math.max(1, size.w - gutter);
   const axisH = s6 - s1;
@@ -285,14 +298,14 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
   const pitch = Math.min(s3, size.h / n);
   const yLane = (key: string) => (full ? axisH + index.get(key)! * s6 + s6 / 2 : size.h / 2 + (index.get(key)! - (n - 1) / 2) * pitch);
   const y = (name: string) => yLane(laneOf(name));
-  const axis = scale(from, to, wall ? [] : m.gaps, plot, (label) => label.length * CHAR + 2 * s3);
+  const axis = scale(from, to, wall ? [] : m.gaps, plot, (label) => label.length * CHAR + 2 * s3, s1 / 2);
   const x = axis.x;
   every.current = Math.max(1000, 1 / axis.k);
   const top = full ? axisH - s1 : 0;
   const shown = ticks.filter((t) => (full ? true : ON_SCORE.has(t.kind) && (t.kind !== "wait" || t.open)));
   const marks = shown.filter((t) => t.ref || t.kind === "checkpoint");
   const selected = entry && focus ? own.get(focus)?.find((e) => e.id === entry) : undefined;
-  const strong = (key: string) => full || !focus || key === laneOf(focus) || key === HUMAN || key === QUIET;
+  const strong = (key: string) => full || !focus || key === laneOf(focus) || key === HUMAN;
   const touches = (e: Edge, lane: string | undefined) => lane !== undefined && (e.from === lane || e.to === lane);
 
   // One resolver for hover, click and keys: the nearest mark on the nearest lane, else that lane's nearest entry.
@@ -371,7 +384,7 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
 
   const hovered = hit && !hit.keys ? (hit.ref?.lane ?? hit.lane) : undefined;
   const few = m.edges.length <= lanes.length;
-  const edges = m.edges.filter((e) => kept(e.from) && kept(e.to) && !quiet.has(e.from) && !quiet.has(e.to) && ((full && few) || touches(e, hovered)));
+  const edges = m.edges.filter((e) => kept(e.from) && kept(e.to) && ((full && few) || touches(e, hovered)));
   const labels = (() => {
     if (!full) return [];
     const play = selected && shown.find((t) => t.ref?.entry.id === selected.id);
@@ -414,7 +427,7 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
     const ly = yLane(key);
     const waits = shown.filter((w) => w.kind === "wait" && key === HUMAN);
     return (
-      <g key={key} className={`t-lane${t ? "" : key === QUIET ? " t-quiet" : " t-human"}${strong(key) ? "" : " t-dim"}`} style={t ? agentStyle(state, key) : undefined} data-lane={key}>
+      <g key={key} className={`t-lane${t ? "" : " t-human"}${strong(key) ? "" : " t-dim"}`} style={t ? agentStyle(state, key) : undefined} data-lane={key}>
         <path className="t-work" d={workPath(key, full ? ["work"] : ["work", "command", "private"])} />
         {full && <path className="t-command" d={workPath(key, ["command", "private"])} />}
         {full &&

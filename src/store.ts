@@ -59,7 +59,15 @@ export interface Task {
   status: TaskStatus;
   created_by: string | null;
   created_at: string;
+  source_entry_id: string | null;
+  source_task_id: number | null;
+  description_revision: string | null;
+  description_changed_at: string | null;
+  description_lines: number | null;
+  meta: string | null;
 }
+
+export type Description = Pick<Task, "description_revision" | "description_changed_at" | "description_lines" | "meta">;
 
 type MessageKind = "message" | "notice" | "watcher" | "note" | "interruption";
 
@@ -270,7 +278,16 @@ CREATE TABLE IF NOT EXISTS tasks (
   parent_id INTEGER REFERENCES tasks(id),
   status TEXT NOT NULL CHECK (status IN ('draft', 'ready', 'closed')),
   created_by TEXT REFERENCES trajectories(id),
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  -- The creator's latest entry and the task it was focused on when it created this one.
+  source_entry_id TEXT,
+  source_task_id INTEGER REFERENCES tasks(id),
+  -- task.md in dir as the host last read it, kept current while the task is not closed: its revision (NULL: no file), its
+  -- modification time, its line count, and its front matter as JSON (NULL: none, or it does not parse).
+  description_revision TEXT,
+  description_changed_at TEXT,
+  description_lines INTEGER,
+  meta TEXT
 );
 CREATE TABLE IF NOT EXISTS task_status (
   id INTEGER PRIMARY KEY,
@@ -638,7 +655,7 @@ export function rebuildDerived(db: DatabaseSync) {
     db.exec(derived);
     db.exec(`
       INSERT INTO lineage WITH RECURSIVE up(trajectory_id, ancestor_id, through_seq) AS (
-        SELECT id, id, NULL FROM trajectories
+        SELECT id, id, NULL FROM trajectories WHERE id != 'workspace'
         UNION ALL
         SELECT u.trajectory_id, t.parent_id, min(coalesce(u.through_seq, t.parent_seq), t.parent_seq)
         FROM up u JOIN trajectories t ON t.id = u.ancestor_id WHERE t.parent_id IS NOT NULL)
@@ -648,7 +665,7 @@ export function rebuildDerived(db: DatabaseSync) {
       FROM entries WHERE role = 'assistant';
       INSERT INTO usage_totals SELECT t.id, count(u.seq), coalesce(sum(u.input_tokens), 0), coalesce(sum(u.output_tokens), 0), coalesce(sum(u.cache_read_tokens), 0),
         coalesce(sum(u.cache_write_tokens), 0), coalesce(sum(u.cost), 0)
-      FROM trajectories t LEFT JOIN entry_usage u ON u.trajectory_id = t.id GROUP BY t.id;
+      FROM trajectories t LEFT JOIN entry_usage u ON u.trajectory_id = t.id WHERE t.id != 'workspace' GROUP BY t.id;
       INSERT INTO entry_times SELECT trajectory_id, seq, json_extract(entry, '$.timestamp'), role FROM entries;
       ${searchable("1")};
       INSERT INTO derived VALUES (${derivedId});
@@ -696,6 +713,24 @@ export function openStore(path: string) {
     } catch (error) {
       db.exec("ROLLBACK");
       throw error;
+    }
+  }
+
+  // Whether a query returns a row, read on this connection: it is compiled under an authorizer that lets it only read
+  // and runs with query_only set, so it can change nothing.
+  function holds(sql: string, params: SQLInputValue[]) {
+    db.setAuthorizer((action) => (reads.has(action) ? sqlite.SQLITE_OK : sqlite.SQLITE_DENY));
+    let statement;
+    try {
+      statement = db.prepare(sql);
+    } finally {
+      db.setAuthorizer(null);
+    }
+    db.exec("PRAGMA query_only = ON");
+    try {
+      return statement.get(...params) !== undefined;
+    } finally {
+      db.exec("PRAGMA query_only = OFF");
     }
   }
 
@@ -1042,12 +1077,15 @@ export function openStore(path: string) {
         .all(taskId)
         .map((row) => ({ ...row, audience: JSON.parse(row.audience as string) })) as unknown as TaskMessage[],
 
-    addTask(task: { title: string; dir: string | null; parent_id: number | null; created_by: string | null }, defaultRoot: string) {
+    addTask(task: { title: string; dir: string | null; parent_id: number | null; created_by: string | null; source_entry_id?: string | null }, defaultRoot: string) {
       return transaction(() => {
         const id = Number(
           db
-            .prepare("INSERT INTO tasks (title, dir, parent_id, status, created_by, created_at) VALUES (?, '', ?, 'draft', ?, ?)")
-            .run(task.title, task.parent_id, task.created_by, now()).lastInsertRowid,
+            .prepare(
+              `INSERT INTO tasks (title, dir, parent_id, status, created_by, created_at, source_entry_id, source_task_id)
+               VALUES (?1, '', ?2, 'draft', ?3, ?4, ?5, (SELECT task_id FROM focus WHERE trajectory_id = ?3 AND ended_at IS NULL))`,
+            )
+            .run(task.title, task.parent_id, task.created_by, now(), task.source_entry_id ?? null).lastInsertRowid,
         );
         const dir = task.dir ?? join(defaultRoot, String(id));
         db.prepare("UPDATE tasks SET dir = ? WHERE id = ?").run(dir, id);
@@ -1072,13 +1110,14 @@ export function openStore(path: string) {
         )
         .all(taskId) as { id: string; name: string; focused: number }[],
 
-    // Joins a task and focuses it. With pickup, the task must be ready and have no participants;
-    // otherwise nothing changes and null is returned.
-    joinTask(taskId: number, trajectoryId: string, seq: number, pickup: boolean) {
+    // Joins a task and focuses it. With pickup, the task must be ready and have no participants; with a condition, its
+    // query must return a row. Either is checked in the transaction that joins; if it fails, nothing changes.
+    joinTask(taskId: number, trajectoryId: string, seq: number, pickup: boolean, when?: { sql: string; params: SQLInputValue[] }) {
       return transaction(() => {
         const occupied = db.prepare("SELECT 1 FROM participation WHERE task_id = ? AND left_at IS NULL").get(taskId);
         const ready = db.prepare("SELECT 1 FROM tasks WHERE id = ? AND status = 'ready'").get(taskId);
-        if (pickup && (occupied || !ready)) return null;
+        if (pickup && (occupied || !ready)) throw new Error(`Task ${taskId} is not ready and unoccupied; nothing changed.`);
+        if (when && !holds(when.sql, when.params)) throw new Error(`Task ${taskId}: the condition returned no row; nothing changed.`);
         const at = now();
         const member = db.prepare("SELECT 1 FROM participation WHERE task_id = ? AND trajectory_id = ? AND left_at IS NULL").get(taskId, trajectoryId);
         if (!member) db.prepare("INSERT INTO participation (task_id, trajectory_id, joined_at) VALUES (?, ?, ?)").run(taskId, trajectoryId, at);
@@ -1102,9 +1141,8 @@ export function openStore(path: string) {
       });
     },
 
-    // Returns the IDs of the task's requests that have no disposition.
-    setTaskStatus(taskId: number, status: TaskStatus, outcome: string | null, changedBy: string | null) {
-      return transaction(() => {
+    setTaskStatus: (taskId: number, status: TaskStatus, outcome: string | null, changedBy: string | null) =>
+      transaction(() => {
         db.prepare("UPDATE tasks SET status = ? WHERE id = ?").run(status, taskId);
         db.prepare("INSERT INTO task_status (task_id, status, outcome, changed_by, created_at) VALUES (?, ?, ?, ?, ?)").run(
           taskId,
@@ -1113,16 +1151,43 @@ export function openStore(path: string) {
           changedBy,
           now(),
         );
-        return (
-          db
-            .prepare(
-              `SELECT m.id, coalesce(r.name, 'human') AS responder FROM messages m LEFT JOIN trajectories r ON r.id = m.responder_id
-               WHERE m.task_id = ? AND m.is_request AND NOT EXISTS (SELECT 1 FROM messages d WHERE d.answers = m.id) ORDER BY m.id`,
-            )
-            .all(taskId) as { id: number; responder: string }[]
-        );
-      });
-    },
+      }),
+
+    // The task's requests that have no disposition.
+    openRequests: (taskId: number) =>
+      db
+        .prepare(
+          `SELECT m.id, coalesce(r.name, 'human') AS responder FROM messages m LEFT JOIN trajectories r ON r.id = m.responder_id
+           WHERE m.task_id = ? AND m.is_request AND NOT EXISTS (SELECT 1 FROM messages d WHERE d.answers = m.id) ORDER BY m.id`,
+        )
+        .all(taskId) as { id: number; responder: string }[],
+
+    children: (taskId: number) => db.prepare("SELECT id, title, status FROM tasks WHERE parent_id = ? ORDER BY id").all(taskId) as Pick<Task, "id" | "title" | "status">[],
+
+    // Participants with their state; held: stopped until written to.
+    members: (taskId: number) =>
+      db
+        .prepare(
+          `SELECT t.name, t.state, t.held, EXISTS (SELECT 1 FROM focus f WHERE f.trajectory_id = t.id AND f.task_id = p.task_id AND f.ended_at IS NULL) AS focused
+           FROM participation p JOIN trajectories t ON t.id = p.trajectory_id WHERE p.task_id = ? AND p.left_at IS NULL ORDER BY p.id`,
+        )
+        .all(taskId) as { name: string; state: Trajectory["state"]; held: number; focused: number }[],
+
+    linkCounts: (taskId: number) =>
+      db
+        .prepare(
+          "SELECT count(*) FILTER (WHERE from_kind = 'task' AND from_key = ?1) AS out, count(*) FILTER (WHERE to_kind = 'task' AND to_key = ?1) AS inbound FROM links WHERE (from_kind = 'task' AND from_key = ?1) OR (to_kind = 'task' AND to_key = ?1)",
+        )
+        .get(String(taskId)) as { out: number; inbound: number },
+
+    // Records task.md as read; returns whether the row changed.
+    setDescription: (taskId: number, d: Description) =>
+      db
+        .prepare(
+          `UPDATE tasks SET description_revision = ?2, description_changed_at = ?3, description_lines = ?4, meta = ?5 WHERE id = ?1
+           AND (description_revision, description_changed_at, description_lines, meta) IS NOT (?2, ?3, ?4, ?5)`,
+        )
+        .run(taskId, d.description_revision, d.description_changed_at, d.description_lines, d.meta).changes > 0,
 
     setTaskTitle: (taskId: number, title: string) => db.prepare("UPDATE tasks SET title = ? WHERE id = ?").run(title, taskId),
 
@@ -1191,11 +1256,7 @@ export function openStore(path: string) {
     ran: (callId: string) => db.prepare("SELECT 1 FROM commands WHERE call_id = ? AND started_at IS NOT NULL").get(callId) !== undefined,
 
     addWorkspace: (cwd: string) =>
-      transaction(() => {
-        if (!db.prepare("INSERT OR IGNORE INTO trajectories (id, name, cwd, created_at) VALUES (?1, ?1, ?2, ?3)").run(WORKSPACE, cwd, now()).changes) return;
-        db.prepare("INSERT INTO lineage VALUES (?1, ?1, NULL)").run(WORKSPACE);
-        db.prepare("INSERT INTO usage_totals (trajectory_id) VALUES (?)").run(WORKSPACE);
-      }),
+      db.prepare("INSERT OR IGNORE INTO trajectories (id, name, cwd, created_at) VALUES (?1, ?1, ?2, ?3)").run(WORKSPACE, cwd, now()),
 
     // How the host before this one stopped.
     previousStop: (hostId: string) =>
@@ -1365,13 +1426,13 @@ export function openStore(path: string) {
     taskSummaries: () =>
       db
         .prepare(
-          `SELECT t.*, (SELECT json_group_array(json_object('id', x.id, 'name', x.name, 'focused', x.focused)) FROM (
+          `SELECT t.*, (SELECT name FROM trajectories WHERE id = t.created_by) AS creator, (SELECT json_group_array(json_object('id', x.id, 'name', x.name, 'focused', x.focused)) FROM (
              SELECT r.id, r.name, EXISTS (SELECT 1 FROM focus f WHERE f.trajectory_id = r.id AND f.task_id = p.task_id AND f.ended_at IS NULL) AS focused
              FROM participation p JOIN trajectories r ON r.id = p.trajectory_id WHERE p.task_id = t.id AND p.left_at IS NULL ORDER BY p.id) x) AS participants
            FROM tasks t ORDER BY t.id`,
         )
         .all()
-        .map((row) => ({ ...row, participants: JSON.parse(row.participants as string) })) as unknown as (Task & { participants: { id: string; name: string; focused: number }[] })[],
+        .map((row) => ({ ...row, participants: JSON.parse(row.participants as string) })) as unknown as (Task & { creator: string | null; participants: { id: string; name: string; focused: number }[] })[],
 
     // Requests whose responder is the human, that have no disposition, and whose sender is not retired.
     humanRequests: () =>
@@ -1539,23 +1600,26 @@ export function openStore(path: string) {
     hold: (ids: string[], by: string | null = null) =>
       transaction(() => ids.forEach((id) => db.prepare("UPDATE trajectories SET held_by = IIF(held = 1 AND held_by IS NULL, NULL, ?), held = 1 WHERE id = ?").run(by, id))),
 
-    // Retires the trajectories and ends their task participation and focus. Returns the requests, unanswered, that one of
-    // them was to respond to, with their senders.
+    // Retires the trajectories and ends their task participation and focus. Returns the participations it ended, and the
+    // requests, unanswered, that one of them was to respond to, with their senders.
     retire: (ids: string[]) =>
       transaction(() => {
         const [at, retired] = [now(), JSON.stringify(ids)];
         db.prepare("UPDATE trajectories SET retired_at = ?, state = 'idle' WHERE id IN (SELECT value FROM json_each(?))").run(at, retired);
-        db.prepare("UPDATE participation SET left_at = ? WHERE left_at IS NULL AND trajectory_id IN (SELECT value FROM json_each(?))").run(at, retired);
+        const left = db
+          .prepare("UPDATE participation SET left_at = ? WHERE left_at IS NULL AND trajectory_id IN (SELECT value FROM json_each(?)) RETURNING task_id, trajectory_id")
+          .all(at, retired) as { task_id: number; trajectory_id: string }[];
         db.prepare(
           `UPDATE focus SET ended_at = ?, end_seq = (SELECT coalesce(max(e.seq), -1) FROM entries e WHERE e.trajectory_id = focus.trajectory_id)
            WHERE ended_at IS NULL AND trajectory_id IN (SELECT value FROM json_each(?))`,
         ).run(at, retired);
-        return db
+        const requests = db
           .prepare(
             `SELECT m.id, m.sender_id FROM messages m WHERE m.is_request AND m.responder_id IN (SELECT value FROM json_each(?))
              AND NOT EXISTS (SELECT 1 FROM messages d WHERE d.answers = m.id) ORDER BY m.id`,
           )
           .all(retired) as { id: number; sender_id: string | null }[];
+        return { left, requests };
       }),
 
     idleTrajectories: () => db.prepare("UPDATE trajectories SET state = 'idle'").run(),
@@ -1744,20 +1808,8 @@ export function openStore(path: string) {
           mark({ lane: null, kind: "host", at: ms(h.stopped_at), label: h.stop === "checkpoint" ? "restored" : "host stopped", fact: `host ${h.hostname} pid ${h.pid} stopped · ${clock(h.stopped_at)}` });
       }
 
-      // Idle: the buckets where nothing was recorded and nothing ran.
-      const busy = new Uint8Array(Math.max(1, buckets) + 1);
-      for (const e of entries) busy[bucket(e.at)] = 1;
-      for (const r of runs) if (r.kind === "work" || r.kind === "command") busy.fill(1, bucket(r.from), Math.min(busy.length, bucket(r.to) + 1));
-      for (const m of marks.values()) busy[Math.min(busy.length - 1, bucket(m.at))] = 1;
-      const gaps: { from: number; to: number }[] = [];
-      for (let b = 0; b < busy.length; b++) {
-        if (busy[b]) continue;
-        const start = b;
-        while (b < busy.length && !busy[b]) b++;
-        gaps.push({ from: from + start * size, to: Math.min(to, from + b * size) });
-      }
       const working = inferences.some((i) => i.stop_reason === null) || commands.some((c) => !c.background && (c.state === "running" || c.state === "queued"));
-      return { from, to, first, last, working, agents: agents.filter((t) => lanes.has(t.name)), runs, marks: [...marks.values()].sort((a, b) => a.at - b.at), entries, edges, gaps };
+      return { from, to, first, last, working, agents: agents.filter((t) => lanes.has(t.name)), runs, marks: [...marks.values()].sort((a, b) => a.at - b.at), entries, edges };
     },
 
     // Every timed record of the workspace, each trajectory's own entries only, for drawing them on one time axis.

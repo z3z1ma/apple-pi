@@ -222,8 +222,16 @@ export const display: Renderers<typeof schemas> = {
         for (const m of moves) if (m.card === cardKey(card) && m.act?.status === "pending") withdraw(m.act.id);
         if (to !== card.status) carry!({ item: card, column: to, from: card.status });
       } else setMoves(to === card.status ? rest : [...rest, { card: cardKey(card), title: card.title, from: card.status, to, ref: card.ref }]);
-      requestAnimationFrame(() => board.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(String(cardKey(card)))}"]`)?.focus());
+      following.current = { card: String(cardKey(card)), to };
     };
+    // A moved card keeps focus once it is drawn in its new column, which for a proposed move is after the act arrives.
+    const following = useRef<{ card: string; to: string } | null>(null);
+    useLayoutEffect(() => {
+      if (!following.current) return;
+      const { card, to } = following.current;
+      const moved = board.current?.querySelector<HTMLElement>(`.board-column[aria-label="${CSS.escape(to)}"] [data-card="${CSS.escape(card)}"]`);
+      if (moved) (moved.focus(), (following.current = null));
+    });
     return (
       <div className="board-frame">
         <div ref={board} className="board" data-movable={movable || undefined}>

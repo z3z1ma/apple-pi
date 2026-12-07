@@ -15,7 +15,6 @@
 .t-command { stroke-width: var(--s1); }
 .t-background { stroke-width: 1; }
 .t-human :is(.t-work, .t-command) { stroke: var(--fg-2); }
-.t-quiet .t-work { stroke: var(--fg-3); }
 .t-dim { opacity: 0.35; }
 
 /* a wait for the human: a saffron tick on the asking lane and a saffron line on the human's until it is answered */

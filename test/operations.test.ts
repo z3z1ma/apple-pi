@@ -16,7 +16,7 @@ test("a script launched by an agent's Bash acts as that agent through the same o
     `pictl start '{"name":"Sol","message":""}' > out/start`,
     `pictl send '{"to":["Sol"],"message":"build finished"}' > out/send`,
     `pictl link '{"from":"task:1","relation":"reviewed-by","to":"trajectory:Sol"}' > out/link`,
-    `pictl workspace_sql '{"query":"SELECT t.name, p.name AS started_by FROM trajectories t LEFT JOIN trajectories p ON p.id = t.started_by ORDER BY t.created_at"}' > out/workspace_sql`,
+    `pictl workspace_sql '{"query":"SELECT t.name, p.name AS started_by FROM trajectories t LEFT JOIN trajectories p ON p.id = t.started_by WHERE t.id != 'workspace' ORDER BY t.created_at"}' > out/workspace_sql`,
     `pictl send '{"to":["Sol"]}' > out/invalid-stdout 2> out/invalid; echo $? > out/invalid-exit`,
     `pictl help > out/help`,
     `pictl > out/bare`,
@@ -44,7 +44,7 @@ test("a script launched by an agent's Bash acts as that agent through the same o
 
     // Each effect is attributed to the trajectory whose Bash launched the script.
     assert.deepEqual(rows(stateDir, "SELECT t.title, c.name FROM tasks t JOIN trajectories c ON c.id = t.created_by"), [["Review the parser", "Mira"]]);
-    assert.deepEqual(rows(stateDir, "SELECT t.name, p.name FROM trajectories t LEFT JOIN trajectories p ON p.id = t.started_by ORDER BY t.created_at"), [["Mira", null], ["Sol", "Mira"]]);
+    assert.deepEqual(rows(stateDir, "SELECT t.name, p.name FROM trajectories t LEFT JOIN trajectories p ON p.id = t.started_by WHERE t.id != 'workspace' ORDER BY t.created_at"), [["Mira", null], ["Sol", "Mira"]]);
     assert.deepEqual(rows(stateDir, "SELECT s.name, m.body FROM messages m JOIN trajectories s ON s.id = m.sender_id"), [["Mira", "build finished"]]);
     assert.deepEqual(rows(stateDir, "SELECT a.name, l.source_entry_id, c.name FROM links l JOIN trajectories a ON a.id = l.author_id JOIN script_calls c ON c.id = l.script_call_id"), [
       ["Mira", null, "link"],
@@ -117,7 +117,7 @@ pictl set_task_status '{"task":1,"status":"closed","outcome":"message:'$id'"}'`;
     assert.match(textOf(requests.Rev[0].at(-1)), /^From: Mira · message \d+\n\nReview review-me\.txt and reply to Mira quietly\.$/);
     const reply = rows(stateDir, "SELECT m.id FROM messages m JOIN trajectories s ON s.id = m.sender_id WHERE s.name = 'Rev'")[0][0];
     assert.deepEqual(rows(stateDir, `SELECT r.name, d.wake, d.entry_id IS NULL FROM deliveries d JOIN trajectories r ON r.id = d.trajectory_id WHERE d.message_id = ${reply}`), [["Mira", 0, 0]], "the quiet reply reached Mira with the exit fact");
-    assert.deepEqual(rows(stateDir, "SELECT t.name, p.name FROM trajectories t LEFT JOIN trajectories p ON p.id = t.started_by ORDER BY t.created_at"), [["Mira", null], ["Rev", "Mira"]]);
+    assert.deepEqual(rows(stateDir, "SELECT t.name, p.name FROM trajectories t LEFT JOIN trajectories p ON p.id = t.started_by WHERE t.id != 'workspace' ORDER BY t.created_at"), [["Mira", null], ["Rev", "Mira"]]);
     assert.deepEqual(rows(stateDir, "SELECT t.status, s.outcome, c.name FROM tasks t JOIN task_status s ON s.task_id = t.id JOIN trajectories c ON c.id = s.changed_by"), [
       ["closed", `message:${reply}`, "Mira"],
     ]);
@@ -177,7 +177,7 @@ test("an agent's purpose is the first line of the message that started it; the h
     await send(host, "Mira", "Also the lexer.");
     await settled(host);
     assert.deepEqual(["Mira", "Sol", "Ada"].map(purpose), ["Fix the parser", "Review the diff", "Try a rewrite instead"]);
-    assert.deepEqual(rows(stateDir, "SELECT name, purpose FROM trajectories ORDER BY created_at"), [["Mira", "Fix the parser"], ["Sol", "Review the diff"], ["Ada", "Try a rewrite instead"]], "stored once on the agent's row");
+    assert.deepEqual(rows(stateDir, "SELECT name, purpose FROM trajectories WHERE id != 'workspace' ORDER BY created_at"), [["Mira", "Fix the parser"], ["Sol", "Review the diff"], ["Ada", "Try a rewrite instead"]], "stored once on the agent's row");
   } finally {
     await host.stop();
   }
