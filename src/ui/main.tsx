@@ -201,7 +201,7 @@ function App() {
   // An agent's own view is its owner's place: the composer there writes to the owner; the shared home has none.
   const owner = place.view === "place" ? (state?.trajectories.some((t) => t.name === place.agent) ? place.agent : null) : current;
   const to: Addressee | null = task
-    ? { kind: "task", id: task.id, goal: task.goal }
+    ? { kind: "task", id: task.id, title: task.title }
     : retired
       ? null
       : owner
@@ -220,7 +220,7 @@ function App() {
   else if (place.view === "tasks") view = state && <TasksPage state={state} needs={needs} />;
   else if (place.view === "terminal") view = <TerminalView key={place.id} id={place.id} onClose={() => go(paths.floor)} onQuote={quoteTerminal} />;
   else if (place.view === "place") view = state && <AgentPlace state={state} agent={place.agent} name={place.name} />;
-  else if (place.view === "task") view = task ? <TaskView key={task.id} task={task} version={state} parentGoal={state?.tasks.find((t) => t.id === task.parent_id)?.goal} instrument={instrument} /> : state && <p className="empty">No task {place.id}.</p>;
+  else if (place.view === "task") view = task ? <TaskView key={task.id} task={task} version={state} parentTitle={state?.tasks.find((t) => t.id === task.parent_id)?.title} instrument={instrument} /> : state && <p className="empty">No task {place.id}.</p>;
   else if (place.view === "trajectory")
     view = <TrajectoryView key={current} name={retired ? record!.name : current} retired={retired} state={state} partial={partials[current] ?? null} highlight={entry} panel={panel} onChoose={setChosen} onWrite={(text) => handle.current?.insert(text)} onQuote={(words, reference) => handle.current?.quote(words, reference)} />;
   else if (state) view = <Floor state={state} partials={partials} needs={needs} />;

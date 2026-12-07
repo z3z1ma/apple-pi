@@ -1,5 +1,5 @@
-import { mkdirSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { Type } from "typebox";
 import { defineOperation, type Caller } from "./operations.ts";
 import { parameters } from "./parameters.ts";
@@ -80,14 +80,25 @@ export function createTasks({
     return accept(message, audience);
   }
 
-  function createTask(actor: Actor, goal: string, cwd: string, path?: string, parent?: number) {
-    if (!goal.trim()) throw new Error("A task needs a goal.");
+  // A task's title is one line; its description is task.md in its directory.
+  function checkedTitle(title: string) {
+    if (!title.trim()) throw new Error("A task needs a title.");
+    if (title.trim().includes("\n")) throw new Error("A task's title is one line; its detail goes in body or task.md.");
+    return title.trim();
+  }
+
+  // A task.md already at path is adopted; with a body, it is refused.
+  function createTask(actor: Actor, title: string, cwd: string, { body, path, parent }: { body?: string; path?: string; parent?: number }) {
+    title = checkedTitle(title);
     if (parent !== undefined) store.task(parent);
     const dir = path === undefined ? null : resolve(cwd, path);
-    const task = store.addTask({ goal, dir, parent_id: parent ?? null, created_by: actor?.id ?? null }, tasksRoot);
+    if (dir && body !== undefined && existsSync(join(dir, "task.md"))) throw new Error(`${join(dir, "task.md")} already exists; nothing was done.`);
+    const task = store.addTask({ title, dir, parent_id: parent ?? null, created_by: actor?.id ?? null }, tasksRoot);
+    const file = join(task.dir, "task.md");
     mkdirSync(task.dir, { recursive: true });
+    if (body !== undefined || !existsSync(file)) writeFileSync(file, body ?? "");
     changed();
-    return task;
+    return { ...task, file, text: readFileSync(file, "utf8") };
   }
 
   async function workOn(actor: Trajectory, taskId: number, seq: number, pickup: boolean) {
@@ -112,6 +123,15 @@ export function createTasks({
     const outstanding = store.setTaskStatus(taskId, status, outcome ?? null, actor?.id ?? null);
     const { id } = await notice(taskId, actor, outcome ? `Status ${status}: ${outcome}` : `Status ${status}.`);
     return { outstanding: status === "closed" ? outstanding : [], notice: id };
+  }
+
+  async function setTaskTitle(actor: Actor, taskId: number, title: string) {
+    const task = store.task(taskId);
+    title = checkedTitle(title);
+    if (title === task.title) throw new Error(`Task ${taskId} already has this title; nothing changed.`);
+    store.setTaskTitle(taskId, title);
+    const { id } = await notice(taskId, actor, `Title changed from “${task.title}” to “${title}”.`);
+    return id;
   }
 
   // Returns the accepted message with its audience; human is true when the human is asked or answered.
@@ -202,11 +222,21 @@ export function createTasks({
     defineOperation({
       name: "create_task",
       description:
-        "Create a task: a goal with one directory, at `path` or under the workspace state directory. It starts as draft, with no participants. `parent` makes it part of another task.",
+        "Create a task with a one-line `title`. The task is its directory, at `path` or under the workspace state directory. task.md there is its full description, Markdown as long and detailed as the work needs: `body` writes it; a task.md already at `path` is kept. The task's other files live beside it. It starts as draft, with no participants. `parent` makes it part of another task.",
       parameters: parameters.create_task,
-      run: (caller, { goal, path, parent }) => {
-        const task = createTask(caller.trajectory, goal, caller.cwd, path, parent);
-        return { text: `Created task ${task.id} with directory ${task.dir}.`, ...task, ref: `task:${task.id}` };
+      run: (caller, { title, body, path, parent }) => {
+        const { id, dir, file, text } = createTask(caller.trajectory, title, caller.cwd, { body, path, parent });
+        const lines = text.replace(/\n$/, "").split("\n").length;
+        return { text: `Created task ${id}. Its directory is ${dir}; its description is ${file} (${text ? `${lines} line${lines === 1 ? "" : "s"}` : "empty"}).`, id, dir, ref: `task:${id}` };
+      },
+    }),
+    defineOperation({
+      name: "set_task_title",
+      description: "Set a task's one-line title. Its description is task.md in its directory. Participants get a notice at their next inference.",
+      parameters: parameters.set_task_title,
+      run: async (caller, { task, title }) => {
+        const notice = await setTaskTitle(caller.trajectory, task, title);
+        return { text: `Task ${task} is titled ${title.trim()}.`, ref: `message:${notice}` };
       },
     }),
     defineOperation({

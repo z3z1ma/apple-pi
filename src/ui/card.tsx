@@ -49,7 +49,7 @@ function Body({ state, name, onDone }: { state: HostState; name: string; onDone:
         <dt>spend</dt>
         <dd>{dollars(t.cost)}</dd>
         <dt>focus</dt>
-        <dd>{focus ? `task ${focus.id} · ${focus.goal}` : "—"}</dd>
+        <dd>{focus ? `task ${focus.id} · ${focus.title}` : "—"}</dd>
       </dl>
       <div className="row">
         <button className="btn small" onClick={() => (onDone(), go(paths.trajectory(name)))}>

@@ -53,7 +53,7 @@ test("Mira starts Sol, a busy Sol is steered while Mira runs, host stop kills ow
 
   const miraSql = requests.Mira[3].at(-1);
   assert.equal(miraSql?.role, "toolResult");
-  assert.deepEqual(JSON.parse(textOf(miraSql)), { columns: ["name", "state"], rows: [["Mira", "running"], ["Sol", "idle"]] }, "SQL shows who is running");
+  assert.deepEqual(JSON.parse(textOf(miraSql)), { columns: ["name", "state"], rows: [["Mira", "running"], ["Sol", "idle"], ["workspace", "idle"]] }, "SQL shows who is running");
 
   const solSources = host.entries("Sol").map(({ source, entry }) => [source, entry.type === "message" ? entry.message.role : entry.type]);
   assert.deepEqual(

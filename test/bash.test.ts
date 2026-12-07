@@ -387,7 +387,7 @@ test("start and fork take a working directory relative to the caller's; a fork i
     await host.call(null, "fork", { name: "Probe", from: "Kit", entry, message: "Go." });
     await host.call(null, "fork", { name: "Apart", from: "Kit", entry, message: "Go.", cwd: "." });
     await settled(host);
-    assert.deepEqual(rows(stateDir, "SELECT name, cwd FROM trajectories ORDER BY created_at"), [["Mira", work], ["Kit", join(work, "sub")], ["Probe", join(work, "sub")], ["Apart", work]]);
+    assert.deepEqual(rows(stateDir, "SELECT name, cwd FROM trajectories ORDER BY created_at"), [["workspace", work], ["Mira", work], ["Kit", join(work, "sub")], ["Probe", join(work, "sub")], ["Apart", work]]);
     const forkFact = (name: string) => requests[name][0].map(textOf).find((text) => text.startsWith(`Host: You are ${name}, forked`));
     assert.match(forkFact("Probe")!, /Your working directory and its files are shared with Kit, as they are now, not as of that entry\.$/);
     assert.match(forkFact("Apart")!, new RegExp(`Your working directory is ${work}; Kit's is ${join(work, "sub")}\\.$`));

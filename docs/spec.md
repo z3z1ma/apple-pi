@@ -62,7 +62,8 @@ This is the authoritative complete inventory of named agent-facing operations:
 
 **Tasks**
 
-- `create_task(goal, path?, parent?)`: create a goal and provision its one directory; creation neither assigns nor executes work.
+- `create_task(title, body?, path?, parent?)`: create a task with a one-line title and provision its one directory, whose `task.md` is its full description (`body` writes it; an existing one at `path` is kept); creation neither assigns nor executes work.
+- `set_task_title(task, title)`: change the one-line title; participants get a quiet notice. The description changes by editing `task.md`.
 - `work_on(task)`: join and focus without exclusivity, or opt into atomic ready-and-unoccupied pickup.
 - `leave_task(task)`: end the caller's participation and clear its focus if applicable; never close the goal, even when the last participant leaves.
 - `set_task_status(task, status, outcome/ref?)`: change task status, explicitly close with an outcome or reference, or reopen.
@@ -256,7 +257,7 @@ At each inference boundary, expose factual readings for current and limit contex
 
 ### Tasks and sends record intent without imposing hierarchy
 
-A task is a persistent goal with exactly one chosen or supplied directory, inside or outside a repository and arbitrarily populated. There is no staging split. An optional parent says part-of only. Stored, queryable status is `draft`, `ready` or `closed`, independent of the directory, membership and derived activity. Creation does not assign or start work. Multiple agents may participate while each has one current focus; changing focus records a trajectory boundary without withdrawing other commitments. Ordinary `work_on` joins and focuses nonexclusively, including on a draft. Its optional pickup atomically requires both `ready` and no participants; a loser neither joins nor changes its previous focus. Later ordinary joins remain possible. Leaving participation does not close the goal. Real membership and status changes record attributed quiet notices delivered to other participants at their next turn without waking idle agents.
+A task is a persistent unit of work with a one-line title and exactly one chosen or supplied directory, whose `task.md` is its description of any length, inside or outside a repository and arbitrarily populated. There is no staging split. An optional parent says part-of only. Stored, queryable status is `draft`, `ready` or `closed`, independent of the directory, membership and derived activity. Creation does not assign or start work. Multiple agents may participate while each has one current focus; changing focus records a trajectory boundary without withdrawing other commitments. Ordinary `work_on` joins and focuses nonexclusively, including on a draft. Its optional pickup atomically requires both `ready` and no participants; a loser neither joins nor changes its previous focus. Later ordinary joins remain possible. Leaving participation does not close the goal. Real membership and status changes record attributed quiet notices delivered to other participants at their next turn without waking idle agents.
 
 `set_task_status` is the sole status operation. Closing with a short outcome or reference succeeds even with outstanding attention, returns the exact outstanding references and records a quiet task notice. Explicitly reopen to `draft` or `ready`; preserve the former close, closer and dispositions. A task message does not reopen it. A request arriving after closure quietly reaches the last closer; it does not force follow-up, reopen or create a task.
 

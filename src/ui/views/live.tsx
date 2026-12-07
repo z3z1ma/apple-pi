@@ -491,7 +491,7 @@ function TaskCard({ state, task }: { state: HostState; task: TaskInfo }) {
           <span className="label">task {task.id}</span>
           <span className="status">{task.status}</span>
         </span>
-        <span className="goal">{task.goal}</span>
+        <span className="title">{task.title}</span>
       </button>
       <ul className="live-task-team">
         {task.participants.map((p) => {
@@ -650,7 +650,7 @@ export const live: Renderers<typeof schemas> = {
           : props.group === "task"
             ? [...new Set(list.map(({ t }) => focusOf(state, t.name)))].map((task) => ({
                 key: String(task?.id ?? "none"),
-                title: task ? `task ${task.id} · ${task.goal}` : "on no task",
+                title: task ? `task ${task.id} · ${task.title}` : "on no task",
                 list: list.filter(({ t }) => focusOf(state, t.name) === task),
                 members: list.filter(({ t }) => focusOf(state, t.name) === task),
               }))

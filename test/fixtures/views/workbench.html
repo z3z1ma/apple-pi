@@ -28,12 +28,12 @@
   applePi.render($("diff"), { type: "Diff", props: { before: "parser-v1.ts", after: "parser-v2.ts" } });
 
   async function draw() {
-    const [tasks, notes] = await Promise.all([applePi.sql("SELECT id, substr(goal, 1, 40) AS goal, status FROM tasks ORDER BY id"), applePi.file("notes.md", "markdown")]);
+    const [tasks, notes] = await Promise.all([applePi.sql("SELECT id, substr(title, 1, 40) AS title, status FROM tasks ORDER BY id"), applePi.file("notes.md", "markdown")]);
     $("count").textContent = tasks.length + " tasks";
     $("notes").textContent = notes.sections[0]?.text.trim() ?? "";
     applePi.render($("tasks"), {
       type: "Table",
-      props: { columns: [{ label: "id", format: "number" }, "goal", { label: "status", format: "status" }], rows: tasks, key: "id" },
+      props: { columns: [{ label: "id", format: "number" }, "title", { label: "status", format: "status" }], rows: tasks, key: "id" },
       on: {
         press: (row) => {
           picked = row;

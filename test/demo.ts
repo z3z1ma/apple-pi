@@ -72,7 +72,7 @@ let terminal = "";
 
 const scripts: Record<string, Step[]> = {
   Mira: [
-    act("I'll set up the board layout decision first, so Sol can work on it while I look at the parser.", "create_task", { goal: "Choose a board layout" }),
+    act("I'll set up the board layout decision first, so Sol can work on it while I look at the parser.", "create_task", { title: "Choose a board layout" }),
     act("Taking the task as my focus.", "work_on", { task: 1 }),
     act("Writing the two options and the width measurements into the task directory.", "bash", { command: "sh setup-task.sh" }),
     act("Inez can check A at narrow widths independently.", "start", { name: "Inez", message: "Join task 1 and check option A of design.json at narrow widths." }),
@@ -98,7 +98,7 @@ const scripts: Record<string, Step[]> = {
   ],
   Kit: [
     act("A Python prompt for poking at the scanner by hand.", "bash", { terminal: "new", command: "PYTHON_BASIC_REPL=1 python3 -q\n", wait: 1 }),
-    act("The scanner fix is a task of its own, ready for review.", "create_task", { goal: "Review the scanner fix against fixture 204" }),
+    act("The scanner fix is a task of its own, ready for review.", "create_task", { title: "Review the scanner fix against fixture 204" }),
     act("Ready for the human's review.", "set_task_status", (messages) => ({ task: Number(/Created task (\d+)/.exec(lastResult(messages))![1]), status: "ready" })),
     act("A review queue of every ready task, in my own directory.", "bash", ownView("review-queue.json")),
     act("Checking Mira's patch against 204 too. 117 alone proves little.", "bash", { command: "sh fixtures-204.sh", load: 2 }), say("**204 passes** with the patch; the column counter is still off by one (`scan.ts:88`)."), ...spare()],

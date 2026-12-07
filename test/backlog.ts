@@ -30,7 +30,7 @@ const VIEWS: Record<number, string[]> = {
 };
 
 const GOALS = ["Fix the scanner at end of input", "Check the staging deploy", "Profile the cold start", "Survey the workspace records", "Compare the bundle sizes", "Trace the font loading", "Measure the tokenizer", "Draft the release note", "Verify the health checks", "Find stack edits without a note"];
-const goal = (id: number) => `${GOALS[id % GOALS.length]} (${id})\nWorked out with the agents on it.`;
+const title = (id: number) => `${GOALS[id % GOALS.length]} (${id})`;
 // Parents: 2 under 1, 3 under 2 (three deep), 4 under 1; 22 under 21, 23 under 22; 42 under 41; 62 under 61.
 const PARENT: Record<number, number> = { 2: 1, 3: 2, 4: 1, 22: 21, 23: 22, 42: 41, 62: 61 };
 
@@ -39,7 +39,7 @@ export const viewFile = (dir: string, name: string) => (mkdirSync(join(dir, "ins
 // Tasks 1 to 20 are taken up by agents, 21 to 40 are ready, 41 to 60 are drafts, the rest are closed.
 async function createTasks(host: Awaited<ReturnType<typeof startHost>>, from: number, to: number) {
   for (let id = from; id <= to; id++) {
-    await host.call(null, "create_task", { goal: goal(id), ...(PARENT[id] ? { parent: PARENT[id] } : {}) });
+    await host.call(null, "create_task", { title: title(id), body: "Worked out with the agents on it.\n", ...(PARENT[id] ? { parent: PARENT[id] } : {}) });
     if ((id > 20 && id <= 40) || id > 60) await host.call(null, "set_task_status", { task: id, status: "ready" });
     if (id > 60) await host.call(null, "set_task_status", { task: id, status: "closed", outcome: "Done" });
     for (const name of VIEWS[id] ?? []) viewFile(host.store.task(id).dir, name);

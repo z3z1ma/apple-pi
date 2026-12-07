@@ -47,7 +47,7 @@ test("a view in an agent's own directory is a place of the workspace: listed, op
       listed.map((v) => [v.agent, v.path]),
       ["ask.html", "board.json", "broken.json", "notes.json", "review-queue.json"].map((name) => ["Mira", join(views, name)]),
     );
-    await host.call(null, "create_task", { goal: "Ship the board" });
+    await host.call(null, "create_task", { title: "Ship the board" });
     await host.call(null, "set_task_status", { task: 1, status: "ready" });
 
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });

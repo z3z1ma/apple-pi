@@ -9,7 +9,7 @@
 .body > .panel { grid-area: 1 / 3; }
 :root[data-panel-even] .body.with-panel { --panel: calc((100% - var(--rail)) / 2); }
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; }
-.view { flex: 1; min-height: 0; overflow: auto; }
+.view { flex: 1; min-height: 0; overflow: auto; min-width: 0; }
 
 /* ---------- host bar: instrument cells of fixed width, so nothing moves as values change ---------- */
 .hostbar {
@@ -33,7 +33,7 @@
 .hostbar .host-plate { gap: 0; padding: 0; border-color: var(--line-2); background: var(--bg-2); box-shadow: inset 0 1px var(--bg); }
 .hostbar .host-plate > * { display: inline-flex; align-items: center; height: 100%; padding: 0 var(--s2); }
 .hostbar .host-plate > * + * { box-shadow: inset 1px 0 var(--line); }
-.hostbar .host-plate { flex: 0 1 auto; min-width: 0; }
+.hostbar .host-plate { flex: 0 0.001 auto; min-width: 0; }
 .hostbar .host-plate > * { flex: none; }
 .hostbar .host-plate > .hn { flex: 0 1 auto; min-width: 6ch; max-width: 22ch; overflow: hidden; text-overflow: ellipsis; display: block; align-content: center; color: var(--fg); font-weight: 500; }
 .host-plate.down { color: var(--fg-2); }

@@ -12,7 +12,7 @@ test("a name matches without regard to case or a leading @, results print the st
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   try {
     await host.call(null, "start", { name: "Kit", message: "" });
-    await host.call(null, "create_task", { goal: "Ship it" });
+    await host.call(null, "create_task", { title: "Ship it" });
     await assert.rejects(host.call(null, "start", { name: "kit", message: "" }), { message: "A trajectory named Kit already exists." });
     await assert.rejects(host.call(null, "start", { name: "@KIT", message: "" }), { message: "A trajectory named Kit already exists." });
 
@@ -63,6 +63,28 @@ test("a model id matches provider/id or a unique ending of it without regard to 
   }
 });
 
+test("a fork runs on its source's current model and effort unless the fork names others", async () => {
+  const { faux, readings } = scriptedProvider({ Mira: [say("Ready.")], Bo: [say("On b.")], Ada: [say("On a.")] }, { models: [{ id: "a" }, { id: "b" }] });
+  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
+  try {
+    await send(host, "Mira", "Get ready.");
+    await settled(host);
+    await host.setModel("Mira", { model: "faux/b", effort: "high" });
+    const entry = host.entries("Mira").at(-1)!.entry.id;
+    await host.call(null, "fork", { name: "Bo", from: "Mira", entry, message: "Go on." });
+    await host.call(null, "fork", { name: "Ada", from: "Mira", entry, message: "Go on.", model: "a", effort: "low" });
+    await settled(host);
+    assert.deepEqual(
+      host.state().trajectories.map((t) => [t.name, t.model, t.effort]),
+      [["Mira", "faux/b", "high"], ["Bo", "faux/b", "high"], ["Ada", "faux/a", "low"]],
+    );
+    assert.match(readings.Bo[0], /model faux\/b,/);
+    assert.match(readings.Ada[0], /model faux\/a,/);
+  } finally {
+    await host.stop();
+  }
+});
+
 test("with nine hundred agents a wrong name's refusal names the nearest few and the count, never the whole list", async () => {
   const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), scriptedProvider({}).faux);
   try {
@@ -77,7 +99,7 @@ test("with nine hundred agents a wrong name's refusal names the nearest few and 
     assert.match(refusal, /^No trajectory named Mria; nearest of 900: Mira, /);
     // The whole list was about 8,000 characters; three names and a count stay under 100.
     assert.ok(refusal.length < 100, refusal);
-    await assert.rejects(host.call(null, "sned", {}), { message: "No operation sned; nearest of 12: send, stop, start." });
+    await assert.rejects(host.call(null, "sned", {}), { message: "No operation sned; nearest of 13: send, stop, start." });
   } finally {
     await host.stop();
   }

@@ -64,7 +64,7 @@ export const live = {
   },
   Task: {
     props: z.strictObject({ id: z.number().int().optional() }),
-    description: "A task live (else this view's task): goal, status, who is on it, open requests and choices, its views.",
+    description: "A task live (else this view's task): title, status, who is on it, open requests and choices, its views.",
     example: { type: "Task", props: { id: 2 } },
   },
   Tasks: {

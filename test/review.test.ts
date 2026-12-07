@@ -23,7 +23,7 @@ test("a review view: the diff shows the patch's files and line numbers; two comm
     ],
   });
   const host = await startHost(stateDir, work, faux);
-  await host.call(null, "create_task", { goal: "Review the scan fix", path: dir });
+  await host.call(null, "create_task", { title: "Review the scan fix", path: dir });
   mkdirSync(dir, { recursive: true });
   await send(host, "Mira", "Run the checks and set up the review.");
   await settled(host);
@@ -196,7 +196,7 @@ test("two texts compared, an image region and a filtered log: each comment trave
   const dir = join(work, "task");
   const { faux } = scriptedProvider({ Mira: [call("bash", { command: `cp -R ${join(fixtures, "scan")}/. ${dir}/` }), say("Ready.")] });
   const host = await startHost(stateDir, work, faux);
-  await host.call(null, "create_task", { goal: "Compare the answers", path: dir });
+  await host.call(null, "create_task", { title: "Compare the answers", path: dir });
   mkdirSync(dir, { recursive: true });
   await send(host, "Mira", "Set it up.");
   await settled(host);

@@ -30,7 +30,7 @@ This is a daily tool. Its record only grows: agents, tasks, terminals, commands,
 
 ## Names, input and things that pile up
 
-- Nobody is asked to name anything. The host derives every name. An agent has one short word, given by whoever started it or by the host, and a purpose line: the first line of the message that started it. A terminal is named by its agent and what runs in it. A task is named by the first line of its goal. A view is named by its file name in Title Case.
+- Nobody is asked to name anything. The host derives every name. An agent has one short word, given by whoever started it or by the host, and a purpose line: the first line of the message that started it. A terminal is named by its agent and what runs in it. A task is named by its title; its description is `task.md` in its directory. A view is named by its file name in Title Case.
 - A name is an address among the agents that can still run. It does not change after it is given. When an agent is retired its name is free again; in the record, a name means the agent that held it at that time. The supply of names has no end.
 - Where a name is typed, case does not matter.
 - The interface asks for input only when no obvious answer exists. A field has the obvious value filled in. A form that only restates what a message to an agent would say does not exist: a task is worked out with an agent or by agents, not typed into a box.

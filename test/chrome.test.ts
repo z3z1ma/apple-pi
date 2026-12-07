@@ -140,8 +140,8 @@ test("the palette ranks a whole match first, offers Stop only for agents that wo
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   try {
     await host.call(null, "start", { name: "Sol", message: "Be here." });
-    await host.call(null, "create_task", { goal: "Measure input rates" });
-    await host.call(null, "create_task", { goal: "Measure input rates, closed" });
+    await host.call(null, "create_task", { title: "Measure input rates" });
+    await host.call(null, "create_task", { title: "Measure input rates, closed" });
     await host.call(null, "set_task_status", { task: 2, status: "closed", outcome: "done" });
     await send(host, "Mira", "Wait.");
     await until(() => host.state().commands.some((c) => c.trajectory === "Mira"), "Mira's command");

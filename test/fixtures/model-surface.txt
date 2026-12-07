@@ -142,7 +142,7 @@ Create a named trajectory that shares the history and working stack of trajector
     },
     "model": {
       "type": "string",
-      "description": "provider/id, or a unique ending of it; default: the host's model."
+      "description": "provider/id, or a unique ending of it; default: from's model and effort."
     },
     "effort": {
       "enum": [
@@ -227,14 +227,17 @@ Record an attributed, directed assertion `from` one reference `relation` `to` an
 }
 
 # tool create_task
-Create a task: a goal with one directory, at `path` or under the workspace state directory. It starts as draft, with no participants. `parent` makes it part of another task.
+Create a task with a one-line `title`. The task is its directory, at `path` or under the workspace state directory. task.md there is its full description, Markdown as long and detailed as the work needs: `body` writes it; a task.md already at `path` is kept. The task's other files live beside it. It starts as draft, with no participants. `parent` makes it part of another task.
 {
   "type": "object",
   "required": [
-    "goal"
+    "title"
   ],
   "properties": {
-    "goal": {
+    "title": {
+      "type": "string"
+    },
+    "body": {
       "type": "string"
     },
     "path": {
@@ -242,6 +245,24 @@ Create a task: a goal with one directory, at `path` or under the workspace state
     },
     "parent": {
       "type": "integer"
+    }
+  }
+}
+
+# tool set_task_title
+Set a task's one-line title. Its description is task.md in its directory. Participants get a notice at their next inference.
+{
+  "type": "object",
+  "required": [
+    "task",
+    "title"
+  ],
+  "properties": {
+    "task": {
+      "type": "integer"
+    },
+    "title": {
+      "type": "string"
     }
   }
 }
@@ -466,4 +487,4 @@ Check a file with one formal engine. Returns JSON with the engine's version, the
 }
 
 # tokens
-2640
+2773

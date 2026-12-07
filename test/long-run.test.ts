@@ -158,7 +158,7 @@ test("with two thousand agents a state event carries what changed: one agent's r
     for (let i = 0; sizes.length < 500; i++) {
       const runner = runners[i % runners.length];
       if (i % 5 === 0) await send(host, runner, `step ${i}`);
-      else if (i % 5 === 1) tasks.push(Number(/\d+/.exec((await host.call(null, "create_task", { goal: `Task ${i}` })).text)![0]));
+      else if (i % 5 === 1) tasks.push(Number(/\d+/.exec((await host.call(null, "create_task", { title: `Task ${i}` })).text)![0]));
       else if (i % 5 === 2 && tasks.length) await host.call(null, "set_task_status", { task: tasks.shift()!, status: i % 2 ? "ready" : "closed", outcome: "done" });
       else if (i % 5 === 3) await host.call(null, "start", { name: `Late${i}`, message: "" });
       else if (i % 15 === 4) await host.terminals.humanAction(await host.terminals.openForHuman("test"), "test", "hangup", {});

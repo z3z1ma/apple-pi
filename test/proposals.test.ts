@@ -18,13 +18,13 @@ const GOALS = ["Plan the parser", "Write the parser", "Review the parser", "Ship
 
 // A button per task that proposes the task ready, written by an agent as a view.
 const readyButtons = {
-  data: { tasks: { sql: "SELECT id, goal FROM tasks WHERE id > 1 ORDER BY id" } },
+  data: { tasks: { sql: "SELECT id, title FROM tasks WHERE id > 1 ORDER BY id" } },
   root: "list",
   elements: {
     list: { type: "Stack", props: {}, repeat: { statePath: "/data/tasks", key: "id" }, children: ["ready"] },
     ready: {
       type: "Button",
-      props: { label: { $template: "Ready ${goal}" } },
+      props: { label: { $template: "Ready ${title}" } },
       on: { press: { action: "propose", params: { operation: "set_task_status", params: { task: { $template: "${id}" }, status: "ready" } } } },
     },
   },
@@ -40,18 +40,18 @@ const approve = {
 
 // A Table whose status cells propose the task's status, a Form that proposes a task, and the view's own acts as it sees them.
 const edits = {
-  data: { tasks: { sql: "SELECT id, goal, status FROM tasks WHERE id > 1 ORDER BY id" } },
-  state: { goal: "" },
+  data: { tasks: { sql: "SELECT id, title, status FROM tasks WHERE id > 1 ORDER BY id" } },
+  state: { title: "" },
   root: "s",
   elements: {
     s: { type: "Stack", props: {}, children: ["table", "form", "acts"] },
     table: {
       type: "Table",
-      props: { columns: ["id", "goal", { label: "status", edit: ["draft", "ready", "closed"] }], rows: { $state: "/data/tasks" }, key: "id" },
+      props: { columns: ["id", "title", { label: "status", edit: ["draft", "ready", "closed"] }], rows: { $state: "/data/tasks" }, key: "id" },
       on: { edit: { action: "propose", params: { operation: "set_task_status", params: { task: { $state: "/event/row/id" }, status: { $state: "/event/to" } } } } },
     },
-    form: { type: "Form", props: { title: "New task", submit: "Propose it" }, children: ["goal"], on: { submit: { action: "propose", params: { operation: "create_task", params: { goal: { $state: "/goal" } } } } } },
-    goal: { type: "TextInput", props: { label: "Goal", value: { $bindState: "/goal" }, required: true } },
+    form: { type: "Form", props: { title: "New task", submit: "Propose it" }, children: ["title"], on: { submit: { action: "propose", params: { operation: "create_task", params: { title: { $state: "/title" } } } } } },
+    title: { type: "TextInput", props: { label: "Title", value: { $bindState: "/title" }, required: true } },
     acts: { type: "Stack", props: {}, repeat: { statePath: "/acts" }, children: ["act"] },
     act: { type: "Text", props: { text: { $template: "${operation} ${status} ${record}${refusal}" } } },
   },
@@ -62,8 +62,8 @@ async function workspace(run: (page: Page, views: Record<string, string>, db: (q
   const work = tempDir("apple-pi-work-");
   const dir = join(work, "task");
   const host = await startHost(stateDir, work, scriptedProvider({}).faux);
-  await host.call(null, "create_task", { goal: GOALS[0], path: dir });
-  for (const goal of [...GOALS.slice(1), ...extra(GOALS.length)]) await host.call(null, "create_task", { goal });
+  await host.call(null, "create_task", { title: GOALS[0], path: dir });
+  for (const goal of [...GOALS.slice(1), ...extra(GOALS.length)]) await host.call(null, "create_task", { title: goal });
   mkdirSync(join(dir, "instruments"));
   const views = {
     kanban: join(dir, "instruments", "kanban.json"),
@@ -164,7 +164,7 @@ test("a Table edit and a Form submit bound to propose wait in the composer and d
     await acts(page).first().waitFor();
     assert.equal(await page.getByRole("button", { name: "Draft changes" }).count(), 0, "no draft box of the table's own");
     await row.locator("td[data-pending]").waitFor();
-    await page.getByLabel("Goal").fill("Benchmark the parser");
+    await page.getByLabel("Title").fill("Benchmark the parser");
     await page.getByRole("button", { name: "Propose it" }).click();
     await until(async () => (await acts(page).count()) === 2, "the form's act");
     await page.locator("form.view-form[data-pending]").waitFor();
@@ -174,7 +174,7 @@ test("a Table edit and a Form submit bound to propose wait in the composer and d
     await commit(page).click();
     await page.locator(".canvas", { hasText: /create_task recorded task:5/ }).waitFor();
     await page.locator(".canvas", { hasText: "set_task_status refused Closing a task needs an outcome or reference." }).waitFor();
-    assert.equal(db("SELECT goal FROM tasks WHERE id = 5")[0][0], "Benchmark the parser");
+    assert.equal(db("SELECT title FROM tasks WHERE id = 5")[0][0], "Benchmark the parser");
     assert.equal(await page.locator("form.view-form[data-pending]").count(), 0);
     assert.equal(await row.locator("td[data-pending]").count(), 0, "a refused edit is not drawn as waiting");
     await acts(page).getByRole("button", { name: "Remove set_task_status" }).click();
@@ -283,7 +283,7 @@ test("a proposal for bash or an unknown operation is refused at commit; proposal
     assert.deepEqual(db("SELECT to_ref FROM links WHERE relation = 'proposed-by'"), [[`file:${views.page}@${revision(views.page)}`]]);
   }));
 
-test("the checker reads a proposal's parameters against the host's own operation schemas; the operations a view proposes are the host's, less four named ones", async () => {
+test("the checker reads a proposal's parameters against the host's own operation schemas; the operations a view proposes are the host's, less the named ones", async () => {
   const button = (params: unknown) => validateInstrument(JSON.stringify({ root: "b", elements: { b: { type: "Button", props: { label: "Do" }, on: { press: { action: "propose", params } } } } }));
   const errors = (params: unknown) => ((r) => (r.ok ? [] : r.errors))(button(params));
   assert.deepEqual(errors({ operation: "set_task_status", params: { task: 2, status: "ready" } }), []);
@@ -300,9 +300,10 @@ test("the checker reads a proposal's parameters against the host's own operation
 
   const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), scriptedProvider({}).faux);
   try {
-    const outside = ["workspace_sql", "verify", "work_on", "leave_task"];
-    assert.deepEqual(host.operations.map((o) => o.name).filter((name) => !outside.includes(name)).sort(), [...proposable].sort(), "a new host operation is proposable or named here");
-    for (const name of proposable) assert.equal(host.operations.find((o) => o.name === name)!.parameters, parameters[name], `${name} checks against the operation's own schema`);
+    const outside = ["workspace_sql", "verify", "work_on", "leave_task", "stop", "retire"];
+    const all = [...host.operations, ...host.controls];
+    assert.deepEqual(all.map((o) => o.name).filter((name) => !outside.includes(name)).sort(), [...proposable].sort(), "a new host operation is proposable or named here");
+    for (const name of proposable) assert.equal(all.find((o) => o.name === name)!.parameters, parameters[name], `${name} checks against the operation's own schema`);
   } finally {
     await host.stop();
   }

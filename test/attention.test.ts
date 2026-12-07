@@ -254,7 +254,7 @@ test("a choice made in the sheet records the same message as on the task page: t
   const server = await serve(host, 0, () => {});
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   try {
-    await host.call(null, "create_task", { goal: "Choose a board layout" });
+    await host.call(null, "create_task", { title: "Choose a board layout" });
     const design = join(stateDir, "tasks", "1", "instruments", "design.json");
     mkdirSync(dirname(design), { recursive: true });
     copyFileSync(join(import.meta.dirname, "..", "src", "instruments", "example.json"), design);

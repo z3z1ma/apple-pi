@@ -37,7 +37,7 @@ test("a checkpoint carries whole task directories and records to an empty second
 
   const { faux, requests } = scriptedProvider({
     Mira: [
-      call("create_task", { goal: "Find the marker bug", path: taskDir }),
+      call("create_task", { title: "Find the marker bug", path: taskDir }),
       call("bash", {
         command: [
           `cd ${taskDir} && mkdir -p sub && echo repro-bytes > repro.txt && echo notes > sub/notes.md`,
@@ -143,7 +143,7 @@ test("a checkpoint carries whole task directories and records to an empty second
   assert.deepEqual(rows(destState, "SELECT m.body FROM deliveries d JOIN messages m ON m.id = d.message_id WHERE d.entry_id IS NULL AND d.wake = 1"), [["queued while busy"]]);
   assert.deepEqual(rows(destState, "SELECT count(DISTINCT call_id) FROM tool_calls WHERE result LIKE '%Joined task 1%'"), [[2]], "restored history answers SQL");
   const grep = spawnSync("grep", ["-rl", "Can you confirm the repro", join(destState, "trajectories")], { encoding: "utf8" });
-  assert.equal(grep.stdout.trim().split("\n").filter((file) => file.endsWith("transcript.jsonl")).length, 3, "and grep");
+  assert.equal(grep.stdout.trim().split("\n").filter((file) => file.endsWith("transcript.jsonl")).length, 2, "and grep: Mira's and Sol's; the fork Probe's file holds only its own entries");
 
   // The first destination inference sees the host change before the pending message; nothing reruns.
   await send(host, "Mira", "after restore");
@@ -303,7 +303,7 @@ test("a checkpoint waits for a task's SQLite writer to commit and snapshots the 
   const stateDir = tempDir("apple-pi-state-");
   const { faux } = scriptedProvider({});
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
-  await host.call(null, "create_task", { goal: "Keep a journal-mode database" });
+  await host.call(null, "create_task", { title: "Keep a journal-mode database" });
   const [task] = host.state().tasks;
   const writer = spawn(process.execPath, [
     "-e",

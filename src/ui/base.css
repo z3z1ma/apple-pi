@@ -137,7 +137,7 @@ dialog .form .row { width: calc(100% + 2 * var(--s5)); margin: var(--s3) calc(-1
 .seal { display: inline-flex; align-items: center; gap: var(--s2); height: 24px; padding: 0 var(--s3) 0 var(--s2); background: var(--ink); color: var(--on-ink); font: 500 var(--mono-s)/1 var(--f-mono); white-space: nowrap; }
 
 /* a path keeps its end visible */
-.path { display: inline-flex; min-width: 0; max-width: 100%; font-family: var(--f-mono); }
+.path { display: inline-flex; min-width: 0; max-width: 100%; font-family: var(--f-mono); user-select: all; }
 .path .head { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 1ch; }
 .path .tail { white-space: nowrap; }
 

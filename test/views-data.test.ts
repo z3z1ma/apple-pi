@@ -15,7 +15,7 @@ test("a workspace dashboard lists commands from SQL, sorts them, shows the selec
     Sol: [say("Here.")],
   });
   const host = await startHost(stateDir, work, faux);
-  await host.call(null, "create_task", { goal: "Watch the workspace", path: dir });
+  await host.call(null, "create_task", { title: "Watch the workspace", path: dir });
   mkdirSync(join(dir, "instruments"), { recursive: true });
   copyFileSync(join(import.meta.dirname, "fixtures", "views", "dashboard.json"), join(dir, "instruments", "dashboard.json"));
   const server = await serve(host, 0, () => {});
@@ -74,7 +74,7 @@ test("a SQL source bound to view state is read again when the human picks, one r
     Sol: [call("bash", { command: "echo sol-one" }), say("Here.")],
   });
   const host = await startHost(stateDir, work, faux);
-  await host.call(null, "create_task", { goal: "Drill into an agent", path: dir });
+  await host.call(null, "create_task", { title: "Drill into an agent", path: dir });
   mkdirSync(join(dir, "instruments"), { recursive: true });
   const view = {
     root: "app",
@@ -135,7 +135,7 @@ test("a chart reads exact values, hides a series and binds a brushed range; a gr
   const work = tempDir("apple-pi-work-");
   const dir = join(work, "task");
   const host = await startHost(stateDir, work, scriptedProvider({}).faux);
-  await host.call(null, "create_task", { goal: "Look", path: dir });
+  await host.call(null, "create_task", { title: "Look", path: dir });
   const nodes = ["source", "parse the fixtures", "scan strings", "report"].map((label, i) => ({ id: i, label, facts: `${i} facts`, ref: i === 3 ? "task:1" : null }));
   const edges = [
     { from: 0, to: 1, label: "feeds every fixture" },
@@ -203,7 +203,7 @@ test("the human's table edits and board moves stay pending in the view and draft
   const work = tempDir("apple-pi-work-");
   const dir = join(work, "task");
   const host = await startHost(stateDir, work, scriptedProvider({}).faux);
-  await host.call(null, "create_task", { goal: "Edit", path: dir });
+  await host.call(null, "create_task", { title: "Edit", path: dir });
   writeView(dir, "edit.json", {
     state: { edits: [], moves: [] },
     root: "page",

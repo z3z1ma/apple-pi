@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -7,7 +7,7 @@ import { test } from "node:test";
 import type { Message } from "@earendil-works/pi-ai";
 import { chromium } from "playwright-core";
 import { serve } from "../src/server.ts";
-import { call, rows, say, scriptedProvider, send, settled, startHost, tempDir, textOf, type Step } from "./harness.ts";
+import { call, humanToken, rows, say, scriptedProvider, send, settled, startHost, tempDir, textOf, type Step } from "./harness.ts";
 
 test("tasks, sends with attention and links are host records that SQL observes", async () => {
   const stateDir = tempDir("apple-pi-state-");
@@ -26,8 +26,8 @@ test("tasks, sends with attention and links are host records that SQL observes",
 
   const scripts: Record<string, Step[]> = {
     Mira: [
-      call("create_task", { goal: "Find the marker bug", path: markerDir }),
-      call("create_task", { goal: "Write the repro", parent: 1 }),
+      call("create_task", { title: "Find the marker bug", path: markerDir }),
+      call("create_task", { title: "Write the repro", parent: 1 }),
       call("work_on", { task: 1 }),
       call("start", { name: "Ada", message: "Stand by." }),
       call("link", { from: "task:1", relation: "requested-by", to: slack }),
@@ -162,7 +162,7 @@ test("tasks, sends with attention and links are host records that SQL observes",
 
     // Two agents race an atomic ready-and-unoccupied pickup; the loser keeps its focus and can join later.
     const focusOf = (name: string) => value(`SELECT f.task_id FROM focus f JOIN trajectories t ON t.id = f.trajectory_id WHERE t.name = '${name}' AND f.ended_at IS NULL`);
-    host.call(null, "create_task", { goal: "Ship the fix" });
+    host.call(null, "create_task", { title: "Ship the fix" });
     await host.call(null, "set_task_status", { task: 3, status: "ready" });
     const prior = { Mira: focusOf("Mira"), Sol: focusOf("Sol") };
     assert.deepEqual(prior, { Mira: 1, Sol: 2 });
@@ -251,14 +251,12 @@ test("the web view lists tasks from host state and writes through the same host 
     const page = await browser.newPage();
     page.on("dialog", (dialog) => dialog.accept());
     await page.goto(server.launch());
-    await host.call(null, "create_task", { goal: "Check the marker\nThe marker moved after the last build.", path: dir });
+    await host.call(null, "create_task", { title: "Check the marker", body: "The marker moved after the last build.\n", path: dir });
     await page.locator('nav .go-to .row[data-place="tasks"]').click();
     await page.locator('.task-line[data-id="1"][data-status=draft]', { hasText: "Check the marker" }).waitFor();
     await page.locator('.task-line[data-id="1"] > .t').click();
     await page.locator(".task-bar h1", { hasText: /^Check the marker$/ }).waitFor();
-    await page.locator(".task-bar .view-info").click();
-    await page.locator(".task-bar .view-info-layer", { hasText: dir }).waitFor();
-    await page.keyboard.press("Escape");
+    await page.locator(`.task-bar .fact-line .path[title="${dir}"]`).waitFor();
     assert.ok(existsSync(dir));
 
     assert.equal(await page.locator("form.status-form select").inputValue(), "draft", "the control shows the task's state");
@@ -291,10 +289,121 @@ test("the web view lists tasks from host state and writes through the same host 
     await page.locator(".task-bar .status-fact", { hasText: /^closed by you/ }).waitFor();
     await page.locator(".task-messages", { hasText: "Status closed: Checked by hand" }).waitFor();
     await page.locator(".task-bar .status-fact", { hasText: /^closed by you at [\d:]+: Checked by hand$/ }).waitFor();
-    await page.locator(".task-bar .view-info").click();
-    await page.locator(".task-bar .view-info-layer", { hasText: "0 files" }).waitFor();
     assert.deepEqual(rows(stateDir, "SELECT status, outcome, changed_by FROM task_status ORDER BY id"), [["ready", null, null], ["closed", "Checked by hand", null]]);
     assert.deepEqual(rows(stateDir, "SELECT d.reason, d.wake FROM deliveries d JOIN messages m ON m.id = d.message_id WHERE m.body LIKE 'Status closed%'"), [["participant", 0]]);
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});
+
+test("a task is its directory: create_task writes task.md from body or leaves it empty, keeps one already there, and takes a one-line title", async () => {
+  const work = tempDir("apple-pi-work-");
+  const stateDir = tempDir("apple-pi-state-");
+  const host = await startHost(stateDir, work, scriptedProvider({}).faux);
+  try {
+    const body = "# Markers\n\n- [ ] scan the input\n- [ ] report the byte\n";
+    const full = await host.call(null, "create_task", { title: "Parse markers", body });
+    const first = join(stateDir, "tasks", "1");
+    assert.equal(full.text, `Created task 1. Its directory is ${first}; its description is ${first}/task.md (4 lines).`);
+    assert.equal(readFileSync(join(first, "task.md"), "utf8"), body);
+    const empty = await host.call(null, "create_task", { title: "  Ship it  " });
+    assert.match(empty.text, /\/tasks\/2\/task\.md \(empty\)\.$/);
+    assert.equal(readFileSync(join(stateDir, "tasks", "2", "task.md"), "utf8"), "");
+
+    const kept = join(work, "kept");
+    mkdirSync(kept);
+    writeFileSync(join(kept, "task.md"), "Written before.\n");
+    assert.equal((await host.call(null, "create_task", { title: "Adopt", path: kept })).text, `Created task 3. Its directory is ${kept}; its description is ${kept}/task.md (1 line).`);
+    assert.equal(readFileSync(join(kept, "task.md"), "utf8"), "Written before.\n");
+    await assert.rejects(host.call(null, "create_task", { title: "Clobber", path: kept, body: "New." }), { message: `${kept}/task.md already exists; nothing was done.` });
+    await assert.rejects(host.call(null, "create_task", { title: "Two\nlines" }), { message: "A task's title is one line; its detail goes in body or task.md." });
+    await assert.rejects(host.call(null, "create_task", { title: " " }), { message: "A task needs a title." });
+    assert.deepEqual(rows(stateDir, "SELECT id, title FROM tasks ORDER BY id"), [[1, "Parse markers"], [2, "Ship it"], [3, "Adopt"]]);
+  } finally {
+    await host.stop();
+  }
+});
+
+test("set_task_title is a model tool; the task page shows the title, task.md as it is rewritten, its directory, its files and its links both ways, live", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  const dir = join(work, "marker");
+  const outside = tempDir("apple-pi-outside-");
+  const { faux, requests } = scriptedProvider({
+    Mira: [
+      call("work_on", { task: 1 }),
+      say("On it."),
+      call("set_task_title", { task: 1, title: "Fix the marker for good" }),
+      say("Retitled."),
+      call("bash", { command: `printf '# Plan\\n\\nAfter **the last build**.\\n' > ${dir}/task.md` }),
+      say("Rewrote."),
+    ],
+    Sol: [call("work_on", { task: 1 }), say("On it.")],
+  });
+  const host = await startHost(stateDir, work, faux);
+  const server = await serve(host, 0, () => {});
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    await host.call(null, "create_task", { title: "Fix the marker", body: "It moved after:\n\n- the last build\n", path: dir });
+    await host.call(null, "create_task", { title: "Ship the release" });
+    mkdirSync(join(dir, "notes"));
+    writeFileSync(join(dir, "notes", "a.txt"), "first note\n");
+    writeFileSync(join(dir, "big.log"), "x".repeat(2048));
+    symlinkSync(outside, join(dir, "out"));
+    await send(host, "Mira", "Work on task 1.");
+    await host.call(null, "start", { name: "Sol", message: "Work on task 1." });
+    await settled(host);
+    await host.call("Mira", "link", { from: "task:1", relation: "depends-on", to: "task:2", note: "The release carries the fix." });
+    await host.call(null, "link", { from: "trajectory:Sol", relation: "reviews", to: "task:1" });
+
+    const page = await browser.newPage();
+    await page.goto(server.launch());
+    await page.locator('nav .go-to .row[data-place="tasks"]').click();
+    await page.locator('.task-line[data-id="1"] > .t').click();
+    await page.locator(".task-bar h1", { hasText: /^Fix the marker$/ }).waitFor();
+    await page.locator(`.task-bar .fact-line .path[title="${dir}"]`).waitFor();
+    await page.locator(".task-description li", { hasText: /^the last build$/ }).waitFor();
+
+    const side = (direction: string, relation: string) =>
+      page.locator(`.task-links [data-side="${direction}"] .link-group`, { has: page.locator(".relation", { hasText: new RegExp(`^${relation}$`) }) }).locator(".link-row");
+    await side("from", "depends-on").filter({ hasText: "Ship the release" }).filter({ hasText: "The release carries the fix." }).filter({ hasText: "Mira" }).waitFor();
+    await side("to", "reviews").filter({ hasText: "Sol" }).filter({ hasText: "you" }).waitFor();
+    await host.call("Sol", "link", { from: "task:1", relation: "touches", to: "https://example.com/marker" });
+    await side("from", "touches").filter({ hasText: "https://example.com/marker" }).filter({ hasText: "Sol" }).waitFor();
+
+    await send(host, "Mira", "Retitle it.");
+    await settled(host);
+    assert.equal(textOf(requests.Mira[3].at(-1)), "Task 1 is titled Fix the marker for good.");
+    await page.locator(".task-bar h1", { hasText: /^Fix the marker for good$/ }).waitFor();
+    const notice = rows(stateDir, "SELECT m.id, m.body, s.name FROM messages m JOIN trajectories s ON s.id = m.sender_id WHERE m.kind = 'notice' AND m.body LIKE 'Title changed%'");
+    assert.deepEqual(notice.map(([, body, sender]) => [body, sender]), [["Title changed from “Fix the marker” to “Fix the marker for good”.", "Mira"]]);
+    assert.deepEqual(rows(stateDir, `SELECT t.name, d.reason, d.wake FROM deliveries d JOIN trajectories t ON t.id = d.trajectory_id WHERE d.message_id = ${notice[0][0]}`), [["Sol", "participant", 0]]);
+    await assert.rejects(host.call(null, "set_task_title", { task: 1, title: "Fix the marker for good" }), { message: "Task 1 already has this title; nothing changed." });
+    await assert.rejects(host.call(null, "set_task_title", { task: 1, title: "Fix\nit" }), { message: "A task's title is one line; its detail goes in body or task.md." });
+
+    await send(host, "Mira", "Rewrite the description.");
+    await settled(host);
+    await page.locator(".task-description h1", { hasText: /^Plan$/ }).waitFor();
+    await page.locator(".task-description strong", { hasText: /^the last build$/ }).waitFor();
+
+    await page.locator(".tabs.instruments button", { hasText: /^Files$/ }).click();
+    await page.locator('.file-row[data-dir] .name', { hasText: /^notes\/$/ }).waitFor();
+    assert.deepEqual(await page.locator(".file-row .name").allInnerTexts(), ["notes/", "big.log", "out", "task.md"], "folders first, one level");
+    await page.locator(".file-row", { hasText: "big.log" }).locator(".size", { hasText: "2.0 KB" }).waitFor();
+    await page.locator(".file-row .name", { hasText: /^notes\/$/ }).click();
+    await page.locator(".file-row .name", { hasText: /^a\.txt$/ }).click();
+    await page.locator(".file-place .panel-title", { hasText: /^a\.txt$/ }).waitFor();
+
+    const token = await humanToken(server);
+    const level = (path: string) => fetch(`${server.url}api/tasks/1/files?${new URLSearchParams({ path })}`, { headers: { authorization: `Bearer ${token}` } });
+    assert.deepEqual(((await (await level(join(dir, "notes"))).json()) as any).entries.map((e: any) => e.name), ["a.txt"]);
+    for (const path of [outside, join(dir, ".."), join(dir, "out")]) {
+      const refused = await level(path);
+      assert.equal(refused.ok, false, path);
+      assert.match(((await refused.json()) as { error: string }).error, /is in no task directory/, path);
+    }
   } finally {
     await browser.close();
     await host.stop();

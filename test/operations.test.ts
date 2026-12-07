@@ -13,7 +13,7 @@ test("a script launched by an agent's Bash acts as that agent through the same o
   mkdirSync(join(work, "out"));
   const script = [
     `until [ -f go ]; do sleep 0.05; done`,
-    `pictl create_task '{"goal":"Review the parser"}' > out/create_task`,
+    `pictl create_task '{"title":"Review the parser"}' > out/create_task`,
     `pictl start '{"name":"Sol","message":""}' > out/start`,
     `pictl send '{"to":["Sol"],"message":"build finished"}' > out/send`,
     `pictl link '{"from":"task:1","relation":"reviewed-by","to":"trajectory:Sol"}' > out/link`,
@@ -44,7 +44,7 @@ test("a script launched by an agent's Bash acts as that agent through the same o
     assert.match(textOf(requests.Sol[0].at(-1)), /^From: Mira · message \d+\n\nbuild finished$/, "the peer woke from the script's send");
 
     // Each effect is attributed to the trajectory whose Bash launched the script.
-    assert.deepEqual(rows(stateDir, "SELECT t.goal, c.name FROM tasks t JOIN trajectories c ON c.id = t.created_by"), [["Review the parser", "Mira"]]);
+    assert.deepEqual(rows(stateDir, "SELECT t.title, c.name FROM tasks t JOIN trajectories c ON c.id = t.created_by"), [["Review the parser", "Mira"]]);
     assert.deepEqual(rows(stateDir, "SELECT t.name, p.name FROM trajectories t LEFT JOIN trajectories p ON p.id = t.started_by ORDER BY t.created_at"), [["Mira", null], ["Sol", "Mira"]]);
     assert.deepEqual(rows(stateDir, "SELECT s.name, m.body FROM messages m JOIN trajectories s ON s.id = m.sender_id"), [["Mira", "build finished"]]);
     assert.deepEqual(rows(stateDir, "SELECT a.name, l.source_entry_id, c.name FROM links l JOIN trajectories a ON a.id = l.author_id JOIN script_calls c ON c.id = l.script_call_id"), [
@@ -56,7 +56,7 @@ test("a script launched by an agent's Bash acts as that agent through the same o
     assert.deepEqual(
       rows(stateDir, "SELECT t.name, c.name, c.arguments, c.is_error FROM script_calls c JOIN trajectories t ON t.id = c.trajectory_id ORDER BY c.id"),
       [
-        ["Mira", "create_task", '{"goal":"Review the parser"}', 0],
+        ["Mira", "create_task", '{"title":"Review the parser"}', 0],
         ["Mira", "start", '{"name":"Sol","message":""}', 0],
         ["Mira", "send", '{"to":["Sol"],"message":"build finished"}', 0],
         ["Mira", "link", '{"from":"task:1","relation":"reviewed-by","to":"trajectory:Sol"}', 0],
@@ -74,7 +74,7 @@ test("a script launched by an agent's Bash acts as that agent through the same o
     assert.equal(out("invalid-stdout"), "");
     assert.match(toolError, /message/);
     assert.equal(out("invalid-exit"), "1\n");
-    assert.equal(out("bad-column").trim(), "no such column: outcome. Columns: tasks(id, goal, dir, parent_id, status, created_by, created_at).", "an unknown name gets the columns of the tables the query names");
+    assert.equal(out("bad-column").trim(), "no such column: outcome. Columns: tasks(id, title, dir, parent_id, status, created_by, created_at).", "an unknown name gets the columns of the tables the query names");
 
     // Without an operation, or with help, the command lists every operation with its meaning and parameters.
     assert.equal(out("bare"), out("help"));
@@ -91,7 +91,7 @@ test("an agent-authored supervisor script starts a reviewer when a file appears 
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   const supervisor = String.raw`until [ -f review-me.txt ]; do sleep 0.05; done
-pictl create_task '{"goal":"Review review-me.txt"}'
+pictl create_task '{"title":"Review review-me.txt"}'
 pictl start '{"name":"Rev","message":"Review review-me.txt and reply to Mira quietly."}'
 until reply=$(pictl workspace_sql "{\"query\":\"SELECT m.id FROM messages m JOIN trajectories s ON s.id = m.sender_id WHERE s.name = 'Rev'\"}") && echo "$reply" | grep -q '^\['; do sleep 0.05; done
 id=$(echo "$reply" | grep '^\[' | tr -d '[]')

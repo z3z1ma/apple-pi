@@ -83,7 +83,7 @@ test("an executable in operations/ is an operation: an agent and the human call 
 
     // The workspace owns an operation of a task the human created.
     const task = join(work, "task");
-    await host.call(null, "create_task", { goal: "Unowned", path: task });
+    await host.call(null, "create_task", { title: "Unowned", path: task });
     await host.call("Ada", "work_on", { task: 1 });
     mkdirSync(join(task, "operations"));
     writeFileSync(join(task, "operations", "tidy"), script("echo tidy"));
@@ -187,7 +187,7 @@ test("a small composition made only of files: an operation records a request, a 
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   try {
     const owner = host.state().trajectories[0].name;
-    await host.call(owner, "create_task", { goal: "Factory", path: dir });
+    await host.call(owner, "create_task", { title: "Factory", path: dir });
     await host.call(owner, "work_on", { task: 1 });
     cpSync(join(import.meta.dirname, "fixtures", "factory"), dir, { recursive: true });
     assert.equal(validateInstrument(readFileSync(join(dir, "instruments", "requests.json"), "utf8")).ok, true);
@@ -277,7 +277,7 @@ test("the shared home outlives its author: an agent moves an operation, a servic
 
     // A view of a task the human created runs its command as the workspace.
     const task = join(work, "task");
-    await host.call(null, "create_task", { goal: "Human's", path: task });
+    await host.call(null, "create_task", { title: "Human's", path: task });
     mkdirSync(join(task, "instruments"));
     writeFileSync(join(task, "instruments", "v.json"), JSON.stringify({ root: "t", elements: { t: { type: "Text", props: { text: "x" } } } }));
     assert.deepEqual(await readViewSource(host, { path: join(task, "instruments", "v.json"), task: 1, source: { run: "echo '[2]'" } }, new AbortController().signal), { value: [2] });

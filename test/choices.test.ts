@@ -18,7 +18,7 @@ test("Needs you lists a view's open choice once, not after the human chose an op
   const write = (text: string, options: { id: string; label: string }[]) => writeFileSync(view, JSON.stringify(withOptions(text, options)));
   const ab = [{ id: "A", label: "Layout A" }, { id: "B", label: "Layout B" }];
   try {
-    for (const goal of ["one", "two", "three"]) await host.call(null, "create_task", { goal, path: dir });
+    for (const goal of ["one", "two", "three"]) await host.call(null, "create_task", { title: goal, path: dir });
     mkdirSync(join(dir, "instruments"));
     write("first", ab);
     assert.deepEqual((await openChoices(host)).map((c) => [c.task, c.path, c.questions]), [[3, view, ["Which layout?"]]], "one item for a view three tasks share, on the newest");
@@ -42,8 +42,8 @@ test("a view in a task directory inside another task's directory belongs to the 
   const host = await startHost(tempDir("apple-pi-state-"), work, scriptedProvider({}).faux);
   const view = join(work, "docs", "instruments", "pick.json");
   try {
-    await host.call(null, "create_task", { goal: "the repository", path: "." });
-    await host.call(null, "create_task", { goal: "the docs", path: "docs" });
+    await host.call(null, "create_task", { title: "the repository", path: "." });
+    await host.call(null, "create_task", { title: "the docs", path: "docs" });
     mkdirSync(join(view, ".."));
     writeFileSync(view, JSON.stringify(example));
     assert.deepEqual((await openChoices(host)).map((c) => [c.task, c.path]), [[2, view]]);
@@ -60,8 +60,8 @@ test("a choice is recorded on the task the page names; without one, on the open 
   const view = join(work, "docs", "instruments", "pick.json");
   const chosenOn = () => host.store.mentions(`file:${view}@`).messages.filter((m) => m.body.startsWith("Chose ")).map((m) => [m.task_id, m.body.slice(0, "Chose Layout A".length)]);
   try {
-    await host.call(null, "create_task", { goal: "the repository", path: "." });
-    for (const goal of ["the docs", "the docs again", "the docs, closed"]) await host.call(null, "create_task", { goal, path: "docs" });
+    await host.call(null, "create_task", { title: "the repository", path: "." });
+    for (const goal of ["the docs", "the docs again", "the docs, closed"]) await host.call(null, "create_task", { title: goal, path: "docs" });
     await host.call(null, "set_task_status", { task: 4, status: "closed", outcome: "done" });
     mkdirSync(join(view, ".."));
     writeFileSync(view, JSON.stringify(example));
@@ -97,7 +97,7 @@ test("a queue records one attributed choice per item, Needs you lists it once wi
   const view = join(dir, "instruments", "queue.json");
   const chosen = () => host.store.mentions(`file:${view}@`).messages.filter((m) => m.body.startsWith("Chose ")).map((m) => [m.author, m.task_id, m.body.split(": file:")[0]]);
   try {
-    await host.call(null, "create_task", { goal: "Merge the parser changes", path: dir });
+    await host.call(null, "create_task", { title: "Merge the parser changes", path: dir });
     mkdirSync(join(dir, "instruments"));
     writeFileSync(view, JSON.stringify(queue));
     const revision = (await readTaskFile(host, view)).revision;

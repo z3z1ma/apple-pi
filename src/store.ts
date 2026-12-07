@@ -53,7 +53,7 @@ export type TaskStatus = "draft" | "ready" | "closed";
 
 export interface Task {
   id: number;
-  goal: string;
+  title: string;
   dir: string;
   parent_id: number | null;
   status: TaskStatus;
@@ -265,7 +265,7 @@ CREATE TABLE IF NOT EXISTS dropped_entries (
 ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS tasks (
   id INTEGER PRIMARY KEY,
-  goal TEXT NOT NULL,
+  title TEXT NOT NULL,
   dir TEXT NOT NULL,
   parent_id INTEGER REFERENCES tasks(id),
   status TEXT NOT NULL CHECK (status IN ('draft', 'ready', 'closed')),
@@ -623,7 +623,7 @@ const derivedId = createHash("sha256").update(derived).digest().readInt32BE(0);
 // command or output, of every entry but system messages and the copies of task messages.
 const searchable = (where: string) =>
   `INSERT INTO entry_text (rowid, text) SELECT e.rowid, (SELECT group_concat(j.value, char(10)) FROM json_tree(e.entry) j WHERE j.type = 'text'
-     AND j.key IN ('text', 'thinking', 'content', 'command', 'message', 'note', 'goal', 'query', 'private_step', 'stdout', 'stderr'))
+     AND j.key IN ('text', 'thinking', 'content', 'command', 'message', 'note', 'title', 'body', 'query', 'private_step', 'stdout', 'stderr'))
    FROM entries e WHERE ${where} AND coalesce(e.role, '') <> 'system' AND NOT (e.type = 'custom_message' AND json_extract(e.entry, '$.details.task') IS NOT NULL)`;
 
 // Drops whatever derived objects exist and makes them again from the record.
@@ -1036,12 +1036,12 @@ export function openStore(path: string) {
         .all(taskId)
         .map((row) => ({ ...row, audience: JSON.parse(row.audience as string) })) as unknown as TaskMessage[],
 
-    addTask(task: { goal: string; dir: string | null; parent_id: number | null; created_by: string | null }, defaultRoot: string) {
+    addTask(task: { title: string; dir: string | null; parent_id: number | null; created_by: string | null }, defaultRoot: string) {
       return transaction(() => {
         const id = Number(
           db
-            .prepare("INSERT INTO tasks (goal, dir, parent_id, status, created_by, created_at) VALUES (?, '', ?, 'draft', ?, ?)")
-            .run(task.goal, task.parent_id, task.created_by, now()).lastInsertRowid,
+            .prepare("INSERT INTO tasks (title, dir, parent_id, status, created_by, created_at) VALUES (?, '', ?, 'draft', ?, ?)")
+            .run(task.title, task.parent_id, task.created_by, now()).lastInsertRowid,
         );
         const dir = task.dir ?? join(defaultRoot, String(id));
         db.prepare("UPDATE tasks SET dir = ? WHERE id = ?").run(dir, id);
@@ -1118,6 +1118,25 @@ export function openStore(path: string) {
       });
     },
 
+    setTaskTitle: (taskId: number, title: string) => db.prepare("UPDATE tasks SET title = ? WHERE id = ?").run(title, taskId),
+
+    // The newest links with the task at either end, read by their parsed ends, and how many there are in all.
+    taskLinks(taskId: number, count: number) {
+      const key = String(taskId);
+      const links = db
+        .prepare(
+          `SELECT l.id, l.relation, l.note, l.created_at, a.name AS author, l.from_kind = 'task' AND l.from_key = ?1 AS outbound,
+             IIF(l.from_kind = 'task' AND l.from_key = ?1, l.to_ref, l.from_ref) AS other
+           FROM links l LEFT JOIN trajectories a ON a.id = l.author_id
+           WHERE (l.from_kind = 'task' AND l.from_key = ?1) OR (l.to_kind = 'task' AND l.to_key = ?1) ORDER BY l.id DESC LIMIT ?2`,
+        )
+        .all(key, count) as { id: number; relation: string; note: string | null; created_at: string; author: string | null; outbound: number; other: string }[];
+      const { total } = db
+        .prepare("SELECT count(*) AS total FROM links WHERE (from_kind = 'task' AND from_key = ?1) OR (to_kind = 'task' AND to_key = ?1)")
+        .get(key) as { total: number };
+      return { links, total };
+    },
+
     latestStatus: (taskId: number) =>
       (db
         .prepare("SELECT s.status, s.outcome, s.created_at, t.name AS changed_by FROM task_status s LEFT JOIN trajectories t ON t.id = s.changed_by WHERE s.task_id = ? ORDER BY s.id DESC LIMIT 1")
@@ -1166,7 +1185,11 @@ export function openStore(path: string) {
     ran: (callId: string) => db.prepare("SELECT 1 FROM commands WHERE call_id = ? AND started_at IS NOT NULL").get(callId) !== undefined,
 
     addWorkspace: (cwd: string) =>
-      db.prepare("INSERT OR IGNORE INTO trajectories (id, name, cwd, created_at) VALUES (?1, ?1, ?2, ?3)").run(WORKSPACE, cwd, now()),
+      transaction(() => {
+        if (!db.prepare("INSERT OR IGNORE INTO trajectories (id, name, cwd, created_at) VALUES (?1, ?1, ?2, ?3)").run(WORKSPACE, cwd, now()).changes) return;
+        db.prepare("INSERT INTO lineage VALUES (?1, ?1, NULL)").run(WORKSPACE);
+        db.prepare("INSERT INTO usage_totals (trajectory_id) VALUES (?)").run(WORKSPACE);
+      }),
 
     // How the host before this one stopped.
     previousStop: (hostId: string) =>
@@ -1290,7 +1313,7 @@ export function openStore(path: string) {
                SELECT t.*, (SELECT max(i.id) FROM inferences i WHERE i.trajectory_id = t.id) AS inference_id,
                  (SELECT max(e.seq) FROM entries e WHERE e.trajectory_id = t.id) AS last_seq
                FROM trajectories t WHERE t.retired_at IS NULL AND t.id != 'workspace')
-             SELECT l.id, l.name, l.parent_seq, l.created_at, l.state, l.model, l.effort, l.held, l.purpose, s.name AS started_by, IIF(p.retired_at IS NULL, p.name, NULL) AS parent, l.last_seq,
+             SELECT l.id, l.name, l.parent_seq, l.created_at, l.state, l.model, l.effort, l.cwd, l.held, l.purpose, s.name AS started_by, IIF(p.retired_at IS NULL, p.name, NULL) AS parent, l.last_seq,
                json_extract(e.entry, '$.timestamp') AS last_entry_at,
                IIF(i.id IS NULL, NULL, json_object('id', i.id, 'leaf_entry_id', i.leaf_entry_id, 'model', i.model, 'effort', i.effort, 'readings', i.readings,
                  'stop_reason', i.stop_reason, 'error', i.error, 'created_at', i.created_at)) AS inference,
@@ -1316,7 +1339,7 @@ export function openStore(path: string) {
           .all() as any[]
       ).map((row) => ({ ...row, inference: row.inference === null ? null : (JSON.parse(row.inference) as Inference) })) as (Pick<
         Trajectory,
-        "id" | "name" | "parent_seq" | "created_at" | "state" | "model" | "effort" | "held" | "purpose"
+        "id" | "name" | "parent_seq" | "created_at" | "state" | "model" | "effort" | "cwd" | "held" | "purpose"
       > & {
         started_by: string | null;
         parent: string | null;

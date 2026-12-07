@@ -15,7 +15,7 @@ async function workspace(run: (page: Page, dir: string, messages: () => unknown[
   const work = tempDir("apple-pi-work-");
   const dir = join(work, "task");
   const host = await startHost(stateDir, work, scriptedProvider({}).faux);
-  await host.call(null, "create_task", { goal: "Redesign the task board", path: dir });
+  await host.call(null, "create_task", { title: "Redesign the task board", path: dir });
   mkdirSync(join(dir, "instruments", "data"), { recursive: true });
   for (const file of ["a.html", "b.html", "widths.txt"]) copyFileSync(join(fixtures, "board", file), join(dir, file));
   for (const file of ["intake.json", "workbench.json"]) copyFileSync(join(fixtures, "views", file), join(dir, "instruments", file));

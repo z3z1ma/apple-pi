@@ -71,13 +71,15 @@ export function createExtensions({
     const files: (HomeFile & { owner_id: string | null; task_id: number | null })[] = [];
     for (const file of finder.all()) if (store.trajectoryById(file.trajectory)?.retired_at === null) files.push({ ...file, owner_id: file.trajectory, task_id: null });
     for (const file of shared.all()) files.push({ ...file, owner_id: WORKSPACE, task_id: null });
-    for (const [id, list] of taskFiles) {
+    // Tasks that share a directory share its files; each file belongs to the newest of them.
+    const byPath = new Map<string, (typeof files)[number]>();
+    for (const [id, list] of [...taskFiles].sort(([a], [b]) => a - b)) {
       if (!list.length) continue;
       const creator = store.task(id).created_by ?? WORKSPACE;
       const retired = store.trajectoryById(creator)!.retired_at !== null;
-      for (const file of list) if (!retired || file.folder === "instruments") files.push({ ...file, owner_id: retired ? null : creator, task_id: id });
+      for (const file of list) if (!retired || file.folder === "instruments") byPath.set(file.path, { ...file, owner_id: retired ? null : creator, task_id: id });
     }
-    return files;
+    return [...files, ...byPath.values()];
   }
 
   // The author of a refused or failed file learns why, once per revision: the agent whose directory holds it, or the

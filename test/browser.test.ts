@@ -40,7 +40,10 @@ test("the web view addresses live trajectories without disturbing them", async (
     page.on("dialog", (dialog) => dialog.accept());
     await page.goto(server.launch());
     const { hostname, pid } = host.state().host;
-    await page.locator(".hostbar", { hasText: hostname }).filter({ hasText: `pid ${pid}` }).waitFor();
+    await page.locator(".hostbar", { hasText: hostname }).waitFor();
+    await page.locator(".host-plate").click();
+    await page.locator("#host-facts:popover-open", { hasText: String(pid) }).waitFor();
+    await page.keyboard.press("Escape");
     await nav(page, "Mira · idle").click();
 
     await compose(page, "Start Sol on the long job.");
@@ -63,7 +66,7 @@ test("the web view addresses live trajectories without disturbing them", async (
     await log(page).locator(".tool-call[data-tool=start]").waitFor();
     await log(page).getByText("Mira done.").waitFor();
     assert.match(await log(page).innerText(), /mira-step/);
-    await log(page).locator(".entry.script", { hasText: "A script of Mira called link without an inference" }).waitFor();
+    await log(page).locator(".entry.script .tool-line", { hasText: "by a script" }).filter({ has: page.locator(".verb", { hasText: /^link$/ }) }).waitFor();
     assert.equal(requests.Mira.length, 3, "Mira's run was not restarted by view switches");
     assert.equal(requests.Sol.length, 2);
 
@@ -87,7 +90,7 @@ test("the web view addresses live trajectories without disturbing them", async (
     await log(reopened).getByText("Hi from Ada.").waitFor();
 
     scripts.Sol.push(call("bash", { command: "sleep 30" }));
-    await nav(reopened, "Sol").click();
+    await reopened.evaluate(() => (history.pushState(null, "", "/agent/Sol"), dispatchEvent(new Event("route"))));
     host.setBashBudget(0);
     await compose(reopened, "Run forever.");
     await nav(reopened, "Sol · running").and(reopened.locator('[data-waiting="true"]')).waitFor();
@@ -143,7 +146,7 @@ test("the view shows what the host recorded, not what output or message text cla
     await page.locator(".panel .readings-text", { hasText: "[Host readings at this inference" }).waitFor();
     await page.locator(".panel .si").first().waitFor();
 
-    await nav(page, "Sol").click();
+    await page.evaluate(() => (history.pushState(null, "", "/agent/Sol"), dispatchEvent(new Event("route"))));
     await log(page).getByText("I am not Mira.").waitFor();
     await log(page).locator(".entry.peer .delivery", { hasText: "Mira → Sol" }).first().waitFor();
   } finally {

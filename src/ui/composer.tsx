@@ -13,7 +13,7 @@ import { EFFORTS } from "./trajectory.tsx";
 import { refPattern } from "./words.tsx";
 import "./composer.css";
 
-export type Addressee = { kind: "trajectory"; name: string } | { kind: "task"; id: number; goal: string };
+export type Addressee = { kind: "trajectory"; name: string } | { kind: "task"; id: number; title: string };
 // A draft a view places, with the exact references it cites.
 export type Placed = Draft & { refs?: string[] };
 export type ComposerHandle = {
@@ -334,8 +334,8 @@ export function Composer({
     if (base?.kind !== "task")
       rows.push(
         ...state.tasks
-          .filter((t) => t.id !== message.task && (has(`task ${t.id}`) || has(t.goal)))
-          .map((t) => ({ key: `task:${t.id}`, group: "Tasks", label: t.goal, hint: `task ${t.id} · ${t.status}`, lead: "T", pick: () => update({ text: replaceToken(""), task: t.id }) })),
+          .filter((t) => t.id !== message.task && (has(`task ${t.id}`) || has(t.title)))
+          .map((t) => ({ key: `task:${t.id}`, group: "Tasks", label: t.title, hint: `task ${t.id} · ${t.status}`, lead: "T", pick: () => update({ text: replaceToken(""), task: t.id }) })),
       );
     for (const root of roots)
       for (const item of listed[`${root}/${token!.query.slice(0, token!.query.lastIndexOf("/") + 1)}`] ?? [])
@@ -636,8 +636,8 @@ export function Composer({
               <button type="button" className="addr" popoverTarget="new-agent" aria-label="Name, model and effort of the new agent">
                 <span className="plus">+</span>
                 {message.fresh.name || "new agent"}
-                <span className="model">
-                  {message.fresh.model || state?.model}
+                <span className="model" title={message.fresh.model || state?.model}>
+                  {(message.fresh.model || state?.model)?.split("/").pop()}
                   {message.fresh.effort && ` · ${message.fresh.effort}`}
                 </span>
               </button>

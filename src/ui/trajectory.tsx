@@ -1,14 +1,14 @@
 // An agent's record, read as a conversation and as a document. A turn opens with a message to the agent and runs
 // until it settles; earlier turns fold to their head, their facts and the agent's last words. Each item has a margin
 // of host facts beside its body; a tool call and its result are one item; a run of calls without words is one group.
-import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { memo, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import type { AgentSessionEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
 import * as api from "./api.ts";
 import { bytes, clock, type BashDetails, type CommandRecord, type DeliveryDetails, type HostState, type Inference, type ScriptCall, type StackEdit, type StoredEntry, type TrajectoryInfo } from "./api.ts";
 import { markSeen, openNeeds, useSeen, writtenThrough } from "./attention.ts";
 import { activity, busy, contextOf, dollars, elapsed, focusOf, Live, origin, stops, tokens, useNow } from "./facts.ts";
 import { streamingText } from "./floor.tsx";
-import { FocusViews, Workspace } from "./instruments.tsx";
+import { FocusViews, Path, Workspace } from "./instruments.tsx";
 import { agentStyle, Mark } from "./marks.tsx";
 import { Kbd, KEYS, pickedLines, typing } from "./keys.tsx";
 import { go, paths, setParam, useRoute } from "./route.ts";
@@ -279,7 +279,7 @@ function outcomeOf(entry: StoredEntry): Outcome {
 }
 
 // Operations whose result is a one-line acknowledgment printed on the call's line; start and fork already say it.
-const ACKNOWLEDGED = new Set(["start", "fork", "send", "link", "create_task", "work_on", "leave_task", "set_task_status"]);
+const ACKNOWLEDGED = new Set(["start", "fork", "send", "link", "create_task", "work_on", "leave_task", "set_task_status", "set_task_title"]);
 
 function BashCall({ args, record, outcome, live, scripts, selecting }: { args: any; record?: CommandRecord; outcome?: Outcome; live?: BashDetails; scripts: ReactNode; selecting: Selecting }) {
   const now = useNow();
@@ -712,10 +712,41 @@ export const EFFORTS = ["off", "minimal", "low", "medium", "high", "xhigh", "max
 
 const price = (n: number | null) => (n === null ? "?" : `$${n}`);
 
+// The model and effort fields of a form that sets or creates an agent, prefilled with an agent's choice.
+export function ModelFields({ info, fallback, models }: { info?: Pick<TrajectoryInfo, "model" | "effort">; fallback?: string; models: Awaited<ReturnType<typeof api.models>> }) {
+  const list = useId();
+  return (
+    <>
+      <label>
+        Model <input name="model" list={list} defaultValue={info?.model ?? ""} placeholder={`${fallback} (host default)`} autoComplete="off" />
+      </label>
+      <datalist id={list}>
+        {models.map((m) => (
+          <option key={m.model} value={m.model} label={`${tokens(m.context_window)} context · ${price(m.input_price)} in · ${price(m.output_price)} out per M tokens`} />
+        ))}
+      </datalist>
+      <label>
+        Effort
+        <select name="effort" defaultValue={info?.effort ?? ""}>
+          <option value="">default</option>
+          {EFFORTS.map((e) => (
+            <option key={e}>{e}</option>
+          ))}
+        </select>
+      </label>
+    </>
+  );
+}
+
+export function useModels() {
+  const [models, setModels] = useState<Awaited<ReturnType<typeof api.models>>>([]);
+  return [models, () => api.models().then(setModels, () => setModels([]))] as const;
+}
+
 function ModelForm({ name, info, fallback, children }: { name: string; info?: TrajectoryInfo; fallback?: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const live = useContext(Live);
-  const [models, setModels] = useState<Awaited<ReturnType<typeof api.models>>>([]);
+  const [models, loadModels] = useModels();
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -727,25 +758,9 @@ function ModelForm({ name, info, fallback, children }: { name: string; info?: Tr
       <button className="link model-fact" popoverTarget="model-form" disabled={!live}>
         {children}
       </button>
-      <div popover="auto" id="model-form" className="model-form" ref={ref} onToggle={(e) => e.newState === "open" && api.models().then(setModels, () => setModels([]))}>
-        <form className="form" onSubmit={submit}>
-          <label>
-            Model <input name="model" list="host-models" defaultValue={info?.model ?? ""} placeholder={`${fallback} (host default)`} autoComplete="off" />
-          </label>
-          <datalist id="host-models">
-            {models.map((m) => (
-              <option key={m.model} value={m.model} label={`${tokens(m.context_window)} context · ${price(m.input_price)} in · ${price(m.output_price)} out per M tokens`} />
-            ))}
-          </datalist>
-          <label>
-            Effort
-            <select name="effort" defaultValue="">
-              <option value="">keep {info?.effort ?? "default"}</option>
-              {EFFORTS.map((e) => (
-                <option key={e}>{e}</option>
-              ))}
-            </select>
-          </label>
+      <div popover="auto" id="model-form" className="model-form" ref={ref} onToggle={(e) => e.newState === "open" && loadModels()}>
+        <form className="form" onSubmit={submit} key={`${info?.model}:${info?.effort}`}>
+          <ModelFields info={info} fallback={fallback} models={models} />
           <div className="row">
             <button className="btn primary">Set</button>
           </div>
@@ -758,23 +773,24 @@ function ModelForm({ name, info, fallback, children }: { name: string; info?: Tr
 // Where a fork starts: the entry it is cut after, and for an edit of the human's message, that message and its text.
 type ForkPoint = { id: string; seq: number; edit?: { seq: number; text: string } };
 
-function ForkForm({ from, at }: { from: string; at: ForkPoint | null }) {
+function ForkForm({ from, at, info, fallback }: { from: string; at: ForkPoint | null; info?: TrajectoryInfo; fallback?: string }) {
   const ref = useRef<HTMLDivElement>(null);
+  const [models, loadModels] = useModels();
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!at) return;
     const form = event.currentTarget;
     const field = (key: string) => (form.elements.namedItem(key) as HTMLInputElement).value;
     const name = field("name").trim();
-    if (!(await busy(form, api.operation("fork", { name, from, entry: at.id, message: field("message") })))) return;
+    if (!(await busy(form, api.operation("fork", { name, from, entry: at.id, message: field("message"), ...(field("model") && { model: field("model") }), ...(field("effort") && { effort: field("effort") }) })))) return;
     form.reset();
     ref.current?.hidePopover();
     go(paths.trajectory(name));
   }
   const edit = at?.edit;
   return (
-    <div popover="auto" id="fork-form" className="entry-form" ref={ref} onToggle={(e) => e.newState === "open" && ref.current?.querySelector<HTMLInputElement>("input")?.focus()}>
-      <form className="form fork" onSubmit={submit} key={at ? `${at.id}:${edit?.seq ?? ""}` : ""}>
+    <div popover="auto" id="fork-form" className="entry-form" ref={ref} onToggle={(e) => e.newState === "open" && (loadModels(), ref.current?.querySelector<HTMLInputElement>("input")?.focus())}>
+      <form className="form fork" onSubmit={submit} key={at ? `${at.id}:${edit?.seq ?? ""}:${info?.model}:${info?.effort}` : ""}>
         <span className="label">{edit ? `Edit and fork ${from} from #${edit.seq}` : `Fork ${from} from #${at?.seq}`}</span>
         <input name="name" placeholder="Name" aria-label="Name of the new agent" required autoComplete="off" />
         <textarea
@@ -785,6 +801,7 @@ function ForkForm({ from, at }: { from: string; at: ForkPoint | null }) {
           placeholder="First message"
           aria-label="First message"
         />
+        <ModelFields info={info} fallback={fallback} models={models} />
         <div className="row">
           <button className="btn primary">Fork</button>
         </div>
@@ -1408,7 +1425,7 @@ function useRecordWindow(key: string, name: string, from: { around?: string; at?
   const end = entries.at(-1)?.seq;
   const newer = end !== undefined && (last !== null ? end < last : whole.current);
   const older = (entries[0]?.seq ?? 0) > 0;
-  useEffect(() => api.onHostEvent((event) => event.type === "entry" && event.trajectory === name && setEntries((was) => (was.length && event.entry.seq === was.at(-1)!.seq + 1 ? [...was, event.entry] : was))), [name]);
+  useEffect(() => api.onHostEvent((event) => event.type === "entry" && event.trajectory === name && setEntries((was) => (event.entry.seq === (was.at(-1)?.seq ?? -1) + 1 ? [...was, event.entry] : was))), [name]);
   // An entry whose event was missed is read once the state's last seq passes the window's end, if the end was in it.
   const known = useRef(last);
   useEffect(() => {
@@ -1454,7 +1471,7 @@ export function TrajectoryView({
     const saved = stored<Place>(PLACES)[name];
     if (saved && !saved.follow) return { at: saved.seq };
     return since !== null && info && info.last_seq !== null && since < info.last_seq ? { at: since + 1 } : null;
-  }, [highlight, since === undefined]);
+  }, [highlight, since === undefined, !retired]);
   const { entries, older, newer } = useRecordWindow(key, name, opening, retired ? null : (info?.last_seq ?? null));
   const [inferences, setInferences] = useState<Inference[]>([]);
   const [calls, setCalls] = useState<ScriptCall[]>([]);
@@ -1999,9 +2016,10 @@ export function TrajectoryView({
                 {info.pending > 0 && <span>{info.pending} queued</span>}
                 <span>
                   <ModelForm name={name} info={info} fallback={state.model}>
-                    {info.model ?? `${state.model} (host default)`} · effort {info.effort ?? "default"}
+                    <span title={info.model ?? `${state.model} (host default)`}>{(info.model ?? state.model).split("/").pop()}</span> · effort {info.effort ?? "default"}
                   </ModelForm>
                 </span>
+                {info.cwd !== state.cwd && <Path value={info.cwd} />}
                 <span>{dollars(info.cost ?? 0)}</span>
                 <span>{entries.length} entries</span>
               </>
@@ -2010,7 +2028,7 @@ export function TrajectoryView({
               <span>
                 task{" "}
                 <button className="link" onClick={() => go(paths.task(focus.id))}>
-                  {focus.goal}
+                  {focus.title}
                 </button>
               </span>
             )}
@@ -2055,7 +2073,7 @@ export function TrajectoryView({
           </button>
         </nav>
       )}
-      {!retired && <ForkForm from={name} at={forkAt} />}
+      {!retired && <ForkForm from={name} at={forkAt} info={info} fallback={state?.model} />}
       <SendForm from={name} reference={sendRef} state={state} />
       <div className="log-frame">
         <div className="doc log" ref={logRef} onScroll={onScroll} tabIndex={-1}>

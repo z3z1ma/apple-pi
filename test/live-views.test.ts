@@ -26,7 +26,7 @@ test("a lead's control room shows its fleet live from host facts, filters and se
   const room = join(import.meta.dirname, "fixtures", "views", "control-room.json");
   const scripts: Record<string, Step[]> = {
     Mira: [
-      call("create_task", { goal: "Fix the parser" }),
+      call("create_task", { title: "Fix the parser" }),
       call("work_on", { task: 1 }),
       call("bash", { command: `mkdir -p ${dir}/instruments && cp ${room} ${dir}/instruments/` }),
       call("start", { name: "Ada", message: "Join task 1 and settle the newline question." }),

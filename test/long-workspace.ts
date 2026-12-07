@@ -655,13 +655,15 @@ export async function longWorkspace(stateDir: string) {
   // Tasks whose view waits for the human's choice stay open.
   const asking = new Set<number>();
   function* createTask(a: Agent, parent: number | null) {
-    const goal = chance(0.1) ? pick(PURPOSES)(a.area) : `${pick(["Fix", "Measure", "Review", "Migrate", "Document", "Decide on"])} ${a.area.noun}${chance(0.4) ? ` for ${pick(["the release", "EU", "staging", "Friday", "the 4.13 branch"])}` : ""}${chance(0.15) ? `\n\n${pick(SAID)}` : ""}`;
-    const c = toolCall("create_task", { goal, ...(parent ? { parent } : {}) });
+    const title = chance(0.1) ? pick(PURPOSES)(a.area) : `${pick(["Fix", "Measure", "Review", "Migrate", "Document", "Decide on"])} ${a.area.noun}${chance(0.4) ? ` for ${pick(["the release", "EU", "staging", "Friday", "the 4.13 branch"])}` : ""}`;
+    const body = chance(0.15) ? pick(SAID) : undefined;
+    const c = toolCall("create_task", { title, ...(body ? { body } : {}), ...(parent ? { parent } : {}) });
     const created = { id: 0 };
     yield* act(a, null, c, function* () {
-      const task = store.addTask({ goal, dir: null, parent_id: parent, created_by: a.id }, tasksRoot);
+      const task = store.addTask({ title, dir: null, parent_id: parent, created_by: a.id }, tasksRoot);
       created.id = task.id;
       mkdirSync(task.dir, { recursive: true });
+      writeFileSync(join(task.dir, "task.md"), body ?? "");
       if (views < 25 && chance(0.08)) {
         const choice = asking.size < 12 && chance(0.55);
         if (choice) asking.add(task.id);

@@ -12,6 +12,7 @@ import { age, contextOf, indexOf, Live, tokens, topOf } from "./facts.ts";
 import { KEYS, KeyHint } from "./keys.tsx";
 import { agentStyle, Mark } from "./marks.tsx";
 import { When } from "./shell.tsx";
+import { ModelFields, useModels } from "./trajectory.tsx";
 import { go, paths, setParam } from "./route.ts";
 import "./timeline.css";
 
@@ -628,8 +629,9 @@ export function Score({ state, names, focus = null, entry = null, here = false }
 }
 
 // The selected entry and what the human can do from it: fork there, open what the model saw, compare a stack edit.
-function Playhead({ lane, entry: chosen }: { lane: string; entry: StoredEntry }) {
+function Playhead({ state, lane, entry: chosen }: { state: HostState; lane: string; entry: StoredEntry }) {
   const form = useRef<HTMLDivElement>(null);
+  const [models, loadModels] = useModels();
   const live = useContext(Live);
   const [inferences, setInferences] = useState<Inference[]>([]);
   const [edits, setEdits] = useState<StackEdit[]>([]);
@@ -648,7 +650,7 @@ function Playhead({ lane, entry: chosen }: { lane: string; entry: StoredEntry })
     const f = event.currentTarget;
     const field = (key: string) => (f.elements.namedItem(key) as HTMLInputElement).value;
     const name = field("name").trim();
-    if (!(await api.operation("fork", { name, from: lane, entry: entry.id, message: field("message") }))) return;
+    if (!(await api.operation("fork", { name, from: lane, entry: entry.id, message: field("message"), ...(field("model") && { model: field("model") }), ...(field("effort") && { effort: field("effort") }) }))) return;
     form.current?.hidePopover();
     go(paths.trajectory(name));
   }
@@ -675,7 +677,7 @@ function Playhead({ lane, entry: chosen }: { lane: string; entry: StoredEntry })
           Read in the record
         </button>
       </span>
-      <div popover="auto" id="timeline-fork" ref={form}>
+      <div popover="auto" id="timeline-fork" ref={form} onToggle={(e) => e.newState === "open" && loadModels()}>
         <form className="form fork" onSubmit={fork}>
           <span className="label">Fork from this exact entry</span>
           <dl className="time-shares">
@@ -706,6 +708,7 @@ function Playhead({ lane, entry: chosen }: { lane: string; entry: StoredEntry })
           </p>
           <input name="name" placeholder="Name of the fork" required />
           <input name="message" className="words" placeholder="First message (optional)" />
+          <ModelFields info={state.trajectories.find((t) => t.name === lane)} fallback={state.model} models={models} />
           <div className="row">
             <button className="btn primary">Create the fork</button>
           </div>
@@ -734,7 +737,7 @@ export function TimelineView({ state }: { state: HostState }) {
       </header>
       <div className="time-panel">
         <Time state={state} full names={names?.split(",")} focus={lane} entry={entry} onPick={(ref) => setParam("at", `${ref.lane}/${ref.entry.id}`)} />
-        {chosen && lane ? <Playhead lane={lane} entry={chosen} /> : <p className="time-play empty-play fact-line">No playhead</p>}
+        {chosen && lane ? <Playhead state={state} lane={lane} entry={chosen} /> : <p className="time-play empty-play fact-line">No playhead</p>}
       </div>
     </section>
   );

@@ -1,6 +1,6 @@
 .task-view { height: 100%; display: flex; flex-direction: column; min-height: 0; overflow: auto; }
 /* the status control sits beside the titles while they fit, and on its own line when they do not */
-.task-bar { border-bottom: 1px solid var(--line); align-items: flex-end; flex-wrap: wrap; row-gap: var(--s3); padding-top: 18px; }
+.viewhead.task-bar { border-bottom: 1px solid var(--line); align-items: flex-start; flex-wrap: wrap; row-gap: var(--s3); padding-top: 18px; }
 .task-bar > .titles { flex: 1 1 auto; }
 .task-bar .status-fact { color: var(--fg); }
 
@@ -20,8 +20,42 @@
 .participant .focus { font: 500 var(--mono-s)/1 var(--f-mono); color: var(--fg-2); padding: 2px 4px; border: 1px solid var(--line-2); }
 .status-form { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; min-width: 0; }
 .status-form input { flex: 0 1 240px; min-width: 0; }
-.task-controls { display: flex; gap: var(--s2); align-items: center; }
-.task-goal { margin: var(--s1) 0 0; max-width: var(--measure); white-space: pre-line; font: 400 var(--sans)/1.5 var(--f-sans); color: var(--fg-2); }
+.task-controls { flex: none; display: flex; gap: var(--s2); align-items: center; }
+
+/* the task's description, task.md, first in its record and as wide as the record */
+.task-description { padding-bottom: var(--s4); border-bottom: 1px solid var(--line); }
+.task-description > .mg span { overflow: hidden; text-overflow: ellipsis; }
+
+/* one level of the task's directory: its name, size and when it changed */
+.task-files { display: grid; gap: var(--s2); align-content: start; padding: var(--s3) var(--s5) var(--s6); min-width: 0; }
+.task-files .crumbs { gap: var(--s1); }
+.task-files .crumbs .link + .link::before { content: "/ "; color: var(--fg-3); }
+.file-rows { display: grid; gap: 1px; }
+.file-row { display: grid; grid-template-columns: minmax(0, 1fr) 10ch 11ch auto; align-items: center; gap: var(--s3); height: 30px; padding: 0 6px; font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-3); font-variant-numeric: tabular-nums; }
+.file-row:hover { background: var(--bg-3); }
+.file-row > .name { min-width: 0; height: 100%; padding: 0; border: 0; background: none; text-align: left; font: 400 var(--mono)/1 var(--f-mono); color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-row[data-dir] > .name { font-weight: 500; }
+.file-row > .size, .file-row > .when { text-align: right; }
+.file-rows > .fold { justify-self: start; margin-top: var(--s1); }
+
+/* the task's messages, and beside them while there is room, its links */
+.task-view { container-type: inline-size; }
+.task-body { display: grid; grid-template-columns: minmax(0, 1fr); }
+@container (min-width: 1000px) {
+  .task-body:has(> .task-links) { grid-template-columns: minmax(0, var(--measure)) minmax(0, 420px); }
+  .task-links { border-left: 1px solid var(--line); }
+}
+.task-links { display: grid; gap: var(--s4); align-content: start; padding: var(--s4) var(--s5) var(--s6); min-width: 0; }
+.link-side, .link-group { display: grid; gap: var(--s1); min-width: 0; }
+.link-side { gap: var(--s3); }
+.link-side > .group-h { margin: 0; }
+.link-group > .relation { font: 500 var(--mono)/1.4 var(--f-mono); color: var(--fg); }
+.link-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px var(--s3); min-width: 0; padding: 2px 0; }
+.link-row > .ref, .link-row > .end { justify-self: start; }
+.link-row > .end { min-height: 22px; display: inline-flex; gap: 6px; align-items: center; min-width: 0; font: 400 var(--mono-s)/1.4 var(--f-mono); color: var(--fg); overflow-wrap: anywhere; }
+.link-row > .by { display: inline-flex; gap: 6px; align-items: center; font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.link-row > .note { grid-column: 1 / -1; margin: 0; font: 400 var(--sans-s)/1.45 var(--f-sans); color: var(--fg-2); }
+.task-links > .fold { justify-self: start; }
 
 /* the task's places: its messages and each view by name */
 .tabs.instruments { display: flex; align-items: center; gap: var(--s1); padding: 0 var(--s5); border-bottom: 1px solid var(--line); min-width: 0; }

@@ -11,6 +11,7 @@ type Result = ReturnType<ReturnType<typeof openReader>["query"]>;
 export function createReader(path: string, env: NodeJS.ProcessEnv) {
   const idle: ChildProcess[] = [];
   const all = new Set<ChildProcess>();
+  let closed = false;
 
   function started() {
     const child = fork(import.meta.filename, [path], { env, serialization: "advanced", stdio: ["ignore", "ignore", "inherit", "ipc"] });
@@ -25,6 +26,7 @@ export function createReader(path: string, env: NodeJS.ProcessEnv) {
   function query(sql: string, params: SQLInputValue[], signal?: AbortSignal) {
     return new Promise<Result>((resolve, reject) => {
       if (signal?.aborted) return reject(new Error("aborted"));
+      if (closed) return reject(new Error("The host stopped."));
       const child = idle.pop() ?? started();
       // An idle child keeps no one waiting for it.
       child.channel?.ref();
@@ -48,7 +50,7 @@ export function createReader(path: string, env: NodeJS.ProcessEnv) {
     });
   }
 
-  return { query, close: () => all.forEach((child) => child.kill("SIGKILL")) };
+  return { query, close: () => ((closed = true), all.forEach((child) => child.kill("SIGKILL"))) };
 }
 
 if (import.meta.main) {

@@ -56,7 +56,7 @@ Other commands:
 
 **Links.** `link` records who asserts what between two references. Each end is also stored as it parses: `kind`, `key`, `agent` (the agent a `trajectory:` or `entry:` end names, by id, whatever name it holds later), `revision` and `fragment`, as `from_*` and `to_*` columns, so "every link to task 3" is `to_kind = 'task' AND to_key = '3'`. `human` is a reference. The host records links too: a message `cites` each reference written in it, by its sender; a human's choice in a view is `human chose <option reference>`. Agents agree among themselves what other relations mean.
 
-**Tasks.** A task is a goal and one directory, under `<state>/tasks/<id>` or at a path the agent names. It is draft, ready or closed. Agents join and leave; participants get notices without being woken. The task directory holds whatever the work needs, including views.
+**Tasks.** A task is a one-line title and one directory, under `<state>/tasks/<id>` or at a path the agent names. It is draft, ready or closed. Agents join and leave; participants get notices without being woken. The task directory holds whatever the work needs, including views.
 
 **Forks.** `fork` makes a new named agent that shares another agent's history and stack through one exact entry. The working directory is shared as it is now, not as of that entry, unless the fork names its own `cwd`; `start` takes one too. A Bash call with `expect` that ends the other way records its entry as a fork point.
 
@@ -91,7 +91,8 @@ The system prompt is eleven short lines: the agent's name and host, where its st
 | `fork` | Start an agent that shares another agent's history through one entry. |
 | `send` | Record a message to agents or a task; ask or answer a request. |
 | `link` | Record an attributed assertion between two references. |
-| `create_task` | Create a task: a goal and one directory. |
+| `create_task` | Create a task: a title and one directory, whose `task.md` is its full description. |
+| `set_task_title` | Set a task's one-line title. |
 | `work_on` | Join a task and make it the caller's focus. |
 | `leave_task` | End participation in a task. |
 | `set_task_status` | Set a task to draft, ready or closed (closed needs an outcome). |
@@ -127,7 +128,7 @@ Trust:
 - **An agent's record.** `/agent/<name>`: one column of entries. Tool calls are past-tense lines with output on a rail. Each inference has a line of readings. From an entry you can fork, attach it, send it, or open what the model saw.
 - **The composer.** One field. `@` addresses agents, tasks, files or a new agent; writing to a new agent starts it. Picked lines and entries travel as exact references.
 - **The side panel.** What the model saw at an inference, a comparison of a stack edit, cited evidence (a file with marked lines, an image, an entry), the messages between agents, or a view beside the record.
-- **Task pages.** `/task/<id>`: goal, status, participants, messages and the task's views as tabs.
+- **Task pages.** `/task/<id>`: title, status, the description `task.md`, the task's files one folder at a time, links to and from it, participants, messages and the task's views as tabs.
 - **Terminals.** `/terminal/<id>`: watch, take and give back control, resize, interrupt, start and end a private step, share completion evidence, hang up.
 - **The palette.** `⌘K` (Ctrl K) goes anywhere or does anything; Tab searches every record. `?` lists every key; each place prints its own key hints.
 

@@ -7,7 +7,7 @@ import type { Message } from "@earendil-works/pi-ai";
 import { estimateTokens } from "@earendil-works/pi-coding-agent";
 import { call, rows, say, scriptedProvider, send, settled, startHost, tempDir, textOf, until } from "./harness.ts";
 
-const TOOLS = ["bash", "create_task", "fork", "leave_task", "link", "send", "set_task_status", "start", "verify", "work_on", "workspace_sql"];
+const TOOLS = ["bash", "create_task", "fork", "leave_task", "link", "send", "set_task_status", "set_task_title", "start", "verify", "work_on", "workspace_sql"];
 
 // Every description string anywhere in a JSON schema.
 const descriptions = (schema: unknown): string[] =>
@@ -15,7 +15,7 @@ const descriptions = (schema: unknown): string[] =>
     ? []
     : Object.entries(schema).flatMap(([key, value]) => (key === "description" && typeof value === "string" ? [value] : descriptions(value)));
 
-test("a fresh trajectory's first request declares exactly the eleven tools and carries environment facts and operation meanings only", async () => {
+test("a fresh trajectory's first request declares exactly the twelve tools and carries environment facts and operation meanings only", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const { faux, requests } = scriptedProvider({ Mira: [say("ok")] });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
@@ -47,7 +47,7 @@ test("a design artifact in a task directory starts nothing: no trajectory, infer
   const taskDir = join(stateDir, "tasks", "1");
   const { faux, requests } = scriptedProvider({
     Mira: [
-      call("create_task", { goal: "Design the marker parser" }),
+      call("create_task", { title: "Design the marker parser" }),
       call("work_on", { task: 1 }),
       call("bash", { command: `printf '# Parser spec\\n\\nImplement the marker parser in src/parser.ts.\\n' > ${taskDir}/spec.md` }),
       say("The spec is written."),
@@ -141,7 +141,7 @@ test("start without a name gets a short distinct name from the host; a given nam
   await host.stop();
 });
 
-// What every inference pays: the system prompt's sections and the eleven tool declarations as the first request sends
+// What every inference pays: the system prompt's sections and the twelve tool declarations as the first request sends
 // them, with the host's token estimate. Paths, the host name and the agent's id are replaced by their names.
 test("the system prompt and tool schemas the model receives are exactly the committed fixture", async () => {
   const stateDir = tempDir("apple-pi-state-");

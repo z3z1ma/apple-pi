@@ -22,11 +22,11 @@
   const items = (id, rows, line) => document.getElementById(id).replaceChildren(...(rows.length ? rows.map((row) => el("li", line(row))) : [el("li", "none")]));
   async function draw() {
     const [[task], team, asks, linked, [last]] = await Promise.all([
-      applePi.sql("SELECT id, goal, status FROM tasks WHERE id = 1"), applePi.sql(people), applePi.sql(open), applePi.sql(links),
+      applePi.sql("SELECT id, title, status FROM tasks WHERE id = 1"), applePi.sql(people), applePi.sql(open), applePi.sql(links),
       applePi.sql("SELECT max(id) AS id FROM messages WHERE task_id = 1"),
     ]);
     if (!task) return;
-    title.textContent = `Task ${task.id} · ${task.goal}`;
+    title.textContent = `Task ${task.id} · ${task.title}`;
     sub.textContent = `${task.status} · live from workspace SQL as of message m${last.id} · ${team.length} on the task`;
     document.getElementById("people").replaceChildren(...team.map((p) => {
       const row = document.createElement("tr");

@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { afterEach } from "node:test";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall, type AssistantMessage, type FauxResponseFactory, type Message, type RegisterFauxProviderOptions } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type { Page } from "playwright-core";
@@ -76,8 +77,17 @@ export async function startHost(stateDir: string, cwd: string, from: ReturnType<
   if (typeof from !== "string") modelRuntime.registerNativeProvider(from.provider);
   const model = typeof from === "string" ? findModel(modelRuntime.getModels(), from) : from.getModel();
   if (!model) throw new Error(`${from} is not in Pi's model catalog`);
-  return createHost({ stateDir, cwd, model, modelRuntime });
+  const host = await createHost({ stateDir, cwd, model, modelRuntime });
+  running.add(host);
+  return host;
 }
+
+// Every host a test started stops when the test ends, whether it passed or not.
+const running = new Set<Host>();
+afterEach(async () => {
+  await Promise.all([...running].map((host) => host.stop()));
+  running.clear();
+});
 
 // Sends a message as the human does.
 export const send = (host: Host, to: string, message: string) => host.call(null, "send", { to: [to], message });
@@ -141,7 +151,7 @@ export async function openTask(page: Page, name: string) {
 
 // Waits until a task whose name starts with these words exists and the page counts it among the open tasks.
 export async function taskShown(page: Page, host: Host, name: string) {
-  await until(() => host.state().tasks.some((task) => task.goal.startsWith(name)), `task ${name}`);
+  await until(() => host.state().tasks.some((task) => task.title.startsWith(name)), `task ${name}`);
   const open = host.state().tasks.filter((task) => task.status !== "closed").length;
   await page.locator('nav .go-to .row[data-place="tasks"] .count', { hasText: new RegExp(`^${open}$`) }).waitFor();
 }

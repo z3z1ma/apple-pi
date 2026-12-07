@@ -266,6 +266,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
         addressed: trajectory.addressed === 1,
         model: trajectory.model,
         effort: trajectory.effort,
+        cwd: trajectory.cwd,
         cost: trajectory.cost,
         interrupted: interrupted(trajectory),
         held: trajectory.held === 1,
@@ -783,7 +784,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     const cut = store.entries(source.id).find(({ entry }) => entry.id === entryId);
     if (!cut) throw new Error(`${from} has no entry ${entryId}.`);
     store.addTrajectory(
-      { id: randomUUID(), name, name_index: given.position, started_by: forkedBy?.id ?? null, cwd: dir ?? source.cwd, ...heldBy(forkedBy), parent_id: source.id, parent_seq: cut.seq, ...modelChoice(choice) },
+      { id: randomUUID(), name, name_index: given.position, started_by: forkedBy?.id ?? null, cwd: dir ?? source.cwd, ...heldBy(forkedBy), parent_id: source.id, parent_seq: cut.seq, ...modelChoice({ model: choice.model || source.model || undefined, effort: choice.effort || (source.effort as Effort | null) || undefined }) },
       { base_seq: cut.seq, messages: contexts.stackAt(source.id, cut.seq), origin: "fork", note: `forked from ${from} at entry ${entryId}` },
     );
     const fork = added(name);
@@ -951,7 +952,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
   function stop() {
     stopping ??= (async () => {
       closed = true;
-      await made!.close();
+      await made?.close();
       watchers.forEach((evaluate) => evaluate());
       reader.close();
       instrumentWatches.forEach((watches) => watches.forEach((watcher) => watcher.close()));
@@ -972,12 +973,17 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     return stopping;
   }
 
-  if (store.trajectories().length === 0) await startTrajectory(undefined, undefined, null);
-  for (const trajectory of store.trajectories()) contexts.writeMissing(trajectory);
-  watchInstruments();
-  made = createExtensions({ store, hostId: identity.id, finder: views, shared, commands, hostOperations: [...operations, ...controls, watching].map((o) => o.name), deliver, changed: emitState });
-  // A held owner's services start again once it may act; every burst of host changes checks.
-  watchers.add(made.reconcile);
+  try {
+    if (store.trajectories().length === 0) await startTrajectory(undefined, undefined, null);
+    for (const trajectory of store.trajectories()) contexts.writeMissing(trajectory);
+    watchInstruments();
+    made = createExtensions({ store, hostId: identity.id, finder: views, shared, commands, hostOperations: [...operations, ...controls, watching].map((o) => o.name), deliver, changed: emitState });
+    // A held owner's services start again once it may act; every burst of host changes checks.
+    watchers.add(made.reconcile);
+  } catch (error) {
+    await stop();
+    throw error;
+  }
 
   return {
     state,

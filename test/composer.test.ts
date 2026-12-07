@@ -129,7 +129,7 @@ test("a draft from a view opened beside an agent's record lands in that record's
   const view = join(dir, "instruments", "board.html");
   const words = "Mira, what is left?";
   const host = await startHost(stateDir, work, scriptedProvider({ Mira: [call("work_on", { task: 1 }), say("Joined.")] }).faux);
-  await host.call(null, "create_task", { goal: "Triage", path: dir });
+  await host.call(null, "create_task", { title: "Triage", path: dir });
   mkdirSync(join(dir, "instruments"));
   writeFileSync(view, `<button id=ask>Draft</button><script>ask.onclick = () => parent.postMessage({ type: "apple-pi:draft", text: ${JSON.stringify(words)} }, "*");</script>`);
   await host.call(null, "send", { to: ["Mira"], message: "Join task 1." });
@@ -207,7 +207,7 @@ test("a long draft from a view rests folded with its references as chips, Send k
   const words = Array.from({ length: 40 }, (_, i) => `Line ${i + 1} of the brief.`).join("\n");
   writeFileSync(notes, "one\ntwo\nthree\n");
   const host = await startHost(stateDir, work, scriptedProvider({}).faux);
-  await host.call(null, "create_task", { goal: "Triage", path: dir });
+  await host.call(null, "create_task", { title: "Triage", path: dir });
   mkdirSync(join(dir, "instruments"));
   writeFileSync(view, `<button id=ask>Draft</button><script>ask.onclick = () => parent.postMessage({ type: "apple-pi:draft", text: ${JSON.stringify(words)} }, "*");</script>`);
   const server = await serve(host, 0, () => {});

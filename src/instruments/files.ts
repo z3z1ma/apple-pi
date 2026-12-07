@@ -140,10 +140,21 @@ export async function listInstruments(host: Host, taskId: number) {
   return Promise.all(names.map(async (name) => ({ name, path: join(dir, name), revision: revisionOf(await readFile(join(dir, name))) })));
 }
 
-// The task's latest status change and how many files its directory holds.
-export async function taskSummary(host: Host, taskId: number) {
-  const entries = await readdir(host.store.task(taskId).dir, { recursive: true, withFileTypes: true }).catch(() => []);
-  return { status: host.store.latestStatus(taskId), files: entries.filter((entry) => entry.isFile()).length };
+// The task's latest status change.
+export const taskSummary = (host: Host, taskId: number) => ({ status: host.store.latestStatus(taskId) });
+
+// One level of a task's directory, folders first, the first count of them with size and modified time; nothing outside
+// the task's directory is read.
+export async function taskFiles(host: Host, taskId: number, path: string, count: number) {
+  const real = await served(host, path, [await realpath(host.store.task(taskId).dir)]);
+  const all = (await readdir(real, { withFileTypes: true })).sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name));
+  const entries = await Promise.all(
+    all.slice(0, count).map(async (entry) => {
+      const info = await stat(join(real, entry.name)).catch(() => null);
+      return { name: entry.name, dir: entry.isDirectory(), size: info?.size ?? null, modified: info?.mtime.toISOString() ?? null };
+    }),
+  );
+  return { entries, total: all.length };
 }
 
 // A choice's record names the option and, in a queue, the item by its id, in the reference's fragment.
@@ -341,7 +352,7 @@ export async function openChoices(host: Host) {
       const open = items?.filter((i) => !answered(props.options, i.id)).length;
       if (items && open) questions.push(`${props.question} (${open} of ${items.length} open)`);
     }
-    if (questions.length) found.push({ task: task?.id ?? null, trajectory: agent?.id ?? null, agent: agent?.name ?? null, goal: task?.goal ?? null, name, path, revision, questions, created_at: (await stat(path)).mtime.toISOString() });
+    if (questions.length) found.push({ task: task?.id ?? null, trajectory: agent?.id ?? null, agent: agent?.name ?? null, title: task?.title ?? null, name, path, revision, questions, created_at: (await stat(path)).mtime.toISOString() });
   }
   return found;
 }

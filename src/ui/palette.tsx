@@ -60,6 +60,9 @@ function openForm(id: string) {
   return true;
 }
 
+// Acts on the chosen entry as its own key does, so the entry's form knows which entry it is for.
+const pressOnChosen = (key: string) => () => void document.querySelector("article.entry.chosen")?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+
 // The popover a URL names in ?open= opens once its place has drawn it; the parameter is then consumed.
 function useOpenParam(where: string) {
   useEffect(() => {
@@ -80,7 +83,7 @@ function useOpenParam(where: string) {
 }
 
 // The leaves of an entry a human reads as someone's words, a command or output; ids, models and the system prompt are not.
-const FIELDS = ["text", "thinking", "content", "command", "message", "note", "goal", "query", "private_step", "stdout", "stderr"].map((f) => `'${f}'`).join(", ");
+const FIELDS = ["text", "thinking", "content", "command", "message", "note", "title", "body", "query", "private_step", "stdout", "stderr"].map((f) => `'${f}'`).join(", ");
 const literal = (text: string) => `'${text.replaceAll("'", "''")}'`;
 
 // Entries of every agent and messages on tasks that contain the text, newest first: where it matches, on which line,
@@ -267,7 +270,7 @@ export function Palette({
       return { id: `go:${t.name}`, group: "Go" as const, label: t.name, sub: purpose, hint: words, mark: t.name, ring, needs, run: () => go(paths.trajectory(t.name)) };
     }),
     ...(stack.saw ? [{ id: "saw", group: "Go" as const, label: `What it saw at #${picked!.seq}`, hint: `inference ${stack.saw.id}`, run: () => setParam("panel", `stack:${stack.saw!.id}`) }] : []),
-    ...(state?.tasks.map((task) => ({ id: `task:${task.id}`, group: "Go" as const, label: `Task ${task.id}: ${task.goal.split("\n")[0]}`, hint: task.status, ended: task.status === "closed", run: () => go(paths.task(task.id)) })) ?? []),
+    ...(state?.tasks.map((task) => ({ id: `task:${task.id}`, group: "Go" as const, label: `Task ${task.id}: ${task.title}`, hint: task.status, ended: task.status === "closed", run: () => go(paths.task(task.id)) })) ?? []),
     ...views.map((v) => {
       const task = state?.tasks.find((t) => t.id === v.task);
       return { id: `view:${v.path}`, group: "Go" as const, label: viewTitle(v.path), hint: `task ${v.task}`, ended: task?.status === "closed", run: () => openView(v.task, v.path) };
@@ -288,8 +291,8 @@ export function Palette({
     })),
     ...(picked
       ? [
-          { id: "fork", group: "Do" as const, label: `Fork ${picked.trajectory} from #${picked.seq}`, key: KEYS.record.fork, run: () => openForm("fork-form") },
-          { id: "send-entry", group: "Do" as const, label: `Send #${picked.seq} to another agent`, key: KEYS.record.send, run: () => openForm("send-form") },
+          { id: "fork", group: "Do" as const, label: `Fork ${picked.trajectory} from #${picked.seq}`, key: KEYS.record.fork, run: pressOnChosen("f") },
+          { id: "send-entry", group: "Do" as const, label: `Send #${picked.seq} to another agent`, key: KEYS.record.send, run: pressOnChosen("s") },
         ]
       : []),
     ...(stack.before && stack.after

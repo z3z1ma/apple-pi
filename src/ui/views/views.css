@@ -185,18 +185,18 @@
 .live-sums td:first-child { display: flex; gap: 6px; align-items: center; color: var(--fg); }
 .live-sums td:last-child { color: var(--fg); }
 
-/* a task card: facts, the goal in words, who is on it, and what waits */
+/* a task card: facts, the title, who is on it, and what waits */
 .live-tasks { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--s3); }
 .live-task { display: grid; align-content: start; min-width: 0; border: 1px solid var(--line); }
-.live-task[data-status="closed"] .goal { color: var(--fg-2); }
+.live-task[data-status="closed"] .title { color: var(--fg-2); }
 .live-task-h { display: grid; gap: var(--s2); padding: var(--s3); border: 0; background: none; text-align: left; color: var(--fg); }
-.live-task-h:hover .goal { text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+.live-task-h:hover .title { text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
 .live-task-h:active { background: var(--bg-2); }
 .live-task-h:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 .live-task-h .facts { display: flex; gap: var(--s2); align-items: center; }
 .live-task-h .status { font: 500 var(--mono-s)/1 var(--f-mono); padding: 3px 5px; border: 1px solid var(--line-2); color: var(--fg); }
 .live-task[data-status="draft"] .status { background-image: var(--hatch); }
-.live-task-h .goal { font: 500 var(--sans-l)/1.35 var(--f-sans); letter-spacing: -0.006em; text-wrap: pretty; }
+.live-task-h .title { font: 500 var(--sans-l)/1.35 var(--f-sans); letter-spacing: -0.006em; text-wrap: pretty; }
 .live-task-team { list-style: none; margin: 0; padding: 0 var(--s3) var(--s3); display: flex; flex-wrap: wrap; gap: var(--s1) var(--s3); font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-3); }
 .live-task-team li { display: inline-flex; gap: 6px; align-items: center; height: 22px; }
 .live-task-team b { font: 500 var(--sans-s)/1 var(--f-sans); color: var(--fg); }

@@ -65,7 +65,6 @@ test("only the human's token does human actions; a trajectory token reads and ca
       "api/terminals/none/stream?view=v",
     ];
     const humanOnly: [string, unknown][] = [
-      ["api/trajectories/Mira/stop", {}],
       ["api/stop", {}],
       ["api/trajectories/Mira/model", { model: "", effort: "" }],
       ["api/bash/budget", { total: 500 }],
@@ -102,16 +101,16 @@ test("only the human's token does human actions; a trajectory token reads and ca
 
     for (const [path, body] of humanOnly) assert.equal(await status(path, bearer, body), 403, `${path} with a trajectory token`);
     assert.deepEqual([host.state().terminals.length, stopRequested], [0, false]);
-    assert.equal(await status("api/ops/create_task", bearer, { goal: "Mira's goal" }), 200);
+    assert.equal(await status("api/ops/create_task", bearer, { title: "Mira's task" }), 200);
     for (const path of reads) assert.ok(![401, 403].includes(await status(path, bearer)), `${path} with a trajectory token`);
 
     const sameOrigin = { ...humanHeaders, origin: server.url.slice(0, -1) };
-    assert.equal(await status("api/ops/create_task", sameOrigin, { goal: "Human goal" }), 200);
+    assert.equal(await status("api/ops/create_task", sameOrigin, { title: "Human task" }), 200);
     for (const [path, body] of humanOnly) assert.ok(![401, 403].includes(await status(path, sameOrigin, body)), `${path} as the human`);
     for (const path of reads) assert.ok(![401, 403].includes(await status(path, humanHeaders)), `${path} as the human`);
     await settled(host);
     assert.equal(stopRequested, true);
-    assert.deepEqual(rows(stateDir, "SELECT t.goal, c.name FROM tasks t LEFT JOIN trajectories c ON c.id = t.created_by ORDER BY t.id"), [["Mira's goal", "Mira"], ["Human goal", null]]);
+    assert.deepEqual(rows(stateDir, "SELECT t.title, c.name FROM tasks t LEFT JOIN trajectories c ON c.id = t.created_by ORDER BY t.id"), [["Mira's task", "Mira"], ["Human task", null]]);
     assert.ok(existsSync(join(checkpointDir, "workspace.db")));
   } finally {
     await host.stop();
@@ -192,7 +191,7 @@ test("a page on another local port finds no credential to replay and cannot act 
     for (const url of [server.url, launch]) {
       const stranger = await context.newPage();
       await stranger.goto(url);
-      await stranger.getByText("Press Enter in the host's terminal to open a view.").waitFor();
+      await stranger.getByText("Press Enter in the host's terminal.").waitFor();
       await stranger.close();
     }
 

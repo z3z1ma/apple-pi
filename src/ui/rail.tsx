@@ -8,7 +8,7 @@ import type { HostState, TrajectoryInfo } from "./api.ts";
 import { markDone, markSeen, notDone, togglePin, useNotifyPermission, usePins, useTiers, type Need, type Tiers } from "./attention.ts";
 import { activity, dollars, elapsed, indexOf, Live, needOf, originOf, topOf, useNow } from "./facts.ts";
 import { startAgent } from "./composer.tsx";
-import { viewName } from "./instruments.tsx";
+import { Path, viewName } from "./instruments.tsx";
 import { Kbd, KEYS, KeyHint, typing } from "./keys.tsx";
 import { HumanMark, Mark, PinGlyph } from "./marks.tsx";
 import { PlacesNav } from "./places.tsx";
@@ -383,7 +383,10 @@ function Machine({ state, place, words }: { state: HostState; place: Place; word
   return (
     <section className="machine" aria-label="Machine">
       <h2 className="label sec-h">
-        Machine <span className="count">{state.host.hostname}</span>
+        Machine
+        <span className="count cwd">
+          <Path value={state.cwd} />
+        </span>
         <button className="add" aria-label="Open terminal" title="Open terminal" onClick={newTerminal}>
           +
         </button>

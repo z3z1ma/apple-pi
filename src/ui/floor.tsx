@@ -8,6 +8,7 @@ import * as api from "./api.ts";
 import type { BashDetails, DeliveryDetails, HostState, StoredEntry, TrajectoryInfo } from "./api.ts";
 import { markSeen, openNeeds, usePins, useTiers, writtenThrough, type Need } from "./attention.ts";
 import { activity, below, contextOf, dollars, focusOf, indexOf, Live, needOf, stops, tokens, topOf, useNow } from "./facts.ts";
+import { Path } from "./instruments.tsx";
 import { Kbd, KEYS, typing } from "./keys.tsx";
 import { agentStyle, HumanMark, Mark, PinGlyph } from "./marks.tsx";
 import { Pin, roster, Unread } from "./rail.tsx";
@@ -344,7 +345,8 @@ function Desk({ state, t, partial, now, fresh, needs, quiet, pinned }: { state: 
           <span className="model">
             {(t.model ?? state.model).split("/").pop()} · effort {t.effort ?? "default"}
           </span>
-          {focus && <span className="focus">focus {focus.goal}</span>}
+          {t.cwd !== state.cwd && <Path value={t.cwd} />}
+          {focus && <span className="focus">focus {focus.title}</span>}
         </span>
         <button className="btn small stop" disabled={!reachable} aria-label={`Stop ${t.name}`} aria-description={stops(state, t.name)} onClick={() => api.stopTrajectory(t.name)}>
           Stop

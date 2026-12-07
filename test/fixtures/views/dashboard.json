@@ -7,7 +7,7 @@
     "commands": { "sql": "SELECT c.id, t.name AS agent, c.command, CASE c.state WHEN 'exited' THEN 'exit ' || c.exit_code ELSE c.state END AS status, CASE WHEN c.ended_at IS NOT NULL AND c.started_at IS NOT NULL THEN round((julianday(c.ended_at) - julianday(c.started_at)) * 86400, 2) END AS seconds, coalesce(c.started_at, c.queued_at) AS started, 'entry:' || t.name || '/' || (SELECT e.id FROM entries e, json_each(e.entry, '$.message.content') b WHERE e.trajectory_id = c.trajectory_id AND e.role = 'assistant' AND json_extract(b.value, '$.id') = c.call_id) AS entry FROM commands c JOIN trajectories t ON t.id = c.trajectory_id ORDER BY c.id DESC" },
     "recent": { "sql": "SELECT t.name AS lane, coalesce(c.started_at, c.queued_at) AS start, c.ended_at AS \"end\", c.command AS label, CASE c.state WHEN 'exited' THEN 'exit ' || c.exit_code ELSE c.state END AS status FROM commands c JOIN trajectories t ON t.id = c.trajectory_id ORDER BY c.id DESC LIMIT 40" },
     "minutes": { "sql": "SELECT strftime('%Y-%m-%dT%H:%M:00Z', queued_at) AS minute, count(*) AS value FROM commands WHERE julianday(queued_at) > julianday('now') - 1.0 / 24 GROUP BY minute ORDER BY minute" },
-    "tasks": { "sql": "SELECT t.id, t.goal AS title, t.status, 'task ' || t.id || ' · ' || (SELECT count(*) FROM participation p WHERE p.task_id = t.id AND p.left_at IS NULL) || ' agents' AS facts, 'task:' || t.id AS ref FROM tasks t ORDER BY t.id" }
+    "tasks": { "sql": "SELECT t.id, t.title, t.status, 'task ' || t.id || ' · ' || (SELECT count(*) FROM participation p WHERE p.task_id = t.id AND p.left_at IS NULL) || ' agents' AS facts, 'task:' || t.id AS ref FROM tasks t ORDER BY t.id" }
   },
   "root": "page",
   "elements": {

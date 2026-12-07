@@ -6,7 +6,7 @@ import { basename, join } from "node:path";
 import { stateChanges } from "./changes.ts";
 import { watching, type Host, type HostEvent, type HostState } from "./host.ts";
 import { describe } from "./operations.ts";
-import { choose, listInstruments, openChoices, pathFacts, readTaskFile, readViewSource, reportViewError, taskSummary, watchPaths } from "./instruments/files.ts";
+import { choose, listInstruments, openChoices, pathFacts, readTaskFile, readViewSource, reportViewError, taskFiles, taskSummary, watchPaths } from "./instruments/files.ts";
 import { showViews } from "./instruments/sources.ts";
 import { proposable } from "./instruments/catalog.ts";
 
@@ -158,6 +158,8 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     ["GET", /^\/api\/tasks\/(\d+)$/, ({ params: [id] }) => taskSummary(host, Number(id))],
     ["GET", /^\/api\/messages\/(\d+)$/, ({ params: [id] }) => host.store.message(Number(id)) ?? refuse(404, `No message ${id}.`)],
     ["GET", /^\/api\/tasks\/(\d+)\/messages$/, ({ params: [id] }) => host.store.taskMessages(Number(id))],
+    ["GET", /^\/api\/tasks\/(\d+)\/files$/, ({ params: [id], url }) => taskFiles(host, Number(id), url.searchParams.get("path") ?? "", Number(url.searchParams.get("count")) || Infinity)],
+    ["GET", /^\/api\/tasks\/(\d+)\/links$/, ({ params: [id], url }) => host.store.taskLinks(Number(id), Number(url.searchParams.get("count")) || -1)],
     ["GET", /^\/api\/tasks\/(\d+)\/instruments$/, ({ params: [id] }) => listInstruments(host, Number(id))],
     ["GET", /^\/api\/choices\/open$/, () => openChoices(host)],
     [

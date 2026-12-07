@@ -1,12 +1,13 @@
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as KeyEvent, type ReactNode } from "react";
-import { clock, instruments, operation, taskMessages, taskSummary, type HostState, type Instrument, type TaskInfo, type TaskMessage, type TaskSummary } from "./api.ts";
+import { bytes, clock, instruments, operation, PAGE, taskFile, taskFiles, taskLinks, taskMessages, taskSummary, watchPath, type HostState, type Instrument, type TaskFile, type TaskFiles, type TaskInfo, type TaskLinks, type TaskMessage, type TaskSummary } from "./api.ts";
 import type { Need } from "./attention.ts";
 import { InstrumentView, Linked, openView, Path, taskHome, Workspace } from "./instruments.tsx";
 import { Live } from "./facts.ts";
 import { Kbd, KEYS, typing } from "./keys.tsx";
-import { agentStyle, Mark, viewTitle } from "./marks.tsx";
+import { agentStyle, HumanMark, Mark, viewTitle } from "./marks.tsx";
 import { go, paths, setParam } from "./route.ts";
-import { When } from "./shell.tsx";
+import { Copy, When } from "./shell.tsx";
+import { RefChip, Words } from "./words.tsx";
 import "./tasks.css";
 
 function audience(message: TaskMessage) {
@@ -17,9 +18,10 @@ function audience(message: TaskMessage) {
     .join(" · ");
 }
 
-function Messages({ messages, state }: { messages: TaskMessage[]; state?: HostState }) {
+function Messages({ messages, state, children }: { messages: TaskMessage[]; state?: HostState; children?: ReactNode }) {
   return (
     <div className="task-messages">
+      {children}
       {messages.length === 0 && <p className="empty">No messages yet</p>}
       {messages.map((message) => {
         const printed = message.kind !== "message";
@@ -100,8 +102,8 @@ function StatusControl({ task }: { task: TaskInfo }) {
   );
 }
 
-// A task's id, directory and counts, one step away.
-function TaskDetail({ task, messages, files }: { task: TaskInfo; messages: number; files?: number }) {
+// A task's id and counts, one step away.
+function TaskDetail({ task, messages }: { task: TaskInfo; messages: number }) {
   const id = `task-${useId()}`;
   return (
     <>
@@ -114,15 +116,9 @@ function TaskDetail({ task, messages, files }: { task: TaskInfo; messages: numbe
             <dt className="label">task</dt> <dd>{task.id}</dd>
           </div>
           <div>
-            <dt className="label">dir</dt>{" "}
-            <dd>
-              <Path value={task.dir} />
-            </dd>
-          </div>
-          <div>
             <dt className="label">record</dt>{" "}
             <dd>
-              {messages} messages · {files ?? "…"} files
+              {messages} messages
             </dd>
           </div>
         </dl>
@@ -131,7 +127,7 @@ function TaskDetail({ task, messages, files }: { task: TaskInfo; messages: numbe
   );
 }
 
-export function TaskView({ task, version: state, parentGoal, instrument }: { task: TaskInfo; version?: HostState; parentGoal?: string; instrument: string | null }) {
+export function TaskView({ task, version: state, parentTitle, instrument }: { task: TaskInfo; version?: HostState; parentTitle?: string; instrument: string | null }) {
   const workspace = useContext(Workspace);
   const [list, setList] = useState<Instrument[] | null>(null);
   const [messages, setMessages] = useState<TaskMessage[]>([]);
@@ -144,8 +140,9 @@ export function TaskView({ task, version: state, parentGoal, instrument }: { tas
   const open = list?.find((i) => i.path === instrument);
   const here = { ...workspace, open: (ref: string) => (/^(file|entry|message):/.test(ref) ? setParam("panel", ref) : workspace.open(ref)) };
 
-  const [name, ...rest] = task.goal.split("\n");
-  const tabs = <Tabs list={list ?? []} current={open ? open.path : null} messages={messages.length} onOpen={(path) => setParam("instrument", path)} />;
+  const folder = new URLSearchParams(location.search).get("files");
+  const toPart = (path: string | null) => go(path === "files" ? `${paths.task(task.id)}?files=${encodeURIComponent(task.dir)}` : paths.task(task.id, path ?? undefined));
+  const tabs = <Tabs list={list ?? []} current={open ? open.path : folder !== null ? "files" : null} messages={messages.length} onOpen={toPart} />;
 
   // Escape on the task's own page returns to the list of tasks, at this task; a view's page has its own way back.
   useEffect(() => {
@@ -172,14 +169,12 @@ export function TaskView({ task, version: state, parentGoal, instrument }: { tas
       <section className="task-view">
         <header className="viewhead task-bar">
           <div className="titles">
-            {(statusFact(summary) || parentGoal) && (
-              <p className="fact-line">
-                {statusFact(summary) && <span className="status-fact">{statusFact(summary)}</span>}
-                {parentGoal && <span>part of {parentGoal.split("\n")[0]}</span>}
-              </p>
-            )}
-            <h1>{name}</h1>
-            {rest.join("\n").trim() && <p className="task-goal">{rest.join("\n").trim()}</p>}
+            <p className="fact-line">
+              {statusFact(summary) && <span className="status-fact">{statusFact(summary)}</span>}
+              {parentTitle && <span>part of {parentTitle}</span>}
+              <Path value={task.dir} />
+            </p>
+            <h1>{task.title}</h1>
             <dl className="task-facts">
               <div className="participants">
                 <dt className="label">on it</dt>{" "}
@@ -198,17 +193,180 @@ export function TaskView({ task, version: state, parentGoal, instrument }: { tas
           </div>
           <span className="task-controls">
             <StatusControl key={`${task.id}:${task.status}`} task={task} />
-            <TaskDetail task={task} messages={messages.length} files={summary?.files} />
+            <TaskDetail task={task} messages={messages.length} />
           </span>
         </header>
         {tabs}
-        <Messages messages={messages} state={state} />
+        <div className="task-body">
+          {folder !== null ? (
+            <Files task={task} at={folder} />
+          ) : (
+            <Messages messages={messages} state={state}>
+              <Description dir={task.dir} />
+            </Messages>
+          )}
+          <Links task={task.id} state={state} />
+        </div>
       </section>
     </Workspace.Provider>
   );
 }
 
 export { Messages };
+
+// The task's description: task.md in its directory, read again when the directory changes, set as words.
+function Description({ dir }: { dir: string }) {
+  const path = `${dir}/task.md`;
+  const [file, setFile] = useState<TaskFile>();
+  const [changes, setChanges] = useState(0);
+  useEffect(() => watchPath(dir, false, () => setChanges((n) => n + 1)), [dir]);
+  useEffect(() => {
+    taskFile(path).then(setFile, () => {});
+  }, [path, changes]);
+  if (!file?.ok || !file.text.trim()) return null;
+  return (
+    <article className="task-message task-description">
+      <div className="mg">
+        <b>task.md</b>
+        <span title={file.revision}>{file.revision.slice(7, 15)}</span>
+      </div>
+      <div className="bd">
+        <Words text={file.text} />
+      </div>
+    </article>
+  );
+}
+
+// One level of the task's directory at a time, folders first, read when opened and again when it changes.
+function Files({ task, at }: { task: TaskInfo; at: string }) {
+  const { open } = useContext(Workspace);
+  const [pages, setPages] = useState(1);
+  const [level, setLevel] = useState<TaskFiles | { error: string }>();
+  const [changes, setChanges] = useState(0);
+  useEffect(() => (setPages(1), watchPath(at, false, () => setChanges((n) => n + 1))), [at]);
+  useEffect(() => {
+    taskFiles(task.id, at, PAGE * pages).then(setLevel, (error: Error) => setLevel({ error: error.message }));
+  }, [task.id, at, pages, changes]);
+  const into = (path: string) => go(`${paths.task(task.id)}?files=${encodeURIComponent(path)}`);
+  const steps = at.slice(task.dir.length).split("/").filter(Boolean);
+  return (
+    <div className="task-files">
+      <p className="fact-line crumbs">
+        <button className="link" onClick={() => into(task.dir)}>
+          {task.dir.split("/").pop()}
+        </button>
+        {steps.map((step, i) => (
+          <button key={i} className="link" onClick={() => into(`${task.dir}/${steps.slice(0, i + 1).join("/")}`)}>
+            {step}
+          </button>
+        ))}
+      </p>
+      {level && "error" in level && <p className="fail-fact fact-line">{level.error}</p>}
+      {level && "entries" in level && level.total === 0 && <p className="empty">Empty</p>}
+      {level && "entries" in level && (
+        <div className="file-rows">
+          {level.entries.map((entry) => {
+            const path = `${at}/${entry.name}`;
+            return (
+              <div key={entry.name} className="file-row" data-dir={entry.dir || undefined}>
+                <button className="name" onClick={() => (entry.dir ? into(path) : open(`file:${path}`))}>
+                  {entry.name}
+                  {entry.dir && "/"}
+                </button>
+                <span className="size">{entry.dir || entry.size === null ? "" : bytes(entry.size)}</span>
+                {entry.modified ? <When at={entry.modified} /> : <span />}
+                {entry.dir ? <span /> : <Copy value={`file:${path}`} />}
+              </div>
+            );
+          })}
+          {level.total > level.entries.length && (
+            <button className="fold more" onClick={() => setPages(pages + 1)}>
+              {level.total - level.entries.length} more · show more
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// The other end of a link: an agent by its mark, a task by its name, a URL as a link, a record as a chip, the rest as written.
+function LinkEnd({ value, state }: { value: string; state?: HostState }) {
+  const { open } = useContext(Workspace);
+  const [, kind, key = ""] = /^([a-z][\w+.-]*):([^@#]*)/i.exec(value) ?? [];
+  if (value === "human")
+    return (
+      <span className="end">
+        <HumanMark size="xs" />
+        <b>you</b>
+      </span>
+    );
+  if (kind === "trajectory")
+    return (
+      <button className="ref" style={agentStyle(state, key)} onClick={() => open(`agent:${key}`)}>
+        <Mark state={state} name={key} size="xs" />
+        <b>{key}</b>
+      </button>
+    );
+  if (kind === "task")
+    return (
+      <button className="ref" onClick={() => open(`task:${key}`)}>
+        {state?.tasks.find((t) => t.id === Number(key))?.title ?? value}
+      </button>
+    );
+  if (/^https?:\/\//i.test(value))
+    return (
+      <a className="ref" href={value} title={value} target="_blank" rel="noopener noreferrer">
+        {value}
+      </a>
+    );
+  if (/^(entry|file|message):/.test(value)) return <RefChip value={value} />;
+  return <span className="end">{value}</span>;
+}
+
+// The links with this task at an end, newest first and a page at a time, grouped by direction and relation.
+function Links({ task, state }: { task: number; state?: HostState }) {
+  const [pages, setPages] = useState(1);
+  const [read, setRead] = useState<TaskLinks>();
+  useEffect(() => {
+    taskLinks(task, PAGE * pages).then(setRead, () => {});
+  }, [task, state, pages]);
+  if (!read?.total) return null;
+  const older = read.total - read.links.length;
+  return (
+    <section className="task-links" aria-label="Links">
+      {[1, 0].map((outbound) => {
+        const relations = Object.entries(Object.groupBy(read.links.filter((l) => l.outbound === outbound), (l) => l.relation));
+        if (!relations.length) return null;
+        return (
+          <div key={outbound} className="link-side" data-side={outbound ? "from" : "to"}>
+            <h2 className="group-h">{outbound ? "from this task" : "to this task"}</h2>
+            {relations.map(([relation, links]) => (
+              <div key={relation} className="link-group">
+                <h3 className="relation">{relation}</h3>
+                {links!.map((l) => (
+                  <div key={l.id} className="link-row" data-link={l.id}>
+                    <LinkEnd value={l.other} state={state} />
+                    <span className="by">
+                      {l.author ? <Mark state={state} name={l.author} size="xs" /> : <span className="you-mark" aria-hidden="true" />}
+                      {l.author ?? "you"} · <When at={l.created_at} />
+                    </span>
+                    {l.note && <p className="note">{l.note}</p>}
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        );
+      })}
+      {older > 0 && (
+        <button className="fold more" onClick={() => setPages(pages + 1)}>
+          {older} older · show more
+        </button>
+      )}
+    </section>
+  );
+}
 
 // A line of items that shows those that fit its width and counts the rest; it is measured, as the bench is.
 function useFit(count: number, dep: unknown = null) {
@@ -255,6 +413,9 @@ function Tabs({ list, current, messages, onOpen }: { list: Instrument[]; current
       <div className="tabs-line" role="tablist" ref={line}>
         <button className="btn" role="tab" aria-current={!current} onClick={() => onOpen(null)}>
           Messages <span className="count">{messages}</span>
+        </button>
+        <button className="btn" role="tab" aria-current={current === "files"} onClick={() => onOpen("files")}>
+          Files
         </button>
         {order.map(tab)}
       </div>
@@ -312,7 +473,7 @@ function useTaskViews(state: HostState, tasks: TaskInfo[]) {
 
 // Each word matches the start of a word of the task's name, of an agent on it, of one of its views, or of its state.
 function matches(task: TaskInfo, group: string, views: Instrument[], words: string[]) {
-  const parts = [task.goal.split("\n")[0], ...task.participants.map((p) => p.name), ...views.map((v) => viewTitle(v.path)), group, task.status].flatMap((part) => part.toLowerCase().split(/\W+/));
+  const parts = [task.title, ...task.participants.map((p) => p.name), ...views.map((v) => viewTitle(v.path)), group, task.status].flatMap((part) => part.toLowerCase().split(/\W+/));
   return words.every((word) => parts.some((part) => part.startsWith(word)));
 }
 
@@ -328,7 +489,7 @@ function TaskLine({ state, task, depth, views, waits, selected, onSelect }: { st
           go(paths.task(task.id));
         }}
       >
-        {task.goal.split("\n")[0]}
+        {task.title}
       </button>
       <Fits className="task-views">
         {views.map((view) => (

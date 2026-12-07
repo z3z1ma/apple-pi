@@ -825,7 +825,7 @@ export function ViewBeside({ path, state, onClose }: { path: string; state?: Hos
           ) : (
             <b>{viewTitle(path)}</b>
           )}
-          {task && <span className="label">{task.goal.split("\n")[0]}</span>}
+          {task && <span className="label">{task.title}</span>}
         </span>
         <button className="close" aria-label="Close the side panel" onClick={onClose}>
           ✕

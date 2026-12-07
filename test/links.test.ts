@@ -22,7 +22,7 @@ test("a link from an agent, the human and a script is found by an equality join 
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   const server = await serve(host, 0, () => {});
   try {
-    await host.call(null, "create_task", { goal: "Parse markers" });
+    await host.call(null, "create_task", { title: "Parse markers" });
     await host.call(null, "start", { name: "Kit", message: "" });
     await send(host, "Mira", "Link the parser work.");
     await settled(host);
@@ -54,7 +54,7 @@ test("a message records one cites link, by its sender, per reference it carries;
   });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   try {
-    await host.call(null, "create_task", { goal: "Parse markers" });
+    await host.call(null, "create_task", { title: "Parse markers" });
     await host.call(null, "start", { name: "Kit", message: "" });
     await send(host, "Mira", "Tell Kit.");
     await settled(host);
@@ -99,7 +99,7 @@ test("pictl watch prints the rows, then a line when a change makes them differ a
   const server = await serve(host, 0, () => {});
   let watching: ReturnType<typeof watch> | undefined;
   try {
-    await host.call(null, "create_task", { goal: "Parse markers" });
+    await host.call(null, "create_task", { title: "Parse markers" });
     await send(host, "Mira", "Save your credentials.");
     await settled(host);
     watching = watch(creds, { sql: "SELECT id, note FROM links WHERE relation = ? AND from_kind = 'human' AND to_kind = 'task' AND to_key = ?", params: ["approves", "1"] });
@@ -107,7 +107,7 @@ test("pictl watch prints the rows, then a line when a change makes them differ a
     assert.deepEqual(watching.lines, ["[]"]);
 
     await host.call(null, "link", { from: "human", relation: "objects", to: "task:1" });
-    await host.call(null, "create_task", { goal: "Unrelated" });
+    await host.call(null, "create_task", { title: "Unrelated" });
     await host.call(null, "link", { from: "human", relation: "approves", to: "task:1", note: "go" });
     await until(() => watching!.lines.length === 2, "the approval");
     assert.deepEqual(watching.lines, ["[]", '[{"id":2,"note":"go"}]'], "the unrelated changes printed nothing");
@@ -135,7 +135,7 @@ test("a line-steered pictl watch in the background wakes its idle agent when the
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   const server = await serve(host, 0, () => {});
   try {
-    await host.call(null, "create_task", { goal: "Release" });
+    await host.call(null, "create_task", { title: "Release" });
     await send(host, "Mira", "Wait for the human's approval of task 1.");
     await settled(host);
     await until(() => existsSync(ready), "the watch to print its first rows");

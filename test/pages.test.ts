@@ -64,8 +64,8 @@ async function workspace(run: (page: Page, dir: string, db: (query: string) => a
   const work = tempDir("apple-pi-work-");
   const dir = join(work, "task");
   const host = await startHost(stateDir, work, scriptedProvider({}).faux);
-  await host.call(null, "create_task", { goal: "Review the parser", path: dir });
-  await host.call(null, "create_task", { goal: "Ship the parser" });
+  await host.call(null, "create_task", { title: "Review the parser", path: dir });
+  await host.call(null, "create_task", { title: "Ship the parser" });
   mkdirSync(join(dir, "instruments"));
   writeFileSync(join(dir, "notes.md"), "# Notes\n\nThe second parser drops the trailing comma.\n");
   writeFileSync(join(dir, "parser-v1.ts"), "export const parse = (s: string) => s.split(\",\");\n");
