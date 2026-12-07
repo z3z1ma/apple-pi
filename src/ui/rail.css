@@ -3,7 +3,7 @@
 .rail-scroll { overflow: auto; flex: 1; min-height: 0; padding: var(--s3) var(--s3) var(--s5); }
 .sec-h { display: flex; align-items: center; gap: var(--s2); margin: var(--s5) var(--s1) var(--s2); min-height: 22px; }
 .rail-scroll > section:first-child .sec-h { margin-top: var(--s1); }
-.sec-h .add { margin-left: auto; width: 22px; height: 22px; display: grid; place-items: center; border: 1px solid transparent; background: none; color: var(--fg-2); font: 400 15px/1 var(--f-sans); padding: 0 0 1px; }
+.sec-h .add { margin: -3px 0 -3px auto; width: 28px; height: 28px; display: grid; place-items: center; border: 1px solid transparent; background: none; color: var(--fg-2); font: 400 15px/1 var(--f-sans); padding: 0 0 1px; }
 .sec-h .add:hover { border-color: var(--line-2); background: var(--bg); color: var(--fg); }
 
 /* needs you: one line per item, a saffron mark beside who asks; the full text is in the sheet */
@@ -104,8 +104,12 @@
 
 /* the workspace's places: one line each, the current one selected; agents' places follow a hairline */
 .go-to { display: grid; gap: 1px; }
-.row.go { display: flex; align-items: center; gap: var(--s2); height: 28px; padding: 0 6px; font: 500 var(--sans)/1 var(--f-sans); color: var(--fg-2); }
-.row.go:hover, .row.go[aria-current="true"] { color: var(--fg); }
+.row.go { display: flex; align-items: center; gap: var(--s3); height: 30px; padding: 0 var(--s3) 0 6px; font: 500 var(--sans)/1 var(--f-sans); color: var(--fg-2); }
+.row.go svg { width: 16px; height: 16px; margin: 0 6px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; color: var(--fg-3); }
+.row.go:hover, .row.go[aria-current="true"], .place[aria-current="page"], .places-more[data-here] { color: var(--fg); }
+.row.go:is(:hover, [aria-current="true"]) svg { color: var(--ink); }
+.row.go[aria-current="true"], .place[aria-current="page"], .places-more[data-here] { border-color: transparent; background: var(--select); box-shadow: inset 2px 0 var(--ink); }
+.row.go[aria-current="true"]:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; box-shadow: inset 2px 0 var(--ink); }
 .row.go .count { margin-left: auto; }
 .row.go > .need-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--attn-mark); }
 .agent-places:not(:empty) { margin-top: var(--s1); padding-top: var(--s1); border-top: 1px solid var(--line); }

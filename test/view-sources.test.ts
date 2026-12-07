@@ -55,7 +55,7 @@ test("a folder of Markdown reviews joined with the workspace's tasks in SQL is g
   }
 });
 
-test("a run source shows a command's output as its owner, runs again for a pick and on every, one run at a time, keeps one stored run, runs with no page never, stops with its owner without a failure, and has no owner in a task the human created", async () => {
+test("a run source shows a command's output as its owner, runs again for a pick and on every, one run at a time, keeps one stored run, runs with no page never, stops with its owner without a failure, and runs as the workspace in a task the human created", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   const dir = join(work, "task");
@@ -142,7 +142,7 @@ test("a run source shows a command's output as its owner, runs again for a pick 
 
     await openTask(slowPage, "Unowned");
     await slowPage.locator(".instruments button", { hasText: "runs" }).click();
-    await slowPage.locator(".instrument .view-error", { hasText: /^data source out: the human created task 2, so no agent owns the commands of its views; nothing ran$/ }).waitFor();
+    await slowPage.locator(".instrument .canvas", { hasText: /as workspace$/ }).waitFor();
   } finally {
     await browser.close();
     await host.stop();

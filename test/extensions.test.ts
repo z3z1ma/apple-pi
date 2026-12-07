@@ -256,12 +256,14 @@ test("the shared home outlives its author: an agent moves an operation, a servic
     await settled(host);
     await until(() => !host.state().commands.some((c) => c.trajectory === mira.name), "the agent's service to end");
     await host.call(null, "retire", { names: [mira.name] });
-    assert.deepEqual(rows(stateDir, "SELECT kind, name, owner, state FROM extensions ORDER BY name"), [
+    const listed = () => JSON.stringify(rows(stateDir, "SELECT kind, name, owner, state FROM extensions ORDER BY name"));
+    const expected = JSON.stringify([
       ["view", "board.json", "workspace", "live"],
       ["operation", "cull", "workspace", "live"],
       ["operation", "notify", "workspace", "live"],
       ["service", "ticker", "workspace", "running"],
     ]);
+    await until(() => listed() === expected, "the workspace's files");
 
     // Its calls act as the workspace, with an agent's authority; its service's lines wake nobody.
     await host.call(null, "notify", {});

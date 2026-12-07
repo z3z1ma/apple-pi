@@ -14,6 +14,7 @@ import { toggleEven } from "./layout.tsx";
 import { go, paths, setParam, type Place } from "./route.ts";
 import { isDark, openCheckpoint, toggleTheme, When } from "./shell.tsx";
 import type { ChosenEntry } from "./trajectory.tsx";
+import { useGrowing } from "./windowing.ts";
 import "./palette.css";
 
 type Binding = { keys: string[][]; does: string };
@@ -357,6 +358,8 @@ export function Palette({
           .sort((a, b) => a.fit - b.fit || Number(a.line.ended ?? 0) - Number(b.line.ended ?? 0) || a.group - b.group || (path ? 0 : (used[b.line.id] ?? 0) - (used[a.line.id] ?? 0)) || a.i - b.i)
           .map(({ line }) => line);
   const at = Math.min(active, shown.length - 1);
+  const { marker, drawn } = useGrowing<HTMLLIElement>(shown.length);
+  const listed = shown.slice(0, Math.max(drawn, at + 1));
 
   function run(line: Line | undefined) {
     if (!line) return;
@@ -418,7 +421,7 @@ export function Palette({
       )}
       <ul id="palette-lines" role="listbox" className="palette-lines">
         {mode === "go" && shown.length === 0 && <li className="empty">Nothing matches</li>}
-        {shown.map((line, i) => (
+        {listed.map((line, i) => (
           <Fragment key={line.id}>
             {line.group && line.group !== shown[i - 1]?.group && (
               <li role="presentation" className={`label group-h${mode === "search" ? " place" : ""}`} data-agent={mode === "search" ? line.mark : undefined}>
@@ -454,6 +457,7 @@ export function Palette({
             </li>
           </Fragment>
         ))}
+        {listed.length < shown.length && <li ref={marker} role="presentation" />}
       </ul>
     </dialog>
   );

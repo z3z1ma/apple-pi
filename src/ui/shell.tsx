@@ -295,7 +295,6 @@ export function HostBar({ state, connected, lastEvent, waiting, onPalette }: { s
         {place.view !== "floor" && <span className="back">Floor</span>}
       </a>
       {state ? <HostPlate state={state} live={connected} lastEvent={lastEvent} working={working} /> : <span className="cell host-plate down">connecting</span>}
-      <span className="spacer" />
       {state && (
         <>
           <button className="cell do-anything" onClick={onPalette} aria-label="Go to or do anything">
@@ -303,6 +302,7 @@ export function HostBar({ state, connected, lastEvent, waiting, onPalette }: { s
               <circle cx="7" cy="7" r="4.5" />
               <path d="M10.5 10.5 14 14" />
             </svg>
+            <span className="hint">Search</span>
             <Kbd of={KEYS.anywhere.palette} />
           </button>
           <button className="cell needs-tile" data-waiting={waiting > 0} aria-disabled={waiting === 0} onClick={() => waiting > 0 && openNeeds()} aria-label={waiting ? `${waiting} waiting for you` : "Nothing waits for you"}>

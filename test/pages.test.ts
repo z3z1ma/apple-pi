@@ -19,7 +19,7 @@ const say = (k, v) => out.insertAdjacentHTML("beforeend", "<li>" + k + " " + JSO
   say("sql", (await applePi.sql("SELECT id FROM tasks WHERE id = ?", [1]))[0]);
   say("file", (await applePi.file("notes.md", "markdown")).sections[0].text.trim());
   say("files", (await applePi.files("*.ts")).map((f) => f.path.split("/").pop()).sort());
-  say("run", await applePi.run("echo", ["hi"]).then((v) => JSON.stringify(v).includes("hi"), (e) => e.message));
+  say("run", await applePi.run('echo "$1"', ["hi"]).then((v) => JSON.stringify(v).includes("hi"), (e) => e.message));
   say("state", (await applePi.state()).tasks.length);
   say("acts", await applePi.acts());
   let changes = 0;
@@ -100,7 +100,7 @@ test("an HTML page reads with sql, file, files, run, state and acts, knows its v
     assert.deepEqual(JSON.parse(facts.sql), { id: 1 });
     assert.equal(facts.file, '"The second parser drops the trailing comma."');
     assert.deepEqual(JSON.parse(facts.files), ["parser-v1.ts", "parser-v2.ts"]);
-    assert.equal(facts.run, '"the human created task 1, so no agent owns the commands of its views; nothing ran"', "run answers with the host's rule for the view's commands");
+    assert.equal(facts.run, "true", "a view of a task the human created runs its command as the workspace");
     assert.equal(facts.state, "2");
     assert.equal(facts.acts, "[]");
     await page.evaluate(() => (document.documentElement.dataset.theme = "dark"));

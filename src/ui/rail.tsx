@@ -531,15 +531,25 @@ function Navigation({ state, place, needs }: { state?: HostState; place: Place; 
   return (
     <section className="go-to" aria-label="Go to">
       <button className="row go" aria-current={place.view === "floor"} onClick={() => go(paths.floor)}>
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M2.5 2.5h4.5v4.5h-4.5zM9 2.5h4.5v4.5h-4.5zM2.5 9h4.5v4.5h-4.5zM9 9h4.5v4.5h-4.5z" />
+        </svg>
         Floor
       </button>
       <button className="row go" aria-current={place.view === "timeline"} onClick={() => go(paths.timeline())}>
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M13.5 2v12M2.5 4.5h11M7 8h6.5M4.5 11.5h9" />
+        </svg>
         Time
       </button>
       <button className="row go" data-place="tasks" aria-current={place.view === "tasks" || place.view === "task"} onClick={() => go(paths.tasks)}>
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M2.5 3.5h3v3h-3zM8.5 5h5M8.5 11.5h5" />
+          <path d="M2 9.5h4v4H2z" fill="currentColor" stroke="none" />
+        </svg>
         Tasks
         {asks && <i className="need-dot" />}
-        <span className="count">{open.length}</span>
+        {open.length > 0 && <span className="count">{open.length}</span>}
       </button>
       <div className="agent-places">
         <PlacesNav />
