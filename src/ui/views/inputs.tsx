@@ -522,6 +522,113 @@ export const inputs: Renderers<typeof schemas> = {
       </Field>
     );
   },
+  Segmented: ({ props, bindings }) => {
+    const [value, setValue] = useHeld(props.value, bindings?.value);
+    const at = props.options.findIndex((o) => o.id === value);
+    const field = useField(props.label, props.options[at]?.label ?? null, null);
+    const keys = (e: KeyboardEvent<HTMLDivElement>) => {
+      const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+      if (!by) return;
+      e.preventDefault();
+      const next = props.options[(Math.max(at, 0) + by + props.options.length) % props.options.length];
+      setValue(next.id);
+      e.currentTarget.querySelector<HTMLElement>(`[data-id="${CSS.escape(next.id)}"]`)?.focus();
+    };
+    return (
+      <div className="segmented-field" data-field={field.id}>
+        <span className="field-label" id={`${field.id}-l`}>
+          {props.label}
+        </span>
+        <div className="segmented" role="radiogroup" aria-labelledby={`${field.id}-l`} onKeyDown={keys}>
+          {props.options.map((o, i) => (
+            <button key={o.id} type="button" role="radio" data-id={o.id} aria-checked={o.id === value} title={o.detail ?? undefined} tabIndex={i === Math.max(at, 0) ? 0 : -1} onClick={() => setValue(o.id)}>
+              {o.label}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  },
+  MultiSelect: ({ props, bindings }) => {
+    const [value, setValue] = useHeld(props.value ?? [], bindings?.value);
+    const picked = (value ?? []).flatMap((id) => props.options.filter((o) => o.id === id));
+    const [text, setText] = useState("");
+    const [open, setOpen] = useState(false);
+    const [active, setActive] = useState(0);
+    const field = useField(props.label, picked.map((o) => o.label), missing(props.required, !picked.length));
+    const matches = props.options.filter((o) => !value?.includes(o.id) && o.label.toLowerCase().includes(text.trim().toLowerCase()));
+    const add = (id: string) => (setValue([...(value ?? []), id]), setText(""), setActive(0));
+    const keys = (e: KeyboardEvent<HTMLInputElement>) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        setOpen(true);
+        if (open) setActive((active + (e.key === "ArrowDown" ? 1 : -1) + matches.length) % Math.max(matches.length, 1));
+      } else if (e.key === "Enter" && open && matches[active]) {
+        e.preventDefault();
+        add(matches[active].id);
+      } else if (e.key === "Escape" && open) {
+        e.preventDefault();
+        setOpen(false);
+      } else if (e.key === "Backspace" && !text && value?.length) setValue(value.slice(0, -1));
+    };
+    return (
+      <Field field={field} label={props.label} required={props.required}>
+        <div className="combo">
+          <div className="tag-field">
+            {picked.map((o) => (
+              <span key={o.id} className="tag-chip">
+                {o.label}
+                <button type="button" aria-label={`Remove ${o.label}`} onClick={() => setValue((value ?? []).filter((id) => id !== o.id))}>
+                  ×
+                </button>
+              </span>
+            ))}
+            <input
+              type="text"
+              role="combobox"
+              {...field.aria}
+              aria-expanded={open}
+              aria-controls={`${field.id}-list`}
+              aria-autocomplete="list"
+              aria-activedescendant={open && matches[active] ? `${field.id}-o${active}` : undefined}
+              value={text}
+              placeholder={picked.length ? undefined : props.placeholder}
+              onChange={(e) => (setText(e.target.value), setOpen(true), setActive(0))}
+              onFocus={() => setOpen(true)}
+              onBlur={() => setOpen(false)}
+              onKeyDown={keys}
+            />
+          </div>
+          {open && (
+            <ul className="combo-list" role="listbox" id={`${field.id}-list`} aria-label={props.label} aria-multiselectable="true">
+              {matches.map((o, i) => (
+                <li key={o.id} id={`${field.id}-o${i}`} role="option" aria-selected={i === active} onMouseDown={(e) => e.preventDefault()} onClick={() => add(o.id)} onPointerEnter={() => setActive(i)}>
+                  <span>{o.label}</span>
+                  {o.detail && <span className="detail">{o.detail}</span>}
+                </li>
+              ))}
+              {!matches.length && <li className="combo-none">{props.options.length === picked.length ? "All chosen" : "No match"}</li>}
+            </ul>
+          )}
+        </div>
+      </Field>
+    );
+  },
+  DateRange: ({ props, bindings }) => {
+    const [value, setValue] = useHeld(props.value ?? null, bindings?.value);
+    const [from, to] = [value?.from ?? "", value?.to ?? ""];
+    const problem = from && to && to < from ? "Ends before it starts." : (from || to) && !(from && to) ? "Give both days." : missing(props.required, !from);
+    const field = useField(props.label, from && to ? `${from} to ${to}` : null, problem);
+    const set = (next: { from: string; to: string }) => setValue(next.from || next.to ? next : null);
+    return (
+      <Field field={field} label={props.label} required={props.required} group>
+        <span className="date-range">
+          <input type="date" className="date-field" {...field.aria} aria-label="from" value={from} max={to || undefined} onChange={(e) => set({ from: e.target.value, to })} />
+          <input type="date" className="date-field" aria-label="to" aria-invalid={field.aria["aria-invalid"]} value={to} min={from || undefined} onChange={(e) => set({ from, to: e.target.value })} />
+        </span>
+      </Field>
+    );
+  },
   Checkbox: ({ props, bindings }) => {
     const [checked, setChecked] = useHeld(props.checked ?? false, bindings?.checked);
     const field = useField(props.label, checked ? "yes" : "no", missing(props.required, !checked));

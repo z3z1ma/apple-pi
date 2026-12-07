@@ -7,7 +7,7 @@ import { dollars } from "../facts.ts";
 import { useView } from "./host.tsx";
 import type { ViewProps } from "./registry.tsx";
 
-export type Format = "number" | "money" | "duration" | "time" | "status" | "ref";
+export type Format = "number" | "money" | "duration" | "percent" | "time" | "status" | "ref" | "spark";
 
 // The field of a row a prop names: a JSON pointer such as /meta/status reads a nested value, any other name the field of
 // that name. A nested object or list is its JSON text.
@@ -47,6 +47,7 @@ export function formatted(value: unknown, format?: Format): string {
   if (typeof value !== "number") return String(value);
   if (format === "money") return dollars(value);
   if (format === "duration") return duration(value);
+  if (format === "percent") return `${grouped.format(value * 100)}%`;
   return format === "number" ? grouped.format(value) : String(value);
 }
 

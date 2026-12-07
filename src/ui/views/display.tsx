@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { display as schemas } from "../../instruments/components/display.ts";
-import { charts } from "./chart.tsx";
 import { KEYS } from "../keys.tsx";
 import { formatted, keyTitle, Pending, proposes, RefButton, rowKeys, StatusMark, tone, useCarried, useSelection } from "./common.tsx";
 import { useHeld } from "./layout.tsx";
+import { dated } from "./dated.tsx";
 import { graph } from "./graph.tsx";
 import { useAgents, useView, type Act } from "./host.tsx";
 import type { Renderers } from "./registry.tsx";
@@ -42,8 +42,8 @@ type Move = { card: string | number; title: string; from: string; to: string; re
 const cardKey = (card: Card) => card.id ?? card.title;
 
 export const display: Renderers<typeof schemas> = {
-  ...charts,
   ...graph,
+  ...dated,
 
   Status: ({ props }) => <StatusMark status={props.status} label={props.label} />,
 

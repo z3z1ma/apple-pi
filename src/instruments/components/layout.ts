@@ -55,6 +55,12 @@ export const layout = {
     description: "A headed part of a screen with optional facts on the right of its heading; the human can fold it, and collapsed starts it folded. In a narrow frame the facts go under the heading.",
     example: { type: "Section", props: { title: "Checks", facts: [{ label: "failing", value: 1 }] }, children: ["table"] },
   },
+  Drawer: {
+    props: z.strictObject({ title: z.string(), open: z.unknown().optional() }),
+    children: true,
+    description: 'Children in a panel over the right of the view, shown while open is truthy, for detail on demand. Bind open with $bindState, often to a selection; Escape or its close control sets it to null. {"type": "Drawer", "props": {"title": {"$template": "${/pick/title}"}, "open": {"$bindState": "/pick"}}, "children": ["detail"]}',
+    example: { type: "Drawer", props: { title: "Fixture 117", open: { $bindState: "/fixture" } }, children: ["detail"] },
+  },
   Disclosure: {
     props: z.strictObject({ label: z.string() }),
     children: true,

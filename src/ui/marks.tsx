@@ -40,10 +40,16 @@ const HUES = [
   [0.72, 0.84, 0.09, 0.083, 236],
 ];
 
-export function hue(trajectories: TrajectoryInfo[] | undefined, name: string) {
-  const at = trajectories?.findIndex((t) => t.name === name) ?? -1;
-  const [l, ld, c, cd, h] = HUES[Math.max(0, at) % HUES.length];
+export const tints = HUES.length;
+
+// The nth hue: an agent's by creation order, or a chart's nth series when no agent is charted.
+export function tint(n: number) {
+  const [l, ld, c, cd, h] = HUES[n % HUES.length];
   return `light-dark(oklch(${l} ${c} ${h}), oklch(${ld} ${cd} ${h}))`;
+}
+
+export function hue(trajectories: TrajectoryInfo[] | undefined, name: string) {
+  return tint(Math.max(0, trajectories?.findIndex((t) => t.name === name) ?? -1));
 }
 
 export const agentStyle = (state: HostState | undefined, name: string) => ({ "--a": hue(state?.trajectories, name) }) as CSSProperties;
@@ -93,9 +99,11 @@ export function PinGlyph({ on = false }: { on?: boolean }) {
   );
 }
 
-// A view's name: its file name without the suffix, in Title Case.
+// A view's name: its file name without the suffix, in Title Case; for a view written in a message, its record's reference.
 export const viewTitle = (path: string) =>
-  (path.split("/").pop() ?? path)
-    .replace(/\.(json|html)$/i, "")
-    .replace(/[-_]+/g, " ")
-    .replace(/(^|\s)\p{Ll}/gu, (c) => c.toUpperCase());
+  /^(entry|message):/.test(path)
+    ? path
+    : (path.split("/").pop() ?? path)
+        .replace(/\.(json|html)$/i, "")
+        .replace(/[-_]+/g, " ")
+        .replace(/(^|\s)\p{Ll}/gu, (c) => c.toUpperCase());

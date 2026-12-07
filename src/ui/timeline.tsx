@@ -148,7 +148,7 @@ const entryFact = ({ lane, entry: e }: Ref) => `${lane} #${e.seq} · ${clock(iso
 
 // The x of a time on an axis of worked time over [from, to] in a given width. The longest idle stretch becomes a break
 // of the given width while drawing it to scale would take more room than that; then the next longest, and so on. Each
-// stretch of work between them takes at least the least width work is drawn with.
+// stretch of work between them ends with room for the least width work is drawn with.
 function scale(from: number, to: number, gaps: Gap[], width: number, room: (label: string) => number, least: number) {
   const inside = gaps
     .map((g) => ({ from: Math.max(g.from, from), to: Math.min(g.to, to) }))
@@ -178,15 +178,11 @@ function scale(from: number, to: number, gaps: Gap[], width: number, room: (labe
   });
   const x = (t: number) => {
     const p = pieces.findLast((p) => p.from < t || (p.from === t && !p.idle)) ?? pieces[0];
-    if (t > p.to) return p.x + p.w + (t - p.to) * k;
-    if (t < p.from) return p.x + (t - p.from) * k;
-    return p.x + (p.to > p.from ? ((t - p.from) / (p.to - p.from)) * p.w : 0);
+    return p.idle ? p.x + ((t - p.from) / (p.to - p.from)) * p.w : p.x + (t - p.from) * k;
   };
   const time = (q: number) => {
     const p = pieces.findLast((p) => p.x <= q) ?? pieces[0];
-    if (q > p.x + p.w) return p.to + (q - p.x - p.w) / k;
-    if (q < p.x) return p.from + (q - p.x) / k;
-    return p.from + (p.w ? ((q - p.x) / p.w) * (p.to - p.from) : 0);
+    return p.idle ? p.from + ((q - p.x) / p.w) * (p.to - p.from) : Math.min(p.to, p.from + (q - p.x) / k);
   };
   return { x, time, breaks, k };
 }

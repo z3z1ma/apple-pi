@@ -140,3 +140,10 @@ button.btn.queue-option[data-recorded]:disabled { opacity: 1; }
 
 /* a view's name after its diamond */
 .view-line .view-direct[aria-pressed="true"] { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
+
+/* a view an agent wrote in its words: in place, in a quiet frame nothing in it can leave */
+.inline-view { border: 1px solid var(--line); overflow: auto; contain: paint; isolation: isolate; }
+.inline-view .canvas { padding: var(--s3) var(--s4); }
+.inline-view .canvas:empty { display: none; }
+.inline-view > .decision-frame { margin: var(--s3); }
+.inline-view > .fact-line { padding: 0 var(--s4) var(--s3); }

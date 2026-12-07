@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { ComponentDef } from "../catalog.ts";
+import { selecting } from "./display.ts";
 
 const path = z.string().min(1);
 const evidence = z.string().regex(/^(entry|file):\S+$/, "an exact reference: entry:... or file:...");
@@ -58,5 +59,11 @@ export const review = {
     props: z.strictObject({ before: path, after: path, layout: z.enum(["side", "slider"]).optional() }),
     description: "Two images in one frame: side by side, each picked as an Image, or one over the other with a slider.",
     example: { type: "ImageCompare", props: { before: "shots/before.png", after: "shots/after.png", layout: "slider" } },
+  },
+  Gallery: {
+    props: z.strictObject({ images: z.array(z.strictObject({ path, label: z.string().nullish() })), selected: z.unknown().optional() }),
+    events: ["press"],
+    description: `Images in the task directory as a grid of fixed frames; the human marks two to compare them in one frame. ${selecting("image")}`,
+    example: { type: "Gallery", props: { images: [{ path: "shots/before.png", label: "before" }, { path: "shots/after.png", label: "after" }], selected: { $bindState: "/shot" } } },
   },
 } satisfies Record<string, ComponentDef>;

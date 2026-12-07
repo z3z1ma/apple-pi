@@ -57,6 +57,21 @@ export const inputs = {
     description: "A list the human selects one row of; each row a label and an optional detail. The list of a master-detail Split. Bind selected (an item id) with $bindState.",
     example: { type: "SelectList", props: { label: "Fixtures", items: [{ id: "117", label: "Fixture 117", detail: "fails" }, { id: "204", label: "Fixture 204" }], selected: { $bindState: "/selected" } } },
   },
+  Segmented: {
+    props: z.strictObject({ label: z.string(), options: z.array(item).min(2), value: z.string().optional() }),
+    description: "One of a few options as one row of segments, for a toolbar or a filter; arrow keys move it. Bind value (an option id) with $bindState.",
+    example: { type: "Segmented", props: { label: "Show", options: [{ id: "open", label: "Open" }, { id: "all", label: "All" }], value: { $bindState: "/show" } } },
+  },
+  MultiSelect: {
+    props: z.strictObject({ label: z.string(), options: z.array(item), value: z.array(z.string()).optional(), placeholder: z.string().optional(), required }),
+    description: "Several of many options, found by typing and kept as chips; Backspace in the empty field removes the last. Bind value (a list of option ids) with $bindState.",
+    example: { type: "MultiSelect", props: { label: "Reviewers", options: [{ id: "mira", label: "Mira" }, { id: "sol", label: "Sol" }, { id: "kit", label: "Kit" }], value: { $bindState: "/reviewers" } } },
+  },
+  DateRange: {
+    props: z.strictObject({ label: z.string(), value: z.strictObject({ from: z.string(), to: z.string() }).nullable().optional(), required }),
+    description: "A span of days, from and to as YYYY-MM-DD, to not before from. Bind value ({from, to}) with $bindState.",
+    example: { type: "DateRange", props: { label: "Window", value: { $bindState: "/window" } } },
+  },
   Checkbox: {
     props: z.strictObject({ label: z.string(), checked: z.boolean().optional(), required }),
     description: "Yes or no. required means it must be checked. Bind checked with $bindState.",

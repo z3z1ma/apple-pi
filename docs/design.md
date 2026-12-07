@@ -67,6 +67,7 @@ Each device has one meaning. Do not use it for anything else.
 | Red, as a mark or a word, never a frame | Failure, Stop |
 | Green | Live, exit 0 |
 | An agent's hue | That agent's mark and its lane |
+| The hues in order, in a chart that charts no agent | That chart's series, slices or tiles |
 | Ink outline over a faint grey | Selected. Focus on a selected item thickens the same outline; there is never a second box |
 | Ink bar at the left edge of a navigation row | The place you are in |
 | A drawn icon | A built-in place in the navigation. Each is different; a place an agent made has none |
@@ -112,13 +113,14 @@ The workspace must read as well with forty agents as with two. One derived notio
 
 - A view is a place in the interface, named by its file name in Title Case without the suffix and opened as a page.
 - A view has one of two homes. A view in a task's folder is a tab on its task's page and a name in its task's row. A view in an agent's own folder stands for the whole workspace: it sits in the primary navigation after the host's own places, and more than fit go behind one overflow control. It leaves when its owner is retired.
+- A view an agent writes as a `view` block in a reply or message is a statement, not a place: it is drawn in place in the words, frozen, in a quiet frame it cannot leave, with no label. Its choices and drafts go to its author; its proposals always wait in the composer.
 - A view is a tool, not a document. It can fill the height of its frame, with regions that scroll inside, and it can take the whole page under the top bar and the score.
 - A component adapts to the width of its own frame, never to the window. The two widths are narrow (under 30rem) and medium (under 56rem). The same view reads in a pane, beside a record and on a full page.
 - Nothing a view draws leaves its page.
 - What the human does in a view is a draft until they send it: a comment, an edited cell, a moved card and a filled form are drawn hatched, and one control places them in the composer. After Send, each becomes a recorded mark that carries its message.
 - A view can propose an act: one call of a host operation by the human. The composer prints it in the mono face from the operation and its parameters, never from the view's words, hatched until the human commits; then it is a recorded mark. A proposal is never drawn as a choice.
 - A message sent from a view reaches the agents on its task, or the agent that created the task; from an agent's own view it reaches that agent. A view can name other recipients. The composer shows them and the human can change them before Send.
-- A series, a span or a node that stands for an agent uses that agent’s hue and mark. Other series are ink and greys, told apart by line style.
+- A series, a span or a node that stands for an agent uses that agent’s hue and mark. In a chart where agents are charted, the other series are ink and greys, told apart by line style; in a chart with no agent, series, slices and tiles take the product’s hues in order, the same hues agents take.
 - There is no hollow square mark. An agent’s state is its mark with the state ring.
 
 ## Stillness

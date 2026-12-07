@@ -1,0 +1,492 @@
+{
+ "root": "page",
+ "state": {
+  "month": "2026-12",
+  "measure": "logged",
+  "freeze": {
+   "from": "2026-12-14",
+   "to": "2026-12-16"
+  },
+  "reviewers": [
+   "sol"
+  ],
+  "work": [
+   {
+    "who": "Mira",
+    "area": "parser",
+    "estimate": 8,
+    "logged": 11.0
+   },
+   {
+    "who": "Mira",
+    "area": "parser",
+    "estimate": 3,
+    "logged": 3.0
+   },
+   {
+    "who": "Mira",
+    "area": "parser",
+    "estimate": 2,
+    "logged": 1.5
+   },
+   {
+    "who": "Mira",
+    "area": "cli",
+    "estimate": 8,
+    "logged": 10.1
+   },
+   {
+    "who": "Mira",
+    "area": "cli",
+    "estimate": 2,
+    "logged": 1.7
+   },
+   {
+    "who": "Mira",
+    "area": "cli",
+    "estimate": 8,
+    "logged": 10.4
+   },
+   {
+    "who": "Mira",
+    "area": "docs",
+    "estimate": 8,
+    "logged": 4.9
+   },
+   {
+    "who": "Mira",
+    "area": "docs",
+    "estimate": 2,
+    "logged": 1.4
+   },
+   {
+    "who": "Mira",
+    "area": "docs",
+    "estimate": 2,
+    "logged": 1.1
+   },
+   {
+    "who": "Sol",
+    "area": "docs",
+    "estimate": 5,
+    "logged": 5.8
+   },
+   {
+    "who": "Sol",
+    "area": "release",
+    "estimate": 5,
+    "logged": 3.8
+   },
+   {
+    "who": "Sol",
+    "area": "release",
+    "estimate": 3,
+    "logged": 1.5
+   },
+   {
+    "who": "Sol",
+    "area": "release",
+    "estimate": 2,
+    "logged": 1.2
+   },
+   {
+    "who": "Kit",
+    "area": "docs",
+    "estimate": 5,
+    "logged": 3.2
+   },
+   {
+    "who": "Kit",
+    "area": "release",
+    "estimate": 3,
+    "logged": 2.6
+   },
+   {
+    "who": "Kit",
+    "area": "release",
+    "estimate": 8,
+    "logged": 7.7
+   },
+   {
+    "who": "Kit",
+    "area": "release",
+    "estimate": 2,
+    "logged": 2.9
+   },
+   {
+    "who": "Ada",
+    "area": "parser",
+    "estimate": 3,
+    "logged": 3.3
+   },
+   {
+    "who": "Ada",
+    "area": "parser",
+    "estimate": 5,
+    "logged": 6.7
+   },
+   {
+    "who": "Ada",
+    "area": "parser",
+    "estimate": 8,
+    "logged": 9.2
+   },
+   {
+    "who": "Ada",
+    "area": "cli",
+    "estimate": 3,
+    "logged": 1.3
+   },
+   {
+    "who": "Ada",
+    "area": "docs",
+    "estimate": 3,
+    "logged": 2.4
+   },
+   {
+    "who": "Ada",
+    "area": "docs",
+    "estimate": 3,
+    "logged": 3.7
+   },
+   {
+    "who": "Ada",
+    "area": "docs",
+    "estimate": 2,
+    "logged": 0.9
+   },
+   {
+    "who": "Ada",
+    "area": "release",
+    "estimate": 2,
+    "logged": 2.5
+   },
+   {
+    "who": "Ada",
+    "area": "release",
+    "estimate": 2,
+    "logged": 1.0
+   },
+   {
+    "who": "Ada",
+    "area": "release",
+    "estimate": 5,
+    "logged": 3.2
+   }
+  ],
+  "calendar": [
+   {
+    "id": 1,
+    "start": "2026-12-01",
+    "end": "2026-12-04",
+    "title": "Parser rewrite",
+    "status": "done"
+   },
+   {
+    "id": 2,
+    "start": "2026-12-07",
+    "end": "2026-12-11",
+    "title": "CLI flags",
+    "status": "running"
+   },
+   {
+    "id": 3,
+    "start": "2026-12-09",
+    "title": "Design review",
+    "status": "waiting"
+   },
+   {
+    "id": 4,
+    "start": "2026-12-14",
+    "end": "2026-12-16",
+    "title": "Code freeze",
+    "status": "pending"
+   },
+   {
+    "id": 5,
+    "start": "2026-12-17T15:00",
+    "title": "Release 4.2",
+    "ref": "task:7"
+   },
+   {
+    "id": 6,
+    "start": "2026-12-10",
+    "end": "2026-12-15",
+    "title": "Docs pass"
+   },
+   {
+    "id": 7,
+    "start": "2026-12-21",
+    "end": "2026-12-31",
+    "title": "Holiday cover",
+    "status": "pending"
+   },
+   {
+    "id": 8,
+    "start": "2026-12-03T10:00",
+    "title": "Bug bash",
+    "status": "failed"
+   }
+  ],
+  "people": [
+   {
+    "person": "Mira",
+    "open": 3,
+    "done": 16,
+    "weekly": [
+     3,
+     5,
+     5,
+     5,
+     3,
+     2,
+     2,
+     12,
+     3,
+     12
+    ]
+   },
+   {
+    "person": "Sol",
+    "open": 6,
+    "done": 19,
+    "weekly": [
+     3,
+     4,
+     3,
+     12,
+     5,
+     6,
+     7,
+     7,
+     8,
+     6
+    ]
+   },
+   {
+    "person": "Kit",
+    "open": 2,
+    "done": 15,
+    "weekly": [
+     6,
+     6,
+     2,
+     7,
+     7,
+     11,
+     10,
+     9,
+     6,
+     11
+    ]
+   },
+   {
+    "person": "Ada",
+    "open": 2,
+    "done": 17,
+    "weekly": [
+     2,
+     8,
+     10,
+     3,
+     7,
+     9,
+     2,
+     10,
+     11,
+     5
+    ]
+   }
+  ],
+  "item": null
+ },
+ "elements": {
+  "page": {
+   "type": "Stack",
+   "props": {},
+   "children": [
+    "title",
+    "top",
+    "bottom"
+   ]
+  },
+  "title": {
+   "type": "Heading",
+   "props": {
+    "text": "Release 4.2",
+    "level": 1
+   }
+  },
+  "top": {
+   "type": "Grid",
+   "props": {
+    "columns": [
+     3,
+     1
+    ]
+   },
+   "children": [
+    "calendar",
+    "plan"
+   ]
+  },
+  "calendar": {
+   "type": "Calendar",
+   "props": {
+    "items": {
+     "$state": "/calendar"
+    },
+    "month": {
+     "$bindState": "/month"
+    },
+    "selected": {
+     "$bindState": "/item"
+    }
+   }
+  },
+  "plan": {
+   "type": "Form",
+   "props": {
+    "title": "Release 4.2 plan",
+    "submit": "Put in my message"
+   },
+   "children": [
+    "freeze",
+    "reviewers",
+    "scope"
+   ]
+  },
+  "freeze": {
+   "type": "DateRange",
+   "props": {
+    "label": "Code freeze",
+    "value": {
+     "$bindState": "/freeze"
+    },
+    "required": true
+   }
+  },
+  "reviewers": {
+   "type": "MultiSelect",
+   "props": {
+    "label": "Reviewers",
+    "options": [
+     {
+      "id": "mira",
+      "label": "Mira"
+     },
+     {
+      "id": "sol",
+      "label": "Sol"
+     },
+     {
+      "id": "kit",
+      "label": "Kit"
+     },
+     {
+      "id": "ada",
+      "label": "Ada",
+      "detail": "on call"
+     }
+    ],
+    "value": {
+     "$bindState": "/reviewers"
+    },
+    "placeholder": "Add a reviewer"
+   }
+  },
+  "scope": {
+   "type": "TextInput",
+   "props": {
+    "label": "Out of scope",
+    "multiline": true,
+    "placeholder": "Anything we cut"
+   }
+  },
+  "bottom": {
+   "type": "Grid",
+   "props": {
+    "columns": 2
+   },
+   "children": [
+    "hours",
+    "people"
+   ]
+  },
+  "hours": {
+   "type": "Section",
+   "props": {
+    "title": "Hours by area"
+   },
+   "children": [
+    "measure",
+    "pivot"
+   ]
+  },
+  "measure": {
+   "type": "Segmented",
+   "props": {
+    "label": "Measure",
+    "options": [
+     {
+      "id": "logged",
+      "label": "Logged"
+     },
+     {
+      "id": "estimate",
+      "label": "Estimated"
+     }
+    ],
+    "value": {
+     "$bindState": "/measure"
+    }
+   }
+  },
+  "pivot": {
+   "type": "Pivot",
+   "props": {
+    "rows": {
+     "$state": "/work"
+    },
+    "row": "who",
+    "column": "area",
+    "value": {
+     "$state": "/measure"
+    }
+   }
+  },
+  "people": {
+   "type": "Section",
+   "props": {
+    "title": "Throughput"
+   },
+   "children": [
+    "table"
+   ]
+  },
+  "table": {
+   "type": "Table",
+   "props": {
+    "columns": [
+     "person",
+     {
+      "label": "open",
+      "format": "number"
+     },
+     {
+      "label": "done",
+      "format": "number"
+     },
+     {
+      "label": "last 10 weeks",
+      "field": "weekly",
+      "format": "spark"
+     }
+    ],
+    "rows": {
+     "$state": "/people"
+    }
+   }
+  }
+ }
+}

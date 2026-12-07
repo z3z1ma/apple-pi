@@ -25,8 +25,10 @@ import { TasksPage, TaskView } from "./tasks.tsx";
 import { TerminalView } from "./terminal.tsx";
 import { Score, TimelineView } from "./timeline.tsx";
 import { TrajectoryView, type ChosenEntry } from "./trajectory.tsx";
+import { provideLibraries } from "./views/drawing.tsx";
 
 applyTheme();
+provideLibraries({ mermaid: () => import("./drawing/mermaid.ts"), plot: () => import("./drawing/plot.ts"), math: () => import("./drawing/math.ts") });
 
 // While the host does not answer, no key reaches the page but Tab and Escape; the banner takes focus instead.
 addEventListener(
@@ -128,10 +130,10 @@ function App() {
   const task = place.view === "task" ? state?.tasks.find((t) => t.id === place.id) : undefined;
   const open = answering && state?.requests.some((r) => r.id === answering.id) ? answering : null;
 
-  function answer(request: HumanRequest) {
+  function answer(request: HumanRequest, here = false) {
     setAnswering(request);
-    if (request.sender) go(paths.trajectory(request.sender));
-    else if (request.task_id !== null) go(paths.task(request.task_id));
+    if (!here && request.sender) go(paths.trajectory(request.sender));
+    else if (!here && request.task_id !== null) go(paths.task(request.task_id));
     requestAnimationFrame(() => composer.current?.focus());
   }
 

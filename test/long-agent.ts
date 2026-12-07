@@ -115,11 +115,11 @@ fs.writeFileSync(f, JSON.stringify([s[0], { role: "user", content: [{ type: "tex
 }
 
 // Writes `agents` idle agents with `entries` realistic entries each (a user message, then assistant calls and tool
-// results of about 2.6 KB), straight through the store, for measuring what a host start costs.
-export function manyAgents(store: Store, cwd: string, agents: number, entries: number) {
+// results of about 2.6 KB), straight through the store, for measuring what a host start costs. Names count from `first`.
+export function manyAgents(store: Store, cwd: string, agents: number, entries: number, first = 0) {
   const result = outputText(7, 2200);
   store.transaction(() => {
-    for (let a = 0; a < agents; a++) {
+    for (let a = first; a < first + agents; a++) {
       const id = randomUUID();
       store.addTrajectory({ id, name: `Seed${a}`, started_by: null, cwd }, { base_seq: -1, messages: [], origin: "start", note: null });
       let parent: string | null = null;

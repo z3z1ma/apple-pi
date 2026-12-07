@@ -19,7 +19,7 @@ import "./instruments.css";
 
 export { Linked, RefChip, refPattern };
 export { fileName, isImage, short, TaskImage } from "./views/evidence.tsx";
-export { Workspace, type Act, type Draft, type Proposal } from "./views/host.tsx";
+export { viewRef, Workspace, type Act, type Draft, type Proposal } from "./views/host.tsx";
 
 const isHtml = (path: string) => /\.html$/i.test(path);
 
@@ -339,7 +339,8 @@ function Authored({
     dir: home.dir,
     theme,
     attach: workspace.pick,
-    draft: (text, refs) => workspace.draft({ task: home.task?.id ?? null, to: spec.to, path, revision: file.revision, text, refs }),
+    // A view written in a message drafts to its author unless it names others.
+    draft: (text, refs) => workspace.draft({ task: home.task?.id ?? null, to: spec.to ?? (!file.revision && home.agent ? [home.agent] : undefined), path, revision: file.revision, text, refs }),
     open: (ref) => workspace.open(absolute(ref, home.dir)),
     report,
     sent: messages,
@@ -667,18 +668,48 @@ function DirectControl({ to, allowed }: { to: string; allowed: boolean }) {
 }
 
 // A view in the Needs You sheet, which asks its single choices above it; a queue is drawn below it.
-export function AgentView({ path, home, onChosen }: { path: string; home: Home; onChosen: (result: api.Result | null) => void }) {
-  const [file, setFile] = useState<TaskFile>();
+export function AgentView({ path, file, home, onChosen }: { path: string; file: TaskFile; home: Home; onChosen: (result: api.Result | null) => void }) {
   const [refused, setRefused] = useState("");
-  useEffect(() => {
-    api.taskFile(path).then(setFile);
-  }, [path]);
-  if (!file) return null;
   return (
     <>
       <Framed path={path} file={file} home={home} recorded={null} finished={false} asked onRefused={setRefused} onChosen={onChosen} />
       {refused && <p className="fail-fact fact-line">{refused}</p>}
     </>
+  );
+}
+
+// Where words that hold a view were written: the agent's entry or message, and its author. before counts the view blocks
+// of the record's earlier parts when its words are drawn in parts.
+export type Said = { ref: string; agent: string; before?: number };
+
+const unwatched = () => () => {};
+
+// A view an agent wrote in its words, the nth of its record: frozen, in a quiet frame in place. Without its record, as
+// while it streams, nothing in it records. The human's choices in it are read when it is drawn and after each choice.
+export function InlineView({ text, said, n }: { text: string; said: Said | null; n: number }) {
+  const live = useContext(Live);
+  const [refused, setRefused] = useState("");
+  const [chose, setChose] = useState(0);
+  const path = said ? `${said.ref}#view=${n}` : "";
+  const asks = said !== null && /"Choice"/.test(text);
+  const chosen = useLive(asks ? () => api.viewChoices(path) : null, path, String(chose), unwatched);
+  const last = chosen?.filter((c) => c.item === undefined).at(-1);
+  const recorded = last && { option: last.option!, seal: `✓ You chose ${last.option} · ${clock(last.created_at)} · l${last.id}`, title: `Host record: link ${last.id}` };
+  return (
+    <Live.Provider value={live && said !== null}>
+      <div className="inline-view">
+        <Framed
+          path={path}
+          file={{ ok: true, text, revision: "" }}
+          home={{ task: null, agent: said?.agent ?? null, dir: "" }}
+          recorded={recorded ?? null}
+          finished={false}
+          onRefused={setRefused}
+          onChosen={(result) => result && setChose((count) => count + 1)}
+        />
+        {refused && <p className="fail-fact fact-line">{refused}</p>}
+      </div>
+    </Live.Provider>
   );
 }
 

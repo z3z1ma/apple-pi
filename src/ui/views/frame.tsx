@@ -10,6 +10,7 @@ import * as api from "../api.ts";
 import type { HostState, TaskInfo } from "../api.ts";
 import { Live } from "../facts.ts";
 import { Framed } from "../instruments.tsx";
+import { provideLibraries } from "./drawing.tsx";
 import { Workspace, type Act, type Partials } from "./host.tsx";
 
 type Page = {
@@ -100,4 +101,15 @@ function render(node: Element, spec: Record<string, unknown> | null) {
   part.root.render(<Part text={text} events={events} state={whole ? (spec.state as Record<string, unknown>) : undefined} />);
 }
 
-(window as unknown as { applePiKit: { render: typeof render } }).applePiKit = { render };
+const kit = window as unknown as { applePiKit: { render: typeof render; ask?: (message: object) => Promise<{ js: string }> }; applePiLibrary: never };
+kit.applePiKit = { render };
+
+// A library a drawing needs arrives from the host page as one script, as this bundle did.
+const arrive = (library: string) => async () => {
+  const { js } = await kit.applePiKit.ask!({ type: "apple-pi:kit", library });
+  const code = document.createElement("script");
+  code.textContent = js;
+  document.head.append(code);
+  return kit.applePiLibrary;
+};
+provideLibraries({ mermaid: arrive("mermaid"), plot: arrive("plot"), math: arrive("math") });

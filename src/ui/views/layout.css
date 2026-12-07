@@ -155,3 +155,11 @@
   opacity: 0; visibility: hidden; pointer-events: none; transition: opacity var(--fade), visibility var(--fade);
 }
 .view-hint:is(:hover, :focus-within) > .hint-text { opacity: 1; visibility: visible; }
+
+/* a panel over the right of the view's own box */
+.view-drawer { position: absolute; inset: 0; z-index: 30; display: flex; justify-content: flex-end; background: var(--scrim); animation: view-drawer-in var(--fade) ease-out; }
+.view-drawer-panel { position: sticky; top: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); width: min(var(--panel), 100%); height: min(100%, 100dvh); background: var(--bg-float); box-shadow: var(--shadow); }
+.view-drawer-head { display: flex; align-items: center; gap: var(--s2); min-width: 0; padding: var(--s3) var(--s3) var(--s3) var(--s4); border-bottom: 1px solid var(--line); }
+.view-drawer-head h3 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 var(--sans-l)/1.3 var(--f-sans); }
+.view-drawer-body { overflow: auto; padding: var(--s4); }
+@keyframes view-drawer-in { from { opacity: 0; } }

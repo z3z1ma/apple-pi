@@ -111,6 +111,35 @@ test("a host start does work proportional to what is live: with two thousand age
   }
 });
 
+test("recording an entry costs the same at forty thousand entries as at four thousand, and search finds the newest entry at once, newest first", async (t) => {
+  const stateDir = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  const host = await startHost(stateDir, work, scriptedProvider({}).faux);
+  try {
+    const perEntry = (batch: number) => {
+      const started = performance.now();
+      manyAgents(host.store, work, 40, 100, batch * 40);
+      return ((performance.now() - started) / 4000) * 1000;
+    };
+    const first = perEntry(0);
+    for (let batch = 1; batch < 9; batch++) perEntry(batch);
+    const last = perEntry(9);
+    t.diagnostic(`${first.toFixed(0)} µs per entry at 4,000 entries, ${last.toFixed(0)} µs at 40,000`);
+    // Measured on the development Mac in three runs: 78 to 95 µs per entry at 4,000 entries and 96 to 143 µs at 40,000
+    // (before: 89 µs and 1,443 µs, the search index scanned its whole table on every merge). The bound allows three times.
+    assert.ok(last < first * 3, `${first.toFixed(0)} µs per entry at 4,000 entries, ${last.toFixed(0)} µs at 40,000`);
+
+    const note = (name: string, seq: number) =>
+      host.store.addEntry(host.store.trajectory(name)!.id, seq, { type: "message", id: randomUUID().slice(0, 8), parentId: null, timestamp: new Date().toISOString(), message: { role: "user", content: [{ type: "text", text: `Look at the quokka-marker ${name}.` }], timestamp: Date.now() } } as never);
+    note("Seed3", 100);
+    note("Seed7", 100);
+    const found = rows(stateDir, `SELECT t.name FROM entry_text x JOIN entries e ON e.rowid = x.rowid JOIN trajectories t ON t.id = e.trajectory_id WHERE entry_text MATCH '"quokka-marker"*' ORDER BY x.rowid DESC`);
+    assert.deepEqual(found, [["Seed7"], ["Seed3"]]);
+  } finally {
+    await host.stop();
+  }
+});
+
 test("with two thousand agents a state event carries what changed: one agent's reply is a few kilobytes, and after five hundred mixed events a long-lived connection holds exactly the state a fresh one starts with", async (t) => {
   const runners = Array.from({ length: 10 }, (_, i) => `Runner${i}`);
   const { faux } = scriptedProvider(Object.fromEntries(runners.map((name) => [name, Array.from({ length: 200 }, (_, i) => (i % 2 ? say(`reply ${i}`) : call("bash", { command: "true" })))])));

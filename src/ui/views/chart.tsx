@@ -1,20 +1,21 @@
-// Chart and Timeline: hand-drawn SVG over one measured width, with a reading under the pointer and a range brush.
+// Chart and Timeline: hand-drawn SVG over one measured width, with a reading under the pointer, a press on a datum and
+// a range brush. More points than pixels are thinned on the way in: a line keeps each pixel column's first, lowest,
+// highest and last value; bars over time merge into round steps; other bars fold their smallest into one.
 import { useId, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { useBoundProp } from "@json-render/react";
-import type { display as schemas } from "../../instruments/components/display.ts";
-import { clock, duration, field, formatted, isTime, niceTicks, timeTicks, Title, tone, useWidth, when, type Format } from "./common.tsx";
+import type { charts as schemas } from "../../instruments/components/charts.ts";
+import { clock, duration, field, formatted, isTime, niceTicks, timeTicks, Title, tone, useSelection, useWidth, when, type Format } from "./common.tsx";
+import { tints } from "../marks.tsx";
 import { useAgents, useView } from "./host.tsx";
-import type { Renderers } from "./registry.tsx";
+import { partComponents, parts } from "./parts.tsx";
+import { CELL, CH, datum, isPressed, keyOf, Legend, looks, PLOT, Readout, short, type ChartProps, type Extent, type Look, type Model, type PlotProps, type Reading, type Value } from "./plot.tsx";
+import type { Renderers, ViewProps } from "./registry.tsx";
 
-// The width of one mono-s figure, to fit labels before they are drawn.
-const CH = 6.6;
-const PLOT = 192;
-const CELL = 24;
 const LANE = 28;
 const AXIS = 24;
 const MIN_SPAN = 4;
+const OTHER = "other";
 
-type Value = string | number | boolean | null;
 type Agents = ReturnType<typeof useAgents>;
 type Range = { from: Value; to: Value } | null;
 
@@ -26,7 +27,7 @@ function timeAxis(low: number, high: number, width: number) {
 }
 
 // Axis labels centred on their ticks, kept inside [low, high], and dropped where they would touch the one before.
-function AxisLabels({ ticks, low, high, y }: { ticks: { x: number; text: string }[]; low: number; high: number; y: number }) {
+export function AxisLabels({ ticks, low, high, y }: { ticks: { x: number; text: string }[]; low: number; high: number; y: number }) {
   let end = -Infinity;
   return ticks.flatMap((t) => {
     const width = t.text.length * CH;
@@ -42,12 +43,13 @@ function AxisLabels({ ticks, low, high, y }: { ticks: { x: number; text: string 
 }
 
 const at = (e: PointerEvent<Element>) => e.clientX - e.currentTarget.getBoundingClientRect().left;
+const atY = (e: PointerEvent<Element>) => e.clientY - e.currentTarget.getBoundingClientRect().top;
 
 // A range the human drags across a plot, written to the bound state path as {from, to}; a click clears it.
 function useBrush(value: unknown, path: string | undefined, pick: (a: number, b: number) => Range) {
   const [, set] = useBoundProp<unknown>(value, path);
   const [drag, setDrag] = useState<[number, number] | null>(null);
-  if (!path) return { drag: null, down() {}, move() {}, up() {}, keys() {} };
+  if (!path) return { drag: null, down() {}, move() {}, up: () => false, keys() {} };
   return {
     drag,
     down: (e: PointerEvent<Element>) => {
@@ -56,11 +58,13 @@ function useBrush(value: unknown, path: string | undefined, pick: (a: number, b:
       setDrag([at(e), at(e)]);
     },
     move: (e: PointerEvent<Element>) => drag && setDrag([drag[0], at(e)]),
+    // Whether the human dragged a range, rather than clicked.
     up: () => {
-      if (!drag) return;
+      if (!drag) return false;
       const [a, b] = [Math.min(...drag), Math.max(...drag)];
       setDrag(null);
       set(b - a < 3 ? null : pick(a, b));
+      return b - a >= 3;
     },
     keys: (e: KeyboardEvent) => e.key === "Escape" && set(null),
   };
@@ -72,346 +76,712 @@ function Shade({ from, to, top, height }: { from: number; to: number; top: numbe
   return <rect className="brush" x={Math.min(from, to)} y={top} width={Math.abs(to - from)} height={height} />;
 }
 
-// Series are told apart by an agent's hue, or by grey and line style when no agent names them.
-function seriesLook(name: string, index: number, agentOf: Agents) {
-  const agent = agentOf(name);
-  return agent ? { style: agent.style, "data-agent": "" } : { "data-k": index % 4 };
-}
-
-// One reading at a time over a set of positions: the pointer or the arrow keys pick it.
-function useReading(count: number) {
-  const [now, setNow] = useState<number | null>(null);
-  const keys = (e: KeyboardEvent) => {
-    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-    e.preventDefault();
-    setNow((n) => Math.min(count - 1, Math.max(0, n === null ? (e.key === "ArrowLeft" ? count - 1 : 0) : n + (e.key === "ArrowLeft" ? -1 : 1))));
+// Rows as positions: x as a number (a category by its first appearance), a value per x and series summed (each row
+// counts 1 without y), and every usable row as a point.
+export function model(rows: Record<string, unknown>[], props: { x: string; y?: string; series?: string; size?: string }, names: string[]): Model {
+  const index = new Map(names.map((n, i) => [n, i]));
+  const usable: { x: Value; y: number; s: number; size?: number }[] = [];
+  for (const row of rows) {
+    const x = field(row, props.x) ?? null;
+    const y = props.y ? field(row, props.y) : 1;
+    if (x === null || x === "" || typeof y !== "number" || !Number.isFinite(y)) continue;
+    const s = index.get(props.series ? String(field(row, props.series) ?? "—") : (props.y ?? "count"));
+    if (s === undefined) continue;
+    const size = props.size ? field(row, props.size) : undefined;
+    usable.push({ x, y, s, size: typeof size === "number" ? size : undefined });
+  }
+  const kind = usable.every((r) => typeof r.x === "number") ? "number" : usable.every((r) => isTime(r.x)) ? "time" : "category";
+  const categories = new Map<string, number>();
+  const xOf = (v: Value) => {
+    if (kind === "number") return v as number;
+    if (kind === "time") return Date.parse(v as string);
+    const key = String(v);
+    if (!categories.has(key)) categories.set(key, categories.size);
+    return categories.get(key)!;
   };
-  return { at: now !== null && now < count ? now : null, set: setNow, keys };
+  const points = usable.map((r) => ({ x: xOf(r.x), y: r.y, s: r.s, size: r.size }));
+  const sums = new Map<number, (number | undefined)[]>();
+  for (const p of points) {
+    const at = sums.get(p.x) ?? sums.set(p.x, []).get(p.x)!;
+    at[p.s] = (at[p.s] ?? 0) + p.y;
+  }
+  const labels = [...categories.keys()];
+  return {
+    kind,
+    names,
+    xs: [...sums.keys()].sort((a, b) => a - b),
+    value: (x, s) => sums.get(x)?.[s],
+    raw: (x) => (kind === "number" ? x : kind === "time" ? new Date(x).toISOString() : (labels[x] ?? OTHER)),
+    points,
+    given: rows.length,
+  };
 }
 
-function Readout({ x, width, head, rows }: { x: number; width: number; head: string; rows: { name: string; value: string; look?: object; mark?: ReactNode }[] }) {
-  const side: CSSProperties = x > width / 2 ? { right: width - x + 12 } : { left: x + 12 };
+// The series of the rows in order of first appearance: the series field's values, else the y field (or count).
+export function seriesOf(rows: Record<string, unknown>[], props: { series?: string; y?: string }) {
+  if (!props.series) return [props.y ?? "count"];
+  const names = new Set<string>();
+  for (const row of rows) names.add(String(field(row, props.series) ?? "—"));
+  return [...names];
+}
+
+// A model with fewer x than the plot has room for: time merges into round steps, anything else keeps its largest
+// and folds the rest into one "other".
+function fewer(m: Model, room: number): Model {
+  if (m.xs.length <= room) return m;
+  const sums = new Map<number, (number | undefined)[]>();
+  const add = (into: number, x: number) => {
+    const to = sums.get(into) ?? sums.set(into, []).get(into)!;
+    m.names.forEach((_, s) => m.value(x, s) !== undefined && (to[s] = (to[s] ?? 0) + m.value(x, s)!));
+  };
+  if (m.kind === "time") {
+    const { step, ticks } = timeTicks(m.xs[0], m.xs.at(-1)!, room);
+    for (const x of m.xs) add(ticks[0] + Math.floor((x - ticks[0]) / step) * step, x);
+  } else {
+    const total = (x: number) => m.names.reduce((sum, _, s) => sum + Math.abs(m.value(x, s) ?? 0), 0);
+    const kept = new Set([...m.xs].sort((a, b) => total(b) - total(a)).slice(0, room - 1));
+    for (const x of m.xs) add(kept.has(x) ? x : Infinity, x);
+  }
+  return {
+    ...m,
+    kind: m.kind === "time" ? "time" : "category",
+    xs: [...sums.keys()].sort((a, b) => a - b),
+    value: (x, s) => sums.get(x)?.[s],
+    raw: (x) => (x === Infinity ? OTHER : m.raw(x)),
+  };
+}
+
+// A path through points that keeps, per pixel column, the first, lowest, highest and last; a gap starts a new run.
+function trace(points: ([number, number] | null)[]) {
+  let d = "";
+  let run: [number, number][] = [];
+  let column: [number, number][] = [];
+  const flush = () => {
+    if (!column.length) return;
+    const low = column.reduce((a, b) => (b[1] > a[1] ? b : a));
+    const high = column.reduce((a, b) => (b[1] < a[1] ? b : a));
+    const kept = column.length <= 4 ? column : [column[0], ...[low, high].sort((a, b) => column.indexOf(a) - column.indexOf(b)), column.at(-1)!];
+    run.push(...kept.filter((p, i) => kept.indexOf(p) === i));
+    column = [];
+  };
+  const end = () => {
+    flush();
+    if (run.length) d += `M${run.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join("L")}`;
+    run = [];
+  };
+  for (const p of points) {
+    if (!p) end();
+    else {
+      if (column.length && Math.round(column[0][0]) !== Math.round(p[0])) flush();
+      column.push(p);
+    }
+  }
+  end();
+  return d;
+}
+
+const quartiles = (values: number[]) => {
+  const v = [...values].sort((a, b) => a - b);
+  const q = (p: number) => {
+    const i = (v.length - 1) * p;
+    return v[Math.floor(i)] + (v[Math.ceil(i)] - v[Math.floor(i)]) * (i - Math.floor(i));
+  };
+  const [q1, median, q3] = [q(0.25), q(0.5), q(0.75)];
+  const [low, high] = [q1 - 1.5 * (q3 - q1), q3 + 1.5 * (q3 - q1)];
+  const inside = v.filter((x) => x >= low && x <= high);
+  return { q1, median, q3, low: inside[0] ?? q1, high: inside.at(-1) ?? q3, out: v.filter((x) => x < low || x > high), n: v.length };
+};
+
+// Bins of round width over a numeric x: about the square root of the row count, no narrower than a few pixels.
+function bins(m: Model, width: number): Model {
+  let [low, high] = [Infinity, -Infinity];
+  for (const p of m.points) [low, high] = [Math.min(low, p.x), Math.max(high, p.x)];
+  const edges = niceTicks(low, high, Math.max(1, Math.min(Math.ceil(Math.sqrt(m.points.length)), width / 8)));
+  const step = edges[1] - edges[0];
+  const sums = new Map<number, (number | undefined)[]>(edges.slice(0, -1).map((e) => [e, []]));
+  for (const p of m.points) {
+    const left = edges[0] + Math.min(edges.length - 2, Math.floor((p.x - edges[0]) / step)) * step;
+    const at = sums.get(+left.toPrecision(12))!;
+    at[p.s] = (at[p.s] ?? 0) + p.y;
+  }
+  return { ...m, kind: "number", xs: [...sums.keys()], value: (x, s) => sums.get(x)?.[s] ?? (sums.has(x) ? 0 : undefined), raw: (x) => x };
+}
+
+const stackedMarks = new Set(["area", "stacked", "histogram"]);
+
+// The values a plot must show for its mark, for its own scale or one shared by facets.
+export function extent(m: Model, mark: ChartProps["mark"], shown: number[]): Extent {
+  let [low, high] = [Infinity, -Infinity];
+  const take = (v: number) => ([low, high] = [Math.min(low, v), Math.max(high, v)]);
+  if (mark === "box") for (const p of m.points) shown.includes(p.s) && take(p.y);
+  else if (mark === "histogram") return [0, 0];
+  else if (stackedMarks.has(mark))
+    for (const x of m.xs) {
+      let [up, down] = [0, 0];
+      for (const s of shown) (m.value(x, s) ?? 0) >= 0 ? (up += m.value(x, s) ?? 0) : (down += m.value(x, s)!);
+      take(up), take(down);
+    }
+  else if (mark === "scatter") for (const p of m.points) shown.includes(p.s) && take(p.y);
+  else for (const x of m.xs) for (const s of shown) m.value(x, s) !== undefined && take(m.value(x, s)!);
+  if (low === Infinity) return [0, 1];
+  return mark === "scatter" || mark === "box" ? [low, high] : [Math.min(0, low), Math.max(0, high)];
+}
+
+function Plot({ m: given, props, looks: look, hidden, focus, domain, title, pressed, press, range: brushed }: PlotProps) {
+  const [ref, width] = useWidth<HTMLDivElement>();
+  const agentOf = useAgents();
+  const patternId = useId();
+  const [reading, setReading] = useState<{ i: number; s: number | null } | null>(null);
+  const f = (props.format ?? "number") as Format;
+  const mark = props.mark;
+  const heat = mark === "heat";
+  const scatter = mark === "scatter";
+  const histogram = mark === "histogram";
+  const shown = given.names.map((_, i) => i).filter((i) => !hidden.has(i));
+  const band = ["bar", "stacked", "heat", "box", "histogram"].includes(mark) || given.kind === "category";
+
+  const nameWidth = Math.max(...given.names.map((n) => n.length)) * CH + (given.names.some((n) => agentOf(n)) ? 16 : 0);
+  const [lo, hi] = domain ?? extent(given, mark, shown);
+  const yTicks = heat || histogram ? [] : niceTicks(lo, hi, 4);
+  const pad = { left: 12 + (heat ? nameWidth : Math.max(...yTicks.map((t) => short(t, f).length), 1) * CH), right: 12, top: 8 };
+  const pw = Math.max(0, width - pad.left - pad.right);
+  const m = histogram ? bins(given, pw) : band && mark !== "box" ? fewer(given, Math.max(2, Math.floor(pw / 4))) : given;
+  const { xs } = m;
+  const histTicks = histogram ? niceTicks(0, extent(m, "stacked", shown)[1], 4) : [];
+  const ticks = histogram ? histTicks : yTicks;
+  if (histogram) pad.left = 12 + Math.max(...ticks.map((t) => short(t, f).length)) * CH;
+  const plotWidth = Math.max(0, width - pad.left - pad.right);
+  const plotHeight = heat ? m.names.length * CELL : title !== undefined ? PLOT * 0.625 : PLOT;
+  const height = pad.top + plotHeight + AXIS;
+
+  const now = Date.now();
+  const gaps = xs.slice(1).map((x, i) => x - xs[i]);
+  const step = gaps.length ? Math.min(...gaps) : 1;
+  const live = m.kind === "time" && !band && xs.length > 0 && now >= xs.at(-1)! && now - xs.at(-1)! <= Math.max(0, ...gaps);
+  const [x0, x1] = [xs[0] ?? 0, live ? now : (xs.at(-1) ?? 1)];
+  const bw = plotWidth / Math.max(1, xs.length);
+  const indexOf = new Map(xs.map((x, i) => [x, i]));
+  const sx = (x: number) => (band ? pad.left + ((indexOf.get(x) ?? 0) + 0.5) * bw : pad.left + (x1 === x0 ? plotWidth / 2 : ((x - x0) / (x1 - x0)) * plotWidth));
+  const [y0, y1] = [ticks[0] ?? 0, ticks.at(-1) ?? 1];
+  const sy = (y: number) => pad.top + plotHeight - ((y - y0) / (y1 - y0 || 1)) * plotHeight;
+  const binWidth = histogram && xs.length > 1 ? xs[1] - xs[0] : 0;
+
+  const label = (x: number, unit?: number) =>
+    x === Infinity ? OTHER : histogram ? `${short(x)}–${short(x + binWidth)}` : m.kind === "time" ? clock(x, unit ?? step) : m.kind === "number" ? short(x) : String(m.raw(x));
+  const xTicks = histogram
+    ? [...xs, (xs.at(-1) ?? 0) + binWidth].map((x, i) => ({ at: pad.left + i * bw, text: short(x) }))
+    : band
+      ? (() => {
+          const every = Math.ceil((xs.length * (Math.max(...xs.map((x) => label(x).length)) * CH + 16)) / Math.max(1, plotWidth));
+          return xs.filter((_, i) => i % every === 0).map((x) => ({ at: sx(x), text: label(x) }));
+        })()
+      : m.kind === "time"
+        ? (() => {
+            const t = timeAxis(x0, x1, plotWidth);
+            return t.ticks.filter((x) => x >= x0 && x <= x1).map((x) => ({ at: sx(x), text: clock(x, t.step) }));
+          })()
+        : niceTicks(x0, x1, plotWidth / 80)
+            .filter((x) => x >= x0 && x <= x1)
+            .map((x) => ({ at: sx(x), text: short(x) }));
+
+  // Scatter points by series, in x order for the arrow keys, at most one per two-pixel cell.
+  const dots = scatter ? m.points.filter((p) => !hidden.has(p.s)).sort((a, b) => a.x - b.x || a.y - b.y) : [];
+  const largest = scatter && props.size ? Math.max(...dots.map((p) => p.size ?? 0), 0) || 1 : 0;
+  const radius = (p: { size?: number }) => (props.size ? 2 + Math.sqrt(Math.max(0, p.size ?? 0) / largest) * 14 : dots.length > plotWidth ? 1.5 : 3);
+
+  const brush = useBrush(brushed?.value, brushed?.path, (a, b) => {
+    const invert = (px: number) => (band ? xs[Math.min(xs.length - 1, Math.max(0, Math.floor((px - pad.left) / bw)))] : x0 + ((Math.min(pad.left + plotWidth, Math.max(pad.left, px)) - pad.left) / (plotWidth || 1)) * (x1 - x0));
+    const [from, to] = [invert(a), invert(b)];
+    if (band) return { from: m.raw(from), to: m.raw(to) };
+    return m.kind === "time" ? { from: new Date(from).toISOString(), to: new Date(to).toISOString() } : { from: +from.toPrecision(6), to: +to.toPrecision(6) };
+  });
+  const range = rangeOf(brushed?.value);
+  const place = (v: Value, end: boolean) => {
+    const x = m.kind === "time" ? when(v as string) : m.kind === "number" ? (v as number) : xs.find((x) => m.raw(x) === v);
+    if (x === undefined || Number.isNaN(x)) return null;
+    return band ? sx(x) + (end ? bw / 2 : -bw / 2) : sx(x);
+  };
+  const ranged = range && [place(range.from, false), place(range.to, true)];
+
+  const rows = (x: number, only?: number | null): Reading[] =>
+    shown
+      .filter((s) => only == null || s === only)
+      .map((s) => ({ name: m.names[s], value: formatted(m.value(x, s), f), look: look[s], mark: agentOf(m.names[s])?.mark }));
+  const boxes = mark === "box" ? new Map(xs.map((x) => [x, shown.map((s) => quartiles(m.points.filter((p) => p.x === x && p.s === s).map((p) => p.y)))])) : null;
+
+  // The datum under the pointer or the keys: x, and a series when one is told apart.
+  const pick = (px: number, py: number): { i: number; s: number | null } | null => {
+    if (!xs.length) return null;
+    if (scatter) {
+      let best = -1;
+      let distance = Infinity;
+      dots.forEach((p, i) => {
+        const d = Math.hypot(sx(p.x) - px, sy(p.y) - py);
+        if (d < distance) [best, distance] = [i, d];
+      });
+      return best < 0 ? null : { i: best, s: dots[best].s };
+    }
+    const i = band ? Math.min(xs.length - 1, Math.max(0, Math.floor((px - pad.left) / bw))) : xs.reduce((best, x, i) => (Math.abs(sx(x) - px) < Math.abs(sx(xs[best]) - px) ? i : best), 0);
+    const x = xs[i];
+    if (heat) return { i, s: Math.min(m.names.length - 1, Math.max(0, Math.floor((py - pad.top) / CELL))) };
+    if (shown.length < 2) return { i, s: shown[0] ?? null };
+    if (mark === "bar" || mark === "box") {
+      const inner = bw * 0.72;
+      const beside = shown.filter((s) => (mark === "box" ? true : m.value(x, s) !== undefined));
+      const k = Math.floor(((px - (sx(x) - inner / 2)) / inner) * beside.length);
+      return { i, s: beside[Math.min(beside.length - 1, Math.max(0, k))] };
+    }
+    if (stackedMarks.has(mark)) {
+      let base = 0;
+      for (const s of shown) {
+        const v = Math.max(0, m.value(x, s) ?? 0);
+        if (py >= sy(base + v) && py <= sy(base)) return { i, s };
+        base += v;
+      }
+      return { i, s: null };
+    }
+    const near = shown.filter((s) => m.value(x, s) !== undefined).sort((a, b) => Math.abs(sy(m.value(x, a)!) - py) - Math.abs(sy(m.value(x, b)!) - py));
+    return { i, s: near[0] ?? null };
+  };
+  const datumAt = (r: { i: number; s: number | null }) => {
+    if (scatter) {
+      const p = dots[r.i];
+      return { ...datum(props, m, p.x, p.s, p.y), ...(props.size ? { [keyOf(props.size)]: p.size ?? null } : {}) };
+    }
+    const x = xs[r.i];
+    if (mark === "box") return datum(props, m, x, r.s, r.s === null ? undefined : boxes!.get(x)![shown.indexOf(r.s)].median);
+    return datum(props, m, x, r.s, r.s === null ? shown.reduce((sum, s) => sum + (m.value(x, s) ?? 0), 0) : m.value(x, r.s));
+  };
+
+  const keys = (e: KeyboardEvent) => {
+    brush.keys(e);
+    const count = scatter ? dots.length : xs.length;
+    if (!count) return;
+    const r = reading ?? { i: e.key === "ArrowLeft" || e.key === "End" ? count - 1 : 0, s: shown[0] ?? null };
+    const move: Record<string, () => { i: number; s: number | null }> = {
+      ArrowLeft: () => ({ ...r, i: reading ? Math.max(0, r.i - 1) : r.i }),
+      ArrowRight: () => ({ ...r, i: reading ? Math.min(count - 1, r.i + 1) : r.i }),
+      Home: () => ({ ...r, i: 0 }),
+      End: () => ({ ...r, i: count - 1 }),
+      ArrowUp: () => ({ ...r, s: shown[Math.max(0, shown.indexOf(r.s ?? shown[0]) - 1)] }),
+      ArrowDown: () => ({ ...r, s: shown[Math.min(shown.length - 1, shown.indexOf(r.s ?? shown[0]) + 1)] }),
+    };
+    if (move[e.key] && !(scatter && (e.key === "ArrowUp" || e.key === "ArrowDown"))) {
+      e.preventDefault();
+      setReading(move[e.key]());
+    } else if ((e.key === "Enter" || e.key === " ") && reading) {
+      e.preventDefault();
+      press(datumAt(reading));
+    }
+  };
+
+  let readout: ReactNode = null;
+  let cross: number | null = null;
+  if (reading && (scatter ? reading.i < dots.length : reading.i < xs.length)) {
+    if (scatter) {
+      const p = dots[reading.i];
+      cross = sx(p.x);
+      const extra = props.size ? [{ name: keyOf(props.size), value: formatted(p.size, "number") }] : [];
+      readout = <Readout x={cross} width={width} head={label(p.x)} rows={[{ name: m.names[p.s], value: formatted(p.y, f), look: look[p.s], mark: agentOf(m.names[p.s])?.mark }, ...extra]} />;
+    } else {
+      const x = xs[reading.i];
+      cross = sx(x);
+      let lines: Reading[];
+      if (heat) lines = rows(x, reading.s);
+      else if (mark === "box")
+        lines = shown.flatMap((s, k) => {
+          const q = boxes!.get(x)![k];
+          if (!q.n) return [];
+          const name = shown.length > 1 ? `${m.names[s]} ` : "";
+          return [
+            { name: `${name}median`, value: formatted(q.median, f), look: look[s] },
+            { name: `${name}middle half`, value: `${short(q.q1, f)} – ${short(q.q3, f)}` },
+            { name: `${name}rows`, value: formatted(q.n, "number") },
+          ];
+        });
+      else {
+        lines = rows(x).map((r, k) => ({ ...r, look: { ...r.look, ...(shown[k] === reading.s && shown.length > 1 ? { "data-active": "" } : {}) } as Look }));
+        if ((mark === "stacked" || mark === "area" || histogram) && shown.length > 1) lines.push({ name: "total", value: formatted(shown.reduce((sum, s) => sum + (m.value(x, s) ?? 0), 0), f) });
+      }
+      readout = <Readout x={cross} width={width} head={heat ? `${m.names[reading.s ?? 0]} · ${label(x)}` : label(x)} rows={lines} />;
+    }
+  }
+
+  const series = (s: number) => ({ ...look[s], className: "series", "data-active": focus === s || undefined });
+  const marks: ReactNode[] = [];
+  const atX = reading && !scatter && reading.i < xs.length ? xs[reading.i] : null;
+
+  if (mark === "line")
+    for (const s of shown) {
+      const own = xs.map((x) => (m.value(x, s) === undefined ? null : ([sx(x), sy(m.value(x, s)!)] as [number, number])));
+      const present = own.filter(Boolean) as [number, number][];
+      const chosen = pressed && xs.find((x) => isPressed(pressed, props, m, x, s) && m.value(x, s) !== undefined);
+      marks.push(
+        <g key={s} {...series(s)}>
+          <path d={trace(present.length > 1 ? own : [])} />
+          {present.length === 1 && <circle cx={present[0][0]} cy={present[0][1]} r="3" />}
+          {chosen != null && <circle className="picked" cx={sx(chosen)} cy={sy(m.value(chosen, s)!)} r="5" />}
+          {atX !== null && m.value(atX, s) !== undefined && <circle className="reading-dot" cx={sx(atX)} cy={sy(m.value(atX, s)!)} r="3.5" />}
+        </g>,
+      );
+    }
+  if (scatter) {
+    const reached = reading && reading.i < dots.length ? dots[reading.i] : null;
+    for (const s of shown) {
+      const seen = new Set<string>();
+      let d = "";
+      for (const p of dots) {
+        if (p.s !== s) continue;
+        const [cx, cy, r] = [sx(p.x), sy(p.y), radius(p)];
+        const cell = `${Math.round(cx / 2)},${Math.round(cy / 2)},${Math.round(r)}`;
+        if (seen.has(cell)) continue;
+        seen.add(cell);
+        d += `M${(cx - r).toFixed(1)},${cy.toFixed(1)}a${r},${r} 0 1,0 ${2 * r},0a${r},${r} 0 1,0 ${-2 * r},0`;
+      }
+      const chosen = pressed && dots.find((p) => p.s === s && isPressed(pressed, props, m, p.x, s) && pressed[keyOf(props.y ?? "count")] === p.y);
+      marks.push(
+        <g key={s} {...series(s)} data-bubbles={props.size ? "" : undefined}>
+          <path className="points" d={d} />
+          {chosen && <circle className="picked" cx={sx(chosen.x)} cy={sy(chosen.y)} r={radius(chosen) + 2} />}
+          {reached?.s === s && <circle className="reading-dot" cx={sx(reached.x)} cy={sy(reached.y)} r={radius(reached) + 1.5} />}
+        </g>,
+      );
+    }
+  }
+  if (mark === "area") {
+    const base = xs.map(() => 0);
+    for (const s of shown) {
+      const lower = [...base];
+      const upper = xs.map((x, i) => (base[i] = lower[i] + Math.max(0, m.value(x, s) ?? 0)));
+      const top = xs.map((x, i) => [sx(x), sy(upper[i])] as [number, number]);
+      const bottom = xs.map((x, i) => [sx(x), sy(lower[i])] as [number, number]).reverse();
+      const outline = trace(top);
+      marks.push(
+        <g key={s} {...series(s)}>
+          {xs.length > 1 ? <path className="fill" d={`${outline}L${trace(bottom).slice(1)}Z`} /> : <circle cx={sx(xs[0])} cy={sy(upper[0])} r="3" />}
+          {xs.length > 1 && <path d={outline} />}
+          {atX !== null && <circle className="reading-dot" cx={sx(atX)} cy={sy(upper[indexOf.get(atX)!])} r="3.5" />}
+        </g>,
+      );
+    }
+  }
+  if (mark === "bar" || mark === "stacked" || histogram) {
+    const inner = histogram ? bw : bw * 0.72;
+    const up = xs.map(() => 0);
+    const down = xs.map(() => 0);
+    shown.forEach((s) => {
+      const bars = xs.flatMap((x, i) => {
+        const v = m.value(x, s);
+        if (v === undefined || (histogram && v === 0)) return [];
+        const beside = mark === "bar" ? shown.filter((o) => m.value(x, o) !== undefined) : [s];
+        const each = inner / beside.length;
+        const left = sx(x) - inner / 2 + beside.indexOf(s) * each;
+        const stack = mark !== "bar" ? (v >= 0 ? up : down) : null;
+        const from = stack ? stack[i] : 0;
+        if (stack) stack[i] = from + v;
+        const [a, b] = [sy(from), sy(from + v)];
+        return [<rect key={x} x={left} y={Math.min(a, b)} width={Math.max(1, each)} height={Math.max(1, Math.abs(b - a))} data-picked={isPressed(pressed, props, m, x, s) || undefined} />];
+      });
+      marks.push(
+        <g key={s} {...series(s)} fill={look[s]["data-k"] === 3 ? `url(#${CSS.escape(patternId)})` : undefined}>
+          {bars}
+        </g>,
+      );
+    });
+  }
+  if (mark === "box" && boxes) {
+    const inner = bw * 0.6;
+    shown.forEach((s, k) => {
+      const each = inner / shown.length;
+      marks.push(
+        <g key={s} {...series(s)} className="series box">
+          {xs.map((x) => {
+            const q = boxes.get(x)![k];
+            if (!q.n) return null;
+            const left = sx(x) - inner / 2 + k * each;
+            const mid = left + each / 2;
+            return (
+              <g key={x} data-picked={isPressed(pressed, props, m, x, s) || undefined}>
+                <line className="whisker" x1={mid} x2={mid} y1={sy(q.high)} y2={sy(q.q3)} />
+                <line className="whisker" x1={mid} x2={mid} y1={sy(q.q1)} y2={sy(q.low)} />
+                <rect x={left + 1} y={sy(q.q3)} width={Math.max(1, each - 2)} height={Math.max(1, sy(q.q1) - sy(q.q3))} />
+                <line className="median" x1={left + 1} x2={left + each - 1} y1={sy(q.median)} y2={sy(q.median)} />
+                {q.out.map((v, j) => (
+                  <circle key={j} className="outlier" cx={mid} cy={sy(v)} r="2" />
+                ))}
+              </g>
+            );
+          })}
+        </g>,
+      );
+    });
+  }
+  if (heat) {
+    let most = 0;
+    for (const x of xs) for (let s = 0; s < m.names.length; s++) most = Math.max(most, Math.abs(m.value(x, s) ?? 0));
+    m.names.forEach((name, s) =>
+      marks.push(
+        <g key={s} className="heat-row" {...(agentOf(name) ? { style: agentOf(name)!.style, "data-agent": "" } : {})}>
+          <text className="axis heat-name" x={pad.left - 8} y={pad.top + s * CELL + CELL / 2} dy="0.32em" textAnchor="end">
+            {name}
+          </text>
+          {xs.map((x, i) => {
+            const v = m.value(x, s);
+            const share = v === undefined ? 0 : Math.abs(v) / (most || 1);
+            const text = short(v ?? 0, f);
+            return (
+              <g key={x}>
+                <rect
+                  className="cell"
+                  data-empty={v === undefined || undefined}
+                  data-active={(reading?.i === i && reading.s === s) || undefined}
+                  data-picked={isPressed(pressed, props, m, x, s) || undefined}
+                  x={pad.left + i * bw + 0.5}
+                  y={pad.top + s * CELL + 0.5}
+                  width={Math.max(1, bw - 1)}
+                  height={CELL - 1}
+                  style={{ "--share": `${Math.round(8 + share * 92)}%` } as CSSProperties}
+                />
+                {v !== undefined && bw >= text.length * CH + 8 && (
+                  <text className="cell-value" data-strong={share > 0.55 || undefined} x={pad.left + (i + 0.5) * bw} y={pad.top + s * CELL + CELL / 2} dy="0.32em" textAnchor="middle">
+                    {text}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+        </g>,
+      ),
+    );
+  }
+
+  const empty = !(scatter ? dots.length : xs.length);
   return (
-    <div className="readout" style={side} aria-live="polite">
-      <p className="readout-head">{head}</p>
-      {rows.map((r) => (
-        <p key={r.name} className="readout-row" {...r.look}>
+    <div className="chart-cell">
+      {title !== undefined && <p className="facet-title">{title}</p>}
+      <div ref={ref} className="chart-plot" data-focus={focus ?? undefined} data-brush={brushed?.path ? "" : undefined}>
+        {empty ? (
+          <p className="chart-empty" style={{ height: plotHeight }}>
+            {m.given ? (props.y ? `No row has a number in “${props.y}”.` : `No row has “${props.x}”.`) : "No rows yet."}
+          </p>
+        ) : (
+          width > 0 && (
+            <svg
+              width={width}
+              height={height}
+              role="img"
+              tabIndex={0}
+              aria-label={`${props.title ?? `${mark} chart`}${title ? ` · ${title}` : ""}; arrow keys read each point, Enter picks it${brushed?.path ? "; drag to set a range, Escape clears it" : ""}`}
+              onKeyDown={keys}
+              onBlur={() => setReading(null)}
+              onPointerDown={brush.down}
+              onPointerMove={(e) => (brush.move(e), setReading(pick(at(e), atY(e))))}
+              onPointerUp={(e) => {
+                if (brush.up()) return;
+                const r = pick(at(e), atY(e));
+                if (r) press(datumAt(r));
+              }}
+              onPointerLeave={() => setReading(null)}
+            >
+              <defs>
+                <pattern id={patternId} width="4" height="4" patternUnits="userSpaceOnUse">
+                  <rect className="dots-ground" width="4" height="4" />
+                  <circle className="dots" cx="2" cy="2" r="1" />
+                </pattern>
+              </defs>
+              {ticks.map((t) => (
+                <g key={t} className="grid" data-zero={t === 0 || undefined}>
+                  <line x1={pad.left} x2={pad.left + plotWidth} y1={Math.round(sy(t)) + 0.5} y2={Math.round(sy(t)) + 0.5} />
+                  <text x={pad.left - 8} y={sy(t)} dy="0.32em" textAnchor="end">
+                    {short(t, f)}
+                  </text>
+                </g>
+              ))}
+              <AxisLabels ticks={xTicks.map((t) => ({ x: t.at, text: t.text }))} low={0} high={width} y={pad.top + plotHeight + 16} />
+              {band && cross !== null && !heat && <rect className="band" x={cross - bw / 2} y={pad.top} width={bw} height={plotHeight} />}
+              {marks}
+              {!band && cross !== null && <line className="crosshair" x1={cross} x2={cross} y1={pad.top} y2={pad.top + plotHeight} />}
+              {live && (
+                <g className="now">
+                  <line x1={sx(now)} x2={sx(now)} y1={pad.top} y2={pad.top + plotHeight} />
+                  <text x={sx(now) - 4} y={pad.top + 10} textAnchor="end">
+                    now
+                  </text>
+                </g>
+              )}
+              {ranged && ranged[0] !== null && ranged[1] !== null && <Shade from={ranged[0]} to={ranged[1]} top={pad.top} height={plotHeight} />}
+              {brush.drag && <Shade from={brush.drag[0]} to={brush.drag[1]} top={pad.top} height={plotHeight} />}
+            </svg>
+          )
+        )}
+        {readout}
+      </div>
+      {heat && !empty && (
+        <p className="heat-scale">
+          <span>{short(0, f)}</span>
           <i aria-hidden="true" />
-          <span className="readout-name">
-            {r.mark}
-            {r.name}
-          </span>
-          <b>{r.value}</b>
+          <span>{short(Math.max(...m.points.map((p) => p.y)), f)}</span>
         </p>
-      ))}
+      )}
     </div>
   );
 }
 
-function shape(all: Record<string, unknown>[], xField: string, yField: string, seriesField?: string) {
-  const rows = all.map((r) => ({ x: field(r, xField) ?? null, y: field(r, yField) ?? null, series: seriesField ? field(r, seriesField) : null }));
-  const usable = rows.filter((r) => typeof r.y === "number" && r.x != null && r.x !== "");
-  const raw = usable.map((r) => r.x);
-  const kind = raw.every((v) => typeof v === "number") ? "number" : raw.every(isTime) ? "time" : "category";
-  const categories = [...new Set(raw.map(String))];
-  const xOf = (v: Value) => (kind === "number" ? (v as number) : kind === "time" ? Date.parse(v as string) : categories.indexOf(String(v)));
-  const nameOf = (r: (typeof rows)[number]) => (seriesField ? String(r.series ?? "—") : yField);
-  const names = [...new Set(usable.map(nameOf))];
-  const points = usable.map((r) => ({ x: xOf(r.x), y: r.y as number, s: names.indexOf(nameOf(r)) }));
-  const xs = [...new Set(points.map((p) => p.x))].sort((a, b) => a - b);
-  const sums = new Map<string, number>();
-  for (const p of points) sums.set(`${p.x}|${p.s}`, (sums.get(`${p.x}|${p.s}`) ?? 0) + p.y);
-  const valueAt = (x: number, s: number) => sums.get(`${x}|${s}`);
-  const rawOf = (x: number): Value => (kind === "number" ? x : kind === "time" ? new Date(x).toISOString() : categories[x]);
-  return { kind, categories, names, points, xs, valueAt, rawOf, empty: rows.length > 0 && usable.length === 0 };
+// Bars along x, a row per category with its name before it: for long names and rankings. More rows than the window
+// shows fold into one.
+function Rows({ m: given, props, looks: look, hidden, focus, domain, title, pressed, press }: PlotProps) {
+  const [ref, width] = useWidth<HTMLDivElement>();
+  const agentOf = useAgents();
+  const [reading, setReading] = useState<{ i: number; s: number | null } | null>(null);
+  const f = (props.format ?? "number") as Format;
+  const shown = given.names.map((_, i) => i).filter((i) => !hidden.has(i));
+  const m = fewer(given, Math.max(2, Math.floor(innerHeight / CELL)));
+  const stacked = props.mark === "stacked";
+  const [lo, hi] = domain ?? extent(m, props.mark, shown);
+  const ticks = niceTicks(lo, hi, Math.max(2, width / 120));
+  const names = m.xs.map((x) => String(m.raw(x)));
+  const nameWidth = Math.min(width * 0.4, Math.max(...names.map((n) => n.length)) * CH + 8);
+  const left = nameWidth + 8;
+  const pw = Math.max(0, width - left - 12);
+  const sx = (v: number) => left + ((v - ticks[0]) / (ticks.at(-1)! - ticks[0] || 1)) * pw;
+  const row = (i: number) => 4 + i * CELL;
+  const height = row(m.xs.length) + AXIS;
+  const value = (i: number, s: number) => m.value(m.xs[i], s);
+  const pick = (py: number, px: number) => {
+    const i = Math.min(m.xs.length - 1, Math.max(0, Math.floor((py - 4) / CELL)));
+    if (stacked) {
+      let base = 0;
+      for (const s of shown) {
+        const v = Math.max(0, value(i, s) ?? 0);
+        if (px >= sx(base) && px <= sx(base + v)) return { i, s };
+        base += v;
+      }
+      return { i, s: shown.length === 1 ? shown[0] : null };
+    }
+    const beside = shown.filter((s) => value(i, s) !== undefined);
+    const k = Math.floor((((py - row(i) - 4) / (CELL - 8)) * beside.length));
+    return { i, s: beside[Math.min(beside.length - 1, Math.max(0, k))] ?? null };
+  };
+  const datumAt = (r: { i: number; s: number | null }) => datum(props, m, m.xs[r.i], r.s, r.s === null ? shown.reduce((sum, s) => sum + (value(r.i, s) ?? 0), 0) : value(r.i, r.s));
+  const keys = (e: KeyboardEvent) => {
+    const r = reading ?? { i: 0, s: shown[0] ?? null };
+    const step: Record<string, () => typeof r> = {
+      ArrowUp: () => ({ ...r, i: Math.max(0, r.i - (reading ? 1 : 0)) }),
+      ArrowDown: () => ({ ...r, i: Math.min(m.xs.length - 1, r.i + (reading ? 1 : 0)) }),
+      ArrowLeft: () => ({ ...r, s: shown[Math.max(0, shown.indexOf(r.s ?? shown[0]) - 1)] }),
+      ArrowRight: () => ({ ...r, s: shown[Math.min(shown.length - 1, shown.indexOf(r.s ?? shown[0]) + 1)] }),
+    };
+    if (step[e.key]) (e.preventDefault(), setReading(step[e.key]()));
+    else if ((e.key === "Enter" || e.key === " ") && reading) (e.preventDefault(), press(datumAt(reading)));
+  };
+  const lines = reading && reading.i < m.xs.length ? shown.map((s) => ({ name: m.names[s], value: formatted(value(reading.i, s), f), look: { ...look[s], ...(s === reading.s && shown.length > 1 ? { "data-active": "" } : {}) } as Look, mark: agentOf(m.names[s])?.mark })) : null;
+  return (
+    <div className="chart-cell">
+      {title !== undefined && <p className="facet-title">{title}</p>}
+      <div ref={ref} className="chart-plot" data-focus={focus ?? undefined}>
+        {!m.xs.length ? (
+          <p className="chart-empty" style={{ height: PLOT }}>
+            {m.given ? `No row has a number in “${props.y}”.` : "No rows yet."}
+          </p>
+        ) : (
+          width > 0 && (
+            <svg
+              width={width}
+              height={height}
+              role="img"
+              tabIndex={0}
+              aria-label={`${props.title ?? "bar chart"}${title ? ` · ${title}` : ""}; arrow keys read each bar, Enter picks it`}
+              onKeyDown={keys}
+              onBlur={() => setReading(null)}
+              onPointerMove={(e) => setReading(pick(atY(e), at(e)))}
+              onPointerUp={(e) => press(datumAt(pick(atY(e), at(e))))}
+              onPointerLeave={() => setReading(null)}
+            >
+              {ticks.map((t) => (
+                <g key={t} className="grid" data-zero={t === 0 || undefined}>
+                  <line x1={Math.round(sx(t)) + 0.5} x2={Math.round(sx(t)) + 0.5} y1={0} y2={row(m.xs.length)} />
+                </g>
+              ))}
+              <AxisLabels ticks={ticks.map((t) => ({ x: sx(t), text: short(t, f) }))} low={left} high={width} y={row(m.xs.length) + 16} />
+              {reading && <rect className="band" x={0} y={row(reading.i)} width={width} height={CELL} />}
+              {m.xs.map((x, i) => (
+                <text key={x} className="row-name" x={nameWidth} y={row(i) + CELL / 2} dy="0.32em" textAnchor="end" style={agentOf(names[i])?.style} data-agent={agentOf(names[i]) ? "" : undefined}>
+                  {names[i].length * CH > nameWidth ? `${names[i].slice(0, Math.max(1, Math.floor(nameWidth / CH) - 1))}…` : names[i]}
+                </text>
+              ))}
+              {shown.map((s) => (
+                  <g key={s} {...look[s]} className="series" data-active={focus === s || undefined}>
+                    {m.xs.map((x, i) => {
+                      const v = value(i, s);
+                      if (v === undefined) return null;
+                      const beside = stacked ? [s] : shown.filter((o) => value(i, o) !== undefined);
+                      const each = (CELL - 8) / beside.length;
+                      const base = stacked ? shown.slice(0, shown.indexOf(s)).reduce((sum, o) => sum + Math.max(0, value(i, o) ?? 0), 0) : 0;
+                      return <rect key={x} x={Math.min(sx(base), sx(base + v))} y={row(i) + 4 + beside.indexOf(s) * each} width={Math.max(1, Math.abs(sx(base + v) - sx(base)))} height={Math.max(1, each - (beside.length > 1 ? 1 : 0))} data-picked={isPressed(pressed, props, m, x, s) || undefined} />;
+                    })}
+                  </g>
+              ))}
+            </svg>
+          )
+        )}
+        {lines && reading && <Readout x={sx(Math.max(...shown.map((s) => value(reading.i, s) ?? 0)))} width={width} head={names[reading.i]} rows={lines} />}
+      </div>
+    </div>
+  );
 }
 
-type Charts = Pick<typeof schemas, "Chart" | "Timeline">;
+const partMarks = new Set(["pie", "donut", "radar", "funnel", "treemap", "calendar"]);
+// Legend entries: a pie's slices are its x values; every other kind's are its series.
+const slicing = (mark: string) => mark === "pie" || mark === "donut";
 
-export const charts: Renderers<Charts> = {
-  Chart: ({ props, bindings }) => {
-    const [ref, width] = useWidth<HTMLDivElement>();
-    const agentOf = useAgents();
-    const [hidden, setHidden] = useState<Set<number>>(new Set());
-    const [focus, setFocus] = useState<number | null>(null);
-    const f = (props.format ?? "number") as Format;
-    const { kind, names, points, xs, valueAt, rawOf, empty } = shape(props.rows, props.x, props.y, props.series);
-    const shown = names.map((_, i) => i).filter((i) => !hidden.has(i));
-    const band = ["bar", "stacked", "heat"].includes(props.mark) || kind === "category";
-    const heat = props.mark === "heat";
-    const stacking = props.mark === "stacked" || props.mark === "area";
+function ChartView(view: ViewProps<ChartProps>) {
+  const { props, bindings } = view;
+  const agentOf = useAgents();
+  const [hidden, setHidden] = useState<Set<number>>(new Set());
+  const [focus, setFocus] = useState<number | null>(null);
+  const selection = useSelection(view, []);
+  const pressed = props.selected && typeof props.selected === "object" ? (props.selected as Record<string, Value>) : null;
+  const press = (d: Record<string, Value>) => selection.select(d);
+  const names = seriesOf(props.rows, props);
+  const groups = new Map<string, Record<string, unknown>[]>();
+  if (props.facet) for (const row of props.rows) (groups.get(String(field(row, props.facet) ?? "—")) ?? groups.set(String(field(row, props.facet) ?? "—"), []).get(String(field(row, props.facet) ?? "—"))!).push(row);
+  else groups.set("", props.rows);
+  const slices = (m: Model) => (slicing(props.mark) ? fewer(m, tints) : m);
+  const models = [...groups].map(([name, rows]) => [name, slices(model(rows, props, names))] as const);
+  const whole = props.facet ? slices(model(props.rows, props, names)) : models[0][1];
+  const keysOf = slicing(props.mark) ? whole.xs.map((x) => String(whole.raw(x))) : names;
+  const look = looks(keysOf, agentOf);
+  const shown = keysOf.map((_, i) => i).filter((i) => !hidden.has(i));
+  const shared: Extent | undefined = props.facet
+    ? models.reduce<Extent>((all, [, m]) => {
+        const [a, b] = extent(m, props.mark, shown);
+        return [Math.min(all[0], a), Math.max(all[1], b)];
+      }, [Infinity, -Infinity])
+    : undefined;
+  const range = props.range !== undefined || bindings?.range ? { value: props.range, path: bindings?.range } : undefined;
+  const Part = partMarks.has(props.mark) ? parts[props.mark as keyof typeof parts] : props.horizontal && (props.mark === "bar" || props.mark === "stacked") ? Rows : Plot;
+  const plot = (name: string, m: Model) => (
+    <Part key={name} m={m} props={props} looks={look} keys={keysOf} hidden={hidden} focus={focus} domain={shared} title={props.facet ? name : undefined} pressed={pressed} press={press} range={range} />
+  );
+  const legend = (keysOf.length > 1 || !!props.series) && props.mark !== "heat" && props.mark !== "calendar" && whole.points.length > 0;
+  const toggle = (s: number) => setHidden((now) => (now.has(s) ? new Set([...now].filter((n) => n !== s)) : new Set(now).add(s)));
+  return (
+    <figure className="chart" data-mark={props.mark}>
+      <Title text={props.title}>
+        {props.unit && <span className="chart-unit">{props.unit}</span>}
+        {rangeOf(props.range) && <span className="chart-range">{rangeText(rangeOf(props.range)!, whole.kind)}</span>}
+      </Title>
+      {props.facet ? <div className="facets">{models.map(([name, m]) => plot(name, m))}</div> : plot("", whole)}
+      {legend && <Legend names={keysOf} looks={look} hidden={hidden} mark={props.mark} agentOf={agentOf} onToggle={toggle} onFocus={setFocus} />}
+    </figure>
+  );
+}
 
-    const ys = stacking
-      ? xs.flatMap((x) => [shown.reduce((sum, s) => sum + Math.max(0, valueAt(x, s) ?? 0), 0), shown.reduce((sum, s) => sum + Math.min(0, valueAt(x, s) ?? 0), 0)])
-      : points.filter((p) => !hidden.has(p.s)).map((p) => p.y);
-    const scatter = props.mark === "scatter";
-    const yTicks = niceTicks(scatter ? Math.min(...ys) : Math.min(0, ...ys), scatter ? Math.max(...ys) : Math.max(0, ...ys), 4);
-    const nameWidth = Math.max(...names.map((n) => n.length)) * CH + (names.some((n) => agentOf(n)) ? 16 : 0);
-    const pad = { left: 12 + (heat ? nameWidth : Math.max(...yTicks.map((t) => formatted(t, f).length)) * CH), right: 12, top: 8 };
-    const plotHeight = heat ? names.length * CELL : PLOT;
-    const pw = Math.max(0, width - pad.left - pad.right);
-    const height = pad.top + plotHeight + AXIS;
+const rangeText = (range: NonNullable<Range>, kind: Model["kind"]) => (kind === "time" ? `${clock(when(range.from as string))} → ${clock(when(range.to as string))}` : `${String(range.from)} → ${String(range.to)}`);
 
-    const now = Date.now();
-    const gaps = xs.slice(1).map((x, i) => x - xs[i]);
-    const live = kind === "time" && !band && xs.length > 0 && now >= xs.at(-1)! && now - xs.at(-1)! <= Math.max(0, ...gaps);
-    const [x0, x1] = [xs[0] ?? 0, live ? now : (xs.at(-1) ?? 1)];
-    const bw = pw / Math.max(1, xs.length);
-    const index = new Map(xs.map((x, i) => [x, i]));
-    const sx = (x: number) => (band ? pad.left + ((index.get(x) ?? 0) + 0.5) * bw : pad.left + (x1 === x0 ? pw / 2 : ((x - x0) / (x1 - x0)) * pw));
-    const [y0, y1] = [yTicks[0], yTicks.at(-1)!];
-    const sy = (y: number) => pad.top + plotHeight - ((y - y0) / (y1 - y0 || 1)) * plotHeight;
-    const step = Math.min(...gaps);
-
-    const label = (x: number, unit?: number) => (kind === "time" ? clock(x, unit ?? step) : kind === "number" ? formatted(x, "number") : String(rawOf(x)));
-    const xTicks = band
-      ? (() => {
-          const every = Math.ceil((xs.length * (Math.max(...xs.map((x) => label(x).length)) * CH + 16)) / Math.max(1, pw));
-          return xs.filter((_, i) => i % every === 0).map((x) => ({ x, text: label(x) }));
-        })()
-      : kind === "time"
-        ? (() => {
-            const t = timeAxis(x0, x1, pw);
-            return t.ticks.filter((x) => x >= x0 && x <= x1).map((x) => ({ x, text: clock(x, t.step) }));
-          })()
-        : niceTicks(x0, x1, pw / 80)
-            .filter((x) => x >= x0 && x <= x1)
-            .map((x) => ({ x, text: formatted(x, "number") }));
-
-    const byX = scatter ? [...points].filter((p) => !hidden.has(p.s)).sort((a, b) => a.x - b.x || a.y - b.y) : [];
-    const reading = useReading(scatter ? byX.length : xs.length);
-    const [heatAt, setHeatAt] = useState<number | null>(null);
-    const nearest = (px: number) => xs.reduce((best, x, i) => (Math.abs(sx(x) - px) < Math.abs(sx(xs[best]) - px) ? i : best), 0);
-    const nearestPoint = (px: number, py: number) => byX.reduce((best, p, i) => (Math.hypot(sx(p.x) - px, sy(p.y) - py) < Math.hypot(sx(byX[best].x) - px, sy(byX[best].y) - py) ? i : best), 0);
-    const invert = (px: number) => {
-      if (band) return xs[Math.min(xs.length - 1, Math.max(0, Math.floor((px - pad.left) / bw)))];
-      return x0 + ((Math.min(pad.left + pw, Math.max(pad.left, px)) - pad.left) / (pw || 1)) * (x1 - x0);
-    };
-    const brush = useBrush(props.range, bindings?.range, (a, b) => {
-      const [from, to] = [invert(a), invert(b)];
-      if (band) return { from: rawOf(from), to: rawOf(to) };
-      return kind === "time" ? { from: new Date(from).toISOString(), to: new Date(to).toISOString() } : { from: +from.toPrecision(6), to: +to.toPrecision(6) };
-    });
-    const range = rangeOf(props.range);
-    const place = (v: Value, end: boolean) => {
-      const x = kind === "time" ? when(v as string) : kind === "number" ? (v as number) : xs.find((x) => rawOf(x) === v);
-      if (x === undefined || Number.isNaN(x)) return null;
-      return band ? sx(x) + (end ? bw / 2 : -bw / 2) : sx(x);
-    };
-    const ranged = range && [place(range.from, false), place(range.to, true)];
-
-    const look = (s: number) => seriesLook(names[s], s, agentOf);
-    const rowsAt = (x: number) =>
-      shown.map((s) => ({ name: names[s], value: formatted(valueAt(x, s), f), look: look(s), mark: agentOf(names[s])?.mark }));
-    let readout: ReactNode = null;
-    let cross: number | null = null;
-    if (heat && heatAt !== null) {
-      const [x, s] = [xs[heatAt % xs.length], Math.floor(heatAt / xs.length)];
-      readout = <Readout x={sx(x)} width={width} head={label(x)} rows={[{ name: names[s], value: formatted(valueAt(x, s), f), look: look(s), mark: agentOf(names[s])?.mark }]} />;
-    } else if (scatter && reading.at !== null) {
-      const p = byX[reading.at];
-      cross = sx(p.x);
-      readout = <Readout x={cross} width={width} head={label(p.x)} rows={[{ name: names[p.s], value: formatted(p.y, f), look: look(p.s), mark: agentOf(names[p.s])?.mark }]} />;
-    } else if (!heat && !scatter && reading.at !== null) {
-      const x = xs[reading.at];
-      cross = sx(x);
-      const rows: { name: string; value: string; look?: object; mark?: ReactNode }[] = rowsAt(x);
-      if (props.mark === "stacked" && shown.length > 1) rows.push({ name: "total", value: formatted(shown.reduce((sum, s) => sum + (valueAt(x, s) ?? 0), 0), f) });
-      readout = <Readout x={cross} width={width} head={label(x)} rows={rows} />;
-    }
-
-    const patternId = useId();
-    const fills = (s: number) => ({ ...look(s), className: "series" });
-    const marks: ReactNode[] = [];
-    if (props.mark === "line" || props.mark === "scatter")
-      for (const s of shown) {
-        const own = points.filter((p) => p.s === s).sort((a, b) => a.x - b.x);
-        marks.push(
-          <g key={s} {...fills(s)} data-active={focus === s || undefined}>
-            {props.mark === "line" && own.length > 1 && <polyline points={own.map((p) => `${sx(p.x).toFixed(1)},${sy(p.y).toFixed(1)}`).join(" ")} />}
-            {(props.mark === "scatter" || own.length === 1) && own.map((p, i) => <circle key={i} cx={sx(p.x)} cy={sy(p.y)} r="3" />)}
-            {cross !== null && !scatter && reading.at !== null && valueAt(xs[reading.at], s) !== undefined && <circle className="reading-dot" cx={cross} cy={sy(valueAt(xs[reading.at], s)!)} r="3.5" />}
-            {scatter && reading.at !== null && byX[reading.at].s === s && <circle className="reading-dot" cx={sx(byX[reading.at].x)} cy={sy(byX[reading.at].y)} r="5" />}
-          </g>,
-        );
-      }
-    if (props.mark === "area") {
-      const base = new Map(xs.map((x) => [x, 0]));
-      for (const s of shown) {
-        const lower = xs.map((x) => base.get(x)!);
-        const upper = xs.map((x, i) => lower[i] + Math.max(0, valueAt(x, s) ?? 0));
-        xs.forEach((x, i) => base.set(x, upper[i]));
-        const top = xs.map((x, i) => `${sx(x).toFixed(1)},${sy(upper[i]).toFixed(1)}`);
-        const bottom = xs.map((x, i) => `${sx(x).toFixed(1)},${sy(lower[i]).toFixed(1)}`).reverse();
-        marks.push(
-          <g key={s} {...fills(s)} data-active={focus === s || undefined}>
-            {xs.length > 1 ? <polygon className="fill" points={[...top, ...bottom].join(" ")} /> : <circle cx={sx(xs[0])} cy={sy(upper[0])} r="3" />}
-            {xs.length > 1 && <polyline points={top.join(" ")} />}
-            {reading.at !== null && <circle className="reading-dot" cx={sx(xs[reading.at])} cy={sy(upper[reading.at])} r="3.5" />}
-          </g>,
-        );
-      }
-    }
-    if (props.mark === "bar" || props.mark === "stacked") {
-      const inner = bw * 0.72;
-      const up = new Map(xs.map((x) => [x, 0]));
-      const down = new Map(xs.map((x) => [x, 0]));
-      shown.forEach((s) => {
-        const bars = xs.flatMap((x) => {
-          const v = valueAt(x, s);
-          if (v === undefined) return [];
-          const beside = props.mark === "bar" ? shown.filter((o) => valueAt(x, o) !== undefined) : [s];
-          const each = inner / beside.length;
-          const left = sx(x) - inner / 2 + beside.indexOf(s) * each;
-          const from = props.mark === "stacked" ? (v >= 0 ? up : down).get(x)! : 0;
-          if (props.mark === "stacked") (v >= 0 ? up : down).set(x, from + v);
-          const [a, b] = [sy(from), sy(from + v)];
-          return [<rect key={x} x={left} y={Math.min(a, b)} width={Math.max(1, each)} height={Math.max(1, Math.abs(b - a))} />];
-        });
-        marks.push(
-          <g key={s} {...fills(s)} data-active={focus === s || undefined} fill={s % 4 === 3 && !agentOf(names[s]) ? `url(#${CSS.escape(patternId)})` : undefined}>
-            {bars}
-          </g>,
-        );
-      });
-    }
-    if (heat) {
-      const most = Math.max(...points.map((p) => Math.abs(p.y)), 0) || 1;
-      names.forEach((name, s) =>
-        marks.push(
-          <g key={s} className="heat-row" {...(agentOf(name) ? { style: agentOf(name)!.style, "data-agent": "" } : {})}>
-            <text className="axis heat-name" x={pad.left - 8} y={pad.top + s * CELL + CELL / 2} dy="0.32em" textAnchor="end">
-              {name}
-            </text>
-            {xs.map((x, i) => {
-              const v = valueAt(x, s);
-              const share = v === undefined ? 0 : Math.abs(v) / most;
-              const text = formatted(v, f);
-              return (
-                <g key={x} onPointerEnter={() => setHeatAt(s * xs.length + i)}>
-                  <rect className="cell" data-empty={v === undefined || undefined} data-active={heatAt === s * xs.length + i || undefined} x={pad.left + i * bw + 0.5} y={pad.top + s * CELL + 0.5} width={Math.max(1, bw - 1)} height={CELL - 1} style={{ "--share": `${Math.round(8 + share * 92)}%` } as CSSProperties} />
-                  {v !== undefined && bw >= text.length * CH + 8 && (
-                    <text className="cell-value" data-strong={share > 0.55 || undefined} x={pad.left + (i + 0.5) * bw} y={pad.top + s * CELL + CELL / 2} dy="0.32em" textAnchor="middle">
-                      {text}
-                    </text>
-                  )}
-                </g>
-              );
-            })}
-          </g>,
-        ),
-      );
-    }
-
-    const named = names.length > 1 || !!props.series;
-    const pointer = (e: PointerEvent<SVGSVGElement>) => {
-      brush.move(e);
-      if (heat) return;
-      const px = at(e);
-      if (scatter) reading.set(nearestPoint(px, e.clientY - e.currentTarget.getBoundingClientRect().top));
-      else reading.set(nearest(px));
-    };
-    const total = props.rows.length;
-    return (
-      <figure className="chart" data-mark={props.mark}>
-        <Title text={props.title}>
-          {props.unit && <span className="chart-unit">{props.unit}</span>}
-          {range && (
-            <span className="chart-range">
-              {kind === "time" ? `${clock(when(range.from as string))} → ${clock(when(range.to as string))}` : `${String(range.from)} → ${String(range.to)}`}
-            </span>
-          )}
-        </Title>
-        <div ref={ref} className="chart-plot" data-focus={focus ?? undefined} data-brush={bindings?.range ? "" : undefined}>
-          {!points.length ? (
-            <p className="chart-empty" style={{ height: PLOT }}>
-              {empty ? `No row has a number in “${props.y}”.` : total ? "Nothing to chart." : "No rows yet."}
-            </p>
-          ) : (
-            width > 0 && (
-              <svg
-                width={width}
-                height={height}
-                role="img"
-                tabIndex={0}
-                aria-label={`${props.title ?? `${props.mark} chart`}; arrow keys read each point${bindings?.range ? "; drag to set a range, Escape clears it" : ""}`}
-                onKeyDown={(e) => {
-                  reading.keys(e);
-                  brush.keys(e);
-                }}
-                onBlur={() => reading.set(null)}
-                onPointerDown={brush.down}
-                onPointerMove={pointer}
-                onPointerUp={brush.up}
-                onPointerLeave={() => {
-                  reading.set(null);
-                  setHeatAt(null);
-                }}
-              >
-                <defs>
-                  <pattern id={patternId} width="4" height="4" patternUnits="userSpaceOnUse">
-                    <rect className="dots-ground" width="4" height="4" />
-                    <circle className="dots" cx="2" cy="2" r="1" />
-                  </pattern>
-                </defs>
-                {!heat &&
-                  yTicks.map((t) => (
-                    <g key={t} className="grid" data-zero={t === 0 || undefined}>
-                      <line x1={pad.left} x2={pad.left + pw} y1={sy(t)} y2={sy(t)} />
-                      <text x={pad.left - 8} y={sy(t)} dy="0.32em" textAnchor="end">
-                        {formatted(t, f)}
-                      </text>
-                    </g>
-                  ))}
-                <AxisLabels ticks={xTicks.map((t) => ({ x: sx(t.x), text: t.text }))} low={0} high={width} y={pad.top + plotHeight + 16} />
-                {band && cross !== null && <rect className="band" x={cross - bw / 2} y={pad.top} width={bw} height={plotHeight} />}
-                {marks}
-                {!band && cross !== null && <line className="crosshair" x1={cross} x2={cross} y1={pad.top} y2={pad.top + plotHeight} />}
-                {live && (
-                  <g className="now">
-                    <line x1={sx(now)} x2={sx(now)} y1={pad.top} y2={pad.top + plotHeight} />
-                    <text x={sx(now) - 4} y={pad.top + 10} textAnchor="end">
-                      now
-                    </text>
-                  </g>
-                )}
-                {ranged && ranged[0] !== null && ranged[1] !== null && <Shade from={ranged[0]} to={ranged[1]} top={pad.top} height={plotHeight} />}
-                {brush.drag && <Shade from={brush.drag[0]} to={brush.drag[1]} top={pad.top} height={plotHeight} />}
-              </svg>
-            )
-          )}
-          {readout}
-        </div>
-        {heat && points.length > 0 && (
-          <p className="heat-scale">
-            <span>{formatted(Math.min(0, ...points.map((p) => p.y)), f)}</span>
-            <i aria-hidden="true" />
-            <span>{formatted(Math.max(...points.map((p) => p.y)), f)}</span>
-          </p>
-        )}
-        {named && !heat && points.length > 0 && (
-          <ul className="legend" data-mark={props.mark}>
-            {names.map((name, s) => (
-              <li key={name} {...look(s)}>
-                <button
-                  type="button"
-                  aria-pressed={!hidden.has(s)}
-                  title={hidden.has(s) ? `Show ${name}` : `Hide ${name}`}
-                  onClick={() => setHidden((now) => (now.has(s) ? new Set([...now].filter((n) => n !== s)) : new Set(now).add(s)))}
-                  onPointerEnter={() => setFocus(s)}
-                  onPointerLeave={() => setFocus(null)}
-                >
-                  <i aria-hidden="true" style={s % 4 === 3 && !agentOf(name) ? { background: "var(--fg-3)" } : undefined} />
-                  {agentOf(name)?.mark}
-                  {name}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </figure>
-    );
-  },
+export const charts: Renderers<typeof schemas> = {
+  Chart: (view) => <ChartView {...view} />,
+  ...partComponents,
 
   Timeline: ({ props, bindings }) => {
     const [ref, width] = useWidth<HTMLDivElement>();

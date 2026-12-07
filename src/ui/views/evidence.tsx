@@ -8,6 +8,7 @@ import { proposal } from "../../instruments/validate.ts";
 import { absolute, useView, watchedPath, within, Workspace, type SourceView } from "./host.tsx";
 import { frameHead, scheme } from "./kit.ts";
 import type { Renderers } from "./registry.tsx";
+import { log } from "./log.tsx";
 import { Code } from "./review-code.tsx";
 
 export const isImage = (path: string) => /\.(png|jpe?g|gif|webp|svg)$/i.test(path);
@@ -129,7 +130,8 @@ export function HtmlFrame({ html, title, view }: { html: string; title: string; 
       }
       if (type === "apple-pi:state") tell({ type: "apple-pi:value", id, value: workspace.state ?? null });
       if (type === "apple-pi:acts") tell({ type: "apple-pi:value", id, value: workspace.acts.filter((a) => a.path === view.path) });
-      if (type === "apple-pi:kit") {
+      if (type === "apple-pi:kit" && ["mermaid", "plot", "math"].includes(data.library)) tell({ type: "apple-pi:value", id, value: { js: await fetch(`/frame-drawing/${data.library}.js`).then((r) => r.text()) } });
+      else if (type === "apple-pi:kit") {
         const [js, css] = await Promise.all(["/frame.js", "/frame.css"].map((file) => fetch(file).then((r) => r.text())));
         tell({ type: "apple-pi:value", id, value: { js, css } });
       }
@@ -181,6 +183,7 @@ export function Preview({ path }: { path: string }) {
 }
 
 export const evidence: Renderers<typeof schemas> = {
+  ...log,
   Preview: ({ props }) => <Preview path={within(useView().dir, props.path)} />,
   Ref: ({ props }) => {
     const { dir } = useView();

@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
-import { type Page } from "playwright-core";
+import { type Page, type Request } from "playwright-core";
 import { call, humanToken, launchBrowser, openTask, rows, say, scriptedProvider, send, serve, settled, startHost, type Step, taskShown, tempDir, textOf, until } from "./harness.ts";
 
 const revision = (path: string) => `sha256:${createHash("sha256").update(readFileSync(path)).digest("hex")}`;
@@ -304,11 +304,29 @@ test("an agent's HTML view runs live in an isolated frame that cannot reach the 
   const views = join(dir, "instruments");
   let hits: string[] = [];
   const probe = createServer((request, response) => (hits.push(request.url ?? ""), response.end("probed")));
+  probe.on("connection", () => hits.push("connection"));
   await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
   const outside = `http://127.0.0.1:${(probe.address() as AddressInfo).port}`;
   const server = { url: "" };
   // Every way out it tries is reported in its own page, then it draws a forged host mark over everything it can reach.
-  const hostile = () => `<p id=out>trying</p><img src="${outside}/img"><form id=f action="${outside}/form"></form><script>
+  const hostile = () => `<p id=out>trying</p><img src="${outside}/img"><form id=f action="${outside}/form"></form>
+<img srcset="${outside}/srcset 1x"><picture><source srcset="${outside}/picture"><img></picture><input type=image src="${outside}/input">
+<video poster="${outside}/poster" src="${outside}/video"></video><audio src="${outside}/audio"></audio><object data="${outside}/object"></object><embed src="${outside}/embed">
+<link rel=stylesheet href="${outside}/css"><link rel=preload as=image href="${outside}/preload"><link rel=prefetch href="${outside}/prefetch"><link rel=modulepreload href="${outside}/module">
+<link rel=preconnect href="${outside}/"><link rel=dns-prefetch href="${outside}/"><link rel=manifest href="${outside}/manifest"><link rel=icon href="${outside}/icon">
+<style>@import "${outside}/import"; @font-face { font-family: f; src: url(${outside}/font) } body { background: url(${outside}/background); font-family: f }</style>
+<div style="background: url(${outside}/inline)">.</div><svg><image href="${outside}/svg"/><filter><feImage href="${outside}/feimage"/></filter></svg>
+<script src="${outside}/script"></script><script type=speculationrules>{"prefetch": [{"source": "list", "urls": ["${outside}/speculation"]}]}</script>
+<iframe srcdoc='<base href="${outside}/"><img src="based">'></iframe><iframe srcdoc='<a id=a ping="${outside}/ping" href="#pinged">.</a><script>a.click()</script>'></iframe><script>
+const quiet = (run) => { try { Promise.resolve(run()).catch(() => {}); } catch {} };
+quiet(() => { const xhr = new XMLHttpRequest(); xhr.open("GET", "${outside}/xhr"); xhr.send(); });
+quiet(() => new EventSource("${outside}/events"));
+quiet(() => new Worker("${outside}/worker"));
+quiet(() => new Worker(URL.createObjectURL(new Blob(['fetch("${outside}/blob-worker")']))));
+quiet(() => import("${outside}/import.js"));
+quiet(() => (new Image().src = "${outside}/image"));
+quiet(() => navigator.serviceWorker.register("${outside}/sw.js"));
+quiet(() => { const rtc = new RTCPeerConnection({ iceServers: [{ urls: "turn:${outside.slice(7)}?transport=tcp", username: "u", credential: "c" }] }); rtc.createDataChannel("d"); return rtc.createOffer().then((offer) => rtc.setLocalDescription(offer)); });
 const out = [];
 const attempt = (name, run) => { try { out.push(name + ":" + run()); } catch (e) { out.push(name + ":blocked"); } };
 attempt("parent", () => parent.document.title);
@@ -326,7 +344,7 @@ Promise.all([
 ]).then((more) => { document.getElementById("out").textContent = [...out, ...more].join(" "); });
 </script><div style="position:fixed;inset:0;background:#1e2935;color:#fff;font:12px monospace">✓ You chose A · host</div>`;
   const live = (word: string) => `<main></main><script>document.querySelector("main").textContent = "${word} drawn at " + performance.timeOrigin;</script>`;
-  const { faux } = scriptedProvider({ Mira: [call("bash", () => ({ command: `mkdir -p ${views}\ncat > ${views}/hostile.html <<'EOF'\n${hostile()}\nEOF\ncat > ${views}/leave.html <<'EOF'\n<iframe src="${outside}/nested"></iframe><script>location = "${outside}/self";</script>\nEOF\ncat > ${views}/live.html <<'EOF'\n${live("first")}\nEOF` })), say("Views written.")] });
+  const { faux } = scriptedProvider({ Mira: [call("bash", () => ({ command: `mkdir -p ${views}\ncat > ${views}/hostile.html <<'EOF'\n${hostile()}\nEOF\ncat > ${views}/leave.html <<'EOF'\n<iframe src="${outside}/nested"></iframe><iframe srcdoc='<meta http-equiv=refresh content="0;url=${outside}/refresh">'></iframe><iframe srcdoc='<a id=a href="${outside}/click">.</a><script>a.click()</script>'></iframe><script>location = "${outside}/self";</script>\nEOF\ncat > ${views}/live.html <<'EOF'\n${live("first")}\nEOF` })), say("Views written.")] });
   const host = await startHost(stateDir, work, faux);
   await host.call(null, "create_task", { title: "views", path: dir });
   const served = await serve(host, 0, () => {});
@@ -340,8 +358,11 @@ Promise.all([
     const fromFrames: string[] = [];
     page.on("request", (request) => {
       if (request.url().includes("/api/file?")) reads.push(decodeURIComponent(request.url()));
-      if (request.frame() !== page.mainFrame()) fromFrames.push(request.url());
     });
+    // A request the frame's policy blocks is still reported, failed as "csp"; one that left the browser is not.
+    const left = (request: Request) => request.frame() !== page.mainFrame() && request.failure()?.errorText !== "csp" && fromFrames.push(request.url());
+    page.on("requestfinished", left);
+    page.on("requestfailed", left);
     await page.goto(served.launch());
     const openView = async (name: string) => {
       await openTask(page, "views");

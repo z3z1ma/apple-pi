@@ -1,11 +1,14 @@
 // What somebody wrote, set as words: Markdown without raw HTML or remote images, with each exact reference
 // shown as a chip that names its target and previews it.
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
 import * as api from "./api.ts";
-import { Workspace } from "./instruments.tsx";
+import { validateInstrument, viewBlocks } from "../instruments/validate.ts";
+import { InlineView, Workspace, type Said } from "./instruments.tsx";
 import { Output, type Selecting } from "./trajectory.tsx";
+import { Diagram, InlineMath, MathBlock, Plot, Svg } from "./views/drawing.tsx";
 import "./words.css";
 
 // A reference ends at whitespace, a closing parenthesis or punctuation that ends a sentence.
@@ -200,20 +203,36 @@ const components: Components = {
     </span>
   ),
   pre: ({ node, children }) => <Code node={node} children={children} />,
+  code: ({ node, className, children }) => (className?.includes("math-inline") ? <Dollars node={node} value={String(children)} /> : <code className={className}>{children}</code>),
 };
+
+// The Markdown as written, for what its tree does not keep: whether a fence is closed yet, what follows a $.
+const Raw = createContext("");
+const slice = (text: string, node: any) => text.slice(node?.position?.start.offset, node?.position?.end.offset);
+
+// $…$ is math only as Pandoc reads it: no space inside either $ and no digit after the closing one, so prices stay words.
+function Dollars({ node, value }: { node?: any; value: string }) {
+  const text = useContext(Raw);
+  const written = slice(text, node);
+  if (/^\s|\s$/.test(value) || /^\d/.test(text.slice(node?.position?.end.offset))) return <>{written}</>;
+  return <InlineMath source={value} />;
+}
 
 // The entry a text was written in, the line it starts at in that entry's text, and the record's line picking.
 export type Source = { entry: string; line: number; selecting: Selecting };
 const Written = createContext<Source | null>(null);
 
-// A fenced block drawn as output: numbered lines that can be picked, copy, wrap and the language its fence names.
+// A fenced block drawn as output: numbered lines that can be picked, copy, wrap and the language its fence names; a
+// language the host draws is drawn once its fence closes.
 function Code({ node, children }: { node?: any; children: ReactNode }) {
   const source = useContext(Written);
   const code = (Array.isArray(children) ? children[0] : children) as any;
   const value = String(code?.props?.children ?? "");
   const language = /language-(\S+)/.exec(code?.props?.className ?? "")?.[1];
   const fence = node?.position?.start.line;
-  return (
+  const lines = slice(useContext(Raw), node).trimEnd().split("\n");
+  const closed = lines.length > 1 && lines.at(-1)!.trim().startsWith(/^\s*(`{3,}|~{3,}|\${2,})/.exec(lines[0])?.[1] ?? "\n");
+  const output = (
     <Output
       value={value}
       label={language}
@@ -223,16 +242,55 @@ function Code({ node, children }: { node?: any; children: ReactNode }) {
       start={source && fence ? source.line + fence : 1}
     />
   );
+  if (language === "mermaid") return <Diagram source={value} closed={closed} fallback={output} />;
+  if (language === "vega-lite") return <Plot spec={value} closed={closed} fallback={output} />;
+  if (language === "math") return <MathBlock source={value} closed={closed} fallback={output} />;
+  if (language === "svg") return <Svg source={value} closed={closed} fallback={output} />;
+  if (language === "view") return <ViewBlock source={value} closed={closed} fallback={output} fence={fence} />;
+  return output;
 }
 
-export function Words({ text, className = "", source = null, children }: { text: string; className?: string; source?: Source | null; children?: ReactNode }) {
+const Saying = createContext<Said | null>(null);
+
+// A view an agent wrote, drawn in place once its fence closes. One the checker refuses stays the code it is, with the
+// errors, which its author gets at its next inference.
+function ViewBlock({ source, closed, fallback, fence }: { source: string; closed: boolean; fallback: ReactNode; fence?: number }) {
+  const said = useContext(Saying);
+  const raw = useContext(Raw);
+  const index = useMemo(() => viewBlocks(raw).findIndex((block) => block.line === fence), [raw, fence]);
+  const checked = useMemo(() => (closed ? validateInstrument(source, true) : null), [source, closed]);
+  const at = said && index >= 0 ? said : null;
+  const n = (at?.before ?? 0) + index + 1;
+  const path = at ? `${at.ref}#view=${n}` : "";
+  useEffect(() => {
+    if (checked && !checked.ok && at) api.reportViewError({ path, revision: "", message: checked.errors.join("; ") });
+  }, [path, checked]);
+  if (!checked) return fallback;
+  if (checked.ok) return <InlineView text={source} said={at} n={n} />;
+  return (
+    <>
+      {fallback}
+      {checked.errors.map((error) => (
+        <p key={error} className="view-error" role="alert">
+          {error}
+        </p>
+      ))}
+    </>
+  );
+}
+
+export function Words({ text, className = "", source = null, said = null, children }: { text: string; className?: string; source?: Source | null; said?: Said | null; children?: ReactNode }) {
   const { words, refs } = splitRefs(text);
   return (
     <div className={`md prose ${className}`}>
       <Written.Provider value={source}>
-        <Markdown remarkPlugins={[remarkGfm, remarkBreaks, remarkRefs]} components={components} urlTransform={(url) => url}>
-          {words}
-        </Markdown>
+        <Saying.Provider value={said}>
+          <Raw.Provider value={words}>
+            <Markdown remarkPlugins={[remarkGfm, remarkMath, remarkBreaks, remarkRefs]} components={components} urlTransform={(url) => url}>
+              {words}
+            </Markdown>
+          </Raw.Provider>
+        </Saying.Provider>
       </Written.Provider>
       {refs.length > 0 && (
         <p className="refs">

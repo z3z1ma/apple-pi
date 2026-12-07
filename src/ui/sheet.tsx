@@ -3,10 +3,10 @@
 import { useContext, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import * as api from "./api.ts";
 import { type HostState, type HumanRequest, type TaskFile } from "./api.ts";
-import { validateInstrument } from "../instruments/validate.ts";
+import { validateInstrument, viewBlocks } from "../instruments/validate.ts";
 import type { Need } from "./attention.ts";
 import { busy, Live } from "./facts.ts";
-import { AgentView, agentHome, refPattern, RefChip, taskHome, Workspace } from "./instruments.tsx";
+import { AgentView, agentHome, Linked, refPattern, RefChip, taskHome, Workspace } from "./instruments.tsx";
 import { Kbd, KEYS } from "./keys.tsx";
 import { agentStyle, Mark, viewTitle } from "./marks.tsx";
 import { go, paths } from "./route.ts";
@@ -60,7 +60,8 @@ function Words({ placeholder, verb, onSend }: { placeholder: string; verb: strin
   );
 }
 
-function Ask({ state, need, request, onDone, onCompose }: { state: HostState; need: Need; request: HumanRequest; onDone: (receipt: string) => void; onCompose: (request: HumanRequest) => void }) {
+function Ask({ state, need, request, onDone, onCompose }: { state: HostState; need: Need; request: HumanRequest; onDone: (receipt: string) => void; onCompose: (request: HumanRequest, here?: boolean) => void }) {
+  const workspace = useContext(Workspace);
   const refs = request.body.match(refPattern) ?? [];
   const question = request.body.replace(refPattern, "").replace(/[ \t]+$/gm, "").trim();
   const to = request.sender;
@@ -74,8 +75,17 @@ function Ask({ state, need, request, onDone, onCompose }: { state: HostState; ne
   }
   return (
     <>
-      <Question text={question || need.what} />
-      {refs.length > 0 && <Evidence refs={refs} />}
+      {request.sender && viewBlocks(request.body).length ? (
+        // A draft from a view in the request answers it in the composer.
+        <Workspace.Provider value={{ ...workspace, draft: (draft) => (workspace.draft(draft), onCompose(request, true)) }}>
+          <Linked text={request.body} said={{ ref: `message:${request.id}`, agent: request.sender }} />
+        </Workspace.Provider>
+      ) : (
+        <>
+          <Question text={question || need.what} />
+          {refs.length > 0 && <Evidence refs={refs} />}
+        </>
+      )}
       <Words placeholder={`Answer ${to ?? `task ${request.task_id}`}`} verb={`Answer ${to ?? `task ${request.task_id}`}`} onSend={send} />
       <p className="aside">
         <button className="link" onClick={() => onCompose(request)}>
@@ -144,10 +154,11 @@ function decisions(file: TaskFile, open: string[]): Decision[] {
 function Choose({ state, need, onDone }: { state: HostState; need: Extract<Need, { choice: unknown }>; onDone: (receipt: string) => void }) {
   const live = useContext(Live);
   const task = state.tasks.find((t) => t.id === need.choice.task);
-  const home = need.choice.agent !== null ? agentHome(need.choice.agent, need.choice.path) : task && taskHome(task);
+  const { text } = need.choice;
+  const home = text !== null ? { task: null, agent: need.choice.agent, dir: "" } : need.choice.agent !== null ? agentHome(need.choice.agent, need.choice.path) : task && taskHome(task);
   const [file, setFile] = useState<TaskFile>();
   const note = useRef<HTMLInputElement>(null);
-  useEffect(() => void api.taskFile(need.choice.path).then(setFile), [need.choice.path]);
+  useEffect(() => void (text !== null ? setFile({ ok: true, text, revision: "" }) : api.taskFile(need.choice.path).then(setFile)), [need.choice.path]);
   if (!file) return null;
   const asked = decisions(file, need.choice.questions);
   async function choose(option: string, button: HTMLElement) {
@@ -172,7 +183,7 @@ function Choose({ state, need, onDone }: { state: HostState; need: Extract<Need,
       ))}
       {home && (
         <div className="view evidence-view" data-asked={asked.length > 0 || undefined}>
-          <AgentView path={need.choice.path} home={home} onChosen={(result) => result && onDone(result.text)} />
+          <AgentView path={need.choice.path} file={file} home={home} onChosen={(result) => result && onDone(result.text)} />
         </div>
       )}
     </>
@@ -217,7 +228,7 @@ function Evidence({ refs }: { refs: string[] }) {
   );
 }
 
-export function NeedsSheet({ state, needs, onCompose }: { state: HostState; needs: Need[]; onCompose: (request: HumanRequest) => void }) {
+export function NeedsSheet({ state, needs, onCompose }: { state: HostState; needs: Need[]; onCompose: (request: HumanRequest, here?: boolean) => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const workspace = useContext(Workspace);
   const [open, setOpen] = useState(false);
@@ -303,7 +314,7 @@ export function NeedsSheet({ state, needs, onCompose }: { state: HostState; need
                 </>
               )}
             </p>
-            {"request" in need && <Ask state={state} need={need} request={need.request} onDone={done} onCompose={(request) => (close(), onCompose(request))} />}
+            {"request" in need && <Ask state={state} need={need} request={need.request} onDone={done} onCompose={(request, here) => (close(), onCompose(request, here))} />}
             {"terminal" in need && <Step state={state} need={need} onDone={done} onClose={close} />}
             {"choice" in need && <Choose state={state} need={need} onDone={done} />}
             {"services" in need && <Services need={need} onDone={done} />}

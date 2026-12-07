@@ -1,11 +1,12 @@
-import { Children, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { Children, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import type { UIElement } from "@json-render/core";
 import { useBoundProp } from "@json-render/react";
+import { createPortal } from "react-dom";
 import type { layout as schemas } from "../../instruments/components/layout.ts";
 import { Kbd as Keys } from "../keys.tsx";
 import { Words } from "../words.tsx";
 import "./layout.css";
-import type { Renderers } from "./registry.tsx";
+import type { Renderers, ViewProps } from "./registry.tsx";
 
 // A value the human changes: in view state when the agent bound it, else held by the component.
 export function useHeld<T>(value: T, path: string | undefined): [T, (next: T) => void] {
@@ -21,6 +22,42 @@ const filled = (name: string, fill?: boolean) => (fill ? `${name} fill` : name);
 // Each child in a frame of its own; children drawn by repeat go straight into the parent.
 const frames = (element: UIElement, children: ReactNode, frame: (child: ReactNode, key: string, i: number) => ReactNode) =>
   element.repeat ? children : Children.toArray(children).map((child, i) => frame(child, element.children?.[i] ?? String(i), i));
+
+// Children in a panel over the right of the view's own box, never over the host's: shown while open holds a value.
+function Drawer({ props, bindings, children }: ViewProps<{ title: string; open?: unknown }>) {
+  const [open, setOpen] = useHeld(props.open, bindings?.open);
+  const anchor = useRef<HTMLSpanElement>(null);
+  const panel = useRef<HTMLElement>(null);
+  const back = useRef<Element | null>(null);
+  const [box, setBox] = useState<Element | null>(null);
+  useLayoutEffect(() => setBox(anchor.current?.closest(".authored") ?? null), []);
+  const shown = !!open && !!box;
+  useEffect(() => {
+    if (!shown) return;
+    back.current = document.activeElement;
+    panel.current?.querySelector<HTMLElement>(".view-drawer-close")?.focus();
+    return () => (back.current as HTMLElement | null)?.focus?.();
+  }, [shown]);
+  return (
+    <span ref={anchor} hidden>
+      {shown &&
+        createPortal(
+          <div className="view-drawer" onClick={(e) => e.target === e.currentTarget && setOpen(null)}>
+            <section ref={panel} className="view-drawer-panel" role="dialog" aria-label={props.title} onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setOpen(null))}>
+              <header className="view-drawer-head">
+                <h3>{props.title}</h3>
+                <button type="button" className="btn small view-drawer-close" aria-label={`Close ${props.title}`} title="Close · Escape" onClick={() => setOpen(null)}>
+                  ×
+                </button>
+              </header>
+              <div className="stack view-drawer-body">{children}</div>
+            </section>
+          </div>,
+          box,
+        )}
+    </span>
+  );
+}
 
 export const layout: Renderers<typeof schemas> = {
   Stack: ({ props, children }) => <div className={filled("stack", props.fill)}>{children}</div>,
@@ -161,6 +198,7 @@ export const layout: Renderers<typeof schemas> = {
       <div className="stack">{children}</div>
     </details>
   ),
+  Drawer,
   Disclosure: ({ props, children }) => (
     <details className="view-disclosure">
       <summary>{props.label}</summary>

@@ -14,6 +14,7 @@ import { Kbd, KEYS, pickedLines, typing } from "./keys.tsx";
 import { go, paths, setParam, useRoute } from "./route.ts";
 import { ask, Copy, When } from "./shell.tsx";
 import { RefChip, RefName, splitRefs, Words } from "./words.tsx";
+import { viewBlocks } from "../instruments/validate.ts";
 import "./record.css";
 
 export const text = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value, null, 2));
@@ -323,8 +324,9 @@ function BashCall({ args, record, outcome, live, scripts, selecting }: { args: a
   );
 }
 
-function OperationCall({ block, outcome, live, scripts, selecting }: { block: any; outcome?: Outcome; live?: any; scripts: ReactNode; selecting: Selecting }) {
+function OperationCall({ name, block, outcome, live, scripts, selecting }: { name: string; block: any; outcome?: Outcome; live?: any; scripts: ReactNode; selecting: Selecting }) {
   const { message, ...rest } = block.arguments ?? {};
+  const sent = block.name === "send" && !outcome?.message.isError ? /message (\d+)/.exec(outcome?.value ?? "")?.[1] : undefined;
   const target = (block.name === "start" || block.name === "fork") && typeof rest.name === "string" ? rest.name : null;
   if (target) delete rest.name;
   const failed = Boolean(outcome?.message.isError);
@@ -358,7 +360,7 @@ function OperationCall({ block, outcome, live, scripts, selecting }: { block: an
           ))}
         </dl>
       )}
-      {typeof message === "string" && message && <Words className="said" text={message} />}
+      {typeof message === "string" && message && <Words className="said" text={message} said={sent ? { ref: `message:${sent}`, agent: name } : null} />}
       {scripts}
       {outcome && !oneLine && !(target && !failed) && (
         block.name === "workspace_sql" && !failed ? (
@@ -406,17 +408,19 @@ function Blocks({ entry, seq, ctx, stopped }: { entry: SessionEntry; seq: number
   const message = (entry as any).message;
   const content = message.content;
   const source = (line: number) => ({ entry: entry.id, selecting: ctx.selecting, line });
+  const said = { ref: `entry:${ctx.name}/${entry.id}`, agent: ctx.name };
   if (typeof content === "string")
     return (
       <>
         <Author state={ctx.state} who={ctx.name} />
-        <Words className="said" text={content} source={source(1)} />
+        <Words className="said" text={content} source={source(1)} said={said} />
       </>
     );
   // Script calls made while a call ran sit between its line and its output.
   let from = seq;
   // A code block's lines are counted in the message's text, where its blocks are joined by line breaks.
   let line = 1;
+  let views = 0;
   return (
     <>
       {((content as any[]).length > 0 || message.errorMessage) && (
@@ -427,7 +431,11 @@ function Blocks({ entry, seq, ctx, stopped }: { entry: SessionEntry; seq: number
       {(content as any[]).map((block, index) => {
         const at = line;
         line += block.type === "text" ? linesIn(block.text) : 1;
-        if (block.type === "text") return block.text.trim() ? <Words key={index} className="said" text={block.text} source={source(at)} /> : null;
+        if (block.type === "text") {
+          const before = views;
+          views += viewBlocks(block.text).length;
+          return block.text.trim() ? <Words key={index} className="said" text={block.text} source={source(at)} said={{ ...said, before }} /> : null;
+        }
         if (block.type === "thinking")
           return (
             <details key={index} className="thinking">
@@ -447,7 +455,7 @@ function Blocks({ entry, seq, ctx, stopped }: { entry: SessionEntry; seq: number
               {block.name === "bash" ? (
                 <BashCall args={block.arguments ?? {}} record={ctx.records.find((r) => r.call_id === block.id)} outcome={outcome} live={live?.details} scripts={scripts} selecting={ctx.selecting} />
               ) : (
-                <OperationCall block={block} outcome={outcome} live={live} scripts={scripts} selecting={ctx.selecting} />
+                <OperationCall name={ctx.name} block={block} outcome={outcome} live={live} scripts={scripts} selecting={ctx.selecting} />
               )}
               {pictures}
             </div>
@@ -482,7 +490,7 @@ function Delivery({ entry, source, name, state }: { entry: SessionEntry & { type
         ))}
       </Author>
       {head && !details && <p className="delivered-head">{head}</p>}
-      <Words className="said" text={rest.join("\n\n")} />
+      <Words className="said" text={rest.join("\n\n")} said={details?.sender && details.messageId !== undefined ? { ref: `message:${details.messageId}`, agent: details.sender } : null} />
       <Pictures content={entry.content} reference={`entry:${name}/${entry.id}`} />
     </>
   );

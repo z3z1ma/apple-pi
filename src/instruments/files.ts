@@ -9,7 +9,7 @@ import { z } from "zod";
 import { formatOf, formats, globBase, parse, type Format } from "./parse.ts";
 import { runView } from "./run.ts";
 import { argument, readOnce } from "./sources.ts";
-import { validateInstrument, type Option, type View } from "./validate.ts";
+import { validateInstrument, viewBlocks, type Option, type View } from "./validate.ts";
 
 export const revisionOf = (bytes: Buffer) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 
@@ -43,6 +43,52 @@ export async function viewHome(host: Host, path: string, taskId?: number) {
   const owner = await viewOwner(host, path, taskId);
   return { task: owner.task, agent: null, dir: owner.task.dir, real };
 }
+
+// The text of an agent's entry or message, and its author.
+function recordText(host: Host, record: string) {
+  if (record.startsWith("message:")) {
+    const message = host.store.message(Number(record.slice("message:".length)));
+    const author = message?.sender_id ? host.store.trajectoryById(message.sender_id) : undefined;
+    if (!message || !author) throw new Error(`${record} is no message of an agent.`);
+    return { author, text: message.body };
+  }
+  const owner = host.store.entryOwner(record);
+  const entry = owner && host.store.entries(owner.id, owner.seq - 1, owner.seq)[0]?.entry;
+  if (!owner || entry?.type !== "message" || entry.message.role !== "assistant") throw new Error(`${record} is no reply of an agent.`);
+  return { author: host.store.trajectoryById(owner.id)!, text: textOf(entry.message.content) };
+}
+const textOf = (content: unknown) => (Array.isArray(content) ? content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n") : String(content));
+
+// A view and where it lives: a file in an instruments/ folder at its current revision, or a ```view block in an agent's
+// entry or message, named by the record's reference with #view=<n> for its nth block. A block never changes, so it has
+// no revision, and it belongs to its author as a view in the author's own directory does; its reference names the
+// block only when the record holds several.
+export async function viewAt(host: Host, path: string, taskId?: number) {
+  if (!/^(entry|message):/.test(path)) {
+    const home = await viewHome(host, path, taskId);
+    const bytes = await readFile(home.real);
+    const revision = revisionOf(bytes);
+    return { ...home, inline: false, text: bytes.toString("utf8"), revision, ref: `file:${path}@${revision}` };
+  }
+  const [record, fragment = ""] = path.split("#");
+  const block = new URLSearchParams(fragment).get("view") ?? "1";
+  const { author, text } = recordText(host, record);
+  const blocks = viewBlocks(text);
+  if (!blocks[Number(block) - 1]) throw new Error(`${record} holds no view block ${block}.`);
+  return { task: null, agent: author, dir: join(host.agentsRoot, author.id), inline: true, text: blocks[Number(block) - 1].text, revision: "", ref: blocks.length > 1 ? `${record}#view=${block}` : record };
+}
+
+// The human's choices on a view: on any revision of a file, or on one block of a record.
+function chosenOn(host: Host, path: string) {
+  const [record, fragment = ""] = path.split("#");
+  const block = new URLSearchParams(fragment).get("view") ?? "1";
+  if (!/^(entry|message):/.test(record)) return host.store.choices("file", path);
+  const key = record.slice(record.lastIndexOf(record.startsWith("entry:") ? "/" : ":") + 1);
+  return host.store.choices(record.slice(0, record.indexOf(":")), key).filter((c) => (new URLSearchParams(c.fragment ?? "").get("view") ?? "1") === block);
+}
+
+// The human's choices on a view, oldest first, as a page reads them back.
+export const viewChoices = (host: Host, path: string) => chosenOn(host, path).map((c) => ({ ...picked(c.fragment), id: c.id, created_at: c.created_at }));
 
 // The files a directory extends the host with: views, JSON or HTML, in instruments/, and executables in operations/ and
 // services/.
@@ -292,11 +338,9 @@ const choicesOf = (spec: View) => Object.values(spec.elements).filter((el) => el
 // made on a view of an earlier revision is refused rather than moved to the changed content. In a queue the item must be
 // one the view offers now.
 export async function choose(host: Host, { path, revision, option, item, note, task: taskId }: { path: string; revision: string; option: string; item?: string; note?: string; task?: number }) {
-  const { task, agent, dir, real } = await viewHome(host, path, taskId);
-  const bytes = await readFile(real);
-  const current = revisionOf(bytes);
+  const { task, agent, dir, inline, text, revision: current, ref: view } = await viewAt(host, path, taskId);
   if (current !== revision) throw new Error(`The instrument changed since it was loaded (now ${current}); nothing was recorded.`);
-  const result = validateInstrument(bytes.toString("utf8"));
+  const result = validateInstrument(text, inline);
   if (!result.ok) throw new Error("The instrument is not valid; nothing was recorded.");
   const choice = choicesOf(result.spec).find((el) => el.props.options.some((o) => o.id === option));
   if (!choice) throw new Error(`The instrument has no option ${option}; nothing was recorded.`);
@@ -308,9 +352,9 @@ export async function choose(host: Host, { path, revision, option, item, note, t
   const what = asked ? `Chose ${chosen.label} for ${asked.label} (option ${chosen.id}, item ${asked.id})` : `Chose ${chosen.label} (option ${chosen.id})`;
   const selection = fragment(chosen.id, asked?.id);
   const words = note?.trim() || undefined;
-  const latest = host.store.choices(path).findLast((c) => c.revision === current && picked(c.fragment).item === asked?.id);
-  if (latest?.fragment === selection && (latest.note ?? undefined) === words) return { text: `This choice is already recorded as link:${latest.id}; nothing new was recorded.` };
-  const ref = `file:${path}@${current}#${selection}`;
+  const latest = chosenOn(host, path).findLast((c) => (c.revision ?? "") === current && picked(c.fragment).item === asked?.id);
+  if (latest && picked(latest.fragment).option === chosen.id && (latest.note ?? undefined) === words) return { text: `This choice is already recorded as link:${latest.id}; nothing new was recorded.` };
+  const ref = `${view}${view.includes("#") ? "&" : "#"}${selection}`;
   const link = await host.call(null, "link", { from: "human", relation: "chose", to: ref, note: words });
   const body = `${what}: ${ref}${words ? `\n\n${words}` : ""}`;
   if (agent?.id === WORKSPACE) return link;
@@ -320,15 +364,17 @@ export async function choose(host: Host, { path, revision, option, item, note, t
 // A view's failure on the human's page, recorded once per revision and error as a host fact to each participant of its
 // task, or to the agent whose own view it is, which wakes them: the author cannot see the page. A report about a revision the file no longer has is dropped.
 export async function reportViewError(host: Host, { path, revision, message, task: taskId }: { path: string; revision: string; message: string; task?: number }) {
-  const { task, agent, real } = await viewHome(host, path, taskId);
-  if (revisionOf(await readFile(real)) !== revision) return { text: `${path} is no longer at ${revision}; nothing was recorded.` };
-  const body = `The view ${path} at revision ${revision} failed on the human's page: ${message}`;
+  const { task, agent, inline, revision: current } = await viewAt(host, path, taskId);
+  if (current !== revision) return { text: `${path} is no longer at ${revision}; nothing was recorded.` };
+  const body = inline ? `The view ${path} cannot be shown on the human's page: ${message}` : `The view ${path} at revision ${revision} failed on the human's page: ${message}`;
   // A data source's failure is reported once per revision, however its error text changes from read to read.
   const source = /^data source [\w-]+: /.exec(message)?.[0];
   const known = source ? body.slice(0, body.length - message.length) + source : body;
   if (host.store.mentions(known).messages.some((m) => m.kind === "note" && (source ? m.body.startsWith(known) : m.body === body))) return { text: "This failure is already recorded; nothing new was recorded." };
   // A view of the shared home has no author to tell: its fact reaches no one and marks it failed.
   if (agent?.id === WORKSPACE) return (host.store.addFact(WORKSPACE, body), { text: "Recorded." });
+  // A view in a message is the author's statement: it learns of the failure at its next inference.
+  if (inline) return (host.store.addFact(agent!.id, body), { text: `Recorded for ${agent!.name}.` });
   const recipients = task ? host.store.participants(task.id) : [agent];
   for (const p of recipients) host.store.addFact(p.id, body, { wake: true });
   await Promise.all(recipients.map((p) => host.deliver(host.store.requireTrajectory(p.name))));
@@ -352,16 +398,31 @@ export async function openChoices(host: Host) {
     const { task, agent, dir } = home;
     const result = validateInstrument(await readFile(path, "utf8"));
     if (!result.ok) continue;
-    const chosen = host.store.choices(path).map((c) => picked(c.fragment));
-    const answered = (options: Option[], item?: string) => options.some((o) => chosen.some((c) => c.option === o.id && c.item === item));
-    const questions = [];
-    for (const { props } of choicesOf(result.spec)) {
-      const items = await itemsOf(host, result.spec, props, dir).catch(() => null);
-      if (props.items === undefined && !answered(props.options)) questions.push(props.question);
-      const open = items?.filter((i) => !answered(props.options, i.id)).length;
-      if (items && open) questions.push(`${props.question} (${open} of ${items.length} open)`);
+    const questions = await openQuestions(host, result.spec, path, dir);
+    if (questions.length) found.push({ task: task?.id ?? null, agent: agent?.name ?? null, title: task?.title ?? null, name, path, revision, text: null as string | null, questions, created_at: (await stat(path)).mtime.toISOString() });
+  }
+  for (const { ref, author, text, created_at } of host.store.viewRecords()) {
+    const blocks = viewBlocks(ref.startsWith("entry:") ? textOf(JSON.parse(text).message.content) : text);
+    for (const [index, block] of blocks.entries()) {
+      const result = /"Choice"/.test(block.text) ? validateInstrument(block.text, true) : null;
+      const path = `${ref}#view=${index + 1}`;
+      const questions = result?.ok ? await openQuestions(host, result.spec, path, "") : [];
+      if (questions.length) found.push({ task: null, agent: author, title: null, name: blocks.length > 1 ? path : ref, path, revision: "", text: block.text, questions, created_at });
     }
-    if (questions.length) found.push({ task: task?.id ?? null, trajectory: agent?.id ?? null, agent: agent?.name ?? null, title: task?.title ?? null, name, path, revision, questions, created_at: (await stat(path)).mtime.toISOString() });
   }
   return found;
+}
+
+// The questions of a view's choice controls the human has not answered.
+async function openQuestions(host: Host, spec: View, path: string, dir: string) {
+  const chosen = chosenOn(host, path).map((c) => picked(c.fragment));
+  const answered = (options: Option[], item?: string) => options.some((o) => chosen.some((c) => c.option === o.id && c.item === item));
+  const questions = [];
+  for (const { props } of choicesOf(spec)) {
+    const items = await itemsOf(host, spec, props, dir).catch(() => null);
+    if (props.items === undefined && !answered(props.options)) questions.push(props.question);
+    const open = items?.filter((i) => !answered(props.options, i.id)).length;
+    if (items && open) questions.push(`${props.question} (${open} of ${items.length} open)`);
+  }
+  return questions;
 }

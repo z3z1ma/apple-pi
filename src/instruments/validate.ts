@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { TSchema } from "typebox";
 import { Value } from "typebox/value";
 import { resolveElementProps, validateSpec, VisibilityConditionStrictSchema, type Spec } from "@json-render/core";
-import { actions, componentNames, definition, type ActionName } from "./catalog.ts";
+import { actions, componentNames, definition, families, type ActionName } from "./catalog.ts";
 import { formats } from "./parse.ts";
 import { parameters } from "../parameters.ts";
 
@@ -190,16 +190,40 @@ export function choiceOptions(spec: Spec): Option[] {
 
 export type Validated = { ok: true; spec: View } | { ok: false; errors: string[] };
 
-// Agent-authored input of any shape or depth becomes a result, never a throw.
-export function validateInstrument(text: string): Validated {
+// Agent-authored input of any shape or depth becomes a result, never a throw. An inline view, written in a message, is
+// frozen: it reads nothing live.
+export function validateInstrument(text: string, inline = false): Validated {
   try {
-    return check(text);
+    return check(text, inline);
   } catch (error) {
     return { ok: false, errors: [`could not be checked: ${(error as Error).message}`] };
   }
 }
 
-function check(text: string): Validated {
+function inlineErrors(spec: View): string[] {
+  return [
+    ...(spec.data ? ["data: a view in a message shows what was written; live data needs a view file"] : []),
+    ...Object.entries(spec.elements).flatMap(([key, el]) => (el.type in families.live ? [`${key}: ${el.type} reads the live workspace, which needs a view file`] : [])),
+  ];
+}
+
+// The closed ```view blocks of a text, in order, each with the line its fence opens on.
+export function viewBlocks(text: string): { line: number; text: string }[] {
+  const blocks: { line: number; text: string }[] = [];
+  let open: { fence: string; view: boolean; line: number; body: string[] } | null = null;
+  text.split("\n").forEach((row, index) => {
+    const fence = /^\s*(`{3,}|~{3,})\s*(\S*)/.exec(row);
+    if (!open) {
+      if (fence) open = { fence: fence[1], view: fence[2] === "view" && fence[1][0] === "`", line: index + 1, body: [] };
+    } else if (fence && fence[1][0] === open.fence[0] && fence[1].length >= open.fence.length && !fence[2]) {
+      if (open.view) blocks.push({ line: open.line, text: open.body.join("\n") });
+      open = null;
+    } else open.body.push(row);
+  });
+  return blocks;
+}
+
+function check(text: string, inline: boolean): Validated {
   let input: unknown;
   try {
     input = JSON.parse(text);
@@ -215,6 +239,7 @@ function check(text: string): Validated {
     ...validateSpec(spec.state ? { ...spec, state: { ...spec.state, data: sources, acts: [] } } : spec).issues.filter((i) => i.severity === "error").map((i) => i.message),
     ...cycleErrors(spec),
     ...inputErrors(spec.data ?? {}),
+    ...(inline ? inlineErrors(spec) : []),
   ];
   const repeated = new Set<string>();
   const below = Object.values(spec.elements).flatMap((el) => (el.repeat ? (el.children ?? []) : []));

@@ -11,6 +11,8 @@ import type { Renderers } from "./registry.tsx";
 import { CommandOutput } from "./review-code.tsx";
 import { Diff, Files, PatchFiles } from "./review-diff.tsx";
 import { Compare, Picture } from "./review-image.tsx";
+import { useSelection } from "./common.tsx";
+import { fileName, TaskImage } from "./evidence.tsx";
 import { draftOf, useReview } from "./review-lines.tsx";
 
 // ---------- the review strip ----------
@@ -147,4 +149,34 @@ export const review: Renderers<typeof schemas> = {
   TestResults: ({ props }) => <Tests suites={props.suites} />,
   Image: ({ props }) => <Picture path={props.path} />,
   ImageCompare: ({ props }) => <Compare before={props.before} after={props.after} layout={props.layout ?? "side"} />,
+  Gallery: (view) => {
+    const { dir } = useView();
+    const selection = useSelection(view, view.props.images);
+    const [marked, setMarked] = useState<string[]>([]);
+    const pair = marked.filter((path) => view.props.images.some((i) => i.path === path));
+    return (
+      <div className="gallery">
+        <ul className="gallery-grid">
+          {view.props.images.map((image) => (
+            <li key={image.path} className="gallery-tile" aria-selected={selection.is(image)}>
+              <button type="button" className="gallery-pick" aria-label={image.label ?? image.path} onClick={() => selection.select(image)} onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), selection.select(image, true))}>
+                <span className="gallery-frame">
+                  <TaskImage path={within(dir, image.path)} />
+                </span>
+              </button>
+              <span className="gallery-foot">
+                <span className="gallery-name" title={image.path}>
+                  {image.label ?? fileName(image.path)}
+                </span>
+                <button type="button" className="gallery-mark" aria-pressed={pair.includes(image.path)} onClick={() => setMarked(pair.includes(image.path) ? pair.filter((p) => p !== image.path) : [...pair.slice(-1), image.path])}>
+                  compare
+                </button>
+              </span>
+            </li>
+          ))}
+        </ul>
+        {pair.length === 2 && <Compare key={pair.join("\u0000")} before={pair[0]} after={pair[1]} layout="slider" />}
+      </div>
+    );
+  },
 };

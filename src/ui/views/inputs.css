@@ -135,3 +135,14 @@
 .file-preview { flex: 2 1 calc(var(--s6) * 9); min-width: 0; }
 
 .view-button { justify-self: start; align-self: start; }
+
+/* one of a few as segments; a span of days */
+.segmented-field { display: grid; gap: var(--s2); align-content: start; justify-items: start; min-width: 0; }
+.segmented { display: inline-flex; max-width: 100%; overflow-x: auto; box-shadow: inset 0 0 0 1px var(--line-2); }
+.segmented button { all: unset; flex: none; height: 28px; padding: 0 var(--s3); font: 400 var(--sans-s)/28px var(--f-sans); color: var(--fg-2); cursor: pointer; white-space: nowrap; }
+.segmented button + button { box-shadow: inset 1px 0 var(--line-2); }
+.segmented button:hover { color: var(--fg); background: var(--bg-2); }
+.segmented button[aria-checked="true"] { position: relative; color: var(--fg); font-weight: 500; background: var(--select); box-shadow: inset 0 0 0 1px var(--ink); }
+.segmented button:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.date-range { display: grid; grid-template-columns: repeat(auto-fit, minmax(16ch, 1fr)); gap: var(--s2); }
+.view-field .date-range .date-field { min-width: 0; }

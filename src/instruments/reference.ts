@@ -81,6 +81,16 @@ State /acts holds the view's acts on the human's page, read-only, in the order p
 An event that carries a value writes it to state at /event before its action runs: a Board's move {item, column, from}, a Table's edit {row, column, from, to}. A Form's submit reads its values from the state its inputs bind.
 A human's choice wakes no one: each participant gets it at its next inference as a task message from the human that begins "Chose"; on a view in your own directory, you get it as a message from the human. Read the choices back with workspace_sql: SELECT to_revision, to_fragment, note FROM links WHERE relation = 'chose' AND author_id IS NULL AND to_kind = 'file' AND to_key = '<view path>' ORDER BY id; the latest per option or item counts. A message the human writes, such as a review or a form you drafted for them, wakes the agents it reaches.
 
+## In a reply or message
+
+A fenced block of language view holding a JSON view is drawn in place wherever the human reads the reply or message it is in: the record, the floor, the task page and Needs You. It is frozen: no "data" and no live components, so what was written is what the human sees. A path it names is absolute. node ${join(import.meta.dirname, "check.ts")} --inline <file> checks one. A block the host refuses shows as code with its errors, which its author gets as a host fact at its next inference. Its open Choice waits in Needs You. A choice is the human's link to the record that holds the block, entry:<agent>/<entry id> for a reply or message:<id> for a message, with #view=<n> for its nth block when it holds several, then option=<id>; the author gets it as a message from the human. A draft goes to the author unless "to" names agents; a proposal waits in the human's composer.
+
+\`\`\`view
+{"root": "q", "elements": {"q": {"type": "Choice", "props": {"question": "Which parser first?", "options": [{"id": "rewrite", "label": "Rewrite it"}, {"id": "patch", "label": "Patch it"}, {"id": "later", "label": "Neither yet"}]}, "on": {"select": {"action": "choose"}}}}}
+\`\`\`
+
+Fenced blocks of language mermaid, vega-lite (its values inline), svg and math, and $…$ math, are drawn wherever Markdown is read, task.md and a Markdown component included, as the drawing components draw them.
+
 ## Components
 
 One line each; the full props, description and an example are in the part of its family.

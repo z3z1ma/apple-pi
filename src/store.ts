@@ -479,6 +479,8 @@ CREATE INDEX IF NOT EXISTS commands_by_state ON commands (state);
 CREATE INDEX IF NOT EXISTS human_requests ON messages (id) WHERE is_request AND responder_id IS NULL;
 CREATE INDEX IF NOT EXISTS inferences_by_trajectory ON inferences (trajectory_id);
 CREATE INDEX IF NOT EXISTS messages_by_answers ON messages (answers);
+CREATE INDEX IF NOT EXISTS entries_with_views ON entries (trajectory_id) WHERE role = 'assistant' AND instr(entry, char(96, 96, 96) || 'view') > 0;
+CREATE INDEX IF NOT EXISTS messages_with_views ON messages (id) WHERE kind = 'message' AND instr(body, char(96, 96, 96) || 'view') > 0;
 CREATE INDEX IF NOT EXISTS participation_by_task ON participation (task_id);
 CREATE INDEX IF NOT EXISTS focus_by_trajectory ON focus (trajectory_id);
 CREATE TABLE IF NOT EXISTS terminal_events (
@@ -693,7 +695,9 @@ function openDatabase(path: string) {
   if (empty) db.exec(`PRAGMA user_version = ${schemaId}`);
   const built = db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'derived'").get() && db.prepare("SELECT schema_id FROM derived").get()?.schema_id;
   if (built !== derivedId) rebuildDerived(db);
-  db.exec("PRAGMA optimize=0x10002");
+  // Not 0x10002: that also counts tables with no index, and the search index's table, counted while small, is then
+  // scanned on every merge as it grows.
+  db.exec("PRAGMA optimize=0x02");
   return db;
 }
 
@@ -1222,14 +1226,26 @@ export function openStore(path: string) {
 
     addLink,
 
-    // The human's choices on any revision of a view, oldest first.
-    choices: (path: string) =>
+    // The human's choices on any revision of a view, by the kind and key of its reference, oldest first.
+    choices: (kind: string, key: string) =>
       db
         .prepare(
           `SELECT id, to_revision AS revision, to_fragment AS fragment, note, created_at FROM links
-           WHERE to_kind = 'file' AND to_key = ? AND relation = 'chose' AND from_kind = 'human' AND author_id IS NULL ORDER BY id`,
+           WHERE to_kind = ? AND to_key = ? AND relation = 'chose' AND from_kind = 'human' AND author_id IS NULL ORDER BY id`,
         )
-        .all(path) as { id: number; revision: string | null; fragment: string | null; note: string | null; created_at: string }[],
+        .all(kind, key) as { id: number; revision: string | null; fragment: string | null; note: string | null; created_at: string }[],
+
+    // The entries and messages of agents not retired that hold a view block, as their references, authors and text.
+    viewRecords: () =>
+      db
+        .prepare(
+          `SELECT 'entry:' || t.name || '/' || e.id AS ref, t.name AS author, e.entry AS text, json_extract(e.entry, '$.timestamp') AS created_at
+           FROM entries e JOIN trajectories t ON t.id = e.trajectory_id AND t.retired_at IS NULL WHERE e.role = 'assistant' AND instr(e.entry, char(96, 96, 96) || 'view') > 0
+           UNION ALL
+           SELECT 'message:' || m.id, t.name, m.body, m.created_at FROM messages m JOIN trajectories t ON t.id = m.sender_id AND t.retired_at IS NULL
+           WHERE m.kind = 'message' AND instr(m.body, char(96, 96, 96) || 'view') > 0 AND NOT m.is_request`,
+        )
+        .all() as { ref: string; author: string; text: string; created_at: string }[],
 
     addScriptCall: (trajectoryId: string | null, name: string, args: unknown, seq: number) =>
       Number(

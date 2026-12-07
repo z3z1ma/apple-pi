@@ -213,6 +213,7 @@ export const score = (span: { from?: number; to?: number }, buckets: number, pit
 export const inferences = (name: string) => get<Inference[]>(`/api/trajectories/${enc(name)}/inferences`);
 export const commands = (name: string) => get<CommandRecord[]>(`/api/trajectories/${enc(name)}/commands`);
 export const openChoices = () => get<OpenChoice[]>("/api/choices/open");
+export const viewChoices = (view: string) => get<{ option: string | null; item?: string; id: number; created_at: string }[]>(`/api/choices?${new URLSearchParams({ view })}`);
 export const scriptCalls = (name: string) => get<ScriptCall[]>(`/api/trajectories/${enc(name)}/script-calls`);
 export const timeline = () => get<Timeline>("/api/timeline");
 export const stack = (inference: number) => get<Message[]>(`/api/inferences/${inference}/stack`);
@@ -306,7 +307,7 @@ export const choose = (choice: { task?: number; path: string; revision: string; 
 const reported = new Set<string>();
 export function reportViewError(failure: { task?: number; path: string; revision: string; message: string }) {
   const key = JSON.stringify(failure);
-  if (!failure.revision || reported.has(key)) return;
+  if ((!failure.revision && !/^(entry|message):/.test(failure.path)) || reported.has(key)) return;
   reported.add(key);
   request("/api/views/errors", { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(failure) }).catch(() => {});
 }

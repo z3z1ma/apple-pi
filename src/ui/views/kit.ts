@@ -46,7 +46,7 @@ data.error?no(new Error(data.error)):ok(data.rows.map((row)=>Object.fromEntries(
 if(data.type==="apple-pi:value"&&asked.has(data.id)){const[ok,no]=asked.get(data.id);asked.delete(data.id);"error"in data?no(new Error(data.error)):ok(data.value)}});
 const render=(node,spec)=>{if(window.applePiKit)return applePiKit.render(node,spec);parts.push([node,spec]);
 kit??=ask({type:"apple-pi:kit"}).then(({js,css})=>{const style=document.createElement("style");style.textContent="@scope ([data-apple-pi-part]) {"+css+"}";document.head.prepend(style);
-const code=document.createElement("script");code.textContent=js;document.head.append(code);parts.splice(0).forEach(([node,spec])=>applePiKit.render(node,spec))})};
+const code=document.createElement("script");code.textContent=js;document.head.append(code);applePiKit.ask=ask;parts.splice(0).forEach(([node,spec])=>applePiKit.render(node,spec))})};
 return{view:${view},get theme(){return scheme==="light"||scheme==="dark"?scheme:matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"},
 sql:(sql,params=[])=>new Promise((ok,no)=>{const id="applePi:"+n++;asked.set(id,[ok,no]);post({type:"apple-pi:sql",id,sql,params})}),
 file:(path,as)=>ask({type:"apple-pi:read",source:{file:path,as}}),files:(glob,as)=>ask({type:"apple-pi:read",source:{files:glob,as}}),run:(command,args=[])=>ask({type:"apple-pi:read",source:{run:command,args}}),

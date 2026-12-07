@@ -8,6 +8,9 @@ import type { HostState, TaskFile } from "../api.ts";
 import { activity } from "../facts.ts";
 import { agentStyle, Mark } from "../marks.tsx";
 
+// A view's reference: a file at a revision, or the entry or message a view is written in (path), which has no revision.
+export const viewRef = (path: string, revision: string) => (revision ? `file:${path}@${revision}` : path);
+
 // A draft from a view: from a task's view (task) or an agent's own view (null), addressed to the agents the view names in
 // to, if any.
 export type Draft = { task: number | null; to?: string[]; path: string; revision: string; text: string; refs?: string[] };

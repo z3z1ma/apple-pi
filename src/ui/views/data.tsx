@@ -3,7 +3,10 @@ import type { data as schemas } from "../../instruments/components/data.ts";
 import { field, formatted, isRef, Pending, proposes, RefButton, rowKeys, StatusMark, useCarried, useSelection, type Format } from "./common.tsx";
 import { does, useAgents, useView, type Act } from "./host.tsx";
 import { useHeld } from "./layout.tsx";
+import { matrix } from "./matrix.tsx";
+import { Spark } from "./plot.tsx";
 import type { Renderers } from "./registry.tsx";
+import { useWindow } from "./window.ts";
 
 type Value = string | number | boolean | null;
 type Editor = "text" | "number" | "check" | string[];
@@ -15,10 +18,17 @@ const Columns = createContext<Column[]>([]);
 const fits = (c: Column) => (c.format && c.format !== "ref" ? true : c.edit === "check" || Array.isArray(c.edit));
 const printed = (value: Value | undefined, c: Column) => (c.edit === "check" ? (value ? "yes" : "no") : formatted(value, c.format));
 
+const numbers = (value: unknown): (number | null)[] => {
+  const list = typeof value === "string" ? JSON.parse(value) : value;
+  if (!Array.isArray(list) || list.some((v) => v !== null && typeof v !== "number")) throw new Error(`a spark cell holds a list of numbers, not ${JSON.stringify(value)}`);
+  return list;
+};
+
 function Shown({ value, format }: { value: Value | undefined; format?: Format }) {
   const agent = useAgents()(format ? null : value);
   if (format === "status" && typeof value === "string") return <StatusMark status={value} />;
   if (format === "ref" && isRef(value)) return <RefButton value={value} />;
+  if (format === "spark") return <Spark values={numbers(value)} />;
   if (agent)
     return (
       <span className="cell-text cell-agent" style={agent.style}>
@@ -102,6 +112,7 @@ const order = (a: Value | undefined, b: Value | undefined) =>
   a == null || b == null ? Number(a == null) - Number(b == null) : typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), undefined, { numeric: true });
 
 export const data: Renderers<typeof schemas> = {
+  ...matrix,
   Table: (view) => {
     const { props, children } = view;
     const { draft, actsOf, withdraw } = useView();
@@ -146,6 +157,7 @@ export const data: Renderers<typeof schemas> = {
     if (sort) shown.sort((a, b) => order(valueOf(a, sort.by), valueOf(b, sort.by)) * (sort.down ? -1 : 1));
     const sortBy = (by: number) => setSort((now) => (now?.by !== by ? { by, down: false } : now.down ? null : { by, down: true }));
     const none = !shown.length && !Children.count(children);
+    const drawn = useWindow<HTMLTableSectionElement>(shown.length);
     const columnOf = (label: string) => columns.find((c) => c.label === label)!;
     // The references in the changed rows' ref columns travel with the draft.
     const refsOf = (changed: (typeof rows)[number][]) => [...new Set(changed.flatMap((row) => columns.flatMap((c, i) => (c.format === "ref" && isRef(valueOf(row, i)) ? [valueOf(row, i) as string] : []))))];
@@ -174,14 +186,16 @@ export const data: Renderers<typeof schemas> = {
                 ))}
               </tr>
             </thead>
-            <tbody>
-              {shown.map((row) => (
-                <tr key={rows.indexOf(row)} tabIndex={0} aria-selected={selection.is(row)} onClick={() => selection.select(row)} onKeyDown={rowKeys((now) => selection.select(row, now))}>
+            <tbody ref={drawn.ref}>
+              {drawn.before > 0 && <tr aria-hidden="true" className="table-space" style={{ height: drawn.before }} />}
+              {shown.slice(drawn.start, drawn.end).map((row) => (
+                <tr key={rows.indexOf(row)} data-row="" tabIndex={0} aria-selected={selection.is(row)} onClick={() => selection.select(row)} onKeyDown={rowKeys((now) => selection.select(row, now))}>
                   {columns.map((c, i) =>
                     c.edit ? <EditCell key={i} value={valueOf(row, i)} column={c} change={changeAt(row, c)} onChange={(to) => write(row, i, to)} /> : <Cell key={i} value={valueOf(row, i)} column={c} />,
                   )}
                 </tr>
               ))}
+              {drawn.after > 0 && <tr aria-hidden="true" className="table-space" style={{ height: drawn.after }} />}
               <Columns.Provider value={columns}>{children}</Columns.Provider>
             </tbody>
           </table>

@@ -6,7 +6,7 @@ import { basename, join } from "node:path";
 import { stateChanges } from "./changes.ts";
 import { watching, type Host, type HostEvent, type HostState } from "./host.ts";
 import { describe } from "./operations.ts";
-import { choose, listInstruments, openChoices, pathFacts, readTaskFile, readViewSource, reportViewError, taskFiles, taskSummary, watchPaths } from "./instruments/files.ts";
+import { choose, listInstruments, openChoices, pathFacts, readTaskFile, readViewSource, reportViewError, taskFiles, taskSummary, viewChoices, watchPaths } from "./instruments/files.ts";
 import { showViews } from "./instruments/sources.ts";
 import { proposable } from "./instruments/catalog.ts";
 
@@ -26,7 +26,11 @@ const files: Record<string, [string, string]> = {
 // Each view of the workspace has its own address, and every one of them is the same page.
 const staticFile = (path: string): [string, string] | undefined =>
   files[path] ??
-  (/^\/((agent|t|task|terminal)\/[^/]+|view\/[^/]+\/[^/]+|timeline|tasks)$/.test(path) ? page : /^\/fonts\/[\w.-]+\.woff2?$/.test(path) ? [join(root, "dist/ui/fonts", basename(path)), `font/${path.split(".").pop()}`] : undefined);
+  (/^\/((agent|t|task|terminal)\/[^/]+|view\/[^/]+\/[^/]+|timeline|tasks)$/.test(path) ? page : /^\/fonts\/[\w.-]+\.woff2?$/.test(path)
+      ? [join(root, "dist/ui/fonts", basename(path)), `font/${path.split(".").pop()}`]
+      : /^\/(chunks|frame-drawing)\/[\w.-]+\.js(\.map)?$/.test(path)
+        ? [join(root, "dist/ui", path), path.endsWith(".map") ? "application/json" : "text/javascript"]
+        : undefined);
 
 async function readJson(request: IncomingMessage) {
   let body = "";
@@ -162,6 +166,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     ["GET", /^\/api\/tasks\/(\d+)\/links$/, ({ params: [id], url }) => host.store.taskLinks(Number(id), Number(url.searchParams.get("count")) || -1)],
     ["GET", /^\/api\/tasks\/(\d+)\/instruments$/, ({ params: [id] }) => listInstruments(host, Number(id))],
     ["GET", /^\/api\/choices\/open$/, () => openChoices(host)],
+    ["GET", /^\/api\/choices$/, ({ url }) => viewChoices(host, url.searchParams.get("view") ?? "")],
     [
       "GET",
       /^\/api\/file$/,
@@ -207,8 +212,8 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
         response.on("close", () => gone.abort());
         // An act a view proposed and the human committed: the record it made is linked, by the human, to the view's revision.
         const view = url.searchParams.get("proposed_by");
-        if (view !== null && (caller !== null || !/^file:\/\S+@sha256:[0-9a-f]{64}$/.test(view)))
-          refuse(400, "proposed_by names a view revision as file:<path>@sha256:<hex>, and only the human commits a proposal; nothing was done.");
+        if (view !== null && (caller !== null || !/^(file:\/\S+@sha256:[0-9a-f]{64}|(entry|message):\S+)$/.test(view)))
+          refuse(400, "proposed_by names a view revision as file:<path>@sha256:<hex>, or the entry or message a view is written in, and only the human commits a proposal; nothing was done.");
         if (view !== null && [...host.operations, ...host.controls].some((o) => o.name === name) && !(proposable as string[]).includes(name)) refuse(400, `A view does not propose ${name}; nothing was done.`);
         const result = await host.call(caller, name, body, gone.signal);
         if (!view || !result.ref) return result;
@@ -298,8 +303,9 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       if (`http://${request.headers.host}` !== origin) refuse(403, `This server answers only to ${origin}.`);
       if (request.headers.origin !== undefined && request.headers.origin !== origin) refuse(403, `Requests from ${request.headers.origin} are refused.`);
       const file = staticFile(path);
-      // The page frames agent-made HTML only from srcdoc; no frame in it may navigate to any URL.
-      if (file === page) response.setHeader("content-security-policy", "frame-src 'none'");
+      // The page frames agent-made HTML only from srcdoc; no frame in it may navigate to any URL, and nothing an agent
+      // wrote (an image, a font, a chart's data) can make the page fetch from anywhere but this server.
+      if (file === page) response.setHeader("content-security-policy", "frame-src 'none'; img-src 'self' data: blob:; font-src 'self'; media-src 'self'; connect-src 'self'; object-src 'none'");
       if (request.method === "GET" && file) return send(response, 200, file[1], await readFile(file[0]));
       if (request.method === "POST" && path === "/api/session") {
         if (!codes.delete((await readJson(request)).code)) refuse(401, "This launch code is used or unknown; press Enter in the host's terminal to open a new view.");

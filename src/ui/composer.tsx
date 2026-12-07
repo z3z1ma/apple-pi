@@ -5,7 +5,7 @@ import * as api from "./api.ts";
 import { operation, type HostState, type HumanRequest, type StoredEntry, type TrajectoryInfo } from "./api.ts";
 import { useTiers } from "./attention.ts";
 import { activity, busy, focusOf } from "./facts.ts";
-import { fileName, RefChip, short, type Act as ViewAct, type Draft, type Proposal } from "./instruments.tsx";
+import { fileName, RefChip, short, viewRef, type Act as ViewAct, type Draft, type Proposal } from "./instruments.tsx";
 import { KEYS, KeyHint } from "./keys.tsx";
 import { agentStyle, Mark, viewTitle } from "./marks.tsx";
 import { go, paths } from "./route.ts";
@@ -48,7 +48,7 @@ const WRITTEN = "apple-pi-written";
 const read = <T,>(key: string, fallback: T): T => JSON.parse(sessionStorage.getItem(key) ?? "null") ?? fallback;
 const write = (key: string, value: unknown) => sessionStorage.setItem(key, JSON.stringify(value));
 
-const reference = (draft: Draft) => `file:${draft.path}@${draft.revision}`;
+const reference = (draft: Draft) => viewRef(draft.path, draft.revision);
 const lines = (draft: Draft) => {
   const count = draft.text.split("\n").length;
   return count > 1 ? ` · ${count} lines` : "";
@@ -450,7 +450,7 @@ export function Composer({
     const left: Act[] = [];
     const made: Done[] = [];
     for (const act of acts) {
-      const result = await api.commitAct(act.operation, act.params, `file:${act.path}@${act.revision}`);
+      const result = await api.commitAct(act.operation, act.params, viewRef(act.path, act.revision));
       if (result.error !== undefined) left.push({ ...act, refused: result.error });
       else made.push({ act, status: "recorded", ref: result.ref });
     }
@@ -462,7 +462,7 @@ export function Composer({
   // An act from a view revision the human lets act directly: done at once, its refusal shown where its record would be.
   async function commitDirect(act: Act) {
     setDone((d) => [...d, { act, status: "pending" }]);
-    const result = await api.commitAct(act.operation, act.params, `file:${act.path}@${act.revision}`);
+    const result = await api.commitAct(act.operation, act.params, viewRef(act.path, act.revision));
     const answer: Done = result.error !== undefined ? { act, status: "refused", refused: result.error } : { act, status: "recorded", ref: result.ref };
     setDone((d) => d.map((x) => (x.act.id === act.id ? answer : x)));
   }

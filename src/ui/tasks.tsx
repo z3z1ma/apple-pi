@@ -49,7 +49,7 @@ function Messages({ messages, state, children }: { messages: TaskMessage[]; stat
                 <p className="host-note">{message.body}</p>
               ) : (
                 <div className="said">
-                  <Linked text={message.body} />
+                  <Linked text={message.body} said={message.sender ? { ref: `message:${message.id}`, agent: message.sender } : null} />
                 </div>
               )}
             </div>

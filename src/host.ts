@@ -569,7 +569,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
       `Human messages arrive as plain text, or begin with "From: human" when they belong to a task or a request. Messages from other trajectories begin with "From: <name>". Host facts begin with "Host:".`,
       `Programs you run can call any operation except bash as you: \`pictl <operation> '<JSON>'\` prints the result, or the error on stderr with a non-zero exit; \`pictl help\` lists the operations.`,
       `Processes you start end when host ${identity.hostname} stops.`,
-      `A JSON or HTML file in instruments/ of a task directory, your stack's directory or ${sharedRoot}, which outlives you, is a view you design for humans; the host records their choices in it, and their reviews and forms arrive as messages they send; see ${viewsFile}.`,
+      `A JSON or HTML file in instruments/ of a task directory, your stack's directory or ${sharedRoot}, which outlives you, is a view you design for humans, and a \`\`\`view block of its JSON in a reply or message is drawn in place; the host records their choices in it, and their reviews and forms arrive as messages they send; see ${viewsFile}.`,
       `There, an executable in operations/ is an operation anyone calls with \`pictl <name>\`, and one in services/ runs while the host runs, each line it prints waking you unless it is shared; see \`pictl help\`.`,
     ].join("\n");
   }

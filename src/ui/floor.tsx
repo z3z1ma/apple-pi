@@ -216,7 +216,7 @@ function Conversation({ state, t, partial }: { state: HostState; t: TrajectoryIn
       </div>
     ) : part.kind === "words" ? (
       <div key={part.key} className="reply">
-        <Words text={part.text} />
+        <Words text={part.text} said={{ ref: `entry:${t.name}/${part.key}`, agent: t.name }} />
       </div>
     ) : (
       <div key={part.key} className="did">

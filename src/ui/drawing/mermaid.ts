@@ -1,0 +1,107 @@
+import mermaid from "mermaid";
+import type { Look } from "../views/drawing.tsx";
+
+let made = 0;
+
+// Strict: labels are text, clicks and scripts are dropped, and no directive in the source can change how it is drawn.
+// It is laid out within the element it will be shown in, so a diagram that fills its width (a gantt) takes that width.
+export async function draw(source: string, look: Look, within: HTMLElement) {
+  const h = look.hues;
+  mermaid.initialize({
+    startOnLoad: false,
+    securityLevel: "strict",
+    htmlLabels: false,
+    suppressErrorRendering: true,
+    secure: ["secure", "securityLevel", "startOnLoad", "maxTextSize", "suppressErrorRendering", "maxEdges", "htmlLabels", "theme", "themeVariables", "themeCSS", "look", "darkMode", "fontFamily"],
+    theme: "base",
+    look: "classic",
+    darkMode: look.dark,
+    fontFamily: look.sans,
+    fontSize: 13,
+    gantt: { fontSize: 12, sectionFontSize: 12, barHeight: 22, barGap: 6, topPadding: 40, gridLineStartPadding: 30 },
+    sequence: { actorFontSize: 13, messageFontSize: 13, noteFontSize: 12, width: 120, height: 36, boxMargin: 8, mirrorActors: false },
+    themeVariables: {
+      darkMode: look.dark,
+      fontFamily: look.sans,
+      fontSize: "13px",
+      background: look.bg,
+      primaryColor: look.bg2,
+      primaryTextColor: look.fg,
+      primaryBorderColor: look.line2,
+      secondaryColor: look.bg3,
+      secondaryTextColor: look.fg,
+      secondaryBorderColor: look.line2,
+      tertiaryColor: look.bg,
+      tertiaryTextColor: look.fg,
+      tertiaryBorderColor: look.line,
+      lineColor: look.fg3,
+      textColor: look.fg,
+      mainBkg: look.bg2,
+      nodeBorder: look.line2,
+      clusterBkg: look.bg,
+      clusterBorder: look.line2,
+      titleColor: look.fg,
+      edgeLabelBackground: look.bg,
+      noteBkgColor: look.bg3,
+      noteTextColor: look.fg2,
+      noteBorderColor: look.line2,
+      actorBkg: look.bg2,
+      actorBorder: look.line2,
+      actorTextColor: look.fg,
+      actorLineColor: look.line2,
+      signalColor: look.fg2,
+      signalTextColor: look.fg,
+      labelBoxBkgColor: look.bg2,
+      labelBoxBorderColor: look.line2,
+      labelTextColor: look.fg,
+      loopTextColor: look.fg2,
+      activationBkgColor: look.bg3,
+      activationBorderColor: look.line2,
+      sequenceNumberColor: look.bg,
+      sectionBkgColor: look.bg2,
+      altSectionBkgColor: look.bg,
+      sectionBkgColor2: look.bg2,
+      gridColor: look.line,
+      taskBkgColor: look.bg3,
+      taskBorderColor: look.fg3,
+      taskTextColor: look.fg,
+      taskTextLightColor: look.fg,
+      taskTextOutsideColor: look.fg,
+      taskTextDarkColor: look.fg,
+      activeTaskBkgColor: look.line2,
+      activeTaskBorderColor: look.fg,
+      doneTaskBkgColor: look.line,
+      doneTaskBorderColor: look.line2,
+      critBkgColor: look.fg2,
+      critBorderColor: look.fg,
+      todayLineColor: look.fg3,
+      excludeBkgColor: look.bg3,
+      pieStrokeColor: look.bg,
+      pieOuterStrokeColor: look.line2,
+      pieTitleTextColor: look.fg,
+      pieSectionTextColor: look.bg,
+      pieLegendTextColor: look.fg2,
+      ...Object.fromEntries(h.map((c, i) => [`pie${i + 1}`, c])),
+      ...Object.fromEntries(h.slice(0, 8).map((c, i) => [`git${i}`, c])),
+      ...Object.fromEntries(h.slice(0, 8).map((_, i) => [`gitBranchLabel${i}`, look.bg])),
+      ...Object.fromEntries(h.map((c, i) => [`cScale${i}`, c])),
+      ...Object.fromEntries(h.map((_, i) => [`cScaleLabel${i}`, look.bg])),
+      commitLabelColor: look.fg2,
+      commitLabelBackground: look.bg,
+      tagLabelColor: look.fg,
+      tagLabelBackground: look.bg2,
+      tagLabelBorder: look.line2,
+      relationColor: look.fg3,
+      relationLabelColor: look.fg2,
+      attributeBackgroundColorOdd: look.bg,
+      attributeBackgroundColorEven: look.bg2,
+    },
+  });
+  const id = `mermaid-${++made}`;
+  const space = within.appendChild(Object.assign(document.createElement("div"), { style: "visibility: hidden; height: 0; overflow: hidden" }));
+  try {
+    return (await mermaid.render(id, source, space)).svg;
+  } finally {
+    space.remove();
+  }
+}

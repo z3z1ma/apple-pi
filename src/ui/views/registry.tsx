@@ -4,8 +4,10 @@ import type { z } from "zod";
 import type { UIElement } from "@json-render/core";
 import type { ComponentRegistry, ComponentRenderProps, EventHandle } from "@json-render/react";
 import { components, definition, type ComponentDef } from "../../instruments/catalog.ts";
+import { charts } from "./chart.tsx";
 import { data } from "./data.tsx";
 import { display } from "./display.tsx";
+import { drawing } from "./drawing.tsx";
 import { evidence } from "./evidence.tsx";
 import { Contained, useView } from "./host.tsx";
 import { inputs } from "./inputs.tsx";
@@ -17,7 +19,7 @@ import "./views.css";
 export type ViewProps<P> = { props: P; children?: ReactNode; emit: (event: string) => void; on: (event: string) => EventHandle; bindings?: Record<string, string>; element: UIElement };
 export type Renderers<F extends Record<string, ComponentDef>> = { [K in keyof F]: (view: ViewProps<z.infer<F[K]["props"]>>) => ReactNode };
 
-const renderers: Renderers<typeof components> = { ...layout, ...data, ...display, ...evidence, ...review, ...inputs, ...live };
+const renderers: Renderers<typeof components> = { ...layout, ...data, ...display, ...charts, ...drawing, ...evidence, ...review, ...inputs, ...live };
 
 export function ViewError({ type, text }: { type: string; text: string }) {
   const { report } = useView();

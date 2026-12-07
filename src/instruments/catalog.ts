@@ -21,8 +21,10 @@
 // lists it in its family's part with no further work; put a browser test at the public seam in test/instruments.test.ts when it acts.
 import { z } from "zod";
 import { parameters } from "../parameters.ts";
+import { charts } from "./components/charts.ts";
 import { data } from "./components/data.ts";
 import { display } from "./components/display.ts";
+import { drawing } from "./components/drawing.ts";
 import { evidence } from "./components/evidence.ts";
 import { inputs } from "./components/inputs.ts";
 import { layout } from "./components/layout.ts";
@@ -31,8 +33,8 @@ import { review } from "./components/review.ts";
 
 export type ComponentDef = { props: z.ZodObject; description: string; example: Record<string, unknown>; children?: true; events?: string[] };
 
-export const families = { layout, data, display, evidence, review, inputs, live };
-export const components = { ...layout, ...data, ...display, ...evidence, ...review, ...inputs, ...live };
+export const families = { layout, data, display, charts, drawing, evidence, review, inputs, live };
+export const components = { ...layout, ...data, ...display, ...charts, ...drawing, ...evidence, ...review, ...inputs, ...live };
 export type ComponentName = keyof typeof components;
 export const componentNames = Object.keys(components) as [ComponentName, ...ComponentName[]];
 export const definition = (type: string): ComponentDef => (components as Record<string, ComponentDef>)[type];

@@ -53,7 +53,8 @@ export function needsOf(state: HostState, choices: OpenChoice[]): Need[] {
       key: `choice:${c.path}@${c.revision}`,
       kind: "Choose" as const,
       at: c.created_at,
-      who: null,
+      // A view written in a message is its author's question.
+      who: c.text === null ? null : c.agent,
       task: c.task,
       what: c.questions.join(" · "),
       detail: `${c.task !== null ? `task ${c.task}` : c.agent} · ${c.name} · waits for your choice`,
