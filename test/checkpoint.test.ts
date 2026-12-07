@@ -184,8 +184,7 @@ test("after an unclean host stop the next host kills its running job, answers th
   const work = tempDir("apple-pi-work-");
   const child = spawn(process.execPath, [join(import.meta.dirname, "fixtures", "crash-host.ts"), stateDir, work], { stdio: "inherit" });
   const exited = new Promise((resolve) => child.once("exit", resolve));
-  await until(() => existsSync(join(work, "ready")), "the child host to run its job and queue a message");
-  child.kill("SIGKILL");
+  await until(() => existsSync(join(work, "ready")), "the child host to run its job and queue a message").finally(() => child.kill("SIGKILL"));
   await exited;
   const orphan = pid(join(work, "job.pid"));
   const escaped = pid(join(work, "escaped.pid"));

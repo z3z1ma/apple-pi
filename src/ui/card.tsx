@@ -3,16 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { HostState } from "./api.ts";
 import { activity, contextOf, dollars, focusOf, origin, tokens, useNow } from "./facts.ts";
+import { writeTo } from "./composer.tsx";
 import { Mark } from "./marks.tsx";
 import { go, paths } from "./route.ts";
 
 const REST = 450;
 const LEAVE = 200;
-
-function write(name: string) {
-  go(paths.trajectory(name));
-  requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>("form.composer textarea")?.focus());
-}
 
 function Body({ state, name, onDone }: { state: HostState; name: string; onDone: () => void }) {
   const now = useNow();
@@ -58,7 +54,7 @@ function Body({ state, name, onDone }: { state: HostState; name: string; onDone:
         <button className="btn small" onClick={() => (onDone(), go(paths.trajectory(name)))}>
           Open record
         </button>
-        <button className="btn small primary" onClick={() => (onDone(), write(name))}>
+        <button className="btn small primary" onClick={() => (onDone(), writeTo(name))}>
           Write to {name}
         </button>
       </div>
@@ -80,7 +76,7 @@ export function AgentCard({ state }: { state?: HostState }) {
         () => {
           if (shown()) card.current!.hidePopover();
           anchor = target;
-          card.current!.dataset.side = target.closest(".rail, .rail-strip") ? "right" : "below";
+          card.current!.dataset.side = target.closest(".rail, .rail-strip, .mentions") ? "right" : "below";
           setName(target.dataset.agent!);
           (card.current as any).showPopover({ source: target });
         },
@@ -103,17 +99,14 @@ export function AgentCard({ state }: { state?: HostState }) {
       if (named && (event.type === "pointerover" || named.matches(":focus-visible"))) show(named);
       else if (anchor || timer) hide();
     }
-    const onKey = (event: KeyboardEvent) => event.key === "Escape" && shown() && hide(true);
     const onDown = (event: Event) => !card.current!.contains(event.target as Node) && hide(true);
     document.addEventListener("pointerover", onOver);
     document.addEventListener("focusin", onOver);
-    document.addEventListener("keydown", onKey);
     document.addEventListener("pointerdown", onDown);
     return () => {
       clearTimeout(timer);
       document.removeEventListener("pointerover", onOver);
       document.removeEventListener("focusin", onOver);
-      document.removeEventListener("keydown", onKey);
       document.removeEventListener("pointerdown", onDown);
     };
   }, []);

@@ -81,7 +81,7 @@ test("Mira starts Sol, a busy Sol is steered while Mira runs, host stop kills ow
   assert.equal(inferences[0].model, `${faux.getModel().provider}/${faux.getModel().id}`);
   const solLast = db.prepare("SELECT e.entry FROM entries e JOIN trajectories t ON t.id = e.trajectory_id WHERE t.name = 'Sol' ORDER BY seq DESC LIMIT 2").all() as any[];
   assert.deepEqual(solLast.map((row) => JSON.parse(row.entry).message?.role), ["assistant", "toolResult"]);
-  assert.match(JSON.stringify(JSON.parse(solLast[1].entry).message.content), /aborted/);
+  assert.match(JSON.stringify(JSON.parse(solLast[1].entry).message.content), /cancelled because the host stopped/);
   const hosts = db.prepare("SELECT stopped_at FROM hosts").all() as any[];
   assert.ok(hosts.every((h) => h.stopped_at));
   db.close();

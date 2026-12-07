@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { serve } from "../src/server.ts";
-import { call, descendants, humanToken, say, scriptedProvider, send, startHost, tempDir, until } from "./harness.ts";
+import { call, descendants, humanToken, rows, say, scriptedProvider, send, settled, startHost, tempDir, until } from "./harness.ts";
 
 const forever = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT count(*) FROM c";
 const queries = () => descendants(/src\/store\.ts/);
@@ -69,6 +69,37 @@ test("a result too long for an agent is cut for the agent and saved whole; the h
     const cut = (await host.call("Mira", "workspace_sql", { query })).text;
     const file = /the whole result is in (\S+)\]$/.exec(cut)![1];
     assert.equal(JSON.parse(readFileSync(file, "utf8")).rows.length, 2500);
+  } finally {
+    await host.stop();
+  }
+});
+
+test("each inference's readings are columns an agent reads with workspace_sql, paired with the response it got, a fork's first included", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const { faux } = scriptedProvider({ Mira: [call("bash", { command: "echo hi" }), say("Done.")], Inez: [say("Forked.")] });
+  const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
+  const sql = async (query: string) => JSON.parse((await host.call("Mira", "workspace_sql", { query })).text).rows;
+  try {
+    await send(host, "Mira", "Go.");
+    await settled(host);
+    const cut = rows(stateDir, "SELECT e.id FROM entries e JOIN trajectories t ON t.id = e.trajectory_id WHERE t.name = 'Mira' AND e.role = 'assistant' ORDER BY e.seq DESC LIMIT 1")[0][0];
+    await host.call(null, "fork", { name: "Inez", from: "Mira", entry: cut, message: "Go on." });
+    await settled(host);
+    const responses = rows(
+      stateDir,
+      `SELECT t.name, e.id, json_extract(e.entry, '$.message.usage.input'), json_extract(e.entry, '$.message.usage.output'), json_extract(e.entry, '$.message.usage.cacheRead'),
+         json_extract(e.entry, '$.message.usage.cacheWrite'), json_extract(e.entry, '$.message.usage.cost.total')
+       FROM entries e JOIN trajectories t ON t.id = e.trajectory_id WHERE e.role = 'assistant' ORDER BY t.created_at, e.seq`,
+    );
+    const readings = await sql(
+      "SELECT name, response_entry_id, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost, model, effort, seconds >= 0 FROM inference_readings ORDER BY inference_id",
+    );
+    assert.equal(readings.length, 3);
+    assert.deepEqual(
+      readings.map((r: unknown[]) => r.slice(0, 7)),
+      responses,
+    );
+    assert.deepEqual(new Set(readings.map((r: unknown[]) => r.slice(7).join(" "))), new Set(["faux/faux-1 off 1"]));
   } finally {
     await host.stop();
   }

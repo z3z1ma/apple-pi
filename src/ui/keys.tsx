@@ -1,6 +1,7 @@
 // Every key the interface answers, by place. The help sheet lists them all; each place prints its own hints from
 // the same entries, so a hint and the sheet cannot disagree.
 import { Fragment, useEffect, useRef } from "react";
+import { setParam } from "./route.ts";
 
 export const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl ";
 
@@ -18,7 +19,7 @@ export const KEYS = {
     rail: { keys: [[`${mod}B`]], does: "fold or open the rail" },
     resize: { keys: [["←", "→"]], does: "resize, on a focused edge; double-click resets" },
     help: { keys: [["?"]], does: "all keys" },
-    close: { keys: [["Esc"]], does: "close a menu or dialog" },
+    close: { keys: [["Esc"]], does: "close the topmost list, menu, card, sheet, picked lines, then the side panel" },
   },
   rail: {
     title: "The rail",
@@ -45,9 +46,11 @@ export const KEYS = {
     title: "The composer",
     send: { keys: [["Enter"]], does: "send" },
     line: { keys: [["⇧Enter"]], does: "new line" },
-    mention: { keys: [["@"]], does: "address an agent, a task, a file or a new agent" },
+    mention: { keys: [["@"]], does: "mention" },
+    choose: { keys: [["↑", "↓"]], does: "move in the @ list" },
+    pick: { keys: [["Enter"], ["Tab"]], does: "pick" },
+    close: { keys: [["Esc"]], does: "close the @ list; again leaves the field" },
     recall: { keys: [["↑"]], does: "recall your last message, in an empty field" },
-    leave: { keys: [["Esc"]], does: "leave the field" },
   },
   needs: {
     title: "Needs you",
@@ -97,7 +100,7 @@ export function Kbd({ of }: { of: Binding }) {
 export function KeyHint({ of }: { of: Binding }) {
   return (
     <span className="key-hint">
-      <Kbd of={of} /> {of.does}
+      <Kbd of={of} /> <span className="does">{of.does}</span>
     </span>
   );
 }
@@ -119,7 +122,7 @@ export function KeySheet() {
     <dialog ref={dialog} className="key-sheet" aria-label="Keys" onClick={(e) => e.target === dialog.current && dialog.current.close()}>
       <header className="key-sheet-h">
         <h2>Keys</h2>
-        <span className="kbd">Esc</span>
+        <Kbd of={KEYS.anywhere.close} />
       </header>
       <div className="key-groups">
         {Object.entries(KEYS).map(([place, { title, ...bindings }]) => (
@@ -141,3 +144,61 @@ export function KeySheet() {
     </dialog>
   );
 }
+
+// Escape closes the topmost transient layer and nothing else: the @ list, then a popover or menu, the agent card, a
+// sheet, dialog or the drawer; with none open, picked lines, then the side panel. It never navigates and never touches
+// a draft. Dialogs and auto popovers close themselves; this only keeps the key from everything beneath them, closes
+// manual popovers, and gives focus back to the element that opened a layer.
+const rank = (layer: HTMLElement) => (layer.id === "mention-list" ? 0 : layer.matches(".agent-card") ? 2 : layer.matches("dialog, #drawer") ? 3 : 1);
+const open: { layer: HTMLElement; opener: Element | null }[] = [];
+const shown = (layer: HTMLElement) => layer.isConnected && (layer.matches(":popover-open") || (layer instanceof HTMLDialogElement && layer.open));
+
+document.addEventListener(
+  "beforetoggle",
+  (event) => {
+    const layer = event.target as HTMLElement;
+    const at = open.findIndex((l) => l.layer === layer);
+    const was = at >= 0 ? open.splice(at, 1)[0] : null;
+    if ((event as ToggleEvent).newState === "open") {
+      if (layer instanceof HTMLDialogElement) document.querySelector<HTMLElement>(".agent-card:popover-open")?.hidePopover();
+      open.push({ layer, opener: was?.opener ?? document.activeElement });
+    } else if (was && layer.contains(document.activeElement)) {
+      const opener = was.opener;
+      setTimeout(() => {
+        const lost = document.activeElement === document.body || layer.contains(document.activeElement);
+        if (lost && opener instanceof HTMLElement && opener.isConnected) opener.focus();
+      });
+    }
+  },
+  true,
+);
+
+addEventListener(
+  "keydown",
+  (event) => {
+    if (event.key !== "Escape" || !event.isTrusted || event.defaultPrevented) return;
+    const target = event.target as HTMLElement;
+    const stop = () => (event.preventDefault(), event.stopPropagation());
+    const layer = open
+      .map((l, i) => ({ layer: l.layer, i }))
+      .filter(({ layer }) => shown(layer))
+      .sort((a, b) => rank(a.layer) - rank(b.layer) || b.i - a.i)[0]?.layer;
+    if (layer) {
+      if (layer.id === "mention-list" || layer.contains(target)) return;
+      if (layer.popover === "manual") return (stop(), layer.hidePopover());
+      return event.stopPropagation();
+    }
+    if (typing(target)) return;
+    const lines = document.querySelector(".ln.picked");
+    if (lines) {
+      if (lines.parentElement!.contains(target)) return;
+      stop();
+      return void lines.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    }
+    if (new URLSearchParams(location.search).has("panel") && !target.closest(".panel")) {
+      stop();
+      setParam("panel", null);
+    }
+  },
+  true,
+);

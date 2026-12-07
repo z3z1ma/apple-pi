@@ -21,7 +21,7 @@ test("Needs you lists a view's open choice once, not after the human chose an op
     for (const goal of ["one", "two", "three"]) await host.call(null, "create_task", { goal, path: dir });
     mkdirSync(join(dir, "instruments"));
     write("first", ab);
-    assert.deepEqual((await openChoices(host)).map((c) => [c.task, c.path, c.questions]), [[1, view, ["Which layout?"]]], "one item for a view three tasks share");
+    assert.deepEqual((await openChoices(host)).map((c) => [c.task, c.path, c.questions]), [[3, view, ["Which layout?"]]], "one item for a view three tasks share, on the newest");
 
     await choose(host, { path: view, revision: (await readTaskFile(host, view)).revision, option: "A" });
     assert.deepEqual(await openChoices(host), []);
@@ -30,7 +30,7 @@ test("Needs you lists a view's open choice once, not after the human chose an op
     write("new options", [{ id: "C", label: "Layout C" }, ...ab.slice(1)]);
     assert.equal((await openChoices(host)).length, 1, "a rewrite that drops the chosen option asks again");
 
-    await host.call(null, "set_task_status", { task: 1, status: "closed", outcome: "done" });
+    for (const task of [1, 2, 3]) await host.call(null, "set_task_status", { task, status: "closed", outcome: "done" });
     assert.deepEqual(await openChoices(host), [], "a view on a closed task asks nothing");
   } finally {
     await host.stop();
@@ -49,6 +49,31 @@ test("a view in a task directory inside another task's directory belongs to the 
     assert.deepEqual((await openChoices(host)).map((c) => [c.task, c.path]), [[2, view]]);
     await choose(host, { path: view, revision: (await readTaskFile(host, view)).revision, option: "A" });
     assert.deepEqual(await openChoices(host), []);
+  } finally {
+    await host.stop();
+  }
+});
+
+test("a choice is recorded on the task the page names; without one, on the open task with the longest directory, the newest on a tie", async () => {
+  const work = tempDir("apple-pi-work-");
+  const host = await startHost(tempDir("apple-pi-state-"), work, scriptedProvider({}).faux);
+  const view = join(work, "docs", "instruments", "pick.json");
+  const chosenOn = () => host.store.mentions(`file:${view}@`).messages.filter((m) => m.body.startsWith("Chose ")).map((m) => [m.task_id, m.body.slice(0, "Chose Layout A".length)]);
+  try {
+    await host.call(null, "create_task", { goal: "the repository", path: "." });
+    for (const goal of ["the docs", "the docs again", "the docs, closed"]) await host.call(null, "create_task", { goal, path: "docs" });
+    await host.call(null, "set_task_status", { task: 4, status: "closed", outcome: "done" });
+    mkdirSync(join(view, ".."));
+    writeFileSync(view, JSON.stringify(example));
+    const revision = (await readTaskFile(host, view)).revision;
+    assert.deepEqual((await openChoices(host)).map((c) => c.task), [3]);
+
+    await choose(host, { path: view, revision, option: "A", task: 2 });
+    assert.deepEqual(chosenOn(), [[2, "Chose Layout A"]], "the named task");
+    await choose(host, { path: view, revision, option: "B" });
+    assert.deepEqual(chosenOn(), [[2, "Chose Layout A"], [3, "Chose Layout B"]], "the newest open task of the longest directory");
+    assert.deepEqual(await openChoices(host), []);
+    await assert.rejects(choose(host, { path: view, revision, option: "A", task: 1 }), /is not a view of task 1/, "a task whose instruments folder does not hold the file");
   } finally {
     await host.stop();
   }

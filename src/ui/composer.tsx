@@ -6,6 +6,7 @@ import { operation, type HostState, type HumanRequest, type StoredEntry } from "
 import { useTiers } from "./attention.ts";
 import { activity, busy, focusOf } from "./facts.ts";
 import { fileName, RefChip, short, type Draft } from "./instruments.tsx";
+import { KEYS, KeyHint } from "./keys.tsx";
 import { agentStyle, Mark } from "./marks.tsx";
 import { go, paths } from "./route.ts";
 import { EFFORTS } from "./trajectory.tsx";
@@ -85,6 +86,16 @@ function Recorded({ text }: { text: string }) {
 
 let newAgent: (() => void) | null = null;
 let newAgentPending = false;
+let focusFor: string | null = null;
+let focusNow: (() => void) | null = null;
+
+// Opens an agent's record with the composer focused and addressed to that agent; a draft already there stays.
+export function writeTo(name: string) {
+  document.querySelectorAll("dialog[open]").forEach((dialog) => (dialog as HTMLDialogElement).close());
+  focusFor = `agent:${name}`;
+  go(paths.trajectory(name));
+  focusNow?.();
+}
 
 // Opens the composer addressed to a new agent; from a view without a composer it goes to the floor first.
 export function startAgent() {
@@ -307,7 +318,13 @@ export function Composer({
       newAgentPending = false;
       newAgent();
     }
-    return () => void (newAgent = null);
+    focusNow = () => {
+      if (focusFor !== shownFor) return;
+      focusFor = null;
+      input.current?.focus();
+    };
+    focusNow();
+    return () => void (newAgent = focusNow = null);
   });
 
   async function send() {
@@ -369,7 +386,7 @@ export function Composer({
       setRecall(next);
       setMessage(sent[next]);
       caretNext.current = sent[next].text.length;
-    } else if (event.key === "Escape" && recall !== null) {
+    } else if (event.key === "Escape" && recall !== null && message.text === sent[recall]?.text) {
       setRecall(null);
       setMessage(EMPTY);
     } else if (event.key === "Enter" && (!event.shiftKey || event.metaKey || event.ctrlKey)) {
@@ -414,7 +431,7 @@ export function Composer({
           <span className="label">To</span>
           {agents.map((name) => (
             <span key={name} className="picked recipient" data-name={name}>
-              <span className="addr" tabIndex={0} data-tip={arrives(state, name)}>
+              <span className="addr" tabIndex={0} data-agent={name}>
                 <Mark state={state} name={name} size="sm" />
                 {name}
               </span>
@@ -480,10 +497,11 @@ export function Composer({
           )}
           <span className="arrival" title={why || facts.join(" · ")}>
             {why || facts.join(" · ")}
+            {fromFile && " · where this file was opened from"}
           </span>
-          {fromFile && <span className="arrival">where this file was opened from</span>}
           <span className="hint">
-            <span className="kbd">@</span> mentions · <span className="kbd">Enter</span> sends · <span className="kbd">⇧ Enter</span> new line · <span className="kbd">↑</span> recalls · <span className="kbd">/</span> writes from anywhere
+            <KeyHint of={KEYS.composer.mention} />
+            <KeyHint of={KEYS.anywhere.help} />
           </span>
         </div>
         {answering && (
@@ -583,7 +601,7 @@ export function Composer({
                   {row.group}
                 </li>
               )}
-              <li id={`mention-${i}`} role="option" data-group={row.group} aria-selected={i === at} onPointerEnter={() => setActive(i)} onClick={row.pick}>
+              <li id={`mention-${i}`} role="option" data-group={row.group} data-agent={row.mark} aria-selected={i === at} onPointerEnter={() => setActive(i)} onClick={row.pick}>
                 <span className="lead">{row.mark ? <Mark state={state} name={row.mark} size="xs" /> : row.lead}</span>
                 <span className="what">{row.label}</span>
                 {row.hint && <span className="hint">{row.hint}</span>}
@@ -592,8 +610,9 @@ export function Composer({
           ))}
         </ul>
         <p className="mention-keys">
-          <span className="kbd">↑</span>
-          <span className="kbd">↓</span> move · <span className="kbd">Enter</span> picks · <span className="kbd">esc</span> closes
+          <KeyHint of={KEYS.composer.choose} />
+          <KeyHint of={KEYS.composer.pick} />
+          <KeyHint of={KEYS.composer.close} />
         </p>
       </div>
     </>
