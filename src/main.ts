@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { spawn } from "node:child_process";
 import { join, resolve } from "node:path";
@@ -11,7 +12,14 @@ import { useInstalledEngines } from "./verify.ts";
 
 const cwd = process.cwd();
 const stateDir = process.env.APPLE_PI_STATE_DIR ?? join(cwd, ".apple-pi");
-const modelName = process.env.APPLE_PI_MODEL ?? "fireworks/accounts/fireworks/models/kimi-k3p1-pro";
+const piAgentDir = join(homedir(), ".pi", "agent");
+const piDefaultModel = () => {
+  const path = join(piAgentDir, "settings.json");
+  if (!existsSync(path)) return undefined;
+  const { defaultProvider, defaultModel } = JSON.parse(readFileSync(path, "utf8"));
+  return defaultProvider && defaultModel ? `${defaultProvider}/${defaultModel}` : undefined;
+};
+const modelName = process.env.APPLE_PI_MODEL ?? piDefaultModel() ?? "fireworks/accounts/fireworks/models/kimi-k3p1-pro";
 const port = Number(process.env.PORT ?? 4740);
 const [command, dir] = process.argv.slice(2);
 const refuse = (error: unknown): never => {
@@ -31,7 +39,7 @@ if (command === "restore") {
   console.log(`Restored ${dir} into ${stateDir}: ${JSON.stringify(restored)}`);
 } else if (command) throw new Error(`Unknown command ${command}. Commands: restore <dir>.`);
 
-const modelRuntime = await ModelRuntime.create({ authPath: join(homedir(), ".pi", "agent", "auth.json"), modelsPath: null, refreshOnCreate: false });
+const modelRuntime = await ModelRuntime.create({ authPath: join(piAgentDir, "auth.json"), modelsPath: null, refreshOnCreate: false });
 const unusable = (reason: string): never => {
   console.error(`Model ${modelName} is not usable: ${reason}. Set APPLE_PI_MODEL to another provider/id.`);
   process.exit(1);
