@@ -148,7 +148,8 @@ test("with two thousand agents a state event carries what changed: one agent's r
 
     await send(host, "Runner0", "Run something.");
     await settled(host);
-    // Measured on the development Mac: 1.1 MB for every state event at two thousand agents before; now at most 2.4 KB.
+    // Measured on the development Mac: one state event of 1.2 KB (before, every state event was the whole state: 748 KB at
+    // two thousand agents). The bound allows eight times that.
     const largest = Math.max(...sizes);
     t.diagnostic(`state events of one agent's reply: ${sizes.join(", ")} bytes`);
     assert.ok(largest < 10000, `the largest state event of one agent's reply is ${largest} bytes`);
