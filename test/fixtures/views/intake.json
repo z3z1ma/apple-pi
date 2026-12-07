@@ -10,16 +10,17 @@
     "due": "",
     "keep": false
   },
-  "root": "page",
+  "root": "form",
   "elements": {
-    "page": { "type": "Stack", "props": {}, "children": ["title", "why", "form"] },
-    "title": { "type": "Heading", "props": { "text": "Brief for the task board redesign", "level": 1 } },
-    "why": { "type": "Note", "props": { "kind": "info", "text": "Mira drafts two layouts from this brief. Fill in what you know; the brief goes into your composer, and nothing reaches Mira until you send it." } },
     "form": {
       "type": "Form",
-      "props": { "title": "Brief: task board redesign", "submit": "Put in my message" },
-      "children": ["goal", "pair", "context", "priorities", "confidence", "keepTags", "reference", "keep"]
+      "props": { "title": "Brief for the task board redesign", "submit": "Put in my message", "steps": ["Goal", "Priorities", "Reference"] },
+      "children": ["goal-step", "priorities-step", "reference-step"]
     },
+    "goal-step": { "type": "Stack", "props": {}, "children": ["why", "goal", "pair", "context"] },
+    "priorities-step": { "type": "Stack", "props": {}, "children": ["priorities", "confidence", "keepTags"] },
+    "reference-step": { "type": "Stack", "props": {}, "children": ["reference", "keep"] },
+    "why": { "type": "Note", "props": { "kind": "info", "text": "Mira drafts two layouts from this brief. Fill in what you know; the brief goes into your composer, and nothing reaches Mira until you send it." } },
     "goal": { "type": "TextInput", "props": { "label": "Goal", "value": { "$bindState": "/goal" }, "placeholder": "What should the redesign achieve?", "required": true } },
     "pair": { "type": "Grid", "props": { "columns": 3 }, "children": ["ticket", "audience", "due"] },
     "ticket": {

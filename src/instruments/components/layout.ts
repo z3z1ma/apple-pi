@@ -10,7 +10,7 @@ export const layout = {
     props: z.strictObject({ fill }),
     children: true,
     description:
-      'Children one below another. A full-height tool: a root with fill takes the height of the frame it is shown in and nothing scrolls the page; in it, a Scroll without height or a fill child takes the rest of the height and scrolls inside, and the other children keep theirs, so the first child is a bar pinned at the top and the last one a bar pinned at the bottom. fill works on the root, on a child of a fill Stack, and on the child of a pane, cell or panel of a fill Split, Grid or Tabs. A list left, a detail right, a bar on top: {"root": "app", "elements": {"app": {"type": "Stack", "props": {"fill": true}, "children": ["bar", "split"]}, "split": {"type": "Split", "props": {"sizes": [30, 70], "fill": true}, "children": ["list", "detail"]}, ...}}',
+      'Children one below another. fill makes a full-height tool: it takes the height it is given and the page does not scroll; a Scroll without height or a fill child takes the rest and scrolls inside, the other children keep their height, so the first and last are bars pinned at the top and bottom. Height is given to the root, to a child of a fill Stack, and to a pane, cell or panel of a fill Split, Grid or Tabs; a narrow frame flows as a page. A list and a detail under a bar: {"type": "Stack", "props": {"fill": true}, "children": ["bar", "split"]} with "split" a Split with fill.',
     example: { type: "Stack", props: {}, children: ["intro", "table"] },
   },
   Inline: {
@@ -33,14 +33,14 @@ export const layout = {
     }),
     children: true,
     description:
-      'Children in columns: columns is a count of equal columns or relative widths such as [2, 1, 1]. span names a child by its key and how many columns and rows it covers. With fill the rows share the height the Grid is given, each cell scrolls inside, and a row is never taller than its content needs. A medium frame has at most two columns; a narrow one, one. A dashboard of panels on one screen: {"type": "Grid", "props": {"columns": [2, 1, 1], "fill": true, "span": {"failures": {"columns": 2, "rows": 2}}}, "children": ["failures", "running", "spend", "queue", "tokens"]}',
+      'Children in columns: a count of equal columns, or relative widths such as [2, 1, 1]. span gives a child, by key, more columns or rows. With fill each cell is a framed panel, the rows stretch to share the height, and when the panels need more the Grid scrolls as a whole: no panel is cut. A medium frame has two columns, a narrow frame one. A dashboard on one screen: {"type": "Grid", "props": {"columns": [2, 1, 1], "fill": true, "span": {"failures": {"rows": 2}, "timeline": {"columns": 2}}}, "children": ["failures", "agents", "spend", "timeline"]}',
     example: { type: "Grid", props: { columns: 3 }, children: ["a", "b", "c"] },
   },
   Split: {
     props: z.strictObject({ sizes: z.array(z.number().positive()).min(2).max(3), collapsible: z.boolean().optional(), fill }),
     children: true,
     description:
-      'An application screen in two or three panes, one per child, sized by sizes (relative, such as [30, 70]); the human drags the hairline between panes or focuses it and uses arrow keys. Bind sizes with $bindState to keep them in view state. collapsible lets the human fold the first pane. With fill each pane scrolls inside. When the frame is too narrow for every pane, they stack. Master-detail: a SelectList bound to /selected in the first pane; in the second, an element with repeat over the same rows whose child has "visible": {"$item": "id", "eq": {"$state": "/selected"}}.',
+      'An application screen in two or three panes, one per child, sized by sizes (relative, such as [30, 70]); the human drags the hairline between panes or focuses it and uses arrow keys. Bind sizes with $bindState to keep them in view state. collapsible lets the human fold the first pane. With fill each pane scrolls inside. Panes stack when the frame is too narrow for them. Master-detail: a SelectList bound to /selected in the first pane; in the second, an element with repeat over the same rows whose child has "visible": {"$item": "id", "eq": {"$state": "/selected"}}.',
     example: { type: "Split", props: { sizes: [30, 70], collapsible: true }, children: ["list", "detail"] },
   },
   Tabs: {

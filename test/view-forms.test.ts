@@ -34,39 +34,59 @@ async function workspace(run: (page: Page, dir: string, messages: () => unknown[
   }
 }
 
-test("a form checks its fields in place, puts one message built from them in the composer, and only Send records it", () =>
+test("a form in steps checks each step before the next, counts what it refused, keeps values on Back and puts one message in the composer", () =>
   workspace(async (page, dir, messages) => {
     await page.locator(".instruments button", { hasText: "intake.json" }).click();
     const form = page.locator(".instrument .canvas form.view-form");
     const field = page.locator(".composer textarea");
-    const submit = form.getByRole("button", { name: "Put in my message" });
-    await submit.waitFor();
-    assert.match(await form.locator(".form-foot").innerText(), /only you send it/);
+    const next = form.getByRole("button", { name: /^Next:/ });
+    const refused = form.locator(".form-refused");
+    await next.waitFor();
+    assert.equal(await form.locator(".form-title").count(), 1, "one title");
+    assert.deepEqual(await form.locator(".form-steps li").allTextContents(), ["1 Goal", "2 Priorities", "3 Reference"]);
+    const current = () => form.locator('.form-steps [aria-current="step"]').textContent();
+    assert.equal(await current(), "1 Goal");
+    assert.equal(await next.innerText(), "Next: Priorities");
+    assert.match(await next.getAttribute("class") ?? "", /primary/, "the step's action is the primary one");
 
-    await submit.click();
+    await next.click();
     const goal = form.getByRole("textbox", { name: "Goal" });
     assert.equal(await goal.getAttribute("aria-invalid"), "true");
     assert.equal(await form.locator(".view-field", { has: page.getByRole("textbox", { name: "Goal" }) }).locator(".field-problem").innerText(), "Required.");
     assert.equal(await goal.evaluate((el) => el === document.activeElement), true, "the first refused field takes focus");
-    assert.equal(await field.inputValue(), "", "a refused form offers nothing");
+    assert.equal(await refused.innerText(), "2 fields refused", "Goal and Audience, beside the action");
+    assert.equal(await current(), "1 Goal", "a refused step does not open the next");
 
     await goal.fill("Make the board readable at a glance");
+    await refused.filter({ hasText: /^1 field refused$/ }).waitFor();
     const ticket = form.getByRole("textbox", { name: "Ticket" });
     await ticket.fill("app 1");
     await ticket.blur();
     await form.getByText("A ticket id such as APP-123.").waitFor();
     await ticket.fill("APP-42");
     await form.getByRole("combobox", { name: "Audience" }).selectOption("ops");
+    await refused.waitFor({ state: "detached" });
     await form.getByLabel("Due").fill("2026-12-20");
     await form.getByRole("textbox", { name: "Context" }).fill("Two lines\nof context");
     await form.getByText("20 characters").waitFor();
+    await next.click();
 
     const phone = form.locator(".rank-list li", { hasText: "Works on a phone" });
+    await phone.waitFor();
+    assert.equal(await current(), "2 Priorities");
+    assert.equal(await goal.isVisible(), false, "one step at a time");
+    assert.equal(await refused.count(), 0, "a new step starts unrefused");
     await phone.focus();
     await page.keyboard.press("Alt+ArrowUp");
     await page.keyboard.press("Alt+ArrowUp");
     assert.deepEqual(await form.locator(".rank-list .rank-item").allInnerTexts(), ["Works on a phone", "Readable at a glance", "Fast on a slow laptop", "Matches the brand"]);
     assert.equal(await phone.evaluate((el) => el === document.activeElement), true, "the moved item keeps focus");
+
+    await form.getByRole("button", { name: "Back" }).click();
+    assert.equal(await goal.inputValue(), "Make the board readable at a glance", "Back keeps the values");
+    assert.equal(await ticket.inputValue(), "APP-42");
+    await next.click();
+    assert.equal(await form.locator(".rank-list .rank-item").first().innerText(), "Works on a phone");
 
     await form.locator(".scale-point").filter({ hasText: /^Sure$/ }).click();
     const tags = form.getByRole("textbox", { name: "Must keep" });
@@ -78,14 +98,21 @@ test("a form checks its fields in place, puts one message built from them in the
     await budget.fill("99");
     await budget.blur();
     await form.getByText("At most 40 hours.").waitFor();
+    await next.click();
+    assert.equal(await refused.innerText(), "1 field refused");
     await budget.fill("12");
+    await next.click();
+
+    const submit = form.getByRole("button", { name: "Put in my message" });
+    await submit.waitFor();
+    assert.match(await form.locator(".form-foot").innerText(), /only you send it/);
     await form.locator(".file-option", { hasText: "b.html" }).click();
     await form.locator(".file-preview .preview-frame").waitFor();
     await form.getByRole("checkbox", { name: "Keep the current colours" }).check();
-    assert.equal(await form.locator(".field-problem").count(), 0);
+    assert.equal(await form.locator(".field-problem:visible").count(), 0);
 
     const view = join(dir, "instruments", "intake.json");
-    const text = `Brief: task board redesign
+    const text = `Brief for the task board redesign
 
 - Goal: Make the board readable at a glance
 - Ticket: APP-42
@@ -171,9 +198,74 @@ test("a split resizes by its handle and keeps the size through a data refresh; t
     await split.getByRole("button", { name: "Show the first pane" }).click();
     await list.waitFor();
 
+    const stacked = async (panes: typeof list) => {
+      const [top, bottom] = [(await panes.nth(0).boundingBox())!, (await panes.nth(1).boundingBox())!];
+      return top.y + top.height <= bottom.y && Math.abs(top.x - bottom.x) <= 1;
+    };
+    assert.equal(await stacked(split.locator(".split-pane")), false);
+    const view = join(dir, "instruments", "workbench.json");
+    await page.evaluate((ref) => (history.pushState(null, "", `${location.pathname}?panel=${encodeURIComponent(ref)}`), dispatchEvent(new Event("route"))), `view:${view}`);
+    const beside = page.locator(".panel .canvas .split-pane");
+    await beside.nth(1).locator(".view-heading", { hasText: /^api$/ }).waitFor();
+    assert.ok((await page.locator(".panel .canvas").boundingBox())!.width < 480, "the panel is a narrow frame in a 1440 px window");
+    assert.ok(await stacked(beside), "a split stacks by the width of its frame, not the window's");
+
     await page.setViewportSize({ width: 420, height: 900 });
     await page.waitForTimeout(100);
-    const [top, bottom] = [(await list.boundingBox())!, (await detail.boundingBox())!];
-    assert.ok(top.y + top.height <= bottom.y && Math.abs(top.x - bottom.x) <= 1, "at 420 px the panes stack");
-    assert.ok(bottom.width < 420);
+    assert.ok(await stacked(split.locator(".split-pane")), "at 420 px the panes stack");
+  }));
+
+test("a view whose root fills owns the frame's height: its panes scroll inside, its bars stay, the frame does not grow with the data", () =>
+  workspace(async (page, dir) => {
+    await page.locator(".instruments button", { hasText: "workbench.json" }).click();
+    const canvas = page.locator(".instrument .canvas");
+    const list = canvas.locator(".split-pane").nth(0);
+    await list.locator("[role=option]", { hasText: "jobs" }).waitFor();
+    const frame = async () => (await page.locator(".instrument .authored").boundingBox())!;
+    const scroller = page.locator(".task-view");
+    const before = await frame();
+    const room = await scroller.evaluate((el) => el.getBoundingClientRect().bottom);
+    assert.ok(Math.abs(before.y + before.height + 24 - room) <= 2, `the frame ends at the bottom of the space it is given (${before.y + before.height} of ${room})`);
+
+    const services = join(dir, "instruments", "data", "services.json");
+    const rows = JSON.parse(readFileSync(services, "utf8"));
+    const more = Array.from({ length: 60 }, (_, i) => ({ ...rows[1], id: `svc${i}`, label: `service ${i}` }));
+    writeFileSync(services, JSON.stringify([...rows, ...more]));
+    await list.locator("[role=option]", { hasText: "service 59" }).waitFor({ state: "attached" });
+    const after = await frame();
+    assert.equal(after.height, before.height, "sixty more rows do not grow the frame");
+    assert.ok(await list.evaluate((el) => el.scrollHeight > el.clientHeight + 100), "the list pane scrolls inside");
+    assert.equal(await scroller.evaluate((el) => el.scrollTop), 0);
+    const keys = (await canvas.locator(".view-kbd").first().boundingBox())!;
+    assert.ok(keys.y + keys.height <= after.y + after.height && keys.y > after.y + after.height - 80, "the key bar stays pinned at the bottom of the frame");
+  }));
+
+test("a grid takes unequal columns and spans, and a narrow frame gives it one column; a span that names no child is an error in place", () =>
+  workspace(async (page, dir) => {
+    const cell = (key: string) => ({ type: "Note", props: { kind: "info", text: key } });
+    const view = (span: Record<string, unknown>) =>
+      JSON.stringify({
+        root: "grid",
+        elements: { grid: { type: "Grid", props: { columns: [2, 1, 1], span }, children: ["a", "b", "c", "d"] }, a: cell("a"), b: cell("b"), c: cell("c"), d: cell("d") },
+      });
+    const path = join(dir, "instruments", "panels.json");
+    writeFileSync(path, view({ a: { rows: 2 }, d: { columns: 2 } }));
+    await page.locator(".instruments button", { hasText: "panels.json" }).click();
+    const cells = page.locator(".instrument .canvas .grid-cell");
+    await cells.nth(3).waitFor();
+    const [a, b, c, d] = await Promise.all([0, 1, 2, 3].map(async (i) => (await cells.nth(i).boundingBox())!));
+    const grid = (await page.locator(".instrument .canvas .view-grid").boundingBox())!;
+    assert.ok(Math.abs(a.width - (grid.width - 32) / 2) < 1, `a has the column of weight 2 (${a.width} of ${grid.width})`);
+    assert.ok(Math.abs(b.width - c.width) < 1 && Math.abs(b.y - a.y) < 1 && Math.abs(c.y - a.y) < 1 && c.x > b.x, "b and c sit beside a");
+    assert.ok(Math.abs(d.x - b.x) < 1 && Math.abs(d.width - (b.width * 2 + 16)) < 1 && d.y > b.y, "d spans the two narrow columns under them");
+    assert.ok(Math.abs(a.y + a.height - (d.y + d.height)) < 1, "a spans both rows");
+
+    await page.evaluate((ref) => (history.pushState(null, "", `${location.pathname}?panel=${encodeURIComponent(ref)}`), dispatchEvent(new Event("route"))), `view:${path}`);
+    const narrow = page.locator(".panel .canvas .grid-cell");
+    await narrow.nth(3).waitFor();
+    const boxes = await Promise.all([0, 1, 2, 3].map(async (i) => (await narrow.nth(i).boundingBox())!));
+    assert.ok(boxes.every((box) => Math.abs(box.x - boxes[0].x) < 1 && Math.abs(box.width - boxes[0].width) < 1), "one column in a narrow frame");
+
+    writeFileSync(path, view({ e: { columns: 2 } }));
+    await page.locator(".instrument .canvas .view-error", { hasText: "span names e, which is not a child of this Grid" }).waitFor();
   }));

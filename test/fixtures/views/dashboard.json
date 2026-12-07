@@ -1,29 +1,34 @@
 {
-  "state": { "command": null, "task": null },
+  "state": { "command": null, "task": null, "moves": [], "window": null },
   "data": {
     "totals": { "sql": "SELECT (SELECT count(*) FROM trajectories) AS agents, (SELECT count(*) FROM trajectories WHERE state = 'running') AS running, (SELECT count(*) FROM commands) AS commands, (SELECT count(*) FROM commands WHERE state = 'exited' AND exit_code = 0) AS passed, (SELECT count(*) FROM commands WHERE state IN ('running', 'queued')) AS open, (SELECT count(*) FROM commands WHERE exit_code <> 0 OR state IN ('failed', 'timed_out', 'interrupted')) AS failed, (SELECT count(*) FROM commands WHERE julianday(queued_at) > julianday('now') - 1.0 / 24) AS last_hour, (SELECT count(*) FROM commands WHERE julianday(queued_at) BETWEEN julianday('now') - 2.0 / 24 AND julianday('now') - 1.0 / 24) AS hour_before, (SELECT coalesce(sum(cost), 0) FROM usage) AS cost" },
     "agents": { "sql": "SELECT t.name AS title, CASE WHEN EXISTS (SELECT 1 FROM messages m WHERE m.sender_id = t.id AND m.is_request AND m.responder_id IS NULL AND NOT EXISTS (SELECT 1 FROM messages a WHERE a.answers = m.id)) THEN 'waiting' ELSE t.state END AS status, coalesce(t.model, 'host default') || ' · ' || (SELECT count(*) FROM commands c WHERE c.trajectory_id = t.id) || ' commands' AS facts, 'agent:' || t.name AS ref FROM trajectories t ORDER BY t.created_at" },
     "tokens": { "sql": "SELECT u.name AS label, u.input_tokens + u.output_tokens + u.cache_read_tokens + u.cache_write_tokens AS value FROM usage u JOIN trajectories t ON t.id = u.trajectory_id ORDER BY t.created_at" },
     "commands": { "sql": "SELECT c.id, t.name AS agent, c.command, CASE c.state WHEN 'exited' THEN 'exit ' || c.exit_code ELSE c.state END AS status, CASE WHEN c.ended_at IS NOT NULL AND c.started_at IS NOT NULL THEN round((julianday(c.ended_at) - julianday(c.started_at)) * 86400, 2) END AS seconds, coalesce(c.started_at, c.queued_at) AS started, 'entry:' || t.name || '/' || (SELECT e.id FROM entries e, json_each(e.entry, '$.message.content') b WHERE e.trajectory_id = c.trajectory_id AND e.role = 'assistant' AND json_extract(b.value, '$.id') = c.call_id) AS entry FROM commands c JOIN trajectories t ON t.id = c.trajectory_id ORDER BY c.id DESC" },
     "recent": { "sql": "SELECT t.name AS lane, coalesce(c.started_at, c.queued_at) AS start, c.ended_at AS \"end\", c.command AS label, CASE c.state WHEN 'exited' THEN 'exit ' || c.exit_code ELSE c.state END AS status FROM commands c JOIN trajectories t ON t.id = c.trajectory_id ORDER BY c.id DESC LIMIT 40" },
+    "minutes": { "sql": "SELECT strftime('%Y-%m-%dT%H:%M:00Z', queued_at) AS minute, count(*) AS value FROM commands WHERE julianday(queued_at) > julianday('now') - 1.0 / 24 GROUP BY minute ORDER BY minute" },
     "tasks": { "sql": "SELECT t.id, t.goal AS title, t.status, 'task ' || t.id || ' · ' || (SELECT count(*) FROM participation p WHERE p.task_id = t.id AND p.left_at IS NULL) || ' agents' AS facts, 'task:' || t.id AS ref FROM tasks t ORDER BY t.id" }
   },
   "root": "page",
   "elements": {
-    "page": { "type": "Stack", "props": {}, "children": ["intro", "stats", "passing", "people", "commands-title", "commands", "detail", "hint", "tasks-title", "tasks", "recent-title", "recent"] },
-    "intro": { "type": "Markdown", "props": { "text": "**The workspace now**, read live from the host's records. Select a command to see it below; press it again to open its entry in the record." } },
-    "stats": { "type": "Columns", "props": {}, "children": ["running", "hour", "failed", "spend"] },
+    "page": { "type": "Stack", "props": { "fill": true }, "children": ["numbers", "panels"] },
+    "numbers": { "type": "Grid", "props": { "columns": 4 }, "children": ["failed", "running", "hour", "spend"] },
+    "panels": {
+      "type": "Grid",
+      "props": { "columns": [3, 2], "fill": true, "span": { "work": { "rows": 2 }, "tasks": { "columns": 2 }, "recent": { "columns": 2 } } },
+      "children": ["work", "people", "tokens", "tasks", "recent"]
+    },
+    "work": { "type": "Stack", "props": {}, "children": ["commands-title", "passing", "commands", "detail", "hint"] },
+    "people": { "type": "Stack", "props": {}, "children": ["agents-title", "agents"] },
+    "agents-title": { "type": "Heading", "props": { "text": "Agents", "level": 3 } },
     "running": { "type": "Stat", "props": { "label": "agents running", "value": { "$state": "/data/totals/0/running" }, "unit": { "$template": "of ${/data/totals/0/agents}" } } },
-    "hour": { "type": "Stat", "props": { "label": "commands, last hour", "value": { "$state": "/data/totals/0/last_hour" }, "compare": { "value": { "$state": "/data/totals/0/hour_before" }, "label": "the hour before" } } },
+    "hour": { "type": "Stat", "props": { "label": "commands, last hour", "value": { "$state": "/data/totals/0/last_hour" }, "compare": { "value": { "$state": "/data/totals/0/hour_before" }, "label": "the hour before" }, "trend": { "$state": "/data/minutes" } } },
     "failed": { "type": "Stat", "props": { "label": "commands failed", "value": { "$state": "/data/totals/0/failed" }, "unit": { "$template": "of ${/data/totals/0/commands}" } } },
     "spend": { "type": "Stat", "props": { "label": "spend", "value": { "$state": "/data/totals/0/cost" }, "format": "money" } },
     "passing": { "type": "Meter", "props": { "label": "commands exited 0", "value": { "$state": "/data/totals/0/passed" }, "total": { "$state": "/data/totals/0/commands" }, "pending": { "$state": "/data/totals/0/open" } } },
-    "people": { "type": "Columns", "props": { "title": "Agents" }, "children": ["agents-side", "tokens-side"] },
-    "agents-side": { "type": "Stack", "props": {}, "children": ["agents"] },
     "agents": { "type": "List", "props": { "items": { "$state": "/data/agents" }, "empty": "No agent has started." } },
-    "tokens-side": { "type": "Stack", "props": {}, "children": ["tokens"] },
-    "tokens": { "type": "BarChart", "props": { "title": "tokens spent", "items": { "$state": "/data/tokens" } } },
-    "commands-title": { "type": "Markdown", "props": { "text": "### Commands" } },
+    "tokens": { "type": "Chart", "props": { "title": "tokens spent", "mark": "bar", "rows": { "$state": "/data/tokens" }, "x": "label", "y": "value", "series": "label", "unit": "tokens" } },
+    "commands-title": { "type": "Heading", "props": { "text": "Commands", "level": 3 } },
     "commands": {
       "type": "Table",
       "props": {
@@ -51,9 +56,7 @@
     },
     "detail-open": { "type": "Button", "props": { "label": "Open in the record" }, "on": { "press": { "action": "open", "params": { "ref": { "$state": "/command/entry" } } } } },
     "hint": { "type": "Text", "props": { "text": "No command selected." }, "visible": { "$state": "/command", "not": true } },
-    "tasks-title": { "type": "Markdown", "props": { "text": "### Tasks" } },
-    "tasks": { "type": "Board", "props": { "columns": ["draft", "ready", "closed"], "items": { "$state": "/data/tasks" }, "selected": { "$bindState": "/task" } }, "on": { "press": { "action": "open", "params": { "ref": { "$template": "task:${/task/id}" } } } } },
-    "recent-title": { "type": "Markdown", "props": { "text": "### Recent commands" } },
-    "recent": { "type": "Timeline", "props": { "items": { "$state": "/data/recent" } } }
+    "tasks": { "type": "Board", "props": { "columns": ["draft", "ready", "closed"], "items": { "$state": "/data/tasks" }, "selected": { "$bindState": "/task" }, "moves": { "$bindState": "/moves" } }, "on": { "press": { "action": "open", "params": { "ref": { "$template": "task:${/task/id}" } } } } },
+    "recent": { "type": "Timeline", "props": { "items": { "$state": "/data/recent" }, "range": { "$bindState": "/window" } } }
   }
 }

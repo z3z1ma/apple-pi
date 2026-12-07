@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useId, useRef, useState, type ChangeEvent, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { Children, createContext, useContext, useEffect, useId, useRef, useState, type ChangeEvent, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { useBoundProp, useStateStore, useStateValue } from "@json-render/react";
 import type { inputs as schemas } from "../../instruments/components/inputs.ts";
 import type { Option } from "../../instruments/validate.ts";
@@ -7,6 +7,7 @@ import { Live } from "../facts.ts";
 import { fileName, Preview, short } from "./evidence.tsx";
 import { does, useView, useViewFile, within } from "./host.tsx";
 import { useHeld } from "./layout.tsx";
+import "./inputs.css";
 import type { Renderers, ViewProps } from "./registry.tsx";
 
 type Note = { path: string; label: string };
@@ -105,9 +106,11 @@ export function ChoiceTiles({
   );
 }
 
-// What a Form gathers from each input below it: the input's lines in the message, and what keeps it from passing.
-type Field = { control: string; line: string; problem: string | null };
-const FormFields = createContext<{ fields: Map<string, Field>; attempted: boolean } | null>(null);
+// What a Form gathers from each input below it: the input's lines in the message, what keeps it from passing, and
+// the step it is on. changed tells the Form that a problem came or went.
+type Field = { control: string; line: string; problem: string | null; step: number };
+const FormFields = createContext<{ fields: Map<string, Field>; attempted: boolean; changed: () => void } | null>(null);
+const FormStep = createContext(0);
 
 // One item of the message's list; a list or a text of several lines nests under its label.
 const line = (label: string, value: string | string[] | null, ordered = false) => {
@@ -119,10 +122,12 @@ const line = (label: string, value: string | string[] | null, ordered = false) =
 // A labelled input: registered with its Form, its problem printed in place once the human left it or tried to submit.
 function useField(label: string, value: string | string[] | null, problem: string | null, ordered = false) {
   const form = useContext(FormFields);
+  const step = useContext(FormStep);
   const id = useId();
   const [left, setLeft] = useState(false);
-  form?.fields.set(id, { control: `${id}-c`, line: line(label, value, ordered), problem });
-  useEffect(() => () => void form?.fields.delete(id), [form, id]);
+  form?.fields.set(id, { control: `${id}-c`, line: line(label, value, ordered), problem, step });
+  useEffect(() => form?.changed(), [problem]);
+  useEffect(() => () => void form?.fields.delete(id), [form?.fields, id]);
   const shown = left || form?.attempted ? problem : null;
   return { id, shown, leave: () => setLeft(true), aria: { id: `${id}-c`, "aria-invalid": !!shown || undefined, "aria-describedby": shown ? `${id}-p` : undefined } };
 }
@@ -373,25 +378,68 @@ export const inputs: Renderers<typeof schemas> = {
     const { sent } = useContext(Loaded);
     const [fields] = useState(() => new Map<string, Field>());
     const [attempted, setAttempted] = useState(false);
+    const [step, setStep] = useState(0);
+    const [, setChanges] = useState(0);
     const form = useRef<HTMLFormElement>(null);
+    const moved = useRef(false);
+    const steps = props.steps ?? [props.title];
+    const last = step === steps.length - 1;
+    const inOrder = () => [...form.current!.querySelectorAll<HTMLElement>("[data-field]")].flatMap((el) => fields.get(el.dataset.field!) ?? []);
+    const refused = attempted ? [...fields.values()].filter((f) => f.problem && f.step === step).length : 0;
+    const go = (to: number) => {
+      moved.current = true;
+      setAttempted(false);
+      setStep(to);
+    };
+    useEffect(() => {
+      if (moved.current) document.getElementById(inOrder().find((f) => f.step === step)?.control ?? "")?.focus();
+    }, [step]);
     const submit = (e: FormEvent) => {
       e.preventDefault();
       setAttempted(true);
-      const ordered = [...form.current!.querySelectorAll<HTMLElement>("[data-field]")].flatMap((el) => fields.get(el.dataset.field!) ?? []);
-      const failing = ordered.find((f) => f.problem);
+      const failing = inOrder().find((f) => f.problem && f.step === step);
       if (failing) return document.getElementById(failing.control)?.focus();
-      draft(`${props.title}\n\n${ordered.map((f) => f.line).join("\n")}`);
+      if (!last) return go(step + 1);
+      draft(`${props.title}\n\n${inOrder().map((f) => f.line).join("\n")}`);
     };
+    const parts = props.steps ? Children.toArray(children) : [children];
     return (
-      <FormFields.Provider value={{ fields, attempted }}>
+      <FormFields.Provider value={{ fields, attempted, changed: () => setChanges((n) => n + 1) }}>
         <form className="view-form" ref={form} noValidate onSubmit={submit} aria-label={props.title}>
           <h3 className="form-title">{props.title}</h3>
-          <div className="stack">{children}</div>
+          {props.steps && (
+            <ol className="form-steps">
+              {props.steps.map((label, i) => (
+                <li key={i} aria-current={i === step ? "step" : undefined}>
+                  <button type="button" disabled={i >= step} onClick={() => go(i)}>
+                    <span className="step-n">{i + 1}</span> {label}
+                  </button>
+                </li>
+              ))}
+            </ol>
+          )}
+          {parts.map((part, i) => (
+            <FormStep.Provider key={i} value={i}>
+              <div className="stack" hidden={i !== step}>
+                {part}
+              </div>
+            </FormStep.Provider>
+          ))}
           <div className="form-foot">
-            <button type="submit" className="btn">
-              {props.submit}
+            {step > 0 && (
+              <button type="button" className="btn" onClick={() => go(step - 1)}>
+                Back
+              </button>
+            )}
+            <button type="submit" className="btn primary">
+              {last ? props.submit : `Next: ${steps[step + 1]}`}
             </button>
-            <span className="does">offers your composer one message built from these fields; only you send it</span>
+            {refused > 0 && (
+              <span className="form-refused" role="status">
+                {refused === 1 ? "1 field refused" : `${refused} fields refused`}
+              </span>
+            )}
+            <span className="does">{last ? "offers your composer one message built from these fields; only you send it" : `checks step ${step + 1} of ${steps.length} before the next opens`}</span>
           </div>
           {sent && (
             <p className="form-sent">

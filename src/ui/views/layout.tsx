@@ -3,6 +3,7 @@ import type { UIElement } from "@json-render/core";
 import { useBoundProp } from "@json-render/react";
 import type { layout as schemas } from "../../instruments/components/layout.ts";
 import { Words } from "../words.tsx";
+import "./layout.css";
 import type { Renderers } from "./registry.tsx";
 
 // A value the human changes: in view state when the agent bound it, else held by the component.
@@ -39,8 +40,10 @@ export const layout: Renderers<typeof schemas> = {
     const stray = Object.keys(props.span ?? {}).find((key) => !element.children?.includes(key));
     if (stray) throw new Error(`span names ${stray}, which is not a child of this Grid`);
     const weights = typeof props.columns === "number" ? Array<number>(props.columns).fill(1) : props.columns;
+    const template = (ws: number[]) => ws.map((w) => `minmax(0, ${w}fr)`).join(" ");
+    const style = { "--columns": template(weights), "--columns-2": template(weights.length === 2 ? weights : [1, 1]) };
     return (
-      <div className={filled("view-grid", props.fill)} style={{ "--columns": weights.map((w) => `minmax(0, ${w}fr)`).join(" ") } as CSSProperties}>
+      <div className={filled("view-grid", props.fill)} style={style as CSSProperties}>
         {frames(element, children, (child, key) => {
           const span = props.span?.[key];
           const style = span && { "--span": span.columns ?? 1, "--span-2": Math.min(span.columns ?? 1, 2), "--rows": span.rows ?? 1 };
