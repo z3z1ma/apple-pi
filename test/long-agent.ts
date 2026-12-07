@@ -26,7 +26,7 @@ function outputText(seed: number, bytes: number) {
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 // The host's own estimate of the stack, from the readings it puts first in the last message.
-const estimate = (messages: Message[]) => Number(/context about (\d+) of/.exec(JSON.stringify(messages.at(-1)))?.[1] ?? 0);
+const estimate = (messages: Message[]) => Number(/context (\d+) of/.exec(JSON.stringify(messages.at(-1)))?.[1] ?? 0);
 
 export interface LongAgent {
   host: Host;

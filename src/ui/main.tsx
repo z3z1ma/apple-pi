@@ -1,3 +1,4 @@
+import { namesView } from "../instruments/validate.ts";
 import "@fontsource-variable/geist/wght.css";
 import "@fontsource-variable/geist-mono/wght.css";
 import "./tokens.css";
@@ -137,18 +138,17 @@ function App() {
     requestAnimationFrame(() => composer.current?.focus());
   }
 
-  async function openRef(ref: string) {
+  // from is where the reference was written: a view's path, or the record that holds it.
+  async function openRef(ref: string, from?: string) {
+    const view = namesView(ref) ? await api.viewNamed(ref, from).catch((error: Error) => error) : null;
+    if (view instanceof Error && /^view:/i.test(ref)) return setRefusal(view.message);
+    if (view && !(view instanceof Error)) {
+      if (view.agent !== null) return openPlace(view.agent, view.path);
+      return place.view === "trajectory" ? setParam("panel", `view:${view.path}`) : go(paths.task(view.task!, view.path));
+    }
     if (/^(file|message):/.test(ref)) return setParam("panel", ref);
     if (ref.startsWith("task:")) return go(paths.task(Number(ref.slice("task:".length))));
     if (ref.startsWith("agent:")) return go(paths.trajectory(ref.slice("agent:".length)));
-    if (ref.startsWith("view:")) {
-      const path = ref.slice("view:".length);
-      const own = state?.views.find((v) => v.path === path);
-      if (own) return openPlace(own.agent, path);
-      const owner = state?.tasks.find((t) => path.startsWith(`${t.dir}/instruments/`));
-      if (!owner) return setRefusal(`Cannot open ${ref}: no task has this view.`);
-      return place.view === "trajectory" ? setParam("panel", `view:${path}`) : go(paths.task(owner.id, path));
-    }
     const address = ref.slice("entry:".length).replace(/#.*$/, "");
     const owner = await api.entryOwner(address).catch(() => null);
     if (!owner) return setRefusal(`Cannot open ${ref}: no such entry.`);

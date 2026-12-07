@@ -78,8 +78,8 @@ test("a fork runs on its source's current model and effort unless the fork names
       host.state().trajectories.map((t) => [t.name, t.model, t.effort]),
       [["Mira", "faux/b", "high"], ["Bo", "faux/b", "high"], ["Ada", "faux/a", "low"]],
     );
-    assert.match(readings.Bo[0], /model faux\/b,/);
-    assert.match(readings.Ada[0], /model faux\/a,/);
+    assert.match(readings.Bo[0], / \| faux\/b \| /);
+    assert.match(readings.Ada[0], / \| faux\/a \| /);
   } finally {
     await host.stop();
   }

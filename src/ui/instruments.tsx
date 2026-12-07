@@ -3,7 +3,7 @@ import { JSONUIProvider, Renderer, useStateStore } from "@json-render/react";
 import { resolvePropValue, type Spec, type UIElement } from "@json-render/core";
 import { z } from "zod";
 import { actions, reference } from "../instruments/catalog.ts";
-import { choiceOptions, proposal, validateInstrument, type Option, type View } from "../instruments/validate.ts";
+import { choiceOptions, proposal, validateInstrument, viewsOpened, type Option, type View } from "../instruments/validate.ts";
 import * as api from "./api.ts";
 import { clock, type HostState, type Instrument, type Mentions, type TaskFile, type TaskInfo } from "./api.ts";
 import { focusOf, Live } from "./facts.ts";
@@ -330,6 +330,11 @@ function Authored({
   // json-render keeps the handlers it was first given; these call the latest render's.
   const latest = useRef<Record<string, (params: Record<string, unknown>) => unknown>>({});
   const handlers = useRef(Object.fromEntries(["choose", "draft", "propose", "page", "open"].map((name) => [name, (params: Record<string, unknown>) => latest.current[name](params)]))).current;
+  // A written-out view reference that names no view is the author's to fix, told when the view is drawn.
+  useEffect(() => {
+    if (!result.ok || !path) return;
+    for (const { at, ref } of viewsOpened(result.spec)) api.viewNamed(ref, path).catch((error: Error) => report(`${at}: ${error.message}`));
+  }, [result, path]);
   if (!result.ok) return failed(result.errors);
   const spec = result.spec;
   const acts = workspace.acts.filter((a) => a.path === path);
@@ -340,8 +345,8 @@ function Authored({
     theme,
     attach: workspace.pick,
     // A view written in a message drafts to its author unless it names others.
-    draft: (text, refs) => workspace.draft({ task: home.task?.id ?? null, to: spec.to ?? (!file.revision && home.agent ? [home.agent] : undefined), path, revision: file.revision, text, refs }),
-    open: (ref) => workspace.open(absolute(ref, home.dir)),
+    draft: (text, refs) => workspace.draft({ task: home.task?.id ?? null, to: spec.to ?? (!file.revision && home.agent ? [home.agent] : undefined), path, revision: file.revision, text, refs, source: file.revision ? undefined : file.text }),
+    open: (ref) => workspace.open(absolute(ref, home.dir), path),
     report,
     sent: messages,
     live: { state: workspace.state, partials: workspace.partials, read: reads },

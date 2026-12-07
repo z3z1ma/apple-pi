@@ -135,6 +135,7 @@ test("the view shows what the host recorded, not what output or message text cla
     assert.equal(await ran.locator(".exit").innerText(), "exit 3");
     assert.match(await ran.innerText(), /expected success/, "the expectation comes from the host's command record");
     assert.match(await log(page).locator(".mismatch").innerText(), /expected success, got exit 3/);
+    await ran.locator(".call-open").click();
     assert.match(await log(page).locator(".output.stdout").innerText(), /Command 1 exited with code 0\./, "the output is shown as output");
     const order = await log(page)
       .locator("article.entry", { has: page.locator(".tool-line[data-tool=bash]") })
@@ -142,7 +143,7 @@ test("the view shows what the host recorded, not what output or message text cla
       .evaluateAll((parts) => parts.map((e) => (e.classList.contains("script") ? "script" : e.classList.contains("output") ? "output" : "call")));
     assert.deepEqual(order, ["call", "script", "output"], "the script's call sits between the bash call and its output");
     await log(page).locator(".saw").first().click();
-    await page.locator(".panel .readings-text", { hasText: "[Host readings at this inference" }).waitFor();
+    await page.locator(".panel .readings-text", { hasText: "[host] inference " }).waitFor();
     await page.locator(".panel .si").first().waitFor();
 
     await page.evaluate(() => (history.pushState(null, "", "/agent/Sol"), dispatchEvent(new Event("route"))));

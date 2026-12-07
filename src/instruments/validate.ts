@@ -188,6 +188,17 @@ export function choiceOptions(spec: Spec): Option[] {
   return Object.values(spec.elements).flatMap((el) => (el.type === "Choice" ? (el.props as { options: Option[] }).options : []));
 }
 
+// Whether a reference names a view: view:<name or path>, or file: of a view file.
+export const namesView = (ref: string) => /^(view:|file:.*\/instruments\/[^/]+\.(json|html)\b)/i.test(ref);
+
+// Each open action whose reference is written out and names a view, with where it is in the spec.
+export const viewsOpened = (spec: Spec) =>
+  Object.entries(spec.elements).flatMap(([key, el]) =>
+    Object.entries((el as { on?: Record<string, { action: string; params?: { ref?: unknown } }> }).on ?? {}).flatMap(([event, { action, params }]) =>
+      action === "open" && typeof params?.ref === "string" && namesView(params.ref) ? [{ at: `elements/${key}/on/${event}/params/ref`, ref: params.ref }] : [],
+    ),
+  );
+
 export type Validated = { ok: true; spec: View } | { ok: false; errors: string[] };
 
 // Agent-authored input of any shape or depth becomes a result, never a throw. An inline view, written in a message, is

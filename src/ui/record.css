@@ -38,7 +38,7 @@
 .entry > .mg > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .entry > .mg b { color: var(--fg-2); font-weight: 500; }
 .entry > .bd { padding: 14px 0 var(--s3); min-width: 0; display: grid; gap: 10px; align-content: start; }
-.entry.chosen > .bd, .entry.highlight > .bd { background: var(--select); box-shadow: 0 0 0 var(--s2) var(--select); outline: 1px solid var(--ink); outline-offset: var(--s2); }
+.entry.chosen > .bd, .entry.highlight > .bd { background: var(--select); margin-inline: calc(-1 * var(--s2)); padding-inline: var(--s2); box-shadow: var(--chosen); }
 .ancestral .entry > .bd { opacity: 0.7; }
 
 /* who wrote it: the same quiet line for an agent and for the human */
@@ -89,6 +89,12 @@
 .tool-line .dot.pending { background-image: var(--hatch); }
 .tool-line .verb { color: var(--fg); font-weight: 600; }
 .tool-line .cmd, .tool-line code { color: var(--fg); font-weight: 500; overflow-wrap: anywhere; }
+.tool-line .call-open { display: inline-flex; align-items: baseline; gap: var(--s2); max-width: 100%; min-width: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; vertical-align: bottom; }
+.tool-line .call-open > *, .tool-line .gist { white-space: nowrap; }
+.tool-line .call-open .cmd { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tool-line .gist { display: inline-flex; gap: var(--s2); min-width: 0; overflow: hidden; }
+.tool-line .call-open:hover .cmd { text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+.cmd-box { margin: var(--s2) 0 0; padding: var(--s2) var(--s3); max-height: calc(100cqh - var(--s6) * 3); overflow: auto; background: var(--bg-2); font: 400 var(--mono-s)/1.5 var(--f-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .tool-line .outcome { color: var(--fg-2); }
 .tool-line .outcome::before { content: "→ "; color: var(--fg-3); }
 .tool-line.queued-fact { padding: 0 var(--s1); }

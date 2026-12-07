@@ -191,7 +191,8 @@
 .item-text { font: 400 var(--sans-s)/1.45 var(--f-sans); color: var(--fg-2); }
 .item-facts { min-width: 0; font: 400 var(--mono-s)/1.4 var(--f-mono); color: var(--fg-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-:is(.view-table tbody tr, .view-list li, .view-tree li, .card)[aria-selected="true"] { background: var(--select); outline: 1px solid var(--ink); outline-offset: -1px; }
+:is(.view-table tbody tr, .view-list li, .view-tree li, .card)[aria-selected="true"] { background: var(--select); box-shadow: var(--chosen); }
+.view-table tbody tr[aria-selected="true"] > :first-child { box-shadow: var(--chosen); }
 :is(.view-table tbody tr, .view-list li, .view-tree li, .card):focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 
 .view-tree li { display: flex; align-items: center; gap: var(--s2); min-height: 28px; padding: 0 var(--s2) 0 calc(var(--depth) * var(--s4) + var(--s2)); border-bottom: 1px solid var(--line); font: 400 var(--mono)/1.3 var(--f-mono); cursor: pointer; }

@@ -1226,6 +1226,19 @@ export function openStore(path: string) {
 
     addLink,
 
+    // Of these files, those the human keeps pinned, each with the id of its pin: their latest pinned or unpinned link to it.
+    pinnedFiles(paths: string[]) {
+      const pins = new Map<string, number>();
+      const links = db
+        .prepare(
+          `SELECT id, to_key AS path, relation FROM links WHERE to_kind = 'file' AND to_key IN (SELECT value FROM json_each(?))
+           AND relation IN ('pinned', 'unpinned') AND from_kind = 'human' AND author_id IS NULL ORDER BY id`,
+        )
+        .all(JSON.stringify(paths)) as { id: number; path: string; relation: string }[];
+      for (const { id, path, relation } of links) relation === "pinned" ? pins.set(path, id) : pins.delete(path);
+      return pins;
+    },
+
     // The human's choices on any revision of a view, by the kind and key of its reference, oldest first.
     choices: (kind: string, key: string) =>
       db
@@ -1644,7 +1657,8 @@ export function openStore(path: string) {
       db.prepare("UPDATE trajectories SET model = ?, effort = ? WHERE id = ?").run(model, effort, id),
 
     usage: (trajectoryId: string) =>
-      db.prepare("SELECT input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost FROM usage_totals WHERE trajectory_id = ?").get(trajectoryId) as {
+      db.prepare("SELECT responses, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost FROM usage_totals WHERE trajectory_id = ?").get(trajectoryId) as {
+        responses: number;
         input_tokens: number;
         output_tokens: number;
         cache_read_tokens: number;

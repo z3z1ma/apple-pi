@@ -7,9 +7,9 @@ import { useTiers } from "./attention.ts";
 import { activity, busy, focusOf } from "./facts.ts";
 import { fileName, RefChip, short, viewRef, type Act as ViewAct, type Draft, type Proposal } from "./instruments.tsx";
 import { KEYS, KeyHint } from "./keys.tsx";
-import { agentStyle, Mark, viewTitle } from "./marks.tsx";
+import { agentStyle, authorOf, Mark, viewTitle } from "./marks.tsx";
 import { go, paths } from "./route.ts";
-import { EFFORTS } from "./trajectory.tsx";
+import { EFFORTS, FEW } from "./trajectory.tsx";
 import { refPattern } from "./words.tsx";
 import "./composer.css";
 
@@ -31,8 +31,6 @@ type Fresh = { name: string; model: string; effort: string };
 type Act = Proposal & { id: string; refused?: string };
 // An act the host was asked to do on this page: running, or what it answered.
 type Done = { act: Act; status: ViewAct["status"]; ref?: string; refused?: string };
-// The recorded lines shown on the face; the rest open from their count.
-const FEW = 3;
 // A link that lets a view act directly, or takes that back, is made only by the human's own control on the view's page.
 const grants = (act: Proposal) => act.operation === "link" && /^(allows|revokes)-acts$/.test(String(act.params.relation));
 // An unsent message: its words, the agents mentioned in them, a task it is filed on, whether it reaches those on the task
@@ -126,6 +124,17 @@ const phrases: Record<string, [string[], (p: Record<string, unknown>) => ReactNo
 
 // An act as the host will call it, printed from its operation and its parameters only: every parameter is shown.
 // An operation an agent made is printed with its owner, as the host found it.
+// A view by its name; one written in a message with its author's mark.
+function ViewName({ draft, state }: { draft: Draft; state?: HostState }) {
+  const author = /^(entry|message):/.test(draft.path) ? (authorOf(draft.path) ?? draft.to?.[0]) : undefined;
+  return (
+    <>
+      {author && <><Mark state={state} name={author} size="xs" />{" "}</>}
+      {viewTitle(draft.path, draft.source)}
+    </>
+  );
+}
+
 function ActLine({ act, state }: { act: Proposal; state?: HostState }) {
   const [named, phrase] = phrases[act.operation] ?? [[], () => null];
   const rest = Object.entries(act.params).filter(([key]) => !named.includes(key));
@@ -714,7 +723,7 @@ export function Composer({
         {offered ? (
           <div className="drafting" title={reference(offered)}>
             <span className="from">
-              {viewTitle(offered.path)} offers a draft{lines(offered)}
+              <ViewName draft={offered} state={state} /> offers a draft{lines(offered)}
             </span>
             <span className="q">{offered.text}</span>
             <button type="button" className="btn small" onClick={() => use(offered)}>
@@ -728,7 +737,7 @@ export function Composer({
           placed && (
             <div className="drafting" title={reference(placed)}>
               <span className="from">
-                draft from {viewTitle(placed.path)}
+                draft from <ViewName draft={placed} state={state} />
                 {lines(placed)}
               </span>
               {folded && (

@@ -279,12 +279,43 @@ function outcomeOf(entry: StoredEntry): Outcome {
   return { entry, message, value: blocksText(content) };
 }
 
+// The lines shown on the face of a long list, such as recorded acts or a command; the rest open from their count.
+export const FEW = 3;
+
+// A value in a few words: its first line, and how many lines follow.
+function Gist({ value }: { value: string }) {
+  const lines = value.trimEnd().split("\n");
+  return (
+    <>
+      <code className="cmd">{lines[0]}</code>
+      {lines.length > 1 && <span>{lines.length - 1} more lines</span>}
+    </>
+  );
+}
+
+// The last lines of a failure, numbered as in the whole.
+function Tail({ value, kind = "", entry, selecting, end }: { value: string; kind?: "stdout" | "stderr" | ""; entry?: string; selecting?: Selecting; end?: End }) {
+  const lines = value.replace(/\n$/, "").split("\n");
+  return <Output value={lines.slice(-FEW).join("\n")} start={Math.max(1, lines.length - FEW + 1)} kind={kind} entry={entry} selecting={selecting} end={end} />;
+}
+
+// A call opens in place from its line; a link to one of its lines opens it too.
+function useOpen(entry: string | undefined, selecting: Selecting) {
+  const [open, setOpen] = useState(false);
+  const shown = open || (entry !== undefined && selecting.selection?.entry === entry);
+  return [shown, () => setOpen(!shown)] as const;
+}
+
+const lastLine = (value: string) => value.trimEnd().split("\n").at(-1) ?? "";
+
 // Operations whose result is a one-line acknowledgment printed on the call's line; start and fork already say it.
 const ACKNOWLEDGED = new Set(["start", "fork", "send", "link", "create_task", "work_on", "leave_task", "set_task_status", "set_task_title"]);
 
 function BashCall({ args, record, outcome, live, scripts, selecting }: { args: any; record?: CommandRecord; outcome?: Outcome; live?: BashDetails; scripts: ReactNode; selecting: Selecting }) {
   const now = useNow();
   const details: BashDetails | undefined = outcome?.message.details?.command !== undefined ? outcome.message.details : undefined;
+  const entry = outcome?.entry.entry.id;
+  const [open, toggle] = useOpen(entry, selecting);
   if (args.terminal)
     return (
       <div className="tool-call" data-tool="bash">
@@ -295,37 +326,61 @@ function BashCall({ args, record, outcome, live, scripts, selecting }: { args: a
           {args.private_step && <span className="attn-fact">asked you for a private step</span>}
         </p>
         {scripts}
-        {outcome && <Output value={outcome.value} entry={outcome.entry.entry.id} selecting={selecting} />}
+        {outcome && <Output value={outcome.value} entry={entry} selecting={selecting} />}
       </div>
     );
   const running = record?.state === "running";
   const verb = record ? (running && record.background ? "Runs in the background" : VERB[record.state]) : outcome ? "Called bash" : "Calling bash";
+  const ended = endOf(record);
+  const failed = ended ? !ended.ok : Boolean(outcome?.message.isError);
+  const shown = details ?? live;
   return (
     <div className="tool-call" data-tool="bash">
       <p className={`tool-line${record?.state === "queued" ? " queued-fact" : ""}`} data-tool="bash">
         <span className={`dot${running ? " run" : ""}`} />
-        <span className="verb">{verb}</span>
-        <code className="cmd">{args.command}</code>
+        <button type="button" className="call-open" aria-expanded={open} onClick={toggle}>
+          <span className="verb">{verb}</span>
+          <Gist value={String(args.command ?? "")} />
+        </button>
         {record?.exit_code != null && <span className={`exit${record.exit_code === 0 ? "" : " bad"}`}>exit {record.exit_code}</span>}
         {running && record.started_at && <span>{elapsed(record.started_at, now)}</span>}
         {record && seconds(record.started_at, record.ended_at) && <span>{seconds(record.started_at, record.ended_at)}</span>}
         {record?.expect && <span className={record.mismatch ? "fail-fact" : ""}>expected {record.expect}</span>}
         {record && <span>command {record.id}</span>}
         {record?.steer_lines ? <span>wakes on each line</span> : null}
+        {running && !open && live && <span className="outcome">{lastLine(live.stdout || live.stderr)}</span>}
       </p>
       {scripts}
-      {details ? (
-        <BashOutput details={details} entry={outcome!.entry.entry.id} selecting={selecting} end={endOf(record)} />
-      ) : live ? (
-        <BashOutput details={live} end={running && record.started_at ? { ok: true, running: true, label: `running · ${elapsed(record.started_at, now)}` } : undefined} />
-      ) : null}
-      {outcome && !details && <Output value={outcome.value} entry={outcome.entry.entry.id} selecting={selecting} end={outcome.message.isError ? { ok: false, label: "error" } : undefined} />}
+      {open && <pre className="cmd-box">{args.command}</pre>}
+      {open &&
+        (details ? (
+          <BashOutput details={details} entry={entry} selecting={selecting} end={ended} />
+        ) : live ? (
+          <BashOutput details={live} end={running && record.started_at ? { ok: true, running: true, label: `running · ${elapsed(record.started_at, now)}` } : undefined} />
+        ) : null)}
+      {open && outcome && !details && <Output value={outcome.value} entry={entry} selecting={selecting} end={outcome.message.isError ? { ok: false, label: "error" } : undefined} />}
+      {!open && failed && (shown?.stderr || shown?.stdout || outcome?.value) && (
+        <Tail value={shown?.stderr || shown?.stdout || outcome!.value} kind={shown?.stderr ? "stderr" : shown?.stdout ? "stdout" : ""} entry={entry} selecting={selecting} end={ended ?? { ok: false, label: "error" }} />
+      )}
     </div>
   );
 }
 
+// A call's identifying arguments in a few words: its first two, each by its name.
+function Gists({ args }: { args: Record<string, unknown> }) {
+  return Object.entries(args)
+    .slice(0, 2)
+    .map(([key, value]) => (
+      <span key={key} className="gist">
+        {key} <Gist value={typeof value === "string" ? value : Array.isArray(value) ? value.join(", ") : JSON.stringify(value)} />
+      </span>
+    ));
+}
+
 function OperationCall({ name, block, outcome, live, scripts, selecting }: { name: string; block: any; outcome?: Outcome; live?: any; scripts: ReactNode; selecting: Selecting }) {
   const { message, ...rest } = block.arguments ?? {};
+  const entry = outcome?.entry.entry.id;
+  const [open, toggle] = useOpen(entry, selecting);
   const sent = block.name === "send" && !outcome?.message.isError ? /message (\d+)/.exec(outcome?.value ?? "")?.[1] : undefined;
   const target = (block.name === "start" || block.name === "fork") && typeof rest.name === "string" ? rest.name : null;
   if (target) delete rest.name;
@@ -335,22 +390,30 @@ function OperationCall({ name, block, outcome, live, scripts, selecting }: { nam
     <div className="tool-call" data-tool={block.name}>
       <p className="tool-line">
         <span className={`dot${!outcome ? " pending" : ""}`} />
-        <span className="verb">{target ? (block.name === "fork" ? "Forked" : "Started") : block.name}</span>
-        {target && (
-          <button className="link" data-agent={target} onClick={() => go(paths.trajectory(target))}>
-            {target}
+        {target ? (
+          <>
+            <span className="verb">{block.name === "fork" ? "Forked" : "Started"}</span>
+            <button className="link" data-agent={target} onClick={() => go(paths.trajectory(target))}>
+              {target}
+            </button>
+            {block.name === "fork" && (
+              <span title={`entry ${rest.entry}`}>
+                from <span data-agent={String(rest.from)}>{String(rest.from)}</span>
+              </span>
+            )}
+          </>
+        ) : (
+          <button type="button" className="call-open" aria-expanded={open} onClick={toggle}>
+            <span className="verb">{block.name}</span>
+            <Gists args={block.arguments ?? {}} />
           </button>
-        )}
-        {target && block.name === "fork" && (
-          <span title={`entry ${rest.entry}`}>
-            from <span data-agent={String(rest.from)}>{String(rest.from)}</span>
-          </span>
         )}
         {oneLine && !target && <span className="outcome">{outcome.value}</span>}
         {failed && <span className="exit bad">error</span>}
         {!outcome && <span>no result yet</span>}
+        {!outcome && live && !open && <span className="outcome">{lastLine(blocksText(live.content ?? []))}</span>}
       </p>
-      {!target && Object.keys(rest).length > 0 && (
+      {open && !target && Object.keys(rest).length > 0 && (
         <dl className="args">
           {Object.entries(rest).map(([key, value]) => (
             <div key={key}>
@@ -360,16 +423,17 @@ function OperationCall({ name, block, outcome, live, scripts, selecting }: { nam
           ))}
         </dl>
       )}
-      {typeof message === "string" && message && <Words className="said" text={message} said={sent ? { ref: `message:${sent}`, agent: name } : null} />}
+      {open && typeof message === "string" && message && <Words className="said" text={message} said={sent ? { ref: `message:${sent}`, agent: name } : null} />}
       {scripts}
-      {outcome && !oneLine && !(target && !failed) && (
+      {open && outcome && !oneLine && !(target && !failed) && (
         block.name === "workspace_sql" && !failed ? (
-          <SqlRows value={outcome.value} entry={outcome.entry.entry.id} selecting={selecting} />
+          <SqlRows value={outcome.value} entry={entry!} selecting={selecting} />
         ) : (
-          <Output value={outcome.value} entry={outcome.entry.entry.id} selecting={selecting} end={failed ? { ok: false, label: "error" } : undefined} />
+          <Output value={outcome.value} entry={entry} selecting={selecting} end={failed ? { ok: false, label: "error" } : undefined} />
         )
       )}
-      {!outcome && live && <Output value={blocksText(live.content ?? [])} />}
+      {!open && failed && <Tail value={outcome!.value} entry={entry} selecting={selecting} end={{ ok: false, label: "error" }} />}
+      {open && !outcome && live && <Output value={blocksText(live.content ?? [])} />}
     </div>
   );
 }
@@ -628,23 +692,29 @@ export function MessageView({ message }: { message: any }) {
 
 // An operation a script of this agent called through the pictl command. No model saw it, so it is not a transcript entry.
 function ScriptCallRow({ call, name }: { call: ScriptCall; name: string }) {
+  const [open, setOpen] = useState(false);
+  let args: Record<string, unknown> = {};
+  try {
+    args = JSON.parse(call.arguments);
+  } catch {
+    // Shown as written when opened.
+  }
   return (
     <div className="entry script" data-script-call={call.id}>
       <p className="tool-line">
         <span className="dot hollow" />
-        <span className="verb">{call.name}</span>
+        <button type="button" className="call-open" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <span className="verb">{call.name}</span>
+          {args && typeof args === "object" && <Gists args={args} />}
+        </button>
         <span>by a script</span>
         <span>script call {call.id}</span>
         <When at={call.created_at} />
         {call.is_error ? <span className="exit bad">failed</span> : null}
       </p>
-      <Output value={call.arguments} head />
-      {call.result && (
-        <details className="raw">
-          <summary>result</summary>
-          <Output value={call.result} head />
-        </details>
-      )}
+      {open && <Output value={call.arguments} head />}
+      {open && call.result && <Output value={call.result} head label="result" />}
+      {!open && call.is_error && call.result ? <Tail value={call.result} end={{ ok: false, label: "failed" }} /> : null}
     </div>
   );
 }
@@ -675,7 +745,7 @@ function Readings({ inference, response, open }: { inference: Inference; respons
       {response && <span>{seconds(inference.created_at, response.entry.timestamp)}</span>}
       {inference.stop_reason === "error" && <span className="fail-fact">failed: {inference.error}</span>}
       <button className={`saw${open ? " open" : ""}`} aria-pressed={open} onClick={() => setParam("panel", open ? null : `stack:${inference.id}`)}>
-        what it saw
+        Context
       </button>
     </div>
   );
@@ -710,7 +780,7 @@ function TurnReadings({ answered, openStack }: { answered: { inference: Inferenc
       {usages.length > 0 && <span>{dollars(sum((u) => u.cost?.total))}</span>}
       <span>{(took / 1000).toFixed(1)}s in the model</span>
       <button className={`saw${openStack === last.id ? " open" : ""}`} aria-pressed={openStack === last.id} onClick={() => setParam("panel", openStack === last.id ? null : `stack:${last.id}`)}>
-        what it saw
+        Context
       </button>
     </div>
   );
@@ -1022,7 +1092,7 @@ type Edit = { version: StackEdit; before?: Inference; after?: Inference };
 
 // What an item's controls do; one object for the record, so items need not be drawn again when it is.
 type Acts = {
-  choose: (item: Item) => void;
+  choose: (item: Item | null) => void;
   select: (selection: LineSelection | null) => void;
   fork: (item: Item, at: ForkPoint) => void;
   editFork: (item: Item) => void;
@@ -1077,7 +1147,7 @@ const ItemView = memo(function ItemView({ item, name, owner, people, records, ca
   const marks = answers.map((answer) => {
     const open = shown.includes(answer.id) || openStack === answer.id;
     return (
-      <button key={answer.id} className={`inf${answer.stop_reason === "error" ? " bad" : ""}`} aria-expanded={open} title="Its readings and what it saw" onClick={() => setShown(open ? shown.filter((id) => id !== answer.id) : [...shown, answer.id])}>
+      <button key={answer.id} className={`inf${answer.stop_reason === "error" ? " bad" : ""}`} aria-expanded={open} title="Its readings and context" onClick={() => setShown(open ? shown.filter((id) => id !== answer.id) : [...shown, answer.id])}>
         inference {answer.id}
       </button>
     );
@@ -1111,10 +1181,14 @@ const ItemView = memo(function ItemView({ item, name, owner, people, records, ca
         data-last={last.seq}
         tabIndex={0}
         aria-label={`Entry ${first.seq}`}
-        onFocus={(event) => event.target === event.currentTarget && act.choose(item)}
-        onClick={(event) => !(event.target as HTMLElement).closest("button, a, summary, pre, input, textarea") && getSelection()?.isCollapsed !== false && act.choose(item)}
+        onFocus={(event) => event.target === event.currentTarget && event.currentTarget.matches(":focus-visible") && act.choose(item)}
+        onClick={(event) => !(event.target as HTMLElement).closest("button, a, summary, pre, input, textarea") && getSelection()?.isCollapsed !== false && act.choose(chosen ? null : item)}
         onKeyDown={(event) => {
           if (event.metaKey || event.ctrlKey || event.altKey || typing(event.target)) return;
+          if (event.key === "Escape" && chosen && event.target === event.currentTarget) {
+            event.stopPropagation();
+            return act.choose(null);
+          }
           const step = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[event.key];
           if (step) {
             event.preventDefault();
@@ -1192,7 +1266,7 @@ const ItemView = memo(function ItemView({ item, name, owner, people, records, ca
           </button>
           {!lines && (
             <button className="saw-here" disabled={!inference} onClick={keys.w}>
-              What it saw{chosen && <Kbd of={KEYS.record.saw} />}
+              Context{chosen && <Kbd of={KEYS.record.saw} />}
             </button>
           )}
           {compare && !lines && (
@@ -1433,7 +1507,18 @@ function useRecordWindow(key: string, name: string, from: { around?: string; at?
   const end = entries.at(-1)?.seq;
   const newer = end !== undefined && (last !== null ? end < last : whole.current);
   const older = (entries[0]?.seq ?? 0) > 0;
-  useEffect(() => api.onHostEvent((event) => event.type === "entry" && event.trajectory === name && setEntries((was) => (event.entry.seq === (was.at(-1)?.seq ?? -1) + 1 ? [...was, event.entry] : was))), [name]);
+  // The human's own message past the window's end opens the window at the end.
+  const ends = useRef(end);
+  ends.current = end;
+  useEffect(
+    () =>
+      api.onHostEvent((event) => {
+        if (event.type !== "entry" || event.trajectory !== name) return;
+        if (event.entry.source === "human" && event.entry.seq > (ends.current ?? -1) + 1) return void api.entriesWindow(key, {}).then((list) => ((whole.current = false), setEntries(list)), () => {});
+        setEntries((was) => (event.entry.seq === (was.at(-1)?.seq ?? -1) + 1 ? [...was, event.entry] : was));
+      }),
+    [name],
+  );
   // An entry whose event was missed is read once the state's last seq passes the window's end, if the end was in it.
   const known = useRef(last);
   useEffect(() => {
@@ -1637,7 +1722,11 @@ export function TrajectoryView({
       if (!log || !article || !layer || layer.matches(":popover-open")) return;
       const margin = article.querySelector<HTMLElement>(".mg")!;
       const [frame, at] = [log.getBoundingClientRect(), margin.getBoundingClientRect()];
-      if (at.top < frame.top || at.bottom > frame.bottom) article.scrollIntoView({ block: "start" });
+      if (at.top < frame.top || at.bottom > frame.bottom) {
+        follow.current = false;
+        setAway(lastSeq.current);
+        article.scrollIntoView({ block: "start" });
+      }
       article.focus({ preventScroll: true });
       (layer.showPopover as (options: { source: HTMLElement }) => void)({ source: margin });
     });
@@ -1678,7 +1767,8 @@ export function TrajectoryView({
     const log = logRef.current;
     if (!log || placed.current || since === undefined || !items.length || highlight) return;
     placed.current = true;
-    lastSeq.current = entries.at(-1)!.seq;
+    // What the record holds now is not new, however much of it the window has read.
+    lastSeq.current = Math.max(entries.at(-1)!.seq, info?.last_seq ?? -1);
     const saved = stored<Place>(PLACES)[name];
     const marker = log.querySelector(".new-since");
     if (saved && !saved.follow) placeAt(log, saved);
@@ -1992,9 +2082,9 @@ export function TrajectoryView({
   }
 
   return (
-    <section className="record-view" style={agentStyle(state, name)}>
+    <section className="record-view" style={agentStyle(state, name, retired?.id)}>
       <header className="viewhead record-head">
-        {state && <Mark state={state} name={name} size="lg" />}
+        {state && <Mark state={state} name={name} id={retired?.id} size="lg" />}
         <div className="titles">
           <h1>{name}</h1>
           {state && info && <span className="head-state">{activity(state, info, Date.now()).word}</span>}
@@ -2084,7 +2174,7 @@ export function TrajectoryView({
       {!retired && <ForkForm from={name} at={forkAt} info={info} fallback={state?.model} />}
       <SendForm from={name} reference={sendRef} state={state} />
       <div className="log-frame">
-        <div className="doc log" ref={logRef} onScroll={onScroll} tabIndex={-1}>
+        <div className="doc log" ref={logRef} onScroll={onScroll} tabIndex={-1} onClick={(event) => !(event.target as HTMLElement).closest("article.entry, button, a, input, textarea, summary") && getSelection()?.isCollapsed !== false && choose(null)}>
           <div className="log-in" ref={innerRef}>
             {calls
               .filter((call) => call.seq === -1)

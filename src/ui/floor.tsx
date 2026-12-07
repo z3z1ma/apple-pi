@@ -13,7 +13,7 @@ import { Kbd, KEYS, typing } from "./keys.tsx";
 import { agentStyle, HumanMark, Mark, PinGlyph } from "./marks.tsx";
 import { Pin, roster, Unread } from "./rail.tsx";
 import { When } from "./shell.tsx";
-import { blocksText } from "./trajectory.tsx";
+import { blocksText, FEW } from "./trajectory.tsx";
 import { Words } from "./words.tsx";
 import { go, paths, setParam } from "./route.ts";
 import { terminalFacts } from "./terminal.tsx";
@@ -131,6 +131,9 @@ function partsOf(entries: StoredEntry[]) {
   return parts;
 }
 
+// A desk shows the end of a command's output; the record holds the rest.
+const tail = (text: string) => text.split("\n").slice(-FEW).join("\n");
+
 const outputOf = (call: Call, partial?: AgentSessionEvent | null) => {
   const live = partial?.type === "tool_execution_update" && partial.toolCallId === call.id ? (partial.partialResult?.details as BashDetails | undefined) : undefined;
   const details = live ?? (call.result?.details as BashDetails | undefined);
@@ -223,8 +226,8 @@ function Conversation({ state, t, partial }: { state: HostState; t: TrajectoryIn
         <WorkLine calls={part.calls} />
         {part === work && output && (output.stdout || output.stderr) && (
           <pre className="out">
-            {output.stdout}
-            {output.stderr && <span className="err">{output.stderr}</span>}
+            {tail(output.stdout)}
+            {output.stderr && <span className="err">{tail(output.stderr)}</span>}
           </pre>
         )}
       </div>

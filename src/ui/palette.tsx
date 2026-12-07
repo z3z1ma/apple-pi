@@ -276,7 +276,7 @@ export function Palette({
       const purpose = (t as { purpose?: string | null }).purpose ?? undefined;
       return { id: `go:${t.name}`, group: "Go" as const, label: t.name, sub: purpose, hint: words, mark: t.name, ring, needs, run: () => go(paths.trajectory(t.name)) };
     }),
-    ...(stack.saw ? [{ id: "saw", group: "Go" as const, label: `What it saw at #${picked!.seq}`, hint: `inference ${stack.saw.id}`, run: () => setParam("panel", `stack:${stack.saw!.id}`) }] : []),
+    ...(stack.saw ? [{ id: "saw", group: "Go" as const, label: `Context at #${picked!.seq}`, hint: `inference ${stack.saw.id}`, run: () => setParam("panel", `stack:${stack.saw!.id}`) }] : []),
     ...(state?.tasks.map((task) => ({ id: `task:${task.id}`, group: "Go" as const, label: `Task ${task.id}: ${task.title}`, hint: task.status, ended: task.status === "closed", run: () => go(paths.task(task.id)) })) ?? []),
     ...views.map((v) => {
       const task = state?.tasks.find((t) => t.id === v.task);

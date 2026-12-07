@@ -68,7 +68,7 @@ Each device has one meaning. Do not use it for anything else.
 | Green | Live, exit 0 |
 | An agent's hue | That agent's mark and its lane |
 | The hues in order, in a chart that charts no agent | That chart's series, slices or tiles |
-| Ink outline over a faint grey | Selected. Focus on a selected item thickens the same outline; there is never a second box |
+| Faint grey with a 2 px ink bar at the left edge | Chosen row or entry, in the record, the rail, tasks, the palette and views. A click chooses and never draws an outline; Escape, a second click or a click on empty space clears it; selecting text does not choose. Only keyboard focus draws the ink halo |
 | Ink bar at the left edge of a navigation row | The place you are in |
 | A drawn icon | A built-in place in the navigation. Each is different; a place an agent made has none |
 | Ink tick on the score | A checkpoint |

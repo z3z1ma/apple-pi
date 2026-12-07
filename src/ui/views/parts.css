@@ -43,7 +43,7 @@
 .feed > .feed-day:first-child { padding-top: 0; }
 .feed-item { display: grid; grid-template-columns: 6ch minmax(0, 1fr) auto; gap: var(--s1) var(--s3); align-items: baseline; padding: var(--s2); border-bottom: 1px solid var(--line); cursor: pointer; }
 .feed-item:hover { background: var(--bg-2); }
-.feed-item[aria-selected="true"] { background: var(--select); outline: 1px solid var(--ink); outline-offset: -1px; }
+.feed-item[aria-selected="true"] { background: var(--select); box-shadow: var(--chosen); }
 .feed-item:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 .feed-time { font: 400 var(--mono-s)/1.5 var(--f-mono); color: var(--fg-3); font-variant-numeric: tabular-nums; }
 .feed-who { display: inline-flex; align-items: center; gap: 6px; margin-right: var(--s2); font-weight: 600; color: var(--fg); }

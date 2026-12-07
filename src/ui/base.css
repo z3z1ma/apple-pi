@@ -21,15 +21,16 @@ h1, h2, h3, p { margin: 0; font-size: inherit; font-weight: inherit; }
 .skip { position: fixed; left: var(--s2); top: var(--s2); z-index: 10; transform: translateY(-200%); }
 .skip:focus-visible { transform: none; }
 
-/* selected: an ink outline over a faint grey; focus on a selected item thickens the same outline, never a second box */
-:is(button, li):is(.btn[aria-pressed="true"], .btn[aria-current="true"], .need[aria-current="true"], .row[aria-current="true"], [role="option"][aria-selected="true"]) {
-  border-color: var(--ink); box-shadow: none; background: var(--select);
-}
-:is(button, li):is(.btn[aria-pressed="true"], .btn[aria-current="true"], .need[aria-current="true"], .row[aria-current="true"], [role="option"][aria-selected="true"]):focus-visible { outline: 0; box-shadow: inset 0 0 0 1px var(--ink); }
+/* a pressed button: an ink border over a faint grey; focus thickens the same border, never a second box */
+button:is(.btn[aria-pressed="true"], .btn[aria-current="true"]) { border-color: var(--ink); box-shadow: none; background: var(--select); }
+button:is(.btn[aria-pressed="true"], .btn[aria-current="true"]):focus-visible { outline: 0; box-shadow: inset 0 0 0 1px var(--ink); }
+/* a chosen row: the faint fill and the ink bar; only keyboard focus draws the halo */
+:is(button, li):is(.need[aria-current="true"], .row[aria-current="true"], [role="option"][aria-selected="true"]) { border-color: transparent; background: var(--select); box-shadow: var(--chosen); }
+:is(button, li):is(.need[aria-current="true"], .row[aria-current="true"], [role="option"][aria-selected="true"]):focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 button.proc[aria-current="true"] { outline: 1px solid var(--ink); outline-offset: -1px; background: var(--select); }
 button.proc[aria-current="true"]:focus-visible { outline-width: 2px; outline-offset: -2px; }
 .entry:is(.chosen, .highlight):focus-visible { outline: 0; }
-.entry:is(.chosen, .highlight):focus-visible > .bd { outline-width: 2px; }
+.entry:is(.chosen, .highlight):focus-visible > .bd { outline: 2px solid var(--ink); outline-offset: -2px; }
 :disabled, [aria-disabled="true"] { opacity: 0.4; pointer-events: none; }
 [aria-busy="true"] { opacity: 0.6; pointer-events: none; }
 

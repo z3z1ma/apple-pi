@@ -274,7 +274,7 @@ export function NeedsSheet({ state, needs, onCompose }: { state: HostState; need
   return (
     <dialog ref={dialog} className="sheet" aria-label="Needs you" onKeyDown={onKeyDown} onClose={() => setOpen(false)}>
       {open && (
-      <Workspace.Provider value={{ ...workspace, open: (ref) => (close(), workspace.open(ref)) }}>
+      <Workspace.Provider value={{ ...workspace, open: (ref, from) => (close(), workspace.open(ref, from)) }}>
         <header className="sheet-h">
           <span className="label">
             <i className="attn-sq" />
@@ -300,9 +300,9 @@ export function NeedsSheet({ state, needs, onCompose }: { state: HostState; need
               {need.who && <Mark state={state} name={need.who} size="sm" />}
               {"choice" in need ? (
                 <>
-                  <b>{viewTitle(need.choice.path)}</b>
+                  <b title={need.choice.path}>{need.choice.text === null ? viewTitle(need.choice.path) : need.choice.agent}</b>
                   <When at={need.at} />
-                  <span>{need.choice.task !== null ? `task ${need.choice.task}` : need.choice.agent}</span>
+                  {need.choice.text === null && <span>{need.choice.task !== null ? `task ${need.choice.task}` : need.choice.agent}</span>}
                 </>
               ) : (
                 <>

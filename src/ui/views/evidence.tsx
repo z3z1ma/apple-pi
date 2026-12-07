@@ -123,7 +123,7 @@ export function HtmlFrame({ html, title, view }: { html: string; title: string; 
       if (type === "apple-pi:error" && typeof data.message === "string" && view) api.reportViewError({ task: view.task, path: view.path, revision: view.revision, message: data.message });
       if (!view) return;
       if (type === "apple-pi:draft" && using && typeof data.text === "string") workspace.draft({ task: view.task ?? null, to: strings(data.to), path: view.path, revision: view.revision, text: data.text, refs: strings(data.refs) });
-      if (type === "apple-pi:open" && using && at(data.ref)) workspace.open(at(data.ref)!);
+      if (type === "apple-pi:open" && using && at(data.ref)) workspace.open(at(data.ref)!, view.path);
       if (type === "apple-pi:attach" && using && at(data.ref)) workspace.pick(at(data.ref)!);
       if (type === "apple-pi:withdraw" && workspace.acts.some((a) => a.id === data.act && a.path === view.path)) workspace.withdraw(data.act);
       if (type === "apple-pi:abort") relays.get(id)?.abort();

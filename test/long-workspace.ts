@@ -486,13 +486,16 @@ export async function longWorkspace(stateDir: string) {
 
   // The inference row the host records before each request, with its readings line.
   function inference(a: Agent) {
-    const elapsed = Math.round((clock() - a.createdAt) / 1000);
+    const elapsed = Math.round((clock() - a.createdAt) / 60000);
     const text = [
-      `[Host readings at this inference, not part of the message: model ${a.model.provider}/${a.model.id}, context about ${a.context} of ${a.model.window} tokens;`,
-      `usage so far ${a.usage.input} input, ${a.usage.output} output, ${a.usage.cacheRead} cache-read and ${a.usage.cacheWrite} cache-write tokens, cost $${a.usage.cost.toFixed(4)};`,
-      `${elapsed} s since this trajectory started at ${iso(a.createdAt)};`,
-      `host Bash budget ${int(0, 40)} of 500 reserved, 0 queued.]`,
-    ].join(" ");
+      `[host] inference ${store.usage(a.id).responses + 1}`,
+      `${a.model.provider}/${a.model.id}`,
+      `context ${a.context} of ${a.model.window} tokens`,
+      `total in ${a.usage.input} (cached ${a.usage.cacheRead}, written ${a.usage.cacheWrite}) out ${a.usage.output}`,
+      `$${a.usage.cost.toFixed(4)}`,
+      `${elapsed} min elapsed since ${iso(a.createdAt)}`,
+      `bash ${int(0, 40)}/500, 0 queued`,
+    ].join(" | ");
     return store.addInference({ trajectory_id: a.id, host_id: hostId, leaf_entry_id: a.manager.getLeafId(), model: `${a.model.provider}/${a.model.id}`, effort: "medium", stack_version_id: store.latestStackVersion(a.id).id, through_seq: a.synced - 1, readings: text, request_sha256: requestSha256(withReadings(a.stack, text)), context_tokens: a.context });
   }
 

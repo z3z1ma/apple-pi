@@ -24,19 +24,19 @@ function grid(seed: string) {
   });
 }
 
-// Hues in creation order: blue, violet, magenta, cyan, slate and lime families, apart from each other in OKLab
+// Hues in creation order: blue, violet, magenta, berry, cyan, slate and petrol families, apart from each other in OKLab
 // in both themes and from saffron (needs you), green (live) and red (Stop). Dark is lighter.
 // [lightness light, lightness dark, chroma light, chroma dark, hue]
 const HUES = [
   [0.44, 0.56, 0.23, 0.212, 264],
   [0.48, 0.6, 0.2, 0.184, 336],
   [0.56, 0.68, 0.09, 0.083, 208],
-  [0.66, 0.78, 0.12, 0.11, 118],
+  [0.37, 0.5, 0.13, 0.12, 2],
   [0.42, 0.54, 0.16, 0.147, 300],
   [0.42, 0.54, 0.09, 0.083, 236],
   [0.62, 0.74, 0.12, 0.11, 272],
   [0.7, 0.82, 0.12, 0.11, 336],
-  [0.44, 0.56, 0.09, 0.083, 118],
+  [0.3, 0.44, 0.08, 0.075, 200],
   [0.72, 0.84, 0.09, 0.083, 236],
 ];
 
@@ -48,11 +48,13 @@ export function tint(n: number) {
   return `light-dark(oklch(${l} ${c} ${h}), oklch(${ld} ${cd} ${h}))`;
 }
 
-export function hue(trajectories: TrajectoryInfo[] | undefined, name: string) {
-  return tint(Math.max(0, trajectories?.findIndex((t) => t.name === name) ?? -1));
+// An agent's hue by its place in the state, or one seeded by its id (else its name) when the state does not hold it.
+export function hue(trajectories: TrajectoryInfo[] | undefined, name: string, id?: string) {
+  const n = trajectories?.findIndex((t) => (id ? t.id === id : t.name === name)) ?? -1;
+  return tint(n >= 0 ? n : Math.floor(random(id ?? name)() * tints));
 }
 
-export const agentStyle = (state: HostState | undefined, name: string) => ({ "--a": hue(state?.trajectories, name) }) as CSSProperties;
+export const agentStyle = (state: HostState | undefined, name: string, id?: string) => ({ "--a": hue(state?.trajectories, name, id) }) as CSSProperties;
 
 // Each tile is a 6x6 cell: empty, dot, block, or a quarter disc anchored in one corner.
 function Tile({ kind, x, y }: { kind: number; x: number; y: number }) {
@@ -70,13 +72,14 @@ function Tile({ kind, x, y }: { kind: number; x: number; y: number }) {
   return <path d={`M${cx} ${cy} h${6 * sx} A6 6 0 0 ${sx * sy > 0 ? 1 : 0} ${cx} ${cy + 6 * sy} z`} />;
 }
 
-export function Mark({ state, name, size = "md", ring = null, needs = false }: { state?: HostState; name: string; size?: "xs" | "sm" | "md" | "lg"; ring?: Ring; needs?: boolean }) {
-  const t = state?.trajectories.find((x) => x.name === name);
+// id names a retired agent, whose name the state may not hold or may give to another.
+export function Mark({ state, name, id, size = "md", ring = null, needs = false }: { state?: HostState; name: string; id?: string; size?: "xs" | "sm" | "md" | "lg"; ring?: Ring; needs?: boolean }) {
+  const t = state?.trajectories.find((x) => (id ? x.id === id : x.name === name));
   const parent: TrajectoryInfo | undefined = t?.parent ? state!.trajectories.find((x) => x.name === t.parent) : undefined;
-  const id = t?.id ?? name;
-  const rows = parent ? [grid(parent.id)[0], ...grid(id).slice(1)] : grid(id);
+  const seed = t?.id ?? id ?? name;
+  const rows = parent ? [grid(parent.id)[0], ...grid(seed).slice(1)] : grid(seed);
   return (
-    <span className={`mark ${size}${ring ? ` ${ring}` : ""}`} style={agentStyle(state, name)} aria-hidden="true">
+    <span className={`mark ${size}${ring ? ` ${ring}` : ""}`} style={agentStyle(state, name, id)} aria-hidden="true">
       <svg viewBox="0 0 24 24">
         <rect width="24" height="24" fill="var(--a)" opacity=".12" />
         {parent && <rect width="24" height="9" fill={hue(state?.trajectories, parent.name)} opacity=".3" />}
@@ -99,11 +102,25 @@ export function PinGlyph({ on = false }: { on?: boolean }) {
   );
 }
 
-// A view's name: its file name without the suffix, in Title Case; for a view written in a message, its record's reference.
-export const viewTitle = (path: string) =>
+// A view's name: its file name without the suffix, in Title Case; for a view written in a message, its first heading or
+// question when its source is at hand, else its author when its reference names one.
+export const viewTitle = (path: string, source?: string | null) =>
   /^(entry|message):/.test(path)
-    ? path
+    ? (headingOf(source) ?? authorOf(path) ?? path)
     : (path.split("/").pop() ?? path)
         .replace(/\.(json|html)$/i, "")
         .replace(/[-_]+/g, " ")
         .replace(/(^|\s)\p{Ll}/gu, (c) => c.toUpperCase());
+
+export const authorOf = (path: string) => /^entry:([^/]+)\//.exec(path)?.[1];
+
+function headingOf(source: string | null | undefined) {
+  try {
+    const elements = Object.values(JSON.parse(source ?? "").elements) as { type: string; props: Record<string, unknown> }[];
+    const first = elements.find((el) => el.type === "Heading" || el.type === "Choice");
+    const words = first?.props[first.type === "Choice" ? "question" : "text"];
+    return typeof words === "string" ? words : undefined;
+  } catch {
+    return undefined;
+  }
+}

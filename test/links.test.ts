@@ -122,6 +122,44 @@ test("pictl watch prints the rows, then a line when a change makes them differ a
   }
 });
 
+test("pictl watch with until_rows exits 0 with the first rows, when another agent's message arrives and not before; stopping the agent ends a watch that waits", async () => {
+  const work = tempDir("apple-pi-work-");
+  const creds = join(work, "creds");
+  const { faux } = scriptedProvider({ Mira: [call("bash", { command: `printf '%s\\n%s\\n' "$APPLE_PI_URL" "$APPLE_PI_TOKEN" > ${creds}` }), say("Saved."), say("Read.")] });
+  const host = await startHost(tempDir("apple-pi-state-"), work, faux);
+  const server = await serve(host, 0, () => {});
+  const fromKit = { sql: "SELECT m.id FROM messages m JOIN trajectories t ON t.id = m.sender_id WHERE t.name = ? AND m.kind = 'message'", params: ["Kit"], until_rows: true };
+  const waits: ReturnType<typeof watch>[] = [];
+  try {
+    await host.call(null, "start", { name: "Kit", message: "" });
+    await send(host, "Mira", "Save your credentials.");
+    await settled(host);
+    const arrival = watch(creds, fromKit);
+    waits.push(arrival);
+    await until(() => arrival.lines.length === 1, "the first rows");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(arrival.child.exitCode, null, "no rows, no exit");
+
+    await host.call("Kit", "send", { to: ["Mira"], message: "Done." });
+    assert.equal(await arrival.exit, 0);
+    assert.equal(arrival.lines.length, 2);
+    assert.match(arrival.lines[1], /^\[\{"id":\d+\}\]$/);
+    assert.equal(arrival.stderr(), "");
+    await settled(host);
+
+    const never = watch(creds, { ...fromKit, params: ["Nobody"] });
+    waits.push(never);
+    await until(() => never.lines.length === 1, "the first rows");
+    await host.stopTrajectory("Mira");
+    assert.equal(await never.exit, 1);
+    assert.match(never.stderr(), /The human stopped Mira/);
+  } finally {
+    waits.forEach((w) => w.child.kill());
+    await host.stop();
+    await server.close();
+  }
+});
+
 test("a line-steered pictl watch in the background wakes its idle agent when the human records an approval, and not before", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const ready = join(tempDir("apple-pi-work-"), "ready");

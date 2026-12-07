@@ -40,7 +40,7 @@ export const componentNames = Object.keys(components) as [ComponentName, ...Comp
 export const definition = (type: string): ComponentDef => (components as Record<string, ComponentDef>)[type];
 
 const pointer = z.string().startsWith("/");
-export const reference = z.string().regex(/^(entry|file|task|agent|view):\S+$/, "a reference: entry:, file:, task:, agent: or view:");
+export const reference = z.string().regex(/^((entry|file|task|agent):\S+|view:\S.*)$/, "a reference: entry:, file:, task:, agent: or view:");
 
 // The operations a view can propose: every host operation except workspace_sql and verify, which make no record to link
 // to the view, and work_on and leave_task, which only an agent can call. bash is a tool, not an operation.
@@ -65,7 +65,7 @@ export const actions = {
   },
   open: {
     params: z.strictObject({ ref: reference }),
-    description: "asks the host to show entry:<agent>/<id>[#stdout:L2-L3], file:<path>[@sha256:<hex>][#L1-L5] (relative to the task directory or absolute), task:<id>, agent:<name> or view:<file in instruments/>.",
+    description: "asks the host to show entry:<agent>/<id>[#stdout:L2-L3], file:<path>[@sha256:<hex>][#L1-L5] (relative to the task directory or absolute), task:<id>, agent:<name> or view:<name>, a view of yours, of the task or of the workspace.",
   },
   setState: { params: z.strictObject({ statePath: pointer, value: z.unknown() }), description: "sets view state." },
   pushState: { params: z.strictObject({ statePath: pointer, value: z.unknown(), clearStatePath: pointer.optional() }), description: "appends to an array in view state." },

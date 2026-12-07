@@ -100,10 +100,10 @@ test("the checker prints the errors the host shows and exits non-zero", () => {
 
 test("the generated reference is an index with a line per component and every action, and a part per family with each component's example", () => {
   const parts = viewReference("/state");
-  const index = parts["views.md"];
+  const index = parts["reference/views.md"];
   for (const [family, defs] of Object.entries(families as Record<string, Record<string, ComponentDef>>)) {
-    const part = parts[`views/${family}.md`];
-    assert.ok(index.includes(`### ${family}: /state/views/${family}.md`), family);
+    const part = parts[`reference/views/${family}.md`];
+    assert.ok(index.includes(`### ${family}: /state/reference/views/${family}.md`), family);
     for (const [type, def] of Object.entries(defs)) assert.ok(index.includes(`\n- ${type}: `) && part.includes(`\n${type} {`) && part.includes(JSON.stringify(def.example)), type);
   }
   assert.deepEqual(Object.keys(parts).length, Object.keys(families).length + 2, "an index, a part per family and the HTML part");
@@ -132,5 +132,5 @@ test("the checker warns where ${…} sits in a plain string, which renders as wr
       `warning: b/on/press/params/text: "Hello \${name}" is a plain string and is shown as written; {"$template": "Hello \${name}"} fills in \${…}`,
     ].join("\n"),
   );
-  assert.match(viewReference("/state")["views.md"], /Only \$template fills in \$\{…\}; any other string is shown as written/);
+  assert.match(viewReference("/state")["reference/views.md"], /Only \$template fills in \$\{…\}; any other string is shown as written/);
 });

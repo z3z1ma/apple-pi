@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { test } from "node:test";
 import { agentViews } from "../src/instruments/files.ts";
 import { call, contextPath, launchBrowser, rows, say, scriptedProvider, send, serve, settled, startHost, tempDir, textOf, until } from "./harness.ts";
@@ -42,7 +42,7 @@ test("a view in an agent's own directory is a place of the workspace: listed, op
     await settled(host);
     const listed = await until(() => host.state().views.length === 5 && host.state().views, "Mira's views");
     assert.deepEqual(
-      listed.map((v) => [v.agent, v.path]),
+      listed.map((v) => [v.agent, v.path]).sort(([, a], [, b]) => a.localeCompare(b)),
       ["ask.html", "board.json", "broken.json", "notes.json", "review-queue.json"].map((name) => ["Mira", join(views, name)]),
     );
     await host.call(null, "create_task", { title: "Ship the board" });
@@ -170,5 +170,93 @@ test("the host finds views in agents' directories with one watch: 2,000 agents, 
     assert.ok(changes > 0);
   } finally {
     found.close();
+  }
+});
+
+test("the workspace's views show when they last changed, newest first; a pinned one stays at the top without its age, by pointer or key, through a reload and a rewrite, and never folds into the more control", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  const host = await startHost(stateDir, work, scriptedProvider({}).faux);
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  const dir = join(host.sharedRoot, "instruments");
+  const board = readFileSync(join(fixtures, "board.json"));
+  const write = (name: string, days: number) => {
+    const path = join(dir, `${name}.json`);
+    writeFileSync(path, board);
+    const at = new Date(Date.now() - days * 864e5);
+    utimesSync(path, at, at);
+    return path;
+  };
+  const order = () => host.state().views.map((v) => basename(v.path)).join(", ");
+  try {
+    mkdirSync(dir, { recursive: true });
+    const old = write("old", 30);
+    write("this-week", 3);
+    write("today", 0);
+    await until(() => order() === "today.json, this-week.json, old.json", "the views by their change");
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(server.launch());
+    const shown = () =>
+      page.locator("nav.places > .place-row, nav.places > .places-list > .place-row").evaluateAll((rows) =>
+        rows.map((row) => [row.querySelector("a")!.firstChild!.textContent, row.querySelector(".when")?.textContent ?? (row.querySelector(".pin[aria-pressed=true]") ? "pinned" : "")]),
+      );
+    const date = (days: number) => new Intl.DateTimeFormat([], { day: "numeric", month: "short" }).format(new Date(Date.now() - days * 864e5));
+    const ages = await until(async () => ((await shown()).length === 3 ? shown() : false), "the views in the rail");
+    assert.deepEqual(ages.map(([name]) => name), ["Today", "This Week", "Old"]);
+    assert.match(ages[0][1]!, /^\d+s$/);
+    assert.deepEqual(ages.slice(1).map(([, at]) => at), [date(3), date(30)]);
+    assert.equal(await page.locator(".place-row[data-old]").count(), 1);
+
+    // Pinned with the pointer: at the top, no age, its mark; the human's link to the file without a revision.
+    const row = (name: string) => page.locator("nav.places > .place-row, nav.places > .places-list > .place-row", { hasText: name });
+    await row("Old").hover();
+    await row("Old").getByRole("button", { name: "Pin Old" }).click();
+    await until(async () => (await shown())[0]?.join() === "Old,pinned", "Old pinned at the top");
+    assert.deepEqual(rows(stateDir, "SELECT from_ref, relation, to_ref, author_id FROM links"), [["human", "pinned", `file:${old}`, null]]);
+
+    // Through a reload and a rewrite of its file.
+    await page.reload();
+    await until(async () => (await shown())[0]?.join() === "Old,pinned", "Old still pinned after a reload");
+    const revision = host.state().views.find((v) => v.path === old)!.revision;
+    writeFileSync(old, `${board}\n`);
+    await until(() => host.state().views.find((v) => v.path === old)!.revision !== revision, "the rewrite");
+    assert.equal(order(), "old.json, today.json, this-week.json");
+    assert.equal((await shown())[0]?.join(), "Old,pinned");
+
+    // Unpinned from the keyboard, the rewrite makes it the newest; pinned and unpinned again by key.
+    await row("Old").locator("a").focus();
+    assert.equal(await row("Old").locator(".pin").evaluate((el) => getComputedStyle(el).opacity), "1");
+    await page.keyboard.press("p");
+    await until(() => !host.state().views.find((v) => v.path === old)!.pinned, "unpinned by key");
+    await until(async () => (await shown()).map(([name]) => name).join() === "Old,Today,This Week" && (await shown())[0]?.[1] !== "pinned", "Old by its change again");
+    await page.locator("nav.places .places-more").waitFor({ state: "detached" });
+    await row("This Week").locator("a").focus();
+    await page.keyboard.press("Tab");
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Pin This Week");
+    await page.keyboard.press("Enter");
+    await until(async () => (await shown())[0]?.join() === "This Week,pinned", "This Week pinned by key");
+    await row("This Week").locator("a").focus();
+    await page.keyboard.press("p");
+    await until(async () => (await shown()).map(([name]) => name).join() === "Old,Today,This Week", "This Week back in its place");
+    assert.deepEqual(
+      rows(stateDir, "SELECT relation, to_ref FROM links ORDER BY id").map(([relation, to]) => `${relation} ${basename(to)}`),
+      ["pinned old.json", "unpinned old.json", "pinned this-week.json", "unpinned this-week.json"],
+    );
+
+    // More views than fit: the oldest fold first; a pinned one never folds.
+    for (let i = 0; i < 40; i++) write(`older-${String(i).padStart(2, "0")}`, 40 + i);
+    await until(() => host.state().views.length === 43, "43 views");
+    await page.locator("nav.places .places-more").waitFor();
+    await page.locator("#places-more .place-row", { hasText: "Older 39" }).waitFor({ state: "attached" });
+    await host.call(null, "link", { from: "human", relation: "pinned", to: `file:${join(dir, "older-39.json")}` });
+    await until(async () => (await shown())[0]?.join() === "Older 39,pinned", "the oldest pinned at the top");
+    assert.equal(await page.locator("#places-more .place-row", { hasText: "Older 39" }).count(), 0);
+    assert.ok(await row("Older 39").isVisible());
+    await page.locator("#places-more .place-row", { hasText: "Older 38" }).waitFor({ state: "attached" });
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
   }
 });

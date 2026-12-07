@@ -13,7 +13,8 @@ export const viewRef = (path: string, revision: string) => (revision ? `file:${p
 
 // A draft from a view: from a task's view (task) or an agent's own view (null), addressed to the agents the view names in
 // to, if any.
-export type Draft = { task: number | null; to?: string[]; path: string; revision: string; text: string; refs?: string[] };
+// source is a view written in a message, which has no file to read it from.
+export type Draft = { task: number | null; to?: string[]; path: string; revision: string; text: string; refs?: string[]; source?: string };
 // An act a view proposes: one call of a host operation by the human, done only when the human commits it, or at once when
 // the human lets this revision act directly. element and event name the component and the value its event carried.
 export type Proposal = { task: number | null; path: string; revision: string; operation: string; params: Record<string, unknown>; element?: string; event?: unknown; direct?: boolean };
@@ -25,7 +26,7 @@ export type Partials = Record<string, AgentSessionEvent | null>;
 // writeTo puts the cursor in the task's composer, addressed to those on the task.
 // propose answers the act's id, or nothing when the act cannot wait on this page; withdraw takes a pending act back.
 export const Workspace = createContext<{
-  open: (ref: string) => void;
+  open: (ref: string, from?: string) => void;
   pick: (ref: string) => void;
   draft: (draft: Draft) => void;
   propose: (act: Proposal) => string | undefined;
@@ -75,8 +76,8 @@ export const useView = () => useContext(ViewContext);
 // A path a view names: absolute as written, otherwise relative to the task directory. The host serves only files in
 // the working directory or a task directory.
 export const within = (dir: string, path: string) => (path.startsWith("/") ? path : `${dir}/${path}`);
-// A relative file is in the task directory and a view in its instruments/ folder; the host decides how to show it.
-export const absolute = (ref: string, dir: string) => ref.replace(/^(file:|view:)(?!\/)/, (_, kind) => `${kind}${dir}/${kind === "view:" ? "instruments/" : ""}`);
+// A relative file is in the task directory; the host reads a view reference from where it was written.
+export const absolute = (ref: string, dir: string) => ref.replace(/^file:(?!\/)/, `file:${dir}/`);
 
 // An agent's identity as the interface draws it, for a label in a view that names an agent: its hue (as --a) and its
 // mark with its live state ring. Any other label gets null.

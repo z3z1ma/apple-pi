@@ -674,7 +674,7 @@ function Playhead({ state, lane, entry: chosen }: { state: HostState; lane: stri
         </button>
         {saw && (
           <button className="btn small" onClick={() => setParam("panel", `stack:${saw.id}`)}>
-            What it saw · inference {saw.id}
+            Context · inference {saw.id}
           </button>
         )}
         {edited && (

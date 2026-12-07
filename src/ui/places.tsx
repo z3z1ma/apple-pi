@@ -1,16 +1,23 @@
-// The views agents keep in their own directories, as places of the workspace: plain names, the current one selected.
-// Those that do not fit in the space the navigation gives them are behind one control.
-import { useContext, useLayoutEffect, useRef, useState } from "react";
+// The views agents keep in their own directories, as places of the workspace: plain names, the current one selected,
+// the human's pins first, then the rest by when their file last changed, older ones dimmer. Those that do not fit in the
+// space the navigation gives them are behind one control.
+import { useContext, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import * as api from "./api.ts";
 import type { HostState } from "./api.ts";
 import { openPlace, Workspace } from "./instruments.tsx";
-import { viewTitle } from "./marks.tsx";
+import { PinGlyph, viewTitle } from "./marks.tsx";
+import { fullTime, When } from "./shell.tsx";
 import { paths, useRoute } from "./route.ts";
 import "./places.css";
 
 type Place = HostState["views"][number];
 
+const WEEK = 7 * 864e5;
+const pin = (v: Place) => api.operation("link", { from: "human", relation: v.pinned ? "unpinned" : "pinned", to: `file:${v.path}` });
+
 export function PlacesNav() {
-  const views = useContext(Workspace).state?.views ?? [];
+  const all = useContext(Workspace).state?.views ?? [];
+  const views = all.filter((v) => !v.pinned);
   const { place } = useRoute();
   const list = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState(views.length);
@@ -24,22 +31,35 @@ export function PlacesNav() {
     observer.observe(box);
     return () => observer.disconnect();
   }, [views.map((v) => v.path).join("\n")]);
-  if (!views.length) return null;
+  if (!all.length) return null;
+  const onKey = (v: Place) => (event: KeyboardEvent) => {
+    if (event.key !== "p" || event.metaKey || event.ctrlKey || event.altKey) return;
+    event.preventDefault();
+    pin(v);
+  };
   const link = (v: Place, hidden = false) => (
-    <a
-      key={v.path}
-      className="place"
-      href={paths.place(v.agent, v.path)}
-      aria-current={here(v) ? "page" : undefined}
-      style={hidden ? { visibility: "hidden" } : undefined}
-      onClick={(e) => (e.preventDefault(), document.getElementById("places-more")?.hidePopover(), openPlace(v.agent, v.path))}
-    >
-      {viewTitle(v.path)}
-    </a>
+    <div key={v.path} className="place-row" data-old={(!v.pinned && Date.now() - Date.parse(v.changed) > WEEK) || undefined} style={hidden ? { visibility: "hidden" } : undefined}>
+      <a
+        className="place"
+        href={paths.place(v.agent, v.path)}
+        title={`${v.agent} · ${fullTime(v.created)}`}
+        aria-current={here(v) ? "page" : undefined}
+        aria-keyshortcuts="p"
+        onKeyDown={onKey(v)}
+        onClick={(e) => (e.preventDefault(), document.getElementById("places-more")?.hidePopover(), openPlace(v.agent, v.path))}
+      >
+        {viewTitle(v.path)}
+        {!v.pinned && <When at={v.changed} />}
+      </a>
+      <button className="pin" aria-pressed={v.pinned} aria-label={`${v.pinned ? "Unpin" : "Pin"} ${viewTitle(v.path)}`} aria-keyshortcuts="p" title={`${v.pinned ? "Unpin" : "Pin"} · p`} onKeyDown={onKey(v)} onClick={() => pin(v)}>
+        <PinGlyph on={v.pinned} />
+      </button>
+    </div>
   );
   const rest = views.slice(fit);
   return (
     <nav className="places" aria-label="Views">
+      {all.filter((v) => v.pinned).map((v) => link(v))}
       <div className="places-list" ref={list}>
         {views.map((v, i) => link(v, i >= fit))}
       </div>

@@ -16,6 +16,8 @@
   --ink: var(--fg);
   --on-ink: var(--bg);
   --select: light-dark(rgb(0 0 0 / 0.045), rgb(255 255 255 / 0.07));
+  /* a chosen row or entry: over the faint fill, an ink bar at its left edge */
+  --chosen: inset 2px 0 var(--ink);
   --meter: light-dark(#171717, #9a9a9a);
 
   --ok: light-dark(#107d32, #45c46a);

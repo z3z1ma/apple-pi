@@ -46,9 +46,9 @@ export function stopsAll(state: HostState) {
   return parts.length ? `stops ${parts.slice(0, -1).join(", ")}${parts.length > 1 ? " and " : ""}${parts.at(-1)}` : NOTHING_RUNS;
 }
 
-// The context estimate the host printed in an inference's readings.
+// The context estimate the host printed in an inference's readings; earlier hosts wrote "context about".
 export function contextOf(readings: string) {
-  const match = /context about (\d+) of (\d+) tokens/.exec(readings);
+  const match = /context (?:about )?(\d+) of (\d+) tokens/.exec(readings);
   return match ? { used: Number(match[1]), window: Number(match[2]) } : null;
 }
 

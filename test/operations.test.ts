@@ -16,9 +16,10 @@ test("a script launched by an agent's Bash acts as that agent through the same o
     `pictl start '{"name":"Sol","message":""}' > out/start`,
     `pictl send '{"to":["Sol"],"message":"build finished"}' > out/send`,
     `pictl link '{"from":"task:1","relation":"reviewed-by","to":"trajectory:Sol"}' > out/link`,
-    `pictl workspace_sql '{"query":"SELECT t.name, p.name AS started_by FROM trajectories t LEFT JOIN trajectories p ON p.id = t.started_by WHERE t.id != 'workspace' ORDER BY t.created_at"}' > out/workspace_sql`,
+    `pictl workspace_sql '{"query":"SELECT t.name, p.name AS started_by FROM trajectories t LEFT JOIN trajectories p ON p.id = t.started_by WHERE t.id != ? ORDER BY t.created_at","params":["workspace"]}' > out/workspace_sql`,
     `pictl send '{"to":["Sol"]}' > out/invalid-stdout 2> out/invalid; echo $? > out/invalid-exit`,
     `pictl help > out/help`,
+    `pictl help watch > out/help-watch`,
     `pictl > out/bare`,
     `pictl workspace_sql '{"query":"SELECT outcome FROM tasks"}' 2> out/bad-column`,
   ].join("\n");
@@ -65,7 +66,8 @@ test("a script launched by an agent's Bash acts as that agent through the same o
     assert.deepEqual(rows(stateDir, "SELECT t.name, c.name FROM tool_calls c JOIN trajectories t ON t.id = c.trajectory_id ORDER BY c.call_seq"), [["Mira", "bash"], ["Mira", "send"]]);
 
     // The command prints the operation's result, and refuses invalid parameters exactly as the tool does.
-    assert.equal(out("create_task"), `Created task 1 with directory ${join(stateDir, "tasks", "1")}.\n`);
+    const taskDir = join(stateDir, "tasks", "1");
+    assert.equal(out("create_task"), `Created task 1. Its directory is ${taskDir}; its description is ${join(taskDir, "task.md")} (empty).\n`);
     assert.equal(out("send"), "Accepted message 2 for Sol (wakes).\n");
     assert.equal(out("workspace_sql"), `{"columns":["name","started_by"],"rows":[\n["Mira",null],\n["Sol","Mira"]\n]}\n`, "one row per line");
     const toolError = textOf(requests.Mira[2].at(-1));
@@ -73,13 +75,15 @@ test("a script launched by an agent's Bash acts as that agent through the same o
     assert.equal(out("invalid-stdout"), "");
     assert.match(toolError, /message/);
     assert.equal(out("invalid-exit"), "1\n");
-    assert.equal(out("bad-column").trim(), "no such column: outcome. Columns: tasks(id, title, dir, parent_id, status, created_by, created_at).", "an unknown name gets the columns of the tables the query names");
+    assert.equal(out("bad-column").trim(), "no such column: outcome. Columns: tasks(id, title, dir, parent_id, status, created_by, created_at, source_entry_id, source_task_id, description_revision, description_changed_at, description_lines, meta).", "an unknown name gets the columns of the tables the query names");
 
     // Without an operation, or with help, the command lists every operation with its meaning and parameters.
     assert.equal(out("bare"), out("help"));
     assert.match(out("help"), /^send \{message: string, to\?: string\[\], .*\}\n {2}Record a message\./m);
     assert.match(out("help"), /^workspace_sql \{query: string, params\?: \(string \| number \| null\)\[\]\}\n {2}Run one read-only SQLite query/m);
     assert.doesNotMatch(out("help"), /^bash /m);
+    assert.match(out("help"), /^pictl <operation> '<JSON>' prints the result, or the error on stderr with exit status 1\.\n/);
+    assert.match(out("help-watch"), /^watch \{sql: string, params\?: .*, until_rows\?: boolean\}\n {2}Print the rows.*"until_rows": true\}'$/m, "help with a word finds host operations too");
   } finally {
     await host.stop();
     await server.close();

@@ -30,7 +30,7 @@
 .live-group-h .attn-fact { color: var(--attn); }
 .live-group-h .fail-fact { color: var(--fail); }
 .live-group-h .spend { margin-left: auto; color: var(--fg); }
-.live-agents [aria-current="true"] { outline: 1px solid var(--ink); outline-offset: -1px; background: var(--select); }
+.live-agents [aria-current="true"] { background: var(--select); box-shadow: var(--chosen); }
 
 .live-roster { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content max-content max-content; column-gap: var(--s3); border-top: 1px solid var(--line); }
 .live-row {
@@ -319,7 +319,7 @@ button.d-ln:focus-visible { outline-offset: -2px; }
 .d-row[data-kind="none"] { background: var(--bg-2); }
 .d-row .chg { font-weight: 700; }
 .d-row[data-kind="-"] .chg { font-weight: 400; color: var(--fg-2); text-decoration: line-through; text-decoration-color: var(--fg-3); }
-.d-row[aria-selected="true"] { background: var(--select); box-shadow: inset 2px 0 var(--ink); }
+.d-row[aria-selected="true"] { background: var(--select); box-shadow: var(--chosen); }
 .d-row[aria-selected="true"] .d-ln { color: var(--fg); }
 .tk-k { font-weight: 600; }
 .tk-s { color: var(--fg-2); }

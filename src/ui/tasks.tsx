@@ -1,3 +1,4 @@
+import { namesView } from "../instruments/validate.ts";
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as KeyEvent, type ReactNode } from "react";
 import { parse } from "../instruments/parse.ts";
 import { bytes, clock, instruments, operation, PAGE, taskFile, taskFiles, taskLinks, taskMessages, taskSummary, watchPath, type HostState, type Instrument, type TaskFile, type TaskFiles, type TaskInfo, type TaskLinks, type TaskMessage, type TaskSummary } from "./api.ts";
@@ -139,7 +140,7 @@ export function TaskView({ task, version: state, parentTitle, instrument }: { ta
     taskSummary(task.id).then(setSummary, () => {});
   }, [task.id, state]);
   const open = list?.find((i) => i.path === instrument);
-  const here = { ...workspace, open: (ref: string) => (/^(file|entry|message):/.test(ref) ? setParam("panel", ref) : workspace.open(ref)) };
+  const here = { ...workspace, open: (ref: string, from?: string) => (/^(file|entry|message):/.test(ref) && !namesView(ref) ? setParam("panel", ref) : workspace.open(ref, from)) };
 
   const folder = new URLSearchParams(location.search).get("files");
   const toPart = (path: string | null) => go(path === "files" ? `${paths.task(task.id)}?files=${encodeURIComponent(task.dir)}` : paths.task(task.id, path ?? undefined));
@@ -204,7 +205,7 @@ export function TaskView({ task, version: state, parentTitle, instrument }: { ta
             <Files task={task} at={folder} />
           ) : (
             <Messages messages={messages} state={state}>
-              <Description dir={task.dir} />
+              <Description dir={task.dir} title={task.title} />
             </Messages>
           )}
           <Links task={task.id} state={state} />
@@ -235,8 +236,9 @@ function Origin({ task, state }: { task: TaskInfo; state?: HostState }) {
   );
 }
 
-// The task's description: task.md in its directory, read again when the directory changes, set as words.
-function Description({ dir }: { dir: string }) {
+// The task's description: task.md in its directory, read again when the directory changes, set as words, without a
+// first heading that repeats the title above it.
+function Description({ dir, title }: { dir: string; title: string }) {
   const path = `${dir}/task.md`;
   const [file, setFile] = useState<TaskFile>();
   const [changes, setChanges] = useState(0);
@@ -251,6 +253,7 @@ function Description({ dir }: { dir: string }) {
   } catch (error) {
     invalid = `front matter does not parse: ${(error as Error).message}`;
   }
+  const top = /^((?:---\n[\s\S]*?\n---\n)?\s*)#[ \t]+(.*?)[ \t#]*(?:\n|$)/.exec(file.text);
   return (
     <article className="task-message task-description">
       <div className="mg">
@@ -259,11 +262,13 @@ function Description({ dir }: { dir: string }) {
       </div>
       <div className="bd">
         {invalid && <p className="fail-fact fact-line">{invalid}</p>}
-        <Words text={file.text} />
+        <Words text={top && loose(top[2]) === loose(title) ? top[1] + file.text.slice(top[0].length) : file.text} />
       </div>
     </article>
   );
 }
+
+const loose = (text: string) => text.replace(/\s+/g, "").toLowerCase();
 
 // One level of the task's directory at a time, folders first, read when opened and again when it changes.
 function Files({ task, at }: { task: TaskInfo; at: string }) {

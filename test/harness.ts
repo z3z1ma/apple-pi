@@ -22,7 +22,7 @@ export const say = (text: string): Step => () => fauxAssistantMessage(text);
 // The agent learns where its stack lives only from the session fact in its latest system prompt.
 export function contextPath(messages: Message[]) {
   const preamble = (messages as any[]).findLast((message) => message.sections?.preamble).sections.preamble as string;
-  return /working stack, the messages your next request sends, is at (\S+context\.json)\./.exec(preamble)![1];
+  return /Your working stack is stored in (\S+context\.json)\./.exec(preamble)![1];
 }
 
 export const rows = (stateDir: string, query: string) => queryReadOnly(join(stateDir, "workspace.db"), query).rows as unknown as any[][];
@@ -47,7 +47,7 @@ export function scriptedProvider(scripts: Record<string, Step[]>, options?: Regi
     const messages = structuredClone(context.messages);
     const content = messages.at(-1)?.content;
     const reading = Array.isArray(content) ? content[0] : undefined;
-    if (reading?.type === "text" && reading.text.startsWith("[Host readings at this inference")) {
+    if (reading?.type === "text" && reading.text.startsWith("[host] inference ")) {
       (readings[name] ??= []).push(reading.text);
       (content as unknown[]).shift();
     }

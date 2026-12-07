@@ -27,6 +27,7 @@ export const KEYS = {
     title: "The rail",
     fold: { keys: [["⌥←", "⌥→"]], does: "fold or open the agents below; ⌥← goes up" },
     filter: { keys: [["f"]], does: "filter agents" },
+    pin: { keys: [["p"]], does: "pin or unpin the view in focus" },
   },
   tasks: {
     title: "Tasks",
@@ -47,7 +48,7 @@ export const KEYS = {
     fork: { keys: [["f"]], does: "fork from the chosen entry" },
     attach: { keys: [["a"]], does: "attach it to the message" },
     send: { keys: [["s"]], does: "send it to another agent" },
-    saw: { keys: [["w"]], does: "what the model saw there" },
+    saw: { keys: [["w"]], does: "the model's context there" },
     compare: { keys: [["c"]], does: "compare a stack edit" },
     more: { keys: [["."]], does: "more actions on the chosen entry" },
     previous: { keys: [["["]], does: "previous turn" },

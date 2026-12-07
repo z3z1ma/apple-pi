@@ -103,8 +103,13 @@ function processAlive(pid: number) {
 // An operation of the pictl command and the human's route that is not a model tool: its result is a stream.
 export const watching: Described = {
   name: "watch",
-  description: "Print the rows of a read-only workspace_sql query as one JSON line, then a new line each time a host change makes them differ, until you end it.",
-  parameters: Type.Object({ sql: Type.String(), params: Type.Optional(Type.Array(Type.Union([Type.String(), Type.Number(), Type.Null()]))) }),
+  description:
+    "Print the rows of a read-only workspace_sql query as one JSON line, then a new line each time a host change makes them differ, until you end it. With until_rows, it ends with exit status 0 after the first line that has rows, so one command waits until a fact holds; for command 12 to end: pictl watch '{\"sql\": \"SELECT state, exit_code FROM commands WHERE id = ? AND ended_at IS NOT NULL\", \"params\": [12], \"until_rows\": true}'",
+  parameters: Type.Object({
+    sql: Type.String(),
+    params: Type.Optional(Type.Array(Type.Union([Type.String(), Type.Number(), Type.Null()]))),
+    until_rows: Type.Optional(Type.Boolean()),
+  }),
 };
 
 export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOptions) {
@@ -129,9 +134,14 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
   const models = usable.map((m) => ({ model: `${m.provider}/${m.id}`, context_window: m.contextWindow, input_price: m.cost?.input ?? null, output_price: m.cost?.output ?? null }));
   const modelRows = models.map((m) => [m.model, m.context_window, m.input_price ?? "", m.output_price ?? ""].join("\t"));
   writeFileSync(modelsFile, ["model\tcontext_window\tinput_price\toutput_price", ...modelRows, ""].join("\n"));
-  const viewsFile = join(stateDir, "views.md");
-  mkdirSync(join(stateDir, "views"), { recursive: true });
-  for (const [name, text] of Object.entries(viewReference(stateDir))) writeFileSync(join(stateDir, name), text);
+  const viewsFile = join(stateDir, "reference", "views.md");
+  mkdirSync(join(stateDir, "reference", "views"), { recursive: true });
+  for (const [name, text] of Object.entries(viewReference(stateDir))) {
+    writeFileSync(join(stateDir, name), text);
+    // Where earlier hosts wrote the reference, beside the views agents make.
+    rmSync(join(stateDir, name.slice("reference/".length)), { force: true });
+  }
+  if (existsSync(join(stateDir, "views")) && !readdirSync(join(stateDir, "views")).length) rmSync(join(stateDir, "views"), { recursive: true });
   store.interruptForeignCommands(identity.id);
 
   const listeners = new Set<(event: HostEvent) => void>();
@@ -244,6 +254,14 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     return Boolean(cut) || pending_interruption === 1;
   }
 
+  // The workspace's views as the human orders them: those they pinned, in the order pinned, then the rest, most recently
+  // changed first.
+  function placed<View extends { path: string; changed: string }>(list: View[]) {
+    const pins = store.pinnedFiles(list.map((v) => v.path));
+    const rank = (v: View) => pins.get(v.path) ?? Infinity;
+    return list.map((v) => ({ ...v, pinned: pins.has(v.path) })).sort((a, b) => rank(a) - rank(b) || b.changed.localeCompare(a.changed));
+  }
+
   function state() {
     const summaries = store.trajectorySummaries();
     const names = new Map(summaries.map((t) => [t.id, t.name]));
@@ -278,10 +296,10 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
       bash: admission.reading(),
       commands: store.activeCommands(identity.id),
       tasks: store.taskSummaries(),
-      views: [
-        ...views.list().flatMap(({ trajectory, path, revision }) => (names.has(trajectory) ? [{ trajectory, agent: names.get(trajectory)!, path, revision }] : [])),
-        ...shared.all().flatMap(({ folder, path, revision }) => (folder === "instruments" ? [{ trajectory: WORKSPACE, agent: WORKSPACE, path, revision }] : [])),
-      ],
+      views: placed([
+        ...views.list().flatMap(({ trajectory, path, revision, created, changed }) => (names.has(trajectory) ? [{ trajectory, agent: names.get(trajectory)!, path, revision, created, changed }] : [])),
+        ...shared.all().flatMap(({ folder, path, revision, created, changed }) => (folder === "instruments" ? [{ trajectory: WORKSPACE, agent: WORKSPACE, path, revision, created, changed }] : [])),
+      ]),
       terminals: terminals.list(),
       extensions: made?.list() ?? [],
     };
@@ -390,13 +408,16 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
   function readings(trajectory: Trajectory, tokens: number, current: Model<Api>) {
     const usage = store.usage(trajectory.id);
     const bash = admission.reading();
-    const elapsed = Math.round((Date.now() - Date.parse(trajectory.created_at)) / 1000);
+    const elapsed = Math.round((Date.now() - Date.parse(trajectory.created_at)) / 60000);
     return [
-      `[Host readings at this inference, not part of the message: model ${current.provider}/${current.id}, context about ${tokens} of ${current.contextWindow} tokens;`,
-      `usage so far ${usage.input_tokens} input, ${usage.output_tokens} output, ${usage.cache_read_tokens} cache-read and ${usage.cache_write_tokens} cache-write tokens, cost $${usage.cost.toFixed(4)};`,
-      `${elapsed} s since this trajectory started at ${trajectory.created_at};`,
-      `host Bash budget ${bash.reserved} of ${bash.total} reserved, ${bash.queued} queued.]`,
-    ].join(" ");
+      `[host] inference ${usage.responses + 1}`,
+      `${current.provider}/${current.id}`,
+      `context ${tokens} of ${current.contextWindow} tokens`,
+      `total in ${usage.input_tokens} (cached ${usage.cache_read_tokens}, written ${usage.cache_write_tokens}) out ${usage.output_tokens}`,
+      `$${usage.cost.toFixed(4)}`,
+      `${elapsed} min elapsed since ${trajectory.created_at}`,
+      `bash ${bash.reserved}/${bash.total}, ${bash.queued} queued`,
+    ].join(" | ");
   }
 
   // Adopts or rejects an edit of the trajectory's context.json, judged against its model's context window.
@@ -521,9 +542,9 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
 
   // Prints the rows of a read-only query as one JSON line, then again each time a host change makes them differ: one
   // evaluation at a time, and at most one waiting for a burst of changes. Resolves with the fact that ended it (the caller
-  // was stopped, the host stopped, the query failed), or with nothing when the signal aborts.
+  // was stopped, the host stopped, the query failed), or with nothing when the signal aborts or until_rows saw rows.
   async function watchQuery(by: string | null, params: unknown, print: (line: string) => void, signal: AbortSignal) {
-    const { sql, params: values = [] } = validate(watching, params) as { sql: string; params?: (string | number | null)[] };
+    const { sql, params: values = [], until_rows } = validate(watching, params) as { sql: string; params?: (string | number | null)[]; until_rows?: boolean };
     const read = async () => {
       if (closed) throw new Error("The host stopped.");
       if (by !== null) acting(by);
@@ -532,6 +553,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     };
     let last = await read();
     print(last);
+    if (until_rows && last !== "[]") return;
     return new Promise<string | undefined>((done) => {
       let running = false;
       let again = false;
@@ -544,6 +566,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
             again = false;
             const next = await read();
             if (next !== last) print((last = next));
+            if (until_rows && last !== "[]") return end();
           } while (again);
         } catch (error) {
           end(signal.aborted ? undefined : (error as Error).message);
@@ -559,18 +582,14 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
   function systemPrompt(trajectory: Trajectory) {
     const { context } = contexts.paths(trajectory);
     return [
-      `You are ${trajectory.name}, a named trajectory in an Apple Pi workspace on host ${identity.hostname}, shared with other trajectories and a human.`,
-      `Your working stack, the messages your next request sends, is at ${context}. The host checks each edit of it before your next inference and reports with a host fact whether it adopted it. An image block {"type": "image", "data": "<base64>", "mimeType": "image/png"} in a user message reaches a model that takes images.`,
-      `Your transcript, generated from the database, is transcript.jsonl in the same directory${trajectory.parent_seq === null ? "" : ` from seq ${trajectory.parent_seq + 1} on, and whole in the transcript view`}; editing the stack never changes it.`,
-      `Your model and effort for later inferences are in model.json there, as {"model": "<provider/id>", "effort": <${EFFORTS.join(", ")} or null for ${DEFAULT_EFFORT}>}; edits are checked and reported the same way. ${modelsFile} lists the models this host can use.`,
-      `A reply without a tool call ends your run; you are idle until a message or a waking host fact arrives.`,
-      `Humans read your replies in your transcript; another trajectory receives only what you send it.`,
-      `Ask the human a question or for approval with \`send\` and \`request: "human"\`; it stays in front of them until answered.`,
-      `Human messages arrive as plain text, or begin with "From: human" when they belong to a task or a request. Messages from other trajectories begin with "From: <name>". Host facts begin with "Host:".`,
-      `Programs you run can call any operation except bash as you: \`pictl <operation> '<JSON>'\` prints the result, or the error on stderr with a non-zero exit; \`pictl help\` lists the operations.`,
-      `Processes you start end when host ${identity.hostname} stops.`,
-      `A JSON or HTML file in instruments/ of a task directory, your stack's directory or ${sharedRoot}, which outlives you, is a view you design for humans, and a \`\`\`view block of its JSON in a reply or message is drawn in place; the host records their choices in it, and their reviews and forms arrive as messages they send; see ${viewsFile}.`,
-      `There, an executable in operations/ is an operation anyone calls with \`pictl <name>\`, and one in services/ runs while the host runs, each line it prints waking you unless it is shared; see \`pictl help\`.`,
+      `You are ${trajectory.name}, a trajectory in an Apple Pi workspace on host ${identity.hostname}, shared with other trajectories and a human.`,
+      `You run inside a minimal host: one loop that sends your working stack to your model, runs the tools you call, and appends their results and the messages and host facts that reach you. Nothing else is decided for you. How you approach the work, how you use your context, whether you work alone or with other trajectories, and so on are all yours to manage. Your goal is to do what is asked as efficiently and accurately as possible, giving it your best effort.`,
+      `Your working stack is stored in ${context}. The host writes it at every inference and never shortens it. You can edit it to remove, shorten or reorganize anything; if the file changes, your version, followed by what happened since, is what gets sent next, and a host fact says whether the host adopted it. Good context management reduces overhead and removes irrelevant information from the context, so you can stay more focused and do better work. To view an image, add it as {"type": "image", "data": "<base64>", "mimeType": "image/png"} to a user message in it; a model that takes images sees it at the next inference.`,
+      `transcript.jsonl beside it keeps every event${trajectory.parent_seq === null ? "" : ` from seq ${trajectory.parent_seq + 1} on, and the transcript view has them all`}, whatever you edit. model.json there holds your model and effort for later inferences, checked and reported the same way; ${modelsFile} lists the models this host can use.`,
+      `Humans read your replies in your transcript; another trajectory receives only what you send it. Human messages are plain text, or begin "From: human" on a task or a request; other trajectories' begin "From: <name>"; host facts begin "Host:". Ask the human a question or for approval with \`send\` and \`request: "human"\`; it stays in front of them until answered.`,
+      `Programs you run call any operation except bash as you with \`pictl <operation> '<JSON>'\`; \`pictl help\` lists them. You can also make views for humans (a file in instruments/, or a \`\`\`view block in a reply), operations anyone calls, and services that wake you: ${viewsFile} and \`pictl help\` say how. Processes you start end when host ${identity.hostname} stops.`,
+      `Each request starts its last message with one host line: the inference number, your model, the context size and window, tokens and cost so far, elapsed time and the host's Bash budget.`,
+      `When the work is done, reply without calling a tool: that reply ends your run, so say what you produced and where. You then wait, at no cost, until a waking message or host fact, such as a background command's end, starts you again; to wait for one, end your run.`,
     ].join("\n");
   }
 
@@ -1010,7 +1029,8 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     sessions: () => [...lives.keys()],
     agentsRoot,
     sharedRoot,
-    views: views.list,
+    // The views of agents' own directories and of the shared home, whose agent is the workspace.
+    views: () => [...views.list(), ...shared.all().flatMap(({ folder, ...view }) => (folder === "instruments" ? [{ ...view, trajectory: WORKSPACE }] : []))],
     serving: (at: string) => ((url = at), made!.serve()),
     // The human starts or leaves the services that wait after a crash or a restore.
     answerServices: (start: boolean) => made!.answer(start),

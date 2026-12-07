@@ -24,14 +24,14 @@ export function splitRefs(text: string) {
 const isRef = (value: string) => /^(entry|file|message):/.test(value);
 
 type Parsed =
-  | { kind: "entry"; trajectory: string; id: string; stream: string; lines: [number, number] | null }
+  | { kind: "entry"; trajectory: string; id: string; stream: string; lines: [number, number] | null; view: string | null }
   | { kind: "file"; path: string; revision: string | null; lines: [number, number] | null; fragment: string | null }
   | { kind: "message"; id: number }
   | { kind: "other" };
 
 function parse(value: string): Parsed {
-  const entry = /^entry:(.+)\/([^/#]+)(?:#(?:(stdout|stderr):)?L(\d+)-L(\d+))?$/.exec(value);
-  if (entry) return { kind: "entry", trajectory: entry[1], id: entry[2], stream: entry[3] ?? "", lines: entry[4] ? [Number(entry[4]), Number(entry[5])] : null };
+  const entry = /^entry:(.+)\/([^/#]+)(?:#(?:(?:(stdout|stderr):)?L(\d+)-L(\d+)|view=(\d+)))?$/.exec(value);
+  if (entry) return { kind: "entry", trajectory: entry[1], id: entry[2], stream: entry[3] ?? "", lines: entry[4] ? [Number(entry[4]), Number(entry[5])] : null, view: entry[6] ?? null };
   const file = /^file:([^@#]+)(?:@([^#]+))?(?:#(.*))?$/.exec(value);
   if (file) {
     const lines = /^L(\d+)-L(\d+)$/.exec(file[3] ?? "");
@@ -64,7 +64,7 @@ function useSeq(parsed: Parsed) {
 
 function label(parsed: Parsed, seq: number | null, value: string) {
   if (parsed.kind === "entry")
-    return `${parsed.trajectory} ${seq === null ? "entry" : `#${seq}`}${parsed.lines ? ` · ${parsed.stream || "lines"} ${span(parsed.lines)}` : ""}`;
+    return `${parsed.trajectory} ${seq === null ? "entry" : `#${seq}`}${parsed.lines ? ` · ${parsed.stream || "lines"} ${span(parsed.lines)}` : parsed.view ? ` · view ${parsed.view}` : ""}`;
   const view = viewOf(parsed);
   if (view) return `view ${view.split("/").pop()}`;
   if (parsed.kind === "file")
@@ -131,6 +131,7 @@ export function RefName({ value }: { value: string }) {
 
 export function RefChip({ value }: { value: string }) {
   const { open } = useContext(Workspace);
+  const said = useContext(Saying);
   const parsed = parse(value);
   const seq = useSeq(parsed);
   const [previewing, setPreviewing] = useState(false);
@@ -144,7 +145,7 @@ export function RefChip({ value }: { value: string }) {
   const hide = () => setPreviewing(false);
   return (
     <>
-      <button ref={chip} className="ref" data-ref={value} title={value} onClick={() => open(view ? `view:${view}` : value)} onPointerEnter={show} onPointerLeave={hide} onFocus={show} onBlur={hide}>
+      <button ref={chip} className="ref" data-ref={value} title={value} onClick={() => open(view ? `view:${view}` : value, said?.ref)} onPointerEnter={show} onPointerLeave={hide} onFocus={show} onBlur={hide}>
         {label(parsed, seq, value)}
       </button>
       {previewing && (

@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { HostState, HumanRequest, OpenChoice, StoredEntry, TerminalInfo, TrajectoryInfo } from "./api.ts";
 import { activity, below, indexOf, originOf, quiet, topOf } from "./facts.ts";
+import { viewTitle } from "./marks.tsx";
 
 export type Need = {
   key: string;
@@ -57,7 +58,7 @@ export function needsOf(state: HostState, choices: OpenChoice[]): Need[] {
       who: c.text === null ? null : c.agent,
       task: c.task,
       what: c.questions.join(" · "),
-      detail: `${c.task !== null ? `task ${c.task}` : c.agent} · ${c.name} · waits for your choice`,
+      detail: `${c.task !== null ? `task ${c.task}` : c.agent} · ${viewTitle(c.path, c.text)} · waits for your choice`,
       choice: c,
     })),
   ];

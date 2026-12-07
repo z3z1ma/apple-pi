@@ -34,7 +34,7 @@ test("a fresh trajectory's first request declares exactly the twelve tools and c
     assert.doesNotMatch(text, /\b(you should|should|must|always|best practices?|recommend\w*|workflows?|roles?|prefer\w*|make sure|ensure|remember|important|consider|try to|helpful|assistant)\b/i, text);
 
   const { preamble } = system.sections;
-  assert.match(preamble, /A reply without a tool call ends your run/);
+  assert.match(preamble, /reply without calling a tool: that reply ends your run/);
   const modelsFile = /(\S+) lists the models this host can use\./.exec(preamble)![1];
   const models = readFileSync(modelsFile, "utf8");
   assert.match(models, /^model\tcontext_window\tinput_price\toutput_price\n/);

@@ -18,7 +18,7 @@ history + task artifacts + host facts  <--- exact references --->  task instrume
                  reply + evidence           explicit host action only
 ```
 
-The chosen json-render catalog supplies composable types such as text, selection, comparison, plot, input and exact reference—not a required vocabulary of roles, decisions or lifecycle stages. An agent consults the generated reference `<state>/views.md` on demand and writes a JSON or HTML file in the task's `instruments/` folder with Bash. There is no additional agent tool, always-render rule or catalog prompt on every inference. The host owns rendering boundaries, PTY transport and authority; generated markup does not acquire privileges or change its own security. json-render may point to, open or present a host-owned terminal affordance, without receiving secret bytes or turning generated actions into keystrokes. Embedding and layout are open design details.
+The chosen json-render catalog supplies composable types such as text, selection, comparison, plot, input and exact reference—not a required vocabulary of roles, decisions or lifecycle stages. An agent consults the generated reference `<state>/reference/views.md` on demand and writes a JSON or HTML file in the task's `instruments/` folder with Bash. There is no additional agent tool, always-render rule or catalog prompt on every inference. The host owns rendering boundaries, PTY transport and authority; generated markup does not acquire privileges or change its own security. json-render may point to, open or present a host-owned terminal affordance, without receiving secret bytes or turning generated actions into keystrokes. Embedding and layout are open design details.
 
 ## Two-way expression, grounded in material
 

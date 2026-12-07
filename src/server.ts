@@ -197,7 +197,10 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       /^\/api\/ops$/,
       ({ url }) => {
         const word = url.searchParams.get("q")?.trim() ?? "";
-        return { text: word ? host.madeHelp(word) : describe([...host.operations, ...host.controls, watching]) + host.madeHelp("") };
+        const own = [...host.operations, ...host.controls, watching];
+        if (!word) return { text: `pictl <operation> '<JSON>' prints the result, or the error on stderr with exit status 1.\n${describe(own)}${host.madeHelp("")}` };
+        const matched = own.filter((o) => `${o.name}\n${o.description}`.toLowerCase().includes(word.toLowerCase()));
+        return { text: [matched.length ? describe(matched) : "", host.madeHelp(word)].filter(Boolean).join("\n") };
       },
     ],
     [

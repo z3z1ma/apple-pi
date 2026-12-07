@@ -98,14 +98,14 @@ const folders = {
   services: (name: string, mode: number) => !name.startsWith(".") && (mode & 0o111) !== 0,
 };
 export type Folder = keyof typeof folders;
-export type HomeFile = { folder: Folder; path: string; revision: string };
+export type HomeFile = { folder: Folder; path: string; revision: string; created: string; changed: string };
 const isFolder = (folder: string | undefined): folder is Folder => folder !== undefined && Object.hasOwn(folders, folder);
 
 function homeFile(dir: string, folder: Folder, name: string): HomeFile | null {
   const path = join(dir, folder, name);
   try {
     const info = statSync(path);
-    return info.isFile() && folders[folder](name, info.mode) ? { folder, path, revision: revisionOf(readFileSync(path)) } : null;
+    return info.isFile() && folders[folder](name, info.mode) ? { folder, path, revision: revisionOf(readFileSync(path)), created: info.birthtime.toISOString(), changed: info.mtime.toISOString() } : null;
   } catch {
     return null;
   }
@@ -239,14 +239,14 @@ export function viewNamed(host: Host, ref: string, from?: string | null) {
   const label = (view: { path: string; agent: string | null; task: number | null }) => `${view.agent === null ? `task ${view.task}` : view.agent}'s ${basename(view.path)}`;
   const one = (found: NonNullable<ReturnType<typeof viewFileAt>>[]) => {
     const unique = [...new Map(found.map((view) => [view.path, view])).values()];
-    if (unique.length > 1) throw new Error(`View ${written} is ambiguous; it names each of ${fewOf(unique.map(label))}.`);
+    if (unique.length > 1) throw new Error(`View ${written} is ambiguous; it names each of ${fewOf(unique.map(label).sort())}.`);
     return unique[0];
   };
   const paths = isAbsolute(written) ? [written, ...(dir ? [join(dir, written)] : [])] : dir ? [join(dir, written), join(dir, "instruments", written)] : [];
   const atPath = one(paths.flatMap((path) => (viewName.test(path) ? [path] : [`${path}.json`, `${path}.html`])).flatMap((path) => viewFileAt(host, resolve(path)) ?? []));
   if (atPath) return atPath;
   const inPlace = (place: string) => viewsIn(place).map((name) => join(place, "instruments", name));
-  const everywhere = [...host.views().map((view) => view.path), ...inPlace(host.sharedRoot), ...host.store.tasks().flatMap((task) => (task.status === "closed" ? [] : inPlace(task.dir)))];
+  const everywhere = [...host.views().map((view) => view.path), ...host.store.tasks().flatMap((task) => (task.status === "closed" ? [] : inPlace(task.dir)))];
   const exact = viewName.test(written);
   for (const views of [dir ? inPlace(dir) : [], inPlace(host.sharedRoot), everywhere]) {
     const named = views.filter((path) => looseName(path) === looseName(written));
@@ -444,12 +444,13 @@ export async function reportViewError(host: Host, { path, revision, message, tas
   return { text: recipients.length ? `Recorded for ${recipients.map((p) => p.name).join(", ")}.` : `Task ${task!.id} has no participants; nothing was recorded.` };
 }
 
-// Each view file with a choice control the human has not answered, once: an agent's own view under that agent, a task's
-// under the task a choice on it records on without a named task, while that task is open. A control, or an item of a
-// queue, is answered by the human's choice, on any revision of the file, of an option id it still offers, so a rewrite
-// asks again only when it changes the options; a queue is listed with how many of its items are still open.
+// Each view file with a choice control the human has not answered, once: an agent's own view under that agent (the
+// shared home's under the workspace), a task's under the task a choice on it records on without a named task, while
+// that task is open. A control, or an item of a queue, is answered by the human's choice, on any revision of the file,
+// of an option id it still offers, so a rewrite asks again only when it changes the options; a queue is listed with how
+// many of its items are still open.
 export async function openChoices(host: Host) {
-  const listed = host.views().map((view) => ({ ...view, name: basename(view.path) }));
+  const listed = host.views().map(({ trajectory, path, revision }) => ({ trajectory, path, revision, name: basename(path) }));
   for (const listing of host.store.tasks()) listed.push(...(await listInstruments(host, listing.id)).map((view) => ({ ...view, trajectory: "" })));
   const seen = new Set<string>();
   const found = [];

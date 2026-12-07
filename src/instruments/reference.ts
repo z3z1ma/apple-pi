@@ -34,17 +34,17 @@ const firstSentence = (text: string) => /^.*?[.](?=\s|$)/.exec(text)?.[0] ?? tex
 // index of how views work with one line per component, and per family a part with each component's props, description
 // and example. Paths are relative to the state directory, which the index names the parts in.
 export function viewReference(stateDir: string): Record<string, string> {
-  const part = (family: string) => join(stateDir, "views", `${family}.md`);
+  const part = (family: string) => join(stateDir, "reference", "views", `${family}.md`);
   const parts = Object.entries(families as Record<string, Record<string, ComponentDef>>).map(([family, defs]) => [
-    `views/${family}.md`,
-    `# Views: ${family} components\n\nHow views work: ${join(stateDir, "views.md")}. Each component: name, props [events] [+children]; what it is; an example element.\n\n${Object.entries(defs).map(component).join("\n\n")}${examples[family] ? `\n\n${examples[family]}` : ""}\n`,
+    `reference/views/${family}.md`,
+    `# Views: ${family} components\n\nHow views work: ${join(stateDir, "reference", "views.md")}. Each component: name, props [events] [+children]; what it is; an example element.\n\n${Object.entries(defs).map(component).join("\n\n")}${examples[family] ? `\n\n${examples[family]}` : ""}\n`,
   ]);
-  return { "views.md": index(stateDir, part), ...Object.fromEntries(parts), "views/html.md": html(stateDir) };
+  return { "reference/views.md": index(stateDir, part), ...Object.fromEntries(parts), "reference/views/html.md": html(stateDir) };
 }
 
 const index = (stateDir: string, part: (family: string) => string) => `# Views
 
-A view is a file in <task directory>/instruments/ or <your stack's directory>/instruments/: a .json view drawn from the components below, or an .html page. A task's view is a page of the task; one in your own directory is a page of the workspace, owned by you, in the human's navigation. Rewriting the file makes a new revision. Check a JSON view before a human sees it: node ${join(import.meta.dirname, "check.ts")} <file> prints the errors the host would show and exits non-zero.
+A view is a file in <task directory>/instruments/, <your stack's directory>/instruments/ or ${join(stateDir, "shared", "instruments")}, which outlives you: a .json view drawn from the components below, or an .html page. A task's view is a page of the task; one in your own directory is a page of the workspace, owned by you, in the human's navigation. Rewriting the file makes a new revision. Check a JSON view before a human sees it: node ${join(import.meta.dirname, "check.ts")} <file> prints the errors the host would show and exits non-zero.
 
 A path a view names (a file source, Code, Diff, Preview and the like) is relative to the directory that holds instruments/, or absolute inside the working directory, a task directory or an agent's directory; the host refuses any other. Create the task without path so its directory is in the host's state directory, keep views and their data there, and point at project files by absolute path.
 
@@ -101,12 +101,12 @@ ${Object.entries(families as Record<string, Record<string, ComponentDef>>)
 
 ## HTML page
 
-An .html file is a live page in a frame with no network or storage; applePi in it reads the workspace, offers drafts, proposes acts and mounts the components above: ${join(stateDir, "views", "html.md")}.
+An .html file is a live page in a frame with no network or storage; applePi in it reads the workspace, offers drafts, proposes acts and mounts the components above: ${join(stateDir, "reference", "views", "html.md")}.
 `;
 
 const html = (stateDir: string) => `# Views: HTML pages
 
-How views work: ${join(stateDir, "views.md")}.
+How views work: ${join(stateDir, "reference", "views.md")}.
 
 An .html file in instruments/ is a live page in a frame with no network or storage. Plain elements (headings, tables, buttons, inputs, code, links) look like the interface in light and dark; its tokens are CSS variables: --bg --bg-2 --bg-3 --fg --fg-2 --fg-3 --line --line-2 --ink --ok --fail --f-sans --f-mono --sans-s --sans --sans-l --mono-s --mono --mono-l --display --s1..--s6, and they follow the theme. The page has applePi:
 - applePi.view: {path, revision, owner, task, dir} of this page; a path it names is relative to dir.

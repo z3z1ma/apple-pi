@@ -143,7 +143,7 @@ test("the record keeps the human's place, folds finished turns, and forks and qu
     assert.ok(!draft.includes("entry:"), "the message keeps only words");
     await page.locator(`form.composer .ref[data-ref="entry:Vera/${id}"]`).waitFor();
 
-    const open = log.locator("section.turn:not(.folded)").last();
+    const open = log.locator("section.turn:not(.folded)", { has: page.locator("article.entry", { hasText: "Part 6 is done." }) });
     await open.locator(".turn-readings").waitFor();
     assert.equal(await open.locator(".readings").count(), 1, "an open turn has one readings line, at its head");
     await open.locator(".author .inf").first().click();

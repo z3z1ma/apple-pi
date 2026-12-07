@@ -217,6 +217,7 @@ export const viewChoices = (view: string) => get<{ option: string | null; item?:
 export const scriptCalls = (name: string) => get<ScriptCall[]>(`/api/trajectories/${enc(name)}/script-calls`);
 export const timeline = () => get<Timeline>("/api/timeline");
 export const stack = (inference: number) => get<Message[]>(`/api/inferences/${inference}/stack`);
+export const viewNamed = (ref: string, from?: string) => get<ReturnType<typeof import("../instruments/files.ts").viewNamed>>(`/api/view?ref=${enc(ref)}${from ? `&from=${enc(from)}` : ""}`);
 export const entryOwner = (id: string) => get<NonNullable<ReturnType<Store["entryOwner"]>>>(`/api/entries/${enc(id)}`);
 export const mentions = (text: string) => get<Mentions>(`/api/mentions?text=${enc(text)}`);
 export const taskMessages = (task: number) => get<TaskMessage[]>(`/api/tasks/${task}/messages`);
