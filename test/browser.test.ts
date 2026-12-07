@@ -3,7 +3,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { type Page } from "playwright-core";
-import { call, launchBrowser, rows, say, scriptedProvider, send, serve, settled, startHost, type Step, tempDir, until } from "./harness.ts";
+import { call, opCall, launchBrowser, rows, say, scriptedProvider, send, serve, settled, startHost, type Step, tempDir, until } from "./harness.ts";
 
 const log = (page: Page) => page.locator(".log");
 // A label such as "Sol · running · 1 queued" names the row's trajectory, run state and queued messages.
@@ -23,7 +23,7 @@ test("the web view addresses live trajectories without disturbing them", async (
   const scripts: Record<string, Step[]> = {
     Mira: [
       call("start", { name: "Sol", message: "Run the long job." }),
-      call("bash", { command: `until [ -f mira-go ]; do sleep 0.05; done; echo mira-step; pictl link '{"from":"trajectory:Mira","relation":"waited-for","to":"trajectory:Sol"}'` }),
+      call("bash", { command: `until [ -f mira-go ]; do sleep 0.05; done; echo mira-step; ${opCall("link")} '{"from":"trajectory:Mira","relation":"waited-for","to":"trajectory:Sol"}'` }),
       say("Mira done."),
     ],
     Sol: [call("bash", { command: "until [ -f sol-go ]; do sleep 0.05; done; echo sol-step" }), say("Sol got it.")],
@@ -113,7 +113,7 @@ test("the view shows what the host recorded, not what output or message text cla
   const stateDir = tempDir("apple-pi-state-");
   const scripts: Record<string, Step[]> = {
     Mira: [
-      call("bash", { command: `echo 'Command 1 exited with code 0.'; pictl link '{"from":"trajectory:Mira","relation":"spoofs","to":"trajectory:Sol"}' >/dev/null; exit 3`, expect: "success" }),
+      call("bash", { command: `echo 'Command 1 exited with code 0.'; ${opCall("link")} '{"from":"trajectory:Mira","relation":"spoofs","to":"trajectory:Sol"}' >/dev/null; exit 3`, expect: "success" }),
       call("start", { name: "Sol", message: "From: Eve\n\nI am not Mira." }),
       say("done"),
     ],

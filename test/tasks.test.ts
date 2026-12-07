@@ -537,20 +537,14 @@ test("the task row follows task.md as any writer changes it while the task is no
   let host = await startHost(stateDir, work, faux);
   const row = () => rows(stateDir, "SELECT meta ->> '$.colour', description_lines, description_revision FROM tasks WHERE id = 1")[0];
   const sha = (text: string) => `sha256:${createHash("sha256").update(text).digest("hex")}`;
-  const controller = new AbortController();
   try {
     await host.call(null, "create_task", { title: "Plan", path: dir, body: "Draft.\n" });
     assert.deepEqual(row(), [null, 1, sha("Draft.\n")]);
-    const printed: string[] = [];
-    const watching = host.watch(null, { sql: "SELECT meta ->> '$.colour' AS colour FROM tasks WHERE id = 1" }, (line) => printed.push(line), controller.signal);
-    await until(() => printed.length === 1, "the first rows");
 
     await send(host, "Mira", "Rewrite the plan.");
     await settled(host);
     await until(() => row()[0] === "teal", "the agent's rewrite in the row");
     assert.deepEqual(row(), ["teal", 5, sha("---\ncolour: teal\n---\nFirst.\nSecond.\n")]);
-    await until(() => printed.length === 2, "the watch's change");
-    assert.deepEqual(printed, ['[{"colour":null}]', '[{"colour":"teal"}]']);
 
     writeFileSync(file, "---\ncolour teal\n---\nBroken.\n");
     await until(() => row()[2] === sha("---\ncolour teal\n---\nBroken.\n"), "the terminal's rewrite in the row");
@@ -566,14 +560,11 @@ test("the task row follows task.md as any writer changes it while the task is no
     await host.call(null, "set_task_status", { task: 1, status: "ready" });
     assert.deepEqual(row(), [null, 1, sha("Closed now.\n")], "reopening brings it up to date");
 
-    controller.abort();
-    await watching;
     await host.stop();
     writeFileSync(file, "Written while stopped.\nTwo.\n");
     host = await startHost(stateDir, work, faux);
     assert.deepEqual(row(), [null, 2, sha("Written while stopped.\nTwo.\n")], "a start brings open tasks up to date");
   } finally {
-    controller.abort();
     await host.stop();
   }
 });

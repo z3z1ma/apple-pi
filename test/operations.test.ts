@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import type { Message } from "@earendil-works/pi-ai";
 import { join } from "node:path";
 import { test } from "node:test";
 import { randomUUID } from "node:crypto";
 import { builtCount, LISTED, nameAt } from "../src/names.ts";
-import { call, rows, say, scriptedProvider, send, serve, settled, startHost, tempDir, textOf, until } from "./harness.ts";
+import { call, opCall, rows, say, scriptedProvider, send, serve, settled, startHost, tempDir, textOf, until } from "./harness.ts";
 
 test("a script launched by an agent's Bash acts as that agent through the same operations, without an inference", async () => {
   const stateDir = tempDir("apple-pi-state-");
@@ -12,16 +13,15 @@ test("a script launched by an agent's Bash acts as that agent through the same o
   mkdirSync(join(work, "out"));
   const script = [
     `until [ -f go ]; do sleep 0.05; done`,
-    `pictl create_task '{"title":"Review the parser"}' > out/create_task`,
-    `pictl start '{"name":"Sol","message":""}' > out/start`,
-    `pictl send '{"to":["Sol"],"message":"build finished"}' > out/send`,
-    `pictl link '{"from":"task:1","relation":"reviewed-by","to":"trajectory:Sol"}' > out/link`,
-    `pictl workspace_sql '{"query":"SELECT t.name, p.name AS started_by FROM trajectories t LEFT JOIN trajectories p ON p.id = t.started_by WHERE t.id != ? ORDER BY t.created_at","params":["workspace"]}' > out/workspace_sql`,
-    `pictl send '{"to":["Sol"]}' > out/invalid-stdout 2> out/invalid; echo $? > out/invalid-exit`,
-    `pictl help > out/help`,
-    `pictl help watch > out/help-watch`,
-    `pictl > out/bare`,
-    `pictl workspace_sql '{"query":"SELECT outcome FROM tasks"}' 2> out/bad-column`,
+    `${opCall("create_task")} '{"title":"Review the parser"}' > out/create_task`,
+    `${opCall("start")} '{"name":"Sol","message":""}' > out/start`,
+    `${opCall("send")} '{"to":["Sol"],"message":"build finished"}' > out/send`,
+    `${opCall("link")} '{"from":"task:1","relation":"reviewed-by","to":"trajectory:Sol"}' > out/link`,
+    `${opCall("workspace_sql")} '{"query":"SELECT t.name, p.name AS started_by FROM trajectories t LEFT JOIN trajectories p ON p.id = t.started_by WHERE t.id != ? ORDER BY t.created_at","params":["workspace"]}' > out/workspace_sql`,
+    `${opCall("send")} '{"to":["Sol"]}' > out/invalid; echo $? > out/invalid-exit`,
+    `curl -sS -H "Authorization: Bearer $APPLE_PI_TOKEN" $APPLE_PI_URL/api/ops > out/help`,
+    `curl -sS -H "Authorization: Bearer $APPLE_PI_TOKEN" -G --data-urlencode q=retire $APPLE_PI_URL/api/ops > out/help-retire`,
+    `${opCall("workspace_sql")} '{"query":"SELECT outcome FROM tasks"}' > out/bad-column`,
   ].join("\n");
   const { faux, requests } = scriptedProvider({
     Mira: [call("bash", { command: script, background: true }), call("send", { to: ["Sol"] }), say("Launched."), say("Done.")],
@@ -39,7 +39,7 @@ test("a script launched by an agent's Bash acts as that agent through the same o
     await settled(host);
 
     assert.equal(requests.Mira.length, 4, "the script's calls ran no inference for Mira; its exit woke her once");
-    assert.match(textOf(requests.Mira[3].at(-1)), /^Host: Command 1 exited with code 1\./, "its last line fails on purpose");
+    assert.match(textOf(requests.Mira[3].at(-1)), /^Host: Command 1 exited with code 22\./, "its last line fails on purpose");
     assert.deepEqual(rows(stateDir, "SELECT t.name, count(*) FROM inferences i JOIN trajectories t ON t.id = i.trajectory_id GROUP BY t.name ORDER BY t.name"), [["Mira", 4], ["Sol", 1]]);
     assert.match(textOf(requests.Sol[0].at(-1)), /^From: Mira · message \d+\n\nbuild finished$/, "the peer woke from the script's send");
 
@@ -71,19 +71,17 @@ test("a script launched by an agent's Bash acts as that agent through the same o
     assert.equal(out("send"), "Accepted message 2 for Sol (wakes).\n");
     assert.equal(out("workspace_sql"), `{"columns":["name","started_by"],"rows":[\n["Mira",null],\n["Sol","Mira"]\n]}\n`, "one row per line");
     const toolError = textOf(requests.Mira[2].at(-1));
-    assert.equal(out("invalid"), `${toolError}\n`, "a refusal is plain text on stderr");
-    assert.equal(out("invalid-stdout"), "");
+    assert.equal(out("invalid"), `${toolError}\n`, "a refusal is plain text with an error status");
     assert.match(toolError, /message/);
-    assert.equal(out("invalid-exit"), "1\n");
+    assert.equal(out("invalid-exit"), "22\n");
     assert.equal(out("bad-column").trim(), "no such column: outcome. Columns: tasks(id, title, dir, parent_id, status, created_by, created_at, source_entry_id, source_task_id, description_revision, description_changed_at, description_lines, meta).", "an unknown name gets the columns of the tables the query names");
 
-    // Without an operation, or with help, the command lists every operation with its meaning and parameters.
-    assert.equal(out("bare"), out("help"));
+    // The list has every operation with its meaning and parameters.
     assert.match(out("help"), /^send \{message: string, to\?: string\[\], .*\}\n {2}Record a message\./m);
     assert.match(out("help"), /^workspace_sql \{query: string, params\?: \(string \| number \| null\)\[\]\}\n {2}Run one read-only SQLite query/m);
     assert.doesNotMatch(out("help"), /^bash /m);
-    assert.match(out("help"), /^pictl <operation> '<JSON>' prints the result, or the error on stderr with exit status 1\.\n/);
-    assert.match(out("help-watch"), /^watch \{sql: string, params\?: .*, until_rows\?: boolean\}\n {2}Print the rows.*"until_rows": true\}'$/m, "help with a word finds host operations too");
+    assert.match(out("help"), /^POST \/api\/ops\/<operation> with the JSON parameters/);
+    assert.match(out("help-retire"), /^retire \{names: string\[\]\}\n {2}Retire the named agents/m, "a word finds operations that are not tools");
   } finally {
     await host.stop();
     await server.close();
@@ -94,12 +92,12 @@ test("an agent-authored supervisor script starts a reviewer when a file appears 
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   const supervisor = String.raw`until [ -f review-me.txt ]; do sleep 0.05; done
-pictl create_task '{"title":"Review review-me.txt"}'
-pictl start '{"name":"Rev","message":"Review review-me.txt and reply to Mira quietly."}'
-until reply=$(pictl workspace_sql "{\"query\":\"SELECT m.id FROM messages m JOIN trajectories s ON s.id = m.sender_id WHERE s.name = 'Rev'\"}") && echo "$reply" | grep -q '^\['; do sleep 0.05; done
+${opCall("create_task")} '{"title":"Review review-me.txt"}'
+${opCall("start")} '{"name":"Rev","message":"Review review-me.txt and reply to Mira quietly."}'
+until reply=$(${opCall("workspace_sql")} "{\"query\":\"SELECT m.id FROM messages m JOIN trajectories s ON s.id = m.sender_id WHERE s.name = 'Rev'\"}") && echo "$reply" | grep -q '^\['; do sleep 0.05; done
 id=$(echo "$reply" | grep '^\[' | tr -d '[]')
-pictl link '{"from":"task:1","relation":"reviewed-in","to":"message:'$id'"}'
-pictl set_task_status '{"task":1,"status":"closed","outcome":"message:'$id'"}'`;
+${opCall("link")} '{"from":"task:1","relation":"reviewed-in","to":"message:'$id'"}'
+${opCall("set_task_status")} '{"task":1,"status":"closed","outcome":"message:'$id'"}'`;
   const { faux, requests } = scriptedProvider({
     Mira: [call("bash", { command: `cat > supervise.sh <<'EOF'\n${supervisor}\nEOF\nbash supervise.sh`, background: true }), say("Supervisor running."), say("Noted.")],
     Rev: [call("send", { to: ["Mira"], quiet: true, message: "LGTM: the parser handles empty input." }), say("Replied.")],
@@ -187,14 +185,14 @@ test("an agent's purpose is the first line of the message that started it; the h
   }
 });
 
-test("a lead starts five workers, waits on one background command that polls with pictl workspace_sql, and collects five results in a bounded number of inferences", async () => {
+test("a lead starts five workers, waits on one background command that polls workspace_sql through the HTTP API, and collects five results in a bounded number of inferences", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const names = ["W1", "W2", "W3", "W4", "W5"];
   const query = JSON.stringify({
     query: "SELECT count(*) FROM trajectories WHERE started_by = (SELECT id FROM trajectories WHERE name = ?) AND state = ?",
     params: ["Mira", "idle"],
   });
-  const poll = `until pictl workspace_sql '${query}' | grep -qx '\\[5\\]'; do sleep 0.1; done`;
+  const poll = `until ${opCall("workspace_sql")} '${query}' | grep -qx '\\[5\\]'; do sleep 0.1; done`;
   const { faux, requests } = scriptedProvider({
     Mira: [...names.map((name) => call("start", { name, message: "Report your name." })), call("bash", { command: poll, background: true }), say("Waiting."), say("Collected.")],
     ...Object.fromEntries(names.map((name) => [name, [call("send", { to: ["Mira"], message: `result from ${name}`, quiet: true }), say("Sent.")]])),
@@ -212,5 +210,37 @@ test("a lead starts five workers, waits on one background command that polls wit
   } finally {
     await server.close();
     await host.stop();
+  }
+});
+
+test("the call the prompt shows works as written in a bash command, and a bash command, a terminal and a service each have the host's URL and their agent's token", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  const env = (file: string) => `printenv APPLE_PI_URL APPLE_PI_TOKEN > ${join(work, file)}`;
+  const shown = (messages: Message[]) => {
+    const line = /`(curl [^`]+)`/.exec((messages[0] as unknown as { sections: { preamble: string } }).sections.preamble)![1];
+    return { command: `${line.replace("<JSON parameters>", '{"from":"trajectory:Mira","relation":"tries","to":"concept:scripts"}').replace("<tool>", "link")} > ${join(work, "shown")}; ${env("bash")}` };
+  };
+  const { faux } = scriptedProvider({ Mira: [call("bash", shown), call("bash", { terminal: "new", command: `${env("terminal")}\n`, wait: 0.3 }), say("Done.")] });
+  const host = await startHost(stateDir, work, faux);
+  const server = await serve(host, 0, () => {});
+  try {
+    await send(host, "Mira", "Try the call.");
+    await settled(host);
+    const mira = host.state().trajectories.find((t) => t.name === "Mira")!;
+    const services = join(stateDir, "trajectories", mira.id, "services");
+    mkdirSync(services);
+    writeFileSync(join(services, "env"), `#!/bin/sh\n${env("service")}\n`, { mode: 0o755 });
+    await until(() => existsSync(join(work, "service")) && existsSync(join(work, "terminal")), "the terminal's and the service's environment");
+
+    assert.match(readFileSync(join(work, "shown"), "utf8"), /^Recorded link:1\./);
+    assert.deepEqual(rows(stateDir, "SELECT a.name, l.relation, l.script_call_id IS NOT NULL FROM links l JOIN trajectories a ON a.id = l.author_id"), [["Mira", "tries", 1]]);
+    const [url, token] = readFileSync(join(work, "bash"), "utf8").trim().split("\n");
+    assert.equal(`${url}/`, server.url);
+    assert.ok(token);
+    for (const file of ["terminal", "service"]) assert.equal(readFileSync(join(work, file), "utf8"), `${url}\n${token}\n`, file);
+  } finally {
+    await host.stop();
+    await server.close();
   }
 });

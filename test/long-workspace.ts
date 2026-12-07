@@ -594,9 +594,9 @@ export async function longWorkspace(stateDir: string) {
     }
   }
 
-  // A script the agent runs that starts a wide fan-out with `pictl start`, recorded as script calls.
+  // A script the agent runs that starts a wide fan-out through the HTTP API, recorded as script calls.
   function* fanOut(a: Agent, prefix: string, count: number) {
-    const command = `for i in $(seq 1 ${count}); do pictl start "{\\"name\\":\\"${prefix}-$i\\",\\"message\\":\\"Run shard $i of ${count} against the patch; report failures only.\\"}"; done`;
+    const command = `for i in $(seq 1 ${count}); do curl -sS -H "Authorization: Bearer $APPLE_PI_TOKEN" $APPLE_PI_URL/api/ops/start -d "{\\"name\\":\\"${prefix}-$i\\",\\"message\\":\\"Run shard $i of ${count} against the patch; report failures only.\\"}"; done`;
     const c = toolCall("bash", { command });
     return yield* act(a, `Fanning out ${count} shards.`, c, function* () {
       const { id, stdout, stderr } = store.addCommand({ trajectory_id: a.id, host_id: hostId, call_id: c.id, command, background: false, steer_lines: false, load: 1, expect: null, dir: commandsDir(a) });

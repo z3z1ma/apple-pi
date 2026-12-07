@@ -690,7 +690,7 @@ export function MessageView({ message }: { message: any }) {
   );
 }
 
-// An operation a script of this agent called through the pictl command. No model saw it, so it is not a transcript entry.
+// An operation a program of this agent called through the host's HTTP API. No model saw it, so it is not a transcript entry.
 function ScriptCallRow({ call, name }: { call: ScriptCall; name: string }) {
   const [open, setOpen] = useState(false);
   let args: Record<string, unknown> = {};

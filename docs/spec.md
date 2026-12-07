@@ -33,7 +33,7 @@ The task directory can be outside the repository. Its ordinary files travel with
 - The interface says "agent". The code and all model-facing text say "trajectory" (7023451).
 - The system prompt follows Freehand's: besides facts and operations, it says nothing else is decided for the agent, that its aim is to do what is asked efficiently and accurately, and that good context management keeps it focused ([research/freehand.md](research/freehand.md)).
 - There are no working groups. One host's database is one workspace: `workspace_sql` reads the whole database, and any agent can address any other.
-- Scripts an agent runs can call every operation except `bash` as that agent through the `pictl` command. The human's actions use the same operation definitions (d12a4ca).
+- Scripts an agent runs can call every operation except `bash` as that agent through the host's HTTP API (`POST $APPLE_PI_URL/api/ops/<operation>` with its token). The human's actions use the same operation definitions (d12a4ca). The injected `pictl` command and its `watch` operation were removed: scripts call the HTTP API with `curl` and poll `workspace_sql`.
 - Model and effort are chosen per agent, in `start`, `fork` or `model.json`, and apply from the next inference. There is no per-call model option.
 - Restore puts every task directory at `<state>/tasks/<id>` and gives every agent the restore's working directory. The host-change fact names the old and new paths.
 - There is no separate protection against underestimated or zero-cost Bash load. A launch may declare load 0. Stop and process markers are the only containment.

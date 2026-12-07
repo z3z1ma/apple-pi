@@ -3,4 +3,4 @@
 input=$(cat)
 of=$(printf '%s' "$input" | sed -n 's/.*"of":"\([^"]*\)".*/\1/p')
 [ -n "$of" ] || { echo 'needs {"of": "<reference>"}' >&2; exit 2; }
-pictl link "{\"from\": \"$of\", \"relation\": \"needs-review\", \"to\": \"concept:review\", \"note\": \"asked by $APPLE_PI_CALLER\"}"
+curl -sS --fail-with-body -H "Authorization: Bearer $APPLE_PI_TOKEN" "$APPLE_PI_URL/api/ops/link" -d "{\"from\": \"$of\", \"relation\": \"needs-review\", \"to\": \"concept:review\", \"note\": \"asked by $APPLE_PI_CALLER\"}"

@@ -61,7 +61,7 @@ export const actions = {
   propose: {
     params: z.strictObject({ operation: z.union([z.enum(proposable), z.string().regex(madeName, "a host operation a view proposes, or an operation an agent made: lower-case letters, digits and hyphens")]), params: z.record(z.string(), z.unknown()).optional() }),
     description:
-      "puts one call of a host operation, or of an operation an agent made, by the human in their composer, printed by the host from operation and params. On commit the host calls it as the human and links the record it made proposed-by this view's revision. A commit's acts run in order, not atomically: a refused one stays with the host's refusal. The checker checks params against the operation's parameters, as pictl help lists them; a $template where a number goes is one \${…}.",
+      "puts one call of a host operation, or of an operation an agent made, by the human in their composer, printed by the host from operation and params. On commit the host calls it as the human and links the record it made proposed-by this view's revision. A commit's acts run in order, not atomically: a refused one stays with the host's refusal. The checker checks params against the operation's parameters, as GET /api/ops lists them; a $template where a number goes is one \${…}.",
   },
   open: {
     params: z.strictObject({ ref: reference }),

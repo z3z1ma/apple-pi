@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { readViewSource } from "../src/instruments/files.ts";
 import { validateInstrument } from "../src/instruments/validate.ts";
-import { call, contextPath, launchBrowser, openTask, rows, say, scriptedProvider, serve, settled, startHost, tempDir, textOf, until } from "./harness.ts";
+import { call, contextPath, opCall, launchBrowser, openTask, rows, say, scriptedProvider, serve, settled, startHost, tempDir, textOf, until } from "./harness.ts";
 
 const script = (body: string) => `#!/bin/sh\n# Asks for a review of a file\n${body}\n`;
 
@@ -14,8 +14,8 @@ test("an executable in operations/ is an operation: an agent and the human call 
   const work = tempDir("apple-pi-work-");
   const write = (path: string, body: string) => `mkdir -p "$(dirname ${path})" && printf '%s' '${body.replaceAll("'", "'\\''")}' > ${path} && chmod +x ${path}`;
   const { faux, requests } = scriptedProvider({
-    Ada: [call("bash", { command: `pictl request-review '{"file": "a.ts"}'` }), say("Asked.")],
-    Mira: [call("bash", (messages) => ({ command: write(join(dirname(contextPath(messages)), "operations", "request-review.sh"), script('read -r input; echo "caller=$APPLE_PI_CALLER input=$input"; pictl link "{\\"from\\": \\"human\\", \\"relation\\": \\"asks\\", \\"to\\": \\"concept:review\\"}"')) })), say("Made.")],
+    Ada: [call("bash", { command: `${opCall("request-review")} '{"file": "a.ts"}'` }), say("Asked.")],
+    Mira: [call("bash", (messages) => ({ command: write(join(dirname(contextPath(messages)), "operations", "request-review.sh"), script(`read -r input; echo "caller=$APPLE_PI_CALLER input=$input"; ${opCall("link")} '{"from": "human", "relation": "asks", "to": "concept:review"}'`)) })), say("Made.")],
   });
   const adaRequests = () => requests.Ada.map((messages) => textOf(messages.at(-1)));
   const host = await startHost(stateDir, work, faux);
@@ -30,7 +30,7 @@ test("an executable in operations/ is an operation: an agent and the human call 
     const path = join(dir, "operations", "request-review.sh");
     await until(() => rows(stateDir, "SELECT state FROM extension_files")[0]?.[0] === "live", "the operation to be found");
 
-    // Ada's program calls it with the pictl command and gets its stdout.
+    // Ada's program calls it through the HTTP API and gets its stdout.
     await host.call(null, "send", { to: ["Ada"], message: "Ask for a review." });
     await settled(host);
     const result = adaRequests().at(-1)!;
@@ -54,7 +54,7 @@ test("an executable in operations/ is an operation: an agent and the human call 
     assert.notEqual(record()[2][2], record()[0][2]);
     assert.equal(record()[2][4], 1);
 
-    // pictl help counts them and finds them by a word.
+    // The operations list counts them and finds them by a word.
     assert.match(host.madeHelp(""), /^\n1 operation was made by agents/);
     assert.equal(host.madeHelp("a review"), "request-review (by Mira)\n  Asks for a review of a file");
     assert.match(host.madeHelp("deploy"), /^No operation made by agents has deploy/);
@@ -121,7 +121,8 @@ test("an executable in services/ runs as its owner while the host runs: its line
     writeFileSync(join(dir, "instruments", "board.json"), JSON.stringify({ root: "t", elements: { t: { type: "Text", props: { text: "x" } } } }));
     writeFileSync(join(dir, "operations", "approve"), script("echo ok"));
     chmodSync(join(dir, "operations", "approve"), 0o755);
-    const watcher = script(`pictl watch '{"sql": "SELECT count(*) AS n FROM links WHERE relation = ''approves''"}' | { read -r first; echo >> ${watching}; while read -r line; do echo "changed $line"; done; }`.replaceAll("''", "'\\''"));
+    const count = JSON.stringify({ query: "SELECT count(*) FROM links WHERE relation = ?", params: ["approves"] });
+    const watcher = script(`while :; do n=$(${opCall("workspace_sql")} '${count}' | grep '^\\['); if [ -z "$last" ]; then echo >> ${watching}; elif [ "$n" != "$last" ]; then echo "changed $n"; fi; last=$n; sleep 0.05; done`);
     writeFileSync(path, watcher);
     chmodSync(path, 0o755);
     await until(running, "the service to run");
@@ -243,8 +244,8 @@ test("the shared home outlives its author: an agent moves an operation, a servic
     dir = join(stateDir, "trajectories", mira.id);
     await host.call(null, "start", { name: "Ada", message: "" });
     for (const folder of ["operations", "services", "instruments"]) mkdirSync(join(dir, folder));
-    writeFileSync(join(dir, "operations", "notify"), script(`pictl send '{"to": ["Ada"], "message": "hello"}'`));
-    writeFileSync(join(dir, "operations", "cull"), script(`pictl retire '{"names": ["Ada"]}'`));
+    writeFileSync(join(dir, "operations", "notify"), script(`${opCall("send")} '{"to": ["Ada"], "message": "hello"}'`));
+    writeFileSync(join(dir, "operations", "cull"), script(`${opCall("retire")} '{"names": ["Ada"]}' >&2`));
     writeFileSync(join(dir, "services", "ticker"), script("echo tick; exec sleep 1000"));
     writeFileSync(join(dir, "instruments", "board.json"), JSON.stringify({ root: "t", elements: { t: { type: "Text", props: { text: "kept board" } } } }));
     for (const name of ["operations/notify", "operations/cull", "services/ticker"]) chmodSync(join(dir, name), 0o755);

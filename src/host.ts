@@ -25,7 +25,7 @@ import { createContexts, DEFAULT_EFFORT, EFFORTS, requestSha256, withReadings, t
 import { createExtensions } from "./extensions.ts";
 import { agentViews, homeViews } from "./instruments/files.ts";
 import { viewReference } from "./instruments/reference.ts";
-import { defineOperation, toTool, validate, type Caller, type Described } from "./operations.ts";
+import { defineOperation, toTool, validate, type Caller } from "./operations.ts";
 import { LISTED, listedPosition, nameAt } from "./names.ts";
 import { parameters } from "./parameters.ts";
 import { createTerminals } from "./pty.ts";
@@ -63,7 +63,6 @@ interface Live {
   stops: number;
 }
 
-const BIN = join(import.meta.dirname, "bin");
 // The spec's suggested starting value for the host-wide Bash budget, not a measured safe capacity.
 const BASH_BUDGET = 500;
 
@@ -100,17 +99,23 @@ function processAlive(pid: number) {
   }
 }
 
-// An operation of the pictl command and the human's route that is not a model tool: its result is a stream.
-export const watching: Described = {
-  name: "watch",
-  description:
-    "Print the rows of a read-only workspace_sql query as one JSON line, then a new line each time a host change makes them differ, until you end it. With until_rows, it ends with exit status 0 after the first line that has rows, so one command waits until a fact holds; for command 12 to end: pictl watch '{\"sql\": \"SELECT state, exit_code FROM commands WHERE id = ? AND ended_at IS NOT NULL\", \"params\": [12], \"until_rows\": true}'",
-  parameters: Type.Object({
-    sql: Type.String(),
-    params: Type.Optional(Type.Array(Type.Union([Type.String(), Type.Number(), Type.Null()]))),
-    until_rows: Type.Optional(Type.Boolean()),
-  }),
-};
+// What an agent reads to call the host's HTTP API from a script and to extend the host with operations and services.
+const hostReference = (stateDir: string) => `# Host
+
+Scripts you write can call the host's operations as you, your tools except bash among them, through its HTTP API: POST an operation's JSON parameters to $APPLE_PI_URL/api/ops/<operation> with the header "Authorization: Bearer $APPLE_PI_TOKEN". The result text comes back with status 200; a refusal comes back as text with an error status, so curl --fail-with-body prints it and exits non-zero:
+
+curl -sS --fail-with-body -H "Authorization: Bearer $APPLE_PI_TOKEN" -d '{"query": "SELECT name FROM trajectories"}' "$APPLE_PI_URL/api/ops/workspace_sql"
+
+GET $APPLE_PI_URL/api/ops, with the same header, lists every operation with its meaning and parameters: the tools except bash, and retire and stop, which are not tools. GET $APPLE_PI_URL/api/ops?q=<word> lists the operations whose name or description has the word, those agents made included.
+
+## operations/ and services/
+
+Each is a folder in three homes: your stack's directory, owned by you; a task directory, owned by the task's creator; ${join(stateDir, "shared")}, owned by the workspace, which outlives every agent. The extensions table lists what agents made.
+
+An executable file in operations/ is an operation named by its file name without suffix: lower-case letters, digits and hyphens, not a host operation's name, one file per name. Anyone calls it with POST /api/ops/<name>. It runs as its owner in the directory that holds operations/: the JSON is its stdin, APPLE_PI_CALLER names the caller or human, stdout is the result, a non-zero exit is the error with the end of stderr, and a last line "Recorded <reference>." names the record it made. Its description is the first comment line after #!.
+
+An executable file in services/ runs as its owner while the host runs and its owner is not stopped; once it ends, it starts again when its file changes or the host starts. Each line it prints wakes its owner, if an agent, as a steer_lines command's line does; a shared service wakes nobody. A service waits for the human to start it after a crash or a restore, after the human cancels it, and, if shared, after the human stops all work or when the host never ran its revision.
+`;
 
 export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOptions) {
   const agentDir = join(stateDir, "agent");
@@ -141,6 +146,8 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     // Where earlier hosts wrote the reference, beside the views agents make.
     rmSync(join(stateDir, name.slice("reference/".length)), { force: true });
   }
+  const hostFile = join(stateDir, "reference", "host.md");
+  writeFileSync(hostFile, hostReference(stateDir));
   if (existsSync(join(stateDir, "views")) && !readdirSync(join(stateDir, "views")).length) rmSync(join(stateDir, "views"), { recursive: true });
   store.interruptForeignCommands(identity.id);
 
@@ -148,7 +155,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
   const emit = (event: HostEvent) => listeners.forEach((listener) => listener(event));
   // Each trajectory's latest work in progress, for a view that connects while it streams.
   const partials = new Map<string, AgentSessionEvent>();
-  // Each open watch's evaluation, run once for every burst of changes.
+  // Each subscriber's evaluation, run once for every burst of changes.
   const watchers = new Set<() => void>();
   // The state is computed once for a burst of changes, and only while someone listens.
   let stateQueued = false;
@@ -188,7 +195,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
   function scriptEnv(trajectory: string) {
     let token = [...tokens].find(([, name]) => name === trajectory)?.[0];
     if (!token) tokens.set((token = randomBytes(32).toString("base64url")), trajectory);
-    return { ...hostEnv, PATH: `${BIN}:${process.env.PATH}`, APPLE_PI_URL: url, APPLE_PI_TOKEN: token };
+    return { ...hostEnv, APPLE_PI_URL: url, APPLE_PI_TOKEN: token };
   }
   const tasks = createTasks({ store, tasksRoot: join(stateDir, "tasks"), deliver, changed: () => (watchInstruments(), made?.tasksChanged(), emitState()), read: reader.query });
 
@@ -540,45 +547,6 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     return trajectory;
   }
 
-  // Prints the rows of a read-only query as one JSON line, then again each time a host change makes them differ: one
-  // evaluation at a time, and at most one waiting for a burst of changes. Resolves with the fact that ended it (the caller
-  // was stopped, the host stopped, the query failed), or with nothing when the signal aborts or until_rows saw rows.
-  async function watchQuery(by: string | null, params: unknown, print: (line: string) => void, signal: AbortSignal) {
-    const { sql, params: values = [], until_rows } = validate(watching, params) as { sql: string; params?: (string | number | null)[]; until_rows?: boolean };
-    const read = async () => {
-      if (closed) throw new Error("The host stopped.");
-      if (by !== null) acting(by);
-      const { columns, rows } = await reader.query(sql, values, signal);
-      return JSON.stringify(rows.map((row) => Object.fromEntries(columns.map((column, i) => [column, (row as unknown as unknown[])[i]]))));
-    };
-    let last = await read();
-    print(last);
-    if (until_rows && last !== "[]") return;
-    return new Promise<string | undefined>((done) => {
-      let running = false;
-      let again = false;
-      const end = (fact?: string) => (watchers.delete(evaluate), done(fact));
-      async function evaluate() {
-        if (running) return void (again = true);
-        running = true;
-        try {
-          do {
-            again = false;
-            const next = await read();
-            if (next !== last) print((last = next));
-            if (until_rows && last !== "[]") return end();
-          } while (again);
-        } catch (error) {
-          end(signal.aborted ? undefined : (error as Error).message);
-        }
-        running = false;
-      }
-      watchers.add(evaluate);
-      signal.addEventListener("abort", () => end(), { once: true });
-      if (signal.aborted) end();
-    });
-  }
-
   function systemPrompt(trajectory: Trajectory) {
     const { context } = contexts.paths(trajectory);
     return [
@@ -587,7 +555,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
       `Your working stack is stored in ${context}. The host writes it at every inference and never shortens it. You can edit it to remove, shorten or reorganize anything; if the file changes, your version, followed by what happened since, is what gets sent next, and a host fact says whether the host adopted it. Good context management reduces overhead and removes irrelevant information from the context, so you can stay more focused and do better work. To view an image, add it as {"type": "image", "data": "<base64>", "mimeType": "image/png"} to a user message in it; a model that takes images sees it at the next inference.`,
       `transcript.jsonl beside it keeps every event${trajectory.parent_seq === null ? "" : ` from seq ${trajectory.parent_seq + 1} on, and the transcript view has them all`}, whatever you edit. model.json there holds your model and effort for later inferences, checked and reported the same way; ${modelsFile} lists the models this host can use.`,
       `Humans read your replies in your transcript; another trajectory receives only what you send it. Human messages are plain text, or begin "From: human" on a task or a request; other trajectories' begin "From: <name>"; host facts begin "Host:". Ask the human a question or for approval with \`send\` and \`request: "human"\`; it stays in front of them until answered.`,
-      `Programs you run call any operation except bash as you with \`pictl <operation> '<JSON>'\`; \`pictl help\` lists them. You can also make views for humans (a file in instruments/, or a \`\`\`view block in a reply), operations anyone calls, and services that wake you: ${viewsFile} and \`pictl help\` say how. Processes you start end when host ${identity.hostname} stops.`,
+      `Scripts you write can call your own tools except bash: \`curl -H "Authorization: Bearer $APPLE_PI_TOKEN" -d '<JSON parameters>' $APPLE_PI_URL/api/ops/<tool>\`. You can also make views for humans (a file in instruments/, or a \`\`\`view block in a reply), operations anyone calls, and services that wake you: ${viewsFile} and ${hostFile} say how. Processes you start end when host ${identity.hostname} stops.`,
       `Each request starts its last message with one host line: the inference number, your model, the context size and window, tokens and cost so far, elapsed time and the host's Bash budget.`,
       `When the work is done, reply without calling a tool: that reply ends your run, so say what you produced and where. You then wait, at no cost, until a waking message or host fact, such as a background command's end, starts you again; to wait for one, end your run.`,
     ].join("\n");
@@ -1003,7 +971,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     for (const trajectory of store.trajectories()) contexts.writeMissing(trajectory);
     for (const task of store.tasks()) if (task.status !== "closed") tasks.refresh(task.id, true);
     watchInstruments();
-    made = createExtensions({ store, hostId: identity.id, finder: views, shared, commands, hostOperations: [...operations, ...controls, watching].map((o) => o.name), deliver, changed: emitState });
+    made = createExtensions({ store, hostId: identity.id, finder: views, shared, commands, hostOperations: [...operations, ...controls].map((o) => o.name), deliver, changed: emitState });
     // A held owner's services start again once it may act; every burst of host changes checks.
     watchers.add(made.reconcile);
   } catch (error) {
@@ -1018,11 +986,10 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     entries: (key: string) => store.entries(store.record(key)?.id ?? store.requireTrajectory(key).id),
     dispatched: contexts.dispatched,
     call,
-    watch: watchQuery,
-    // Calls evaluate once for every burst of host changes, as each watch's evaluation is; returns the unsubscribe.
+    // Calls evaluate once for every burst of host changes; returns the unsubscribe.
     onChanges: (evaluate: () => void) => (watchers.add(evaluate), () => void watchers.delete(evaluate)),
     operations,
-    // Operations of the pictl command and the human's route that are not model tools.
+    // Operations of the human's route and agents' programs that are not model tools.
     controls,
     trajectoryOf: (token: string) => tokens.get(token),
     // The ids of the trajectories that hold a live session now.
@@ -1034,7 +1001,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
     serving: (at: string) => ((url = at), made!.serve()),
     // The human starts or leaves the services that wait after a crash or a restore.
     answerServices: (start: boolean) => made!.answer(start),
-    // What pictl help adds about operations agents made.
+    // What the operations list adds about operations agents made.
     madeHelp: (word: string) => made!.help(word),
     store,
     // The human's change, which the trajectory reads as a fact at its next inference.

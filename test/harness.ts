@@ -113,6 +113,9 @@ if (process.argv[1]?.endsWith(".test.ts"))
 // Sends a message as the human does.
 export const send = (host: Host, to: string, message: string) => host.call(null, "send", { to: [to], message });
 
+// The shell words that call an operation as the agent whose program runs them; the JSON parameters follow.
+export const opCall = (operation: string) => `curl -sS --fail-with-body -H "Authorization: Bearer $APPLE_PI_TOKEN" $APPLE_PI_URL/api/ops/${operation} -d`;
+
 // The human's bearer token, obtained as the page does: by exchanging the launch code from the URL's fragment.
 export async function humanToken(server: { url: string; launch: () => string }) {
   const code = new URLSearchParams(new URL(server.launch()).hash.slice(1)).get("code");

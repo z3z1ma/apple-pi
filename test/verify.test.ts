@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fauxAssistantMessage, fauxToolCall, type JsonObject, type ToolResultMessage } from "@earendil-works/pi-ai";
 import { useInstalledEngines } from "../src/verify.ts";
-import { alive, descendants, rows, scriptedProvider, send, serve, startHost, type Step, tempDir, textOf, until } from "./harness.ts";
+import { alive, descendants, opCall, rows, scriptedProvider, send, serve, startHost, type Step, tempDir, textOf, until } from "./harness.ts";
 
 useInstalledEngines();
 const engines = join(import.meta.dirname, "..", ".engines");
@@ -229,7 +229,7 @@ test("a verify call by a script ends its engine and releases its budget when the
   writeFileSync(join(bin, "lean"), `#!/bin/sh\necho $$ > ${enginePid}\nexec sleep 305\n`, { mode: 0o755 });
   const path = process.env.PATH;
   process.env.PATH = `${bin}:${path}`;
-  const verifyCall = `pictl verify '{"path":"proofs.lean","engine":{"lean":{"theorems":["cheat"]}}}' &`;
+  const verifyCall = `${opCall("verify")} '{"path":"proofs.lean","engine":{"lean":{"theorems":["cheat"]}}}' &`;
   const { faux } = scriptedProvider({ Mira: [() => fauxAssistantMessage(fauxToolCall("bash", { command: verifyCall })), () => fauxAssistantMessage("started")] });
   const stateDir = tempDir("apple-pi-state-");
   const host = await startHost(stateDir, fixtures, faux);

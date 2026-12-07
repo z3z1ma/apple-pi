@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { Host } from "../src/host.ts";
-import { call, humanToken, rows, say, scriptedProvider, send, serve, settled, startHost, tempDir, textOf, until } from "./harness.ts";
+import { call, opCall, humanToken, rows, say, scriptedProvider, send, serve, settled, startHost, tempDir, textOf, until } from "./harness.ts";
 
 const slow = { tokensPerSecond: 5, tokenSize: { min: 1, max: 1 } };
 const long = say("a reply that streams for a while ".repeat(20));
@@ -196,7 +196,7 @@ test("a Stop on a lead stops and holds the workers it started with their command
 test("Stop all holds every agent and names the live terminals; a command in a terminal is refused as its agent and wakes nobody; an agent the human starts later is not held", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
-  const late = `until [ -f ${work}/go ]; do sleep 0.05; done; pictl send '{"to":["Mira"],"message":"late"}' 2> ${work}/err; echo $? > ${work}/exit\n`;
+  const late = `until [ -f ${work}/go ]; do sleep 0.05; done; ${opCall("send")} '{"to":["Mira"],"message":"late"}' > ${work}/err; echo $? > ${work}/exit\n`;
   const { faux, requests } = scriptedProvider({ Mira: [call("bash", { terminal: "new", command: late, wait: 0.3 }), say("Waiting.")], Sol: [sleeping], Rex: [say("Here.")] });
   const host = await startHost(stateDir, work, faux);
   const server = await serve(host, 0, () => {});
@@ -230,7 +230,7 @@ test("Stop all holds every agent and names the live terminals; a command in a te
 
 test("an agent started by an agent while Stop all runs is held from the start, so nothing escapes the stop", async () => {
   const stateDir = tempDir("apple-pi-state-");
-  const loop = `i=0; while pictl start "{\\"name\\":\\"W$i\\",\\"message\\":\\"go\\"}" > /dev/null; do i=$((i+1)); done`;
+  const loop = `i=0; while ${opCall("start")} "{\\"name\\":\\"W$i\\",\\"message\\":\\"go\\"}" > /dev/null; do i=$((i+1)); done`;
   const workers = Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`W${i}`, [sleeping]]));
   const { faux } = scriptedProvider({ Mira: [call("bash", { command: loop, background: true }), say("Looping.")], ...workers });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);

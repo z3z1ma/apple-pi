@@ -129,7 +129,7 @@ export function createExtensions({
   }
 
   // Ends each service whose file changed or went away or whose owner is held or retired; starts each whose
-  // owner can act and whose revision has not run to its end here. Nothing starts before the host serves the pictl command.
+  // owner can act and whose revision has not run to its end here. Nothing starts before the host serves HTTP.
   function services() {
     const files = store.extensionFiles().filter((file) => file.kind === "service" && file.state !== "refused");
     const wanted = new Map(files.map((file) => [file.path, file]));
@@ -217,11 +217,11 @@ export function createExtensions({
   }
   const operations = () => list().filter((file) => file.kind === "operation" && file.state !== "refused");
 
-  // What pictl help says of the operations agents made: how many there are, or those whose name or description has the word.
+  // What the operations list says of the operations agents made: how many there are, or those whose name or description has the word.
   function help(word: string) {
     const all = operations();
     if (!word)
-      return `\n${all.length} operation${all.length === 1 ? " was" : "s were"} made by agents: an executable file in operations/ of an agent's, a task's or the shared directory, named by its file name without suffix. pictl <name> '<JSON>' runs it as its owner in that directory: the JSON is its stdin, APPLE_PI_CALLER names the caller or human, stdout is the result, a non-zero exit is the error with the end of stderr, and a last line "Recorded <reference>." names the record it made. Its description is the first comment line after #!. An executable in services/ runs as its owner while the host runs; each line it prints reaches its owner, if an agent, as a steer_lines command's line does. The extensions table lists what agents made. pictl help <word> lists the operations whose name or description has the word.`;
+      return `\n${all.length} operation${all.length === 1 ? " was" : "s were"} made by agents; GET /api/ops?q=<word> lists the operations whose name or description has the word.`;
     const lower = word.toLowerCase();
     const matched = all.map((file) => ({ ...file, description: descriptionOf(file.path) })).filter((file) => `${file.name}\n${file.description}`.toLowerCase().includes(lower));
     if (!matched.length) return `No operation made by agents has ${word} in its name or description.`;

@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { basename, join } from "node:path";
 import { stateChanges } from "./changes.ts";
-import { watching, type Host, type HostEvent, type HostState } from "./host.ts";
+import { type Host, type HostEvent, type HostState } from "./host.ts";
 import { describe } from "./operations.ts";
 import { choose, listInstruments, openChoices, pathFacts, readTaskFile, readViewSource, reportViewError, taskFiles, taskSummary, viewChoices, viewNamed, watchPaths } from "./instruments/files.ts";
 import { showViews } from "./instruments/sources.ts";
@@ -197,20 +197,10 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       /^\/api\/ops$/,
       ({ url }) => {
         const word = url.searchParams.get("q")?.trim() ?? "";
-        const own = [...host.operations, ...host.controls, watching];
-        if (!word) return { text: `pictl <operation> '<JSON>' prints the result, or the error on stderr with exit status 1.\n${describe(own)}${host.madeHelp("")}` };
+        const own = [...host.operations, ...host.controls];
+        if (!word) return { text: `POST /api/ops/<operation> with the JSON parameters and the header "Authorization: Bearer $APPLE_PI_TOKEN" returns the result, or the refusal with an error status.\n${describe(own)}${host.madeHelp("")}` };
         const matched = own.filter((o) => `${o.name}\n${o.description}`.toLowerCase().includes(word.toLowerCase()));
         return { text: [matched.length ? describe(matched) : "", host.madeHelp(word)].filter(Boolean).join("\n") };
-      },
-    ],
-    [
-      "POST",
-      /^\/api\/ops\/watch$/,
-      async ({ body, caller, response }) => {
-        const gone = new AbortController();
-        response.on("close", () => gone.abort());
-        const fact = await host.watch(caller, body, (line) => (response.headersSent || openEvents(response), response.write(`${line}\n`)), gone.signal);
-        response.end(fact === undefined ? "" : `${fact}\n`);
       },
     ],
     [
@@ -306,7 +296,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
   const server = createServer(async (request, response) => {
     const url = new URL(request.url ?? "/", origin);
     const path = url.pathname;
-    // The agent command reads operation results as plain text; the page asks for JSON.
+    // Programs read operation results as plain text; the page asks for JSON.
     const plain = /^\/api\/ops(\/|$)/.test(path) && !request.headers.accept?.includes("application/json");
     try {
       // A page on another site or port, or a rebound DNS name, never reaches past this.
