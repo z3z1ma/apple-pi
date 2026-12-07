@@ -149,7 +149,7 @@
 .live-command .tail { height: calc(var(--s4) * 4); flex: none; }
 
 /* a terminal's public screen: the rows that hold text on the terminal's own ground, every column scaled into the frame;
-   a private step is hatched over the screen it froze */
+   hatched over the screen it froze while a human holds it */
 .live-terminal { margin: 0; display: grid; min-width: 0; border: 1px solid var(--line); }
 .live-terminal figcaption {
   display: flex; flex-wrap: wrap; gap: var(--s1) var(--s3); align-items: center; min-height: var(--s6); padding: var(--s1) var(--s1) var(--s1) var(--s3);

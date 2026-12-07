@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { type JsonObject, type Message } from "@earendil-works/pi-ai";
 import { restoreCheckpoint } from "../src/checkpoint.ts";
@@ -9,32 +11,47 @@ const pty = (args: (messages: Message[]) => JsonObject) => call("terminal", args
 const results = (messages: Message[]) => messages.filter((message) => message.role === "toolResult");
 const last = (messages: Message[]) => textOf(results(messages).at(-1));
 const idOf = (text: string) => /Terminal (\S+) on host/.exec(text)![1];
-const foregroundOf = (text: string) => Number(/Pass foreground: (\d+)/.exec(text)![1]);
+const pidOf = (text: string) => Number(/, process (\d+),/.exec(text)![1]);
+const fileOf = (text: string) => /its output is appended to (\S+)\. Control/.exec(text)![1];
+const read = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : "");
 
-test("an agent drives a host-owned PTY through its terminal tool; control, staleness, quit, fork and restore never revive it", async () => {
+// Every file under dir that holds needle.
+const filesContaining = (dir: string, needle: string) =>
+  readdirSync(dir, { recursive: true, encoding: "utf8" })
+    .map((name) => join(dir, name))
+    .filter((path) => statSync(path).isFile() && readFileSync(path).includes(needle));
+
+// Everything a view with this ID receives on its terminal stream.
+function watch(host: Awaited<ReturnType<typeof startHost>>, id: string, view: string) {
+  const seen = { text: "" };
+  const detach = host.terminals.attach(id, view, (event) => {
+    if (event.type === "data") seen.text += event.data;
+  });
+  return { seen, detach };
+}
+
+test("an agent opens a host-owned PTY, types into it and reads its screen; its output is appended to a file in the agent's directory; kill <pid> ends it and its child; stop, fork and restore never revive it", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   let id = "";
+  let opened = "";
   let second = "";
-  let shell = 0;
-  let python = 0;
   const scripts: Record<string, Step[]> = {
     Mira: [
-      pty(() => ({ id: "new", input: "mkdir -p sub && cd sub\n", wait: 0.5 })),
-      pty((m) => ((id = idOf(last(m))), (shell = foregroundOf(last(m))), { id, foreground: shell, input: "pwd; PYTHON_BASIC_REPL=1 python3 -q\n", wait: 2 })),
-      pty((m) => ((python = foregroundOf(last(m))), { id, foreground: python, input: "print(6 * 7)\n", wait: 1 })),
-      pty(() => ({ id, foreground: shell, input: "print('injected')\n" })),
-      pty(() => ({ id, foreground: python, input: "import time; time.sleep(60)\n", wait: 0.5 })),
-      pty(() => ({ id, foreground: python, input: "\u0003", wait: 1 })),
-      call("workspace_sql", () => ({ query: "SELECT id, cwd, opened_by, controller, state FROM terminals" })),
-      say("holding"),
-      pty(() => ({ id, hangup: true, input: "" })),
-      pty(() => ({ id, input: "" })),
-      pty(() => ({ id: "new", input: "sleep 3117 & cat\n" })),
+      pty(() => ({ input: "mkdir -p sub && cd sub && PYTHON_BASIC_REPL=1 python3 -q\n" })),
+      say("opened"),
+      pty(() => ({ id, input: "print(6 * 7, __import__('os').getcwd()[-4:])\n" })),
+      say("typed"),
+      pty(() => ({ id })),
+      say("read"),
+      call("bash", () => ({ command: `kill ${pidOf(opened)}` })),
+      say("killed"),
+      pty(() => ({ id })),
+      pty(() => ({ input: "sleep 3117 & cat\n" })),
       say("second open"),
     ],
-    Sol: [pty(() => ({ id, foreground: python, input: "print('sol')\n" })), say("refused")],
-    Ada: [pty(() => ({ id: second, foreground: 0, input: "echo ada\n" })), say("fork refused")],
+    Sol: [pty(() => ({ id, input: "print('sol')\n" })), say("refused")],
+    Ada: [pty(() => ({ id: second, input: "echo ada\n" })), say("fork refused")],
   };
   const { faux, requests } = scriptedProvider(scripts);
   let host = await startHost(stateDir, work, faux);
@@ -42,37 +59,40 @@ test("an agent drives a host-owned PTY through its terminal tool; control, stale
 
   try {
     await send(host, "Mira", "Open a terminal.");
-    await until(() => requests.Mira?.length === 8, "Mira's PTY session");
-    const opened = textOf(results(mira(1))[0]);
-    assert.match(opened, /Opened a new bash PTY/);
-    assert.match(opened, new RegExp(`opened in ${work}`));
-    const [pwd, answer, injected, , interrupt] = [2, 3, 4, 5, 6].map((n) => last(mira(n)));
-    assert.match(pwd, /apple-pi-work-\w+\/sub\r?\n/, "the shell keeps its cwd between calls");
-    assert.notEqual(python, shell, "python is now the foreground program");
-    assert.match(answer, /^42$/m, "output arrives while the program keeps running");
-    assert.equal(foregroundOf(answer), python);
-    assert.doesNotMatch(answer, /exited/);
-    assert.match(injected, /Nothing was sent: .*foreground is process group \d+/);
-    assert.equal(results(mira(4)).at(-1)!.isError, true);
-    assert.match(interrupt, /KeyboardInterrupt/);
-    assert.equal(foregroundOf(interrupt), python, "the interrupt reached python, which keeps running");
-    assert.doesNotMatch(interrupt, /injected/, "the refused input never reached python");
-    const sql = JSON.parse(last(mira(7)));
+    await until(() => requests.Mira?.length === 2, "Mira's terminal");
+    opened = last(mira(1));
+    id = idOf(opened);
     const miraId = host.state().trajectories.find((t) => t.name === "Mira")!.id;
-    assert.deepEqual(sql.rows, [[id, work, miraId, miraId, "live"]]);
-    assert.equal(host.state().terminals.length, 1, "a query starts nothing");
+    assert.equal(fileOf(opened), join(stateDir, "trajectories", miraId, "terminals", id));
+    assert.match(opened, new RegExp(`in ${work}; .*Control: Mira\\.`));
+    await until(() => read(fileOf(opened)).includes(">>> "), "python's prompt in the output file");
+
+    await send(host, "Mira", "Type.");
+    await until(() => requests.Mira?.length === 4, "Mira's typing");
+    await until(() => /^42 \/sub\r?$/m.test(read(fileOf(opened))), "python's answer in the output file");
+    await send(host, "Mira", "Read the screen.");
+    await until(() => requests.Mira?.length === 6, "Mira's read");
+    assert.match(last(mira(5)), /^42 \/sub$/m, "the screen shows the answer; the shell kept its cwd");
 
     await host.call(null, "start", { name: "Sol", message: "Use the terminal." });
     await until(() => requests.Sol?.length === 2, "Sol's attempt");
     assert.match(last(requests.Sol[1]), /controlled by Mira; nothing was sent/);
     await settled(host);
+    assert.ok(!read(fileOf(opened)).includes("sol"), "the refused input never reached python");
 
-    await send(host, "Mira", "Hang up and open another.");
-    await until(() => requests.Mira?.length === 12, "Mira's hangup");
-    assert.match(last(mira(9)), /Hung up terminal/);
-    assert.match(last(mira(10)), new RegExp(`Terminal ${id} is not live \\(hung up by Mira`));
-    second = idOf(last(mira(11)));
-    const jobs = await until(() => descendants(/sleep 3117|bash --noprofile/).length === 2 && descendants(/sleep 3117|bash --noprofile/), "the second terminal's shell and job");
+    const [python] = descendants(/[Pp]ython\S* -q/);
+    assert.ok(python);
+    await send(host, "Mira", "Kill it.");
+    await until(() => host.state().terminals.length === 0, "the killed terminal to leave the live list");
+    await until(() => !alive(python), "the terminal's child to end");
+    assert.deepEqual(rows(stateDir, `SELECT note FROM terminal_events WHERE terminal_id = '${id}' AND event = 'ended'`), [["killed by signal 15"]]);
+    await settled(host);
+
+    await send(host, "Mira", "Open another.");
+    await until(() => requests.Mira?.length === 11, "Mira's second terminal");
+    assert.match(last(mira(9)), new RegExp(`Terminal ${id} is not live \\(killed by signal 15`));
+    second = idOf(last(mira(10)));
+    const jobs = await until(() => descendants(/sleep 3117|bash --noprofile/).length === 3 && descendants(/sleep 3117|bash --noprofile/), "the second terminal's shells and job");
 
     const entry = host.entries("Mira").at(-1)!.entry.id;
     await host.call(null, "fork", { name: "Ada", from: "Mira", entry: entry, message: "Type into the terminal." });
@@ -85,9 +105,9 @@ test("an agent drives a host-owned PTY through its terminal tool; control, stale
     assert.deepEqual(host.state().terminals.map((t) => t.id), [second]);
 
     await host.stop();
-    assert.ok(jobs.every((pid) => !alive(pid)), "quitting the host killed the terminal's shell and jobs");
+    assert.ok(jobs.every((pid) => !alive(pid)), "quitting the host killed the terminal's shells and jobs");
 
-    const restarted = scriptedProvider({ Mira: [pty(() => ({ id: second, foreground: 0, input: "echo again\n" })), say("stale")] });
+    const restarted = scriptedProvider({ Mira: [pty(() => ({ id: second, input: "echo again\n" })), say("stale")] });
     host = await startHost(stateDir, work, restarted.faux);
     assert.deepEqual(host.state().terminals, []);
     await send(host, "Mira", "Use the terminal again.");
@@ -98,7 +118,7 @@ test("an agent drives a host-owned PTY through its terminal tool; control, stale
 
     const destState = tempDir("apple-pi-dest-");
     restoreCheckpoint(checkpointDir, destState, tempDir("apple-pi-dest-work-"));
-    const restored = scriptedProvider({ Mira: [pty(() => ({ id: second, input: "" })), say("gone")] });
+    const restored = scriptedProvider({ Mira: [pty(() => ({ id: second })), say("gone")] });
     host = await startHost(destState, work, restored.faux);
     assert.deepEqual(host.state().terminals, [], "a restore revives no terminal");
     await send(host, "Mira", "Is the terminal there?");
@@ -131,16 +151,10 @@ test("a live PTY holds its Bash load until it exits, so a Bash launch waits behi
   }
 });
 
-test("no trajectory can take the name human, so none can type into a terminal the human controls", async () => {
+test("no trajectory can take the name human, so none can type into a terminal the human holds", async () => {
   let id = "";
   const { faux, requests } = scriptedProvider({
-    Mira: [
-      call("start", { name: "human", message: "" }),
-      call("start", { name: " Human ", message: "" }),
-      pty(() => ({ id, input: "", wait: 0.3 })),
-      pty((m) => ({ id, foreground: foregroundOf(last(m)), input: "echo injected\n" })),
-      say("refused"),
-    ],
+    Mira: [call("start", { name: "human", message: "" }), call("start", { name: " Human ", message: "" }), pty(() => ({ id, input: "echo injected\n" })), say("refused")],
   });
   const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
   try {
@@ -149,7 +163,7 @@ test("no trajectory can take the name human, so none can type into a terminal th
     await settled(host);
     assert.match(last(requests.Mira[1]), /The name human is reserved/);
     assert.match(last(requests.Mira[2]), /The name human is reserved/);
-    assert.match(last(requests.Mira[4]), /controlled by human; nothing was sent/);
+    assert.match(last(requests.Mira[3]), new RegExp(`The human holds terminal ${id}; nothing was sent`));
     await assert.rejects(host.call(null, "fork", { name: "HUMAN", from: "Mira", entry: host.entries("Mira").at(-1)!.entry.id, message: "" }), /The name human is reserved/);
     assert.deepEqual(host.state().trajectories.map((t) => t.name), ["Mira"]);
   } finally {
@@ -157,52 +171,85 @@ test("no trajectory can take the name human, so none can type into a terminal th
   }
 });
 
-test("an agent releases a terminal for another to take; a hangup ends every process the terminal started and reports the shell's exit code; a private step ends by resuming capture or by hanging up", async () => {
+test("while the human holds a terminal, nothing typed or shown reaches the agent, its output file, the record or a checkpoint; after hand-back the agent sees only what follows, and a monitor on the output file wakes it", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
+  const secret = `SECRET-${randomBytes(12).toString("hex")}`;
+  const shown = `PUBLIC-${randomBytes(12).toString("hex")}`;
   let id = "";
+  let file = "";
   const { faux, requests } = scriptedProvider({
-    Mira: [pty(() => ({ id: "new", input: "", wait: 0.3 })), pty((m) => ((id = idOf(last(m))), { id, release: true, input: "" })), say("released")],
-    Sol: [
-      pty(() => ({ id, input: "", wait: 0.3 })),
-      pty((m) => ({ id, foreground: foregroundOf(last(m)), input: `echo sol-typed; (sleep 4243 & echo $! > ${work}/double.pid)\n`, wait: 1 })),
-      pty(() => ({ id, hangup: true, input: "" })),
-      say("done"),
+    Mira: [
+      pty(() => ({ input: `read -r -p 'token: ' line; echo "you typed: $line"\n` })),
+      say("asked"),
+      pty(() => ({ id })),
+      say("held"),
+      pty(() => ({ id, input: `echo ${shown}-$((1 + 1))\n` })),
+      call("monitor", () => ({ command: `until [ -f ${work}/watch ]; do sleep 0.05; done; tail -n +1 -f ${file} | grep --line-buffered -o ${shown}-2` })),
+      say("watching"),
+      pty(() => ({ id })),
+      say("woke"),
     ],
   });
   const host = await startHost(stateDir, work, faux);
+  const mira = (n: number) => requests.Mira?.[n] ?? [];
+  const human = { detach: () => {} };
   try {
-    await send(host, "Mira", "Open and release.");
-    await settled(host);
-    assert.match(last(requests.Mira[2]), /^Released control of terminal/);
-    assert.equal(host.state().terminals[0].controller, null);
+    await send(host, "Mira", "Open a terminal for the token.");
+    await until(() => requests.Mira?.length === 2, "Mira's terminal");
+    id = idOf(last(mira(1)));
+    file = fileOf(last(mira(1)));
+    await until(() => read(file).includes("token: "), "the prompt in the output file");
 
-    await host.call(null, "start", { name: "Sol", message: "Use it." });
-    await settled(host);
-    assert.match(last(requests.Sol[2]), /Control: Sol\.[\s\S]*sol-typed/);
-    assert.match(last(requests.Sol[3]), /its processes were killed and its shell exited with code \d+\.$/);
-    assert.equal(alive(Number(readFileSync(`${work}/double.pid`, "utf8"))), false, "the hangup ended the job that left the shell's process tree");
+    const view = watch(host, id, "view");
+    human.detach = view.detach;
+    await host.terminals.humanAction(id, "view", "take", {});
+    assert.deepEqual([host.state().terminals[0].controller, host.state().terminals[0].private], ["human", true]);
+    await send(host, "Mira", "Look at the terminal.");
+    await until(() => requests.Mira?.length === 4, "Mira's refused read");
+    assert.match(last(mira(3)), new RegExp(`^The human holds terminal ${id}; nothing was sent, and you see nothing of it until they give it back\\.$`));
+    assert.equal(results(mira(3)).at(-1)!.isError, true);
 
-    const terminal = await host.terminals.openForHuman("view");
-    for (const action of ["private", "public", "private", "hangup"]) await host.terminals.humanAction(terminal, "view", action, {});
-    assert.deepEqual(host.state().terminals, []);
-    const events = ["opened", "private step started", "private step ended", "private step started", "hangup", "ended"];
-    assert.deepEqual(rows(stateDir, `SELECT event FROM terminal_events WHERE terminal_id = '${terminal}' ORDER BY id`).flat(), events);
-    const record = host.terminals.record(terminal);
-    assert.deepEqual(record.events.map((e) => e.event), events, "an ended terminal's control events stay readable");
-    assert.equal(record.terminal.state, "hung up by the human");
-    assert.equal(typeof record.terminal.exit_code, "number");
+    await host.terminals.humanAction(id, "view", "input", { data: `${secret}\r` });
+    await until(() => view.seen.text.includes(`you typed: ${secret}`), "the program's echo of the secret in the holding view");
+    await host.terminals.humanAction(id, "view", "release", {});
+    assert.equal(host.state().terminals[0].controller, "Mira", "control goes back to the agent it was taken from");
+
+    await send(host, "Mira", "Go on.");
+    await until(() => requests.Mira?.length === 7, "Mira to type and start the monitor");
+    await settled(host);
+    writeFileSync(join(work, "watch"), "");
+    await until(() => requests.Mira?.length === 9, "the monitor's line to wake Mira, who reads the screen");
+    assert.match(textOf(mira(7).at(-1)), new RegExp(`^Host: Process \\d+ stdout: ${shown}-2$`));
+    const screen = last(mira(8));
+    assert.match(screen, new RegExp(`^${shown}-2$`, "m"));
+    assert.ok(!screen.includes("token:") && !screen.includes("you typed"), "the screen after hand-back starts from the hand-back");
+    await settled(host);
+    const checkpointDir = tempDir("apple-pi-checkpoint-");
+    await host.checkpoint(checkpointDir);
+    human.detach();
+    await host.stop();
+
+    const found = (needle: string) => ({
+      "provider requests": JSON.stringify(requests).includes(needle),
+      "output file": read(file).includes(needle),
+      "state directory (SQLite and WAL, transcripts, contexts)": filesContaining(stateDir, needle).length > 0,
+      checkpoint: filesContaining(checkpointDir, needle).length > 0,
+    });
+    assert.deepEqual(found(`${shown}-2`), { "provider requests": true, "output file": true, "state directory (SQLite and WAL, transcripts, contexts)": true, checkpoint: true }, "the search finds public output");
+    assert.deepEqual(found(secret), { "provider requests": false, "output file": false, "state directory (SQLite and WAL, transcripts, contexts)": false, checkpoint: false }, "the secret is nowhere");
   } finally {
+    human.detach();
     await host.stop();
   }
 });
 
-test("only the view in control sizes the PTY; an empty Share is refused; Share gives control back to the agent that asked", async () => {
-  const { faux } = scriptedProvider({ Mira: [pty(() => ({ id: "new", input: "", private_step: "Sign in." })), say("asked")] });
+test("only the view in control sizes the PTY; a human takes control from an agent and gives it back", async () => {
+  const { faux } = scriptedProvider({ Mira: [pty(() => ({})), say("opened")] });
   const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
   const size = () => [host.state().terminals[0].cols, host.state().terminals[0].rows];
   try {
-    await send(host, "Mira", "Open a terminal and ask for a private step.");
+    await send(host, "Mira", "Open a terminal.");
     await settled(host);
     const id = host.state().terminals[0].id;
     await assert.rejects(host.terminals.humanAction(id, "watcher", "resize", { cols: 134, rows: 31 }), /does not control/);
@@ -213,61 +260,43 @@ test("only the view in control sizes the PTY; an empty Share is refused; Share g
     await assert.rejects(host.terminals.humanAction(id, "watcher", "resize", { cols: 134, rows: 31 }), /does not control/);
     await host.terminals.humanAction(id, "view", "resize", { cols: 100, rows: 30 });
     assert.deepEqual(size(), [100, 30], "the view in control sets the size");
-
-    await assert.rejects(host.terminals.humanAction(id, "view", "share", { text: "  " }), /nothing was sent/);
-    assert.equal(host.state().terminals[0].private_requested?.by, "Mira", "the request stays open");
-    await host.terminals.humanAction(id, "view", "share", { text: "signed in" });
-    assert.deepEqual([host.state().terminals[0].controller, host.state().terminals[0].returns_to], ["Mira", null], "sharing gives control back to the agent that asked");
-    assert.deepEqual(host.terminals.record(id).events.slice(-2).map((e) => [e.event, e.note]), [["shared completion evidence", "to Mira"], ["released control", "to Mira"]]);
-
-    await host.terminals.humanAction(id, "view", "take", {});
     await host.terminals.humanAction(id, "view", "release", {});
-    assert.equal(host.state().terminals[0].controller, "Mira", "a plain take of control is given back by the human");
+    assert.deepEqual([host.state().terminals[0].controller, host.state().terminals[0].returns_to], ["Mira", null]);
   } finally {
     await host.stop();
   }
 });
 
-test("a live terminal shows its opener, since when and its foreground command line; a shell that exits by itself leaves the live list at once and its record stays queryable", async () => {
+test("a live terminal shows its opener, since when and its foreground command line once the human gives it back; a shell that exits by itself leaves the live list at once and its record stays queryable", async () => {
   const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), scriptedProvider({}).faux);
   try {
     const id = await host.terminals.openForHuman("view");
+    const view = watch(host, id, "view");
     const type = (data: string) => host.terminals.humanAction(id, "view", "input", { data });
     await type("perl -e '$|=1; print qq(ready); sleep 30'\r");
-    const live = await until(() => host.state().terminals.find((t) => t.command_line === "perl -e $|=1; print qq(ready); sleep 30"), "the foreground command line");
+    await until(() => view.seen.text.includes("\rready"), "perl's output");
+    assert.equal(host.state().terminals[0].command_line, "bash", "the command line does not change while the human holds the terminal");
+    await host.terminals.humanAction(id, "view", "release", {});
+    const live = host.state().terminals[0];
+    assert.equal(live.command_line, "perl -e $|=1; print qq(ready); sleep 30");
     assert.equal(live.opened_by, "human");
     assert.ok(Date.parse(live.opened_at) <= Date.now());
 
+    await host.terminals.humanAction(id, "view", "take", {});
     await type("\u0003");
     await type("exit 3\r");
     await until(() => host.state().terminals.length === 0, "the exited shell to leave the live list");
+    view.detach();
     const { text } = await host.call(null, "workspace_sql", {
       query: `SELECT coalesce(o.name, 'human'), t.created_at < t.ended_at, t.exit_code, e.note FROM terminals t LEFT JOIN trajectories o ON o.id = t.opened_by
               JOIN terminal_events e ON e.terminal_id = t.id AND e.event = 'ended'`,
     });
     assert.deepEqual(JSON.parse(text).rows, [["human", 1, 3, "exited"]]);
-  } finally {
-    await host.stop();
-  }
-});
-
-test("a private step whose terminal the human hangs up without Share wakes the agent that asked with a fact that holds nothing from the private interval", async () => {
-  const { faux, requests } = scriptedProvider({ Mira: [pty(() => ({ id: "new", input: "", private_step: "Sign in." })), say("asked"), say("noted")] });
-  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
-  try {
-    await send(host, "Mira", "Open a terminal and ask for a private step.");
-    await settled(host);
-    const id = host.state().terminals[0].id;
-    await host.terminals.humanAction(id, "view", "take", {});
-    await host.terminals.humanAction(id, "view", "private", {});
-    await host.terminals.humanAction(id, "view", "input", { data: "echo PRIVATE-CANARY-77\r" });
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    await host.terminals.humanAction(id, "view", "public", {});
-    await host.terminals.humanAction(id, "view", "hangup", {});
-    await until(() => requests.Mira.length === 3, "the fact to wake Mira");
-    await settled(host);
-    assert.equal(textOf(requests.Mira[2].at(-1)), `Host: The private step you asked for in terminal ${id} on host ${host.state().host.hostname} ended with the terminal; nothing was shared.`);
-    assert.ok(!JSON.stringify(requests.Mira).includes("PRIVATE-CANARY-77"));
+    assert.deepEqual(
+      host.terminals.record(id).events.map((e) => e.event),
+      ["opened", "released control", "took control", "ended"],
+      "an ended terminal's control events stay readable",
+    );
   } finally {
     await host.stop();
   }

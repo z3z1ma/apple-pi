@@ -316,15 +316,15 @@ const COMMAND_TOOLS = new Set(["bash", "monitor"]);
 function TerminalCall({ args, outcome, scripts, selecting }: { args: any; outcome?: Outcome; scripts: ReactNode; selecting: Selecting }) {
   const entry = outcome?.entry.entry.id;
   const [open, toggle] = useOpen(entry, selecting);
-  const id = args.id === "new" ? /^Terminal (\S+)/.exec(outcome?.value ?? "")?.[1] : String(args.id ?? "");
-  const verb = args.hangup ? "Hung up" : args.release ? "Released" : args.private_step ? "Asked for a private step in" : args.id === "new" ? "Opened" : args.input ? "Typed into" : "Read";
+  const id = args.id === undefined ? /^Terminal (\S+)/.exec(outcome?.value ?? "")?.[1] : String(args.id);
+  const verb = args.id === undefined ? "Opened" : args.input ? "Typed into" : "Read";
   return (
     <div className="tool-call" data-tool="terminal">
       <p className="tool-line" data-tool="terminal">
         <span className="dot" />
         <button type="button" className="call-open" aria-expanded={open} onClick={toggle}>
           <span className="verb">{verb} terminal</span>
-          {args.input ? <Gist value={String(args.input)} /> : args.private_step ? <Gist value={String(args.private_step)} /> : null}
+          {args.input ? <Gist value={String(args.input)} /> : null}
         </button>
         {outcome?.message.isError && <span className="exit bad">error</span>}
         {id && (
@@ -1429,20 +1429,6 @@ function EndState({ name, state, info, empty, onWrite }: { name: string; state?:
         <p>
           <button className="btn primary" onClick={() => openNeeds(`request:${doing.request!.id}`)}>
             Answer
-          </button>
-        </p>
-      </div>
-    );
-  if (doing.step)
-    return (
-      <div className="end-state needs" role="status">
-        <p className="end-fact">
-          <i className="ask" aria-hidden="true" />
-          {name} asks for a private step: {doing.step.private_requested?.reason}
-        </p>
-        <p>
-          <button className="btn primary" onClick={() => openNeeds(`private:${doing.step!.id}`)}>
-            Open the step
           </button>
         </p>
       </div>

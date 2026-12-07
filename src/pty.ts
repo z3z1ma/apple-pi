@@ -1,13 +1,14 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { createWriteStream, mkdirSync, type WriteStream } from "node:fs";
+import { join } from "node:path";
 import { spawn, type IPty } from "node-pty";
 import headless from "@xterm/headless";
 import { SerializeAddon } from "@xterm/addon-serialize";
-import { truncateTail } from "@earendil-works/pi-coding-agent";
 import type { Admission } from "./admission.ts";
 import { DEFAULT_LOAD, type TerminalParams } from "./bash.ts";
 import { endMarked, TERMINAL_MARKER } from "./shell.ts";
-import type { Store, Trajectory } from "./store.ts";
+import type { Store } from "./store.ts";
 
 // A human controller is one browser view; its view ID is known only to that view and never stored or broadcast.
 type Controller = { human: string } | { trajectory: string } | null;
@@ -28,9 +29,7 @@ interface Terminal {
   id: string;
   cwd: string;
   openedBy: string;
-  load: number;
-  // The foreground program as ps names it, refreshed when public output shows the terminal's process changed and when
-  // the human takes control or starts or ends a private step.
+  // The foreground program as ps names it, refreshed when the terminal's process changes and when control moves.
   foreground: string;
   commandLine: string;
   openedAt: string;
@@ -38,15 +37,14 @@ interface Terminal {
   pty: IPty;
   screen: headless.Terminal;
   serializer: SerializeAddon;
+  // Public output, appended in the directory of the agent that opened the terminal or first called it.
+  output: { path: string; file: WriteStream } | null;
   controller: Controller;
-  // The trajectory that held control before a human took it, and when; releasing gives control back to it.
+  // The trajectory that held control before a human took it, and when; giving control back returns it there.
   previous: string | null;
   taken: string;
-  private: boolean;
-  request: { by: string; reason: string; at: string } | null;
   ending: string | null;
   viewers: Set<Viewer>;
-  observers: Set<(data: string) => void>;
   exited: Promise<number>;
   prompted: Promise<void>;
 }
@@ -54,18 +52,15 @@ interface Terminal {
 export type TerminalInfo = ReturnType<ReturnType<typeof createTerminals>["list"]>[number];
 
 const label = (controller: Controller) => (!controller ? null : "human" in controller ? "human" : controller.trajectory);
-
-const stripControls = (text: string) =>
-  text.replace(/\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-_]|\r/g, "");
+const held = (t: Terminal) => !!t.controller && "human" in t.controller;
 
 export function createTerminals({
   store,
   host,
   cwd: hostCwd,
+  root,
   reserve,
   changed,
-  share,
-  deliver,
   env,
   hostEnv,
   stopping,
@@ -73,10 +68,9 @@ export function createTerminals({
   store: Store;
   host: { id: string; hostname: string };
   cwd: string;
+  root: string;
   reserve: Admission["reserve"];
   changed: () => void;
-  share: (trajectory: string, text: string) => Promise<unknown>;
-  deliver: (trajectory: Trajectory) => Promise<void>;
   env: (trajectory: string) => NodeJS.ProcessEnv;
   hostEnv: NodeJS.ProcessEnv;
   stopping: () => boolean;
@@ -91,41 +85,27 @@ export function createTerminals({
     opened_by: t.openedBy,
     opened_at: t.openedAt,
     controller: label(t.controller),
-    returns_to: t.previous && t.controller && "human" in t.controller ? { name: t.previous, since: t.taken } : null,
-    private: t.private,
-    private_requested: t.request,
+    returns_to: t.previous && held(t) ? { name: t.previous, since: t.taken } : null,
+    private: held(t),
     foreground: t.foreground,
     command_line: t.commandLine,
-    load: t.load,
+    load: DEFAULT_LOAD,
     cols: t.pty.cols,
     rows: t.pty.rows,
   });
 
-  function foreground(t: Terminal) {
+  function refreshForeground(t: Terminal) {
+    t.process = t.pty.process;
     try {
-      const pgid = Number(execFileSync("ps", ["-o", "tpgid=", "-p", String(t.pty.pid)], { encoding: "utf8" }).trim());
-      let command = "unknown";
-      let args = "unknown";
-      try {
-        command = execFileSync("ps", ["-o", "comm=", "-p", String(pgid)], { encoding: "utf8" }).trim();
-        args = execFileSync("ps", ["-o", "args=", "-p", String(pgid)], { encoding: "utf8" }).trim();
-      } catch {
-        // The group's leader has exited while the group remains.
-      }
-      return { pgid, command, args };
+      const pgid = execFileSync("ps", ["-o", "tpgid=", "-p", String(t.pty.pid)], { encoding: "utf8" }).trim();
+      t.foreground = execFileSync("ps", ["-o", "comm=", "-p", pgid], { encoding: "utf8" }).trim();
+      t.commandLine = execFileSync("ps", ["-o", "args=", "-p", pgid], { encoding: "utf8" }).trim();
     } catch {
-      return { pgid: -1, command: "none", args: "none" };
+      // The shell or the group's leader has exited.
     }
   }
 
-  function refreshForeground(t: Terminal) {
-    t.process = t.pty.process;
-    const now = foreground(t);
-    t.foreground = now.command;
-    t.commandLine = now.args;
-  }
-
-  const isView = (t: Terminal, view: string) => !!t.controller && "human" in t.controller && t.controller.human === view;
+  const isView = (t: Terminal, view: string) => held(t) && (t.controller as { human: string }).human === view;
   const isTrajectory = (t: Terminal, name: string) => !!t.controller && "trajectory" in t.controller && t.controller.trajectory === name;
 
   function event(t: Terminal, actor: string, name: string, note: string | null = null) {
@@ -133,13 +113,13 @@ export function createTerminals({
   }
 
   function publish(t: Terminal) {
-    store.setTerminal(t.id, label(t.controller), t.private ? "private" : "live");
+    store.setTerminal(t.id, label(t.controller), held(t) ? "private" : "live");
     const terminal = info(t);
     for (const viewer of t.viewers) if (viewer.ready) viewer.send({ type: "state", terminal, you: isView(t, viewer.view) });
     changed();
   }
 
-  // Waits until every byte written to the public screen so far has been parsed.
+  // Waits until every byte written to the screen so far has been parsed.
   const flushed = (t: Terminal) => new Promise<void>((resolve) => t.screen.write("", resolve));
 
   function newScreen(t: Terminal) {
@@ -149,55 +129,59 @@ export function createTerminals({
     t.screen.loadAddon(t.serializer);
   }
 
-  // A live terminal holds its Bash load reservation until it exits; typing and extra views reserve nothing more.
-  async function open(by: NonNullable<Controller>, cwd: string, load: number, signal?: AbortSignal) {
-    const release = await reserve(load, signal);
+  // What a view is shown when it attaches or gains control: while a human holds the terminal, only that view sees the screen.
+  const screenFor = (t: Terminal, view: string) => (held(t) && !isView(t, view) ? "" : t.serializer.serialize());
+
+  function setOutput(t: Terminal, trajectory: string) {
+    const path = join(root, store.requireTrajectory(trajectory).id, "terminals", t.id);
+    mkdirSync(join(path, ".."), { recursive: true });
+    t.output = { path, file: createWriteStream(path, { flags: "a" }) };
+  }
+
+  // A live terminal holds one unit of the Bash budget until it exits; typing and extra views reserve nothing more.
+  async function open(by: NonNullable<Controller>, cwd: string, signal?: AbortSignal) {
+    const release = await reserve(DEFAULT_LOAD, signal);
     if (stopping()) {
       release();
       throw new Error("The host is stopping; no terminal was opened.");
     }
     const id = randomUUID();
-    const pty = spawn("bash", ["--noprofile", "--norc"], {
+    // An interactive bash ignores SIGTERM; the non-interactive one above it makes `kill <pid>` end the terminal.
+    const pty = spawn("bash", ["--noprofile", "--norc", "-c", "bash --noprofile --norc; exit $?"], {
       cwd,
       cols: 80,
       rows: 24,
       env: { ...("trajectory" in by ? env(by.trajectory) : hostEnv), [TERMINAL_MARKER]: id, TERM: "xterm-256color", HISTFILE: "" },
     });
-    const t = { id, cwd, load, foreground: pty.process, commandLine: pty.process, openedAt: new Date().toISOString(), process: pty.process, pty, controller: by, previous: null, private: false, request: null, ending: null, viewers: new Set(), observers: new Set() } as unknown as Terminal;
+    const t = { id, cwd, foreground: pty.process, commandLine: pty.process, openedAt: new Date().toISOString(), process: pty.process, pty, output: null, controller: by, previous: null, ending: null, viewers: new Set() } as unknown as Terminal;
     t.openedBy = label(by)!;
     newScreen(t);
+    if ("trajectory" in by) setOutput(t, by.trajectory);
     t.prompted = new Promise((resolve) => {
       const first = pty.onData(() => (first.dispose(), resolve()));
     });
     pty.onData((data) => {
-      if (t.private) {
-        for (const viewer of t.viewers) if (viewer.ready && isView(t, viewer.view)) viewer.send({ type: "data", data });
-        return;
-      }
       t.screen.write(data);
-      t.observers.forEach((observe) => observe(data));
-      for (const viewer of t.viewers) if (viewer.ready) viewer.send({ type: "data", data });
+      for (const viewer of t.viewers) if (viewer.ready && (!held(t) || isView(t, viewer.view))) viewer.send({ type: "data", data });
+      if (held(t)) return;
+      t.output?.file.write(data);
       if (pty.process !== t.process) {
         refreshForeground(t);
         publish(t);
       }
     });
     t.exited = new Promise((resolve) =>
-      pty.onExit(({ exitCode }) => {
+      pty.onExit(({ exitCode, signal }) => {
+        const code = signal ? 128 + signal : exitCode;
         live.delete(id);
         release();
-        store.endTerminal(id, t.ending ?? "exited", exitCode);
-        // A private step that ends with its terminal ends without Share; its requester learns only that.
-        if (t.request && !stopping() && t.ending !== `hung up by ${t.request.by}`) {
-          const requester = store.requireTrajectory(t.request.by);
-          store.addFact(requester.id, `The private step you asked for in terminal ${id} on host ${host.hostname} ended with the terminal; nothing was shared.`, { wake: true });
-          deliver(requester).catch(() => {});
-        }
-        const reason = `Terminal ${id} ${t.ending ?? "exited"}; its shell exited with code ${exitCode}.`;
+        t.output?.file.end();
+        store.endTerminal(id, t.ending ?? (signal ? `killed by signal ${signal}` : "exited"), code);
+        const reason = `Terminal ${id} ${t.ending ?? "exited"}; its shell exited with code ${code}.`;
         t.viewers.forEach((viewer) => viewer.send({ type: "gone", reason }));
         t.screen.dispose();
         changed();
-        resolve(exitCode);
+        endMarked(TERMINAL_MARKER, id).finally(() => resolve(code));
       }),
     );
     live.set(id, t);
@@ -224,81 +208,27 @@ export function createTerminals({
   }
 
   async function agentCall(caller: string, params: TerminalParams, cwd: string, signal?: AbortSignal) {
-    const opened = params.id === "new";
-    const t = opened ? await open({ trajectory: caller }, cwd, params.load ?? DEFAULT_LOAD, signal) : liveTerminal(params.id);
-    if (t.private) throw new Error(`Terminal ${t.id} is in a private human step; it accepts no agent input and shows agents no output until the human ends it.`);
-    if (params.hangup) {
-      if (t.controller && !isTrajectory(t, caller)) throw new Error(`Terminal ${t.id} is controlled by ${label(t.controller)}; only the controller or a human can hang it up.`);
-      event(t, caller, "hangup");
-      const code = await hangup(t, `hung up by ${caller}`);
-      return `Hung up terminal ${t.id} on host ${host.hostname}; its processes were killed and its shell exited with code ${code}.`;
-    }
-    if (params.release) {
-      if (!isTrajectory(t, caller)) throw new Error(`Terminal ${t.id} is controlled by ${label(t.controller) ?? "nobody"}, not you; nothing was released.`);
-      t.controller = null;
-      event(t, caller, "released control");
-      publish(t);
-      return `Released control of terminal ${t.id} on host ${host.hostname}; anyone can take it now.`;
-    }
-    if (params.private_step) {
-      t.request = { by: caller, reason: params.private_step, at: new Date().toISOString() };
-      event(t, caller, "private step requested", params.private_step);
-      publish(t);
-      return `Asked the human for a private step in terminal ${t.id} on host ${host.hostname}: ${params.private_step}. You will not see that step's input or output; the human may send you selected completion evidence afterwards.`;
-    }
-
+    const t = params.id === undefined ? await open({ trajectory: caller }, cwd, signal) : liveTerminal(params.id);
+    if (held(t)) throw new Error(`The human holds terminal ${t.id}; nothing was sent, and you see nothing of it until they give it back.`);
+    if (!t.output) setOutput(t, caller);
     const input = (params.input ?? "").replaceAll("\n", "\r");
-    if (input && !opened) {
-      if (t.controller && !isTrajectory(t, caller))
-        throw new Error(`Terminal ${t.id} is controlled by ${label(t.controller)}; nothing was sent. Only the controller can type.`);
-      const now = foreground(t);
-      if (params.foreground !== now.pgid)
-        throw new Error(
-          `Nothing was sent: terminal ${t.id}'s foreground is process group ${now.pgid} (${now.command}), not ${params.foreground ?? "the unstated one"}. Pass foreground: ${now.pgid} to type into it.`,
-        );
+    if (input && params.id !== undefined) {
+      if (t.controller && !isTrajectory(t, caller)) throw new Error(`Terminal ${t.id} is controlled by ${label(t.controller)}; nothing was sent. Only the controller can type.`);
       if (!t.controller) {
         t.controller = { trajectory: caller };
         event(t, caller, "took control");
         publish(t);
       }
     }
-
-    let output = "";
-    let exitCode: number | undefined;
-    const observe = (data: string) => (output += data);
-    t.observers.add(observe);
-    if (opened) await Promise.race([t.prompted, t.exited]);
-    if (input) t.pty.write(input);
-    const wait = (params.wait ?? 0) * 1000;
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, wait);
-      signal?.addEventListener("abort", () => resolve(), { once: true });
-      t.exited.then((code) => {
-        exitCode = code;
-        clearTimeout(timer);
-        resolve();
-      });
-    });
-    t.observers.delete(observe);
-
-    const head = [
-      `Terminal ${t.id} on host ${host.hostname} (host id ${host.id}), opened in ${t.cwd}. Control: ${label(t.controller) ?? "nobody"}.`,
-      opened ? `Opened a new bash PTY.` : "",
-      input ? `Accepted ${Buffer.byteLength(input)} bytes of input.` : "Sent no input.",
-      `Output received in ${wait / 1000}s:\n${truncateTail(stripControls(output)).content || "(none)"}`,
-    ].filter(Boolean);
-    if (exitCode !== undefined) return [...head, `The terminal's shell exited with code ${exitCode}; the terminal is gone.`].join("\n");
+    if (params.id === undefined) await Promise.race([t.prompted, t.exited]);
+    if (input && live.has(t.id)) t.pty.write(input);
+    const head = `Terminal ${t.id} on host ${host.hostname}, process ${t.pty.pid}, in ${t.cwd}; its output is appended to ${t.output!.path}. Control: ${label(t.controller) ?? "nobody"}.${input ? ` Typed ${Buffer.byteLength(input)} bytes.` : ""}`;
+    if (!live.has(t.id)) return `${head}\nThe terminal's shell exited with code ${await t.exited}; the terminal is gone.`;
     await flushed(t);
     const buffer = t.screen.buffer.active;
     const lines = Array.from({ length: t.pty.rows }, (_, row) => buffer.getLine(buffer.baseY + row)?.translateToString(true) ?? "");
     while (lines.length && !lines.at(-1)) lines.pop();
-    const fg = foreground(t);
-    return [
-      ...head,
-      `Foreground: process group ${fg.pgid} (${fg.command}). Pass foreground: ${fg.pgid} to type into it.`,
-      `Cursor: row ${buffer.cursorY + 1}, column ${buffer.cursorX + 1} of ${t.pty.rows}x${t.pty.cols}.`,
-      `Screen:\n${lines.join("\n")}`,
-    ].join("\n");
+    return [head, `Cursor: row ${buffer.cursorY + 1}, column ${buffer.cursorX + 1} of ${t.pty.rows}x${t.pty.cols}.`, `Screen:\n${lines.join("\n")}`].join("\n");
   }
 
   function attach(id: string, view: string, send: (event: ViewerEvent) => void) {
@@ -309,31 +239,16 @@ export function createTerminals({
       if (!t.viewers.has(viewer)) return;
       viewer.ready = true;
       send({ type: "state", terminal: info(t), you: isView(t, view) });
-      // During a private step the public screen stays as it was when the step began.
-      send({ type: "reset", screen: t.serializer.serialize() });
+      send({ type: "reset", screen: screenFor(t, view) });
     });
-    return () => {
-      t.viewers.delete(viewer);
-      // A private step lasts only while the view that controls it is open.
-      if (live.has(t.id) && t.private && isView(t, view) && ![...t.viewers].some((other) => other.view === view)) endPrivate(t, "its view went away");
-    };
-  }
-
-  // Public capture resumes on a cleared screen, so nothing typed or shown during the private step can be replayed.
-  function endPrivate(t: Terminal, why: string) {
-    t.private = false;
-    refreshForeground(t);
-    newScreen(t);
-    event(t, "human", "private step ended", `${why}; public capture resumed on a cleared screen`);
-    for (const viewer of t.viewers) if (viewer.ready) viewer.send({ type: "reset", screen: "" });
-    publish(t);
+    return () => t.viewers.delete(viewer);
   }
 
   function requireControl(t: Terminal, view: string) {
     if (!isView(t, view)) throw new Error(`This view does not control terminal ${t.id}; take control first.`);
   }
 
-  async function humanAction(id: string, view: string, action: string, body: { data?: string; cols?: number; rows?: number; text?: string }) {
+  async function humanAction(id: string, view: string, action: string, body: { data?: string; cols?: number; rows?: number }) {
     const t = liveTerminal(id);
     switch (action) {
       case "input":
@@ -346,46 +261,24 @@ export function createTerminals({
         t.screen.resize(body.cols!, body.rows!);
         return publish(t);
       case "take":
-        if (t.private) throw new Error(`Terminal ${t.id} is in a private step; its controller must end it first.`);
         if (t.controller && "trajectory" in t.controller) [t.previous, t.taken] = [t.controller.trajectory, new Date().toISOString()];
         t.controller = { human: view };
         refreshForeground(t);
         event(t, "human", "took control");
-        return publish(t);
+        publish(t);
+        await flushed(t);
+        for (const viewer of t.viewers) if (viewer.ready && viewer.view === view) viewer.send({ type: "reset", screen: screenFor(t, view) });
+        return;
+      // What the screen showed while the human held the terminal is dropped; agents and other views see only what follows.
       case "release":
         requireControl(t, view);
-        if (t.private) throw new Error("End the private step before giving control away.");
         t.controller = t.previous ? { trajectory: t.previous } : null;
         t.previous = null;
-        event(t, "human", "released control", t.controller ? `to ${label(t.controller)}` : null);
-        return publish(t);
-      case "private":
-        requireControl(t, view);
         refreshForeground(t);
-        t.private = true;
-        event(t, "human", "private step started", `foreground ${t.foreground}`);
+        newScreen(t);
+        event(t, "human", "released control", t.controller ? `to ${label(t.controller)}` : null);
+        for (const viewer of t.viewers) if (viewer.ready) viewer.send({ type: "reset", screen: "" });
         return publish(t);
-      case "public":
-        requireControl(t, view);
-        return endPrivate(t, "ended by the human");
-      case "share": {
-        if (t.private) throw new Error("End the private step before sharing completion evidence.");
-        if (!t.request) throw new Error(`No agent asked for a private step in terminal ${t.id}; send a message instead.`);
-        if (!body.text?.trim()) throw new Error(`Write the nonsecret result to share with ${t.request.by}; nothing was sent.`);
-        const to = t.request.by;
-        t.request = null;
-        event(t, "human", "shared completion evidence", `to ${to}`);
-        // Sharing ends the step the agent asked for, so control goes back to it if the human took it from that agent.
-        const returned = !!t.controller && "human" in t.controller && t.previous === to;
-        if (returned) {
-          t.controller = { trajectory: to };
-          t.previous = null;
-          event(t, "human", "released control", `to ${to}`);
-        }
-        publish(t);
-        await share(to, `The human shared completion evidence from terminal ${t.id} on host ${host.hostname} after a private step:\n${body.text ?? ""}${returned ? "\nControl of the terminal is back with you." : ""}`);
-        return;
-      }
       case "hangup":
         event(t, "human", "hangup");
         await hangup(t, "hung up by the human");
@@ -407,7 +300,7 @@ export function createTerminals({
   return {
     list: () => [...live.values()].map(info),
     record,
-    openForHuman: async (view: string) => (await open({ human: view }, hostCwd, DEFAULT_LOAD)).id,
+    openForHuman: async (view: string) => (await open({ human: view }, hostCwd)).id,
     attach,
     humanAction,
     agentCall,

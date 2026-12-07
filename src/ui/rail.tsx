@@ -397,14 +397,13 @@ function Machine({ state, place }: { state: HostState; place: Place }) {
         const here = (place.view === "trajectory" && place.name === owner) || terminals.some((t) => place.view === "terminal" && place.id === t.id);
         const shown = open[owner] ?? (owners.length === 1 || here);
         const counts = [commands.length && `${commands.length} command${commands.length > 1 ? "s" : ""}`, terminals.length && `${terminals.length} terminal${terminals.length > 1 ? "s" : ""}`].filter(Boolean).join(" · ");
-        const waits = terminals.some((t) => t.private_requested && !t.private);
         return (
           <div key={owner} className="owner">
             <button className="owner-h" aria-expanded={shown} onClick={() => setOpen({ ...open, [owner]: !shown })}>
               <span className="chev" aria-hidden="true">
                 {shown ? "▾" : "▸"}
               </span>
-              {state.trajectories.some((t) => t.name === owner) ? <Mark state={state} name={owner} size="xs" needs={waits} /> : owner === "human" && <HumanMark size="xs" />}
+              {state.trajectories.some((t) => t.name === owner) ? <Mark state={state} name={owner} size="xs" /> : owner === "human" && <HumanMark size="xs" />}
               <span className="nm">{owner === "human" ? "you" : owner}</span>
               <span className="n">{counts}</span>
             </button>
@@ -436,7 +435,7 @@ function Machine({ state, place }: { state: HostState; place: Place }) {
                   <span className="x">
                     {t.cols}×{t.rows}
                   </span>
-                  <span className={`m${t.private_requested && !t.private ? " attn-fact" : ""}`}>{terminalFacts(t)}</span>
+                  <span className="m">{terminalFacts(t)}</span>
                 </button>
               ))}
           </div>

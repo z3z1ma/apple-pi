@@ -297,7 +297,7 @@ function Now({ state, t, needs }: { state: HostState; t: TrajectoryInfo; needs: 
           <i className="need-dot" />
           <p className="q">{ask.what}</p>
           <button className="btn small primary" disabled={!reachable} onClick={() => openNeeds(ask.key)}>
-            {ask.kind === "Private step" ? "Take the private step" : "Answer"}
+            Answer
           </button>
         </div>
       )}
@@ -403,7 +403,7 @@ function Lane({ state, t, now, fresh, needs, quiet, pinned }: { state: HostState
       </button>
       {ask && (
         <button className="btn small primary" disabled={!reachable} onClick={() => openNeeds(ask.key)}>
-          {ask.kind === "Private step" ? "Take the step" : "Answer"}
+          Answer
         </button>
       )}
       {doing.failed && !ask && (

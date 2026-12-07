@@ -165,7 +165,7 @@ const scripts: Record<string, Step[]> = {
     say(long[0]),
   ],
   Kit: [
-    act("A Python prompt for poking at the scanner by hand.", "terminal", { id: "new", input: "PYTHON_BASIC_REPL=1 python3 -q\n", wait: 1 }),
+    act("A Python prompt for poking at the scanner by hand.", "terminal", { input: "PYTHON_BASIC_REPL=1 python3 -q\n" }),
     act("The scanner fix is a task of its own, ready for review.", "create_task", { title: "Review the scanner fix against fixture 204" }),
     act("Ready for the human's review.", "set_task_status", (messages) => ({ task: Number(/Created task (\d+)/.exec(lastResult(messages))![1]), status: "ready" })),
     act("A review queue of every ready task, in my own directory.", "bash", ownView("review-queue.json")),
@@ -211,15 +211,13 @@ const scripts: Record<string, Step[]> = {
   ],
   Ada: [
     act("Opening a shared terminal for the deploy CLI.", "terminal", {
-      id: "new",
       input: "echo 'deploy-cli login --host staging'; read -r -s -p 'deploy token: ' token; echo; echo signed in\n",
-      wait: 0.5,
     }),
-    act("The CLI wants a token. That step is yours, not mine.", "terminal", (messages) => {
+    act("The CLI wants a token. That step is yours, not mine.", "send", (messages) => {
       terminal = /Terminal (\S+) on host/.exec(lastResult(messages))![1];
-      return { id: terminal, input: "", private_step: "Sign in to the deploy CLI: enter the staging token at the 'deploy token:' prompt." };
+      return { request: "human", message: `Take terminal ${terminal} and enter the staging token at the 'deploy token:' prompt, then give it back.` };
     }),
-    say("I asked you for a private step in the terminal. I will continue once you share that it worked."),
+    say("I asked you to sign in to the deploy CLI in the terminal."),
     ...spare(),
   ],
 };
@@ -282,11 +280,11 @@ await until(() => {
     seeded &&
     commands.some((c) => c.trajectory === "Kit" && c.state === "running") &&
     commands.some((c) => c.trajectory === "Sol" && c.background) &&
-    terminals.some((t) => t.private_requested)
+    terminals.some((t) => t.opened_by === "Ada")
   );
 }, "the running work", 300_000);
 // The human looks in on Ada's terminal and hands control back, so its control history holds a handoff.
-const ada = state().terminals.find((t) => t.private_requested)!.id;
+const ada = state().terminals.find((t) => t.opened_by === "Ada")!.id;
 await host.terminals.humanAction(ada, "demo", "take", {});
 await host.terminals.humanAction(ada, "demo", "release", {});
 host.setBashBudget(state().bash.reserved);

@@ -48,7 +48,7 @@ Written 2026-12-07 by the orchestrating agent for whoever takes the work forward
   An agent keeps a tool by moving it into the shared home. A shared view is at `/view/workspace/<name>`. A shared service wakes nobody. A service revision the host has not seen at start, and a service the human cancelled, wait for the human in Needs You.
 - **Lifecycle.** A human Stop holds an agent until the human writes to it and reaches the agents it started. `retire` is final, cascades the same way, frees the name (oldest-retired first), keeps the record, removes the agent's directory.
 - **Commands at scale.** A command's output is in files under its owner's directory; the rail's machine section shows only live things; indexes serve every list by call, agent and end time. Search is an FTS5 index (`entry_text`).
-- **Interface places** (`src/ui/`): the host bar (search field, waiting tile, meters, Stop all), the floor (desks or rows, ordered by need), the rail (navigation with drawn icons, views with their age and pins, Needs You, agent tree, machine), the score strip (one lane per agent, idle gaps folded), the record page (each tool call one line until pressed), the Tasks page, terminals with a private step, the palette, the composer.
+- **Interface places** (`src/ui/`): the host bar (search field, waiting tile, meters, Stop all), the floor (desks or rows, ordered by need), the rail (navigation with drawn icons, views with their age and pins, Needs You, agent tree, machine), the score strip (one lane per agent, idle gaps folded), the record page (each tool call one line until pressed), the Tasks page, terminals (private while the human holds one), the palette, the composer.
 - **Rail views.** Each shows the time since its last change, newest first, and dims after a week. A pin is the link `human pinned file:<view path>`; `unpinned` undoes it; the latest decides. Pinned views come first with no age and never fold.
 
 ## What is committed and proven
@@ -155,7 +155,6 @@ Never wait on a whole-suite run without a guard: `perl -e 'alarm 1800; exec @ARG
    - the Time view groups records by name, not id;
    - `stop` facts from an agent are not counted by `human_stop_at` in `src/store.ts`;
    - restore from a checkpoint puts every agent in one directory;
-   - "End private input" without Share tells the agent nothing;
    - Retry on a failed agent sends the text "Please try again." instead of running the inference again;
    - a running service blocks `retire` of its owner;
    - the floor desk caps its whole conversation at 72 characters, so a table there does not get the width it gets in the record;

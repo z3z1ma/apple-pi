@@ -649,7 +649,7 @@ const derivedId = createHash("sha256").update(derived).digest().readInt32BE(0);
 // command or output, of every entry but system messages and the copies of task messages.
 const searchable = (where: string) =>
   `INSERT INTO entry_text (rowid, text) SELECT e.rowid, (SELECT group_concat(j.value, char(10)) FROM json_tree(e.entry) j WHERE j.type = 'text'
-     AND j.key IN ('text', 'thinking', 'content', 'command', 'message', 'note', 'title', 'body', 'query', 'private_step', 'stdout', 'stderr'))
+     AND j.key IN ('text', 'thinking', 'content', 'command', 'message', 'note', 'title', 'body', 'query', 'stdout', 'stderr'))
    FROM entries e WHERE ${where} AND coalesce(e.role, '') <> 'system' AND NOT (e.type = 'custom_message' AND json_extract(e.entry, '$.details.task') IS NOT NULL)`;
 
 // Drops whatever derived objects exist and makes them again from the record.
@@ -1816,18 +1816,13 @@ export function openStore(path: string) {
           mark({ lane, kind: "wait", at: t, open: !m.answered_at, until: m.answered_at ? ms(m.answered_at) : Infinity, entry: nearest(lane, t), label: m.answered_at ? `${lane} asked you` : `${lane} asks you`, fact: `${fact} · ${m.answered_at ? `answered ${clock(m.answered_at)}` : "open"}` });
         }
       }
-      const steps = all(
-        `SELECT e.terminal_id, coalesce(t.name, 'human') AS actor, e.event, e.note, e.created_at,
-           (SELECT min(n.created_at) FROM terminal_events n WHERE n.terminal_id = e.terminal_id AND n.id > e.id AND n.event IN ('private step started', 'private step ended')) AS next_at
-         FROM terminal_events e LEFT JOIN trajectories t ON t.id = e.actor WHERE e.event IN ('private step requested', 'private step started') AND e.created_at <= ? ORDER BY e.id`,
+      // A human's hold of a terminal is private: drawn as an unrecorded run on the human's lane.
+      const holds = all(
+        `SELECT e.created_at, (SELECT min(n.created_at) FROM terminal_events n WHERE n.terminal_id = e.terminal_id AND n.id > e.id AND n.event IN ('released control', 'ended')) AS next_at
+         FROM terminal_events e WHERE e.actor IS NULL AND e.event IN ('opened', 'took control') AND e.created_at <= ? ORDER BY e.id`,
         hi,
       ).filter((s) => ms(s.next_at) >= from);
-      for (const s of steps) {
-        const t = ms(s.created_at);
-        if (s.event === "private step started") run({ lane: "human", kind: "private", from: t, to: ms(s.next_at), words: "private step" });
-        else if (s.actor !== "human")
-          mark({ lane: s.actor, kind: "wait", at: t, open: !s.next_at, until: ms(s.next_at), entry: nearest(s.actor, t), label: `${s.actor} asks a private step`, fact: `private step asked by ${s.actor} in terminal ${String(s.terminal_id).slice(0, 8)} · ${clock(s.created_at)} · “${s.note ?? ""}” · ${s.next_at ? `begun ${clock(s.next_at)}` : "open"}` });
-      }
+      for (const s of holds) run({ lane: "human", kind: "private", from: ms(s.created_at), to: ms(s.next_at), words: "terminal" });
       const edges: { kind: "fork" | "start"; from: string; to: string; at: number }[] = [];
       for (const t of agents.filter((t) => (t.parent_id || t.started_by) && ms(t.created_at) >= from && ms(t.created_at) <= to)) {
         const up = name.get((t.parent_id ?? t.started_by)!)!;
@@ -1903,11 +1898,6 @@ export function openStore(path: string) {
           seq: number;
           created_at: string;
         }[],
-        // The private steps of terminals: who asked for one, and when the human's private input began and ended.
-        private_steps: all(
-          `SELECT e.terminal_id, coalesce(t.name, 'human') AS actor, e.event, e.note, e.created_at FROM terminal_events e LEFT JOIN trajectories t ON t.id = e.actor
-           WHERE e.event IN ('private step requested', 'private step started', 'private step ended') ORDER BY e.id`,
-        ) as { terminal_id: string; actor: string; event: "private step requested" | "private step started" | "private step ended"; note: string | null; created_at: string }[],
         checkpoints: all(`SELECT id, dir, created_at FROM checkpoints ORDER BY created_at`) as { id: string; dir: string; created_at: string }[],
         hosts: all(`SELECT id, hostname, pid, started_at, stopped_at, stop FROM hosts ORDER BY started_at`) as {
           id: string;

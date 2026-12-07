@@ -50,7 +50,7 @@ Other commands:
 
 **The working stack is a file the agent can edit.** `context.json` is the stack the next request sends. The agent may rewrite it to drop, summarize or reorder. The host checks each edit before the next inference and adopts or rejects it as a host fact. If the provider then refuses the edited stack, the host rolls back to the last known-good version. `transcript.jsonl` is the agent's own history, one entry per line, appended as each entry is recorded; a fork's file starts after its cut, and the `transcript` view holds the whole. Editing the stack never changes it. `model.json` holds the agent's model and effort; edits take effect at the next turn. `models.tsv` lists the models this host has credentials for, with context window and price.
 
-**Host facts.** The host speaks to an agent only through messages that begin `Host:`: adopted or rejected edits, command results, interruptions, a host change after restore, the human's change of its model, the final provider error of an agent it started, a private step that ended with its terminal and without Share. Each request also opens its last message with one line of readings, such as `[host] inference 2 | faux/faux-1 | context 3119 of 128000 tokens | total in 0 (cached 0, written 3173) out 6 | $0.0000 | 0 min elapsed since 2026-12-07T15:23:46.364Z | bash 0/500, 0 queued`. Readings are not part of the stack. The `inference_readings` view gives each inference's model, effort, tokens, cost and duration to `workspace_sql`.
+**Host facts.** The host speaks to an agent only through messages that begin `Host:`: adopted or rejected edits, command results, interruptions, a host change after restore, the human's change of its model, the final provider error of an agent it started. Each request also opens its last message with one line of readings, such as `[host] inference 2 | faux/faux-1 | context 3119 of 128000 tokens | total in 0 (cached 0, written 3173) out 6 | $0.0000 | 0 min elapsed since 2026-12-07T15:23:46.364Z | bash 0/500, 0 queued`. Readings are not part of the stack. The `inference_readings` view gives each inference's model, effort, tokens, cost and duration to `workspace_sql`.
 
 **Messages, requests and wakes.** `send` records a message. A recipient gets it at its next inference and wakes if idle, unless the message is `quiet`. A message can be a request with one responder, an agent or `"human"`; it stays open until that responder answers. Human messages arrive as plain text; peer messages begin `From: <name>`.
 
@@ -62,7 +62,7 @@ Other commands:
 
 **Bash.** Commands run with `bash -c` in their own process group, stdin closed. Full output goes to files; the agent sees the tail. All commands, terminals and `verify` calls share one host-wide load budget (500 units; a launch holds 1 by default, at most 10). A launch waits for room without inference. `bash` waits for the command to end. `monitor` returns the command's process ID once it runs; each stdout line, and then its end, arrives as a waking host fact (`Host: Process <pid> stdout: <line>`), which lets an agent write its own watcher. `kill <pid>` ends a monitor; when its shell ends, the host ends the rest of its process group.
 
-**Terminals.** `terminal` with `id: "new"` opens a host-owned PTY that the human can watch and take over. One controller types at a time. An agent can ask for a private step (for example a login). During it the agent sees no input or output, nothing is captured, and public capture resumes on a cleared screen. Only a marker is recorded.
+**Terminals.** `terminal {id?, input?}`: without `id` it opens a host-owned PTY; `input` is typed into it; the call returns at once with the screen, the shell's process ID and the path of a file in the directory of the agent that opened it, or for one the human opened the first agent to call it (`<state>/trajectories/<id>/terminals/<terminal id>`), to which the terminal's raw output is appended. `bash` reads that file; `monitor` on `tail -f` of it wakes the agent on output. One controller types at a time. `kill <pid>` ends the terminal, and the host ends what is left in it. The human can take any terminal; while the human holds it, it is private: nothing typed or shown reaches an agent, the output file, the record or another view, and an agent's call on it is refused. When the human gives it back, the screen is cleared, so agents see only what follows. An agent that needs the human at the keys asks with `send` (`request: "human"`).
 
 **`verify`.** Checks a file with one formal engine: TLC, Apalache, Alloy or Lean. It returns the engine's version, options, verdict, its meaning and evidence as JSON.
 
@@ -88,7 +88,7 @@ The system prompt follows the preamble of the Freehand harness ([docs/research/f
 |---|---|
 | `bash` | Run a command and wait for its end: `timeout`, `load`, `expect`. |
 | `monitor` | Start a command and return its process ID; each stdout line and its end wake the agent: `timeout`, `load`. |
-| `terminal` | Open, type into, read, hang up or release a host-owned PTY; ask the human for a private step. |
+| `terminal` | Open, type into or read a host-owned PTY. |
 | `start` | Start a fresh agent with a first message from the caller. |
 | `fork` | Start an agent that shares another agent's history through one entry. |
 | `send` | Record a message to agents or a task; ask or answer a request. |
@@ -124,14 +124,14 @@ Trust:
 
 - **Top bar.** Host identity and state, the Bash meter (the human can change the budget), spend, checkpoint, theme, Needs You, and **Stop all**. The host's own controls are host chrome and keep working when a view breaks.
 - **The score.** A strip under the top bar: a lane per active agent, one for the quiet agents, one for the human. Ticks mark waits, failures and checkpoints. `/timeline` is the full view.
-- **Needs You.** Requests to the human, open choices and private steps, oldest first. `n` opens the sheet with the evidence and the host's control to answer, choose or open the terminal.
+- **Needs You.** Requests to the human, open choices and services that wait to start, oldest first. `n` opens the sheet with the evidence and the host's control to answer, choose or open the terminal.
 - **The rail.** Agents as a tree by origin, each under the agent that started or forked it. A subtree that is all quiet folds to one line. Tasks, commands and terminals are below.
 - **The floor and the bench.** `/` is a grid of desks, one per active agent, in the order they arrived. Quiet agents (settled, asking nothing, all read) sit on the bench under it.
 - **An agent's record.** `/agent/<name>`: one column of entries. Tool calls are past-tense lines with output on a rail. Each inference has a line of readings. From an entry you can fork, attach it, send it, or open what the model saw.
 - **The composer.** One field. `@` addresses agents, tasks, files or a new agent; writing to a new agent starts it. Picked lines and entries travel as exact references.
 - **The side panel.** What the model saw at an inference, a comparison of a stack edit, cited evidence (a file with marked lines, an image, an entry), the messages between agents, or a view beside the record.
 - **Task pages.** `/task/<id>`: title, status, the description `task.md`, the task's files one folder at a time, links to and from it, participants, messages and the task's views as tabs.
-- **Terminals.** `/terminal/<id>`: watch, take and give back control, resize, interrupt, start and end a private step, share completion evidence, hang up.
+- **Terminals.** `/terminal/<id>`: watch, take control (private while you hold it) and give it back, resize, interrupt, hang up.
 - **The palette.** `⌘K` (Ctrl K) goes anywhere or does anything; Tab searches every record. `?` lists every key; each place prints its own key hints.
 
 ## Trust and limits
@@ -156,7 +156,7 @@ Trust:
 | `src/bash.ts` | The `bash`, `monitor` and `terminal` tools: commands, line steering, expectations. |
 | `src/shell.ts` | Process groups, environment markers and `endMarked`. |
 | `src/admission.ts` | The host-wide load budget. |
-| `src/pty.ts` | Host-owned terminals, control handoff and private steps. |
+| `src/pty.ts` | Host-owned terminals, control handoff and the private hold. |
 | `src/tasks.ts` | `send`, `link` and the task operations. |
 | `src/operations.ts` | One operation definition for tools, scripts and the human. |
 | `src/verify.ts` | The `verify` tool and its engines. |

@@ -142,7 +142,6 @@ button.proc:active { background: var(--line); }
 .proc .c { color: var(--fg); font: 500 var(--mono-s)/1.45 var(--f-mono); overflow-wrap: anywhere; }
 .proc .x { color: var(--fg-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .proc .m { grid-column: 2; display: flex; flex-wrap: wrap; gap: 2px 6px; align-items: center; color: var(--fg-3); }
-.proc .m.attn-fact { color: var(--attn); }
 .proc .m .link { color: var(--fg-2); }
 .proc .cancel { grid-column: 3; grid-row: 2; justify-self: end; }
 /* the foot: the done list, notifications and the keys; the fold control sits at its right end */

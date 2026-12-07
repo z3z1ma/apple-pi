@@ -198,7 +198,7 @@ test("Stop all holds every agent and names the live terminals; a command in a te
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   const late = `until [ -f ${work}/go ]; do sleep 0.05; done; ${opCall("send")} '{"to":["Mira"],"message":"late"}' > ${work}/err; echo $? > ${work}/exit\n`;
-  const { faux, requests } = scriptedProvider({ Mira: [call("terminal", { id: "new", input: late, wait: 0.3 }), say("Waiting.")], Sol: [sleeping], Rex: [say("Here.")] });
+  const { faux, requests } = scriptedProvider({ Mira: [call("terminal", { input: late }), say("Waiting.")], Sol: [sleeping], Rex: [say("Here.")] });
   const host = await startHost(stateDir, work, faux);
   const server = await serve(host, 0, () => {});
   try {

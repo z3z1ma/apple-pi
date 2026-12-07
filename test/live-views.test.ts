@@ -35,7 +35,7 @@ test("a lead's control room shows its fleet live from host facts, filters and se
     Ada: [call("work_on", { task: 1 }), call("send", { request: "human", message: "Should a file without a final newline parse cleanly?" }), say("Asked.")],
     Kit: [
       call("work_on", { task: 1 }),
-      call("terminal", { id: "new", input: "echo kit-screen-$((40 + 2))\n", wait: 0.3 }),
+      call("terminal", { input: "echo kit-screen-$((40 + 2))\n" }),
       call("send", { task: 1, request: "Ada", quiet: true, message: "Does fixture 204 still parse after your patch?" }),
       say("Shell open."),
     ],

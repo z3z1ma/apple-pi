@@ -13,8 +13,7 @@
 .control-history .free .g { background: none; box-shadow: inset 0 0 0 1px var(--fg-3); }
 .control-history .g.hatched, .private-cover .hatched { background: repeating-linear-gradient(-45deg, var(--fg-2) 0 1px, transparent 1px 3px); box-shadow: inset 0 0 0 1px var(--fg-2); }
 
-.term-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) var(--panel); gap: var(--s5); margin: 0 var(--s5) var(--s5); }
-.term-body.solo { grid-template-columns: minmax(0, 1fr); }
+.term-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); margin: 0 var(--s5) var(--s5); }
 
 .term-wrap { min-height: 0; border: 1px solid var(--line-2); display: flex; flex-direction: column; background: var(--bg-2); }
 /* hatched means not recorded: the private interval's border */
@@ -48,21 +47,10 @@
 
 .terminal-actions { display: flex; gap: var(--s2); align-items: center; flex-wrap: wrap; min-height: 44px; padding: var(--s2) var(--s3); border-top: 1px solid var(--line); }
 
-.term-side { min-height: 0; overflow: auto; display: grid; align-content: start; gap: var(--s5); }
-.term-side > section, .term-side > form { display: grid; gap: var(--s2); justify-items: start; }
-.term-side :is(section, form) p { font: 400 var(--mono-s)/1.55 var(--f-mono); color: var(--fg-2); }
-.asked { margin: 0; display: grid; gap: var(--s2); padding-bottom: var(--s4); border-bottom: 1px solid var(--line); }
-.asked .tab { font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-3); }
-.term-side .share { grid-template-columns: minmax(0, 1fr) auto; justify-items: stretch; }
-
-.others .public-view { margin: 0; width: 100%; padding: var(--s3); background: var(--term-bg); color: var(--term-fg); font: 400 var(--mono-s)/1.45 var(--f-mono); overflow: auto; white-space: pre; min-height: 120px; }
-
 @media (max-width: 900px) {
   .terminal-view { height: auto; min-height: 100%; }
-  .term-body { grid-template-columns: minmax(0, 1fr); margin: 0 var(--s3) var(--s3); }
+  .term-body { margin: 0 var(--s3) var(--s3); }
   .term-wrap { height: 520px; flex: none; }
   .control-history { margin: 0 var(--s3) var(--s3); }
-  /* what the agent asks comes before the screen it is about */
-  .term-side { order: -1; }
   .term-bar .since, .term-bar .size { display: none; }
 }

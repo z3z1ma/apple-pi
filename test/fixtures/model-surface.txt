@@ -71,46 +71,17 @@ Start a command with bash -c in your working directory, stdin closed, and return
 }
 
 # tool terminal
-A bash terminal (PTY) the host owns, for a program that needs a terminal or a human at the keys. A human can watch it and take it over. Returns the screen.
+A bash terminal (PTY) the host owns, for a program that needs a terminal or a human at the keys. Without `id` it opens one; `input` is typed into it. Returns at once with the screen, its process ID and the file its output is appended to. A human can take it over; what happens while they hold it never reaches you. `kill <pid>` ends it.
 {
   "type": "object",
-  "required": [
-    "id"
-  ],
   "properties": {
     "id": {
       "type": "string",
-      "description": "\"new\" opens one; a terminal ID addresses a live one."
+      "description": "A terminal ID."
     },
     "input": {
       "type": "string",
-      "description": "Typed as is: \\n is Enter, \\u0003 Ctrl-C; empty types nothing."
-    },
-    "foreground": {
-      "type": "number",
-      "description": "Foreground process group you last saw; needed to type into an existing terminal."
-    },
-    "wait": {
-      "type": "number",
-      "description": "Seconds to collect output; without it the call returns at once with the current screen."
-    },
-    "hangup": {
-      "type": "boolean",
-      "description": "End the terminal and kill its processes."
-    },
-    "release": {
-      "type": "boolean",
-      "description": "Give up control of the terminal."
-    },
-    "private_step": {
-      "type": "string",
-      "description": "Ask the human to do this step privately; you never see its input or output."
-    },
-    "load": {
-      "type": "number",
-      "minimum": 0,
-      "maximum": 10,
-      "description": "Units of the host's Bash budget a new terminal holds until it ends; default 1."
+      "description": "Typed as is: \\n is Enter, \\u0003 Ctrl-C."
     }
   },
   "additionalProperties": false
@@ -542,4 +513,4 @@ Check a file with one formal engine. Returns JSON with the engine's version, the
 }
 
 # tokens
-3307
+3160

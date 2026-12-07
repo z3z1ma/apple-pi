@@ -21,16 +21,17 @@ The task directory can be outside the repository. Its ordinary files travel with
 
 ## Where the build departs from this document
 
-- Statements below that call this system unbuilt, a migration undemonstrated, or its checks unrun are out of date. `test/` runs the host seam journeys, the browser journeys, the PTY and private-step journey and the reactive inbox.
+- Statements below that call this system unbuilt, a migration undemonstrated, or its checks unrun are out of date. `test/` runs the host seam journeys, the browser journeys, the PTY and private-hold journey and the reactive inbox.
 - Views add no tool. A JSON or HTML file in a task directory's `instruments/` folder is the view; the system prompt names the generated reference `<state>/reference/views.md`.
 - A view can also be an HTML page in a sandboxed frame, not only a json-render JSON view. It reads the workspace through the host and can offer a draft; it cannot send or record.
 - A monitored command's end is a host fact that wakes its owner, not only output in a file. A real operator run found agents that never learned a command ended (79a71f7).
-- `bash` is three tools, not one with options: `bash` waits for its command; `monitor` returns the process ID and wakes its agent with each stdout line and the end; `terminal` holds the PTY parameters. Line steering is not opt-in: a monitor's output that should not wake is redirected.
+- `bash` is three tools, not one with options: `bash` waits for its command; `monitor` returns the process ID and wakes its agent with each stdout line and the end; `terminal` takes only `id` and `input`. Line steering is not opt-in: a monitor's output that should not wake is redirected.
 - `start` takes an optional name; without one the host picks a free short name (Mira, Kit, Sol, ...). A first agent exists from the host's first start (7e58475).
-- Stop on an agent and Stop all act at once, with no confirmation. They end the agent's inference, commands and marked processes, but not processes inside terminals. A terminal ends at hangup or when the host stops. Stop host and a terminal hangup ask to confirm.
+- Stop on an agent and Stop all act at once, with no confirmation. They end the agent's inference, commands and marked processes, but not processes inside terminals. A terminal ends at hangup, at `kill <pid>` or when the host stops. Stop host and a terminal hangup ask to confirm.
 - After a crash, a deliberate stop or a restore, pending deliveries do not start agents. Interruption and host-change facts wait for the agent's next waking message, so nothing runs again by itself.
 - Sign-in is a single-use launch code in the URL fragment, exchanged for a bearer token held in memory. Codes have no expiry. A host restart signs every view out (4cca505: no cookie).
 - A human choice in a view is a quiet task message from the human. It reaches participants at their next inference and wakes no agent.
+- The private step is the human's hold: a terminal is private whenever the human controls it, with no agent parameter, request or Share; the agent asks with `send` and sees only what follows the hand-back on a cleared screen. There is no foreground guard, wait or load on `terminal`; `kill <pid>` ends a terminal, and its public output is appended to a file in its agent's directory.
 - The interface says "agent". The code and all model-facing text say "trajectory" (7023451).
 - The system prompt follows Freehand's: besides facts and operations, it says nothing else is decided for the agent, that its aim is to do what is asked efficiently and accurately, and that good context management keeps it focused ([research/freehand.md](research/freehand.md)).
 - There are no working groups. One host's database is one workspace: `workspace_sql` reads the whole database, and any agent can address any other.

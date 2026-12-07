@@ -57,16 +57,15 @@ export type Ring = "inferring" | "waiting" | "settled" | null;
 // What a trajectory is doing, in host facts: one short word, the words that follow it, the ring around its mark and
 // whether it waits for the human. Every place that names a trajectory's state takes its word from here.
 export function activity(state: HostState, t: TrajectoryInfo, now: number) {
-  const { requests, steps, commandsOf } = indexOf(state);
+  const { requests, commandsOf } = indexOf(state);
   const request = requests.get(t.name);
-  const step = steps.get(t.name);
   const commands = commandsOf.get(t.name) ?? [];
   const foreground = commands.find((c) => !c.background);
   const watcher = commands.find((c) => c.background && c.steer_lines && c.state === "running");
   const background = commands.find((c) => c.background && c.state === "running");
   const inference = t.inference && t.inference.stop_reason === null ? t.inference : null;
   const failed = t.state !== "running" && t.inference?.stop_reason === "error";
-  const needs = Boolean(request || step);
+  const needs = Boolean(request);
   let word: string;
   let detail = "";
   let ring: Ring = null;
@@ -85,9 +84,6 @@ export function activity(state: HostState, t: TrajectoryInfo, now: number) {
   else if (request) {
     word = "waits for you";
     detail = `request ${request.id}`;
-  } else if (step) {
-    word = "waits for you";
-    detail = "private step";
   } else if (watcher) {
     word = "waits for a line";
     detail = `stdout of process ${watcher.pgid}`;
@@ -109,7 +105,7 @@ export function activity(state: HostState, t: TrajectoryInfo, now: number) {
     ring = "settled";
   }
   const words = `${word}${detail ? ` · ${detail}` : ""}`;
-  return { word, detail, words, ring, needs, failed, request, step, foreground, watcher, background, inference };
+  return { word, detail, words, ring, needs, failed, request, foreground, watcher, background, inference };
 }
 
 // The state's facts by agent name and the agent tree, built once per state.
@@ -129,11 +125,9 @@ function buildIndex(state: HostState) {
   walk(null, 0);
   const requests = new Map<string | null, HostState["requests"][number]>();
   for (const r of state.requests) if (!requests.has(r.sender)) requests.set(r.sender, r);
-  const steps = new Map<string, HostState["terminals"][number]>();
-  for (const term of state.terminals) if (term.private_requested && !term.private && !steps.has(term.private_requested.by)) steps.set(term.private_requested.by, term);
   const commandsOf = new Map<string, HostState["commands"]>();
   for (const c of state.commands) commandsOf.set(c.trajectory, [...(commandsOf.get(c.trajectory) ?? []), c]);
-  return { byName, kids, roster, order: new Map(roster.map(({ t }, i) => [t.name, i])), requests, steps, commandsOf };
+  return { byName, kids, roster, order: new Map(roster.map(({ t }, i) => [t.name, i])), requests, commandsOf };
 }
 
 // Every agent under one, in roster order.

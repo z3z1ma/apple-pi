@@ -9,9 +9,7 @@ import { busy, Live } from "./facts.ts";
 import { AgentView, agentHome, Linked, refPattern, RefChip, taskHome, Workspace } from "./instruments.tsx";
 import { Kbd, KEYS } from "./keys.tsx";
 import { agentStyle, Mark, viewTitle } from "./marks.tsx";
-import { go, paths } from "./route.ts";
-import { Copy, When } from "./shell.tsx";
-import { shareStep, terminalFacts } from "./terminal.tsx";
+import { When } from "./shell.tsx";
 import "./sheet.css";
 
 const typing = (target: EventTarget) => target instanceof HTMLElement && target.closest("input, textarea, select") !== null;
@@ -92,46 +90,6 @@ function Ask({ state, need, request, onDone, onCompose }: { state: HostState; ne
           Answer in the composer
         </button>
       </p>
-    </>
-  );
-}
-
-function Step({ state, need, onDone, onClose }: { state: HostState; need: Extract<Need, { terminal: unknown }>; onDone: (receipt: string) => void; onClose: () => void }) {
-  const t = need.terminal;
-  const by = t.private_requested!.by;
-  const short = t.id.slice(0, 8);
-  return (
-    <>
-      <Question text={t.private_requested!.reason} />
-      <p className="facts copyable">
-        <span>
-          terminal {short} · {t.cols}×{t.rows} · {terminalFacts(t)}
-        </span>
-        <Copy value={t.id} />
-      </p>
-      <div className="primary-row">
-        <button
-          className="btn primary send"
-          autoFocus
-          onClick={() => {
-            onClose();
-            go(paths.terminal(t.id));
-          }}
-        >
-          Open terminal {short}
-        </button>
-        <p className="says">not recorded, not shown to agents</p>
-      </div>
-      <p className="label after">Or, done already</p>
-      <Words
-        placeholder={`What ${by} may know`}
-        verb="Share"
-        onSend={async (text) => {
-          if (!(await shareStep(t.id, text))) return false;
-          onDone(`message to ${by} · closes the private step of terminal ${short} · ${arrival(state, by)}`);
-          return true;
-        }}
-      />
     </>
   );
 }
@@ -315,7 +273,6 @@ export function NeedsSheet({ state, needs, onCompose }: { state: HostState; need
               )}
             </p>
             {"request" in need && <Ask state={state} need={need} request={need.request} onDone={done} onCompose={(request, here) => (close(), onCompose(request, here))} />}
-            {"terminal" in need && <Step state={state} need={need} onDone={done} onClose={close} />}
             {"choice" in need && <Choose state={state} need={need} onDone={done} />}
             {"services" in need && <Services need={need} onDone={done} />}
             <div className="refusals" />

@@ -709,22 +709,17 @@ export async function longWorkspace(stateDir: string) {
   function* terminal(a: Agent) {
     const id = randomUUID();
     const command = pick(["python3 -q\n", "psql \"$REPLICA_URL\"\n", "ssh staging-1\n", "htop\n", "npm run dev\n", "redis-cli -h cache-1\n"]);
-    yield* act(a, "Opening a terminal for this.", toolCall("terminal", { id: "new", input: command, wait: 1 }), function* () {
+    yield* act(a, "Opening a terminal for this.", toolCall("terminal", { input: command }), function* () {
       store.addTerminal({ id, host_id: hostId, cwd: work, opened_by: a.name });
       store.addTerminalEvent({ terminal_id: id, actor: a.name, event: "opened", note: `bash in ${work}` });
       terminals++;
       yield SEC;
-      const text = `Terminal ${id} on host ${hostname} (host id ${hostId}), opened in ${work}. Control: ${a.name}.\nOpened a new bash PTY.\nAccepted ${command.length} bytes of input.\nOutput received in 1s:\n$ ${command.trim()}\nForeground: process group ${int(20000, 90000)} (${command.split(" ")[0].trim()}). Pass foreground: ${int(20000, 90000)} to type into it.`;
+      const text = `Terminal ${id} on host ${hostname}, process ${int(20000, 90000)}, in ${work}; its output is appended to ${join(stateDir, "trajectories", a.id, "terminals", id)}. Control: ${a.name}. Typed ${command.length} bytes.\nCursor: row 2, column 1 of 24x80.\nScreen:\nbash-5.2$ ${command.trim()}`;
       return { text, details: {} };
     });
     const end = clock() + int(2, 300) * MIN;
     if (chance(0.3)) schedule(clock() + int(1, 20) * MIN, () => store.addTerminalEvent({ terminal_id: id, actor: "human", event: "took control", note: null }));
     if (chance(0.25)) schedule(clock() + int(21, 40) * MIN, () => store.addTerminalEvent({ terminal_id: id, actor: "human", event: "released control", note: `to ${a.name}` }));
-    if (chance(0.1)) {
-      schedule(clock() + int(1, 5) * MIN, () => store.addTerminalEvent({ terminal_id: id, actor: a.name, event: "private step requested", note: "Sign in to the deploy CLI with your token." }));
-      schedule(clock() + int(6, 9) * MIN, () => store.addTerminalEvent({ terminal_id: id, actor: "human", event: "private step started", note: "foreground bash" }));
-      schedule(clock() + int(10, 14) * MIN, () => store.addTerminalEvent({ terminal_id: id, actor: "human", event: "private step ended", note: "ended by the human; public capture resumed on a cleared screen" }));
-    }
     schedule(Math.min(end, END - MIN), () => {
       const hung = chance(0.6);
       if (hung) store.addTerminalEvent({ terminal_id: id, actor: a.name, event: "hangup", note: null });
@@ -992,7 +987,7 @@ export async function longWorkspace(stateDir: string) {
   const workers = ["Mira", ...take(3, fit.filter((a) => a.kind === "long")), ...take(3, fit)];
   const queued = take(3, fit);
   const streamers = take(2, fit);
-  const privates = take(10, fit);
+  const signIns = take(10, fit);
   const consoles = take(2, fit);
   const pulse = take(4, fit);
   const long = (n: number) => Array.from({ length: n }, () => pick(SAID)).join("\n\n");
@@ -1001,18 +996,18 @@ export async function longWorkspace(stateDir: string) {
   workers.forEach((name, i) => (scripts[name] = [call("bash", { command: loop(i), load: 1 + (i % 3) }), say("Finished the long run.")]));
   queued.forEach((name) => (scripts[name] = [call("bash", { command: "sleep 3600", load: 2 }), say("Done waiting.")]));
   streamers.forEach((name) => (scripts[name] = [say(long(8))]));
-  privates.forEach(
+  signIns.forEach(
     (name, i) =>
       (scripts[name] = [
-        call("terminal", { id: "new", input: `echo '${pick(["vault login", "deploy-cli login --host staging", "gh auth login", "aws sso login --profile prod"])}'; read -r -s -p 'token: ' t; echo; echo signed in\n`, wait: 0.5 }),
+        call("terminal", { input: `echo '${pick(["vault login", "deploy-cli login --host staging", "gh auth login", "aws sso login --profile prod"])}'; read -r -s -p 'token: ' t; echo; echo signed in\n` }),
         (messages) => {
           const terminal = /Terminal (\S+) on host/.exec(textOf(messages.filter((m) => m.role === "toolResult").at(-1)))![1];
-          return fauxAssistantMessage(fauxToolCall("terminal", { id: terminal, input: "", private_step: `${pick(["Sign in", "Enter the token", "Approve the login"])} at the prompt in this terminal${i % 3 === 0 ? `; the ${pick(["staging", "prod-eu", "billing"])} account, not the personal one` : ""}.` }), { stopReason: "toolUse" });
+          return fauxAssistantMessage(fauxToolCall("send", { request: "human", message: `${pick(["Sign in", "Enter the token", "Approve the login"])} at the prompt in terminal ${terminal}${i % 3 === 0 ? `; the ${pick(["staging", "prod-eu", "billing"])} account, not the personal one` : ""}.` }), { stopReason: "toolUse" });
         },
-        say("I asked you for a private step in the terminal."),
+        say("I asked you to sign in in the terminal."),
       ]),
   );
-  consoles.forEach((name, i) => (scripts[name] = [call("terminal", { id: "new", input: i ? "python3 -q\n" : "while true; do date; sleep 5; done\n", wait: 0.5 }), say("The terminal is open.")]));
+  consoles.forEach((name, i) => (scripts[name] = [call("terminal", { input: i ? "python3 -q\n" : "while true; do date; sleep 5; done\n" }), say("The terminal is open.")]));
   pulse.forEach((name) => (scripts[name] = []));
 
   const provider = scriptedProvider(scripts, { tokensPerSecond: 60, tokenSize: { min: 2, max: 4 } });
@@ -1021,8 +1016,8 @@ export async function longWorkspace(stateDir: string) {
   timings.secondHost = performance.now() - presentStart;
   const live = performance.now();
   const ask = (name: string, text: string) => send(host, name, text);
-  for (const name of [...privates, ...consoles]) await ask(name, "Open a terminal for the login.");
-  await until(() => host.state().terminals.filter((t) => t.private_requested).length === privates.length, "the private steps", 120_000);
+  for (const name of [...signIns, ...consoles]) await ask(name, "Open a terminal for the login.");
+  await until(() => host.state().requests.filter((r) => r.sender !== null && signIns.includes(r.sender)).length === signIns.length, "the sign-in requests", 120_000);
   for (const name of workers) await ask(name, "Go on with the long run.");
   await until(() => workers.every((name) => host.state().commands.some((c) => c.trajectory === name && c.state === "running")), "the workers' commands", 120_000);
   host.setBashBudget(host.state().bash.reserved);
@@ -1073,7 +1068,7 @@ export async function longWorkspace(stateDir: string) {
     clearInterval(pulseTimer);
     clearInterval(keepStreaming);
   };
-  return { host, stateDir, work, seen, storage, timings, events, stopLive, names: { workers, queued, streamers, privates, consoles, pulse, longs: longNames } };
+  return { host, stateDir, work, seen, storage, timings, events, stopLive, names: { workers, queued, streamers, signIns, consoles, pulse, longs: longNames } };
 }
 
 if (import.meta.main) {

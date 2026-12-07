@@ -18,9 +18,7 @@ const act = (id: string, action: string, body: Record<string, unknown> = {}) => 
 
 type StateEvent = Extract<ViewerEvent, { type: "state" }>;
 type TerminalEvent = TerminalRecord["events"][number];
-type Span = { who: string | null; from: string; to: string | null; private: boolean };
-
-export const shareStep = (id: string, text: string) => act(id, "share", { text });
+type Span = { who: string | null; from: string; to: string | null };
 
 export async function openTerminal() {
   return (await api.openTerminal(view))?.id;
@@ -32,10 +30,7 @@ export function terminalFacts(t: TerminalInfo) {
     t.private ? "private input on" : t.controller ? `${t.controller} controls` : "nobody controls",
     `foreground ${t.foreground}`,
     `load ${t.load}`,
-    t.private_requested && !t.private ? `${t.private_requested.by} waits for your private step` : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  ].join(" · ");
 }
 
 // Who held control from when to when, from the host's terminal events.
@@ -45,13 +40,11 @@ function controlSpans(events: TerminalEvent[]) {
     const open = spans.at(-1);
     let who: string | null = e.actor;
     if (e.event === "released control") who = e.note?.startsWith("to ") ? e.note.slice(3) : null;
-    else if (!["opened", "took control", "private step started", "private step ended", "ended"].includes(e.event)) continue;
-    if (e.event !== "ended") who = e.event.startsWith("private step") ? "human" : who;
-    const isPrivate = e.event === "private step started";
-    // The same holder again, in public, goes on the span it already has.
-    if (open && !open.private && !isPrivate && open.who === who && e.event !== "ended") continue;
+    else if (!["opened", "took control", "ended"].includes(e.event)) continue;
+    // The same holder again goes on the span it already has.
+    if (open && open.who === who && e.event !== "ended") continue;
     if (open && !open.to) open.to = e.created_at;
-    if (e.event !== "ended") spans.push({ who, from: e.created_at, to: null, private: isPrivate });
+    if (e.event !== "ended") spans.push({ who, from: e.created_at, to: null });
   }
   return spans;
 }
@@ -84,7 +77,7 @@ const theme = (box: HTMLElement) => ({
   yellow: token(box, "--attn"),
 });
 
-// What a view that does not control sees during a private step; the same words in every such view.
+// What a view that does not control sees while the human holds the terminal; the same words in every such view.
 function PrivateCover({ since }: { since?: string }) {
   return (
     <p className="private-cover">
@@ -125,17 +118,6 @@ export function usePublicScreen(id: string) {
   return screen;
 }
 
-function OtherViews({ id, agent }: { id: string; agent: string | null }) {
-  const lines = [...usePublicScreen(id).lines];
-  while (lines.length && !lines.at(-1)) lines.pop();
-  return (
-    <section className="others">
-      <h2 className="label">What {agent ?? "others"} see{agent ? "s" : ""}</h2>
-      <pre className="public-view">{lines.join("\n") || " "}</pre>
-    </section>
-  );
-}
-
 export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: () => void; onQuote: (to: string | null, text: string) => void }) {
   const live = useContext(Live);
   const box = useRef<HTMLDivElement>(null);
@@ -145,7 +127,6 @@ export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: ()
   const [lastFact, setLastFact] = useState<string>();
   const [stale, setStale] = useState(false);
   const [selection, setSelection] = useState("");
-  const [evidence, setEvidence] = useState("");
   const you = useRef(false);
   const term = useRef<Terminal>(null);
   const fit = useRef<FitAddon>(null);
@@ -256,20 +237,11 @@ export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: ()
   const short = id.slice(0, 8);
   const controller = t?.controller ?? row?.controller ?? null;
   const agentController = controller && controller !== "human" ? controller : null;
-  const request = t?.private_requested ?? null;
-  const agent = request?.by ?? agentController ?? (row && row.opened_by !== "human" ? row.opened_by : null);
-  const privateSince = lastOf(events, "private step started")?.created_at;
-  const controlSince = events.findLast((e) => ["opened", "took control", "released control", "private step ended"].includes(e.event))?.created_at;
-  const lastEvent = events.at(-1);
-  const endedByReload = lastEvent?.event === "private step ended" && lastEvent.note?.startsWith("its view went away") ? lastEvent : null;
+  const agent = agentController ?? t?.returns_to?.name ?? (row && row.opened_by !== "human" ? row.opened_by : null);
+  const controlSince = events.findLast((e) => ["opened", "took control", "released control"].includes(e.event))?.created_at;
   const mine = Boolean(state?.you);
   const spans = controlSpans(events);
   const returnsTo = t?.returns_to?.name ?? null;
-
-  async function beginPrivate() {
-    if (!mine && !(await act(id, "take"))) return;
-    if (await act(id, "private")) term.current?.focus();
-  }
 
   async function hangUp() {
     if (await ask(`Hang up terminal ${short}?`, "Its shell and every process in it are killed.", "Hang up")) act(id, "hangup");
@@ -284,8 +256,6 @@ export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: ()
   if (lost) strip = <span className="control lost">Host lost · last fact {lastFact ? clock(lastFact) : "none"}</span>;
   else if (ended) strip = <span className="control ended">Ended · {row!.state} at {clock(row!.ended_at!)}</span>;
   else if (!t) strip = <span className="control">Connecting</span>;
-  else if (t.private && mine) strip = <span className="control you">Private input on · since {privateSince && clock(privateSince)}</span>;
-  else if (t.private) strip = <span className="control">Private input in another tab</span>;
   else if (mine) strip = <span className="control you">You control this terminal</span>;
   else strip = <span className="control">{controller === "human" ? "You control it in another tab" : controller ? `${controller} controls` : "Nobody controls"}</span>;
 
@@ -334,20 +304,20 @@ export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: ()
         <ol className="control-history" aria-label="Control history">
           <li className="label">control</li>
           {spans.map((span) => (
-            <li key={span.from} className={span.private ? "private" : span.who ? "" : "free"}>
-              <span className={`g${span.private ? " hatched" : span.who === "human" ? " you" : ""}`} />
-              {span.private ? "you · not recorded" : span.who === "human" ? "you" : (span.who ?? "nobody")} {clock(span.from)}–{span.to ? clock(span.to) : "now"}
+            <li key={span.from} className={span.who === "human" ? "private" : span.who ? "" : "free"}>
+              <span className={`g${span.who === "human" ? " hatched" : ""}`} />
+              {span.who === "human" ? "you · not recorded" : (span.who ?? "nobody")} {clock(span.from)}–{span.to ? clock(span.to) : "now"}
             </li>
           ))}
         </ol>
       )}
 
-      <div className={`term-body${active && (request || t!.private) ? "" : " solo"}`}>
-        <div className={`term-wrap${t?.private && mine ? " hatched" : ""}`}>
+      <div className="term-body">
+        <div className={`term-wrap${mine ? " hatched" : ""}`}>
           <div className="term-bar">
             {strip}
-            {active && !t!.private && controlSince && (mine || controller) && <span className="since">since {clock(controlSince)}</span>}
-            {active && mine && !t!.private && (
+            {active && controlSince && (mine || controller) && <span className="since">since {clock(controlSince)}</span>}
+            {active && mine && (
               <button className={`btn small${returnsTo ? " primary" : ""}`} onClick={() => act(id, "release")}>
                 {returnsTo ? `Give control back to ${returnsTo}` : "Give control back"}
               </button>
@@ -358,35 +328,21 @@ export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: ()
             <div className="xterm-box" ref={box} />
             {active && !mine && (
               <div className="control-card">
-                {t!.private ? (
-                  <PrivateCover since={privateSince} />
-                ) : (
-                  <button className="btn primary" onClick={() => act(id, "take")}>
-                    Take control
-                  </button>
-                )}
+                {t!.private && <PrivateCover since={controlSince} />}
+                <button className="btn primary" onClick={() => act(id, "take")}>
+                  Take control
+                </button>
               </div>
             )}
           </div>
           {stale && active && !mine && <p className="banner">Control moved to another tab{lastOf(events, "took control") && ` at ${clock(lastOf(events, "took control")!.created_at)}`}</p>}
-          {endedByReload && !t?.private && <p className="banner">Private step ended at {clock(endedByReload.created_at)}: its tab went away · screen cleared, nothing kept</p>}
-          {t?.private && mine && <p className="banner">Not recorded · not sent to agents · not shown in other tabs</p>}
+          {mine && <p className="banner">Not recorded · not sent to agents · not shown in other tabs</p>}
           {ended && !t && <p className="banner">No screen kept</p>}
           {((active && mine) || (selection.trim() && !t?.private)) && (
             <div className="terminal-actions">
               {active && mine && (
                 <button className="btn" onClick={() => act(id, "input", { data: "\x03" })}>
                   Send Ctrl-C
-                </button>
-              )}
-              {active && mine && !t!.private && !request && (
-                <button
-                  className="btn"
-                  onClick={async () =>
-                    (await ask(`Begin private input in terminal ${short}?`, "Not recorded, not sent to agents, not shown in other tabs until you end it.", "Begin private input")) && beginPrivate()
-                  }
-                >
-                  Begin private input
                 </button>
               )}
               {selection.trim() && !t?.private && (
@@ -397,48 +353,6 @@ export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: ()
             </div>
           )}
         </div>
-
-        {active && (request || t!.private) && (
-          <aside className="term-side">
-            {request && (
-              <figure className="asked">
-                <figcaption className="tab">
-                  {request.by} asked · {clock(request.at)}
-                </figcaption>
-                <p className="prose">{request.reason}</p>
-              </figure>
-            )}
-            {request && !t!.private && (
-              <section className="begin">
-                <button className="btn primary" onClick={beginPrivate}>
-                  {mine ? "Begin private input" : "Take control and begin private input"}
-                </button>
-              </section>
-            )}
-            {t!.private && mine && (
-              <section className="end">
-                <button className="btn primary" onClick={() => act(id, "public").then(() => term.current?.focus())}>
-                  End private input
-                </button>
-              </section>
-            )}
-            {t!.private && mine && <OtherViews id={id} agent={request?.by ?? agent} />}
-            {request && !t!.private && (
-              <form
-                className="share"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  act(id, "share", { text: evidence }).then((done) => done && setEvidence(""));
-                }}
-              >
-                <input name="evidence" placeholder={`Nonsecret result for ${request.by}`} aria-label={`Nonsecret result for ${request.by}`} value={evidence} onChange={(e) => setEvidence(e.target.value)} />
-                <button className="btn" disabled={!evidence.trim()}>
-                  Share
-                </button>
-              </form>
-            )}
-          </aside>
-        )}
       </div>
     </section>
   );

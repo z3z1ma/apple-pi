@@ -70,8 +70,8 @@ test("only the human's token does human actions; a trajectory token reads and ca
       ["api/checkpoint", { dir: checkpointDir }],
       ["api/terminals", { view: "v" }],
       ["api/terminals/none/take", { view: "v" }],
-      ["api/terminals/none/private", { view: "v" }],
-      ["api/terminals/none/share", { view: "v", text: "done" }],
+      ["api/terminals/none/release", { view: "v" }],
+      ["api/terminals/none/hangup", { view: "v" }],
       ["api/choices", { path: join(work, "token"), revision: "x", option: "a" }],
       ["api/host/stop", {}],
     ];

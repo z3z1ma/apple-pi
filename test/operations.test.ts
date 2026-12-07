@@ -221,7 +221,7 @@ test("the call the prompt shows works as written in a bash command, and a bash c
     const line = /`(curl [^`]+)`/.exec((messages[0] as unknown as { sections: { preamble: string } }).sections.preamble)![1];
     return { command: `${line.replace("<JSON parameters>", '{"from":"trajectory:Mira","relation":"tries","to":"concept:scripts"}').replace("<tool>", "link")} > ${join(work, "shown")}; ${env("bash")}` };
   };
-  const { faux } = scriptedProvider({ Mira: [call("bash", shown), call("terminal", { id: "new", input: `${env("terminal")}\n`, wait: 0.3 }), say("Done.")] });
+  const { faux } = scriptedProvider({ Mira: [call("bash", shown), call("terminal", { input: `${env("terminal")}\n` }), say("Done.")] });
   const host = await startHost(stateDir, work, faux);
   const server = await serve(host, 0, () => {});
   try {

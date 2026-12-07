@@ -38,14 +38,8 @@ const monitorParameters = Type.Object(
 
 const terminalParameters = Type.Object(
   {
-    id: Type.String({ description: '"new" opens one; a terminal ID addresses a live one.' }),
-    input: Type.Optional(Type.String({ description: "Typed as is: \\n is Enter, \\u0003 Ctrl-C; empty types nothing." })),
-    foreground: Type.Optional(Type.Number({ description: "Foreground process group you last saw; needed to type into an existing terminal." })),
-    wait: Type.Optional(Type.Number({ description: "Seconds to collect output; without it the call returns at once with the current screen." })),
-    hangup: Type.Optional(Type.Boolean({ description: "End the terminal and kill its processes." })),
-    release: Type.Optional(Type.Boolean({ description: "Give up control of the terminal." })),
-    private_step: Type.Optional(Type.String({ description: "Ask the human to do this step privately; you never see its input or output." })),
-    load: load(`Units of the host's Bash budget a new terminal holds until it ends; default ${DEFAULT_LOAD}.`),
+    id: Type.Optional(Type.String({ description: "A terminal ID." })),
+    input: Type.Optional(Type.String({ description: "Typed as is: \\n is Enter, \\u0003 Ctrl-C." })),
   },
   strict,
 );
@@ -277,7 +271,8 @@ export function createCommands({
     const terminal = defineTool({
       name: "terminal",
       label: "terminal",
-      description: "A bash terminal (PTY) the host owns, for a program that needs a terminal or a human at the keys. A human can watch it and take it over. Returns the screen.",
+      description:
+        "A bash terminal (PTY) the host owns, for a program that needs a terminal or a human at the keys. Without `id` it opens one; `input` is typed into it. Returns at once with the screen, its process ID and the file its output is appended to. A human can take it over; what happens while they hold it never reaches you. `kill <pid>` ends it.",
       parameters: terminalParameters,
       prepareArguments: (args) => coerce(terminalParameters, args),
       execute: async (_callId, params, signal) => ({ content: [{ type: "text", text: await terminalCall(trajectory.name, params, trajectory.cwd, signal) }], details: {} }),

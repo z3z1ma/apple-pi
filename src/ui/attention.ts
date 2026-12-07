@@ -2,20 +2,20 @@
 // browser only, never sent to the host), which agents are quiet, the tab title and icon, and a notification when the
 // page is not visible.
 import { useEffect, useRef, useState } from "react";
-import type { HostState, HumanRequest, OpenChoice, StoredEntry, TerminalInfo, TrajectoryInfo } from "./api.ts";
+import type { HostState, HumanRequest, OpenChoice, StoredEntry, TrajectoryInfo } from "./api.ts";
 import { activity, below, indexOf, originOf, quiet, topOf } from "./facts.ts";
 import { viewTitle } from "./marks.tsx";
 
 export type Need = {
   key: string;
-  kind: "Answer" | "Private step" | "Choose" | "Start";
+  kind: "Answer" | "Choose" | "Start";
   at: string;
   who: string | null;
   task: number | null;
   what: string;
   detail: string;
   act: () => void;
-} & ({ request: HumanRequest } | { terminal: TerminalInfo } | { choice: OpenChoice } | { services: string[] });
+} & ({ request: HumanRequest } | { choice: OpenChoice } | { services: string[] });
 
 // The Needs You sheet opens at the item with this key, or at the oldest.
 export const openNeeds = (key?: string) => dispatchEvent(new CustomEvent("needs", { detail: key }));
@@ -38,18 +38,6 @@ export function needsOf(state: HostState, choices: OpenChoice[]): Need[] {
       detail: `${r.sender ?? "you"}${under(r.sender)} · request ${r.id}${r.task_id !== null ? ` · task ${r.task_id}` : ""}`,
       request: r,
     })),
-    ...state.terminals
-      .filter((t) => t.private_requested && !t.private)
-      .map((t) => ({
-        key: `private:${t.id}`,
-        kind: "Private step" as const,
-        at: t.private_requested!.at,
-        who: t.private_requested!.by,
-        task: null,
-        what: t.private_requested!.reason,
-        detail: `${t.private_requested!.by}${under(t.private_requested!.by)} · terminal ${t.id.slice(0, 8)}`,
-        terminal: t,
-      })),
     ...choices.map((c) => ({
       key: `choice:${c.path}@${c.revision}`,
       kind: "Choose" as const,

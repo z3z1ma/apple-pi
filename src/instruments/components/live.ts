@@ -54,7 +54,7 @@ export const live = {
   },
   Terminal: {
     props: z.strictObject({ id: z.string().min(1) }),
-    description: "A host terminal's public screen, live and read only, scaled to the frame; a private step shows hatched. It opens the terminal page.",
+    description: "A host terminal's public screen, live and read only, scaled to the frame; hatched while a human holds it. It opens the terminal page.",
     example: { type: "Terminal", props: { id: "6c1e0b2a" } },
   },
   Usage: {
