@@ -1,0 +1,170 @@
+# Apple Pi V2
+
+Apple Pi is one host process that runs capable model agents on your machine.
+It gives each agent a small set of tools, a shell and a durable record, and no prescribed method. The agents invent their own way of working.
+It gives the human a web workspace. There you see what actually happened, write to any live agent, point at exact evidence, and stop the work.
+Everything the host knows is in one SQLite database. Each provider request is built from that database.
+It is built on the Pi SDK (`@earendil-works/pi-*`) and runs locally.
+
+## Run it
+
+You need:
+
+- Node 26. The repository is developed and tested on Node 26.7. The code runs TypeScript directly and uses `node:sqlite`; `package.json` names no engine.
+- An API key for the default model's provider. The default model is `fireworks/accounts/fireworks/models/kimi-k3p1-pro`, so set `FIREWORKS_API_KEY`. For another model, set `APPLE_PI_MODEL` and that provider's key. If the key is missing, the host names the variable it checks and exits.
+
+```sh
+npm install
+npm run start
+```
+
+`npm run start` builds the interface into `dist/` and starts the host in the current directory. The host prints its hostname, pid, state directory, model and URL, then opens a sign-in link in your browser. Press Enter in that terminal for another sign-in link. Ctrl-C stops the host and all its work.
+
+The current directory is the agents' working directory. To give agents another directory, build once, then run `node <repo>/src/main.ts` from that directory.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `APPLE_PI_MODEL` | `fireworks/accounts/fireworks/models/kimi-k3p1-pro` | The host's model, as `provider/id` from Pi's catalog. |
+| `APPLE_PI_STATE_DIR` | `.apple-pi` in the current directory | Where all state lives. |
+| `PORT` | `4740` | The port. The server listens on 127.0.0.1 only. |
+
+The state directory holds `workspace.db` (the record), `trajectories/<id>/` (each agent's `context.json`, `model.json`, `transcript.json`), `tasks/<id>/` (task directories), `commands/` (full command output), `models.tsv`, `views.md` and `agent/` (Pi's own files, including `auth.json`). One live host owns a state directory at a time.
+
+There are no migrations. If the schema changed, the host refuses the old database: "`workspace.db` was written by a different build of Apple Pi". Move the state directory away, or set `APPLE_PI_STATE_DIR` to a new directory.
+
+Other commands:
+
+- `npm run demo`: a scripted session with no provider and no key. It seeds every agent state, some of it live for several minutes, and prints a sign-in URL. Enter prints a new one.
+- `npm test`: builds, then runs `node --test test/*.test.ts`. The browser tests need Google Chrome installed (Playwright uses the `chrome` channel). The `verify` tests skip each engine that is not installed.
+- `npm run check`: `tsc`, type check only.
+- `APPLE_PI_REAL_MODEL=provider/id[,provider/id...] node --test test/real.test.ts`: the opt-in test against real providers. It spends money on your keys. Each later model takes over the same agent, so stacks cross provider formats.
+- `scripts/install-engines.sh`: installs TLC, Apalache, Alloy and Lean into `.engines/` for `verify`. It needs Java 17 or later.
+
+## The ideas
+
+**One owning host.** One process owns the database, every agent, every process it starts and the web server. Agents run concurrently inside it.
+
+**Agents and their records.** An agent has a name (the host gives one, such as Mira or Kit) and a history of entries. The code calls an agent a *trajectory*. History is append-only. A host restart resumes each agent from its record; a call that did not finish is answered "Interrupted" and is not run again.
+
+**Every request is built from the database.** Before each inference the host materializes the agent's working stack, records it with the request, and sends that. "What the model saw" in the interface is this record, not a reconstruction.
+
+**The working stack is a file the agent can edit.** `context.json` is the stack the next request sends. The agent may rewrite it to drop, summarize or reorder. The host checks each edit before the next inference and adopts or rejects it as a host fact. If the provider then refuses the edited stack, the host rolls back to the last known-good version. `transcript.json` is the full history; editing the stack never changes it. `model.json` holds the agent's model and effort; edits take effect at the next turn. `models.tsv` lists the models this host has credentials for, with context window and price.
+
+**Host facts.** The host speaks to an agent only through messages that begin `Host:`: adopted or rejected edits, command results, interruptions, a host change after restore. Each request also opens its last message with one line of readings: context size, usage and cost, age, and the Bash budget. Readings are not part of the stack.
+
+**Messages, requests and wakes.** `send` records a message. A recipient gets it at its next inference and wakes if idle, unless the message is `quiet`. A message can be a request with one responder, an agent or `"human"`; it stays open until that responder answers. Human messages arrive as plain text; peer messages begin `From: <name>`.
+
+**Tasks.** A task is a goal and one directory, under `<state>/tasks/<id>` or at a path the agent names. It is draft, ready or closed. Agents join and leave; participants get notices without being woken. The task directory holds whatever the work needs, including views.
+
+**Forks.** `fork` makes a new named agent that shares another agent's history and stack through one exact entry. The working directory is shared as it is now, not as of that entry. A Bash call with `expect` that ends the other way records its entry as a fork point.
+
+**Bash.** Commands run with `bash -c` in their own process group, stdin closed. Full output goes to files; the agent sees the tail. All commands, terminals and `verify` calls share one host-wide load budget (500 units; a launch holds 1 by default, at most 10). A launch waits for room without inference. `background` returns at once; the result arrives later as a waking host fact. `steer_lines` delivers each stdout line of a background command as a host fact, which lets an agent write its own watcher.
+
+**Terminals.** `bash` with `terminal: "new"` opens a host-owned PTY that the human can watch and take over. One controller types at a time. An agent can ask for a private step (for example a login). During it the agent sees no input or output, nothing is captured, and public capture resumes on a cleared screen. Only a marker is recorded.
+
+**`verify`.** Checks a file with one formal engine: TLC, Apalache, Alloy or Lean. It returns the engine's version, options, verdict, its meaning and evidence as JSON.
+
+**Checkpoints and restore.** From the top bar, a checkpoint copies every task directory (SQLite files as consistent snapshots) and the database into an empty directory. It also records the Git revision. To continue elsewhere:
+
+```sh
+APPLE_PI_STATE_DIR=<empty directory> node src/main.ts restore <checkpoint directory>
+```
+
+The host then starts on the restored state. Each agent gets a host-change fact: old and new host, directories, revision, and any symlinks that did not travel. Processes, terminals and credentials do not travel.
+
+**`ap`.** Programs an agent runs can call any operation except `bash` as that agent: `ap <operation> '<JSON>'`. The host injects `APPLE_PI_URL` and a per-agent token. Script calls are recorded in `script_calls`.
+
+**Stop.** Stop on an agent aborts its inference, cancels its commands and kills every process that carries its marker. Stop all does this for every agent. Stopping the host also ends terminals and every process it started.
+
+## The agent surface
+
+The system prompt is eleven short lines: the agent's name and host, where its stack, transcript and model files are, how messages and host facts look, `ap`, and where `views.md` is. There are eleven tools:
+
+| Tool | What it does |
+|---|---|
+| `bash` | Run a command: foreground or background, `timeout`, `steer_lines`, `load`, `expect`; or type into a terminal. |
+| `start` | Start a fresh agent with a first message from the caller. |
+| `fork` | Start an agent that shares another agent's history through one entry. |
+| `send` | Record a message to agents or a task; ask or answer a request. |
+| `link` | Record an attributed assertion between two references. |
+| `create_task` | Create a task: a goal and one directory. |
+| `work_on` | Join a task and make it the caller's focus. |
+| `leave_task` | End participation in a task. |
+| `set_task_status` | Set a task to draft, ready or closed (closed needs an outcome). |
+| `workspace_sql` | One read-only SQLite query over the workspace's records. |
+| `verify` | Check a file with TLC, Apalache, Alloy or Lean. |
+
+The definitions are in `src/host.ts`, `src/bash.ts`, `src/tasks.ts` and `src/verify.ts`.
+
+## Agent-made views
+
+An agent shows the human a view by writing a file in a task's `instruments/` folder. The host watches the folder; a rewrite is a new revision. There is no tool for this.
+
+- **JSON views** use the host's component library, rendered with json-render. Families: layout, data, display, evidence, review, inputs and live (live components draw host facts the agent only names, such as an agent, its record, messages, commands, usage). The library grows; the generated reference `<state>/views.md` is the source of truth for components, props and examples. A view can declare data sources (`sql` over `workspace_sql`, or a task `file`) that stay live with no agent involved. Its actions are `draft` (offer text to the human's composer), `open` (show an entry, file, task, agent or view) and `choose` (only on `Choice`; records the human's choice), plus local view state.
+- **HTML pages** run in a sandboxed frame (`allow-scripts` only, no network or storage) with the interface's CSS tokens and a small kit: `applePi.sql`, `applePi.onChange`, `applePi.draft`.
+- **The checker.** `node src/instruments/check.ts <view.json>` prints the errors the host would show and exits non-zero if the view cannot be shown.
+
+Trust:
+
+- Everything a view draws stays inside a hairline boundary labelled agent-made, with its file and revision.
+- Only the human sends. A view can offer a draft; it cannot send.
+- Only a choice records. A button in a view authorizes nothing and starts no work.
+
+## The workspace
+
+- **Top bar.** Host identity and state, the Bash meter (the human can change the budget), spend, checkpoint, theme, Needs You, and **Stop all**. The host's own controls are host chrome and keep working when a view breaks.
+- **The score.** A strip under the top bar: a lane per active agent, one for the quiet agents, one for the human. Ticks mark waits, failures and checkpoints. `/timeline` is the full view.
+- **Needs You.** Requests to the human, open choices and private steps, oldest first. `n` opens the sheet with the evidence and the host's control to answer, choose or open the terminal.
+- **The rail.** Agents as a tree by origin, each under the agent that started or forked it. A subtree that is all quiet folds to one line. Tasks, commands and terminals are below.
+- **The floor and the bench.** `/` is a grid of desks, one per active agent, in the order they arrived. Quiet agents (settled, asking nothing, all read) sit on the bench under it.
+- **An agent's record.** `/agent/<name>`: one column of entries. Tool calls are past-tense lines with output on a rail. Each inference has a line of readings. From an entry you can fork, attach it, send it, or open what the model saw.
+- **The composer.** One field. `@` addresses agents, tasks, files or a new agent; writing to a new agent starts it. Picked lines and entries travel as exact references.
+- **The side panel.** What the model saw at an inference, a comparison of a stack edit, cited evidence (a file with marked lines, an image, an entry), the messages between agents, or a view beside the record.
+- **Task pages.** `/task/<id>`: goal, status, participants, messages and the task's views as tabs.
+- **Terminals.** `/terminal/<id>`: watch, take and give back control, resize, interrupt, start and end a private step, share completion evidence, hang up.
+- **The palette.** `⌘K` (Ctrl K) goes anywhere or does anything; Tab searches every record. `?` lists every key; each place prints its own key hints.
+
+## Trust and limits
+
+- Agents run as the same OS user as the host, with no sandbox. Bash can do whatever you can do.
+- An agent can read the database file, `agent/auth.json`, other agents' files and task directories. `ps eww` shows other processes' environments, including other agents' `ap` tokens. Attribution of `ap` calls is a record, not a security boundary.
+- Stop reaches processes that carry the host's environment markers, even after `setsid` or a double fork. It does not reach a process that clears its environment, a process started by another service (launchd, cron, a Docker daemon, a remote machine), or an effect already outside the machine. Stop on an agent does not hang up a terminal it opened; stopping the host does.
+- Sign-in uses a single-use launch code in the URL fragment, exchanged for a bearer token held in memory. A host restart signs every view out; press Enter in the host's terminal for a new link. The server answers only to its own origin on 127.0.0.1.
+- There are no migrations. A new build refuses state written by an older one.
+- Platforms: the tests run on macOS. Linux is intended (`xdg-open`, `ps`), but no Linux run is recorded. Windows is not supported (process groups, `ps`, `bash`).
+- Real spend is on your keys. The interface shows recorded usage and cost per agent and in total.
+
+## Repository map
+
+| Path | What it is |
+|---|---|
+| `src/main.ts` | Entry point: environment, model check, `restore`, start, sign-in links. |
+| `src/host.ts` | The owning host: agents, the system prompt, tools, request assembly, Stop. |
+| `src/store.ts` | The SQLite schema and every read and write of the record. |
+| `src/context.ts` | `context.json`, `model.json`, `transcript.json`: write, adopt, reject, roll back. |
+| `src/stack.ts` | Stack checks and unanswered-call detection. |
+| `src/bash.ts` | The `bash` tool: commands, background, line steering, expectations. |
+| `src/shell.ts` | Process groups, environment markers and `endMarked`. |
+| `src/admission.ts` | The host-wide load budget. |
+| `src/pty.ts` | Host-owned terminals, control handoff and private steps. |
+| `src/tasks.ts` | `send`, `link` and the task operations. |
+| `src/operations.ts` | One operation definition for tools, `ap` and the human. |
+| `src/verify.ts` | The `verify` tool and its engines. |
+| `src/checkpoint.ts` | Checkpoint capture, restore and crash recovery. |
+| `src/server.ts` | HTTP routes, identity and event streams. |
+| `src/bin/ap` | The `ap` command for agents' programs. |
+| `src/instruments/` | The view library: catalog, components, validation, generated reference, checker, examples. |
+| `src/ui/` | The web workspace (React); `src/ui/views/` renders agent-made views. |
+| `test/` | `node:test` suites, the shared `harness.ts`, `demo.ts` and fixtures. |
+| `scripts/install-engines.sh` | Installs the `verify` engines into `.engines/`. |
+| `docs/` | Design and research notes (below). |
+
+## Read more
+
+- `docs/design.md`: the interface rules. Current; it governs `src/ui/`.
+- `docs/composable-workspace.md`: why the workspace lets agents make views and terminals. Rationale; its status line predates the implementation.
+- `docs/spec.md`: the original V2 contract. The code differs in places; where they disagree, the code wins.
+- `docs/pi-sdk-notes.md`: observed facts on how the Pi SDK builds requests and restores sessions. Mostly current; its tool list is from an earlier build.
+- `docs/json-render-validation.md`: the experiment that made json-render validation safe. Current.
+- `docs/json-render.md`: the first research on json-render. Historical.
+- `docs/task.md`, `docs/retrospective.md`: the undertaking's planning record. Out of date.
