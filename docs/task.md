@@ -1,4 +1,6 @@
-Status: planning
+Historical planning record, 2026-12-03 to 2026-12-06, written before the build. The system is now built; see [README.md](../README.md) and [spec.md](spec.md#where-the-build-departs-from-this-document).
+
+Status: built
 Created: 2026-12-03
 Updated: 2026-12-06
 

@@ -1,6 +1,6 @@
 # Apple Pi V2: a portable agent harness
 
-**Status:** This is the clean-room V2 contract and acceptance direction, not an implemented system. Wati reports that the operator directed the final reconciliation and handoff after earlier approval with notes and later amendments; those amendments were not in the earlier reviewed wording. Wati owns verification of this reconciliation. The direction does not itself authorize cutover, code changes, tickets, a commit or a Git layout. Historical sources are optional context, not prerequisites for implementation.
+**Status:** This is the original clean-room V2 contract and acceptance direction, kept as written. The system is built from it (`src/`), and most of its journeys run as tests (`test/`). Where the code and this document disagree, the code wins; the next section lists where they differ. Wati reports that the operator directed the final reconciliation and handoff after earlier approval with notes and later amendments; those amendments were not in the earlier reviewed wording. Wati owns verification of this reconciliation. The direction does not itself authorize cutover, code changes, tickets, a commit or a Git layout. Historical sources are optional context, not prerequisites for implementation.
 
 The design baseline is an empty system prompt and no tools: add capabilities deliberately. This is not an empty runtime startup phase. In use, the system prompt is minimal in spirit, with environment facts and operations, and the agent has the core tools described below. An *inference* is a model request and response. A stronger model can do the same work alone or reorganize it during a run without a harness change or release. The same substrate supports exploring an idea and implementing an approved change; writing a design artifact does not start implementation.
 
@@ -18,6 +18,25 @@ Destination: same Mira  |  repro.txt available  |  message pending
 ```
 
 The task directory can be outside the repository. Its ordinary files travel with the checkpoint; symlinks remain links, and unresolved external dependencies are reported rather than traversed.
+
+## Where the build departs from this document
+
+- Statements below that call this system unbuilt, a migration undemonstrated, or its checks unrun are out of date. `test/` runs the host seam journeys, the browser journeys, the PTY and private-step journey and the reactive inbox.
+- Views add no tool. A JSON or HTML file in a task directory's `instruments/` folder is the view; the system prompt names the generated reference `<state>/views.md`.
+- A view can also be an HTML page in a sandboxed frame, not only a json-render JSON view. It reads the workspace through the host and can offer a draft; it cannot send or record.
+- A background command's end is a host fact that wakes its owner, not only output in a file. A real operator run found agents that never learned a command ended (79a71f7).
+- `start` takes an optional name; without one the host picks a free short name (Mira, Kit, Sol, ...). A first agent exists from the host's first start (7e58475).
+- Stop on an agent and Stop all act at once, with no confirmation. They end the agent's inference, commands and marked processes, but not processes inside terminals. A terminal ends at hangup or when the host stops. Stop host and a terminal hangup ask to confirm.
+- After a crash, a deliberate stop or a restore, pending deliveries do not start agents. Interruption and host-change facts wait for the agent's next waking message, so nothing runs again by itself.
+- Sign-in is a single-use launch code in the URL fragment, exchanged for a bearer token held in memory. Codes have no expiry. A host restart signs every view out (4cca505: no cookie).
+- A human choice in a view is a quiet task message from the human. It reaches participants at their next inference and wakes no agent.
+- The interface says "agent". The code and all model-facing text say "trajectory" (7023451).
+- There are no working groups. One host's database is one workspace: `workspace_sql` reads the whole database, and any agent can address any other.
+- Scripts an agent runs can call every operation except `bash` as that agent through `ap`. The human's actions use the same operation definitions (d12a4ca).
+- Model and effort are chosen per agent, in `start`, `fork` or `model.json`, and apply from the next inference. There is no per-call model option.
+- Restore puts every task directory at `<state>/tasks/<id>` and gives every agent the restore's working directory. The host-change fact names the old and new paths.
+- There is no separate protection against underestimated or zero-cost Bash load. A launch may declare load 0. Stop and process markers are the only containment.
+- There are no schema migrations. A host refuses a database written by a different build (a19e39e).
 
 ## Complete agent-facing toolset
 

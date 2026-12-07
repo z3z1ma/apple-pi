@@ -162,9 +162,9 @@ Trust:
 ## Read more
 
 - `docs/design.md`: the interface rules. Current; it governs `src/ui/`.
-- `docs/composable-workspace.md`: why the workspace lets agents make views and terminals. Rationale; its status line predates the implementation.
-- `docs/spec.md`: the original V2 contract. The code differs in places; where they disagree, the code wins.
-- `docs/pi-sdk-notes.md`: observed facts on how the Pi SDK builds requests and restores sessions. Mostly current; its tool list is from an earlier build.
-- `docs/json-render-validation.md`: the experiment that made json-render validation safe. Current.
+- `docs/composable-workspace.md`: why the workspace lets agents make views and terminals. Rationale.
+- `docs/spec.md`: the original V2 contract. It lists where the build departs from it; where they disagree, the code wins.
+- `docs/pi-sdk-notes.md`: observed facts on how the Pi SDK builds requests and restores sessions. Current.
+- `docs/json-render-validation.md`: the experiment that made json-render validation safe. Historical; it names the host files that replaced it.
 - `docs/json-render.md`: the first research on json-render. Historical.
-- `docs/task.md`, `docs/retrospective.md`: the undertaking's planning record. Out of date.
+- `docs/task.md`, `docs/retrospective.md`: the undertaking's planning record. Historical.

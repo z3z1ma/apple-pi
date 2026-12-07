@@ -1,6 +1,6 @@
 # json-render: research for Apple Pi V2
 
-**Status: historical research and recommendation.** The operator asked whether [vercel-labs/json-render](https://github.com/vercel-labs/json-render) could be useful and whether the clean-room work is ready to start. The later [V2 specification amendment](spec.md#task-local-decision-surfaces) records the reported decision to use it for optional task-local surfaces; this note remains evidence, not proof of a V2 implementation. Evidence below is bounded to upstream revision [`13ada594758b43325c5cb75bef3a3c29d16beee1`](https://github.com/vercel-labs/json-render/tree/13ada594758b43325c5cb75bef3a3c29d16beee1) and the reported experiments.
+**Status: historical research and recommendation, 2026-12-04.** The build now uses json-render 0.23.2 for JSON views, behind a strict host validator; see [json-render-validation.md](json-render-validation.md). The operator asked whether [vercel-labs/json-render](https://github.com/vercel-labs/json-render) could be useful and whether the clean-room work is ready to start. The later [V2 specification amendment](spec.md#task-local-decision-surfaces) records the reported decision to use it for optional task-local surfaces; this note remains evidence, not proof of a V2 implementation. Evidence below is bounded to upstream revision [`13ada594758b43325c5cb75bef3a3c29d16beee1`](https://github.com/vercel-labs/json-render/tree/13ada594758b43325c5cb75bef3a3c29d16beee1) and the reported experiments.
 
 ## Recommendation
 
