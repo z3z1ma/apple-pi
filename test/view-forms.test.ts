@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { chromium, type Page } from "playwright-core";
 import { serve } from "../src/server.ts";
-import { rows, scriptedProvider, startHost, tempDir, until } from "./harness.ts";
+import { openTask, rows, scriptedProvider, startHost, tempDir, until } from "./harness.ts";
 
 const fixtures = join(import.meta.dirname, "fixtures");
 const revision = (path: string) => `sha256:${createHash("sha256").update(readFileSync(path)).digest("hex")}`;
@@ -25,7 +25,7 @@ async function workspace(run: (page: Page, dir: string, messages: () => unknown[
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.goto(server.launch());
-    await page.locator("nav button.task", { hasText: "Redesign the task board" }).click();
+    await openTask(page, "Redesign the task board");
     await run(page, dir, () => rows(stateDir, "SELECT sender_id, task_id, body FROM messages WHERE task_id = 1"));
   } finally {
     await browser.close();

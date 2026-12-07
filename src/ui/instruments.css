@@ -139,4 +139,3 @@ button.btn.queue-option[data-recorded]:disabled { opacity: 1; }
 :root[data-view-page] .composer:not(:has(textarea:not(:placeholder-shown), .drafting, .answering, .refs-row)) textarea { field-sizing: fixed; height: 44px; }
 
 /* a view's name after its diamond */
-.view-name { display: inline-flex; align-items: center; gap: var(--s1); min-width: 0; }

@@ -4,13 +4,14 @@
 // names an output line in that entry.
 import { useEffect, useState } from "react";
 
-export type Place = { view: "floor" } | { view: "trajectory"; name: string } | { view: "task"; id: number } | { view: "terminal"; id: string } | { view: "timeline" } | { view: "place"; agent: string; name: string };
+export type Place = { view: "floor" } | { view: "trajectory"; name: string } | { view: "task"; id: number } | { view: "terminal"; id: string } | { view: "timeline" } | { view: "tasks" } | { view: "place"; agent: string; name: string };
 
 const enc = encodeURIComponent;
 
 export const paths = {
   floor: "/",
   timeline: () => "/timeline",
+  tasks: "/tasks",
   trajectory: (name: string, entry?: string, line?: string) => `/agent/${enc(name)}${entry ? `?entry=${enc(entry)}${line ? `&line=${enc(line)}` : ""}` : ""}`,
   task: (id: number, instrument?: string) => `/task/${id}${instrument ? `?instrument=${enc(instrument)}` : ""}`,
   terminal: (id: string) => `/terminal/${enc(id)}`,
@@ -26,6 +27,7 @@ function place(): Place {
   if (kind === "task") return { view: "task", id: Number(value) };
   if (kind === "terminal") return { view: "terminal", id: decodeURIComponent(value) };
   if (location.pathname === "/timeline") return { view: "timeline" };
+  if (location.pathname === "/tasks") return { view: "tasks" };
   return { view: "floor" };
 }
 

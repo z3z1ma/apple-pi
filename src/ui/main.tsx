@@ -21,7 +21,7 @@ import { Rail } from "./rail.tsx";
 import { NeedsSheet } from "./sheet.tsx";
 import { go, paths, setParam, useRoute } from "./route.ts";
 import { applyTheme, HostBar, LostBanner, Refusal, SignedOut, StopReceipt, type Stopped } from "./shell.tsx";
-import { TaskView } from "./tasks.tsx";
+import { TasksPage, TaskView } from "./tasks.tsx";
 import { TerminalView } from "./terminal.tsx";
 import { Score, TimelineView } from "./timeline.tsx";
 import { TrajectoryView, type ChosenEntry } from "./trajectory.tsx";
@@ -217,6 +217,7 @@ function App() {
   }
 
   if (place.view === "timeline") view = state && <TimelineView state={state} />;
+  else if (place.view === "tasks") view = state && <TasksPage state={state} needs={needs} />;
   else if (place.view === "terminal") view = <TerminalView key={place.id} id={place.id} onClose={() => go(paths.floor)} onQuote={quoteTerminal} />;
   else if (place.view === "place") view = state && <AgentPlace state={state} agent={place.agent} name={place.name} />;
   else if (place.view === "task") view = task ? <TaskView key={task.id} task={task} version={state} parentGoal={state?.tasks.find((t) => t.id === task.parent_id)?.goal} instrument={instrument} /> : state && <p className="empty">No task {place.id}.</p>;

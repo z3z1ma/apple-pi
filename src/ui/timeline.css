@@ -1,11 +1,6 @@
 /* the score: one strip under the host bar; lanes share its fixed height */
-.score { display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); height: calc(var(--s6) + var(--s3)); border-bottom: 1px solid var(--line); background: var(--bg); position: relative; z-index: 3; }
-.score[data-names] { grid-template-columns: minmax(0, 1fr); border: 1px solid var(--line); }
-.score-open { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); padding: 0 var(--s4); border: 0; border-right: 1px solid var(--line); background: none; color: var(--fg-3); font: 400 var(--mono-s)/1 var(--f-mono); font-variant-numeric: tabular-nums; }
-.score-open:hover { background: var(--select); }
-.score-open:hover .label { color: var(--fg); }
-.score-open[aria-current] { background: var(--select); box-shadow: inset 0 0 0 1px var(--ink); }
-.score-open[aria-current] .label { color: var(--fg); }
+.score { display: grid; grid-template-columns: minmax(0, 1fr); height: calc(var(--s6) + var(--s3)); border-bottom: 1px solid var(--line); background: var(--bg); position: relative; z-index: 3; }
+.score[data-names] { border: 1px solid var(--line); }
 .score .time-plot { grid-column: -2; position: relative; margin: var(--s1) var(--s4); min-width: 0; }
 .score .time-svg { cursor: crosshair; }
 
@@ -93,9 +88,6 @@
 .time-shares dd { margin: 0; color: var(--fg); overflow-wrap: anywhere; }
 
 @media (max-width: 760px) {
-  .score { grid-template-columns: auto minmax(0, 1fr); }
-  .score-open { padding: 0 var(--s3); }
-  .score-open span:last-child { display: none; }
   .score .time-plot { margin: var(--s1) var(--s3); }
   .time-panel { margin: 0 var(--s3) var(--s3); }
 }

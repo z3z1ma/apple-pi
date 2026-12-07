@@ -5,7 +5,7 @@ import { clock, type BashDetails, type Command, type HostState, type TaskInfo, t
 import { openNeeds } from "../attention.ts";
 import { activity, contextOf, dollars, elapsed, focusOf, origin, tokens, topOf, useNow } from "../facts.ts";
 import { streamingText, Tail } from "../floor.tsx";
-import { agentStyle, hue, HumanMark, Mark, ViewGlyph, viewTitle } from "../marks.tsx";
+import { agentStyle, HumanMark, Mark, viewTitle } from "../marks.tsx";
 import { roster } from "../rail.tsx";
 import { go, paths } from "../route.ts";
 import { When } from "../shell.tsx";
@@ -484,7 +484,6 @@ function TaskCard({ state, task }: { state: HostState; task: TaskInfo }) {
   const choices = useLive(() => live.read.openChoices().catch(() => []), "choices");
   const asks = state.requests.filter((r) => r.task_id === task.id);
   const choose = choices?.filter((c) => c.task === task.id) ?? [];
-  const maker = state.trajectories.find((t) => t.id === task.created_by)?.name;
   return (
     <article className="live-task" data-status={task.status}>
       <button className="live-task-h" onClick={() => open(`task:${task.id}`)}>
@@ -521,7 +520,6 @@ function TaskCard({ state, task }: { state: HostState; task: TaskInfo }) {
         )}
         {views?.map((v) => (
           <button key={v.path} className="link live-task-view" onClick={() => open(`view:${v.path}`)}>
-            <ViewGlyph hue={maker && hue(state.trajectories, maker)} />
             {viewTitle(v.path)}
           </button>
         ))}

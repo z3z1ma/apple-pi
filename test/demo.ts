@@ -2,7 +2,7 @@
 // every trajectory state at once, with some of it live for several minutes. `npm run demo` prints the URL;
 // each newline on stdin prints a fresh one, since a launch code works once. "ready" means everything is on screen.
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fauxAssistantMessage, fauxText, fauxToolCall, type JsonObject, type Message } from "@earendil-works/pi-ai";
 import { serve } from "../src/server.ts";
@@ -75,7 +75,6 @@ const scripts: Record<string, Step[]> = {
     act("I'll set up the board layout decision first, so Sol can work on it while I look at the parser.", "create_task", { goal: "Choose a board layout" }),
     act("Taking the task as my focus.", "work_on", { task: 1 }),
     act("Writing the two options and the width measurements into the task directory.", "bash", { command: "sh setup-task.sh" }),
-    act("A board of every task in the workspace, in my own directory.", "bash", ownView("board.json")),
     act("Inez can check A at narrow widths independently.", "start", { name: "Inez", message: "Join task 1 and check option A of design.json at narrow widths." }),
     act("Ada deploys the dashboard that embeds the board; her view matters.", "send", () => ({
       task: 1,
@@ -161,6 +160,9 @@ const scripts: Record<string, Step[]> = {
 
 const { faux } = scriptedProvider(scripts, { tokensPerSecond: 3, tokenSize: { min: 1, max: 1 } });
 const host = await startHost(stateDir, work, faux);
+// Mira's setup also writes a board of every task into her own directory, beside her stack: a place of the workspace.
+const miraViews = join(stateDir, "trajectories", host.state().trajectories.find((t) => t.name === "Mira")!.id, "instruments");
+appendFileSync(join(work, "setup-task.sh"), `\nmkdir -p ${miraViews} && cp ${places}/board.json ${miraViews}/\n`);
 const server = await serve(host, Number(process.env.PORT ?? 0), () => void shutdown());
 
 let stopping = false;

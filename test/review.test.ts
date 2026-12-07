@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
 import { serve } from "../src/server.ts";
-import { call, rows, say, scriptedProvider, send, settled, startHost, tempDir, until } from "./harness.ts";
+import { call, openTask, rows, say, scriptedProvider, send, settled, startHost, tempDir, until } from "./harness.ts";
 
 const fixtures = join(import.meta.dirname, "fixtures", "views");
 const revision = (path: string) => `sha256:${createHash("sha256").update(readFileSync(path)).digest("hex")}`;
@@ -36,7 +36,7 @@ test("a review view: the diff shows the patch's files and line numbers; two comm
   try {
     const page = await browser.newPage({ viewport: { width: 1920, height: 1000 } });
     await page.goto(server.launch());
-    await page.locator("nav button.task", { hasText: "Review the scan fix" }).click();
+    await openTask(page, "Review the scan fix");
     await page.locator(".instruments button", { hasText: "review" }).click();
     const canvas = page.locator(".instrument .authored .canvas");
     const diff = canvas.locator(".rv-diff");
@@ -206,7 +206,7 @@ test("two texts compared, an image region and a filtered log: each comment trave
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     await page.goto(server.launch());
-    await page.locator("nav button.task", { hasText: "Compare the answers" }).click();
+    await openTask(page, "Compare the answers");
     await page.locator(".instruments button", { hasText: "compare" }).click();
     const canvas = page.locator(".instrument .authored .canvas");
 

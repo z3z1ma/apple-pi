@@ -16,6 +16,7 @@ export const KEYS = {
     needs: { keys: [["n"]], does: "needs you, oldest first" },
     switch: { keys: [["⌥↑", "⌥↓"]], does: "switch agent" },
     unread: { keys: [["u"]], does: "next agent with something new" },
+    tasks: { keys: [["t"]], does: "tasks" },
     stop: { keys: [["⌥."]], does: "stop the agent you see" },
     rail: { keys: [[`${mod}B`]], does: "fold or open the rail" },
     resize: { keys: [["←", "→"]], does: "resize a focused edge; double-click resets" },
@@ -26,6 +27,13 @@ export const KEYS = {
     title: "The rail",
     fold: { keys: [["⌥←", "⌥→"]], does: "fold or open the agents below; ⌥← goes up" },
     filter: { keys: [["f"]], does: "filter agents" },
+  },
+  tasks: {
+    title: "Tasks",
+    move: { keys: [["↑", "↓"], ["j", "k"]], does: "move between tasks" },
+    open: { keys: [["Enter"]], does: "open the task" },
+    filter: { keys: [["f"]], does: "filter tasks" },
+    back: { keys: [["Esc"]], does: "back to the list, from a task" },
   },
   floor: {
     title: "The floor",

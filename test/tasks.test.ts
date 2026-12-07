@@ -252,8 +252,9 @@ test("the web view lists tasks from host state and writes through the same host 
     page.on("dialog", (dialog) => dialog.accept());
     await page.goto(server.launch());
     await host.call(null, "create_task", { goal: "Check the marker\nThe marker moved after the last build.", path: dir });
-    await page.locator('nav button.task[data-id="1"][data-status=draft]', { hasText: "Check the marker" }).waitFor();
-    await page.locator('nav button.task[data-id="1"]').click();
+    await page.keyboard.press("t");
+    await page.locator('.task-line[data-id="1"][data-status=draft]', { hasText: "Check the marker" }).waitFor();
+    await page.locator('.task-line[data-id="1"] > .t').click();
     await page.locator(".task-bar h1", { hasText: /^Check the marker$/ }).waitFor();
     await page.locator(".task-bar .view-info").click();
     await page.locator(".task-bar .view-info-layer", { hasText: dir }).waitFor();
@@ -262,7 +263,8 @@ test("the web view lists tasks from host state and writes through the same host 
 
     assert.equal(await page.locator("form.status-form select").inputValue(), "draft", "the control shows the task's state");
     await page.selectOption("form.status-form select", "ready");
-    await page.locator('nav button.task[data-id="1"][data-status=ready]').waitFor();
+    await page.locator('nav .go-to .row[data-place="tasks"] .count', { hasText: /^1$/ }).waitFor();
+    await page.locator(".task-bar .status-fact", { hasText: /^set ready by you/ }).waitFor();
 
     await send(host, "Mira", "Work on task 1.");
     await settled(host);

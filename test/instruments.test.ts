@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { chromium, type Page } from "playwright-core";
 import { serve } from "../src/server.ts";
-import { call, humanToken, rows, say, scriptedProvider, send, settled, startHost, tempDir, textOf, until, type Step } from "./harness.ts";
+import { call, humanToken, openTask, rows, say, scriptedProvider, send, settled, startHost, type Step, taskShown, tempDir, textOf, until } from "./harness.ts";
 
 const revision = (path: string) => `sha256:${createHash("sha256").update(readFileSync(path)).digest("hex")}`;
 
@@ -49,7 +49,7 @@ test("a task instrument written with Bash renders, records one attributed choice
   const inferences = () => Object.values(requests).reduce((sum, list) => sum + list.length, 0);
 
   const openInstrument = async (page: Page, name: string) => {
-    await page.locator("nav button.task", { hasText: "Choose a board layout" }).click();
+    await openTask(page, "Choose a board layout");
     await page.locator(".instruments button", { hasText: name.replace(/\.(json|html)$/, "") }).click();
   };
 
@@ -93,7 +93,7 @@ test("a task instrument written with Bash renders, records one attributed choice
 
     // A host re-render and a reload are not clicks.
     host.call(null, "create_task", { goal: "Unrelated" });
-    await page.locator("nav button.task", { hasText: "Unrelated" }).waitFor();
+    await taskShown(page, host, "Unrelated");
     await page.reload();
     await openInstrument(page, "design.json");
     await instrument.locator(".decision-frame > .host-mark", { hasText: new RegExp(`^✓ You chose A · revision ${rev1.slice(7, 15)} · [\\d:]+ · m${choiceId}$`) }).waitFor();
@@ -226,7 +226,7 @@ test("a task instrument written with Bash renders, records one attributed choice
     await send(host, "Mira", "Discard the instrument.");
     await settled(host);
     assert.ok(!existsSync(design));
-    await page.locator("nav button.task", { hasText: "Choose a board layout" }).click();
+    await openTask(page, "Choose a board layout");
     await page.locator(".instruments button", { hasText: "broken" }).waitFor();
     assert.equal(await page.locator(".instruments button", { hasText: "design" }).count(), 0);
     const sql = requests.Mira.at(-1)!.map(textOf).find((text) => text.includes('"columns"')) ?? "";
@@ -263,7 +263,7 @@ test("an instrument cannot preset a pressed choice, pass a watcher line off as t
     const reads: string[] = [];
     page.on("request", (request) => request.url().includes("/api/file?") && reads.push(decodeURIComponent(request.url())));
     await page.goto(server.launch());
-    await page.locator("nav button.task", { hasText: "pick" }).click();
+    await openTask(page, "pick");
     await page.locator(".instruments button", { hasText: "pick" }).click();
     const instrument = page.locator(".instrument");
     await instrument.locator("fieldset button", { hasText: "Layout B" }).waitFor();
@@ -275,7 +275,7 @@ test("an instrument cannot preset a pressed choice, pass a watcher line off as t
     const readsOf = () => reads.filter((url) => url.endsWith(pick)).length;
     const before = readsOf();
     for (const goal of ["one", "two", "three"]) host.call(null, "create_task", { goal: goal });
-    await page.locator("nav button.task", { hasText: "three" }).waitFor();
+    await taskShown(page, host, "three");
     await page.waitForTimeout(300);
     assert.equal(readsOf(), before, "host changes that leave the instrument's revision alone do not re-read it");
     writeFileSync(pick, JSON.stringify({ ...example, elements: { ...example.elements, intro: { type: "Text", props: { text: "Revised." }, children: [] } } }));
@@ -343,7 +343,7 @@ Promise.all([
     });
     await page.goto(served.launch());
     const openView = async (name: string) => {
-      await page.locator("nav button.task", { hasText: "views" }).click();
+      await openTask(page, "views");
       await page.locator(".instruments button", { hasText: name.replace(/\.(json|html)$/, "") }).click();
     };
 
@@ -384,7 +384,7 @@ Promise.all([
     const readsOf = () => reads.filter((url) => url.endsWith("live.html")).length;
     const before = readsOf();
     for (const goal of ["one", "two"]) host.call(null, "create_task", { goal: goal });
-    await page.locator("nav button.task", { hasText: "two" }).waitFor();
+    await taskShown(page, host, "two");
     await page.waitForTimeout(300);
     assert.equal(readsOf(), before, "host changes that leave the view's revision alone do not re-read it");
     assert.equal(await drawn.innerText(), first, "nor reload its frame");
@@ -481,7 +481,7 @@ test("an agent's HTML page offers a draft to the task composer with its revision
   try {
     const page = await browser.newPage();
     await page.goto(server.launch());
-    await page.locator("nav button.task", { hasText: "Triage" }).click();
+    await openTask(page, "Triage");
     await page.locator(".instruments button", { hasText: "board" }).click();
     const ask = page.frameLocator(".instrument.whole iframe").locator("#ask");
     const field = page.locator(".composer textarea");
@@ -554,7 +554,7 @@ write.onclick = () => ask(7, "DELETE FROM tasks");
     const reads: string[] = [];
     page.on("request", (request) => request.url().endsWith("/api/ops/workspace_sql") && reads.push(request.postData() ?? ""));
     await page.goto(server.launch());
-    await page.locator("nav button.task", { hasText: "Live" }).click();
+    await openTask(page, "Live");
     await page.locator(".instruments button", { hasText: "live" }).click();
     const frame = page.frameLocator(".instrument.whole iframe");
     const first = host.state().trajectories[0].name;
@@ -603,7 +603,7 @@ applePi.onChange(async () => {
   try {
     const page = await browser.newPage();
     await page.goto(server.launch());
-    await page.locator("nav button.task", { hasText: "Live" }).click();
+    await openTask(page, "Live");
     await page.locator(".instruments button", { hasText: "live" }).click();
     const frame = page.frameLocator(".instrument.whole iframe");
     await frame.locator("#runs", { hasText: "0" }).waitFor();
@@ -638,7 +638,7 @@ test("a view's data sources stay live with no agent; its Button drafts with the 
   try {
     const page = await browser.newPage();
     await page.goto(server.launch());
-    await page.locator("nav button.task", { hasText: "Live board" }).click();
+    await openTask(page, "Live board");
     await page.locator(".instruments button", { hasText: "live" }).click();
     const canvas = page.locator(".instrument .authored .canvas");
     const first = host.state().trajectories[0].name;
@@ -705,7 +705,7 @@ test("an invalid view shows the errors the checker prints", async () => {
   try {
     const page = await browser.newPage();
     await page.goto(server.launch());
-    await page.locator("nav button.task", { hasText: "Broken" }).click();
+    await openTask(page, "Broken");
     await page.locator(".instruments button", { hasText: "broken" }).click();
     await page.locator(".instrument .fallback li").first().waitFor();
     assert.equal(checked.status, 1);
@@ -743,7 +743,7 @@ test("a view that fails on the human's page tells the agents on its task once pe
 
     const page = await browser.newPage();
     await page.goto(server.launch());
-    await page.locator("nav button.task", { hasText: "Board" }).click();
+    await openTask(page, "Board");
     const instrument = page.locator(".instrument");
     const openEach = async () => {
       for (const [name, shown] of [
@@ -815,7 +815,7 @@ test("a view in the host's state directory reads project files by absolute path;
     );
     const page = await browser.newPage();
     await page.goto(server.launch());
-    await page.locator("nav button.task", { hasText: "Project board" }).click();
+    await openTask(page, "Project board");
     await page.locator(".instruments button", { hasText: "project" }).click();
     const canvas = page.locator(".instrument .authored .canvas");
     await canvas.getByText("The scan passes.").waitFor();
@@ -849,7 +849,7 @@ test("a choice is recorded on the task whose page shows it; the host says it wok
     writeFileSync(view, readFileSync(join(import.meta.dirname, "..", "src", "instruments", "example.json")));
     const page = await browser.newPage();
     await page.goto(server.launch());
-    await page.locator("nav button.task", { hasText: "Pick a layout" }).click();
+    await openTask(page, "Pick a layout");
     await page.locator(".instruments button", { hasText: "pick" }).click();
     const instrument = page.locator(".instrument");
     assert.equal(await instrument.locator(".tile-press", { hasText: "Layout A" }).locator(".tile-label .tile-id").innerText(), "A", "the option id follows the label");
@@ -874,7 +874,7 @@ test("a choice is recorded on the task whose page shows it; the host says it wok
     await until(() => requests.Sol.length > inferences, "Sol to wake");
     await settled(host);
 
-    await page.locator("nav button.task", { hasText: "Same folder, newer" }).click();
+    await openTask(page, "Same folder, newer");
     assert.equal(await page.locator("form.composer select[name=delivery]").inputValue(), "quiet", "a task with no participants keeps a quiet record");
   } finally {
     await browser.close();
@@ -900,7 +900,7 @@ test("a draft sent from a view on a task nobody joined reaches the agent that cr
     assert.deepEqual(host.state().tasks[0].participants, []);
     const page = await browser.newPage();
     await page.goto(server.launch());
-    await page.locator("nav button.task", { hasText: "Ask about the scan" }).click();
+    await openTask(page, "Ask about the scan");
     await page.locator(".instruments button", { hasText: "ask" }).click();
     await page.locator(".instrument button.view-button", { hasText: "Ask" }).click();
     await page.locator(".composer .drafting", { hasText: "Ask" }).waitFor();
@@ -947,7 +947,7 @@ test("a view is a page under the top bar and the score: the task's tabs by name 
     writeFileSync(join(views, "tool.json"), JSON.stringify(tool));
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.goto(server.launch());
-    await page.locator("nav button.task", { hasText: "Triage the fixtures" }).click();
+    await openTask(page, "Triage the fixtures");
     await page.locator(".instruments button", { hasText: "tool" }).click();
     await page.waitForURL(/instrument=/);
     const line = page.locator(".view-line");

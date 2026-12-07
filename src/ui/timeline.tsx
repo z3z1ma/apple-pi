@@ -628,14 +628,6 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
   if (!full)
     return (
       <>
-        {!keep && (
-          <button className="score-open" aria-current={here ? "page" : undefined} onClick={() => go(paths.timeline())} title="Open the full Time view">
-            <span className="label">Time</span>
-            <span>
-              {hm(from)}–{hm(to)}
-            </span>
-          </button>
-        )}
         <div className="time-plot" ref={box}>
           {svg}
           {foot}

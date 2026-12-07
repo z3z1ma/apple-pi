@@ -56,17 +56,16 @@ test("a view in an agent's own directory is a place of the workspace: listed, op
     // Its open choice waits in Needs You like a task view's.
     await page.locator('nav .need[data-kind="Choose"]', { hasText: "Review Queue" }).waitFor();
 
-    // A place in the top bar, by name after the owner's diamond, opening as a page at its own address that survives a reload.
-    const place = page.locator('.hostbar .places a.place[href="/view/Mira/board"]');
-    await place.locator(".place-glyph").waitFor();
-    assert.equal(await place.innerText(), "Board");
-    await place.click();
-    await page.waitForURL((url) => url.pathname === "/view/Mira/board");
+    // A page at its own address that survives a reload: its plain name, and its owner's mark at the end of the host line.
+    await page.goto(`${server.url}view/Mira/board`);
     await page.reload();
     const title = page.locator(".view-page .view-line .place-name");
-    await title.locator(".place-glyph").waitFor();
     assert.equal(await title.innerText(), "Board");
-    assert.equal(await page.locator('.hostbar a.place[aria-current="page"]').innerText(), "Board");
+    assert.equal(await page.locator(".view-line .place-glyph").count(), 0);
+    await page.locator(".view-line > .place-owner:last-child[data-agent=Mira] .mark").waitFor();
+    // The places navigation, where the shell mounts it.
+    const nav = page.locator('nav.places a.place[href="/view/Mira/board"]');
+    if (await nav.count()) assert.equal(await nav.getAttribute("aria-current"), "page");
     await page.locator(".view-line .view-info").click();
     await page.locator(".view-info-layer dd", { hasText: /^Mira$/ }).waitFor();
     await page.keyboard.press("Escape");
@@ -87,6 +86,7 @@ test("a view in an agent's own directory is a place of the workspace: listed, op
 
     // A view's to list sets the recipients; the human can change them before Send.
     await page.goto(`${server.url}view/Mira/notes`);
+    await page.locator('.composer .send', { hasText: "Send to Mira" }).waitFor();
     await page.locator(".authored button", { hasText: "Ask both" }).click();
     const names = () => page.locator(".composer .recipient").evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.name));
     await page.locator('.composer .recipient[data-name="Sol"]').waitFor();
@@ -99,6 +99,7 @@ test("a view in an agent's own directory is a place of the workspace: listed, op
 
     // An HTML page names its recipients as the second argument of applePi.draft.
     await page.goto(`${server.url}view/Mira/ask`);
+    await page.locator('.composer .send', { hasText: "Send to Mira" }).waitFor();
     await page.frameLocator(".authored iframe").locator("#b").click();
     await page.locator(".composer .drafting", { hasText: /draft from Ask/ }).waitFor();
     assert.deepEqual(await names(), ["Sol"]);

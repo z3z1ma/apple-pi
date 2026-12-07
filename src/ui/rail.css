@@ -1,5 +1,4 @@
 .rail { border-right: 1px solid var(--line); background: var(--bg-2); display: flex; flex-direction: column; min-height: 0; }
-.roster, .tasks { display: grid; }
 .roster, .agents { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
 .rail-scroll { overflow: auto; flex: 1; min-height: 0; padding: var(--s3) var(--s3) var(--s5); }
 .sec-h { display: flex; align-items: center; gap: var(--s2); margin: var(--s5) var(--s1) var(--s2); min-height: 22px; }
@@ -101,17 +100,13 @@
 .filter input:hover { border-color: var(--line-2); }
 .filter .kbd { position: absolute; right: 5px; top: 5px; pointer-events: none; }
 
-/* tasks by state, each with its views under it */
-.task-group { display: grid; gap: 1px; }
-.group-h { margin: var(--s2) 6px var(--s1); font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-3); }
-.row.task { grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--s2); width: auto; padding: 6px; }
-.row.task .t { font: 500 var(--sans)/1.35 var(--f-sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.row.task > .need-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--attn-mark); }
-.row.task .on { display: flex; gap: 2px; }
-.row.task .on:empty { display: none; }
-.row.view { display: flex; align-items: center; gap: var(--s2); width: auto; padding: var(--s1) 6px var(--s1) var(--s3); font: 400 var(--sans)/1.35 var(--f-sans); color: var(--fg-2); position: relative; }
-.row.view::before { content: ""; position: absolute; left: -7px; top: 0; width: 6px; height: 50%; border-left: 1px solid var(--line-2); border-bottom: 1px solid var(--line-2); }
-.row.view:hover { color: var(--fg); }
+/* the workspace's places: one line each, the current one selected; agents' places follow a hairline */
+.go-to { display: grid; gap: 1px; }
+.row.go { display: flex; align-items: center; gap: var(--s2); height: 28px; padding: 0 6px; font: 500 var(--sans)/1 var(--f-sans); color: var(--fg-2); }
+.row.go:hover, .row.go[aria-current="true"] { color: var(--fg); }
+.row.go .count { margin-left: auto; }
+.row.go > .need-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--attn-mark); }
+.agent-places:not(:empty) { margin-top: var(--s1); padding-top: var(--s1); border-top: 1px solid var(--line); }
 /* what ended: one folded count at the end of its list */
 .ended { display: grid; gap: 1px; margin-top: var(--s1); }
 .ended > .fold { justify-self: start; }

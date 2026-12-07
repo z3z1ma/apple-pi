@@ -542,7 +542,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
       cwd: trajectory.cwd,
       agentDir,
       model: trajectory.model ? resolveModel(trajectory.model) : model,
-      thinkingLevel: (trajectory.effort as Effort | null) ?? undefined,
+      thinkingLevel: (trajectory.effort as Effort | null) ?? DEFAULT_EFFORT,
       modelRuntime,
       resourceLoader,
       settingsManager,

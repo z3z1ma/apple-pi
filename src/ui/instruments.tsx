@@ -7,7 +7,7 @@ import { choiceOptions, validateInstrument, type Option, type View } from "../in
 import * as api from "./api.ts";
 import { clock, type HostState, type Instrument, type Mentions, type TaskFile, type TaskInfo } from "./api.ts";
 import { focusOf, Live } from "./facts.ts";
-import { agentStyle, hue, Mark, ViewGlyph, viewTitle } from "./marks.tsx";
+import { agentStyle, Mark, viewTitle } from "./marks.tsx";
 import { go, paths, setParam } from "./route.ts";
 import { fileName, HtmlFrame, Preview, short } from "./views/evidence.tsx";
 import { bindSources, within, Contained, reads, useData, useLive, useTheme, ViewContext, Workspace, type SentMessage, type ViewHost } from "./views/host.tsx";
@@ -213,34 +213,6 @@ export { viewTitle as viewName };
 export type Home = { task: TaskInfo | null; agent: string | null; dir: string };
 export const taskHome = (task: TaskInfo): Home => ({ task, agent: null, dir: task.dir });
 export const agentHome = (agent: string, path: string): Home => ({ task: null, agent, dir: path.slice(0, path.lastIndexOf("/instruments/")) });
-
-// A view's name after the diamond that marks a place an agent made, in the hue of the agent that created its task (ink
-// when the human did).
-export function ViewName({ path, task }: { path: string; task?: TaskInfo }) {
-  const { state } = useContext(Workspace);
-  const by = state?.trajectories.find((t) => t.id === task?.created_by)?.name;
-  return (
-    <span className="view-name">
-      <ViewGlyph hue={by ? hue(state?.trajectories, by) : "var(--ink)"} />
-      {viewTitle(path)}
-    </span>
-  );
-}
-
-export function InstrumentTabs({ list, task, current, messages, onOpen }: { list: Instrument[]; task: TaskInfo; current: string | null; messages: number; onOpen: (path: string | null) => void }) {
-  return (
-    <div className="tabs instruments" role="tablist">
-      <button className="btn" role="tab" aria-current={!current} onClick={() => onOpen(null)}>
-        Messages <span className="count">{messages}</span>
-      </button>
-      {list.map((i) => (
-        <button key={i.path} className="btn" role="tab" aria-current={i.path === current} onClick={() => onOpen(i.path)}>
-          <ViewName path={i.path} task={task} />
-        </button>
-      ))}
-    </div>
-  );
-}
 
 // The note each Choice's binding reads from state, labelled as the agent's TextInput bound to it labels it. A queue
 // draws no note of its own, so the agent's TextInput stays in the view.
@@ -621,10 +593,11 @@ export function InstrumentView({ path, revision, home, state, finished, tabs }: 
   const [refused, setRefused] = useState("");
   const [chose, setChose] = useState(false);
   const paged = tabs !== undefined;
-  // An agent's own view ends its host line with the owner's mark.
-  const owner = home.agent && (
-    <span className="place-owner" data-agent={home.agent} tabIndex={0} aria-label={home.agent}>
-      <Mark state={state} name={home.agent} size="sm" />
+  // The host line ends with the mark of the agent that owns the view, or that created its task.
+  const maker = home.agent ?? state?.trajectories.find((t) => t.id === home.task?.created_by)?.name;
+  const owner = maker && (
+    <span className="place-owner" data-agent={maker} tabIndex={0} aria-label={maker}>
+      <Mark state={state} name={maker} size="sm" />
     </span>
   );
   useEffect(() => {
@@ -735,14 +708,10 @@ export function ViewBeside({ path, state, onClose }: { path: string; state?: Hos
         <span className="panel-what">
           {task ? (
             <button className="link" onClick={() => openView(task.id, path)}>
-              <b>
-                <ViewName path={path} task={task} />
-              </b>
+              <b>{viewTitle(path)}</b>
             </button>
           ) : (
-            <b>
-              <ViewName path={path} />
-            </b>
+            <b>{viewTitle(path)}</b>
           )}
           {task && <span className="label">{task.goal.split("\n")[0]}</span>}
         </span>
@@ -775,7 +744,7 @@ export function FocusViews({ state, name }: { state: HostState; name: string }) 
       views{" "}
       {list.map((i) => (
         <button key={i.path} className="link focus-view" onClick={() => setParam("panel", `view:${i.path}`)}>
-          <ViewName path={i.path} task={task} />
+          {viewTitle(i.path)}
         </button>
       ))}
     </span>

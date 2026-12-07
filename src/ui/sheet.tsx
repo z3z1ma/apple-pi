@@ -2,13 +2,13 @@
 // host's own control for its kind. Answering records what the other paths record and moves to the next item.
 import { useContext, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import * as api from "./api.ts";
-import { type HostState, type HumanRequest, type OpenChoice, type TaskFile } from "./api.ts";
+import { type HostState, type HumanRequest, type TaskFile } from "./api.ts";
 import { validateInstrument } from "../instruments/validate.ts";
 import type { Need } from "./attention.ts";
 import { busy, Live } from "./facts.ts";
 import { AgentView, agentHome, refPattern, RefChip, taskHome, Workspace } from "./instruments.tsx";
 import { Kbd, KEYS } from "./keys.tsx";
-import { agentStyle, hue, Mark, ViewGlyph, viewTitle } from "./marks.tsx";
+import { agentStyle, Mark, viewTitle } from "./marks.tsx";
 import { go, paths } from "./route.ts";
 import { Copy, When } from "./shell.tsx";
 import { shareStep, terminalFacts } from "./terminal.tsx";
@@ -180,7 +180,6 @@ function Choose({ state, need, onDone }: { state: HostState; need: Extract<Need,
 }
 
 // Whose view it is: its owner, or the agent that created its task.
-const maker = (state: HostState, choice: OpenChoice) => choice.agent ?? state.trajectories.find((t) => t.id === state.tasks.find((x) => x.id === choice.task)?.created_by)?.name;
 
 const Question = ({ text }: { text: string }) => <h2 className="question">{text}</h2>;
 
@@ -267,7 +266,6 @@ export function NeedsSheet({ state, needs, onCompose }: { state: HostState; need
               {need.who && <Mark state={state} name={need.who} size="sm" />}
               {"choice" in need ? (
                 <>
-                  <ViewGlyph hue={maker(state, need.choice) && hue(state.trajectories, maker(state, need.choice)!)} />
                   <b>{viewTitle(need.choice.path)}</b>
                   <When at={need.at} />
                   <span>{need.choice.task !== null ? `task ${need.choice.task}` : need.choice.agent}</span>

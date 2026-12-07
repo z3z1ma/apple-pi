@@ -6,7 +6,7 @@ import type { HostState, Instrument, Timeline } from "./api.ts";
 import { openNeeds } from "./attention.ts";
 import { startAgent, writeTo } from "./composer.tsx";
 import { activity, stops, stopsAll, type Ring } from "./facts.ts";
-import { hue, Mark, ViewGlyph, viewTitle } from "./marks.tsx";
+import { Mark, viewTitle } from "./marks.tsx";
 import { openPlace, openView } from "./instruments.tsx";
 import { roster } from "./rail.tsx";
 import { Kbd, KEYS } from "./keys.tsx";
@@ -17,7 +17,7 @@ import type { ChosenEntry } from "./trajectory.tsx";
 import "./palette.css";
 
 type Binding = { keys: string[][]; does: string };
-type Line = { id: string; group: string; label: string; sub?: string; hint?: string; key?: Binding; view?: string; ended?: boolean; mark?: string; ring?: Ring; needs?: boolean; stop?: boolean; at?: string; found?: [number, number]; times?: number; run: () => void };
+type Line = { id: string; group: string; label: string; sub?: string; hint?: string; key?: Binding; ended?: boolean; mark?: string; ring?: Ring; needs?: boolean; stop?: boolean; at?: string; found?: [number, number]; times?: number; run: () => void };
 type Hit = { agent: string | null; task: number | null; entry: string | null; at: string; field: string; role: string | null; line: number; text: string; offset: number; total: number };
 
 // Every typed character must appear in the label, in order.
@@ -100,7 +100,6 @@ SELECT agent, task, entry, at, field, role,
   substr(text, max(1, p - 160), 320 + ${text.length}) AS text, p - max(1, p - 160) AS offset, count(*) OVER () AS total
 FROM placed ORDER BY at DESC LIMIT ${limit}`;
 }
-const PAGE = 50;
 const GROUPS = ["Go", "Drafts", "Do"];
 const words = (line: Line) => (line.sub ? `${line.label} ${line.sub}` : line.label);
 
@@ -234,6 +233,7 @@ export function Palette({
     ...(/^[~/.]/.test(path) ? [{ id: "file", group: "Go" as const, label: `Open file ${path}`, run: () => setParam("panel", `file:${path}`) }] : []),
     { id: "floor", group: "Go", label: "Floor", run: () => go(paths.floor) },
     { id: "time", group: "Go", label: "Time", run: () => go(paths.timeline()) },
+    { id: "tasks", group: "Go", label: "Tasks", key: KEYS.anywhere.tasks, run: () => go(paths.tasks) },
     ...(waiting ? [{ id: "needs", group: "Go" as const, label: "Needs you", hint: String(waiting), key: KEYS.anywhere.needs, needs: true, run: () => openNeeds() }] : []),
     ...order.map((t) => {
       const { words, ring, needs } = doing(t.name);
@@ -244,8 +244,7 @@ export function Palette({
     ...(state?.tasks.map((task) => ({ id: `task:${task.id}`, group: "Go" as const, label: `Task ${task.id}: ${task.goal.split("\n")[0]}`, hint: task.status, ended: task.status === "closed", run: () => go(paths.task(task.id)) })) ?? []),
     ...views.map((v) => {
       const task = state?.tasks.find((t) => t.id === v.task);
-      const by = state?.trajectories.find((t) => t.id === task?.created_by)?.name;
-      return { id: `view:${v.path}`, group: "Go" as const, label: viewTitle(v.path), hint: `task ${v.task}`, view: by ? hue(state?.trajectories, by) : "", ended: task?.status === "closed", run: () => openView(v.task, v.path) };
+      return { id: `view:${v.path}`, group: "Go" as const, label: viewTitle(v.path), hint: `task ${v.task}`, ended: task?.status === "closed", run: () => openView(v.task, v.path) };
     }),
     ...(state?.views.map((v) => ({ id: `view:${v.path}`, group: "Go" as const, label: viewTitle(v.path), hint: v.agent, run: () => openPlace(v.agent, v.path) })) ?? []),
     ...(state?.terminals.map((term) => ({ id: `term:${term.id}`, group: "Go" as const, label: `Terminal ${term.opened_by} · ${term.foreground}`, hint: term.id.slice(0, 8), mark: state.trajectories.some((t) => t.name === term.opened_by) ? term.opened_by : undefined, run: () => go(paths.terminal(term.id)) })) ?? []),
@@ -289,7 +288,7 @@ export function Palette({
     ...(new URLSearchParams(location.search).has("panel") ? [{ id: "even", group: "Do" as const, label: "Split the page evenly with the panel", run: toggleEven }] : []),
     { id: "search", group: "Do", label: path ? `Search every record for “${path}”` : "Search every record", key: KEYS.palette.search, run: () => setMode("search") },
   ];
-  const search = useSearch(mode === "search" ? path : "", PAGE * pages);
+  const search = useSearch(mode === "search" ? path : "", api.PAGE * pages);
   const used = recent();
   const groups = [...new Set(search.hits.map((hit) => hit.agent ?? `Task ${hit.task}`))];
   const older = search.total - search.hits.length;
@@ -390,8 +389,6 @@ export function Palette({
               {mode === "go" &&
                 (line.mark ? (
                   <Mark state={state} name={line.mark} size="xs" ring={line.ring} needs={line.needs} />
-                ) : line.view !== undefined ? (
-                  <ViewGlyph hue={line.view || undefined} />
                 ) : (
                   <span className={`glyph${line.needs ? " needs" : ""}`} />
                 ))}

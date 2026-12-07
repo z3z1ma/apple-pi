@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall, type AssistantMessage, type Message, type RegisterFauxProviderOptions } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import type { Page } from "playwright-core";
 import { createHost, findModel, type Host } from "../src/host.ts";
 import { queryReadOnly } from "../src/store.ts";
 
@@ -124,4 +125,17 @@ export function descendants(pattern: RegExp) {
     for (const row of rows) if (tree.has(row.ppid) && !tree.has(row.pid)) grew = !!tree.add(row.pid);
   }
   return rows.filter((row) => tree.has(row.pid) && row.pid !== process.pid && pattern.test(row.command)).map((row) => row.pid);
+}
+
+// Opens a task from the Tasks page by its name, as the page's own navigation does.
+export async function openTask(page: Page, name: string) {
+  await page.evaluate(() => (history.pushState(null, "", "/tasks"), dispatchEvent(new Event("route"))));
+  await page.locator(".task-line > .t", { hasText: name }).first().click();
+}
+
+// Waits until a task whose name starts with these words exists and the page counts it among the open tasks.
+export async function taskShown(page: Page, host: Host, name: string) {
+  await until(() => host.state().tasks.some((task) => task.goal.startsWith(name)), `task ${name}`);
+  const open = host.state().tasks.filter((task) => task.status !== "closed").length;
+  await page.locator('nav .go-to .row[data-place="tasks"] .count', { hasText: new RegExp(`^${open}$`) }).waitFor();
 }

@@ -153,6 +153,9 @@ export async function taskFileUrl(path: string) {
 // The model-facing operations, called as the human.
 export const operation = (name: string, params: Record<string, unknown>) => post<Result>(`/api/ops/${name}`, params);
 
+// How many rows a paged read asks for at a time; each "show more" asks for one page more.
+export const PAGE = 50;
+
 // The read an agent-made page asks for: the same workspace_sql every agent has. Its refusal goes back to the page, not
 // to the human; a result too large to return whole answers with the host's note about it.
 export async function workspaceSql(query: string, signal?: AbortSignal, params: unknown[] = []): Promise<{ columns: string[]; rows: unknown[][] } | { error: string }> {

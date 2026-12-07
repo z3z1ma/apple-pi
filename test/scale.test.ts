@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { chromium, type Page } from "playwright-core";
 import { serve } from "../src/server.ts";
 import { crowd } from "./crowd.ts";
+import { backlog, viewFile } from "./backlog.ts";
 import { say, scriptedProvider, send, startHost, tempDir } from "./harness.ts";
 
 const desks = (page: Page) => page.locator(".floor .desk").evaluateAll((all) => all.map((d) => (d as HTMLElement).dataset.name!));
@@ -238,6 +239,113 @@ test("forty agents: done, next unread, the filter by prefix, and subtrees that a
   } finally {
     await browser.close();
     await c.host.stop();
+    await server.close();
+  }
+});
+
+test("four weeks of tasks and history: the rail keeps its height, the Tasks page lists what is open, and the machine folds what ended", async (t) => {
+  const m = await backlog();
+  const server = await serve(m.host, 0, () => {});
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const lineIds = (page: Page) => page.locator(".task-line").evaluateAll((all) => all.map((l) => Number((l as HTMLElement).dataset.id)));
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(server.launch());
+    const tasks = page.locator('nav .go-to .row[data-place="tasks"]');
+    await tasks.locator(".count", { hasText: /^4$/ }).waitFor();
+    await tasks.locator(".need-dot").waitFor();
+    await page.locator("nav .need", { hasText: "Bea" }).waitFor();
+    const railHeight = () => page.locator(".rail-scroll").evaluate((e) => e.scrollHeight);
+    const small = await railHeight();
+
+    await m.grow();
+    await tasks.locator(".count", { hasText: /^60$/ }).waitFor();
+    assert.equal(await railHeight(), small, "the rail is as tall with 400 tasks as with 4");
+
+    // The Tasks page: sixty open tasks by state, nested by parent, the closed ones one count.
+    const rendered = await page.evaluate(async () => {
+      const start = performance.now();
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "t", bubbles: true }));
+      while (document.querySelectorAll(".tasks-page .task-line").length < 60) await new Promise(requestAnimationFrame);
+      return { ms: Math.round(performance.now() - start), page: document.querySelectorAll(".tasks-page *").length, all: document.querySelectorAll("*").length };
+    });
+    t.diagnostic(`Tasks page with 400 tasks: ${rendered.ms} ms to render, ${rendered.page} nodes in the page, ${rendered.all} in the document`);
+    await page.waitForURL(/\/tasks$/);
+    assert.deepEqual(await page.locator(".task-group").evaluateAll((all) => all.map((g) => (g as HTMLElement).innerText.split("\n")[0])), ["in work 20", "ready 20", "draft 20"]);
+    await page.locator(".tasks-page .ended .fold", { hasText: /^▸\s*340 closed$/ }).waitFor();
+    assert.equal(await page.locator('.task-line[data-status="closed"]').count(), 0);
+    assert.match((await page.locator('.task-line[data-id="3"]').getAttribute("style"))!, /2 \* var\(--s4\)/, "task 3 is two levels under task 1");
+    await page.locator('.task-line[data-id="1"] .task-view', { hasText: "Design Review" }).waitFor();
+    await page.locator('.task-line[data-id="2"] .need-dot').waitFor();
+    assert.ok(!/\.(json|html)\b/.test(await page.locator(".tasks-page").innerText()), "views are named without their suffix");
+
+    // One field filters by an agent's name and by a view's name.
+    await page.keyboard.press("f");
+    await page.keyboard.type("fay");
+    await page.waitForFunction(() => document.querySelectorAll(".task-line").length === 3);
+    assert.deepEqual(await lineIds(page), [5, 11, 17]);
+    await page.locator(".tasks-page .filter input").fill("lighth");
+    await page.waitForFunction(() => document.querySelectorAll(".task-line").length === 1);
+    assert.deepEqual(await lineIds(page), [30]);
+    await page.locator(".tasks-page .filter input").press("Escape");
+    await page.waitForFunction(() => document.querySelectorAll(".task-line").length === 60);
+
+    // Keys move between tasks; Enter opens one and Escape returns to the same row.
+    await page.locator('.task-line[data-id="22"] > .t').focus();
+    await page.keyboard.press("j");
+    await page.locator('.task-line[data-id="23"][aria-current="true"]').waitFor();
+    await page.keyboard.press("Enter");
+    await page.waitForURL(/\/task\/23$/);
+    await page.locator(".task-bar h1").waitFor();
+    await page.keyboard.press("Escape");
+    await page.waitForURL(/\/tasks\?at=23$/);
+    await page.locator('.task-line[data-id="23"][aria-current="true"] > .t:focus').waitFor();
+    assert.ok(await inView(page, '.task-line[data-id="23"]'));
+    await page.reload();
+    await page.locator('.task-line[data-id="23"][aria-current="true"]').waitFor();
+
+    // A task with thirty views: one line of tabs, the rest behind one control, the open one always on the line.
+    for (let k = 1; k <= 30; k++) viewFile(m.host.store.task(60).dir, `view-${String(k).padStart(2, "0")}`);
+    for (const width of [1440, 420]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`${server.url}task/60`);
+      const line = page.locator(".task-view .tabs-line");
+      await page.locator(".task-view .tabs-more").waitFor();
+      assert.equal(await line.evaluate((e) => e.scrollHeight > e.clientHeight), true);
+      await page.locator(".task-view .tabs-more").click();
+      await page.locator(".tabs-rest button", { hasText: "View 30" }).click();
+      await page.waitForURL(/instrument=/);
+      const current = page.locator('.tabs-line [aria-current="true"]', { hasText: "View 30" });
+      await current.waitFor();
+      assert.equal(await current.evaluate((e) => (e as HTMLElement).offsetTop < e.parentElement!.clientHeight), true, `the open view is on the line at ${width}`);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    // The machine: what ended is one count, read a page at a time, newest first, and the rail's filter reaches it.
+    await m.pile({ terminals: 300, commands: 20_000 });
+    await page.goto(server.url);
+    const ended = page.locator(".machine .ended > .fold");
+    await ended.filter({ hasText: "20300 ended" }).waitFor();
+    const opened = await page.evaluate(async () => {
+      const start = performance.now();
+      document.querySelector<HTMLButtonElement>(".machine .ended > .fold")!.click();
+      while (!document.querySelector(".machine .proc.finished")) await new Promise(requestAnimationFrame);
+      return { ms: Math.round(performance.now() - start), rail: document.querySelectorAll(".rail *").length };
+    });
+    t.diagnostic(`Rail with 300 ended terminals and 20000 finished commands: ${opened.ms} ms to open the ended list, ${opened.rail} nodes in the rail`);
+    assert.equal(await page.locator(".machine .proc.finished").count(), 50);
+    assert.match(await page.locator(".machine .proc.finished").first().innerText(), /fixture-19999/, "newest first");
+    await page.locator(".machine .ended .more", { hasText: "20250 older" }).click();
+    await page.waitForFunction(() => document.querySelectorAll(".machine .proc.finished").length === 100);
+    await page.keyboard.press("f");
+    await page.keyboard.type("fixture-1999");
+    await page.waitForFunction(() => document.querySelectorAll(".machine .proc.finished").length === 11);
+    await page.locator(".rail .filter input").fill("bea fixtures/7");
+    await page.waitForFunction(() => document.querySelectorAll(".machine .proc.finished").length === 1);
+    await page.locator('.machine .proc.finished[data-kind="terminal"]', { hasText: "fixtures/7" }).waitFor();
+  } finally {
+    await browser.close();
+    await m.host.stop();
     await server.close();
   }
 });

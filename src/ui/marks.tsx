@@ -93,9 +93,6 @@ export function PinGlyph({ on = false }: { on?: boolean }) {
   );
 }
 
-// A place an agent made (a view): a small diamond before its name, in the hue of the agent that created its task.
-export const ViewGlyph = ({ hue }: { hue?: string }) => <span className="place-glyph" style={hue ? ({ "--a": hue } as CSSProperties) : undefined} aria-hidden="true" />;
-
 // A view's name: its file name without the suffix, in Title Case.
 export const viewTitle = (path: string) =>
   (path.split("/").pop() ?? path)
