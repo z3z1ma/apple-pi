@@ -2,12 +2,13 @@
 // host's own control for its kind. Answering records what the other paths record and moves to the next item.
 import { useContext, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import * as api from "./api.ts";
-import { type HostState, type HumanRequest } from "./api.ts";
+import { type HostState, type HumanRequest, type TaskFile } from "./api.ts";
+import { validateInstrument } from "../instruments/validate.ts";
 import type { Need } from "./attention.ts";
 import { busy, Live } from "./facts.ts";
 import { AgentView, refPattern, RefChip, Workspace } from "./instruments.tsx";
 import { Kbd, KEYS } from "./keys.tsx";
-import { agentStyle, Mark } from "./marks.tsx";
+import { agentStyle, hue, Mark, ViewGlyph, viewTitle } from "./marks.tsx";
 import { go, paths } from "./route.ts";
 import { Copy, When } from "./shell.tsx";
 import { shareStep, terminalFacts } from "./terminal.tsx";
@@ -16,11 +17,11 @@ import "./sheet.css";
 const typing = (target: EventTarget) => target instanceof HTMLElement && target.closest("input, textarea, select") !== null;
 
 function arrival(state: HostState, name: string) {
-  return state.trajectories.find((t) => t.name === name)?.state === "running" ? `arrives at ${name}'s next inference boundary` : `wakes ${name} now`;
+  return state.trajectories.find((t) => t.name === name)?.state === "running" ? `${name} reads it after this step` : `wakes ${name} now`;
 }
 
 // A written answer: refused in place when empty, sent with Enter as in the composer.
-function Words({ placeholder, verb, says, onSend }: { placeholder: string; verb: string; says: string; onSend: (text: string) => Promise<boolean> }) {
+function Words({ placeholder, verb, onSend }: { placeholder: string; verb: string; onSend: (text: string) => Promise<boolean> }) {
   const live = useContext(Live);
   const input = useRef<HTMLTextAreaElement>(null);
   const [refused, setRefused] = useState("");
@@ -28,7 +29,7 @@ function Words({ placeholder, verb, says, onSend }: { placeholder: string; verb:
     event?.preventDefault();
     const field = input.current!;
     const text = field.value.trim();
-    if (!text) return setRefused("Write an answer first; nothing was sent.");
+    if (!text) return setRefused("Nothing to send");
     setRefused("");
     if (await busy(field.form!, onSend(text))) field.value = "";
   }
@@ -51,7 +52,6 @@ function Words({ placeholder, verb, says, onSend }: { placeholder: string; verb:
       />
       {refused && <p className="refused">{refused}</p>}
       <div className="act">
-        <p className="says">{says}</p>
         <button className="btn primary send" disabled={!live}>
           {verb} <Kbd of={KEYS.needs.answer} />
         </button>
@@ -76,17 +76,11 @@ function Ask({ state, need, request, onDone, onCompose }: { state: HostState; ne
     <>
       <Question text={question || need.what} />
       {refs.length > 0 && <Evidence refs={refs} />}
-      <Words
-        placeholder={`Your answer to ${to ?? `task ${request.task_id}`}`}
-        verb={`Answer ${to ?? `task ${request.task_id}`}`}
-        says={`Records your message${to ? ` to ${to}` : ` on task ${request.task_id}`} as the answer to request ${request.id}${to ? `; it ${arrival(state, to)}` : ""}.`}
-        onSend={send}
-      />
+      <Words placeholder={`Answer ${to ?? `task ${request.task_id}`}`} verb={`Answer ${to ?? `task ${request.task_id}`}`} onSend={send} />
       <p className="aside">
         <button className="link" onClick={() => onCompose(request)}>
-          Answer in the composer instead
-        </button>{" "}
-        to attach entries or files.
+          Answer in the composer
+        </button>
       </p>
     </>
   );
@@ -116,13 +110,12 @@ function Step({ state, need, onDone, onClose }: { state: HostState; need: Extrac
         >
           Open terminal {short}
         </button>
-        <p className="says">What you type there during the private step is not recorded or shown to any agent.</p>
+        <p className="says">not recorded, not shown to agents</p>
       </div>
-      <p className="label after">Already done, or not needed</p>
+      <p className="label after">Or, done already</p>
       <Words
-        placeholder={`A nonsecret result for ${by}`}
+        placeholder={`What ${by} may know`}
         verb="Share"
-        says={`Sends ${by} only what you write here and closes the request; it ${arrival(state, by)}.`}
         onSend={async (text) => {
           if (!(await shareStep(t.id, text))) return false;
           onDone(`message to ${by} · closes the private step of terminal ${short} · ${arrival(state, by)}`);
@@ -133,22 +126,59 @@ function Step({ state, need, onDone, onClose }: { state: HostState; need: Extrac
   );
 }
 
+type Decision = { question: string; options: { id: string; label: string }[]; note: boolean };
+
+// The open single choices of a view, with whether the view's binding sends a note along; a queue is drawn by the view.
+function decisions(file: TaskFile, open: string[]): Decision[] {
+  const result = file.ok ? validateInstrument(file.text) : null;
+  if (!result?.ok) return [];
+  return Object.values(result.spec.elements).flatMap((el) => {
+    const props = el.props as { question: string; options: Decision["options"]; items?: unknown };
+    const select = [el.on?.select ?? []].flat()[0];
+    if (el.type !== "Choice" || props.items !== undefined || select?.action !== "choose" || !open.includes(props.question)) return [];
+    return [{ question: props.question, options: props.options, note: typeof (select.params?.note as { $state?: unknown } | undefined)?.$state === "string" }];
+  });
+}
+
+// A view's choice: the question once, its options on numbered keys, then the view itself as the evidence.
 function Choose({ state, need, onDone }: { state: HostState; need: Extract<Need, { choice: unknown }>; onDone: (receipt: string) => void }) {
+  const live = useContext(Live);
   const task = state.tasks.find((t) => t.id === need.choice.task);
+  const [file, setFile] = useState<TaskFile>();
+  const note = useRef<HTMLInputElement>(null);
+  useEffect(() => void api.taskFile(need.choice.path).then(setFile), [need.choice.path]);
+  if (!file) return null;
+  const asked = decisions(file, need.choice.questions);
+  async function choose(option: string, button: HTMLElement) {
+    const result = await busy(button, api.choose({ task: need.choice.task, path: need.choice.path, revision: file!.revision, option, note: note.current?.value || undefined }));
+    if (result) onDone(result.text);
+  }
   return (
     <>
-      {need.choice.questions.map((question) => (
-        <Question key={question} text={question} />
+      {asked.map((decision, d) => (
+        <section key={decision.question} className="decide">
+          <Question text={decision.question} />
+          <div className="options" role="group" aria-label={decision.question}>
+            {decision.options.map((o, i) => (
+              <button key={o.id} className="btn option" autoFocus={d === 0 && i === 0} disabled={!live} onClick={(e) => choose(o.id, e.currentTarget)}>
+                <Kbd of={{ ...KEYS.needs.option, keys: [[String(i + 1)]] }} />
+                {o.label}
+              </button>
+            ))}
+          </div>
+          {decision.note && <input ref={note} className="note" placeholder="Note" aria-label="Note" disabled={!live} />}
+        </section>
       ))}
-      <p className="facts">Choosing records a message from you on task {need.choice.task}; it starts nothing.</p>
       {task && (
-        <div className="view">
+        <div className="view evidence-view" data-asked={asked.length > 0 || undefined}>
           <AgentView path={need.choice.path} task={task} onChosen={(result) => result && onDone(result.text)} />
         </div>
       )}
     </>
   );
 }
+
+const creator = (state: HostState, task: number) => state.trajectories.find((t) => t.id === state.tasks.find((x) => x.id === task)?.created_by)?.name;
 
 const Question = ({ text }: { text: string }) => <h2 className="question">{text}</h2>;
 
@@ -195,9 +225,13 @@ export function NeedsSheet({ state, needs, onCompose }: { state: HostState; need
     setAt(list[index + 1]?.key ?? list[0]?.key ?? null);
   }
   function onKeyDown(event: KeyboardEvent) {
-    if ((event.altKey && event.code === "KeyN") || (event.key === "n" && !event.metaKey && !event.ctrlKey && !typing(event.target))) {
+    const plain = !event.metaKey && !event.ctrlKey && !event.altKey && !typing(event.target);
+    if ((event.altKey && event.code === "KeyN") || (event.key === "n" && plain)) {
       event.preventDefault();
       later();
+    } else if (/^[1-9]$/.test(event.key) && plain) {
+      const option = dialog.current!.querySelectorAll<HTMLElement>(".item .option")[Number(event.key) - 1];
+      if (option) (event.preventDefault(), option.focus());
     }
     event.stopPropagation();
   }
@@ -211,8 +245,8 @@ export function NeedsSheet({ state, needs, onCompose }: { state: HostState; need
             <i className="attn-sq" />
             Needs you
           </span>
-          <span className="count">{list.length ? `${index + 1} of ${list.length}` : "nothing waits"}</span>
-          <button className="btn small later" disabled={list.length < 2} onClick={later} title="Show the next item; nothing is recorded">
+          <span className="count">{list.length > 1 && `${index + 1} of ${list.length}`}</span>
+          <button className="btn small later" disabled={list.length < 2} onClick={later}>
             Later <Kbd of={KEYS.needs.later} />
           </button>
           <button className="btn small" onClick={close}>
@@ -228,20 +262,31 @@ export function NeedsSheet({ state, needs, onCompose }: { state: HostState; need
         {need ? (
           <article key={need.key} className="item" data-kind={need.kind} style={need.who ? agentStyle(state, need.who) : undefined}>
             <p className="who">
-              {need.who ? <Mark state={state} name={need.who} size="sm" /> : <span className="tag">agent-made</span>}
-              <b data-agent={need.who ?? undefined} tabIndex={need.who ? 0 : undefined}>
-                {need.who ?? `task ${need.task}`}
-              </b>
-              <span>{need.kind === "Answer" ? "asks you" : need.kind === "Private step" ? "asks you for a private step" : "asks you to choose"}</span>
-              <When at={need.at} />
-              <span>{need.detail.split(" · ").slice(1).join(" · ")}</span>
+              {need.who && <Mark state={state} name={need.who} size="sm" />}
+              {"choice" in need ? (
+                <>
+                  <ViewGlyph hue={creator(state, need.choice.task) && hue(state.trajectories, creator(state, need.choice.task)!)} />
+                  <b>{viewTitle(need.choice.path)}</b>
+                  <When at={need.at} />
+                  <span>task {need.choice.task}</span>
+                </>
+              ) : (
+                <>
+                  <b data-agent={need.who ?? undefined} tabIndex={need.who ? 0 : undefined}>
+                    {need.who ?? `task ${need.task}`}
+                  </b>
+                  <When at={need.at} />
+                  <span>{need.detail.split(" · ").slice(1).join(" · ")}</span>
+                </>
+              )}
             </p>
             {"request" in need && <Ask state={state} need={need} request={need.request} onDone={done} onCompose={(request) => (close(), onCompose(request))} />}
             {"terminal" in need && <Step state={state} need={need} onDone={done} onClose={close} />}
             {"choice" in need && <Choose state={state} need={need} onDone={done} />}
+            <div className="refusals" />
           </article>
         ) : (
-          <p className="clear">Nothing else waits for you.</p>
+          <p className="clear">Nothing waits</p>
         )}
       </Workspace.Provider>
       )}

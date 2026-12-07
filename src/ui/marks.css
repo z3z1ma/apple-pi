@@ -23,3 +23,15 @@
 .rail .mark { --ring: var(--bg-2); }
 
 @keyframes spin { to { transform: rotate(360deg); } }
+
+.human-mark { width: 30px; height: 30px; flex: none; display: inline-grid; place-items: center; }
+.human-mark::before { content: ""; width: 70%; height: 70%; border-radius: 50%; background: var(--ink); }
+.human-mark.xs { width: 16px; height: 16px; }
+.human-mark.sm { width: 20px; height: 20px; }
+.human-mark.lg { width: 44px; height: 44px; }
+.lost .human-mark::before { background: var(--fg-3); }
+
+.pin-glyph { width: 12px; height: 12px; flex: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
+
+.place-glyph { width: 16px; height: 16px; flex: none; display: inline-grid; place-items: center; }
+.place-glyph::before { content: ""; width: 6px; height: 6px; transform: rotate(45deg); background: var(--a, var(--fg-3)); }

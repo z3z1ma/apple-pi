@@ -28,7 +28,6 @@ dialog.sheet {
 .sheet .words textarea:focus-visible { outline-offset: 1px; }
 .sheet .refused { font: 400 var(--mono-s)/1.4 var(--f-mono); color: var(--fail); }
 .sheet .act, .sheet .primary-row { display: flex; align-items: center; gap: var(--s4); }
-.sheet .act .says { flex: 1; }
 .sheet .act .send { margin-left: auto; }
 .sheet .says { font: 400 var(--mono-s)/1.5 var(--f-mono); color: var(--fg-3); }
 .sheet .send { height: calc(var(--s6) + var(--s2)); padding: 0 var(--s4); font: 500 var(--sans-l)/1 var(--f-sans); gap: var(--s3); flex: none; }
@@ -37,6 +36,15 @@ dialog.sheet {
 .sheet .after + .words { margin-top: 0; }
 .sheet .aside { font: 400 var(--mono-s)/1.5 var(--f-mono); color: var(--fg-3); }
 .sheet .view { min-width: 0; }
+
+/* a view's choice: the question once, the options on numbered keys, the view below as evidence */
+.sheet .decide { display: grid; gap: var(--s3); }
+.sheet .options { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.sheet .option { height: calc(var(--s6) + var(--s2)); padding: 0 var(--s4) 0 var(--s2); gap: var(--s3); font: 500 var(--sans-l)/1 var(--f-sans); }
+.sheet .decide .note { width: 100%; height: calc(var(--s6) + var(--s1)); }
+.sheet .evidence-view { padding-top: var(--s4); border-top: 1px solid var(--line); }
+.sheet .evidence-view[data-asked] :is(.choice legend, .choice-note, .choose-says) { display: none; }
+.sheet .evidence-view[data-asked] .choice { padding: 0; border: 0; background: none; }
 .sheet .clear { padding: var(--s6); font: 400 var(--mono)/1.5 var(--f-mono); color: var(--fg-3); }
 
 @media (max-width: 760px) {

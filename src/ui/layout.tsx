@@ -93,7 +93,6 @@ function Edge({ side }: { side: "rail" | "panel" }) {
       aria-valuenow={current ?? undefined}
       aria-valuemin={MIN[side]}
       tabIndex={0}
-      title="Drag, or ← → when focused; double-click resets"
       onPointerDown={onPointerDown}
       onKeyDown={onKeyDown}
       onDoubleClick={() => save({ [side]: undefined, ...(side === "panel" ? { even: false } : {}) })}
@@ -108,7 +107,7 @@ function Strip({ state, place, needs }: { state?: HostState; place: Place; needs
   const order = (origin: string | null): typeof all => all.filter((t) => originOf(t) === origin).flatMap((t) => [t, ...order(t.name)]);
   return (
     <nav className="rail-strip" aria-label="Agents">
-      <button className="strip-open" onClick={toggleRail} title={`Open the rail · ${KEYS.anywhere.rail.keys[0][0]}`} aria-label="Open the rail">
+      <button className="strip-open" onClick={toggleRail} title={KEYS.anywhere.rail.keys[0][0]} aria-label="Open the rail">
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <path d="M2.5 2.5h11v11h-11zM6 2.5v11M8.5 6l2 2-2 2" />
         </svg>
@@ -159,7 +158,7 @@ export function Layout({ state, place, needs, panel }: { state?: HostState; plac
       ) : (
         <>
           <Edge side="rail" />
-          <button className="rail-fold" onClick={toggleRail} title={`Fold the rail · ${KEYS.anywhere.rail.keys[0][0]}`} aria-label="Fold the rail">
+          <button className="rail-fold" onClick={toggleRail} aria-label="Fold the rail">
             <Kbd of={KEYS.anywhere.rail} />
           </button>
         </>
@@ -167,7 +166,7 @@ export function Layout({ state, place, needs, panel }: { state?: HostState; plac
       {panel && (
         <>
           <Edge side="panel" />
-          <button className="panel-even" aria-pressed={Boolean(even)} onClick={toggleEven} title={even ? "Back to the panel's own width" : "Share the page evenly with the panel"}>
+          <button className="panel-even" aria-pressed={Boolean(even)} onClick={toggleEven} aria-label="Even split">
             <svg viewBox="0 0 16 16" aria-hidden="true">
               <path d="M2.5 2.5h11v11h-11zM8 2.5v11" />
             </svg>

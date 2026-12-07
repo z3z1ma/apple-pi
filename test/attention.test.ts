@@ -74,7 +74,11 @@ test("the tab title counts what needs the human, one key walks it oldest first, 
     await host.call(null, "start", { name: "Sol", message: "" });
     const page = await browser.newPage();
     await page.goto(server.launch());
-    await page.locator("nav .needs .empty").waitFor();
+    await page.locator("nav .agents").waitFor();
+    assert.equal(await page.locator("nav .needs").count(), 0, "Needs You is not drawn while nothing waits");
+    // As rows the floor shows one line per agent, so nothing on it counts as read.
+    await page.locator("body").press("v");
+    await page.locator('.floor-view[data-density="rows"]').waitFor();
     assert.equal(await page.title(), "Apple Pi");
 
     await send(host, "Mira", "Ask.");
@@ -84,8 +88,8 @@ test("the tab title counts what needs the human, one key walks it oldest first, 
     await page.waitForFunction(() => document.title === "(2) Apple Pi");
     assert.match((await page.locator("link[rel=icon]").getAttribute("href"))!, /circle%20cx%3D%2225%22/, "the icon carries the dot");
 
-    await row(page, "Mira").locator(".fresh").waitFor();
-    await page.locator("nav .walk .kbd", { hasText: "n" }).waitFor();
+    await row(page, "Mira").locator(".unread").waitFor();
+    await page.locator("nav .need .kbd", { hasText: "n" }).waitFor();
     const sheet = page.locator("dialog.sheet[open]");
     await page.keyboard.press("n");
     await sheet.locator(".question", { hasText: "First question?" }).waitFor();
@@ -98,12 +102,12 @@ test("the tab title counts what needs the human, one key walks it oldest first, 
     await row(page, "Mira").click();
     await log(page).getByText("Asked first.").waitFor();
     await row(page, "Mira").and(page.locator('[data-fresh="false"]')).waitFor();
-    assert.equal(await row(page, "Mira").locator(".fresh").count(), 0, "opening the record clears what was new");
+    assert.equal(await row(page, "Mira").locator(".unread").count(), 0, "opening the record clears what was new");
 
     await page.keyboard.press("n");
     await sheet.locator(".question", { hasText: "First question?" }).waitFor();
     await page.keyboard.press("Enter");
-    await sheet.locator(".refused", { hasText: "nothing was sent" }).waitFor();
+    await sheet.locator(".refused", { hasText: "Nothing to send" }).waitFor();
     await page.keyboard.type("Answered.");
     await page.keyboard.press("Enter");
     await sheet.locator(".receipt", { hasText: /recorded\s*message \d+ · answers request \d+/ }).waitFor();
@@ -118,9 +122,9 @@ test("the tab title counts what needs the human, one key walks it oldest first, 
     scripts.Mira.push(say("More from Mira."), say("And more."));
     await send(host, "Mira", "Go on.");
     await settled(host);
-    await row(page, "Mira").locator(".fresh", { hasText: "new" }).waitFor();
+    await row(page, "Mira").locator(".unread", { hasText: "new" }).waitFor();
     await row(page, "Mira").click();
-    await log(page).locator(".new-since", { hasText: "new since you last looked" }).waitFor();
+    await log(page).locator(".new-since", { hasText: "new" }).waitFor();
     await row(page, "Mira").and(page.locator('[data-fresh="false"]')).waitFor();
   } finally {
     await browser.close();
@@ -175,28 +179,33 @@ test("the palette forks from the chosen entry and stops a trajectory by keyboard
   }
 });
 
-test("a new host's floor tells the human what to do and its composer addresses the only trajectory", async () => {
+test("a new host's desk reads as a conversation, and reading it there counts as seen", async () => {
   const stateDir = tempDir("apple-pi-state-");
-  const { faux } = scriptedProvider({ Mira: [say("Hello.")] });
+  const { faux } = scriptedProvider({ Mira: [call("bash", { command: "printf 'one\\ntwo\\n'" }), say("Hello.")] });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   const server = await serve(host, 0, () => {});
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   try {
-    const page = await browser.newPage();
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.goto(server.launch());
     const desk = page.locator('.desk[data-name="Mira"]');
-    await desk.locator(".first-run", { hasText: "Write to Mira below to begin." }).waitFor();
-    await desk.locator(".lin", { hasText: "started by the host" }).waitFor();
+    await desk.locator(".state", { hasText: "no entries yet" }).waitFor();
+    assert.equal(await desk.locator(".lines > *").count(), 0, "an empty desk says nothing more");
     await page.locator("form.composer button.send", { hasText: "Send to Mira" }).waitFor();
     await page.fill("form.composer textarea", "Begin.");
     await page.click("form.composer button.send");
     await until(() => rows(stateDir, "SELECT body FROM messages").some(([body]) => body === "Begin."), "the message to Mira");
-    await desk.locator(".tail", { hasText: "Hello." }).waitFor();
-    assert.equal(await desk.locator(".fresh").count() ? await desk.locator(".fresh").innerText() : "", "1 new", "the human's own message is not new to them");
+    const talk = desk.locator(".talk");
+    await talk.locator(".reply", { hasText: "Hello." }).waitFor();
+    await talk.locator(".said", { hasText: "Begin." }).locator(".human-mark").waitFor();
+    await talk.locator(".did .work", { hasText: "printf" }).locator(".exit", { hasText: "exit 0" }).waitFor();
+    await talk.locator(".did .out", { hasText: "two" }).waitFor();
+    await row(page, "Mira").and(page.locator('[data-fresh="false"]')).waitFor();
+    assert.equal(await desk.locator(".unread").count(), 0, "the whole reply was in view, so nothing on the desk is new");
 
     await page.click("nav [aria-label='Start an agent']");
     await page.locator("form.composer textarea:focus").waitFor();
-    await page.click(".composer .fresh .addr");
+    await page.click(".composer .starts .addr");
     await page.fill("#new-agent input[name=name]", "Read the work");
     await page.fill("form.composer textarea", "Read it.");
     await page.click("form.composer button.send");
@@ -223,13 +232,14 @@ test("a desk's Stop stays where it is when its trajectory settles", async () => 
     await page.goto(server.launch());
     await send(host, "Mira", "Run it.");
     const desk = page.locator('.desk[data-name="Mira"]');
-    await desk.locator(".now .cmd", { hasText: "running" }).waitFor();
+    await desk.locator(".talk .work .running").waitFor();
     const stop = desk.getByRole("button", { name: "Stop Mira" });
     const before = await stop.boundingBox();
     writeFileSync(join(work, "go"), "");
     await settled(host);
-    await desk.locator(".tail.said", { hasText: "Done with a long reply" }).waitFor();
+    await desk.locator(".talk .reply", { hasText: "Done with a long reply" }).waitFor();
     assert.deepEqual(await stop.boundingBox(), before);
+    await desk.locator(".talk .did .out", { hasText: "40" }).waitFor();
   } finally {
     await browser.close();
     await host.stop();
@@ -237,7 +247,7 @@ test("a desk's Stop stays where it is when its trajectory settles", async () => 
   }
 });
 
-test("a choice made in the sheet records the same message as on the task page", async () => {
+test("a choice made in the sheet records the same message as on the task page: the question once, options on number keys, Enter on the focused one", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const { faux } = scriptedProvider({});
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
@@ -253,11 +263,25 @@ test("a choice made in the sheet records the same message as on the task page", 
     await page.goto(server.launch());
     await page.locator('nav .need[data-kind="Choose"]').click();
     const sheet = page.locator("dialog.sheet[open]");
-    await sheet.locator(".question").first().waitFor();
-    await sheet.getByRole("button", { name: /Layout A/ }).first().click();
+    await sheet.locator(".option").first().waitFor();
+    await sheet.locator(".evidence-view .tile").first().waitFor();
+    assert.deepEqual(await sheet.locator(".question:visible, legend:visible").allInnerTexts(), ["Which layout?"], "the question is printed once");
+    const [options, view] = [await sheet.locator(".options").boundingBox(), await sheet.locator(".evidence-view").boundingBox()];
+    assert.ok(options!.y + options!.height <= view!.y, "the options come before the evidence");
+    assert.deepEqual(await sheet.locator(".option").allTextContents(), ["1Layout A", "2Layout B"]);
+
+    await page.keyboard.press("2");
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), "2Layout B", "2 focuses the second option");
+    await sheet.locator(".decide .note").fill("Narrow first.");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(300);
+    assert.equal(await sheet.locator(".decide .note").inputValue(), "Narrow first.", "Enter in the note adds no line");
+    assert.deepEqual(rows(stateDir, "SELECT count(*) FROM messages WHERE body LIKE 'Chose %'"), [[0]], "and chooses nothing");
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Enter");
     await sheet.locator(".receipt", { hasText: "recorded" }).waitFor();
-    await sheet.locator(".clear", { hasText: "Nothing else waits for you." }).waitFor();
-    assert.deepEqual(rows(stateDir, "SELECT sender_id, task_id, body FROM messages WHERE body LIKE 'Chose %'"), [[null, 1, `Chose Layout A (option A): file:${design}@${revision}#option=A`]]);
+    await sheet.locator(".clear", { hasText: "Nothing waits" }).waitFor();
+    assert.deepEqual(rows(stateDir, "SELECT sender_id, task_id, body FROM messages WHERE body LIKE 'Chose %'"), [[null, 1, `Chose Layout B (option B): file:${design}@${revision}#option=B\n\nNarrow first.`]]);
   } finally {
     await browser.close();
     await host.stop();

@@ -10,16 +10,17 @@ type Binding = { keys: string[][]; does: string };
 export const KEYS = {
   anywhere: {
     title: "Anywhere",
-    palette: { keys: [[`${mod}K`]], does: "go to or do anything" },
+    palette: { keys: [[`${mod}K`]], does: "go to or do" },
     search: { keys: [[`${mod}K`, "Tab"]], does: "search every record" },
     write: { keys: [["/"]], does: "write" },
-    needs: { keys: [["n"]], does: "open the oldest item that waits for you" },
+    needs: { keys: [["n"]], does: "needs you, oldest first" },
     switch: { keys: [["⌥↑", "⌥↓"]], does: "switch agent" },
+    unread: { keys: [["u"]], does: "next agent with something new" },
     stop: { keys: [["⌥."]], does: "stop the agent you see" },
     rail: { keys: [[`${mod}B`]], does: "fold or open the rail" },
-    resize: { keys: [["←", "→"]], does: "resize, on a focused edge; double-click resets" },
+    resize: { keys: [["←", "→"]], does: "resize a focused edge; double-click resets" },
     help: { keys: [["?"]], does: "all keys" },
-    close: { keys: [["Esc"]], does: "close the topmost list, menu, card, sheet, picked lines, then the side panel" },
+    close: { keys: [["Esc"]], does: "close the topmost layer, then picked lines, then the side panel" },
   },
   rail: {
     title: "The rail",
@@ -29,6 +30,8 @@ export const KEYS = {
   floor: {
     title: "The floor",
     pin: { keys: [["p"]], does: "pin the agent in focus to a desk" },
+    done: { keys: [["d"]], does: "done with the agent in focus and those under it" },
+    density: { keys: [["v"]], does: "desks or rows" },
   },
   record: {
     title: "A record",
@@ -53,13 +56,14 @@ export const KEYS = {
     choose: { keys: [["↑", "↓"]], does: "move in the @ list" },
     pick: { keys: [["Enter"], ["Tab"]], does: "pick from it" },
     close: { keys: [["Esc"]], does: "close it" },
-    recall: { keys: [["↑"]], does: "recall your last message, in an empty field" },
+    recall: { keys: [["↑"]], does: "last message, in an empty field" },
     leave: { keys: [["Esc"]], does: "leave the field" },
   },
   needs: {
     title: "Needs you",
-    later: { keys: [["n"], ["⌥N"]], does: "show the next item; nothing is recorded" },
-    answer: { keys: [["Enter"]], does: "answer or choose" },
+    later: { keys: [["n"], ["⌥N"]], does: "next item, nothing recorded" },
+    option: { keys: [["1"], ["2"], ["3"]], does: "focus an option" },
+    answer: { keys: [["Enter"]], does: "answer, or choose the focused option" },
     close: { keys: [["Esc"]], does: "close" },
   },
   score: {
@@ -69,6 +73,7 @@ export const KEYS = {
     clear: { keys: [["Esc"]], does: "leave the mark" },
     zoom: { keys: [[`${mod}wheel`]], does: "zoom, in the Time view" },
     pan: { keys: [["⇧wheel"]], does: "pan, in the Time view" },
+    range: { keys: [["drag"]], does: "zoom the Time view to that range" },
   },
   palette: {
     title: "Go to or do",

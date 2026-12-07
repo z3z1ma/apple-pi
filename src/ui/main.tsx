@@ -20,13 +20,26 @@ import { Panel } from "./panel.tsx";
 import { Rail } from "./rail.tsx";
 import { NeedsSheet } from "./sheet.tsx";
 import { go, paths, setParam, useRoute } from "./route.ts";
-import { applyTheme, HostBar, LostBanner, Refusal, SignedOut } from "./shell.tsx";
+import { applyTheme, HostBar, LostBanner, Refusal, SignedOut, StopReceipt, type Stopped } from "./shell.tsx";
 import { TaskView } from "./tasks.tsx";
 import { TerminalView } from "./terminal.tsx";
 import { Score, TimelineView } from "./timeline.tsx";
 import { TrajectoryView, type ChosenEntry } from "./trajectory.tsx";
 
 applyTheme();
+
+// While the host does not answer, no key reaches the page but Tab and Escape; the banner takes focus instead.
+addEventListener(
+  "keydown",
+  (event) => {
+    const banner = document.querySelector<HTMLElement>(".downbar");
+    if (!banner || event.key === "Tab" || event.key === "Escape") return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    banner.focus();
+  },
+  true,
+);
 
 function merge(a: StoredEntry[], b: StoredEntry[]) {
   return [...new Map([...a, ...b].map((entry) => [entry.seq, entry])).values()].sort((x, y) => x.seq - y.seq);
@@ -44,6 +57,9 @@ function App() {
   const [refusal, setRefusal] = useState("");
   const [chosen, setChosen] = useState<ChosenEntry | null>(null);
   const [palette, setPalette] = useState(false);
+  const [stopped, setStopped] = useState<Stopped | null>(null);
+  const stateRef = useRef(state);
+  stateRef.current = state;
   const composer = useRef<HTMLTextAreaElement>(null);
   const handle = useRef<ComposerHandle>(null);
   const { place, panel, entry, instrument } = useRoute();
@@ -72,6 +88,22 @@ function App() {
     const drawer = document.getElementById("drawer");
     if (drawer?.matches(":popover-open")) drawer.hidePopover();
   }, [location.pathname, location.search]);
+
+  useEffect(() => setStopped(null), [location.pathname, location.search]);
+
+  // What a Stop ends, read from the state before it, printed once the host took it.
+  useEffect(() => {
+    function onStop(event: Event) {
+      const { name, request } = (event as CustomEvent<{ name: string | null; request: Promise<unknown> }>).detail;
+      const before = stateRef.current;
+      if (!before) return;
+      const agents = name ? [name] : before.trajectories.filter((t) => t.state === "running").map((t) => t.name);
+      const commands = before.commands.filter((c) => name === null || c.trajectory === name).length;
+      request.then((done) => done && setStopped({ agents, commands, at: new Date().toISOString() }));
+    }
+    addEventListener("stop", onStop);
+    return () => removeEventListener("stop", onStop);
+  }, []);
 
   useEffect(() => {
     setLog({ name: current, entries: [] });
@@ -184,7 +216,7 @@ function App() {
   else if (place.view === "terminal") view = <TerminalView key={place.id} id={place.id} onClose={() => go(paths.floor)} onQuote={quoteTerminal} />;
   else if (place.view === "task") view = task ? <TaskView key={task.id} task={task} version={state} parentGoal={state?.tasks.find((t) => t.id === task.parent_id)?.goal} instrument={instrument} /> : state && <p className="empty">No task {place.id}.</p>;
   else if (place.view === "trajectory")
-    view = <TrajectoryView key={current} name={current} state={state} entries={log.name === current ? log.entries : []} partial={partials[current] ?? null} highlight={entry} panel={panel} onChoose={setChosen} onWrite={(text) => handle.current?.insert(text)} />;
+    view = <TrajectoryView key={current} name={current} state={state} entries={log.name === current ? log.entries : []} partial={partials[current] ?? null} highlight={entry} panel={panel} onChoose={setChosen} onWrite={(text) => handle.current?.insert(text)} onQuote={(words, reference) => handle.current?.quote(words, reference)} />;
   else if (state) view = <Floor state={state} partials={partials} needs={needs} />;
 
   return (
@@ -195,6 +227,7 @@ function App() {
             Skip to the main view
           </a>
           <HostBar state={state} connected={connected} lastEvent={lastEvent} waiting={needs.length} onPalette={() => setPalette(true)} />
+          {stopped && <StopReceipt stopped={stopped} />}
           {state && <Score state={state} focus={current || null} entry={entry} here={place.view === "timeline"} />}
           <div className={`body${panel ? " with-panel" : ""}`}>
             <div id="drawer" className="drawer" popover="auto">

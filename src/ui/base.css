@@ -131,7 +131,6 @@ dialog .form .row { width: calc(100% + 2 * var(--s5)); margin: var(--s3) calc(-1
   font: 500 var(--mono-s)/1 var(--f-mono); color: var(--fg); background: var(--bg-2); border: 1px solid var(--line-2);
   white-space: nowrap; vertical-align: 1px; overflow: hidden; text-overflow: ellipsis;
 }
-.ref::before { content: ""; width: 5px; height: 5px; border: 1px solid var(--fg-2); transform: rotate(45deg); flex: none; }
 .ref:hover { background: var(--bg-3); border-color: var(--fg-3); }
 
 /* the seal: a solid ink block, for what the host recorded only */

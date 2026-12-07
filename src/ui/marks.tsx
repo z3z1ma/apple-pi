@@ -80,3 +80,25 @@ export function Mark({ state, name, size = "md", ring = null, needs = false }: {
     </span>
   );
 }
+
+// The human: a solid ink disc, in the same box as an agent's mark.
+export const HumanMark = ({ size = "md" }: { size?: "xs" | "sm" | "md" | "lg" }) => <span className={`human-mark ${size}`} aria-hidden="true" />;
+
+// A pin: the human's own mark on an agent; filled while pinned.
+export function PinGlyph({ on = false }: { on?: boolean }) {
+  return (
+    <svg className="pin-glyph" viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M8 10.5V15M5.5 2h5l-.75 4.25L12 8.75v1.75H4V8.75l2.25-2.5z" fill={on ? "currentColor" : "none"} />
+    </svg>
+  );
+}
+
+// A place an agent made (a view): a small diamond before its name, in the hue of the agent that created its task.
+export const ViewGlyph = ({ hue }: { hue?: string }) => <span className="place-glyph" style={hue ? ({ "--a": hue } as CSSProperties) : undefined} aria-hidden="true" />;
+
+// A view's name: its file name without the suffix, in Title Case.
+export const viewTitle = (path: string) =>
+  (path.split("/").pop() ?? path)
+    .replace(/\.(json|html)$/i, "")
+    .replace(/[-_]+/g, " ")
+    .replace(/(^|\s)\p{Ll}/gu, (c) => c.toUpperCase());

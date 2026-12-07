@@ -36,24 +36,24 @@ function Body({ state, name, onDone }: { state: HostState; name: string; onDone:
         <dt>context</dt>
         <dd>
           {context ? (
-            <span className="ctx" title="The host's estimate of the context its last inference sent">
+            <span className="ctx">
               <span className="bar">
                 <i style={{ width: `${Math.min(100, (context.used / context.window) * 100)}%` }} />
               </span>
               ≈ {tokens(context.used)} / {tokens(context.window)}
             </span>
           ) : (
-            "no inference yet"
+            "—"
           )}
         </dd>
         <dt>spend</dt>
         <dd>{dollars(t.cost)}</dd>
         <dt>focus</dt>
-        <dd>{focus ? `task ${focus.id} · ${focus.goal}` : "none"}</dd>
+        <dd>{focus ? `task ${focus.id} · ${focus.goal}` : "—"}</dd>
       </dl>
       <div className="row">
         <button className="btn small" onClick={() => (onDone(), go(paths.trajectory(name)))}>
-          Open record
+          Record
         </button>
         <button className="btn small primary" onClick={() => (onDone(), writeTo(name))}>
           Write to {name}

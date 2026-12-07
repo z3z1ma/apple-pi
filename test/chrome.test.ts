@@ -13,7 +13,7 @@ async function palette(page: Page, query: string) {
   await page.locator("dialog.palette[open]").waitFor({ state: "detached" }).catch(() => {});
 }
 
-test("the Needs You tile and the palette's verbs do what they say", async () => {
+test("the Needs You tile and the palette's verbs do what they say; a Stop leaves a receipt under the top bar until the next navigation", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   const scripts: Record<string, Step[]> = {
@@ -38,10 +38,11 @@ test("the Needs You tile and the palette's verbs do what they say", async () => 
 
     await page.goto(server.url);
     await page.locator(".hostbar .stop-all button").click();
-    await page.locator(".stop-all .said", { hasText: "nothing is running" }).waitFor();
+    await page.locator(".stop-receipt", { hasText: "Nothing was running" }).waitFor();
 
     await palette(page, "time");
     await page.waitForURL(/\/timeline$/);
+    await page.locator(".stop-receipt").waitFor({ state: "detached" });
 
     await palette(page, "model for mira");
     await page.waitForURL(/\/agent\/Mira$/);
@@ -54,8 +55,21 @@ test("the Needs You tile and the palette's verbs do what they say", async () => 
     await send(host, "Mira", "Go on.");
     await until(() => host.state().commands.some((c) => c.trajectory === "Mira"), "Mira's command");
     await page.locator(".hostbar .stop-all button[data-tip*='1 working agent']").waitFor();
+    await palette(page, "floor");
+    await page.waitForURL((url) => url.pathname === "/");
     await palette(page, "stop mira");
     await until(() => host.state().trajectories.find((t) => t.name === "Mira")?.state === "idle", "Mira stopped from the palette");
+    const receipt = page.locator(".stop-receipt", { hasText: /Stopped Mira and 1 command/ });
+    await receipt.locator("a[data-agent=Mira]").waitFor();
+    for (const width of [420, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      const [bar, line, score] = await Promise.all([".hostbar", ".stop-receipt", ".score"].map((s) => page.locator(s).boundingBox()));
+      assert.ok(line!.y >= bar!.y + bar!.height && line!.y + line!.height <= score!.y, `at ${width} the receipt lies between the top bar and the score`);
+      assert.ok(line!.x >= 0 && line!.x + line!.width <= width, `at ${width} the receipt is whole`);
+    }
+    await receipt.locator("a[data-agent=Mira]").click();
+    await receipt.waitFor({ state: "detached" });
+    assert.equal(new URL(page.url()).pathname, "/agent/Mira", "the receipt's name opens that agent");
     writeFileSync(join(work, "go"), "");
   } finally {
     await browser.close();
@@ -117,6 +131,86 @@ test("the chrome: agents by name, a bar that fits, the keys, search, the folded 
   }
 });
 
+test("the palette ranks a whole match first, offers Stop only for agents that work, Stop all first, and lists unsent drafts", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  const scripts: Record<string, Step[]> = { Mira: [call("bash", { command: "until [ -f go ]; do sleep 0.05; done" }), say("Done.")], Sol: [say("Here.")] };
+  const host = await startHost(stateDir, work, scriptedProvider(scripts).faux);
+  const server = await serve(host, 0, () => {});
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    await host.call(null, "start", { name: "Sol", message: "Be here." });
+    await host.call(null, "create_task", { goal: "Measure input rates" });
+    await host.call(null, "create_task", { goal: "Measure input rates, closed" });
+    await host.call(null, "set_task_status", { task: 2, status: "closed", outcome: "done" });
+    await send(host, "Mira", "Wait.");
+    await until(() => host.state().commands.some((c) => c.trajectory === "Mira"), "Mira's command");
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(server.launch());
+    await page.locator(".hostbar .host-plate").waitFor();
+    const lines = async (query: string) => {
+      await page.fill("dialog.palette input", query);
+      await page.waitForTimeout(100);
+      return page.locator("dialog.palette [role=option]").evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.line));
+    };
+    await page.keyboard.press("Meta+k");
+    const mir = await lines("mir");
+    assert.ok(mir.indexOf("write:Mira") < mir.indexOf("task:1"), `a whole match ranks above letters apart: ${mir}`);
+    assert.equal(mir[0], "go:Mira");
+    const stop = await lines("stop");
+    assert.deepEqual(stop.slice(0, 2), ["stop-all", "stop:Mira"], "Stop all first, then the agents that work");
+    assert.ok(!stop.includes("stop:Sol"), "no Stop for an agent that does not work");
+    const rates = await lines("rates");
+    assert.deepEqual(rates.filter((id) => id!.startsWith("task:")), ["task:1", "task:2"], "a closed task ranks after a live one");
+    assert.ok(!(await lines("task")).includes("task"), "no form for a new task");
+    await page.keyboard.press("Escape");
+
+    await page.evaluate((path) => (history.pushState(null, "", path), dispatchEvent(new Event("route"))), "/agent/Sol");
+    await page.locator("form.composer textarea").fill("Half a thought for Sol");
+    await page.evaluate((path) => (history.pushState(null, "", path), dispatchEvent(new Event("route"))), "/timeline");
+    await page.keyboard.press("Meta+k");
+    await page.locator("dialog.palette [data-line='draft:agent:Sol']", { hasText: "Half a thought for Sol" }).waitFor();
+    await lines("draft");
+    await page.keyboard.press("Enter");
+    await page.waitForURL((url) => url.pathname === "/agent/Sol");
+    await page.waitForFunction(() => document.activeElement?.matches("form.composer textarea"));
+    assert.equal(await page.locator("form.composer textarea").inputValue(), "Half a thought for Sol");
+    writeFileSync(join(work, "go"), "");
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});
+
+test("while the host does not answer, no key reaches the page and the banner, on plain ground, is what reacts", async () => {
+  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), scriptedProvider({ Mira: [say("Here.")] }).faux);
+  const server = await serve(host, 0, () => {});
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    await send(host, "Mira", "Be here.");
+    await settled(host);
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(server.launch());
+    await page.locator(".hostbar .host-plate").waitFor();
+    await host.stop();
+    await server.close();
+    const banner = page.locator(".downbar", { hasText: "does not answer" });
+    await banner.waitFor();
+    assert.equal(await banner.evaluate((el) => getComputedStyle(el).backgroundImage), "none", "no hatch under the banner");
+    for (const key of ["?", "/", "n", "f", "a", "Meta+k", "Meta+b", "Alt+Period"]) {
+      await page.keyboard.press(key);
+      await page.waitForTimeout(50);
+      assert.equal(await page.evaluate(() => document.activeElement?.matches(".downbar")), true, `${key}: the banner takes focus`);
+      assert.equal(await page.locator("dialog[open], .rail-strip").count(), 0, `${key}: nothing opens`);
+    }
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});
+
 const isOpen = (page: Page, selector: string) => page.locator(selector).evaluate((el) => el.matches(":popover-open") || (el instanceof HTMLDialogElement && el.open));
 
 test("Escape closes the topmost layer and nothing else, and focus returns to what opened it", async () => {
@@ -169,11 +263,11 @@ test("Escape closes the topmost layer and nothing else, and focus returns to wha
     await page.locator(".rail [data-agent=Sol]").first().hover();
     await page.locator(".agent-card:popover-open").waitFor();
     await escape();
-    assert.equal(await isOpen(page, "#host-facts"), false, "a popover closes before the card");
-    assert.equal(await isOpen(page, ".agent-card"), true);
-    assert.equal(await page.evaluate(() => document.activeElement?.matches(".host-plate")), true, "focus returns to the popover's control");
+    assert.equal(await isOpen(page, ".agent-card"), false, "a card opened over a popover closes first");
+    assert.equal(await isOpen(page, "#host-facts"), true, "the popover under it stays");
     await escape();
-    assert.equal(await isOpen(page, ".agent-card"), false);
+    assert.equal(await isOpen(page, "#host-facts"), false, "then the popover");
+    assert.equal(await page.evaluate(() => document.activeElement?.matches(".host-plate")), true, "focus returns to the popover's control");
 
     const field = page.locator("form.composer textarea");
     await field.fill("Draft for Mira ");
@@ -182,10 +276,10 @@ test("Escape closes the topmost layer and nothing else, and focus returns to wha
     await page.locator(".composer .recipient [data-agent=Mira]").hover();
     await page.locator(".agent-card:popover-open").waitFor();
     await escape();
-    assert.equal(await isOpen(page, "#mention-list"), false, "the typeahead closes first");
-    assert.equal(await isOpen(page, ".agent-card"), true, "the card stays while the typeahead closes");
+    assert.equal(await isOpen(page, ".agent-card"), false, "the card, opened last, closes first");
+    assert.equal(await isOpen(page, "#mention-list"), true, "the typeahead stays while the card closes");
     await escape();
-    assert.equal(await isOpen(page, ".agent-card"), false, "then the card");
+    assert.equal(await isOpen(page, "#mention-list"), false, "then the typeahead");
     assert.equal(await page.evaluate(() => document.activeElement?.matches("form.composer textarea")), true, "the field keeps focus");
     await escape();
     assert.equal(await page.evaluate(() => document.activeElement?.matches("form.composer textarea")), false, "then the field is left");
@@ -257,7 +351,12 @@ test("at narrow widths the page is the current view, the rail is a drawer and st
       assert.ok(box.height >= 40 && box.width >= 40 && box.x + box.width <= 420, `${control} is a touch target inside the bar: ${JSON.stringify(box)}`);
     }
     const opener = page.locator(".hostbar .drawer-open");
-    assert.match(await opener.innerText(), /1/, "the drawer control counts what waits");
+    assert.equal((await page.locator(".hostbar").innerText()).match(/\d+/g)?.join(" "), "1", "the bar counts what waits once");
+    assert.equal(await page.locator(".hostbar .host-plate .hn").isVisible(), false, "the host is its state dot");
+    for (const child of await page.locator(".hostbar > *").all()) {
+      const box = await child.boundingBox();
+      if (box) assert.ok(box.x + box.width <= 420, `nothing in the bar runs off the right edge: ${JSON.stringify(box)}`);
+    }
 
     await opener.click();
     await page.locator(".rail").waitFor({ state: "visible" });

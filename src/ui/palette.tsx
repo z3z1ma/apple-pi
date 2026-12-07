@@ -2,21 +2,22 @@
 // routes; a control that lives elsewhere is opened in its place through the URL (?open=<popover id>).
 import { Fragment, useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
-import type { HostState, Timeline } from "./api.ts";
+import type { HostState, Instrument, Timeline } from "./api.ts";
 import { openNeeds } from "./attention.ts";
 import { startAgent, writeTo } from "./composer.tsx";
 import { activity, stops, stopsAll, type Ring } from "./facts.ts";
-import { Mark } from "./marks.tsx";
+import { hue, Mark, ViewGlyph, viewTitle } from "./marks.tsx";
+import { openView } from "./instruments.tsx";
 import { roster } from "./rail.tsx";
-import { Kbd, KEYS, KeyHint } from "./keys.tsx";
+import { Kbd, KEYS } from "./keys.tsx";
 import { toggleEven } from "./layout.tsx";
 import { go, paths, setParam, type Place } from "./route.ts";
-import { openCheckpoint, stopAll, toggleTheme, When } from "./shell.tsx";
+import { isDark, openCheckpoint, toggleTheme, When } from "./shell.tsx";
 import type { ChosenEntry } from "./trajectory.tsx";
 import "./palette.css";
 
 type Binding = { keys: string[][]; does: string };
-type Line = { id: string; group: string; label: string; hint?: string; op?: string; key?: Binding; mark?: string; ring?: Ring; needs?: boolean; stop?: boolean; at?: string; found?: [number, number]; times?: number; run: () => void };
+type Line = { id: string; group: string; label: string; sub?: string; hint?: string; key?: Binding; view?: string; ended?: boolean; mark?: string; ring?: Ring; needs?: boolean; stop?: boolean; at?: string; found?: [number, number]; times?: number; run: () => void };
 type Hit = { agent: string | null; task: number | null; entry: string | null; at: string; field: string; role: string | null; line: number; text: string; offset: number; total: number };
 
 // Every typed character must appear in the label, in order.
@@ -26,6 +27,24 @@ export const matches = (label: string, query: string) => {
   for (const c of query.toLowerCase().replace(/\s/g, "")) if ((at = text.indexOf(c, at) + 1) === 0) return false;
   return true;
 };
+
+// How well a label answers the query: it starts with it, holds it whole, or holds its characters apart.
+const fit = (label: string, query: string) => {
+  const at = label.toLowerCase().indexOf(query.toLowerCase().trim());
+  return at === 0 ? 0 : at > 0 ? 1 : 2;
+};
+
+// The composer's unsent drafts in this tab, by the place they were written: an agent, a task or the floor.
+const DRAFT = "apple-pi-draft:";
+type Unsent = { text: string; to: string[]; fresh: unknown };
+const drafts = () =>
+  Object.keys(sessionStorage)
+    .filter((key) => key.startsWith(DRAFT))
+    .map((key) => ({ context: key.slice(DRAFT.length), draft: JSON.parse(sessionStorage.getItem(key)!) as Unsent }));
+
+function focusComposer() {
+  requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>("form.composer textarea")?.focus());
+}
 
 const RECENT = "apple-pi-recent";
 const recent = (): Record<string, number> => JSON.parse(localStorage.getItem(RECENT) ?? "{}");
@@ -82,6 +101,8 @@ SELECT agent, task, entry, at, field, role,
 FROM placed ORDER BY at DESC LIMIT ${limit}`;
 }
 const PAGE = 50;
+const GROUPS = ["Go", "Drafts", "Do"];
+const words = (line: Line) => (line.sub ? `${line.label} ${line.sub}` : line.label);
 
 // The matched line out of the text around a hit, cut so the match is in view, and where the match sits in it.
 function lineOf(hit: Hit, length: number): { text: string; found: [number, number] } {
@@ -160,7 +181,16 @@ export function Palette({
   const [stack, setStack] = useState<ReturnType<typeof stackAt>>({});
   const current = place.view === "trajectory" ? place.name : null;
   const picked = chosen && chosen.trajectory === current ? chosen : null;
+  const [views, setViews] = useState<(Instrument & { task: number })[]>([]);
   useOpenParam(location.pathname + location.search);
+
+  useEffect(() => {
+    if (!open || !state) return;
+    let current = true;
+    Promise.all(state.tasks.map((task) => api.instruments(task.id).then((list) => list.map((view) => ({ ...view, task: task.id }))).catch(() => [])))
+      .then((lists) => current && setViews(lists.flat()));
+    return () => void (current = false);
+  }, [open]);
 
   useEffect(() => {
     if (open) {
@@ -189,55 +219,73 @@ export function Palette({
     return activity(state!, t, now);
   };
   const path = query.trim();
+  const working = (name: string) => state!.trajectories.some((t) => t.name === name && t.state === "running") || state!.commands.some((c) => c.trajectory === name);
+  const unsent = open
+    ? drafts().map(({ context, draft }): Line => {
+        const colon = context.indexOf(":");
+        const kind = colon < 0 ? context : context.slice(0, colon);
+        const value = context.slice(colon + 1);
+        const to = kind === "agent" ? value : kind === "task" ? `task ${value}` : draft.fresh ? "a new agent" : draft.to.join(" + ") || "the floor";
+        const run = kind === "agent" ? () => writeTo(value) : () => (go(kind === "task" ? paths.task(Number(value)) : paths.floor), focusComposer());
+        return { id: `draft:${context}`, group: "Drafts", label: `Draft to ${to}`, hint: draft.text.replace(/\s+/g, " "), mark: kind === "agent" ? value : undefined, run };
+      })
+    : [];
   const lines: Line[] = [
-    ...(/^[~/.]/.test(path) ? [{ id: "file", group: "Go" as const, label: `Open file ${path}`, op: "file", run: () => setParam("panel", `file:${path}`) }] : []),
+    ...(/^[~/.]/.test(path) ? [{ id: "file", group: "Go" as const, label: `Open file ${path}`, run: () => setParam("panel", `file:${path}`) }] : []),
     { id: "floor", group: "Go", label: "Floor", run: () => go(paths.floor) },
-    { id: "time", group: "Go", label: "Time", hint: "the whole session", run: () => go(paths.timeline()) },
-    ...(waiting ? [{ id: "needs", group: "Go" as const, label: "Needs you", hint: `${waiting} waiting · oldest first`, key: KEYS.anywhere.needs, needs: true, run: () => openNeeds() }] : []),
+    { id: "time", group: "Go", label: "Time", run: () => go(paths.timeline()) },
+    ...(waiting ? [{ id: "needs", group: "Go" as const, label: "Needs you", hint: String(waiting), key: KEYS.anywhere.needs, needs: true, run: () => openNeeds() }] : []),
     ...order.map((t) => {
       const { words, ring, needs } = doing(t.name);
-      return { id: `go:${t.name}`, group: "Go" as const, label: t.name, hint: words, mark: t.name, ring, needs, run: () => go(paths.trajectory(t.name)) };
+      const purpose = (t as { purpose?: string | null }).purpose ?? undefined;
+      return { id: `go:${t.name}`, group: "Go" as const, label: t.name, sub: purpose, hint: words, mark: t.name, ring, needs, run: () => go(paths.trajectory(t.name)) };
     }),
-    ...(stack.saw ? [{ id: "saw", group: "Go" as const, label: `What it saw at #${picked!.seq}`, hint: `inference ${stack.saw.id}`, op: "stack", run: () => setParam("panel", `stack:${stack.saw!.id}`) }] : []),
-    ...(state?.tasks.map((task) => ({ id: `task:${task.id}`, group: "Go" as const, label: `Task ${task.id}: ${task.goal}`, hint: task.status, run: () => go(paths.task(task.id)) })) ?? []),
-    ...(state?.terminals.map((term) => ({ id: `term:${term.id}`, group: "Go" as const, label: `Terminal ${term.id.slice(0, 8)}`, hint: `opened by ${term.opened_by}`, run: () => go(paths.terminal(term.id)) })) ?? []),
+    ...(stack.saw ? [{ id: "saw", group: "Go" as const, label: `What it saw at #${picked!.seq}`, hint: `inference ${stack.saw.id}`, run: () => setParam("panel", `stack:${stack.saw!.id}`) }] : []),
+    ...(state?.tasks.map((task) => ({ id: `task:${task.id}`, group: "Go" as const, label: `Task ${task.id}: ${task.goal.split("\n")[0]}`, hint: task.status, ended: task.status === "closed", run: () => go(paths.task(task.id)) })) ?? []),
+    ...views.map((v) => {
+      const task = state?.tasks.find((t) => t.id === v.task);
+      const by = state?.trajectories.find((t) => t.id === task?.created_by)?.name;
+      return { id: `view:${v.path}`, group: "Go" as const, label: viewTitle(v.path), hint: `task ${v.task}`, view: by ? hue(state?.trajectories, by) : "", ended: task?.status === "closed", run: () => openView(v.task, v.path) };
+    }),
+    ...(state?.terminals.map((term) => ({ id: `term:${term.id}`, group: "Go" as const, label: `Terminal ${term.opened_by} · ${term.foreground}`, hint: term.id.slice(0, 8), mark: state.trajectories.some((t) => t.name === term.opened_by) ? term.opened_by : undefined, run: () => go(paths.terminal(term.id)) })) ?? []),
+    ...(state?.commands.map((c) => ({ id: `cmd:${c.id}`, group: "Go" as const, label: `${c.trajectory} $ ${c.command.split("\n")[0]}`, hint: c.state, mark: c.trajectory, run: () => go(paths.trajectory(c.trajectory)) })) ?? []),
+    ...unsent,
 
-    { id: "start", group: "Do", label: "Start an agent", op: "start", run: startAgent },
+    { id: "start", group: "Do", label: "Start an agent", run: startAgent },
     ...order.map((t) => ({
       id: `write:${t.name}`,
       group: "Do" as const,
       label: `Write to ${t.name}`,
-      op: "send",
       key: t.name === current ? KEYS.anywhere.write : undefined,
       mark: t.name,
       run: () => writeTo(t.name),
     })),
     ...(picked
       ? [
-          { id: "fork", group: "Do" as const, label: `Fork ${picked.trajectory} from #${picked.seq}`, op: "fork", key: KEYS.record.fork, run: () => openForm("fork-form") },
-          { id: "send-entry", group: "Do" as const, label: `Send #${picked.seq} to another agent`, op: "send", key: KEYS.record.send, run: () => openForm("send-form") },
+          { id: "fork", group: "Do" as const, label: `Fork ${picked.trajectory} from #${picked.seq}`, key: KEYS.record.fork, run: () => openForm("fork-form") },
+          { id: "send-entry", group: "Do" as const, label: `Send #${picked.seq} to another agent`, key: KEYS.record.send, run: () => openForm("send-form") },
         ]
       : []),
     ...(stack.before && stack.after
-      ? [{ id: "compare", group: "Do" as const, label: `Compare the stack edit at #${picked!.seq}`, hint: `inference ${stack.before.id} → ${stack.after.id}`, op: "compare", run: () => setParam("panel", `compare:${stack.before!.id}:${stack.after!.id}`) }]
+      ? [{ id: "compare", group: "Do" as const, label: `Compare the stack edit at #${picked!.seq}`, hint: `inference ${stack.before.id} → ${stack.after.id}`, run: () => setParam("panel", `compare:${stack.before!.id}:${stack.after!.id}`) }]
       : []),
-    ...order.map((t) => ({ id: `model:${t.name}`, group: "Do" as const, label: `Model for ${t.name}`, hint: `${t.model} · effort ${t.effort}`, op: "model", mark: t.name, run: () => go(`${paths.trajectory(t.name)}?open=model-form`) })),
-    ...order.map((t) => ({
-      id: `stop:${t.name}`,
-      group: "Do" as const,
-      label: `Stop ${t.name}`,
-      hint: stops(state!, t.name),
-      op: "stop",
-      key: t.name === current ? KEYS.anywhere.stop : undefined,
-      mark: t.name,
-      stop: true,
-      run: () => api.stopTrajectory(t.name),
-    })),
-    ...(state ? [{ id: "stop-all", group: "Do" as const, label: "Stop all", hint: stopsAll(state), op: "stop", stop: true, run: () => void stopAll(state) }] : []),
-    { id: "task", group: "Do", label: "Create a task", op: "create_task", run: () => openForm("new-task") },
-    { id: "checkpoint", group: "Do", label: "Write a checkpoint", op: "checkpoint", run: openCheckpoint },
-    { id: "theme", group: "Do", label: "Light or dark theme", op: "theme", run: toggleTheme },
-    ...(new URLSearchParams(location.search).has("panel") ? [{ id: "even", group: "Do" as const, label: "Side panel: share the page evenly, or back", op: "layout", run: toggleEven }] : []),
+    ...(state ? [{ id: "stop-all", group: "Do" as const, label: "Stop all", hint: stopsAll(state), stop: true, run: () => void api.stopAll() }] : []),
+    ...order
+      .filter((t) => working(t.name))
+      .map((t) => ({
+        id: `stop:${t.name}`,
+        group: "Do" as const,
+        label: `Stop ${t.name}`,
+        hint: stops(state!, t.name),
+        key: t.name === current ? KEYS.anywhere.stop : undefined,
+        mark: t.name,
+        stop: true,
+        run: () => api.stopTrajectory(t.name),
+      })),
+    ...order.map((t) => ({ id: `model:${t.name}`, group: "Do" as const, label: `Model for ${t.name}`, hint: `${(t.model ?? state!.model).split("/").pop()} · effort ${t.effort ?? "default"}`, mark: t.name, run: () => go(`${paths.trajectory(t.name)}?open=model-form`) })),
+    { id: "checkpoint", group: "Do", label: "Write a checkpoint", run: openCheckpoint },
+    { id: "theme", group: "Do", label: open && isDark() ? "Light theme" : "Dark theme", run: toggleTheme },
+    ...(new URLSearchParams(location.search).has("panel") ? [{ id: "even", group: "Do" as const, label: "Split the page evenly with the panel", run: toggleEven }] : []),
     { id: "search", group: "Do", label: path ? `Search every record for “${path}”` : "Search every record", key: KEYS.palette.search, run: () => setMode("search") },
   ];
   const search = useSearch(mode === "search" ? path : "", PAGE * pages);
@@ -263,9 +311,9 @@ export function Palette({
           ...(older > 0 ? [{ id: "more", group: "", label: `${older} older ${older === 1 ? "match" : "matches"} · show more`, run: () => setPages((n) => n + 1) }] : []),
         ]
       : lines
-          .filter((line) => line.id === "search" || matches(line.label, query))
-          .map((line, i) => ({ line, i }))
-          .sort((a, b) => (a.line.group === b.line.group ? (used[b.line.id] ?? 0) - (used[a.line.id] ?? 0) || a.i - b.i : a.line.group === "Go" ? -1 : 1))
+          .filter((line) => line.id === "search" || matches(words(line), query))
+          .map((line, i) => ({ line, i, fit: line.id === "search" ? 3 : Math.min(fit(line.label, query), fit(words(line), query) + 1), group: GROUPS.indexOf(line.group) }))
+          .sort((a, b) => a.fit - b.fit || Number(a.line.ended ?? 0) - Number(b.line.ended ?? 0) || a.group - b.group || (path ? 0 : (used[b.line.id] ?? 0) - (used[a.line.id] ?? 0)) || a.i - b.i)
           .map(({ line }) => line);
   const at = Math.min(active, shown.length - 1);
 
@@ -290,7 +338,6 @@ export function Palette({
           className="palette-field"
           value={query}
           autoFocus
-          placeholder={mode === "search" ? "Words, commands and output of every agent, and task messages" : "Go to an agent, task, terminal or file; start, send, fork, stop…"}
           aria-label={mode === "search" ? "Search every record" : "Go to or do"}
           role="combobox"
           aria-expanded="true"
@@ -317,21 +364,19 @@ export function Palette({
         />
         <Kbd of={KEYS.anywhere.close} />
       </div>
-      {mode === "search" && (
+      {mode === "search" && path && (
         <p className="palette-status" role="status">
-          {!path
-            ? "Type to search every agent's words, commands and output, and task messages."
-            : search.searching
+          {search.searching
               ? "searching"
               : search.error
-                ? `The host refused the search: ${search.error}`
+                ? search.error
                 : search.total === 0
-                  ? `nothing found for “${path}”`
-                  : `${search.total} ${search.total === 1 ? "entry" : "entries"} · ${groups.length}${older > 0 ? "+" : ""} ${groups.length === 1 && older === 0 ? "place" : "places"} · newest first`}
+                  ? "nothing found"
+                  : `${search.total} ${search.total === 1 ? "entry" : "entries"} · ${groups.length}${older > 0 ? "+" : ""} ${groups.length === 1 && older === 0 ? "place" : "places"}`}
         </p>
       )}
       <ul id="palette-lines" role="listbox" className="palette-lines">
-        {mode === "go" && shown.length === 0 && <li className="empty">Nothing matches. A path that starts with / opens as a file.</li>}
+        {mode === "go" && shown.length === 0 && <li className="empty">Nothing matches</li>}
         {shown.map((line, i) => (
           <Fragment key={line.id}>
             {line.group && line.group !== shown[i - 1]?.group && (
@@ -340,30 +385,37 @@ export function Palette({
                 {line.group === "Go" ? "Go to" : line.group}
               </li>
             )}
-            <li id={`palette-line-${i}`} role="option" aria-selected={i === at} data-line={line.id} className={line.stop ? "stopping" : line.id === "more" ? "more" : ""} onMouseMove={() => setActive(i)} onClick={() => run(line)}>
-              {mode === "go" && (line.mark ? <Mark state={state} name={line.mark} size="xs" ring={line.ring} needs={line.needs} /> : <span className={`glyph${line.needs ? " needs" : ""}`} />)}
+            <li id={`palette-line-${i}`} role="option" aria-selected={i === at} data-line={line.id} className={line.stop ? "stopping" : line.id === "more" ? "more" : line.ended ? "ended" : ""} onMouseMove={() => setActive(i)} onClick={() => run(line)}>
+              {mode === "go" &&
+                (line.mark ? (
+                  <Mark state={state} name={line.mark} size="xs" ring={line.ring} needs={line.needs} />
+                ) : line.view !== undefined ? (
+                  <ViewGlyph hue={line.view || undefined} />
+                ) : (
+                  <span className={`glyph${line.needs ? " needs" : ""}`} />
+                ))}
               {line.found ? (
                 <span className="what found">
                   {line.label.slice(0, line.found[0])}
                   <mark>{line.label.slice(...line.found)}</mark>
                   {line.label.slice(line.found[1])}
                 </span>
+              ) : line.sub ? (
+                <span className="what">
+                  {line.label}
+                  <span className="sub">{line.sub}</span>
+                </span>
               ) : (
                 <span className="what">{line.label}</span>
               )}
               {line.hint && <span className={`hint${line.needs ? " attn-fact" : ""}`}>{line.hint}</span>}
               {line.times && <span className="times">{line.times} times</span>}
-              {line.op && <span className="op">{line.op}</span>}
               {line.at && <When at={line.at} />}
               {line.key && <Kbd of={line.key} />}
             </li>
           </Fragment>
         ))}
       </ul>
-      <p className="palette-keys">
-        <KeyHint of={KEYS.palette.choose} /> · <KeyHint of={mode === "go" ? KEYS.palette.run : KEYS.palette.open} /> · <KeyHint of={mode === "go" ? KEYS.palette.search : KEYS.palette.back} />
-        {mode === "go" && <span className="note">recent first</span>}
-      </p>
     </dialog>
   );
 }

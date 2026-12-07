@@ -166,13 +166,16 @@ export async function workspaceSql(query: string, signal?: AbortSignal, params: 
   }
 }
 
-export const stopTrajectory = (name: string) => post(`/api/trajectories/${enc(name)}/stop`);
+// Each Stop is announced with whom it stops (null: everything) and the request, so the chrome prints one receipt for
+// every place that stops.
+const stopping = (name: string | null, request: Promise<unknown>) => (dispatchEvent(new CustomEvent("stop", { detail: { name, request } })), request);
+export const stopTrajectory = (name: string) => stopping(name, post(`/api/trajectories/${enc(name)}/stop`));
 export const setModel = (name: string, choice: { model: string; effort: string }) => post(`/api/trajectories/${enc(name)}/model`, choice);
 export const setBashBudget = (total: number) => post<HostState["bash"]>("/api/bash/budget", { total });
 export const cancelCommand = (id: number) => post(`/api/commands/${id}/cancel`);
 export const checkpoint = (dir: string) => post<Checkpoint>("/api/checkpoint", { dir });
 export const stopHost = () => post("/api/host/stop");
-export const stopAll = () => post("/api/stop");
+export const stopAll = () => stopping(null, post("/api/stop"));
 export const choose = (choice: { task: number; path: string; revision: string; option: string; item?: string; note?: string }) => post<Result>("/api/choices", choice);
 
 // A view's failure on this page goes to the host once per view revision and error; the host tells the agents on the task.

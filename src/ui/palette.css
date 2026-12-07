@@ -10,16 +10,13 @@ dialog.palette:not([open]) { display: none; }
 .palette-lines [role="option"]:active { background: var(--bg-3); }
 .palette-lines .stopping .what { color: var(--fail); }
 .palette-lines .glyph { width: 16px; height: 16px; flex: none; display: grid; place-items: center; }
-.palette-lines .glyph::before { content: ""; width: 5px; height: 5px; border: 1px solid var(--fg-3); transform: rotate(45deg); }
+.palette-lines .glyph::before { content: ""; }
 .palette-lines .glyph.needs::before { border: 0; transform: none; width: 7px; height: 7px; background: var(--attn-mark); }
 .palette-lines .stopping .glyph::before { border: 0; transform: none; width: 7px; height: 7px; background: var(--fail); }
 .palette-lines .what { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .palette-lines .hint { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-3); }
-.palette-lines .op { margin-left: auto; font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-3); }
-.palette-lines [aria-selected="true"] .hint, .palette-lines [aria-selected="true"] .op { color: var(--fg-2); }
+.palette-lines [aria-selected="true"] .hint { color: var(--fg-2); }
 .palette-lines .empty { padding: var(--s3) var(--s2); }
-.palette-keys { border-top: 1px solid var(--line); background: var(--bg-2); padding: 10px var(--s4); font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-3); display: flex; gap: 6px; align-items: center; }
-.palette-keys .note { margin-left: auto; }
 
 /* search: the scope is printed before the field; results are grouped by the agent or task they belong to */
 .palette-head .scope { flex: none; height: 22px; display: inline-flex; align-items: center; padding: 0 var(--s2); background: var(--ink); color: var(--on-ink); font: 500 var(--mono-s)/1 var(--f-mono); letter-spacing: 0.06em; text-transform: uppercase; }
@@ -35,6 +32,7 @@ dialog.palette:not([open]) { display: none; }
 @media (max-width: 480px) {
   dialog.palette { margin-top: var(--s2); }
   .palette-lines .hint { display: none; }
-  .palette-keys { flex-wrap: wrap; }
-  .palette-keys .does, .palette-keys .note { display: none; }
 }
+.palette-lines [role="option"]:has(.sub) { height: auto; min-height: 36px; padding-block: 6px; }
+.palette-lines .what .sub { display: block; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; font: 400 var(--sans-s)/1.3 var(--f-sans); color: var(--fg-3); }
+.palette-lines .ended .what { color: var(--fg-3); }
