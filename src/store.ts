@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { constants, copyFileSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { constants as sqlite, DatabaseSync } from "node:sqlite";
+import { constants as sqlite, DatabaseSync, type SQLInputValue } from "node:sqlite";
 import type { Message } from "@earendil-works/pi-ai";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { Dependency } from "./checkpoint.ts";
@@ -882,6 +882,14 @@ export function openStore(path: string) {
         )
         .all(trajectory) as unknown as Inference[],
 
+    // When the human last stopped the trajectory, as the host fact that says so.
+    latestHumanStop: (trajectoryId: string) =>
+      (
+        db
+          .prepare("SELECT max(m.created_at) AS at FROM messages m JOIN deliveries d ON d.message_id = m.id WHERE d.trajectory_id = ? AND m.kind = 'note' AND m.sender_id IS NULL AND m.body LIKE 'The human stopped %'")
+          .get(trajectoryId) as { at: string | null }
+      ).at,
+
     latestInference: (trajectoryId: string) =>
       db
         .prepare("SELECT id, leaf_entry_id, model, effort, readings, stop_reason, error, created_at FROM inferences WHERE trajectory_id = ? ORDER BY id DESC LIMIT 1")
@@ -980,6 +988,24 @@ export function openStore(path: string) {
         .prepare("SELECT t.name AS trajectory, e.seq FROM entries e JOIN trajectories t ON t.id = e.trajectory_id WHERE t.name = ? AND e.id = ?")
         .get(trajectory ?? null, id ?? null) as { trajectory: string; seq: number } | undefined;
     },
+
+    // Each trajectory's first message from whoever started it: for the host's first trajectory, the human's first.
+    // SQLite takes body from the row that has the min(m.id).
+    purposes: () =>
+      db
+        .prepare(
+          `SELECT d.trajectory_id, m.body, min(m.id) FROM deliveries d JOIN messages m ON m.id = d.message_id JOIN trajectories t ON t.id = d.trajectory_id
+           WHERE m.kind = 'message' AND m.sender_id IS t.started_by GROUP BY d.trajectory_id`,
+        )
+        .all() as { trajectory_id: string; body: string }[],
+
+    endedCounts: () =>
+      db
+        .prepare(
+          `SELECT (SELECT count(*) FROM tasks WHERE status = 'closed') AS tasks, (SELECT count(*) FROM terminals WHERE ended_at IS NOT NULL) AS terminals,
+             (SELECT count(*) FROM commands WHERE state NOT IN ('queued', 'running')) AS commands`,
+        )
+        .get() as { tasks: number; terminals: number; commands: number },
 
     // Requests whose responder is the human and that have no disposition.
     humanRequests: () =>
@@ -1250,13 +1276,13 @@ export function restoreDatabase(checkpointDir: string, path: string, cwd: string
 }
 
 // Read-only also refuses ATTACH, so neither ATTACH nor VACUUM INTO can write another file.
-export function queryReadOnly(path: string, query: string) {
+export function queryReadOnly(path: string, query: string, params: SQLInputValue[] = []) {
   const db = new DatabaseSync(path, { readOnly: true });
   db.setAuthorizer((action) => (action === sqlite.SQLITE_ATTACH ? sqlite.SQLITE_DENY : sqlite.SQLITE_OK));
   try {
     const statement = db.prepare(query);
     statement.setReturnArrays(true);
-    return { columns: statement.columns().map((column) => column.name), rows: statement.all() };
+    return { columns: statement.columns().map((column) => column.name), rows: statement.all(...params) };
   } catch (error) {
     const message = (error as Error).message;
     if (!/^no such (table|column)/.test(message)) throw error;
@@ -1271,7 +1297,7 @@ export function queryReadOnly(path: string, query: string) {
 }
 
 // Runs queryReadOnly in a child process, so a query that never ends blocks nothing and ends when the signal aborts.
-export function queryInChild(path: string, query: string, signal: AbortSignal | undefined, env: NodeJS.ProcessEnv) {
+export function queryInChild(path: string, query: string, params: SQLInputValue[], signal: AbortSignal | undefined, env: NodeJS.ProcessEnv) {
   return new Promise<ReturnType<typeof queryReadOnly>>((resolve, reject) => {
     const child = execFile(process.execPath, [import.meta.filename, path], { env, signal, killSignal: "SIGKILL", maxBuffer: Infinity }, (error, stdout) => {
       if (error) return reject(signal?.aborted ? new Error("aborted") : error);
@@ -1279,13 +1305,14 @@ export function queryInChild(path: string, query: string, signal: AbortSignal | 
       if ("error" in result) reject(new Error(result.error));
       else resolve(result);
     });
-    child.stdin!.end(query);
+    child.stdin!.end(JSON.stringify({ query, params }));
   });
 }
 
 if (import.meta.main) {
   try {
-    process.stdout.write(JSON.stringify(queryReadOnly(process.argv[2], readFileSync(0, "utf8"))));
+    const { query, params } = JSON.parse(readFileSync(0, "utf8"));
+    process.stdout.write(JSON.stringify(queryReadOnly(process.argv[2], query, params)));
   } catch (error) {
     process.stdout.write(JSON.stringify({ error: (error as Error).message }));
   }

@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { mkdirSync, readdirSync, watch, writeFileSync, type FSWatcher } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, watch, writeFileSync, type FSWatcher } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { Type } from "typebox";
@@ -57,7 +57,7 @@ interface Live {
 }
 
 // The names the host gives a trajectory started without one, in order; a used-up list continues as Mira2, Kit2, …
-const NAMES = ["Mira", "Kit", "Sol", "Ada", "Inez", "Otto", "Lena", "Juno", "Remy", "Nell", "Hugo", "Iris", "Theo", "Vera", "Ezra", "Cleo", "Milo", "Rhea", "Ivo", "Wren"];
+const NAMES = readFileSync(join(import.meta.dirname, "names.txt"), "utf8").split("\n").filter(Boolean);
 const BIN = join(import.meta.dirname, "bin");
 // The spec's suggested starting value for the host-wide Bash budget, not a measured safe capacity.
 const BASH_BUDGET = 500;
@@ -201,6 +201,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
   }
 
   function state() {
+    const purposes = new Map(store.purposes().map((row) => [row.trajectory_id, row.body.trimStart().split("\n")[0]]));
     return {
       host: identity,
       cwd,
@@ -208,6 +209,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
       trajectories: store.trajectories().map((trajectory, _, all) => ({
         id: trajectory.id,
         name: trajectory.name,
+        purpose: purposes.get(trajectory.id) ?? null,
         started_by: all.find((t) => t.id === trajectory.started_by)?.name ?? null,
         parent: all.find((t) => t.id === trajectory.parent_id)?.name ?? null,
         parent_seq: trajectory.parent_seq,
@@ -228,6 +230,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
       commands: store.activeCommands(identity.id),
       tasks: store.tasks().map((task) => ({ ...task, participants: store.participants(task.id) })),
       terminals: terminals.list(),
+      ended: store.endedCounts(),
     };
   }
 
