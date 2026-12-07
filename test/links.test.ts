@@ -75,14 +75,14 @@ test("a message records one cites link, by its sender, per reference it carries;
   }
 });
 
-test("a line-steered background loop that reads workspace_sql through the HTTP API wakes its idle agent when the human records an approval, and not before", async () => {
+test("a monitored loop that reads workspace_sql through the HTTP API wakes its idle agent when the human records an approval, and not before", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const ready = join(tempDir("apple-pi-work-"), "ready");
   const sql = { query: "SELECT count(*) FROM links WHERE relation = ? AND from_kind = ? AND to_kind = ? AND to_key = ?", params: ["approves", "human", "task", "1"] };
   // The first count is the rows as they are; only a change is a reason to wake.
   const command = `while :; do n=$(${opCall("workspace_sql")} '${JSON.stringify(sql)}' | grep '^\\['); if [ -z "$last" ]; then touch ${ready}; elif [ "$n" != "$last" ]; then echo "$n"; fi; last=$n; sleep 0.05; done`;
   const { faux, requests } = scriptedProvider({
-    Mira: [call("bash", { command, background: true, steer_lines: true }), say("Watching for the approval."), say("Approved; starting the release.")],
+    Mira: [call("monitor", { command }), say("Watching for the approval."), say("Approved; starting the release.")],
   });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   const server = await serve(host, 0, () => {});
@@ -99,7 +99,7 @@ test("a line-steered background loop that reads workspace_sql through the HTTP A
     await host.call(null, "link", { from: "human", relation: "approves", to: "task:1" });
     await until(() => requests.Mira.length === 3, "the approval to wake Mira");
     await settled(host);
-    assert.match(textOf(requests.Mira[2].at(-1)), /^Host: Command 1 stdout: \[1\]$/);
+    assert.match(textOf(requests.Mira[2].at(-1)), /^Host: Process \d+ stdout: \[1\]$/);
     assert.equal(rows(stateDir, "SELECT count(*) FROM inferences")[0][0], 3, "two runs and one wake");
   } finally {
     await host.stop();

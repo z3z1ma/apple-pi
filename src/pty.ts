@@ -5,7 +5,7 @@ import headless from "@xterm/headless";
 import { SerializeAddon } from "@xterm/addon-serialize";
 import { truncateTail } from "@earendil-works/pi-coding-agent";
 import type { Admission } from "./admission.ts";
-import { DEFAULT_LOAD, type BashParams } from "./bash.ts";
+import { DEFAULT_LOAD, type TerminalParams } from "./bash.ts";
 import { endMarked, TERMINAL_MARKER } from "./shell.ts";
 import type { Store, Trajectory } from "./store.ts";
 
@@ -223,9 +223,9 @@ export function createTerminals({
     return t.exited;
   }
 
-  async function agentCall(caller: string, params: BashParams, cwd: string, signal?: AbortSignal) {
-    const opened = params.terminal === "new";
-    const t = opened ? await open({ trajectory: caller }, cwd, params.load ?? DEFAULT_LOAD, signal) : liveTerminal(params.terminal!);
+  async function agentCall(caller: string, params: TerminalParams, cwd: string, signal?: AbortSignal) {
+    const opened = params.id === "new";
+    const t = opened ? await open({ trajectory: caller }, cwd, params.load ?? DEFAULT_LOAD, signal) : liveTerminal(params.id);
     if (t.private) throw new Error(`Terminal ${t.id} is in a private human step; it accepts no agent input and shows agents no output until the human ends it.`);
     if (params.hangup) {
       if (t.controller && !isTrajectory(t, caller)) throw new Error(`Terminal ${t.id} is controlled by ${label(t.controller)}; only the controller or a human can hang it up.`);
@@ -247,7 +247,7 @@ export function createTerminals({
       return `Asked the human for a private step in terminal ${t.id} on host ${host.hostname}: ${params.private_step}. You will not see that step's input or output; the human may send you selected completion evidence afterwards.`;
     }
 
-    const input = params.command.replaceAll("\n", "\r");
+    const input = (params.input ?? "").replaceAll("\n", "\r");
     if (input && !opened) {
       if (t.controller && !isTrajectory(t, caller))
         throw new Error(`Terminal ${t.id} is controlled by ${label(t.controller)}; nothing was sent. Only the controller can type.`);

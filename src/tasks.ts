@@ -27,7 +27,7 @@ type Actor = Trajectory | null;
 // human's task messages and requests with "From:", and the human's other messages are their own text.
 export function deliveryContent(message: Delivery) {
   if (message.kind === "note" || message.kind === "interruption") return `Host: ${message.body}`;
-  if (message.kind === "watcher") return `Host: Command ${message.command_id} stdout: ${message.body}`;
+  if (message.kind === "watcher") return `Host: Process ${message.pid} stdout: ${message.body}`;
   const sender = message.sender ?? "human";
   const facts = [
     `message ${message.id}`,

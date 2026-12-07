@@ -1,47 +1,57 @@
 import { join } from "node:path";
 import { Type, type Static } from "typebox";
-import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, defineTool, truncateTail } from "@earendil-works/pi-coding-agent";
+import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, defineTool, truncateTail, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { Admission } from "./admission.ts";
 import { coerce } from "./operations.ts";
 import type { createTerminals } from "./pty.ts";
-import { runCommand, TRAJECTORY_MARKER, type RunEnd } from "./shell.ts";
+import { killGroup, runCommand, TRAJECTORY_MARKER, type RunEnd } from "./shell.ts";
 import type { Store, Trajectory } from "./store.ts";
 
 export const DEFAULT_LOAD = 1;
 const HUMAN_CANCEL = "by the human";
 
-const bashParameters = Type.Object({
-  command: Type.String(),
-  timeout: Type.Optional(Type.Number({ description: "Seconds before the command is killed, background or not. No default." })),
-  background: Type.Optional(
-    Type.Boolean({ description: "Return at once with the command's id. Its exit code and output arrive as a host fact and wake you if idle." }),
-  ),
-  steer_lines: Type.Optional(
-    Type.Boolean({ description: 'With background: each stdout line arrives at your next inference as "Host: Command <id> stdout: <line>" and wakes you if idle.' }),
-  ),
-  load: Type.Optional(
-    Type.Number({
-      minimum: 0,
-      maximum: 10,
-      description: `Share of the host-wide Bash budget it holds; default ${DEFAULT_LOAD}. A launch waits for room without inference.`,
-    }),
-  ),
-  expect: Type.Optional(Type.Enum(["success", "failure"], { description: "Expected outcome; a mismatch is recorded as a fork point." })),
-  terminal: Type.Optional(
-    Type.String({
-      description:
-        '"new" opens a host-owned bash PTY that a human can watch and take over; a terminal ID addresses a live one. `command` is typed as is: \\n is Enter, \\u0003 Ctrl-C, empty sends nothing.',
-    }),
-  ),
-  foreground: Type.Optional(Type.Number({ description: "Foreground process group you last saw; needed to type into an existing terminal." })),
-  wait: Type.Optional(Type.Number({ description: "Seconds to collect output; without it the call returns at once with the current screen." })),
-  hangup: Type.Optional(Type.Boolean({ description: "End the terminal and kill its processes." })),
-  release: Type.Optional(Type.Boolean({ description: "Give up control of the terminal." })),
-  private_step: Type.Optional(Type.String({ description: "Ask the human to do this step privately; you never see its input or output." })),
-});
+const timeout = Type.Optional(Type.Number({ description: "Seconds before the command is killed. No default." }));
+const load = (description: string) => Type.Optional(Type.Number({ minimum: 0, maximum: 10, description }));
+const commandLoad = load(
+  `Units of the host's Bash budget, shown in the host line, that the command holds while it runs; default ${DEFAULT_LOAD}. A heavy command can hold more, so fewer commands run beside it. It waits for room at no cost to you.`,
+);
+const strict = { additionalProperties: false };
 
-export type BashParams = Static<typeof bashParameters>;
-type Launch = BashParams & { cwd?: string; args?: string[]; input?: string; env?: Record<string, string> };
+const bashParameters = Type.Object(
+  {
+    command: Type.String(),
+    timeout,
+    load: commandLoad,
+    expect: Type.Optional(
+    Type.Enum(["success", "failure"], {
+        description: "What you predict, success (exit 0) or failure, recorded before the command runs. On a mismatch the result says so and its entry is recorded as a point to fork from.",
+      }),
+    ),
+  },
+  strict,
+);
+
+const monitorParameters = Type.Object(
+  { command: Type.String(), timeout, load: load(`Units of the host's Bash budget it holds while it runs; default ${DEFAULT_LOAD}. It waits for room at no cost to you.`) },
+  strict,
+);
+
+const terminalParameters = Type.Object(
+  {
+    id: Type.String({ description: '"new" opens one; a terminal ID addresses a live one.' }),
+    input: Type.Optional(Type.String({ description: "Typed as is: \\n is Enter, \\u0003 Ctrl-C; empty types nothing." })),
+    foreground: Type.Optional(Type.Number({ description: "Foreground process group you last saw; needed to type into an existing terminal." })),
+    wait: Type.Optional(Type.Number({ description: "Seconds to collect output; without it the call returns at once with the current screen." })),
+    hangup: Type.Optional(Type.Boolean({ description: "End the terminal and kill its processes." })),
+    release: Type.Optional(Type.Boolean({ description: "Give up control of the terminal." })),
+    private_step: Type.Optional(Type.String({ description: "Ask the human to do this step privately; you never see its input or output." })),
+    load: load(`Units of the host's Bash budget a new terminal holds until it ends; default ${DEFAULT_LOAD}.`),
+  },
+  strict,
+);
+
+export type TerminalParams = Static<typeof terminalParameters>;
+type Launch = Static<typeof bashParameters> & { background?: boolean; steer_lines?: boolean; cwd?: string; args?: string[]; input?: string; env?: Record<string, string> };
 
 // What a bash tool result says about its command, beside the text the model reads. stdout and stderr are the
 // shown tails of each stream.
@@ -100,10 +110,13 @@ export function createCommands({
   const active = new Map<number, { trajectoryId: string; controller: AbortController; ran: Promise<unknown> }>();
   const outputDir = (trajectory: Trajectory) => join(root, trajectory.id, "commands");
 
-  async function run(trajectory: Trajectory, id: number, paths: { stdout: string; stderr: string }, params: Launch, signal: AbortSignal, onOutput: (stdout: StreamTail, stderr: StreamTail) => void) {
+  type Hooks = { onOutput?: (stdout: StreamTail, stderr: StreamTail) => void; onStart?: (pid: number) => void };
+
+  async function run(trajectory: Trajectory, id: number, paths: { stdout: string; stderr: string }, params: Launch, signal: AbortSignal, hooks: Hooks) {
     const stdout = streamTail();
     const stderr = streamTail();
     let partialLine = "";
+    let pid: number | undefined;
     const steer = (lines: string[]) => {
       if (!lines.length) return;
       store.transaction(() => {
@@ -131,7 +144,11 @@ export function createCommands({
           stderrPath: paths.stderr,
           signal,
           timeout: params.timeout,
-          onStart: (pgid) => store.setCommandPgid(id, pgid),
+          onStart: (pgid) => {
+            pid = pgid;
+            store.setCommandPgid(id, pgid);
+            hooks.onStart?.(pgid);
+          },
           onStdout: (text) => {
             stdout.add(text);
             if (params.steer_lines) {
@@ -140,14 +157,15 @@ export function createCommands({
               for (; partialLine.length >= DEFAULT_MAX_BYTES; partialLine = partialLine.slice(DEFAULT_MAX_BYTES)) lines.push(partialLine.slice(0, DEFAULT_MAX_BYTES));
               steer(lines);
             }
-            onOutput(stdout, stderr);
+            hooks.onOutput?.(stdout, stderr);
           },
           onStderr: (text) => {
             stderr.add(text);
-            onOutput(stdout, stderr);
+            hooks.onOutput?.(stdout, stderr);
           },
         });
         if (partialLine) steer([partialLine]);
+        if (params.background && pid !== undefined) killGroup(pid);
       } finally {
         release();
       }
@@ -155,14 +173,15 @@ export function createCommands({
       if ((error as Error).message !== "aborted") throw error;
     }
     const mismatch = end.state === "exited" && params.expect ? (end.exitCode === 0) !== (params.expect === "success") : null;
+    const name = params.background && pid !== undefined ? `Process ${pid}` : `Command ${id}`;
     const status =
       end.state === "exited"
-        ? `Command ${id} exited with code ${end.exitCode}.`
+        ? `${name} exited with code ${end.exitCode}.`
         : end.state === "timed_out"
-          ? `Command ${id} timed out after ${params.timeout} seconds and was killed.`
+          ? `${name} timed out after ${params.timeout} seconds and was killed.`
           : end.state === "failed"
-            ? `Command ${id} ${end.error}.`
-            : `Command ${id} was cancelled ${signal.reason}.`;
+            ? `${name} ${end.error}.`
+            : `${name} was cancelled ${signal.reason}.`;
     const expectation =
       mismatch === null
         ? ""
@@ -171,9 +190,9 @@ export function createCommands({
           : ` It was expected to ${params.expect === "success" ? "succeed" : "fail"}.`;
     const output = [...(params.steer_lines ? [] : streamSection("stdout", stdout, paths.stdout)), ...streamSection("stderr", stderr, paths.stderr)];
     const text = [...output, status + expectation].join("\n\n");
-    // A background command's result reaches its trajectory as a waking fact, after its stdout lines, unless a stop
-    // ended it: the stop's own fact names it. The fact opens with its outcome, which names the command.
-    const report = params.background && (!signal.aborted || signal.reason === HUMAN_CANCEL);
+    // A monitor that ran reports its end to its trajectory as a waking fact, after its stdout lines, unless a stop
+    // ended it: the stop's own fact names it. One that never ran ends its call with the result.
+    const report = params.background && pid !== undefined && (!signal.aborted || signal.reason === HUMAN_CANCEL);
     store.transaction(() => {
       store.endCommand(id, end.state, end.exitCode, mismatch);
       if (report) store.addFact(trajectory.id, [status + expectation, ...output].join("\n\n"), { command: id, wake: true });
@@ -183,56 +202,88 @@ export function createCommands({
     return { end, text };
   }
 
-  function launch(trajectory: Trajectory, id: number, paths: { stdout: string; stderr: string }, params: Launch, onOutput: (stdout: StreamTail, stderr: StreamTail) => void) {
+  function launch(trajectory: Trajectory, id: number, paths: { stdout: string; stderr: string }, params: Launch, hooks: Hooks = {}) {
     const controller = new AbortController();
-    const ran = run(trajectory, id, paths, params, controller.signal, onOutput).finally(() => active.delete(id));
+    const ran = run(trajectory, id, paths, params, controller.signal, hooks).finally(() => active.delete(id));
     active.set(id, { trajectoryId: trajectory.id, controller, ran });
     return { controller, ran };
   }
 
-  function tool(trajectory: Trajectory) {
-    return defineTool({
+  const add = (trajectory: Trajectory, callId: string, params: Launch) =>
+    store.addCommand({
+      trajectory_id: trajectory.id,
+      host_id: hostId,
+      call_id: callId,
+      command: params.command,
+      background: params.background ?? false,
+      steer_lines: params.steer_lines ?? false,
+      load: params.load ?? DEFAULT_LOAD,
+      expect: params.expect ?? null,
+      dir: outputDir(trajectory),
+    });
+
+  const result = (text: string, details: BashDetails, isError = false) => ({ content: [{ type: "text" as const, text }], details, isError });
+
+  function tools(trajectory: Trajectory) {
+    const bash = defineTool({
       name: "bash",
       label: "bash",
       description:
-        `Run a command with bash -c in your working directory, stdin closed. Returns stdout and stderr, each cut to its last ${DEFAULT_MAX_LINES} lines or ${DEFAULT_MAX_BYTES / 1024}KB with the whole stream in a file named in the result, and the exit code. ` +
-        "Each launch is a row in the commands table; `kill -- -<pgid>` ends a running one.",
+        `Run a command with bash -c in your working directory, stdin closed, and wait for it to end. Returns stdout and stderr, each cut to its last ${DEFAULT_MAX_LINES} lines or ${DEFAULT_MAX_BYTES / 1024}KB with the whole stream in a file named in the result, and the exit code.`,
       parameters: bashParameters,
       prepareArguments: (args) => coerce(bashParameters, args),
       execute: async (callId, params, signal, onUpdate) => {
-        if (params.terminal) return { content: [{ type: "text", text: await terminalCall(trajectory.name, params, trajectory.cwd, signal) }], details: {} };
-        if (params.steer_lines && !params.background) throw new Error("steer_lines needs background.");
-        const { id, ...paths } = store.addCommand({
-          trajectory_id: trajectory.id,
-          host_id: hostId,
-          call_id: callId,
-          command: params.command,
-          background: params.background ?? false,
-          steer_lines: params.steer_lines ?? false,
-          load: params.load ?? DEFAULT_LOAD,
-          expect: params.expect ?? null,
-          dir: outputDir(trajectory),
-        });
-        if (params.background) {
-          launch(trajectory, id, paths, params, () => {}).ran.catch(() => {});
-          const text = `Command ${id} is in the background. Its stdout goes to ${paths.stdout} and its stderr to ${paths.stderr}.`;
-          const details: BashDetails = { command: id, state: "background", exitCode: null, stdout: "", stderr: "" };
-          return { content: [{ type: "text", text }], details };
-        }
-
+        const { id, ...paths } = add(trajectory, callId, params);
         let shown = { stdout: "", stderr: "" };
-        const { controller, ran } = launch(trajectory, id, paths, params, (stdout, stderr) => {
-          shown = { stdout: truncateTail(stdout.text).content, stderr: truncateTail(stderr.text).content };
-          const live = [...streamSection("stdout", stdout, paths.stdout), ...streamSection("stderr", stderr, paths.stderr)].join("\n\n");
-          const details: BashDetails = { command: id, state: "running", exitCode: null, ...shown };
-          onUpdate?.({ content: [{ type: "text", text: live }], details });
+        const { controller, ran } = launch(trajectory, id, paths, params, {
+          onOutput: (stdout, stderr) => {
+            shown = { stdout: truncateTail(stdout.text).content, stderr: truncateTail(stderr.text).content };
+            const live = [...streamSection("stdout", stdout, paths.stdout), ...streamSection("stderr", stderr, paths.stderr)].join("\n\n");
+            onUpdate?.({ content: [{ type: "text", text: live }], details: { command: id, state: "running", exitCode: null, ...shown } });
+          },
         });
         signal?.addEventListener("abort", () => controller.abort("because its call was aborted"), { once: true });
         const { end, text } = await ran;
-        const details: BashDetails = { command: id, state: end.state, exitCode: end.exitCode, ...shown };
-        return { content: [{ type: "text", text }], details, isError: end.state !== "exited" || end.exitCode !== 0 };
+        return result(text, { command: id, state: end.state, exitCode: end.exitCode, ...shown }, end.state !== "exited" || end.exitCode !== 0);
       },
     });
+
+    const monitor = defineTool({
+      name: "monitor",
+      label: "monitor",
+      description:
+        'Start a command with bash -c in your working directory, stdin closed, and return with its process ID as soon as it runs. Each line it prints to stdout reaches you at your next inference as "Host: Process <pid> stdout: <line>" and wakes you if idle; so does its end, with its exit code and stderr. Output you redirect does not wake you. `kill <pid>` ends it. The commands table lists the ones that run; pgid is the pid.',
+      parameters: monitorParameters,
+      prepareArguments: (args) => coerce(monitorParameters, args),
+      execute: async (callId, params, signal) => {
+        const launched = { ...params, background: true, steer_lines: true };
+        const { id, ...paths } = add(trajectory, callId, launched);
+        const started = Promise.withResolvers<number>();
+        const { controller, ran } = launch(trajectory, id, paths, launched, { onStart: started.resolve });
+        const abort = () => controller.abort("because its call was aborted");
+        signal?.addEventListener("abort", abort, { once: true });
+        const pid = await Promise.race([started.promise, ran.then(() => null)]);
+        signal?.removeEventListener("abort", abort);
+        const details: BashDetails = { command: id, state: "background", exitCode: null, stdout: "", stderr: "" };
+        if (pid === null) {
+          const { end, text } = await ran;
+          return result(text, { ...details, state: end.state }, true);
+        }
+        ran.catch(() => {});
+        return result(`Process ${pid} runs. Its stdout goes to ${paths.stdout} and its stderr to ${paths.stderr}.`, details);
+      },
+    });
+
+    const terminal = defineTool({
+      name: "terminal",
+      label: "terminal",
+      description: "A bash terminal (PTY) the host owns, for a program that needs a terminal or a human at the keys. A human can watch it and take it over. Returns the screen.",
+      parameters: terminalParameters,
+      prepareArguments: (args) => coerce(terminalParameters, args),
+      execute: async (_callId, params, signal) => ({ content: [{ type: "text", text: await terminalCall(trajectory.name, params, trajectory.cwd, signal) }], details: {} }),
+    });
+
+    return [bash, monitor, terminal] as ToolDefinition[];
   }
 
   function cancel(id: number) {
@@ -281,14 +332,14 @@ export function createCommands({
   }
 
   // A program an agent made, run as its owner like the owner's own Bash, with the Bash budget's default load: an
-  // operation's call, its input on stdin, or a service, whose stdout lines reach the owner as a steer_lines
-  // command's do. Its record is a commands row; Stop ends it like the owner's other commands.
+  // operation's call, its input on stdin, or a service, whose stdout lines reach the owner as a monitor's do. Its record is a commands row; Stop ends it like the owner's other commands.
   function script(trajectory: Trajectory, run: { callId: string; command: string; cwd: string; input?: string; env?: Record<string, string>; steer: boolean }, signal: AbortSignal) {
-    const { id, ...paths } = store.addCommand({ trajectory_id: trajectory.id, host_id: hostId, call_id: run.callId, command: run.command, background: false, steer_lines: run.steer, load: DEFAULT_LOAD, expect: null, dir: outputDir(trajectory) });
-    const { controller, ran } = launch(trajectory, id, paths, { command: run.command, cwd: run.cwd, input: run.input, env: run.env, steer_lines: run.steer }, () => {});
+    const launched = { command: run.command, cwd: run.cwd, input: run.input, env: run.env, steer_lines: run.steer };
+    const { id, ...paths } = add(trajectory, run.callId, launched);
+    const { controller, ran } = launch(trajectory, id, paths, launched);
     signal.addEventListener("abort", () => controller.abort(signal.reason), { once: true });
     return { id, ...paths, ran };
   }
 
-  return { tool, cancel, cancelOwned, owns, view, script };
+  return { tools, cancel, cancelOwned, owns, view, script };
 }

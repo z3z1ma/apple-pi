@@ -538,26 +538,30 @@ export async function longWorkspace(stateDir: string) {
 
   function* bash(a: Agent, cut = false) {
     const shape = commandOf(a.area);
-    const background = !cut && chance(0.06);
-    const c = toolCall("bash", { command: shape.command, ...(background ? { background: true } : {}), ...(chance(0.1) ? { load: int(2, 6) } : {}) });
+    const monitor = !cut && chance(0.06);
+    const command = monitor ? `${shape.command} > run.log` : shape.command;
+    const c = toolCall(monitor ? "monitor" : "bash", { command, ...(chance(0.1) ? { load: int(2, 6) } : {}) });
     return yield* act(a, chance(0.5) ? pick(ACTIONS) : null, c, function* () {
-      const { id, stdout, stderr } = store.addCommand({ trajectory_id: a.id, host_id: hostId, call_id: c.id, command: shape.command, background, steer_lines: false, load: 1, expect: chance(0.05) ? "success" : null, dir: commandsDir(a) });
+      const { id, stdout, stderr } = store.addCommand({ trajectory_id: a.id, host_id: hostId, call_id: c.id, command, background: monitor, steer_lines: monitor, load: 1, expect: chance(0.05) ? "success" : null, dir: commandsDir(a) });
       mkdirSync(join(commandsDir(a), String(id)), { recursive: true });
       yield int(0, 3) * SEC;
       store.startCommand(id);
       if (cut) return null;
+      const shownOut = monitor ? "" : shape.stdout;
       const finish = () => {
-        writeFileSync(stdout, shape.stdout);
+        writeFileSync(stdout, shownOut);
         writeFileSync(stderr, shape.stderr);
         store.endCommand(id, shape.exit === 137 ? "cancelled" : "exited", shape.exit === 137 ? null : shape.exit, null);
-        return bashText(id, shape.stdout, shape.stderr, shape.exit, commandsDir(a));
+        return bashText(id, shownOut, shape.stderr, shape.exit, commandsDir(a));
       };
-      if (background) {
+      if (monitor) {
+        const pid = int(2000, 90000);
+        store.setCommandPgid(id, pid);
         schedule(clock() + shape.seconds * SEC * 4, () => {
           const shown = finish();
-          fact(a, `Command ${id} exited with code ${shape.exit}.\n\n${shown.text.replace(/\n\nCommand \d+ exited with code \d+\.$/, "")}`, { command: id, wake: true });
+          fact(a, [`Process ${pid} exited with code ${shape.exit}.`, shown.text.replace(/\n*Command \d+ exited with code \d+\.$/, "")].filter(Boolean).join("\n\n"), { command: id, wake: true });
         });
-        return { text: `Command ${id} is in the background. Its stdout goes to ${stdout} and its stderr to ${stderr}.`, details: { command: id, state: "background", exitCode: null, stdout: "", stderr: "" } };
+        return { text: `Process ${pid} runs. Its stdout goes to ${stdout} and its stderr to ${stderr}.`, details: { command: id, state: "background", exitCode: null, stdout: "", stderr: "" } };
       }
       yield shape.seconds * SEC;
       const shown = finish();
@@ -705,7 +709,7 @@ export async function longWorkspace(stateDir: string) {
   function* terminal(a: Agent) {
     const id = randomUUID();
     const command = pick(["python3 -q\n", "psql \"$REPLICA_URL\"\n", "ssh staging-1\n", "htop\n", "npm run dev\n", "redis-cli -h cache-1\n"]);
-    yield* act(a, "Opening a terminal for this.", toolCall("bash", { terminal: "new", command, wait: 1 }), function* () {
+    yield* act(a, "Opening a terminal for this.", toolCall("terminal", { id: "new", input: command, wait: 1 }), function* () {
       store.addTerminal({ id, host_id: hostId, cwd: work, opened_by: a.name });
       store.addTerminalEvent({ terminal_id: id, actor: a.name, event: "opened", note: `bash in ${work}` });
       terminals++;
@@ -1000,15 +1004,15 @@ export async function longWorkspace(stateDir: string) {
   privates.forEach(
     (name, i) =>
       (scripts[name] = [
-        call("bash", { terminal: "new", command: `echo '${pick(["vault login", "deploy-cli login --host staging", "gh auth login", "aws sso login --profile prod"])}'; read -r -s -p 'token: ' t; echo; echo signed in\n`, wait: 0.5 }),
+        call("terminal", { id: "new", input: `echo '${pick(["vault login", "deploy-cli login --host staging", "gh auth login", "aws sso login --profile prod"])}'; read -r -s -p 'token: ' t; echo; echo signed in\n`, wait: 0.5 }),
         (messages) => {
           const terminal = /Terminal (\S+) on host/.exec(textOf(messages.filter((m) => m.role === "toolResult").at(-1)))![1];
-          return fauxAssistantMessage(fauxToolCall("bash", { terminal, command: "", private_step: `${pick(["Sign in", "Enter the token", "Approve the login"])} at the prompt in this terminal${i % 3 === 0 ? `; the ${pick(["staging", "prod-eu", "billing"])} account, not the personal one` : ""}.` }), { stopReason: "toolUse" });
+          return fauxAssistantMessage(fauxToolCall("terminal", { id: terminal, input: "", private_step: `${pick(["Sign in", "Enter the token", "Approve the login"])} at the prompt in this terminal${i % 3 === 0 ? `; the ${pick(["staging", "prod-eu", "billing"])} account, not the personal one` : ""}.` }), { stopReason: "toolUse" });
         },
         say("I asked you for a private step in the terminal."),
       ]),
   );
-  consoles.forEach((name, i) => (scripts[name] = [call("bash", { terminal: "new", command: i ? "python3 -q\n" : "while true; do date; sleep 5; done\n", wait: 0.5 }), say("The terminal is open.")]));
+  consoles.forEach((name, i) => (scripts[name] = [call("terminal", { id: "new", input: i ? "python3 -q\n" : "while true; do date; sleep 5; done\n", wait: 0.5 }), say("The terminal is open.")]));
   pulse.forEach((name) => (scripts[name] = []));
 
   const provider = scriptedProvider(scripts, { tokensPerSecond: 60, tokenSize: { min: 2, max: 4 } });

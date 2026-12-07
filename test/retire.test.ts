@@ -19,7 +19,7 @@ function seed(host: Host, tree: [name: string, startedBy: string | null][]) {
 
 test("retiring an agent reaches three levels below it, and is refused as a whole while one of them runs a command", async () => {
   const stateDir = tempDir("apple-pi-state-");
-  const { faux, requests } = scriptedProvider({ Ada: [call("bash", { command: "sleep 30", background: true }), say("Running.")] });
+  const { faux, requests } = scriptedProvider({ Ada: [call("monitor", { command: "sleep 30" }), say("Running.")] });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   try {
     seed(host, [["Kit", "Mira"], ["Rex", "Kit"], ["Ada", "Rex"], ["Sol", null]]);

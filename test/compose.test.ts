@@ -7,7 +7,7 @@ import type { Message } from "@earendil-works/pi-ai";
 import { estimateTokens } from "@earendil-works/pi-coding-agent";
 import { call, rows, say, scriptedProvider, send, settled, startHost, tempDir, textOf, until } from "./harness.ts";
 
-const TOOLS = ["bash", "create_task", "fork", "leave_task", "link", "send", "set_task_status", "set_task_title", "start", "verify", "work_on", "workspace_sql"];
+const TOOLS = ["bash", "create_task", "fork", "leave_task", "link", "monitor", "send", "set_task_status", "set_task_title", "start", "terminal", "verify", "work_on", "workspace_sql"];
 
 // Every description string anywhere in a JSON schema.
 const descriptions = (schema: unknown): string[] =>
@@ -15,7 +15,7 @@ const descriptions = (schema: unknown): string[] =>
     ? []
     : Object.entries(schema).flatMap(([key, value]) => (key === "description" && typeof value === "string" ? [value] : descriptions(value)));
 
-test("a fresh trajectory's first request declares exactly the twelve tools and carries environment facts and operation meanings only", async () => {
+test("a fresh trajectory's first request declares exactly the fourteen tools and carries environment facts and operation meanings only", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const { faux, requests } = scriptedProvider({ Mira: [say("ok")] });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);

@@ -32,10 +32,10 @@ test("a human Stop mid-inference is recorded as who stopped what, not as a provi
   }
 });
 
-test("a Stop names the background commands it ended, in one fact; a background command that ends by itself wakes its owner", async () => {
+test("a Stop names the monitors it ended, in one fact; a monitor that ends by itself wakes its owner", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const { faux, requests } = scriptedProvider({
-    Mira: [call("bash", { command: "sleep 30", background: true }), say("Running."), say("ok"), call("bash", { command: "sleep 30", background: true, timeout: 1 }), say("Running."), say("Seen.")],
+    Mira: [call("monitor", { command: "sleep 30" }), say("Running."), say("ok"), call("monitor", { command: "sleep 30", timeout: 1 }), say("Running."), say("Seen.")],
   });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   try {
@@ -49,16 +49,17 @@ test("a Stop names the background commands it ended, in one fact; a background c
 
     await send(host, "Mira", "Start a short job.");
     await until(() => requests.Mira.length === 6, "the timeout to wake Mira");
-    assert.equal(textOf(requests.Mira[5].at(-1)), "Host: Command 2 timed out after 1 seconds and was killed.");
+    assert.equal(textOf(requests.Mira[5].at(-1)), `Host: Process ${rows(stateDir, "SELECT pgid FROM commands WHERE id = 2")[0][0]} timed out after 1 seconds and was killed.`);
     await settled(host);
   } finally {
     await host.stop();
   }
 });
 
-test("a Stop does not wake the agent it stopped: the cut-off line of its steer_lines command waits quietly, and two Stops at once record one fact", async () => {
-  const { faux, requests } = scriptedProvider({ Mira: [call("bash", { command: "printf partial; sleep 30", background: true, steer_lines: true }), say("Running."), say("ok")] });
-  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
+test("a Stop does not wake the agent it stopped: the cut-off line of its monitor waits quietly, and two Stops at once record one fact", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const { faux, requests } = scriptedProvider({ Mira: [call("monitor", { command: "printf partial; sleep 30" }), say("Running."), say("ok")] });
+  const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   try {
     await send(host, "Mira", "Start a job.");
     await settled(host);
@@ -67,7 +68,7 @@ test("a Stop does not wake the agent it stopped: the cut-off line of its steer_l
     assert.equal(requests.Mira.length, 2);
     await send(host, "Mira", "Go on.");
     await settled(host);
-    assert.deepEqual(requests.Mira[2].slice(-3).map(textOf), ["Host: Command 1 stdout: partial", "Host: The human stopped Mira and ended command 1.", "Go on."]);
+    assert.deepEqual(requests.Mira[2].slice(-3).map(textOf), [`Host: Process ${rows(stateDir, "SELECT pgid FROM commands")[0][0]} stdout: partial`, "Host: The human stopped Mira and ended command 1.", "Go on."]);
   } finally {
     await host.stop();
   }
@@ -197,7 +198,7 @@ test("Stop all holds every agent and names the live terminals; a command in a te
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   const late = `until [ -f ${work}/go ]; do sleep 0.05; done; ${opCall("send")} '{"to":["Mira"],"message":"late"}' > ${work}/err; echo $? > ${work}/exit\n`;
-  const { faux, requests } = scriptedProvider({ Mira: [call("bash", { terminal: "new", command: late, wait: 0.3 }), say("Waiting.")], Sol: [sleeping], Rex: [say("Here.")] });
+  const { faux, requests } = scriptedProvider({ Mira: [call("terminal", { id: "new", input: late, wait: 0.3 }), say("Waiting.")], Sol: [sleeping], Rex: [say("Here.")] });
   const host = await startHost(stateDir, work, faux);
   const server = await serve(host, 0, () => {});
   try {
@@ -232,7 +233,7 @@ test("an agent started by an agent while Stop all runs is held from the start, s
   const stateDir = tempDir("apple-pi-state-");
   const loop = `i=0; while ${opCall("start")} "{\\"name\\":\\"W$i\\",\\"message\\":\\"go\\"}" > /dev/null; do i=$((i+1)); done`;
   const workers = Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`W${i}`, [sleeping]]));
-  const { faux } = scriptedProvider({ Mira: [call("bash", { command: loop, background: true }), say("Looping.")], ...workers });
+  const { faux } = scriptedProvider({ Mira: [call("monitor", { command: loop }), say("Looping.")], ...workers });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   const server = await serve(host, 0, () => {});
   const inferences = () => rows(stateDir, "SELECT count(*) FROM inferences")[0][0];

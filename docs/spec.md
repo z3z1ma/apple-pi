@@ -24,7 +24,8 @@ The task directory can be outside the repository. Its ordinary files travel with
 - Statements below that call this system unbuilt, a migration undemonstrated, or its checks unrun are out of date. `test/` runs the host seam journeys, the browser journeys, the PTY and private-step journey and the reactive inbox.
 - Views add no tool. A JSON or HTML file in a task directory's `instruments/` folder is the view; the system prompt names the generated reference `<state>/reference/views.md`.
 - A view can also be an HTML page in a sandboxed frame, not only a json-render JSON view. It reads the workspace through the host and can offer a draft; it cannot send or record.
-- A background command's end is a host fact that wakes its owner, not only output in a file. A real operator run found agents that never learned a command ended (79a71f7).
+- A monitored command's end is a host fact that wakes its owner, not only output in a file. A real operator run found agents that never learned a command ended (79a71f7).
+- `bash` is three tools, not one with options: `bash` waits for its command; `monitor` returns the process ID and wakes its agent with each stdout line and the end; `terminal` holds the PTY parameters. Line steering is not opt-in: a monitor's output that should not wake is redirected.
 - `start` takes an optional name; without one the host picks a free short name (Mira, Kit, Sol, ...). A first agent exists from the host's first start (7e58475).
 - Stop on an agent and Stop all act at once, with no confirmation. They end the agent's inference, commands and marked processes, but not processes inside terminals. A terminal ends at hangup or when the host stops. Stop host and a terminal hangup ask to confirm.
 - After a crash, a deliberate stop or a restore, pending deliveries do not start agents. Interruption and host-change facts wait for the agent's next waking message, so nothing runs again by itself.

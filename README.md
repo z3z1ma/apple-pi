@@ -60,9 +60,9 @@ Other commands:
 
 **Forks.** `fork` makes a new named agent that shares another agent's history and stack through one exact entry. The working directory is shared as it is now, not as of that entry, unless the fork names its own `cwd`; `start` takes one too. A Bash call with `expect` that ends the other way records its entry as a fork point.
 
-**Bash.** Commands run with `bash -c` in their own process group, stdin closed. Full output goes to files; the agent sees the tail. All commands, terminals and `verify` calls share one host-wide load budget (500 units; a launch holds 1 by default, at most 10). A launch waits for room without inference. `background` returns at once; the result arrives later as a waking host fact. `steer_lines` delivers each stdout line of a background command as a host fact, which lets an agent write its own watcher.
+**Bash.** Commands run with `bash -c` in their own process group, stdin closed. Full output goes to files; the agent sees the tail. All commands, terminals and `verify` calls share one host-wide load budget (500 units; a launch holds 1 by default, at most 10). A launch waits for room without inference. `bash` waits for the command to end. `monitor` returns the command's process ID once it runs; each stdout line, and then its end, arrives as a waking host fact (`Host: Process <pid> stdout: <line>`), which lets an agent write its own watcher. `kill <pid>` ends a monitor; when its shell ends, the host ends the rest of its process group.
 
-**Terminals.** `bash` with `terminal: "new"` opens a host-owned PTY that the human can watch and take over. One controller types at a time. An agent can ask for a private step (for example a login). During it the agent sees no input or output, nothing is captured, and public capture resumes on a cleared screen. Only a marker is recorded.
+**Terminals.** `terminal` with `id: "new"` opens a host-owned PTY that the human can watch and take over. One controller types at a time. An agent can ask for a private step (for example a login). During it the agent sees no input or output, nothing is captured, and public capture resumes on a cleared screen. Only a marker is recorded.
 
 **`verify`.** Checks a file with one formal engine: TLC, Apalache, Alloy or Lean. It returns the engine's version, options, verdict, its meaning and evidence as JSON.
 
@@ -74,7 +74,7 @@ APPLE_PI_STATE_DIR=<empty directory> node src/main.ts restore <checkpoint direct
 
 The host then starts on the restored state. Each agent gets a host-change fact: old and new host, directories, revision, and any symlinks that did not travel. Processes, terminals and credentials do not travel.
 
-**The host's HTTP API for scripts.** Scripts an agent writes can call any operation except `bash` as that agent: `curl -H "Authorization: Bearer $APPLE_PI_TOKEN" -d '<JSON parameters>' $APPLE_PI_URL/api/ops/<operation>`. The host sets `APPLE_PI_URL` and a per-agent `APPLE_PI_TOKEN` in every bash command, terminal and service. The result is plain text with status 200; a refusal is plain text with an error status, so `curl --fail-with-body` exits non-zero. `GET /api/ops` lists the operations and their parameters; `?q=<word>` finds operations, those agents made included. The host writes `<state>/reference/host.md` at start: this call, and the `operations/` and `services/` folders. Script calls are recorded in `script_calls`. A script that reacts to the record polls `workspace_sql`; run as a background `bash` command with `steer_lines`, each line it prints wakes its agent. Queries run in long-lived read-only child processes, one query at a time each.
+**The host's HTTP API for scripts.** Scripts an agent writes can call any operation as that agent (`bash`, `monitor` and `terminal` are tools, not operations: a script runs processes itself): `curl -H "Authorization: Bearer $APPLE_PI_TOKEN" -d '<JSON parameters>' $APPLE_PI_URL/api/ops/<operation>`. The host sets `APPLE_PI_URL` and a per-agent `APPLE_PI_TOKEN` in every bash command, terminal and service. The result is plain text with status 200; a refusal is plain text with an error status, so `curl --fail-with-body` exits non-zero. `GET /api/ops` lists the operations and their parameters; `?q=<word>` finds operations, those agents made included. The host writes `<state>/reference/host.md` at start: this call, and the `operations/` and `services/` folders. Script calls are recorded in `script_calls`. A script that reacts to the record polls `workspace_sql`; run with `monitor`, each line it prints wakes its agent. Queries run in long-lived read-only child processes, one query at a time each.
 
 **Stop.** Stop on an agent aborts its inference, cancels its commands and kills every process that carries its marker, for that agent and every agent it started or forked, in turn. Stop all does this for every agent; its fact names the terminals that are still live. An agent can stop agents it started, directly or indirectly, with the `stop` operation through the HTTP API; the human's Stop is the same operation. A stopped agent stays stopped (`held` in the host state, `held_by` its stopper) until its stopper or the human writes to it or answers its request: messages, facts and command ends wait for its next run, and calls made with its token are refused. The hold survives a restart and a restore. Stopping the host also ends terminals and every process it started.
 
@@ -82,11 +82,13 @@ The host then starts on the restored state. Each agent gets a host-change fact: 
 
 ## The agent surface
 
-The system prompt follows the preamble of the Freehand harness ([docs/research/freehand.md](docs/research/freehand.md)): the agent's name and host; the host is a minimal loop and nothing else is decided for the agent; its aim is to do what is asked efficiently and accurately; its stack is a file it can edit, which the host never shortens, and good context management keeps it focused; where its transcript and model files are; how messages and host facts look; the `curl` call that reaches the host's HTTP API and where views, operations and services are described; the host line on each request; and that a reply without a tool call ends the run, which a waking message or host fact starts again. There are twelve tools:
+The system prompt follows the preamble of the Freehand harness ([docs/research/freehand.md](docs/research/freehand.md)): the agent's name and host; the host is a minimal loop and nothing else is decided for the agent; its aim is to do what is asked efficiently and accurately; its stack is a file it can edit, which the host never shortens, and good context management keeps it focused; where its transcript and model files are; how messages and host facts look; the `curl` call that reaches the host's HTTP API and where views, operations and services are described; the host line on each request; and that a reply without a tool call ends the run, which a waking message or host fact starts again. There are fourteen tools:
 
 | Tool | What it does |
 |---|---|
-| `bash` | Run a command: foreground or background, `timeout`, `steer_lines`, `load`, `expect`; or type into a terminal. |
+| `bash` | Run a command and wait for its end: `timeout`, `load`, `expect`. |
+| `monitor` | Start a command and return its process ID; each stdout line and its end wake the agent: `timeout`, `load`. |
+| `terminal` | Open, type into, read, hang up or release a host-owned PTY; ask the human for a private step. |
 | `start` | Start a fresh agent with a first message from the caller. |
 | `fork` | Start an agent that shares another agent's history through one entry. |
 | `send` | Record a message to agents or a task; ask or answer a request. |
@@ -151,7 +153,7 @@ Trust:
 | `src/store.ts` | The SQLite schema and every read and write of the record. |
 | `src/context.ts` | `context.json`, `model.json`, `transcript.jsonl`: write, adopt, reject, roll back; rebuild what an inference sent. |
 | `src/stack.ts` | Stack checks and unanswered-call detection. |
-| `src/bash.ts` | The `bash` tool: commands, background, line steering, expectations. |
+| `src/bash.ts` | The `bash`, `monitor` and `terminal` tools: commands, line steering, expectations. |
 | `src/shell.ts` | Process groups, environment markers and `endMarked`. |
 | `src/admission.ts` | The host-wide load budget. |
 | `src/pty.ts` | Host-owned terminals, control handoff and private steps. |

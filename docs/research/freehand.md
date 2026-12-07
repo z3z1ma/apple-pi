@@ -7,7 +7,9 @@ Taken, adapted to what is true of this host (`systemPrompt` in `src/host.ts`):
 - The order and voice of the prompt: a minimal loop; "Nothing else is decided for you"; approach and context use are the model's to manage; the aim is to finish as efficiently and accurately as possible; the context is a file the model edits, and its version is what is sent next; good context management lowers overhead and keeps the model focused; an image is seen by adding a native image block; one status line per request; a reply without a tool call ends the work, so say what was produced and where.
 - The terse footer style for the readings line: `[host] inference <n> | <model> | context <c> of <w> tokens | total in <i> (cached <r>, written <w>) out <o> | $<d> | <m> min elapsed since <start> | bash <reserved>/<total>, <queued> queued`.
 
-Kept from this host: the multi-agent facts (messages, requests to the human, scripts that call the host's HTTP API, views, operations and services), host facts on adopted or rejected edits, and the wake: an idle trajectory costs nothing and a waking message or host fact starts it again. Freehand has one agent and no wake; in this host a background command with `steer_lines`, or a service, wakes its agent with each line it prints.
+Kept from this host: the multi-agent facts (messages, requests to the human, scripts that call the host's HTTP API, views, operations and services), host facts on adopted or rejected edits, and the wake: an idle trajectory costs nothing and a waking message or host fact starts it again. Freehand has one agent and no wake; in this host a `monitor` command, or a service, wakes its agent with each line it prints.
+
+The tool: `bash` is Freehand's `bash(command, timeout_s?)` plus `load` and `expect`; line-steered commands and terminals are the separate tools `monitor` and `terminal`.
 
 The paper's numbers:
 

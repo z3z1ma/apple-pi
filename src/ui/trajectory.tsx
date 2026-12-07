@@ -311,32 +311,47 @@ const lastLine = (value: string) => value.trimEnd().split("\n").at(-1) ?? "";
 // Operations whose result is a one-line acknowledgment printed on the call's line; start and fork already say it.
 const ACKNOWLEDGED = new Set(["start", "fork", "send", "link", "create_task", "work_on", "leave_task", "set_task_status", "set_task_title"]);
 
-function BashCall({ args, record, outcome, live, scripts, selecting }: { args: any; record?: CommandRecord; outcome?: Outcome; live?: BashDetails; scripts: ReactNode; selecting: Selecting }) {
-  const now = useNow();
-  const details: BashDetails | undefined = outcome?.message.details?.command !== undefined ? outcome.message.details : undefined;
+const COMMAND_TOOLS = new Set(["bash", "monitor"]);
+
+function TerminalCall({ args, outcome, scripts, selecting }: { args: any; outcome?: Outcome; scripts: ReactNode; selecting: Selecting }) {
   const entry = outcome?.entry.entry.id;
   const [open, toggle] = useOpen(entry, selecting);
-  if (args.terminal)
-    return (
-      <div className="tool-call" data-tool="bash">
-        <p className="tool-line" data-tool="bash">
-          <span className="dot" />
-          <span className="verb">Typed into terminal {String(args.terminal).slice(0, 8)}</span>
-          <code>{args.command || "(nothing)"}</code>
-          {args.private_step && <span className="attn-fact">asked you for a private step</span>}
-        </p>
-        {scripts}
-        {outcome && <Output value={outcome.value} entry={entry} selecting={selecting} />}
-      </div>
-    );
+  const id = args.id === "new" ? /^Terminal (\S+)/.exec(outcome?.value ?? "")?.[1] : String(args.id ?? "");
+  const verb = args.hangup ? "Hung up" : args.release ? "Released" : args.private_step ? "Asked for a private step in" : args.id === "new" ? "Opened" : args.input ? "Typed into" : "Read";
+  return (
+    <div className="tool-call" data-tool="terminal">
+      <p className="tool-line" data-tool="terminal">
+        <span className="dot" />
+        <button type="button" className="call-open" aria-expanded={open} onClick={toggle}>
+          <span className="verb">{verb} terminal</span>
+          {args.input ? <Gist value={String(args.input)} /> : args.private_step ? <Gist value={String(args.private_step)} /> : null}
+        </button>
+        {outcome?.message.isError && <span className="exit bad">error</span>}
+        {id && (
+          <button type="button" className="link" onClick={() => go(paths.terminal(id))}>
+            terminal {id.slice(0, 8)}
+          </button>
+        )}
+      </p>
+      {scripts}
+      {open && outcome && <Output value={outcome.value} entry={entry} selecting={selecting} />}
+    </div>
+  );
+}
+
+function BashCall({ tool, args, record, outcome, live, scripts, selecting }: { tool: string; args: any; record?: CommandRecord; outcome?: Outcome; live?: BashDetails; scripts: ReactNode; selecting: Selecting }) {
+  const now = useNow();
+  const details: BashDetails | undefined = tool === "bash" && outcome?.message.details?.command !== undefined ? outcome.message.details : undefined;
+  const entry = outcome?.entry.entry.id;
+  const [open, toggle] = useOpen(entry, selecting);
   const running = record?.state === "running";
-  const verb = record ? (running && record.background ? "Runs in the background" : VERB[record.state]) : outcome ? "Called bash" : "Calling bash";
+  const verb = record ? (record.background && running ? "Monitoring" : record.background && record.state === "exited" ? "Monitored" : VERB[record.state]) : outcome ? `Called ${tool}` : `Calling ${tool}`;
   const ended = endOf(record);
   const failed = ended ? !ended.ok : Boolean(outcome?.message.isError);
   const shown = details ?? live;
   return (
-    <div className="tool-call" data-tool="bash">
-      <p className={`tool-line${record?.state === "queued" ? " queued-fact" : ""}`} data-tool="bash">
+    <div className="tool-call" data-tool={tool}>
+      <p className={`tool-line${record?.state === "queued" ? " queued-fact" : ""}`} data-tool={tool}>
         <span className={`dot${running ? " run" : ""}`} />
         <button type="button" className="call-open" aria-expanded={open} onClick={toggle}>
           <span className="verb">{verb}</span>
@@ -346,8 +361,7 @@ function BashCall({ args, record, outcome, live, scripts, selecting }: { args: a
         {running && record.started_at && <span>{elapsed(record.started_at, now)}</span>}
         {record && seconds(record.started_at, record.ended_at) && <span>{seconds(record.started_at, record.ended_at)}</span>}
         {record?.expect && <span className={record.mismatch ? "fail-fact" : ""}>expected {record.expect}</span>}
-        {record && <span>command {record.id}</span>}
-        {record?.steer_lines ? <span>wakes on each line</span> : null}
+        {record && <span>{record.background && record.pgid ? `pid ${record.pgid}` : `command ${record.id}`}</span>}
         {running && !open && live && <span className="outcome">{lastLine(live.stdout || live.stderr)}</span>}
       </p>
       {scripts}
@@ -516,8 +530,10 @@ function Blocks({ entry, seq, ctx, stopped }: { entry: SessionEntry; seq: number
           const pictures = outcome && <Pictures content={outcome.message.content} reference={`entry:${ctx.name}/${outcome.entry.entry.id}`} />;
           return (
             <div key={index} className="call">
-              {block.name === "bash" ? (
-                <BashCall args={block.arguments ?? {}} record={ctx.records.find((r) => r.call_id === block.id)} outcome={outcome} live={live?.details} scripts={scripts} selecting={ctx.selecting} />
+              {block.name === "terminal" ? (
+                <TerminalCall args={block.arguments ?? {}} outcome={outcome} scripts={scripts} selecting={ctx.selecting} />
+              ) : COMMAND_TOOLS.has(block.name) ? (
+                <BashCall tool={block.name} args={block.arguments ?? {}} record={ctx.records.find((r) => r.call_id === block.id)} outcome={outcome} live={live?.details} scripts={scripts} selecting={ctx.selecting} />
               ) : (
                 <OperationCall name={ctx.name} block={block} outcome={outcome} live={live} scripts={scripts} selecting={ctx.selecting} />
               )}
@@ -957,7 +973,7 @@ function kindOf(item: Item, records: CommandRecord[]): string {
   if (message.stopReason === "aborted" && !message.content?.length) return "stop";
   const calls = Array.isArray(message.content) ? message.content.filter((block: any) => block.type === "toolCall") : [];
   const record = calls[0] && records.find((r) => r.call_id === calls[0].id);
-  if (record) return `bash · load ${record.load}`;
+  if (record) return `${calls[0].name} · load ${record.load}`;
   return calls.length ? calls.map((c: any) => c.name).join(" · ") : "prose";
 }
 
@@ -1457,7 +1473,7 @@ function EndState({ name, state, info, empty, onWrite }: { name: string; state?:
       </div>
     );
   if (empty) return <p className="end-state">No entries yet.</p>;
-  if (doing.watcher) return <p className="end-state">Waiting for a line from command {doing.watcher.id}</p>;
+  if (doing.watcher) return <p className="end-state">Waiting for a line from process {doing.watcher.pgid}</p>;
   return <p className="end-state">Waiting for a message</p>;
 }
 

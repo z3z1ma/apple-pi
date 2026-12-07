@@ -7,7 +7,7 @@ import { type Page } from "playwright-core";
 import type { JsonObject, Message } from "@earendil-works/pi-ai";
 import { call, humanToken, launchBrowser, rows, say, scriptedProvider, send, serve, startHost, type Step, tempDir, textOf as resultText, until } from "./harness.ts";
 
-const pty = (args: (messages: Message[]) => JsonObject) => call("bash", args);
+const pty = (args: (messages: Message[]) => JsonObject) => call("terminal", args);
 const last = (messages: Message[]) => resultText(messages.filter((message) => message.role === "toolResult").at(-1));
 const foregroundOf = (text: string) => Number(/Pass foreground: (\d+)/.exec(text)![1]);
 const canary = (tag: string) => `${tag}-${randomBytes(12).toString("hex")}`;
@@ -61,12 +61,12 @@ test("a human shares a host PTY in the browser and does a private step that no r
   let foreground = 0;
   const scripts: Record<string, Step[]> = {
     Mira: [
-      pty(() => ({ terminal: id, command: "" })),
-      pty((m) => ((foreground = foregroundOf(last(m))), { terminal: id, foreground, command: "echo agent-typed\n" })),
-      pty(() => ({ terminal: id, foreground, command: `read -r -p 'token: ' line; echo "you typed: $line"\n` })),
-      pty(() => ({ terminal: id, command: "", private_step: "Enter the test token at the token prompt." })),
+      pty(() => ({ id, input: "" })),
+      pty((m) => ((foreground = foregroundOf(last(m))), { id, foreground, input: "echo agent-typed\n" })),
+      pty(() => ({ id, foreground, input: `read -r -p 'token: ' line; echo "you typed: $line"\n` })),
+      pty(() => ({ id, input: "", private_step: "Enter the test token at the token prompt." })),
       say("waiting for the human"),
-      pty(() => ({ terminal: id, command: "" })),
+      pty(() => ({ id, input: "" })),
       say("thanks"),
     ],
   };

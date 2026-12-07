@@ -24,7 +24,7 @@ test("a script launched by an agent's Bash acts as that agent through the same o
     `${opCall("workspace_sql")} '{"query":"SELECT outcome FROM tasks"}' > out/bad-column`,
   ].join("\n");
   const { faux, requests } = scriptedProvider({
-    Mira: [call("bash", { command: script, background: true }), call("send", { to: ["Sol"] }), say("Launched."), say("Done.")],
+    Mira: [call("monitor", { command: script }), call("send", { to: ["Sol"] }), say("Launched."), say("Done.")],
     Sol: [say("Got it.")],
   });
   const host = await startHost(stateDir, work, faux);
@@ -39,7 +39,7 @@ test("a script launched by an agent's Bash acts as that agent through the same o
     await settled(host);
 
     assert.equal(requests.Mira.length, 4, "the script's calls ran no inference for Mira; its exit woke her once");
-    assert.match(textOf(requests.Mira[3].at(-1)), /^Host: Command 1 exited with code 22\./, "its last line fails on purpose");
+    assert.match(textOf(requests.Mira[3].at(-1)), /^Host: Process \d+ exited with code 22\./, "its last line fails on purpose");
     assert.deepEqual(rows(stateDir, "SELECT t.name, count(*) FROM inferences i JOIN trajectories t ON t.id = i.trajectory_id GROUP BY t.name ORDER BY t.name"), [["Mira", 4], ["Sol", 1]]);
     assert.match(textOf(requests.Sol[0].at(-1)), /^From: Mira · message \d+\n\nbuild finished$/, "the peer woke from the script's send");
 
@@ -63,7 +63,7 @@ test("a script launched by an agent's Bash acts as that agent through the same o
         ["Mira", "send", '{"to":["Sol"]}', 1],
       ],
     );
-    assert.deepEqual(rows(stateDir, "SELECT t.name, c.name FROM tool_calls c JOIN trajectories t ON t.id = c.trajectory_id ORDER BY c.call_seq"), [["Mira", "bash"], ["Mira", "send"]]);
+    assert.deepEqual(rows(stateDir, "SELECT t.name, c.name FROM tool_calls c JOIN trajectories t ON t.id = c.trajectory_id ORDER BY c.call_seq"), [["Mira", "monitor"], ["Mira", "send"]]);
 
     // The command prints the operation's result, and refuses invalid parameters exactly as the tool does.
     const taskDir = join(stateDir, "tasks", "1");
@@ -99,7 +99,7 @@ id=$(echo "$reply" | grep '^\[' | tr -d '[]')
 ${opCall("link")} '{"from":"task:1","relation":"reviewed-in","to":"message:'$id'"}'
 ${opCall("set_task_status")} '{"task":1,"status":"closed","outcome":"message:'$id'"}'`;
   const { faux, requests } = scriptedProvider({
-    Mira: [call("bash", { command: `cat > supervise.sh <<'EOF'\n${supervisor}\nEOF\nbash supervise.sh`, background: true }), say("Supervisor running."), say("Noted.")],
+    Mira: [call("monitor", { command: `cat > supervise.sh <<'EOF'\n${supervisor}\nEOF\nbash supervise.sh > /dev/null` }), say("Supervisor running."), say("Noted.")],
     Rev: [call("send", { to: ["Mira"], quiet: true, message: "LGTM: the parser handles empty input." }), say("Replied.")],
   });
   const host = await startHost(stateDir, work, faux);
@@ -115,7 +115,7 @@ ${opCall("set_task_status")} '{"task":1,"status":"closed","outcome":"message:'$i
     await settled(host);
 
     assert.equal(requests.Mira.length, 3, "the supervisor's owner ran no inference while it worked; its exit woke her once");
-    assert.match(textOf(requests.Mira[2].at(-1)), /^Host: Command 1 exited with code 0\./);
+    assert.match(textOf(requests.Mira[2].at(-1)), /^Host: Process \d+ exited with code 0\./);
     assert.match(textOf(requests.Rev[0].at(-1)), /^From: Mira · message \d+\n\nReview review-me\.txt and reply to Mira quietly\.$/);
     const reply = rows(stateDir, "SELECT m.id FROM messages m JOIN trajectories s ON s.id = m.sender_id WHERE s.name = 'Rev'")[0][0];
     assert.deepEqual(rows(stateDir, `SELECT r.name, d.wake, d.entry_id IS NULL FROM deliveries d JOIN trajectories r ON r.id = d.trajectory_id WHERE d.message_id = ${reply}`), [["Mira", 0, 0]], "the quiet reply reached Mira with the exit fact");
@@ -185,7 +185,7 @@ test("an agent's purpose is the first line of the message that started it; the h
   }
 });
 
-test("a lead starts five workers, waits on one background command that polls workspace_sql through the HTTP API, and collects five results in a bounded number of inferences", async () => {
+test("a lead starts five workers, waits on one monitor that polls workspace_sql through the HTTP API, and collects five results in a bounded number of inferences", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const names = ["W1", "W2", "W3", "W4", "W5"];
   const query = JSON.stringify({
@@ -194,7 +194,7 @@ test("a lead starts five workers, waits on one background command that polls wor
   });
   const poll = `until ${opCall("workspace_sql")} '${query}' | grep -qx '\\[5\\]'; do sleep 0.1; done`;
   const { faux, requests } = scriptedProvider({
-    Mira: [...names.map((name) => call("start", { name, message: "Report your name." })), call("bash", { command: poll, background: true }), say("Waiting."), say("Collected.")],
+    Mira: [...names.map((name) => call("start", { name, message: "Report your name." })), call("monitor", { command: poll }), say("Waiting."), say("Collected.")],
     ...Object.fromEntries(names.map((name) => [name, [call("send", { to: ["Mira"], message: `result from ${name}`, quiet: true }), say("Sent.")]])),
   });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
@@ -205,7 +205,7 @@ test("a lead starts five workers, waits on one background command that polls wor
     await settled(host);
     assert.equal(requests.Mira.length, 8, "five starts, the poll, one wait and one collection");
     const collected = requests.Mira[7].map(textOf);
-    assert.match(collected.at(-1)!, /^Host: Command 1 exited with code 0\./);
+    assert.match(collected.at(-1)!, /^Host: Process \d+ exited with code 0\./);
     for (const name of names) assert.ok(collected.some((text) => text.endsWith(`result from ${name}`)), name);
   } finally {
     await server.close();
@@ -221,7 +221,7 @@ test("the call the prompt shows works as written in a bash command, and a bash c
     const line = /`(curl [^`]+)`/.exec((messages[0] as unknown as { sections: { preamble: string } }).sections.preamble)![1];
     return { command: `${line.replace("<JSON parameters>", '{"from":"trajectory:Mira","relation":"tries","to":"concept:scripts"}').replace("<tool>", "link")} > ${join(work, "shown")}; ${env("bash")}` };
   };
-  const { faux } = scriptedProvider({ Mira: [call("bash", shown), call("bash", { terminal: "new", command: `${env("terminal")}\n`, wait: 0.3 }), say("Done.")] });
+  const { faux } = scriptedProvider({ Mira: [call("bash", shown), call("terminal", { id: "new", input: `${env("terminal")}\n`, wait: 0.3 }), say("Done.")] });
   const host = await startHost(stateDir, work, faux);
   const server = await serve(host, 0, () => {});
   try {

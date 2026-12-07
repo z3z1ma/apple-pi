@@ -420,7 +420,7 @@ function Machine({ state, place }: { state: HostState; place: Place }) {
                         queued <When at={c.queued_at} />
                       </>
                     ) : (
-                      `${c.steer_lines ? "watcher" : c.background ? "background" : "running"} · ${elapsed(c.started_at ?? c.queued_at, now)}`
+                      `${c.background ? "monitor" : c.steer_lines ? "watcher" : "running"} · ${elapsed(c.started_at ?? c.queued_at, now)}`
                     )}
                   </span>
                   <button className="btn small cancel" disabled={lost} aria-label={`Cancel command ${c.id}`} onClick={() => api.cancelCommand(c.id)}>

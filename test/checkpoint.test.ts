@@ -50,7 +50,7 @@ test("a checkpoint carries whole task directories and records to an empty second
       call("start", { name: "Sol", message: "Join task 1." }),
       call("send", { task: 1, message: "Can you confirm the repro?", request: "Sol" }),
       call("link", { from: "task:1", relation: "reproduces", to: `file:${taskDir}/repro.txt@sha256:abcd` }),
-      call("bash", { command: "sleep 60", background: true, steer_lines: true }),
+      call("monitor", { command: "sleep 60" }),
       call("bash", { command: `echo $$ > ${witness}/job.pid; echo run >> ${witness}/runs.txt; sleep 30` }),
       say("Restored and continuing."),
     ],
@@ -157,7 +157,7 @@ test("a checkpoint carries whole task directories and records to an empty second
   assert.match(fact, new RegExp(`Repository revision: ${repo.head} at the checkpoint, ${destRepo.head} here \\(different\\)`));
   assert.match(fact, new RegExp(`Task directories: task 1 at ${destTask} \\(\\d+ entries\\), was ${taskDir}\\.`));
   assert.ok(fact.includes(`task 1 external -> ${external} (outside the checkpoint at the checkpoint; does not resolve here)`));
-  assert.match(fact, /\nInterrupted or unknown prior work: command \d+ "sleep 60" \(background, steer_lines\) was running; not restored\.$/);
+  assert.match(fact, /\nInterrupted or unknown prior work: command \d+ "sleep 60" \(monitor\) was running; not restored\.$/);
   assert.deepEqual(tail.filter((m) => m.role === "user" || (m as any).role === "custom").map(textOf).slice(-3), ["queued while busy", fact, "after restore"]);
   assert.deepEqual(lines(join(witness, "runs.txt")), ["run"], "the interrupted command was not rerun");
   const miraIds = host.entries("Mira").map(({ entry }) => entry.id);
@@ -212,7 +212,7 @@ test("after an unclean host stop the next host kills its running job, answers th
     await until(() => !alive(orphan), "the crashed host's running job to be killed", 3000);
     assert.ok(!alive(escaped), "and the job's process that left its process group");
     assert.ok(!alive(terminalJob), "and the job left in its terminal");
-    assert.ok(!alive(crashWatcher), "and its background watcher");
+    assert.ok(!alive(crashWatcher), "and its monitor");
     assert.deepEqual(host.state().trajectories.map((t) => [t.name, t.state, t.pending]), [["Mira", "idle", 1]], "the accepted message stays pending");
     assert.equal(requests.Mira?.length ?? 0, 0, "starting the host runs no inference");
     assert.equal(host.state().trajectories[0].interrupted, true, "host state shows the interruption until it is reported");
@@ -223,7 +223,7 @@ test("after an unclean host stop the next host kills its running job, answers th
     const woken = requests.Mira[0] as Message[];
     assert.equal(textOf(woken.findLast((m) => m.role === "toolResult")), "Interrupted: this call did not finish on the host that ran it. Its outcome is unknown; it was not run again.");
     const fact = textOf(woken.find((m) => textOf(m).startsWith("Host: Interruption:")));
-    assert.match(fact, /^Host: Interruption: host .* \(host id \S+, pid \d+, state directory .*\) stopped without a deliberate shutdown\.\nInterrupted or unknown prior work: command 1 ".*bg-watcher\.pid.*" \(background, steer_lines\) was running; not restored\.$/);
+    assert.match(fact, /^Host: Interruption: host .* \(host id \S+, pid \d+, state directory .*\) stopped without a deliberate shutdown\.\nInterrupted or unknown prior work: command 1 ".*bg-watcher\.pid.*" \(monitor\) was running; not restored\.$/);
     assert.deepEqual(woken.slice(-3).map(textOf), ["queued while busy", fact, "wake"]);
     assert.deepEqual(lines(join(work, "runs.txt")), ["run"]);
     assert.equal(host.entries("Mira").filter(({ entry }) => JSON.stringify(entry).includes("queued while busy")).length, 1);

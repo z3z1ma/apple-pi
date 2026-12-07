@@ -102,11 +102,11 @@ function processAlive(pid: number) {
 // What an agent reads to call the host's HTTP API from a script and to extend the host with operations and services.
 const hostReference = (stateDir: string) => `# Host
 
-Scripts you write can call the host's operations as you, your tools except bash among them, through its HTTP API: POST an operation's JSON parameters to $APPLE_PI_URL/api/ops/<operation> with the header "Authorization: Bearer $APPLE_PI_TOKEN". The result text comes back with status 200; a refusal comes back as text with an error status, so curl --fail-with-body prints it and exits non-zero:
+Scripts you write can call the host's operations as you, your tools except bash, monitor and terminal among them, through its HTTP API: POST an operation's JSON parameters to $APPLE_PI_URL/api/ops/<operation> with the header "Authorization: Bearer $APPLE_PI_TOKEN". The result text comes back with status 200; a refusal comes back as text with an error status, so curl --fail-with-body prints it and exits non-zero:
 
 curl -sS --fail-with-body -H "Authorization: Bearer $APPLE_PI_TOKEN" -d '{"query": "SELECT name FROM trajectories"}' "$APPLE_PI_URL/api/ops/workspace_sql"
 
-GET $APPLE_PI_URL/api/ops, with the same header, lists every operation with its meaning and parameters: the tools except bash, and retire and stop, which are not tools. GET $APPLE_PI_URL/api/ops?q=<word> lists the operations whose name or description has the word, those agents made included.
+GET $APPLE_PI_URL/api/ops, with the same header, lists every operation with its meaning and parameters: the tools except bash, monitor and terminal, and retire and stop, which are not tools. GET $APPLE_PI_URL/api/ops?q=<word> lists the operations whose name or description has the word, those agents made included.
 
 ## operations/ and services/
 
@@ -114,7 +114,7 @@ Each is a folder in three homes: your stack's directory, owned by you; a task di
 
 An executable file in operations/ is an operation named by its file name without suffix: lower-case letters, digits and hyphens, not a host operation's name, one file per name. Anyone calls it with POST /api/ops/<name>. It runs as its owner in the directory that holds operations/: the JSON is its stdin, APPLE_PI_CALLER names the caller or human, stdout is the result, a non-zero exit is the error with the end of stderr, and a last line "Recorded <reference>." names the record it made. Its description is the first comment line after #!.
 
-An executable file in services/ runs as its owner while the host runs and its owner is not stopped; once it ends, it starts again when its file changes or the host starts. Each line it prints wakes its owner, if an agent, as a steer_lines command's line does; a shared service wakes nobody. A service waits for the human to start it after a crash or a restore, after the human cancels it, and, if shared, after the human stops all work or when the host never ran its revision.
+An executable file in services/ runs as its owner while the host runs and its owner is not stopped; once it ends, it starts again when its file changes or the host starts. Each line it prints wakes its owner, if an agent, as a monitor's line does; a shared service wakes nobody. A service waits for the human to start it after a crash or a restore, after the human cancels it, and, if shared, after the human stops all work or when the host never ran its revision.
 `;
 
 export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOptions) {
@@ -443,19 +443,21 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
         return { seq: entries.length - 1, entryId: entries.at(-1)?.id ?? null, callId: null };
       },
     };
-    const bash = commands.tool(live.trajectory);
-    const execute: typeof bash.execute = async (id, ...rest) => {
-      sync(live);
-      reconcile(live.trajectory, `found before bash call ${id}`);
-      try {
-        return await bash.execute(id, ...rest);
-      } finally {
+    const own = commands.tools(live.trajectory).map((tool) => {
+      const execute: typeof tool.execute = async (id, ...rest) => {
         sync(live);
-        reconcile(live.trajectory, `made during bash call ${id}`);
-      }
-    };
+        reconcile(live.trajectory, `found before ${tool.name} call ${id}`);
+        try {
+          return await tool.execute(id, ...rest);
+        } finally {
+          sync(live);
+          reconcile(live.trajectory, `made during ${tool.name} call ${id}`);
+        }
+      };
+      return { ...tool, execute };
+    });
     return [
-      { ...bash, execute },
+      ...own,
       ...operations.map((operation) => toTool(operation, caller)),
     ];
   }
@@ -555,9 +557,9 @@ export async function createHost({ stateDir, cwd, model, modelRuntime }: HostOpt
       `Your working stack is stored in ${context}. The host writes it at every inference and never shortens it. You can edit it to remove, shorten or reorganize anything; if the file changes, your version, followed by what happened since, is what gets sent next, and a host fact says whether the host adopted it. Good context management reduces overhead and removes irrelevant information from the context, so you can stay more focused and do better work. To view an image, add it as {"type": "image", "data": "<base64>", "mimeType": "image/png"} to a user message in it; a model that takes images sees it at the next inference.`,
       `transcript.jsonl beside it keeps every event${trajectory.parent_seq === null ? "" : ` from seq ${trajectory.parent_seq + 1} on, and the transcript view has them all`}, whatever you edit. model.json there holds your model and effort for later inferences, checked and reported the same way; ${modelsFile} lists the models this host can use.`,
       `Humans read your replies in your transcript; another trajectory receives only what you send it. Human messages are plain text, or begin "From: human" on a task or a request; other trajectories' begin "From: <name>"; host facts begin "Host:". Ask the human a question or for approval with \`send\` and \`request: "human"\`; it stays in front of them until answered.`,
-      `Scripts you write can call your own tools except bash: \`curl -H "Authorization: Bearer $APPLE_PI_TOKEN" -d '<JSON parameters>' $APPLE_PI_URL/api/ops/<tool>\`. You can also make views for humans (a file in instruments/, or a \`\`\`view block in a reply), operations anyone calls, and services that wake you: ${viewsFile} and ${hostFile} say how. Processes you start end when host ${identity.hostname} stops.`,
+      `Scripts you write can call your own tools except bash, monitor and terminal: \`curl -H "Authorization: Bearer $APPLE_PI_TOKEN" -d '<JSON parameters>' $APPLE_PI_URL/api/ops/<tool>\`. You can also make views for humans (a file in instruments/, or a \`\`\`view block in a reply), operations anyone calls, and services that wake you: ${viewsFile} and ${hostFile} say how. Processes you start end when host ${identity.hostname} stops.`,
       `Each request starts its last message with one host line: the inference number, your model, the context size and window, tokens and cost so far, elapsed time and the host's Bash budget.`,
-      `When the work is done, reply without calling a tool: that reply ends your run, so say what you produced and where. You then wait, at no cost, until a waking message or host fact, such as a background command's end, starts you again; to wait for one, end your run.`,
+      `When the work is done, reply without calling a tool: that reply ends your run, so say what you produced and where. You then wait, at no cost, until a waking message or host fact, such as a monitor's line or end, starts you again; to wait for one, end your run.`,
     ].join("\n");
   }
 

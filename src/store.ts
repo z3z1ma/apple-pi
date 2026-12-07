@@ -144,6 +144,8 @@ export interface Delivery {
   kind: MessageKind;
   body: string;
   command_id: number | null;
+  // The process ID of command_id once it ran.
+  pid: number | null;
   task_id: number | null;
   answers: number | null;
   sender: string | null;
@@ -324,7 +326,7 @@ CREATE TABLE IF NOT EXISTS messages (
   sender_id TEXT REFERENCES trajectories(id),
   task_id INTEGER REFERENCES tasks(id),
   -- message: sent with send; notice: a task membership or status change by the sender; watcher: one stdout
-  -- line of the sender's line-steered command_id; note: a host fact, about command_id when set (its exit);
+  -- line of the sender's monitor or service command_id; note: a host fact, about command_id when set (its exit);
   -- interruption: a host fact that the trajectory's host stopped without a deliberate shutdown, or that the
   -- workspace was restored from a checkpoint.
   kind TEXT NOT NULL CHECK (kind IN ('message', 'notice', 'watcher', 'note', 'interruption')),
@@ -338,7 +340,8 @@ CREATE TABLE IF NOT EXISTS messages (
   created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS commands (
-  -- Every Bash launch. The id is the command's handle; pgid is its process group once it runs. A mismatch
+  -- Every Bash launch. The id is the command's handle; pgid is its process group, the pid of its shell, once it
+  -- runs. background: a monitor call; steer_lines: its stdout lines wake its trajectory. A mismatch
   -- between expect and the actual exit records the entry holding the result as fork_entry_id. A view's command
   -- has one row per view and source, call_id 'view:<view path>#<source>', holding its latest run and its args.
   id INTEGER PRIMARY KEY,
@@ -1041,11 +1044,11 @@ export function openStore(path: string) {
         created_at: string;
       }[],
 
-    // Background commands of the trajectory on that host that never ended.
-    openBackgroundCommands: (trajectoryId: string, hostId: string) =>
+    // Monitors of the trajectory on that host that never ended.
+    openMonitors: (trajectoryId: string, hostId: string) =>
       db
-        .prepare("SELECT id, command, steer_lines, state FROM commands WHERE trajectory_id = ? AND host_id = ? AND background = 1 AND state IN ('queued', 'running') ORDER BY id")
-        .all(trajectoryId, hostId) as { id: number; command: string; steer_lines: number; state: "queued" | "running" }[],
+        .prepare("SELECT id, command, state FROM commands WHERE trajectory_id = ? AND host_id = ? AND background = 1 AND state IN ('queued', 'running') ORDER BY id")
+        .all(trajectoryId, hostId) as { id: number; command: string; state: "queued" | "running" }[],
 
     acceptMessage,
 
@@ -1061,8 +1064,8 @@ export function openStore(path: string) {
     pendingDeliveries: (trajectoryId: string) =>
       db
         .prepare(
-          `SELECT m.id, m.kind, m.body, m.command_id, m.task_id, m.answers, s.name AS sender, m.is_request, r.name AS responder, d.wake
-           FROM deliveries d JOIN messages m ON m.id = d.message_id
+          `SELECT m.id, m.kind, m.body, m.command_id, c.pgid AS pid, m.task_id, m.answers, s.name AS sender, m.is_request, r.name AS responder, d.wake
+           FROM deliveries d JOIN messages m ON m.id = d.message_id LEFT JOIN commands c ON c.id = m.command_id
            LEFT JOIN trajectories s ON s.id = m.sender_id LEFT JOIN trajectories r ON r.id = m.responder_id
            WHERE d.trajectory_id = ? AND d.entry_id IS NULL ORDER BY m.id`,
         )
@@ -1311,7 +1314,7 @@ export function openStore(path: string) {
     commands: (trajectory: string) =>
       db
         .prepare(
-          `SELECT c.id, c.call_id, c.command, c.background, c.steer_lines, c.load, c.expect, c.state, c.exit_code, c.mismatch, c.fork_entry_id, c.queued_at, c.started_at, c.ended_at
+          `SELECT c.id, c.call_id, c.command, c.background, c.steer_lines, c.load, c.expect, c.state, c.pgid, c.exit_code, c.mismatch, c.fork_entry_id, c.queued_at, c.started_at, c.ended_at
            FROM commands c WHERE c.trajectory_id = ? ORDER BY c.id`,
         )
         .all(idOf(trajectory)) as {
@@ -1323,6 +1326,7 @@ export function openStore(path: string) {
         load: number;
         expect: "success" | "failure" | null;
         state: string;
+        pgid: number | null;
         exit_code: number | null;
         mismatch: number | null;
         fork_entry_id: string | null;
@@ -1778,7 +1782,7 @@ export function openStore(path: string) {
         const lane = name.get(c.trajectory_id)!;
         const end = ms(c.ended_at);
         const line = String(c.command).split("\n")[0];
-        run({ lane, kind: c.background ? "background" : "command", from: ms(c.queued_at), to: end, words: c.background ? `background · ${line}` : line });
+        run({ lane, kind: c.background ? "background" : "command", from: ms(c.queued_at), to: end, words: c.background ? `monitor · ${line}` : line });
         const outcome = c.exit_code !== null ? `exit ${c.exit_code}` : String(c.state).replace("_", " ");
         if (["failed", "timed_out"].includes(c.state) || (c.exit_code && c.mismatch !== 0))
           mark({ lane, kind: "fail", at: end, entry: nearest(lane, end), label: outcome, fact: `command ${c.id} · ${lane} · ${clock(c.queued_at)} · ${line} · ${outcome}${c.expect ? ` · expected ${c.expect}` : ""}` });

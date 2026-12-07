@@ -273,7 +273,7 @@ function CommandRow({ state, c, now }: { state: HostState; c: Command; now: numb
         <span className={`dot${c.state === "running" ? " run" : ""}`} />
         <Mark state={state} name={c.trajectory} size="xs" />
         <b>{c.trajectory}</b>
-        <span className="word">{c.state === "queued" ? "queued" : c.background ? "background" : "running"}</span>
+        <span className="word">{c.state === "queued" ? "queued" : c.background ? "monitor" : "running"}</span>
         <span>{elapsed(c.started_at ?? c.queued_at, now)}</span>
         <span>load {c.load}</span>
         <span>command {c.id}</span>

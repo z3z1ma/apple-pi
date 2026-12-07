@@ -28,15 +28,15 @@ test("an agent-authored collector commits each source event once with its cursor
   const source = join(tempDir("apple-pi-feed-"), "source.jsonl");
   const taskDir = join(stateDir, "tasks", "1");
   const event = (id: string, rev = 1) => JSON.stringify({ id, rev, body: `event ${id}` }) + "\n";
-  const collect = { command: `node ${taskDir}/collect.mjs ${taskDir} ${source}`, background: true, steer_lines: true };
+  const collect = { command: `node ${taskDir}/collect.mjs ${taskDir} ${source}` };
   const drain = call("bash", { command: `node ${taskDir}/collect.mjs ${taskDir} ${source} drain` });
 
   const { faux, requests } = scriptedProvider({
     Mira: [
-      call("bash", { ...collect, command: `cp ${COLLECTOR} ${taskDir}/collect.mjs && ${collect.command}` }),
+      call("monitor", { command: `cp ${COLLECTOR} ${taskDir}/collect.mjs && ${collect.command}` }),
       say("Collector started."),
       drain,
-      call("bash", collect),
+      call("monitor", collect),
       say("Drained and watching."),
       drain,
       say("Drained the doorbell's batch."),
@@ -58,7 +58,7 @@ test("an agent-authored collector commits each source event once with its cursor
   writeFileSync(join(taskDir, "crash-after-commit"), "");
   await send(host, "Mira", "Start a collector for the feed.");
   await until(() => mira().length === 5, "Mira to drain and restart the collector");
-  assert.match(textOf(mira()[2].at(-1)), /^Host: Command 1 exited with code [1-9]/, "the crash woke her");
+  assert.match(textOf(mira()[2].at(-1)), /^Host: Process \d+ exited with code [1-9]/, "the crash woke her");
   await settled(host);
   assert.deepEqual(JSON.parse(textOf(mira()[3].findLast((m: Message) => m.role === "toolResult")).match(/\[.*\]/)![0]).map((i: any) => i.source_id), ["a", "b"]);
 

@@ -94,8 +94,8 @@ function priorWork(store: Store, trajectory: Trajectory, hostId: string, inferen
   return [
     ...store.openInferences(trajectory.id, hostId).map((inference) => `inference ${inference.id} dispatched ${inference.created_at} (${inferenceEnd})`),
     ...store
-      .openBackgroundCommands(trajectory.id, hostId)
-      .map((command) => `command ${command.id} ${JSON.stringify(command.command)} (background${command.steer_lines ? ", steer_lines" : ""}) ${command.state === "queued" ? "was queued; never started" : "was running; not restored"}`),
+      .openMonitors(trajectory.id, hostId)
+      .map((command) => `command ${command.id} ${JSON.stringify(command.command)} (monitor) ${command.state === "queued" ? "was queued; never started" : "was running; not restored"}`),
   ];
 }
 

@@ -152,6 +152,7 @@ A component that needs a value outside the token sheet is wrong.
 
 - Every entry names its author: the human, or the agent with its mark.
 - A tool call is one printed past-tense line with its facts, then its output on a thin rail. Long output folds on the rail with a printed count and expands in place.
+- A command call (`bash` or `monitor`) prints its command, exit and time; a monitor prints its pid and opens to where its output goes, and its lines and end follow as host lines. A `terminal` call prints what it did and links to the terminal; it opens to the screen it returned.
 - A Stop is one printed host line that names who stopped what. It is not drawn as a failure.
 - A reference is shown by what it points to ("Inez #6 · stdout 2-3"), with the target in a preview on hover. Raw ids and hashes stay in the detail.
 - A message between agents is one printed line (sender, recipient, message id) with the body beneath as words.

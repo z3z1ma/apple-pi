@@ -5,13 +5,13 @@ import { type JsonObject, type Message } from "@earendil-works/pi-ai";
 import { restoreCheckpoint } from "../src/checkpoint.ts";
 import { alive, call, descendants, rows, say, scriptedProvider, send, settled, startHost, tempDir, textOf, until, type Step } from "./harness.ts";
 
-const pty = (args: (messages: Message[]) => JsonObject) => call("bash", args);
+const pty = (args: (messages: Message[]) => JsonObject) => call("terminal", args);
 const results = (messages: Message[]) => messages.filter((message) => message.role === "toolResult");
 const last = (messages: Message[]) => textOf(results(messages).at(-1));
 const idOf = (text: string) => /Terminal (\S+) on host/.exec(text)![1];
 const foregroundOf = (text: string) => Number(/Pass foreground: (\d+)/.exec(text)![1]);
 
-test("an agent drives a host-owned PTY through bash; control, staleness, quit, fork and restore never revive it", async () => {
+test("an agent drives a host-owned PTY through its terminal tool; control, staleness, quit, fork and restore never revive it", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   let id = "";
@@ -20,21 +20,21 @@ test("an agent drives a host-owned PTY through bash; control, staleness, quit, f
   let python = 0;
   const scripts: Record<string, Step[]> = {
     Mira: [
-      pty(() => ({ terminal: "new", command: "mkdir -p sub && cd sub\n", wait: 0.5 })),
-      pty((m) => ((id = idOf(last(m))), (shell = foregroundOf(last(m))), { terminal: id, foreground: shell, command: "pwd; PYTHON_BASIC_REPL=1 python3 -q\n", wait: 2 })),
-      pty((m) => ((python = foregroundOf(last(m))), { terminal: id, foreground: python, command: "print(6 * 7)\n", wait: 1 })),
-      pty(() => ({ terminal: id, foreground: shell, command: "print('injected')\n" })),
-      pty(() => ({ terminal: id, foreground: python, command: "import time; time.sleep(60)\n", wait: 0.5 })),
-      pty(() => ({ terminal: id, foreground: python, command: "\u0003", wait: 1 })),
+      pty(() => ({ id: "new", input: "mkdir -p sub && cd sub\n", wait: 0.5 })),
+      pty((m) => ((id = idOf(last(m))), (shell = foregroundOf(last(m))), { id, foreground: shell, input: "pwd; PYTHON_BASIC_REPL=1 python3 -q\n", wait: 2 })),
+      pty((m) => ((python = foregroundOf(last(m))), { id, foreground: python, input: "print(6 * 7)\n", wait: 1 })),
+      pty(() => ({ id, foreground: shell, input: "print('injected')\n" })),
+      pty(() => ({ id, foreground: python, input: "import time; time.sleep(60)\n", wait: 0.5 })),
+      pty(() => ({ id, foreground: python, input: "\u0003", wait: 1 })),
       call("workspace_sql", () => ({ query: "SELECT id, cwd, opened_by, controller, state FROM terminals" })),
       say("holding"),
-      pty(() => ({ terminal: id, hangup: true, command: "" })),
-      pty(() => ({ terminal: id, command: "" })),
-      pty(() => ({ terminal: "new", command: "sleep 3117 & cat\n" })),
+      pty(() => ({ id, hangup: true, input: "" })),
+      pty(() => ({ id, input: "" })),
+      pty(() => ({ id: "new", input: "sleep 3117 & cat\n" })),
       say("second open"),
     ],
-    Sol: [pty(() => ({ terminal: id, foreground: python, command: "print('sol')\n" })), say("refused")],
-    Ada: [pty(() => ({ terminal: second, foreground: 0, command: "echo ada\n" })), say("fork refused")],
+    Sol: [pty(() => ({ id, foreground: python, input: "print('sol')\n" })), say("refused")],
+    Ada: [pty(() => ({ id: second, foreground: 0, input: "echo ada\n" })), say("fork refused")],
   };
   const { faux, requests } = scriptedProvider(scripts);
   let host = await startHost(stateDir, work, faux);
@@ -87,7 +87,7 @@ test("an agent drives a host-owned PTY through bash; control, staleness, quit, f
     await host.stop();
     assert.ok(jobs.every((pid) => !alive(pid)), "quitting the host killed the terminal's shell and jobs");
 
-    const restarted = scriptedProvider({ Mira: [pty(() => ({ terminal: second, foreground: 0, command: "echo again\n" })), say("stale")] });
+    const restarted = scriptedProvider({ Mira: [pty(() => ({ id: second, foreground: 0, input: "echo again\n" })), say("stale")] });
     host = await startHost(stateDir, work, restarted.faux);
     assert.deepEqual(host.state().terminals, []);
     await send(host, "Mira", "Use the terminal again.");
@@ -98,7 +98,7 @@ test("an agent drives a host-owned PTY through bash; control, staleness, quit, f
 
     const destState = tempDir("apple-pi-dest-");
     restoreCheckpoint(checkpointDir, destState, tempDir("apple-pi-dest-work-"));
-    const restored = scriptedProvider({ Mira: [pty(() => ({ terminal: second, command: "" })), say("gone")] });
+    const restored = scriptedProvider({ Mira: [pty(() => ({ id: second, input: "" })), say("gone")] });
     host = await startHost(destState, work, restored.faux);
     assert.deepEqual(host.state().terminals, [], "a restore revives no terminal");
     await send(host, "Mira", "Is the terminal there?");
@@ -137,8 +137,8 @@ test("no trajectory can take the name human, so none can type into a terminal th
     Mira: [
       call("start", { name: "human", message: "" }),
       call("start", { name: " Human ", message: "" }),
-      pty(() => ({ terminal: id, command: "", wait: 0.3 })),
-      pty((m) => ({ terminal: id, foreground: foregroundOf(last(m)), command: "echo injected\n" })),
+      pty(() => ({ id, input: "", wait: 0.3 })),
+      pty((m) => ({ id, foreground: foregroundOf(last(m)), input: "echo injected\n" })),
       say("refused"),
     ],
   });
@@ -162,11 +162,11 @@ test("an agent releases a terminal for another to take; a hangup ends every proc
   const work = tempDir("apple-pi-work-");
   let id = "";
   const { faux, requests } = scriptedProvider({
-    Mira: [pty(() => ({ terminal: "new", command: "", wait: 0.3 })), pty((m) => ((id = idOf(last(m))), { terminal: id, release: true, command: "" })), say("released")],
+    Mira: [pty(() => ({ id: "new", input: "", wait: 0.3 })), pty((m) => ((id = idOf(last(m))), { id, release: true, input: "" })), say("released")],
     Sol: [
-      pty(() => ({ terminal: id, command: "", wait: 0.3 })),
-      pty((m) => ({ terminal: id, foreground: foregroundOf(last(m)), command: `echo sol-typed; (sleep 4243 & echo $! > ${work}/double.pid)\n`, wait: 1 })),
-      pty(() => ({ terminal: id, hangup: true, command: "" })),
+      pty(() => ({ id, input: "", wait: 0.3 })),
+      pty((m) => ({ id, foreground: foregroundOf(last(m)), input: `echo sol-typed; (sleep 4243 & echo $! > ${work}/double.pid)\n`, wait: 1 })),
+      pty(() => ({ id, hangup: true, input: "" })),
       say("done"),
     ],
   });
@@ -198,7 +198,7 @@ test("an agent releases a terminal for another to take; a hangup ends every proc
 });
 
 test("only the view in control sizes the PTY; an empty Share is refused; Share gives control back to the agent that asked", async () => {
-  const { faux } = scriptedProvider({ Mira: [pty(() => ({ terminal: "new", command: "", private_step: "Sign in." })), say("asked")] });
+  const { faux } = scriptedProvider({ Mira: [pty(() => ({ id: "new", input: "", private_step: "Sign in." })), say("asked")] });
   const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
   const size = () => [host.state().terminals[0].cols, host.state().terminals[0].rows];
   try {
@@ -252,7 +252,7 @@ test("a live terminal shows its opener, since when and its foreground command li
 });
 
 test("a private step whose terminal the human hangs up without Share wakes the agent that asked with a fact that holds nothing from the private interval", async () => {
-  const { faux, requests } = scriptedProvider({ Mira: [pty(() => ({ terminal: "new", command: "", private_step: "Sign in." })), say("asked"), say("noted")] });
+  const { faux, requests } = scriptedProvider({ Mira: [pty(() => ({ id: "new", input: "", private_step: "Sign in." })), say("asked"), say("noted")] });
   const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
   try {
     await send(host, "Mira", "Open a terminal and ask for a private step.");

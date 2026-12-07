@@ -165,7 +165,7 @@ const scripts: Record<string, Step[]> = {
     say(long[0]),
   ],
   Kit: [
-    act("A Python prompt for poking at the scanner by hand.", "bash", { terminal: "new", command: "PYTHON_BASIC_REPL=1 python3 -q\n", wait: 1 }),
+    act("A Python prompt for poking at the scanner by hand.", "terminal", { id: "new", input: "PYTHON_BASIC_REPL=1 python3 -q\n", wait: 1 }),
     act("The scanner fix is a task of its own, ready for review.", "create_task", { title: "Review the scanner fix against fixture 204" }),
     act("Ready for the human's review.", "set_task_status", (messages) => ({ task: Number(/Created task (\d+)/.exec(lastResult(messages))![1]), status: "ready" })),
     act("A review queue of every ready task, in my own directory.", "bash", ownView("review-queue.json")),
@@ -176,10 +176,8 @@ const scripts: Record<string, Step[]> = {
       task: 1,
       message: `One column keeps the filters reachable at every width, and the e2e run checks the cards the same way at each. I endorse A: ${designRef()}#option=A`,
     })),
-    act("Building the board. I wake when the marker appears.", "bash", {
+    act("Building the board. I wake when the marker appears.", "monitor", {
       command: "until [ -f build/ready.marker ]; do sleep 2; done; echo 'build/ready.marker appeared'",
-      background: true,
-      steer_lines: true,
       load: 0.5,
     }),
     async () => {
@@ -212,14 +210,14 @@ const scripts: Record<string, Step[]> = {
     ...spare(),
   ],
   Ada: [
-    act("Opening a shared terminal for the deploy CLI.", "bash", {
-      terminal: "new",
-      command: "echo 'deploy-cli login --host staging'; read -r -s -p 'deploy token: ' token; echo; echo signed in\n",
+    act("Opening a shared terminal for the deploy CLI.", "terminal", {
+      id: "new",
+      input: "echo 'deploy-cli login --host staging'; read -r -s -p 'deploy token: ' token; echo; echo signed in\n",
       wait: 0.5,
     }),
-    act("The CLI wants a token. That step is yours, not mine.", "bash", (messages) => {
+    act("The CLI wants a token. That step is yours, not mine.", "terminal", (messages) => {
       terminal = /Terminal (\S+) on host/.exec(lastResult(messages))![1];
-      return { terminal, command: "", private_step: "Sign in to the deploy CLI: enter the staging token at the 'deploy token:' prompt." };
+      return { id: terminal, input: "", private_step: "Sign in to the deploy CLI: enter the staging token at the 'deploy token:' prompt." };
     }),
     say("I asked you for a private step in the terminal. I will continue once you share that it worked."),
     ...spare(),

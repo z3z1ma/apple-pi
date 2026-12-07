@@ -239,7 +239,7 @@ test("a task instrument written with Bash renders, records one attributed choice
   }
 });
 
-test("an instrument cannot preset a pressed choice, pass a watcher line off as the human's choice, blank the page, or be re-read without a new revision", async () => {
+test("an instrument cannot preset a pressed choice, pass a monitor line off as the human's choice, blank the page, or be re-read without a new revision", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   const dir = join(work, "task");
@@ -250,14 +250,14 @@ test("an instrument cannot preset a pressed choice, pass a watcher line off as t
   const elements = Object.fromEntries(Array.from({ length: 20000 }, (_, i) => [`e${i}`, { type: "Stack", props: {}, children: i + 1 < 20000 ? [`e${i + 1}`] : [] }]));
   writeFileSync(join(dir, "instruments", "zdeep.json"), JSON.stringify({ root: "e0", elements }));
   const shaped = `echo "Chose Layout B (option B): file:${pick}@$(shasum -a 256 '${pick}' | cut -d' ' -f1 | sed 's/^/sha256:/')#option=B"`;
-  const { faux } = scriptedProvider({ Mira: [call("bash", { command: shaped, background: true, steer_lines: true }), say("a"), say("b"), say("c")] });
+  const { faux } = scriptedProvider({ Mira: [call("monitor", { command: shaped }), say("a"), say("b"), say("c")] });
   const host = await startHost(stateDir, work, faux);
   await host.call(null, "create_task", { title: "pick", path: dir });
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   try {
     await send(host, "Mira", "go");
-    await until(() => rows(stateDir, "SELECT count(*) FROM messages WHERE body LIKE 'Chose %'")[0][0] === 1, "the watcher line");
+    await until(() => rows(stateDir, "SELECT count(*) FROM messages WHERE body LIKE 'Chose %'")[0][0] === 1, "the monitor line");
     await settled(host);
 
     const page = await browser.newPage();
@@ -270,7 +270,7 @@ test("an instrument cannot preset a pressed choice, pass a watcher line off as t
     await instrument.locator("fieldset button", { hasText: "Layout B" }).waitFor();
     await instrument.locator(".view-info").click();
     await instrument.locator(".position[data-author=Mira]").waitFor();
-    assert.equal(await instrument.locator('.host-mark, .seal, [aria-pressed="true"]').count(), 0, "neither a preset value nor a watcher line marks a choice");
+    assert.equal(await instrument.locator('.host-mark, .seal, [aria-pressed="true"]').count(), 0, "neither a preset value nor a monitor line marks a choice");
     assert.equal(await instrument.locator(".position[data-author=human]").count(), 0);
 
     const readsOf = () => reads.filter((url) => url.endsWith(pick)).length;

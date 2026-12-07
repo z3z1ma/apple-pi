@@ -41,7 +41,7 @@ export function stopsAll(state: HostState) {
   const parts = [
     runs && counted(runs, "working agent", "working agents"),
     state.commands.length - background && counted(state.commands.length - background, "command", "commands"),
-    background && counted(background, "background command", "background commands"),
+    background && counted(background, "monitor", "monitors"),
   ].filter(Boolean);
   return parts.length ? `stops ${parts.slice(0, -1).join(", ")}${parts.length > 1 ? " and " : ""}${parts.at(-1)}` : NOTHING_RUNS;
 }
@@ -90,7 +90,7 @@ export function activity(state: HostState, t: TrajectoryInfo, now: number) {
     detail = "private step";
   } else if (watcher) {
     word = "waits for a line";
-    detail = `stdout of command ${watcher.id}`;
+    detail = `stdout of process ${watcher.pgid}`;
     ring = "waiting";
   } else if (t.interrupted) {
     word = "interrupted";
@@ -179,7 +179,7 @@ export function stops(state: HostState, name: string) {
   const commands = state.commands.filter((c) => c.trajectory === name);
   const background = commands.filter((c) => c.background).length;
   const foreground = commands.length - background;
-  const parts = [foreground && `${foreground} command${foreground > 1 ? "s" : ""}`, background && `${background} background command${background > 1 ? "s" : ""}`].filter(Boolean);
+  const parts = [foreground && `${foreground} command${foreground > 1 ? "s" : ""}`, background && `${background} monitor${background > 1 ? "s" : ""}`].filter(Boolean);
   return `stops ${name}${parts.length ? ` and ${parts.join(" and ")}` : ""}`;
 }
 

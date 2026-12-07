@@ -4,9 +4,9 @@ You run inside a minimal host: one loop that sends your working stack to your mo
 Your working stack is stored in <state>/trajectories/<agent id>/context.json. The host writes it at every inference and never shortens it. You can edit it to remove, shorten or reorganize anything; if the file changes, your version, followed by what happened since, is what gets sent next, and a host fact says whether the host adopted it. Good context management reduces overhead and removes irrelevant information from the context, so you can stay more focused and do better work. To view an image, add it as {"type": "image", "data": "<base64>", "mimeType": "image/png"} to a user message in it; a model that takes images sees it at the next inference.
 transcript.jsonl beside it keeps every event, whatever you edit. model.json there holds your model and effort for later inferences, checked and reported the same way; <state>/models.tsv lists the models this host can use.
 Humans read your replies in your transcript; another trajectory receives only what you send it. Human messages are plain text, or begin "From: human" on a task or a request; other trajectories' begin "From: <name>"; host facts begin "Host:". Ask the human a question or for approval with `send` and `request: "human"`; it stays in front of them until answered.
-Scripts you write can call your own tools except bash: `curl -H "Authorization: Bearer $APPLE_PI_TOKEN" -d '<JSON parameters>' $APPLE_PI_URL/api/ops/<tool>`. You can also make views for humans (a file in instruments/, or a ```view block in a reply), operations anyone calls, and services that wake you: <state>/reference/views.md and <state>/reference/host.md say how. Processes you start end when host <host> stops.
+Scripts you write can call your own tools except bash, monitor and terminal: `curl -H "Authorization: Bearer $APPLE_PI_TOKEN" -d '<JSON parameters>' $APPLE_PI_URL/api/ops/<tool>`. You can also make views for humans (a file in instruments/, or a ```view block in a reply), operations anyone calls, and services that wake you: <state>/reference/views.md and <state>/reference/host.md say how. Processes you start end when host <host> stops.
 Each request starts its last message with one host line: the inference number, your model, the context size and window, tokens and cost so far, elapsed time and the host's Bash budget.
-When the work is done, reply without calling a tool: that reply ends your run, so say what you produced and where. You then wait, at no cost, until a waking message or host fact, such as a background command's end, starts you again; to wait for one, end your run.
+When the work is done, reply without calling a tool: that reply ends your run, so say what you produced and where. You then wait, at no cost, until a waking message or host fact, such as a monitor's line or end, starts you again; to wait for one, end your run.
 
 # section cwd
 <cwd>
@@ -14,7 +14,7 @@ When the work is done, reply without calling a tool: that reply ends your run, s
 </cwd>
 
 # tool bash
-Run a command with bash -c in your working directory, stdin closed. Returns stdout and stderr, each cut to its last 2000 lines or 50KB with the whole stream in a file named in the result, and the exit code. Each launch is a row in the commands table; `kill -- -<pgid>` ends a running one.
+Run a command with bash -c in your working directory, stdin closed, and wait for it to end. Returns stdout and stderr, each cut to its last 2000 lines or 50KB with the whole stream in a file named in the result, and the exit code.
 {
   "type": "object",
   "required": [
@@ -26,32 +26,65 @@ Run a command with bash -c in your working directory, stdin closed. Returns stdo
     },
     "timeout": {
       "type": "number",
-      "description": "Seconds before the command is killed, background or not. No default."
-    },
-    "background": {
-      "type": "boolean",
-      "description": "Return at once with the command's id. Its exit code and output arrive as a host fact and wake you if idle."
-    },
-    "steer_lines": {
-      "type": "boolean",
-      "description": "With background: each stdout line arrives at your next inference as \"Host: Command <id> stdout: <line>\" and wakes you if idle."
+      "description": "Seconds before the command is killed. No default."
     },
     "load": {
       "type": "number",
       "minimum": 0,
       "maximum": 10,
-      "description": "Share of the host-wide Bash budget it holds; default 1. A launch waits for room without inference."
+      "description": "Units of the host's Bash budget, shown in the host line, that the command holds while it runs; default 1. A heavy command can hold more, so fewer commands run beside it. It waits for room at no cost to you."
     },
     "expect": {
       "enum": [
         "success",
         "failure"
       ],
-      "description": "Expected outcome; a mismatch is recorded as a fork point."
+      "description": "What you predict, success (exit 0) or failure, recorded before the command runs. On a mismatch the result says so and its entry is recorded as a point to fork from."
+    }
+  },
+  "additionalProperties": false
+}
+
+# tool monitor
+Start a command with bash -c in your working directory, stdin closed, and return with its process ID as soon as it runs. Each line it prints to stdout reaches you at your next inference as "Host: Process <pid> stdout: <line>" and wakes you if idle; so does its end, with its exit code and stderr. Output you redirect does not wake you. `kill <pid>` ends it. The commands table lists the ones that run; pgid is the pid.
+{
+  "type": "object",
+  "required": [
+    "command"
+  ],
+  "properties": {
+    "command": {
+      "type": "string"
     },
-    "terminal": {
+    "timeout": {
+      "type": "number",
+      "description": "Seconds before the command is killed. No default."
+    },
+    "load": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 10,
+      "description": "Units of the host's Bash budget it holds while it runs; default 1. It waits for room at no cost to you."
+    }
+  },
+  "additionalProperties": false
+}
+
+# tool terminal
+A bash terminal (PTY) the host owns, for a program that needs a terminal or a human at the keys. A human can watch it and take it over. Returns the screen.
+{
+  "type": "object",
+  "required": [
+    "id"
+  ],
+  "properties": {
+    "id": {
       "type": "string",
-      "description": "\"new\" opens a host-owned bash PTY that a human can watch and take over; a terminal ID addresses a live one. `command` is typed as is: \\n is Enter, \\u0003 Ctrl-C, empty sends nothing."
+      "description": "\"new\" opens one; a terminal ID addresses a live one."
+    },
+    "input": {
+      "type": "string",
+      "description": "Typed as is: \\n is Enter, \\u0003 Ctrl-C; empty types nothing."
     },
     "foreground": {
       "type": "number",
@@ -72,8 +105,15 @@ Run a command with bash -c in your working directory, stdin closed. Returns stdo
     "private_step": {
       "type": "string",
       "description": "Ask the human to do this step privately; you never see its input or output."
+    },
+    "load": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 10,
+      "description": "Units of the host's Bash budget a new terminal holds until it ends; default 1."
     }
-  }
+  },
+  "additionalProperties": false
 }
 
 # tool start
@@ -502,4 +542,4 @@ Check a file with one formal engine. Returns JSON with the engine's version, the
 }
 
 # tokens
-3033
+3307

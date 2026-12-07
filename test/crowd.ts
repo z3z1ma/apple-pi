@@ -98,7 +98,7 @@ export async function crowd() {
     Rex: [...starts(helpers.Rex), say("The survey is out to seven helpers.")],
     Hal: [...starts(helpers.Hal), say("Max and Noa count the entries."), work("hal")],
     Juno: [...starts(helpers.Juno), say("Six profiles are running."), work("juno")],
-    Wes: [call("bash", { command: "sleep 600", background: true }), say("The sample runs in the background.")],
+    Wes: [call("monitor", { command: "sleep 600" }), say("The sample runs in the background.")],
   };
   for (const [name, text] of Object.entries(said)) scripts[name] = [say(text)];
   const { faux } = scriptedProvider(scripts);

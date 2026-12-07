@@ -1,4 +1,4 @@
-// A host that runs a background watcher and a long Bash call, queues a message and starts a job in a terminal, then waits to be killed with SIGKILL.
+// A host that runs a monitor and a long Bash call, queues a message and starts a job in a terminal, then waits to be killed with SIGKILL.
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
@@ -8,7 +8,7 @@ const [stateDir, work] = process.argv.slice(2);
 const command = `perl -e 'use POSIX; setsid(); exec @ARGV' sleep 31 & echo $! > ${work}/escaped.pid; echo $$ > ${work}/job.pid; echo run >> ${work}/runs.txt; sleep 30`;
 const watcher = `echo $$ > ${work}/bg-watcher.pid; sleep 33`;
 const { faux } = scriptedProvider({
-  Mira: [() => fauxAssistantMessage(fauxToolCall("bash", { command: watcher, background: true, steer_lines: true })), () => fauxAssistantMessage(fauxToolCall("bash", { command }))],
+  Mira: [() => fauxAssistantMessage(fauxToolCall("monitor", { command: watcher })), () => fauxAssistantMessage(fauxToolCall("bash", { command }))],
 });
 const host = await startHost(stateDir, work, faux);
 await send(host, "Mira", "Run the job.");
