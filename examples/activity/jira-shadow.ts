@@ -9,13 +9,13 @@ import type { JiraScope } from './providers/jira.ts';
 
 /** Trusted operator configuration, not an authorization mechanism for untrusted callers.
  * The operator must approve the exact origin, tenant, project scope, and metadata retention
- * in this inbox, using a least-privileged identity with verified UTC JQL timezone.
+ * in this inbox, using a least-privileged identity with verified IANA JQL timezone.
  */
 export interface JiraShadowConfig extends JiraScope {
   approval: 'jira-metadata-shadow';
   approvedUntil: string;
   origin: string;
-  jqlTimezone: 'UTC';
+  jqlTimezone: string;
   sourceKey: string;
   policyVersion: string;
   mode: 'list';

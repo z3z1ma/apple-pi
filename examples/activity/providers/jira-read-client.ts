@@ -8,8 +8,8 @@ export interface JiraReadClientConfig {
   tenantId: string;
   projectIds: readonly string[];
   authorization: string;
-  /** Operator has verified that the authenticated Jira account uses UTC for JQL. */
-  jqlTimezone: 'UTC';
+  /** Operator-verified IANA timezone used by the authenticated account for JQL. */
+  jqlTimezone: string;
 }
 const MAX_BYTES = 1024 * 1024;
 const MAX_RESULTS = 100;
@@ -22,7 +22,37 @@ const object = (v: unknown): Record<string, unknown> => {
   return v as Record<string, unknown>;
 };
 const deny = (): never => { throw new JiraReadError('denied'); };
-const minute = (ms: number) => new Date(ms).toISOString().slice(0,16).replace('T',' ');
+function timezoneFormatter(zone: unknown): Intl.DateTimeFormat {
+  // Intl also accepts fixed offset strings; require a named IANA zone instead.
+  if(typeof zone!=='string' || !/^[A-Za-z][A-Za-z0-9_+/-]*$/.test(zone) || zone.length>128) throw new Error('invalid_jira_read_config');
+  try {
+    return new Intl.DateTimeFormat('en-US',{timeZone:zone,timeZoneName:'longOffset'});
+  } catch { throw new Error('invalid_jira_read_config'); }
+}
+function offsetMinutes(formatter: Intl.DateTimeFormat, ms: number): number {
+  const offset=formatter.formatToParts(ms).find(p=>p.type==='timeZoneName')?.value;
+  if(offset==='GMT') return 0;
+  const match=/^GMT([+-])(\d\d):(\d\d)$/.exec(offset??'');
+  // Historical sub-minute offsets cannot be represented by UTC minute rounding.
+  if(!match) return deny();
+  return (match[1]==='-'?-1:1)*(Number(match[2])*60+Number(match[3]));
+}
+function localBounds(formatter: Intl.DateTimeFormat, from: number, until: number): [string,string] {
+  const offset=offsetMinutes(formatter,from);
+  // Require a constant offset across the query plus a conservative 48h guard
+  // on either side. This avoids ambiguous repeated wall times at either bound,
+  // skips nonexistent local times, and refuses historical date-line transitions.
+  // Hourly samples suffice for IANA tzdb's separated offset transitions.
+  const guard=48*3600000;
+  for(let t=from-guard;t<=until+guard;t+=3600000) if(offsetMinutes(formatter,t)!==offset) deny();
+  if(offsetMinutes(formatter,until+guard)!==offset || offsetMinutes(formatter,until)!==offset) deny();
+  const minute=(ms:number)=>{
+    const local=new Date(ms+offset*60000);
+    if(local.getUTCFullYear()<1 || local.getUTCFullYear()>9999) deny();
+    return local.toISOString().slice(0,16).replace('T',' ');
+  };
+  return [minute(from),minute(until)];
+}
 function parseUpdated(v: unknown): string {
   // Jira emits an ISO timestamp with a numeric offset (often without colon).
   if (typeof v !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}(?:Z|[+-]\d\d:?\d\d)$/.test(v) || !Number.isFinite(Date.parse(v))) throw new JiraReadError('unavailable');
@@ -59,6 +89,7 @@ export class JiraCloudReadClient implements JiraReadClient {
   readonly #projects: ReadonlySet<string>;
   readonly #authorization: string;
   readonly #fetch: typeof fetch;
+  readonly #timezone: Intl.DateTimeFormat;
   constructor(config: JiraReadClientConfig, fetchImpl: typeof fetch) {
     let origin: URL;
     try { origin = new URL(config.origin); } catch { throw new Error('invalid_jira_read_config'); }
@@ -66,7 +97,8 @@ export class JiraCloudReadClient implements JiraReadClient {
       !Array.isArray(config.projectIds) || !config.projectIds.length || config.projectIds.length>100 ||
       !config.projectIds.every(numericId) || new Set(config.projectIds).size!==config.projectIds.length ||
       typeof config.authorization!=='string' || !/^(?:Basic|Bearer) [A-Za-z0-9+/=_\-.~]{1,8192}$/.test(config.authorization) ||
-      config.jqlTimezone!=='UTC' || typeof fetchImpl!=='function') throw new Error('invalid_jira_read_config');
+      typeof fetchImpl!=='function') throw new Error('invalid_jira_read_config');
+    this.#timezone=timezoneFormatter(config.jqlTimezone);
     this.#endpoint=origin.origin+'/rest/api/3/search/jql';this.#tenant=config.tenantId;
     this.#projects=new Set(config.projectIds);this.#authorization=config.authorization;this.#fetch=fetchImpl;
   }
@@ -82,8 +114,9 @@ export class JiraCloudReadClient implements JiraReadClient {
       if(fromInclusive===untilExclusive) return {issues:[],more:false};
       const from=Math.floor(Date.parse(fromInclusive)/60000)*60000;
       const until=Math.ceil(Date.parse(untilExclusive)/60000)*60000;
-      if(new Date(until).getUTCFullYear()>9999) deny();
-      const jql=`project in (${[...projectIds].sort().join(',')}) AND updated >= "${minute(from)}" AND updated < "${minute(until)}" ORDER BY updated ASC`;
+      if(new Date(from).getUTCFullYear()<1 || new Date(until).getUTCFullYear()>9999) deny();
+      const [localFrom,localUntil]=localBounds(this.#timezone,from,until);
+      const jql=`project in (${[...projectIds].sort().join(',')}) AND updated >= "${localFrom}" AND updated < "${localUntil}" ORDER BY updated ASC`;
       const response=await this.#fetch(this.#endpoint,{
         method:'POST',redirect:'error',credentials:'omit',cache:'no-store',signal,
         headers:{Authorization:this.#authorization,Accept:'application/json','Content-Type':'application/json'},

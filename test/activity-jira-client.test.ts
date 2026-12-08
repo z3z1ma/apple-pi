@@ -56,3 +56,33 @@ test('Jira Cloud sanitized network failures, rate limit and access denial',async
     await assert.rejects(c.readIssues(request,signal),status===429?(e:unknown)=>err('rate_limited')(e)&&(e as JiraReadError).retryAfterMs===12000:err(status===500?'unavailable':'denied'));
   }
 });
+
+test('Jira Cloud renders verified local timezone minute bounds while retaining exact UTC filtering',async()=>{
+  for(const [jqlTimezone,day,localFrom,localUntil] of [
+    ['America/Los_Angeles','2025-01-01','2024-12-31 23:59','2025-01-01 00:01'],
+    ['America/Los_Angeles','2025-07-01','2025-07-01 00:59','2025-07-01 01:01'],
+    ['Asia/Kathmandu','2025-01-01','2025-01-01 13:44','2025-01-01 13:46'],
+  ]) {
+    const fromInclusive=`${day}T07:59:01.123Z`,untilExclusive=`${day}T08:00:09.000Z`;
+    const c=new JiraCloudReadClient({...config,jqlTimezone},async(_url,init)=>{
+      assert.equal(JSON.parse(String(init?.body)).jql,`project in (100) AND updated >= "${localFrom}" AND updated < "${localUntil}" ORDER BY updated ASC`);
+      return response({isLast:true,issues:[row('1',`${day}T07:59:00.000Z`),row('2',fromInclusive),row('3',untilExclusive)]});
+    });
+    assert.deepEqual((await c.readIssues({...request,fromInclusive,untilExclusive},signal)).issues.map(i=>i.id),['2']);
+  }
+});
+
+test('Jira Cloud rejects invalid timezone and refuses windows crossing or near offset transitions before fetch',async()=>{
+  let calls=0;const f:typeof fetch=async()=>{calls++;return response({isLast:true,issues:[]});};
+  for(const jqlTimezone of ['Mars/Olympus','+01:00','',undefined,'America/Los_Angeles\n',null]) {
+    assert.throws(()=>new JiraCloudReadClient({...config,jqlTimezone:jqlTimezone as string},f),/invalid_jira_read_config/);
+  }
+  const c=new JiraCloudReadClient({...config,jqlTimezone:'America/Los_Angeles'},f);
+  for(const [fromInclusive,untilExclusive] of [
+    ['2025-03-09T09:59:59.999Z','2025-03-09T10:00:00.001Z'],
+    ['2025-11-02T08:10:00.000Z','2025-11-02T08:30:00.000Z'], // first repeated hour
+    ['2025-11-02T09:10:00.000Z','2025-11-02T09:30:00.000Z'], // second repeated hour
+    ['2025-11-03T18:00:00.000Z','2025-11-03T18:01:00.000Z'], // conservative guard
+  ]) await assert.rejects(c.readIssues({...request,fromInclusive,untilExclusive},signal),err('denied'));
+  assert.equal(calls,0);
+});
