@@ -3,6 +3,7 @@
 // the session is stored privately and used only for read-only Web API calls.
 import { setTimeout as delay } from 'node:timers/promises';
 import { defaultSessionPath, readSlackSession, validSlackSession, writeSlackSession, type SlackSession } from './slack-session.ts';
+import { openSlackBrowserTransport } from './slack-browser-transport.ts';
 
 const SIGN_IN_URL = 'https://app.slack.com/';
 const SIGN_IN_MS = 15 * 60_000;
@@ -112,16 +113,31 @@ if (import.meta.main) {
   try {
     if (flag === '--check') {
       if (extra.length) throw new Error('usage');
-      const session = readSlackSession(defaultSessionPath());
-      const workspace = await verifySlackSession(session, fetch);
-      console.log(`Session for ${workspace} verified; captured ${session.capturedAt}.`);
+      const path = defaultSessionPath();
+      const session = readSlackSession(path);
+      const transport = await openSlackBrowserTransport(path, true);
+      try {
+        const workspace = await verifySlackSession(session, transport);
+        console.log(`Session for ${workspace} verified; captured ${session.capturedAt}.`);
+      } finally { await transport.close(); }
     } else if (flag === undefined) {
       if (!profile) throw new Error('SLACK_BROWSER_PROFILE is required');
       const session = await captureSlackSession(await playwrightHost(profile, false));
       if (!session) throw new Error('sign_in_not_completed');
-      const workspace = await verifySlackSession(session, fetch);
-      writeSlackSession(session);
-      console.log(`Signed in to ${workspace}; session stored privately at ${defaultSessionPath()}.`);
+      const path = defaultSessionPath();
+      writeSlackSession(session, path);
+      try {
+        const transport = await openSlackBrowserTransport(path, true);
+        try {
+          const workspace = await verifySlackSession(session, transport);
+          console.log(`Signed in to ${workspace}; session stored privately at ${path}.`);
+        } finally { await transport.close(); }
+      } catch (error) {
+        // Do not leave a session that failed verification looking usable.
+        const { rmSync } = await import('node:fs');
+        rmSync(path, { force: true });
+        throw error;
+      }
     } else {
       throw new Error('usage');
     }
