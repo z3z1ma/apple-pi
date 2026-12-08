@@ -51,7 +51,7 @@ export class Inbox {
     catch (e) { this.db.exec('ROLLBACK'); throw e; }
   }
   registerSource(config: SourceConfig): Source {
-    if (!validText(config.sourceKey,512) || !(config.adapter === 'local-jsonl' || (config.adapter === 'jira-shadow' && config.mode === 'list')) || !validText(config.scopeFingerprint,512) ||
+    if (!validText(config.sourceKey,512) || !(config.adapter === 'local-jsonl' || (['jira-shadow','slack-shadow','confluence-shadow'].includes(config.adapter) && config.mode === 'list')) || !validText(config.scopeFingerprint,512) ||
       !validText(config.initialCutoff,64) || !Number.isFinite(Date.parse(config.initialCutoff)) ||
       !['off','list','direct','all'].includes(config.mode) || !validText(config.policyVersion,128)) throw new Error('invalid_config');
     return this.transaction(() => {
