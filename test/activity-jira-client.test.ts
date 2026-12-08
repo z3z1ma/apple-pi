@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { JiraCloudReadClient } from '../examples/activity/providers/jira-read-client.ts';
+import type { JiraReadClientConfig } from '../examples/activity/providers/jira-read-client.ts';
+import { JiraAdapter, JiraReadError } from '../examples/activity/providers/jira.ts';
+import type { JiraReadRequest } from '../examples/activity/providers/jira.ts';
+const config:JiraReadClientConfig={origin:'https://jira.example.invalid',tenantId:'demo',projectIds:['100'],authorization:'Bearer synthetic',jqlTimezone:'UTC'};
+const request:JiraReadRequest={tenantId:'demo',projectIds:['100'],fromInclusive:'2025-01-01T12:30:01.123Z',untilExclusive:'2025-01-01T12:31:09.000Z',after:null,limit:4};
+const signal=new AbortController().signal;
+const row=(id:string,updated='2025-01-01T14:30:05.000+0200',project='100')=>({id,key:`TEST-${id}`,fields:{project:{id:project},updated,summary:'synthetic',status:{name:'Done'},assignee:{accountId:'user',displayName:'private'},description:'private'}});
+const response=(body:unknown)=>new Response(JSON.stringify(body));
+const err=(reason:JiraReadError['reason'])=>(e:unknown)=>e instanceof JiraReadError && e.reason===reason && e.message==='jira_read_failed' && !('cause' in e);
+
+test('Jira Cloud bounded search projects scoped metadata, clamps minute query and sorts lexical ties',async()=>{
+  const c=new JiraCloudReadClient(config,async(url,init)=>{
+    assert.equal(url,config.origin+'/rest/api/3/search/jql');assert.equal(init?.method,'POST');assert.equal(init?.redirect,'error');assert.equal(init?.credentials,'omit');assert.equal(init?.signal,signal);
+    assert.equal(new Headers(init?.headers).get('authorization'),config.authorization);
+    assert.deepEqual(JSON.parse(String(init?.body)),{jql:'project in (100) AND updated >= "2025-01-01 12:30" AND updated < "2025-01-01 12:32" ORDER BY updated ASC',maxResults:100,fields:['project','updated','summary','status','assignee']});
+    return response({isLast:true,issues:[row('2'),row('1','2025-01-01T12:30:00.000Z'),row('10'),row('3',request.untilExclusive)]});
+  });
+  const result=await c.readIssues(request,signal);assert.equal(result.more,false);assert.deepEqual(result.issues.map(i=>i.id),['10','2']);
+  assert.deepEqual(result.issues[0],{id:'10',key:'TEST-10',projectId:'100',updatedAt:'2025-01-01T12:30:05.000Z',summary:'synthetic',status:'Done',assigneeId:'user'});
+  assert.doesNotMatch(JSON.stringify(result),/private/);
+});
+
+test('Jira Cloud validates configured destination, credentials syntax and request scope before fetch',async()=>{
+  let calls=0;const fetchImpl:typeof fetch=async()=>{calls++;return response({isLast:true,issues:[]});};
+  for(const invalid of [{origin:'http://jira.example.invalid'},{origin:config.origin+'/path'},{origin:'https://user:password@jira.example.invalid'},{origin:config.origin+'?x=1'},{projectIds:['100)']},{authorization:'Bearer x\nInjected: y'},{authorization:'Bearer x\n'}]) assert.throws(()=>new JiraCloudReadClient({...config,...invalid},fetchImpl),/invalid_jira_read_config/);
+  const c=new JiraCloudReadClient(config,fetchImpl);
+  for(const invalid of [{tenantId:'other'},{projectIds:['200']},{projectIds:['100','100']},{projectIds:[]},{fromInclusive:'2025-01-01 12:30'},{after:{updatedAt:request.fromInclusive,issueId:'1'}},{limit:0},{untilExclusive:'2025-03-01T00:00:00.000Z'}]) await assert.rejects(c.readIssues({...request,...invalid},signal),err('denied'));
+  const aborted=new AbortController();aborted.abort(new Error('secret'));await assert.rejects(c.readIssues(request,aborted.signal),err('unavailable'));assert.equal(calls,0);
+});
+
+test('Jira Cloud incomplete window or unsupported continuation never advances adapter cursor',async()=>{
+  let body:unknown={isLast:false,nextPageToken:'opaque',issues:[row('1')]};let calls=0;
+  const client=new JiraCloudReadClient(config,async()=>{calls++;return response(body);});
+  const a=new JiraAdapter(client,{tenantId:'demo',projectIds:['100'],initialCutoff:request.fromInclusive,overlapMs:1000,maxLookbackMs:120000,pageSize:1},()=>Date.parse(request.untilExclusive));
+  for(const bad of [body,{issues:[]},{isLast:true,nextPageToken:'opaque',issues:[]},{isLast:true,issues:[row('1'),row('2')]}]) {
+    body=bad;await assert.rejects(a.readPage(null,signal),{code:'jira_denied',permanent:true});
+  }
+  body={isLast:true,issues:[row('1')]};const page=await a.readPage(null,signal);assert.equal(page.more,false);assert.equal(page.items[0].eventId,'demo:1');assert.equal(calls,5);
+});
+
+test('Jira Cloud rejects malformed, out-of-scope, duplicate or oversized response without leaking data',async()=>{
+  for(const body of [{isLast:true,issues:[row('1',undefined,'200')]},{isLast:true,issues:[row('1'),row('1')]},{isLast:true,issues:[row('1','2025-01-01T12:32:00.000Z')]},{isLast:true,issues:[row('1','garbage')]},{isLast:true,issues:[] ,padding:'x'.repeat(1024*1024)}]) {
+    const c=new JiraCloudReadClient(config,async()=>response(body));await assert.rejects(c.readIssues(request,signal),err('unavailable'));
+  }
+  const c=new JiraCloudReadClient(config,async()=>new Response('secret malformed'));await assert.rejects(c.readIssues(request,signal),err('unavailable'));
+  const oversized=new JiraCloudReadClient(config,async()=>new Response('{}',{headers:{'content-length':'999999999'}}));await assert.rejects(oversized.readIssues(request,signal),err('unavailable'));
+});
+
+test('Jira Cloud sanitized network failures, rate limit and access denial',async()=>{
+  const c=new JiraCloudReadClient(config,async()=>{throw new Error('private URL and authorization');});await assert.rejects(c.readIssues(request,signal),err('unavailable'));
+  for(const status of [301,400,401,403,404,429,500]) {
+    const c=new JiraCloudReadClient(config,async()=>new Response('private',{status,headers:{'retry-after':'12'}}));
+    await assert.rejects(c.readIssues(request,signal),status===429?(e:unknown)=>err('rate_limited')(e)&&(e as JiraReadError).retryAfterMs===12000:err(status===500?'unavailable':'denied'));
+  }
+});
