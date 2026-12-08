@@ -3,7 +3,7 @@
 // which the workspace owns, as it owns the tasks the human created. The finders keep the agents' and the shared files;
 // this keeps the record of all of them (extension_files), runs an operation when it is called and keeps each service
 // running.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, extname } from "node:path";
 import { truncateTail } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
@@ -152,6 +152,9 @@ export function createExtensions({
   }
 
   function start(file: ExtensionFile) {
+    // A watcher can observe a removal between reconciliation and process launch.
+    // Do not turn a deliberately removed service into a misleading failure.
+    if (!existsSync(file.path)) return;
     const owner = store.trajectoryById(file.owner_id!)!;
     const controller = new AbortController();
     const run = commands.script(owner, { callId: `file:${file.path}@${file.revision}`, command: quoted(file.path), cwd: dirname(dirname(file.path)), steer: owner.id !== WORKSPACE }, controller.signal);
@@ -171,7 +174,7 @@ export function createExtensions({
         const failure = end.state === "exited" ? (end.exitCode === 0 ? null : `exited with code ${end.exitCode}`) : end.state === "failed" ? end.error : end.state;
         if (now) store.updateExtensionFile(now.id, { state: failure ? "failed" : "exited", note: failure });
         const tail = stderrTail(run.stderr);
-        if (now && failure && now.fact_id === null) tell(now, `${what(now)} failed: ${failure}${tail ? `: ${tail}` : ""}. It starts again when the file changes or the host starts.`);
+        if (now && failure && now.fact_id === null && existsSync(file.path)) tell(now, `${what(now)} failed: ${failure}${tail ? `: ${tail}` : ""}. It starts again when the file changes or the host starts.`);
       }
       reconcile();
       changed();

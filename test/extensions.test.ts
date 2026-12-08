@@ -179,6 +179,29 @@ test("an executable in services/ runs as its owner while the host runs: its line
   }
 });
 
+test("a service removed during startup does not report a stale failure", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  const { faux } = scriptedProvider({ Mira: [say("Noted.")] });
+  const host = await startHost(stateDir, work, faux);
+  const server = await serve(host, 0, () => {});
+  try {
+    const owner = host.state().trajectories[0];
+    const services = join(stateDir, "trajectories", owner.id, "services");
+    mkdirSync(services, { recursive: true });
+    const path = join(services, "removed");
+    // Simulate removal before the exit callback and filesystem reconciliation race.
+    writeFileSync(path, script('rm -- "$0"; exit 127'));
+    chmodSync(path, 0o755);
+    await until(() => rows(stateDir, "SELECT command,state FROM commands").some(([command,state]) => command === path && state !== "running" && state !== "queued"), "removed service to end");
+    await until(() => !host.state().extensions.some(e => e.name === "removed"), "removed service to disappear");
+    assert.deepEqual(rows(stateDir, "SELECT body FROM messages WHERE kind = 'note' AND body LIKE 'The service %/services/removed%failed:%'"), []);
+  } finally {
+    await host.stop();
+    await server.close();
+  }
+});
+
 test("a small composition made only of files: an operation records a request, a view lists open requests and proposes the operation, the composer prints its owner and name, and a service wakes its owner on a verdict", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
