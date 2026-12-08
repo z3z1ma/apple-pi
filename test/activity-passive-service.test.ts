@@ -92,3 +92,17 @@ test('abort during sleep does not start another acquisition',async()=>{
     assert.equal(calls,1);
   }finally{inbox.close();}
 });
+test('source drift throws before reads and CAS conflict is terminal',async()=>{
+  const inbox=new Inbox(':memory:');const clk=clock();let calls=0;
+  try{
+    await run(inbox,{...confluence,approvedUntil:iso(start+2000)},async()=>Response.json({results:[],_links:{}}),clk);
+    await assert.rejects(run(inbox,{...confluence,spaceIds:['43']},async()=>{calls++;return Response.json({});},clk),/source_config_changed/);
+    assert.equal(calls,0);
+    await run(inbox,confluence,async()=>{
+      calls++;const existing=inbox.getSource(base.sourceKey)!;
+      inbox.commitPage(base.sourceKey,existing.cursor_version,{items:[],nextCursor:existing.cursor!,more:false});
+      return Response.json({results:[],_links:{}});
+    },clk);
+    assert.equal(calls,1);assert.deepEqual(clk.waits,[]);assert.equal(inbox.getSource(base.sourceKey)?.cursor_version,2);
+  }finally{inbox.close();}
+});

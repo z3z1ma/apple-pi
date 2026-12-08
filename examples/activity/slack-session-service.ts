@@ -62,10 +62,11 @@ export async function runSlackSessionService(inbox:Inbox, raw:SlackSessionServic
     let openFailed = false;
     const fetchImpl:typeof fetch = async (input,init) => {
       init?.signal?.throwIfAborted();
-      if (!active() && !opening) throw invalid();
+      if (signal.aborted || clock.now() >= Date.parse(config.approvedUntil)) throw invalid();
       opening ??= Promise.resolve().then(()=>open(config.sessionPath,config.browserProfilePath)).catch(e=>{openFailed=true;throw e;});
       const transport = await opening;
       init?.signal?.throwIfAborted();
+      if (signal.aborted || clock.now() >= Date.parse(config.approvedUntil)) throw invalid();
       return transport(input,init);
     };
     const result = await (async()=>{

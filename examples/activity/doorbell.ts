@@ -80,5 +80,8 @@ async function main() {
   } finally {process.off('SIGINT',abort);process.off('SIGTERM',abort);}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
+  // A broken stdout pipe emits an error event as well as failing the write.
+  // Do not leak an uncaught stream error or mark the notification as delivered.
+  process.stdout.on('error',()=>{process.exitCode=1;});
   main().catch(()=>{process.exitCode=1;});
 }

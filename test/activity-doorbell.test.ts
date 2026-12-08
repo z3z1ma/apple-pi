@@ -80,3 +80,15 @@ test('recurring service scans startup and stays quiet across idle intervals; abo
   } finally {stop.abort();await running;}
   commit(event('after-stop'));await delay(150);assert.equal(lines.length,2);
 });
+
+test('output succeeded but cursor write failed: replay after recovery without acknowledging work',async t=>{
+  const {reader,commit,bell,lines}=fixture(t);
+  commit(event('cut-after-output'));
+  reader.db.exec(`CREATE TRIGGER fixture_cut BEFORE UPDATE ON doorbell_cursor BEGIN SELECT raise(ABORT,'fixture cut'); END`);
+  await assert.rejects(bell.scan(),/fixture cut/);
+  assert.deepEqual(lines,[DOORBELL_LINE]);
+  assert.equal(reader.db.prepare('SELECT last_seq FROM doorbell_cursor').get()!.last_seq,0);
+  reader.db.exec('DROP TRIGGER fixture_cut');
+  assert.equal(await new Doorbell(reader,line=>{lines.push(line);}).scan(),true);
+  assert.deepEqual(lines,[DOORBELL_LINE,DOORBELL_LINE]);assert.equal(reader.listPending().length,1);
+});
