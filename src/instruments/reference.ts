@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import { resourceFile, runtimeCommand } from "../layout.ts";
 import { actions, families, type ComponentDef } from "./catalog.ts";
 
 type Schema = { type?: string | string[]; anyOf?: Schema[]; oneOf?: Schema[]; const?: unknown; enum?: unknown[]; items?: Schema; properties?: Record<string, Schema>; required?: string[] };
@@ -25,7 +26,7 @@ const shape = (schema: z.ZodType) => signature(z.toJSONSchema(schema, { unrepres
 const component = ([name, def]: [string, ComponentDef]) =>
   [`${name} ${shape(def.props)}${def.events ? ` on: ${def.events.join(", ")}` : ""}${def.children ? " +children" : ""}`, def.description, JSON.stringify(def.example)].join("\n");
 
-const example = (name: string) => readFileSync(join(import.meta.dirname, name), "utf8").trim();
+const example = (name: string) => readFileSync(resourceFile(`instruments/${name}`), "utf8").trim();
 const examples: Record<string, string> = { inputs: "## Example: a decision\n\n" + example("example.json"), live: "## Example: live from the workspace\n\n" + example("live.json") };
 
 const firstSentence = (text: string) => /^.*?[.](?=\s|$)/.exec(text)?.[0] ?? text;
@@ -44,7 +45,7 @@ export function viewReference(stateDir: string): Record<string, string> {
 
 const index = (stateDir: string, part: (family: string) => string) => `# Views
 
-A view is a file in <task directory>/instruments/, <your stack's directory>/instruments/ or ${join(stateDir, "shared", "instruments")}, which outlives you: a .json view drawn from the components below, or an .html page. A task's view is a page of the task; one in your own directory is a page of the workspace, owned by you, in the human's navigation. Rewriting the file makes a new revision. Check a JSON view before a human sees it: node ${join(import.meta.dirname, "check.ts")} <file> prints the errors the host would show and exits non-zero.
+A view is a file in <task directory>/instruments/, <your stack's directory>/instruments/ or ${join(stateDir, "shared", "instruments")}, which outlives you: a .json view drawn from the components below, or an .html page. A task's view is a page of the task; one in your own directory is a page of the workspace, owned by you, in the human's navigation. Rewriting the file makes a new revision. Check a JSON view before a human sees it: ${runtimeCommand("instruments/check")} <file> prints the errors the host would show and exits non-zero.
 
 A path a view names (a file source, Code, Diff, Preview and the like) is relative to the directory that holds instruments/, or absolute inside the working directory, a task directory or an agent's directory; the host refuses any other. Create the task without path so its directory is in the host's state directory, keep views and their data there, and point at project files by absolute path.
 
@@ -83,7 +84,7 @@ A human's choice wakes no one: each participant gets it at its next inference as
 
 ## In a reply or message
 
-A fenced block of language view holding a JSON view is drawn in place wherever the human reads the reply or message it is in: the record, the floor, the task page and Needs You. It is frozen: no "data" and no live components, so what was written is what the human sees. A path it names is absolute. node ${join(import.meta.dirname, "check.ts")} --inline <file> checks one. A block the host refuses shows as code with its errors, which its author gets as a host fact at its next inference. Its open Choice waits in Needs You. A choice is the human's link to the record that holds the block, entry:<agent>/<entry id> for a reply or message:<id> for a message, with #view=<n> for its nth block when it holds several, then option=<id>; the author gets it as a message from the human. A draft goes to the author unless "to" names agents; a proposal waits in the human's composer.
+A fenced block of language view holding a JSON view is drawn in place wherever the human reads the reply or message it is in: the record, the floor, the task page and Needs You. It is frozen: no "data" and no live components, so what was written is what the human sees. A path it names is absolute. ${runtimeCommand("instruments/check")} --inline <file> checks one. A block the host refuses shows as code with its errors, which its author gets as a host fact at its next inference. Its open Choice waits in Needs You. A choice is the human's link to the record that holds the block, entry:<agent>/<entry id> for a reply or message:<id> for a message, with #view=<n> for its nth block when it holds several, then option=<id>; the author gets it as a message from the human. A draft goes to the author unless "to" names agents; a proposal waits in the human's composer.
 
 \`\`\`view
 {"root": "q", "elements": {"q": {"type": "Choice", "props": {"question": "Which parser first?", "options": [{"id": "rewrite", "label": "Rewrite it"}, {"id": "patch", "label": "Patch it"}, {"id": "later", "label": "Neither yet"}]}, "on": {"select": {"action": "choose"}}}}}

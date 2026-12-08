@@ -10,26 +10,26 @@ import { choose, listInstruments, openChoices, pathFacts, readTaskFile, readView
 import { showViews } from "./instruments/sources.ts";
 import { proposable } from "./instruments/catalog.ts";
 
-const root = join(import.meta.dirname, "..");
+import { resourceFile, runtimeCommand } from "./layout.ts";
 // The page and its bundle hold no workspace data, so any request on the server's own host gets them.
-const page: [string, string] = [join(root, "src/ui/index.html"), "text/html"];
+const page: [string, string] = [resourceFile("ui/index.html"), "text/html"];
 const files: Record<string, [string, string]> = {
   "/": page,
-  "/app.js": [join(root, "dist/ui/app.js"), "text/javascript"],
-  "/app.css": [join(root, "dist/ui/app.css"), "text/css"],
-  "/app.js.map": [join(root, "dist/ui/app.js.map"), "application/json"],
-  "/app.css.map": [join(root, "dist/ui/app.css.map"), "application/json"],
+  "/app.js": [resourceFile("dist/ui/app.js"), "text/javascript"],
+  "/app.css": [resourceFile("dist/ui/app.css"), "text/css"],
+  "/app.js.map": [resourceFile("dist/ui/app.js.map"), "application/json"],
+  "/app.css.map": [resourceFile("dist/ui/app.css.map"), "application/json"],
   // The host's components for an agent's HTML page, which the page's own frame cannot fetch; the page sends them to it.
-  "/frame.js": [join(root, "dist/ui/frame.js"), "text/javascript"],
-  "/frame.css": [join(root, "dist/ui/frame.css"), "text/css"],
+  "/frame.js": [resourceFile("dist/ui/frame.js"), "text/javascript"],
+  "/frame.css": [resourceFile("dist/ui/frame.css"), "text/css"],
 };
 // Each view of the workspace has its own address, and every one of them is the same page.
 const staticFile = (path: string): [string, string] | undefined =>
   files[path] ??
   (/^\/((agent|t|task|terminal)\/[^/]+|view\/[^/]+\/[^/]+|timeline|tasks)$/.test(path) ? page : /^\/fonts\/[\w.-]+\.woff2?$/.test(path)
-      ? [join(root, "dist/ui/fonts", basename(path)), `font/${path.split(".").pop()}`]
+      ? [resourceFile(`dist/ui/fonts/${basename(path)}`), `font/${path.split(".").pop()}`]
       : /^\/(chunks|frame-drawing)\/[\w.-]+\.js(\.map)?$/.test(path)
-        ? [join(root, "dist/ui", path), path.endsWith(".map") ? "application/json" : "text/javascript"]
+        ? [resourceFile(`dist/ui${path}`), path.endsWith(".map") ? "application/json" : "text/javascript"]
         : undefined);
 
 async function readBody(request: IncomingMessage) {
@@ -280,7 +280,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       /^\/api\/checkpoint$/,
       async ({ body }) => {
         const written = await host.checkpoint(body.dir);
-        return { ...written, restore: `APPLE_PI_STATE_DIR=<empty state directory> node ${shell(join(root, "src/main.ts"))} restore ${shell(written.dir)}` };
+        return { ...written, restore: `APPLE_PI_STATE_DIR=<empty state directory> ${runtimeCommand("main")} restore ${shell(written.dir)}` };
       },
     ],
     ["GET", /^\/api\/terminals\/([^/]+)$/, ({ params: [id] }) => host.terminals.record(id)],
@@ -312,6 +312,8 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       // not even this server, in force before its first byte. The connection allowlist closes what no content security
       // policy governs in Chrome: <link rel=prerender>, WebRTC, the frame navigating itself.
       if (request.method === "POST" && path === "/frame") {
+        // Desktop system webviews do not yet have verified Connection-Allowlist isolation.
+        if (process.env.APPLE_PI_DESKTOP === "1") refuse(403, "Custom HTML frames are disabled in the desktop webview; use the browser host.");
         response.writeHead(200, {
           "content-type": "text/html; charset=utf-8",
           "content-security-policy": "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; form-action 'none'; base-uri 'none'",

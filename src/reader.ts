@@ -1,5 +1,6 @@
-import { fork, type ChildProcess } from "node:child_process";
+import { fork, spawn, type ChildProcess } from "node:child_process";
 import type { SQLInputValue } from "node:sqlite";
+import { isNative } from "./layout.ts";
 import { openReader } from "./store.ts";
 
 type Result = ReturnType<ReturnType<typeof openReader>["query"]>;
@@ -14,7 +15,10 @@ export function createReader(path: string, env: NodeJS.ProcessEnv) {
   let closed = false;
 
   function started() {
-    const child = fork(import.meta.filename, [path], { env, serialization: "advanced", stdio: ["ignore", "ignore", "inherit", "ipc"] });
+    const options = { env, serialization: "advanced", stdio: ["ignore", "ignore", "inherit", "ipc"] } as const;
+    const child = isNative
+      ? spawn(process.execPath, ["__reader", path], { ...options, stdio: [...options.stdio] })
+      : fork(import.meta.filename, [path], { ...options, stdio: [...options.stdio] });
     all.add(child);
     child.unref();
     return child.on("exit", () => {
@@ -29,7 +33,7 @@ export function createReader(path: string, env: NodeJS.ProcessEnv) {
       if (closed) return reject(new Error("The host stopped."));
       const child = idle.pop() ?? started();
       // An idle child keeps no one waiting for it.
-      child.channel?.ref();
+      child.channel?.ref?.();
       const settle = (then: () => void) => {
         child.off("message", answered).off("exit", exited);
         signal?.removeEventListener("abort", aborted);
@@ -37,7 +41,7 @@ export function createReader(path: string, env: NodeJS.ProcessEnv) {
       };
       const answered = (result: Result | { error: string }) =>
         settle(() => {
-          child.channel?.unref();
+          child.channel?.unref?.();
           idle.push(child);
           if ("error" in result) reject(new Error(result.error));
           else resolve(result);
@@ -53,8 +57,8 @@ export function createReader(path: string, env: NodeJS.ProcessEnv) {
   return { query, close: () => ((closed = true), all.forEach((child) => child.kill("SIGKILL"))) };
 }
 
-if (import.meta.main) {
-  const reader = openReader(process.argv[2]);
+export function runReader(path: string) {
+  const reader = openReader(path);
   process.on("message", ({ sql, params }: { sql: string; params: SQLInputValue[] }) => {
     try {
       process.send!(reader.query(sql, params));
@@ -63,3 +67,5 @@ if (import.meta.main) {
     }
   });
 }
+
+if (import.meta.main && !isNative) runReader(process.argv[2]);

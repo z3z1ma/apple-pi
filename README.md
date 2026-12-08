@@ -12,6 +12,27 @@ It is built on the Pi SDK (`@earendil-works/pi-*`) and runs locally.
 
 ## Run it
 
+### Global CLI (Bun or npm)
+
+Install from the Git repository with Node 26 available on PATH:
+
+```sh
+bun install -g --trust github:z3z1ma/apple-pi
+# or npm:
+npm install -g github:z3z1ma/apple-pi
+apple-pi --version
+cd /path/to/workspace
+apple-pi
+```
+
+The binary name is `apple-pi`. The installed package defaults to Node for the currently verified SQLite compatibility; Bun >= 1.4.5 is an experimental backend (`APPLE_PI_RUNTIME=bun apple-pi`). Package installation requires lifecycle scripts to build the UI and runtime; if npm asks for script approval, approve the reviewed package and its build dependencies. Bun installation and Bun execution are distinct.
+
+### Standalone executable and desktop
+
+From a source checkout with dependencies installed, run `bun run build:native` with Bun >= 1.4.5 to produce `dist/native/apple-pi` (standalone, embedded UI). For macOS Tauri use `npm run build:desktop`; see [desktop build instructions](docs/desktop.md). Both are experimental: the native backend passes startup, active SQLite introspection and PTY tests, but Bun 1.4.5 fails a closed-WAL read-only database regression. No production release is implied.
+
+### Source checkout
+
 You need:
 
 - Node 26. The repository is developed and tested on Node 26.7. The code runs TypeScript directly and uses `node:sqlite`; `package.json` names no engine.
@@ -200,7 +221,7 @@ Trust:
 
 The browser harness is the primary Apple Pi product. This repository also exposes a native Pi package: a lighter expression of the same approach to independent agents, shared tasks, editable working context and composable records. It uses Pi’s own transcript, tools, model providers and terminal UI. It needs no running Apple Pi host, SQLite database or web server.
 
-Use Pi 1.8.0 on Node 26, install this repository's normal dependencies, and load it with `pi -e /absolute/path/to/apple-pi-v2` (or `pi install /absolute/path/to/apple-pi-v2` for a persistent installation). Pi may warn about the root package's standalone SDK dependencies; npm/Git package distribution is not supported yet.
+Use Pi 1.8.0 on Node 26, install this repository's normal dependencies, and load it with `pi -e /absolute/path/to/apple-pi` (or `pi install /absolute/path/to/apple-pi` for a persistent installation). Pi may warn about the root package's standalone SDK dependencies; the native Pi plugin remains a separate entry point from the global web-host CLI.
 
 In the Pi profile's settings, explicitly set `"compaction": {"enabled": false}` and `"cacheWarming": "off"`. Use a persistent session and avoid other extensions that alter request context. `/apple-pi` reports whether the profile requirements are met. The extension does not change your settings. Native Pi session history remains the authoritative record. The web harness and its startup commands remain separate.
 
@@ -229,7 +250,7 @@ Task metadata lives under the group's `tasks/` directory. Each task's `task.md` 
 With the profile configured, open a normal persistent Pi session in a local workspace:
 
 ```sh
-pi -e /absolute/path/to/apple-pi-v2
+pi -e /absolute/path/to/apple-pi
 ```
 
 For example, ask: “Create a shared task to review the README’s setup instructions. Record the scope in task.md, join the task, and ask a peer to independently check the prerequisites. Compare the findings, link the relevant documentation, and close the task with a summary.” The agents decide how to conduct the review. `/ap-peers` shows their live states and native record locations; `/ap-send Ada Please focus on Node versions` sends human-attributed input to a peer named Ada (use the actual name from the list). `/ap-stop all` stops background agents; use native Escape to interrupt the foreground.

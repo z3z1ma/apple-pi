@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createWriteStream, mkdirSync, type WriteStream } from "node:fs";
 import { join } from "node:path";
-import { spawn, type IPty } from "node-pty";
+import { spawnPty, type HostPty } from "./pty-adapter.ts";
 import headless from "@xterm/headless";
 import { SerializeAddon } from "@xterm/addon-serialize";
 import type { Admission } from "./admission.ts";
@@ -34,7 +34,7 @@ interface Terminal {
   commandLine: string;
   openedAt: string;
   process: string;
-  pty: IPty;
+  pty: HostPty;
   screen: headless.Terminal;
   serializer: SerializeAddon;
   // Public output, appended in the directory of the agent that opened the terminal or first called it.
@@ -147,7 +147,7 @@ export function createTerminals({
     }
     const id = randomUUID();
     // An interactive bash ignores SIGTERM; the non-interactive one above it makes `kill <pid>` end the terminal.
-    const pty = spawn("bash", ["--noprofile", "--norc", "-c", "bash --noprofile --norc; exit $?"], {
+    const pty = spawnPty("bash", ["--noprofile", "--norc", "-c", "bash --noprofile --norc; exit $?"], {
       cwd,
       cols: 80,
       rows: 24,

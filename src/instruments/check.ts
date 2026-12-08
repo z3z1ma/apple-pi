@@ -1,13 +1,15 @@
 // Prints the errors the host would show for a view file, or with --inline for a view block in a message, exiting
 // non-zero when it cannot be shown. Run by an agent, it asks its host which view each written-out open names.
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { templateWarnings, validateInstrument, viewsOpened } from "./validate.ts";
 
-const inline = process.argv.includes("--inline");
-const [path] = process.argv.slice(2).filter((arg) => arg !== "--inline");
+const args = process.argv.slice(2);
+if (args[0] === "check-view") args.shift();
+const inline = args.includes("--inline");
+const [path] = args.filter((arg) => arg !== "--inline");
 if (!path) {
-  console.error("usage: node check.ts [--inline] <view.json>");
+  console.error(`usage: node ${basename(import.meta.filename)} [--inline] <view.json>`);
   process.exit(2);
 }
 if (path.endsWith(".html")) {

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { Type, type Static } from "typebox";
 import { killGroup } from "./shell.ts";
+import { packageRoot } from "./layout.ts";
 
 const names = Type.Array(Type.String(), { minItems: 1 });
 const strict = { additionalProperties: false };
@@ -86,7 +87,7 @@ function runner(cwd: string, env: NodeJS.ProcessEnv, timeoutSeconds: number | un
 
 // Engines installed by scripts/install-engines.sh are used unless the environment already names them.
 export function useInstalledEngines() {
-  const engines = join(import.meta.dirname, "..", ".engines");
+  const engines = join(packageRoot, ".engines");
   process.env.TLA2TOOLS_JAR ??= join(engines, "tla2tools.jar");
   process.env.ALLOY_JAR ??= join(engines, "org.alloytools.alloy.dist.jar");
   if (existsSync(join(engines, "elan"))) process.env.ELAN_HOME ??= join(engines, "elan");

@@ -1,8 +1,10 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { delimiter } from "node:path";
+
+import { resourceFile } from "./layout.ts";
 
 // The names the host gives first, in order.
-export const LISTED = readFileSync(join(import.meta.dirname, "names.txt"), "utf8").split("\n").filter(Boolean);
+export const LISTED = readFileSync(resourceFile("names.txt"), "utf8").split("\n").filter(Boolean);
 
 // After the listed names, names built from syllables of a consonant and a vowel with an optional final consonant: all of
 // two syllables, then all of three, and so on. A syllable shares neither its consonant nor its vowel with the one before.

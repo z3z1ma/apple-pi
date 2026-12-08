@@ -1,5 +1,5 @@
 {
-  "name": "apple-pi-v2",
+  "name": "apple-pi",
   "private": true,
   "type": "module",
   "dependencies": {
@@ -26,13 +26,13 @@
     "vega": "^6.4.0",
     "vega-interpreter": "^2.3.2",
     "vega-lite": "^6.5.0",
-    "zod": "^4.6.7"
+    "zod": "^4.6.7",
+    "esbuild": "^0.28.2"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "esbuild": "^0.28.2",
     "playwright-core": "^1.65.2",
     "typescript": "^7.0.2"
   },
@@ -43,7 +43,11 @@
     "long": "npm run build && node test/long-workspace.ts",
     "test": "npm run build && node --test --test-timeout=300000 test/*.test.ts",
     "check": "tsc",
-    "postinstall": "chmod +x node_modules/node-pty/prebuilds/*/spawn-helper"
+    "postinstall": "node scripts/prepare-package.mjs",
+    "build:runtime": "node scripts/build-runtime.mjs",
+    "prepare": "npm run build && npm run build:runtime",
+    "build:native": "bun scripts/build-native.ts",
+    "build:desktop": "sh src-tauri/build-desktop.sh"
   },
   "keywords": [
     "pi-package"
@@ -52,5 +56,25 @@
     "extensions": [
       "./extensions/apple-pi.ts"
     ]
-  }
+  },
+  "version": "0.2.0",
+  "bin": {
+    "apple-pi": "bin/apple-pi.js"
+  },
+  "engines": {
+    "node": ">=26"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "extensions/",
+    "dist/ui/",
+    "dist/runtime/",
+    "scripts/build-runtime.mjs",
+    "scripts/prepare-package.mjs"
+  ],
+  "trustedDependencies": [
+    "esbuild",
+    "node-pty"
+  ]
 }
