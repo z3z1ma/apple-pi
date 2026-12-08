@@ -18,7 +18,9 @@ Launch the app and select a workspace directory. Alternatively, after building, 
 "src-tauri/target/$(rustc -vV | sed -n 's/^host: //p')/release/bundle/macos/Apple Pi.app/Contents/MacOS/apple-pi-desktop" /path/to/workspace
 ```
 
-The child uses the selected directory as its working directory and retains the standard CLI conventions (`.apple-pi`, Pi model settings and auth files). A Finder-launched app does not inherit environment variables from your interactive shell; launch from a terminal if your model credentials or model selection depend on shell environment variables. The standard external tools and engines are still required for their respective operations.
+The child uses the selected directory as its working directory and retains the CLI's workspace and model settings. After workspace selection, the window appears immediately. For a Finder/Dock launch, the app asks the user's login shell for its exported `PATH` **once**, without a terminal or prompt. No package manager or installation directory is assumed. This lets agents, services and view commands find developer tools without changing the Bash language they run in.
+
+Only `PATH` crosses back from that shell, not aliases, functions or credentials. Put tool paths in noninteractive login configuration, not solely in an interactive prompt hook. An unavailable shell, invalid result (including relative or empty path entries), or a lookup taking over three seconds leaves the launch environment unchanged. A terminal invocation of the executable above keeps the caller's `PATH`. Launch from a terminal if you need other shell-exported environment variables. Restart the app after changing your tool path.
 
 ## App icon
 
@@ -26,7 +28,7 @@ The desktop icon uses the circled Pi glyph from the browser host bar (`src/ui/sh
 
 ## Host ownership and security
 
-The bundled sidecar is resolved relative to the shell executable, not looked up on PATH. The child binds only to numeric loopback on an OS-selected ephemeral port. It publishes the single-use launch code over private stdout, not command-line arguments or logs. The shell validates this URL, then opens the existing React application at that exact origin. The host's normal bearer identity and origin checks remain in force. The webview uses an incognito session, grants no IPC capabilities, and blocks navigation to other origins and all new windows. External links therefore do not open in the experimental shell.
+The bundled sidecar is resolved relative to the shell executable, not looked up on PATH. The child binds only to numeric loopback on an OS-selected ephemeral port. It publishes the single-use launch code over private stdout, not command-line arguments or logs. While starting, the window displays a bundled, script-free status page. The shell validates the launch URL, then navigates that same window to the React application and allows only that exact host origin. The host's normal bearer identity and origin checks remain in force. The webview uses an incognito session, grants no IPC capabilities, and blocks navigation to other origins and all new windows. External links therefore do not open in the experimental shell.
 
 Closing the app closes the child's stdin pipe. Desktop mode interprets EOF as a request for the same graceful host shutdown used by the CLI. If shutdown does not complete within 15 seconds the shell kills and reaps the child; this is a last resort, not a guarantee of clean workspace shutdown. A shell crash also closes its pipe and requests shutdown. The desktop shell is not a process sandbox for the host or its tools.
 

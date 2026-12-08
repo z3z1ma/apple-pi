@@ -9,3 +9,5 @@ tauri-build = { version = "2.8", features = [] }
 [dependencies]
 tauri = { version = "2.13", features = [] }
 rfd = "0.18"
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
