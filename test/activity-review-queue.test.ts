@@ -8,7 +8,7 @@ import { Inbox } from '../examples/activity/inbox.ts';
 import { ReviewQueue } from '../examples/activity/review-queue.ts';
 import type { Observation, SourceConfig } from '../examples/activity/adapter.ts';
 
-const config:SourceConfig={sourceKey:'shadow',adapter:'jira-shadow',scopeFingerprint:'fixture',initialCutoff:'2020-01-01T00:00:00Z',mode:'list',policyVersion:'1'};
+const config:SourceConfig={sourceKey:'shadow',adapter:'atlassian-attention',scopeFingerprint:'fixture',initialCutoff:'2020-01-01T00:00:00Z',mode:'list',policyVersion:'1'};
 const event=(revision='1'):Observation=>({eventId:'event',revision,conversationKey:'c',occurredAt:'2025-01-01T00:00:00Z',kind:'fixture',title:'Synthetic',excerpt:'Local observation',direct:true});
 const pass={disposition:'pass' as const,note:'No follow-up required'};
 const page=(revision='1')=>({items:[event(revision)],nextCursor:revision,more:false});
@@ -16,12 +16,19 @@ const page=(revision='1')=>({items:[event(revision)],nextCursor:revision,more:fa
 test('review queue covers preexisting and new revisions independently of active disposition and cursor', t=>{
   const dir=mkdtempSync(join(tmpdir(),'activity-review-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
   const path=join(dir,'inbox.sqlite');
-  const inbox=new Inbox(path);t.after(()=>inbox.close());
+  let inbox=new Inbox(path);t.after(()=>inbox.close());
   inbox.registerSource(config);
-  inbox.registerSource({...config,sourceKey:'active',adapter:'local-jsonl',mode:'all'});
-  inbox.commitPage('shadow',0,page());inbox.commitPage('active',0,page());
+  inbox.registerSource({...config,sourceKey:'legacy',adapter:'local-jsonl'});
+  inbox.commitPage('shadow',0,page());inbox.commitPage('legacy',0,page());
+  // Simulate a historical active row and its old disposition, not a new active path.
+  inbox.db.exec(`UPDATE items SET eligible=1 WHERE source_key='legacy';
+    UPDATE sources SET mode='all' WHERE source_key='legacy';
+    INSERT INTO decisions VALUES('legacy','event','1','pass','Old decision',NULL,'2025-01-01T00:00:00Z');`);
   const sourceBefore=inbox.getSource('shadow');
-  const active=inbox.listPending()[0];
+  inbox.db.exec('DROP TABLE review_dispositions'); // old v1 file before ledger creation
+  inbox.close();inbox=new Inbox(path);
+  assert.deepEqual(inbox.getSource('shadow'),sourceBefore);
+  const active=inbox.getConversation('legacy','c')[0];
   const queue=new ReviewQueue(inbox);
   const [passive,a]=queue.listUnreviewed();
   assert.equal(passive.eligible,0);assert.deepEqual(a,active);
@@ -34,12 +41,10 @@ test('review queue covers preexisting and new revisions independently of active 
   assert.deepEqual(queue.getReview(passive),original);
   assert.throws(()=>queue.recordReview(passive,{...pass,note:'changed'}),/review_conflict/);
   assert.deepEqual(inbox.getSource('shadow'),sourceBefore);
-  assert.throws(()=>inbox.recordDecision(passive,pass),/not_eligible/);
-  assert.deepEqual(inbox.listPending(),[active]);
-  assert.equal(inbox.recordDecision(active,pass),true);
   assert.deepEqual(queue.listUnreviewed(),[active]);
   assert.equal(queue.recordReview(active,{disposition:'consider',note:'Separate approval needed'}),true);
   assert.equal(inbox.status().counts!.decided,1);
+  assert.equal(inbox.status().counts!.reviewed,2);
   assert.deepEqual(queue.listUnreviewed(),[]);
   const other=new Inbox(path);t.after(()=>other.close());
   const reopened=new ReviewQueue(other);

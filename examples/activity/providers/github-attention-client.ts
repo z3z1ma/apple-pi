@@ -1,6 +1,6 @@
 import { SourceError } from '../adapter.ts';
-import { githubTime } from './github.ts';
-import { boundedJson, hasNext } from './github-read-client.ts';
+import { githubTime } from './github-attention.ts';
+import { boundedJson } from './bounded-json.ts';
 import type { GitHubAttentionClient } from './github-attention.ts';
 
 /** Inert injected official REST notifications transport. Never follows provider URLs. */
@@ -41,4 +41,27 @@ export class GitHubAttentionRestClient implements GitHubAttentionClient {
       throw new SourceError('read_failed');
     }
   }
+}
+
+const gap=():never=>{throw new SourceError('cursor_gap',true);};
+// Only recognize page-number continuation; never follow a response URL.
+function hasNext(header: string | null, current: URL, page: number): boolean {
+  if(header===null) return false;
+  if(header.length>8192 || !header) return gap();
+  const seen=new Set<string>();
+  for(const part of header.split(',')) {
+    const m=/^\s*<([^<>]+)>;\s*rel="(next|prev|first|last)"\s*$/.exec(part);
+    if(!m || seen.has(m[2]!)) return gap();
+    seen.add(m[2]!);
+    let target: URL;
+    try {target=new URL(m[1]!);} catch{return gap();}
+    if(target.origin!==current.origin || target.pathname!==current.pathname || target.username || target.password || target.hash) return gap();
+    const p=target.searchParams.get('page');
+    if(!p || !/^[1-9]\d{0,8}$/.test(p)) return gap();
+    const expect=new URLSearchParams(current.search);expect.set('page',p);
+    expect.sort();target.searchParams.sort();
+    if(expect.toString()!==target.searchParams.toString()) return gap();
+    if(m[2]==='next' && (Number(p)!==page+1 || page>=10)) return gap();
+  }
+  return seen.has('next');
 }

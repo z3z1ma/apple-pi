@@ -1,5 +1,7 @@
 // Read-only, normalized source contract. No provider credentials or external writes.
+// Historic modes remain readable from v1 inbox rows; new acquisition is list-only.
 export type Mode = 'off' | 'list' | 'direct' | 'all';
+export const sourceAdapters = ['local-jsonl', 'github-attention', 'slack-attention', 'atlassian-attention'] as const;
 export interface Observation {
   eventId: string;
   revision: string;
@@ -16,10 +18,10 @@ export interface Page { items: Observation[]; nextCursor: string; more: boolean 
 export interface SourceAdapter { readPage(cursor: string | null, signal: AbortSignal): Promise<Page> }
 export interface SourceConfig {
   sourceKey: string;
-  adapter: 'local-jsonl' | 'jira-shadow' | 'slack-shadow' | 'confluence-shadow' | 'github-shadow' | 'github-attention' | 'notification-mail-jsonl' | 'notification-export-jsonl' | 'slack-attention' | 'atlassian-attention';
+  adapter: typeof sourceAdapters[number];
   scopeFingerprint: string;
   initialCutoff: string;
-  mode: Mode;
+  mode: 'list';
   policyVersion: string;
 }
 export class SourceError extends Error {

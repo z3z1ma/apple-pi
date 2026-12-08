@@ -1,0 +1,6 @@
+{
+  "inbox": "/absolute/path/to/activity-task/inbox.sqlite",
+  "intervalMs": 60000,
+  "retentionDays": 30,
+  "sources": {}
+}
