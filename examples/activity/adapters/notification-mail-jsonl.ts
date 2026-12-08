@@ -1,5 +1,4 @@
-import { constants } from 'node:fs';
-import { open } from 'node:fs/promises';
+import { readBoundedExportPage } from './bounded-export-jsonl.ts';
 import { createHash } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import { normalize, SourceError, validText, type Observation, type Page, type SourceAdapter } from '../adapter.ts';
@@ -11,7 +10,6 @@ export interface NotificationMailConfig {
   initialCutoff: string;
   pageSize?: number;
 }
-const MAX_FILE=16*1024*1024;
 const digest=(value:Buffer|string)=>createHash('sha256').update(value).digest('hex');
 function time(v:unknown):v is string {
   return typeof v==='string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(v) && Number.isFinite(Date.parse(v)) && new Date(v).toISOString()===v;
@@ -46,52 +44,7 @@ export class NotificationMailJsonl implements SourceAdapter {
       kind:`${this.#provider}.notification-email`,title:r.subject,
       excerpt:`Imported notification email — partial delivery; not native inbox or read state.\n${r.excerpt}`,direct:false});
   }
-  async readPage(cursor:string|null,signal:AbortSignal):Promise<Page> {
-    signal.throwIfAborted();
-    try {
-      const fh=await open(this.#file,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
-      try {
-        const stat=await fh.stat({bigint:true});
-        if(!stat.isFile()||stat.size>BigInt(MAX_FILE)) throw new SourceError('export_size',true);
-        const dev=String(stat.dev),ino=String(stat.ino),b=Buffer.alloc(Number(stat.size));
-        for(let pos=0;pos<b.length;) {
-          signal.throwIfAborted();
-          const {bytesRead}=await fh.read(b,pos,b.length-pos,pos);
-          if(!bytesRead) throw new SourceError('cursor_gap',true);
-          pos+=bytesRead;
-        }
-        const after=await fh.stat({bigint:true});
-        if(after.size!==stat.size||after.mtimeNs!==stat.mtimeNs||after.ctimeNs!==stat.ctimeNs) throw new SourceError('export_changed');
-        let offset=0;
-        if(cursor!==null) {
-          try {
-            if(cursor.length>1024) throw new Error();
-            const c=record(JSON.parse(cursor));
-            if(c.scope!==this.#scope||c.dev!==dev||c.ino!==ino||typeof c.offset!=='number'||!Number.isSafeInteger(c.offset)||c.offset<0||c.offset>b.length||(c.offset>0&&b[c.offset-1]!==10)||digest(b.subarray(0,c.offset))!==c.hash) throw new Error();
-            offset=c.offset;
-          } catch {throw new SourceError('cursor_gap',true);}
-        }
-        const items:Observation[]=[];
-        for(let lines=0;lines<this.#pageSize;lines++) {
-          signal.throwIfAborted();
-          const end=b.indexOf(10,offset);
-          if(end===-1) {
-            if(b.length-offset>65536) throw new SourceError('invalid_record',true);
-            break; // Await a full newline-terminated export record.
-          }
-          if(end-offset>65536) throw new SourceError('invalid_record',true);
-          let o:Observation;
-          try {o=this.#observation(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(b.subarray(offset,end))));}
-          catch {throw new SourceError('invalid_record',true);}
-          if(Date.parse(o.occurredAt)>=this.#cutoff) items.push(o);
-          offset=end+1;
-        }
-        return {items,nextCursor:JSON.stringify({scope:this.#scope,dev,ino,offset,hash:digest(b.subarray(0,offset))}),more:b.indexOf(10,offset)!==-1};
-      } finally {await fh.close();}
-    } catch(e) {
-      signal.throwIfAborted();
-      if(e instanceof SourceError) throw e;
-      throw new SourceError('export_unavailable'); // Never leak paths or contents in errors.
-    }
+  readPage(cursor:string|null,signal:AbortSignal):Promise<Page> {
+    return readBoundedExportPage(this.#file,this.#scope,this.#cutoff,this.#pageSize,v=>this.#observation(v),cursor,signal);
   }
 }
