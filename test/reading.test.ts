@@ -192,3 +192,35 @@ test("the record keeps the human's place, folds finished turns, and forks and qu
     await host.stop();
   }
 });
+
+test("the record follows growing streamed text until the reader moves up, then resumes at the end", async () => {
+  const text = Array.from({ length: 100 }, (_, n) => `Paragraph ${n}: streamed output fills another line of the conversation.\n\n`).join("");
+  const { faux } = scriptedProvider({ Mira: [say(text)] }, { tokensPerSecond: 500, tokenSize: { min: 20, max: 20 } });
+  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1000, height: 600 } });
+    await page.goto(server.launch());
+    await page.locator(".hostbar").waitFor();
+    await page.goto(`${new URL(server.url).origin}/t/Mira`);
+    await send(host, "Mira", "Write a long answer.");
+    const log = page.locator(".log");
+    await page.locator(".streaming").waitFor();
+    await log.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await page.waitForFunction(() => document.querySelector(".log")!.scrollHeight > 1000);
+    for (let i = 0; i < 4; i++) {
+      await page.waitForTimeout(200);
+      assert.ok(await gapToEnd(page) < 8, "stream follows the bottom as it grows");
+    }
+    await log.evaluate(el => { el.scrollTop = 100; });
+    await page.waitForTimeout(200);
+    const top = await log.evaluate(el => el.scrollTop);
+    await page.waitForTimeout(500);
+    assert.equal(await log.evaluate(el => el.scrollTop), top, "reading above the stream does not jump down");
+    await log.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await page.waitForFunction(() => { const el = document.querySelector(".log")!; return el.scrollHeight - el.scrollTop - el.clientHeight < 8; });
+    await settled(host);
+    await page.waitForFunction(() => { const el = document.querySelector(".log")!; return !document.querySelector(".streaming") && el.scrollHeight - el.scrollTop - el.clientHeight < 8; });
+  } finally { await browser.close(); await host.stop(); await server.close(); }
+});

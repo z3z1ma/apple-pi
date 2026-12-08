@@ -1590,6 +1590,13 @@ export function TrajectoryView({
   const where = useRef<Place | null>(null);
   const frame = useRef(0);
   const lastTop = useRef(0);
+  const lastEnd = useRef(0);
+  // Remember our own scrolls immediately, rather than waiting for a queued scroll event.
+  const followEnd = (log: HTMLDivElement) => {
+    log.scrollTop = log.scrollHeight;
+    lastTop.current = log.scrollTop;
+    lastEnd.current = Math.max(0, log.scrollHeight - log.clientHeight);
+  };
   const toHighlight = useRef<string | null>(highlight);
   const lastSeq = useRef(-1);
   const itemCache = useRef(new Map<number, Item>());
@@ -1775,8 +1782,10 @@ export function TrajectoryView({
     const marker = log.querySelector(".new-since");
     if (saved && !saved.follow) placeAt(log, saved);
     else if (marker) marker.scrollIntoView({ block: "start" });
-    else return void (log.scrollTop = log.scrollHeight);
+    else return followEnd(log);
     follow.current = false;
+    lastTop.current = log.scrollTop;
+    lastEnd.current = Math.max(0, log.scrollHeight - log.clientHeight);
     setAway(lastSeq.current);
   }, [items.length, since]);
   // A link to an entry opens its turn and group, then puts the entry under the header once.
@@ -1798,6 +1807,8 @@ export function TrajectoryView({
     follow.current = false;
     setAway(lastSeq.current);
     element.scrollIntoView({ block: "start" });
+    lastTop.current = log.scrollTop;
+    lastEnd.current = Math.max(0, log.scrollHeight - log.clientHeight);
   });
   useEffect(() => {
     pickedLines.clear = selection ? () => select(null) : null;
@@ -1828,20 +1839,33 @@ export function TrajectoryView({
     if (!fresh.some((e) => e.source === "human")) return;
     follow.current = true;
     setAway(null);
-    logRef.current!.scrollTop = logRef.current!.scrollHeight;
+    followEnd(logRef.current!);
   }, [entries]);
+  // Pin after every React commit while following, including streaming text updates.
+  // ResizeObserver also handles delayed layout (fonts, rendered Markdown, images).
+  useLayoutEffect(() => {
+    const log = logRef.current;
+    if (!log || !placed.current) return;
+    // A scroll to the old bottom may still be queued when the next chunk arrives.
+    if (!follow.current && lastEnd.current > 0 && log.scrollTop > lastTop.current + 1 && log.scrollTop >= lastEnd.current - 8) {
+      follow.current = true;
+      setAway(null);
+    }
+    if (follow.current) followEnd(log);
+    else lastEnd.current = Math.max(0, log.scrollHeight - log.clientHeight);
+  });
   // At the end the record follows what is written; above it nothing moves. When the log's width changes (the side
   // panel, the window), the item at the top stays where it was.
   useEffect(() => {
     const log = logRef.current!;
     const grow = new ResizeObserver(() => {
-      if (placed.current && follow.current) log.scrollTop = log.scrollHeight;
+      if (placed.current && follow.current) followEnd(log);
     });
     let width = log.clientWidth;
     const resize = new ResizeObserver(() => {
       if (log.clientWidth === width) return;
       width = log.clientWidth;
-      if (follow.current) log.scrollTop = log.scrollHeight;
+      if (follow.current) followEnd(log);
       else if (where.current) placeAt(log, where.current);
     });
     grow.observe(innerRef.current!);
@@ -1877,9 +1901,12 @@ export function TrajectoryView({
     const log = logRef.current!;
     if (placed.current && log.scrollTop < log.clientHeight) older?.();
     if (placed.current && log.scrollHeight - log.scrollTop - log.clientHeight < log.clientHeight) newer?.();
-    const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 8;
-    const up = log.scrollTop < lastTop.current - 1;
+    const end = Math.max(0, log.scrollHeight - log.clientHeight);
+    const atEnd = end - log.scrollTop < 8 || (lastEnd.current > 0 && log.scrollTop > lastTop.current + 1 && lastEnd.current - log.scrollTop < 8);
+    // A shrinking/folding turn can clamp scrollTop without the human scrolling up.
+    const up = log.scrollTop < Math.min(lastTop.current, Math.max(0, log.scrollHeight - log.clientHeight)) - 1;
     lastTop.current = log.scrollTop;
+    lastEnd.current = end;
     if (placed.current && (atEnd ? !follow.current : follow.current && up)) {
       follow.current = atEnd;
       setAway(atEnd ? null : lastSeq.current);
