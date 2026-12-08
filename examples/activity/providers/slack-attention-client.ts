@@ -1,5 +1,6 @@
 import { SourceError } from '../adapter.ts';
-import type { SlackActivityClient } from './slack-attention.ts';
+import { boundedJson } from './bounded-json.ts';
+import type { SlackActivityClient } from '../collect.ts';
 
 const TYPES = 'at_user,at_user_group,at_channel,at_everyone,keyword,list_record_assigned,list_user_mentioned,list_todo_notification,list_approval_request,list_approval_reviewed,unjoined_channel_mention,code_review_requested,thread_v2,message_reaction,bot_dm_bundle,dm,internal_channel_invite,external_channel_invite,external_dm_invite,saved_reminder,list_record_edited';
 const record = (v: unknown): Record<string, unknown> => {
@@ -18,17 +19,26 @@ export class SlackActivityFeedClient implements SlackActivityClient {
   async readFeed(request: { cursor: string | null; limit: number }, signal: AbortSignal): Promise<unknown> {
     signal.throwIfAborted();
     const fields: Record<string, string> = { token: this.#token, mode: 'chrono_v1', limit: String(request.limit), types: TYPES, archive_only: 'false', unread_only: 'false', priority_only: 'false', is_activity_inbox: 'true', exclude_automations: 'false', automations_only: 'false' };
-    if (request.cursor) fields.cursor = request.cursor;
+    if (request.cursor) {
+      if (request.cursor.length > 4096 || /[\r\n]/.test(request.cursor)) throw new SourceError('cursor_gap',true);
+      fields.cursor = request.cursor;
+    }
     const boundary = '----applepi';
     const body = Object.entries(fields).map(([k,v]) => `--${boundary}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`).join('') + `--${boundary}--\r\n`;
     const response = await this.#fetch('https://app.slack.com/api/activity.feed', {
       method: 'POST', redirect: 'error', credentials: 'include', cache: 'no-store', signal,
       headers: { Accept: 'application/json', 'Content-Type': `multipart/form-data; boundary=${boundary}` }, body,
     });
-    if (response.status !== 200) throw new SourceError(response.status === 401 ? 'unauthorized' : 'read_failed', response.status === 401);
-    const raw = record(await response.json());
-    if (raw.ok !== true) throw new SourceError(typeof raw.error === 'string' && ['invalid_auth','not_authed','token_revoked'].includes(raw.error) ? 'unauthorized' : 'read_failed', raw.error === 'invalid_auth');
-    const meta = raw.response_metadata && typeof raw.response_metadata === 'object' ? raw.response_metadata as Record<string, unknown> : {};
+    if (response.status === 429) throw new SourceError('rate_limited',false,60000);
+    if ([401,403].includes(response.status)) throw new SourceError('unauthorized',true);
+    if (!response.ok) throw new SourceError('read_failed');
+    const raw = record(await boundedJson(response,signal));
+    if (raw.ok !== true) {
+      if (['invalid_auth','not_authed','token_revoked'].includes(String(raw.error))) throw new SourceError('unauthorized',true);
+      throw new SourceError('read_failed');
+    }
+    const meta = raw.response_metadata == null ? {} : record(raw.response_metadata);
+    if (meta.next_cursor != null && typeof meta.next_cursor !== 'string') throw new SourceError('cursor_gap',true);
     return { items: raw.items, nextCursor: typeof meta.next_cursor === 'string' && meta.next_cursor ? meta.next_cursor : null };
   }
 }

@@ -1,6 +1,14 @@
 import { createHash } from 'node:crypto';
 import { SourceError, normalize, validText, type Observation, type Page, type SourceAdapter } from '../adapter.ts';
-import { githubRecord, githubTime, ordinaryNotification, repositoryName } from './github.ts';
+export const repositoryName = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9_.-]{1,100}$/.test(v) && !/\/(?:\.|\.\.)$/.test(v);
+export const githubTime = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(v) && Number.isFinite(Date.parse(v)) && new Date(Date.parse(v)).toISOString().replace('.000Z','Z') === v;
+export const githubRecord = (v: unknown): Record<string, unknown> => {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw new SourceError('invalid_record', true);
+  return v as Record<string, unknown>;
+};
+export const ordinaryNotification = (type: unknown, reason: unknown): boolean => typeof type==='string' && typeof reason==='string' &&
+  ['Issue','PullRequest','Discussion'].includes(type) && ['assign','author','comment','mention','review_requested','subscribed','team_mention'].includes(reason);
+
 
 export interface GitHubAttentionConfig {
   accountKey:string; // Operator-attested identity label (not a credential).

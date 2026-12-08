@@ -15,15 +15,7 @@ export interface ReviewRecord extends ItemKey, ReviewDisposition { reviewed_at: 
  * revision, irrespective of its acquisition eligibility or active disposition. */
 export class ReviewQueue {
   readonly inbox: Inbox;
-  constructor(inbox: Inbox) {
-    this.inbox=inbox;
-    inbox.transaction(() => inbox.db.exec(`CREATE TABLE IF NOT EXISTS review_dispositions (
-      source_key TEXT NOT NULL, event_id TEXT NOT NULL, revision TEXT NOT NULL,
-      disposition TEXT NOT NULL CHECK(disposition IN ('pass','consider','ask')),
-      note TEXT NOT NULL, reviewed_at TEXT NOT NULL,
-      PRIMARY KEY(source_key,event_id,revision),
-      FOREIGN KEY(source_key,event_id,revision) REFERENCES items(source_key,event_id,revision));`));
-  }
+  constructor(inbox: Inbox) { this.inbox=inbox; }
   listUnreviewed({limit=100,sourceKey,after=0}:{limit?:number;sourceKey?:string;after?:number} = {}): Item[] {
     if(!Number.isSafeInteger(limit)||limit<1||limit>1000) throw new Error('invalid_limit');
     if(!Number.isSafeInteger(after)||after<0) throw new Error('invalid_after');

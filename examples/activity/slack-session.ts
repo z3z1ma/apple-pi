@@ -1,9 +1,6 @@
-// A private, on-disk Slack browser-session jar: the opaque token and cookie a signed-in
-// browser already holds. It authenticates ordinary read-only Web API calls. No transport here.
-import { chmodSync, mkdirSync, lstatSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { dirname, isAbsolute, join } from 'node:path';
-import { randomUUID } from 'node:crypto';
+// An operator-provisioned credential; the recipe never captures or writes a browser session.
+import { lstatSync, readFileSync } from 'node:fs';
+import { isAbsolute } from 'node:path';
 
 export interface SlackSession {
   version: 1;
@@ -24,9 +21,6 @@ export function validSlackSession(v: unknown): v is SlackSession {
     s.version === 1 && team(s.workspaceId) && token(s.token) && cookie(s.cookie) && iso(s.capturedAt);
 }
 
-/** Default private location for the jar. One host user only; not a sandbox. */
-export const defaultSessionPath = () => join(homedir(), '.apple-pi-activity', 'slack-session.json');
-
 /** Reads a session jar, refusing anything but a private regular file owned by this user. */
 export function readSlackSession(path: string, uid = process.getuid?.() ?? -1): SlackSession {
   if (!isAbsolute(path)) throw new Error('session_path_not_absolute');
@@ -35,21 +29,4 @@ export function readSlackSession(path: string, uid = process.getuid?.() ?? -1): 
   const value = JSON.parse(readFileSync(path, 'utf8'));
   if (!validSlackSession(value)) throw new Error('session_invalid');
   return value;
-}
-
-/** Writes the jar atomically with owner-only permissions. Never logs the values. */
-export function writeSlackSession(session: SlackSession, path = defaultSessionPath()): void {
-  if (!validSlackSession(session) || !isAbsolute(path)) throw new Error('session_invalid');
-  const dir = dirname(path);
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const stat = lstatSync(dir);
-  if (!stat.isDirectory() || stat.uid !== (process.getuid?.() ?? -1) || (stat.mode & 0o777) !== 0o700) throw new Error('session_dir_not_private');
-  const temporary = `${path}.${randomUUID()}.tmp`;
-  try {
-    writeFileSync(temporary, JSON.stringify(session), { mode: 0o600, flag: 'wx' });
-    try { chmodSync(temporary, 0o600); } catch {}
-    renameSync(temporary, path);
-  } finally {
-    rmSync(temporary, { force: true });
-  }
 }

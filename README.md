@@ -135,6 +135,10 @@ The definitions are in `src/host.ts`, `src/bash.ts`, `src/tasks.ts` and `src/ver
 
 ## Agent-made views
 
+**Worked example: Activity Factory.**
+
+A collector under `Triage/services/` commits a notification and prints a line. Its owner wakes, reads the inbox, and sends useful work to Coordinator. A file in `Triage/instruments/` shows what happened. [Explore the recipe](examples/activity/README.md) or [install it in a workspace](docs/activity-factory/install-in-workspace.md).
+
 ![A task design view showing measurements, decision evidence and side-by-side layout previews](docs/screenshots/task-evidence.webp)
 
 *A task’s Design view combines measured evidence, a decision and side-by-side layout previews.*
