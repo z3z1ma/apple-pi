@@ -42,9 +42,45 @@ try {
     return `import asset${i} from ${JSON.stringify(copy)} with { type: "file" };`;
   }).join("\n");
   const mapping = entries.map(([name], i) => `${JSON.stringify(name)}: asset${i}`).join(",\n");
+  // Pi AI's default OAuth loaders use computed imports relative to their own
+  // module URL. Those cannot resolve inside Bun's compiled virtual filesystem.
+  // Register the SDK's statically bundled alternatives before loading the host.
   const entry = join(temporary, "entry.ts");
   const version = require(join(root, "package.json")).version;
-  writeFileSync(entry, `${imports}\nimport { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";\nimport { join, dirname } from "node:path";\nimport { tmpdir } from "node:os";\nconst assets = {${mapping}};\nglobalThis.applePiNativeAssets = assets;\nconst command = process.argv[2];\nif (command === "--version") console.log(${JSON.stringify(version)});\nelse if (command === "--help" || command === "-h") console.log("Usage: apple-pi [restore <checkpoint-directory> | check-view [--inline] <file>]\\nStarts the Apple Pi web host in the current working directory.\\nEnvironment: APPLE_PI_STATE_DIR, APPLE_PI_MODEL, PORT.");\nelse if (command === "check-view") await import(${JSON.stringify(join(root, "src/instruments/check.ts"))});\nelse if (command === "__reader") (await import(${JSON.stringify(join(root, "src/reader.ts"))})).runReader(process.argv[3]);\nelse {\n  const pi = mkdtempSync(join(tmpdir(), "apple-pi-resources-"));\n  process.on("exit", () => rmSync(pi, {recursive: true, force: true}));\n  for (const [name, path] of Object.entries(assets)) if (name.startsWith("pi/")) {\n    const destination = join(pi, name.slice(3)); mkdirSync(dirname(destination), {recursive: true}); writeFileSync(destination, readFileSync(path));\n  }\n  process.env.PI_PACKAGE_DIR = pi;\n  await import(${JSON.stringify(join(root, "src/main.ts"))});\n}\n`);
+  writeFileSync(entry, `${imports}
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { tmpdir } from "node:os";
+const assets = {${mapping}};
+globalThis.applePiNativeAssets = assets;
+const command = process.argv[2];
+if (command === "--version") console.log(${JSON.stringify(version)});
+else if (command === "--help" || command === "-h") console.log("Usage: apple-pi [restore <checkpoint-directory> | check-view [--inline] <file>]\\nStarts the Apple Pi web host in the current working directory.\\nEnvironment: APPLE_PI_STATE_DIR, APPLE_PI_MODEL, PORT.");
+else if (command === "check-view") await import(${JSON.stringify(join(root, "src/instruments/check.ts"))});
+else if (command === "__reader") (await import(${JSON.stringify(join(root, "src/reader.ts"))})).runReader(process.argv[3]);
+else {
+  const { registerBunOAuthFlows } = await import("@earendil-works/pi-ai/bun-oauth");
+  registerBunOAuthFlows();
+  if (command === "__check-oauth") {
+    // Exercise the same lazy loaders as the host; no login, refresh, storage, or network.
+    const { openaiProvider } = await import("@earendil-works/pi-ai/providers/openai");
+    const { openaiCodexProvider } = await import("@earendil-works/pi-ai/providers/openai-codex");
+    for (const provider of [openaiProvider(), openaiCodexProvider()]) {
+      const auth = await provider.auth.oauth.toAuth({ type: "oauth", access: "synthetic-access", refresh: "synthetic-refresh", expires: 0 });
+      if (auth.apiKey !== "synthetic-access") throw new Error("Bundled OAuth conversion failed: " + provider.id);
+    }
+    console.log("Bundled OAuth loaders OK");
+  } else {
+    const pi = mkdtempSync(join(tmpdir(), "apple-pi-resources-"));
+    process.on("exit", () => rmSync(pi, {recursive: true, force: true}));
+    for (const [name, path] of Object.entries(assets)) if (name.startsWith("pi/")) {
+      const destination = join(pi, name.slice(3)); mkdirSync(dirname(destination), {recursive: true}); writeFileSync(destination, readFileSync(path));
+    }
+    process.env.PI_PACKAGE_DIR = pi;
+    await import(${JSON.stringify(join(root, "src/main.ts"))});
+  }
+}
+`);
   mkdirSync(dirname(outfile), { recursive: true });
   run(process.execPath, ["build", "--compile", "--env=disable", "--no-compile-autoload-bunfig", "--no-compile-autoload-dotenv", entry, "--outfile", outfile]);
   console.log(`Native executable: ${outfile}`);

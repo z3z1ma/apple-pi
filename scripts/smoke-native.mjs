@@ -23,6 +23,7 @@ try {
   }
   assert.match(run('--help'), /Usage: apple-pi/);
   assert.match(run('--version'), /^\d+\.\d+\.\d+/);
+  assert.match(run('__check-oauth'), /Bundled OAuth loaders OK/);
   writeFileSync(join(root, 'view.json'), JSON.stringify({ root: 'x', elements: { x: { type: 'Text', props: { text: 'hello' } } } }));
   assert.match(run('check-view', 'view.json'), /can be shown/);
   host = spawn(executable, [], { cwd: root, env, stdio: ['pipe', 'pipe', 'inherit'] });

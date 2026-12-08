@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Rounded macOS tile in the UI's dark palette (src/ui/tokens.css). -->
+  <rect x="100" y="100" width="824" height="824" rx="184" fill="#0b0b0b"/>
+  <!-- Exact HostBar Glyph from src/ui/shell.tsx, centered and scaled. -->
+  <g transform="translate(192 192) scale(32)" fill="none" stroke="#ededed" stroke-width="1.5">
+    <circle cx="10" cy="10" r="8.75"/>
+    <path d="M6 7h8M8 7v7M12 7v7" stroke-linecap="square"/>
+  </g>
+</svg>

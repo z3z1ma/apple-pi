@@ -20,6 +20,10 @@ Launch the app and select a workspace directory. Alternatively, after building, 
 
 The child uses the selected directory as its working directory and retains the standard CLI conventions (`.apple-pi`, Pi model settings and auth files). A Finder-launched app does not inherit environment variables from your interactive shell; launch from a terminal if your model credentials or model selection depend on shell environment variables. The standard external tools and engines are still required for their respective operations.
 
+## App icon
+
+The desktop icon uses the circled Pi glyph from the browser host bar (`src/ui/shell.tsx`) on a rounded tile in the UI’s dark palette. To regenerate the checked-in Tauri PNG and macOS ICNS after editing `src-tauri/icons/icon.svg`, run `sh src-tauri/icons/generate.sh` on macOS. This uses the system `sips` and `iconutil` tools.
+
 ## Host ownership and security
 
 The bundled sidecar is resolved relative to the shell executable, not looked up on PATH. The child binds only to numeric loopback on an OS-selected ephemeral port. It publishes the single-use launch code over private stdout, not command-line arguments or logs. The shell validates this URL, then opens the existing React application at that exact origin. The host's normal bearer identity and origin checks remain in force. The webview uses an incognito session, grants no IPC capabilities, and blocks navigation to other origins and all new windows. External links therefore do not open in the experimental shell.
