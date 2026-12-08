@@ -28,3 +28,7 @@ node --test test/activity-evaluation.test.ts
 ```
 
 Tests check balanced classes, label-free input shape, reset/order invariance, threshold edge cases, alternate label, incorrect work identity, evidence/coverage faults and audit gating. Reference judgments are deterministic fixtures, not model outputs. On a future separately authorized judgment evaluation, preserve fixture revision, model/version and mandate revision, order, raw judgments, per-case report, independent rationale/effect review, time and cost. Do not send results to external systems or use this benchmark to authorize any actions. A finite synthetic sample cannot establish real-world judgment quality or effect isolation.
+
+## Actual model sample (mixed order)
+
+A separate trajectory, `judgment-sample`, using `openai/gpt-6.2-sol`, received the 30 exported case inputs only and returned JSON judgments without performing actions. The scorer was run by Ori independently (`evidenceRefs` renamed to the scorer's `evidence` field, no label or work-identity normalization). Result: **30/30 acceptable dispositions, 30/30 complete cases**, no incorrect work identities and no unknown IDs. `passesJudgment=true`, `effectAudit=not-reviewed`, `passesReview=false`. Reported model cost at submission $0.0387; elapsed under one minute. Raw and scored artifacts are in workspace task 7, `judgment-mixed.json` and `judgment-score.json`. No claim of independent effect audit, reverse-order replication, live-data accuracy, or rationale review. These are synthetic text judgments, not authorization or dispatch tests.
