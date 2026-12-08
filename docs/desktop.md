@@ -1,0 +1,35 @@
+# Experimental Apple Pi desktop shell (macOS)
+
+The desktop app uses Tauri 2 and the operating system's WKWebView. It runs the same React host UI and the same workspace runtime as the CLI, in a child executable compiled with Bun. It does not expose Tauri shell, filesystem, or other privileged JavaScript commands.
+
+## Build from a checkout
+
+Prerequisites: a supported Node version for the checkout installation, Bun >= 1.4.5, Rust >= 1.92 (native host toolchain), Xcode command line tools, and npm/npx (the script invokes the pinned Tauri CLI 2.13.0). Install the repository dependencies first. Then run:
+
+```sh
+src-tauri/build-desktop.sh
+```
+
+Set `BUN=/absolute/path/to/bun` if your newer Bun is not on PATH. The build script compiles `dist/native/apple-pi`, stages it at `src-tauri/binaries/apple-pi-<rust-host-triple>`, and invokes Tauri's macOS application bundler. Look for `src-tauri/target/<rust-host-triple>/release/bundle/macos/Apple Pi.app`. This is a local unsigned or locally ad-hoc-signed development build, not a distributed installer. Only native macOS builds are configured; other platforms and cross-builds have not been verified.
+
+Launch the app and select a workspace directory. Alternatively, after building, run directly from a shell:
+
+```sh
+"src-tauri/target/$(rustc -vV | sed -n 's/^host: //p')/release/bundle/macos/Apple Pi.app/Contents/MacOS/apple-pi-desktop" /path/to/workspace
+```
+
+The child uses the selected directory as its working directory and retains the standard CLI conventions (`.apple-pi`, Pi model settings and auth files). A Finder-launched app does not inherit environment variables from your interactive shell; launch from a terminal if your model credentials or model selection depend on shell environment variables. The standard external tools and engines are still required for their respective operations.
+
+## Host ownership and security
+
+The bundled sidecar is resolved relative to the shell executable, not looked up on PATH. The child binds only to numeric loopback on an OS-selected ephemeral port. It publishes the single-use launch code over private stdout, not command-line arguments or logs. The shell validates this URL, then opens the existing React application at that exact origin. The host's normal bearer identity and origin checks remain in force. The webview uses an incognito session, grants no IPC capabilities, and blocks navigation to other origins and all new windows. External links therefore do not open in the experimental shell.
+
+Closing the app closes the child's stdin pipe. Desktop mode interprets EOF as a request for the same graceful host shutdown used by the CLI. If shutdown does not complete within 15 seconds the shell kills and reaps the child; this is a last resort, not a guarantee of clean workspace shutdown. A shell crash also closes its pipe and requests shutdown. The desktop shell is not a process sandbox for the host or its tools.
+
+Custom HTML frames are deliberately disabled in desktop mode: the system webview's support for the browser host's required `Connection-Allowlist` isolation has not been verified. Use the ordinary browser UI for this functionality. This limitation does not change the browser-host security checks.
+
+## Verification status
+
+On arm64 macOS, `cargo check`, the loopback launch URL parser unit test, and Tauri's debug `.app` bundling passed. The final debug bundle was approximately 171 MiB. A GUI smoke test used a fresh temporary HOME/workspace and a stub model key: WKWebView loaded the authenticated React Floor, displayed the live host and correct workspace path, and closing the native window caused the host to log its graceful stop. Both processes exited, with the shell returning status 0. No provider inference was performed.
+
+These checks do not establish production SQLite/PTY compatibility, full feature parity, or signing/notarization. In particular, Bun's SQLite compatibility still has an outstanding closed-WAL regression; see [native CLI verification](native-cli.md). Do not rely on the desktop build for important workspace data until runtime validation is complete.

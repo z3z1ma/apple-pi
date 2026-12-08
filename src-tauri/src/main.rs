@@ -1,0 +1,186 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use std::{
+    io::{BufRead, BufReader},
+    path::PathBuf,
+    process::{Child, Command, Stdio},
+    sync::{Mutex, mpsc},
+    thread,
+    time::{Duration, Instant},
+};
+use tauri::{Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder, webview::NewWindowResponse};
+
+const READY: &str = "APPLE_PI_DESKTOP_URL=";
+
+// Own the child from spawn onwards, including startup failure and normal application exit.
+struct Host(Child);
+impl Drop for Host {
+    fn drop(&mut self) {
+        // Closing the pipe requests the host's normal shutdown; also works if the shell crashes.
+        drop(self.0.stdin.take());
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while Instant::now() < deadline {
+            match self.0.try_wait() {
+                Ok(Some(_)) => return,
+                Ok(None) => thread::sleep(Duration::from_millis(50)),
+                Err(_) => break,
+            }
+        }
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn launch_url(line: &str) -> Option<Url> {
+    let text = line.strip_prefix(READY)?;
+    let url = Url::parse(text).ok()?;
+    let code = url.fragment()?.strip_prefix("code=")?;
+    let port = url.port()?;
+    // Require the canonical numeric loopback URL and the host's 32-byte base64url launch code.
+    if port == 0
+        || code.len() != 43
+        || !code
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        || text != format!("http://127.0.0.1:{port}/#code={code}")
+    {
+        return None;
+    }
+    Some(url)
+}
+
+fn start_host(binary: PathBuf, cwd: PathBuf) -> Result<(Host, Url), Box<dyn std::error::Error>> {
+    let mut host = Host(
+        Command::new(binary)
+            .current_dir(cwd)
+            .env("APPLE_PI_DESKTOP", "1")
+            .env("PORT", "0")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()?,
+    );
+    let stdout = host.0.stdout.take().expect("piped stdout");
+    let (tx, rx) = mpsc::sync_channel(1);
+    thread::spawn(move || {
+        let mut tx = Some(tx);
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            if line.starts_with(READY) {
+                if let Some(tx) = tx.take() {
+                    let _ = tx.send(launch_url(&line));
+                }
+                // Never echo the launch secret, even on invalid or duplicate readiness lines.
+            } else {
+                eprintln!("{line}");
+            }
+        }
+    });
+    let url = rx
+        .recv_timeout(Duration::from_secs(60))?
+        .ok_or("Invalid Apple Pi host readiness URL")?;
+    Ok((host, url))
+}
+
+fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let cwd = if let Some(arg) = std::env::args_os().nth(1) {
+        PathBuf::from(arg).canonicalize()?
+    } else if let Some(path) = rfd::FileDialog::new()
+        .set_title("Open Apple Pi workspace")
+        .pick_folder()
+    {
+        path
+    } else {
+        app.handle().exit(0);
+        return Ok(());
+    };
+    if !cwd.is_dir() {
+        return Err("Workspace must be a directory".into());
+    }
+    let binary = app.path().resolve_external_bin("apple-pi")?;
+    let (host, url) = start_host(binary, cwd)?;
+    let origin = url.origin();
+    WebviewWindowBuilder::new(app, "workspace", WebviewUrl::External(url))
+        .title("Apple Pi")
+        .inner_size(1280.0, 840.0)
+        .incognito(true)
+        .on_navigation(move |url| url.origin() == origin)
+        .on_new_window(|_, _| NewWindowResponse::Deny)
+        .build()?;
+    app.manage(Mutex::new(Some(host)));
+    // Do not leave an authenticated webview on a dead host's now-reusable port.
+    let handle = app.handle().clone();
+    thread::spawn(move || {
+        loop {
+            thread::sleep(Duration::from_millis(100));
+            let state = handle.state::<Mutex<Option<Host>>>();
+            let stopped = match state.lock().unwrap().as_mut() {
+                None => return,
+                Some(host) => !matches!(host.0.try_wait(), Ok(None)),
+            };
+            if stopped {
+                handle.exit(0);
+                return;
+            }
+        }
+    });
+    Ok(())
+}
+
+fn report_failure(error: &dyn std::fmt::Display) {
+    eprintln!("Apple Pi desktop: {error}");
+    rfd::MessageDialog::new()
+        .set_title("Apple Pi could not start")
+        .set_description("Check the workspace, sidecar and Pi model credentials. Run from a terminal for diagnostics.")
+        .set_level(rfd::MessageLevel::Error)
+        .show();
+}
+
+fn main() {
+    let result = tauri::Builder::default()
+        .setup(|app| {
+            // Tauri panics on setup errors, so report them and request a regular exit instead.
+            if let Err(error) = setup(app) {
+                report_failure(&error);
+                app.handle().exit(1);
+            }
+            Ok(())
+        })
+        .build(tauri::generate_context!());
+    match result {
+        Ok(app) => app.run(|app, event| {
+            if let RunEvent::Exit = event {
+                if let Some(state) = app.try_state::<Mutex<Option<Host>>>() {
+                    drop(state.lock().unwrap().take());
+                }
+            }
+        }),
+        Err(error) => {
+            report_failure(&error);
+            std::process::exit(1);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_accepts_exact_loopback_launch_url() {
+        let code = "a".repeat(43);
+        let valid = format!("{READY}http://127.0.0.1:12345/#code={code}");
+        assert!(launch_url(&valid).is_some());
+        for bad in [
+            valid.replace("127.0.0.1", "localhost"),
+            valid.replace("http:", "https:"),
+            valid.replace("12345", "0"),
+            valid.replace("12345", "80"),
+            valid.replace("127.0.0.1", "user@127.0.0.1"),
+            valid.replace("/#", "/api#"),
+            valid.replace("/#", "/?a=1#"),
+            valid.replace("code=", "token="),
+            valid.replace(&code, "short"),
+        ] {
+            assert!(launch_url(&bad).is_none());
+        }
+    }
+}
