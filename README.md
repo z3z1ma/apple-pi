@@ -19,23 +19,23 @@ Install from the Git repository with Node 26 available on PATH:
 ```sh
 bun install -g --trust github:z3z1ma/apple-pi
 # or npm:
-npm install -g github:z3z1ma/apple-pi
+npm install -g --allow-scripts=apple-pi,esbuild,node-pty,protobufjs https://codeload.github.com/z3z1ma/apple-pi/tar.gz/main
 apple-pi --version
 cd /path/to/workspace
 apple-pi
 ```
 
-The binary name is `apple-pi`. The installed package defaults to Node for the currently verified SQLite compatibility; Bun >= 1.4.5 is an experimental backend (`APPLE_PI_RUNTIME=bun apple-pi`). Package installation requires lifecycle scripts to build the UI and runtime; if npm asks for script approval, approve the reviewed package and its build dependencies. Bun installation and Bun execution are distinct.
+The binary name is `apple-pi`. The installed package defaults to Node for the currently verified SQLite compatibility; Bun >= 1.4.5 is an experimental backend (`APPLE_PI_RUNTIME=bun apple-pi`). Package installation requires lifecycle scripts to build the UI and runtime; if npm asks for script approval, approve the reviewed package and its build dependencies. Bun installation and Bun execution are distinct. The npm archive URL avoids a Git dependency preparation bug observed with npm 11.19. Both installation paths were tested in isolated global prefixes.
 
 ### Standalone executable and desktop
 
-From a source checkout with dependencies installed, run `bun run build:native` with Bun >= 1.4.5 to produce `dist/native/apple-pi` (standalone, embedded UI). For macOS Tauri use `npm run build:desktop`; see [desktop build instructions](docs/desktop.md). Both are experimental: the native backend passes startup, active SQLite introspection and PTY tests, but Bun 1.4.5 fails a closed-WAL read-only database regression. No production release is implied.
+From a source checkout with dependencies installed, run `bun run build:native` with Bun >= 1.4.5 to produce `dist/native/apple-pi` (standalone, embedded UI). See [native CLI](docs/native-cli.md) for the smoke test. For macOS Tauri use `npm run build:desktop`; see [desktop build instructions](docs/desktop.md). Both are experimental: the native backend passes startup, active SQLite introspection and PTY tests, but Bun 1.4.5 fails a closed-WAL read-only database regression. No production release is implied.
 
 ### Source checkout
 
 You need:
 
-- Node 26. The repository is developed and tested on Node 26.7. The code runs TypeScript directly and uses `node:sqlite`; `package.json` names no engine.
+- Node 26. The repository is developed and tested on Node 26.7. The code runs TypeScript directly and uses `node:sqlite`; `package.json` requires Node 26 or newer.
 - A usable model configured in Pi. Apple Pi reads `defaultProvider`, `defaultModel` and `defaultThinkingLevel` from `~/.pi/agent/settings.json`, uses Pi's catalog plus custom providers and models from `~/.pi/agent/models.json`, and shares Pi's credentials in `~/.pi/agent/auth.json`. Existing Pi logins work; you can also use provider API keys via the environment. Set `APPLE_PI_MODEL` to override Pi's default model. If neither is configured, the current fallback is `fireworks/accounts/fireworks/models/kimi-k3p1-pro`, which requires Fireworks credentials.
 
 ```sh
