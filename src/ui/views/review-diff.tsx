@@ -1,11 +1,18 @@
 // Two versions compared as a review surface: a patch file, or two files or entries; and the patch's file tree.
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import * as api from "../api.ts";
 import type { StoredEntry, TaskFile } from "../api.ts";
 import { KEYS } from "../keys.tsx";
-import { entryLine } from "../trajectory.tsx";
+import { entryLine } from "../record-facts.ts";
 import { keyTitle } from "./common.tsx";
-import { fileName } from "./evidence.tsx";
+import { fileName } from "./file-facts.ts";
 import { useLive, useView, useViewFile, within } from "./host.tsx";
 import {
   AgentNote,
@@ -32,17 +39,36 @@ import {
 } from "./review-lines.tsx";
 
 type Side = "old" | "new";
-type Row = { kind: " " | "+" | "-"; text: string; old: number | null; new: number | null; at: number; marks?: [number, number][] };
+type Row = {
+  kind: " " | "+" | "-";
+  text: string;
+  old: number | null;
+  new: number | null;
+  at: number;
+  marks?: [number, number][];
+};
 type Hunk = { head: string; section: string; gap: number; rows: Row[] };
 // full: the whole new side, when it is known, from which the unchanged lines between hunks are drawn.
-type FilePatch = { path: string; from: string | null; status: "modified" | "added" | "deleted" | "renamed" | "compared"; binary: boolean; facts: string[]; added: number; removed: number; hunks: Hunk[]; full?: string[] };
+type FilePatch = {
+  path: string;
+  from: string | null;
+  status: "modified" | "added" | "deleted" | "renamed" | "compared";
+  binary: boolean;
+  facts: string[];
+  added: number;
+  removed: number;
+  hunks: Hunk[];
+  full?: string[];
+};
 
 const unquote = (path: string) => path.split("\t")[0].replace(/^"|"$/g, "");
 const tokens = (text: string) => text.match(/\w+|\s+|[^\w\s]/g) ?? [];
 
 function common(x: string[], y: string[]) {
-  const table = Array.from({ length: x.length + 1 }, () => new Array<number>(y.length + 1).fill(0));
-  for (let i = x.length - 1; i >= 0; i--) for (let j = y.length - 1; j >= 0; j--) table[i][j] = x[i] === y[j] ? table[i + 1][j + 1] + 1 : Math.max(table[i + 1][j], table[i][j + 1]);
+  const table = Array.from({ length: x.length + 1 }, () => Array.from({ length: y.length + 1 }, () => 0));
+  for (let i = x.length - 1; i >= 0; i--)
+    for (let j = y.length - 1; j >= 0; j--)
+      table[i][j] = x[i] === y[j] ? table[i + 1][j + 1] + 1 : Math.max(table[i + 1][j], table[i][j + 1]);
   return table;
 }
 
@@ -68,11 +94,12 @@ function mark(a: Row, b: Row) {
   const same = [...x.slice(0, head), ...x.slice(x.length - tail)].some((w) => w.trim());
   const ra: [number, number][] = [];
   const rb: [number, number][] = [];
-  const add = (r: [number, number][], from: number, length: number) => (r.at(-1)?.[1] === from ? (r.at(-1)![1] += length) : r.push([from, from + length]));
+  const add = (r: [number, number][], from: number, length: number) =>
+    r.at(-1)?.[1] === from ? (r.at(-1)![1] += length) : r.push([from, from + length]);
   let pa = x.slice(0, head).join("").length;
   let pb = pa;
   let matched = same;
-  for (let i = 0, j = 0; i < xs.length || j < ys.length; ) {
+  for (let i = 0, j = 0; i < xs.length || j < ys.length;) {
     if (i < xs.length && j < ys.length && xs[i] === ys[j]) {
       matched ||= !!xs[i].trim();
       pa += xs[i++].length;
@@ -94,14 +121,16 @@ function mark(a: Row, b: Row) {
 // they can be; a line alike to none stands alone.
 function align(removed: Row[], added: Row[]) {
   const alike = removed.map((a) => added.map((b) => similarity(a.text, b.text)));
-  const best = Array.from({ length: removed.length + 1 }, () => new Array<number>(added.length + 1).fill(0));
+  const best = Array.from({ length: removed.length + 1 }, () => Array.from({ length: added.length + 1 }, () => 0));
   for (let i = removed.length - 1; i >= 0; i--)
-    for (let j = added.length - 1; j >= 0; j--) best[i][j] = Math.max(best[i + 1][j], best[i][j + 1], alike[i][j] ? alike[i][j] + best[i + 1][j + 1] : 0);
+    for (let j = added.length - 1; j >= 0; j--)
+      best[i][j] = Math.max(best[i + 1][j], best[i][j + 1], alike[i][j] ? alike[i][j] + best[i + 1][j + 1] : 0);
   const out: [Row | null, Row | null][] = [];
   let i = 0;
   let j = 0;
   while (i < removed.length || j < added.length) {
-    if (i < removed.length && j < added.length && alike[i][j] && best[i][j] === alike[i][j] + best[i + 1][j + 1]) out.push([removed[i++], added[j++]]);
+    if (i < removed.length && j < added.length && alike[i][j] && best[i][j] === alike[i][j] + best[i + 1][j + 1])
+      out.push([removed[i++], added[j++]]);
     else if (i < removed.length && (j >= added.length || best[i][j] === best[i + 1][j])) out.push([removed[i++], null]);
     else out.push([null, added[j++]]);
   }
@@ -111,7 +140,7 @@ function align(removed: Row[], added: Row[]) {
 // The rows of a hunk side by side: [old, new], either side empty.
 function pairs(rows: Row[]) {
   const out: [Row | null, Row | null][] = [];
-  for (let i = 0; i < rows.length; ) {
+  for (let i = 0; i < rows.length;) {
     if (rows[i].kind === " ") {
       out.push([rows[i], rows[i]]);
       i++;
@@ -127,9 +156,7 @@ function pairs(rows: Row[]) {
 }
 
 function marked(files: FilePatch[]) {
-  for (const f of files)
-    for (const h of f.hunks)
-      for (const [a, b] of pairs(h.rows)) if (a && b && a !== b) mark(a, b);
+  for (const f of files) for (const h of f.hunks) for (const [a, b] of pairs(h.rows)) if (a && b && a !== b) mark(a, b);
   return files;
 }
 
@@ -157,9 +184,12 @@ function parsePatch(text: string): FilePatch[] {
     const at = i + 1;
     if (hunk && file && (left > 0 || right > 0)) {
       const kind = line[0] ?? " ";
-      if (kind === "+" && right > 0) return void (hunk.rows.push({ kind, text: line.slice(1), old: null, new: n++, at }), right--, file.added++);
-      if (kind === "-" && left > 0) return void (hunk.rows.push({ kind, text: line.slice(1), old: o++, new: null, at }), left--, file.removed++);
-      if (kind === " " && left > 0 && right > 0) return void (hunk.rows.push({ kind, text: line.slice(1), old: o++, new: n++, at }), left--, right--);
+      if (kind === "+" && right > 0)
+        return void (hunk.rows.push({ kind, text: line.slice(1), old: null, new: n++, at }), right--, file.added++);
+      if (kind === "-" && left > 0)
+        return void (hunk.rows.push({ kind, text: line.slice(1), old: o++, new: null, at }), left--, file.removed++);
+      if (kind === " " && left > 0 && right > 0)
+        return void (hunk.rows.push({ kind, text: line.slice(1), old: o++, new: n++, at }), left--, right--);
       if (kind !== "\\") left = right = 0;
     }
     if (line.startsWith("\\")) return;
@@ -191,8 +221,10 @@ function parsePatch(text: string): FilePatch[] {
     }
     if (line.startsWith("new file mode")) file.status = "added";
     else if (line.startsWith("deleted file mode")) file.status = "deleted";
-    else if (line.startsWith("rename from ")) (file.from = line.slice(12)), (file.status = "renamed");
-    else if (line.startsWith("rename to ")) file.path = line.slice(10);
+    else if (line.startsWith("rename from ")) {
+      file.from = line.slice(12);
+      file.status = "renamed";
+    } else if (line.startsWith("rename to ")) file.path = line.slice(10);
     else if (line.startsWith("similarity index ")) file.facts.push(`${line.slice(17)} similar`);
     else if (line.startsWith("old mode ")) file.facts.push(`mode ${line.slice(9)}`);
     else if (line.startsWith("new mode ")) file.facts.push(`→ ${line.slice(9)}`);
@@ -225,7 +257,7 @@ function compareLines(a: string[], b: string[]) {
     change.added = [];
   };
   a.slice(0, head).forEach(same);
-  for (let i = 0, j = 0; i < x.length || j < y.length; ) {
+  for (let i = 0, j = 0; i < x.length || j < y.length;) {
     if (i < x.length && j < y.length && x[i] === y[j]) {
       flush();
       same(x[i++]);
@@ -248,9 +280,18 @@ function compareLines(a: string[], b: string[]) {
   for (const h of hunks) {
     const olds = h.rows.flatMap((r) => (r.old === null ? [] : [r.old]));
     const news = h.rows.flatMap((r) => (r.new === null ? [] : [r.new]));
-    h.head = [olds.length && `old ${lineLabel(olds[0], olds.at(-1)!)}`, news.length && `new ${lineLabel(news[0], news.at(-1)!)}`].filter(Boolean).join(" · ");
+    h.head = [
+      olds.length && `old ${lineLabel(olds[0], olds.at(-1)!)}`,
+      news.length && `new ${lineLabel(news[0], news.at(-1)!)}`,
+    ]
+      .filter(Boolean)
+      .join(" · ");
   }
-  return { hunks, added: rows.filter((r) => r.kind === "+").length, removed: rows.filter((r) => r.kind === "-").length };
+  return {
+    hunks,
+    added: rows.filter((r) => r.kind === "+").length,
+    removed: rows.filter((r) => r.kind === "-").length,
+  };
 }
 
 const rowsOf = (f: FilePatch) => f.hunks.flatMap((h) => h.rows);
@@ -278,7 +319,8 @@ function patchModel(abs: string, file: TaskFile): Model {
   const files = parsePatch(file.text);
   const source = file.text.split("\n");
   const prefix = `file:${abs}@${file.revision}#`;
-  const label = (f: FilePatch, side: Side, from: number, to: number) => `${f.path}:${lineLabel(from, to)}${side === "old" ? " (old)" : ""}`;
+  const label = (f: FilePatch, side: Side, from: number, to: number) =>
+    `${f.path}:${lineLabel(from, to)}${side === "old" ? " (old)" : ""}`;
   return {
     source: abs,
     revision: file.revision,
@@ -303,7 +345,16 @@ function patchModel(abs: string, file: TaskFile): Model {
         const rows = rowsOf(f).filter((r) => r.at >= span[0] && r.at <= span[1]);
         const side: Side = rows[0].new !== null && rows.at(-1)!.new !== null ? "new" : "old";
         const lines = rows.flatMap((r) => (r[side] === null ? [] : [r[side]!]));
-        return [{ id: s.id, ref: s.ref, file: f.path, side, to: lines.at(-1)!, words: wordsOf(s.body, label(f, side, lines[0], lines.at(-1)!)) }];
+        return [
+          {
+            id: s.id,
+            ref: s.ref,
+            file: f.path,
+            side,
+            to: lines.at(-1)!,
+            words: wordsOf(s.body, label(f, side, lines[0], lines.at(-1)!)),
+          },
+        ];
       }),
   };
 }
@@ -312,7 +363,11 @@ type Text = { name: string; hint: string; prefix: string; lines: string[]; revis
 
 function entryText({ entry }: StoredEntry) {
   const content = (entry as any).message?.content ?? (entry as any).content;
-  return typeof content === "string" ? content : Array.isArray(content) ? content.flatMap((b: any) => (b.type === "text" ? [b.text] : [])).join("\n\n") : "";
+  return typeof content === "string"
+    ? content
+    : Array.isArray(content)
+      ? content.flatMap((b: any) => (b.type === "text" ? [b.text] : [])).join("\n\n")
+      : "";
 }
 
 // A file in the task directory or an entry of an agent's record, as lines.
@@ -321,23 +376,42 @@ function useText(spec: string): Text | { error: string } | undefined {
   const entry = /^entry:(.+)\/([^/#]+)$/.exec(spec);
   const abs = within(dir, spec);
   const file = useLive(entry ? null : () => api.taskFile(abs), abs);
-  const entries = useLive(entry ? () => live.read.entries(entry[1]).catch((error: Error) => ({ error: error.message })) : null, `entries:${entry?.[1]}`);
+  const entries = useLive(
+    entry ? () => live.read.entries(entry[1]).catch((error: Error) => ({ error: error.message })) : null,
+    `entries:${entry?.[1]}`,
+  );
   if (entry) {
     if (!entries) return;
     if ("error" in entries) return entries;
     const found = entries.find((e) => e.entry.id === entry[2]);
     if (!found) return { error: `${entry[1]} has no entry ${entry[2]}.` };
-    return { name: `${entry[1]} #${found.seq}`, hint: entryLine(found), prefix: `${spec}#`, lines: entryText(found).replace(/\n$/, "").split("\n"), revision: entry[2], prose: true };
+    return {
+      name: `${entry[1]} #${found.seq}`,
+      hint: entryLine(found),
+      prefix: `${spec}#`,
+      lines: entryText(found).replace(/\n$/, "").split("\n"),
+      revision: entry[2],
+      prose: true,
+    };
   }
   if (!file) return;
   if (!file.ok) return { error: file.text };
   const name = spec.startsWith("/") ? fileName(spec) : spec;
-  return { name, hint: `${abs}\n${file.revision}`, prefix: `file:${abs}@${file.revision}#`, lines: file.text.replace(/\n$/, "").split("\n"), revision: file.revision, prose: /\.(md|markdown|txt)$/i.test(spec) };
+  return {
+    name,
+    hint: `${abs}\n${file.revision}`,
+    prefix: `file:${abs}@${file.revision}#`,
+    lines: file.text.replace(/\n$/, "").split("\n"),
+    revision: file.revision,
+    prose: /\.(md|markdown|txt)$/i.test(spec),
+  };
 }
 
 function compareModel(a: Text, b: Text): Model {
   const { hunks, added, removed } = compareLines(a.lines, b.lines);
-  const files = marked([{ path: b.name, from: a.name, status: "compared", binary: false, facts: [], added, removed, hunks, full: b.lines }]);
+  const files = marked([
+    { path: b.name, from: a.name, status: "compared", binary: false, facts: [], added, removed, hunks, full: b.lines },
+  ]);
   const text = { old: a, new: b };
   const label = (side: Side, from: number, to: number) => `${text[side].name}:${lineLabel(from, to)}`;
   return {
@@ -349,12 +423,27 @@ function compareModel(a: Text, b: Text): Model {
     sides: false,
     prose: a.prose && b.prose,
     viewed: null,
-    place: (_, side, from, to) => ({ ref: `${text[side].prefix}L${from}-L${to}`, quote: text[side].lines.slice(from - 1, to), label: label(side, from, to) }),
+    place: (_, side, from, to) => ({
+      ref: `${text[side].prefix}L${from}-L${to}`,
+      quote: text[side].lines.slice(from - 1, to),
+      label: label(side, from, to),
+    }),
     find: (sent) =>
       (["old", "new"] as const).flatMap((side) =>
         sentAt(sent, text[side].prefix).flatMap((s) => {
           const span = linesOf(s.fragment);
-          return span ? [{ id: s.id, ref: s.ref, file: b.name, side, to: span[1], words: wordsOf(s.body, label(side, span[0], span[1])) }] : [];
+          return span
+            ? [
+                {
+                  id: s.id,
+                  ref: s.ref,
+                  file: b.name,
+                  side,
+                  to: span[1],
+                  words: wordsOf(s.body, label(side, span[0], span[1])),
+                },
+              ]
+            : [];
         }),
       ),
   };
@@ -371,7 +460,10 @@ function unchanged(f: FilePatch, full: string[]) {
     end = first + h.rows.filter((r) => r.old !== null).length - 1 - delta;
     return lines;
   });
-  const after = Array.from({ length: Math.max(0, full.length - end) }, (_, i) => ({ old: end + 1 + i + delta, new: end + 1 + i }));
+  const after = Array.from({ length: Math.max(0, full.length - end) }, (_, i) => ({
+    old: end + 1 + i + delta,
+    new: end + 1 + i,
+  }));
   return { before, after };
 }
 
@@ -388,7 +480,10 @@ function useViewed(key: string | null) {
   const viewed = useMemo(() => new Set<string>(JSON.parse(raw)), [raw]);
   const toggle = (path: string) => {
     if (!key) return;
-    localStorage.setItem(key, JSON.stringify(viewed.has(path) ? [...viewed].filter((p) => p !== path) : [...viewed, path]));
+    localStorage.setItem(
+      key,
+      JSON.stringify(viewed.has(path) ? [...viewed].filter((p) => p !== path) : [...viewed, path]),
+    );
     viewedListeners.forEach((listener) => listener());
   };
   return [viewed, toggle] as const;
@@ -400,14 +495,25 @@ type Pick = { file: string; side: Side; anchor: number; head: number };
 const spanOf = (p: Pick) => [Math.min(p.anchor, p.head), Math.max(p.anchor, p.head)] as const;
 type Annotation = Note & { path?: string; side?: Side };
 
-export function Diff(props: { path?: string; before?: string; after?: string; file: string | null; setFile: (path: string) => void; annotations: Annotation[]; layout: "unified" | "split" }) {
+export function Diff(props: {
+  path?: string;
+  before?: string;
+  after?: string;
+  file: string | null;
+  setFile: (path: string) => void;
+  annotations: Annotation[];
+  layout: "unified" | "split";
+}) {
   const { dir } = useView();
   const abs = props.path ? within(dir, props.path) : "";
   const patch = useLive(props.path ? () => api.taskFile(abs) : null, abs);
   const a = useText(props.before ?? "");
   const b = useText(props.after ?? "");
   const model = useMemo(
-    () => (props.path ? patch && (patch.ok ? patchModel(abs, patch) : { error: patch.text }) : a && b && ("error" in a ? a : "error" in b ? b : compareModel(a, b))),
+    () =>
+      props.path
+        ? patch && (patch.ok ? patchModel(abs, patch) : { error: patch.text })
+        : a && b && ("error" in a ? a : "error" in b ? b : compareModel(a, b)),
     [patch?.text, patch?.revision, a, b],
   );
   if (!model) return null;
@@ -415,7 +521,19 @@ export function Diff(props: { path?: string; before?: string; after?: string; fi
   return <Surface key={model.source} model={model} {...props} />;
 }
 
-function Surface({ model, file, setFile, annotations, layout }: { model: Model; file: string | null; setFile: (path: string) => void; annotations: Annotation[]; layout: "unified" | "split" }) {
+function Surface({
+  model,
+  file,
+  setFile,
+  annotations,
+  layout,
+}: {
+  model: Model;
+  file: string | null;
+  setFile: (path: string) => void;
+  annotations: Annotation[];
+  layout: "unified" | "split";
+}) {
   const { dir, attach } = useView();
   const { files, source } = model;
   const [split, setSplit] = useState(layout === "split");
@@ -426,7 +544,10 @@ function Surface({ model, file, setFile, annotations, layout }: { model: Model; 
   const [closed, setClosed] = useState<Set<string>>(() => new Set(viewed));
   const { drafts, sent, save, remove } = useReview(dir);
   const [opened, setOpened] = useState<Set<string>>(new Set());
-  const sides = useLive(model.sides ? () => Promise.all(files.map((f) => api.taskFile(within(dir, f.path)))) : null, `sides ${source} ${model.revision}`);
+  const sides = useLive(
+    model.sides ? () => Promise.all(files.map((f) => api.taskFile(within(dir, f.path)))) : null,
+    `sides ${source} ${model.revision}`,
+  );
   const root = useRef<HTMLElement>(null);
   const bar = useRef<HTMLElement>(null);
   const wide = isWide(useFrame(root, bar));
@@ -440,13 +561,17 @@ function Surface({ model, file, setFile, annotations, layout }: { model: Model; 
     if (file && file !== target) setFile(target);
     setClosed((s) => new Set([...s].filter((p) => p !== target)));
     setPicked({ file: target, side: side as Side, anchor: c.from, head: c.to });
-    requestAnimationFrame(() => root.current?.querySelector(`[data-comment="${c.id}"]`)?.scrollIntoView({ block: "center" }));
+    requestAnimationFrame(() =>
+      root.current?.querySelector(`[data-comment="${c.id}"]`)?.scrollIntoView({ block: "center" }),
+    );
   });
 
   const shown = files.some((f) => f.path === file) ? files.filter((f) => f.path === file) : files;
   const pickedFile = picked && files.find((f) => f.path === picked.file);
   const [from, to] = picked ? spanOf(picked) : [0, 0];
-  const chosen = pickedFile ? rowsOf(pickedFile).filter((r) => r[picked!.side] !== null && r[picked!.side]! >= from && r[picked!.side]! <= to) : [];
+  const chosen = pickedFile
+    ? rowsOf(pickedFile).filter((r) => r[picked!.side] !== null && r[picked!.side]! >= from && r[picked!.side]! <= to)
+    : [];
   const atFrom = Math.min(...chosen.map((r) => r.at));
   const atTo = Math.max(...chosen.map((r) => r.at));
   const place = pickedFile && chosen.length ? model.place(pickedFile, picked!.side, from, to) : null;
@@ -460,21 +585,31 @@ function Surface({ model, file, setFile, annotations, layout }: { model: Model; 
     setClosed((s) => new Set([...s].filter((p) => p !== next.file)));
     reveal(root.current, "[data-head]");
   };
-  const pickRow = (f: FilePatch, r: Row, side: Side = sideOf(r)) => go({ file: f.path, side, anchor: r[side]!, head: r[side]! });
+  const pickRow = (f: FilePatch, r: Row, side: Side = sideOf(r)) =>
+    go({ file: f.path, side, anchor: r[side]!, head: r[side]! });
   const click = (f: FilePatch, side: Side, line: number, extend: boolean) => {
     if (extend && picked?.file === f.path && picked.side === side) setPicked({ ...picked, head: line });
-    else setPicked(picked?.file === f.path && picked.side === side && picked.anchor === line && picked.head === line ? null : { file: f.path, side, anchor: line, head: line });
+    else
+      setPicked(
+        picked?.file === f.path && picked.side === side && picked.anchor === line && picked.head === line
+          ? null
+          : { file: f.path, side, anchor: line, head: line },
+      );
     setWriting(null);
   };
   const move = (step: number, extend: boolean) => {
     if (!picked || !pickedFile) return shown[0] && pickRow(shown[0], firstChange(rowsOf(shown[0])));
-    const lines = rowsOf(pickedFile).map((r) => r[picked.side]).filter((x): x is number => x !== null);
+    const lines = rowsOf(pickedFile)
+      .map((r) => r[picked.side])
+      .filter((x): x is number => x !== null);
     const next = lines[lines.indexOf(picked.head) + step];
     if (next !== undefined) go({ ...picked, anchor: extend ? picked.anchor : next, head: next });
   };
   const hunks = shown.flatMap((f) => f.hunks.map((h) => ({ f, h })));
   const hunkStep = (step: number) => {
-    const at = picked ? hunks.findIndex(({ f, h }) => f.path === picked.file && h.rows.some((r) => r[picked.side] === picked.head)) : -1;
+    const at = picked
+      ? hunks.findIndex(({ f, h }) => f.path === picked.file && h.rows.some((r) => r[picked.side] === picked.head))
+      : -1;
     const next = hunks[at < 0 ? (step > 0 ? 0 : hunks.length - 1) : at + step];
     if (next) pickRow(next.f, firstChange(next.h.rows));
   };
@@ -489,7 +624,15 @@ function Surface({ model, file, setFile, annotations, layout }: { model: Model; 
   };
   const comment = () => place && setWriting({ text: "" });
   const attachPick = () => place && attach(place.ref);
-  const act = (event: { key: string; shiftKey: boolean; target: EventTarget | null; metaKey: boolean; ctrlKey: boolean; altKey: boolean; preventDefault: () => void }) => {
+  const act = (event: {
+    key: string;
+    shiftKey: boolean;
+    target: EventTarget | null;
+    metaKey: boolean;
+    ctrlKey: boolean;
+    altKey: boolean;
+    preventDefault: () => void;
+  }) => {
     const run = {
       j: () => hunkStep(1),
       k: () => hunkStep(-1),
@@ -530,7 +673,17 @@ function Surface({ model, file, setFile, annotations, layout }: { model: Model; 
   const saveAt = (text: string) => {
     if (!picked || !place) return;
     if (writing?.id) save({ ...mine.find((c) => c.id === writing.id)!, text });
-    else save({ source, scope: `${picked.file}\n${picked.side}`, from, to, label: place.label, ref: place.ref, quote: place.quote, text });
+    else
+      save({
+        source,
+        scope: `${picked.file}\n${picked.side}`,
+        from,
+        to,
+        label: place.label,
+        ref: place.ref,
+        quote: place.quote,
+        text,
+      });
     setWriting(null);
     root.current?.focus();
   };
@@ -545,7 +698,9 @@ function Surface({ model, file, setFile, annotations, layout }: { model: Model; 
   const replies = annotations.filter((a) => a.re);
   const hang = (f: FilePatch, side: Side, line: number | null, placed: Set<Note>) => {
     if (line === null) return null;
-    const notes = annotations.filter((a) => (!a.path || a.path === f.path) && (a.side ?? "new") === side && a.line === line);
+    const notes = annotations.filter(
+      (a) => (!a.path || a.path === f.path) && (a.side ?? "new") === side && a.line === line,
+    );
     notes.forEach((note) => placed.add(note));
     const comments = mine.filter((c) => c.scope === `${f.path}\n${side}` && c.to === line);
     const here = picked?.file === f.path && picked.side === side && to === line;
@@ -560,18 +715,29 @@ function Surface({ model, file, setFile, annotations, layout }: { model: Model; 
         label={place?.label ?? ""}
         onSave={saveAt}
         onCancel={() => (setWriting(null), root.current?.focus())}
-        onEdit={(c) => (setPicked({ file: f.path, side, anchor: c.from, head: c.to }), setWriting({ id: c.id, text: c.text }))}
+        onEdit={(c) => (
+          setPicked({ file: f.path, side, anchor: c.from, head: c.to }),
+          setWriting({ id: c.id, text: c.text })
+        )}
         onRemove={remove}
       />
     );
   };
   const inPick = (f: FilePatch, r: Row) => picked?.file === f.path && r.at >= atFrom && r.at <= atTo;
-  const onSide = (f: FilePatch, r: Row | null, side: Side) => !!r && picked?.file === f.path && picked.side === side && r[side] !== null && r[side]! >= from && r[side]! <= to;
-  const isHead = (f: FilePatch, r: Row | null, side: Side) => !!r && picked?.file === f.path && picked.side === side && r[side] === picked.head;
-  const lang = (f: FilePatch, r: Row) => (r.marks ?? []).reduce((all, [from, to]) => overlay(all, from, to, "chg"), paint(r.text, f.path)[0] ?? []);
+  const onSide = (f: FilePatch, r: Row | null, side: Side) =>
+    !!r && picked?.file === f.path && picked.side === side && r[side] !== null && r[side]! >= from && r[side]! <= to;
+  const isHead = (f: FilePatch, r: Row | null, side: Side) =>
+    !!r && picked?.file === f.path && picked.side === side && r[side] === picked.head;
+  const lang = (f: FilePatch, r: Row) =>
+    (r.marks ?? []).reduce((all, [from, to]) => overlay(all, from, to, "chg"), paint(r.text, f.path)[0] ?? []);
   const ln = (f: FilePatch, r: Row | null, side: Side) =>
     r && r[side] !== null ? (
-      <button className="d-ln" aria-label={`${side} line ${r[side]}`} data-head={isHead(f, r, side) || undefined} onClick={(e) => click(f, side, r[side]!, e.shiftKey)}>
+      <button
+        className="d-ln"
+        aria-label={`${side} line ${r[side]}`}
+        data-head={isHead(f, r, side) || undefined}
+        onClick={(e) => click(f, side, r[side]!, e.shiftKey)}
+      >
         {r[side]}
       </button>
     ) : (
@@ -608,13 +774,23 @@ function Surface({ model, file, setFile, annotations, layout }: { model: Model; 
     );
   };
   // The unchanged lines a patch leaves out: a count, which opens them when the file's new side is readable.
-  const gap = (f: FilePatch, full: string[] | null, key: string, lines: { old: number; new: number }[], count: number) => {
+  const gap = (
+    f: FilePatch,
+    full: string[] | null,
+    key: string,
+    lines: { old: number; new: number }[],
+    count: number,
+  ) => {
     if (!count) return null;
     const words = `${count} unchanged ${count === 1 ? "line" : "lines"}`;
     if (!full) return <span className="d-fold">{words}</span>;
     if (opened.has(`${f.path}\n${key}`)) return lines.map((line) => plain(f, full, line));
     return (
-      <button className="d-fold" aria-label={`Show ${words}`} onClick={() => setOpened((now) => new Set(now).add(`${f.path}\n${key}`))}>
+      <button
+        className="d-fold"
+        aria-label={`Show ${words}`}
+        onClick={() => setOpened((now) => new Set(now).add(`${f.path}\n${key}`))}
+      >
         {words}
       </button>
     );
@@ -624,7 +800,8 @@ function Surface({ model, file, setFile, annotations, layout }: { model: Model; 
     const placed = new Set<Note>();
     const full = fullOf(f);
     const around = full ? unchanged(f, full) : null;
-    const shownGap = (hi: number) => (full && opened.has(`${f.path}\n${hi}`) ? gap(f, full, String(hi), around!.before[hi], f.hunks[hi].gap) : null);
+    const shownGap = (hi: number) =>
+      full && opened.has(`${f.path}\n${hi}`) ? gap(f, full, String(hi), around!.before[hi], f.hunks[hi].gap) : null;
     const rows = f.hunks.map((h, hi) => (
       <div key={hi} className="d-hunk">
         {shownGap(hi)}
@@ -664,8 +841,18 @@ function Surface({ model, file, setFile, annotations, layout }: { model: Model; 
             ))}
       </div>
     ));
-    const unplaced = annotations.filter((a) => a.line !== undefined && (!a.path || a.path === f.path) && !placed.has(a));
-    const tail = around && around.after.length > 0 && <div className="d-hunk">{opened.has(`${f.path}\nend`) ? gap(f, full, "end", around.after, around.after.length) : <p className="d-hunk-head">{gap(f, full, "end", around.after, around.after.length)}</p>}</div>;
+    const unplaced = annotations.filter(
+      (a) => a.line !== undefined && (!a.path || a.path === f.path) && !placed.has(a),
+    );
+    const tail = around && around.after.length > 0 && (
+      <div className="d-hunk">
+        {opened.has(`${f.path}\nend`) ? (
+          gap(f, full, "end", around.after, around.after.length)
+        ) : (
+          <p className="d-hunk-head">{gap(f, full, "end", around.after, around.after.length)}</p>
+        )}
+      </div>
+    );
     return (
       <>
         {rows}
@@ -707,13 +894,22 @@ function Surface({ model, file, setFile, annotations, layout }: { model: Model; 
               </button>
             </span>
           )}
-          <button className="rv-toggle" role="switch" aria-checked={wrap || sideBySide} disabled={sideBySide} title={keyTitle(KEYS.view.wrap)} onClick={() => setWrap(!wrap)}>
+          <button
+            className="rv-toggle"
+            role="switch"
+            aria-checked={wrap || sideBySide}
+            disabled={sideBySide}
+            title={keyTitle(KEYS.view.wrap)}
+            onClick={() => setWrap(!wrap)}
+          >
             wrap
           </button>
         </span>
       </figcaption>
       {!files.length && <p className="rv-empty">No changes.</p>}
-      {model.files.length === 1 && !model.files[0].hunks.length && model.files[0].status === "compared" && <p className="rv-empty">No difference.</p>}
+      {model.files.length === 1 && !model.files[0].hunks.length && model.files[0].status === "compared" && (
+        <p className="rv-empty">No difference.</p>
+      )}
       {shown.map((f) => {
         const open = !closed.has(f.path);
         const isViewed = viewed.has(f.path);
@@ -724,7 +920,11 @@ function Surface({ model, file, setFile, annotations, layout }: { model: Model; 
                 className="d-toggle"
                 aria-expanded={open}
                 aria-label={`${open ? "Fold" : "Open"} ${f.path}`}
-                onClick={() => setClosed((s) => (s.has(f.path) ? new Set([...s].filter((p) => p !== f.path)) : new Set([...s, f.path])))}
+                onClick={() =>
+                  setClosed((s) =>
+                    s.has(f.path) ? new Set([...s].filter((p) => p !== f.path)) : new Set([...s, f.path]),
+                  )
+                }
               />
               {f.status === "compared" && (
                 <>
@@ -733,11 +933,16 @@ function Surface({ model, file, setFile, annotations, layout }: { model: Model; 
                 </>
               )}
               <PathName path={f.path} />
-              {f.status !== "modified" && f.status !== "compared" && <span className="d-status">{f.status === "renamed" ? `renamed from ${f.from}` : STATUS[f.status]}</span>}
+              {f.status !== "modified" && f.status !== "compared" && (
+                <span className="d-status">{f.status === "renamed" ? `renamed from ${f.from}` : STATUS[f.status]}</span>
+              )}
               {f.binary && <span className="d-status">binary</span>}
               {f.facts.length > 0 && <span className="d-status">{f.facts.join(" ")}</span>}
               <span className="d-counts">
-                <Counts drafts={mine.filter((c) => c.scope.startsWith(`${f.path}\n`)).length} sent={recorded.filter((s) => s.file === f.path).length} />
+                <Counts
+                  drafts={mine.filter((c) => c.scope.startsWith(`${f.path}\n`)).length}
+                  sent={recorded.filter((s) => s.file === f.path).length}
+                />
                 <span className="d-add">+{f.added}</span> <span className="d-del">−{f.removed}</span>
               </span>
               {model.viewed && (
@@ -747,7 +952,9 @@ function Surface({ model, file, setFile, annotations, layout }: { model: Model; 
                     checked={isViewed}
                     onChange={() => {
                       toggleViewed(f.path);
-                      setClosed((s) => (isViewed ? new Set([...s].filter((p) => p !== f.path)) : new Set([...s, f.path])));
+                      setClosed((s) =>
+                        isViewed ? new Set([...s].filter((p) => p !== f.path)) : new Set([...s, f.path]),
+                      );
                     }}
                   />
                   viewed
@@ -759,7 +966,9 @@ function Surface({ model, file, setFile, annotations, layout }: { model: Model; 
                 {f.binary ? (
                   <p className="rv-empty">Binary</p>
                 ) : !f.hunks.length ? (
-                  f.status !== "compared" && <p className="rv-empty">{f.status === "renamed" ? "Contents unchanged." : "No line changes."}</p>
+                  f.status !== "compared" && (
+                    <p className="rv-empty">{f.status === "renamed" ? "Contents unchanged." : "No line changes."}</p>
+                  )
                 ) : (
                   <div className="d-scroll">{body(f)}</div>
                 )}
@@ -779,9 +988,25 @@ function Surface({ model, file, setFile, annotations, layout }: { model: Model; 
 
 // ---------- a file list ----------
 
-type Listed = { path: string; added?: number; removed?: number; status?: string; drafts?: number; sent?: number; viewed?: boolean };
+type Listed = {
+  path: string;
+  added?: number;
+  removed?: number;
+  status?: string;
+  drafts?: number;
+  sent?: number;
+  viewed?: boolean;
+};
 
-export function Files({ items, selected, onSelect }: { items: Listed[]; selected: string | null; onSelect: (path: string | null) => void }) {
+export function Files({
+  items,
+  selected,
+  onSelect,
+}: {
+  items: Listed[];
+  selected: string | null;
+  onSelect: (path: string | null) => void;
+}) {
   const folders = new Map<string, Listed[]>();
   for (const item of items) {
     const folder = item.path.slice(0, item.path.lastIndexOf("/") + 1);
@@ -798,7 +1023,8 @@ export function Files({ items, selected, onSelect }: { items: Listed[]; selected
   const sum = (key: "added" | "removed") => items.reduce((t, i) => t + (i[key] ?? 0), 0);
   const counts = (added?: number, removed?: number) => (
     <span className="d-counts">
-      {added !== undefined && <span className="d-add">+{added}</span>} {removed !== undefined && <span className="d-del">−{removed}</span>}
+      {added !== undefined && <span className="d-add">+{added}</span>}{" "}
+      {removed !== undefined && <span className="d-del">−{removed}</span>}
     </span>
   );
   return (
@@ -812,7 +1038,15 @@ export function Files({ items, selected, onSelect }: { items: Listed[]; selected
         <div key={folder} className="rv-folder">
           {folder && <p className="rv-dir">{folder}</p>}
           {list.map((item) => (
-            <div key={item.path} role="option" aria-selected={selected === item.path} data-viewed={item.viewed || undefined} className="rv-file" title={item.path} onClick={() => onSelect(item.path)}>
+            <div
+              key={item.path}
+              role="option"
+              aria-selected={selected === item.path}
+              data-viewed={item.viewed || undefined}
+              className="rv-file"
+              title={item.path}
+              onClick={() => onSelect(item.path)}
+            >
               <span className="rv-name">{fileName(item.path)}</span>
               {item.status && <span className="d-status">{item.status}</span>}
               {item.viewed && <span className="rv-fact">viewed</span>}
@@ -828,7 +1062,15 @@ export function Files({ items, selected, onSelect }: { items: Listed[]; selected
   );
 }
 
-export function PatchFiles({ patch, selected, onSelect }: { patch: string; selected: string | null; onSelect: (path: string | null) => void }) {
+export function PatchFiles({
+  patch,
+  selected,
+  onSelect,
+}: {
+  patch: string;
+  selected: string | null;
+  onSelect: (path: string | null) => void;
+}) {
   const { dir } = useView();
   const file = useViewFile(patch);
   const model = useMemo(() => (file?.ok ? patchModel(patch, file) : null), [file?.text, file?.revision]);

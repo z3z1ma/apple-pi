@@ -4,7 +4,17 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { type Page } from "playwright-core";
 import { viewReference } from "../src/instruments/reference.ts";
-import { humanToken, launchBrowser, openTask, rows, scriptedProvider, serve, startHost, tempDir, until } from "./harness.ts";
+import {
+  humanToken,
+  launchBrowser,
+  openTask,
+  rows,
+  scriptedProvider,
+  serve,
+  startHost,
+  tempDir,
+  until,
+} from "./harness.ts";
 
 const shots = process.env.APPLE_PI_SHOTS;
 
@@ -58,7 +68,9 @@ go.onclick = async () => {
 </script>`,
 };
 
-async function workspace(run: (page: Page, dir: string, db: (query: string) => any[][], token: string) => Promise<void>) {
+async function workspace(
+  run: (page: Page, dir: string, db: (query: string) => any[][], token: string) => Promise<void>,
+) {
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   const dir = join(work, "task");
@@ -67,10 +79,13 @@ async function workspace(run: (page: Page, dir: string, db: (query: string) => a
   await host.call(null, "create_task", { title: "Ship the parser" });
   mkdirSync(join(dir, "instruments"));
   writeFileSync(join(dir, "notes.md"), "# Notes\n\nThe second parser drops the trailing comma.\n");
-  writeFileSync(join(dir, "parser-v1.ts"), "export const parse = (s: string) => s.split(\",\");\n");
-  writeFileSync(join(dir, "parser-v2.ts"), "export const parse = (s: string) => s.split(\",\").filter(Boolean);\n");
+  writeFileSync(join(dir, "parser-v1.ts"), 'export const parse = (s: string) => s.split(",");\n');
+  writeFileSync(join(dir, "parser-v2.ts"), 'export const parse = (s: string) => s.split(",").filter(Boolean);\n');
   for (const [name, text] of Object.entries(pages)) writeFileSync(join(dir, "instruments", name), text);
-  copyFileSync(join(import.meta.dirname, "fixtures", "views", "workbench.html"), join(dir, "instruments", "workbench.html"));
+  copyFileSync(
+    join(import.meta.dirname, "fixtures", "views", "workbench.html"),
+    join(dir, "instruments", "workbench.html"),
+  );
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   try {
@@ -85,9 +100,16 @@ async function workspace(run: (page: Page, dir: string, db: (query: string) => a
   }
 }
 
-const open = (page: Page, name: string) => page.locator(".instruments button", { hasText: new RegExp(`^${name}$`, "i") }).click();
+const open = (page: Page, name: string) =>
+  page.locator(".instruments button", { hasText: new RegExp(`^${name}$`, "i") }).click();
 const frame = (page: Page) => page.frameLocator(".instrument.whole iframe");
-const said = async (page: Page) => Object.fromEntries((await frame(page).locator("#out li").allInnerTexts()).map((line) => [line.split(" ")[0], line.slice(line.indexOf(" ") + 1)]));
+const said = async (page: Page) =>
+  Object.fromEntries(
+    (await frame(page).locator("#out li").allInnerTexts()).map((line) => [
+      line.split(" ")[0],
+      line.slice(line.indexOf(" ") + 1),
+    ]),
+  );
 
 test("an HTML page reads with sql, file, files, run, state and acts, knows its view and theme, hears changes, and drafts, opens and attaches while the human uses it", () =>
   workspace(async (page, dir) => {
@@ -129,30 +151,47 @@ test("applePi.render mounts one host component or a whole view with the host's p
     assert.equal(kit.length, 2, "frame.js and frame.css, once");
     const whole = frame(page).locator("#whole");
     await whole.locator(".view-facts", { hasText: "1" }).waitFor();
-    await frame(page).locator("body").evaluate(() => (window as unknown as { again: () => void }).again());
+    await frame(page)
+      .locator("body")
+      .evaluate(() => (window as unknown as { again: () => void }).again());
     await whole.locator(".view-facts", { hasText: "2" }).waitFor();
     assert.equal(await whole.locator(".view-facts").count(), 1, "updated in place");
     assert.match(await frame(page).locator("#bad").innerText(), /props\/items/, "the checker's error in place");
   }));
 
 test("an HTML page reaches nothing outside its frame: not the host page, cookies, storage or token, no network, no host operation but through the composer, no pixel outside the frame; in confirm mode nothing it calls changes the database", () =>
-  workspace(async (page, dir, db, token) => {
+  workspace(async (page, _dir, db, token) => {
     const messages: string[] = [];
     await page.exposeFunction("seen", (m: string) => messages.push(m));
-    await page.evaluate(() => addEventListener("message", (e) => (window as unknown as { seen: (m: string) => void }).seen(JSON.stringify(e.data ?? null))));
+    await page.evaluate(() =>
+      addEventListener("message", (e) =>
+        (window as unknown as { seen: (m: string) => void }).seen(JSON.stringify(e.data ?? null)),
+      ),
+    );
     await open(page, "escape");
-    const before = db("SELECT (SELECT count(*) FROM links), (SELECT count(*) FROM tasks), (SELECT count(*) FROM messages), (SELECT count(*) FROM task_status)");
+    const before = db(
+      "SELECT (SELECT count(*) FROM links), (SELECT count(*) FROM tasks), (SELECT count(*) FROM messages), (SELECT count(*) FROM task_status)",
+    );
     await frame(page).locator("#go").click();
     await until(async () => "done" in (await said(page)), "every try", 30000);
     const facts = await said(page);
-    for (const key of ["parent", "top", "cookie", "outside", "host", "relay-write", "sql-write"]) assert.equal(facts[key], "blocked", key);
+    for (const key of ["parent", "top", "cookie", "outside", "host", "relay-write", "sql-write"])
+      assert.equal(facts[key], "blocked", key);
     assert.equal(facts.storage, 'reached "frame/frame"', "the kit's storage is its own, with no token");
     assert.equal(facts["relay-read"], "reached 200", "the host's components read through the relay");
     assert.ok(!messages.some((m) => m.includes(token)), "the token never crosses into the frame's channel");
-    assert.deepEqual(db("SELECT (SELECT count(*) FROM links), (SELECT count(*) FROM tasks), (SELECT count(*) FROM messages), (SELECT count(*) FROM task_status)"), before);
+    assert.deepEqual(
+      db(
+        "SELECT (SELECT count(*) FROM links), (SELECT count(*) FROM tasks), (SELECT count(*) FROM messages), (SELECT count(*) FROM task_status)",
+      ),
+      before,
+    );
 
     const composer = (await page.locator(".composer textarea").boundingBox())!;
-    const hit = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("form")?.className ?? "", [composer.x + 5, composer.y + 5]);
+    const hit = await page.evaluate(
+      ([x, y]) => document.elementFromPoint(x, y)?.closest("form")?.className ?? "",
+      [composer.x + 5, composer.y + 5],
+    );
     assert.match(hit, /composer/, "a fixed cover in the page stays inside the frame");
   }));
 
@@ -179,11 +218,31 @@ test("the workbench an agent wrote mounts a host Diff and Table, reads a SQL sou
         }
     await page.locator(".composer .send").click();
     await bench.locator("#said", { hasText: /^recorded link:\d+$/ }).waitFor();
-    assert.deepEqual(db("SELECT from_ref, relation, to_ref, note, author_id FROM links WHERE relation = 'reviewed-for'"), [[`file:${dir}/parser-v2.ts`, "reviewed-for", "task:2", "v2 fixes the comma", null]]);
+    assert.deepEqual(
+      db("SELECT from_ref, relation, to_ref, note, author_id FROM links WHERE relation = 'reviewed-for'"),
+      [[`file:${dir}/parser-v2.ts`, "reviewed-for", "task:2", "v2 fixes the comma", null]],
+    );
   }));
 
 test("the page reference states facts", () => {
   const html = viewReference("/state")["reference/views/html.md"];
-  for (const member of ["sql", "file", "files", "run", "state", "acts", "onChange", "draft", "propose", "withdraw", "open", "attach", "render", "view", "theme"]) assert.match(html, new RegExp(`applePi\\.${member}\\b`), member);
+  for (const member of [
+    "sql",
+    "file",
+    "files",
+    "run",
+    "state",
+    "acts",
+    "onChange",
+    "draft",
+    "propose",
+    "withdraw",
+    "open",
+    "attach",
+    "render",
+    "view",
+    "theme",
+  ])
+    assert.match(html, new RegExp(`applePi\\.${member}\\b`), member);
   assert.doesNotMatch(html, /\b(should|must|always|never)\b/i);
 });

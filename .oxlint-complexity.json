@@ -1,0 +1,9 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "categories": { "correctness": "off" },
+  "rules": {
+    "eslint/complexity": ["error", 10],
+    "eslint/max-depth": ["error", 3]
+  },
+  "ignorePatterns": ["test/fixtures/**"]
+}

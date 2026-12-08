@@ -1,0 +1,7 @@
+{
+  "printWidth": 120,
+  "tabWidth": 2,
+  "singleQuote": false,
+  "semi": true,
+  "ignorePatterns": ["test/fixtures/**", "**/*.md", "package-lock.json", "src-tauri/target/**", "src-tauri/binaries/**"]
+}

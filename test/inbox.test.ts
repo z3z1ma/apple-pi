@@ -1,11 +1,23 @@
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import type { Message } from "@earendil-works/pi-ai";
 import { restoreCheckpoint } from "../src/checkpoint.ts";
-import { alive, call, rows, say, scriptedProvider, send, settled, startHost, tempDir, textOf, until } from "./harness.ts";
+import {
+  alive,
+  call,
+  rows,
+  say,
+  scriptedProvider,
+  send,
+  settled,
+  startHost,
+  tempDir,
+  textOf,
+  until,
+} from "./harness.ts";
 
 const COLLECTOR = join(import.meta.dirname, "fixtures", "inbox", "collect.mjs");
 
@@ -13,7 +25,10 @@ function inbox(dir: string) {
   const db = new DatabaseSync(join(dir, "inbox.db"), { readOnly: true });
   try {
     return {
-      items: db.prepare("SELECT source_id, revision FROM items ORDER BY source_id").all().map((row: any) => `${row.source_id}@${row.revision}`),
+      items: db
+        .prepare("SELECT source_id, revision FROM items ORDER BY source_id")
+        .all()
+        .map((row: any) => `${row.source_id}@${row.revision}`),
       cursor: (db.prepare("SELECT line FROM cursor").get() as { line: number }).line,
       handled: (db.prepare("SELECT count(*) AS n FROM dispositions").get() as { n: number }).n,
     };
@@ -48,7 +63,12 @@ test("an agent-authored collector commits each source event once with its cursor
   let host = await startHost(stateDir, work, faux);
   t.after(() => host.stop());
   const mira = () => requests.Mira ?? [];
-  const lastResult = () => textOf(mira().at(-1)!.findLast((m: Message) => m.role === "toolResult"));
+  const lastResult = () =>
+    textOf(
+      mira()
+        .at(-1)!
+        .findLast((m: Message) => m.role === "toolResult"),
+    );
   const polls = () => readFileSync(join(taskDir, "polls.log"), "utf8").split("\n").length - 1;
   host.call(null, "create_task", { title: "Watch the feed" });
 
@@ -60,14 +80,22 @@ test("an agent-authored collector commits each source event once with its cursor
   await until(() => mira().length === 5, "Mira to drain and restart the collector");
   assert.match(textOf(mira()[2].at(-1)), /^Host: Process \d+ exited with code [1-9]/, "the crash woke her");
   await settled(host);
-  assert.deepEqual(JSON.parse(textOf(mira()[3].findLast((m: Message) => m.role === "toolResult")).match(/\[.*\]/)![0]).map((i: any) => i.source_id), ["a", "b"]);
+  assert.deepEqual(
+    JSON.parse(textOf(mira()[3].findLast((m: Message) => m.role === "toolResult")).match(/\[.*\]/)![0]).map(
+      (i: any) => i.source_id,
+    ),
+    ["a", "b"],
+  );
 
   // Fresh events and a duplicate ring one doorbell; the agent drains just the fresh ones.
   appendFileSync(source, event("c") + event("b") + event("d"));
   await until(() => mira().length === 7, "the doorbell to wake Mira");
   await settled(host);
   assert.match(JSON.stringify(mira()[5]), /inbox: 2 new/);
-  assert.deepEqual(JSON.parse(lastResult().match(/\[.*\]/)![0]).map((i: any) => i.source_id), ["c", "d"]);
+  assert.deepEqual(
+    JSON.parse(lastResult().match(/\[.*\]/)![0]).map((i: any) => i.source_id),
+    ["c", "d"],
+  );
 
   // Two doorbells while Mira is busy drain as one batch.
   await send(host, "Mira", "Wait for go.");
@@ -75,12 +103,18 @@ test("an agent-authored collector commits each source event once with its cursor
   appendFileSync(source, event("e"));
   await until(() => inbox(taskDir).items.includes("e@1"), "e to commit");
   appendFileSync(source, event("f") + event("e"));
-  await until(() => rows(stateDir, "SELECT count(*) FROM messages WHERE kind = 'watcher' AND body = 'inbox: 1 new'")[0][0] === 2, "f's doorbell");
+  await until(
+    () => rows(stateDir, "SELECT count(*) FROM messages WHERE kind = 'watcher' AND body = 'inbox: 1 new'")[0][0] === 2,
+    "f's doorbell",
+  );
   writeFileSync(join(work, "go"), "");
   await until(() => mira().length === 10, "Mira to drain both");
   await settled(host);
   assert.equal(JSON.stringify(mira()[8]).match(/inbox: 1 new/g)?.length, 2);
-  assert.deepEqual(JSON.parse(lastResult().match(/\[.*\]/)![0]).map((i: any) => i.source_id), ["e", "f"]);
+  assert.deepEqual(
+    JSON.parse(lastResult().match(/\[.*\]/)![0]).map((i: any) => i.source_id),
+    ["e", "f"],
+  );
   assert.deepEqual(inbox(taskDir), { items: ["a@1", "b@1", "c@1", "d@1", "e@1", "f@1"], cursor: 9, handled: 6 });
   const pollsNow = polls();
   await until(() => polls() > pollsNow + 20, "twenty more polls");

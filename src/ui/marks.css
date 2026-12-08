@@ -1,35 +1,133 @@
-.mark { width: 30px; height: 30px; position: relative; flex: none; display: inline-block; }
+.mark {
+  width: 30px;
+  height: 30px;
+  position: relative;
+  flex: none;
+  display: inline-block;
+}
 /* the emblem's own shape: a rounded square in proportion to its size */
-.mark svg { width: 100%; height: 100%; display: block; border-radius: 28%; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--a) 22%, transparent); }
-.mark.xs { width: 16px; height: 16px; }
-.mark.sm { width: 20px; height: 20px; }
-.mark.lg { width: 44px; height: 44px; }
+.mark svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: 28%;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--a) 22%, transparent);
+}
+.mark.xs {
+  width: 16px;
+  height: 16px;
+}
+.mark.sm {
+  width: 20px;
+  height: 20px;
+}
+.mark.lg {
+  width: 44px;
+  height: 44px;
+}
 
 /* an inference in flight: the only moving ring */
 .mark.inferring::before,
-.mark.inferring::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 1.5px solid transparent; }
-.mark.inferring::before { border-color: color-mix(in srgb, var(--a) 20%, transparent); }
-.mark.inferring::after { border-top-color: var(--a); animation: spin 1.1s linear infinite; }
-.mark.sm.inferring::before, .mark.sm.inferring::after, .mark.xs.inferring::before, .mark.xs.inferring::after { inset: -3px; border-width: 1px; }
+.mark.inferring::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 1.5px solid transparent;
+}
+.mark.inferring::before {
+  border-color: color-mix(in srgb, var(--a) 20%, transparent);
+}
+.mark.inferring::after {
+  border-top-color: var(--a);
+  animation: spin 1.1s linear infinite;
+}
+.mark.sm.inferring::before,
+.mark.sm.inferring::after,
+.mark.xs.inferring::before,
+.mark.xs.inferring::after {
+  inset: -3px;
+  border-width: 1px;
+}
 
 /* waiting on budget or a watcher line: a still, thin ring */
-.mark.waiting::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 1px solid var(--a); }
-.mark.sm.waiting::after, .mark.xs.waiting::after { inset: -3px; }
-.mark.settled svg { opacity: 0.78; }
+.mark.waiting::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 1px solid var(--a);
+}
+.mark.sm.waiting::after,
+.mark.xs.waiting::after {
+  inset: -3px;
+}
+.mark.settled svg {
+  opacity: 0.78;
+}
 
 /* waits for the human */
-.mark .need-dot { position: absolute; right: -3px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--attn-mark); box-shadow: 0 0 0 2px var(--ring, var(--bg)); }
-.mark.xs .need-dot { width: 6px; height: 6px; right: -2px; top: -2px; }
-.rail .mark { --ring: var(--bg-2); }
+.mark .need-dot {
+  position: absolute;
+  right: -3px;
+  top: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--attn-mark);
+  box-shadow: 0 0 0 2px var(--ring, var(--bg));
+}
+.mark.xs .need-dot {
+  width: 6px;
+  height: 6px;
+  right: -2px;
+  top: -2px;
+}
+.rail .mark {
+  --ring: var(--bg-2);
+}
 
-@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
 
-.human-mark { width: 30px; height: 30px; flex: none; display: inline-grid; place-items: center; }
-.human-mark::before { content: ""; width: 70%; height: 70%; border-radius: 50%; background: var(--ink); }
-.human-mark.xs { width: 16px; height: 16px; }
-.human-mark.sm { width: 20px; height: 20px; }
-.human-mark.lg { width: 44px; height: 44px; }
-.lost .human-mark::before { background: var(--fg-3); }
+.human-mark {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+}
+.human-mark::before {
+  content: "";
+  width: 70%;
+  height: 70%;
+  border-radius: 50%;
+  background: var(--ink);
+}
+.human-mark.xs {
+  width: 16px;
+  height: 16px;
+}
+.human-mark.sm {
+  width: 20px;
+  height: 20px;
+}
+.human-mark.lg {
+  width: 44px;
+  height: 44px;
+}
+.lost .human-mark::before {
+  background: var(--fg-3);
+}
 
-.pin-glyph { width: 12px; height: 12px; flex: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
-
+.pin-glyph {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}

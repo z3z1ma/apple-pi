@@ -6,13 +6,14 @@ import { When } from "../shell.tsx";
 import { Output } from "../trajectory.tsx";
 import { RefChip } from "../words.tsx";
 import { useView, within } from "./host.tsx";
-import { Loaded } from "./inputs.tsx";
+import { Loaded } from "./decision-context.ts";
 import type { Renderers } from "./registry.tsx";
 import { CommandOutput } from "./review-code.tsx";
 import { Diff, Files, PatchFiles } from "./review-diff.tsx";
 import { Compare, Picture } from "./review-image.tsx";
 import { useSelection } from "./common.tsx";
-import { fileName, TaskImage } from "./evidence.tsx";
+import { TaskImage } from "./evidence.tsx";
+import { fileName } from "./file-facts.ts";
 import { draftOf, useReview } from "./review-lines.tsx";
 
 // ---------- the review strip ----------
@@ -23,7 +24,9 @@ function ReviewStrip() {
   const { revision } = useContext(Loaded);
   const { drafts, sent, set, remove } = useReview(dir);
   const count = drafts.length;
-  const reviews = sent.filter((m) => m.refs.some((ref) => ref.endsWith(`@${revision}`))).map((m) => ({ ...m, places: m.refs.filter((ref) => ref.includes("#")).length }));
+  const reviews = sent
+    .filter((m) => m.refs.some((ref) => ref.endsWith(`@${revision}`)))
+    .map((m) => ({ ...m, places: m.refs.filter((ref) => ref.includes("#")).length }));
   return (
     <section className="rv-strip" aria-label="Your review">
       <header className="rv-strip-head">
@@ -38,14 +41,27 @@ function ReviewStrip() {
                 <span className="rv-at">{c.label}</span>
                 <span className="rv-text">{c.text}</span>
               </button>
-              <button className="rv-remove" aria-label={`Remove your comment on ${c.label}`} onClick={() => remove(c.id)}>
+              <button
+                className="rv-remove"
+                aria-label={`Remove your comment on ${c.label}`}
+                onClick={() => remove(c.id)}
+              >
                 ×
               </button>
             </li>
           ))}
         </ol>
       )}
-      <button className="btn primary" disabled={!count} onClick={() => draft(draftOf(drafts), drafts.map((c) => c.ref))}>
+      <button
+        className="btn primary"
+        disabled={!count}
+        onClick={() =>
+          draft(
+            draftOf(drafts),
+            drafts.map((c) => c.ref),
+          )
+        }
+      >
         Draft review
       </button>
       {reviews.map((m) => (
@@ -66,7 +82,8 @@ function ReviewStrip() {
 
 type Suite = z.infer<typeof schemas.TestResults.props>["suites"][number];
 
-const duration = (ms: number) => (ms < 10 ? `${ms.toFixed(2)}ms` : ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`);
+const duration = (ms: number) =>
+  ms < 10 ? `${ms.toFixed(2)}ms` : ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`;
 
 function SuiteView({ suite }: { suite: Suite }) {
   const [open, setOpen] = useState(false);
@@ -98,7 +115,16 @@ function SuiteView({ suite }: { suite: Suite }) {
           rest.map(row)
         ) : (
           <button className="rv-more" onClick={() => setOpen(true)}>
-            {[["pass", "passed"], ["skip", "skipped"]].map(([s, w]) => rest.filter((c) => c.status === s).length && `${rest.filter((c) => c.status === s).length} ${w}`).filter(Boolean).join(" · ")}
+            {[
+              ["pass", "passed"],
+              ["skip", "skipped"],
+            ]
+              .map(
+                ([s, w]) =>
+                  rest.filter((c) => c.status === s).length && `${rest.filter((c) => c.status === s).length} ${w}`,
+              )
+              .filter(Boolean)
+              .join(" · ")}
           </button>
         ))}
     </div>
@@ -135,13 +161,24 @@ function Tests({ suites }: { suites: Suite[] }) {
 export const review: Renderers<typeof schemas> = {
   Diff: ({ props, bindings }) => {
     const [file, setFile] = useBoundProp<string | null>(props.file ?? null, bindings?.file);
-    return <Diff path={props.path} before={props.before} after={props.after} file={file ?? null} setFile={setFile} annotations={props.annotations ?? []} layout={props.layout ?? "unified"} />;
+    return (
+      <Diff
+        path={props.path}
+        before={props.before}
+        after={props.after}
+        file={file ?? null}
+        setFile={setFile}
+        annotations={props.annotations ?? []}
+        layout={props.layout ?? "unified"}
+      />
+    );
   },
   FileTree: ({ props, bindings }) => {
     const { dir } = useView();
     const [selected, setSelected] = useBoundProp<string | null>(props.selected ?? null, bindings?.selected);
     const select = (path: string | null) => setSelected(path);
-    if (props.patch) return <PatchFiles patch={within(dir, props.patch)} selected={selected ?? null} onSelect={select} />;
+    if (props.patch)
+      return <PatchFiles patch={within(dir, props.patch)} selected={selected ?? null} onSelect={select} />;
     return <Files items={props.files ?? []} selected={selected ?? null} onSelect={select} />;
   },
   Review: () => <ReviewStrip />,
@@ -159,7 +196,13 @@ export const review: Renderers<typeof schemas> = {
         <ul className="gallery-grid">
           {view.props.images.map((image) => (
             <li key={image.path} className="gallery-tile" aria-selected={selection.is(image)}>
-              <button type="button" className="gallery-pick" aria-label={image.label ?? image.path} onClick={() => selection.select(image)} onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), selection.select(image, true))}>
+              <button
+                type="button"
+                className="gallery-pick"
+                aria-label={image.label ?? image.path}
+                onClick={() => selection.select(image)}
+                onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), selection.select(image, true))}
+              >
                 <span className="gallery-frame">
                   <TaskImage path={within(dir, image.path)} />
                 </span>
@@ -168,7 +211,18 @@ export const review: Renderers<typeof schemas> = {
                 <span className="gallery-name" title={image.path}>
                   {image.label ?? fileName(image.path)}
                 </span>
-                <button type="button" className="gallery-mark" aria-pressed={pair.includes(image.path)} onClick={() => setMarked(pair.includes(image.path) ? pair.filter((p) => p !== image.path) : [...pair.slice(-1), image.path])}>
+                <button
+                  type="button"
+                  className="gallery-mark"
+                  aria-pressed={pair.includes(image.path)}
+                  onClick={() =>
+                    setMarked(
+                      pair.includes(image.path)
+                        ? pair.filter((p) => p !== image.path)
+                        : [...pair.slice(-1), image.path],
+                    )
+                  }
+                >
                   compare
                 </button>
               </span>

@@ -1,12 +1,52 @@
 /* drawings: the width their column gives, their own aspect, a scroll of their own when they are wider */
-.drawing { display: grid; gap: var(--s2); min-width: 0; }
-.drawing-box { min-width: 0; min-height: var(--s5); overflow-x: auto; }
-.drawing-box[hidden] { display: none; }
-.drawing-box > div > svg, .drawing-box > img { display: block; max-width: 100%; height: auto; }
-.drawing[data-kind="vega-lite"] .drawing-box > div > svg { max-width: none; }
-.drawing[data-kind="math"] .drawing-box { min-height: 0; padding: var(--s2) 0; }
-.drawing-source { margin: 0; padding: 2px 0 2px var(--s3); border-left: 1px solid var(--line-2); font: 400 var(--mono)/1.55 var(--f-mono); color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; }
-.drawing .view-error { padding: 0; }
-.drawing-box .label { font: inherit; letter-spacing: inherit; text-transform: none; color: inherit; }
-math { font-size: 1.1em; color: var(--fg); }
-math[display="block"] { margin: 0; }
+.drawing {
+  display: grid;
+  gap: var(--s2);
+  min-width: 0;
+}
+.drawing-box {
+  min-width: 0;
+  min-height: var(--s5);
+  overflow-x: auto;
+}
+.drawing-box[hidden] {
+  display: none;
+}
+.drawing-box > div > svg,
+.drawing-box > img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+.drawing[data-kind="vega-lite"] .drawing-box > div > svg {
+  max-width: none;
+}
+.drawing[data-kind="math"] .drawing-box {
+  min-height: 0;
+  padding: var(--s2) 0;
+}
+.drawing-source {
+  margin: 0;
+  padding: 2px 0 2px var(--s3);
+  border-left: 1px solid var(--line-2);
+  font: 400 var(--mono)/1.55 var(--f-mono);
+  color: var(--fg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.drawing .view-error {
+  padding: 0;
+}
+.drawing-box .label {
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: none;
+  color: inherit;
+}
+math {
+  font-size: 1.1em;
+  color: var(--fg);
+}
+math[display="block"] {
+  margin: 0;
+}

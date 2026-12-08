@@ -7,15 +7,15 @@ import type { Group } from "./peers.ts";
 import { profileProblem } from "./profile.ts";
 
 /** Native, file-backed tasks shared by every member of one live peer group. */
-export type TaskStatus = "draft" | "ready" | "closed";
-export interface TaskParticipation {
+type TaskStatus = "draft" | "ready" | "closed";
+interface TaskParticipation {
   name: string;
   /** Native session identity: a later peer that reuses name is a different participant. */
   session_id: string;
   joined_at: string;
   left_at: string | null;
 }
-export interface TaskStatusChange {
+interface TaskStatusChange {
   status: TaskStatus;
   outcome: string | null;
   changed_by: string;
@@ -39,7 +39,7 @@ export interface TaskRecord {
   participants: TaskParticipation[];
   status_history: TaskStatusChange[];
 }
-export interface TaskFocus {
+interface TaskFocus {
   name: string;
   session_id: string;
   task: number;
@@ -62,33 +62,55 @@ const ID = Type.Integer({ minimum: 1 });
 const STATUS = Type.Union([Type.Literal("draft"), Type.Literal("ready"), Type.Literal("closed")]);
 const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const now = () => new Date().toISOString();
-const lineCount = (text: string) => text ? text.replace(/\n$/, "").split("\n").length : 0;
+const lineCount = (text: string) => (text ? text.replace(/\n$/, "").split("\n").length : 0);
 const text = (value: string, details?: unknown) => ({ content: [{ type: "text" as const, text: value }], details });
 
-export function tasksRoot(group: Group): string { return join(group.dir, "tasks"); }
-function metadataFile(group: Group, id: number): string { return join(tasksRoot(group), String(id), "task.json"); }
-function focusFile(group: Group): string { return join(tasksRoot(group), "focus.json"); }
+export function tasksRoot(group: Group): string {
+  return join(group.dir, "tasks");
+}
+function metadataFile(group: Group, id: number): string {
+  return join(tasksRoot(group), String(id), "task.json");
+}
+function focusFile(group: Group): string {
+  return join(tasksRoot(group), "focus.json");
+}
 
 function atomicWrite(file: string, value: unknown): void {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   const temporary = join(dirname(file), `.${randomUUID()}.tmp`);
   writeFileSync(temporary, JSON.stringify(value, null, 2) + "\n", { mode: 0o600, flag: "wx" });
-  try { renameSync(temporary, file); }
-  finally { try { unlinkSync(temporary); } catch { /* already renamed */ } }
+  try {
+    renameSync(temporary, file);
+  } finally {
+    try {
+      unlinkSync(temporary);
+    } catch {
+      /* already renamed */
+    }
+  }
 }
 
 function record(group: Group, id: number): TaskRecord {
   if (!Number.isSafeInteger(id) || id < 1) throw Error(`Invalid task ID ${id}.`);
   const file = metadataFile(group, id);
   let value: unknown;
-  try { value = JSON.parse(readFileSync(file, "utf8")); }
-  catch (error) {
+  try {
+    value = JSON.parse(readFileSync(file, "utf8"));
+  } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") throw Error(`No task ${id} in this group.`);
     throw Error(`Task ${id} metadata is unreadable: ${error instanceof Error ? error.message : String(error)}`);
   }
   const task = value as TaskRecord;
-  if (!task || task.version !== 1 || task.id !== id || typeof task.title !== "string" || typeof task.dir !== "string" ||
-      !["draft", "ready", "closed"].includes(task.status) || !Array.isArray(task.participants) || !Array.isArray(task.status_history))
+  if (
+    !task ||
+    task.version !== 1 ||
+    task.id !== id ||
+    typeof task.title !== "string" ||
+    typeof task.dir !== "string" ||
+    !["draft", "ready", "closed"].includes(task.status) ||
+    !Array.isArray(task.participants) ||
+    !Array.isArray(task.status_history)
+  )
     throw Error(`Task ${id} metadata is invalid: ${file}`);
   return task;
 }
@@ -96,12 +118,24 @@ function record(group: Group, id: number): TaskRecord {
 function focused(group: Group): TaskFocus[] {
   try {
     const value: unknown = JSON.parse(readFileSync(focusFile(group), "utf8"));
-    const entries = value && typeof value === "object" && !Array.isArray(value) && (value as { version?: unknown }).version === 1 &&
-      Array.isArray((value as { focus?: unknown }).focus) ? (value as { focus: unknown[] }).focus : undefined;
+    const entries =
+      value &&
+      typeof value === "object" &&
+      !Array.isArray(value) &&
+      (value as { version?: unknown }).version === 1 &&
+      Array.isArray((value as { focus?: unknown }).focus)
+        ? (value as { focus: unknown[] }).focus
+        : undefined;
     if (!entries) throw Error("focus.json needs {version:1,focus:[...]}; name-only focus is not safely attributable");
     return entries.map((entry: unknown) => {
       const focus = entry as TaskFocus;
-      if (!focus || typeof focus.name !== "string" || typeof focus.session_id !== "string" || !Number.isSafeInteger(focus.task) || focus.task < 1)
+      if (
+        !focus ||
+        typeof focus.name !== "string" ||
+        typeof focus.session_id !== "string" ||
+        !Number.isSafeInteger(focus.task) ||
+        focus.task < 1
+      )
         throw Error("Invalid focus entry");
       return { name: focus.name, session_id: focus.session_id, task: focus.task };
     });
@@ -121,7 +155,9 @@ function currentSessionIds(group: Group): Set<string> {
     try {
       if (member.session) ids.add(member.session.sessionManager.getSessionId());
       else if (member.origin === null) ids.add(group.sessionId);
-    } catch { /* a disposed stale member is not a current task identity */ }
+    } catch {
+      /* a disposed stale member is not a current task identity */
+    }
   }
   return ids;
 }
@@ -129,13 +165,16 @@ function currentSessionIds(group: Group): Set<string> {
 /** A synchronous, passive projection for native record introspection and human review. */
 export function listTasks(group: Group): TaskRecord[] {
   let entries;
-  try { entries = readdirSync(tasksRoot(group), { withFileTypes: true }); }
-  catch (error) {
+  try {
+    entries = readdirSync(tasksRoot(group), { withFileTypes: true });
+  } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw error;
   }
-  return entries.filter(entry => entry.isDirectory() && /^[1-9][0-9]*$/.test(entry.name))
-    .map(entry => record(group, Number(entry.name))).sort((a, b) => a.id - b.id);
+  return entries
+    .filter((entry) => entry.isDirectory() && /^[1-9][0-9]*$/.test(entry.name))
+    .map((entry) => record(group, Number(entry.name)))
+    .sort((a, b) => a.id - b.id);
 }
 
 /** Read metadata and the current task.md without needing an ExtensionContext. */
@@ -143,35 +182,55 @@ export function readTask(group: Group, id: number): TaskDetails {
   const task = record(group, id);
   const file = join(task.dir, "task.md");
   let description: string | null;
-  try { description = readFileSync(file, "utf8"); }
-  catch (error) {
+  try {
+    description = readFileSync(file, "utf8");
+  } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     description = null;
   }
   const focus = focused(group);
   const live = currentSessionIds(group);
-  return { ...task, file, description, current_participants: task.participants.filter(p => !p.left_at && live.has(p.session_id)), focus, focused: focus.filter(f => f.task === id && live.has(f.session_id)).map(f => f.name) };
+  return {
+    ...task,
+    file,
+    description,
+    current_participants: task.participants.filter((p) => !p.left_at && live.has(p.session_id)),
+    focus,
+    focused: focus.filter((f) => f.task === id && live.has(f.session_id)).map((f) => f.name),
+  };
 }
 
 function checkedTitle(title: string): string {
   const value = title.trim();
   if (!value) throw Error("A task needs a title.");
-  if (value.includes("\n") || value.includes("\r")) throw Error("A task's title is one line; its detail goes in body or task.md.");
+  if (value.includes("\n") || value.includes("\r"))
+    throw Error("A task's title is one line; its detail goes in body or task.md.");
   return value;
 }
 
 function nextId(group: Group): number {
   let entries;
-  try { entries = readdirSync(tasksRoot(group), { withFileTypes: true }); }
-  catch (error) {
+  try {
+    entries = readdirSync(tasksRoot(group), { withFileTypes: true });
+  } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return 1;
     throw error;
   }
-  return entries.reduce((max, entry) => /^[1-9][0-9]*$/.test(entry.name) ? Math.max(max, Number(entry.name)) : max, 0) + 1;
+  return (
+    entries.reduce((max, entry) => (/^[1-9][0-9]*$/.test(entry.name) ? Math.max(max, Number(entry.name)) : max), 0) + 1
+  );
 }
 
-interface CreateOptions { body?: string; path?: string; parent?: number; sourceEntryId?: string | null }
-interface Actor { name: string; sessionId: string }
+interface CreateOptions {
+  body?: string;
+  path?: string;
+  parent?: number;
+  sourceEntryId?: string | null;
+}
+interface Actor {
+  name: string;
+  sessionId: string;
+}
 const HUMAN: Actor = { name: "human", sessionId: "human" };
 function createTask(group: Group, actor: Actor, title: string, options: CreateOptions): TaskDetails {
   title = checkedTitle(title);
@@ -185,12 +244,25 @@ function createTask(group: Group, actor: Actor, title: string, options: CreateOp
   // Reserving the numeric directory before any await makes ID allocation atomic in this process.
   mkdirSync(metadataDir, { recursive: false, mode: 0o700 });
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  if (options.body !== undefined || !existsSync(file)) writeFileSync(file, options.body ?? "", { mode: 0o600, flag: "wx" });
+  if (options.body !== undefined || !existsSync(file))
+    writeFileSync(file, options.body ?? "", { mode: 0o600, flag: "wx" });
   const timestamp = now();
   const task: TaskRecord = {
-    version: 1, id, title, dir, parent_id: options.parent ?? null, status: "draft", created_by: actor.name, created_session_id: actor.sessionId, created_at: timestamp,
-    source_entry_id: options.sourceEntryId ?? null, source_task_id: focused(group).find(f => f.session_id === actor.sessionId)?.task ?? null,
-    outcome: null, updated_at: timestamp, participants: [], status_history: [],
+    version: 1,
+    id,
+    title,
+    dir,
+    parent_id: options.parent ?? null,
+    status: "draft",
+    created_by: actor.name,
+    created_session_id: actor.sessionId,
+    created_at: timestamp,
+    source_entry_id: options.sourceEntryId ?? null,
+    source_task_id: focused(group).find((f) => f.session_id === actor.sessionId)?.task ?? null,
+    outcome: null,
+    updated_at: timestamp,
+    participants: [],
+    status_history: [],
   };
   atomicWrite(metadataFile(group, id), task);
   return readTask(group, id);
@@ -204,9 +276,10 @@ function save(group: Group, task: TaskRecord): void {
 function workOn(group: Group, actor: Actor, id: number, pickup: boolean): { task: TaskDetails; joined: boolean } {
   const task = record(group, id);
   const live = currentSessionIds(group);
-  const current = task.participants.filter(p => !p.left_at && live.has(p.session_id));
-  if (pickup && (task.status !== "ready" || current.length)) throw Error(`Task ${id} is not ready and unoccupied; nothing changed.`);
-  let participation = task.participants.find(p => !p.left_at && p.session_id === actor.sessionId);
+  const current = task.participants.filter((p) => !p.left_at && live.has(p.session_id));
+  if (pickup && (task.status !== "ready" || current.length))
+    throw Error(`Task ${id} is not ready and unoccupied; nothing changed.`);
+  let participation = task.participants.find((p) => !p.left_at && p.session_id === actor.sessionId);
   const joined = !participation;
   if (!participation) {
     participation = { name: actor.name, session_id: actor.sessionId, joined_at: now(), left_at: null };
@@ -214,21 +287,23 @@ function workOn(group: Group, actor: Actor, id: number, pickup: boolean): { task
     save(group, task);
   }
   const focus = focused(group);
-  const existing = focus.find(f => f.session_id === actor.sessionId);
-  if (existing) { existing.name = actor.name; existing.task = id; }
-  else focus.push({ name: actor.name, session_id: actor.sessionId, task: id });
+  const existing = focus.find((f) => f.session_id === actor.sessionId);
+  if (existing) {
+    existing.name = actor.name;
+    existing.task = id;
+  } else focus.push({ name: actor.name, session_id: actor.sessionId, task: id });
   saveFocus(group, focus);
   return { task: readTask(group, id), joined };
 }
 
 function leaveTask(group: Group, actor: Actor, id: number): void {
   const task = record(group, id);
-  const participation = task.participants.find(p => !p.left_at && p.session_id === actor.sessionId);
+  const participation = task.participants.find((p) => !p.left_at && p.session_id === actor.sessionId);
   if (!participation) throw Error(`You are not a participant in task ${id}.`);
   participation.left_at = now();
   save(group, task);
   const focus = focused(group);
-  const remaining = focus.filter(f => !(f.session_id === actor.sessionId && f.task === id));
+  const remaining = focus.filter((f) => !(f.session_id === actor.sessionId && f.task === id));
   if (remaining.length !== focus.length) saveFocus(group, remaining);
 }
 
@@ -247,25 +322,35 @@ function setStatus(group: Group, actor: Actor, id: number, status: TaskStatus, o
   if (status === "closed" && !outcome?.trim()) throw Error("Closing a task needs an outcome or reference.");
   task.status = status;
   task.outcome = status === "closed" ? outcome!.trim() : null;
-  task.status_history.push({ status, outcome: task.outcome, changed_by: actor.name, changed_session_id: actor.sessionId, changed_at: now() });
+  task.status_history.push({
+    status,
+    outcome: task.outcome,
+    changed_by: actor.name,
+    changed_session_id: actor.sessionId,
+    changed_at: now(),
+  });
   save(group, task);
   return readTask(group, id);
 }
 
 function currentParticipants(group: Group, task: TaskRecord): TaskParticipation[] {
   const live = currentSessionIds(group);
-  return task.participants.filter(p => !p.left_at && live.has(p.session_id));
+  return task.participants.filter((p) => !p.left_at && live.has(p.session_id));
 }
 
 function summary(group: Group, task: TaskDetails): string {
-  const active = currentParticipants(group, task).map(p => `${p.name}${task.focused.some(n => sameName(n, p.name)) ? " (focused)" : ""}`);
+  const active = currentParticipants(group, task).map(
+    (p) => `${p.name}${task.focused.some((n) => sameName(n, p.name)) ? " (focused)" : ""}`,
+  );
   return [
     `Task ${task.id} “${task.title}” · ${task.status} · ${task.dir}`,
     `${task.file}: ${task.description === null ? "no file" : task.description ? `${lineCount(task.description)} line${lineCount(task.description) === 1 ? "" : "s"}` : "empty"}`,
     `On it: ${active.join(", ") || "nobody"}`,
     task.parent_id !== null && `Part of task ${task.parent_id}`,
     task.outcome && `Outcome: ${task.outcome}`,
-  ].filter(Boolean).join("\n");
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 function listing(group: Group): string {
@@ -273,11 +358,13 @@ function listing(group: Group): string {
   if (!tasks.length) return "No tasks.";
   const focus = focused(group);
   const live = currentSessionIds(group);
-  return tasks.map(task => {
-    const people = currentParticipants(group, task).map(p => p.name);
-    const focusedBy = focus.filter(f => f.task === task.id && live.has(f.session_id)).map(f => f.name);
-    return `${task.id}\t${task.status}\t${task.title}\t${task.dir}\tparticipants ${people.join(",") || "none"}\tfocus ${focusedBy.join(",") || "none"}`;
-  }).join("\n");
+  return tasks
+    .map((task) => {
+      const people = currentParticipants(group, task).map((p) => p.name);
+      const focusedBy = focus.filter((f) => f.task === task.id && live.has(f.session_id)).map((f) => f.name);
+      return `${task.id}\t${task.status}\t${task.title}\t${task.dir}\tparticipants ${people.join(",") || "none"}\tfocus ${focusedBy.join(",") || "none"}`;
+    })
+    .join("\n");
 }
 
 function full(group: Group, task: TaskDetails): string {
@@ -292,7 +379,11 @@ function need(pi: ExtensionAPI, current: TaskCurrent, ctx: ExtensionContext): { 
   const member = me.group.members.get(me.name.toLowerCase());
   if (member?.stopped || member?.stopping) throw Error(`${me.name} is stopped and cannot manage tasks.`);
   if (!member) throw Error(`${me.name} is not a member of this peer group.`);
-  const sessionId = member.session ? member.session.sessionManager.getSessionId() : member.origin === null ? me.group.sessionId : undefined;
+  const sessionId = member.session
+    ? member.session.sessionManager.getSessionId()
+    : member.origin === null
+      ? me.group.sessionId
+      : undefined;
   if (!sessionId) throw Error(`${me.name} has no native session identity for task participation.`);
   return { group: me.group, actor: { name: me.name, sessionId } };
 }
@@ -303,7 +394,10 @@ function commandGroup(pi: ExtensionAPI, current: TaskCurrent, ctx: ExtensionComm
     return undefined;
   }
   const problem = profileProblem(pi, ctx);
-  if (problem) { ctx.ui.notify(problem, "warning"); return undefined; }
+  if (problem) {
+    ctx.ui.notify(problem, "warning");
+    return undefined;
+  }
   const me = current();
   if (!me || me.group.closed) {
     ctx.ui.notify("No live Apple Pi peer group in this session.", "warning");
@@ -319,19 +413,39 @@ function commandError(ctx: ExtensionCommandContext, error: unknown): void {
 /** Direct task management only: no messages, scheduling, delegation, host or SQLite. */
 export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
   pi.registerTool({
-    name: "create_task", label: "Create task",
-    description: "Create a shared task with a one-line title and a directory. task.md is its full Markdown description; body writes it, while an existing task.md at path is kept. It starts as draft with no participants. parent makes it part of another task. Creation starts no agent.",
-    parameters: Type.Object({ title: Type.String(), body: Type.Optional(Type.String()), path: Type.Optional(Type.String()), parent: Type.Optional(ID) }, OBJECT),
+    name: "create_task",
+    label: "Create task",
+    description:
+      "Create a shared task with a one-line title and a directory. task.md is its full Markdown description; body writes it, while an existing task.md at path is kept. It starts as draft with no participants. parent makes it part of another task. Creation starts no agent.",
+    parameters: Type.Object(
+      {
+        title: Type.String(),
+        body: Type.Optional(Type.String()),
+        path: Type.Optional(Type.String()),
+        parent: Type.Optional(ID),
+      },
+      OBJECT,
+    ),
     async execute(_id, { title, body, path, parent }, _signal, _update, ctx) {
       const { group, actor } = need(pi, current, ctx);
-      const task = createTask(group, actor, title, { body, path, parent, sourceEntryId: ctx.sessionManager.getLeafId() });
+      const task = createTask(group, actor, title, {
+        body,
+        path,
+        parent,
+        sourceEntryId: ctx.sessionManager.getLeafId(),
+      });
       const lines = task.description ? lineCount(task.description) : 0;
-      return text(`Created task ${task.id}. Its directory is ${task.dir}; its description is ${task.file} (${task.description ? `${lines} line${lines === 1 ? "" : "s"}` : "empty"}).`, { task });
+      return text(
+        `Created task ${task.id}. Its directory is ${task.dir}; its description is ${task.file} (${task.description ? `${lines} line${lines === 1 ? "" : "s"}` : "empty"}).`,
+        { task },
+      );
     },
   });
   pi.registerTool({
-    name: "set_task_title", label: "Set task title",
-    description: "Set a shared task's one-line title. Edit task.md to change its description. This changes no participation and wakes no agent.",
+    name: "set_task_title",
+    label: "Set task title",
+    description:
+      "Set a shared task's one-line title. Edit task.md to change its description. This changes no participation and wakes no agent.",
     parameters: Type.Object({ task: ID, title: Type.String() }, OBJECT),
     async execute(_id, { task: id, title }, _signal, _update, ctx) {
       const { group } = need(pi, current, ctx);
@@ -340,18 +454,25 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
     },
   });
   pi.registerTool({
-    name: "work_on", label: "Work on task",
-    description: "Join a shared task and make it your focus; your identity is your native session ID, not a reusable display name. Other participants are unaffected. With pickup, join only if it is ready and unoccupied. The result states the task's facts. No agent is started or woken.",
+    name: "work_on",
+    label: "Work on task",
+    description:
+      "Join a shared task and make it your focus; your identity is your native session ID, not a reusable display name. Other participants are unaffected. With pickup, join only if it is ready and unoccupied. The result states the task's facts. No agent is started or woken.",
     parameters: Type.Object({ task: ID, pickup: Type.Optional(Type.Boolean()) }, OBJECT),
     async execute(_id, { task: id, pickup = false }, _signal, _update, ctx) {
       const { group, actor } = need(pi, current, ctx);
       const { task, joined } = workOn(group, actor, id, pickup);
-      return text(`${joined ? `Joined task ${id}; it is your focus.` : `Task ${id} is your focus.`}\n${summary(group, task)}`, { task, joined });
+      return text(
+        `${joined ? `Joined task ${id}; it is your focus.` : `Task ${id} is your focus.`}\n${summary(group, task)}`,
+        { task, joined },
+      );
     },
   });
   pi.registerTool({
-    name: "leave_task", label: "Leave task",
-    description: "End your participation in a shared task and clear it as your focus if applicable. Its status does not change, even when the last participant leaves.",
+    name: "leave_task",
+    label: "Leave task",
+    description:
+      "End your participation in a shared task and clear it as your focus if applicable. Its status does not change, even when the last participant leaves.",
     parameters: Type.Object({ task: ID }, OBJECT),
     async execute(_id, { task: id }, _signal, _update, ctx) {
       const { group, actor } = need(pi, current, ctx);
@@ -360,20 +481,26 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
     },
   });
   pi.registerTool({
-    name: "set_task_status", label: "Set task status",
-    description: "Set a shared task to draft, ready or closed. Closing needs an outcome or reference; draft or ready reopens it. The result names non-closed child tasks. No agent is started or woken.",
+    name: "set_task_status",
+    label: "Set task status",
+    description:
+      "Set a shared task to draft, ready or closed. Closing needs an outcome or reference; draft or ready reopens it. The result names non-closed child tasks. No agent is started or woken.",
     parameters: Type.Object({ task: ID, status: STATUS, outcome: Type.Optional(Type.String()) }, OBJECT),
     async execute(_id, { task: id, status, outcome }, _signal, _update, ctx) {
       const { group, actor } = need(pi, current, ctx);
       const task = setStatus(group, actor, id, status, outcome);
-      const children = listTasks(group).filter(child => child.parent_id === id && child.status !== "closed").map(child => `${child.id} (${child.status})`);
+      const children = listTasks(group)
+        .filter((child) => child.parent_id === id && child.status !== "closed")
+        .map((child) => `${child.id} (${child.status})`);
       const suffix = status === "closed" ? ` Tasks in it not closed: ${children.join(", ") || "none"}.` : "";
       return text(`Task ${id} is ${status}.${suffix}`, { task, openChildren: children });
     },
   });
   pi.registerTool({
-    name: "tasks", label: "List tasks",
-    description: "List this peer group's shared file-backed tasks: ID, status, title, directory, current participants and focus. This is direct inspection, not a query or scheduler.",
+    name: "tasks",
+    label: "List tasks",
+    description:
+      "List this peer group's shared file-backed tasks: ID, status, title, directory, current participants and focus. This is direct inspection, not a query or scheduler.",
     parameters: Type.Object({}, OBJECT),
     async execute(_id, _params, _signal, _update, ctx) {
       const { group } = need(pi, current, ctx);
@@ -381,7 +508,8 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
     },
   });
   pi.registerTool({
-    name: "read_task", label: "Read task",
+    name: "read_task",
+    label: "Read task",
     description: "Read one shared task's metadata and current task.md description, including participants and focus.",
     parameters: Type.Object({ task: ID }, OBJECT),
     async execute(_id, { task: id }, _signal, _update, ctx) {
@@ -396,7 +524,11 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
     handler: async (_args, ctx) => {
       const group = commandGroup(pi, current, ctx);
       if (!group) return;
-      try { ctx.ui.notify(listing(group), "info"); } catch (error) { commandError(ctx, error); }
+      try {
+        ctx.ui.notify(listing(group), "info");
+      } catch (error) {
+        commandError(ctx, error);
+      }
     },
   });
   pi.registerCommand("ap-task", {
@@ -408,7 +540,9 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
         const match = /^([1-9][0-9]*)$/.exec(args.trim());
         if (!match) throw Error("Usage: /ap-task <id>.");
         ctx.ui.notify(full(group, readTask(group, Number(match[1]))), "info");
-      } catch (error) { commandError(ctx, error); }
+      } catch (error) {
+        commandError(ctx, error);
+      }
     },
   });
   pi.registerCommand("ap-task-new", {
@@ -419,7 +553,9 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
       try {
         const task = createTask(group, HUMAN, args, {});
         ctx.ui.notify(`Created task ${task.id}: ${task.title}\n${task.dir}`, "info");
-      } catch (error) { commandError(ctx, error); }
+      } catch (error) {
+        commandError(ctx, error);
+      }
     },
   });
   pi.registerCommand("ap-task-title", {
@@ -432,7 +568,9 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
         if (!match) throw Error("Usage: /ap-task-title <id> <title>.");
         const task = setTitle(group, Number(match[1]), match[2]);
         ctx.ui.notify(`Task ${task.id} is titled ${task.title}.`, "info");
-      } catch (error) { commandError(ctx, error); }
+      } catch (error) {
+        commandError(ctx, error);
+      }
     },
   });
   pi.registerCommand("ap-task-status", {
@@ -442,21 +580,26 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
       if (!group) return;
       try {
         const match = /^([1-9][0-9]*)\s+(draft|ready|closed)(?:\s+([\s\S]+))?$/.exec(args.trim());
-        if (!match) throw Error("Usage: /ap-task-status <id> <draft|ready|closed> [outcome]. Closing needs an outcome.");
+        if (!match)
+          throw Error("Usage: /ap-task-status <id> <draft|ready|closed> [outcome]. Closing needs an outcome.");
         const id = Number(match[1]);
         const status = match[2] as TaskStatus;
         const outcome = match[3];
         if (status === "closed") {
           const task = readTask(group, id);
           if (!outcome?.trim()) throw Error("Closing a task needs an outcome or reference.");
-          if (!await ctx.ui.confirm("Close Apple Pi task?", `Task ${id} “${task.title}”\nOutcome: ${outcome.trim()}`)) {
+          if (
+            !(await ctx.ui.confirm("Close Apple Pi task?", `Task ${id} “${task.title}”\nOutcome: ${outcome.trim()}`))
+          ) {
             ctx.ui.notify(`Task ${id} was not closed; nothing changed.`, "info");
             return;
           }
         }
         const task = setStatus(group, HUMAN, id, status, outcome);
         ctx.ui.notify(`Task ${id} is ${task.status}.${task.outcome ? ` Outcome: ${task.outcome}` : ""}`, "info");
-      } catch (error) { commandError(ctx, error); }
+      } catch (error) {
+        commandError(ctx, error);
+      }
     },
   });
 }

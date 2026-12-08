@@ -4,7 +4,16 @@ import { z } from "zod";
 import { resourceFile, runtimeCommand } from "../layout.ts";
 import { actions, families, type ComponentDef } from "./catalog.ts";
 
-type Schema = { type?: string | string[]; anyOf?: Schema[]; oneOf?: Schema[]; const?: unknown; enum?: unknown[]; items?: Schema; properties?: Record<string, Schema>; required?: string[] };
+type Schema = {
+  type?: string | string[];
+  anyOf?: Schema[];
+  oneOf?: Schema[];
+  const?: unknown;
+  enum?: unknown[];
+  items?: Schema;
+  properties?: Record<string, Schema>;
+  required?: string[];
+};
 
 // A schema as a compact signature, such as { label: string, value: string | number | null }.
 function signature(s: Schema): string {
@@ -13,9 +22,16 @@ function signature(s: Schema): string {
   if (s.const !== undefined) return JSON.stringify(s.const);
   if (s.enum) return s.enum.map((v) => JSON.stringify(v)).join(" | ");
   if (Array.isArray(s.type)) return s.type.join(" | ");
-  if (s.type === "array") return (s.items!.anyOf || s.items!.oneOf || Array.isArray(s.items!.type) ? `(${signature(s.items!)})` : signature(s.items!)) + "[]";
+  if (s.type === "array")
+    return (
+      (s.items!.anyOf || s.items!.oneOf || Array.isArray(s.items!.type)
+        ? `(${signature(s.items!)})`
+        : signature(s.items!)) + "[]"
+    );
   if (s.type === "object") {
-    const fields = Object.entries(s.properties ?? {}).map(([key, value]) => `${key}${s.required?.includes(key) ? "" : "?"}: ${signature(value)}`);
+    const fields = Object.entries(s.properties ?? {}).map(
+      ([key, value]) => `${key}${s.required?.includes(key) ? "" : "?"}: ${signature(value)}`,
+    );
     return fields.length ? `{ ${fields.join(", ")} }` : "{}";
   }
   return s.type ?? "any";
@@ -24,10 +40,17 @@ function signature(s: Schema): string {
 const shape = (schema: z.ZodType) => signature(z.toJSONSchema(schema, { unrepresentable: "any" }) as Schema);
 
 const component = ([name, def]: [string, ComponentDef]) =>
-  [`${name} ${shape(def.props)}${def.events ? ` on: ${def.events.join(", ")}` : ""}${def.children ? " +children" : ""}`, def.description, JSON.stringify(def.example)].join("\n");
+  [
+    `${name} ${shape(def.props)}${def.events ? ` on: ${def.events.join(", ")}` : ""}${def.children ? " +children" : ""}`,
+    def.description,
+    JSON.stringify(def.example),
+  ].join("\n");
 
 const example = (name: string) => readFileSync(resourceFile(`instruments/${name}`), "utf8").trim();
-const examples: Record<string, string> = { inputs: "## Example: a decision\n\n" + example("example.json"), live: "## Example: live from the workspace\n\n" + example("live.json") };
+const examples: Record<string, string> = {
+  inputs: "## Example: a decision\n\n" + example("example.json"),
+  live: "## Example: live from the workspace\n\n" + example("live.json"),
+};
 
 const firstSentence = (text: string) => /^.*?[.](?=\s|$)/.exec(text)?.[0] ?? text;
 
@@ -40,7 +63,11 @@ export function viewReference(stateDir: string): Record<string, string> {
     `reference/views/${family}.md`,
     `# Views: ${family} components\n\nHow views work: ${join(stateDir, "reference", "views.md")}. Each component: name, props [events] [+children]; what it is; an example element.\n\n${Object.entries(defs).map(component).join("\n\n")}${examples[family] ? `\n\n${examples[family]}` : ""}\n`,
   ]);
-  return { "reference/views.md": index(stateDir, part), ...Object.fromEntries(parts), "reference/views/html.md": html(stateDir) };
+  return {
+    "reference/views.md": index(stateDir, part),
+    ...Object.fromEntries(parts),
+    "reference/views/html.md": html(stateDir),
+  };
 }
 
 const index = (stateDir: string, part: (family: string) => string) => `# Views
@@ -97,7 +124,12 @@ Fenced blocks of language mermaid, vega-lite (its values inline), svg and math, 
 One line each; the full props, description and an example are in the part of its family.
 
 ${Object.entries(families as Record<string, Record<string, ComponentDef>>)
-  .map(([family, defs]) => `### ${family}: ${part(family)}\n${Object.entries(defs).map(([name, def]) => `- ${name}: ${firstSentence(def.description)}`).join("\n")}`)
+  .map(
+    ([family, defs]) =>
+      `### ${family}: ${part(family)}\n${Object.entries(defs)
+        .map(([name, def]) => `- ${name}: ${firstSentence(def.description)}`)
+        .join("\n")}`,
+  )
   .join("\n\n")}
 
 ## HTML page

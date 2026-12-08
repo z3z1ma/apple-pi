@@ -1,6 +1,18 @@
 import { Children, createContext, useContext, useEffect, useState } from "react";
 import type { data as schemas } from "../../instruments/components/data.ts";
-import { field, formatted, isRef, Pending, proposes, RefButton, rowKeys, StatusMark, useCarried, useSelection, type Format } from "./common.tsx";
+import {
+  field,
+  formatted,
+  isRef,
+  Pending,
+  proposes,
+  RefButton,
+  rowKeys,
+  StatusMark,
+  useCarried,
+  useSelection,
+  type Format,
+} from "./common.tsx";
 import { does, useAgents, useView, type Act } from "./host.tsx";
 import { useHeld } from "./layout.tsx";
 import { matrix } from "./matrix.tsx";
@@ -16,11 +28,13 @@ const Columns = createContext<Column[]>([]);
 
 // Facts sit in columns as wide as their widest value; words take the rest of the row.
 const fits = (c: Column) => (c.format && c.format !== "ref" ? true : c.edit === "check" || Array.isArray(c.edit));
-const printed = (value: Value | undefined, c: Column) => (c.edit === "check" ? (value ? "yes" : "no") : formatted(value, c.format));
+const printed = (value: Value | undefined, c: Column) =>
+  c.edit === "check" ? (value ? "yes" : "no") : formatted(value, c.format);
 
 const numbers = (value: unknown): (number | null)[] => {
   const list = typeof value === "string" ? JSON.parse(value) : value;
-  if (!Array.isArray(list) || list.some((v) => v !== null && typeof v !== "number")) throw new Error(`a spark cell holds a list of numbers, not ${JSON.stringify(value)}`);
+  if (!Array.isArray(list) || list.some((v) => v !== null && typeof v !== "number"))
+    throw new Error(`a spark cell holds a list of numbers, not ${JSON.stringify(value)}`);
   return list;
 };
 
@@ -45,21 +59,53 @@ function Shown({ value, format }: { value: Value | undefined; format?: Format })
 }
 
 const Cell = ({ value, column }: { value: Value | undefined; column: Column }) => (
-  <td data-label={column.label} data-format={column.format} data-fit={fits(column) || undefined} title={column.format === "time" && value ? String(value) : undefined}>
+  <td
+    data-label={column.label}
+    data-format={column.format}
+    data-fit={fits(column) || undefined}
+    title={column.format === "time" && value ? String(value) : undefined}
+  >
     <Shown value={value} format={column.format} />
   </td>
 );
 
-function EditCell({ value, column, change, onChange }: { value: Value | undefined; column: Column; change?: Change; onChange: (to: Value) => void }) {
+function EditCell({
+  value,
+  column,
+  change,
+  onChange,
+}: {
+  value: Value | undefined;
+  column: Column;
+  change?: Change;
+  onChange: (to: Value) => void;
+}) {
   const [editing, setEditing] = useState(false);
   const now = change ? change.to : (value ?? null);
-  const stop = { onClick: (e: { stopPropagation: () => void }) => e.stopPropagation(), onKeyDown: (e: { stopPropagation: () => void }) => e.stopPropagation() };
+  const stop = {
+    onClick: (e: { stopPropagation: () => void }) => e.stopPropagation(),
+    onKeyDown: (e: { stopPropagation: () => void }) => e.stopPropagation(),
+  };
   let control;
-  if (column.edit === "check") control = <input type="checkbox" aria-label={column.label} checked={!!now} onChange={(e) => onChange(e.target.checked)} {...stop} />;
+  if (column.edit === "check")
+    control = (
+      <input
+        type="checkbox"
+        aria-label={column.label}
+        checked={!!now}
+        onChange={(e) => onChange(e.target.checked)}
+        {...stop}
+      />
+    );
   else if (Array.isArray(column.edit)) {
     const options = now === null || column.edit.includes(String(now)) ? column.edit : [String(now), ...column.edit];
     control = (
-      <select aria-label={column.label} value={now === null ? "" : String(now)} onChange={(e) => onChange(e.target.value)} {...stop}>
+      <select
+        aria-label={column.label}
+        value={now === null ? "" : String(now)}
+        onChange={(e) => onChange(e.target.value)}
+        {...stop}
+      >
         {now === null && <option value="">—</option>}
         {options.map((o) => (
           <option key={o}>{o}</option>
@@ -102,14 +148,25 @@ function EditCell({ value, column, change, onChange }: { value: Value | undefine
       </button>
     );
   return (
-    <td data-label={column.label} data-format={column.format} data-fit={fits(column) || undefined} data-edit="" data-pending={change ? "" : undefined} title={change ? `was ${printed(change.from, column)}` : undefined}>
+    <td
+      data-label={column.label}
+      data-format={column.format}
+      data-fit={fits(column) || undefined}
+      data-edit=""
+      data-pending={change ? "" : undefined}
+      title={change ? `was ${printed(change.from, column)}` : undefined}
+    >
       {control}
     </td>
   );
 }
 
 const order = (a: Value | undefined, b: Value | undefined) =>
-  a == null || b == null ? Number(a == null) - Number(b == null) : typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), undefined, { numeric: true });
+  a == null || b == null
+    ? Number(a == null) - Number(b == null)
+    : typeof a === "number" && typeof b === "number"
+      ? a - b
+      : String(a).localeCompare(String(b), undefined, { numeric: true });
 
 export const data: Renderers<typeof schemas> = {
   ...matrix,
@@ -118,9 +175,11 @@ export const data: Renderers<typeof schemas> = {
     const { draft, actsOf, withdraw } = useView();
     const columns = props.columns.map((c): Column => (typeof c === "string" ? { label: c } : c));
     const rows = props.rows ?? [];
-    const valueOf = (row: (typeof rows)[number], i: number): Value | undefined => (Array.isArray(row) ? row[i] : field(row, columns[i].field ?? columns[i].label));
+    const valueOf = (row: (typeof rows)[number], i: number): Value | undefined =>
+      Array.isArray(row) ? row[i] : field(row, columns[i].field ?? columns[i].label);
     const keyAt = Math.max(0, props.key ? columns.findIndex((c) => (c.field ?? c.label) === props.key) : 0);
-    const keyOf = (row: (typeof rows)[number]) => (props.key && !Array.isArray(row) ? field(row, props.key) : valueOf(row, keyAt)) ?? null;
+    const keyOf = (row: (typeof rows)[number]) =>
+      (props.key && !Array.isArray(row) ? field(row, props.key) : valueOf(row, keyAt)) ?? null;
     const [sort, setSort] = useState<{ by: number; down: boolean } | null>(null);
     const [query, setQuery] = useState("");
     const selection = useSelection(view, rows);
@@ -129,8 +188,15 @@ export const data: Renderers<typeof schemas> = {
     const proposing = proposes(view, "edit");
     // An edit proposed through the composer is its act there, drawn in its cell while pending.
     const proposed = actsOf(view.element).flatMap((act): Change[] => {
-      const { row, column, from, to } = (act.event ?? {}) as { row?: (typeof rows)[number]; column?: string; from?: Value; to?: Value };
-      return act.status === "pending" && row !== undefined && column !== undefined ? [{ row: keyOf(row), column, from: from ?? null, to: to ?? null, act }] : [];
+      const { row, column, from, to } = (act.event ?? {}) as {
+        row?: (typeof rows)[number];
+        column?: string;
+        from?: Value;
+        to?: Value;
+      };
+      return act.status === "pending" && row !== undefined && column !== undefined
+        ? [{ row: keyOf(row), column, from: from ?? null, to: to ?? null, act }]
+        : [];
     });
     const recorded = proposing ? proposed : Array.isArray(held) ? (held as Change[]) : [];
     // A change stays pending until the row's recorded value is the one the human wrote.
@@ -142,7 +208,8 @@ export const data: Renderers<typeof schemas> = {
     useEffect(() => {
       if (!proposing && changes.length !== recorded.length) setChanges(changes);
     }, [changes.length, recorded.length]);
-    const changeAt = (row: (typeof rows)[number], c: Column) => changes.find((x) => x.row === keyOf(row) && x.column === c.label);
+    const changeAt = (row: (typeof rows)[number], c: Column) =>
+      changes.find((x) => x.row === keyOf(row) && x.column === c.label);
     const write = (row: (typeof rows)[number], i: number, to: Value) => {
       const column = columns[i];
       const rest = changes.filter((x) => !(x.row === keyOf(row) && x.column === column.label));
@@ -153,19 +220,34 @@ export const data: Renderers<typeof schemas> = {
       if (!same) carry!({ row, column: column.label, from, to });
     };
     const words = query.trim().toLowerCase();
-    const shown = rows.filter((row) => !words || columns.some((c, i) => formatted(valueOf(row, i), c.format).toLowerCase().includes(words)));
+    const shown = rows.filter(
+      (row) => !words || columns.some((c, i) => formatted(valueOf(row, i), c.format).toLowerCase().includes(words)),
+    );
     if (sort) shown.sort((a, b) => order(valueOf(a, sort.by), valueOf(b, sort.by)) * (sort.down ? -1 : 1));
-    const sortBy = (by: number) => setSort((now) => (now?.by !== by ? { by, down: false } : now.down ? null : { by, down: true }));
+    const sortBy = (by: number) =>
+      setSort((now) => (now?.by !== by ? { by, down: false } : now.down ? null : { by, down: true }));
     const none = !shown.length && !Children.count(children);
     const drawn = useWindow<HTMLTableSectionElement>(shown.length);
     const columnOf = (label: string) => columns.find((c) => c.label === label)!;
     // The references in the changed rows' ref columns travel with the draft.
-    const refsOf = (changed: (typeof rows)[number][]) => [...new Set(changed.flatMap((row) => columns.flatMap((c, i) => (c.format === "ref" && isRef(valueOf(row, i)) ? [valueOf(row, i) as string] : []))))];
+    const refsOf = (changed: (typeof rows)[number][]) => [
+      ...new Set(
+        changed.flatMap((row) =>
+          columns.flatMap((c, i) => (c.format === "ref" && isRef(valueOf(row, i)) ? [valueOf(row, i) as string] : [])),
+        ),
+      ),
+    ];
     return (
       <div className="view-table">
         {props.filter && (
           <label className="table-filter">
-            <input type="search" placeholder="Filter" aria-label="Filter rows" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <input
+              type="search"
+              placeholder="Filter"
+              aria-label="Filter rows"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
             <span className="table-count">{words ? `${shown.length} of ${rows.length}` : rows.length} rows</span>
           </label>
         )}
@@ -174,7 +256,12 @@ export const data: Renderers<typeof schemas> = {
             <thead>
               <tr>
                 {columns.map((c, i) => (
-                  <th key={i} data-format={c.format} data-fit={fits(c) || undefined} aria-sort={sort?.by === i ? (sort.down ? "descending" : "ascending") : undefined}>
+                  <th
+                    key={i}
+                    data-format={c.format}
+                    data-fit={fits(c) || undefined}
+                    aria-sort={sort?.by === i ? (sort.down ? "descending" : "ascending") : undefined}
+                  >
                     {rows.length > 1 ? (
                       <button type="button" onClick={() => sortBy(i)}>
                         {c.label}
@@ -189,9 +276,26 @@ export const data: Renderers<typeof schemas> = {
             <tbody ref={drawn.ref}>
               {drawn.before > 0 && <tr aria-hidden="true" className="table-space" style={{ height: drawn.before }} />}
               {shown.slice(drawn.start, drawn.end).map((row) => (
-                <tr key={rows.indexOf(row)} data-row="" tabIndex={0} aria-selected={selection.is(row)} onClick={() => selection.select(row)} onKeyDown={rowKeys((now) => selection.select(row, now))}>
+                <tr
+                  key={rows.indexOf(row)}
+                  data-row=""
+                  tabIndex={0}
+                  aria-selected={selection.is(row)}
+                  onClick={() => selection.select(row)}
+                  onKeyDown={rowKeys((now) => selection.select(row, now))}
+                >
                   {columns.map((c, i) =>
-                    c.edit ? <EditCell key={i} value={valueOf(row, i)} column={c} change={changeAt(row, c)} onChange={(to) => write(row, i, to)} /> : <Cell key={i} value={valueOf(row, i)} column={c} />,
+                    c.edit ? (
+                      <EditCell
+                        key={i}
+                        value={valueOf(row, i)}
+                        column={c}
+                        change={changeAt(row, c)}
+                        onChange={(to) => write(row, i, to)}
+                      />
+                    ) : (
+                      <Cell key={i} value={valueOf(row, i)} column={c} />
+                    ),
                   )}
                 </tr>
               ))}
@@ -208,10 +312,17 @@ export const data: Renderers<typeof schemas> = {
           onDraft={async () => {
             if (!carry)
               return draft(
-                ["Change these cells:", ...changes.map((x) => `${formatted(x.row)} · ${x.column}: ${printed(x.from, columnOf(x.column))} → ${printed(x.to, columnOf(x.column))}`)].join("\n"),
+                [
+                  "Change these cells:",
+                  ...changes.map(
+                    (x) =>
+                      `${formatted(x.row)} · ${x.column}: ${printed(x.from, columnOf(x.column))} → ${printed(x.to, columnOf(x.column))}`,
+                  ),
+                ].join("\n"),
                 refsOf(changes.map((x) => rows.find((r) => keyOf(r) === x.row)!)),
               );
-            for (const x of changes) await carry({ row: rows.find((r) => keyOf(r) === x.row), column: x.column, from: x.from, to: x.to });
+            for (const x of changes)
+              await carry({ row: rows.find((r) => keyOf(r) === x.row), column: x.column, from: x.from, to: x.to });
           }}
           onUndo={() => setChanges([])}
           lines={changes.map((x) => (
@@ -222,7 +333,12 @@ export const data: Renderers<typeof schemas> = {
               <span className="pending-change">
                 <s>{printed(x.from, columnOf(x.column))}</s> → <b>{printed(x.to, columnOf(x.column))}</b>
               </span>
-              <button type="button" className="pending-undo" aria-label={`Take back the change to ${x.column} of ${formatted(x.row)}`} onClick={() => setChanges(changes.filter((y) => y !== x))}>
+              <button
+                type="button"
+                className="pending-undo"
+                aria-label={`Take back the change to ${x.column} of ${formatted(x.row)}`}
+                onClick={() => setChanges(changes.filter((y) => y !== x))}
+              >
                 ×
               </button>
             </li>
@@ -237,7 +353,13 @@ export const data: Renderers<typeof schemas> = {
     const cells = props.cells.map((cell, i) => <Cell key={i} value={cell} column={columns[i] ?? { label: "" }} />);
     if (!press.bound) return <tr>{cells}</tr>;
     return (
-      <tr className="pressable" tabIndex={0} title={does(element, "press")} onClick={press.emit} onKeyDown={rowKeys(() => press.emit())}>
+      <tr
+        className="pressable"
+        tabIndex={0}
+        title={does(element, "press")}
+        onClick={press.emit}
+        onKeyDown={rowKeys(() => press.emit())}
+      >
         {cells}
       </tr>
     );

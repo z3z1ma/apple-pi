@@ -5,7 +5,20 @@ import { test } from "node:test";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
 import type { Timeline } from "../src/ui/api.ts";
 import { burst, EARLY, LATE } from "./burst.ts";
-import { call, contextPath, humanToken, launchBrowser, say, scriptedProvider, send, serve, settled, startHost, tempDir, until } from "./harness.ts";
+import {
+  call,
+  contextPath,
+  humanToken,
+  launchBrowser,
+  say,
+  scriptedProvider,
+  send,
+  serve,
+  settled,
+  startHost,
+  tempDir,
+  until,
+} from "./harness.ts";
 
 // A session with a start, a failed command, a stack edit followed by another inference, a checkpoint and a fork.
 async function session() {
@@ -33,13 +46,21 @@ fs.writeFileSync(f, JSON.stringify(s.map((m) => m.role === "toolResult" && JSON.
   const host = await startHost(stateDir, work, faux);
   const server = await serve(host, 0, () => {});
   await send(host, "Mira", "Fix the parser.");
-  await until(() => requests.Mira?.length === 4 && host.state().trajectories.find((t) => t.name === "Mira")!.state === "idle", "Mira's run");
+  await until(
+    () => requests.Mira?.length === 4 && host.state().trajectories.find((t) => t.name === "Mira")!.state === "idle",
+    "Mira's run",
+  );
   review();
   await until(() => requests.Mira.length === 5, "the fact about Sol to wake Mira");
   await settled(host);
   await host.checkpoint(join(tempDir("apple-pi-checkpoint-"), "ck"));
   const failed = host.entries("Mira").find(({ entry }) => (entry as any).message?.isError)!;
-  await host.call(null, "fork", { name: "Kit", from: "Mira", entry: failed.entry.id, message: "Review from the failure." });
+  await host.call(null, "fork", {
+    name: "Kit",
+    from: "Mira",
+    entry: failed.entry.id,
+    message: "Review from the failure.",
+  });
   await settled(host);
   return { host, server, stateDir, failed };
 }
@@ -48,11 +69,16 @@ test("the timeline read holds exactly the session's timed records, with owners, 
   const { host, server, failed } = await session();
   try {
     const token = await humanToken(server);
-    const read = (await (await fetch(`${server.url}api/timeline`, { headers: { authorization: `Bearer ${token}` } })).json()) as Timeline;
+    const read = (await (
+      await fetch(`${server.url}api/timeline`, { headers: { authorization: `Bearer ${token}` } })
+    ).json()) as Timeline;
     const id = (name: string) => read.trajectories.find((t) => t.name === name)!.id;
     const ordered = (times: string[]) => assert.deepEqual(times, [...times].sort(), "times are in order");
 
-    assert.deepEqual(read.trajectories.map((t) => t.name), ["Mira", "Sol", "Kit"]);
+    assert.deepEqual(
+      read.trajectories.map((t) => t.name),
+      ["Mira", "Sol", "Kit"],
+    );
     const sol = read.trajectories.find((t) => t.name === "Sol")!;
     assert.equal(sol.started_by, id("Mira"));
     const startEntry = read.entries.find((e) => e.trajectory_id === id("Mira") && e.seq === sol.start_seq)!;
@@ -62,14 +88,21 @@ test("the timeline read holds exactly the session's timed records, with owners, 
     assert.equal(kit.parent_seq, failed.seq, "the fork leaves Mira at the failed entry");
     assert.equal(kit.started_by, null);
 
-    assert.ok(read.entries.every((e) => e.trajectory_id !== id("Kit") || e.seq > failed.seq), "a fork's read holds only its own entries");
+    assert.ok(
+      read.entries.every((e) => e.trajectory_id !== id("Kit") || e.seq > failed.seq),
+      "a fork's read holds only its own entries",
+    );
     for (const t of read.trajectories) ordered(read.entries.filter((e) => e.trajectory_id === t.id).map((e) => e.at));
 
     const commands = host.store.commands("Mira");
     const [failedCommand, trim] = commands;
     assert.equal(commands.length, 2);
     assert.deepEqual([failedCommand.state, failedCommand.exit_code, failedCommand.mismatch], ["exited", 2, 1]);
-    assert.equal(read.entries.find((e) => e.call_id === failedCommand.call_id)?.id, failed.entry.id, "the failed command's result is the fork entry");
+    assert.equal(
+      read.entries.find((e) => e.call_id === failedCommand.call_id)?.id,
+      failed.entry.id,
+      "the failed command's result is the fork entry",
+    );
     assert.equal(trim.exit_code, 0);
     ordered([failedCommand.queued_at, failedCommand.started_at!, failedCommand.ended_at!, trim.queued_at]);
 
@@ -79,7 +112,7 @@ test("the timeline read holds exactly the session's timed records, with owners, 
     const mira = read.inferences.filter((i) => i.trajectory_id === id("Mira"));
     assert.equal(mira.length, 5);
     ordered(mira.map((i) => i.created_at));
-    const [before, after] = [mira.findLast((i) => i.created_at < edits[0].created_at)!, mira.find((i) => i.created_at > edits[0].created_at)!];
+    const after = mira.find((i) => i.created_at > edits[0].created_at)!;
     assert.equal(after.stack_version_id, edits[0].id, "the inference after the edit sent the edited stack");
     assert.ok(mira.every((i) => i.context > 0));
 
@@ -91,12 +124,18 @@ test("the timeline read holds exactly the session's timed records, with owners, 
         [null, "Review from the failure.", [id("Kit")]],
       ],
     );
-    assert.ok(read.messages.every((m) => m.deliveries.every((d) => d.seq !== null)), "every message arrived at an entry");
+    assert.ok(
+      read.messages.every((m) => m.deliveries.every((d) => d.seq !== null)),
+      "every message arrived at an entry",
+    );
     ordered(read.messages.map((m) => m.created_at));
 
     assert.equal(read.checkpoints.length, 1);
     assert.ok(read.checkpoints[0].created_at > edits[0].created_at && read.checkpoints[0].created_at < kit.created_at);
-    assert.deepEqual(read.hosts.map((h) => [h.id, h.stop]), [[host.state().host.id, null]]);
+    assert.deepEqual(
+      read.hosts.map((h) => [h.id, h.stop]),
+      [[host.state().host.id, null]],
+    );
     assert.deepEqual(read.script_calls, []);
   } finally {
     await host.stop();
@@ -127,7 +166,11 @@ test("the score is on every view; a failure tick and the full view's lanes open 
     await score.locator(".time-svg").focus();
     await page.keyboard.press("ArrowRight");
     await score.locator(".time-tip .kbd", { hasText: "Enter" }).waitFor();
-    assert.equal(await score.locator(".time-tip").getAttribute("data-entry"), failed.entry.id, "the first mark is the failure");
+    assert.equal(
+      await score.locator(".time-tip").getAttribute("data-entry"),
+      failed.entry.id,
+      "the first mark is the failure",
+    );
     await page.keyboard.press("Enter");
     await page.waitForURL((url) => url.searchParams.get("entry") === failed.entry.id);
 
@@ -153,14 +196,24 @@ test("the score is on every view; a failure tick and the full view's lanes open 
     await page.locator(".time-play button", { hasText: `Fork from #${failed.seq}` }).click();
     const form = page.locator("#timeline-fork");
     await form.getByText(`entries #0–#${failed.seq}`).waitFor();
-    await form.getByText(`The fork gets the history through #${failed.seq} and shares the working directory as it is now.`).waitFor();
+    await form
+      .getByText(`The fork gets the history through #${failed.seq} and shares the working directory as it is now.`)
+      .waitFor();
     await form.locator("input[name=name]").fill("Tess");
     await form.locator("button", { hasText: "Create the fork" }).click();
     const tess = await until(() => host.state().trajectories.find((t) => t.name === "Tess"), "the fork Tess");
-    assert.deepEqual([tess.parent, tess.parent_seq], ["Mira", failed.seq], "the fork's parent entry is the selected entry");
+    assert.deepEqual(
+      [tess.parent, tess.parent_seq],
+      ["Mira", failed.seq],
+      "the fork's parent entry is the selected entry",
+    );
     await page.waitForURL(`${origin}/agent/Tess`);
     await score.locator('.t-lane[data-lane="Tess"]').waitFor({ state: "attached" });
-    assert.equal((await score.boundingBox())!.height, height, "the score keeps its height when a trajectory is added: the lanes share it");
+    assert.equal(
+      (await score.boundingBox())!.height,
+      height,
+      "the score keeps its height when a trajectory is added: the lanes share it",
+    );
 
     await page.goto(`${origin}/timeline`);
     await lanes.locator('.t-mark[data-kind="edit"]').click();
@@ -169,13 +222,22 @@ test("the score is on every view; a failure tick and the full view's lanes open 
     await removed.waitFor();
     assert.equal(await removed.count(), 1);
     assert.match(await removed.innerText(), /bash result[\s\S]*NOISE/);
-    assert.equal(await removed.locator(".cmp-preview").evaluate((el) => getComputedStyle(el).textDecorationLine), "line-through");
+    assert.equal(
+      await removed.locator(".cmp-preview").evaluate((el) => getComputedStyle(el).textDecorationLine),
+      "line-through",
+    );
     const added = page.locator('.panel .cmp-row[data-change="new"] .cmp-cell.new');
     assert.match(await added.innerText(), /Summary: it failed\./);
     await page.locator(".panel .cmp-fold", { hasText: "unchanged" }).first().click();
     const kept = page.locator('.panel .cmp-row[data-change="same"]');
     assert.ok((await kept.count()) >= 3, "the system prompt, the human's message and the start call are unchanged");
-    assert.equal(await kept.locator(".cmp-preview").first().evaluate((el) => getComputedStyle(el).textDecorationLine), "none");
+    assert.equal(
+      await kept
+        .locator(".cmp-preview")
+        .first()
+        .evaluate((el) => getComputedStyle(el).textDecorationLine),
+      "none",
+    );
   } finally {
     await browser.close();
     await host.stop();
@@ -197,7 +259,7 @@ async function idleSession() {
       if (a.length) super(...a);
       else super(Real.now() - before);
     }
-    static now = () => Real.now() - before;
+    static override now = () => Real.now() - before;
   } as DateConstructor;
   const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
   try {
@@ -256,7 +318,10 @@ test("the score draws worked time: an idle stretch is one break with its length,
     await page.goto(`${origin}/timeline?names=Ada`);
     const full = page.locator(".time-full .time-svg");
     await full.locator('.t-lane[data-lane="Ada"]').waitFor({ state: "attached" });
-    assert.deepEqual(await full.locator(".t-lane").evaluateAll((all) => all.map((l) => (l as HTMLElement).dataset.lane)), ["Ada", "human"]);
+    assert.deepEqual(
+      await full.locator(".t-lane").evaluateAll((all) => all.map((l) => (l as HTMLElement).dataset.lane)),
+      ["Ada", "human"],
+    );
 
     await host.call(null, "send", { answers: host.state().requests[0].id, message: "Yes." });
     await settled(host);
@@ -273,7 +338,15 @@ test("the score draws worked time: an idle stretch is one break with its length,
 
 // Mira's three short turns 42, 30 and 20 minutes ago, settled since: the host's clock is shifted for each turn.
 async function settledSession() {
-  const { faux } = scriptedProvider({ Mira: [call("bash", { command: "echo one" }), say("One."), say("Two."), call("bash", { command: "echo three" }), say("Three.")] });
+  const { faux } = scriptedProvider({
+    Mira: [
+      call("bash", { command: "echo one" }),
+      say("One."),
+      say("Two."),
+      call("bash", { command: "echo three" }),
+      say("Three."),
+    ],
+  });
   const Real = Date;
   let ago = 42 * 60000;
   globalThis.Date = class extends Real {
@@ -281,11 +354,15 @@ async function settledSession() {
       if (a.length) super(...a);
       else super(Real.now() - ago);
     }
-    static now = () => Real.now() - ago;
+    static override now = () => Real.now() - ago;
   } as DateConstructor;
   const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
   try {
-    for (const [minutes, message] of [[42, "First."], [30, "Second."], [20, "Third."]] as const) {
+    for (const [minutes, message] of [
+      [42, "First."],
+      [30, "Second."],
+      [20, "Third."],
+    ] as const) {
       ago = minutes * 60000;
       await send(host, "Mira", message);
       await settled(host);
@@ -303,7 +380,9 @@ async function strip(page: import("playwright-core").Page, lane: string) {
   return score.locator(".time-svg").evaluate((svg, lane) => {
     const d = svg.querySelector(`.t-lane[data-lane="${lane}"] .t-work`)!.getAttribute("d")!;
     const work = [...d.matchAll(/M([\d.]+) [\d.]+H([\d.]+)/g)].map((m) => [Number(m[1]), Number(m[2])]);
-    const breaks = [...svg.querySelectorAll(".t-break")].map((b) => [...b.querySelectorAll("line")].map((l) => Number(l.getAttribute("x1"))));
+    const breaks = [...svg.querySelectorAll(".t-break")].map((b) =>
+      [...b.querySelectorAll("line")].map((l) => Number(l.getAttribute("x1"))),
+    );
     const idle = [...svg.querySelectorAll(".t-break")].map((b) => Number((b as SVGElement).dataset.idle));
     const s1 = parseFloat(getComputedStyle(svg).getPropertyValue("--s1"));
     return { work, breaks, idle, s1, width: Number(svg.getAttribute("width")) };
@@ -319,9 +398,14 @@ test("the score is the full view reduced: each short turn of a settled agent is 
     const { work, breaks, idle, s1, width } = await strip(page, "Mira");
     assert.equal(work.length, 3, "a stretch of work per turn");
     for (const [a, b] of work) assert.ok(b - a >= s1 / 2, `a turn is drawn ${b - a} px wide`);
-    for (const [a, b] of work) for (const [l, r] of breaks) assert.ok(b <= l + 1 || a >= r - 1, `no break covers work: ${JSON.stringify({ work, breaks })}`);
+    for (const [a, b] of work)
+      for (const [l, r] of breaks)
+        assert.ok(b <= l + 1 || a >= r - 1, `no break covers work: ${JSON.stringify({ work, breaks })}`);
     assert.equal(breaks.length, 3);
-    assert.ok(breaks.at(-1)![1] >= width - 1 && idle.at(-1)! >= 19 * 60000, "the stretch from the last work until now is a break at the present edge");
+    assert.ok(
+      breaks.at(-1)![1] >= width - 1 && idle.at(-1)! >= 19 * 60000,
+      "the stretch from the last work until now is a break at the present edge",
+    );
   } finally {
     await browser.close();
     await host.stop();
@@ -354,9 +438,15 @@ const drawn = (svg: import("playwright-core").Locator) =>
   svg.evaluate((svg) => {
     const lanes = [...svg.querySelectorAll<SVGGElement>(".t-lane")].map((g) => ({
       lane: g.dataset.lane!,
-      work: [...(g.querySelector(".t-work")!.getAttribute("d") ?? "").matchAll(/M(-?[\d.]+) [\d.]+H([\d.]+)/g)].map((m) => [Number(m[1]), Number(m[2])]),
+      work: [...(g.querySelector(".t-work")!.getAttribute("d") ?? "").matchAll(/M(-?[\d.]+) [\d.]+H([\d.]+)/g)].map(
+        (m) => [Number(m[1]), Number(m[2])],
+      ),
     }));
-    const breaks = [...svg.querySelectorAll<SVGGElement>(".t-break")].map((b) => ({ idle: Number(b.dataset.idle), label: b.textContent, at: [...b.querySelectorAll("line")].map((l) => Number(l.getAttribute("x1"))) }));
+    const breaks = [...svg.querySelectorAll<SVGGElement>(".t-break")].map((b) => ({
+      idle: Number(b.dataset.idle),
+      label: b.textContent,
+      at: [...b.querySelectorAll("line")].map((l) => Number(l.getAttribute("x1"))),
+    }));
     return { lanes, quiet: breaks.sort((a, b) => b.idle - a.idle)[0] };
   });
 
@@ -365,7 +455,10 @@ test("the score is the Time view smaller: with a page open through a quiet hour 
   const browser = await launchBrowser();
   try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-    await context.addInitScript((visit) => sessionStorage.getItem("apple-pi-visit") === null && localStorage.setItem("apple-pi-visit", visit), new Date(began - 60_000).toISOString());
+    await context.addInitScript(
+      (visit) => sessionStorage.getItem("apple-pi-visit") === null && localStorage.setItem("apple-pi-visit", visit),
+      new Date(began - 60_000).toISOString(),
+    );
     const page = await context.newPage();
     await page.goto(server.launch());
     const score = page.locator(".score .time-svg");
@@ -380,14 +473,23 @@ test("the score is the Time view smaller: with a page open through a quiet hour 
     await page.waitForFunction((n) => document.querySelectorAll(".time-full .t-lane").length === n, worked.length + 1);
     const time = await drawn(full);
 
-    assert.deepEqual(strip.lanes.map((l) => l.lane), time.lanes.map((l) => l.lane), "the same lanes in the same order");
+    assert.deepEqual(
+      strip.lanes.map((l) => l.lane),
+      time.lanes.map((l) => l.lane),
+      "the same lanes in the same order",
+    );
     assert.deepEqual(new Set(strip.lanes.map((l) => l.lane)), new Set([...worked, "human"]));
     for (const { lanes, quiet } of [strip, time]) {
       assert.match(quiet.label!, /^idle 1h$/, "the quiet hour is one break");
       for (const { lane, work } of lanes.filter((l) => l.lane !== "human")) {
         assert.ok(work.length > 0, `${lane} is drawn where it worked`);
         const [left, right] = quiet.at;
-        if (lane !== "Mira") for (const [a, b] of work) assert.ok(EARLY.includes(lane) ? b <= left + 1 : a >= right - 1, `${lane} works on its side of the quiet hour: ${JSON.stringify({ work, quiet })}`);
+        if (lane !== "Mira")
+          for (const [a, b] of work)
+            assert.ok(
+              EARLY.includes(lane) ? b <= left + 1 : a >= right - 1,
+              `${lane} works on its side of the quiet hour: ${JSON.stringify({ work, quiet })}`,
+            );
       }
     }
   } finally {

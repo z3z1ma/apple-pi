@@ -15,7 +15,10 @@ test("a hundred thousand finished commands cost nothing: a bash call's bookkeepi
     const hostId = host.state().host.id;
     const agent = (name: string) => {
       const id = randomUUID();
-      store.addTrajectory({ id, name, started_by: null, cwd: host.cwd }, { base_seq: -1, messages: [], origin: "start", note: null });
+      store.addTrajectory(
+        { id, name, started_by: null, cwd: host.cwd },
+        { base_seq: -1, messages: [], origin: "start", note: null },
+      );
       return id;
     };
     // Each measure is one fresh agent's bash calls, read back in a Time window that starts with them.
@@ -25,13 +28,43 @@ test("a hundred thousand finished commands cost nothing: a bash call's bookkeepi
       const from = Date.now();
       const round = (seq: number) => {
         const callId = `${name}-${seq}`;
-        const command = store.addCommand({ trajectory_id: id, host_id: hostId, call_id: callId, command: "true", background: false, steer_lines: false, load: 1, expect: "success", dir });
+        const command = store.addCommand({
+          trajectory_id: id,
+          host_id: hostId,
+          call_id: callId,
+          command: "true",
+          background: false,
+          steer_lines: false,
+          load: 1,
+          expect: "success",
+          dir,
+        });
         store.startCommand(command.id);
         store.endCommand(command.id, "exited", 1, true);
         const timestamp = new Date().toISOString();
-        store.addEntry(id, seq, { type: "message", id: randomUUID(), parentId: null, timestamp, message: { role: "toolResult", toolCallId: callId, toolName: "bash", content: [{ type: "text", text: "" }], isError: true, timestamp: Date.now() } } as never);
+        store.addEntry(id, seq, {
+          type: "message",
+          id: randomUUID(),
+          parentId: null,
+          timestamp,
+          message: {
+            role: "toolResult",
+            toolCallId: callId,
+            toolName: "bash",
+            content: [{ type: "text", text: "" }],
+            isError: true,
+            timestamp: Date.now(),
+          },
+        } as never);
         store.ran(callId);
-        store.viewCommand({ trajectory_id: id, host_id: hostId, call_id: `view:${name}.json#rows`, command: "true", args: [], dir });
+        store.viewCommand({
+          trajectory_id: id,
+          host_id: hostId,
+          call_id: `view:${name}.json#rows`,
+          command: "true",
+          args: [],
+          dir,
+        });
         store.commands(id);
         host.state();
         store.score({ from, to: Date.now() }, 200, 8);
@@ -54,8 +87,13 @@ test("a hundred thousand finished commands cost nothing: a bash call's bookkeepi
 
     // Measured on the development Mac under a busy test suite: 1.33-1.38 ms per round at none and 1.45 ms at 100,000 finished
     // commands; 26.7 ms at 100,000 without the commands indexes. The bound allows three times the time at none.
-    t.diagnostic(`${empty.toFixed(3)} ms per bash call round with no finished commands, ${full.toFixed(3)} ms with ${FINISHED}`);
-    assert.ok(full < empty * 3, `a round took ${full.toFixed(3)} ms at ${FINISHED} finished commands and ${empty.toFixed(3)} ms at none`);
+    t.diagnostic(
+      `${empty.toFixed(3)} ms per bash call round with no finished commands, ${full.toFixed(3)} ms with ${FINISHED}`,
+    );
+    assert.ok(
+      full < empty * 3,
+      `a round took ${full.toFixed(3)} ms at ${FINISHED} finished commands and ${empty.toFixed(3)} ms at none`,
+    );
   } finally {
     await host.stop();
   }

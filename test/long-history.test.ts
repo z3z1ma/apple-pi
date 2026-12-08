@@ -19,7 +19,7 @@ function at<T>(ms: number, work: () => T): T {
     constructor(...args: unknown[]) {
       super(...((args.length ? args : [Real.now() + offset]) as [number]));
     }
-    static now = () => Real.now() + offset;
+    static override now = () => Real.now() + offset;
   } as DateConstructor;
   try {
     return work();
@@ -34,16 +34,45 @@ async function seed() {
   const start = Date.now() - SPAN;
   manyAgents(store, host.cwd, 2498, 2);
   const id = randomUUID();
-  store.addTrajectory({ id, name: "Long", started_by: null, cwd: host.cwd }, { base_seq: -1, messages: [], origin: "start", note: null });
+  store.addTrajectory(
+    { id, name: "Long", started_by: null, cwd: host.cwd },
+    { base_seq: -1, messages: [], origin: "start", note: null },
+  );
   store.transaction(() => {
     for (let seq = 0; seq < 5000; seq++) {
       const timestamp = new Date(start + (seq / 5000) * SPAN).toISOString();
-      const message = seq % 2 ? { role: "assistant", content: [{ type: "text", text: `Step ${seq} of the long run.` }], usage: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, totalTokens: 15, cost: { total: 0.001 } }, stopReason: "stop", timestamp: 0 } : { role: "user", content: [{ type: "text", text: `Go on ${seq}.` }], timestamp: 0 };
-      store.addEntry(id, seq, { type: "message", id: `e${seq}`, parentId: seq ? `e${seq - 1}` : null, timestamp, message } as never);
+      const message =
+        seq % 2
+          ? {
+              role: "assistant",
+              content: [{ type: "text", text: `Step ${seq} of the long run.` }],
+              usage: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, totalTokens: 15, cost: { total: 0.001 } },
+              stopReason: "stop",
+              timestamp: 0,
+            }
+          : { role: "user", content: [{ type: "text", text: `Go on ${seq}.` }], timestamp: 0 };
+      store.addEntry(id, seq, {
+        type: "message",
+        id: `e${seq}`,
+        parentId: seq ? `e${seq - 1}` : null,
+        timestamp,
+        message,
+      } as never);
     }
     for (let i = 0; i < 1000; i++)
       at(start + (i / 1000) * SPAN, () => {
-        const inference = store.addInference({ trajectory_id: id, host_id: host.state().host.id, leaf_entry_id: null, model: "faux/faux-1", effort: "medium", stack_version_id: store.latestStackVersion(id).id, through_seq: 0, readings: "", request_sha256: "", context_tokens: 0 });
+        const inference = store.addInference({
+          trajectory_id: id,
+          host_id: host.state().host.id,
+          leaf_entry_id: null,
+          model: "faux/faux-1",
+          effort: "medium",
+          stack_version_id: store.latestStackVersion(id).id,
+          through_seq: 0,
+          readings: "",
+          request_sha256: "",
+          context_tokens: 0,
+        });
         store.setInferenceOutcome(inference, "error", "overloaded");
       });
   });
@@ -70,14 +99,27 @@ test("a long history: the state, the score, the record and the event stream stay
     const score = await get("api/score?buckets=1440&pitch=8");
     const marks = score.value.marks.filter((m: { lane: string }) => m.lane === "Long");
     assert.ok(marks.length <= 1440 / 8, `${marks.length} marks for 1,000 failures`);
-    assert.equal(marks.reduce((sum: number, m: { count: number }) => sum + m.count, 0), 1000, "every failure is counted in a mark");
-    assert.ok(score.value.entries.filter((e: { lane: string }) => e.lane === "Long").length <= 1440, "one entry per column at most");
-    assert.ok(score.bytes < 2_000_000 && score.ms < 3000, `the score of the whole history is ${score.bytes} bytes in ${score.ms.toFixed(0)} ms`);
+    assert.equal(
+      marks.reduce((sum: number, m: { count: number }) => sum + m.count, 0),
+      1000,
+      "every failure is counted in a mark",
+    );
+    assert.ok(
+      score.value.entries.filter((e: { lane: string }) => e.lane === "Long").length <= 1440,
+      "one entry per column at most",
+    );
+    assert.ok(
+      score.bytes < 2_000_000 && score.ms < 3000,
+      `the score of the whole history is ${score.bytes} bytes in ${score.ms.toFixed(0)} ms`,
+    );
 
     const end = await get("api/trajectories/Long/entries?count=50");
     assert.deepEqual([end.value[0].seq, end.value.at(-1).seq], [4950, 4999], "the end of the record is one page");
     const around = await get("api/trajectories/Long/entries?count=50&around=e1000");
-    assert.ok(around.value.some((e: { entry: { id: string } }) => e.entry.id === "e1000") && around.value.length === 50, "a page around the entry a link names");
+    assert.ok(
+      around.value.some((e: { entry: { id: string } }) => e.entry.id === "e1000") && around.value.length === 50,
+      "a page around the entry a link names",
+    );
     const before = await get("api/trajectories/Long/entries?count=50&before=4950");
     assert.deepEqual([before.value[0].seq, before.value.at(-1).seq], [4900, 4949], "a page before the window");
 
@@ -86,7 +128,9 @@ test("a long history: the state, the score, the record and the event stream stay
     const socket = connect(Number(new URL(server.url).port), "127.0.0.1");
     let received = "";
     socket.on("data", (chunk) => (received += chunk));
-    socket.write(`GET /api/events HTTP/1.1\r\nHost: ${new URL(server.url).host}\r\nAuthorization: Bearer ${token}\r\n\r\n`);
+    socket.write(
+      `GET /api/events HTTP/1.1\r\nHost: ${new URL(server.url).host}\r\nAuthorization: Bearer ${token}\r\n\r\n`,
+    );
     await new Promise((resolve) => setTimeout(resolve, 200));
     socket.pause();
     const ids = host.state().trajectories.map((t) => t.id);
@@ -101,16 +145,17 @@ test("a long history: the state, the score, the record and the event stream stay
     socket.destroy();
     const states = received.split("\n").filter((line) => line.startsWith('{"type":"state"'));
     assert.ok(states.length < 10, `${states.length} state events reached a stalled page for 50 changes`);
-    assert.ok(states.at(-1)!.includes("faux/model-49") && states.at(-1)!.includes('"total":149'), "the last state it gets is the latest");
+    assert.ok(
+      states.at(-1)!.includes("faux/model-49") && states.at(-1)!.includes('"total":149'),
+      "the last state it gets is the latest",
+    );
 
     // The floor paints at once and draws only the rows on screen; the record of the longest agent reads one page.
     const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
-    let bytes = 0;
     const fetched: Record<string, number> = {};
     page.on("response", async (response) => {
       const path = new URL(response.url()).pathname;
       const size = (await response.body().catch(() => Buffer.alloc(0))).length;
-      bytes += size;
       fetched[path] = (fetched[path] ?? 0) + size;
     });
     const started = performance.now();

@@ -1,5 +1,16 @@
 import { execFileSync } from "node:child_process";
-import { closeSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readlinkSync, readSync, statSync } from "node:fs";
+import {
+  closeSync,
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readlinkSync,
+  readSync,
+  statSync,
+} from "node:fs";
 import { hostname } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -16,7 +27,10 @@ export interface Dependency {
 
 export function revisionOf(cwd: string) {
   try {
-    return execFileSync("git", ["-C", cwd, "rev-parse", "HEAD"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return execFileSync("git", ["-C", cwd, "rev-parse", "HEAD"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
   } catch {
     return null;
   }
@@ -25,7 +39,12 @@ export function revisionOf(cwd: string) {
 // Whether git status lists any change in cwd; null when cwd is not in a Git work tree.
 export function uncommittedChanges(cwd: string) {
   try {
-    return execFileSync("git", ["-C", cwd, "status", "--porcelain"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }) !== "";
+    return (
+      execFileSync("git", ["-C", cwd, "status", "--porcelain"], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      }) !== ""
+    );
   } catch {
     return null;
   }
@@ -67,7 +86,11 @@ export function captureTasks(tasks: { id: number; dir: string }[], dir: string) 
         const stat = lstatSync(source);
         if (stat.isSymbolicLink()) {
           const target = readlinkSync(source);
-          const reason = !captured(resolve(dirname(source), target)) ? "outside the checkpoint" : !existsSync(source) ? "missing" : undefined;
+          const reason = !captured(resolve(dirname(source), target))
+            ? "outside the checkpoint"
+            : !existsSync(source)
+              ? "missing"
+              : undefined;
           if (reason) dependencies.push({ task: task.id, path: relative(task.dir, source), target, reason });
           return true;
         }
@@ -92,10 +115,15 @@ export function captureTasks(tasks: { id: number; dir: string }[], dir: string) 
 // A call it left without a result is answered by its tool result when the trajectory next activates.
 function priorWork(store: Store, trajectory: Trajectory, hostId: string, inferenceEnd = "no response recorded") {
   return [
-    ...store.openInferences(trajectory.id, hostId).map((inference) => `inference ${inference.id} dispatched ${inference.created_at} (${inferenceEnd})`),
+    ...store
+      .openInferences(trajectory.id, hostId)
+      .map((inference) => `inference ${inference.id} dispatched ${inference.created_at} (${inferenceEnd})`),
     ...store
       .openMonitors(trajectory.id, hostId)
-      .map((command) => `command ${command.id} ${JSON.stringify(command.command)} (monitor) ${command.state === "queued" ? "was queued; never started" : "was running; not restored"}`),
+      .map(
+        (command) =>
+          `command ${command.id} ${JSON.stringify(command.command)} (monitor) ${command.state === "queued" ? "was queued; never started" : "was running; not restored"}`,
+      ),
   ];
 }
 
@@ -115,7 +143,8 @@ export async function recoverCrashedHosts(store: Store, crashed: string[]) {
   for (const id of crashed) {
     await endMarked(HOST_MARKER, id);
     store.transaction(() => {
-      for (const [trajectory, fact] of interruptions(store, id, "without a deliberate shutdown")) store.addFact(trajectory, fact, { kind: "interruption" });
+      for (const [trajectory, fact] of interruptions(store, id, "without a deliberate shutdown"))
+        store.addFact(trajectory, fact, { kind: "interruption" });
       store.markHostStopped(id, "crash");
     });
   }
@@ -125,10 +154,17 @@ export async function recoverCrashedHosts(store: Store, crashed: string[]) {
 // Each task directory is recreated at stateDir/tasks/<id>, and every trajectory gets the host change as a fact.
 export function restoreCheckpoint(checkpointDir: string, stateDir: string, cwd: string) {
   mkdirSync(stateDir, { recursive: true });
-  if (readdirSync(stateDir).length > 0) throw new Error(`Restore needs an empty state directory; ${stateDir} is not empty.`);
+  if (readdirSync(stateDir).length > 0)
+    throw new Error(`Restore needs an empty state directory; ${stateDir} is not empty.`);
   if (!statSync(cwd).isDirectory()) throw new Error(`${cwd} is not a directory.`);
-  const { checkpoint, dependencies, tasks } = restoreDatabase(checkpointDir, join(stateDir, "workspace.db"), cwd, join(stateDir, "tasks"));
-  for (const task of tasks) cpSync(join(checkpointDir, "tasks", String(task.id)), task.dir, { recursive: true, verbatimSymlinks: true });
+  const { checkpoint, dependencies, tasks } = restoreDatabase(
+    checkpointDir,
+    join(stateDir, "workspace.db"),
+    cwd,
+    join(stateDir, "tasks"),
+  );
+  for (const task of tasks)
+    cpSync(join(checkpointDir, "tasks", String(task.id)), task.dir, { recursive: true, verbatimSymlinks: true });
   const resolved = resolvedHere(dependencies, tasks);
   const store = openStore(join(stateDir, "workspace.db"));
   try {
@@ -136,8 +172,16 @@ export function restoreCheckpoint(checkpointDir: string, stateDir: string, cwd: 
     const revision = revisionOf(cwd);
     const dirty = uncommittedChanges(cwd);
     const changes = (changed: boolean | null) => (changed ? " with uncommitted changes" : "");
-    const comparison = source.revision !== revision ? "different" : source.dirty || dirty ? "same commit; uncommitted changes are not in the checkpoint, so working files can differ" : "same";
-    const unresolved = resolved.map((d) => `task ${d.task} ${d.path} -> ${d.target} (${d.reason} at the checkpoint; ${d.resolves_here ? "resolves" : "does not resolve"} here)`);
+    const comparison =
+      source.revision !== revision
+        ? "different"
+        : source.dirty || dirty
+          ? "same commit; uncommitted changes are not in the checkpoint, so working files can differ"
+          : "same";
+    const unresolved = resolved.map(
+      (d) =>
+        `task ${d.task} ${d.path} -> ${d.target} (${d.reason} at the checkpoint; ${d.resolves_here ? "resolves" : "does not resolve"} here)`,
+    );
     const facts = [
       `Host change: restored from checkpoint ${source.id}, taken ${source.created_at} on host ${source.hostname} (host id ${source.host_id}, state directory ${source.state_dir}).`,
       `Now on host ${hostname()}, state directory ${stateDir}.`,

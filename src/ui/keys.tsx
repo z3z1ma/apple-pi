@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useRef } from "react";
 import { setParam } from "./route.ts";
 
-export const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl ";
+const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl ";
 
 type Binding = { keys: string[][]; does: string };
 
@@ -31,7 +31,13 @@ export const KEYS = {
   },
   tasks: {
     title: "Tasks",
-    move: { keys: [["↑", "↓"], ["j", "k"]], does: "move between tasks" },
+    move: {
+      keys: [
+        ["↑", "↓"],
+        ["j", "k"],
+      ],
+      does: "move between tasks",
+    },
     open: { keys: [["Enter"]], does: "open the task" },
     filter: { keys: [["f"]], does: "filter tasks" },
     back: { keys: [["Esc"]], does: "back to the list, from a task" },
@@ -44,7 +50,13 @@ export const KEYS = {
   },
   record: {
     title: "A record",
-    move: { keys: [["↑", "↓"], ["j", "k"]], does: "move between entries" },
+    move: {
+      keys: [
+        ["↑", "↓"],
+        ["j", "k"],
+      ],
+      does: "move between entries",
+    },
     fork: { keys: [["f"]], does: "fork from the chosen entry" },
     attach: { keys: [["a"]], does: "attach it to the message" },
     send: { keys: [["s"]], does: "send it to another agent" },
@@ -137,13 +149,23 @@ export function KeyHint({ of }: { of: Binding }) {
   );
 }
 
-export const typing = (target: EventTarget | null) => target instanceof HTMLElement && (target.closest("input, textarea, select, .xterm") !== null || target.isContentEditable);
+export const typing = (target: EventTarget | null) =>
+  target instanceof HTMLElement &&
+  (target.closest("input, textarea, select, .xterm") !== null || target.isContentEditable);
 
 export function KeySheet() {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (event.key !== "?" || event.metaKey || event.ctrlKey || event.altKey || typing(event.target) || document.querySelector("dialog[open]")) return;
+      if (
+        event.key !== "?" ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        typing(event.target) ||
+        document.querySelector("dialog[open]")
+      )
+        return;
       event.preventDefault();
       dialog.current!.showModal();
     }
@@ -151,7 +173,12 @@ export function KeySheet() {
     return () => removeEventListener("keydown", onKey);
   }, []);
   return (
-    <dialog ref={dialog} className="key-sheet" aria-label="Keys" onClick={(e) => e.target === dialog.current && dialog.current.close()}>
+    <dialog
+      ref={dialog}
+      className="key-sheet"
+      aria-label="Keys"
+      onClick={(e) => e.target === dialog.current && dialog.current.close()}
+    >
       <header className="key-sheet-h">
         <h2>Keys</h2>
         <Kbd of={KEYS.anywhere.close} />
@@ -184,7 +211,8 @@ export function KeySheet() {
 // The record that shows picked lines puts here how to clear them.
 export const pickedLines: { clear: (() => void) | null } = { clear: null };
 const open: { layer: HTMLElement; opener: Element | null }[] = [];
-const shown = (layer: HTMLElement) => layer.isConnected && (layer.matches(":popover-open") || (layer instanceof HTMLDialogElement && layer.open));
+const shown = (layer: HTMLElement) =>
+  layer.isConnected && (layer.matches(":popover-open") || (layer instanceof HTMLDialogElement && layer.open));
 
 document.addEventListener(
   "beforetoggle",
@@ -193,7 +221,8 @@ document.addEventListener(
     const at = open.findIndex((l) => l.layer === layer);
     const was = at >= 0 ? open.splice(at, 1)[0] : null;
     if ((event as ToggleEvent).newState === "open") {
-      if (layer instanceof HTMLDialogElement) document.querySelector<HTMLElement>(".agent-card:popover-open")?.hidePopover();
+      if (layer instanceof HTMLDialogElement)
+        document.querySelector<HTMLElement>(".agent-card:popover-open")?.hidePopover();
       open.push({ layer, opener: was?.opener ?? document.activeElement });
     } else if (was && layer.contains(document.activeElement)) {
       const opener = was.opener;

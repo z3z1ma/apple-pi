@@ -104,12 +104,14 @@ Whole suite on a quiet tree, 2026-12-07, after commit `5633199` plus the fixes t
 Failing in that run: `test/composer.test.ts` "a draft from a view opened beside an agent's record…" (see the flaky tests below).
 
 Flaky under load (found by running a file several times in parallel with itself):
+
 - Fixed, product: `test/proposals.test.ts` "the human lets one view revision act directly…" and part of the `composer` failures. The host watched a task's `instruments/` only after its directory watch reported the folder; a folder made just after the task was missed, because a macOS directory watch goes live late, and the folder was then never watched. The task directory is now one recursive watch (`watchInstruments` in `src/host.ts`). Alone, the proposals test went from 6 of 6 failing to 6 of 6 passing.
 - Fixed, test: `test/inbox.test.ts` waited for the collector's commit, which comes before its doorbell line; it now waits for the line.
 - Not explained: `test/composer.test.ts` "a draft from a view opened beside…" (about 1 run in 12 at 12 parallel copies, and in the suite run above). The first click on the frame's button does not run its handler; a second click works; the frame loads once. `test/attention.test.ts` "the palette forks… stops a trajectory by keyboard alone" timed out once in 4 parallel copies and never in 16 more. `test/reading.test.ts` "the record keeps the human's place…" timed out once in a suite run (the record did not follow to its end).
 - Not the cause of any of these, still open: the interface opens the `/api/watch` stream once (`watchAgain` in `src/ui/api.ts`) and does not open it again if it ends, and the server drops watch errors (`src/instruments/files.ts`); `/api/events` reconnects.
 
 A later run on the final tree (commit `11140b2`): 231 tests, 228 pass, 2 fail, 1 skipped, in 194 s. Both failures are different tests from the run above, and neither is explained:
+
 - `test/extensions.test.ts` "an executable in services/ runs as its owner…": the failure fact it read was for the `approvals` service, not the `broken` one it expected.
 - `test/scale.test.ts` "forty agents: done, next unread, the filter by prefix…": a page navigation timed out after 30 s.
 

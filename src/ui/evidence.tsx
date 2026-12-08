@@ -34,7 +34,8 @@ function FileEvidence({ value, onClose }: { value: string; onClose: () => void }
     api.taskFile(path).then(setFile);
   }, [path]);
   const changed = Boolean(pinned && file?.ok && pinned !== file.revision);
-  const choose = (n: number, extend: boolean) => setRange(extend && range.from ? { from: Math.min(range.from, n), to: Math.max(range.to, n) } : { from: n, to: n });
+  const choose = (n: number, extend: boolean) =>
+    setRange(extend && range.from ? { from: Math.min(range.from, n), to: Math.max(range.to, n) } : { from: n, to: n });
   return (
     <section className="evidence file-place">
       <PanelHead what="File" onClose={onClose} />
@@ -43,7 +44,11 @@ function FileEvidence({ value, onClose }: { value: string; onClose: () => void }
         <p className="fact-line">
           <Path value={path} />
           <span title={file?.revision}>revision {file?.revision.slice(7, 15)}</span>
-          {marked && <span>cited lines {marked[1]}–{marked[2]}</span>}
+          {marked && (
+            <span>
+              cited lines {marked[1]}–{marked[2]}
+            </span>
+          )}
         </p>
         {changed && <p className="fact-line">changed since revision {pinned.slice(7, 15)}</p>}
         {file && !file.ok && <p className="fail-fact fact-line">{file.text}</p>}
@@ -75,8 +80,22 @@ function FileEvidence({ value, onClose }: { value: string; onClose: () => void }
         >
           {!isImage(path) && (
             <>
-              Lines <input name="from" type="number" min={1} value={shown.from} onChange={(e) => setRange({ ...shown, from: Number(e.target.value) })} />
-              to <input name="to" type="number" min={1} value={shown.to} onChange={(e) => setRange({ ...shown, to: Number(e.target.value) })} />
+              Lines{" "}
+              <input
+                name="from"
+                type="number"
+                min={1}
+                value={shown.from}
+                onChange={(e) => setRange({ ...shown, from: Number(e.target.value) })}
+              />
+              to{" "}
+              <input
+                name="to"
+                type="number"
+                min={1}
+                value={shown.to}
+                onChange={(e) => setRange({ ...shown, to: Number(e.target.value) })}
+              />
             </>
           )}
           <button className="btn">Attach</button>
@@ -95,38 +114,76 @@ function EntryEvidence({ value, onClose }: { value: string; onClose: () => void 
   useEffect(() => {
     api
       .entryOwner(target.slice("entry:".length))
-      .then(async (owner) => ({ trajectory: owner.trajectory, entry: (await api.entries(owner.trajectory)).find((e) => e.entry.id === id)! }))
+      .then(async (owner) => ({
+        trajectory: owner.trajectory,
+        entry: (await api.entries(owner.trajectory)).find((e) => e.entry.id === id)!,
+      }))
       .then(setFound, () => setFound("No such entry"));
   }, [value]);
   const message = typeof found === "object" ? (found.entry.entry as any).message : undefined;
   return (
     <section className="evidence">
-      <PanelHead what="Entry" whose={typeof found === "object" ? `${found.trajectory} · #${found.entry.seq}` : undefined} onClose={onClose} />
+      <PanelHead
+        what="Entry"
+        whose={typeof found === "object" ? `${found.trajectory} · #${found.entry.seq}` : undefined}
+        onClose={onClose}
+      />
       {typeof found === "string" && <p className="fact-line evidence-head">{found}</p>}
       {typeof found === "object" && (
         <div className="evidence-body">
           <p className="tool-line">
             <span className="dot" />
             <b>{found.trajectory}</b> · entry {found.entry.seq} · <When at={(found.entry.entry as any).timestamp} />
-            {message && ` · ${message.role === "toolResult" ? `${message.toolName} result${message.isError ? " · error" : ""}` : message.role}`}
+            {message &&
+              ` · ${message.role === "toolResult" ? `${message.toolName} result${message.isError ? " · error" : ""}` : message.role}`}
           </p>
-          {from && <p className="fact-line">{stream || "lines"} {from}–{to}</p>}
+          {from && (
+            <p className="fact-line">
+              {stream || "lines"} {from}–{to}
+            </p>
+          )}
           {message?.role === "toolResult" ? (
             stream && message.details?.[stream] !== undefined ? (
-              <Output value={message.details[stream]} kind={stream as "stdout" | "stderr"} entry={id} selecting={{ selection: { entry: id, stream, from: Number(from), to: Number(to) }, select() {} }} />
+              <Output
+                value={message.details[stream]}
+                kind={stream as "stdout" | "stderr"}
+                entry={id}
+                selecting={{ selection: { entry: id, stream, from: Number(from), to: Number(to) }, select() {} }}
+              />
             ) : (
               <Output value={blocksText(message.content)} />
             )
           ) : message ? (
             <div className="said">
-              <Linked text={blocksText(typeof message.content === "string" ? message.content : message.content.filter((b: any) => b.type === "text"))} />
+              <Linked
+                text={blocksText(
+                  typeof message.content === "string"
+                    ? message.content
+                    : message.content.filter((b: any) => b.type === "text"),
+                )}
+              />
             </div>
           ) : (
             <pre className="raw-entry">{JSON.stringify(found.entry.entry, null, 2)}</pre>
           )}
           <p className="evidence-actions">
-            <button className="btn" onClick={() => pick(value)}>Attach</button>
-            <button className="btn" onClick={() => go(paths.trajectory(found.trajectory, id, from ? `${stream ? `${stream}:` : ""}${from}-${to}` : undefined))}>Open in record</button>
+            <button className="btn" onClick={() => pick(value)}>
+              Attach
+            </button>
+            <button
+              className="btn"
+              onClick={() =>
+                go(
+                  paths.trajectory(
+                    found.trajectory,
+                    id,
+                    from ? `${stream ? `${stream}:` : ""}${from}-${to}` : undefined,
+                  ),
+                )
+              }
+            >
+              Open in record
+            </button>
           </p>
         </div>
       )}
@@ -143,21 +200,36 @@ function MessageEvidence({ value, state, onClose }: { value: string; state?: Hos
   const name = (id: string | null) => state?.trajectories.find((t) => t.id === id)?.name;
   return (
     <section className="evidence">
-      <PanelHead what="Message" whose={typeof found === "object" ? `message ${found.id}` : undefined} onClose={onClose} />
+      <PanelHead
+        what="Message"
+        whose={typeof found === "object" ? `message ${found.id}` : undefined}
+        onClose={onClose}
+      />
       {typeof found === "string" && <p className="fact-line evidence-head">{found}</p>}
       {typeof found === "object" && (
         <div className="evidence-body">
           <p className="tool-line">
             <span className="dot hollow" />
-            <b>m{found.id}</b> · {found.sender_id ? name(found.sender_id) : found.kind === "message" ? "you" : "host"} · {found.kind}
+            <b>m{found.id}</b> · {found.sender_id ? name(found.sender_id) : found.kind === "message" ? "you" : "host"} ·{" "}
+            {found.kind}
             {found.task_id !== null && ` · task ${found.task_id}`} · <When at={found.created_at} />
             {found.is_request ? ` · request to ${name(found.responder_id) ?? "you"}` : ""}
             {found.answers !== null && ` · answers m${found.answers}`}
           </p>
-          <div className={found.kind === "message" ? "said" : "host-note"}>{found.kind === "message" ? <Linked text={found.body} /> : found.body}</div>
-          {found.refs && <p className="refs">{(JSON.parse(found.refs) as string[]).map((ref, i) => <RefChip key={i} value={ref} />)}</p>}
+          <div className={found.kind === "message" ? "said" : "host-note"}>
+            {found.kind === "message" ? <Linked text={found.body} /> : found.body}
+          </div>
+          {found.refs && (
+            <p className="refs">
+              {(JSON.parse(found.refs) as string[]).map((ref, i) => (
+                <RefChip key={i} value={ref} />
+              ))}
+            </p>
+          )}
           <p className="evidence-actions">
-            <button className="btn" onClick={() => pick(value)}>Attach</button>
+            <button className="btn" onClick={() => pick(value)}>
+              Attach
+            </button>
           </p>
         </div>
       )}

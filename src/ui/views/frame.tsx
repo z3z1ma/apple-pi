@@ -4,12 +4,35 @@
 import "./frame-shim.ts";
 import "../base.css";
 import "./frame.css";
+// Preserve the cascade independently of the component import graph.
+import "../marks.css";
+import "../composer.css";
+import "../places.css";
+import "@xterm/xterm/css/xterm.css";
+import "../terminal.css";
+import "../rail.css";
+import "../floor.css";
+import "../record.css";
+import "../views/drawing.css";
+import "../words.css";
+import "../views/layout.css";
+import "../views/inputs.css";
+import "../views/charts.css";
+import "../views/parts.css";
+import "../views/data.css";
+import "../tasks.css";
+import "../timeline.css";
+import "../views/views.css";
+import "../instruments.css";
+import "../shell.css";
+import { InlineRenderer, ViewRegistry } from "../render-context.ts";
+import { registry } from "./registry.tsx";
 import { useState, useSyncExternalStore } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import * as api from "../api.ts";
 import type { HostState, TaskInfo } from "../api.ts";
 import { Live } from "../facts.ts";
-import { Framed } from "../instruments.tsx";
+import { InlineView, Framed } from "../instruments.tsx";
 import { provideLibraries } from "./drawing.tsx";
 import { Workspace, type Act, type Partials } from "./host.tsx";
 
@@ -18,7 +41,11 @@ type Page = {
   theme: "light" | "dark";
   acts: () => Promise<Act[]>;
   onChange: (fn: () => unknown) => void;
-  propose: (operation: string, params: Record<string, unknown>, more: { element?: string; event?: unknown }) => Promise<unknown>;
+  propose: (
+    operation: string,
+    params: Record<string, unknown>,
+    more: { element?: string; event?: unknown },
+  ) => Promise<unknown>;
   withdraw: (id: string) => void;
   draft: (text: string, options: { refs?: string[]; to?: string[] }) => void;
   open: (ref: string) => void;
@@ -29,7 +56,10 @@ const page = (window as unknown as { applePi: Page }).applePi;
 // The workspace as the page's components read it: the host state over the relayed event stream, and the page's acts.
 let now = { state: undefined as HostState | undefined, partials: {} as Partials, acts: [] as Act[], live: false };
 const listeners = new Set<() => void>();
-const change = (next: Partial<typeof now>) => ((now = { ...now, ...next }), listeners.forEach((listener) => listener()));
+const change = (next: Partial<typeof now>) => (
+  (now = { ...now, ...next }),
+  listeners.forEach((listener) => listener())
+);
 const subscribe = (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener));
 api.watchHost(
   (event) => {
@@ -44,7 +74,15 @@ themed();
 page.onChange(async () => (themed(), change({ acts: await page.acts() })));
 page.acts().then((acts) => change({ acts }));
 
-function Part({ text, events, state }: { text: string; events?: Record<string, (value: unknown) => void>; state?: Record<string, unknown> }) {
+function Part({
+  text,
+  events,
+  state,
+}: {
+  text: string;
+  events?: Record<string, (value: unknown) => void>;
+  state?: Record<string, unknown>;
+}) {
   const { state: host, partials, acts, live } = useSyncExternalStore(subscribe, () => now);
   const [refused, setRefused] = useState("");
   const { view } = page;
@@ -53,7 +91,17 @@ function Part({ text, events, state }: { text: string; events?: Record<string, (
     pick: page.attach,
     draft: ({ text, refs, to }: { text: string; refs?: string[]; to?: string[] }) => page.draft(text, { refs, to }),
     // The host page ties the act to the page's revision and tells the page when the human commits it.
-    propose: ({ operation, params, element, event }: { operation: string; params: Record<string, unknown>; element?: string; event?: unknown }) => (page.propose(operation, params, { element, event }).catch(() => {}), undefined),
+    propose: ({
+      operation,
+      params,
+      element,
+      event,
+    }: {
+      operation: string;
+      params: Record<string, unknown>;
+      element?: string;
+      event?: unknown;
+    }) => (page.propose(operation, params, { element, event }).catch(() => {}), undefined),
     withdraw: page.withdraw,
     acts,
     writeTo() {},
@@ -62,19 +110,23 @@ function Part({ text, events, state }: { text: string; events?: Record<string, (
   };
   return (
     <Live.Provider value={live}>
-      <Workspace.Provider value={workspace}>
-        <Framed
-          path={view.path}
-          file={{ revision: view.revision, text, ok: true }}
-          home={{ task: view.task === null ? null : ({ id: view.task } as TaskInfo), agent: null, dir: view.dir }}
-          recorded={null}
-          finished={false}
-          onRefused={setRefused}
-          events={events}
-          state={state}
-        />
-        {refused && <p className="fact-line page-refused">{refused}</p>}
-      </Workspace.Provider>
+      <InlineRenderer.Provider value={InlineView}>
+        <ViewRegistry.Provider value={registry}>
+          <Workspace.Provider value={workspace}>
+            <Framed
+              path={view.path}
+              file={{ revision: view.revision, text, ok: true }}
+              home={{ task: view.task === null ? null : ({ id: view.task } as TaskInfo), agent: null, dir: view.dir }}
+              recorded={null}
+              finished={false}
+              onRefused={setRefused}
+              events={events}
+              state={state}
+            />
+            {refused && <p className="fact-line page-refused">{refused}</p>}
+          </Workspace.Provider>
+        </ViewRegistry.Provider>
+      </InlineRenderer.Provider>
     </Live.Provider>
   );
 }
@@ -94,14 +146,23 @@ function render(node: Element, spec: Record<string, unknown> | null) {
     parts.set(node, part);
   }
   const whole = typeof spec === "object" && "elements" in spec;
-  if (whole && "data" in spec) throw new TypeError("a view rendered by a page has no data sources: read with applePi.sql, file, files or run and pass the values in state or props");
+  if (whole && "data" in spec)
+    throw new TypeError(
+      "a view rendered by a page has no data sources: read with applePi.sql, file, files or run and pass the values in state or props",
+    );
   const { on, ...element } = whole ? {} : spec;
   const events = on && typeof on === "object" ? (on as Record<string, (value: unknown) => void>) : undefined;
   const text = JSON.stringify(whole ? spec : { root: part.key, elements: { [part.key]: { props: {}, ...element } } });
-  part.root.render(<Part text={text} events={events} state={whole ? (spec.state as Record<string, unknown>) : undefined} />);
+  part.root.render(
+    <Part text={text} events={events} state={whole ? (spec.state as Record<string, unknown>) : undefined} />,
+  );
+  return undefined;
 }
 
-const kit = window as unknown as { applePiKit: { render: typeof render; ask?: (message: object) => Promise<{ js: string }> }; applePiLibrary: never };
+const kit = window as unknown as {
+  applePiKit: { render: typeof render; ask?: (message: object) => Promise<{ js: string }> };
+  applePiLibrary: never;
+};
 kit.applePiKit = { render };
 
 // A library a drawing needs arrives from the host page as one script, as this bundle did.

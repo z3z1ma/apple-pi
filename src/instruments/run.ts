@@ -25,21 +25,35 @@ function inTurn<T>(key: string, signal: AbortSignal, work: () => Promise<T>, unw
 function ownerOf(host: Host, home: Home) {
   if (home.agent) return host.store.trajectoryById(home.agent.id)!;
   const owner = host.store.trajectoryById(home.task!.created_by ?? WORKSPACE)!;
-  if (owner.retired_at) throw new Error(`${owner.name}, which created task ${home.task!.id}, is retired, so no agent owns the commands of its views; nothing ran`);
+  if (owner.retired_at)
+    throw new Error(
+      `${owner.name}, which created task ${home.task!.id}, is retired, so no agent owns the commands of its views; nothing ran`,
+    );
   return owner;
 }
 
-const held = (host: Host, owner: Trajectory): Outcome | null => (host.store.trajectoryById(owner.id)!.held ? { stopped: `${owner.name} is stopped` } : null);
+const held = (host: Host, owner: Trajectory): Outcome | null =>
+  host.store.trajectoryById(owner.id)!.held ? { stopped: `${owner.name} is stopped` } : null;
 
 async function launch(host: Host, view: Command, signal: AbortSignal, onStdout?: (text: string) => void) {
   const owner = ownerOf(host, view.home);
   const stopped = held(host, owner);
   if (stopped) return { outcome: stopped };
-  const run = await host.viewCommand(owner, view.key, { command: view.command, args: view.args, cwd: view.home.dir }, signal, onStdout);
+  const run = await host.viewCommand(
+    owner,
+    view.key,
+    { command: view.command, args: view.args, cwd: view.home.dir },
+    signal,
+    onStdout,
+  );
   const { end } = run;
   const outcome: Outcome | null =
     held(host, owner) ??
-    (end.state === "failed" ? { error: end.error } : end.state !== "exited" ? { error: `the command was cancelled ${signal.reason ?? ""}`.trim() } : null);
+    (end.state === "failed"
+      ? { error: end.error }
+      : end.state !== "exited"
+        ? { error: `the command was cancelled ${signal.reason ?? ""}`.trim() }
+        : null);
   if (outcome || end.state !== "exited" || end.exitCode === 0) return { outcome, run };
   const stderr = truncateTail(await readFile(run.stderr, "utf8")).content.trim();
   return { outcome: { error: `exited with code ${end.exitCode}${stderr ? `: ${stderr}` : ""}` }, run };
@@ -76,7 +90,12 @@ export function runView(host: Host, view: Command & { as?: Format }, signal: Abo
 
 // A command that keeps running while it is wanted: its value is the lines it has printed so far, the last `last` of them
 // if given, each a string or, as jsonl, a value; told as each line arrives. Its end leaves the value as it is.
-export function streamView(host: Host, view: Command & { as?: "lines" | "jsonl"; last?: number }, told: (outcome: Outcome) => void, signal: AbortSignal) {
+export function streamView(
+  host: Host,
+  view: Command & { as?: "lines" | "jsonl"; last?: number },
+  told: (outcome: Outcome) => void,
+  signal: AbortSignal,
+) {
   const lines: unknown[] = [];
   let partial = "";
   let count = 0;

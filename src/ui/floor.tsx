@@ -7,33 +7,48 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNod
 import * as api from "./api.ts";
 import type { BashDetails, DeliveryDetails, HostState, StoredEntry, TrajectoryInfo } from "./api.ts";
 import { markSeen, openNeeds, usePins, useTiers, writtenThrough, type Need } from "./attention.ts";
-import { activity, below, contextOf, dollars, focusOf, indexOf, Live, needOf, stops, tokens, topOf, useNow } from "./facts.ts";
+import {
+  activity,
+  below,
+  contextOf,
+  dollars,
+  focusOf,
+  indexOf,
+  Live,
+  needOf,
+  stops,
+  tokens,
+  topOf,
+  useNow,
+} from "./facts.ts";
 import { Path } from "./instruments.tsx";
 import { Kbd, KEYS, typing } from "./keys.tsx";
 import { agentStyle, HumanMark, Mark, PinGlyph } from "./marks.tsx";
 import { Pin, roster, Unread } from "./rail.tsx";
 import { When } from "./shell.tsx";
-import { blocksText, FEW } from "./trajectory.tsx";
+import { blocksText, FEW, streamingText } from "./record-facts.ts";
+export { streamingText } from "./record-facts.ts";
 import { Words } from "./words.tsx";
 import { go, paths, setParam } from "./route.ts";
 import { terminalFacts } from "./terminal.tsx";
 import { useWindow } from "./windowing.ts";
 import "./floor.css";
 
-export const streamingText = (event: AgentSessionEvent | null | undefined) =>
-  event?.type === "message_update"
-    ? ((event.message as any).content as any[])
-        .filter((block) => block.type === "text")
-        .map((block) => block.text)
-        .join("\n\n")
-    : "";
-
 // While text streams, its last word may be half written; it appears once it is whole.
 const wholeWords = (text: string) => text.replace(/\S+$/, "").trimEnd();
 
 // The newest text in a fixed frame: output while a command runs, else the reply as it streams, else the last reply.
-export function Tail({ t, partial, running }: { t: TrajectoryInfo; partial?: AgentSessionEvent | null; running: boolean }) {
-  const bash = partial?.type === "tool_execution_update" ? (partial.partialResult?.details as BashDetails | undefined) : undefined;
+export function Tail({
+  t,
+  partial,
+  running,
+}: {
+  t: TrajectoryInfo;
+  partial?: AgentSessionEvent | null;
+  running: boolean;
+}) {
+  const bash =
+    partial?.type === "tool_execution_update" ? (partial.partialResult?.details as BashDetails | undefined) : undefined;
   const streamed = streamingText(partial);
   if (running && bash)
     return (
@@ -84,17 +99,24 @@ function useTranscript(name: string, last: number | null) {
   const have = entries.at(-1)?.seq;
   useEffect(() => {
     if (last === null || (have ?? -1) >= last) return;
-    api.entriesWindow(name, have === undefined ? {} : { after: have }).then((list) => {
-      const next = [...(transcripts.get(name) ?? []).filter((e) => e.seq < (list[0]?.seq ?? Infinity)), ...list];
-      transcripts.set(name, next);
-      setEntries(next);
-    }, () => {});
+    api.entriesWindow(name, have === undefined ? {} : { after: have }).then(
+      (list) => {
+        const next = [...(transcripts.get(name) ?? []).filter((e) => e.seq < (list[0]?.seq ?? Infinity)), ...list];
+        transcripts.set(name, next);
+        setEntries(next);
+      },
+      () => {},
+    );
   }, [name, last, have]);
   return entries;
 }
 
 type Call = { id: string; name: string; command?: string; result?: any };
-type Part = { key: string; seq: number } & ({ kind: "said"; who: string | null; text: string } | { kind: "words"; text: string } | { kind: "work"; calls: Call[] });
+type Part = { key: string; seq: number } & (
+  | { kind: "said"; who: string | null; text: string }
+  | { kind: "words"; text: string }
+  | { kind: "work"; calls: Call[] }
+);
 
 // A record as a desk tells it: who wrote to the agent, what it said, and its calls run together into one line of work.
 function partsOf(entries: StoredEntry[]) {
@@ -103,11 +125,18 @@ function partsOf(entries: StoredEntry[]) {
   for (const { entry, source, seq } of entries) {
     if (entry.type === "custom_message" && (source === "human" || source === "peer")) {
       const text = blocksText(entry.content);
-      parts.push({ kind: "said", key: entry.id, seq, who: (entry.details as DeliveryDetails | undefined)?.sender ?? null, text: text.startsWith("From: ") ? text.split("\n\n").slice(1).join("\n\n") : text });
+      parts.push({
+        kind: "said",
+        key: entry.id,
+        seq,
+        who: (entry.details as DeliveryDetails | undefined)?.sender ?? null,
+        text: text.startsWith("From: ") ? text.split("\n\n").slice(1).join("\n\n") : text,
+      });
     }
     if (entry.type !== "message") continue;
     const message = entry.message as any;
-    if (message.role === "user") parts.push({ kind: "said", key: entry.id, seq, who: null, text: blocksText(message.content) });
+    if (message.role === "user")
+      parts.push({ kind: "said", key: entry.id, seq, who: null, text: blocksText(message.content) });
     if (message.role === "toolResult") {
       const call = calls.get(message.toolCallId);
       if (call) call.result = message;
@@ -135,9 +164,13 @@ function partsOf(entries: StoredEntry[]) {
 const tail = (text: string) => text.split("\n").slice(-FEW).join("\n");
 
 const outputOf = (call: Call, partial?: AgentSessionEvent | null) => {
-  const live = partial?.type === "tool_execution_update" && partial.toolCallId === call.id ? (partial.partialResult?.details as BashDetails | undefined) : undefined;
+  const live =
+    partial?.type === "tool_execution_update" && partial.toolCallId === call.id
+      ? (partial.partialResult?.details as BashDetails | undefined)
+      : undefined;
   const details = live ?? (call.result?.details as BashDetails | undefined);
-  if (details && "stdout" in details) return { stdout: details.stdout.replace(/\n$/, ""), stderr: details.stderr.replace(/\n$/, "") };
+  if (details && "stdout" in details)
+    return { stdout: details.stdout.replace(/\n$/, ""), stderr: details.stderr.replace(/\n$/, "") };
   return call.result ? { stdout: blocksText(call.result.content).replace(/\n$/, ""), stderr: "" } : null;
 };
 
@@ -176,7 +209,15 @@ function Author({ state, who }: { state: HostState; who: string | null }) {
 
 // The desk's text: the latest turns of its record, as many as the frame holds, ending at what it says or runs now.
 // Reading it here counts as seen once the last of it is wholly in view.
-function Conversation({ state, t, partial }: { state: HostState; t: TrajectoryInfo; partial?: AgentSessionEvent | null }) {
+function Conversation({
+  state,
+  t,
+  partial,
+}: {
+  state: HostState;
+  t: TrajectoryInfo;
+  partial?: AgentSessionEvent | null;
+}) {
   const entries = useTranscript(t.name, t.last_seq);
   const parts = partsOf(entries);
   const [turns, setTurns] = useState(1);
@@ -206,7 +247,13 @@ function Conversation({ state, t, partial }: { state: HostState; t: TrajectoryIn
   useEffect(() => {
     const last = lines.current?.lastElementChild;
     if (!last || seen === undefined) return;
-    const observer = new IntersectionObserver(([e]) => e.intersectionRatio > 0.99 && document.visibilityState === "visible" && markSeen(t, seen, writtenThrough(t, entries, seen)), { threshold: 1 });
+    const observer = new IntersectionObserver(
+      ([e]) =>
+        e.intersectionRatio > 0.99 &&
+        document.visibilityState === "visible" &&
+        markSeen(t, seen, writtenThrough(t, entries, seen)),
+      { threshold: 1 },
+    );
     observer.observe(last);
     return () => observer.disconnect();
   }, [t.id, seen, streamed]);
@@ -305,7 +352,25 @@ function Now({ state, t, needs }: { state: HostState; t: TrajectoryInfo; needs: 
   );
 }
 
-function Desk({ state, t, partial, now, fresh, needs, quiet, pinned }: { state: HostState; t: TrajectoryInfo; partial?: AgentSessionEvent | null; now: number; fresh: number; needs: Need[]; quiet: boolean; pinned: boolean }) {
+function Desk({
+  state,
+  t,
+  partial,
+  now,
+  fresh,
+  needs,
+  quiet,
+  pinned,
+}: {
+  state: HostState;
+  t: TrajectoryInfo;
+  partial?: AgentSessionEvent | null;
+  now: number;
+  fresh: number;
+  needs: Need[];
+  quiet: boolean;
+  pinned: boolean;
+}) {
   const doing = activity(state, t, now);
   const focus = focusOf(state, t.name);
   const context = t.inference ? contextOf(t.inference.readings) : null;
@@ -320,9 +385,13 @@ function Desk({ state, t, partial, now, fresh, needs, quiet, pinned }: { state: 
             <span className="nm">{t.name}</span>
             {/* each fact is whole or absent: one that does not fit wraps onto the hidden second line */}
             <span className="state pieces">
-              <b className={doing.needs && t.state !== "running" ? "attn-fact" : doing.failed ? "fail-fact" : ""}>{doing.word}</b>
+              <b className={doing.needs && t.state !== "running" ? "attn-fact" : doing.failed ? "fail-fact" : ""}>
+                {doing.word}
+              </b>
               {!doing.failed && doing.detail.split(" · ").map((fact, i) => fact && <span key={i}>{fact}</span>)}
-              {t.state === "running" && doing.request && <span className="attn-fact">asked you · request {doing.request.id}</span>}
+              {t.state === "running" && doing.request && (
+                <span className="attn-fact">asked you · request {doing.request.id}</span>
+              )}
             </span>
           </span>
           <Unread count={fresh} />
@@ -351,7 +420,13 @@ function Desk({ state, t, partial, now, fresh, needs, quiet, pinned }: { state: 
           {t.cwd !== state.cwd && <Path value={t.cwd} />}
           {focus && <span className="focus">focus {focus.title}</span>}
         </span>
-        <button className="btn small stop" disabled={!reachable} aria-label={`Stop ${t.name}`} aria-description={stops(state, t.name)} onClick={() => api.stopTrajectory(t.name)}>
+        <button
+          className="btn small stop"
+          disabled={!reachable}
+          aria-label={`Stop ${t.name}`}
+          aria-description={stops(state, t.name)}
+          onClick={() => api.stopTrajectory(t.name)}
+        >
           Stop
         </button>
       </footer>
@@ -371,7 +446,23 @@ const lastLine = (text: string | null) =>
 
 // One line per agent: its mark and state, its purpose, the last line it wrote or ran, spend, age, and the control its
 // ask needs.
-function Lane({ state, t, now, fresh, needs, quiet, pinned }: { state: HostState; t: TrajectoryInfo; now: number; fresh: number; needs: Need[]; quiet: boolean; pinned: boolean }) {
+function Lane({
+  state,
+  t,
+  now,
+  fresh,
+  needs,
+  quiet,
+  pinned,
+}: {
+  state: HostState;
+  t: TrajectoryInfo;
+  now: number;
+  fresh: number;
+  needs: Need[];
+  quiet: boolean;
+  pinned: boolean;
+}) {
   const doing = activity(state, t, now);
   const ask = needs.find((need) => need.who === t.name);
   const reachable = useContext(Live);
@@ -384,7 +475,11 @@ function Lane({ state, t, now, fresh, needs, quiet, pinned }: { state: HostState
           {t.name}
           {pinned && <PinGlyph on />}
         </span>
-        <span className={`word${doing.needs && t.state !== "running" ? " attn-fact" : doing.failed ? " fail-fact" : ""}`}>{doing.word}</span>
+        <span
+          className={`word${doing.needs && t.state !== "running" ? " attn-fact" : doing.failed ? " fail-fact" : ""}`}
+        >
+          {doing.word}
+        </span>
         <span className="line">
           {t.purpose && <span className="purpose">{t.purpose}</span>}
           {ask ? (
@@ -415,12 +510,37 @@ function Lane({ state, t, now, fresh, needs, quiet, pinned }: { state: HostState
   );
 }
 
-function Lanes({ state, drawn, now, fresh, needs, quiet, pins }: { state: HostState; drawn: TrajectoryInfo[]; now: number; fresh: Map<string, number>; needs: Need[]; quiet: Set<string>; pins: Set<string> }) {
+function Lanes({
+  state,
+  drawn,
+  now,
+  fresh,
+  needs,
+  quiet,
+  pins,
+}: {
+  state: HostState;
+  drawn: TrajectoryInfo[];
+  now: number;
+  fresh: Map<string, number>;
+  needs: Need[];
+  quiet: Set<string>;
+  pins: Set<string>;
+}) {
   const { ref, start, end, style } = useWindow<HTMLDivElement>(drawn.length);
   return (
     <div className="lanes" ref={ref} style={style}>
       {drawn.slice(start, end).map((t) => (
-        <Lane key={t.name} state={state} t={t} now={now} fresh={fresh.get(t.name)!} needs={needs} quiet={quiet.has(t.name)} pinned={pins.has(t.name)} />
+        <Lane
+          key={t.name}
+          state={state}
+          t={t}
+          now={now}
+          fresh={fresh.get(t.name)!}
+          needs={needs}
+          quiet={quiet.has(t.name)}
+          pinned={pins.has(t.name)}
+        />
       ))}
     </div>
   );
@@ -433,7 +553,9 @@ function Since({ state, needs, changed, now }: { state: HostState; needs: Need[]
   const [room, setRoom] = useState(0);
   useLayoutEffect(() => {
     const element = line.current!;
-    const observer = new ResizeObserver(() => setRoom(Math.ceil(element.clientWidth / parseFloat(getComputedStyle(element).getPropertyValue("--s6")))));
+    const observer = new ResizeObserver(() =>
+      setRoom(Math.ceil(element.clientWidth / parseFloat(getComputedStyle(element).getPropertyValue("--s6")))),
+    );
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
@@ -443,10 +565,22 @@ function Since({ state, needs, changed, now }: { state: HostState; needs: Need[]
   const failed = agents.filter((t) => activity(state, t, now).failed);
   const asking = needs.filter((need) => need.who && changed.has(need.who));
   const clauses = [
-    { verb: "finished", items: finished.map((t) => ({ key: t.name, name: t.name, open: () => go(paths.trajectory(t.name)) })) },
-    { verb: "interrupted", items: interrupted.map((t) => ({ key: t.name, name: t.name, open: () => go(paths.trajectory(t.name)) })) },
-    { verb: "failed", items: failed.map((t) => ({ key: t.name, name: t.name, open: () => go(paths.trajectory(t.name)) })) },
-    { verb: asking.length > 1 ? "ask you" : "asks you", items: asking.map((need) => ({ key: need.key, name: need.who!, open: need.act })) },
+    {
+      verb: "finished",
+      items: finished.map((t) => ({ key: t.name, name: t.name, open: () => go(paths.trajectory(t.name)) })),
+    },
+    {
+      verb: "interrupted",
+      items: interrupted.map((t) => ({ key: t.name, name: t.name, open: () => go(paths.trajectory(t.name)) })),
+    },
+    {
+      verb: "failed",
+      items: failed.map((t) => ({ key: t.name, name: t.name, open: () => go(paths.trajectory(t.name)) })),
+    },
+    {
+      verb: asking.length > 1 ? "ask you" : "asks you",
+      items: asking.map((need) => ({ key: need.key, name: need.who!, open: need.act })),
+    },
   ].filter((clause) => clause.items.length);
   // The line keeps its place while empty, so a first clause moves nothing below it.
   let left = room;
@@ -475,7 +609,17 @@ function Since({ state, needs, changed, now }: { state: HostState; needs: Need[]
 // The quiet agents on marks with names, grouped under their top-level agent when there is more than one group, on one
 // line; what does not fit is counted, and the count opens them all. An agent that came onto a desk keeps its empty
 // slot until the view changes, so no name on the bench moves.
-function Bench({ state, agents, grouped, away }: { state: HostState; agents: TrajectoryInfo[]; grouped: boolean; away: Set<string> }) {
+function Bench({
+  state,
+  agents,
+  grouped,
+  away,
+}: {
+  state: HostState;
+  agents: TrajectoryInfo[];
+  grouped: boolean;
+  away: Set<string>;
+}) {
   const line = useRef<HTMLDivElement>(null);
   const [over, setOver] = useState(0);
   const [open, setOpen] = useState(false);
@@ -495,7 +639,9 @@ function Bench({ state, agents, grouped, away }: { state: HostState; agents: Tra
     const element = line.current!;
     const measure = () => {
       setRoom(Math.ceil(element.clientWidth / parseFloat(getComputedStyle(element).getPropertyValue("--s6"))));
-      const fits = [...element.querySelectorAll<HTMLElement>(".bench-item:not([hidden])")].filter((item) => item.offsetTop < element.clientHeight).length;
+      const fits = [...element.querySelectorAll<HTMLElement>(".bench-item:not([hidden])")].filter(
+        (item) => item.offsetTop < element.clientHeight,
+      ).length;
       setOver(agents.filter((t) => !away.has(t.name)).length - fits);
     };
     const observer = new ResizeObserver(measure);
@@ -508,7 +654,14 @@ function Bench({ state, agents, grouped, away }: { state: HostState; agents: Tra
       <span key={top} className="bench-group">
         {members.map((t, i) => {
           const item = (
-            <button key={t.name} className="bench-item" data-name={all ? undefined : t.name} data-agent={t.name} hidden={away.has(t.name)} onClick={() => go(paths.trajectory(t.name))}>
+            <button
+              key={t.name}
+              className="bench-item"
+              data-name={all ? undefined : t.name}
+              data-agent={t.name}
+              hidden={away.has(t.name)}
+              onClick={() => go(paths.trajectory(t.name))}
+            >
               <Mark state={state} name={t.name} size="xs" />
               {t.name}
             </button>
@@ -549,7 +702,9 @@ function useColumns() {
   const [cols, setCols] = useState(0);
   useEffect(() => {
     const element = box.current!;
-    const observer = new ResizeObserver(() => setCols(element.clientWidth < 560 ? 1 : element.clientWidth < 900 ? 2 : 3));
+    const observer = new ResizeObserver(() =>
+      setCols(element.clientWidth < 560 ? 1 : element.clientWidth < 900 ? 2 : 3),
+    );
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
@@ -559,13 +714,23 @@ function useColumns() {
 type Density = "desks" | "rows";
 const switchDensity = (to: Density) => setParam("density", to);
 
-export function Floor({ state, partials, needs }: { state: HostState; partials: Record<string, AgentSessionEvent | null>; needs: Need[] }) {
+export function Floor({
+  state,
+  partials,
+  needs,
+}: {
+  state: HostState;
+  partials: Record<string, AgentSessionEvent | null>;
+  needs: Need[];
+}) {
   const tiers = useTiers(state);
   const pins = usePins();
   const now = useNow();
   const [box, cols] = useColumns();
   // What the floor drew when the human arrived; it changes only by adding, until they navigate again.
-  const held = useRef<{ at: string; density: Density; drawn: string[]; bench: string[]; changed: Set<string> } | null>(null);
+  const held = useRef<{ at: string; density: Density; drawn: string[]; bench: string[]; changed: Set<string> } | null>(
+    null,
+  );
   const params = new URLSearchParams(location.search);
   const { byName, order: place } = indexOf(state);
   const lead = byName.get(params.get("team") ?? "");
@@ -581,12 +746,22 @@ export function Floor({ state, partials, needs }: { state: HostState; partials: 
       const rank = (t: TrajectoryInfo) => (tiers.quiet.has(t.name) ? 5 : needOf(state, t));
       const first = [...seated].sort((a, b) => rank(a) - rank(b) || place.get(a.name)! - place.get(b.name)!);
       const sat = new Set(seated);
-      const rest = kept.filter((t) => !sat.has(t)).sort((a, b) => (b.last_entry_at ?? "").localeCompare(a.last_entry_at ?? ""));
+      const rest = kept
+        .filter((t) => !sat.has(t))
+        .sort((a, b) => (b.last_entry_at ?? "").localeCompare(a.last_entry_at ?? ""));
       // Desks while every desk is in view; rows once they would not be.
       const density = (params.get("density") as Density | null) ?? (seated.length <= cols * 2 ? "desks" : "rows");
-      const drawn = [...first, ...(density === "rows" ? rest : rest.slice(0, Math.max(0, cols - first.length)))].map((t) => t.name);
+      const drawn = [...first, ...(density === "rows" ? rest : rest.slice(0, Math.max(0, cols - first.length)))].map(
+        (t) => t.name,
+      );
       const onFloor = new Set(drawn);
-      held.current = { at, density, drawn, bench: kept.map((t) => t.name).filter((name) => !onFloor.has(name)), changed: new Set(order.filter((t) => fresh.get(t.name)! > 0).map((t) => t.name)) };
+      held.current = {
+        at,
+        density,
+        drawn,
+        bench: kept.map((t) => t.name).filter((name) => !onFloor.has(name)),
+        changed: new Set(order.filter((t) => fresh.get(t.name)! > 0).map((t) => t.name)),
+      };
     } else {
       const wanted = held.current.density === "rows" ? kept : seated;
       const drawn = held.current.drawn.filter((name) => keptNames.has(name));
@@ -607,7 +782,15 @@ export function Floor({ state, partials, needs }: { state: HostState; partials: 
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (event.key !== "v" || event.metaKey || event.ctrlKey || event.altKey || typing(event.target) || event.defaultPrevented) return;
+      if (
+        event.key !== "v" ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        typing(event.target) ||
+        event.defaultPrevented
+      )
+        return;
       event.preventDefault();
       switchDensity(other);
     }
@@ -665,14 +848,28 @@ export function Floor({ state, partials, needs }: { state: HostState; partials: 
         {drawn.length > 0 && density === "desks" && (
           <div className="floor" data-cols={shown} data-rows={drawn.length > shown ? "many" : "one"}>
             {drawn.map((t) => (
-              <Desk key={t.name} state={state} t={t} partial={partials[t.name]} now={now} fresh={fresh.get(t.name)!} needs={needs} quiet={tiers!.quiet.has(t.name)} pinned={pins.has(t.name)} />
+              <Desk
+                key={t.name}
+                state={state}
+                t={t}
+                partial={partials[t.name]}
+                now={now}
+                fresh={fresh.get(t.name)!}
+                needs={needs}
+                quiet={tiers!.quiet.has(t.name)}
+                pinned={pins.has(t.name)}
+              />
             ))}
           </div>
         )}
-        {drawn.length > 0 && density === "rows" && <Lanes state={state} drawn={drawn} now={now} fresh={fresh} needs={needs} quiet={tiers!.quiet} pins={pins} />}
+        {drawn.length > 0 && density === "rows" && (
+          <Lanes state={state} drawn={drawn} now={now} fresh={fresh} needs={needs} quiet={tiers!.quiet} pins={pins} />
+        )}
         {ready && !drawn.length && <p className="floor-empty">No agents</p>}
       </div>
-      {density === "desks" && bench.length > 0 && <Bench state={state} agents={bench} grouped={!lead} away={new Set(drawn.map((t) => t.name))} />}
+      {density === "desks" && bench.length > 0 && (
+        <Bench state={state} agents={bench} grouped={!lead} away={new Set(drawn.map((t) => t.name))} />
+      )}
     </section>
   );
 }

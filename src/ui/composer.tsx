@@ -1,11 +1,21 @@
 // The one place a human writes: to agents, on a task, or to a new agent, with the exact references picked anywhere.
 // It always shows whom it addresses and when the message will arrive.
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import {
+  Fragment,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import * as api from "./api.ts";
 import { operation, type HostState, type HumanRequest, type StoredEntry, type TrajectoryInfo } from "./api.ts";
 import { useTiers } from "./attention.ts";
 import { activity, busy, focusOf } from "./facts.ts";
-import { fileName, RefChip, short, viewRef, type Act as ViewAct, type Draft, type Proposal } from "./instruments.tsx";
+import { RefChip, short, viewRef, type Act as ViewAct, type Draft, type Proposal } from "./instruments.tsx";
 import { KEYS, KeyHint } from "./keys.tsx";
 import { agentStyle, authorOf, Mark, viewTitle } from "./marks.tsx";
 import { go, paths } from "./route.ts";
@@ -32,11 +42,29 @@ type Act = Proposal & { id: string; refused?: string };
 // An act the host was asked to do on this page: running, or what it answered.
 type Done = { act: Act; status: ViewAct["status"]; ref?: string; refused?: string };
 // A link that lets a view act directly, or takes that back, is made only by the human's own control on the view's page.
-const grants = (act: Proposal) => act.operation === "link" && /^(allows|revokes)-acts$/.test(String(act.params.relation));
+const grants = (act: Proposal) =>
+  act.operation === "link" && /^(allows|revokes)-acts$/.test(String(act.params.relation));
 // An unsent message: its words, the agents mentioned in them, a task it is filed on, whether it reaches those on the task
 // (null: the default), the picked references, a new agent it starts and the acts views proposed.
-type Message = { text: string; to: string[]; task: number | null; broadcast: boolean | null; refs: string[]; fresh: Fresh | null; acts: Act[] };
-type Row = { key: string; group: string; label: string; purpose?: string; hint?: string; mark?: string; lead?: string; pick: () => void };
+type Message = {
+  text: string;
+  to: string[];
+  task: number | null;
+  broadcast: boolean | null;
+  refs: string[];
+  fresh: Fresh | null;
+  acts: Act[];
+};
+type Row = {
+  key: string;
+  group: string;
+  label: string;
+  purpose?: string;
+  hint?: string;
+  mark?: string;
+  lead?: string;
+  pick: () => void;
+};
 
 const EMPTY: Message = { text: "", to: [], task: null, broadcast: null, refs: [], fresh: null, acts: [] };
 const DRAFT = "apple-pi-draft:";
@@ -51,7 +79,8 @@ const lines = (draft: Draft) => {
   const count = draft.text.split("\n").length;
   return count > 1 ? ` · ${count} lines` : "";
 };
-const mention = (name: string) => new RegExp(`(^|\\s)@${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_.-]) ?`, "u");
+const mention = (name: string) =>
+  new RegExp(`(^|\\s)@${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_.-]) ?`, "u");
 const isName = (value: string) => /^[\p{L}\p{N}_.-]+$/u.test(value) && value.toLowerCase() !== "human";
 const isRef = (value: string) => value.match(refPattern)?.[0] === value;
 
@@ -65,8 +94,15 @@ function tokenAt(text: string, caret: number) {
 function caretPoint(area: HTMLTextAreaElement, at: number) {
   const style = getComputedStyle(area);
   const mirror = document.createElement("div");
-  for (const p of ["font", "letterSpacing", "padding", "borderWidth", "boxSizing", "width", "lineHeight"] as const) mirror.style[p] = style[p];
-  Object.assign(mirror.style, { position: "fixed", visibility: "hidden", whiteSpace: "pre-wrap", overflowWrap: "break-word", borderStyle: "solid" });
+  for (const p of ["font", "letterSpacing", "padding", "borderWidth", "boxSizing", "width", "lineHeight"] as const)
+    mirror.style[p] = style[p];
+  Object.assign(mirror.style, {
+    position: "fixed",
+    visibility: "hidden",
+    whiteSpace: "pre-wrap",
+    overflowWrap: "break-word",
+    borderStyle: "solid",
+  });
   mirror.textContent = area.value.slice(0, at);
   const mark = mirror.appendChild(document.createElement("span"));
   mark.textContent = "​";
@@ -80,8 +116,16 @@ function caretPoint(area: HTMLTextAreaElement, at: number) {
 // An entry as one printed line: its words, or what it ran.
 function entryText({ entry }: StoredEntry) {
   const content = (entry as any).message?.content ?? (entry as any).content;
-  const call = (b: any) => (b.name === "bash" ? `Ran ${b.arguments?.command ?? ""}` : [b.name, ...Object.values(b.arguments ?? {}).filter((v) => typeof v === "string")].join(" "));
-  const text = typeof content === "string" ? content : Array.isArray(content) ? content.map((b: any) => (b.type === "text" ? b.text : b.type === "toolCall" ? call(b) : "")).join(" ") : "";
+  const call = (b: any) =>
+    b.name === "bash"
+      ? `Ran ${b.arguments?.command ?? ""}`
+      : [b.name, ...Object.values(b.arguments ?? {}).filter((v) => typeof v === "string")].join(" ");
+  const text =
+    typeof content === "string"
+      ? content
+      : Array.isArray(content)
+        ? content.map((b: any) => (b.type === "text" ? b.text : b.type === "toolCall" ? call(b) : "")).join(" ")
+        : "";
   return text.replace(/\s+/g, " ").trim();
 }
 
@@ -111,7 +155,14 @@ const isReference = (value: string) => /^(entry|file|message|task|link|trajector
 
 // A parameter's value as printed: a reference by what it points to, words quoted unless plain, anything else as written.
 function Value({ value, plain }: { value: unknown; plain?: boolean }): ReactNode {
-  if (typeof value === "string") return isReference(value) ? <RefChip value={value} /> : plain ? <span>{value}</span> : <span className="act-words">“{value}”</span>;
+  if (typeof value === "string")
+    return isReference(value) ? (
+      <RefChip value={value} />
+    ) : plain ? (
+      <span>{value}</span>
+    ) : (
+      <span className="act-words">“{value}”</span>
+    );
   if (Array.isArray(value)) return value.map((v, i) => <Value key={i} value={v} />);
   return <span>{JSON.stringify(value)}</span>;
 }
@@ -119,7 +170,16 @@ function Value({ value, plain }: { value: unknown; plain?: boolean }): ReactNode
 // The few operations whose parameters read better as a phrase; the parameters each phrase names.
 const phrases: Record<string, [string[], (p: Record<string, unknown>) => ReactNode]> = {
   set_task_status: [["task", "status"], (p) => `task ${p.task} → ${p.status}`],
-  link: [["from", "relation", "to"], (p) => (<><Value value={p.from} plain /><Value value={p.relation} plain /><Value value={p.to} plain /></>)],
+  link: [
+    ["from", "relation", "to"],
+    (p) => (
+      <>
+        <Value value={p.from} plain />
+        <Value value={p.relation} plain />
+        <Value value={p.to} plain />
+      </>
+    ),
+  ],
 };
 
 // An act as the host will call it, printed from its operation and its parameters only: every parameter is shown.
@@ -129,7 +189,11 @@ function ViewName({ draft, state }: { draft: Draft; state?: HostState }) {
   const author = /^(entry|message):/.test(draft.path) ? (authorOf(draft.path) ?? draft.to?.[0]) : undefined;
   return (
     <>
-      {author && <><Mark state={state} name={author} size="xs" />{" "}</>}
+      {author && (
+        <>
+          <Mark state={state} name={author} size="xs" />{" "}
+        </>
+      )}
       {viewTitle(draft.path, draft.source)}
     </>
   );
@@ -138,7 +202,9 @@ function ViewName({ draft, state }: { draft: Draft; state?: HostState }) {
 function ActLine({ act, state }: { act: Proposal; state?: HostState }) {
   const [named, phrase] = phrases[act.operation] ?? [[], () => null];
   const rest = Object.entries(act.params).filter(([key]) => !named.includes(key));
-  const owner = state?.extensions.find((e) => e.kind === "operation" && e.state !== "refused" && e.name === act.operation)?.owner;
+  const owner = state?.extensions.find(
+    (e) => e.kind === "operation" && e.state !== "refused" && e.name === act.operation,
+  )?.owner;
   return (
     <span className="act-line">
       {owner && <span className="act-owner">{owner}</span>}
@@ -170,7 +236,9 @@ function Recorded({ text, state }: { text: string; state?: HostState }) {
       </p>
     );
   const id = /message (\d+)/.exec(text)?.[1];
-  const audience = [...text.matchAll(/(\S+) \((wakes|at next turn)\)/g)].map(([, name, when]) => (when === "wakes" ? `wakes ${name} now` : gets(name)));
+  const audience = [...text.matchAll(/(\S+) \((wakes|at next turn)\)/g)].map(([, name, when]) =>
+    when === "wakes" ? `wakes ${name} now` : gets(name),
+  );
   if (/the human/.test(text)) audience.push("reaches you");
   return (
     <p className="recorded" role="status">
@@ -267,13 +335,23 @@ export function Composer({
   const update = (change: Partial<Message>) => setMessage((m) => ({ ...m, ...change }));
   const base = message.fresh ? null : to;
   const task = base?.kind === "task" ? base.id : message.task;
-  const taskInfo = state?.tasks.find((t) => t.id === (task ?? (base?.kind === "trajectory" && state ? focusOf(state, base.name)?.id : undefined)));
+  const taskInfo = state?.tasks.find(
+    (t) => t.id === (task ?? (base?.kind === "trajectory" && state ? focusOf(state, base.name)?.id : undefined)),
+  );
   // On a task's page a message reaches those on the task or, when nobody is on it, the agent that created it, unless the
   // human keeps it as a quiet record.
   const broadcast = message.broadcast ?? Boolean(base?.kind === "task" && taskInfo?.participants.length);
-  const creator = base?.kind === "task" && message.broadcast === null && !broadcast ? state?.trajectories.find((t) => t.id === taskInfo?.created_by)?.name : undefined;
+  const creator =
+    base?.kind === "task" && message.broadcast === null && !broadcast
+      ? state?.trajectories.find((t) => t.id === taskInfo?.created_by)?.name
+      : undefined;
   // A draft from a view that names its recipients goes to them instead of the page's addressee.
-  const agents = [...new Set([...(placed?.to ?? [...(base?.kind === "trajectory" ? [base.name] : []), ...(creator ? [creator] : [])]), ...message.to])];
+  const agents = [
+    ...new Set([
+      ...(placed?.to ?? [...(base?.kind === "trajectory" ? [base.name] : []), ...(creator ? [creator] : [])]),
+      ...message.to,
+    ]),
+  ];
   const reached = [...new Set([...agents, ...(broadcast ? (taskInfo?.participants.map((p) => p.name) ?? []) : [])])];
   const addressed = Boolean(message.fresh || agents.length || task !== null);
   const token = tokenAt(message.text, caret);
@@ -288,12 +366,20 @@ export function Composer({
     if (!open) return;
     for (const root of roots) {
       const dir = `${root}/${token!.query.slice(0, token!.query.lastIndexOf("/") + 1)}`;
-      if (!(dir in listed)) api.pathAt(dir).then((at) => setListed((l) => ({ ...l, [dir]: at.entries ?? [] })), () => setListed((l) => ({ ...l, [dir]: [] })));
+      if (!(dir in listed))
+        api.pathAt(dir).then(
+          (at) => setListed((l) => ({ ...l, [dir]: at.entries ?? [] })),
+          () => setListed((l) => ({ ...l, [dir]: [] })),
+        );
     }
   }, [open, folder, roots.join("\n")]);
 
   useEffect(() => {
-    if (open && entriesOf && entries?.name !== entriesOf) api.entries(entriesOf).then((list) => setEntries({ name: entriesOf, list }), () => {});
+    if (open && entriesOf && entries?.name !== entriesOf)
+      api.entries(entriesOf).then(
+        (list) => setEntries({ name: entriesOf, list }),
+        () => {},
+      );
     if (!open) setListed({});
   }, [open, entriesOf]);
 
@@ -333,18 +419,41 @@ export function Composer({
   const rows: Row[] = [];
   if (open && state) {
     rows.push(
-        ...state.trajectories
-          .filter((t) => has(t.name) || has(purposeOf(t)))
-          .sort((a, b) => Number(agents.includes(a.name)) - Number(agents.includes(b.name)) || rank(a.name) - rank(b.name))
-          .map((t) => ({ key: `agent:${t.name}`, group: "Agents", label: t.name, purpose: purposeOf(t), hint: agents.includes(t.name) ? "added" : activity(state, t, Date.now()).words, mark: t.name, pick: () => pickAgent(t.name) })),
-      );
-    const fresh = (name: string) => ({ key: "new", group: "A new agent", label: name ? `A new agent named ${name}` : "A new agent", lead: "+", pick: () => pickFresh(name) });
+      ...state.trajectories
+        .filter((t) => has(t.name) || has(purposeOf(t)))
+        .sort(
+          (a, b) => Number(agents.includes(a.name)) - Number(agents.includes(b.name)) || rank(a.name) - rank(b.name),
+        )
+        .map((t) => ({
+          key: `agent:${t.name}`,
+          group: "Agents",
+          label: t.name,
+          purpose: purposeOf(t),
+          hint: agents.includes(t.name) ? "added" : activity(state, t, Date.now()).words,
+          mark: t.name,
+          pick: () => pickAgent(t.name),
+        })),
+    );
+    const fresh = (name: string) => ({
+      key: "new",
+      group: "A new agent",
+      label: name ? `A new agent named ${name}` : "A new agent",
+      lead: "+",
+      pick: () => pickFresh(name),
+    });
     if (!message.fresh && has("a new agent")) rows.push(fresh(""));
     if (base?.kind !== "task")
       rows.push(
         ...state.tasks
           .filter((t) => t.id !== message.task && (has(`task ${t.id}`) || has(t.title)))
-          .map((t) => ({ key: `task:${t.id}`, group: "Tasks", label: t.title, hint: `task ${t.id} · ${t.status}`, lead: "T", pick: () => update({ text: replaceToken(""), task: t.id }) })),
+          .map((t) => ({
+            key: `task:${t.id}`,
+            group: "Tasks",
+            label: t.title,
+            hint: `task ${t.id} · ${t.status}`,
+            lead: "T",
+            pick: () => update({ text: replaceToken(""), task: t.id }),
+          })),
       );
     for (const root of roots)
       for (const item of listed[`${root}/${token!.query.slice(0, token!.query.lastIndexOf("/") + 1)}`] ?? [])
@@ -357,17 +466,26 @@ export function Composer({
             label: item.dir ? `${relative}/` : relative,
             hint: where,
             lead: item.dir ? "/" : "·",
-            pick: item.dir ? () => update({ text: replaceToken(`@${relative}/`) }) : () => void pickFile(`${root}/${relative}`),
+            pick: item.dir
+              ? () => update({ text: replaceToken(`@${relative}/`) })
+              : () => void pickFile(`${root}/${relative}`),
           });
         }
     if (entries && entries.name === entriesOf)
       for (const e of [...entries.list].reverse()) {
         const text = entryText(e);
         if (!text || !(/^#?\d+$/.test(query) ? String(e.seq).startsWith(query.replace("#", "")) : has(text))) continue;
-        rows.push({ key: `entry:${e.entry.id}`, group: `Entries of ${entries.name}`, label: text, lead: `#${e.seq}`, pick: () => addRefs([`entry:${entries.name}/${e.entry.id}`], { text: replaceToken("") }) });
+        rows.push({
+          key: `entry:${e.entry.id}`,
+          group: `Entries of ${entries.name}`,
+          label: text,
+          lead: `#${e.seq}`,
+          pick: () => addRefs([`entry:${entries.name}/${e.entry.id}`], { text: replaceToken("") }),
+        });
       }
     const named = token!.query;
-    if (!message.fresh && !has("a new agent") && isName(named) && !state.trajectories.some((t) => t.name === named)) rows.push(fresh(named));
+    if (!message.fresh && !has("a new agent") && isName(named) && !state.trajectories.some((t) => t.name === named))
+      rows.push(fresh(named));
   }
   const at = Math.min(active, rows.length - 1);
 
@@ -385,7 +503,7 @@ export function Composer({
   });
 
   // The draft keeps the references it brought, so Discard takes away those and no reference the human picked.
-  function use(next: Placed) {
+  function acceptDraft(next: Placed) {
     const refs = [...(next.refs ?? []), reference(next)];
     addRefs(refs, { text: next.text });
     setPlaced({ ...next, refs: refs.filter((ref) => !message.refs.includes(ref)) });
@@ -401,7 +519,10 @@ export function Composer({
   // A draft or an act lands only for its own task, or an agent on it, or from an agent's own view, which only its page
   // shows. A draft lands only in an empty field; otherwise it waits as an offer, so text the human read never changes
   // under Send.
-  const mine = (from: { task: number | null }) => from.task === null || task === from.task || Boolean(state?.tasks.find((t) => t.id === from.task)?.participants.some((p) => agents.includes(p.name)));
+  const mine = (from: { task: number | null }) =>
+    from.task === null ||
+    task === from.task ||
+    Boolean(state?.tasks.find((t) => t.id === from.task)?.participants.some((p) => agents.includes(p.name)));
   // The pending acts as of the last propose or withdraw, which a view can call twice before the next render.
   const pending = useRef(message.acts);
   pending.current = message.acts;
@@ -410,25 +531,40 @@ export function Composer({
       draft: (next) => {
         if (!mine(next)) return;
         if (message.text.trim()) setOffered(next);
-        else use(next);
+        else acceptDraft(next);
       },
       propose: (act) => {
         if (!mine(act)) return;
-        const same = pending.current.find((a) => a.path === act.path && a.operation === act.operation && JSON.stringify(a.params) === JSON.stringify(act.params));
+        const same = pending.current.find(
+          (a) =>
+            a.path === act.path &&
+            a.operation === act.operation &&
+            JSON.stringify(a.params) === JSON.stringify(act.params),
+        );
         if (same) return same.id;
         const id = crypto.randomUUID();
         if (act.direct && !grants(act)) void commitDirect({ ...act, id });
-        else (pending.current = [...pending.current, { ...act, id }]), setMessage((m) => ({ ...m, acts: [...m.acts, { ...act, id }] }));
+        else {
+          pending.current = [...pending.current, { ...act, id }];
+          setMessage((m) => ({ ...m, acts: [...m.acts, { ...act, id }] }));
+        }
         return id;
       },
-      withdraw: (id) => ((pending.current = pending.current.filter((a) => a.id !== id)), setMessage((m) => ({ ...m, acts: m.acts.filter((a) => a.id !== id) }))),
+      withdraw: (id) => (
+        (pending.current = pending.current.filter((a) => a.id !== id)),
+        setMessage((m) => ({ ...m, acts: m.acts.filter((a) => a.id !== id) }))
+      ),
       pick: (ref) => addRefs([ref]),
       insert: (text) => {
         setMessage((m) => ({ ...m, text: text + m.text }));
         input.current?.focus();
       },
       quote: (words, ref) => {
-        setMessage((m) => ({ ...m, text: `${words.trim().replace(/^/gm, "> ")}\n\n${m.text}`, refs: [...new Set([...m.refs, ref])] }));
+        setMessage((m) => ({
+          ...m,
+          text: `${words.trim().replace(/^/gm, "> ")}\n\n${m.text}`,
+          refs: [...new Set([...m.refs, ref])],
+        }));
         input.current?.focus();
       },
       toParticipants: (next) => {
@@ -472,13 +608,20 @@ export function Composer({
   async function commitDirect(act: Act) {
     setDone((d) => [...d, { act, status: "pending" }]);
     const result = await api.commitAct(act.operation, act.params, viewRef(act.path, act.revision));
-    const answer: Done = result.error !== undefined ? { act, status: "refused", refused: result.error } : { act, status: "recorded", ref: result.ref };
+    const answer: Done =
+      result.error !== undefined
+        ? { act, status: "refused", refused: result.error }
+        : { act, status: "recorded", ref: result.ref };
     setDone((d) => d.map((x) => (x.act.id === act.id ? answer : x)));
   }
 
   const viewActs: ViewAct[] = [
     ...done.map(({ act, status, ref, refused }) => ({ ...act, status, record: ref, refusal: refused })),
-    ...message.acts.map(({ refused, ...act }) => ({ ...act, status: refused ? ("refused" as const) : ("pending" as const), refusal: refused })),
+    ...message.acts.map(({ refused, ...act }) => ({
+      ...act,
+      status: refused ? ("refused" as const) : ("pending" as const),
+      refusal: refused,
+    })),
   ];
   const told = JSON.stringify(viewActs);
   useEffect(() => onActs(viewActs), [told]);
@@ -498,16 +641,28 @@ export function Composer({
     if (message.fresh) {
       const { model, effort } = message.fresh;
       const name = message.fresh.name.trim();
-      const result = await busy(form, operation("start", { message: body, ...(name && { name }), ...(model && { model }), ...(effort && { effort }) }));
+      const result = await busy(
+        form,
+        operation("start", {
+          message: body,
+          ...(name && { name }),
+          ...(model && { model }),
+          ...(effort && { effort }),
+        }),
+      );
       if (!result) return;
-      if (agents.length || task !== null) await operation("send", { message: body, to: agents, ...(task !== null && { task, broadcast }) });
+      if (agents.length || task !== null)
+        await operation("send", { message: body, to: agents, ...(task !== null && { task, broadcast }) });
       remember(sent, [`agent:${result.name}`]);
       setMessage((m) => ({ ...EMPTY, acts: m.acts }));
       setRecorded(`Started ${result.name}`);
       return;
     }
     const answers = answering ? { answers: answering.id } : {};
-    const result = await busy(form, operation("send", { message: body, to: agents, ...(task !== null && { task, broadcast }), ...answers }));
+    const result = await busy(
+      form,
+      operation("send", { message: body, to: agents, ...(task !== null && { task, broadcast }), ...answers }),
+    );
     if (!result) return;
     remember(sent);
     write(WRITTEN, [...new Set([...agents, ...written])]);
@@ -519,7 +674,13 @@ export function Composer({
 
   // Up recalls the last message to an addressee wherever it was written: here, on its agent's record or its task's page.
   function remember(sent: Message, more: string[] = []) {
-    for (const key of new Set([shownFor, ...more, ...reached.map((name) => `agent:${name}`), ...(task === null ? [] : [`task:${task}`])])) write(SENT + key, [...read<Message[]>(SENT + key, []), sent]);
+    for (const key of new Set([
+      shownFor,
+      ...more,
+      ...reached.map((name) => `agent:${name}`),
+      ...(task === null ? [] : [`task:${task}`]),
+    ]))
+      write(SENT + key, [...read<Message[]>(SENT + key, []), sent]);
     setRecall(null);
   }
 
@@ -543,7 +704,12 @@ export function Composer({
       return;
     }
     const sent = read<Message[]>(SENT + shownFor, []);
-    if (event.key === "ArrowUp" && !event.shiftKey && (message.text === "" || (recall !== null && message.text === sent[recall]?.text)) && sent.length) {
+    if (
+      event.key === "ArrowUp" &&
+      !event.shiftKey &&
+      (message.text === "" || (recall !== null && message.text === sent[recall]?.text)) &&
+      sent.length
+    ) {
       const next = recall === null ? sent.length - 1 : Math.max(0, recall - 1);
       event.preventDefault();
       setRecall(next);
@@ -574,7 +740,13 @@ export function Composer({
 
   const t = reached.length === 1 ? state?.trajectories.find((x) => x.name === reached[0]) : undefined;
   // The chips say whom it reaches and where it is filed, so the control names only who gets it.
-  const sendLabel = message.fresh ? `Start ${[message.fresh.name || "a new agent", ...agents].join(" + ")}` : reached.length ? `Send to ${reached.join(" + ")}` : task !== null ? "Record" : "Send";
+  const sendLabel = message.fresh
+    ? `Start ${[message.fresh.name || "a new agent", ...agents].join(" + ")}`
+    : reached.length
+      ? `Send to ${reached.join(" + ")}`
+      : task !== null
+        ? "Record"
+        : "Send";
   const acts = message.acts.length;
   const saying = Boolean(message.text.trim() || message.refs.length || message.fresh) && addressed;
   const label = acts && !saying ? `Do ${acts}` : acts ? `Do ${acts} · ${sendLabel}` : sendLabel;
@@ -589,7 +761,12 @@ export function Composer({
         <ol className="acts-done" role="status" data-all={allDone || undefined}>
           {done.length > FEW && (
             <li>
-              <button type="button" className="link acts-more" aria-expanded={allDone} onClick={() => setAllDone(!allDone)}>
+              <button
+                type="button"
+                className="link acts-more"
+                aria-expanded={allDone}
+                onClick={() => setAllDone(!allDone)}
+              >
                 {allDone ? "fewer" : `${done.length - FEW} more`}
               </button>
             </li>
@@ -605,7 +782,12 @@ export function Composer({
         </ol>
       )}
       {recorded && <Recorded text={recorded} state={state} />}
-      <form className="composer" onSubmit={(event) => (event.preventDefault(), send())} style={t ? agentStyle(state, t.name) : undefined} aria-disabled={!live}>
+      <form
+        className="composer"
+        onSubmit={(event) => (event.preventDefault(), send())}
+        style={t ? agentStyle(state, t.name) : undefined}
+        aria-disabled={!live}
+      >
         <div className="to" hidden={!addressing}>
           <span className="label">To</span>
           {reached.map((name) => (
@@ -619,7 +801,13 @@ export function Composer({
                   type="button"
                   className="remove"
                   aria-label={`Do not send to ${name}`}
-                  onClick={() => (setPlaced((p) => p && { ...p, to: p.to?.filter((n) => n !== name) }), update({ to: message.to.filter((n) => n !== name), text: message.text.replace(mention(name), "$1") }))}
+                  onClick={() => (
+                    setPlaced((p) => p && { ...p, to: p.to?.filter((n) => n !== name) }),
+                    update({
+                      to: message.to.filter((n) => n !== name),
+                      text: message.text.replace(mention(name), "$1"),
+                    })
+                  )}
                 >
                   ×
                 </button>
@@ -629,12 +817,22 @@ export function Composer({
           {task !== null && (
             <span className="picked task-chip">
               <span className="addr">task {task}</span>
-              <select name="delivery" aria-label="Delivery" value={broadcast ? "broadcast" : "quiet"} onChange={(e) => update({ broadcast: e.target.value === "broadcast" })}>
+              <select
+                name="delivery"
+                aria-label="Delivery"
+                value={broadcast ? "broadcast" : "quiet"}
+                onChange={(e) => update({ broadcast: e.target.value === "broadcast" })}
+              >
                 <option value="quiet">quiet record</option>
                 <option value="broadcast">broadcast to those on it</option>
               </select>
               {message.task === task && base?.kind !== "task" && (
-                <button type="button" className="remove" aria-label={`Do not file on task ${task}`} onClick={() => update({ task: null })}>
+                <button
+                  type="button"
+                  className="remove"
+                  aria-label={`Do not file on task ${task}`}
+                  onClick={() => update({ task: null })}
+                >
                   ×
                 </button>
               )}
@@ -642,7 +840,12 @@ export function Composer({
           )}
           {message.fresh && (
             <span className="picked starts">
-              <button type="button" className="addr" popoverTarget="new-agent" aria-label="Name, model and effort of the new agent">
+              <button
+                type="button"
+                className="addr"
+                popoverTarget="new-agent"
+                aria-label="Name, model and effort of the new agent"
+              >
                 <span className="plus">+</span>
                 {message.fresh.name || "new agent"}
                 <span className="model" title={message.fresh.model || state?.model}>
@@ -650,18 +853,43 @@ export function Composer({
                   {message.fresh.effort && ` · ${message.fresh.effort}`}
                 </span>
               </button>
-              <button type="button" className="remove" aria-label="Do not start a new agent" onClick={() => update({ fresh: null })}>
+              <button
+                type="button"
+                className="remove"
+                aria-label="Do not start a new agent"
+                onClick={() => update({ fresh: null })}
+              >
                 ×
               </button>
-              <div popover="auto" id="new-agent" className="new-agent" onToggle={(e) => e.newState === "open" && api.models().then(setModels, () => setModels([]))}>
+              <div
+                popover="auto"
+                id="new-agent"
+                className="new-agent"
+                onToggle={(e) => e.newState === "open" && api.models().then(setModels, () => setModels([]))}
+              >
                 <div className="form">
                   <span className="label">The new agent</span>
                   <label>
-                    Name <input name="name" value={message.fresh.name} placeholder="the host picks one" autoComplete="off" spellCheck={false} onChange={(e) => update({ fresh: { ...message.fresh!, name: e.target.value } })} />
+                    Name{" "}
+                    <input
+                      name="name"
+                      value={message.fresh.name}
+                      placeholder="the host picks one"
+                      autoComplete="off"
+                      spellCheck={false}
+                      onChange={(e) => update({ fresh: { ...message.fresh!, name: e.target.value } })}
+                    />
                   </label>
                   <label>
                     Model
-                    <input name="model" list="new-agent-models" value={message.fresh.model} placeholder={`${state?.model} (host default)`} autoComplete="off" onChange={(e) => update({ fresh: { ...message.fresh!, model: e.target.value } })} />
+                    <input
+                      name="model"
+                      list="new-agent-models"
+                      value={message.fresh.model}
+                      placeholder={`${state?.model} (host default)`}
+                      autoComplete="off"
+                      onChange={(e) => update({ fresh: { ...message.fresh!, model: e.target.value } })}
+                    />
                   </label>
                   <datalist id="new-agent-models">
                     {models.map((m) => (
@@ -670,7 +898,11 @@ export function Composer({
                   </datalist>
                   <label>
                     Effort
-                    <select name="effort" value={message.fresh.effort} onChange={(e) => update({ fresh: { ...message.fresh!, effort: e.target.value } })}>
+                    <select
+                      name="effort"
+                      value={message.fresh.effort}
+                      onChange={(e) => update({ fresh: { ...message.fresh!, effort: e.target.value } })}
+                    >
                       <option value="">default</option>
                       {EFFORTS.map((e) => (
                         <option key={e}>{e}</option>
@@ -697,7 +929,12 @@ export function Composer({
               <li key={i} data-refused={act.refused ? "" : undefined}>
                 <ActLine act={act} state={state} />
                 {act.refused && <span className="act-refused">{act.refused}</span>}
-                <button type="button" className="remove" aria-label={`Remove ${act.operation}`} onClick={() => update({ acts: message.acts.filter((a) => a !== act) })}>
+                <button
+                  type="button"
+                  className="remove"
+                  aria-label={`Remove ${act.operation}`}
+                  onClick={() => update({ acts: message.acts.filter((a) => a !== act) })}
+                >
                   ×
                 </button>
               </li>
@@ -710,7 +947,12 @@ export function Composer({
             {message.refs.map((ref) => (
               <span key={ref} className="picked">
                 <RefChip value={ref} />
-                <button type="button" className="remove" aria-label={`Remove ${ref}`} onClick={() => update({ refs: message.refs.filter((r) => r !== ref) })}>
+                <button
+                  type="button"
+                  className="remove"
+                  aria-label={`Remove ${ref}`}
+                  onClick={() => update({ refs: message.refs.filter((r) => r !== ref) })}
+                >
                   ×
                 </button>
               </span>
@@ -726,7 +968,7 @@ export function Composer({
               <ViewName draft={offered} state={state} /> offers a draft{lines(offered)}
             </span>
             <span className="q">{offered.text}</span>
-            <button type="button" className="btn small" onClick={() => use(offered)}>
+            <button type="button" className="btn small" onClick={() => acceptDraft(offered)}>
               Use
             </button>
             <button type="button" className="link" onClick={() => setOffered(null)}>
@@ -784,12 +1026,24 @@ export function Composer({
             onBlur={() => setClosedAt(token?.start ?? -1)}
             onFocus={() => (setClosedAt(-1), setEditing(true))}
           />
-          <button className={`btn send${reached.length || message.fresh || acts ? " primary" : ""}`} disabled={!live || (!addressed && !acts)} title={why || label}>
+          <button
+            className={`btn send${reached.length || message.fresh || acts ? " primary" : ""}`}
+            disabled={!live || (!addressed && !acts)}
+            title={why || label}
+          >
             <span>{label}</span>
           </button>
         </div>
       </form>
-      <div ref={list} popover="manual" id="mention-list" className="mentions" role="listbox" aria-label="Mention" onPointerDown={(e) => e.preventDefault()}>
+      <div
+        ref={list}
+        popover="manual"
+        id="mention-list"
+        className="mentions"
+        role="listbox"
+        aria-label="Mention"
+        onPointerDown={(e) => e.preventDefault()}
+      >
         <ul>
           {rows.map((row, i) => (
             <Fragment key={row.key}>
@@ -798,7 +1052,15 @@ export function Composer({
                   {row.group}
                 </li>
               )}
-              <li id={`mention-${i}`} role="option" data-group={row.group} data-agent={row.mark} aria-selected={i === at} onPointerEnter={() => setActive(i)} onClick={row.pick}>
+              <li
+                id={`mention-${i}`}
+                role="option"
+                data-group={row.group}
+                data-agent={row.mark}
+                aria-selected={i === at}
+                onPointerEnter={() => setActive(i)}
+                onClick={row.pick}
+              >
                 <span className="lead">{row.mark ? <Mark state={state} name={row.mark} size="xs" /> : row.lead}</span>
                 <span className="what">
                   {row.label}

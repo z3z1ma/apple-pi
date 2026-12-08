@@ -7,13 +7,31 @@ import type { Message } from "@earendil-works/pi-ai";
 import { estimateTokens } from "@earendil-works/pi-coding-agent";
 import { call, rows, say, scriptedProvider, send, settled, startHost, tempDir, textOf, until } from "./harness.ts";
 
-const TOOLS = ["bash", "create_task", "fork", "introspect", "leave_task", "link", "monitor", "observe", "send", "set_task_status", "set_task_title", "start", "terminal", "verify", "work_on"];
+const TOOLS = [
+  "bash",
+  "create_task",
+  "fork",
+  "introspect",
+  "leave_task",
+  "link",
+  "monitor",
+  "observe",
+  "send",
+  "set_task_status",
+  "set_task_title",
+  "start",
+  "terminal",
+  "verify",
+  "work_on",
+];
 
 // Every description string anywhere in a JSON schema.
 const descriptions = (schema: unknown): string[] =>
   typeof schema !== "object" || schema === null
     ? []
-    : Object.entries(schema).flatMap(([key, value]) => (key === "description" && typeof value === "string" ? [value] : descriptions(value)));
+    : Object.entries(schema).flatMap(([key, value]) =>
+        key === "description" && typeof value === "string" ? [value] : descriptions(value),
+      );
 
 test("a fresh trajectory's first request declares exactly the fifteen tools and carries environment facts and operation meanings only", async () => {
   const stateDir = tempDir("apple-pi-state-");
@@ -24,21 +42,38 @@ test("a fresh trajectory's first request declares exactly the fifteen tools and 
   await host.stop();
 
   const [first] = requests.Mira;
-  assert.deepEqual(first.map((message) => message.role), ["system", "user"]);
-  const system = first[0] as unknown as { sections: Record<string, string>; toolsAdded: { name: string; description: string; parameters: unknown }[] };
+  assert.deepEqual(
+    first.map((message) => message.role),
+    ["system", "user"],
+  );
+  const system = first[0] as unknown as {
+    sections: Record<string, string>;
+    toolsAdded: { name: string; description: string; parameters: unknown }[];
+  };
   assert.deepEqual(Object.keys(system.sections), ["preamble", "cwd"]);
   assert.deepEqual(system.toolsAdded.map((tool) => tool.name).sort(), TOOLS);
-  const texts = [...Object.values(system.sections), ...system.toolsAdded.flatMap((tool) => [tool.description, ...descriptions(tool.parameters)])];
+  const texts = [
+    ...Object.values(system.sections),
+    ...system.toolsAdded.flatMap((tool) => [tool.description, ...descriptions(tool.parameters)]),
+  ];
   assert.ok(texts.length > TOOLS.length);
   for (const text of texts)
-    assert.doesNotMatch(text, /\b(you should|should|must|always|best practices?|recommend\w*|workflows?|roles?|prefer\w*|make sure|ensure|remember|important|consider|try to|helpful|assistant)\b/i, text);
+    assert.doesNotMatch(
+      text,
+      /\b(you should|should|must|always|best practices?|recommend\w*|workflows?|roles?|prefer\w*|make sure|ensure|remember|important|consider|try to|helpful|assistant)\b/i,
+      text,
+    );
 
   const { preamble } = system.sections;
   assert.match(preamble, /A reply without a tool call ends your run\./);
   const modelsFile = /(\S+) lists the models this host can use\./.exec(preamble)![1];
   const models = readFileSync(modelsFile, "utf8");
   assert.match(models, /^model\tcontext_window\tinput_price\toutput_price\n/);
-  assert.match(models, /^faux\/faux-1\t128000\t0\t0$/m, "the host's own model is listed with its context window and price");
+  assert.match(
+    models,
+    /^faux\/faux-1\t128000\t0\t0$/m,
+    "the host's own model is listed with its context window and price",
+  );
 });
 
 test("a design artifact in a task directory starts nothing: no trajectory, inference or task change without an explicit operation", async () => {
@@ -49,7 +84,9 @@ test("a design artifact in a task directory starts nothing: no trajectory, infer
     Mira: [
       call("create_task", { title: "Design the marker parser" }),
       call("work_on", { task: 1 }),
-      call("bash", { command: `printf '# Parser spec\\n\\nImplement the marker parser in src/parser.ts.\\n' > ${taskDir}/spec.md` }),
+      call("bash", {
+        command: `printf '# Parser spec\\n\\nImplement the marker parser in src/parser.ts.\\n' > ${taskDir}/spec.md`,
+      }),
       say("The spec is written."),
     ],
     Sol: [],
@@ -63,7 +100,13 @@ test("a design artifact in a task directory starts nothing: no trajectory, infer
   // A later human revision of the artifact is just as inert.
   writeFileSync(join(taskDir, "spec.md"), "# Parser spec, revision 2\n\nImplement it now.\n");
   await new Promise((resolve) => setTimeout(resolve, 300));
-  assert.deepEqual(host.state().trajectories.map((t) => [t.name, t.state, t.pending]), [["Mira", "idle", 0], ["Sol", "idle", 0]]);
+  assert.deepEqual(
+    host.state().trajectories.map((t) => [t.name, t.state, t.pending]),
+    [
+      ["Mira", "idle", 0],
+      ["Sol", "idle", 0],
+    ],
+  );
   assert.equal(requests.Mira.length, 4);
   assert.equal(requests.Sol, undefined);
   assert.deepEqual(rows(stateDir, "SELECT count(*) FROM inferences"), [[4]]);
@@ -77,11 +120,18 @@ test("a quiet one-shot fork reports to its parent without waking it, settles, an
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   let host: Awaited<ReturnType<typeof startHost>>;
-  const changeResult = () => host.entries("Mira").findLast(({ entry }) => entry.type === "message" && entry.message.role === "toolResult")!.entry.id;
+  const changeResult = () =>
+    host.entries("Mira").findLast(({ entry }) => entry.type === "message" && entry.message.role === "toolResult")!.entry
+      .id;
   const { faux, requests } = scriptedProvider({
     Mira: [
       call("bash", { command: `echo 'total = sum(values)' > ${work}/change.py` }),
-      call("fork", () => ({ name: "Reflect", from: "Mira", entry: changeResult(), message: "Could this change be simpler? Tell me quietly." })),
+      call("fork", () => ({
+        name: "Reflect",
+        from: "Mira",
+        entry: changeResult(),
+        message: "Could this change be simpler? Tell me quietly.",
+      })),
       say("Continuing with other work."),
       say("Read the reflection."),
     ],
@@ -95,11 +145,21 @@ test("a quiet one-shot fork reports to its parent without waking it, settles, an
   host = await startHost(stateDir, work, faux);
   const trajectory = (name: string) => host.state().trajectories.find((t) => t.name === name)!;
   await send(host, "Mira", "Make the change.");
-  await until(() => trajectory("Mira").state === "idle" && requests.Reflect?.length === 1, "Mira to settle while Reflect runs");
+  await until(
+    () => trajectory("Mira").state === "idle" && requests.Reflect?.length === 1,
+    "Mira to settle while Reflect runs",
+  );
   assert.equal(requests.Mira.length, 3);
   const cutStack = requests.Mira[1];
-  assert.deepEqual(requests.Reflect[0].slice(0, cutStack.length), cutStack, "the fork starts from the parent's stack at the exact entry");
-  assert.match(textOf(requests.Reflect[0].at(-1)), /^From: Mira · message \d+\n\nCould this change be simpler\? Tell me quietly\.$/);
+  assert.deepEqual(
+    requests.Reflect[0].slice(0, cutStack.length),
+    cutStack,
+    "the fork starts from the parent's stack at the exact entry",
+  );
+  assert.match(
+    textOf(requests.Reflect[0].at(-1)),
+    /^From: Mira · message \d+\n\nCould this change be simpler\? Tell me quietly\.$/,
+  );
 
   writeFileSync(join(work, "go"), "");
   await until(() => requests.Reflect.length === 3, "Reflect to record its result");
@@ -107,9 +167,18 @@ test("a quiet one-shot fork reports to its parent without waking it, settles, an
   await settled(host);
   assert.equal(requests.Mira.length, 3, "the parent was not woken");
   assert.equal(requests.Reflect.length, 3, "the settled fork runs no inference");
-  assert.deepEqual(host.state().trajectories.map((t) => [t.name, t.state, t.pending]), [["Mira", "idle", 0], ["Reflect", "idle", 0]]);
   assert.deepEqual(
-    rows(stateDir, "SELECT s.name, r.name, m.body, d.wake, d.entry_id IS NULL FROM messages m JOIN trajectories s ON s.id = m.sender_id JOIN deliveries d ON d.message_id = m.id JOIN trajectories r ON r.id = d.trajectory_id WHERE s.name = 'Reflect'"),
+    host.state().trajectories.map((t) => [t.name, t.state, t.pending]),
+    [
+      ["Mira", "idle", 0],
+      ["Reflect", "idle", 0],
+    ],
+  );
+  assert.deepEqual(
+    rows(
+      stateDir,
+      "SELECT s.name, r.name, m.body, d.wake, d.entry_id IS NULL FROM messages m JOIN trajectories s ON s.id = m.sender_id JOIN deliveries d ON d.message_id = m.id JOIN trajectories r ON r.id = d.trajectory_id WHERE s.name = 'Reflect'",
+    ),
     [["Reflect", "Mira", "No simpler change: one call already.", 0, 1]],
     "the result waits for the parent without waking it",
   );
@@ -117,7 +186,10 @@ test("a quiet one-shot fork reports to its parent without waking it, settles, an
   // The parent receives the result at its next turn; the fork resumes its own history on a deliberate wake.
   await send(host, "Mira", "Did the reflection say anything?");
   await settled(host);
-  assert.match(textOf(requests.Mira[3].at(-2)), /^From: Reflect · message \d+\n\nNo simpler change: one call already\.$/);
+  assert.match(
+    textOf(requests.Mira[3].at(-2)),
+    /^From: Reflect · message \d+\n\nNo simpler change: one call already\.$/,
+  );
   assert.equal(textOf(requests.Mira[3].at(-1)), "Did the reflection say anything?");
   await send(host, "Reflect", "Look again.");
   await settled(host);
@@ -129,14 +201,27 @@ test("a quiet one-shot fork reports to its parent without waking it, settles, an
 
 test("start without a name gets a short distinct name from the host; a given name is one word", async () => {
   const stateDir = tempDir("apple-pi-state-");
-  const { faux } = scriptedProvider({ Mira: [call("start", { message: "Review it." }), say("Started.")], Kit: [say("On it.")] });
+  const { faux } = scriptedProvider({
+    Mira: [call("start", { message: "Review it." }), say("Started.")],
+    Kit: [say("On it.")],
+  });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   await send(host, "Mira", "Get a reviewer.");
   await settled(host);
   const result = await host.call(null, "start", { message: "" });
   assert.deepEqual([result.text, result.name], ["Created Sol; it is idle until a message reaches it.", "Sol"]);
-  assert.deepEqual(host.state().trajectories.map((t) => [t.name, t.started_by]), [["Mira", null], ["Kit", "Mira"], ["Sol", null]]);
-  await assert.rejects(host.call(null, "start", { name: "Read the work", message: "" }), /A name is one word of letters, digits, -, _ or \./);
+  assert.deepEqual(
+    host.state().trajectories.map((t) => [t.name, t.started_by]),
+    [
+      ["Mira", null],
+      ["Kit", "Mira"],
+      ["Sol", null],
+    ],
+  );
+  await assert.rejects(
+    host.call(null, "start", { name: "Read the work", message: "" }),
+    /A name is one word of letters, digits, -, _ or \./,
+  );
   await host.call(null, "start", { name: "test-runner_2.b", message: "" });
   await host.stop();
 });
@@ -152,16 +237,32 @@ test("the system prompt and tool schemas the model receives are exactly the comm
   await send(host, "Mira", "hello");
   await settled(host);
   await host.stop();
-  const system = requests.Mira[0][0] as unknown as Message & { sections: Record<string, string>; toolsAdded: { name: string; description: string; parameters: unknown }[] };
-  const normal = (text: string) => text.replaceAll(id, "<agent id>").replaceAll(stateDir, "<state>").replaceAll(work, "<work>").replaceAll(hostname(), "<host>");
+  const system = requests.Mira[0][0] as unknown as Message & {
+    sections: Record<string, string>;
+    toolsAdded: { name: string; description: string; parameters: unknown }[];
+  };
+  const normal = (text: string) =>
+    text
+      .replaceAll(id, "<agent id>")
+      .replaceAll(stateDir, "<state>")
+      .replaceAll(work, "<work>")
+      .replaceAll(hostname(), "<host>");
   const message = JSON.parse(normal(JSON.stringify(system)));
-  const surface = [
-    ...Object.entries(message.sections).map(([name, text]) => `# section ${name}\n${text}`),
-    ...message.toolsAdded.map((tool: { name: string; description: string; parameters: unknown }) => `# tool ${tool.name}\n${tool.description}\n${JSON.stringify(tool.parameters, null, 2)}`),
-    `# tokens\n${estimateTokens(message)}`,
-  ].join("\n\n") + "\n";
+  const surface =
+    [
+      ...Object.entries(message.sections).map(([name, text]) => `# section ${name}\n${text}`),
+      ...message.toolsAdded.map(
+        (tool: { name: string; description: string; parameters: unknown }) =>
+          `# tool ${tool.name}\n${tool.description}\n${JSON.stringify(tool.parameters, null, 2)}`,
+      ),
+      `# tokens\n${estimateTokens(message)}`,
+    ].join("\n\n") + "\n";
   const fixture = join(import.meta.dirname, "fixtures", "model-surface.txt");
   const actual = join(tmpdir(), "apple-pi-model-surface.txt");
   writeFileSync(actual, surface);
-  assert.equal(surface, existsSync(fixture) ? readFileSync(fixture, "utf8") : "", `What every request sends changed. If that is intended, copy ${actual} to ${fixture}.`);
+  assert.equal(
+    surface,
+    existsSync(fixture) ? readFileSync(fixture, "utf8") : "",
+    `What every request sends changed. If that is intended, copy ${actual} to ${fixture}.`,
+  );
 });

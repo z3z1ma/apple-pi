@@ -5,7 +5,18 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
-import { launchBrowser, openTask, say, scriptedProvider, send, serve, settled, startHost, tempDir, until } from "./harness.ts";
+import {
+  launchBrowser,
+  openTask,
+  say,
+  scriptedProvider,
+  send,
+  serve,
+  settled,
+  startHost,
+  tempDir,
+  until,
+} from "./harness.ts";
 
 const heavy = /\/chunks\/(mermaid|plot|math|katex|elk)[\w-]*\.js$/;
 
@@ -22,12 +33,31 @@ const fence = (language: string, body: string) => "```" + language + "\n" + body
 const message = (away: string) =>
   [
     "The plan, drawn:",
-    fence("mermaid", `flowchart LR\n  scan[Scan input] --> parse[Parse tokens] --> check{Valid?}\n  check -->|yes| emit[Emit]\n  check -->|no| scan\n  click scan call alert()\n  x["<img src=${away}/mermaid.png onerror=window.ran=1>"]`),
-    fence("vega-lite", JSON.stringify({ data: { values: [{ agent: "Mira", cost: 4 }, { agent: "Sol", cost: 7 }, { agent: "Ada", cost: 2 }] }, mark: "bar", encoding: { x: { field: "agent", type: "nominal" }, y: { field: "cost", type: "quantitative" } } })),
+    fence(
+      "mermaid",
+      `flowchart LR\n  scan[Scan input] --> parse[Parse tokens] --> check{Valid?}\n  check -->|yes| emit[Emit]\n  check -->|no| scan\n  click scan call alert()\n  x["<img src=${away}/mermaid.png onerror=window.ran=1>"]`,
+    ),
+    fence(
+      "vega-lite",
+      JSON.stringify({
+        data: {
+          values: [
+            { agent: "Mira", cost: 4 },
+            { agent: "Sol", cost: 7 },
+            { agent: "Ada", cost: 2 },
+          ],
+        },
+        mark: "bar",
+        encoding: { x: { field: "agent", type: "nominal" }, y: { field: "cost", type: "quantitative" } },
+      }),
+    ),
     "Inline $e^{i\\pi} + 1 = 0$ and a price of $5 and $10 stay words.",
     "$$\n\\int_0^1 x^2\\,dx = \\frac{1}{3}\n$$",
     fence("math", "\\href{" + away + "/katex}{\\sum_{k=1}^n k}"),
-    fence("svg", `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="60" onload="parent.ran=1"><script>parent.ran=1</script><image href="${away}/svg.png" width="10" height="10"/><rect x="4" y="4" width="152" height="52" fill="none" style="stroke: var(--fg-3)"/><text x="16" y="36">drawn</text></svg>`),
+    fence(
+      "svg",
+      `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="60" onload="parent.ran=1"><script>parent.ran=1</script><image href="${away}/svg.png" width="10" height="10"/><rect x="4" y="4" width="152" height="52" fill="none" style="stroke: var(--fg-3)"/><text x="16" y="36">drawn</text></svg>`,
+    ),
     fence("vega-lite", JSON.stringify({ data: { url: `${away}/data.csv` }, mark: "point" })),
     fence("mermaid", "flowchart LR\n  a --> -->"),
     "And one still open:",
@@ -49,7 +79,11 @@ test("an agent's message draws Mermaid, Vega-Lite, math and SVG in the interface
     await page.goto(server.launch());
     await page.locator(".hostbar").waitFor();
     await page.waitForTimeout(300);
-    assert.deepEqual(fetched.filter((url) => heavy.test(url)), [], "a page with no drawing loads no drawing library");
+    assert.deepEqual(
+      fetched.filter((url) => heavy.test(url)),
+      [],
+      "a page with no drawing loads no drawing library",
+    );
 
     await send(host, "Mira", "Draw it.");
     await settled(host);
@@ -62,14 +96,21 @@ test("an agent's message draws Mermaid, Vega-Lite, math and SVG in the interface
     assert.match((await diagram.textContent()) ?? "", /Parse\s*tokens/, "the flowchart's labels are drawn");
     const bars = drawings("vega-lite").first().locator(".drawing-box svg .mark-rect path");
     await until(async () => (await bars.count()) === 3, "three bars");
-    assert.match(await drawings("vega-lite").first().locator(".drawing-box svg").innerHTML(), /Mira/, "the axis names each bar");
+    assert.match(
+      await drawings("vega-lite").first().locator(".drawing-box svg").innerHTML(),
+      /Mira/,
+      "the axis names each bar",
+    );
     await log.locator(".md p math").first().waitFor();
     assert.match(await log.locator(".md p", { has: page.locator("math") }).innerText(), /stay words/);
     await log.locator(".md p", { hasText: "a price of $5 and $10 stay words." }).waitFor();
     await drawings("math").first().locator("math[display=block]").waitFor();
     const picture = drawings("svg").locator(".drawing-box img");
     await picture.waitFor();
-    assert.ok(await picture.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth === 160), "the SVG is drawn as an image");
+    assert.ok(
+      await picture.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth === 160),
+      "the SVG is drawn as an image",
+    );
 
     const broken = drawings("mermaid").nth(1);
     await broken.locator(".view-error").waitFor();
@@ -81,19 +122,38 @@ test("an agent's message draws Mermaid, Vega-Lite, math and SVG in the interface
     assert.match(await open.innerText(), /half -->/, "an open fence shows its source as it arrives");
     assert.equal(await open.locator(".view-error").count(), 0, "and no error");
 
-    const fill = () => diagram.locator(".node rect, .node polygon").first().evaluate((node) => getComputedStyle(node).fill);
-    const label = () => drawings("vega-lite").first().locator(".drawing-box svg .role-axis-label text").first().getAttribute("fill");
+    const fill = () =>
+      diagram
+        .locator(".node rect, .node polygon")
+        .first()
+        .evaluate((node) => getComputedStyle(node).fill);
+    const label = () =>
+      drawings("vega-lite").first().locator(".drawing-box svg .role-axis-label text").first().getAttribute("fill");
     const [lightFill, lightLabel] = [await fill(), await label()];
     await page.locator(".btn.theme").click();
-    await until(async () => (await fill()) !== lightFill && (await label()) !== lightLabel, "the drawings follow the theme");
+    await until(
+      async () => (await fill()) !== lightFill && (await label()) !== lightLabel,
+      "the drawings follow the theme",
+    );
 
     await page.setViewportSize({ width: 420, height: 900 });
-    await until(async () => (await page.evaluate(() => document.documentElement.scrollWidth)) <= 420, "nothing drawn overflows a narrow page");
+    await until(
+      async () => (await page.evaluate(() => document.documentElement.scrollWidth)) <= 420,
+      "nothing drawn overflows a narrow page",
+    );
 
     await page.waitForTimeout(500);
-    assert.equal(await page.evaluate(() => (window as unknown as { ran?: number }).ran), undefined, "no script or handler from agent content ran");
+    assert.equal(
+      await page.evaluate(() => (window as unknown as { ran?: number }).ran),
+      undefined,
+      "no script or handler from agent content ran",
+    );
     assert.deepEqual(away.hits, [], "nothing reached another server");
-    assert.deepEqual(fetched.filter((url) => url.startsWith(away.url)), [], "the page asked nothing of another server");
+    assert.deepEqual(
+      fetched.filter((url) => url.startsWith(away.url)),
+      [],
+      "the page asked nothing of another server",
+    );
   } finally {
     await browser.close();
     await host.stop();
@@ -109,17 +169,29 @@ const view = {
     page: { type: "Stack", props: {}, children: ["plot", "picked", "diagram"] },
     plot: {
       type: "Plot",
-      props: { spec: { mark: "bar", encoding: { x: { field: "title", type: "nominal" }, y: { field: "weight", type: "quantitative" } } }, data: { $state: "/data/tasks" } },
+      props: {
+        spec: {
+          mark: "bar",
+          encoding: { x: { field: "title", type: "nominal" }, y: { field: "weight", type: "quantitative" } },
+        },
+        data: { $state: "/data/tasks" },
+      },
       on: { press: { action: "setState", params: { statePath: "/picked", value: { $state: "/event/title" } } } },
     },
     picked: { type: "Text", props: { text: { $template: "picked ${/picked}" } } },
-    diagram: { type: "Diagram", props: { source: "sequenceDiagram\n  Mira->>Sol: review the parser\n  Sol-->>Mira: two findings" } },
+    diagram: {
+      type: "Diagram",
+      props: { source: "sequenceDiagram\n  Mira->>Sol: review the parser\n  Sol-->>Mira: two findings" },
+    },
   },
 };
 
 const tasks = [
   "# Parser",
-  fence("mermaid", "gantt\n  dateFormat YYYY-MM-DD\n  section Parser\n  Scan :done, a, 2026-12-01, 2d\n  Parse :active, b, after a, 3d\n  Check : c, after b, 2d"),
+  fence(
+    "mermaid",
+    "gantt\n  dateFormat YYYY-MM-DD\n  section Parser\n  Scan :done, a, 2026-12-01, 2d\n  Parse :active, b, after a, 3d\n  Check : c, after b, 2d",
+  ),
   fence("mermaid", "sequenceDiagram\n  Human->>Mira: fix the parser\n  Mira->>Sol: review\n  Sol-->>Mira: approved"),
 ].join("\n\n");
 

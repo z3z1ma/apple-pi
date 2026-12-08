@@ -8,21 +8,34 @@ import { getByPath } from "@json-render/core";
 import { z } from "zod";
 import { formatOf, formats, globBase, parse, type Format } from "./parse.ts";
 import { runView } from "./run.ts";
-import { argument, readOnce } from "./sources.ts";
-import { validateInstrument, viewBlocks, type Option, type View } from "./validate.ts";
+import { argument, bind, query } from "./source-values.ts";
+import { validateInstrument, viewBlocks, type Option, type Source, type View } from "./validate.ts";
 
 export const revisionOf = (bytes: Buffer) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 
-const imageTypes: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml" };
+const imageTypes: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".svg": "image/svg+xml",
+};
 
 // The task a view belongs to: the one named, if the file is in its instruments/ folder; otherwise the open task with
 // the longest directory that holds the file, the newest of tasks that share that directory.
 async function viewOwner(host: Host, path: string, taskId?: number) {
   const real = await realpath(path);
-  const candidates = taskId === undefined ? host.store.tasks().filter((task) => task.status !== "closed") : [host.store.task(taskId)];
-  const dirs = await Promise.all(candidates.map(async (task) => ({ task, dir: await realpath(task.dir).catch(() => "") })));
-  const owner = dirs.filter(({ dir }) => dir && real.startsWith(dir + sep)).sort((a, b) => b.dir.length - a.dir.length || b.task.id - a.task.id)[0];
-  if (!owner || dirname(real) !== join(owner.dir, "instruments")) throw new Error(`${path} is not a view of ${taskId === undefined ? "an open task" : `task ${taskId}`}.`);
+  const candidates =
+    taskId === undefined ? host.store.tasks().filter((task) => task.status !== "closed") : [host.store.task(taskId)];
+  const dirs = await Promise.all(
+    candidates.map(async (task) => ({ task, dir: await realpath(task.dir).catch(() => "") })),
+  );
+  const owner = dirs
+    .filter(({ dir }) => dir && real.startsWith(dir + sep))
+    .sort((a, b) => b.dir.length - a.dir.length || b.task.id - a.task.id)[0];
+  if (!owner || dirname(real) !== join(owner.dir, "instruments"))
+    throw new Error(`${path} is not a view of ${taskId === undefined ? "an open task" : `task ${taskId}`}.`);
   return { ...owner, real };
 }
 
@@ -54,16 +67,20 @@ function recordText(host: Host, record: string) {
   }
   const owner = host.store.entryOwner(record);
   const entry = owner && host.store.entries(owner.id, owner.seq - 1, owner.seq)[0]?.entry;
-  if (!owner || entry?.type !== "message" || entry.message.role !== "assistant") throw new Error(`${record} is no reply of an agent.`);
+  if (!owner || entry?.type !== "message" || entry.message.role !== "assistant")
+    throw new Error(`${record} is no reply of an agent.`);
   return { author: host.store.trajectoryById(owner.id)!, text: textOf(entry.message.content) };
 }
-const textOf = (content: unknown) => (Array.isArray(content) ? content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n") : String(content));
+const textOf = (content: unknown) =>
+  Array.isArray(content)
+    ? content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n")
+    : String(content);
 
 // A view and where it lives: a file in an instruments/ folder at its current revision, or a ```view block in an agent's
 // entry or message, named by the record's reference with #view=<n> for its nth block. A block never changes, so it has
 // no revision, and it belongs to its author as a view in the author's own directory does; its reference names the
 // block only when the record holds several.
-export async function viewAt(host: Host, path: string, taskId?: number) {
+async function viewAt(host: Host, path: string, taskId?: number) {
   if (!/^(entry|message):/.test(path)) {
     const home = await viewHome(host, path, taskId);
     const bytes = await readFile(home.real);
@@ -75,7 +92,15 @@ export async function viewAt(host: Host, path: string, taskId?: number) {
   const { author, text } = recordText(host, record);
   const blocks = viewBlocks(text);
   if (!blocks[Number(block) - 1]) throw new Error(`${record} holds no view block ${block}.`);
-  return { task: null, agent: author, dir: join(host.agentsRoot, author.id), inline: true, text: blocks[Number(block) - 1].text, revision: "", ref: blocks.length > 1 ? `${record}#view=${block}` : record };
+  return {
+    task: null,
+    agent: author,
+    dir: join(host.agentsRoot, author.id),
+    inline: true,
+    text: blocks[Number(block) - 1].text,
+    revision: "",
+    ref: blocks.length > 1 ? `${record}#view=${block}` : record,
+  };
 }
 
 // The human's choices on a view: on any revision of a file, or on one block of a record.
@@ -84,11 +109,14 @@ function chosenOn(host: Host, path: string) {
   const block = new URLSearchParams(fragment).get("view") ?? "1";
   if (!/^(entry|message):/.test(record)) return host.store.choices("file", path);
   const key = record.slice(record.lastIndexOf(record.startsWith("entry:") ? "/" : ":") + 1);
-  return host.store.choices(record.slice(0, record.indexOf(":")), key).filter((c) => (new URLSearchParams(c.fragment ?? "").get("view") ?? "1") === block);
+  return host.store
+    .choices(record.slice(0, record.indexOf(":")), key)
+    .filter((c) => (new URLSearchParams(c.fragment ?? "").get("view") ?? "1") === block);
 }
 
 // The human's choices on a view, oldest first, as a page reads them back.
-export const viewChoices = (host: Host, path: string) => chosenOn(host, path).map((c) => ({ ...picked(c.fragment), id: c.id, created_at: c.created_at }));
+export const viewChoices = (host: Host, path: string) =>
+  chosenOn(host, path).map((c) => ({ ...picked(c.fragment), id: c.id, created_at: c.created_at }));
 
 // The files a directory extends the host with: views, JSON or HTML, in instruments/, and executables in operations/ and
 // services/.
@@ -99,13 +127,22 @@ const folders = {
 };
 export type Folder = keyof typeof folders;
 export type HomeFile = { folder: Folder; path: string; revision: string; created: string; changed: string };
-const isFolder = (folder: string | undefined): folder is Folder => folder !== undefined && Object.hasOwn(folders, folder);
+const isFolder = (folder: string | undefined): folder is Folder =>
+  folder !== undefined && Object.hasOwn(folders, folder);
 
 function homeFile(dir: string, folder: Folder, name: string): HomeFile | null {
   const path = join(dir, folder, name);
   try {
     const info = statSync(path);
-    return info.isFile() && folders[folder](name, info.mode) ? { folder, path, revision: revisionOf(readFileSync(path)), created: info.birthtime.toISOString(), changed: info.mtime.toISOString() } : null;
+    return info.isFile() && folders[folder](name, info.mode)
+      ? {
+          folder,
+          path,
+          revision: revisionOf(readFileSync(path)),
+          created: info.birthtime.toISOString(),
+          changed: info.mtime.toISOString(),
+        }
+      : null;
   } catch {
     return null;
   }
@@ -145,7 +182,11 @@ export function agentViews(root: string, changed: () => void) {
     changed();
   }).on("error", () => {});
   const all = () => [...files.values()].sort((a, b) => a.path.localeCompare(b.path));
-  return { list: () => all().flatMap(({ folder, ...view }) => (folder === "instruments" ? [view] : [])), all, close: () => watcher.close() };
+  return {
+    list: () => all().flatMap(({ folder, ...view }) => (folder === "instruments" ? [view] : [])),
+    all,
+    close: () => watcher.close(),
+  };
 }
 
 // The files of one directory, read again whenever anything under it changes.
@@ -160,25 +201,39 @@ export function homeViews(dir: string, changed: () => void) {
 function removedWith(host: Host, path: string) {
   const [id] = relative(host.agentsRoot, path).split(sep);
   const owner = id && id !== ".." ? host.store.trajectoryById(id) : undefined;
-  return owner?.retired_at ? new Error(`${path} was removed with ${owner.name}'s directory when ${owner.name} was retired.`) : undefined;
+  return owner?.retired_at
+    ? new Error(`${path} was removed with ${owner.name}'s directory when ${owner.name} was retired.`)
+    : undefined;
 }
 
 // The real path of a file or directory in the working directory, a task directory, an agent's own directory or the
 // shared home; anything else is refused.
-const rootsOf = (host: Host) => Promise.all([host.cwd, host.agentsRoot, host.sharedRoot, ...host.store.tasks().map((task) => task.dir)].map((dir) => realpath(dir).catch(() => null)));
-export async function served(host: Host, path: string, roots?: (string | null)[]) {
+const rootsOf = (host: Host) =>
+  Promise.all(
+    [host.cwd, host.agentsRoot, host.sharedRoot, ...host.store.tasks().map((task) => task.dir)].map((dir) =>
+      realpath(dir).catch(() => null),
+    ),
+  );
+async function served(host: Host, path: string, roots?: (string | null)[]) {
   const real = await realpath(path).catch((error: Error) => {
     throw removedWith(host, path) ?? error;
   });
   roots ??= await rootsOf(host);
-  if (!roots.some((root) => root && (real === root || real.startsWith(root + sep)))) throw new Error(`${path} is in no task directory, no agent's directory, not in the shared home and not in the working directory.`);
+  if (!roots.some((root) => root && (real === root || real.startsWith(root + sep))))
+    throw new Error(
+      `${path} is in no task directory, no agent's directory, not in the shared home and not in the working directory.`,
+    );
   return real;
 }
 
 export async function readTaskFile(host: Host, path: string) {
   const real = await served(host, path);
   const bytes = await readFile(real);
-  return { bytes, revision: revisionOf(bytes), type: imageTypes[extname(real).toLowerCase()] ?? "text/plain; charset=utf-8" };
+  return {
+    bytes,
+    revision: revisionOf(bytes),
+    type: imageTypes[extname(real).toLowerCase()] ?? "text/plain; charset=utf-8",
+  };
 }
 
 // What is at a path in a task directory or the working directory: a directory's entries, or a file's revision.
@@ -186,17 +241,27 @@ export async function pathFacts(host: Host, path: string) {
   const real = await served(host, path);
   if (!(await stat(real)).isDirectory()) return { revision: revisionOf(await readFile(real)) };
   const entries = await readdir(real, { withFileTypes: true });
-  return { entries: entries.map((entry) => ({ name: entry.name, dir: entry.isDirectory() })).sort((a, b) => a.name.localeCompare(b.name)) };
+  return {
+    entries: entries
+      .map((entry) => ({ name: entry.name, dir: entry.isDirectory() }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+  };
 }
 
 export async function listInstruments(host: Host, taskId: number) {
   const dir = join(host.store.task(taskId).dir, "instruments");
   const names = (await readdir(dir).catch(() => [])).filter((name) => /\.(json|html)$/.test(name)).sort();
-  return Promise.all(names.map(async (name) => ({ name, path: join(dir, name), revision: revisionOf(await readFile(join(dir, name))) })));
+  return Promise.all(
+    names.map(async (name) => ({ name, path: join(dir, name), revision: revisionOf(await readFile(join(dir, name))) })),
+  );
 }
 
 const viewName = /\.(json|html)$/i;
-const looseName = (path: string) => basename(path).replace(viewName, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+const looseName = (path: string) =>
+  basename(path)
+    .replace(viewName, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "");
 function viewsIn(dir: string) {
   try {
     return readdirSync(join(dir, "instruments")).filter((name) => viewName.test(name));
@@ -207,7 +272,12 @@ function viewsIn(dir: string) {
 
 // The view file at a path and its owner: an agent, the workspace for the shared home, or else a task.
 function viewFileAt(host: Host, path: string) {
-  if (!viewName.test(path) || basename(dirname(path)) !== "instruments" || !statSync(path, { throwIfNoEntry: false })?.isFile()) return null;
+  if (
+    !viewName.test(path) ||
+    basename(dirname(path)) !== "instruments" ||
+    !statSync(path, { throwIfNoEntry: false })?.isFile()
+  )
+    return null;
   const dir = dirname(dirname(path));
   if (dir === host.sharedRoot) return { path, agent: WORKSPACE as string, task: null };
   const agent = dirname(dir) === host.agentsRoot ? host.store.trajectoryById(basename(dir)) : undefined;
@@ -234,19 +304,36 @@ function placeDir(host: Host, from: string | null | undefined) {
 // its suffix; else a name in any case and spacing, looked for in the place's views, then the shared home's, then in
 // the whole workspace, where it must name one.
 export function viewNamed(host: Host, ref: string, from?: string | null) {
-  const written = ref.replace(/^(view|file):/i, "").replace(/@sha256:[0-9a-f]*/, "").replace(/#.*$/, "").trim();
+  const written = ref
+    .replace(/^(view|file):/i, "")
+    .replace(/@sha256:[0-9a-f]*/, "")
+    .replace(/#.*$/, "")
+    .trim();
   const dir = placeDir(host, from);
-  const label = (view: { path: string; agent: string | null; task: number | null }) => `${view.agent === null ? `task ${view.task}` : view.agent}'s ${basename(view.path)}`;
+  const label = (view: { path: string; agent: string | null; task: number | null }) =>
+    `${view.agent === null ? `task ${view.task}` : view.agent}'s ${basename(view.path)}`;
   const one = (found: NonNullable<ReturnType<typeof viewFileAt>>[]) => {
     const unique = [...new Map(found.map((view) => [view.path, view])).values()];
-    if (unique.length > 1) throw new Error(`View ${written} is ambiguous; it names each of ${fewOf(unique.map(label).sort())}.`);
+    if (unique.length > 1)
+      throw new Error(`View ${written} is ambiguous; it names each of ${fewOf(unique.map(label).sort())}.`);
     return unique[0];
   };
-  const paths = isAbsolute(written) ? [written, ...(dir ? [join(dir, written)] : [])] : dir ? [join(dir, written), join(dir, "instruments", written)] : [];
-  const atPath = one(paths.flatMap((path) => (viewName.test(path) ? [path] : [`${path}.json`, `${path}.html`])).flatMap((path) => viewFileAt(host, resolve(path)) ?? []));
+  const paths = isAbsolute(written)
+    ? [written, ...(dir ? [join(dir, written)] : [])]
+    : dir
+      ? [join(dir, written), join(dir, "instruments", written)]
+      : [];
+  const atPath = one(
+    paths
+      .flatMap((path) => (viewName.test(path) ? [path] : [`${path}.json`, `${path}.html`]))
+      .flatMap((path) => viewFileAt(host, resolve(path)) ?? []),
+  );
   if (atPath) return atPath;
   const inPlace = (place: string) => viewsIn(place).map((name) => join(place, "instruments", name));
-  const everywhere = [...host.views().map((view) => view.path), ...host.store.tasks().flatMap((task) => (task.status === "closed" ? [] : inPlace(task.dir)))];
+  const everywhere = [
+    ...host.views().map((view) => view.path),
+    ...host.store.tasks().flatMap((task) => (task.status === "closed" ? [] : inPlace(task.dir))),
+  ];
   const exact = viewName.test(written);
   for (const views of [dir ? inPlace(dir) : [], inPlace(host.sharedRoot), everywhere]) {
     const named = views.filter((path) => looseName(path) === looseName(written));
@@ -254,7 +341,9 @@ export function viewNamed(host: Host, ref: string, from?: string | null) {
     const found = one((exact && suffixed.length ? suffixed : named).flatMap((path) => viewFileAt(host, path) ?? []));
     if (found) return found;
   }
-  const names = [...new Set(everywhere.concat(dir ? inPlace(dir) : []).map((path) => basename(path).replace(viewName, "")))];
+  const names = [
+    ...new Set(everywhere.concat(dir ? inPlace(dir) : []).map((path) => basename(path).replace(viewName, ""))),
+  ];
   throw new Error(`No view named ${written}; ${nearestOf(basename(written).replace(viewName, ""), names)}.`);
 }
 
@@ -265,11 +354,18 @@ export const taskSummary = (host: Host, taskId: number) => ({ status: host.store
 // the task's directory is read.
 export async function taskFiles(host: Host, taskId: number, path: string, count: number) {
   const real = await served(host, path, [await realpath(host.store.task(taskId).dir)]);
-  const all = (await readdir(real, { withFileTypes: true })).sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name));
+  const all = (await readdir(real, { withFileTypes: true })).sort(
+    (a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name),
+  );
   const entries = await Promise.all(
     all.slice(0, count).map(async (entry) => {
       const info = await stat(join(real, entry.name)).catch(() => null);
-      return { name: entry.name, dir: entry.isDirectory(), size: info?.size ?? null, modified: info?.mtime.toISOString() ?? null };
+      return {
+        name: entry.name,
+        dir: entry.isDirectory(),
+        size: info?.size ?? null,
+        modified: info?.mtime.toISOString() ?? null,
+      };
     }),
   );
   return { entries, total: all.length };
@@ -339,7 +435,14 @@ export async function readFiles(host: Host, pattern: string, as?: Format, known:
     const revision = revisionOf(bytes);
     const format = formatOf(path, as);
     const value = parsed(path, bytes, format);
-    const row = { path, name: basename(path, extname(path)), revision, modified: info.mtime.toISOString(), ref: `file:${path}@${revision}`, ...(format === "markdown" ? (value as object) : { value }) };
+    const row = {
+      path,
+      name: basename(path, extname(path)),
+      revision,
+      modified: info.mtime.toISOString(),
+      ref: `file:${path}@${revision}`,
+      ...(format === "markdown" ? (value as object) : { value }),
+    };
     read.set(path, { modified: info.mtimeMs, size: info.size, row });
   }
   return read;
@@ -347,14 +450,23 @@ export async function readFiles(host: Host, pattern: string, as?: Format, known:
 
 // Watches each directory, deep ones with everything under it, and calls changed with the path as asked. A directory
 // that does not exist yet is watched from its nearest existing parent, with everything under that.
-export async function watchPaths(host: Host, paths: { path: string; deep: boolean }[], changed: (path: string) => void) {
+export async function watchPaths(
+  host: Host,
+  paths: { path: string; deep: boolean }[],
+  changed: (path: string) => void,
+) {
   const roots = await rootsOf(host);
   const watchers: FSWatcher[] = [];
   const close = () => watchers.forEach((watcher) => watcher.close());
   try {
     for (const { path, deep } of paths) {
       const at = await nearest(path);
-      watchers.push(watch(await served(host, at, roots), { recursive: deep || at !== path }, () => changed(path)).on("error", () => {}));
+      watchers.push(
+        watch(await served(host, at, roots), { recursive: deep || at !== path }, () => changed(path)).on(
+          "error",
+          () => {},
+        ),
+      );
     }
   } catch (error) {
     close();
@@ -365,19 +477,56 @@ export async function watchPaths(host: Host, paths: { path: string; deep: boolea
 
 // A file, the files of a glob or a command's output, as an HTML page asks for it now, with the sources' rules; the
 // command runs on the one stored row of the page and its command. The value, or the error the page gets.
-export async function readViewSource(host: Host, { path, task, source }: { path: string; task?: number; source: { file?: unknown; files?: unknown; run?: unknown; args?: unknown; as?: Format } }, signal: AbortSignal) {
+export async function readViewSource(
+  host: Host,
+  {
+    path,
+    task,
+    source,
+  }: {
+    path: string;
+    task?: number;
+    source: { file?: unknown; files?: unknown; run?: unknown; args?: unknown; as?: Format };
+  },
+  signal: AbortSignal,
+) {
   const home = await viewHome(host, path, task);
   try {
-    if (source.as !== undefined && !formats.includes(source.as)) throw new Error(`as is ${JSON.stringify(source.as)}; it is one of ${formats.join(", ")}`);
+    if (source.as !== undefined && !formats.includes(source.as))
+      throw new Error(`as is ${JSON.stringify(source.as)}; it is one of ${formats.join(", ")}`);
     if ("file" in source) return { value: await readFileValue(host, pathIn(home.dir, source.file), source.as) };
-    if ("files" in source) return { value: [...(await readFiles(host, pathIn(home.dir, source.files), source.as)).values()].map((file) => file.row) };
-    if (typeof source.run !== "string" || !source.run) throw new Error(`run is ${JSON.stringify(source.run ?? null)}, not a command`);
+    if ("files" in source)
+      return {
+        value: [...(await readFiles(host, pathIn(home.dir, source.files), source.as)).values()].map((file) => file.row),
+      };
+    if (typeof source.run !== "string" || !source.run)
+      throw new Error(`run is ${JSON.stringify(source.run ?? null)}, not a command`);
     const args = Array.isArray(source.args) ? source.args.map(argument) : [];
-    const outcome = await runView(host, { home, key: `view:${path}#${source.run}`, command: source.run, args, as: source.as }, signal);
+    const outcome = await runView(
+      host,
+      { home, key: `view:${path}#${source.run}`, command: source.run, args, as: source.as },
+      signal,
+    );
     return "stopped" in outcome ? { error: outcome.stopped } : outcome;
   } catch (error) {
     return { error: (error as Error).message };
   }
+}
+
+// A source of a view read once, the sources it reads first, with the view's initial state: how the host reads a Choice's
+// items. A run is read only for a page that shows the view.
+async function readOnce(host: Host, home: Home, spec: View, name: string): Promise<unknown> {
+  const source = bind(spec.data![name], (pointer) => getByPath(spec.state ?? {}, pointer)) as Source;
+  if ("sql" in source) {
+    const inputs = await Promise.all(
+      (source.from ?? []).map(async (input) => [input, await readOnce(host, home, spec, input)]),
+    );
+    return query(host, source.sql, source.params ?? [], Object.fromEntries(inputs));
+  }
+  if ("file" in source) return readFileValue(host, pathIn(home.dir, source.file), source.as);
+  if ("files" in source)
+    return [...(await readFiles(host, pathIn(home.dir, source.files), source.as)).values()].map((file) => file.row);
+  throw new Error("a run source is read only for a page that shows the view");
 }
 
 const itemList = z.array(z.object({ id: z.string().min(1), label: z.string() }));
@@ -392,7 +541,10 @@ async function itemsOf(host: Host, spec: View, choice: Record<string, unknown>, 
   return itemList.parse(rest.length ? getByPath(value, `/${rest.join("/")}`) : value);
 }
 
-const choicesOf = (spec: View) => Object.values(spec.elements).filter((el) => el.type === "Choice") as unknown as { props: { question: string; options: Option[]; items?: unknown } }[];
+const choicesOf = (spec: View) =>
+  Object.values(spec.elements).filter((el) => el.type === "Choice") as unknown as {
+    props: { question: string; options: Option[]; items?: unknown };
+  }[];
 
 // Records the human's choice as a link from human, relation chose, to the option's reference, with the note; then tells
 // of it in a task message broadcast quietly to the task's participants, on the task the page showed
@@ -400,9 +552,20 @@ const choicesOf = (spec: View) => Object.values(spec.elements).filter((el) => el
 // agent. The revision is the one the host reads now; a choice
 // made on a view of an earlier revision is refused rather than moved to the changed content. In a queue the item must be
 // one the view offers now.
-export async function choose(host: Host, { path, revision, option, item, note, task: taskId }: { path: string; revision: string; option: string; item?: string; note?: string; task?: number }) {
+export async function choose(
+  host: Host,
+  {
+    path,
+    revision,
+    option,
+    item,
+    note,
+    task: taskId,
+  }: { path: string; revision: string; option: string; item?: string; note?: string; task?: number },
+) {
   const { task, agent, dir, inline, text, revision: current, ref: view } = await viewAt(host, path, taskId);
-  if (current !== revision) throw new Error(`The instrument changed since it was loaded (now ${current}); nothing was recorded.`);
+  if (current !== revision)
+    throw new Error(`The instrument changed since it was loaded (now ${current}); nothing was recorded.`);
   const result = validateInstrument(text, inline);
   if (!result.ok) throw new Error("The instrument is not valid; nothing was recorded.");
   const choice = choicesOf(result.spec).find((el) => el.props.options.some((o) => o.id === option));
@@ -410,30 +573,57 @@ export async function choose(host: Host, { path, revision, option, item, note, t
   const chosen = choice.props.options.find((o) => o.id === option)!;
   const items = await itemsOf(host, result.spec, choice.props, dir);
   const asked = items?.find((i) => i.id === item);
-  if (items && !asked) throw new Error(item === undefined ? "The choice is made per item and names none; nothing was recorded." : `The view offers no item ${item} now; nothing was recorded.`);
-  if (!items && item !== undefined) throw new Error(`The choice of option ${option} is not made per item; nothing was recorded.`);
-  const what = asked ? `Chose ${chosen.label} for ${asked.label} (option ${chosen.id}, item ${asked.id})` : `Chose ${chosen.label} (option ${chosen.id})`;
+  if (items && !asked)
+    throw new Error(
+      item === undefined
+        ? "The choice is made per item and names none; nothing was recorded."
+        : `The view offers no item ${item} now; nothing was recorded.`,
+    );
+  if (!items && item !== undefined)
+    throw new Error(`The choice of option ${option} is not made per item; nothing was recorded.`);
+  const what = asked
+    ? `Chose ${chosen.label} for ${asked.label} (option ${chosen.id}, item ${asked.id})`
+    : `Chose ${chosen.label} (option ${chosen.id})`;
   const selection = fragment(chosen.id, asked?.id);
   const words = note?.trim() || undefined;
-  const latest = chosenOn(host, path).findLast((c) => (c.revision ?? "") === current && picked(c.fragment).item === asked?.id);
-  if (latest && picked(latest.fragment).option === chosen.id && (latest.note ?? undefined) === words) return { text: `This choice is already recorded as link:${latest.id}; nothing new was recorded.` };
+  const latest = chosenOn(host, path).findLast(
+    (c) => (c.revision ?? "") === current && picked(c.fragment).item === asked?.id,
+  );
+  if (latest && picked(latest.fragment).option === chosen.id && (latest.note ?? undefined) === words)
+    return { text: `This choice is already recorded as link:${latest.id}; nothing new was recorded.` };
   const ref = `${view}${view.includes("#") ? "&" : "#"}${selection}`;
   const link = await host.call(null, "link", { from: "human", relation: "chose", to: ref, note: words });
   const body = `${what}: ${ref}${words ? `\n\n${words}` : ""}`;
   if (agent?.id === WORKSPACE) return link;
-  return host.call(null, "send", task ? { task: task.id, message: body, broadcast: true, quiet: true } : { to: [agent.name], message: body, quiet: true });
+  return host.call(
+    null,
+    "send",
+    task
+      ? { task: task.id, message: body, broadcast: true, quiet: true }
+      : { to: [agent.name], message: body, quiet: true },
+  );
 }
 
 // A view's failure on the human's page, recorded once per revision and error as a host fact to each participant of its
 // task, or to the agent whose own view it is, which wakes them: the author cannot see the page. A report about a revision the file no longer has is dropped.
-export async function reportViewError(host: Host, { path, revision, message, task: taskId }: { path: string; revision: string; message: string; task?: number }) {
+export async function reportViewError(
+  host: Host,
+  { path, revision, message, task: taskId }: { path: string; revision: string; message: string; task?: number },
+) {
   const { task, agent, inline, revision: current } = await viewAt(host, path, taskId);
   if (current !== revision) return { text: `${path} is no longer at ${revision}; nothing was recorded.` };
-  const body = inline ? `The view ${path} cannot be shown on the human's page: ${message}` : `The view ${path} at revision ${revision} failed on the human's page: ${message}`;
+  const body = inline
+    ? `The view ${path} cannot be shown on the human's page: ${message}`
+    : `The view ${path} at revision ${revision} failed on the human's page: ${message}`;
   // A data source's failure is reported once per revision, however its error text changes from read to read.
   const source = /^data source [\w-]+: /.exec(message)?.[0];
   const known = source ? body.slice(0, body.length - message.length) + source : body;
-  if (host.store.mentions(known).messages.some((m) => m.kind === "note" && (source ? m.body.startsWith(known) : m.body === body))) return { text: "This failure is already recorded; nothing new was recorded." };
+  if (
+    host.store
+      .mentions(known)
+      .messages.some((m) => m.kind === "note" && (source ? m.body.startsWith(known) : m.body === body))
+  )
+    return { text: "This failure is already recorded; nothing new was recorded." };
   // A view of the shared home has no author to tell: its fact reaches no one and marks it failed.
   if (agent?.id === WORKSPACE) return (host.store.addFact(WORKSPACE, body), { text: "Recorded." });
   // A view in a message is the author's statement: it learns of the failure at its next inference.
@@ -441,7 +631,11 @@ export async function reportViewError(host: Host, { path, revision, message, tas
   const recipients = task ? host.store.participants(task.id) : [agent];
   for (const p of recipients) host.store.addFact(p.id, body, { wake: true });
   await Promise.all(recipients.map((p) => host.deliver(host.store.requireTrajectory(p.name))));
-  return { text: recipients.length ? `Recorded for ${recipients.map((p) => p.name).join(", ")}.` : `Task ${task!.id} has no participants; nothing was recorded.` };
+  return {
+    text: recipients.length
+      ? `Recorded for ${recipients.map((p) => p.name).join(", ")}.`
+      : `Task ${task!.id} has no participants; nothing was recorded.`,
+  };
 }
 
 // Each view file with a choice control the human has not answered, once: an agent's own view under that agent (the
@@ -450,8 +644,11 @@ export async function reportViewError(host: Host, { path, revision, message, tas
 // of an option id it still offers, so a rewrite asks again only when it changes the options; a queue is listed with how
 // many of its items are still open.
 export async function openChoices(host: Host) {
-  const listed = host.views().map(({ trajectory, path, revision }) => ({ trajectory, path, revision, name: basename(path) }));
-  for (const listing of host.store.tasks()) listed.push(...(await listInstruments(host, listing.id)).map((view) => ({ ...view, trajectory: "" })));
+  const listed = host
+    .views()
+    .map(({ trajectory, path, revision }) => ({ trajectory, path, revision, name: basename(path) }));
+  for (const listing of host.store.tasks())
+    listed.push(...(await listInstruments(host, listing.id)).map((view) => ({ ...view, trajectory: "" })));
   const seen = new Set<string>();
   const found = [];
   for (const { name, path, revision } of listed) {
@@ -463,7 +660,18 @@ export async function openChoices(host: Host) {
     const result = validateInstrument(await readFile(path, "utf8"));
     if (!result.ok) continue;
     const questions = await openQuestions(host, result.spec, path, dir);
-    if (questions.length) found.push({ task: task?.id ?? null, agent: agent?.name ?? null, title: task?.title ?? null, name, path, revision, text: null as string | null, questions, created_at: (await stat(path)).mtime.toISOString() });
+    if (questions.length)
+      found.push({
+        task: task?.id ?? null,
+        agent: agent?.name ?? null,
+        title: task?.title ?? null,
+        name,
+        path,
+        revision,
+        text: null as string | null,
+        questions,
+        created_at: (await stat(path)).mtime.toISOString(),
+      });
   }
   for (const { ref, author, text, created_at } of host.store.viewRecords()) {
     const blocks = viewBlocks(ref.startsWith("entry:") ? textOf(JSON.parse(text).message.content) : text);
@@ -471,7 +679,18 @@ export async function openChoices(host: Host) {
       const result = /"Choice"/.test(block.text) ? validateInstrument(block.text, true) : null;
       const path = `${ref}#view=${index + 1}`;
       const questions = result?.ok ? await openQuestions(host, result.spec, path, "") : [];
-      if (questions.length) found.push({ task: null, agent: author, title: null, name: blocks.length > 1 ? path : ref, path, revision: "", text: block.text, questions, created_at });
+      if (questions.length)
+        found.push({
+          task: null,
+          agent: author,
+          title: null,
+          name: blocks.length > 1 ? path : ref,
+          path,
+          revision: "",
+          text: block.text,
+          questions,
+          created_at,
+        });
     }
   }
   return found;
@@ -480,7 +699,8 @@ export async function openChoices(host: Host) {
 // The questions of a view's choice controls the human has not answered.
 async function openQuestions(host: Host, spec: View, path: string, dir: string) {
   const chosen = chosenOn(host, path).map((c) => picked(c.fragment));
-  const answered = (options: Option[], item?: string) => options.some((o) => chosen.some((c) => c.option === o.id && c.item === item));
+  const answered = (options: Option[], item?: string) =>
+    options.some((o) => chosen.some((c) => c.option === o.id && c.item === item));
   const questions = [];
   for (const { props } of choicesOf(spec)) {
     const items = await itemsOf(host, spec, props, dir).catch(() => null);

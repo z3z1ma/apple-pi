@@ -2,20 +2,37 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
 import { type Locator } from "playwright-core";
-import { call, launchBrowser, openTask, say, scriptedProvider, send, serve, settled, startHost, type Step, tempDir, until } from "./harness.ts";
+import {
+  call,
+  launchBrowser,
+  openTask,
+  say,
+  scriptedProvider,
+  send,
+  serve,
+  settled,
+  startHost,
+  type Step,
+  tempDir,
+  until,
+} from "./harness.ts";
 
 type Box = { x: number; y: number; width: number; height: number };
-const overlap = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+const overlap = (a: Box, b: Box) =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 const within = (a: Box, frame: Box) => a.x >= frame.x && a.x + a.width <= frame.x + frame.width;
 
 // Every part of a row of the origin tree has its own box, between the boundary's edges.
 async function assertLaidOut(lineage: Locator, frame: Locator, width: number) {
-  const boxes = await lineage.locator(".node, .came-by").evaluateAll((parts) => parts.map((p) => p.getBoundingClientRect().toJSON() as Box));
+  const boxes = await lineage
+    .locator(".node, .came-by")
+    .evaluateAll((parts) => parts.map((p) => p.getBoundingClientRect().toJSON() as Box));
   const boundary = (await frame.boundingBox())!;
   assert.ok(boxes.length >= 6, `three agents, each a node and the edge it came by, at ${width}`);
   for (const [i, a] of boxes.entries()) {
     assert.ok(within(a, boundary), `part ${i} stays inside the boundary at ${width}`);
-    for (const b of boxes.slice(i + 1)) assert.ok(!overlap(a, b), `parts of the tree do not overlap at ${width}: ${JSON.stringify([a, b])}`);
+    for (const b of boxes.slice(i + 1))
+      assert.ok(!overlap(a, b), `parts of the tree do not overlap at ${width}: ${JSON.stringify([a, b])}`);
   }
 }
 
@@ -32,7 +49,11 @@ test("a lead's control room shows its fleet live from host facts, filters and se
       call("start", { name: "Kit", message: "Join task 1 and keep a shell open." }),
       say("The team is working."),
     ],
-    Ada: [call("work_on", { task: 1 }), call("send", { request: "human", message: "Should a file without a final newline parse cleanly?" }), say("Asked.")],
+    Ada: [
+      call("work_on", { task: 1 }),
+      call("send", { request: "human", message: "Should a file without a final newline parse cleanly?" }),
+      say("Asked."),
+    ],
     Kit: [
       call("work_on", { task: 1 }),
       call("terminal", { input: "echo kit-screen-$((40 + 2))\n" }),
@@ -58,7 +79,8 @@ test("a lead's control room shows its fleet live from host facts, filters and se
     const roster = view.locator(".live-agents:not([data-density=marks])");
     await roster.locator(".live-row[data-name=Ada]", { hasText: "waits for you" }).waitFor();
     await roster.locator(".live-row[data-name=Kit]", { hasText: "settled" }).waitFor();
-    const names = () => roster.locator(".live-row").evaluateAll((rows) => rows.map((r) => (r as HTMLElement).dataset.name));
+    const names = () =>
+      roster.locator(".live-row").evaluateAll((rows) => rows.map((r) => (r as HTMLElement).dataset.name));
     assert.deepEqual(await names(), ["Mira", "Ada", "Kit"]);
 
     // The filter bound to view state changes the roster; the marks above keep everyone.
@@ -75,7 +97,10 @@ test("a lead's control room shows its fleet live from host facts, filters and se
     assert.equal(new URL(page.url()).pathname, "/task/1");
 
     // The score draws a lane for each agent Mira started, and the human's.
-    assert.deepEqual(await view.locator(".score [data-lane]").evaluateAll((lanes) => lanes.map((l) => l.getAttribute("data-lane"))), ["Ada", "Kit", "human"]);
+    assert.deepEqual(
+      await view.locator(".score [data-lane]").evaluateAll((lanes) => lanes.map((l) => l.getAttribute("data-lane"))),
+      ["Ada", "Kit", "human"],
+    );
 
     // When Kit starts working, its state changes in the view without a reload.
     const glance = view.locator(".live-agents[data-density=marks]");
@@ -85,7 +110,11 @@ test("a lead's control room shows its fleet live from host facts, filters and se
     await send(host, "Kit", "Sleep for two seconds.");
     await roster.locator(".live-row[data-name=Kit]", { hasText: "bash" }).waitFor();
     // Grouped by state, Kit's mark stays where the human saw it; the head counts who is settled now.
-    assert.equal(await settledGroup.locator(".live-mark[data-name=Kit]").count(), 1, "a mark does not move under the reader");
+    assert.equal(
+      await settledGroup.locator(".live-mark[data-name=Kit]").count(),
+      1,
+      "a mark does not move under the reader",
+    );
     assert.equal(await settledGroup.locator(".count").innerText(), "1 agent");
     await view.locator(".live-command", { hasText: "sleep 2" }).waitFor();
     await settled(host);
@@ -94,7 +123,11 @@ test("a lead's control room shows its fleet live from host facts, filters and se
     // The terminal's public screen shows the rows that hold text, every column inside the frame; typing reaches nothing.
     const screen = view.locator(".live-terminal .live-screen");
     await screen.getByText("kit-screen-42").waitFor();
-    const fit = await screen.evaluate((pre) => ({ wide: (pre as HTMLElement).offsetWidth, room: pre.parentElement!.clientWidth, rows: pre.textContent!.split("\n").length }));
+    const fit = await screen.evaluate((pre) => ({
+      wide: (pre as HTMLElement).offsetWidth,
+      room: pre.parentElement!.clientWidth,
+      rows: pre.textContent!.split("\n").length,
+    }));
     assert.ok(fit.wide <= fit.room, `the screen fits its frame: ${JSON.stringify(fit)}`);
     assert.ok(fit.rows < 24, `only rows with text are drawn: ${fit.rows}`);
     assert.equal(await view.locator(".live-terminal").locator("input, textarea, [contenteditable]").count(), 0);
@@ -118,11 +151,16 @@ test("a lead's control room shows its fleet live from host facts, filters and se
 
     // A request to an agent opens the entry in which it was sent.
     await view.locator('.live-request[data-to="Ada"]').click();
-    await until(() => new URL(page.url()).searchParams.get("panel")?.startsWith("entry:Kit/") || undefined, "Kit's sending entry to open");
+    await until(
+      () => new URL(page.url()).searchParams.get("panel")?.startsWith("entry:Kit/") || undefined,
+      "Kit's sending entry to open",
+    );
 
     // A request to the human opens the Needs You sheet at that request.
     await view.locator('.live-request[data-to="human"]', { hasText: "final newline" }).click();
-    await page.locator("dialog.sheet[open]", { hasText: "Should a file without a final newline parse cleanly?" }).waitFor();
+    await page
+      .locator("dialog.sheet[open]", { hasText: "Should a file without a final newline parse cleanly?" })
+      .waitFor();
     await page.keyboard.press("Escape");
     await page.locator("dialog.sheet[open]").waitFor({ state: "detached" });
 

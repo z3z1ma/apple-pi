@@ -11,7 +11,8 @@ import { blocksText, MessageView, Output, text } from "./trajectory.tsx";
 import { Words } from "./words.tsx";
 import "./panel.css";
 
-const bodyOf = (message: any) => (message.role === "system" ? text(message.sections ?? message.content) : blocksText(message.content));
+const bodyOf = (message: any) =>
+  message.role === "system" ? text(message.sections ?? message.content) : blocksText(message.content);
 const whoOf = (message: any, name?: string) =>
   message.role === "system"
     ? "system prompt and tools"
@@ -22,7 +23,10 @@ const whoOf = (message: any, name?: string) =>
         : message.role === "custom"
           ? `custom · ${message.customType}`
           : message.role;
-const previewOf = (message: any) => (message.role === "system" && message.sections ? Object.keys(message.sections).join(" · ") : bodyOf(message).replace(/\s+/g, " ").trim());
+const previewOf = (message: any) =>
+  message.role === "system" && message.sections
+    ? Object.keys(message.sections).join(" · ")
+    : bodyOf(message).replace(/\s+/g, " ").trim();
 
 function StackItem({ message, name, n }: { message: any; name?: string; n: number }) {
   const [raw, setRaw] = useState(false);
@@ -72,7 +76,9 @@ function StackPanel({ id, inference, name }: { id: number; inference?: Inference
           </div>
           <div>
             <dt>outcome</dt>
-            <dd className={inference.stop_reason === "error" ? "fail-fact" : ""}>{inference.stop_reason ?? "in flight"}</dd>
+            <dd className={inference.stop_reason === "error" ? "fail-fact" : ""}>
+              {inference.stop_reason ?? "in flight"}
+            </dd>
           </div>
           {context && (
             <div>
@@ -95,7 +101,11 @@ function StackPanel({ id, inference, name }: { id: number; inference?: Inference
         </div>
       )}
       <span className="label">Stack</span>
-      <ol className="stack">{stack?.map((message, i) => <StackItem key={i} n={i + 1} message={message} name={name} />)}</ol>
+      <ol className="stack">
+        {stack?.map((message, i) => (
+          <StackItem key={i} n={i + 1} message={message} name={name} />
+        ))}
+      </ol>
     </div>
   );
 }
@@ -105,13 +115,16 @@ type Row = { before?: number; after?: number; change: "same" | "removed" | "new"
 // Aligns two stacks on their longest common run of identical messages. A message only the later stack has is new
 // when it is one of the edited version's own messages, and later when an entry after the version brought it.
 function align(a: string[], b: string[], versionLength: number): Row[] {
-  const common = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
-  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) common[i][j] = a[i] === b[j] ? common[i + 1][j + 1] + 1 : Math.max(common[i + 1][j], common[i][j + 1]);
+  const common = Array.from({ length: a.length + 1 }, () => Array.from({ length: b.length + 1 }, () => 0));
+  for (let i = a.length - 1; i >= 0; i--)
+    for (let j = b.length - 1; j >= 0; j--)
+      common[i][j] = a[i] === b[j] ? common[i + 1][j + 1] + 1 : Math.max(common[i + 1][j], common[i][j + 1]);
   const rows: Row[] = [];
   let [i, j] = [0, 0];
   while (i < a.length || j < b.length) {
     if (i < a.length && j < b.length && a[i] === b[j]) rows.push({ before: i++, after: j++, change: "same" });
-    else if (j < b.length && (i === a.length || common[i][j + 1] > common[i + 1][j])) rows.push({ after: j, change: j++ < versionLength ? "new" : "later" });
+    else if (j < b.length && (i === a.length || common[i][j + 1] > common[i + 1][j]))
+      rows.push({ after: j, change: j++ < versionLength ? "new" : "later" });
     else rows.push({ before: i++, change: "removed" });
   }
   return rows;
@@ -132,7 +145,13 @@ function ComparePanel({ before, after }: { before: number; after: number }) {
   const version = read?.stack_versions.find((v) => v.id === b?.stack_version_id);
   const entryOf = (callId: string | undefined) => callId && read?.entries.find((e) => e.call_id === callId);
   const baseEntry = read?.entries.find((e) => e.trajectory_id === owner?.id && e.seq === version?.base_seq);
-  const rows = stacks ? align(stacks[0].map((m) => JSON.stringify(m)), stacks[1].map((m) => JSON.stringify(m)), version?.message_count ?? 0) : [];
+  const rows = stacks
+    ? align(
+        stacks[0].map((m) => JSON.stringify(m)),
+        stacks[1].map((m) => JSON.stringify(m)),
+        version?.message_count ?? 0,
+      )
+    : [];
   const MARK = { same: "", removed: "−", new: "+", later: "+" };
   const cell = (message: any, change: Row["change"]) => {
     const removedEntry = change === "removed" ? entryOf(message.toolCallId) : undefined;
@@ -180,7 +199,10 @@ function ComparePanel({ before, after }: { before: number; after: number }) {
       </div>
       <ol className="cmp">
         {rows.map((row, k) => {
-          const run = row.change === "same" && rows[k - 1]?.change !== "same" ? rows.slice(k).findIndex((r) => r.change !== "same") : 0;
+          const run =
+            row.change === "same" && rows[k - 1]?.change !== "same"
+              ? rows.slice(k).findIndex((r) => r.change !== "same")
+              : 0;
           const count = run < 0 ? rows.length - k : run;
           if (row.change === "same" && !unfolded && rows[k - 1]?.change === "same") return null;
           if (row.change === "same" && !unfolded)
@@ -230,9 +252,13 @@ function ExchangePanel({ value, state }: { value: string; state?: HostState }) {
   const wanted = thread.map((m) => m.id).join(",");
   useEffect(() => {
     if (!wanted) return;
-    Promise.all(wanted.split(",").map((id) => api.message(Number(id)))).then((found) => setBodies(new Map(found.map((m) => [m.id, m.body]))), () => {});
+    Promise.all(wanted.split(",").map((id) => api.message(Number(id)))).then(
+      (found) => setBodies(new Map(found.map((m) => [m.id, m.body]))),
+      () => {},
+    );
   }, [wanted]);
-  const entryAt = (trajectory: string, seq: number | null) => read?.entries.find((e) => e.trajectory_id === trajectory && e.seq === seq);
+  const entryAt = (trajectory: string, seq: number | null) =>
+    read?.entries.find((e) => e.trajectory_id === trajectory && e.seq === seq);
   return (
     <div className="panel-b">
       {read && !thread.length && <p className="fact-line">No messages yet.</p>}
@@ -244,7 +270,9 @@ function ExchangePanel({ value, state }: { value: string; state?: HostState }) {
                 {nameOf(m.sender_id)} → {m.deliveries.map((d) => nameOf(d.trajectory_id)).join(", ") || "nobody yet"}
               </b>
               <span>message {m.id}</span>
-              {m.is_request ? <span className="asks">asks {m.responder_id ? nameOf(m.responder_id) : "you"}</span> : null}
+              {m.is_request ? (
+                <span className="asks">asks {m.responder_id ? nameOf(m.responder_id) : "you"}</span>
+              ) : null}
               {m.answers !== null && <span>answers {m.answers}</span>}
               <When at={m.created_at} />
             </p>
@@ -299,8 +327,10 @@ export function Panel({ panel, place, state }: { panel: string; place: Place; st
     if (event.key === "Escape" && !event.defaultPrevented) close();
   };
   let content;
-  if (/^(file|entry|message):/.test(panel)) content = <Evidence key={panel} value={panel} state={state} onClose={close} />;
-  else if (panel.startsWith("view:")) content = <ViewBeside key={panel} path={panel.slice("view:".length)} state={state} onClose={close} />;
+  if (/^(file|entry|message):/.test(panel))
+    content = <Evidence key={panel} value={panel} state={state} onClose={close} />;
+  else if (panel.startsWith("view:"))
+    content = <ViewBeside key={panel} path={panel.slice("view:".length)} state={state} onClose={close} />;
   else if (panel.startsWith("exchange:")) {
     const [, a, b] = panel.split(":");
     content = (
@@ -322,8 +352,16 @@ export function Panel({ panel, place, state }: { panel: string; place: Place; st
     const known = Number.isInteger(id) && id > 0;
     content = (
       <>
-        <PanelHead what="What the model saw" whose={known ? (name ? `${name} · inference ${id}` : `inference ${id}`) : undefined} onClose={close} />
-        {known ? <StackPanel id={id} inference={inferences.find((i) => i.id === id)} name={name} /> : <p className="panel-b fact-line">No such inference</p>}
+        <PanelHead
+          what="What the model saw"
+          whose={known ? (name ? `${name} · inference ${id}` : `inference ${id}`) : undefined}
+          onClose={close}
+        />
+        {known ? (
+          <StackPanel id={id} inference={inferences.find((i) => i.id === id)} name={name} />
+        ) : (
+          <p className="panel-b fact-line">No such inference</p>
+        )}
       </>
     );
   }

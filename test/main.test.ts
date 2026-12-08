@@ -15,7 +15,10 @@ function environment(stateDir: string) {
   writeFileSync(join(bin, "open"), `#!/bin/sh\necho "$@" >> ${join(bin, "opened")}\n`);
   chmodSync(join(bin, "open"), 0o755);
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/_API_KEY$|^APPLE_PI_/.test(name)));
-  return { env: { ...env, PATH: `${bin}:${process.env.PATH}`, HOME: stateDir, APPLE_PI_STATE_DIR: stateDir, PORT: "0" }, opened: join(bin, "opened") };
+  return {
+    env: { ...env, PATH: `${bin}:${process.env.PATH}`, HOME: stateDir, APPLE_PI_STATE_DIR: stateDir, PORT: "0" },
+    opened: join(bin, "opened"),
+  };
 }
 
 test("src/main.ts without a key names the variable and exits; with one it serves the page and the state, opens sign-in links, refuses a second host and stops cleanly on SIGINT", async () => {
@@ -25,7 +28,10 @@ test("src/main.ts without a key names the variable and exits; with one it serves
 
   const keyless = spawnSync(process.execPath, [MAIN], { cwd, env, encoding: "utf8", timeout: 30000 });
   assert.equal(keyless.status, 1);
-  assert.match(keyless.stderr, /Model fireworks\/accounts\/fireworks\/models\/kimi-k3p1-pro is not usable: FIREWORKS_API_KEY is not set\./);
+  assert.match(
+    keyless.stderr,
+    /Model fireworks\/accounts\/fireworks\/models\/kimi-k3p1-pro is not usable: FIREWORKS_API_KEY is not set\./,
+  );
 
   const keyed = { ...env, FIREWORKS_API_KEY: "not-a-real-key" };
   const child = spawn(process.execPath, [MAIN], { cwd, env: keyed, stdio: ["pipe", "pipe", "pipe"] });
@@ -38,14 +44,21 @@ test("src/main.ts without a key names the variable and exits; with one it serves
     const first = (await until(() => /Sign in: (\S+)/.exec(out)?.[1], "a sign-in link"))!;
     assert.match(await (await fetch(url)).text(), /<html/i, "the page");
     const code = new URLSearchParams(new URL(first).hash.slice(1)).get("code");
-    const { token } = (await (await fetch(`${url}api/session`, { method: "POST", body: JSON.stringify({ code }) })).json()) as { token: string };
-    const state = (await (await fetch(`${url}api/state`, { headers: { authorization: `Bearer ${token}` } })).json()) as { host: { pid: number }; trajectories: unknown[] };
+    const { token } = (await (
+      await fetch(`${url}api/session`, { method: "POST", body: JSON.stringify({ code }) })
+    ).json()) as { token: string };
+    const state = (await (
+      await fetch(`${url}api/state`, { headers: { authorization: `Bearer ${token}` } })
+    ).json()) as { host: { pid: number }; trajectories: unknown[] };
     assert.equal(state.host.pid, child.pid);
     assert.equal(state.trajectories.length, 1, "a fresh state directory starts with one agent");
 
     child.stdin.write("\n");
     await until(() => out.match(/Sign in: /g)!.length === 2, "a second sign-in link on Enter");
-    await until(() => readFileSync(opened, { encoding: "utf8", flag: "a+" }).trim().split("\n").length === 2, "both links opened");
+    await until(
+      () => readFileSync(opened, { encoding: "utf8", flag: "a+" }).trim().split("\n").length === 2,
+      "both links opened",
+    );
 
     const second = spawnSync(process.execPath, [MAIN], { cwd, env: keyed, encoding: "utf8", timeout: 30000 });
     assert.equal(second.status, 1);
@@ -65,19 +78,29 @@ test("an explicitly configured HTTPS proxy origin preserves local origin checks 
   const cwd = tempDir("apple-pi-work-");
   const { env } = environment(stateDir);
   const remote = "https://workspace.example.test";
-  const child = spawn(process.execPath, [MAIN], { cwd, env: { ...env, FIREWORKS_API_KEY: "not-a-real-key", APPLE_PI_PUBLIC_ORIGIN: remote }, stdio: ["pipe", "pipe", "pipe"] });
+  const child = spawn(process.execPath, [MAIN], {
+    cwd,
+    env: { ...env, FIREWORKS_API_KEY: "not-a-real-key", APPLE_PI_PUBLIC_ORIGIN: remote },
+    stdio: ["pipe", "pipe", "pipe"],
+  });
   let out = "";
-  child.stdout.on("data", chunk => out += chunk);
-  child.stderr.on("data", chunk => out += chunk);
+  child.stdout.on("data", (chunk) => (out += chunk));
+  child.stderr.on("data", (chunk) => (out += chunk));
   try {
     const url = (await until(() => /UI: (\S+)/.exec(out)?.[1], "host URL"))!;
     const link = (await until(() => /Remote sign in: (\S+)/.exec(out)?.[1], "remote launch link"))!;
     assert.equal(new URL(link).origin, remote);
     const headers = { host: new URL(remote).host, origin: remote };
-    const fetch = (url: string, options: {method?: string; headers?: Record<string,string>; body?: string} = {}) => new Promise<Response>((resolve, reject) => {
-      const req = request(url, options, res => { const chunks: Buffer[] = []; res.on("data", chunk => chunks.push(chunk)); res.on("end", () => resolve(new Response(Buffer.concat(chunks), {status: res.statusCode}))); });
-      req.on("error", reject); req.end(options.body);
-    });
+    const fetch = (url: string, options: { method?: string; headers?: Record<string, string>; body?: string } = {}) =>
+      new Promise<Response>((resolve, reject) => {
+        const req = request(url, options, (res) => {
+          const chunks: Buffer[] = [];
+          res.on("data", (chunk) => chunks.push(chunk));
+          res.on("end", () => resolve(new Response(Buffer.concat(chunks), { status: res.statusCode })));
+        });
+        req.on("error", reject);
+        req.end(options.body);
+      });
     assert.equal((await fetch(url, { headers })).status, 200);
     assert.equal((await fetch(url, { headers: { ...headers, origin: "https://other.example.test" } })).status, 403);
     assert.equal((await fetch(url, { headers: { host: "other.example.test" } })).status, 403);
@@ -85,8 +108,17 @@ test("an explicitly configured HTTPS proxy origin preserves local origin checks 
     const code = new URLSearchParams(new URL(link).hash.slice(1)).get("code");
     const response = await fetch(`${url}api/session`, { method: "POST", headers, body: JSON.stringify({ code }) });
     assert.equal(response.status, 200);
-    const { token } = await response.json() as {token:string};
-    assert.equal((await fetch(`${url}api/state`, { headers: { ...headers, authorization: `Bearer ${token}` } })).status, 200);
-    assert.equal((await fetch(`${url}api/session`, { method: "POST", headers, body: JSON.stringify({ code }) })).status, 401);
-  } finally { child.kill("SIGINT"); await new Promise(resolve => child.once("exit", resolve)); }
+    const { token } = (await response.json()) as { token: string };
+    assert.equal(
+      (await fetch(`${url}api/state`, { headers: { ...headers, authorization: `Bearer ${token}` } })).status,
+      200,
+    );
+    assert.equal(
+      (await fetch(`${url}api/session`, { method: "POST", headers, body: JSON.stringify({ code }) })).status,
+      401,
+    );
+  } finally {
+    child.kill("SIGINT");
+    await new Promise((resolve) => child.once("exit", resolve));
+  }
 });

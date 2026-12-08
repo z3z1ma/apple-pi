@@ -13,7 +13,8 @@ import "./places.css";
 type Place = HostState["views"][number];
 
 const WEEK = 7 * 864e5;
-const pin = (v: Place) => api.operation("link", { from: "human", relation: v.pinned ? "unpinned" : "pinned", to: `file:${v.path}` });
+const pin = (v: Place) =>
+  api.operation("link", { from: "human", relation: v.pinned ? "unpinned" : "pinned", to: `file:${v.path}` });
 
 export function PlacesNav() {
   const all = useContext(Workspace).state?.views ?? [];
@@ -21,12 +22,14 @@ export function PlacesNav() {
   const { place } = useRoute();
   const list = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState(views.length);
-  const here = (v: Place) => place.view === "place" && paths.place(place.agent, place.name) === paths.place(v.agent, v.path);
+  const here = (v: Place) =>
+    place.view === "place" && paths.place(place.agent, place.name) === paths.place(v.agent, v.path);
   useLayoutEffect(() => {
     const box = list.current;
     if (!box) return;
     const items = [...box.children] as HTMLElement[];
-    const inside = (item: HTMLElement) => item.offsetLeft + item.offsetWidth <= box.clientWidth && item.offsetTop + item.offsetHeight <= box.clientHeight;
+    const inside = (item: HTMLElement) =>
+      item.offsetLeft + item.offsetWidth <= box.clientWidth && item.offsetTop + item.offsetHeight <= box.clientHeight;
     const observer = new ResizeObserver(() => setFit(items.filter(inside).length));
     observer.observe(box);
     return () => observer.disconnect();
@@ -38,7 +41,12 @@ export function PlacesNav() {
     pin(v);
   };
   const link = (v: Place, hidden = false) => (
-    <div key={v.path} className="place-row" data-old={(!v.pinned && Date.now() - Date.parse(v.changed) > WEEK) || undefined} style={hidden ? { visibility: "hidden" } : undefined}>
+    <div
+      key={v.path}
+      className="place-row"
+      data-old={(!v.pinned && Date.now() - Date.parse(v.changed) > WEEK) || undefined}
+      style={hidden ? { visibility: "hidden" } : undefined}
+    >
       <a
         className="place"
         href={paths.place(v.agent, v.path)}
@@ -46,12 +54,24 @@ export function PlacesNav() {
         aria-current={here(v) ? "page" : undefined}
         aria-keyshortcuts="p"
         onKeyDown={onKey(v)}
-        onClick={(e) => (e.preventDefault(), document.getElementById("places-more")?.hidePopover(), openPlace(v.agent, v.path))}
+        onClick={(e) => (
+          e.preventDefault(),
+          document.getElementById("places-more")?.hidePopover(),
+          openPlace(v.agent, v.path)
+        )}
       >
         {viewTitle(v.path)}
         {!v.pinned && <When at={v.changed} />}
       </a>
-      <button className="pin" aria-pressed={v.pinned} aria-label={`${v.pinned ? "Unpin" : "Pin"} ${viewTitle(v.path)}`} aria-keyshortcuts="p" title={`${v.pinned ? "Unpin" : "Pin"} · p`} onKeyDown={onKey(v)} onClick={() => pin(v)}>
+      <button
+        className="pin"
+        aria-pressed={v.pinned}
+        aria-label={`${v.pinned ? "Unpin" : "Pin"} ${viewTitle(v.path)}`}
+        aria-keyshortcuts="p"
+        title={`${v.pinned ? "Unpin" : "Pin"} · p`}
+        onKeyDown={onKey(v)}
+        onClick={() => pin(v)}
+      >
         <PinGlyph on={v.pinned} />
       </button>
     </div>
@@ -65,7 +85,12 @@ export function PlacesNav() {
       </div>
       {rest.length > 0 && (
         <>
-          <button className="places-more" popoverTarget="places-more" aria-label={`${rest.length} more views`} data-here={rest.some(here) || undefined}>
+          <button
+            className="places-more"
+            popoverTarget="places-more"
+            aria-label={`${rest.length} more views`}
+            data-here={rest.some(here) || undefined}
+          >
             +{rest.length}
           </button>
           <div popover="auto" id="places-more" className="places-more-layer">

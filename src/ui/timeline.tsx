@@ -3,7 +3,16 @@
 // room than its break mark, the one from the last work to now included, is drawn as that mark, with its length.
 // /timeline is its full view, the same lanes at full size, where messages, labels and the playhead are drawn as well;
 // there the human can turn the breaks off to see wall-clock time.
-import { useContext, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent, type WheelEvent } from "react";
+import {
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type PointerEvent,
+  type WheelEvent,
+} from "react";
 import * as api from "./api.ts";
 import { clock, type HostState, type Inference, type Score as Read, type StackEdit, type StoredEntry } from "./api.ts";
 import { lastVisit } from "./attention.ts";
@@ -17,7 +26,13 @@ import "./timeline.css";
 
 type Entry = Read["entries"][number];
 type Ref = { lane: string; entry: Entry };
-type Span = { lane: string; from: number; to: number; kind: "work" | "command" | "background" | "private"; words: string };
+type Span = {
+  lane: string;
+  from: number;
+  to: number;
+  kind: "work" | "command" | "background" | "private";
+  words: string;
+};
 type Tick = {
   lane: string | null;
   at: number;
@@ -50,7 +65,13 @@ function firstFrom(list: Entry[], t: number) {
   }
   return lo;
 }
-const hm = (t: number, seconds = false) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: seconds ? "2-digit" : undefined, hour12: false });
+const hm = (t: number, seconds = false) =>
+  new Date(t).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: seconds ? "2-digit" : undefined,
+    hour12: false,
+  });
 // A span or wait still open reaches the host as null and is drawn to the present edge.
 const open = (t: number | null | undefined) => t ?? Infinity;
 
@@ -60,7 +81,13 @@ function model(read: Read) {
   const ids = new Map(read.agents.map((t) => [t.id, t.name]));
   const own = new Map<string, Entry[]>(read.agents.map((t) => [t.name, []]));
   for (const e of read.entries) own.get(e.lane)?.push(e);
-  const spans: Span[] = read.runs.map((r) => ({ lane: r.lane, kind: r.kind, from: r.from, to: open(r.to), words: r.count > 1 ? `${r.words} · ${r.count} runs` : r.words }));
+  const spans: Span[] = read.runs.map((r) => ({
+    lane: r.lane,
+    kind: r.kind,
+    from: r.from,
+    to: open(r.to),
+    words: r.count > 1 ? `${r.words} · ${r.count} runs` : r.words,
+  }));
   const ticks: Tick[] = read.marks.map((m) => ({
     lane: m.lane,
     kind: m.kind as Tick["kind"],
@@ -81,11 +108,15 @@ function model(read: Read) {
     kids.set(key, [...(kids.get(key) ?? []), t]);
   }
   const lanes: { key: string; t?: Read["agents"][number]; depth: number }[] = [];
-  const walk = (parent: string | null, depth: number) => kids.get(parent)?.forEach((t) => (lanes.push({ key: t.name, t, depth }), walk(t.id, depth + 1)));
+  const walk = (parent: string | null, depth: number) =>
+    kids.get(parent)?.forEach((t) => (lanes.push({ key: t.name, t, depth }), walk(t.id, depth + 1)));
   walk(null, 0);
   lanes.push({ key: HUMAN, t: undefined, depth: 0 });
   // Idle: no work or command running and no recorded fact. The last gap reaches the present.
-  const busy = [...spans.filter((s) => s.kind === "work" || s.kind === "command").map((s) => [s.from, s.to]), ...[...read.entries, ...ticks].map((e) => [e.at, e.at])].sort((a, b) => a[0] - b[0]);
+  const busy = [
+    ...spans.filter((s) => s.kind === "work" || s.kind === "command").map((s) => [s.from, s.to]),
+    ...[...read.entries, ...ticks].map((e) => [e.at, e.at]),
+  ].sort((a, b) => a[0] - b[0]);
   const gaps: Gap[] = [];
   let reach = read.from;
   for (const [from, to] of busy) {
@@ -98,7 +129,14 @@ function model(read: Read) {
 
 // What runs and what waits: the score is read again when any of it starts or ends, or an agent is added.
 const moves = (state: HostState) =>
-  [state.trajectories.length, ...state.trajectories.flatMap((t) => (t.inference?.stop_reason === null ? [t.inference.id] : [])), "c", ...state.commands.map((c) => c.id), "r", ...state.requests.map((r) => r.id)].join();
+  [
+    state.trajectories.length,
+    ...state.trajectories.flatMap((t) => (t.inference?.stop_reason === null ? [t.inference.id] : [])),
+    "c",
+    ...state.commands.map((c) => c.id),
+    "r",
+    ...state.requests.map((r) => r.id),
+  ].join();
 
 // What the record prints for an entry, as one line of host facts.
 const entryFact = ({ lane, entry: e }: Ref) => `${lane} #${e.seq} · ${clock(iso(e.at))}`;
@@ -123,7 +161,13 @@ function scale(from: number, to: number, gaps: Gap[], width: number, room: (labe
   }
   breaks.sort((a, b) => a.from - b.from);
   const bounds = [from, ...breaks.flatMap((b) => [b.from, b.to]), to];
-  const stretches = breaks.length ? bounds.flatMap((t, i) => (i % 2 ? [] : [{ from: t, to: bounds[i + 1], pad: bounds[i + 1] > t || (i > 0 && i < bounds.length - 2) ? least : 0 }])) : [{ from, to, pad: 0 }];
+  const stretches = breaks.length
+    ? bounds.flatMap((t, i) =>
+        i % 2
+          ? []
+          : [{ from: t, to: bounds[i + 1], pad: bounds[i + 1] > t || (i > 0 && i < bounds.length - 2) ? least : 0 }],
+      )
+    : [{ from, to, pad: 0 }];
   const k = (rest - stretches.reduce((sum, s) => sum + s.pad, 0)) / live;
   const pieces: (Gap & { x: number; w: number; idle: boolean })[] = [];
   let px = 0;
@@ -131,7 +175,11 @@ function scale(from: number, to: number, gaps: Gap[], width: number, room: (labe
     pieces.push({ from: s.from, to: s.to, x: px, w: (s.to - s.from) * k + s.pad, idle: false });
     px += pieces.at(-1)!.w;
     const b = breaks[i];
-    if (b) (pieces.push({ from: b.from, to: b.to, x: (b.x = px), w: b.w, idle: true }), (px += b.w));
+    if (b) {
+      b.x = px;
+      pieces.push({ from: b.from, to: b.to, x: px, w: b.w, idle: true });
+      px += b.w;
+    }
   });
   const x = (t: number) => {
     const p = pieces.findLast((p) => p.from < t || (p.from === t && !p.idle)) ?? pieces[0];
@@ -157,7 +205,15 @@ function replaceRange(value: string) {
   dispatchEvent(new Event("route"));
 }
 
-type Props = { state: HostState; full?: boolean; names?: string[]; focus?: string | null; entry?: string | null; here?: boolean; onPick?: (ref: Ref) => void };
+type Props = {
+  state: HostState;
+  full?: boolean;
+  names?: string[];
+  focus?: string | null;
+  entry?: string | null;
+  here?: boolean;
+  onPick?: (ref: Ref) => void;
+};
 
 function Time({ state, full, names, focus = null, entry = null, here, onPick }: Props) {
   const live = useContext(Live);
@@ -181,7 +237,10 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
   useEffect(() => {
     if (!size.w) return;
     let current = true;
-    api.score(span, width, size.s2).then((next) => current && (setRead(next), setNow(Date.now())), () => {});
+    api.score(span, width, size.s2).then(
+      (next) => current && (setRead(next), setNow(Date.now())),
+      () => {},
+    );
     return () => void (current = false);
   }, [span.from, span.to, width, size.s2, moved]);
   const m = read && model(read);
@@ -206,7 +265,15 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
     const observer = new ResizeObserver(() => {
       const css = getComputedStyle(element);
       const token = (name: string) => parseFloat(css.getPropertyValue(name));
-      setSize({ w: element.clientWidth, h: element.clientHeight, s1: token("--s1"), s2: token("--s2"), s3: token("--s3"), s4: token("--s4"), s6: token("--s6") });
+      setSize({
+        w: element.clientWidth,
+        h: element.clientHeight,
+        s1: token("--s1"),
+        s2: token("--s2"),
+        s3: token("--s3"),
+        s4: token("--s4"),
+        s6: token("--s6"),
+      });
     });
     observer.observe(element);
     return () => observer.disconnect();
@@ -251,10 +318,14 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
 
   // One resolver for hover, click and keys: the nearest mark on the nearest lane, else that lane's nearest entry.
   function pick(px: number, py: number): Hit | null {
-    const lane = lanes.reduce((best, l) => (Math.abs(yLane(l.key) - py) < Math.abs(yLane(best.key) - py) ? l : best)).key;
+    const lane = lanes.reduce((best, l) =>
+      Math.abs(yLane(l.key) - py) < Math.abs(yLane(best.key) - py) ? l : best,
+    ).key;
     const tick = shown
       .filter((t) => (t.lane === null || t.lane === lane) && Math.abs(x(t.at) - px) <= s2)
-      .sort((p, q) => Math.abs(x(p.at) - px) - Math.abs(x(q.at) - px) || Number(p.lane === null) - Number(q.lane === null))[0];
+      .sort(
+        (p, q) => Math.abs(x(p.at) - px) - Math.abs(x(q.at) - px) || Number(p.lane === null) - Number(q.lane === null),
+      )[0];
     if (tick) return { lane, at: tick.at, ref: tick.ref, tick, fact: tick.fact };
     if (px > x(present) + s2) return null;
     let near: Ref | undefined;
@@ -280,12 +351,16 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
     const move = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
     if (move && marks.length) {
       event.preventDefault();
-      const next = cursor < 0 ? (move > 0 ? 0 : marks.length - 1) : Math.min(marks.length - 1, Math.max(0, cursor + move));
+      const next =
+        cursor < 0 ? (move > 0 ? 0 : marks.length - 1) : Math.min(marks.length - 1, Math.max(0, cursor + move));
       setCursor(next);
       setHit({ ...toHit(marks[next]), keys: true });
       setCross(x(marks[next].at));
     } else if (event.key === "Enter" && hit) open(hit);
-    else if (event.key === "Escape") (setHit(null), setCross(null));
+    else if (event.key === "Escape") {
+      setHit(null);
+      setCross(null);
+    }
   }
   function onWheel(event: WheelEvent) {
     if (!full) return;
@@ -342,10 +417,16 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
       taken.set(lane, [...row, [lx, lx + w]]);
       return [{ lane, x: lx, text: label, kind }];
     };
-    const marked = [play, hit?.tick, ...shown.filter((t) => t.kind === "fail" || t.kind === "edit" || (t.kind === "wait" && t.open))].filter((t, i, list): t is Tick => Boolean(t && t.lane && list.indexOf(t) === i));
+    const marked = [
+      play,
+      hit?.tick,
+      ...shown.filter((t) => t.kind === "fail" || t.kind === "edit" || (t.kind === "wait" && t.open)),
+    ].filter((t, i, list): t is Tick => Boolean(t && t.lane && list.indexOf(t) === i));
     return [
       ...marked.flatMap((t) => place(t.lane!, t.at, t.label, t.kind)),
-      ...spans.filter((s) => s.kind === "command").flatMap((s) => place(s.lane, s.from, s.words, "span", x(end(s.to)) - x(s.from))),
+      ...spans
+        .filter((s) => s.kind === "command")
+        .flatMap((s) => place(s.lane, s.from, s.words, "span", x(end(s.to)) - x(s.from))),
     ];
   })();
 
@@ -369,15 +450,29 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
     const ly = yLane(key);
     const waits = shown.filter((w) => w.kind === "wait" && key === HUMAN);
     return (
-      <g key={key} className={`t-lane${t ? "" : " t-human"}${strong(key) ? "" : " t-dim"}`} style={t ? agentStyle(state, key) : undefined} data-lane={key}>
+      <g
+        key={key}
+        className={`t-lane${t ? "" : " t-human"}${strong(key) ? "" : " t-dim"}`}
+        style={t ? agentStyle(state, key) : undefined}
+        data-lane={key}
+      >
         <path className="t-work" d={workPath(key, full ? ["work"] : ["work", "command", "private"])} />
         {full && <path className="t-command" d={workPath(key, ["command", "private"])} />}
         {full &&
           spans
             .filter((s) => s.lane === key && s.kind === "background")
-            .map((s, j) => <line key={j} className="t-background" x1={x(s.from)} x2={x(end(s.to))} y1={ly + s2} y2={ly + s2} />)}
+            .map((s, j) => (
+              <line key={j} className="t-background" x1={x(s.from)} x2={x(end(s.to))} y1={ly + s2} y2={ly + s2} />
+            ))}
         {waits.map((w, j) => (
-          <line key={j} className={`t-wait-line${w.open ? " t-open" : ""}`} x1={x(w.at)} x2={x(end(w.until!))} y1={ly} y2={ly} />
+          <line
+            key={j}
+            className={`t-wait-line${w.open ? " t-open" : ""}`}
+            x1={x(w.at)}
+            x2={x(end(w.until!))}
+            y1={ly}
+            y2={ly}
+          />
         ))}
       </g>
     );
@@ -397,7 +492,8 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
   if (full) {
     const every = STEPS.find((s) => s * axis.k >= 8 * CHAR + s3) ?? STEPS.at(-1)!;
     const stretches = [from, ...axis.breaks.flatMap((b) => [b.from, b.to]), to];
-    for (let i = 0; i < stretches.length; i += 2) for (let t = round(stretches[i], every); t <= stretches[i + 1]; t += every) grid.push(t);
+    for (let i = 0; i < stretches.length; i += 2)
+      for (let t = round(stretches[i], every); t <= stretches[i + 1]; t += every) grid.push(t);
   }
   const seconds = grid.length > 1 && grid[1] - grid[0] < 60000;
   const stretchEnd = (t: number) => {
@@ -441,30 +537,101 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
         </g>
       ))}
       {full &&
-        lanes.slice(1).map((l) => l.depth === 0 && <line key={l.key} className="t-group" x1={0} x2={plot} y1={yLane(l.key) - s6 / 2 + 0.5} y2={yLane(l.key) - s6 / 2 + 0.5} />)}
+        lanes
+          .slice(1)
+          .map(
+            (l) =>
+              l.depth === 0 && (
+                <line
+                  key={l.key}
+                  className="t-group"
+                  x1={0}
+                  x2={plot}
+                  y1={yLane(l.key) - s6 / 2 + 0.5}
+                  y2={yLane(l.key) - s6 / 2 + 0.5}
+                />
+              ),
+          )}
       {breaks}
-      {!full && here && range && <rect className="t-range" x={x(range.from)} y={0.5} width={Math.max(1, x(range.to) - x(range.from))} height={size.h - 1} />}
+      {!full && here && range && (
+        <rect
+          className="t-range"
+          x={x(range.from)}
+          y={0.5}
+          width={Math.max(1, x(range.to) - x(range.from))}
+          height={size.h - 1}
+        />
+      )}
       {lanes.map((l) => lane(l.key, l.t))}
       {edges.map((e, i) => {
         const [x0, x1, y0, y1] = [x(e.at), x(end(e.end)), yLane(e.from), yLane(e.to)];
         const bend = Math.max(s3, Math.abs(x1 - x0) / 2);
         const on = touches(e, hovered) || touches(e, selected && focus ? focus : undefined);
-        return <path key={i} className={`t-edge t-${e.kind}${on ? " t-on" : ""}`} style={e.kind === "fork" ? agentStyle(state, e.to) : undefined} d={`M${x0} ${y0} C${x0 + bend} ${y0} ${x1 - bend} ${y1} ${x1} ${y1}`} data-edge={e.kind} />;
+        return (
+          <path
+            key={i}
+            className={`t-edge t-${e.kind}${on ? " t-on" : ""}`}
+            style={e.kind === "fork" ? agentStyle(state, e.to) : undefined}
+            d={`M${x0} ${y0} C${x0 + bend} ${y0} ${x1 - bend} ${y1} ${x1} ${y1}`}
+            data-edge={e.kind}
+          />
+        );
       })}
       {shown.map((t, i) => {
         const tx = Math.round(x(end(t.at)));
         const cls = `t-mark t-${t.kind}${t.open ? " t-open" : ""}${t.lane && !strong(t.lane) ? " t-dim" : ""}`;
-        if (t.lane === null) return t.kind === "checkpoint" ? <rect key={i} className={cls} x={tx - 1} y={top} width={2} height={s2} data-kind={t.kind} /> : <line key={i} className={cls} x1={tx + 0.5} x2={tx + 0.5} y1={top} y2={height} />;
+        if (t.lane === null)
+          return t.kind === "checkpoint" ? (
+            <rect key={i} className={cls} x={tx - 1} y={top} width={2} height={s2} data-kind={t.kind} />
+          ) : (
+            <line key={i} className={cls} x1={tx + 0.5} x2={tx + 0.5} y1={top} y2={height} />
+          );
         const ly = yLane(t.lane);
         if (t.kind === "fork") {
           if (full) return null;
           const py = index.has(t.from!) ? yLane(t.from!) : ly;
-          const d = py === ly ? `M${tx} ${ly}q${s1} 0 ${s2} ${-s1}` : `M${tx} ${py}C${tx + s1} ${py} ${tx + s1} ${ly} ${tx + s2} ${ly}`;
-          return <path key={i} className={cls} style={agentStyle(state, t.lane)} d={d} data-kind={t.kind} data-entry={t.ref?.entry.id} />;
+          const d =
+            py === ly
+              ? `M${tx} ${ly}q${s1} 0 ${s2} ${-s1}`
+              : `M${tx} ${py}C${tx + s1} ${py} ${tx + s1} ${ly} ${tx + s2} ${ly}`;
+          return (
+            <path
+              key={i}
+              className={cls}
+              style={agentStyle(state, t.lane)}
+              d={d}
+              data-kind={t.kind}
+              data-entry={t.ref?.entry.id}
+            />
+          );
         }
-        if (t.kind === "said") return <circle key={i} className={cls} cx={tx} cy={ly} r={s1 / 2 + 0.5} data-kind={t.kind} />;
-        if (t.kind === "edit") return <rect key={i} className={cls} x={tx - s1 / 2} y={ly - s1 / 2} width={s1} height={s1} data-kind={t.kind} data-entry={t.ref?.entry.id} />;
-        return <rect key={i} className={cls} x={tx - 1} y={ly - s3 / 2} width={2} height={s3} data-kind={t.kind} data-entry={t.ref?.entry.id} />;
+        if (t.kind === "said")
+          return <circle key={i} className={cls} cx={tx} cy={ly} r={s1 / 2 + 0.5} data-kind={t.kind} />;
+        if (t.kind === "edit")
+          return (
+            <rect
+              key={i}
+              className={cls}
+              x={tx - s1 / 2}
+              y={ly - s1 / 2}
+              width={s1}
+              height={s1}
+              data-kind={t.kind}
+              data-entry={t.ref?.entry.id}
+            />
+          );
+        return (
+          <rect
+            key={i}
+            className={cls}
+            x={tx - 1}
+            y={ly - s3 / 2}
+            width={2}
+            height={s3}
+            data-kind={t.kind}
+            data-entry={t.ref?.entry.id}
+          />
+        );
       })}
       {labels.map((l, i) => (
         <text key={i} className={`t-label t-label-${l.kind}`} x={l.x} y={yLane(l.lane) - s2}>
@@ -472,9 +639,25 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
         </text>
       ))}
       {selected && <line className="t-play" x1={x(selected.at)} x2={x(selected.at)} y1={top} y2={height} />}
-      {cross !== null && cross >= 0 && cross <= plot && <line className="t-cross" x1={Math.round(cross) + 0.5} x2={Math.round(cross) + 0.5} y1={top} y2={height} />}
-      {brush && <rect className="t-range t-brush" x={Math.min(...brush)} y={0.5} width={Math.abs(brush[1] - brush[0])} height={height - 1} />}
-      <line className={`t-now${m.working && live ? " t-moving" : ""}`} x1={x(present) + 0.5} x2={x(present) + 0.5} y1={top} y2={height} />
+      {cross !== null && cross >= 0 && cross <= plot && (
+        <line className="t-cross" x1={Math.round(cross) + 0.5} x2={Math.round(cross) + 0.5} y1={top} y2={height} />
+      )}
+      {brush && (
+        <rect
+          className="t-range t-brush"
+          x={Math.min(...brush)}
+          y={0.5}
+          width={Math.abs(brush[1] - brush[0])}
+          height={height - 1}
+        />
+      )}
+      <line
+        className={`t-now${m.working && live ? " t-moving" : ""}`}
+        x1={x(present) + 0.5}
+        x2={x(present) + 0.5}
+        y1={top}
+        y2={height}
+      />
     </svg>
   );
   const at = cross !== null && cross >= 0 && cross <= plot ? axis.time(cross) : null;
@@ -495,7 +678,9 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
               .reverse()
               .map((s) => [s.lane, s.words]),
           ),
-          ...ticks.filter((t) => t.kind === "wait" && t.at <= at && at <= end(t.until!)).map((t) => [HUMAN, t.label] as [string, string]),
+          ...ticks
+            .filter((t) => t.kind === "wait" && t.at <= at && at <= end(t.until!))
+            .map((t) => [HUMAN, t.label] as [string, string]),
         ];
   const tipped = hit && (
     <p
@@ -505,7 +690,10 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
       data-entry={hit.ref?.entry.id}
       data-agent={hit.ref?.lane}
       onPointerLeave={() => setHit(null)}
-      style={{ left: Math.max(0, Math.min(gutter + x(end(hit.at)) - s3, size.w - 360)), top: (full ? (hit.ref ? yLane(hit.ref.lane) : yLane(hit.lane)) + s3 : size.h) + s2 + (full ? 0 : s4) }}
+      style={{
+        left: Math.max(0, Math.min(gutter + x(end(hit.at)) - s3, size.w - 360)),
+        top: (full ? (hit.ref ? yLane(hit.ref.lane) : yLane(hit.lane)) + s3 : size.h) + s2 + (full ? 0 : s4),
+      }}
     >
       <span>{hit.fact}</span>
       {doing.length > 0 && (
@@ -544,9 +732,17 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
       <div className="time-full" ref={box}>
         <div className="time-names" style={{ width: gutter, paddingTop: axisH }}>
           {lanes.map(({ key, t, depth }) => (
-            <div key={key} className="time-name" data-top={depth === 0 || undefined} style={{ height: s6 }} title={t ? key : "you"}>
+            <div
+              key={key}
+              className="time-name"
+              data-top={depth === 0 || undefined}
+              style={{ height: s6 }}
+              title={t ? key : "you"}
+            >
               {t ? <Mark state={state} name={key} size="xs" /> : <span className="t-you" />}
-              {gutter > s6 && <span style={{ paddingLeft: depth * s2 }}>{t ? (t.parent_id ? `⑂ ${key}` : key) : "you"}</span>}
+              {gutter > s6 && (
+                <span style={{ paddingLeft: depth * s2 }}>{t ? (t.parent_id ? `⑂ ${key}` : key) : "you"}</span>
+              )}
             </div>
           ))}
         </div>
@@ -574,7 +770,19 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
 
 // The strip under the top bar on every view; on a record its own lane is at full strength. Given names, it is a score
 // of those agents and the human, for a place inside a view: no opener, the same marks, hover, click and drag.
-export function Score({ state, names, focus = null, entry = null, here = false }: { state: HostState; names?: string[]; focus?: string | null; entry?: string | null; here?: boolean }) {
+export function Score({
+  state,
+  names,
+  focus = null,
+  entry = null,
+  here = false,
+}: {
+  state: HostState;
+  names?: string[];
+  focus?: string | null;
+  entry?: string | null;
+  here?: boolean;
+}) {
   return (
     <nav className="score" aria-label="Time" data-names={names ? "" : undefined}>
       <Time state={state} names={names} focus={focus} entry={entry} here={here} />
@@ -604,7 +812,17 @@ function Playhead({ state, lane, entry: chosen }: { state: HostState; lane: stri
     const f = event.currentTarget;
     const field = (key: string) => (f.elements.namedItem(key) as HTMLInputElement).value;
     const name = field("name").trim();
-    if (!(await api.operation("fork", { name, from: lane, entry: entry.id, message: field("message"), ...(field("model") && { model: field("model") }), ...(field("effort") && { effort: field("effort") }) }))) return;
+    if (
+      !(await api.operation("fork", {
+        name,
+        from: lane,
+        entry: entry.id,
+        message: field("message"),
+        ...(field("model") && { model: field("model") }),
+        ...(field("effort") && { effort: field("effort") }),
+      }))
+    )
+      return;
     form.current?.hidePopover();
     go(paths.trajectory(name));
   }
@@ -623,7 +841,12 @@ function Playhead({ state, lane, entry: chosen }: { state: HostState; lane: stri
           </button>
         )}
         {edited && (
-          <button className="btn small" disabled={!before || !after} title={after ? "" : "No inference has sent the edited stack yet"} onClick={() => setParam("panel", `compare:${before}:${after}`)}>
+          <button
+            className="btn small"
+            disabled={!before || !after}
+            title={after ? "" : "No inference has sent the edited stack yet"}
+            onClick={() => setParam("panel", `compare:${before}:${after}`)}
+          >
             Compare stack · inference {before ?? "?"} → {after ?? "?"}
           </button>
         )}
@@ -640,18 +863,21 @@ function Playhead({ state, lane, entry: chosen }: { state: HostState; lane: stri
               {lane} #{entry.seq} · {entry.id}
             </dd>
             <dt>shares</dt>
-            <dd>
-              entries #0–#{entry.seq}
-            </dd>
+            <dd>entries #0–#{entry.seq}</dd>
             <dt>stack</dt>
             <dd>
               version {chosen.stack_version_id}
-              {edited ? ` (${edited.origin})${edited.base_seq >= 0 ? `, which stands for the stack through #${edited.base_seq}` : ""}` : ""}, then the entries through #{entry.seq}
+              {edited
+                ? ` (${edited.origin})${edited.base_seq >= 0 ? `, which stands for the stack through #${edited.base_seq}` : ""}`
+                : ""}
+              , then the entries through #{entry.seq}
             </dd>
             {saw && context && (
               <>
                 <dt>context</dt>
-                <dd>≈ {tokens(context.used)} tokens at inference {saw.id}, the host's estimate</dd>
+                <dd>
+                  ≈ {tokens(context.used)} tokens at inference {saw.id}, the host's estimate
+                </dd>
               </>
             )}
             <dt>not shared</dt>
@@ -680,7 +906,11 @@ export function TimelineView({ state }: { state: HostState }) {
   const [chosen, setChosen] = useState<StoredEntry | null>(null);
   useEffect(() => {
     setChosen(null);
-    if (lane && entry) api.entriesWindow(lane, { around: entry }).then((list) => setChosen(list.find((e) => e.entry.id === entry) ?? null), () => {});
+    if (lane && entry)
+      api.entriesWindow(lane, { around: entry }).then(
+        (list) => setChosen(list.find((e) => e.entry.id === entry) ?? null),
+        () => {},
+      );
   }, [lane, entry]);
   return (
     <section className="timeline-view">
@@ -690,8 +920,19 @@ export function TimelineView({ state }: { state: HostState }) {
         </div>
       </header>
       <div className="time-panel">
-        <Time state={state} full names={names?.split(",")} focus={lane} entry={entry} onPick={(ref) => setParam("at", `${ref.lane}/${ref.entry.id}`)} />
-        {chosen && lane ? <Playhead state={state} lane={lane} entry={chosen} /> : <p className="time-play empty-play fact-line">No playhead</p>}
+        <Time
+          state={state}
+          full
+          names={names?.split(",")}
+          focus={lane}
+          entry={entry}
+          onPick={(ref) => setParam("at", `${ref.lane}/${ref.entry.id}`)}
+        />
+        {chosen && lane ? (
+          <Playhead state={state} lane={lane} entry={chosen} />
+        ) : (
+          <p className="time-play empty-play fact-line">No playhead</p>
+        )}
       </div>
     </section>
   );

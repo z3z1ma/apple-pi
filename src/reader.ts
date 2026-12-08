@@ -57,6 +57,7 @@ export function createReader(path: string, env: NodeJS.ProcessEnv) {
   return { query, close: () => ((closed = true), all.forEach((child) => child.kill("SIGKILL"))) };
 }
 
+/** @public Called by the generated native launcher in scripts/build-native.ts. */
 export function runReader(path: string) {
   const reader = openReader(path);
   process.on("message", ({ sql, params, lossless }: { sql: string; params: SQLInputValue[]; lossless?: boolean }) => {

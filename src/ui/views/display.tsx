@@ -1,7 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { display as schemas } from "../../instruments/components/display.ts";
 import { KEYS } from "../keys.tsx";
-import { formatted, keyTitle, Pending, proposes, RefButton, rowKeys, StatusMark, tone, useCarried, useSelection } from "./common.tsx";
+import {
+  formatted,
+  keyTitle,
+  Pending,
+  proposes,
+  RefButton,
+  rowKeys,
+  StatusMark,
+  tone,
+  useCarried,
+  useSelection,
+} from "./common.tsx";
 import { useHeld } from "./layout.tsx";
 import { dated } from "./dated.tsx";
 import { graph } from "./graph.tsx";
@@ -63,7 +74,10 @@ export const display: Renderers<typeof schemas> = {
         {props.compare && change !== null && (
           <span className="stat-compare">
             <b>
-              {change > 0 ? "▲" : change < 0 ? "▼" : "="} {props.compare.value ? `${Math.abs((change / props.compare.value) * 100).toFixed(1)}%` : formatted(Math.abs(change), f)}
+              {change > 0 ? "▲" : change < 0 ? "▼" : "="}{" "}
+              {props.compare.value
+                ? `${Math.abs((change / props.compare.value) * 100).toFixed(1)}%`
+                : formatted(Math.abs(change), f)}
             </b>{" "}
             · {props.compare.label} {formatted(props.compare.value, f)}
           </span>
@@ -77,7 +91,14 @@ export const display: Renderers<typeof schemas> = {
     const share = (n: number) => `${Math.min(100, Math.max(0, (n / (props.total || 1)) * 100))}%`;
     const f = props.format ?? "number";
     return (
-      <div className="meter" role="meter" aria-label={props.label} aria-valuenow={props.value} aria-valuemin={0} aria-valuemax={props.total}>
+      <div
+        className="meter"
+        role="meter"
+        aria-label={props.label}
+        aria-valuenow={props.value}
+        aria-valuemin={0}
+        aria-valuemax={props.total}
+      >
         <span className="label">{props.label}</span>
         <span className="meter-reading">
           <b>{formatted(props.value, f)}</b> / {formatted(props.total, f)}
@@ -98,7 +119,14 @@ export const display: Renderers<typeof schemas> = {
     return (
       <ul className="view-list" role="listbox" aria-label="items">
         {items.map((item, i) => (
-          <li key={i} role="option" tabIndex={0} aria-selected={selection.is(item)} onClick={() => selection.select(item)} onKeyDown={rowKeys((now) => selection.select(item, now))}>
+          <li
+            key={i}
+            role="option"
+            tabIndex={0}
+            aria-selected={selection.is(item)}
+            onClick={() => selection.select(item)}
+            onKeyDown={rowKeys((now) => selection.select(item, now))}
+          >
             <span className="item-main">
               <span className="item-title" style={agentOf(item.title)?.style}>
                 {agentOf(item.title)?.mark}
@@ -133,14 +161,17 @@ export const display: Renderers<typeof schemas> = {
     }
     const compact = (node: Node): Node => {
       const only = node.children.size === 1 ? [...node.children.values()][0] : undefined;
-      if (node !== root && !node.item && only && only.children.size) return compact({ ...only, name: `${node.name}/${only.name}` });
+      if (node !== root && !node.item && only && only.children.size)
+        return compact({ ...only, name: `${node.name}/${only.name}` });
       return { ...node, children: new Map([...node.children].map(([key, child]) => [key, compact(child)])) };
     };
     const tree = compact(root);
     const [open, setOpen] = useState(() => new Set([...tree.children.values()].map((n) => n.path)));
     const selection = useSelection(view, view.props.items);
-    const toggle = (path: string, to = !open.has(path)) => setOpen((now) => (to ? new Set(now).add(path) : new Set([...now].filter((p) => p !== path))));
-    const leaves = (node: Node): Item[] => (node.children.size ? [...node.children.values()].flatMap(leaves) : node.item ? [node.item] : []);
+    const toggle = (path: string, to = !open.has(path)) =>
+      setOpen((now) => (to ? new Set(now).add(path) : new Set([...now].filter((p) => p !== path))));
+    const leaves = (node: Node): Item[] =>
+      node.children.size ? [...node.children.values()].flatMap(leaves) : node.item ? [node.item] : [];
     const rows: { node: Node; depth: number }[] = [];
     const walk = (node: Node, depth: number) => {
       for (const child of node.children.values()) {
@@ -155,7 +186,9 @@ export const display: Renderers<typeof schemas> = {
         {rows.map(({ node, depth }) => {
           const folder = node.children.size > 0;
           const under = folder ? leaves(node) : [];
-          const sum = under.some((l) => typeof l.value === "number") ? under.reduce((s, l) => s + (l.value ?? 0), 0) : null;
+          const sum = under.some((l) => typeof l.value === "number")
+            ? under.reduce((s, l) => s + (l.value ?? 0), 0)
+            : null;
           const target = node.item ?? { path: node.path };
           const press = (now?: boolean) => {
             if (folder && !now) toggle(node.path);
@@ -172,14 +205,17 @@ export const display: Renderers<typeof schemas> = {
               style={{ "--depth": depth } as CSSProperties}
               onClick={() => press()}
               onKeyDown={(e) => {
-                if (folder && (e.key === "ArrowRight" || e.key === "ArrowLeft")) toggle(node.path, e.key === "ArrowRight");
+                if (folder && (e.key === "ArrowRight" || e.key === "ArrowLeft"))
+                  toggle(node.path, e.key === "ArrowRight");
                 rowKeys(press)(e);
               }}
             >
               <span className="tree-name">{node.name}</span>
               {folder && <span className="tree-count">{under.length}</span>}
               {node.item?.status && <StatusMark status={node.item.status} />}
-              <span className="tree-value">{folder ? (sum === null ? "" : formatted(sum, f)) : formatted(node.item?.value, f)}</span>
+              <span className="tree-value">
+                {folder ? (sum === null ? "" : formatted(sum, f)) : formatted(node.item?.value, f)}
+              </span>
               {node.item?.ref && <RefButton value={node.item.ref} />}
             </li>
           );
@@ -206,10 +242,14 @@ export const display: Renderers<typeof schemas> = {
       const { item, column, from } = (act.event ?? {}) as { item?: Card; column?: string; from?: string };
       const card = item && items.find((c) => cardKey(c) === cardKey(item));
       const shown = act.status === "pending" || (act.status === "recorded" && card?.status === from);
-      return card && column && from && shown ? [{ card: cardKey(card), title: card.title, from, to: column, ref: card.ref, act }] : [];
+      return card && column && from && shown
+        ? [{ card: cardKey(card), title: card.title, from, to: column, ref: card.ref, act }]
+        : [];
     });
     // A move stays pending until the card's recorded status is where the human put it.
-    const moves = proposing ? proposed : recorded.filter((m) => items.some((c) => cardKey(c) === m.card && c.status !== m.to));
+    const moves = proposing
+      ? proposed
+      : recorded.filter((m) => items.some((c) => cardKey(c) === m.card && c.status !== m.to));
     useEffect(() => {
       if (!proposing && moves.length !== recorded.length) setMoves(moves);
     }, [moves.length, recorded.length]);
@@ -221,7 +261,12 @@ export const display: Renderers<typeof schemas> = {
       if (proposing) {
         for (const m of moves) if (m.card === cardKey(card) && m.act?.status === "pending") withdraw(m.act.id);
         if (to !== card.status) carry!({ item: card, column: to, from: card.status });
-      } else setMoves(to === card.status ? rest : [...rest, { card: cardKey(card), title: card.title, from: card.status, to, ref: card.ref }]);
+      } else
+        setMoves(
+          to === card.status
+            ? rest
+            : [...rest, { card: cardKey(card), title: card.title, from: card.status, to, ref: card.ref }],
+        );
       following.current = { card: String(cardKey(card)), to };
     };
     // A moved card keeps focus once it is drawn in its new column, which for a proposed move is after the act arrives.
@@ -229,8 +274,13 @@ export const display: Renderers<typeof schemas> = {
     useLayoutEffect(() => {
       if (!following.current) return;
       const { card, to } = following.current;
-      const moved = board.current?.querySelector<HTMLElement>(`.board-column[aria-label="${CSS.escape(to)}"] [data-card="${CSS.escape(card)}"]`);
-      if (moved) (moved.focus(), (following.current = null));
+      const moved = board.current?.querySelector<HTMLElement>(
+        `.board-column[aria-label="${CSS.escape(to)}"] [data-card="${CSS.escape(card)}"]`,
+      );
+      if (moved) {
+        moved.focus();
+        following.current = null;
+      }
     });
     return (
       <div className="board-frame">
@@ -321,8 +371,13 @@ export const display: Renderers<typeof schemas> = {
           noun="moves"
           verb="Draft moves"
           onDraft={async () => {
-            if (!carry) return draft(moves.map((m) => `Move “${m.title}” to ${m.to}`).join("\n"), moves.flatMap((m) => (m.ref ? [m.ref] : [])));
-            for (const m of moves) await carry({ item: items.find((c) => cardKey(c) === m.card), column: m.to, from: m.from });
+            if (!carry)
+              return draft(
+                moves.map((m) => `Move “${m.title}” to ${m.to}`).join("\n"),
+                moves.flatMap((m) => (m.ref ? [m.ref] : [])),
+              );
+            for (const m of moves)
+              await carry({ item: items.find((c) => cardKey(c) === m.card), column: m.to, from: m.from });
           }}
           onUndo={() => setMoves([])}
           lines={moves.map((m) => (
@@ -331,7 +386,12 @@ export const display: Renderers<typeof schemas> = {
               <span className="pending-change">
                 <s>{m.from}</s> → <b>{m.to}</b>
               </span>
-              <button type="button" className="pending-undo" aria-label={`Take back the move of ${m.title}`} onClick={() => setMoves(moves.filter((x) => x !== m))}>
+              <button
+                type="button"
+                className="pending-undo"
+                aria-label={`Take back the move of ${m.title}`}
+                onClick={() => setMoves(moves.filter((x) => x !== m))}
+              >
                 ×
               </button>
             </li>

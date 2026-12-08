@@ -45,14 +45,28 @@ export type PlotProps = {
 };
 
 // The datum a mark stands for, under the names of its fields.
-export const datum = (props: ChartProps, m: Model, x: number, s: number | null, y: number | undefined): Record<string, Value> => ({
+export const datum = (
+  props: ChartProps,
+  m: Model,
+  x: number,
+  s: number | null,
+  y: number | undefined,
+): Record<string, Value> => ({
   [keyOf(props.x)]: m.raw(x),
   ...(props.series && s !== null ? { [keyOf(props.series)]: m.names[s] } : {}),
   [keyOf(props.y ?? "count")]: y ?? null,
 });
 
-export const isPressed = (pressed: Record<string, Value> | null, props: ChartProps, m: Model, x: number, s: number | null) =>
-  !!pressed && pressed[keyOf(props.x)] === m.raw(x) && (!props.series || s === null || pressed[keyOf(props.series)] === m.names[s]);
+export const isPressed = (
+  pressed: Record<string, Value> | null,
+  props: ChartProps,
+  m: Model,
+  x: number,
+  s: number | null,
+) =>
+  !!pressed &&
+  pressed[keyOf(props.x)] === m.raw(x) &&
+  (!props.series || s === null || pressed[keyOf(props.series)] === m.names[s]);
 
 export type Look = { style?: CSSProperties; "data-agent"?: ""; "data-hue"?: ""; "data-k"?: number };
 
@@ -73,7 +87,12 @@ const compactNumber = new Intl.NumberFormat("en-US", { notation: "compact", maxi
 export function short(value: number, format: Format = "number"): string {
   if (format === "duration" || format === "time") return formatted(value, format);
   if (format === "percent") return `${+(value * 100).toFixed(Math.abs(value) < 0.1 && value !== 0 ? 1 : 0)}%`;
-  if (Math.abs(value) < 10_000) return format === "money" ? (Number.isInteger(value) ? `$${value.toLocaleString("en-US")}` : formatted(value, "money")) : formatted(value, "number");
+  if (Math.abs(value) < 10_000)
+    return format === "money"
+      ? Number.isInteger(value)
+        ? `$${value.toLocaleString("en-US")}`
+        : formatted(value, "money")
+      : formatted(value, "number");
   const text = compactNumber.format(value);
   return format === "money" ? (value < 0 ? `-$${text.slice(1)}` : `$${text}`) : text;
 }
@@ -99,12 +118,37 @@ export function Readout({ x, width, head, rows }: { x: number; width: number; he
   );
 }
 
-export function Legend({ names, looks, hidden, mark, agentOf, onToggle, onFocus }: { names: string[]; looks: Look[]; hidden: Set<number>; mark: string; agentOf: Agents; onToggle: (i: number) => void; onFocus: (i: number | null) => void }) {
+export function Legend({
+  names,
+  looks,
+  hidden,
+  mark,
+  agentOf,
+  onToggle,
+  onFocus,
+}: {
+  names: string[];
+  looks: Look[];
+  hidden: Set<number>;
+  mark: string;
+  agentOf: Agents;
+  onToggle: (i: number) => void;
+  onFocus: (i: number | null) => void;
+}) {
   return (
     <ul className="legend" data-mark={mark}>
       {names.map((name, s) => (
         <li key={name} {...looks[s]}>
-          <button type="button" aria-pressed={!hidden.has(s)} title={hidden.has(s) ? `Show ${name}` : `Hide ${name}`} onClick={() => onToggle(s)} onPointerEnter={() => onFocus(s)} onPointerLeave={() => onFocus(null)} onFocus={() => onFocus(s)} onBlur={() => onFocus(null)}>
+          <button
+            type="button"
+            aria-pressed={!hidden.has(s)}
+            title={hidden.has(s) ? `Show ${name}` : `Hide ${name}`}
+            onClick={() => onToggle(s)}
+            onPointerEnter={() => onFocus(s)}
+            onPointerLeave={() => onFocus(null)}
+            onFocus={() => onFocus(s)}
+            onBlur={() => onFocus(null)}
+          >
             <i aria-hidden="true" />
             {agentOf(name)?.mark}
             {name}
@@ -123,10 +167,18 @@ export function Spark({ values, format, label }: { values: (number | null)[]; fo
   for (const v of known) [low, high] = [Math.min(low, v), Math.max(high, v)];
   const x = (i: number) => (values.length < 2 ? 32 : (i / (values.length - 1)) * 64);
   const y = (v: number) => 14 - ((v - low) / (high - low || 1)) * 12;
-  const path = values.map((v, i) => (v === null ? "" : `${i && values[i - 1] !== null ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`)).join("");
+  const path = values
+    .map((v, i) =>
+      v === null ? "" : `${i && values[i - 1] !== null ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`,
+    )
+    .join("");
   const last = values.findLastIndex((v) => v !== null);
   return (
-    <span className="spark" role="img" aria-label={`${label ? `${label}: ` : ""}${known.map((v) => short(v, format)).join(", ")}`}>
+    <span
+      className="spark"
+      role="img"
+      aria-label={`${label ? `${label}: ` : ""}${known.map((v) => short(v, format)).join(", ")}`}
+    >
       {label && <span className="spark-label">{label}</span>}
       <svg viewBox="-2 0 68 16" aria-hidden="true">
         <path d={path} />

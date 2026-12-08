@@ -5,7 +5,21 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { type JsonObject, type Message } from "@earendil-works/pi-ai";
 import { restoreCheckpoint } from "../src/checkpoint.ts";
-import { alive, call, descendants, rows, say, scriptedProvider, send, settled, startHost, tempDir, textOf, until, type Step } from "./harness.ts";
+import {
+  alive,
+  call,
+  descendants,
+  rows,
+  say,
+  scriptedProvider,
+  send,
+  settled,
+  startHost,
+  tempDir,
+  textOf,
+  until,
+  type Step,
+} from "./harness.ts";
 
 const pty = (args: (messages: Message[]) => JsonObject) => call("terminal", args);
 const results = (messages: Message[]) => messages.filter((message) => message.role === "toolResult");
@@ -85,34 +99,53 @@ test("an agent opens a host-owned PTY, types into it and reads its screen; its o
     await send(host, "Mira", "Kill it.");
     await until(() => host.state().terminals.length === 0, "the killed terminal to leave the live list");
     await until(() => !alive(python), "the terminal's child to end");
-    assert.deepEqual(rows(stateDir, `SELECT note FROM terminal_events WHERE terminal_id = '${id}' AND event = 'ended'`), [["killed by signal 15"]]);
+    assert.deepEqual(
+      rows(stateDir, `SELECT note FROM terminal_events WHERE terminal_id = '${id}' AND event = 'ended'`),
+      [["killed by signal 15"]],
+    );
     await settled(host);
 
     await send(host, "Mira", "Open another.");
     await until(() => requests.Mira?.length === 11, "Mira's second terminal");
     assert.match(last(mira(9)), new RegExp(`Terminal ${id} is not live \\(killed by signal 15`));
     second = idOf(last(mira(10)));
-    const jobs = await until(() => descendants(/sleep 3117|bash --noprofile/).length === 3 && descendants(/sleep 3117|bash --noprofile/), "the second terminal's shells and job");
+    const jobs = await until(
+      () => descendants(/sleep 3117|bash --noprofile/).length === 3 && descendants(/sleep 3117|bash --noprofile/),
+      "the second terminal's shells and job",
+    );
 
     const entry = host.entries("Mira").at(-1)!.entry.id;
     await host.call(null, "fork", { name: "Ada", from: "Mira", entry: entry, message: "Type into the terminal." });
     await until(() => requests.Ada?.length === 2, "Ada's attempt");
     assert.match(last(requests.Ada[1]), /controlled by Mira; nothing was sent/, "a fork inherits no control");
-    assert.deepEqual(host.state().terminals.map((t) => t.id), [second], "a fork opens no terminal");
+    assert.deepEqual(
+      host.state().terminals.map((t) => t.id),
+      [second],
+      "a fork opens no terminal",
+    );
     await settled(host);
     const checkpointDir = tempDir("apple-pi-checkpoint-");
     await host.checkpoint(checkpointDir);
-    assert.deepEqual(host.state().terminals.map((t) => t.id), [second]);
+    assert.deepEqual(
+      host.state().terminals.map((t) => t.id),
+      [second],
+    );
 
     await host.stop();
-    assert.ok(jobs.every((pid) => !alive(pid)), "quitting the host killed the terminal's shells and jobs");
+    assert.ok(
+      jobs.every((pid) => !alive(pid)),
+      "quitting the host killed the terminal's shells and jobs",
+    );
 
     const restarted = scriptedProvider({ Mira: [pty(() => ({ id: second, input: "echo again\n" })), say("stale")] });
     host = await startHost(stateDir, work, restarted.faux);
     assert.deepEqual(host.state().terminals, []);
     await send(host, "Mira", "Use the terminal again.");
     await until(() => restarted.requests.Mira?.length === 2, "Mira's stale attempt");
-    assert.match(last(restarted.requests.Mira[1]), new RegExp(`Terminal ${second} belonged to host .* not this host .* no other terminal answers to its ID`));
+    assert.match(
+      last(restarted.requests.Mira[1]),
+      new RegExp(`Terminal ${second} belonged to host .* not this host .* no other terminal answers to its ID`),
+    );
     await settled(host);
     await host.stop();
 
@@ -131,7 +164,9 @@ test("an agent opens a host-owned PTY, types into it and reads its screen; its o
 });
 
 test("a live PTY holds its Bash load until it exits, so a Bash launch waits behind it", async () => {
-  const { faux, requests } = scriptedProvider({ Mira: [call("bash", () => ({ command: "echo admitted" })), say("ran")] });
+  const { faux, requests } = scriptedProvider({
+    Mira: [call("bash", () => ({ command: "echo admitted" })), say("ran")],
+  });
   const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
   host.setBashBudget(1);
   try {
@@ -154,7 +189,12 @@ test("a live PTY holds its Bash load until it exits, so a Bash launch waits behi
 test("no trajectory can take the name human, so none can type into a terminal the human holds", async () => {
   let id = "";
   const { faux, requests } = scriptedProvider({
-    Mira: [call("start", { name: "human", message: "" }), call("start", { name: " Human ", message: "" }), pty(() => ({ id, input: "echo injected\n" })), say("refused")],
+    Mira: [
+      call("start", { name: "human", message: "" }),
+      call("start", { name: " Human ", message: "" }),
+      pty(() => ({ id, input: "echo injected\n" })),
+      say("refused"),
+    ],
   });
   const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
   try {
@@ -164,8 +204,19 @@ test("no trajectory can take the name human, so none can type into a terminal th
     assert.match(last(requests.Mira[1]), /The name human is reserved/);
     assert.match(last(requests.Mira[2]), /The name human is reserved/);
     assert.match(last(requests.Mira[3]), new RegExp(`The human holds terminal ${id}; nothing was sent`));
-    await assert.rejects(host.call(null, "fork", { name: "HUMAN", from: "Mira", entry: host.entries("Mira").at(-1)!.entry.id, message: "" }), /The name human is reserved/);
-    assert.deepEqual(host.state().trajectories.map((t) => t.name), ["Mira"]);
+    await assert.rejects(
+      host.call(null, "fork", {
+        name: "HUMAN",
+        from: "Mira",
+        entry: host.entries("Mira").at(-1)!.entry.id,
+        message: "",
+      }),
+      /The name human is reserved/,
+    );
+    assert.deepEqual(
+      host.state().trajectories.map((t) => t.name),
+      ["Mira"],
+    );
   } finally {
     await host.stop();
   }
@@ -185,7 +236,9 @@ test("while the human holds a terminal, nothing typed or shown reaches the agent
       pty(() => ({ id })),
       say("held"),
       pty(() => ({ id, input: `echo ${shown}-$((1 + 1))\n` })),
-      call("monitor", () => ({ command: `until [ -f ${work}/watch ]; do sleep 0.05; done; tail -n +1 -f ${file} | grep --line-buffered -o ${shown}-2` })),
+      call("monitor", () => ({
+        command: `until [ -f ${work}/watch ]; do sleep 0.05; done; tail -n +1 -f ${file} | grep --line-buffered -o ${shown}-2`,
+      })),
       say("watching"),
       pty(() => ({ id })),
       say("woke"),
@@ -207,11 +260,19 @@ test("while the human holds a terminal, nothing typed or shown reaches the agent
     assert.deepEqual([host.state().terminals[0].controller, host.state().terminals[0].private], ["human", true]);
     await send(host, "Mira", "Look at the terminal.");
     await until(() => requests.Mira?.length === 4, "Mira's refused read");
-    assert.match(last(mira(3)), new RegExp(`^The human holds terminal ${id}; nothing was sent, and you see nothing of it until they give it back\\.$`));
+    assert.match(
+      last(mira(3)),
+      new RegExp(
+        `^The human holds terminal ${id}; nothing was sent, and you see nothing of it until they give it back\\.$`,
+      ),
+    );
     assert.equal(results(mira(3)).at(-1)!.isError, true);
 
     await host.terminals.humanAction(id, "view", "input", { data: `${secret}\r` });
-    await until(() => view.seen.text.includes(`you typed: ${secret}`), "the program's echo of the secret in the holding view");
+    await until(
+      () => view.seen.text.includes(`you typed: ${secret}`),
+      "the program's echo of the secret in the holding view",
+    );
     await host.terminals.humanAction(id, "view", "release", {});
     assert.equal(host.state().terminals[0].controller, "Mira", "control goes back to the agent it was taken from");
 
@@ -223,7 +284,10 @@ test("while the human holds a terminal, nothing typed or shown reaches the agent
     assert.match(textOf(mira(7).at(-1)), new RegExp(`^Host: Process \\d+ stdout: ${shown}-2$`));
     const screen = last(mira(8));
     assert.match(screen, new RegExp(`^${shown}-2$`, "m"));
-    assert.ok(!screen.includes("token:") && !screen.includes("you typed"), "the screen after hand-back starts from the hand-back");
+    assert.ok(
+      !screen.includes("token:") && !screen.includes("you typed"),
+      "the screen after hand-back starts from the hand-back",
+    );
     await settled(host);
     const checkpointDir = tempDir("apple-pi-checkpoint-");
     await host.checkpoint(checkpointDir);
@@ -236,8 +300,26 @@ test("while the human holds a terminal, nothing typed or shown reaches the agent
       "state directory (SQLite and WAL, transcripts, contexts)": filesContaining(stateDir, needle).length > 0,
       checkpoint: filesContaining(checkpointDir, needle).length > 0,
     });
-    assert.deepEqual(found(`${shown}-2`), { "provider requests": true, "output file": true, "state directory (SQLite and WAL, transcripts, contexts)": true, checkpoint: true }, "the search finds public output");
-    assert.deepEqual(found(secret), { "provider requests": false, "output file": false, "state directory (SQLite and WAL, transcripts, contexts)": false, checkpoint: false }, "the secret is nowhere");
+    assert.deepEqual(
+      found(`${shown}-2`),
+      {
+        "provider requests": true,
+        "output file": true,
+        "state directory (SQLite and WAL, transcripts, contexts)": true,
+        checkpoint: true,
+      },
+      "the search finds public output",
+    );
+    assert.deepEqual(
+      found(secret),
+      {
+        "provider requests": false,
+        "output file": false,
+        "state directory (SQLite and WAL, transcripts, contexts)": false,
+        checkpoint: false,
+      },
+      "the secret is nowhere",
+    );
   } finally {
     human.detach();
     await host.stop();
@@ -252,12 +334,18 @@ test("only the view in control sizes the PTY; a human takes control from an agen
     await send(host, "Mira", "Open a terminal.");
     await settled(host);
     const id = host.state().terminals[0].id;
-    await assert.rejects(host.terminals.humanAction(id, "watcher", "resize", { cols: 134, rows: 31 }), /does not control/);
+    await assert.rejects(
+      host.terminals.humanAction(id, "watcher", "resize", { cols: 134, rows: 31 }),
+      /does not control/,
+    );
     assert.deepEqual(size(), [80, 24], "a view without control leaves the PTY's size alone");
 
     await host.terminals.humanAction(id, "view", "take", {});
     assert.equal(host.state().terminals[0].returns_to?.name, "Mira");
-    await assert.rejects(host.terminals.humanAction(id, "watcher", "resize", { cols: 134, rows: 31 }), /does not control/);
+    await assert.rejects(
+      host.terminals.humanAction(id, "watcher", "resize", { cols: 134, rows: 31 }),
+      /does not control/,
+    );
     await host.terminals.humanAction(id, "view", "resize", { cols: 100, rows: 30 });
     assert.deepEqual(size(), [100, 30], "the view in control sets the size");
     await host.terminals.humanAction(id, "view", "release", {});
@@ -275,7 +363,11 @@ test("a live terminal shows its opener, since when and its foreground command li
     const type = (data: string) => host.terminals.humanAction(id, "view", "input", { data });
     await type("perl -e '$|=1; print qq(ready); sleep 30'\r");
     await until(() => view.seen.text.includes("\rready"), "perl's output");
-    assert.equal(host.state().terminals[0].command_line, "bash", "the command line does not change while the human holds the terminal");
+    assert.equal(
+      host.state().terminals[0].command_line,
+      "bash",
+      "the command line does not change while the human holds the terminal",
+    );
     await host.terminals.humanAction(id, "view", "release", {});
     const live = host.state().terminals[0];
     assert.equal(live.command_line, "perl -e $|=1; print qq(ready); sleep 30");

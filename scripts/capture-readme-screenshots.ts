@@ -21,7 +21,10 @@ async function startDemo() {
   let ready = false;
   let settled = false;
   const result = new Promise<string>((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new Error("The scripted demo did not become ready within eight minutes")), 480_000);
+    const timeout = setTimeout(
+      () => reject(new Error("The scripted demo did not become ready within eight minutes")),
+      480_000,
+    );
     const finish = () => {
       if (!settled && url && ready) {
         settled = true;
@@ -59,7 +62,10 @@ try {
     document.documentElement.dataset.theme = "light";
     return document.fonts.ready;
   });
-  await page.addStyleTag({ content: "*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }" });
+  await page.addStyleTag({
+    content:
+      "*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }",
+  });
 
   const route = async (path: string) => {
     await page.evaluate((path) => {
@@ -72,7 +78,11 @@ try {
   const capture = async (name: string, clipHeight?: number) => {
     const png = join(temporary, `${name}.png`);
     const webp = join(out, `${name}.webp`);
-    await page.screenshot({ path: png, animations: "disabled", ...(clipHeight ? { clip: { x: 0, y: 0, width: 1600, height: clipHeight } } : {}) });
+    await page.screenshot({
+      path: png,
+      animations: "disabled",
+      ...(clipHeight ? { clip: { x: 0, y: 0, width: 1600, height: clipHeight } } : {}),
+    });
     execFileSync("cwebp", ["-quiet", "-m", "6", "-q", "88", png, "-o", webp]);
     const { width, height } = clipHeight ? { width: 1600, height: clipHeight } : page.viewportSize()!;
     console.log(`${webp} — ${width}×${height}, ${(statSync(webp).size / 1024).toFixed(1)} KiB`);

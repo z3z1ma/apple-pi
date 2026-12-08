@@ -4,7 +4,18 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { type Page } from "playwright-core";
-import { call, launchBrowser, rows, say, scriptedProvider, serve, settled, startHost, tempDir, until } from "./harness.ts";
+import {
+  call,
+  launchBrowser,
+  rows,
+  say,
+  scriptedProvider,
+  serve,
+  settled,
+  startHost,
+  tempDir,
+  until,
+} from "./harness.ts";
 
 const revision = (path: string) => `sha256:${createHash("sha256").update(readFileSync(path)).digest("hex")}`;
 
@@ -18,7 +29,11 @@ test("the composer addresses agents with @, keeps drafts per addressee, recalls,
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   writeFileSync(join(work, "notes.txt"), "the parser drops the last token\n");
-  const { faux } = scriptedProvider({ Mira: [call("bash", { command: "echo looked" }), say("Seen."), say("Read it."), say("Noted.")], Sol: [say("Seen too.")], Kit: [say("Reviewing.")] });
+  const { faux } = scriptedProvider({
+    Mira: [call("bash", { command: "echo looked" }), say("Seen."), say("Read it."), say("Noted.")],
+    Sol: [say("Seen too.")],
+    Kit: [say("Reviewing.")],
+  });
   const host = await startHost(stateDir, work, faux);
   await host.call(null, "start", { name: "Sol", message: "" });
   const server = await serve(host, 0, () => {});
@@ -41,19 +56,36 @@ test("the composer addresses agents with @, keeps drafts per addressee, recalls,
     await field.pressSequentially("@");
     const agentRows = page.locator('#mention-list [role="option"][data-group="Agents"]');
     await agentRows.first().waitFor();
-    assert.deepEqual(await agentRows.evaluateAll((rows) => rows.map((r) => [r.getAttribute("data-agent"), r.querySelector(".hint")?.textContent])), [["Mira", "added"], ["Sol", "added"]], "agents stay listed, the picked ones marked");
+    assert.deepEqual(
+      await agentRows.evaluateAll((rows) =>
+        rows.map((r) => [r.getAttribute("data-agent"), r.querySelector(".hint")?.textContent]),
+      ),
+      [
+        ["Mira", "added"],
+        ["Sol", "added"],
+      ],
+      "agents stay listed, the picked ones marked",
+    );
     await page.keyboard.press("Enter");
     assert.equal(await field.inputValue(), "Look. @Sol ", "picking an agent already added adds nothing");
     await sendButton.click();
     const recorded = await page.locator(".recorded").innerText();
     assert.match(recorded, /wakes Mira now/);
     assert.match(recorded, /wakes Sol now/);
-    for (const name of ["Mira", "Sol"]) await until(() => host.entries(name).some(({ entry }) => JSON.stringify(entry).includes("Look. @Sol")), `the message in ${name}'s record`);
+    for (const name of ["Mira", "Sol"])
+      await until(
+        () => host.entries(name).some(({ entry }) => JSON.stringify(entry).includes("Look. @Sol")),
+        `the message in ${name}'s record`,
+      );
     await settled(host);
 
     assert.equal(await field.inputValue(), "");
     await field.press("ArrowUp");
-    assert.equal(await field.inputValue(), "Look. @Sol ", "up in an empty field recalls the last message to this addressee");
+    assert.equal(
+      await field.inputValue(),
+      "Look. @Sol ",
+      "up in an empty field recalls the last message to this addressee",
+    );
     await field.press("Escape");
     assert.equal(await field.inputValue(), "");
 
@@ -67,14 +99,19 @@ test("the composer addresses agents with @, keeps drafts per addressee, recalls,
 
     await field.fill("");
     await field.pressSequentially("@ran");
-    await page.locator('#mention-list [role="option"][data-group="Entries of Mira"]', { hasText: /^#\d+Ran echo looked$/ }).waitFor();
+    await page
+      .locator('#mention-list [role="option"][data-group="Entries of Mira"]', { hasText: /^#\d+Ran echo looked$/ })
+      .waitFor();
     await field.press("Escape");
     await field.fill("See ");
     await mention(page, "@not", "notes.txt");
     const reference = `file:${work}/notes.txt@${revision(join(work, "notes.txt"))}`;
     await page.locator(`.composer .refs-row button.ref[data-ref="${reference}"]`).waitFor();
     await sendButton.click();
-    await until(() => bodies().includes(`See\n\nReferences:\n- ${reference}`), "the message with the exact file reference");
+    await until(
+      () => bodies().includes(`See\n\nReferences:\n- ${reference}`),
+      "the message with the exact file reference",
+    );
     await page.waitForFunction(() => !document.querySelector<HTMLTextAreaElement>("form.composer textarea")!.value);
     await settled(host);
     await page.reload();
@@ -92,7 +129,11 @@ test("the composer addresses agents with @, keeps drafts per addressee, recalls,
     await page.goto(`${origin}/agent/Mira`);
     await page.locator(".hostbar").waitFor();
     await field.press("ArrowUp");
-    assert.equal(await field.inputValue(), "@Mira from the floor", "Up recalls the last message to Mira, wherever it was written");
+    assert.equal(
+      await field.inputValue(),
+      "@Mira from the floor",
+      "Up recalls the last message to Mira, wherever it was written",
+    );
     await field.fill("");
     await page.goto(`${origin}/`);
     await page.locator(".hostbar").waitFor();
@@ -109,7 +150,10 @@ test("the composer addresses agents with @, keeps drafts per addressee, recalls,
     const receipt = page.locator(".recorded button[data-agent=Kit]");
     await receipt.waitFor();
     assert.equal(new URL(page.url()).pathname, "/", "starting an agent stays on the floor");
-    await until(() => host.entries("Kit").some(({ entry }) => JSON.stringify(entry).includes("Review the parser.")), "the new agent's first message");
+    await until(
+      () => host.entries("Kit").some(({ entry }) => JSON.stringify(entry).includes("Review the parser.")),
+      "the new agent's first message",
+    );
     await settled(host);
     await receipt.click();
     await page.waitForURL((url) => url.pathname.endsWith("/Kit"));
@@ -127,10 +171,17 @@ test("a draft from a view opened beside an agent's record lands in that record's
   const dir = join(work, "task");
   const view = join(dir, "instruments", "board.html");
   const words = "Mira, what is left?";
-  const host = await startHost(stateDir, work, scriptedProvider({ Mira: [call("work_on", { task: 1 }), say("Joined.")] }).faux);
+  const host = await startHost(
+    stateDir,
+    work,
+    scriptedProvider({ Mira: [call("work_on", { task: 1 }), say("Joined.")] }).faux,
+  );
   await host.call(null, "create_task", { title: "Triage", path: dir });
   mkdirSync(join(dir, "instruments"));
-  writeFileSync(view, `<button id=ask>Draft</button><script>ask.onclick = () => parent.postMessage({ type: "apple-pi:draft", text: ${JSON.stringify(words)} }, "*");</script>`);
+  writeFileSync(
+    view,
+    `<button id=ask disabled>Draft</button><script>ask.onclick = () => parent.postMessage({ type: "apple-pi:draft", text: ${JSON.stringify(words)} }, "*"); ask.disabled = false;</script>`,
+  );
   await host.call(null, "send", { to: ["Mira"], message: "Join task 1." });
   await settled(host);
   const server = await serve(host, 0, () => {});
@@ -153,7 +204,10 @@ test("a draft from a view opened beside an agent's record lands in that record's
 
 test("writing to an agent from the Needs You card or the palette opens its record with the composer focused and its draft kept", async () => {
   const stateDir = tempDir("apple-pi-state-");
-  const { faux } = scriptedProvider({ Mira: [call("send", { request: "human", message: "May I go on?" }), say("Asked.")], Sol: [say("Here.")] });
+  const { faux } = scriptedProvider({
+    Mira: [call("send", { request: "human", message: "May I go on?" }), say("Asked.")],
+    Sol: [say("Here.")],
+  });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
@@ -208,7 +262,10 @@ test("a long draft from a view rests folded with its references as chips, Send k
   const host = await startHost(stateDir, work, scriptedProvider({}).faux);
   await host.call(null, "create_task", { title: "Triage", path: dir });
   mkdirSync(join(dir, "instruments"));
-  writeFileSync(view, `<button id=ask>Draft</button><script>ask.onclick = () => parent.postMessage({ type: "apple-pi:draft", text: ${JSON.stringify(words)} }, "*");</script>`);
+  writeFileSync(
+    view,
+    `<button id=ask disabled>Draft</button><script>ask.onclick = () => parent.postMessage({ type: "apple-pi:draft", text: ${JSON.stringify(words)} }, "*"); ask.disabled = false;</script>`,
+  );
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   try {
@@ -223,7 +280,9 @@ test("a long draft from a view rests folded with its references as chips, Send k
     await page.evaluate((ref) => {
       const data = new DataTransfer();
       data.setData("text", ref);
-      document.activeElement!.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+      document.activeElement!.dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+      );
     }, picked);
     const pickedChip = page.locator(`.composer .refs-row button.ref[data-ref="${picked}"]`);
     await pickedChip.waitFor();
@@ -240,14 +299,21 @@ test("a long draft from a view rests folded with its references as chips, Send k
     assert.deepEqual([after!.width, after!.height], [before!.width, before!.height], "Send keeps its size");
     const composer = (await page.locator("form.composer").boundingBox())!;
     const frame = (await page.locator(".instrument iframe").boundingBox())!;
-    assert.ok(composer.y - Math.max(frame.y, 0) > composer.height, "more of the view shows above the composer than the composer takes");
+    assert.ok(
+      composer.y - Math.max(frame.y, 0) > composer.height,
+      "more of the view shows above the composer than the composer takes",
+    );
 
     for (const chip of [pickedChip, viewChip]) {
       const label = await chip.innerText();
       assert.ok(!label.includes("sha256") && !label.includes(work), `the chip reads as what it points to: ${label}`);
     }
     await pickedChip.focus();
-    assert.equal(await page.locator(".ref-preview:popover-open .ref-target").innerText(), picked, "the chip's detail has the exact reference");
+    assert.equal(
+      await page.locator(".ref-preview:popover-open .ref-target").innerText(),
+      picked,
+      "the chip's detail has the exact reference",
+    );
 
     await page.locator(".composer .drafting").getByRole("button", { name: "Discard" }).click();
     assert.equal(await field.inputValue(), "");
@@ -258,14 +324,20 @@ test("a long draft from a view rests folded with its references as chips, Send k
     await page.evaluate((link) => {
       const data = new DataTransfer();
       data.setData("text", link);
-      document.activeElement!.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+      document.activeElement!.dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+      );
     }, page.url());
     await page.locator(`.composer .refs-row button.ref[data-ref="file:${view}"]`).waitFor();
     assert.equal(await field.inputValue(), "", "a pasted link to a view becomes a chip");
 
     await page.frameLocator(".instrument iframe").locator("#ask").click();
     await page.locator(".composer .drafting").getByRole("button", { name: "Edit" }).click();
-    assert.equal(await field.evaluate((el) => el.matches(":focus:not(.folded)")), true, "Edit unfolds the draft into the field");
+    assert.equal(
+      await field.evaluate((el) => el.matches(":focus:not(.folded)")),
+      true,
+      "Edit unfolds the draft into the field",
+    );
     assert.ok((await page.locator("form.composer").boundingBox())!.height > composer.height);
   } finally {
     await browser.close();

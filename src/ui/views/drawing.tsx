@@ -9,7 +9,11 @@ import { useTheme, useView } from "./host.tsx";
 import type { Renderers } from "./registry.tsx";
 import "./drawing.css";
 
-type Libraries = { mermaid: typeof import("../drawing/mermaid.ts"); plot: typeof import("../drawing/plot.ts"); math: typeof import("../drawing/math.ts") };
+type Libraries = {
+  mermaid: typeof import("../drawing/mermaid.ts");
+  plot: typeof import("../drawing/plot.ts");
+  math: typeof import("../drawing/math.ts");
+};
 type Loaders = { [K in keyof Libraries]: () => Promise<Libraries[K]> };
 let loaders: Loaders;
 const loaded: Partial<Record<keyof Libraries, Promise<unknown>>> = {};
@@ -18,7 +22,20 @@ export const provideLibraries = (given: Loaders) => void (loaders = given);
 const library = <K extends keyof Libraries>(name: K) => (loaded[name] ??= loaders[name]()) as Promise<Libraries[K]>;
 
 // The tokens as plain colours, for libraries that compute with colours and cannot read CSS variables.
-export type Look = { dark: boolean; bg: string; bg2: string; bg3: string; line: string; line2: string; fg: string; fg2: string; fg3: string; sans: string; mono: string; hues: string[] };
+export type Look = {
+  dark: boolean;
+  bg: string;
+  bg2: string;
+  bg3: string;
+  line: string;
+  line2: string;
+  fg: string;
+  fg2: string;
+  fg3: string;
+  sans: string;
+  mono: string;
+  hues: string[];
+};
 const looks = new Map<string, Look>();
 function lookOf(theme: "light" | "dark"): Look {
   if (looks.has(theme)) return looks.get(theme)!;
@@ -29,13 +46,18 @@ function lookOf(theme: "light" | "dark"): Look {
     canvas.clearRect(0, 0, 1, 1);
     canvas.fillStyle = getComputedStyle(probe).color;
     canvas.fillRect(0, 0, 1, 1);
-    return `#${[...canvas.getImageData(0, 0, 1, 1).data.slice(0, 3)].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+    return `#${Array.from(canvas.getImageData(0, 0, 1, 1).data.slice(0, 3), (v) => v.toString(16).padStart(2, "0")).join("")}`;
   };
   const token = (name: string) => color(`var(--${name})`);
   const root = getComputedStyle(document.documentElement);
   const look = {
     dark: theme === "dark",
-    ...Object.fromEntries(["bg", "bg-2", "bg-3", "line", "line-2", "fg", "fg-2", "fg-3"].map((name) => [name.replace("-", ""), token(name)])),
+    ...Object.fromEntries(
+      ["bg", "bg-2", "bg-3", "line", "line-2", "fg", "fg-2", "fg-3"].map((name) => [
+        name.replace("-", ""),
+        token(name),
+      ]),
+    ),
     sans: root.getPropertyValue("--f-sans").trim(),
     mono: root.getPropertyValue("--f-mono").trim(),
     hues: Array.from({ length: 10 }, (_, n) => color(tint(n))),
@@ -49,7 +71,9 @@ function useSeen(ref: RefObject<HTMLElement | null>) {
   const [seen, setSeen] = useState(false);
   useEffect(() => {
     if (seen) return;
-    const observer = new IntersectionObserver(([entry]) => entry.isIntersecting && setSeen(true), { rootMargin: "400px" });
+    const observer = new IntersectionObserver(([entry]) => entry.isIntersecting && setSeen(true), {
+      rootMargin: "400px",
+    });
     observer.observe(ref.current!);
     return () => observer.disconnect();
   }, [seen]);
@@ -60,7 +84,21 @@ type Made = { node: Node; finalize?: () => void };
 
 // The source stands until the drawing is made; a block that arrives open (streaming) shows it as it grows, and one that
 // fails shows it with the library's error under it.
-function Drawn({ kind, drawing, draw, source, closed = true, sized = false }: { kind: string; drawing: string; draw: (width: number, look: Look, within: HTMLElement) => Promise<Made>; source: ReactNode; closed?: boolean; sized?: boolean }) {
+function Drawn({
+  kind,
+  drawing,
+  draw,
+  source,
+  closed = true,
+  sized = false,
+}: {
+  kind: string;
+  drawing: string;
+  draw: (width: number, look: Look, within: HTMLElement) => Promise<Made>;
+  source: ReactNode;
+  closed?: boolean;
+  sized?: boolean;
+}) {
   const [outer, width] = useWidth<HTMLDivElement>();
   const box = useRef<HTMLDivElement>(null);
   const finalize = useRef<(() => void) | undefined>(undefined);
@@ -113,40 +151,89 @@ async function diagram(source: string, look: Look, within: HTMLElement) {
 }
 
 export const Diagram = ({ source, closed, fallback }: Block) => (
-  <Drawn kind="mermaid" drawing={source} closed={closed} source={fallback ?? <Source text={source} />} draw={(_, look, within) => diagram(source, look, within)} />
+  <Drawn
+    kind="mermaid"
+    drawing={source}
+    closed={closed}
+    source={fallback ?? <Source text={source} />}
+    draw={(_, look, within) => diagram(source, look, within)}
+  />
 );
 
-export function Plot({ spec, data, pick, closed, fallback }: { spec: string | Record<string, unknown>; data?: unknown[]; pick?: ((datum: unknown) => void) | null; closed?: boolean; fallback?: ReactNode }) {
+export function Plot({
+  spec,
+  data,
+  pick,
+  closed,
+  fallback,
+}: {
+  spec: string | Record<string, unknown>;
+  data?: unknown[];
+  pick?: ((datum: unknown) => void) | null;
+  closed?: boolean;
+  fallback?: ReactNode;
+}) {
   const picked = useRef(pick);
   picked.current = pick;
   const text = typeof spec === "string" ? spec : JSON.stringify(spec, null, 2);
   const draw = async (width: number, look: Look) =>
-    (await library("plot")).draw(typeof spec === "string" ? JSON.parse(spec) : spec, { data, width, look, pick: (datum) => picked.current?.(datum) });
-  return <Drawn kind="vega-lite" drawing={JSON.stringify([text, data])} closed={closed} sized source={fallback ?? <Source text={text} />} draw={draw} />;
+    (await library("plot")).draw(typeof spec === "string" ? JSON.parse(spec) : spec, {
+      data,
+      width,
+      look,
+      pick: (datum) => picked.current?.(datum),
+    });
+  return (
+    <Drawn
+      kind="vega-lite"
+      drawing={JSON.stringify([text, data])}
+      closed={closed}
+      sized
+      source={fallback ?? <Source text={text} />}
+      draw={draw}
+    />
+  );
 }
 
 export const MathBlock = ({ source, closed, fallback }: Block) => (
-  <Drawn kind="math" drawing={source} closed={closed} source={fallback ?? <Source text={source} />} draw={async () => ({ node: html((await library("math")).draw(source, true)) })} />
+  <Drawn
+    kind="math"
+    drawing={source}
+    closed={closed}
+    source={fallback ?? <Source text={source} />}
+    draw={async () => ({ node: html((await library("math")).draw(source, true)) })}
+  />
 );
 
 export function InlineMath({ source }: { source: string }) {
   const [markup, setMarkup] = useState<string | null>(null);
   const [error, setError] = useState<string>();
   useEffect(() => {
-    library("math").then((math) => setMarkup(math.draw(source, false)), (e: Error) => setError(e.message));
+    library("math").then(
+      (math) => setMarkup(math.draw(source, false)),
+      (e: Error) => setError(e.message),
+    );
   }, [source]);
-  return markup ? <span className="math" dangerouslySetInnerHTML={{ __html: markup }} /> : <code title={error}>{source}</code>;
+  return markup ? (
+    <span className="math" dangerouslySetInnerHTML={{ __html: markup }} />
+  ) : (
+    <code title={error}>{source}</code>
+  );
 }
 
 // The drawing as an image: an image runs no script and fetches nothing, whatever its source says.
 function picture(source: string, look: Look) {
   const svg = "http://www.w3.org/2000/svg";
-  const doc = new DOMParser().parseFromString(source.replace(/<svg\b(?![^>]*\sxmlns=)/, `<svg xmlns="${svg}"`), "image/svg+xml");
+  const doc = new DOMParser().parseFromString(
+    source.replace(/<svg\b(?![^>]*\sxmlns=)/, `<svg xmlns="${svg}"`),
+    "image/svg+xml",
+  );
   const failed = doc.querySelector("parsererror");
   if (failed) throw new Error((failed.querySelector("div") ?? failed).textContent!.trim());
-  if (doc.documentElement.namespaceURI !== svg || doc.documentElement.localName !== "svg") throw new Error("the source is not one <svg> element");
+  if (doc.documentElement.namespaceURI !== svg || doc.documentElement.localName !== "svg")
+    throw new Error("the source is not one <svg> element");
   const style = doc.createElementNS(svg, "style");
-  const { dark, sans, mono, hues, ...colors } = look;
+  const { dark: _dark, sans, mono, hues: _hues, ...colors } = look;
   style.textContent = `:root{${Object.entries(colors)
     .map(([name, value]) => `--${name.replace(/(\d)$/, "-$1")}:${value}`)
     .join(";")};--f-sans:${sans};--f-mono:${mono};color:${look.fg};fill:currentColor;font-family:${sans}}`;
@@ -158,7 +245,13 @@ function picture(source: string, look: Look) {
 }
 
 export const Svg = ({ source, closed, fallback }: Block) => (
-  <Drawn kind="svg" drawing={source} closed={closed} source={fallback ?? <Source text={source} />} draw={async (_, look) => ({ node: picture(source, look) })} />
+  <Drawn
+    kind="svg"
+    drawing={source}
+    closed={closed}
+    source={fallback ?? <Source text={source} />}
+    draw={async (_, look) => ({ node: picture(source, look) })}
+  />
 );
 
 export const drawing: Renderers<typeof schemas> = {

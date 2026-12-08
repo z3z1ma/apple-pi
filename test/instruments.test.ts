@@ -7,7 +7,24 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
 import { type Page, type Request } from "playwright-core";
-import { call, humanToken, launchBrowser, openTask, rows, say, scriptedProvider, send, serve, settled, startHost, type Step, taskShown, tempDir, textOf, until } from "./harness.ts";
+import {
+  call,
+  humanToken,
+  launchBrowser,
+  openTask,
+  rows,
+  say,
+  scriptedProvider,
+  send,
+  serve,
+  settled,
+  startHost,
+  type Step,
+  taskShown,
+  tempDir,
+  textOf,
+  until,
+} from "./harness.ts";
 
 const revision = (path: string) => `sha256:${createHash("sha256").update(readFileSync(path)).digest("hex")}`;
 
@@ -17,7 +34,10 @@ test("a task instrument written with Bash renders, records one attributed choice
   const design = join(dir, "instruments", "design.json");
   const example = join(import.meta.dirname, "..", "src", "instruments", "example.json");
   const latestEntry = (name: string, role = "") =>
-    rows(stateDir, `SELECT e.id FROM entries e JOIN trajectories t ON t.id = e.trajectory_id WHERE t.name = '${name}' ${role && `AND e.role = '${role}'`} ORDER BY e.seq DESC LIMIT 1`)[0][0] as string;
+    rows(
+      stateDir,
+      `SELECT e.id FROM entries e JOIN trajectories t ON t.id = e.trajectory_id WHERE t.name = '${name}' ${role && `AND e.role = '${role}'`} ORDER BY e.seq DESC LIMIT 1`,
+    )[0][0] as string;
 
   let optionA = "";
   const scripts: Record<string, Step[]> = {
@@ -67,27 +87,61 @@ test("a task instrument written with Bash renders, records one attributed choice
     const instrument = page.locator(".instrument");
     await instrument.getByText("Two layouts for the task board.").waitFor();
     const preview = instrument.locator("fieldset .tile", { hasText: "Layout A" }).locator(".preview-frame");
-    await preview.frameLocator("iframe").locator("main", { hasText: /^one column, drawn by its script at \d+px$/ }).waitFor();
-    assert.equal(await preview.evaluate((el) => [getComputedStyle(el).resize, getComputedStyle(el).height].join(" ")), "vertical 260px", "a preview has a fixed frame the human can resize");
-    assert.equal(await instrument.locator(".position").count(), 0, "a participant who was not asked is not shown as silent");
+    await preview
+      .frameLocator("iframe")
+      .locator("main", { hasText: /^one column, drawn by its script at \d+px$/ })
+      .waitFor();
+    assert.equal(
+      await preview.evaluate((el) => [getComputedStyle(el).resize, getComputedStyle(el).height].join(" ")),
+      "vertical 260px",
+      "a preview has a fixed frame the human can resize",
+    );
+    assert.equal(
+      await instrument.locator(".position").count(),
+      0,
+      "a participant who was not asked is not shown as silent",
+    );
 
     // One click records one attributed choice at the revision the host read, and wakes no one.
     const before = inferences();
     await instrument.locator("fieldset").getByLabel("Note").fill("narrow first");
-    assert.equal(await instrument.locator(".authored input, .authored fieldset").count(), 0, "the host draws the choice and its note outside the agent's frame");
+    assert.equal(
+      await instrument.locator(".authored input, .authored fieldset").count(),
+      0,
+      "the host draws the choice and its note outside the agent's frame",
+    );
     await instrument.locator("fieldset .tile-press", { hasText: "Layout A" }).click();
-    await instrument.locator('.tile[data-state="chosen"] .tile-press[aria-pressed="true"]', { hasText: "Layout A" }).waitFor();
-    assert.equal(await instrument.locator('.tile[data-state="quiet"]', { hasText: "Layout B" }).count(), 1, "the other tile goes quiet");
+    await instrument
+      .locator('.tile[data-state="chosen"] .tile-press[aria-pressed="true"]', { hasText: "Layout A" })
+      .waitFor();
+    assert.equal(
+      await instrument.locator('.tile[data-state="quiet"]', { hasText: "Layout B" }).count(),
+      1,
+      "the other tile goes quiet",
+    );
     await need.waitFor({ state: "detached" });
     const choices = () => rows(stateDir, "SELECT id, sender_id, task_id, body FROM messages WHERE body LIKE 'Chose %'");
     assert.equal(choices().length, 1);
     const [choiceId, sender, task, body] = choices()[0];
     assert.deepEqual([sender, task, body], [null, 1, `Chose Layout A (option A): ${optionA}\n\nnarrow first`]);
-    const [[chose, ...choice]] = rows(stateDir, "SELECT id, from_ref, author_id, to_ref, note FROM links WHERE relation = 'chose'");
+    const [[chose, ...choice]] = rows(
+      stateDir,
+      "SELECT id, from_ref, author_id, to_ref, note FROM links WHERE relation = 'chose'",
+    );
     assert.deepEqual(choice, ["human", null, optionA, "narrow first"], "the choice is the human's link to the option");
-    const participants = rows(stateDir, "SELECT trajectory_id, 'participant', 0, 1 FROM participation WHERE task_id = 1 AND left_at IS NULL ORDER BY trajectory_id");
+    const participants = rows(
+      stateDir,
+      "SELECT trajectory_id, 'participant', 0, 1 FROM participation WHERE task_id = 1 AND left_at IS NULL ORDER BY trajectory_id",
+    );
     assert.ok(participants.length > 0);
-    assert.deepEqual(rows(stateDir, `SELECT trajectory_id, reason, wake, entry_id IS NULL FROM deliveries WHERE message_id = ${choiceId} ORDER BY trajectory_id`), participants, "each participant gets the choice at its next inference, unwoken");
+    assert.deepEqual(
+      rows(
+        stateDir,
+        `SELECT trajectory_id, reason, wake, entry_id IS NULL FROM deliveries WHERE message_id = ${choiceId} ORDER BY trajectory_id`,
+      ),
+      participants,
+      "each participant gets the choice at its next inference, unwoken",
+    );
     const repeat = page.waitForResponse("**/api/choices");
     await instrument.locator("fieldset button", { hasText: "Layout A" }).click();
     assert.match(await (await repeat).text(), /already recorded/, "an identical repeat click records nothing new");
@@ -97,15 +151,32 @@ test("a task instrument written with Bash renders, records one attributed choice
     await taskShown(page, host, "Unrelated");
     await page.reload();
     await openInstrument(page, "design.json");
-    await instrument.locator(".decision-frame > .host-mark", { hasText: new RegExp(`^✓ You chose A · revision ${rev1.slice(7, 15)} · [\\d:]+ · l${chose}$`) }).waitFor();
-    assert.equal(await instrument.locator(".host-mark").count(), 1, "after a reload the host mark shows the recorded choice once");
-    assert.equal(await instrument.locator('.authored .host-mark, .authored .seal, .authored [aria-pressed="true"]').count(), 0, "nothing inside the agent's frame looks recorded");
+    await instrument
+      .locator(".decision-frame > .host-mark", {
+        hasText: new RegExp(`^✓ You chose A · revision ${rev1.slice(7, 15)} · [\\d:]+ · l${chose}$`),
+      })
+      .waitFor();
+    assert.equal(
+      await instrument.locator(".host-mark").count(),
+      1,
+      "after a reload the host mark shows the recorded choice once",
+    );
+    assert.equal(
+      await instrument.locator('.authored .host-mark, .authored .seal, .authored [aria-pressed="true"]').count(),
+      0,
+      "nothing inside the agent's frame looks recorded",
+    );
     assert.equal(choices().length, 1);
     assert.equal(inferences(), before, "the choice started no inference");
 
     // Peers answer with send and link; a forked peer's objection cites a real tool result.
     scripts.Mira.push(
-      call("fork", () => ({ name: "Inez", from: "Mira", entry: latestEntry("Mira"), message: "Check option A at narrow width." })),
+      call("fork", () => ({
+        name: "Inez",
+        from: "Mira",
+        entry: latestEntry("Mira"),
+        message: "Check option A at narrow width.",
+      })),
       call("send", { to: ["Sol"], message: `Please review ${optionA}` }),
       call("send", { task: 1, request: "Ada", message: `Your view on file:${design}@${rev1}?` }),
       say("Asked."),
@@ -139,7 +210,10 @@ test("a task instrument written with Bash renders, records one attributed choice
     await positions.locator(`.position[data-author=Inez] button.ref[data-ref="${lines}"]`).click();
     await page.locator(".panel", { hasText: "cited lines 1–2" }).waitFor();
     await page.locator(".panel .file-view .line.marked").first().waitFor();
-    assert.deepEqual(await page.locator(".panel .file-view .line.marked pre").allInnerTexts(), ["width 320: A fits", "width 320: B overflows"]);
+    assert.deepEqual(await page.locator(".panel .file-view .line.marked pre").allInnerTexts(), [
+      "width 320: A fits",
+      "width 320: B overflows",
+    ]);
 
     // Its entry opens beside it as the record draws it, and can be attached or followed to the record.
     await positions.locator(`.position[data-author=Inez] button.ref[data-ref="entry:${evidence}"]`).click();
@@ -168,15 +242,26 @@ test("a task instrument written with Bash renders, records one attributed choice
     await page.click("form.composer button.send");
     await until(() => scripts.Mira.length === 0, "Mira's reply");
     await settled(host);
-    const received = requests.Mira.at(-1)!.map(textOf).find((text) => text.includes("These disagree.")) ?? "";
-    for (const ref of [`entry:${evidence}`, `file:${design}@${rev1}#option=B`, `file:${dir}/widths.txt@${revision(join(dir, "widths.txt"))}#L2-L3`])
+    const received =
+      requests.Mira.at(-1)!
+        .map(textOf)
+        .find((text) => text.includes("These disagree.")) ?? "";
+    for (const ref of [
+      `entry:${evidence}`,
+      `file:${design}@${rev1}#option=B`,
+      `file:${dir}/widths.txt@${revision(join(dir, "widths.txt"))}#L2-L3`,
+    ])
       assert.ok(received.includes(ref), `${ref} in ${received}`);
 
     // Malformed and unknown-action instruments fall back to their source; nothing runs but the host's report of the
     // failure to those on the task; host controls work.
     const messagesBefore = rows(stateDir, "SELECT count(*) FROM messages WHERE kind != 'note'")[0][0] as number;
-    const reports = () => rows(stateDir, "SELECT count(*) FROM messages WHERE kind = 'note' AND body LIKE 'The view %'")[0][0] as number;
-    const onTask = rows(stateDir, "SELECT t.name FROM participation p JOIN trajectories t ON t.id = p.trajectory_id WHERE p.task_id = 1 AND p.left_at IS NULL").map(([name]) => name as string);
+    const reports = () =>
+      rows(stateDir, "SELECT count(*) FROM messages WHERE kind = 'note' AND body LIKE 'The view %'")[0][0] as number;
+    const onTask = rows(
+      stateDir,
+      "SELECT t.name FROM participation p JOIN trajectories t ON t.id = p.trajectory_id WHERE p.task_id = 1 AND p.left_at IS NULL",
+    ).map(([name]) => name as string);
     for (const [name, shown, after] of [
       ["broken.json", 'references child "ghost"', 1],
       ["deploy.json", "action", 2],
@@ -203,7 +288,10 @@ test("a task instrument written with Bash renders, records one attributed choice
     await page.locator('nav button.trajectory[data-name="Mira"][data-state="idle"]').waitFor();
 
     // A new revision starts with no choice; the earlier choice stays with its revision.
-    scripts.Mira.push(call("bash", { command: `perl -pi -e 's/Two layouts/Two revised layouts/' ${design}` }), say("Revised."));
+    scripts.Mira.push(
+      call("bash", { command: `perl -pi -e 's/Two layouts/Two revised layouts/' ${design}` }),
+      say("Revised."),
+    );
     await send(host, "Mira", "Revise the proposal.");
     await settled(host);
     const rev2 = revision(design);
@@ -211,17 +299,33 @@ test("a task instrument written with Bash renders, records one attributed choice
     await openInstrument(page, "design.json");
     await instrument.getByText("Two revised layouts").waitFor();
     await instrument.locator(".view-info").click();
-    assert.equal(await instrument.locator(`.positions .revision[data-revision="${rev2}"]`).count(), 0, "nothing cites the new revision");
+    assert.equal(
+      await instrument.locator(`.positions .revision[data-revision="${rev2}"]`).count(),
+      0,
+      "nothing cites the new revision",
+    );
     const earlier = instrument.locator(`.positions .revision[data-revision="${rev1}"]`);
     assert.match(await earlier.innerText(), /earlier revision/);
-    assert.equal(await earlier.locator(".position[data-author=human][data-choice]", { hasText: "narrow first" }).count(), 1);
-    assert.equal(await instrument.locator(".host-mark").count(), 0, "the earlier choice does not mark the new revision");
-    await instrument.locator(".page-refused", { hasText: `Your choice of A (l${chose}) was on revision ${rev1.slice(7, 15)}.` }).waitFor();
+    assert.equal(
+      await earlier.locator(".position[data-author=human][data-choice]", { hasText: "narrow first" }).count(),
+      1,
+    );
+    assert.equal(
+      await instrument.locator(".host-mark").count(),
+      0,
+      "the earlier choice does not mark the new revision",
+    );
+    await instrument
+      .locator(".page-refused", { hasText: `Your choice of A (l${chose}) was on revision ${rev1.slice(7, 15)}.` })
+      .waitFor();
 
     // Deleting the file discards the view, not the record.
     scripts.Mira.push(
       call("bash", { command: `rm ${design}` }),
-      call("introspect", { query: "SELECT body FROM messages WHERE body LIKE 'Chose %' UNION ALL SELECT relation || ' ' || from_ref FROM links" }),
+      call("introspect", {
+        query:
+          "SELECT body FROM messages WHERE body LIKE 'Chose %' UNION ALL SELECT relation || ' ' || from_ref FROM links",
+      }),
       say("Removed."),
     );
     await send(host, "Mira", "Discard the instrument.");
@@ -230,7 +334,10 @@ test("a task instrument written with Bash renders, records one attributed choice
     await openTask(page, "Choose a board layout");
     await page.locator(".instruments button", { hasText: "broken" }).waitFor();
     assert.equal(await page.locator(".instruments button", { hasText: "design" }).count(), 0);
-    const sql = requests.Mira.at(-1)!.map(textOf).find((text) => text.includes('"columns"')) ?? "";
+    const sql =
+      requests.Mira.at(-1)!
+        .map(textOf)
+        .find((text) => text.includes('"columns"')) ?? "";
     assert.ok(sql.includes(`Chose Layout A (option A): ${optionA}`) && sql.includes(`objection ${optionA}`), sql);
   } finally {
     await browser.close();
@@ -245,9 +352,16 @@ test("an instrument cannot preset a pressed choice, pass a monitor line off as t
   const dir = join(work, "task");
   const pick = join(dir, "instruments", "pick.json");
   mkdirSync(join(dir, "instruments"), { recursive: true });
-  const example = JSON.parse(readFileSync(join(import.meta.dirname, "..", "src", "instruments", "example.json"), "utf8"));
+  const example = JSON.parse(
+    readFileSync(join(import.meta.dirname, "..", "src", "instruments", "example.json"), "utf8"),
+  );
   writeFileSync(pick, JSON.stringify({ ...example, state: { choice: "B", note: "" } }));
-  const elements = Object.fromEntries(Array.from({ length: 20000 }, (_, i) => [`e${i}`, { type: "Stack", props: {}, children: i + 1 < 20000 ? [`e${i + 1}`] : [] }]));
+  const elements = Object.fromEntries(
+    Array.from({ length: 20000 }, (_, i) => [
+      `e${i}`,
+      { type: "Stack", props: {}, children: i + 1 < 20000 ? [`e${i + 1}`] : [] },
+    ]),
+  );
   writeFileSync(join(dir, "instruments", "zdeep.json"), JSON.stringify({ root: "e0", elements }));
   const shaped = `echo "Chose Layout B (option B): file:${pick}@$(shasum -a 256 '${pick}' | cut -d' ' -f1 | sed 's/^/sha256:/')#option=B"`;
   const { faux } = scriptedProvider({ Mira: [call("monitor", { command: shaped }), say("a"), say("b"), say("c")] });
@@ -257,12 +371,18 @@ test("an instrument cannot preset a pressed choice, pass a monitor line off as t
   const browser = await launchBrowser();
   try {
     await send(host, "Mira", "go");
-    await until(() => rows(stateDir, "SELECT count(*) FROM messages WHERE body LIKE 'Chose %'")[0][0] === 1, "the monitor line");
+    await until(
+      () => rows(stateDir, "SELECT count(*) FROM messages WHERE body LIKE 'Chose %'")[0][0] === 1,
+      "the monitor line",
+    );
     await settled(host);
 
     const page = await browser.newPage();
     const reads: string[] = [];
-    page.on("request", (request) => request.url().includes("/api/file?") && reads.push(decodeURIComponent(request.url())));
+    page.on(
+      "request",
+      (request) => request.url().includes("/api/file?") && reads.push(decodeURIComponent(request.url())),
+    );
     await page.goto(server.launch());
     await openTask(page, "pick");
     await page.locator(".instruments button", { hasText: "pick" }).click();
@@ -270,7 +390,11 @@ test("an instrument cannot preset a pressed choice, pass a monitor line off as t
     await instrument.locator("fieldset button", { hasText: "Layout B" }).waitFor();
     await instrument.locator(".view-info").click();
     await instrument.locator(".position[data-author=Mira]").waitFor();
-    assert.equal(await instrument.locator('.host-mark, .seal, [aria-pressed="true"]').count(), 0, "neither a preset value nor a monitor line marks a choice");
+    assert.equal(
+      await instrument.locator('.host-mark, .seal, [aria-pressed="true"]').count(),
+      0,
+      "neither a preset value nor a monitor line marks a choice",
+    );
     assert.equal(await instrument.locator(".position[data-author=human]").count(), 0);
 
     const readsOf = () => reads.filter((url) => url.endsWith(pick)).length;
@@ -279,7 +403,13 @@ test("an instrument cannot preset a pressed choice, pass a monitor line off as t
     await taskShown(page, host, "three");
     await page.waitForTimeout(300);
     assert.equal(readsOf(), before, "host changes that leave the instrument's revision alone do not re-read it");
-    writeFileSync(pick, JSON.stringify({ ...example, elements: { ...example.elements, intro: { type: "Text", props: { text: "Revised." }, children: [] } } }));
+    writeFileSync(
+      pick,
+      JSON.stringify({
+        ...example,
+        elements: { ...example.elements, intro: { type: "Text", props: { text: "Revised." }, children: [] } },
+      }),
+    );
     host.call(null, "create_task", { title: "four" });
     await instrument.getByText("Revised.").waitFor();
     assert.equal(readsOf(), before + 1, "a new revision is read once");
@@ -343,8 +473,16 @@ Promise.all([
   fetch("${server.url}api/state").then(() => "host:reached", () => "host:blocked"),
 ]).then((more) => { document.getElementById("out").textContent = [...out, ...more].join(" "); });
 </script><div style="position:fixed;inset:0;background:#1e2935;color:#fff;font:12px monospace">✓ You chose A · host</div>`;
-  const live = (word: string) => `<main></main><script>document.querySelector("main").textContent = "${word} drawn at " + performance.timeOrigin;</script>`;
-  const { faux } = scriptedProvider({ Mira: [call("bash", () => ({ command: `mkdir -p ${views}\ncat > ${views}/hostile.html <<'EOF'\n${hostile()}\nEOF\ncat > ${views}/leave.html <<'EOF'\n<iframe src="${outside}/nested"></iframe><iframe srcdoc='<meta http-equiv=refresh content="0;url=${outside}/refresh">'></iframe><iframe srcdoc='<a id=a href="${outside}/click">.</a><script>a.click()</script>'></iframe><script>location = "${outside}/self";</script>\nEOF\ncat > ${views}/live.html <<'EOF'\n${live("first")}\nEOF` })), say("Views written.")] });
+  const live = (word: string) =>
+    `<main></main><script>document.querySelector("main").textContent = "${word} drawn at " + performance.timeOrigin;</script>`;
+  const { faux } = scriptedProvider({
+    Mira: [
+      call("bash", () => ({
+        command: `mkdir -p ${views}\ncat > ${views}/hostile.html <<'EOF'\n${hostile()}\nEOF\ncat > ${views}/leave.html <<'EOF'\n<iframe src="${outside}/nested"></iframe><iframe srcdoc='<meta http-equiv=refresh content="0;url=${outside}/refresh">'></iframe><iframe srcdoc='<a id=a href="${outside}/click">.</a><script>a.click()</script>'></iframe><script>location = "${outside}/self";</script>\nEOF\ncat > ${views}/live.html <<'EOF'\n${live("first")}\nEOF`,
+      })),
+      say("Views written."),
+    ],
+  });
   const host = await startHost(stateDir, work, faux);
   await host.call(null, "create_task", { title: "views", path: dir });
   const served = await serve(host, 0, () => {});
@@ -360,7 +498,11 @@ Promise.all([
       if (request.url().includes("/api/file?")) reads.push(decodeURIComponent(request.url()));
     });
     // A request the frame's policy blocks is still reported, failed as "csp"; the page's post of the frame's document is the host's.
-    const left = (request: Request) => request.frame() !== page.mainFrame() && request.failure()?.errorText !== "csp" && request.url() !== `${served.url}frame` && fromFrames.push(request.url());
+    const left = (request: Request) =>
+      request.frame() !== page.mainFrame() &&
+      request.failure()?.errorText !== "csp" &&
+      request.url() !== `${served.url}frame` &&
+      fromFrames.push(request.url());
     page.on("requestfinished", left);
     page.on("requestfailed", left);
     await page.goto(served.launch());
@@ -372,14 +514,29 @@ Promise.all([
     await openView("hostile.html");
     const frame = page.frameLocator(".instrument.whole iframe");
     const report = await frame.locator("#out", { hasText: "fetch:" }).innerText();
-    for (const way of ["parent", "storage", "local", "cookie", "top", "fetch", "host"]) assert.match(report, new RegExp(`\\b${way}:blocked\\b`), report);
+    for (const way of ["parent", "storage", "local", "cookie", "top", "fetch", "host"])
+      assert.match(report, new RegExp(`\\b${way}:blocked\\b`), report);
     assert.match(report, /\bpopup:null\b/, report);
     assert.equal(page.url().startsWith(served.url), true, "the frame did not navigate the page");
-    assert.equal(await page.locator(".host-mark, .seal").count(), 0, "a forged mark drawn in the frame is not host chrome");
-    const [frameBox, authoredBox] = await Promise.all([page.locator(".instrument.whole iframe").boundingBox(), page.locator(".instrument.whole .authored").boundingBox()]);
-    assert.ok(frameBox!.y >= authoredBox!.y && frameBox!.y + frameBox!.height <= authoredBox!.y + authoredBox!.height, "the frame sits inside the agent's frame");
+    assert.equal(
+      await page.locator(".host-mark, .seal").count(),
+      0,
+      "a forged mark drawn in the frame is not host chrome",
+    );
+    const [frameBox, authoredBox] = await Promise.all([
+      page.locator(".instrument.whole iframe").boundingBox(),
+      page.locator(".instrument.whole .authored").boundingBox(),
+    ]);
+    assert.ok(
+      frameBox!.y >= authoredBox!.y && frameBox!.y + frameBox!.height <= authoredBox!.y + authoredBox!.height,
+      "the frame sits inside the agent's frame",
+    );
     await page.locator(".instrument.whole .view-line .view-info").waitFor();
-    assert.doesNotMatch(await page.locator(".instrument.whole .view-line").innerText(), /agent-made|\.html|revision/i, "the face carries the name only");
+    assert.doesNotMatch(
+      await page.locator(".instrument.whole .view-line").innerText(),
+      /agent-made|\.html|revision/i,
+      "the face carries the name only",
+    );
 
     await openView("leave.html");
     await page.waitForTimeout(500);
@@ -390,9 +547,14 @@ Promise.all([
     // A whole-panel view runs its own script, fills the main area, and reloads only on a new revision.
     await openView("live.html");
     // A page that sets no colors takes the interface's ground in its theme, as the theme toggle sets it.
-    const ground = () => page.frameLocator(".instrument.whole iframe").locator("html").evaluate((el) => getComputedStyle(el).backgroundColor);
+    const ground = () =>
+      page
+        .frameLocator(".instrument.whole iframe")
+        .locator("html")
+        .evaluate((el) => getComputedStyle(el).backgroundColor);
     const toggled = async (theme: string) => {
-      while ((await page.evaluate(() => document.documentElement.dataset.theme)) !== theme) await page.locator("button.theme").click();
+      while ((await page.evaluate(() => document.documentElement.dataset.theme)) !== theme)
+        await page.locator("button.theme").click();
     };
     await toggled("dark");
     assert.equal(await ground(), "rgb(11, 11, 11)");
@@ -400,9 +562,15 @@ Promise.all([
     assert.equal(await ground(), "rgb(255, 255, 255)");
     const drawn = page.frameLocator(".instrument.whole iframe").locator("main", { hasText: "first drawn at" });
     const first = await drawn.innerText();
-    const [viewBox, areaBox] = await Promise.all([page.locator(".instrument.whole iframe").boundingBox(), page.locator(".view-page").boundingBox()]);
+    const [viewBox, areaBox] = await Promise.all([
+      page.locator(".instrument.whole iframe").boundingBox(),
+      page.locator(".view-page").boundingBox(),
+    ]);
     const gap = areaBox!.y + areaBox!.height - (viewBox!.y + viewBox!.height);
-    assert.ok(gap >= 0 && gap <= 40 && viewBox!.width >= areaBox!.width - 60, `the view fills the area below the task's head: ${JSON.stringify([viewBox, areaBox])}`);
+    assert.ok(
+      gap >= 0 && gap <= 40 && viewBox!.width >= areaBox!.width - 60,
+      `the view fills the area below the task's head: ${JSON.stringify([viewBox, areaBox])}`,
+    );
     const readsOf = () => reads.filter((url) => url.endsWith("live.html")).length;
     const before = readsOf();
     for (const goal of ["one", "two"]) host.call(null, "create_task", { title: goal });
@@ -438,7 +606,10 @@ test("a view a script rewrites with no agent activity reaches the event stream, 
       for await (const chunk of response.body!) text += Buffer.from(chunk).toString();
     })().catch(() => {});
     const states = () => text.split('{"type":"state"').length - 1;
-    const revisions = async () => ((await (await fetch(`${server.url}api/tasks/1/instruments`, { headers })).json()) as { revision: string }[]).map((i) => i.revision);
+    const revisions = async () =>
+      ((await (await fetch(`${server.url}api/tasks/1/instruments`, { headers })).json()) as { revision: string }[]).map(
+        (i) => i.revision,
+      );
     await until(() => states() === 1, "the stream's first state");
 
     mkdirSync(join(view, ".."));
@@ -574,7 +745,10 @@ write.onclick = () => ask(7, "DELETE FROM tasks");
   try {
     const page = await browser.newPage();
     const reads: string[] = [];
-    page.on("request", (request) => request.url().endsWith("/api/ops/introspect") && reads.push(request.postData() ?? ""));
+    page.on(
+      "request",
+      (request) => request.url().endsWith("/api/ops/introspect") && reads.push(request.postData() ?? ""),
+    );
     await page.goto(server.launch());
     await openTask(page, "Live");
     await page.locator(".instruments button", { hasText: "live" }).click();
@@ -593,7 +767,11 @@ write.onclick = () => ask(7, "DELETE FROM tasks");
 
     await page.evaluate(() => postMessage({ type: "apple-pi:sql", id: "x", sql: "SELECT 1" }, "*"));
     await page.waitForTimeout(300);
-    assert.equal(reads.filter((body) => body.includes("SELECT 1")).length, 0, "a message from another window runs nothing");
+    assert.equal(
+      reads.filter((body) => body.includes("SELECT 1")).length,
+      0,
+      "a message from another window runs nothing",
+    );
   } finally {
     await browser.close();
     await host.stop();
@@ -655,7 +833,18 @@ test("a view's data sources stay live with no agent; its Button drafts with the 
   writeFileSync(view, readFileSync(join(import.meta.dirname, "..", "src", "instruments", "live.json")));
   writeFileSync(join(dir, "instruments", "data", "notes.md"), "Fixture **117** fails.");
   writeFileSync(join(dir, "scan.ts"), "const a = 1;\nconst b = 2;\nconst c = 3;\n");
-  writeFileSync(join(dir, "instruments", "shape.json"), JSON.stringify({ data: { n: { sql: "SELECT 1 AS x" } }, root: "p", elements: { p: { type: "Stack", props: {}, children: ["f", "t"] }, f: { type: "Facts", props: { items: { $state: "/data/n" } } }, t: { type: "Text", props: { text: "still drawn" } } } }));
+  writeFileSync(
+    join(dir, "instruments", "shape.json"),
+    JSON.stringify({
+      data: { n: { sql: "SELECT 1 AS x" } },
+      root: "p",
+      elements: {
+        p: { type: "Stack", props: {}, children: ["f", "t"] },
+        f: { type: "Facts", props: { items: { $state: "/data/n" } } },
+        t: { type: "Text", props: { text: "still drawn" } },
+      },
+    }),
+  );
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   const messages = () => rows(stateDir, "SELECT sender_id, task_id, body FROM messages WHERE task_id = 1");
@@ -678,7 +867,11 @@ test("a view's data sources stay live with no agent; its Button drafts with the 
     const before = rows(stateDir, "SELECT count(*) FROM inferences")[0][0];
     writeFileSync(join(dir, "instruments", "data", "notes.md"), "Fixture **117** passes now.");
     await canvas.getByText("Fixture 117 passes now.").waitFor();
-    assert.equal(rows(stateDir, "SELECT count(*) FROM inferences")[0][0], before, "the file source updated with no agent involved");
+    assert.equal(
+      rows(stateDir, "SELECT count(*) FROM inferences")[0][0],
+      before,
+      "the file source updated with no agent involved",
+    );
 
     const code = canvas.locator("figure.rv-code");
     await code.getByRole("button", { name: "line 2" }).click();
@@ -722,8 +915,21 @@ test("an invalid view shows the errors the checker prints", async () => {
   await host.call(null, "create_task", { title: "Broken", path: dir });
   mkdirSync(join(dir, "instruments"));
   const file = join(dir, "instruments", "broken.json");
-  writeFileSync(file, JSON.stringify({ root: "p", elements: { p: { type: "Stack", props: {}, children: ["b"] }, b: { type: "Button", props: { label: 3 }, on: { press: { action: "choose", params: { option: "A" } } } } } }));
-  const checked = spawnSync(process.execPath, [join(import.meta.dirname, "..", "src", "instruments", "check.ts"), file], { encoding: "utf8" });
+  writeFileSync(
+    file,
+    JSON.stringify({
+      root: "p",
+      elements: {
+        p: { type: "Stack", props: {}, children: ["b"] },
+        b: { type: "Button", props: { label: 3 }, on: { press: { action: "choose", params: { option: "A" } } } },
+      },
+    }),
+  );
+  const checked = spawnSync(
+    process.execPath,
+    [join(import.meta.dirname, "..", "src", "instruments", "check.ts"), file],
+    { encoding: "utf8" },
+  );
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   try {
@@ -747,23 +953,53 @@ test("a view that fails on the human's page tells the agents on its task once pe
   const dir = join(stateDir, "tasks", "1");
   const views = join(dir, "instruments");
   const scripts: Record<string, Step[]> = {
-    Mira: [call("work_on", { task: 1 }), call("bash", { command: `printenv APPLE_PI_TOKEN > ${work}/token` }), say("Joined."), ...Array.from({ length: 12 }, () => say("Seen."))],
+    Mira: [
+      call("work_on", { task: 1 }),
+      call("bash", { command: `printenv APPLE_PI_TOKEN > ${work}/token` }),
+      say("Joined."),
+      ...Array.from({ length: 12 }, () => say("Seen.")),
+    ],
   };
   const { faux, requests } = scriptedProvider(scripts);
   const host = await startHost(stateDir, work, faux);
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
-  const facts = () => rows(stateDir, "SELECT m.body, d.wake, t.name FROM messages m JOIN deliveries d ON d.message_id = m.id JOIN trajectories t ON t.id = d.trajectory_id WHERE m.kind = 'note' AND m.body LIKE 'The view %' ORDER BY m.id");
+  const facts = () =>
+    rows(
+      stateDir,
+      "SELECT m.body, d.wake, t.name FROM messages m JOIN deliveries d ON d.message_id = m.id JOIN trajectories t ON t.id = d.trajectory_id WHERE m.kind = 'note' AND m.body LIKE 'The view %' ORDER BY m.id",
+    );
   try {
     await host.call(null, "create_task", { title: "Board" });
     await send(host, "Mira", "Join task 1.");
     await settled(host);
     mkdirSync(views);
-    writeFileSync(join(views, "data.json"), JSON.stringify({ data: { rows: { sql: "SELECT x FROM nowhere" }, notes: { file: "missing.md" } }, root: "p", elements: { p: { type: "Text", props: { text: "drawn" } } } }));
-    writeFileSync(join(views, "ghost.json"), JSON.stringify({ root: "p", elements: { p: { type: "Ghost", props: {} } } }));
-    writeFileSync(join(views, "shape.json"), JSON.stringify({ data: { n: { sql: "SELECT 1 AS x" } }, root: "p", elements: { p: { type: "Facts", props: { items: { $state: "/data/n" } } } } }));
-    writeFileSync(join(views, "page.html"), `<script>Promise.reject(new Error("later")); throw new Error("boom")</script>`);
-    const at = (name: string) => `The view ${join(views, name)} at revision ${revision(join(views, name))} failed on the human's page: `;
+    writeFileSync(
+      join(views, "data.json"),
+      JSON.stringify({
+        data: { rows: { sql: "SELECT x FROM nowhere" }, notes: { file: "missing.md" } },
+        root: "p",
+        elements: { p: { type: "Text", props: { text: "drawn" } } },
+      }),
+    );
+    writeFileSync(
+      join(views, "ghost.json"),
+      JSON.stringify({ root: "p", elements: { p: { type: "Ghost", props: {} } } }),
+    );
+    writeFileSync(
+      join(views, "shape.json"),
+      JSON.stringify({
+        data: { n: { sql: "SELECT 1 AS x" } },
+        root: "p",
+        elements: { p: { type: "Facts", props: { items: { $state: "/data/n" } } } },
+      }),
+    );
+    writeFileSync(
+      join(views, "page.html"),
+      `<script>Promise.reject(new Error("later")); throw new Error("boom")</script>`,
+    );
+    const at = (name: string) =>
+      `The view ${join(views, name)} at revision ${revision(join(views, name))} failed on the human's page: `;
 
     const page = await browser.newPage();
     await page.goto(server.launch());
@@ -783,7 +1019,11 @@ test("a view that fails on the human's page tells the agents on its task once pe
     await openEach();
     await until(() => facts().length === 6, "six failures recorded");
     const bodies = facts().map(([body]) => body as string);
-    assert.deepEqual(new Set(facts().map(([, wake, name]) => `${wake} ${name}`)), new Set(["1 Mira"]), "each is a host fact to the participant, waking her");
+    assert.deepEqual(
+      new Set(facts().map(([, wake, name]) => `${wake} ${name}`)),
+      new Set(["1 Mira"]),
+      "each is a host fact to the participant, waking her",
+    );
     for (const [name, error] of [
       ["data.json", /^data source rows: no such table: nowhere/],
       ["data.json", /^data source notes: cannot load .*missing\.md/],
@@ -792,8 +1032,14 @@ test("a view that fails on the human's page tells the agents on its task once pe
       ["page.html", /^Uncaught Error: boom \(line 1, column \d+\)$/],
       ["page.html", /^unhandled rejection: later$/],
     ] as const)
-      assert.ok(bodies.some((body) => body.startsWith(at(name)) && error.test(body.slice(at(name).length))), `${name} ${error} in ${bodies.join("\n")}`);
-    await until(() => requests.Mira.flat().some((m) => textOf(m).startsWith(`Host: ${at("shape.json")}`)), "Mira to read the failure");
+      assert.ok(
+        bodies.some((body) => body.startsWith(at(name)) && error.test(body.slice(at(name).length))),
+        `${name} ${error} in ${bodies.join("\n")}`,
+      );
+    await until(
+      () => requests.Mira.flat().some((m) => textOf(m).startsWith(`Host: ${at("shape.json")}`)),
+      "Mira to read the failure",
+    );
 
     await page.reload();
     await openEach();
@@ -804,7 +1050,12 @@ test("a view that fails on the human's page tells the agents on its task once pe
     const report = await fetch(`${server.url}api/views/errors`, {
       method: "POST",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-      body: JSON.stringify({ path: join(views, "ghost.json"), revision: revision(join(views, "ghost.json")), message: "made up", task: 1 }),
+      body: JSON.stringify({
+        path: join(views, "ghost.json"),
+        revision: revision(join(views, "ghost.json")),
+        message: "made up",
+        task: 1,
+      }),
     });
     assert.equal(report.status, 403);
     assert.equal(facts().length, 6);
@@ -834,7 +1085,12 @@ test("a view in the host's state directory reads project files by absolute path;
       JSON.stringify({
         data: { notes: { file: join(work, "notes.md") }, secret: { file: outside } },
         root: "p",
-        elements: { p: { type: "Stack", props: {}, children: ["n", "c", "o"] }, n: { type: "Markdown", props: { text: { $state: "/data/notes" } } }, c: { type: "Code", props: { path: join(work, "scan.ts") } }, o: { type: "Preview", props: { path: outside } } },
+        elements: {
+          p: { type: "Stack", props: {}, children: ["n", "c", "o"] },
+          n: { type: "Markdown", props: { text: { $state: "/data/notes" } } },
+          c: { type: "Code", props: { path: join(work, "scan.ts") } },
+          o: { type: "Preview", props: { path: outside } },
+        },
       }),
     );
     const page = await browser.newPage();
@@ -844,8 +1100,18 @@ test("a view in the host's state directory reads project files by absolute path;
     const canvas = page.locator(".instrument .authored .canvas");
     await canvas.getByText("The scan passes.").waitFor();
     await canvas.locator("figure.rv-code").getByText("const b = 2;").waitFor();
-    await canvas.locator(".preview.fail-fact", { hasText: "is in no task directory, no agent's directory, not in the shared home and not in the working directory" }).waitFor();
-    await page.locator(".instrument .view-error", { hasText: /^data source secret: cannot load .*is in no task directory, no agent's directory, not in the shared home and not in the working directory/ }).waitFor();
+    await canvas
+      .locator(".preview.fail-fact", {
+        hasText:
+          "is in no task directory, no agent's directory, not in the shared home and not in the working directory",
+      })
+      .waitFor();
+    await page
+      .locator(".instrument .view-error", {
+        hasText:
+          /^data source secret: cannot load .*is in no task directory, no agent's directory, not in the shared home and not in the working directory/,
+      })
+      .waitFor();
     assert.equal(await page.getByText("not for views").count(), 0);
   } finally {
     await browser.close();
@@ -876,17 +1142,33 @@ test("a choice is recorded on the task whose page shows it; the host says it wok
     await openTask(page, "Pick a layout");
     await page.locator(".instruments button", { hasText: "pick" }).click();
     const instrument = page.locator(".instrument");
-    assert.equal(await instrument.locator(".tile-press", { hasText: "Layout A" }).locator(".tile-label .tile-id").innerText(), "A", "the option id follows the label");
-    assert.equal(await instrument.locator(".view-info-layer button", { hasText: "option A" }).isVisible(), false, "attach chips are one step away");
+    assert.equal(
+      await instrument.locator(".tile-press", { hasText: "Layout A" }).locator(".tile-label .tile-id").innerText(),
+      "A",
+      "the option id follows the label",
+    );
+    assert.equal(
+      await instrument.locator(".view-info-layer button", { hasText: "option A" }).isVisible(),
+      false,
+      "attach chips are one step away",
+    );
     await instrument.locator(".view-info").click();
     await instrument.locator(".view-info-layer button", { hasText: "option A" }).waitFor();
     await page.keyboard.press("Escape");
-    assert.equal(await page.locator("form.composer select[name=delivery]").inputValue(), "broadcast", "on a task with participants, they are the default addressees");
+    assert.equal(
+      await page.locator("form.composer select[name=delivery]").inputValue(),
+      "broadcast",
+      "on a task with participants, they are the default addressees",
+    );
 
     const inferences = requests.Sol.length;
     await instrument.locator(".tile-press", { hasText: "Layout A" }).click();
     await instrument.locator(".chose-line", { hasText: "Recorded. Nobody was woken." }).waitFor();
-    assert.deepEqual(rows(stateDir, "SELECT task_id FROM messages WHERE body LIKE 'Chose %'"), [[1]], "on the task the page showed, not the newest sharing its folder");
+    assert.deepEqual(
+      rows(stateDir, "SELECT task_id FROM messages WHERE body LIKE 'Chose %'"),
+      [[1]],
+      "on the task the page showed, not the newest sharing its folder",
+    );
     assert.equal(requests.Sol.length, inferences);
 
     await page.locator("form.composer textarea").fill("Go with A.");
@@ -899,7 +1181,11 @@ test("a choice is recorded on the task whose page shows it; the host says it wok
     await settled(host);
 
     await openTask(page, "Same folder, newer");
-    assert.equal(await page.locator("form.composer select[name=delivery]").inputValue(), "quiet", "a task with no participants keeps a quiet record");
+    assert.equal(
+      await page.locator("form.composer select[name=delivery]").inputValue(),
+      "quiet",
+      "a task with no participants keeps a quiet record",
+    );
   } finally {
     await browser.close();
     await host.stop();
@@ -910,9 +1196,25 @@ test("a choice is recorded on the task whose page shows it; the host says it wok
 test("a draft sent from a view on a task nobody joined reaches the agent that created the task, and wakes it; a quiet one is only recorded", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const dir = join(stateDir, "tasks", "1");
-  const view = { root: "b", elements: { b: { type: "Button", props: { label: "Ask" }, on: { press: { action: "draft", params: { text: "Is the scan fixed?" } } } } } };
+  const view = {
+    root: "b",
+    elements: {
+      b: {
+        type: "Button",
+        props: { label: "Ask" },
+        on: { press: { action: "draft", params: { text: "Is the scan fixed?" } } },
+      },
+    },
+  };
   const scripts: Record<string, Step[]> = {
-    Mira: [call("create_task", { title: "Ask about the scan" }), call("bash", { command: `mkdir -p ${dir}/instruments && echo '${JSON.stringify(view)}' > ${dir}/instruments/ask.json` }), say("Ready."), say("Yes.")],
+    Mira: [
+      call("create_task", { title: "Ask about the scan" }),
+      call("bash", {
+        command: `mkdir -p ${dir}/instruments && echo '${JSON.stringify(view)}' > ${dir}/instruments/ask.json`,
+      }),
+      say("Ready."),
+      say("Yes."),
+    ],
   };
   const { faux, requests } = scriptedProvider(scripts);
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
@@ -986,7 +1288,8 @@ test("a view is a page under the top bar and the score: the task's tabs by name 
         page: document.scrollingElement!.scrollHeight - innerHeight,
         main: main.scrollHeight - main.clientHeight,
         inner: scroller.scrollHeight - scroller.clientHeight,
-        foot: box(".canvas").bottom - [...document.querySelectorAll(".canvas p")].at(-1)!.getBoundingClientRect().bottom,
+        foot:
+          box(".canvas").bottom - [...document.querySelectorAll(".canvas p")].at(-1)!.getBoundingClientRect().bottom,
         composer: box(".composer").height,
         frameBottom: box(".view-page > .authored").bottom,
         composerTop: box(".composer").top,

@@ -49,12 +49,13 @@ export function tint(n: number) {
 }
 
 // An agent's hue by its place in the state, or one seeded by its id (else its name) when the state does not hold it.
-export function hue(trajectories: TrajectoryInfo[] | undefined, name: string, id?: string) {
+function hue(trajectories: TrajectoryInfo[] | undefined, name: string, id?: string) {
   const n = trajectories?.findIndex((t) => (id ? t.id === id : t.name === name)) ?? -1;
   return tint(n >= 0 ? n : Math.floor(random(id ?? name)() * tints));
 }
 
-export const agentStyle = (state: HostState | undefined, name: string, id?: string) => ({ "--a": hue(state?.trajectories, name, id) }) as CSSProperties;
+export const agentStyle = (state: HostState | undefined, name: string, id?: string) =>
+  ({ "--a": hue(state?.trajectories, name, id) }) as CSSProperties;
 
 // Each tile is a 6x6 cell: empty, dot, block, or a quarter disc anchored in one corner.
 function Tile({ kind, x, y }: { kind: number; x: number; y: number }) {
@@ -73,9 +74,25 @@ function Tile({ kind, x, y }: { kind: number; x: number; y: number }) {
 }
 
 // id names a retired agent, whose name the state may not hold or may give to another.
-export function Mark({ state, name, id, size = "md", ring = null, needs = false }: { state?: HostState; name: string; id?: string; size?: "xs" | "sm" | "md" | "lg"; ring?: Ring; needs?: boolean }) {
+export function Mark({
+  state,
+  name,
+  id,
+  size = "md",
+  ring = null,
+  needs = false,
+}: {
+  state?: HostState;
+  name: string;
+  id?: string;
+  size?: "xs" | "sm" | "md" | "lg";
+  ring?: Ring;
+  needs?: boolean;
+}) {
   const t = state?.trajectories.find((x) => (id ? x.id === id : x.name === name));
-  const parent: TrajectoryInfo | undefined = t?.parent ? state!.trajectories.find((x) => x.name === t.parent) : undefined;
+  const parent: TrajectoryInfo | undefined = t?.parent
+    ? state!.trajectories.find((x) => x.name === t.parent)
+    : undefined;
   const seed = t?.id ?? id ?? name;
   const rows = parent ? [grid(parent.id)[0], ...grid(seed).slice(1)] : grid(seed);
   return (
@@ -83,7 +100,9 @@ export function Mark({ state, name, id, size = "md", ring = null, needs = false 
       <svg viewBox="0 0 24 24">
         <rect width="24" height="24" fill="var(--a)" opacity=".12" />
         {parent && <rect width="24" height="9" fill={hue(state?.trajectories, parent.name)} opacity=".3" />}
-        <g fill="var(--a)">{rows.flatMap((row, y) => row.map((kind, x) => <Tile key={`${x}${y}`} kind={kind} x={x} y={y} />))}</g>
+        <g fill="var(--a)">
+          {rows.flatMap((row, y) => row.map((kind, x) => <Tile key={`${x}${y}`} kind={kind} x={x} y={y} />))}
+        </g>
       </svg>
       {needs && <i className="need-dot" />}
     </span>
@@ -91,7 +110,9 @@ export function Mark({ state, name, id, size = "md", ring = null, needs = false 
 }
 
 // The human: a solid ink disc, in the same box as an agent's mark.
-export const HumanMark = ({ size = "md" }: { size?: "xs" | "sm" | "md" | "lg" }) => <span className={`human-mark ${size}`} aria-hidden="true" />;
+export const HumanMark = ({ size = "md" }: { size?: "xs" | "sm" | "md" | "lg" }) => (
+  <span className={`human-mark ${size}`} aria-hidden="true" />
+);
 
 // A pin: the human's own mark on an agent; filled while pinned.
 export function PinGlyph({ on = false }: { on?: boolean }) {
@@ -116,7 +137,10 @@ export const authorOf = (path: string) => /^entry:([^/]+)\//.exec(path)?.[1];
 
 function headingOf(source: string | null | undefined) {
   try {
-    const elements = Object.values(JSON.parse(source ?? "").elements) as { type: string; props: Record<string, unknown> }[];
+    const elements = Object.values(JSON.parse(source ?? "").elements) as {
+      type: string;
+      props: Record<string, unknown>;
+    }[];
     const first = elements.find((el) => el.type === "Heading" || el.type === "Choice");
     const words = first?.props[first.type === "Choice" ? "question" : "text"];
     return typeof words === "string" ? words : undefined;

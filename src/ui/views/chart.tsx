@@ -4,11 +4,43 @@
 import { useId, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { useBoundProp } from "@json-render/react";
 import type { charts as schemas } from "../../instruments/components/charts.ts";
-import { clock, duration, field, formatted, isTime, niceTicks, timeTicks, Title, tone, useSelection, useWidth, when, type Format } from "./common.tsx";
+import {
+  clock,
+  duration,
+  field,
+  formatted,
+  isTime,
+  niceTicks,
+  timeTicks,
+  Title,
+  tone,
+  useSelection,
+  useWidth,
+  when,
+  type Format,
+} from "./common.tsx";
 import { tints } from "../marks.tsx";
 import { useAgents, useView } from "./host.tsx";
 import { partComponents, parts } from "./parts.tsx";
-import { CELL, CH, datum, isPressed, keyOf, Legend, looks, PLOT, Readout, short, type ChartProps, type Extent, type Look, type Model, type PlotProps, type Reading, type Value } from "./plot.tsx";
+import {
+  CELL,
+  CH,
+  datum,
+  isPressed,
+  keyOf,
+  Legend,
+  looks,
+  PLOT,
+  Readout,
+  short,
+  type ChartProps,
+  type Extent,
+  type Look,
+  type Model,
+  type PlotProps,
+  type Reading,
+  type Value,
+} from "./plot.tsx";
 import type { Renderers, ViewProps } from "./registry.tsx";
 
 const LANE = 28;
@@ -16,7 +48,6 @@ const AXIS = 24;
 const MIN_SPAN = 4;
 const OTHER = "other";
 
-type Agents = ReturnType<typeof useAgents>;
 type Range = { from: Value; to: Value } | null;
 
 // Round time ticks whose labels fit the width they share.
@@ -27,7 +58,17 @@ function timeAxis(low: number, high: number, width: number) {
 }
 
 // Axis labels centred on their ticks, kept inside [low, high], and dropped where they would touch the one before.
-export function AxisLabels({ ticks, low, high, y }: { ticks: { x: number; text: string }[]; low: number; high: number; y: number }) {
+function AxisLabels({
+  ticks,
+  low,
+  high,
+  y,
+}: {
+  ticks: { x: number; text: string }[];
+  low: number;
+  high: number;
+  y: number;
+}) {
   let end = -Infinity;
   return ticks.flatMap((t) => {
     const width = t.text.length * CH;
@@ -70,7 +111,8 @@ function useBrush(value: unknown, path: string | undefined, pick: (a: number, b:
   };
 }
 
-const rangeOf = (value: unknown): Range => (value && typeof value === "object" && "from" in value && "to" in value ? (value as Range) : null);
+const rangeOf = (value: unknown): Range =>
+  value && typeof value === "object" && "from" in value && "to" in value ? (value as Range) : null;
 
 function Shade({ from, to, top, height }: { from: number; to: number; top: number; height: number }) {
   return <rect className="brush" x={Math.min(from, to)} y={top} width={Math.abs(to - from)} height={height} />;
@@ -78,7 +120,11 @@ function Shade({ from, to, top, height }: { from: number; to: number; top: numbe
 
 // Rows as positions: x as a number (a category by its first appearance), a value per x and series summed (each row
 // counts 1 without y), and every usable row as a point.
-export function model(rows: Record<string, unknown>[], props: { x: string; y?: string; series?: string; size?: string }, names: string[]): Model {
+function model(
+  rows: Record<string, unknown>[],
+  props: { x: string; y?: string; series?: string; size?: string },
+  names: string[],
+): Model {
   const index = new Map(names.map((n, i) => [n, i]));
   const usable: { x: Value; y: number; s: number; size?: number }[] = [];
   for (const row of rows) {
@@ -90,7 +136,11 @@ export function model(rows: Record<string, unknown>[], props: { x: string; y?: s
     const size = props.size ? field(row, props.size) : undefined;
     usable.push({ x, y, s, size: typeof size === "number" ? size : undefined });
   }
-  const kind = usable.every((r) => typeof r.x === "number") ? "number" : usable.every((r) => isTime(r.x)) ? "time" : "category";
+  const kind = usable.every((r) => typeof r.x === "number")
+    ? "number"
+    : usable.every((r) => isTime(r.x))
+      ? "time"
+      : "category";
   const categories = new Map<string, number>();
   const xOf = (v: Value) => {
     if (kind === "number") return v as number;
@@ -118,7 +168,7 @@ export function model(rows: Record<string, unknown>[], props: { x: string; y?: s
 }
 
 // The series of the rows in order of first appearance: the series field's values, else the y field (or count).
-export function seriesOf(rows: Record<string, unknown>[], props: { series?: string; y?: string }) {
+function seriesOf(rows: Record<string, unknown>[], props: { series?: string; y?: string }) {
   if (!props.series) return [props.y ?? "count"];
   const names = new Set<string>();
   for (const row of rows) names.add(String(field(row, props.series) ?? "—"));
@@ -160,7 +210,10 @@ function trace(points: ([number, number] | null)[]) {
     if (!column.length) return;
     const low = column.reduce((a, b) => (b[1] > a[1] ? b : a));
     const high = column.reduce((a, b) => (b[1] < a[1] ? b : a));
-    const kept = column.length <= 4 ? column : [column[0], ...[low, high].sort((a, b) => column.indexOf(a) - column.indexOf(b)), column.at(-1)!];
+    const kept =
+      column.length <= 4
+        ? column
+        : [column[0], ...[low, high].sort((a, b) => column.indexOf(a) - column.indexOf(b)), column.at(-1)!];
     run.push(...kept.filter((p, i) => kept.indexOf(p) === i));
     column = [];
   };
@@ -189,7 +242,15 @@ const quartiles = (values: number[]) => {
   const [q1, median, q3] = [q(0.25), q(0.5), q(0.75)];
   const [low, high] = [q1 - 1.5 * (q3 - q1), q3 + 1.5 * (q3 - q1)];
   const inside = v.filter((x) => x >= low && x <= high);
-  return { q1, median, q3, low: inside[0] ?? q1, high: inside.at(-1) ?? q3, out: v.filter((x) => x < low || x > high), n: v.length };
+  return {
+    q1,
+    median,
+    q3,
+    low: inside[0] ?? q1,
+    high: inside.at(-1) ?? q3,
+    out: v.filter((x) => x < low || x > high),
+    n: v.length,
+  };
 };
 
 // Bins of round width over a numeric x: about the square root of the row count, no narrower than a few pixels.
@@ -204,13 +265,19 @@ function bins(m: Model, width: number): Model {
     const at = sums.get(+left.toPrecision(12))!;
     at[p.s] = (at[p.s] ?? 0) + p.y;
   }
-  return { ...m, kind: "number", xs: [...sums.keys()], value: (x, s) => sums.get(x)?.[s] ?? (sums.has(x) ? 0 : undefined), raw: (x) => x };
+  return {
+    ...m,
+    kind: "number",
+    xs: [...sums.keys()],
+    value: (x, s) => sums.get(x)?.[s] ?? (sums.has(x) ? 0 : undefined),
+    raw: (x) => x,
+  };
 }
 
 const stackedMarks = new Set(["area", "stacked", "histogram"]);
 
 // The values a plot must show for its mark, for its own scale or one shared by facets.
-export function extent(m: Model, mark: ChartProps["mark"], shown: number[]): Extent {
+function extent(m: Model, mark: ChartProps["mark"], shown: number[]): Extent {
   let [low, high] = [Infinity, -Infinity];
   const take = (v: number) => ([low, high] = [Math.min(low, v), Math.max(high, v)]);
   if (mark === "box") for (const p of m.points) shown.includes(p.s) && take(p.y);
@@ -219,7 +286,8 @@ export function extent(m: Model, mark: ChartProps["mark"], shown: number[]): Ext
     for (const x of m.xs) {
       let [up, down] = [0, 0];
       for (const s of shown) (m.value(x, s) ?? 0) >= 0 ? (up += m.value(x, s) ?? 0) : (down += m.value(x, s)!);
-      take(up), take(down);
+      take(up);
+      take(down);
     }
   else if (mark === "scatter") for (const p of m.points) shown.includes(p.s) && take(p.y);
   else for (const x of m.xs) for (const s of shown) m.value(x, s) !== undefined && take(m.value(x, s)!);
@@ -227,7 +295,18 @@ export function extent(m: Model, mark: ChartProps["mark"], shown: number[]): Ext
   return mark === "scatter" || mark === "box" ? [low, high] : [Math.min(0, low), Math.max(0, high)];
 }
 
-function Plot({ m: given, props, looks: look, hidden, focus, domain, title, pressed, press, range: brushed }: PlotProps) {
+function Plot({
+  m: given,
+  props,
+  looks: look,
+  hidden,
+  focus,
+  domain,
+  title,
+  pressed,
+  press,
+  range: brushed,
+}: PlotProps) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const agentOf = useAgents();
   const patternId = useId();
@@ -243,9 +322,17 @@ function Plot({ m: given, props, looks: look, hidden, focus, domain, title, pres
   const nameWidth = Math.max(...given.names.map((n) => n.length)) * CH + (given.names.some((n) => agentOf(n)) ? 16 : 0);
   const [lo, hi] = domain ?? extent(given, mark, shown);
   const yTicks = heat || histogram ? [] : niceTicks(lo, hi, 4);
-  const pad = { left: 12 + (heat ? nameWidth : Math.max(...yTicks.map((t) => short(t, f).length), 1) * CH), right: 12, top: 8 };
+  const pad = {
+    left: 12 + (heat ? nameWidth : Math.max(...yTicks.map((t) => short(t, f).length), 1) * CH),
+    right: 12,
+    top: 8,
+  };
   const pw = Math.max(0, width - pad.left - pad.right);
-  const m = histogram ? bins(given, pw) : band && mark !== "box" ? fewer(given, Math.max(2, Math.floor(pw / 4))) : given;
+  const m = histogram
+    ? bins(given, pw)
+    : band && mark !== "box"
+      ? fewer(given, Math.max(2, Math.floor(pw / 4)))
+      : given;
   const { xs } = m;
   const histTicks = histogram ? niceTicks(0, extent(m, "stacked", shown)[1], 4) : [];
   const ticks = histogram ? histTicks : yTicks;
@@ -257,22 +344,36 @@ function Plot({ m: given, props, looks: look, hidden, focus, domain, title, pres
   const now = Date.now();
   const gaps = xs.slice(1).map((x, i) => x - xs[i]);
   const step = gaps.length ? Math.min(...gaps) : 1;
-  const live = m.kind === "time" && !band && xs.length > 0 && now >= xs.at(-1)! && now - xs.at(-1)! <= Math.max(0, ...gaps);
+  const live =
+    m.kind === "time" && !band && xs.length > 0 && now >= xs.at(-1)! && now - xs.at(-1)! <= Math.max(0, ...gaps);
   const [x0, x1] = [xs[0] ?? 0, live ? now : (xs.at(-1) ?? 1)];
   const bw = plotWidth / Math.max(1, xs.length);
   const indexOf = new Map(xs.map((x, i) => [x, i]));
-  const sx = (x: number) => (band ? pad.left + ((indexOf.get(x) ?? 0) + 0.5) * bw : pad.left + (x1 === x0 ? plotWidth / 2 : ((x - x0) / (x1 - x0)) * plotWidth));
+  const sx = (x: number) =>
+    band
+      ? pad.left + ((indexOf.get(x) ?? 0) + 0.5) * bw
+      : pad.left + (x1 === x0 ? plotWidth / 2 : ((x - x0) / (x1 - x0)) * plotWidth);
   const [y0, y1] = [ticks[0] ?? 0, ticks.at(-1) ?? 1];
   const sy = (y: number) => pad.top + plotHeight - ((y - y0) / (y1 - y0 || 1)) * plotHeight;
   const binWidth = histogram && xs.length > 1 ? xs[1] - xs[0] : 0;
 
   const label = (x: number, unit?: number) =>
-    x === Infinity ? OTHER : histogram ? `${short(x)}–${short(x + binWidth)}` : m.kind === "time" ? clock(x, unit ?? step) : m.kind === "number" ? short(x) : String(m.raw(x));
+    x === Infinity
+      ? OTHER
+      : histogram
+        ? `${short(x)}–${short(x + binWidth)}`
+        : m.kind === "time"
+          ? clock(x, unit ?? step)
+          : m.kind === "number"
+            ? short(x)
+            : String(m.raw(x));
   const xTicks = histogram
     ? [...xs, (xs.at(-1) ?? 0) + binWidth].map((x, i) => ({ at: pad.left + i * bw, text: short(x) }))
     : band
       ? (() => {
-          const every = Math.ceil((xs.length * (Math.max(...xs.map((x) => label(x).length)) * CH + 16)) / Math.max(1, plotWidth));
+          const every = Math.ceil(
+            (xs.length * (Math.max(...xs.map((x) => label(x).length)) * CH + 16)) / Math.max(1, plotWidth),
+          );
           return xs.filter((_, i) => i % every === 0).map((x) => ({ at: sx(x), text: label(x) }));
         })()
       : m.kind === "time"
@@ -287,17 +388,24 @@ function Plot({ m: given, props, looks: look, hidden, focus, domain, title, pres
   // Scatter points by series, in x order for the arrow keys, at most one per two-pixel cell.
   const dots = scatter ? m.points.filter((p) => !hidden.has(p.s)).sort((a, b) => a.x - b.x || a.y - b.y) : [];
   const largest = scatter && props.size ? Math.max(...dots.map((p) => p.size ?? 0), 0) || 1 : 0;
-  const radius = (p: { size?: number }) => (props.size ? 2 + Math.sqrt(Math.max(0, p.size ?? 0) / largest) * 14 : dots.length > plotWidth ? 1.5 : 3);
+  const radius = (p: { size?: number }) =>
+    props.size ? 2 + Math.sqrt(Math.max(0, p.size ?? 0) / largest) * 14 : dots.length > plotWidth ? 1.5 : 3;
 
   const brush = useBrush(brushed?.value, brushed?.path, (a, b) => {
-    const invert = (px: number) => (band ? xs[Math.min(xs.length - 1, Math.max(0, Math.floor((px - pad.left) / bw)))] : x0 + ((Math.min(pad.left + plotWidth, Math.max(pad.left, px)) - pad.left) / (plotWidth || 1)) * (x1 - x0));
+    const invert = (px: number) =>
+      band
+        ? xs[Math.min(xs.length - 1, Math.max(0, Math.floor((px - pad.left) / bw)))]
+        : x0 + ((Math.min(pad.left + plotWidth, Math.max(pad.left, px)) - pad.left) / (plotWidth || 1)) * (x1 - x0);
     const [from, to] = [invert(a), invert(b)];
     if (band) return { from: m.raw(from), to: m.raw(to) };
-    return m.kind === "time" ? { from: new Date(from).toISOString(), to: new Date(to).toISOString() } : { from: +from.toPrecision(6), to: +to.toPrecision(6) };
+    return m.kind === "time"
+      ? { from: new Date(from).toISOString(), to: new Date(to).toISOString() }
+      : { from: +from.toPrecision(6), to: +to.toPrecision(6) };
   });
   const range = rangeOf(brushed?.value);
   const place = (v: Value, end: boolean) => {
-    const x = m.kind === "time" ? when(v as string) : m.kind === "number" ? (v as number) : xs.find((x) => m.raw(x) === v);
+    const x =
+      m.kind === "time" ? when(v as string) : m.kind === "number" ? (v as number) : xs.find((x) => m.raw(x) === v);
     if (x === undefined || Number.isNaN(x)) return null;
     return band ? sx(x) + (end ? bw / 2 : -bw / 2) : sx(x);
   };
@@ -306,8 +414,21 @@ function Plot({ m: given, props, looks: look, hidden, focus, domain, title, pres
   const rows = (x: number, only?: number | null): Reading[] =>
     shown
       .filter((s) => only == null || s === only)
-      .map((s) => ({ name: m.names[s], value: formatted(m.value(x, s), f), look: look[s], mark: agentOf(m.names[s])?.mark }));
-  const boxes = mark === "box" ? new Map(xs.map((x) => [x, shown.map((s) => quartiles(m.points.filter((p) => p.x === x && p.s === s).map((p) => p.y)))])) : null;
+      .map((s) => ({
+        name: m.names[s],
+        value: formatted(m.value(x, s), f),
+        look: look[s],
+        mark: agentOf(m.names[s])?.mark,
+      }));
+  const boxes =
+    mark === "box"
+      ? new Map(
+          xs.map((x) => [
+            x,
+            shown.map((s) => quartiles(m.points.filter((p) => p.x === x && p.s === s).map((p) => p.y))),
+          ]),
+        )
+      : null;
 
   // The datum under the pointer or the keys: x, and a series when one is told apart.
   const pick = (px: number, py: number): { i: number; s: number | null } | null => {
@@ -321,7 +442,9 @@ function Plot({ m: given, props, looks: look, hidden, focus, domain, title, pres
       });
       return best < 0 ? null : { i: best, s: dots[best].s };
     }
-    const i = band ? Math.min(xs.length - 1, Math.max(0, Math.floor((px - pad.left) / bw))) : xs.reduce((best, x, i) => (Math.abs(sx(x) - px) < Math.abs(sx(xs[best]) - px) ? i : best), 0);
+    const i = band
+      ? Math.min(xs.length - 1, Math.max(0, Math.floor((px - pad.left) / bw)))
+      : xs.reduce((best, x, i) => (Math.abs(sx(x) - px) < Math.abs(sx(xs[best]) - px) ? i : best), 0);
     const x = xs[i];
     if (heat) return { i, s: Math.min(m.names.length - 1, Math.max(0, Math.floor((py - pad.top) / CELL))) };
     if (shown.length < 2) return { i, s: shown[0] ?? null };
@@ -340,7 +463,9 @@ function Plot({ m: given, props, looks: look, hidden, focus, domain, title, pres
       }
       return { i, s: null };
     }
-    const near = shown.filter((s) => m.value(x, s) !== undefined).sort((a, b) => Math.abs(sy(m.value(x, a)!) - py) - Math.abs(sy(m.value(x, b)!) - py));
+    const near = shown
+      .filter((s) => m.value(x, s) !== undefined)
+      .sort((a, b) => Math.abs(sy(m.value(x, a)!) - py) - Math.abs(sy(m.value(x, b)!) - py));
     return { i, s: near[0] ?? null };
   };
   const datumAt = (r: { i: number; s: number | null }) => {
@@ -349,8 +474,15 @@ function Plot({ m: given, props, looks: look, hidden, focus, domain, title, pres
       return { ...datum(props, m, p.x, p.s, p.y), ...(props.size ? { [keyOf(props.size)]: p.size ?? null } : {}) };
     }
     const x = xs[r.i];
-    if (mark === "box") return datum(props, m, x, r.s, r.s === null ? undefined : boxes!.get(x)![shown.indexOf(r.s)].median);
-    return datum(props, m, x, r.s, r.s === null ? shown.reduce((sum, s) => sum + (m.value(x, s) ?? 0), 0) : m.value(x, r.s));
+    if (mark === "box")
+      return datum(props, m, x, r.s, r.s === null ? undefined : boxes!.get(x)![shown.indexOf(r.s)].median);
+    return datum(
+      props,
+      m,
+      x,
+      r.s,
+      r.s === null ? shown.reduce((sum, s) => sum + (m.value(x, s) ?? 0), 0) : m.value(x, r.s),
+    );
   };
 
   const keys = (e: KeyboardEvent) => {
@@ -382,7 +514,17 @@ function Plot({ m: given, props, looks: look, hidden, focus, domain, title, pres
       const p = dots[reading.i];
       cross = sx(p.x);
       const extra = props.size ? [{ name: keyOf(props.size), value: formatted(p.size, "number") }] : [];
-      readout = <Readout x={cross} width={width} head={label(p.x)} rows={[{ name: m.names[p.s], value: formatted(p.y, f), look: look[p.s], mark: agentOf(m.names[p.s])?.mark }, ...extra]} />;
+      readout = (
+        <Readout
+          x={cross}
+          width={width}
+          head={label(p.x)}
+          rows={[
+            { name: m.names[p.s], value: formatted(p.y, f), look: look[p.s], mark: agentOf(m.names[p.s])?.mark },
+            ...extra,
+          ]}
+        />
+      );
     } else {
       const x = xs[reading.i];
       cross = sx(x);
@@ -400,10 +542,27 @@ function Plot({ m: given, props, looks: look, hidden, focus, domain, title, pres
           ];
         });
       else {
-        lines = rows(x).map((r, k) => ({ ...r, look: { ...r.look, ...(shown[k] === reading.s && shown.length > 1 ? { "data-active": "" } : {}) } as Look }));
-        if ((mark === "stacked" || mark === "area" || histogram) && shown.length > 1) lines.push({ name: "total", value: formatted(shown.reduce((sum, s) => sum + (m.value(x, s) ?? 0), 0), f) });
+        lines = rows(x).map((r, k) => ({
+          ...r,
+          look: { ...r.look, ...(shown[k] === reading.s && shown.length > 1 ? { "data-active": "" } : {}) } as Look,
+        }));
+        if ((mark === "stacked" || mark === "area" || histogram) && shown.length > 1)
+          lines.push({
+            name: "total",
+            value: formatted(
+              shown.reduce((sum, s) => sum + (m.value(x, s) ?? 0), 0),
+              f,
+            ),
+          });
       }
-      readout = <Readout x={cross} width={width} head={heat ? `${m.names[reading.s ?? 0]} · ${label(x)}` : label(x)} rows={lines} />;
+      readout = (
+        <Readout
+          x={cross}
+          width={width}
+          head={heat ? `${m.names[reading.s ?? 0]} · ${label(x)}` : label(x)}
+          rows={lines}
+        />
+      );
     }
   }
 
@@ -413,7 +572,9 @@ function Plot({ m: given, props, looks: look, hidden, focus, domain, title, pres
 
   if (mark === "line")
     for (const s of shown) {
-      const own = xs.map((x) => (m.value(x, s) === undefined ? null : ([sx(x), sy(m.value(x, s)!)] as [number, number])));
+      const own = xs.map((x) =>
+        m.value(x, s) === undefined ? null : ([sx(x), sy(m.value(x, s)!)] as [number, number]),
+      );
       const present = own.filter(Boolean) as [number, number][];
       const chosen = pressed && xs.find((x) => isPressed(pressed, props, m, x, s) && m.value(x, s) !== undefined);
       marks.push(
@@ -421,7 +582,9 @@ function Plot({ m: given, props, looks: look, hidden, focus, domain, title, pres
           <path d={trace(present.length > 1 ? own : [])} />
           {present.length === 1 && <circle cx={present[0][0]} cy={present[0][1]} r="3" />}
           {chosen != null && <circle className="picked" cx={sx(chosen)} cy={sy(m.value(chosen, s)!)} r="5" />}
-          {atX !== null && m.value(atX, s) !== undefined && <circle className="reading-dot" cx={sx(atX)} cy={sy(m.value(atX, s)!)} r="3.5" />}
+          {atX !== null && m.value(atX, s) !== undefined && (
+            <circle className="reading-dot" cx={sx(atX)} cy={sy(m.value(atX, s)!)} r="3.5" />
+          )}
         </g>,
       );
     }
@@ -438,12 +601,18 @@ function Plot({ m: given, props, looks: look, hidden, focus, domain, title, pres
         seen.add(cell);
         d += `M${(cx - r).toFixed(1)},${cy.toFixed(1)}a${r},${r} 0 1,0 ${2 * r},0a${r},${r} 0 1,0 ${-2 * r},0`;
       }
-      const chosen = pressed && dots.find((p) => p.s === s && isPressed(pressed, props, m, p.x, s) && pressed[keyOf(props.y ?? "count")] === p.y);
+      const chosen =
+        pressed &&
+        dots.find(
+          (p) => p.s === s && isPressed(pressed, props, m, p.x, s) && pressed[keyOf(props.y ?? "count")] === p.y,
+        );
       marks.push(
         <g key={s} {...series(s)} data-bubbles={props.size ? "" : undefined}>
           <path className="points" d={d} />
           {chosen && <circle className="picked" cx={sx(chosen.x)} cy={sy(chosen.y)} r={radius(chosen) + 2} />}
-          {reached?.s === s && <circle className="reading-dot" cx={sx(reached.x)} cy={sy(reached.y)} r={radius(reached) + 1.5} />}
+          {reached?.s === s && (
+            <circle className="reading-dot" cx={sx(reached.x)} cy={sy(reached.y)} r={radius(reached) + 1.5} />
+          )}
         </g>,
       );
     }
@@ -458,7 +627,11 @@ function Plot({ m: given, props, looks: look, hidden, focus, domain, title, pres
       const outline = trace(top);
       marks.push(
         <g key={s} {...series(s)}>
-          {xs.length > 1 ? <path className="fill" d={`${outline}L${trace(bottom).slice(1)}Z`} /> : <circle cx={sx(xs[0])} cy={sy(upper[0])} r="3" />}
+          {xs.length > 1 ? (
+            <path className="fill" d={`${outline}L${trace(bottom).slice(1)}Z`} />
+          ) : (
+            <circle cx={sx(xs[0])} cy={sy(upper[0])} r="3" />
+          )}
           {xs.length > 1 && <path d={outline} />}
           {atX !== null && <circle className="reading-dot" cx={sx(atX)} cy={sy(upper[indexOf.get(atX)!])} r="3.5" />}
         </g>,
@@ -480,7 +653,16 @@ function Plot({ m: given, props, looks: look, hidden, focus, domain, title, pres
         const from = stack ? stack[i] : 0;
         if (stack) stack[i] = from + v;
         const [a, b] = [sy(from), sy(from + v)];
-        return [<rect key={x} x={left} y={Math.min(a, b)} width={Math.max(1, each)} height={Math.max(1, Math.abs(b - a))} data-picked={isPressed(pressed, props, m, x, s) || undefined} />];
+        return [
+          <rect
+            key={x}
+            x={left}
+            y={Math.min(a, b)}
+            width={Math.max(1, each)}
+            height={Math.max(1, Math.abs(b - a))}
+            data-picked={isPressed(pressed, props, m, x, s) || undefined}
+          />,
+        ];
       });
       marks.push(
         <g key={s} {...series(s)} fill={look[s]["data-k"] === 3 ? `url(#${CSS.escape(patternId)})` : undefined}>
@@ -504,7 +686,12 @@ function Plot({ m: given, props, looks: look, hidden, focus, domain, title, pres
               <g key={x} data-picked={isPressed(pressed, props, m, x, s) || undefined}>
                 <line className="whisker" x1={mid} x2={mid} y1={sy(q.high)} y2={sy(q.q3)} />
                 <line className="whisker" x1={mid} x2={mid} y1={sy(q.q1)} y2={sy(q.low)} />
-                <rect x={left + 1} y={sy(q.q3)} width={Math.max(1, each - 2)} height={Math.max(1, sy(q.q1) - sy(q.q3))} />
+                <rect
+                  x={left + 1}
+                  y={sy(q.q3)}
+                  width={Math.max(1, each - 2)}
+                  height={Math.max(1, sy(q.q1) - sy(q.q3))}
+                />
                 <line className="median" x1={left + 1} x2={left + each - 1} y1={sy(q.median)} y2={sy(q.median)} />
                 {q.out.map((v, j) => (
                   <circle key={j} className="outlier" cx={mid} cy={sy(v)} r="2" />
@@ -522,7 +709,13 @@ function Plot({ m: given, props, looks: look, hidden, focus, domain, title, pres
     m.names.forEach((name, s) =>
       marks.push(
         <g key={s} className="heat-row" {...(agentOf(name) ? { style: agentOf(name)!.style, "data-agent": "" } : {})}>
-          <text className="axis heat-name" x={pad.left - 8} y={pad.top + s * CELL + CELL / 2} dy="0.32em" textAnchor="end">
+          <text
+            className="axis heat-name"
+            x={pad.left - 8}
+            y={pad.top + s * CELL + CELL / 2}
+            dy="0.32em"
+            textAnchor="end"
+          >
             {name}
           </text>
           {xs.map((x, i) => {
@@ -543,7 +736,14 @@ function Plot({ m: given, props, looks: look, hidden, focus, domain, title, pres
                   style={{ "--share": `${Math.round(8 + share * 92)}%` } as CSSProperties}
                 />
                 {v !== undefined && bw >= text.length * CH + 8 && (
-                  <text className="cell-value" data-strong={share > 0.55 || undefined} x={pad.left + (i + 0.5) * bw} y={pad.top + s * CELL + CELL / 2} dy="0.32em" textAnchor="middle">
+                  <text
+                    className="cell-value"
+                    data-strong={share > 0.55 || undefined}
+                    x={pad.left + (i + 0.5) * bw}
+                    y={pad.top + s * CELL + CELL / 2}
+                    dy="0.32em"
+                    textAnchor="middle"
+                  >
                     {text}
                   </text>
                 )}
@@ -591,16 +791,30 @@ function Plot({ m: given, props, looks: look, hidden, focus, domain, title, pres
               </defs>
               {ticks.map((t) => (
                 <g key={t} className="grid" data-zero={t === 0 || undefined}>
-                  <line x1={pad.left} x2={pad.left + plotWidth} y1={Math.round(sy(t)) + 0.5} y2={Math.round(sy(t)) + 0.5} />
+                  <line
+                    x1={pad.left}
+                    x2={pad.left + plotWidth}
+                    y1={Math.round(sy(t)) + 0.5}
+                    y2={Math.round(sy(t)) + 0.5}
+                  />
                   <text x={pad.left - 8} y={sy(t)} dy="0.32em" textAnchor="end">
                     {short(t, f)}
                   </text>
                 </g>
               ))}
-              <AxisLabels ticks={xTicks.map((t) => ({ x: t.at, text: t.text }))} low={0} high={width} y={pad.top + plotHeight + 16} />
-              {band && cross !== null && !heat && <rect className="band" x={cross - bw / 2} y={pad.top} width={bw} height={plotHeight} />}
+              <AxisLabels
+                ticks={xTicks.map((t) => ({ x: t.at, text: t.text }))}
+                low={0}
+                high={width}
+                y={pad.top + plotHeight + 16}
+              />
+              {band && cross !== null && !heat && (
+                <rect className="band" x={cross - bw / 2} y={pad.top} width={bw} height={plotHeight} />
+              )}
               {marks}
-              {!band && cross !== null && <line className="crosshair" x1={cross} x2={cross} y1={pad.top} y2={pad.top + plotHeight} />}
+              {!band && cross !== null && (
+                <line className="crosshair" x1={cross} x2={cross} y1={pad.top} y2={pad.top + plotHeight} />
+              )}
               {live && (
                 <g className="now">
                   <line x1={sx(now)} x2={sx(now)} y1={pad.top} y2={pad.top + plotHeight} />
@@ -609,7 +823,9 @@ function Plot({ m: given, props, looks: look, hidden, focus, domain, title, pres
                   </text>
                 </g>
               )}
-              {ranged && ranged[0] !== null && ranged[1] !== null && <Shade from={ranged[0]} to={ranged[1]} top={pad.top} height={plotHeight} />}
+              {ranged && ranged[0] !== null && ranged[1] !== null && (
+                <Shade from={ranged[0]} to={ranged[1]} top={pad.top} height={plotHeight} />
+              )}
               {brush.drag && <Shade from={brush.drag[0]} to={brush.drag[1]} top={pad.top} height={plotHeight} />}
             </svg>
           )
@@ -659,10 +875,17 @@ function Rows({ m: given, props, looks: look, hidden, focus, domain, title, pres
       return { i, s: shown.length === 1 ? shown[0] : null };
     }
     const beside = shown.filter((s) => value(i, s) !== undefined);
-    const k = Math.floor((((py - row(i) - 4) / (CELL - 8)) * beside.length));
+    const k = Math.floor(((py - row(i) - 4) / (CELL - 8)) * beside.length);
     return { i, s: beside[Math.min(beside.length - 1, Math.max(0, k))] ?? null };
   };
-  const datumAt = (r: { i: number; s: number | null }) => datum(props, m, m.xs[r.i], r.s, r.s === null ? shown.reduce((sum, s) => sum + (value(r.i, s) ?? 0), 0) : value(r.i, r.s));
+  const datumAt = (r: { i: number; s: number | null }) =>
+    datum(
+      props,
+      m,
+      m.xs[r.i],
+      r.s,
+      r.s === null ? shown.reduce((sum, s) => sum + (value(r.i, s) ?? 0), 0) : value(r.i, r.s),
+    );
   const keys = (e: KeyboardEvent) => {
     const r = reading ?? { i: 0, s: shown[0] ?? null };
     const step: Record<string, () => typeof r> = {
@@ -671,10 +894,23 @@ function Rows({ m: given, props, looks: look, hidden, focus, domain, title, pres
       ArrowLeft: () => ({ ...r, s: shown[Math.max(0, shown.indexOf(r.s ?? shown[0]) - 1)] }),
       ArrowRight: () => ({ ...r, s: shown[Math.min(shown.length - 1, shown.indexOf(r.s ?? shown[0]) + 1)] }),
     };
-    if (step[e.key]) (e.preventDefault(), setReading(step[e.key]()));
-    else if ((e.key === "Enter" || e.key === " ") && reading) (e.preventDefault(), press(datumAt(reading)));
+    if (step[e.key]) {
+      e.preventDefault();
+      setReading(step[e.key]());
+    } else if ((e.key === "Enter" || e.key === " ") && reading) {
+      e.preventDefault();
+      press(datumAt(reading));
+    }
   };
-  const lines = reading && reading.i < m.xs.length ? shown.map((s) => ({ name: m.names[s], value: formatted(value(reading.i, s), f), look: { ...look[s], ...(s === reading.s && shown.length > 1 ? { "data-active": "" } : {}) } as Look, mark: agentOf(m.names[s])?.mark })) : null;
+  const lines =
+    reading && reading.i < m.xs.length
+      ? shown.map((s) => ({
+          name: m.names[s],
+          value: formatted(value(reading.i, s), f),
+          look: { ...look[s], ...(s === reading.s && shown.length > 1 ? { "data-active": "" } : {}) } as Look,
+          mark: agentOf(m.names[s])?.mark,
+        }))
+      : null;
   return (
     <div className="chart-cell">
       {title !== undefined && <p className="facet-title">{title}</p>}
@@ -702,29 +938,63 @@ function Rows({ m: given, props, looks: look, hidden, focus, domain, title, pres
                   <line x1={Math.round(sx(t)) + 0.5} x2={Math.round(sx(t)) + 0.5} y1={0} y2={row(m.xs.length)} />
                 </g>
               ))}
-              <AxisLabels ticks={ticks.map((t) => ({ x: sx(t), text: short(t, f) }))} low={left} high={width} y={row(m.xs.length) + 16} />
+              <AxisLabels
+                ticks={ticks.map((t) => ({ x: sx(t), text: short(t, f) }))}
+                low={left}
+                high={width}
+                y={row(m.xs.length) + 16}
+              />
               {reading && <rect className="band" x={0} y={row(reading.i)} width={width} height={CELL} />}
               {m.xs.map((x, i) => (
-                <text key={x} className="row-name" x={nameWidth} y={row(i) + CELL / 2} dy="0.32em" textAnchor="end" style={agentOf(names[i])?.style} data-agent={agentOf(names[i]) ? "" : undefined}>
-                  {names[i].length * CH > nameWidth ? `${names[i].slice(0, Math.max(1, Math.floor(nameWidth / CH) - 1))}…` : names[i]}
+                <text
+                  key={x}
+                  className="row-name"
+                  x={nameWidth}
+                  y={row(i) + CELL / 2}
+                  dy="0.32em"
+                  textAnchor="end"
+                  style={agentOf(names[i])?.style}
+                  data-agent={agentOf(names[i]) ? "" : undefined}
+                >
+                  {names[i].length * CH > nameWidth
+                    ? `${names[i].slice(0, Math.max(1, Math.floor(nameWidth / CH) - 1))}…`
+                    : names[i]}
                 </text>
               ))}
               {shown.map((s) => (
-                  <g key={s} {...look[s]} className="series" data-active={focus === s || undefined}>
-                    {m.xs.map((x, i) => {
-                      const v = value(i, s);
-                      if (v === undefined) return null;
-                      const beside = stacked ? [s] : shown.filter((o) => value(i, o) !== undefined);
-                      const each = (CELL - 8) / beside.length;
-                      const base = stacked ? shown.slice(0, shown.indexOf(s)).reduce((sum, o) => sum + Math.max(0, value(i, o) ?? 0), 0) : 0;
-                      return <rect key={x} x={Math.min(sx(base), sx(base + v))} y={row(i) + 4 + beside.indexOf(s) * each} width={Math.max(1, Math.abs(sx(base + v) - sx(base)))} height={Math.max(1, each - (beside.length > 1 ? 1 : 0))} data-picked={isPressed(pressed, props, m, x, s) || undefined} />;
-                    })}
-                  </g>
+                <g key={s} {...look[s]} className="series" data-active={focus === s || undefined}>
+                  {m.xs.map((x, i) => {
+                    const v = value(i, s);
+                    if (v === undefined) return null;
+                    const beside = stacked ? [s] : shown.filter((o) => value(i, o) !== undefined);
+                    const each = (CELL - 8) / beside.length;
+                    const base = stacked
+                      ? shown.slice(0, shown.indexOf(s)).reduce((sum, o) => sum + Math.max(0, value(i, o) ?? 0), 0)
+                      : 0;
+                    return (
+                      <rect
+                        key={x}
+                        x={Math.min(sx(base), sx(base + v))}
+                        y={row(i) + 4 + beside.indexOf(s) * each}
+                        width={Math.max(1, Math.abs(sx(base + v) - sx(base)))}
+                        height={Math.max(1, each - (beside.length > 1 ? 1 : 0))}
+                        data-picked={isPressed(pressed, props, m, x, s) || undefined}
+                      />
+                    );
+                  })}
+                </g>
               ))}
             </svg>
           )
         )}
-        {lines && reading && <Readout x={sx(Math.max(...shown.map((s) => value(reading.i, s) ?? 0)))} width={width} head={names[reading.i]} rows={lines} />}
+        {lines && reading && (
+          <Readout
+            x={sx(Math.max(...shown.map((s) => value(reading.i, s) ?? 0)))}
+            width={width}
+            head={names[reading.i]}
+            rows={lines}
+          />
+        )}
       </div>
     </div>
   );
@@ -740,11 +1010,17 @@ function ChartView(view: ViewProps<ChartProps>) {
   const [hidden, setHidden] = useState<Set<number>>(new Set());
   const [focus, setFocus] = useState<number | null>(null);
   const selection = useSelection(view, []);
-  const pressed = props.selected && typeof props.selected === "object" ? (props.selected as Record<string, Value>) : null;
+  const pressed =
+    props.selected && typeof props.selected === "object" ? (props.selected as Record<string, Value>) : null;
   const press = (d: Record<string, Value>) => selection.select(d);
   const names = seriesOf(props.rows, props);
   const groups = new Map<string, Record<string, unknown>[]>();
-  if (props.facet) for (const row of props.rows) (groups.get(String(field(row, props.facet) ?? "—")) ?? groups.set(String(field(row, props.facet) ?? "—"), []).get(String(field(row, props.facet) ?? "—"))!).push(row);
+  if (props.facet)
+    for (const row of props.rows)
+      (
+        groups.get(String(field(row, props.facet) ?? "—")) ??
+        groups.set(String(field(row, props.facet) ?? "—"), []).get(String(field(row, props.facet) ?? "—"))!
+      ).push(row);
   else groups.set("", props.rows);
   const slices = (m: Model) => (slicing(props.mark) ? fewer(m, tints) : m);
   const models = [...groups].map(([name, rows]) => [name, slices(model(rows, props, names))] as const);
@@ -753,18 +1029,44 @@ function ChartView(view: ViewProps<ChartProps>) {
   const look = looks(keysOf, agentOf);
   const shown = keysOf.map((_, i) => i).filter((i) => !hidden.has(i));
   const shared: Extent | undefined = props.facet
-    ? models.reduce<Extent>((all, [, m]) => {
-        const [a, b] = extent(m, props.mark, shown);
-        return [Math.min(all[0], a), Math.max(all[1], b)];
-      }, [Infinity, -Infinity])
+    ? models.reduce<Extent>(
+        (all, [, m]) => {
+          const [a, b] = extent(m, props.mark, shown);
+          return [Math.min(all[0], a), Math.max(all[1], b)];
+        },
+        [Infinity, -Infinity],
+      )
     : undefined;
-  const range = props.range !== undefined || bindings?.range ? { value: props.range, path: bindings?.range } : undefined;
-  const Part = partMarks.has(props.mark) ? parts[props.mark as keyof typeof parts] : props.horizontal && (props.mark === "bar" || props.mark === "stacked") ? Rows : Plot;
+  const range =
+    props.range !== undefined || bindings?.range ? { value: props.range, path: bindings?.range } : undefined;
+  const Part = partMarks.has(props.mark)
+    ? parts[props.mark as keyof typeof parts]
+    : props.horizontal && (props.mark === "bar" || props.mark === "stacked")
+      ? Rows
+      : Plot;
   const plot = (name: string, m: Model) => (
-    <Part key={name} m={m} props={props} looks={look} keys={keysOf} hidden={hidden} focus={focus} domain={shared} title={props.facet ? name : undefined} pressed={pressed} press={press} range={range} />
+    <Part
+      key={name}
+      m={m}
+      props={props}
+      looks={look}
+      keys={keysOf}
+      hidden={hidden}
+      focus={focus}
+      domain={shared}
+      title={props.facet ? name : undefined}
+      pressed={pressed}
+      press={press}
+      range={range}
+    />
   );
-  const legend = (keysOf.length > 1 || !!props.series) && props.mark !== "heat" && props.mark !== "calendar" && whole.points.length > 0;
-  const toggle = (s: number) => setHidden((now) => (now.has(s) ? new Set([...now].filter((n) => n !== s)) : new Set(now).add(s)));
+  const legend =
+    (keysOf.length > 1 || !!props.series) &&
+    props.mark !== "heat" &&
+    props.mark !== "calendar" &&
+    whole.points.length > 0;
+  const toggle = (s: number) =>
+    setHidden((now) => (now.has(s) ? new Set([...now].filter((n) => n !== s)) : new Set(now).add(s)));
   return (
     <figure className="chart" data-mark={props.mark}>
       <Title text={props.title}>
@@ -772,12 +1074,25 @@ function ChartView(view: ViewProps<ChartProps>) {
         {rangeOf(props.range) && <span className="chart-range">{rangeText(rangeOf(props.range)!, whole.kind)}</span>}
       </Title>
       {props.facet ? <div className="facets">{models.map(([name, m]) => plot(name, m))}</div> : plot("", whole)}
-      {legend && <Legend names={keysOf} looks={look} hidden={hidden} mark={props.mark} agentOf={agentOf} onToggle={toggle} onFocus={setFocus} />}
+      {legend && (
+        <Legend
+          names={keysOf}
+          looks={look}
+          hidden={hidden}
+          mark={props.mark}
+          agentOf={agentOf}
+          onToggle={toggle}
+          onFocus={setFocus}
+        />
+      )}
     </figure>
   );
 }
 
-const rangeText = (range: NonNullable<Range>, kind: Model["kind"]) => (kind === "time" ? `${clock(when(range.from as string))} → ${clock(when(range.to as string))}` : `${String(range.from)} → ${String(range.to)}`);
+const rangeText = (range: NonNullable<Range>, kind: Model["kind"]) =>
+  kind === "time"
+    ? `${clock(when(range.from as string))} → ${clock(when(range.to as string))}`
+    : `${String(range.from)} → ${String(range.to)}`;
 
 export const charts: Renderers<typeof schemas> = {
   Chart: (view) => <ChartView {...view} />,
@@ -791,7 +1106,11 @@ export const charts: Renderers<typeof schemas> = {
     const hatch = useId();
     const arrow = useId();
     const now = Date.now();
-    const spans = props.items.map((item) => ({ ...item, from: when(item.start), to: item.end == null ? Math.max(now, when(item.start)) : when(item.end) }));
+    const spans = props.items.map((item) => ({
+      ...item,
+      from: when(item.start),
+      to: item.end == null ? Math.max(now, when(item.start)) : when(item.end),
+    }));
     const markers = (props.markers ?? []).map((m) => ({ ...m, t: when(m.at) }));
     const lanes = [...new Set(spans.map((s) => s.lane))];
     const times = [...spans.flatMap((s) => [s.from, s.to]), ...markers.map((m) => m.t)];
@@ -799,7 +1118,8 @@ export const charts: Renderers<typeof schemas> = {
     const [t0, t1] = [ticks[0], ticks.at(-1)!];
     const x = (t: number) => ((t - t0) / (t1 - t0 || 1)) * width;
     const nowShown = now >= t0 && now <= t1;
-    const nowLabelled = nowShown && !markers.some((m) => x(m.t) < x(now) && x(m.t) + (m.label.length + 2) * CH > x(now) - 4 * CH);
+    const nowLabelled =
+      nowShown && !markers.some((m) => x(m.t) < x(now) && x(m.t) + (m.label.length + 2) * CH > x(now) - 4 * CH);
     const top = markers.length || nowShown ? 20 : 0;
     const laneY = (lane: string) => top + lanes.indexOf(lane) * LANE;
     const height = top + lanes.length * LANE + AXIS;
@@ -808,7 +1128,10 @@ export const charts: Renderers<typeof schemas> = {
       return { left, width: Math.max(MIN_SPAN, x(s.to) - left), y: laneY(s.lane) + 8, h: LANE - 16 };
     };
     const byId = new Map(spans.filter((s) => s.id != null).map((s) => [s.id, s]));
-    const brush = useBrush(props.range, bindings?.range, (a, b) => ({ from: new Date(t0 + (a / width) * (t1 - t0)).toISOString(), to: new Date(t0 + (b / width) * (t1 - t0)).toISOString() }));
+    const brush = useBrush(props.range, bindings?.range, (a, b) => ({
+      from: new Date(t0 + (a / width) * (t1 - t0)).toISOString(),
+      to: new Date(t0 + (b / width) * (t1 - t0)).toISOString(),
+    }));
     const range = rangeOf(props.range);
     const reading = shown === null ? null : spans[shown];
     // A link leaves its span's end, steps right, and runs on the lanes' edges to the next span's start.
@@ -820,8 +1143,20 @@ export const charts: Renderers<typeof schemas> = {
       const out = p.left + p.width;
       const edge = (ya + yb) / 2 + (yb > ya ? -LANE / 2 + 4 : LANE / 2 - 4);
       return q.left - out >= 12
-        ? [[out, ya], [out + 6, ya], [out + 6, yb], [q.left, yb]]
-        : [[out, ya], [out + 6, ya], [out + 6, edge], [q.left - 6, edge], [q.left - 6, yb], [q.left, yb]];
+        ? [
+            [out, ya],
+            [out + 6, ya],
+            [out + 6, yb],
+            [q.left, yb],
+          ]
+        : [
+            [out, ya],
+            [out + 6, ya],
+            [out + 6, edge],
+            [q.left - 6, edge],
+            [q.left - 6, yb],
+            [q.left, yb],
+          ];
     });
     // A label beside its span starts after the link lines on its row and ends before the next span.
     const labelOf = (s: (typeof spans)[number], i: number) => {
@@ -830,7 +1165,10 @@ export const charts: Renderers<typeof schemas> = {
       const need = s.label.length * CH + 8;
       if (b.width >= need) return { x: b.left + 4, inside: true };
       const [top, bottom] = [b.y, b.y + b.h];
-      const next = Math.min(width, ...spans.filter((o, j) => j !== i && o.lane === s.lane && o.from >= s.to).map((o) => x(o.from)));
+      const next = Math.min(
+        width,
+        ...spans.filter((o, j) => j !== i && o.lane === s.lane && o.from >= s.to).map((o) => x(o.from)),
+      );
       const lines = routes
         .flatMap((points) => points.slice(1).map((q, k) => [points[k], q]))
         .filter(([p, q]) => Math.min(p[1], q[1]) <= bottom && Math.max(p[1], q[1]) >= top)
@@ -840,13 +1178,26 @@ export const charts: Renderers<typeof schemas> = {
       for (const [from, to] of lines) if (to >= at && from - 4 < at + need) at = to + 4;
       return at + need <= next ? { x: at, inside: false } : null;
     };
-    if (!spans.length) return <p className="chart-empty" style={{ height: LANE * 2 }}>No spans yet.</p>;
+    if (!spans.length)
+      return (
+        <p className="chart-empty" style={{ height: LANE * 2 }}>
+          No spans yet.
+        </p>
+      );
     return (
       <figure className="timeline">
         <Title>
           <span className="chart-reading" aria-live="polite">
             {reading
-              ? [reading.lane, reading.label, `${clock(reading.from)} → ${reading.end == null ? "now" : clock(reading.to)}`, duration((reading.to - reading.from) / 1000), reading.status].filter(Boolean).join(" · ")
+              ? [
+                  reading.lane,
+                  reading.label,
+                  `${clock(reading.from)} → ${reading.end == null ? "now" : clock(reading.to)}`,
+                  duration((reading.to - reading.from) / 1000),
+                  reading.status,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
               : range
                 ? `${clock(when(range.from as string))} → ${clock(when(range.to as string))}`
                 : ""}
@@ -883,12 +1234,24 @@ export const charts: Renderers<typeof schemas> = {
                   </marker>
                 </defs>
                 {lanes.map((lane, i) => (
-                  <line key={lane} className="lane-rule" x1={0} x2={width} y1={top + (i + 1) * LANE - 0.5} y2={top + (i + 1) * LANE - 0.5} />
+                  <line
+                    key={lane}
+                    className="lane-rule"
+                    x1={0}
+                    x2={width}
+                    y1={top + (i + 1) * LANE - 0.5}
+                    y2={top + (i + 1) * LANE - 0.5}
+                  />
                 ))}
                 {ticks.slice(1, -1).map((t) => (
                   <line key={t} className="rule" x1={x(t)} x2={x(t)} y1={top} y2={top + lanes.length * LANE} />
                 ))}
-                <AxisLabels ticks={ticks.map((t) => ({ x: x(t), text: clock(t, step) }))} low={0} high={width} y={top + lanes.length * LANE + 16} />
+                <AxisLabels
+                  ticks={ticks.map((t) => ({ x: x(t), text: clock(t, step) }))}
+                  low={0}
+                  high={width}
+                  y={top + lanes.length * LANE + 16}
+                />
                 {routes.map((points, i) => (
                   <path key={i} className="link" d={`M${points.join(" L")}`} markerEnd={`url(#${CSS.escape(arrow)})`} />
                 ))}
@@ -916,12 +1279,26 @@ export const charts: Renderers<typeof schemas> = {
                       onFocus={() => setShown(i)}
                       onBlur={() => setShown(null)}
                       onClick={() => s.ref && open(s.ref)}
-                      onKeyDown={(e) => s.ref && (e.key === "Enter" || e.key === " ") && (e.preventDefault(), open(s.ref))}
+                      onKeyDown={(e) =>
+                        s.ref && (e.key === "Enter" || e.key === " ") && (e.preventDefault(), open(s.ref))
+                      }
                     >
                       <title>{name}</title>
-                      <rect x={b.left} y={b.y} width={b.width} height={b.h} fill={state === "pending" ? `url(#${CSS.escape(hatch)})` : undefined} />
+                      <rect
+                        x={b.left}
+                        y={b.y}
+                        width={b.width}
+                        height={b.h}
+                        fill={state === "pending" ? `url(#${CSS.escape(hatch)})` : undefined}
+                      />
                       {text && (
-                        <text className="span-label" data-inside={text.inside || undefined} x={text.x} y={b.y + b.h / 2} dy="0.32em">
+                        <text
+                          className="span-label"
+                          data-inside={text.inside || undefined}
+                          x={text.x}
+                          y={b.y + b.h / 2}
+                          dy="0.32em"
+                        >
                           {s.label}
                         </text>
                       )}
@@ -929,18 +1306,39 @@ export const charts: Renderers<typeof schemas> = {
                   );
                 })}
                 {markers.map((m, i) => (
-                  <line key={i} className="marker" x1={x(m.t)} x2={x(m.t)} y1={top - 4} y2={top + lanes.length * LANE} />
+                  <line
+                    key={i}
+                    className="marker"
+                    x1={x(m.t)}
+                    x2={x(m.t)}
+                    y1={top - 4}
+                    y2={top + lanes.length * LANE}
+                  />
                 ))}
-                {nowShown && <line className="now" x1={x(now)} x2={x(now)} y1={top - 4} y2={top + lanes.length * LANE} />}
+                {nowShown && (
+                  <line className="now" x1={x(now)} x2={x(now)} y1={top - 4} y2={top + lanes.length * LANE} />
+                )}
                 <g className="marker">
-                  <AxisLabels ticks={markers.map((m) => ({ x: x(m.t) + (m.label.length * CH) / 2 + 4, text: m.label }))} low={0} high={width} y={12} />
+                  <AxisLabels
+                    ticks={markers.map((m) => ({ x: x(m.t) + (m.label.length * CH) / 2 + 4, text: m.label }))}
+                    low={0}
+                    high={width}
+                    y={12}
+                  />
                 </g>
                 {nowLabelled && (
                   <text className="now" x={x(now) - 4} y={12} textAnchor="end">
                     now
                   </text>
                 )}
-                {range && <Shade from={x(when(range.from as string))} to={x(when(range.to as string))} top={top} height={lanes.length * LANE} />}
+                {range && (
+                  <Shade
+                    from={x(when(range.from as string))}
+                    to={x(when(range.to as string))}
+                    top={top}
+                    height={lanes.length * LANE}
+                  />
+                )}
                 {brush.drag && <Shade from={brush.drag[0]} to={brush.drag[1]} top={top} height={lanes.length * LANE} />}
               </svg>
             )}

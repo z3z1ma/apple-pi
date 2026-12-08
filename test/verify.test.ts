@@ -5,16 +5,36 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fauxAssistantMessage, fauxToolCall, type JsonObject, type ToolResultMessage } from "@earendil-works/pi-ai";
 import { useInstalledEngines } from "../src/verify.ts";
-import { alive, descendants, opCall, rows, scriptedProvider, send, serve, startHost, type Step, tempDir, textOf, until } from "./harness.ts";
+import {
+  alive,
+  descendants,
+  opCall,
+  rows,
+  scriptedProvider,
+  send,
+  serve,
+  startHost,
+  type Step,
+  tempDir,
+  textOf,
+  until,
+} from "./harness.ts";
 
 useInstalledEngines();
 const engines = join(import.meta.dirname, "..", ".engines");
 
-const runs = (command: string, args: string[]) => spawnSync(command, args, { env: { ...process.env, TMPDIR: tempDir("apple-pi-engine-") } }).status === 0;
+const runs = (command: string, args: string[]) =>
+  spawnSync(command, args, { env: { ...process.env, TMPDIR: tempDir("apple-pi-engine-") } }).status === 0;
 const missing = {
-  tlc: existsSync(process.env.TLA2TOOLS_JAR!) && runs("java", ["-version"]) ? false : `TLC needs java and TLA2TOOLS_JAR (${process.env.TLA2TOOLS_JAR})`,
+  tlc:
+    existsSync(process.env.TLA2TOOLS_JAR!) && runs("java", ["-version"])
+      ? false
+      : `TLC needs java and TLA2TOOLS_JAR (${process.env.TLA2TOOLS_JAR})`,
   apalache: runs("apalache-mc", ["version"]) ? false : "apalache-mc is not on PATH",
-  alloy: existsSync(process.env.ALLOY_JAR!) && runs("java", ["-version"]) ? false : `Alloy needs java and ALLOY_JAR (${process.env.ALLOY_JAR})`,
+  alloy:
+    existsSync(process.env.ALLOY_JAR!) && runs("java", ["-version"])
+      ? false
+      : `Alloy needs java and ALLOY_JAR (${process.env.ALLOY_JAR})`,
   lean: runs("lean", ["--version"]) ? false : "lean is not on PATH",
 };
 
@@ -22,11 +42,22 @@ const fixtures = join(import.meta.dirname, "fixtures", "verify");
 
 // A scripted agent calls verify once per argument set; each returned tool result is what the model saw.
 async function verifyThroughHost(calls: JsonObject[]) {
-  const steps: Step[] = [...calls.map((args): Step => () => fauxAssistantMessage(fauxToolCall("verify", args))), () => fauxAssistantMessage("done")];
+  const steps: Step[] = [
+    ...calls.map(
+      (args): Step =>
+        () =>
+          fauxAssistantMessage(fauxToolCall("verify", args)),
+    ),
+    () => fauxAssistantMessage("done"),
+  ];
   const { faux, requests } = scriptedProvider({ Mira: steps });
   const host = await startHost(tempDir("apple-pi-state-"), fixtures, faux);
   await send(host, "Mira", "Verify the fixtures.");
-  await until(() => requests.Mira?.length === calls.length + 1 && host.state().trajectories.every((t) => t.state === "idle"), "verify calls", 120_000);
+  await until(
+    () => requests.Mira?.length === calls.length + 1 && host.state().trajectories.every((t) => t.state === "idle"),
+    "verify calls",
+    120_000,
+  );
   await host.stop();
   return requests.Mira.slice(1).map((request) => {
     const result = request.at(-1) as ToolResultMessage;
@@ -86,16 +117,28 @@ test("verify through the host: Apalache", { skip: missing.apalache }, async () =
 
   const bad = violation.json();
   assert.equal(bad.verdict, "violation");
-  assert.deepEqual(bad.trace.map((state: any) => state.x["#bigint"]), ["0", "1", "2", "3"]);
+  assert.deepEqual(
+    bad.trace.map((state: any) => state.x["#bigint"]),
+    ["0", "1", "2", "3"],
+  );
 
   const ind = inductive.json();
   assert.equal(ind.verdict, "inductive");
-  assert.deepEqual(ind.steps.map((step: any) => step.outcome), ["NoError", "NoError", "NoError"]);
+  assert.deepEqual(
+    ind.steps.map((step: any) => step.outcome),
+    ["NoError", "NoError", "NoError"],
+  );
 
   const notInd = notInductive.json();
   assert.equal(notInd.verdict, "refuted");
-  assert.deepEqual(notInd.steps.map((step: any) => step.outcome), ["NoError", "Error"]);
-  assert.deepEqual(notInd.trace.map((state: any) => state.x["#bigint"]), ["-2", "-1"]);
+  assert.deepEqual(
+    notInd.steps.map((step: any) => step.outcome),
+    ["NoError", "Error"],
+  );
+  assert.deepEqual(
+    notInd.trace.map((state: any) => state.x["#bigint"]),
+    ["-2", "-1"],
+  );
 
   const late = timeout.json();
   assert.equal(late.verdict, "timeout");
@@ -118,7 +161,10 @@ test("verify through the host: Alloy", { skip: missing.alloy }, async () => {
   assert.match(result.version, /^6\.\d+/);
   assert.deepEqual(
     result.commands.map((c: any) => [c.name, c.type, c.scope, c.outcome]),
-    [["cycle", "run", 4, "unsatisfiable_within_scope"], ["noSelfLoop", "check", 5, "no_counterexample_within_scope"]],
+    [
+      ["cycle", "run", 4, "unsatisfiable_within_scope"],
+      ["noSelfLoop", "check", 5, "no_counterexample_within_scope"],
+    ],
   );
 
   assert.equal(timeout.json().verdict, "timeout");
@@ -165,7 +211,12 @@ test("verify names the engine it could not find", async () => {
 });
 
 test("a host stop during a verify call kills the engine and wakes no one", { skip: missing.tlc }, async () => {
-  const { faux, requests } = scriptedProvider({ Mira: [() => fauxAssistantMessage(fauxToolCall("verify", { path: "Big.tla", engine: { tlc: {} } })), () => fauxAssistantMessage("never")] });
+  const { faux, requests } = scriptedProvider({
+    Mira: [
+      () => fauxAssistantMessage(fauxToolCall("verify", { path: "Big.tla", engine: { tlc: {} } })),
+      () => fauxAssistantMessage("never"),
+    ],
+  });
   const host = await startHost(tempDir("apple-pi-state-"), fixtures, faux);
   await send(host, "Mira", "Check Big.");
   const engines = await until(() => descendants(/tla2tools/).length > 0 && descendants(/tla2tools/), "TLC to run");
@@ -174,47 +225,69 @@ test("a host stop during a verify call kills the engine and wakes no one", { ski
   assert.equal(requests.Mira.length, 1);
 });
 
-test("a running Apalache check ends when its call is aborted, when its agent is stopped and when its host stops", { skip: missing.apalache }, async () => {
-  const big = { path: "Big.tla", engine: { apalache: { length: 200, inv: ["TypeOK"] } } };
-  const { faux } = scriptedProvider({ Mira: [() => fauxAssistantMessage(fauxToolCall("verify", big)), () => fauxAssistantMessage("stopped")] });
-  const host = await startHost(tempDir("apple-pi-state-"), fixtures, faux);
-  const running = (what: string) => until(() => descendants(/apalache/).length > 0 && descendants(/apalache/), what, 30_000);
-  const ended = (engines: number[], what: string) => until(() => engines.every((pid) => !alive(pid)), what, 5000);
-  try {
-    const aborted = new AbortController();
-    const call = host.call(null, "verify", big, aborted.signal);
-    const first = await running("the human's check to run");
-    aborted.abort();
-    await assert.rejects(call, /aborted/);
-    await ended(first, "the engine to end with its aborted call");
+test(
+  "a running Apalache check ends when its call is aborted, when its agent is stopped and when its host stops",
+  { skip: missing.apalache },
+  async () => {
+    const big = { path: "Big.tla", engine: { apalache: { length: 200, inv: ["TypeOK"] } } };
+    const { faux } = scriptedProvider({
+      Mira: [() => fauxAssistantMessage(fauxToolCall("verify", big)), () => fauxAssistantMessage("stopped")],
+    });
+    const host = await startHost(tempDir("apple-pi-state-"), fixtures, faux);
+    const running = (what: string) =>
+      until(() => descendants(/apalache/).length > 0 && descendants(/apalache/), what, 30_000);
+    const ended = (engines: number[], what: string) => until(() => engines.every((pid) => !alive(pid)), what, 5000);
+    try {
+      const aborted = new AbortController();
+      const call = host.call(null, "verify", big, aborted.signal);
+      const first = await running("the human's check to run");
+      aborted.abort();
+      await assert.rejects(call, /aborted/);
+      await ended(first, "the engine to end with its aborted call");
 
-    await send(host, "Mira", "Check Big.");
-    const second = await running("Mira's check to run");
-    await host.stopTrajectory("Mira");
-    await ended(second, "the engine to end with its stopped agent");
+      await send(host, "Mira", "Check Big.");
+      const second = await running("Mira's check to run");
+      await host.stopTrajectory("Mira");
+      await ended(second, "the engine to end with its stopped agent");
 
-    const last = host.call(null, "verify", big).catch((error: Error) => error);
-    const third = await running("the last check to run");
-    await host.stop();
-    await ended(third, "the engine to end with its host");
-    await last;
-  } finally {
-    await host.stop();
-  }
-});
+      const last = host.call(null, "verify", big).catch((error: Error) => error);
+      const third = await running("the last check to run");
+      await host.stop();
+      await ended(third, "the engine to end with its host");
+      await last;
+    } finally {
+      await host.stop();
+    }
+  },
+);
 
 test("an engine process that left its process group ends with its host's stop", async () => {
   const bin = tempDir("apple-pi-engine-");
   const escapedPid = join(bin, "escaped.pid");
-  writeFileSync(join(bin, "lean"), `#!/bin/sh\nperl -e 'use POSIX; setsid(); open my $f, ">", "${escapedPid}"; print $f $$; close $f; exec "sleep", "303"' > /dev/null 2>&1 &\nexec sleep 304\n`, { mode: 0o755 });
+  writeFileSync(
+    join(bin, "lean"),
+    `#!/bin/sh\nperl -e 'use POSIX; setsid(); open my $f, ">", "${escapedPid}"; print $f $$; close $f; exec "sleep", "303"' > /dev/null 2>&1 &\nexec sleep 304\n`,
+    { mode: 0o755 },
+  );
   const path = process.env.PATH;
   process.env.PATH = `${bin}:${path}`;
-  const { faux } = scriptedProvider({ Mira: [() => fauxAssistantMessage(fauxToolCall("verify", { path: "proofs.lean", engine: { lean: { theorems: ["cheat"] } } })), () => fauxAssistantMessage("never")] });
+  const { faux } = scriptedProvider({
+    Mira: [
+      () =>
+        fauxAssistantMessage(
+          fauxToolCall("verify", { path: "proofs.lean", engine: { lean: { theorems: ["cheat"] } } }),
+        ),
+      () => fauxAssistantMessage("never"),
+    ],
+  });
   const host = await startHost(tempDir("apple-pi-state-"), fixtures, faux);
   let escaped = 0;
   try {
     await send(host, "Mira", "Check the proofs.");
-    escaped = await until(() => Number(existsSync(escapedPid) && readFileSync(escapedPid, "utf8")), "the engine to start");
+    escaped = await until(
+      () => Number(existsSync(escapedPid) && readFileSync(escapedPid, "utf8")),
+      "the engine to start",
+    );
     await host.stop();
     assert.equal(alive(escaped), false);
   } finally {
@@ -230,7 +303,12 @@ test("a verify call by a script ends its engine and releases its budget when the
   const path = process.env.PATH;
   process.env.PATH = `${bin}:${path}`;
   const verifyCall = `${opCall("verify")} '{"path":"proofs.lean","engine":{"lean":{"theorems":["cheat"]}}}' &`;
-  const { faux } = scriptedProvider({ Mira: [() => fauxAssistantMessage(fauxToolCall("bash", { command: verifyCall })), () => fauxAssistantMessage("started")] });
+  const { faux } = scriptedProvider({
+    Mira: [
+      () => fauxAssistantMessage(fauxToolCall("bash", { command: verifyCall })),
+      () => fauxAssistantMessage("started"),
+    ],
+  });
   const stateDir = tempDir("apple-pi-state-");
   const host = await startHost(stateDir, fixtures, faux);
   const server = await serve(host, 0, () => {});
@@ -241,8 +319,15 @@ test("a verify call by a script ends its engine and releases its budget when the
     assert.equal(host.state().bash.reserved, 1);
     const [[pgid]] = rows(stateDir, "SELECT pgid FROM commands");
     process.kill(-Number(pgid), "SIGKILL");
-    await until(() => !alive(engine) && host.state().bash.reserved === 0, "the engine to end and its budget to return when its client went away", 5000);
-    await until(() => rows(stateDir, "SELECT is_error FROM script_calls WHERE name = 'verify'")[0]?.[0] === 1, "the script call to end as an error");
+    await until(
+      () => !alive(engine) && host.state().bash.reserved === 0,
+      "the engine to end and its budget to return when its client went away",
+      5000,
+    );
+    await until(
+      () => rows(stateDir, "SELECT is_error FROM script_calls WHERE name = 'verify'")[0]?.[0] === 1,
+      "the script call to end as an error",
+    );
   } finally {
     process.env.PATH = path;
     await host.stop();
@@ -253,15 +338,25 @@ test("a verify call by a script ends its engine and releases its budget when the
 
 test("a verify call waits for the host Bash budget without inference, as a Bash launch does", async () => {
   const { faux, requests } = scriptedProvider({
-    Mira: [() => fauxAssistantMessage(fauxToolCall("verify", { path: "Missing.tla", engine: { tlc: {} } })), () => fauxAssistantMessage("done")],
+    Mira: [
+      () => fauxAssistantMessage(fauxToolCall("verify", { path: "Missing.tla", engine: { tlc: {} } })),
+      () => fauxAssistantMessage("done"),
+    ],
   });
   const host = await startHost(tempDir("apple-pi-state-"), fixtures, faux);
   host.setBashBudget(0);
   await send(host, "Mira", "Verify.");
   await until(() => host.state().bash.queued === 1, "the verify call to queue");
-  assert.equal(requests.Mira.length, 1, "no result and no inference while it waits; the result below is the next request");
+  assert.equal(
+    requests.Mira.length,
+    1,
+    "no result and no inference while it waits; the result below is the next request",
+  );
   host.setBashBudget(500);
-  await until(() => requests.Mira.length === 2 && host.state().trajectories.every((t) => t.state === "idle"), "the verify result");
+  await until(
+    () => requests.Mira.length === 2 && host.state().trajectories.every((t) => t.state === "idle"),
+    "the verify result",
+  );
   assert.match(textOf(requests.Mira[1].at(-1)), /Missing\.tla/);
   assert.deepEqual(host.state().bash, { reserved: 0, total: 500, queued: 0 });
   await host.stop();

@@ -18,12 +18,40 @@ import { useGrowing } from "./windowing.ts";
 import "./palette.css";
 
 type Binding = { keys: string[][]; does: string };
-type Line = { id: string; group: string; label: string; sub?: string; hint?: string; key?: Binding; ended?: boolean; mark?: string; ring?: Ring; needs?: boolean; stop?: boolean; at?: string; found?: [number, number]; times?: number; run: () => void };
+type Line = {
+  id: string;
+  group: string;
+  label: string;
+  sub?: string;
+  hint?: string;
+  key?: Binding;
+  ended?: boolean;
+  mark?: string;
+  ring?: Ring;
+  needs?: boolean;
+  stop?: boolean;
+  at?: string;
+  found?: [number, number];
+  times?: number;
+  run: () => void;
+};
 // address: the agent's name, or a retired agent's id.
-type Hit = { agent: string | null; task: number | null; entry: string | null; at: string; field: string; role: string | null; line: number; text: string; offset: number; total: number; address: string | null };
+type Hit = {
+  agent: string | null;
+  task: number | null;
+  entry: string | null;
+  at: string;
+  field: string;
+  role: string | null;
+  line: number;
+  text: string;
+  offset: number;
+  total: number;
+  address: string | null;
+};
 
 // Every typed character must appear in the label, in order.
-export const matches = (label: string, query: string) => {
+const matches = (label: string, query: string) => {
   let at = 0;
   const text = label.toLowerCase();
   for (const c of query.toLowerCase().replace(/\s/g, "")) if ((at = text.indexOf(c, at) + 1) === 0) return false;
@@ -62,7 +90,10 @@ function openForm(id: string) {
 
 // Acts on the chosen entry as its own key does, so the entry's form knows which entry it is for.
 function pressOnChosen({ keys: [[key]] }: { keys: string[][] }) {
-  return () => void document.querySelector("article.entry.chosen")?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+  return () =>
+    void document
+      .querySelector("article.entry.chosen")
+      ?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
 }
 
 // The popover a URL names in ?open= opens once its place has drawn it; the parameter is then consumed.
@@ -85,7 +116,22 @@ function useOpenParam(where: string) {
 }
 
 // The leaves of an entry a human reads as someone's words, a command or output; ids, models and the system prompt are not.
-const FIELDS = ["text", "thinking", "content", "command", "message", "note", "title", "body", "query", "private_step", "stdout", "stderr"].map((f) => `'${f}'`).join(", ");
+const FIELDS = [
+  "text",
+  "thinking",
+  "content",
+  "command",
+  "message",
+  "note",
+  "title",
+  "body",
+  "query",
+  "private_step",
+  "stdout",
+  "stderr",
+]
+  .map((f) => `'${f}'`)
+  .join(", ");
 const literal = (text: string) => `'${text.replaceAll("'", "''")}'`;
 
 // Entries of every agent and messages on tasks that contain the text, newest first: where it matches, on which line,
@@ -121,7 +167,14 @@ function lineOf(hit: Hit, length: number): { text: string; found: [number, numbe
   return { text, found: [at, at + length] };
 }
 
-const where = (hit: Hit) => (hit.field === "stdout" || hit.field === "stderr" ? `${hit.field} L${hit.line}` : hit.field === "command" ? "command" : hit.line > 1 ? `line ${hit.line}` : "");
+const where = (hit: Hit) =>
+  hit.field === "stdout" || hit.field === "stderr"
+    ? `${hit.field} L${hit.line}`
+    : hit.field === "command"
+      ? "command"
+      : hit.line > 1
+        ? `line ${hit.line}`
+        : "";
 
 // The output line a hit stands on, as the record reads it from ?line=: the stream when the host recorded one, and the line.
 function outputLine(hit: Hit) {
@@ -140,7 +193,13 @@ function useSearch(text: string, limit: number) {
         setFound(
           "error" in result
             ? { text, hits: [], error: result.error }
-            : { text, hits: result.rows.map(([agent, task, entry, at, field, role, line, text, offset, total, address]) => ({ agent, task, entry, at, field, role, line, text, offset, total, address }) as Hit) },
+            : {
+                text,
+                hits: result.rows.map(
+                  ([agent, task, entry, at, field, role, line, text, offset, total, address]) =>
+                    ({ agent, task, entry, at, field, role, line, text, offset, total, address }) as Hit,
+                ),
+              },
         ),
       () => {},
     );
@@ -156,7 +215,10 @@ function useQueried(text: string, query: string, params: unknown[], line: (row: 
     setFound([]);
     if (!text) return;
     const abort = new AbortController();
-    api.introspect(query, abort.signal, params).then((result) => void ("error" in result || setFound(result.rows.map(line))), () => {});
+    api.introspect(query, abort.signal, params).then(
+      (result) => void ("error" in result || setFound(result.rows.map(line))),
+      () => {},
+    );
     return () => abort.abort();
   }, [text]);
   return found;
@@ -168,7 +230,15 @@ const useRetired = (text: string) =>
     text,
     "SELECT id, name, purpose, retired_at FROM trajectories WHERE retired_at IS NOT NULL AND (name LIKE ?1 OR purpose LIKE ?1) ORDER BY retired_at DESC LIMIT ?2",
     [`%${text}%`, api.PAGE],
-    ([id, name, purpose, at]) => ({ id: `retired:${id}`, group: "Go", label: name, sub: purpose ?? undefined, hint: `retired ${at.slice(0, 10)}`, ended: true, run: () => go(paths.trajectory(id)) }),
+    ([id, name, purpose, at]) => ({
+      id: `retired:${id}`,
+      group: "Go",
+      label: name,
+      sub: purpose ?? undefined,
+      hint: `retired ${at.slice(0, 10)}`,
+      ended: true,
+      run: () => go(paths.trajectory(id)),
+    }),
   );
 
 // Ended terminals whose line holds the text's characters in order, as matches reads it, latest ended first.
@@ -177,14 +247,25 @@ const useEndedTerminals = (text: string) =>
     text,
     `SELECT x.id, 'Terminal ' || coalesce(t.name, 'human') || ' · ' || x.cwd AS label, x.ended_at FROM terminals x LEFT JOIN trajectories t ON t.id = x.opened_by
      WHERE x.ended_at IS NOT NULL AND label LIKE ?1 ESCAPE '\\' ORDER BY x.ended_at DESC LIMIT ?2`,
-    [`%${[...text.replace(/\s/g, "")].map((c) => c.replace(/[\\%_]/g, "\\$&")).join("%")}%`, api.PAGE],
-    ([id, label, at]) => ({ id: `term:${id}`, group: "Go", label, hint: `ended ${at.slice(0, 10)}`, ended: true, run: () => go(paths.terminal(id)) }),
+    [`%${Array.from(text.replace(/\s/g, ""), (c) => c.replace(/[\\%_]/g, "\\$&")).join("%")}%`, api.PAGE],
+    ([id, label, at]) => ({
+      id: `term:${id}`,
+      group: "Go",
+      label,
+      hint: `ended ${at.slice(0, 10)}`,
+      ended: true,
+      run: () => go(paths.terminal(id)),
+    }),
   );
 
 // What the model saw at an entry and, when the entry follows a stack edit, the inferences before and after it.
 // What the model saw at an entry, and the inferences around the stack edit it was recorded under.
 async function stackAt(trajectory: string, id: string) {
-  const [entries, inferences, edits] = await Promise.all([api.entriesWindow(trajectory, { around: id }), api.inferences(trajectory), api.stackEdits(trajectory)]);
+  const [entries, inferences, edits] = await Promise.all([
+    api.entriesWindow(trajectory, { around: id }),
+    api.inferences(trajectory),
+    api.stackEdits(trajectory),
+  ]);
   const entry = entries.find((e) => e.entry.id === id);
   if (!entry) return {};
   const edit = edits.find((v) => v.id === entry.stack_version_id);
@@ -225,8 +306,14 @@ export function Palette({
   useEffect(() => {
     if (!open || !state) return;
     let current = true;
-    Promise.all(state.tasks.map((task) => api.instruments(task.id).then((list) => list.map((view) => ({ ...view, task: task.id }))).catch(() => [])))
-      .then((lists) => current && setViews(lists.flat()));
+    Promise.all(
+      state.tasks.map((task) =>
+        api
+          .instruments(task.id)
+          .then((list) => list.map((view) => ({ ...view, task: task.id })))
+          .catch(() => []),
+      ),
+    ).then((lists) => current && setViews(lists.flat()));
     return () => void (current = false);
   }, [open]);
 
@@ -246,7 +333,10 @@ export function Palette({
     setStack({});
     if (!open || !picked) return;
     let current = true;
-    stackAt(picked.trajectory, picked.id).then((found) => current && setStack(found), () => {});
+    stackAt(picked.trajectory, picked.id).then(
+      (found) => current && setStack(found),
+      () => {},
+    );
     return () => void (current = false);
   }, [open, picked?.id]);
 
@@ -254,38 +344,125 @@ export function Palette({
   const order = state ? roster(state).map(({ t }) => t) : [];
   const doing = (name: string) => activity(state!, indexOf(state!).byName.get(name)!, now);
   const path = query.trim();
-  const working = (name: string) => state!.trajectories.some((t) => t.name === name && t.state === "running") || state!.commands.some((c) => c.trajectory === name);
+  const working = (name: string) =>
+    state!.trajectories.some((t) => t.name === name && t.state === "running") ||
+    state!.commands.some((c) => c.trajectory === name);
   const unsent = open
     ? drafts().map(({ context, draft }): Line => {
         const colon = context.indexOf(":");
         const kind = colon < 0 ? context : context.slice(0, colon);
         const value = context.slice(colon + 1);
-        const to = kind === "agent" ? value : kind === "task" ? `task ${value}` : draft.fresh ? "a new agent" : draft.to.join(" + ") || "the floor";
-        const run = kind === "agent" ? () => writeTo(value) : () => (go(kind === "task" ? paths.task(Number(value)) : paths.floor), focusComposer());
-        return { id: `draft:${context}`, group: "Drafts", label: `Draft to ${to}`, hint: draft.text.replace(/\s+/g, " "), mark: kind === "agent" ? value : undefined, run };
+        const to =
+          kind === "agent"
+            ? value
+            : kind === "task"
+              ? `task ${value}`
+              : draft.fresh
+                ? "a new agent"
+                : draft.to.join(" + ") || "the floor";
+        const run =
+          kind === "agent"
+            ? () => writeTo(value)
+            : () => (go(kind === "task" ? paths.task(Number(value)) : paths.floor), focusComposer());
+        return {
+          id: `draft:${context}`,
+          group: "Drafts",
+          label: `Draft to ${to}`,
+          hint: draft.text.replace(/\s+/g, " "),
+          mark: kind === "agent" ? value : undefined,
+          run,
+        };
       })
     : [];
   const lines: Line[] = [
-    ...(/^[~/.]/.test(path) ? [{ id: "file", group: "Go" as const, label: `Open file ${path}`, run: () => setParam("panel", `file:${path}`) }] : []),
+    ...(/^[~/.]/.test(path)
+      ? [{ id: "file", group: "Go" as const, label: `Open file ${path}`, run: () => setParam("panel", `file:${path}`) }]
+      : []),
     { id: "floor", group: "Go", label: "Floor", run: () => go(paths.floor) },
     { id: "time", group: "Go", label: "Time", run: () => go(paths.timeline()) },
     { id: "tasks", group: "Go", label: "Tasks", key: KEYS.anywhere.tasks, run: () => go(paths.tasks) },
     { id: "observations", group: "Go", label: "Observations", run: () => go(paths.observations()) },
-    ...(waiting ? [{ id: "needs", group: "Go" as const, label: "Needs you", hint: String(waiting), key: KEYS.anywhere.needs, needs: true, run: () => openNeeds() }] : []),
+    ...(waiting
+      ? [
+          {
+            id: "needs",
+            group: "Go" as const,
+            label: "Needs you",
+            hint: String(waiting),
+            key: KEYS.anywhere.needs,
+            needs: true,
+            run: () => openNeeds(),
+          },
+        ]
+      : []),
     ...order.map((t) => {
       const { words, ring, needs } = doing(t.name);
       const purpose = (t as { purpose?: string | null }).purpose ?? undefined;
-      return { id: `go:${t.name}`, group: "Go" as const, label: t.name, sub: purpose, hint: words, mark: t.name, ring, needs, run: () => go(paths.trajectory(t.name)) };
+      return {
+        id: `go:${t.name}`,
+        group: "Go" as const,
+        label: t.name,
+        sub: purpose,
+        hint: words,
+        mark: t.name,
+        ring,
+        needs,
+        run: () => go(paths.trajectory(t.name)),
+      };
     }),
-    ...(stack.saw ? [{ id: "saw", group: "Go" as const, label: `Context at #${picked!.seq}`, hint: `inference ${stack.saw.id}`, run: () => setParam("panel", `stack:${stack.saw!.id}`) }] : []),
-    ...(state?.tasks.map((task) => ({ id: `task:${task.id}`, group: "Go" as const, label: `Task ${task.id}: ${task.title}`, hint: task.status, ended: task.status === "closed", run: () => go(paths.task(task.id)) })) ?? []),
+    ...(stack.saw
+      ? [
+          {
+            id: "saw",
+            group: "Go" as const,
+            label: `Context at #${picked!.seq}`,
+            hint: `inference ${stack.saw.id}`,
+            run: () => setParam("panel", `stack:${stack.saw!.id}`),
+          },
+        ]
+      : []),
+    ...(state?.tasks.map((task) => ({
+      id: `task:${task.id}`,
+      group: "Go" as const,
+      label: `Task ${task.id}: ${task.title}`,
+      hint: task.status,
+      ended: task.status === "closed",
+      run: () => go(paths.task(task.id)),
+    })) ?? []),
     ...views.map((v) => {
       const task = state?.tasks.find((t) => t.id === v.task);
-      return { id: `view:${v.path}`, group: "Go" as const, label: viewTitle(v.path), hint: `task ${v.task}`, ended: task?.status === "closed", run: () => openView(v.task, v.path) };
+      return {
+        id: `view:${v.path}`,
+        group: "Go" as const,
+        label: viewTitle(v.path),
+        hint: `task ${v.task}`,
+        ended: task?.status === "closed",
+        run: () => openView(v.task, v.path),
+      };
     }),
-    ...(state?.views.map((v) => ({ id: `view:${v.path}`, group: "Go" as const, label: viewTitle(v.path), hint: v.agent, run: () => openPlace(v.agent, v.path) })) ?? []),
-    ...(state?.terminals.map((term) => ({ id: `term:${term.id}`, group: "Go" as const, label: `Terminal ${term.opened_by} · ${term.foreground}`, hint: term.id.slice(0, 8), mark: state.trajectories.some((t) => t.name === term.opened_by) ? term.opened_by : undefined, run: () => go(paths.terminal(term.id)) })) ?? []),
-    ...(state?.commands.map((c) => ({ id: `cmd:${c.id}`, group: "Go" as const, label: `${c.trajectory} $ ${c.command.split("\n")[0]}`, hint: c.state, mark: c.trajectory, run: () => go(paths.trajectory(c.trajectory)) })) ?? []),
+    ...(state?.views.map((v) => ({
+      id: `view:${v.path}`,
+      group: "Go" as const,
+      label: viewTitle(v.path),
+      hint: v.agent,
+      run: () => openPlace(v.agent, v.path),
+    })) ?? []),
+    ...(state?.terminals.map((term) => ({
+      id: `term:${term.id}`,
+      group: "Go" as const,
+      label: `Terminal ${term.opened_by} · ${term.foreground}`,
+      hint: term.id.slice(0, 8),
+      mark: state.trajectories.some((t) => t.name === term.opened_by) ? term.opened_by : undefined,
+      run: () => go(paths.terminal(term.id)),
+    })) ?? []),
+    ...(state?.commands.map((c) => ({
+      id: `cmd:${c.id}`,
+      group: "Go" as const,
+      label: `${c.trajectory} $ ${c.command.split("\n")[0]}`,
+      hint: c.state,
+      mark: c.trajectory,
+      run: () => go(paths.trajectory(c.trajectory)),
+    })) ?? []),
     ...unsent,
 
     { id: "start", group: "Do", label: "Start an agent", run: startAgent },
@@ -299,14 +476,45 @@ export function Palette({
     })),
     ...(picked
       ? [
-          { id: "fork", group: "Do" as const, label: `Fork ${picked.trajectory} from #${picked.seq}`, key: KEYS.record.fork, run: pressOnChosen(KEYS.record.fork) },
-          { id: "send-entry", group: "Do" as const, label: `Send #${picked.seq} to another agent`, key: KEYS.record.send, run: pressOnChosen(KEYS.record.send) },
+          {
+            id: "fork",
+            group: "Do" as const,
+            label: `Fork ${picked.trajectory} from #${picked.seq}`,
+            key: KEYS.record.fork,
+            run: pressOnChosen(KEYS.record.fork),
+          },
+          {
+            id: "send-entry",
+            group: "Do" as const,
+            label: `Send #${picked.seq} to another agent`,
+            key: KEYS.record.send,
+            run: pressOnChosen(KEYS.record.send),
+          },
         ]
       : []),
     ...(stack.before && stack.after
-      ? [{ id: "compare", group: "Do" as const, label: `Compare the stack edit at #${picked!.seq}`, hint: `inference ${stack.before.id} → ${stack.after.id}`, run: () => setParam("panel", `compare:${stack.before!.id}:${stack.after!.id}`) }]
+      ? [
+          {
+            id: "compare",
+            group: "Do" as const,
+            label: `Compare the stack edit at #${picked!.seq}`,
+            hint: `inference ${stack.before.id} → ${stack.after.id}`,
+            run: () => setParam("panel", `compare:${stack.before!.id}:${stack.after!.id}`),
+          },
+        ]
       : []),
-    ...(state ? [{ id: "stop-all", group: "Do" as const, label: "Stop all", hint: stopsAll(state), stop: true, run: () => void api.stopAll() }] : []),
+    ...(state
+      ? [
+          {
+            id: "stop-all",
+            group: "Do" as const,
+            label: "Stop all",
+            hint: stopsAll(state),
+            stop: true,
+            run: () => void api.stopAll(),
+          },
+        ]
+      : []),
     ...order
       .filter((t) => working(t.name))
       .map((t) => ({
@@ -319,7 +527,14 @@ export function Palette({
         stop: true,
         run: () => api.stopTrajectory(t.name),
       })),
-    ...order.map((t) => ({ id: `model:${t.name}`, group: "Do" as const, label: `Model for ${t.name}`, hint: `${(t.model ?? state!.model).split("/").pop()} · effort ${t.effort ?? "default"}`, mark: t.name, run: () => go(`${paths.trajectory(t.name)}?open=model-form`) })),
+    ...order.map((t) => ({
+      id: `model:${t.name}`,
+      group: "Do" as const,
+      label: `Model for ${t.name}`,
+      hint: `${(t.model ?? state!.model).split("/").pop()} · effort ${t.effort ?? "default"}`,
+      mark: t.name,
+      run: () => go(`${paths.trajectory(t.name)}?open=model-form`),
+    })),
     // An operation an agent made waits in the composer as a pending act; JSON typed after its name is its parameters.
     ...(state?.extensions ?? [])
       .filter((e) => e.kind === "operation" && e.state !== "refused")
@@ -332,12 +547,28 @@ export function Palette({
             return null;
           }
         })();
-        return { id: `made:${e.name}`, group: "Do" as const, label: `${e.name}${typed ? ` ${typed}` : ""}`, hint: e.owner ?? undefined, mark: e.owner ?? undefined, run: () => params && workspace.propose({ task: null, path: e.path, revision: e.revision, operation: e.name, params }) };
+        return {
+          id: `made:${e.name}`,
+          group: "Do" as const,
+          label: `${e.name}${typed ? ` ${typed}` : ""}`,
+          hint: e.owner ?? undefined,
+          mark: e.owner ?? undefined,
+          run: () =>
+            params && workspace.propose({ task: null, path: e.path, revision: e.revision, operation: e.name, params }),
+        };
       }),
     { id: "checkpoint", group: "Do", label: "Write a checkpoint", run: openCheckpoint },
     { id: "theme", group: "Do", label: open && isDark() ? "Light theme" : "Dark theme", run: toggleTheme },
-    ...(new URLSearchParams(location.search).has("panel") ? [{ id: "even", group: "Do" as const, label: "Split the page evenly with the panel", run: toggleEven }] : []),
-    { id: "search", group: "Do", label: path ? `Search every record for “${path}”` : "Search every record", key: KEYS.palette.search, run: () => setMode("search") },
+    ...(new URLSearchParams(location.search).has("panel")
+      ? [{ id: "even", group: "Do" as const, label: "Split the page evenly with the panel", run: toggleEven }]
+      : []),
+    {
+      id: "search",
+      group: "Do",
+      label: path ? `Search every record for “${path}”` : "Search every record",
+      key: KEYS.palette.search,
+      run: () => setMode("search"),
+    },
   ];
   const search = useSearch(mode === "search" ? path : "", api.PAGE * pages);
   lines.push(...useRetired(open && mode === "go" ? path : ""), ...useEndedTerminals(open && mode === "go" ? path : ""));
@@ -353,20 +584,51 @@ export function Palette({
       same.times = (same.times ?? 1) + 1;
       continue;
     }
-    const run = () => (hit.address ? go(paths.trajectory(hit.address, hit.entry!, outputLine(hit))) : go(paths.task(hit.task!)));
-    collapsed.set(`${group}\n${text}`, { id: `hit:${i}`, group, mark: hit.agent ?? undefined, label: text, found, hint: where(hit), at: hit.at, run });
+    const run = () =>
+      hit.address ? go(paths.trajectory(hit.address, hit.entry!, outputLine(hit))) : go(paths.task(hit.task!));
+    collapsed.set(`${group}\n${text}`, {
+      id: `hit:${i}`,
+      group,
+      mark: hit.agent ?? undefined,
+      label: text,
+      found,
+      hint: where(hit),
+      at: hit.at,
+      run,
+    });
   }
   const shown: Line[] = !open
     ? []
     : mode === "search"
       ? [
           ...[...collapsed.values()].sort((a, b) => groups.indexOf(a.group) - groups.indexOf(b.group)),
-          ...(older > 0 ? [{ id: "more", group: "", label: `${older} older ${older === 1 ? "match" : "matches"} · show more`, run: () => setPages((n) => n + 1) }] : []),
+          ...(older > 0
+            ? [
+                {
+                  id: "more",
+                  group: "",
+                  label: `${older} older ${older === 1 ? "match" : "matches"} · show more`,
+                  run: () => setPages((n) => n + 1),
+                },
+              ]
+            : []),
         ]
       : lines
           .filter((line) => line.id === "search" || matches(words(line), query))
-          .map((line, i) => ({ line, i, fit: line.id === "search" ? 3 : Math.min(fit(line.label, query), fit(words(line), query) + 1), group: GROUPS.indexOf(line.group) }))
-          .sort((a, b) => a.fit - b.fit || Number(a.line.ended ?? 0) - Number(b.line.ended ?? 0) || a.group - b.group || (path ? 0 : (used[b.line.id] ?? 0) - (used[a.line.id] ?? 0)) || a.i - b.i)
+          .map((line, i) => ({
+            line,
+            i,
+            fit: line.id === "search" ? 3 : Math.min(fit(line.label, query), fit(words(line), query) + 1),
+            group: GROUPS.indexOf(line.group),
+          }))
+          .sort(
+            (a, b) =>
+              a.fit - b.fit ||
+              Number(a.line.ended ?? 0) - Number(b.line.ended ?? 0) ||
+              a.group - b.group ||
+              (path ? 0 : (used[b.line.id] ?? 0) - (used[a.line.id] ?? 0)) ||
+              a.i - b.i,
+          )
           .map(({ line }) => line);
   const at = Math.min(active, shown.length - 1);
   const { marker, drawn } = useGrowing<HTMLLIElement>(shown.length);
@@ -382,7 +644,14 @@ export function Palette({
   }
 
   return (
-    <dialog ref={dialog} className="palette" data-mode={mode} aria-label="Go to or do anything" onClose={onClose} onClick={(e) => e.target === dialog.current && onClose()}>
+    <dialog
+      ref={dialog}
+      className="palette"
+      data-mode={mode}
+      aria-label="Go to or do anything"
+      onClose={onClose}
+      onClick={(e) => e.target === dialog.current && onClose()}
+    >
       <div className="palette-head">
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <circle cx="7" cy="7" r="4.5" />
@@ -422,12 +691,12 @@ export function Palette({
       {mode === "search" && path && (
         <p className="palette-status" role="status">
           {search.searching
-              ? "searching"
-              : search.error
-                ? search.error
-                : search.total === 0
-                  ? "nothing found"
-                  : `${search.total} ${search.total === 1 ? "entry" : "entries"} · ${groups.length}${older > 0 ? "+" : ""} ${groups.length === 1 && older === 0 ? "place" : "places"}`}
+            ? "searching"
+            : search.error
+              ? search.error
+              : search.total === 0
+                ? "nothing found"
+                : `${search.total} ${search.total === 1 ? "entry" : "entries"} · ${groups.length}${older > 0 ? "+" : ""} ${groups.length === 1 && older === 0 ? "place" : "places"}`}
         </p>
       )}
       <ul id="palette-lines" role="listbox" className="palette-lines">
@@ -435,12 +704,24 @@ export function Palette({
         {listed.map((line, i) => (
           <Fragment key={line.id}>
             {line.group && line.group !== shown[i - 1]?.group && (
-              <li role="presentation" className={`label group-h${mode === "search" ? " place" : ""}`} data-agent={mode === "search" ? line.mark : undefined}>
+              <li
+                role="presentation"
+                className={`label group-h${mode === "search" ? " place" : ""}`}
+                data-agent={mode === "search" ? line.mark : undefined}
+              >
                 {mode === "search" && line.mark && <Mark state={state} name={line.mark} size="xs" />}
                 {line.group === "Go" ? "Go to" : line.group}
               </li>
             )}
-            <li id={`palette-line-${i}`} role="option" aria-selected={i === at} data-line={line.id} className={line.stop ? "stopping" : line.id === "more" ? "more" : line.ended ? "ended" : ""} onMouseMove={() => setActive(i)} onClick={() => run(line)}>
+            <li
+              id={`palette-line-${i}`}
+              role="option"
+              aria-selected={i === at}
+              data-line={line.id}
+              className={line.stop ? "stopping" : line.id === "more" ? "more" : line.ended ? "ended" : ""}
+              onMouseMove={() => setActive(i)}
+              onClick={() => run(line)}
+            >
               {mode === "go" &&
                 (line.mark ? (
                   <Mark state={state} name={line.mark} size="xs" ring={line.ring} needs={line.needs} />

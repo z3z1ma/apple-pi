@@ -5,7 +5,7 @@ import type { lineNote } from "../../instruments/components/review.ts";
 import { KEYS, Kbd } from "../keys.tsx";
 import { agentStyle, HumanMark, Mark } from "../marks.tsx";
 import { refPattern, Words } from "../words.tsx";
-import { fileName } from "./evidence.tsx";
+import { fileName } from "./file-facts.ts";
 import { useLive, useView } from "./host.tsx";
 
 export type Seg = { text: string; cls: string };
@@ -24,8 +24,14 @@ const SQL = words(
   "select from where and or not null is in as join left right inner outer on group by order having limit offset insert into values update set delete create table index view drop alter primary key foreign references distinct union all case when then else end exists like between asc desc with",
 );
 const grammars = {
-  c: { re: /(\/\/.*|\/\*[\s\S]*?(?:\*\/|$))|("(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?|`(?:\\[\s\S]|[^`\\])*`?)|(\b\d[\w.]*)|([A-Za-z_$][\w$]*)/g, keywords: C },
-  hash: { re: /(#.*)|("""[\s\S]*?(?:"""|$)|'''[\s\S]*?(?:'''|$)|"(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?)|(\b\d[\w.]*)|([A-Za-z_][\w]*)/g, keywords: HASH },
+  c: {
+    re: /(\/\/.*|\/\*[\s\S]*?(?:\*\/|$))|("(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?|`(?:\\[\s\S]|[^`\\])*`?)|(\b\d[\w.]*)|([A-Za-z_$][\w$]*)/g,
+    keywords: C,
+  },
+  hash: {
+    re: /(#.*)|("""[\s\S]*?(?:"""|$)|'''[\s\S]*?(?:'''|$)|"(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?)|(\b\d[\w.]*)|([A-Za-z_][\w]*)/g,
+    keywords: HASH,
+  },
   sql: { re: /(--.*|\/\*[\s\S]*?(?:\*\/|$))|('(?:''|[^'])*'?|"[^"]*"?)|(\b\d[\w.]*)|([A-Za-z_][\w]*)/g, keywords: SQL },
   markup: { re: /(<!--[\s\S]*?(?:-->|$))|("[^"\n]*")|(&#?\w+;)|(<\/?[A-Za-z][\w:.-]*)/g, keywords: null },
 };
@@ -85,11 +91,21 @@ export function overlay(segs: Seg[], from: number, to: number, cls: string): Seg
 export function found(segs: Seg[], text: string, query: string) {
   if (!query) return segs;
   const lower = text.toLowerCase();
-  for (let at = lower.indexOf(query); at >= 0; at = lower.indexOf(query, at + query.length)) segs = overlay(segs, at, at + query.length, "hit");
+  for (let at = lower.indexOf(query); at >= 0; at = lower.indexOf(query, at + query.length))
+    segs = overlay(segs, at, at + query.length, "hit");
   return segs;
 }
 
-export const Segs = ({ segs }: { segs: Seg[] }) => segs.map((s, i) => (s.cls ? <span key={i} className={s.cls}>{s.text}</span> : s.text));
+export const Segs = ({ segs }: { segs: Seg[] }) =>
+  segs.map((s, i) =>
+    s.cls ? (
+      <span key={i} className={s.cls}>
+        {s.text}
+      </span>
+    ) : (
+      s.text
+    ),
+  );
 
 export const lineLabel = (from: number, to: number) => (from === to ? `${from}` : `${from}–${to}`);
 
@@ -98,7 +114,10 @@ export function reveal(root: HTMLElement | null, selector: string) {
 }
 
 type Keyed = { target: EventTarget | null; key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean };
-export const keyOf = (event: Keyed) => ((event.target as HTMLElement).closest("textarea, input") || event.metaKey || event.ctrlKey || event.altKey ? "" : event.key);
+export const keyOf = (event: Keyed) =>
+  (event.target as HTMLElement).closest("textarea, input") || event.metaKey || event.ctrlKey || event.altKey
+    ? ""
+    : event.key;
 
 // The frame's width, and the height of its sticky bar as --rv-bar, so what sticks under the bar stacks below it.
 export function useFrame(root: RefObject<HTMLElement | null>, bar: RefObject<HTMLElement | null>) {
@@ -119,13 +138,25 @@ export function useFrame(root: RefObject<HTMLElement | null>, bar: RefObject<HTM
 
 // The medium width of views.css, in rem: below it a frame is too narrow for two columns of code.
 const MEDIUM = 56;
-export const isWide = (width: number) => width >= MEDIUM * parseFloat(getComputedStyle(document.documentElement).fontSize);
+export const isWide = (width: number) =>
+  width >= MEDIUM * parseFloat(getComputedStyle(document.documentElement).fontSize);
 
 // ---------- the human's comments ----------
 
 // The human's comments, per task, in the page only: no view state an agent's action can write, nothing recorded.
 // A comment is a draft until a message the human sent after writing it carries its exact reference.
-export type Comment = { id: number; source: string; scope: string; from: number; to: number; label: string; ref: string; quote: string[]; text: string; after: number };
+export type Comment = {
+  id: number;
+  source: string;
+  scope: string;
+  from: number;
+  to: number;
+  label: string;
+  ref: string;
+  quote: string[];
+  text: string;
+  after: number;
+};
 type Review = { comments: Comment[]; focus: { id: number; at: number } | null; latest: number };
 const reviews = new Map<string, { value: Review; listeners: Set<() => void> }>();
 let made = 0;
@@ -138,7 +169,16 @@ function useSent() {
   const messages = useLive(task === undefined ? null : () => live.read.taskMessages(task), `messages:${task}`);
   return useMemo(
     () => ({
-      sent: (messages ?? []).filter((m) => m.sender === null && m.kind === "message").map((m): Sent => ({ id: m.id, at: m.created_at, body: m.body, refs: [...new Set([...(m.body.match(refPattern) ?? []), ...(m.refs ? JSON.parse(m.refs) as string[] : [])])] })),
+      sent: (messages ?? [])
+        .filter((m) => m.sender === null && m.kind === "message")
+        .map((m): Sent => ({
+          id: m.id,
+          at: m.created_at,
+          body: m.body,
+          refs: [
+            ...new Set([...(m.body.match(refPattern) ?? []), ...(m.refs ? (JSON.parse(m.refs) as string[]) : [])]),
+          ],
+        })),
       latest: Math.max(0, ...(messages ?? []).map((m) => m.id)),
     }),
     [messages],
@@ -163,7 +203,9 @@ export function useReview(dir: string) {
   const save = (comment: Omit<Comment, "id" | "after"> & { id?: number }) =>
     set((r) => ({
       ...r,
-      comments: comment.id ? r.comments.map((c) => (c.id === comment.id ? { ...c, text: comment.text } : c)) : [...r.comments, { ...comment, id: ++made, after: r.latest }],
+      comments: comment.id
+        ? r.comments.map((c) => (c.id === comment.id ? { ...c, text: comment.text } : c))
+        : [...r.comments, { ...comment, id: ++made, after: r.latest }],
     }));
   const remove = (id: number) => set((r) => ({ ...r, comments: r.comments.filter((c) => c.id !== id) }));
   const drafts = value.comments.filter((c) => !sent.some((m) => m.id > c.after && m.refs.includes(c.ref)));
@@ -182,7 +224,11 @@ export function useFocus(dir: string, source: string, show: (comment: Comment) =
 // What the human sent about one place: each sent reference that starts with prefix, with the rest of it.
 export type Placed = { id: number; ref: string; fragment: string; body: string };
 export const sentAt = (sent: Sent[], prefix: string): Placed[] =>
-  sent.flatMap((m) => m.refs.filter((ref) => ref.startsWith(prefix)).map((ref) => ({ id: m.id, ref, fragment: ref.slice(prefix.length), body: m.body })));
+  sent.flatMap((m) =>
+    m.refs
+      .filter((ref) => ref.startsWith(prefix))
+      .map((ref) => ({ id: m.id, ref, fragment: ref.slice(prefix.length), body: m.body })),
+  );
 export const linesOf = (fragment: string) => {
   const m = /^L(\d+)-L(\d+)$/.exec(fragment);
   return m ? ([Number(m[1]), Number(m[2])] as const) : null;
@@ -191,18 +237,36 @@ export const linesOf = (fragment: string) => {
 // The human's words for one comment in a sent review: the block that the draft headed with its label.
 export function wordsOf(body: string, label: string) {
   const block = body.split("\n\n").find((b) => b.split("\n")[0].replace(/^\d+\. /, "") === label);
-  return block ? block.split("\n").slice(1).filter((line) => !line.startsWith("> ")).join("\n") : "";
+  return block
+    ? block
+        .split("\n")
+        .slice(1)
+        .filter((line) => !line.startsWith("> "))
+        .join("\n")
+    : "";
 }
 
 // The draft the strip offers: readable places and the human's words; each exact reference travels as a chip.
 export function draftOf(comments: Comment[]) {
-  const parts = comments.map((c, i) => [`${i + 1}. ${c.label}`, ...c.quote.map((line) => `> ${line}`), c.text].join("\n"));
+  const parts = comments.map((c, i) =>
+    [`${i + 1}. ${c.label}`, ...c.quote.map((line) => `> ${line}`), c.text].join("\n"),
+  );
   return [`Review: ${comments.length} ${comments.length === 1 ? "comment" : "comments"}`, ...parts].join("\n\n");
 }
 
 // ---------- what hangs under a line ----------
 
-function Editor({ label, initial, onSave, onCancel }: { label: string; initial: string; onSave: (text: string) => void; onCancel: () => void }) {
+function Editor({
+  label,
+  initial,
+  onSave,
+  onCancel,
+}: {
+  label: string;
+  initial: string;
+  onSave: (text: string) => void;
+  onCancel: () => void;
+}) {
   const [text, setText] = useState(initial);
   const save = () => text.trim() && onSave(text.trim());
   return (
@@ -260,7 +324,7 @@ function Mine({ comment, onEdit, onRemove }: { comment: Comment; onEdit: () => v
 }
 
 // A comment the host recorded in a message: solid, and it opens the message; the agents' replies to it hang under it.
-export function SentNote({ id, words, replies = [] }: { id: number; words: string; replies?: Note[] }) {
+function SentNote({ id, words, replies = [] }: { id: number; words: string; replies?: Note[] }) {
   const { open } = useView();
   return (
     <div className="rv-sent" data-sent={id}>
@@ -294,7 +358,15 @@ export function AgentNote({ note, where }: { note: Note; where?: string }) {
 }
 
 // What the human can do with what they picked, printed with its keys.
-export function PickActions({ label, onComment, onAttach }: { label: string; onComment: () => void; onAttach: () => void }) {
+export function PickActions({
+  label,
+  onComment,
+  onAttach,
+}: {
+  label: string;
+  onComment: () => void;
+  onAttach: () => void;
+}) {
   return (
     <span className="rv-pick">
       <span className="rv-picked">{label}</span>

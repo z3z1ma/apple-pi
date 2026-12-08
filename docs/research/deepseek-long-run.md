@@ -15,6 +15,7 @@ How sure I am: I read the docs named in the brief, and package READMEs and sourc
 **The log and the surface are separate.** Every event is appended once and never rewritten. The model sees the *surface*: only `system/message`, `developer/message`, `user/message`, `assistant/message` and `tool/result` events. An event changes the surface only through `surfaceOp`: `'append'`, or `{op:'replace', startSeq, endSeq}`. A replacing event must list every node it hides in `sourceEventSeqs` (`docs/persistence-catalog.md` "Event envelope", `packages/core/session/src/types.ts`). Compaction, pruning and image offload all work by replacement, so the original stays in the log for replay and inspection.
 
 **Compaction is a log-recorded transaction** (`docs/subsystems/compaction.md`, `packages/compaction/compaction-basic/README.md`).
+
 - The order is `compaction/start`, then the summary model call, then `compaction/summary`, then the replacing `user/message`, then `compaction/end`. The lock is released last on purpose. A crash leaves an orphaned `start` that can be detected, not an `end` that falsely says it finished.
 - Trigger: `floor(min(W×0.8, W−O−B))`, with B = 65,536 headroom tokens. Retention keeps the newest 16% of `W−O` word for word.
 - A context-overflow error has a separate trigger (`context-overflow`) that forces a reduction below the threshold, then retries.
@@ -27,6 +28,7 @@ How sure I am: I read the docs named in the brief, and package READMEs and sourc
 **Image offload** (`packages/compaction/compaction-image-offload/README.md`). When a route refuses with `IMAGE_OFFLOAD_REQUIRED` and a count, the oldest images become text placeholders that name a read-only path. The decision is durable. The retry does not use the provider retry budget. Their own known limit: every offload costs one failed attempt, and a temporary small budget offloads images for good.
 
 **Spill** (`docs/subsystems/spill.md`, `packages/spill/spill-policy/README.md`, `packages/spill/spill-local/README.md`).
+
 - A result over `maxInlineTokens` (for example 12,500) keeps an ordered head and tail plus a notice: `(Omitted N bytes. Full formatted result stored at: <path>. Use read with offset/limit, or grep this path to search within it.)`
 - The locator is opaque and comes with a retrieval hint.
 - Files live in a private 0700 directory per session, with unpredictable names, written exclusively with mode 0600. A one-shot sweep at startup deletes files older than 30 days. Their own known limit: a long-lived process is not swept until it restarts.
@@ -37,21 +39,25 @@ How sure I am: I read the docs named in the brief, and package READMEs and sourc
 Runtime context (clock, cwd and similar) is a `<system-reminder>` user message. It is appended only when its contents change, and each later snapshot says it replaces earlier ones (`packages/core/agent-loop/README.md` "Runtime context reminders"; `packages/context/time-context/README.md`).
 
 **Cache stability is a written contract per feature.** Every package README has a "Model Experience" section with three headings: *What the model sees*, *Token effect*, *KV Cache effect*. Examples:
+
 - "Append-only; newly visible content follows the reusable request prefix and does not invalidate existing KV Cache entries."
 - "Replacing an earlier result invalidates reuse from the first changed token."
 
 Other rules on the same theme:
+
 - Tool schemas stay cached while their set, rendering and order stay the same. A change invalidates from the first changed schema token.
 - `request/header` is logged only when the route, capacity or prompt update mode changes (`docs/persistence-catalog.md` `request/context`, `request/header`).
 - `harness-dev-context` keeps old paragraphs word for word, old values included, so that an upgrade does not change an old session's prompt bytes (`packages/context/harness-dev-context/README.md`).
 
 **Token accounting** (`docs/subsystems/llm-streaming.md` "TokenUsage", `docs/subsystems/token-meter.md`).
+
 - Usage counts are *disjoint*: `inputTokens` is uncached input only. `cacheReadTokens` and `cacheWriteTokens` are separate. Billed input is the sum of the three. Adapters whose provider folds cache hits into one total subtract them back out.
 - The token meter takes the last provider usage as an anchor *only if the canonical request envelope is identical*. It adds a signed surface delta, and otherwise falls back to a character heuristic.
 - Every replacement is "shadow-priced": a metering event immediately before it records the heuristic token price of the replaced range (`compaction/prune`, `compaction/summary.shadowedTokenCount`). A pure fold can then subtract it in O(1) without keeping a price per node.
 - Their own known limits (`packages/llm/token-meter/README.md`): a cold price cache can scan the whole log; every measurement clones the surface; usage is reusable only for an identical envelope.
 
 **What they measured.** Their benchmarks cover open, resume and list, not context quality:
+
 - `benchmarks/session-open`: 127,400-event sessions, and 10,000 retry events.
 - `benchmarks/agent-continuation`: continuation budgets of 900 ms and 297 ms.
 - `benchmarks/session-corpus`: 3,000 sessions and 1.5 GB of logs.
@@ -66,8 +72,8 @@ What dsh suggests adding:
 
 1. **State the cache cost of an edit as a fact.** When the host adopts an edit, the fact can say where the edit first differs from the previous stack (message index) and about how many tokens follow that point. Those tokens are what the next request pays for again, uncached. This is dsh's "KV Cache effect" turned into a per-edit fact. The agent decides whether the saving is worth it.
 2. **Show cache use per inference.** Readings today give *cumulative* usage. Adding the *previous* inference's split (uncached input, cache read, cache write, as disjoint numbers) lets the agent see what its last edit cost. `inference_readings` already holds it per row.
-3. **Edits cite what they replaced.** dsh's `sourceEventSeqs` makes every replacement point back to its originals. Apple Pi's transcript is already the full record, so a spill target exists: the agent can replace a tool result with "entry <id>" and get it back with `introspect`. The host could record, per adopted stack version, which transcript entries the new stack no longer carries. That lets the human's "what the model saw" view and the agent see what was dropped. It also matches dsh's pruner promise: "the complete original result remains in the session log".
-4. **The spill notice as a pattern, not a policy.** dsh's notice names the omitted bytes, the path and how to read it (offset/limit, grep). Apple Pi's bash note already says "the full stdout is in <path>". Adding "grep it or read a line range" costs one clause.
+3. **Edits cite what they replaced.** dsh's `sourceEventSeqs` makes every replacement point back to its originals. Apple Pi's transcript is already the full record, so a spill target exists: the agent can replace a tool result with `entry <id>` and get it back with `introspect`. The host could record, per adopted stack version, which transcript entries the new stack no longer carries. That lets the human's "what the model saw" view and the agent see what was dropped. It also matches dsh's pruner promise: "the complete original result remains in the session log".
+4. **The spill notice as a pattern, not a policy.** dsh's notice names the omitted bytes, the path and how to read it (offset/limit, grep). Apple Pi's bash note already says `the full stdout is in <path>`. Adding "grep it or read a line range" costs one clause.
 5. **Facts for a model switch.** When the human or the agent changes `model.json` to a model with a smaller window, the host can state the current stack size against the new window before the next inference. Apple Pi's `reconcile` judges *edits* against the chosen model's window (`src/host.ts`). Whether a plain model switch states this is unproven.
 
 What dsh does that Apple Pi should *not* copy here is listed in the final section: host-decided thresholds, automatic summarizing, and per-step time reminders.
@@ -154,15 +160,18 @@ The four postmortems in `docs/postmortem/`:
 ### Could Apple Pi have these failures today?
 
 **0001: plausible, in a reduced form.**
+
 - Apple Pi's tests start the host through `test/harness.ts` (`startHost` with a scripted provider), not through `node src/main.ts` as `npm run start` does. The environment checks, model resolution, `restore` and sign-in-link code in `src/main.ts` could break while the suite stays green.
 - The browser tests read `dist/`. `npm test` builds first, so a stale build is less likely, but running `node --test test/x.test.ts` directly could use a stale `dist/`.
 - **Test:** spawn `node src/main.ts` in a temporary state directory as a subprocess. With no key it must exit naming the variable. With `restore` on a fixture checkpoint it must start and serve `/`. Then try `APPLE_PI_MODEL` set to an ambiguous ending.
 
 **0002: plausible.**
+
 - Two analogs: (a) a field in `model.json` or `context.json` that the host accepts but ignores; (b) fixture runs where a tool error is accepted as the expected result.
 - **Tests:** every unknown or ignored field in `model.json` must produce a "rejected" host fact, not silence. A scripted-provider run must assert that no tool result is an error unless the scenario says so.
 
 **0003: plausible, and the most likely of the four.**
+
 - Agents in Apple Pi will work on web apps, and likely on Apple Pi itself.
 - The system prompt names the host's hostname, not its URL or pid. `APPLE_PI_URL` reaches scripts only.
 - A process started with `&` inside a foreground command keeps the env marker, so Stop still reaches it (`src/shell.ts`). That part is covered.
@@ -170,6 +179,7 @@ The four postmortems in `docs/postmortem/`:
 - **Tests:** (a) assert a process started with `cmd &` from a foreground `bash` call is killed by Stop (likely there already; check `test/stop.test.ts`); (b) assert the host's own URL and pid are readable by the agent (env or `hosts` row) if the owner wants it stated.
 
 **0004: plausible in two places.**
+
 - `src/verify.ts` turns engine stdout into a verdict. An informational line could be read as a verdict.
 - The host's decision to roll back an edit uses Pi's `isRetryableAssistantError`, which classifies by error *text* ("exceeded your current quota", per `docs/pi-sdk-notes.md`). dsh's rule: "Consumers route on the code, never provider text."
 - **Tests:** (a) a fake engine per verify engine that prints a benign line resembling a failure, then exits nonzero for an ordinary reason; assert the verdict and its meaning. (b) A table test of recorded real provider error bodies (quota 429, plain 429, 529 overload, 5xx, context overflow, 400 refusal), each driven through the scripted provider; assert rollback or no rollback and the host fact text.
@@ -218,7 +228,7 @@ Sources: `docs/defensive-patterns/general.md`, `conversation-and-session.md`, `r
 | Runaway processes | Jobs registry with `running`, `stopping`, `completed`, `killed`, `failed`; `job/registered` and `job/settled` durable; `producerReported` (`docs/subsystems/jobs.md`). Known limit: "a silently ineffective cancel … keeps one bucket slot for the rest of the service lifetime" (`packages/jobs/jobs-local/README.md`). | Apple Pi's env-marker kill reaches double forks (`src/shell.ts`). Record when a Stop could *not* confirm quiescence (a process still alive after the kill) as a fact, not silence. |
 | Output floods | Bounded ring per job with absolute byte offsets, `gapBefore`, `lossy`; model reads consume, observers read at offsets (`docs/subsystems/jobs.md` "The output ring"). | Apple Pi keeps the full output on disk and a tail in memory (`src/bash.ts`). Gap: disk growth over a month. State disk use (per command and total) as a fact; do not cap. |
 | Resource limits | Tool-declared `timeoutMs` only; tools without one are never cut off (`packages/guard/timeout-policy/README.md`). Repeat-call reminder at 3, 5 and 8 identical calls (`packages/guard/repeat-tool-reminder/README.md`). | Apple Pi's load budget is the operator's, shown in readings. A repeat-call *fact* (rank 11) instead of thresholds. |
-| Cancellation | One fused deadline signal; first cause wins (`timedOut` vs `aborted`); a timeout is reported only after cancellation settles (timeout-policy). An abort before dispatch gives `ABORTED_BEFORE_DISPATCH` (`packages/core/agent-loop/README.md`). | Apple Pi: "cancelled <reason>". Keep the first-cause rule. |
+| Cancellation | One fused deadline signal; first cause wins (`timedOut` vs `aborted`); a timeout is reported only after cancellation settles (timeout-policy). An abort before dispatch gives `ABORTED_BEFORE_DISPATCH` (`packages/core/agent-loop/README.md`). | Apple Pi: `cancelled <reason>`. Keep the first-cause rule. |
 | Schedules | Missed intervals during downtime coalesce, not replay. While an agent is busy, occurrences coalesce. A 60 s floor. Stated as at-least-once (`docs/subsystems/schedule.md`). | Apple Pi has no scheduler (agents write watchers with `agent watch`). If one comes: coalesce and say "at least once"; no typed floor. |
 
 ---
@@ -293,96 +303,112 @@ What Apple Pi's suite should gain. It already has strong scale tests: `test/long
 ## Ranked: fifteen ideas with the highest leverage for a month of heavy unattended use
 
 **1. Usage as written columns, with derived tables rebuilt instead of migrated.**
+
 - *dsh:* `packages/session/session-persistence-sqlite/README.md` "Derived tables", `src/derive.ts`, `src/derivations.ts`, view `session_llm_calls`.
 - *Apple Pi:* when an assistant entry is inserted, write its input, output, cache-read and cache-write tokens as columns beside `cost` (`src/store.ts` `entries`), or update a per-trajectory totals row in the same transaction. Readings and `usage` then read O(1) instead of summing `json_extract` over every entry at each inference, which is the known limit. Keep derived tables out of the schema hash and refill them from `entries` when they change, so they never force a refused database.
 - *Cost:* a few columns or one table, plus one equality test against the `json_extract` sum.
 - *Reason not to:* it creates a second copy of a fact, which is correct only if every insert path writes both in one transaction.
 
 **2. Activate an agent from its stack version plus suffix, proven equal by hash.**
+
 - *dsh:* checkpoint rule "old-checkpoint suffix equivalence with full replay" (`docs/defensive-patterns/conversation-and-session.md` "Version"; `packages/session/session-projection/README.md`); budgets in `benchmarks/session-open`.
 - *Apple Pi:* `createLive` (`src/host.ts`) loads `store.entries(id)` whole into Pi's `SessionManager`. Seed it instead from the adopted `stack_versions` row plus entries after `base_seq`. The request is already defined that way (`inferences` comment in `src/store.ts`). The existing `request_sha256` check proves the two paths send identical bytes.
 - *Cost:* one code path, and one test comparing seeds.
 - *Reason not to:* unproven whether Pi's session tree, fork points or leaf logic need the full history; it may break `fork` from an old entry.
 
 **3. A lineage table instead of a recursive view.**
+
 - *dsh:* `segment_paths` filled by trigger, "reads and views need no recursion" (SQLite README "Understand the implementation").
 - *Apple Pi:* add `lineage(trajectory_id, ancestor_id, through_seq)`, written once at `forkTrajectory`. Rebuild the `transcript`, `tool_calls` and `inference_messages` views as plain joins. This removes per-query recursion over 2,500 or more agents and makes `introspect` over the transcript predictable. It does not by itself stop forks copying ancestry into `transcript.jsonl`, which needs a separate decision about what that file promises the agent.
 - *Cost:* one small table and changed view text.
 - *Reason not to:* at today's fork depth (five or fewer) the recursion may be cheap; measure first.
 
 **4. Keep planner statistics.**
+
 - *dsh:* "84,000 tool calls: 2.3 s before the analysis and 22 ms after"; ANALYZE on first open, refresh on close.
 - *Apple Pi:* run `PRAGMA optimize` at database open and at host stop (`src/store.ts`), optionally on an interval. The `json_each` and `json_extract` views over a 1 GB month need good statistics.
 - *Cost:* one or two lines.
 - *Reason not to:* unmeasured on Apple Pi's own queries, and the first analysis of a large database adds start time against the 96 ms start.
 
 **5. Record provider retries and decide stall handling.**
+
 - *dsh:* `packages/llm/llm-retry/README.md` ("durable before wait"); `streamIdleTimeoutMs` (`docs/subsystems/llm-streaming.md` adapter contract).
 - *Apple Pi:* store Pi's `auto_retry_start` and `auto_retry_end` events as rows tied to the inference, and show them in readings and the timeline. Record the last stream-event time so the human sees a stalled inference. Whether to *end* a stalled stream is the owner's decision: dsh uses 5 minutes; Apple Pi avoids typed-in limits.
 - *Cost:* one table or column and one reading clause.
 - *Reason not to:* more readings text for the model, on every request, about events it cannot change.
 
 **6. Route provider errors by code, proven with a table of real bodies.**
+
 - *dsh:* "Consumers route on the code, never provider text"; postmortem 0004.
 - *Apple Pi:* the rollback-or-keep decision in `src/host.ts` `onSessionEvent` rests on `isRetryableAssistantError`, which reads text. Add a table test of recorded error bodies per provider; extend it when a new provider is added.
 - *Cost:* tests only.
 - *Reason not to:* the bodies change as providers change, so the table is maintenance.
 
 **7. Cache-cost facts for stack edits.**
+
 - *dsh:* "Model Experience: Token effect / KV Cache effect" in every package README; append-only system updates (`packages/core/system-prompt/README.md`).
 - *Apple Pi:* when adopting an edit, state where it first differs and about how many tokens follow that point. Add the previous inference's disjoint cache-read and uncached input to readings. The agent decides.
 - *Cost:* a few words in an existing fact and an existing reading.
 - *Reason not to:* cache rules differ by provider (Fireworks, Anthropic, OpenAI), so a single estimate can mislead.
 
 **8. Edits cite what they dropped.**
+
 - *dsh:* `surfaceOp: replace` plus `sourceEventSeqs` (`docs/persistence-catalog.md`); the pruner promise "the complete original result remains in the session log".
 - *Apple Pi:* for each adopted `stack_versions` row, record which transcript entry ids the new stack no longer carries. Then "what the model saw" can show what was removed, and an agent can get a dropped result back by id with `introspect`.
 - *Cost:* one column or table.
 - *Reason not to:* a free-form edit (summaries, reorders) has no exact correspondence to entries, so the record is approximate.
 
 **9. Copied history does not copy execution ownership.**
+
 - *dsh:* `JobRegisteredData.owner` — "copied history does not transfer execution ownership" (`docs/subsystems/jobs.md`); a fork ignores the parent's watermarks (wire-extensions doc).
 - *Apple Pi:* test that a fork cut after a background command was launched, or after a pending request, does not receive the parent's command result, steer lines or request answer, and that Stop on the fork does not kill the parent's processes.
 - *Cost:* one test.
 - *Reason not to:* it may already hold; then the test only guards.
 
 **10. Report command outcomes as independent facts.**
+
 - *dsh:* `ShellRunResult` `timedOut`, `aborted`, `signal`, `exitCode` (`docs/subsystems/shell.md`); general.md "Report orthogonal outcomes independently".
 - *Apple Pi:* `src/bash.ts` reports one exclusive `end.state`. Record and state the exit code and signal even when it timed out or was cancelled.
 - *Cost:* two columns and a few words.
 - *Reason not to:* it rarely matters, and it adds text to every timed-out result.
 
 **11. A repeat-call fact instead of a loop limit.**
+
 - *dsh:* `packages/guard/repeat-tool-reminder/README.md` (3, 5, 8; waits restart the count; advisory only).
 - *Apple Pi:* when a call is identical to the previous one or more calls, the host fact or reading says "this is the Nth identical call". It states a fact, not a threshold. An unattended loop then costs fewer tokens before the agent notices.
 - *Cost:* one comparison and one clause.
 - *Reason not to:* legitimate polling (`agent watch` reruns, test reruns) makes it noise, and dsh needed exclusion lists.
 
 **12. Keep secrets out of the record and keep output files private.**
+
 - *dsh:* general.md "Never hand untrusted output the ambient environment"; `packages/spill/spill-local/README.md` (0700 directory, random names, `wx`/0600).
 - *Apple Pi:* `hostEnv` passes `FIREWORKS_API_KEY` and similar to every command (`src/host.ts`). A printed key enters the database, the transcript and the next provider request. Scrub provider key names from agents' commands unless the owner wants them passed. Create `commands/` and task output files owner-only. State total output disk use as a host reading, not a cap.
 - *Cost:* a filter on the env and a file mode.
 - *Reason not to:* agents legitimately write scripts that call model APIs, and the README already accepts that agents can read `agent/auth.json`.
 
 **13. A golden request header.**
+
 - *dsh:* snapshot header pins (`snapshots/session/*/snapshot.yml` `header.pin`).
 - *Apple Pi:* commit the system prompt text and the eleven tool schemas exactly as sent, with their token count. Any change shows up in review as a diff to the 560-token surface and to cache identity.
 - *Cost:* one fixture and one test.
 - *Reason not to:* churn on every intended prompt edit.
 
 **14. A keyless real-entry smoke and the "watch it fail" rule.**
+
 - *dsh:* postmortem 0001; `docs/testing.md` "Test the real entry path", "A guard only guards if the regression fails it".
 - *Apple Pi:* spawn `node src/main.ts` as `npm run start` does: the missing-key exit, `restore` from a fixture checkpoint, ambiguous model names. For each regression test, record once that reverting the fix made it fail.
 - *Cost:* one subprocess test and a habit.
 - *Reason not to:* a full start needs a provider. Adding a test-only provider hook to `main.ts` is the "hidden mode" dsh forbids.
 
 **15. Benchmarks shaped from measured data, with a constrained-heap run.**
+
 - *dsh:* `benchmarks/session-corpus/corpus-shape.ts` (quantiles of 1,650 real sessions); `benchmarks/AGENTS.md` (fresh processes, medians, reviewed constants, 128 MB heap, cgroup memory runs).
 - *Apple Pi:* measure quantiles from a real Apple Pi database (entries per agent, bytes per entry, fork depth, output size) and drive `test/month.ts` from them. Run `test/long-run.test.ts` once under `--max-old-space-size` to show memory follows live work.
 - *Cost:* one measuring script and one run mode.
 - *Reason not to:* it needs a real month of use to measure, and the owner's rule forbids budgets without that evidence.
 
 **Considered but not ranked:**
+
 - Cold archiving of long-idle agents' payloads (SQLite README "Archiving idle Sessions") and explicit `VACUUM`. At 1 GB per month this is premature, but it is the path if "even bigger" means 10+ GB.
 - Fail-closed after an unknown SQLite write result. This needs a check of current behavior first (section 2).
 

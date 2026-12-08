@@ -17,7 +17,8 @@ async function workspace(run: (page: Page, dir: string, messages: () => unknown[
   await host.call(null, "create_task", { title: "Redesign the task board", path: dir });
   mkdirSync(join(dir, "instruments", "data"), { recursive: true });
   for (const file of ["a.html", "b.html", "widths.txt"]) copyFileSync(join(fixtures, "board", file), join(dir, file));
-  for (const file of ["intake.json", "workbench.json"]) copyFileSync(join(fixtures, "views", file), join(dir, "instruments", file));
+  for (const file of ["intake.json", "workbench.json"])
+    copyFileSync(join(fixtures, "views", file), join(dir, "instruments", file));
   copyFileSync(join(fixtures, "views", "data", "services.json"), join(dir, "instruments", "data", "services.json"));
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
@@ -46,13 +47,23 @@ test("a form in steps checks each step before the next, counts what it refused, 
     const current = () => form.locator('.form-steps [aria-current="step"]').textContent();
     assert.equal(await current(), "1 Goal");
     assert.equal(await next.innerText(), "Next: Priorities");
-    assert.match(await next.getAttribute("class") ?? "", /primary/, "the step's action is the primary one");
+    assert.match((await next.getAttribute("class")) ?? "", /primary/, "the step's action is the primary one");
 
     await next.click();
     const goal = form.getByRole("textbox", { name: "Goal" });
     assert.equal(await goal.getAttribute("aria-invalid"), "true");
-    assert.equal(await form.locator(".view-field", { has: page.getByRole("textbox", { name: "Goal" }) }).locator(".field-problem").innerText(), "Required.");
-    assert.equal(await goal.evaluate((el) => el === document.activeElement), true, "the first refused field takes focus");
+    assert.equal(
+      await form
+        .locator(".view-field", { has: page.getByRole("textbox", { name: "Goal" }) })
+        .locator(".field-problem")
+        .innerText(),
+      "Required.",
+    );
+    assert.equal(
+      await goal.evaluate((el) => el === document.activeElement),
+      true,
+      "the first refused field takes focus",
+    );
     assert.equal(await refused.innerText(), "2 fields refused", "Goal and Audience, beside the action");
     assert.equal(await current(), "1 Goal", "a refused step does not open the next");
 
@@ -77,7 +88,12 @@ test("a form in steps checks each step before the next, counts what it refused, 
     await phone.focus();
     await page.keyboard.press("Alt+ArrowUp");
     await page.keyboard.press("Alt+ArrowUp");
-    assert.deepEqual(await form.locator(".rank-list .rank-item").allInnerTexts(), ["Works on a phone", "Readable at a glance", "Fast on a slow laptop", "Matches the brand"]);
+    assert.deepEqual(await form.locator(".rank-list .rank-item").allInnerTexts(), [
+      "Works on a phone",
+      "Readable at a glance",
+      "Fast on a slow laptop",
+      "Matches the brand",
+    ]);
     assert.equal(await phone.evaluate((el) => el === document.activeElement), true, "the moved item keeps focus");
 
     await form.getByRole("button", { name: "Back" }).click();
@@ -86,7 +102,10 @@ test("a form in steps checks each step before the next, counts what it refused, 
     await next.click();
     assert.equal(await form.locator(".rank-list .rank-item").first().innerText(), "Works on a phone");
 
-    await form.locator(".scale-point").filter({ hasText: /^Sure$/ }).click();
+    await form
+      .locator(".scale-point")
+      .filter({ hasText: /^Sure$/ })
+      .click();
     const tags = form.getByRole("textbox", { name: "Must keep" });
     await tags.fill("filters");
     await tags.press("Enter");
@@ -139,7 +158,13 @@ test("a form in steps checks each step before the next, counts what it refused, 
 
     await page.locator(".composer .send").click();
     await until(() => messages().length === 1, "the human's message");
-    assert.deepEqual(messages(), [[null, 1, `${text}\n\nReferences:\n- file:${dir}/b.html@${revision(join(dir, "b.html"))}\n- file:${view}@${revision(view)}`]]);
+    assert.deepEqual(messages(), [
+      [
+        null,
+        1,
+        `${text}\n\nReferences:\n- file:${dir}/b.html@${revision(join(dir, "b.html"))}\n- file:${view}@${revision(view)}`,
+      ],
+    ]);
     await form.locator(".form-sent", { hasText: /^sent · m\d+/ }).waitFor();
   }));
 
@@ -201,10 +226,19 @@ test("a split resizes by its handle and keeps the size through a data refresh; t
     };
     assert.equal(await stacked(split.locator(".split-pane")), false);
     const view = join(dir, "instruments", "workbench.json");
-    await page.evaluate((ref) => (history.pushState(null, "", `${location.pathname}?panel=${encodeURIComponent(ref)}`), dispatchEvent(new Event("route"))), `view:${view}`);
+    await page.evaluate(
+      (ref) => (
+        history.pushState(null, "", `${location.pathname}?panel=${encodeURIComponent(ref)}`),
+        dispatchEvent(new Event("route"))
+      ),
+      `view:${view}`,
+    );
     const beside = page.locator(".panel .canvas .split-pane");
     await beside.nth(1).locator(".view-heading", { hasText: /^api$/ }).waitFor();
-    assert.ok((await page.locator(".panel .canvas").boundingBox())!.width < 480, "the panel is a narrow frame in a 1440 px window");
+    assert.ok(
+      (await page.locator(".panel .canvas").boundingBox())!.width < 480,
+      "the panel is a narrow frame in a 1440 px window",
+    );
     assert.ok(await stacked(beside), "a split stacks by the width of its frame, not the window's");
 
     await page.setViewportSize({ width: 420, height: 900 });
@@ -222,7 +256,10 @@ test("a view whose root fills owns the frame's height: its panes scroll inside, 
     const scroller = page.locator(".view-page");
     const before = await frame();
     const room = await scroller.evaluate((el) => el.getBoundingClientRect().bottom);
-    assert.ok(Math.abs(before.y + before.height - room) <= 2, `the frame ends at the bottom of the space it is given (${before.y + before.height} of ${room})`);
+    assert.ok(
+      Math.abs(before.y + before.height - room) <= 2,
+      `the frame ends at the bottom of the space it is given (${before.y + before.height} of ${room})`,
+    );
 
     const services = join(dir, "instruments", "data", "services.json");
     const rows = JSON.parse(readFileSync(services, "utf8"));
@@ -234,7 +271,10 @@ test("a view whose root fills owns the frame's height: its panes scroll inside, 
     assert.ok(await list.evaluate((el) => el.scrollHeight > el.clientHeight + 100), "the list pane scrolls inside");
     assert.equal(await scroller.evaluate((el) => el.scrollTop), 0);
     const keys = (await canvas.locator(".view-kbd").first().boundingBox())!;
-    assert.ok(keys.y + keys.height <= after.y + after.height && keys.y > after.y + after.height - 80, "the key bar stays pinned at the bottom of the frame");
+    assert.ok(
+      keys.y + keys.height <= after.y + after.height && keys.y > after.y + after.height - 80,
+      "the key bar stays pinned at the bottom of the frame",
+    );
   }));
 
 test("a grid takes unequal columns and spans, and a narrow frame gives it one column; a span that names no child is an error in place", () =>
@@ -243,7 +283,13 @@ test("a grid takes unequal columns and spans, and a narrow frame gives it one co
     const view = (span: Record<string, unknown>) =>
       JSON.stringify({
         root: "grid",
-        elements: { grid: { type: "Grid", props: { columns: [2, 1, 1], span }, children: ["a", "b", "c", "d"] }, a: cell("a"), b: cell("b"), c: cell("c"), d: cell("d") },
+        elements: {
+          grid: { type: "Grid", props: { columns: [2, 1, 1], span }, children: ["a", "b", "c", "d"] },
+          a: cell("a"),
+          b: cell("b"),
+          c: cell("c"),
+          d: cell("d"),
+        },
       });
     const path = join(dir, "instruments", "panels.json");
     writeFileSync(path, view({ a: { rows: 2 }, d: { columns: 2 } }));
@@ -252,17 +298,37 @@ test("a grid takes unequal columns and spans, and a narrow frame gives it one co
     await cells.nth(3).waitFor();
     const [a, b, c, d] = await Promise.all([0, 1, 2, 3].map(async (i) => (await cells.nth(i).boundingBox())!));
     const grid = (await page.locator(".instrument .canvas .view-grid").boundingBox())!;
-    assert.ok(Math.abs(a.width - (grid.width - 32) / 2) < 1, `a has the column of weight 2 (${a.width} of ${grid.width})`);
-    assert.ok(Math.abs(b.width - c.width) < 1 && Math.abs(b.y - a.y) < 1 && Math.abs(c.y - a.y) < 1 && c.x > b.x, "b and c sit beside a");
-    assert.ok(Math.abs(d.x - b.x) < 1 && Math.abs(d.width - (b.width * 2 + 16)) < 1 && d.y > b.y, "d spans the two narrow columns under them");
+    assert.ok(
+      Math.abs(a.width - (grid.width - 32) / 2) < 1,
+      `a has the column of weight 2 (${a.width} of ${grid.width})`,
+    );
+    assert.ok(
+      Math.abs(b.width - c.width) < 1 && Math.abs(b.y - a.y) < 1 && Math.abs(c.y - a.y) < 1 && c.x > b.x,
+      "b and c sit beside a",
+    );
+    assert.ok(
+      Math.abs(d.x - b.x) < 1 && Math.abs(d.width - (b.width * 2 + 16)) < 1 && d.y > b.y,
+      "d spans the two narrow columns under them",
+    );
     assert.ok(Math.abs(a.y + a.height - (d.y + d.height)) < 1, "a spans both rows");
 
-    await page.evaluate((ref) => (history.pushState(null, "", `${location.pathname}?panel=${encodeURIComponent(ref)}`), dispatchEvent(new Event("route"))), `view:${path}`);
+    await page.evaluate(
+      (ref) => (
+        history.pushState(null, "", `${location.pathname}?panel=${encodeURIComponent(ref)}`),
+        dispatchEvent(new Event("route"))
+      ),
+      `view:${path}`,
+    );
     const narrow = page.locator(".panel .canvas .grid-cell");
     await narrow.nth(3).waitFor();
     const boxes = await Promise.all([0, 1, 2, 3].map(async (i) => (await narrow.nth(i).boundingBox())!));
-    assert.ok(boxes.every((box) => Math.abs(box.x - boxes[0].x) < 1 && Math.abs(box.width - boxes[0].width) < 1), "one column in a narrow frame");
+    assert.ok(
+      boxes.every((box) => Math.abs(box.x - boxes[0].x) < 1 && Math.abs(box.width - boxes[0].width) < 1),
+      "one column in a narrow frame",
+    );
 
     writeFileSync(path, view({ e: { columns: 2 } }));
-    await page.locator(".instrument .canvas .view-error", { hasText: "span names e, which is not a child of this Grid" }).waitFor();
+    await page
+      .locator(".instrument .canvas .view-error", { hasText: "span names e, which is not a child of this Grid" })
+      .waitFor();
   }));

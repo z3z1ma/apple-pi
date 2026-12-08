@@ -13,14 +13,21 @@ const dayOf = (t: number) => {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 };
 // A date without a time is that day where the human is, not at UTC midnight.
-const moment = (t: string | number) => (typeof t === "string" && /^\d{4}-\d\d-\d\d$/.test(t) ? new Date(`${t}T00:00`).getTime() : when(t));
+const moment = (t: string | number) =>
+  typeof t === "string" && /^\d{4}-\d\d-\d\d$/.test(t) ? new Date(`${t}T00:00`).getTime() : when(t);
 const dayName = (t: number) => {
   const today = dayOf(Date.now());
   if (t === today) return "Today";
   if (t === today - DAY) return "Yesterday";
-  return new Date(t).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: new Date(t).getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+  return new Date(t).toLocaleDateString(undefined, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: new Date(t).getFullYear() === new Date().getFullYear() ? undefined : "numeric",
+  });
 };
-const hhmm = (t: number) => new Date(t).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const hhmm = (t: number) =>
+  new Date(t).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const monthOf = (t: number) => `${new Date(t).getFullYear()}-${String(new Date(t).getMonth() + 1).padStart(2, "0")}`;
 const step = (month: string, by: number) => {
   const [y, m] = month.split("-").map(Number);
@@ -61,7 +68,9 @@ export const dated: Renderers<Pick<typeof schemas, "Feed" | "Calendar" | "Tags">
     const agentOf = useAgents();
     const items = [...view.props.items].sort((a, b) => moment(b.at) - moment(a.at));
     const selection = useSelection(view, view.props.items);
-    const lines = items.flatMap((item, i) => (i === 0 || dayOf(moment(item.at)) !== dayOf(moment(items[i - 1].at)) ? [dayOf(moment(item.at)), item] : [item]));
+    const lines = items.flatMap((item, i) =>
+      i === 0 || dayOf(moment(item.at)) !== dayOf(moment(items[i - 1].at)) ? [dayOf(moment(item.at)), item] : [item],
+    );
     const drawn = useWindow<HTMLOListElement>(lines.length);
     if (!items.length) return <p className="empty">Nothing yet.</p>;
     return (
@@ -73,7 +82,15 @@ export const dated: Renderers<Pick<typeof schemas, "Feed" | "Calendar" | "Tags">
               {dayName(line)}
             </li>
           ) : (
-            <li key={`${line.id ?? ""}${drawn.start + k}`} data-row="" className="feed-item" tabIndex={0} aria-selected={selection.is(line)} onClick={() => selection.select(line)} onKeyDown={rowKeys((now) => selection.select(line, now))}>
+            <li
+              key={`${line.id ?? ""}${drawn.start + k}`}
+              data-row=""
+              className="feed-item"
+              tabIndex={0}
+              aria-selected={selection.is(line)}
+              onClick={() => selection.select(line)}
+              onKeyDown={rowKeys((now) => selection.select(line, now))}
+            >
               <time className="feed-time" dateTime={new Date(moment(line.at)).toISOString()}>
                 {hhmm(moment(line.at))}
               </time>
@@ -103,7 +120,9 @@ export const dated: Renderers<Pick<typeof schemas, "Feed" | "Calendar" | "Tags">
 
   Calendar: (view) => {
     const { props, bindings } = view;
-    const first = props.items.length ? monthOf(Math.min(...props.items.map((i) => moment(i.start)))) : monthOf(Date.now());
+    const first = props.items.length
+      ? monthOf(Math.min(...props.items.map((i) => moment(i.start))))
+      : monthOf(Date.now());
     const [month, setMonth] = useHeld(props.month ?? first, bindings?.month);
     const shown = month ?? first;
     const selection = useSelection(view, props.items);
@@ -116,19 +135,41 @@ export const dated: Renderers<Pick<typeof schemas, "Feed" | "Calendar" | "Tags">
       setMonth(step(shown, e.key === "PageUp" ? -1 : 1));
       grid.current?.focus();
     };
-    const names = Array.from({ length: 7 }, (_, d) => new Date(2024, 0, 1 + d).toLocaleDateString(undefined, { weekday: "short" }));
+    const names = Array.from({ length: 7 }, (_, d) =>
+      new Date(2024, 0, 1 + d).toLocaleDateString(undefined, { weekday: "short" }),
+    );
     return (
       <div className="calendar" onKeyDown={keys}>
         <div className="cal-head">
-          <h4 className="cal-month">{new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" })}</h4>
-          <button type="button" className="btn small" aria-label="Previous month" title="Previous month · PageUp" onClick={() => setMonth(step(shown, -1))}>
+          <h4 className="cal-month">
+            {new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" })}
+          </h4>
+          <button
+            type="button"
+            className="btn small"
+            aria-label="Previous month"
+            title="Previous month · PageUp"
+            onClick={() => setMonth(step(shown, -1))}
+          >
             ←
           </button>
-          <button type="button" className="btn small" aria-label="Next month" title="Next month · PageDown" onClick={() => setMonth(step(shown, 1))}>
+          <button
+            type="button"
+            className="btn small"
+            aria-label="Next month"
+            title="Next month · PageDown"
+            onClick={() => setMonth(step(shown, 1))}
+          >
             →
           </button>
         </div>
-        <div ref={grid} className="cal-grid" role="grid" tabIndex={-1} aria-label={new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" })}>
+        <div
+          ref={grid}
+          className="cal-grid"
+          role="grid"
+          tabIndex={-1}
+          aria-label={new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" })}
+        >
           <div className="cal-week cal-names" role="row">
             {names.map((n) => (
               <span key={n} className="label" role="columnheader">
@@ -141,7 +182,14 @@ export const dated: Renderers<Pick<typeof schemas, "Feed" | "Calendar" | "Tags">
               {days.map((day, d) => {
                 const here = placed.filter((p) => p.from <= day && p.to >= day);
                 return (
-                  <div key={day} className="cal-day" role="gridcell" data-out={new Date(day).getMonth() !== m - 1 || undefined} data-today={day === today || undefined} data-busy={here.some((p) => p.from === day || d === 0) || undefined}>
+                  <div
+                    key={day}
+                    className="cal-day"
+                    role="gridcell"
+                    data-out={new Date(day).getMonth() !== m - 1 || undefined}
+                    data-today={day === today || undefined}
+                    data-busy={here.some((p) => p.from === day || d === 0) || undefined}
+                  >
                     <span className="cal-date">
                       <span className="cal-weekday">{names[d]}</span>
                       {new Date(day).getDate()}
@@ -162,7 +210,11 @@ export const dated: Renderers<Pick<typeof schemas, "Feed" | "Calendar" | "Tags">
                           aria-selected={selection.is(p.item)}
                           data-cont={head ? undefined : ""}
                           data-long={head && p.to > day && d < 6 ? "" : undefined}
-                          style={head ? ({ "--span": Math.round((Math.min(p.to, days[6]) - day) / DAY) + 1 } as CSSProperties) : undefined}
+                          style={
+                            head
+                              ? ({ "--span": Math.round((Math.min(p.to, days[6]) - day) / DAY) + 1 } as CSSProperties)
+                              : undefined
+                          }
                           tabIndex={head ? 0 : -1}
                           title={p.item.title}
                           onClick={() => selection.select(p.item)}
@@ -171,7 +223,11 @@ export const dated: Renderers<Pick<typeof schemas, "Feed" | "Calendar" | "Tags">
                           {p.item.status && <i aria-hidden="true" />}
                           {timed && p.from === day && <span className="cal-time">{hhmm(moment(p.item.start))}</span>}
                           <span className="cal-title">{p.item.title}</span>
-                          {p.to > day && <span className="cal-until">→ {new Date(p.to).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span>}
+                          {p.to > day && (
+                            <span className="cal-until">
+                              → {new Date(p.to).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                            </span>
+                          )}
                         </button>
                       );
                     })}

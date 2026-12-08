@@ -1,0 +1,21 @@
+# Local tools use the versions in package-lock.json and the project's Rust toolchain.
+repos:
+  - repo: local
+    hooks:
+      - id: apple-pi-quality
+        name: Apple Pi source quality
+        entry: npm run quality
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: apple-pi-rust-format
+        name: Rust formatting
+        entry: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+        language: system
+        files: ^src-tauri/.*\.rs$
+        pass_filenames: false
+      - id: apple-pi-shell
+        name: ShellCheck
+        entry: shellcheck
+        language: system
+        types: [shell]

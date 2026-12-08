@@ -10,7 +10,9 @@ test("the launcher refuses a state directory written by another build and leaves
   const foreignDir = tempDir("apple-pi-state-");
   const path = join(foreignDir, "workspace.db");
   const old = new DatabaseSync(path);
-  old.exec("CREATE TABLE trajectories (id TEXT PRIMARY KEY, name TEXT NOT NULL); INSERT INTO trajectories VALUES ('t1', 'Mira');");
+  old.exec(
+    "CREATE TABLE trajectories (id TEXT PRIMARY KEY, name TEXT NOT NULL); INSERT INTO trajectories VALUES ('t1', 'Mira');",
+  );
   old.close();
   const bytes = readFileSync(path);
 
@@ -31,7 +33,13 @@ test("the launcher refuses a state directory written by another build and leaves
   assert.deepEqual(readFileSync(path), bytes);
 
   const ownedDir = tempDir("apple-pi-state-");
-  const owner = spawn(process.execPath, ["--input-type=module", "-e", `import { scriptedProvider, startHost } from ${JSON.stringify(join(import.meta.dirname, "harness.ts"))}; await startHost(process.argv[1], process.argv[2], scriptedProvider({}).faux); console.log("ready"); setInterval(() => {}, 1 << 30);`, ownedDir, tempDir("apple-pi-work-")]);
+  const owner = spawn(process.execPath, [
+    "--input-type=module",
+    "-e",
+    `import { scriptedProvider, startHost } from ${JSON.stringify(join(import.meta.dirname, "harness.ts"))}; await startHost(process.argv[1], process.argv[2], scriptedProvider({}).faux); console.log("ready"); setInterval(() => {}, 1 << 30);`,
+    ownedDir,
+    tempDir("apple-pi-work-"),
+  ]);
   try {
     await new Promise((resolve) => owner.stdout.once("data", resolve));
     const refused = launch(ownedDir);
@@ -46,6 +54,9 @@ test("the launcher refuses a state directory written by another build and leaves
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   await host.stop();
   const restarted = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
-  assert.deepEqual(restarted.state().trajectories.map((t) => t.name), ["Mira"]);
+  assert.deepEqual(
+    restarted.state().trajectories.map((t) => t.name),
+    ["Mira"],
+  );
   await restarted.stop();
 });

@@ -4,7 +4,15 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach } from "node:test";
-import { fauxAssistantMessage, fauxProvider, fauxToolCall, type AssistantMessage, type FauxResponseFactory, type Message, type RegisterFauxProviderOptions } from "@earendil-works/pi-ai";
+import {
+  fauxAssistantMessage,
+  fauxProvider,
+  fauxToolCall,
+  type AssistantMessage,
+  type FauxResponseFactory,
+  type Message,
+  type RegisterFauxProviderOptions,
+} from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { chromium, type Browser, type Page } from "playwright-core";
 import { createHost, findModel, type Host } from "../src/host.ts";
@@ -15,9 +23,16 @@ export type Step = (messages: Message[]) => AssistantMessage | Promise<Assistant
 type Args = Parameters<typeof fauxToolCall>[1];
 
 // A scripted tool call, with arguments fixed or computed from the request that reaches it.
-export const call = (name: string, args: Args | ((messages: Message[]) => Args)): Step => (messages) =>
-  fauxAssistantMessage(fauxToolCall(name, typeof args === "function" ? args(messages) : args), { stopReason: "toolUse" });
-export const say = (text: string): Step => () => fauxAssistantMessage(text);
+export const call =
+  (name: string, args: Args | ((messages: Message[]) => Args)): Step =>
+  (messages) =>
+    fauxAssistantMessage(fauxToolCall(name, typeof args === "function" ? args(messages) : args), {
+      stopReason: "toolUse",
+    });
+export const say =
+  (text: string): Step =>
+  () =>
+    fauxAssistantMessage(text);
 
 // The agent learns where its stack lives only from the session fact in its latest system prompt.
 export function contextPath(messages: Message[]) {
@@ -25,7 +40,8 @@ export function contextPath(messages: Message[]) {
   return /Your working stack is stored in (\S+context\.json)\./.exec(preamble)![1];
 }
 
-export const rows = (stateDir: string, query: string) => queryReadOnly(join(stateDir, "workspace.db"), query).rows as unknown as any[][];
+export const rows = (stateDir: string, query: string) =>
+  queryReadOnly(join(stateDir, "workspace.db"), query).rows as unknown as any[][];
 
 // One faux provider serves every trajectory; each request is routed to the script of the
 // trajectory named in its latest system prompt, and every request the provider received is kept.
@@ -40,7 +56,9 @@ export function scriptedProvider(scripts: Record<string, Step[]>, options?: Regi
   const wire: Record<string, string[]> = {};
   const route: FauxResponseFactory = async (context, stream, _state, model) => {
     faux.appendResponses([route]);
-    const preamble = (context.messages as { sections?: Record<string, string> }[]).findLast((message) => message.sections?.preamble)?.sections?.preamble;
+    const preamble = (context.messages as { sections?: Record<string, string> }[]).findLast(
+      (message) => message.sections?.preamble,
+    )?.sections?.preamble;
     const name = /^You are (\S+),/.exec(preamble ?? "")?.[1] ?? "unknown";
     (wire[name] ??= []).push(createHash("sha256").update(JSON.stringify(context)).digest("hex"));
     await stream?.onPayload?.(context, model);
@@ -74,7 +92,11 @@ export function tempDir(prefix: string) {
 
 // A host whose model is the faux provider's, or a real model from Pi's catalog named provider/id.
 export async function startHost(stateDir: string, cwd: string, from: ReturnType<typeof fauxProvider> | string) {
-  const modelRuntime = await ModelRuntime.create({ authPath: join(stateDir, "auth.json"), modelsPath: null, refreshOnCreate: false });
+  const modelRuntime = await ModelRuntime.create({
+    authPath: join(stateDir, "auth.json"),
+    modelsPath: null,
+    refreshOnCreate: false,
+  });
   if (typeof from !== "string") modelRuntime.registerNativeProvider(from.provider);
   const model = typeof from === "string" ? findModel(modelRuntime.getModels(), from) : from.getModel();
   if (!model) throw new Error(`${from} is not in Pi's model catalog`);
@@ -114,7 +136,8 @@ if (process.argv[1]?.endsWith(".test.ts"))
 export const send = (host: Host, to: string, message: string) => host.call(null, "send", { to: [to], message });
 
 // The shell words that call an operation as the agent whose program runs them; the JSON parameters follow.
-export const opCall = (operation: string) => `curl -sS --fail-with-body -H "Authorization: Bearer $APPLE_PI_TOKEN" $APPLE_PI_URL/api/ops/${operation} -d`;
+export const opCall = (operation: string) =>
+  `curl -sS --fail-with-body -H "Authorization: Bearer $APPLE_PI_TOKEN" $APPLE_PI_URL/api/ops/${operation} -d`;
 
 // The human's bearer token, obtained as the page does: by exchanging the launch code from the URL's fragment.
 export async function humanToken(server: { url: string; launch: () => string }) {
@@ -123,7 +146,11 @@ export async function humanToken(server: { url: string; launch: () => string }) 
   return ((await response.json()) as { token: string }).token;
 }
 
-export async function until<T>(check: () => T | undefined | false | Promise<T | undefined | false>, what: string, timeoutMs = 15000): Promise<T> {
+export async function until<T>(
+  check: () => T | undefined | false | Promise<T | undefined | false>,
+  what: string,
+  timeoutMs = 15000,
+): Promise<T> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const value = await check();
@@ -160,11 +187,13 @@ export function descendants(pattern: RegExp) {
     .map((line) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line)!)
     .map(([, pid, ppid, command]) => ({ pid: Number(pid), ppid: Number(ppid), command }));
   const tree = new Set([process.pid]);
-  for (let grew = true; grew; ) {
+  for (let grew = true; grew;) {
     grew = false;
     for (const row of rows) if (tree.has(row.ppid) && !tree.has(row.pid)) grew = !!tree.add(row.pid);
   }
-  return rows.filter((row) => tree.has(row.pid) && row.pid !== process.pid && pattern.test(row.command)).map((row) => row.pid);
+  return rows
+    .filter((row) => tree.has(row.pid) && row.pid !== process.pid && pattern.test(row.command))
+    .map((row) => row.pid);
 }
 
 // Opens a task from the Tasks page by its name, as the page's own navigation does.

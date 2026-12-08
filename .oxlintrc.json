@@ -1,0 +1,24 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc"],
+  "categories": { "correctness": "error" },
+  "rules": {
+    "eslint/no-unused-expressions": ["error", { "allowShortCircuit": true, "allowTernary": true }],
+    "typescript/no-floating-promises": "off",
+    "typescript/no-misused-promises": ["error", { "checksVoidReturn": false }],
+    "typescript/restrict-template-expressions": "off",
+    "typescript/no-base-to-string": "off",
+    "typescript/no-meaningless-void-operator": "off",
+    "typescript/require-array-sort-compare": ["error", { "ignoreStringArrays": true }],
+    "typescript/no-useless-default-assignment": "error"
+  },
+  "overrides": [
+    {
+      "files": ["src/ui/**/*.{ts,tsx}"],
+      "plugins": ["typescript", "unicorn", "oxc", "react"],
+      "rules": { "react/rules-of-hooks": "error", "react/jsx-key": "error" }
+    }
+  ],
+  "ignorePatterns": ["test/fixtures/**"],
+  "env": { "builtin": true, "node": true, "browser": true }
+}

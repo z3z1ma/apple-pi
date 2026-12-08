@@ -4,7 +4,7 @@ Use a running Apple Pi **workspace** with services and instruments, and Node 26+
 
 > Set up the [Activity Factory](../../examples/activity/README.md). Create one durable activity task and two named trajectories, Triage and Coordinator. Use my approved personal notification feeds, not a second list of repos, channels or projects. Tell me which feeds actually committed a poll.
 
-### 1. Place the files
+## 1. Place the files
 
 Use `create_task` and `start`; get the **actual** task directory, task ID and Triage trajectory home from the host. Don't guess a UUID or assume the default state directory. Copy `examples/activity/` from a reviewed Apple Pi revision into `recipe/` in the task directory. If all you have is the installed host, fetch just that directory:
 
@@ -19,7 +19,7 @@ tar -xzf "$archive" -C "$TASK/recipe" --strip-components=3 "apple-pi-$REV/exampl
 cp "$TASK/recipe/config.example.json" "$TASK/activity.json"
 ```
 
-### 2. Bind the account and the pilot
+## 2. Bind the account and the pilot
 
 Set `inbox` to `"<absolute task directory>/inbox.sqlite"`. `sources: {}` installs a working empty inbox and view. Add **only** approved source entries. Example entry inside `sources` (replace placeholders, including the two UTC timestamps):
 
@@ -42,7 +42,7 @@ Each feed has those first three lines of fields. `initialCutoff` and `approvedUn
 
 Slack alone needs Chrome and `playwright-core` resolvable from `recipe/` (for the standalone copy: `npm install --prefix "$TASK/recipe" --ignore-scripts --save-exact playwright-core@1.65.2`). Use the session and profile explicitly provisioned for this purpose, not someone else's browser profile. The example doesn't obtain credentials. Slack Activity and the Atlassian bell use native web-client endpoints, not guaranteed public notification APIs. Respect the organization’s access policy. If an endpoint or approved session is unavailable, omit that feed. Don't paste tokens into JSON, wrappers, chat or logs.
 
-### 3. Start the owners, then install
+## 3. Start the owners, then install
 
 Give **Triage** and **Coordinator** the decision and handoff rules in the [recipe](../../examples/activity/README.md). Give Triage the actual inbox and recipe paths and Coordinator's actual trajectory name. Have Coordinator link work from this activity task. Pin both trajectories if you want them at hand.
 
@@ -54,7 +54,7 @@ The installer initializes SQLite, writes the workspace `instruments/activity.jso
 
 Triage's local commands are `node <recipe>/review-queue.ts <inbox> list 100` and `node <recipe>/review-queue.ts <inbox> record '<JSON>'`. The record takes `source_key`, `event_id`, `revision`, `disposition` (`pass`, `consider` or `ask`), and `note`. Drain until empty; send handoffs/questions **before** recording them. No additional queue service is required.
 
-### 4. Check it, stop it, keep the inbox
+## 4. Check it, stop it, keep the inbox
 
 Open **Activity** in workspace navigation. A running wrapper isn't proof of ingestion: inspect Health for a successful committed poll, select an observation, and verify Triage's note. An empty mutable feed does not prove complete history. A permanent hold needs investigation, not a cursor reset. Reviews and tasks are separate: the Related work page shows routed tasks, not a claim that every selected item produced one.
 

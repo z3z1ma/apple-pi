@@ -16,14 +16,23 @@ export const evidence = {
   },
   Ref: {
     props: z.strictObject({ label: z.string(), target }),
-    description: "A chip that opens exact evidence: an entry as <agent>/<entry id>, or a file (path relative to the task directory) with an optional sha256:<hex> revision.",
+    description:
+      "A chip that opens exact evidence: an entry as <agent>/<entry id>, or a file (path relative to the task directory) with an optional sha256:<hex> revision.",
     example: { type: "Ref", props: { label: "measurements", target: { kind: "file", path: "widths.txt" } } },
   },
   Code: {
-    props: z.strictObject({ path: z.string().min(1), annotations: z.array(lineNote).optional(), filter, follow: z.boolean().optional() }),
+    props: z.strictObject({
+      path: z.string().min(1),
+      annotations: z.array(lineNote).optional(),
+      filter,
+      follow: z.boolean().optional(),
+    }),
     description:
       "A file in the task directory as numbered, colored lines, read again as it changes. The human finds, picks lines to comment on or attach. annotations are your notes: under line, or under the human's comment with re set to the exact reference it carried. filter, a regular expression, keeps matching lines with their true numbers. follow keeps a growing file's end in view: for a background command, redirect its output under instruments/ (cmd > instruments/logs/run.log 2>&1) and show that file.",
-    example: { type: "Code", props: { path: "instruments/logs/run.log", filter: { $state: "/pattern" }, follow: true } },
+    example: {
+      type: "Code",
+      props: { path: "instruments/logs/run.log", filter: { $state: "/pattern" }, follow: true },
+    },
   },
   Log: {
     props: z.strictObject({ lines: z.union([z.array(z.string()), z.string()]), follow: z.boolean().optional() }),

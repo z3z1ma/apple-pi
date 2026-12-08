@@ -1,9 +1,55 @@
 {
   "name": "apple-pi",
+  "version": "0.2.0",
   "private": true,
+  "keywords": [
+    "pi-package"
+  ],
+  "bin": {
+    "apple-pi": "bin/apple-pi.js"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "extensions/",
+    "dist/ui/",
+    "dist/runtime/",
+    "scripts/build-runtime.mjs",
+    "scripts/prepare-package.mjs"
+  ],
   "type": "module",
+  "scripts": {
+    "build": "rm -rf dist/ui/chunks dist/ui/frame-drawing && esbuild src/ui/main.tsx --bundle --format=esm --splitting --jsx=automatic --outdir=dist/ui --entry-names=app --chunk-names=chunks/[name]-[hash] --loader:.woff2=file --loader:.woff=file --asset-names=fonts/[name]-[hash] --public-path=/ --minify --sourcemap --define:process.env.NODE_ENV='\"production\"' --log-level=warning && esbuild src/ui/views/frame.tsx --bundle --jsx=automatic --outfile=dist/ui/frame.js --minify --define:process.env.NODE_ENV='\"production\"' --log-level=warning && esbuild src/ui/drawing/*.ts --bundle --format=iife --global-name=applePiLibrary --outdir=dist/ui/frame-drawing --minify --define:process.env.NODE_ENV='\"production\"' --log-level=warning",
+    "start": "npm run build && node src/main.ts",
+    "demo": "npm run build && node test/demo.ts",
+    "long": "npm run build && node test/long-workspace.ts",
+    "test": "npm run build && node --test --test-timeout=300000 test/*.test.ts",
+    "check": "npm run check:types",
+    "postinstall": "node scripts/prepare-package.mjs",
+    "build:runtime": "node scripts/build-runtime.mjs",
+    "build:native": "bun scripts/build-native.ts",
+    "build:desktop": "sh src-tauri/build-desktop.sh",
+    "pack:build": "npm run build && npm run build:runtime && npm pack",
+    "check:types": "tsc",
+    "check:shell": "shellcheck scripts/install-engines.sh src-tauri/build-desktop.sh src-tauri/icons/generate.sh",
+    "check:rust": "cargo fmt --manifest-path src-tauri/Cargo.toml -- --check && cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets --all-features -- -D warnings",
+    "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml --locked",
+    "check:audit": "npm audit --audit-level=moderate",
+    "check:audit:rust": "cargo audit --file src-tauri/Cargo.lock",
+    "test:coverage": "npm run build && node --test --test-timeout=300000 --experimental-test-coverage \"--test-coverage-include=src/**/*.ts\" \"--test-coverage-include=src/**/*.tsx\" \"--test-coverage-include=extensions/**/*.ts\" --test-coverage-include-all test/*.test.ts",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "lint:docs": "markdownlint-cli2",
+    "quality": "npm run check:types && npm run lint && npm run format:check && npm run lint:css && npm run lint:docs && npm run check:dead && npm run check:cycles && npm run check:duplicates && npm run check:complexity",
+    "quality:all": "npm run quality && npm run check:shell && npm run check:rust && npm run check:audit && npm run check:audit:rust && npm run test:rust && npm test",
+    "lint": "oxlint --type-aware --deny-warnings src extensions test scripts bin examples",
+    "check:dead": "knip --no-progress --treat-config-hints-as-errors",
+    "check:cycles": "knip --cycles --reporter cycles --no-progress",
+    "check:duplicates": "jscpd src extensions examples --config .jscpd.json",
+    "lint:css": "stylelint \"src/**/*.css\"",
+    "check:complexity": "node scripts/check-complexity.mjs"
+  },
   "dependencies": {
-    "@earendil-works/pi-agent-core": "^1.8.0",
     "@earendil-works/pi-ai": "^1.8.0",
     "@earendil-works/pi-coding-agent": "^1.8.0",
     "@fontsource-variable/geist": "^5.3.1",
@@ -14,6 +60,7 @@
     "@xterm/addon-serialize": "^0.14.0",
     "@xterm/headless": "^6.0.0",
     "@xterm/xterm": "^6.0.0",
+    "esbuild": "^0.28.2",
     "katex": "^0.19.1",
     "mermaid": "^12.4.1",
     "node-pty": "^1.1.0",
@@ -26,53 +73,37 @@
     "vega": "^6.4.0",
     "vega-interpreter": "^2.3.2",
     "vega-lite": "^6.5.0",
-    "zod": "^4.6.7",
-    "esbuild": "^0.28.2"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "jscpd": "^5.4.3",
+    "knip": "^6.54.0",
+    "markdownlint-cli2": "^0.24.2",
+    "oxc-parser": "^0.161.0",
+    "oxfmt": "^0.82.0",
+    "oxlint": "^1.97.0",
+    "oxlint-tsgolint": "^7.0.2009",
     "playwright-core": "^1.65.2",
+    "stylelint": "^18.2.0",
+    "stylelint-config-recommended": "^19.1.0",
     "typescript": "^7.0.2"
   },
-  "scripts": {
-    "build": "rm -rf dist/ui/chunks dist/ui/frame-drawing && esbuild src/ui/main.tsx --bundle --format=esm --splitting --jsx=automatic --outdir=dist/ui --entry-names=app --chunk-names=chunks/[name]-[hash] --loader:.woff2=file --loader:.woff=file --asset-names=fonts/[name]-[hash] --public-path=/ --minify --sourcemap --define:process.env.NODE_ENV='\"production\"' --log-level=warning && esbuild src/ui/views/frame.tsx --bundle --jsx=automatic --outfile=dist/ui/frame.js --minify --define:process.env.NODE_ENV='\"production\"' --log-level=warning && esbuild src/ui/drawing/*.ts --bundle --format=iife --global-name=applePiLibrary --outdir=dist/ui/frame-drawing --minify --define:process.env.NODE_ENV='\"production\"' --log-level=warning",
-    "start": "npm run build && node src/main.ts",
-    "demo": "npm run build && node test/demo.ts",
-    "long": "npm run build && node test/long-workspace.ts",
-    "test": "npm run build && node --test --test-timeout=300000 test/*.test.ts",
-    "check": "tsc",
-    "postinstall": "node scripts/prepare-package.mjs",
-    "build:runtime": "node scripts/build-runtime.mjs",
-    "build:native": "bun scripts/build-native.ts",
-    "build:desktop": "sh src-tauri/build-desktop.sh",
-    "pack:build": "npm run build && npm run build:runtime && npm pack"
+  "overrides": {
+    "@earendil-works/pi-coding-agent": {
+      "minimatch": "11.0.12"
+    }
   },
-  "keywords": [
-    "pi-package"
-  ],
+  "engines": {
+    "node": ">=26"
+  },
   "pi": {
     "extensions": [
       "./extensions/apple-pi.ts"
     ]
   },
-  "version": "0.2.0",
-  "bin": {
-    "apple-pi": "bin/apple-pi.js"
-  },
-  "engines": {
-    "node": ">=26"
-  },
-  "files": [
-    "bin/",
-    "src/",
-    "extensions/",
-    "dist/ui/",
-    "dist/runtime/",
-    "scripts/build-runtime.mjs",
-    "scripts/prepare-package.mjs"
-  ],
   "trustedDependencies": [
     "esbuild",
     "node-pty"

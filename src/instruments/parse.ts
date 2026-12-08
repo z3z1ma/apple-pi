@@ -45,9 +45,14 @@ function csv(text: string) {
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (quoted) {
-      if (c === '"' && text[i + 1] === '"') (field += '"'), i++;
-      else if (c === '"') quoted = false;
-      else (field += c), c === "\n" && line++;
+      if (c === '"' && text[i + 1] === '"') {
+        field += '"';
+        i++;
+      } else if (c === '"') quoted = false;
+      else {
+        field += c;
+        if (c === "\n") line++;
+      }
     } else if (c === '"' && field === "") quoted = true;
     else if (c === ",") endField();
     else if (c === "\n" || (c === "\r" && text[i + 1] === "\n")) {
@@ -61,7 +66,8 @@ function csv(text: string) {
   const [header, ...rows] = records;
   if (!header) return [];
   return rows.map(({ line, fields }) => {
-    if (fields.length !== header.fields.length) throw lineError(line, `${fields.length} fields; the header has ${header.fields.length}`);
+    if (fields.length !== header.fields.length)
+      throw lineError(line, `${fields.length} fields; the header has ${header.fields.length}`);
     return Object.fromEntries(header.fields.map((name, i) => [name, fields[i]]));
   });
 }
@@ -91,7 +97,8 @@ function frontMatter(lines: string[]) {
       continue;
     }
     const pair = /^([\w.-]+):(?:\s+(.*?))?\s*$/.exec(line);
-    if (!pair) throw lineError(i + 1, `${JSON.stringify(line)} is not "key: value", "key: [a, b]" or "- item" under "key:"`);
+    if (!pair)
+      throw lineError(i + 1, `${JSON.stringify(line)} is not "key: value", "key: [a, b]" or "- item" under "key:"`);
     const [, key, value = ""] = pair;
     list = null;
     const flow = /^\[(.*)\]$/.exec(value);
@@ -130,5 +137,8 @@ export function globBase(pattern: string) {
   const first = segments.findIndex((segment) => /[*?[{]/.test(segment));
   const at = first < 0 ? segments.length - 1 : first;
   const rest = segments.slice(at);
-  return { base: segments.slice(0, at).join("/") || (pattern.startsWith("/") ? "/" : "."), deep: rest.length > 1 || rest.some((s) => s.includes("**")) };
+  return {
+    base: segments.slice(0, at).join("/") || (pattern.startsWith("/") ? "/" : "."),
+    deep: rest.length > 1 || rest.some((s) => s.includes("**")),
+  };
 }

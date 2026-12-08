@@ -3,7 +3,8 @@
 import { useLayoutEffect, useRef, useState } from "react";
 
 const scroller = (el: HTMLElement | null): HTMLElement | null => {
-  for (let at = el?.parentElement; at; at = at.parentElement) if (/(auto|scroll)/.test(getComputedStyle(at).overflowY)) return at;
+  for (let at = el?.parentElement; at; at = at.parentElement)
+    if (/(auto|scroll)/.test(getComputedStyle(at).overflowY)) return at;
   return null;
 };
 
@@ -43,8 +44,12 @@ export function useWindow<E extends HTMLElement>(count: number) {
     const el = ref.current;
     const drawn = el?.querySelectorAll(":scope [data-row]");
     if (!drawn?.length) return;
-    const height = (drawn[drawn.length - 1].getBoundingClientRect().bottom - drawn[0].getBoundingClientRect().top) / drawn.length;
-    if (height > 0 && Math.abs(height - row.current) > 0.5) (row.current = height), place();
+    const height =
+      (drawn[drawn.length - 1].getBoundingClientRect().bottom - drawn[0].getBoundingClientRect().top) / drawn.length;
+    if (height > 0 && Math.abs(height - row.current) > 0.5) {
+      row.current = height;
+      place();
+    }
   });
   return { ref, start, end, before: start * row.current, after: (count - end) * row.current };
 }

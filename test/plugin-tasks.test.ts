@@ -3,18 +3,40 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fauxAssistantMessage, fauxProvider, fauxToolCall, getCurrentSystemMessage, type Context, type Message } from "@earendil-works/pi-ai";
-import { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager, type ExtensionAPI, type ExtensionContext, type ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import {
+  fauxAssistantMessage,
+  fauxProvider,
+  fauxToolCall,
+  getCurrentSystemMessage,
+  type Context,
+  type Message,
+} from "@earendil-works/pi-ai";
+import {
+  createAgentSession,
+  DefaultResourceLoader,
+  ModelRuntime,
+  SessionManager,
+  SettingsManager,
+  type ExtensionAPI,
+  type ExtensionContext,
+  type ExtensionFactory,
+} from "@earendil-works/pi-coding-agent";
 import { installForeground, installPeerTools, setInstaller, type Group } from "../extensions/peers.ts";
 import { installTasks, listTasks, readTask, tasksRoot } from "../extensions/tasks.ts";
 
-const who = (c: Context) => /Your name is (\w+)\./.exec(JSON.stringify(getCurrentSystemMessage(c.messages as Message[])?.sections ?? ""))?.[1] ?? "?";
+const who = (c: Context) =>
+  /Your name is (\w+)\./.exec(JSON.stringify(getCurrentSystemMessage(c.messages as Message[])?.sections ?? ""))?.[1] ??
+  "?";
 const lastText = (messages: Message[]) => JSON.stringify(messages.at(-1)?.content ?? "");
-const call = (name: string, args: Parameters<typeof fauxToolCall>[1]) => fauxAssistantMessage(fauxToolCall(name, args), { stopReason: "toolUse" });
+const call = (name: string, args: Parameters<typeof fauxToolCall>[1]) =>
+  fauxAssistantMessage(fauxToolCall(name, args), { stopReason: "toolUse" });
 const say = (text: string) => fauxAssistantMessage(text);
 const until = async (check: () => boolean, what: string, ms = 5000) => {
   const end = Date.now() + ms;
-  while (!check()) { if (Date.now() > end) assert.fail(`timed out waiting for ${what}`); await new Promise(r => setTimeout(r, 10)); }
+  while (!check()) {
+    if (Date.now() > end) assert.fail(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 10));
+  }
 };
 
 async function setup(route: (agent: string, count: number, c: Context) => ReturnType<typeof fauxAssistantMessage>) {
@@ -23,47 +45,119 @@ async function setup(route: (agent: string, count: number, c: Context) => Return
   const faux = fauxProvider();
   const requests: { agent: string; messages: Message[] }[] = [];
   const counts = new Map<string, number>();
-  faux.setResponses(Array.from({ length: 200 }, () => (c: Context) => {
-    const agent = who(c);
-    const count = (counts.get(agent) ?? 0) + 1;
-    counts.set(agent, count);
-    requests.push({ agent, messages: structuredClone(c.messages as Message[]) });
-    return route(agent, count, c);
-  }));
-  const modelRuntime = await ModelRuntime.create({ authPath: join(dir, "auth.json"), modelsPath: null, refreshOnCreate: false });
+  faux.setResponses(
+    Array.from({ length: 200 }, () => (c: Context) => {
+      const agent = who(c);
+      const count = (counts.get(agent) ?? 0) + 1;
+      counts.set(agent, count);
+      requests.push({ agent, messages: structuredClone(c.messages as Message[]) });
+      return route(agent, count, c);
+    }),
+  );
+  const modelRuntime = await ModelRuntime.create({
+    authPath: join(dir, "auth.json"),
+    modelsPath: null,
+    refreshOnCreate: false,
+  });
   modelRuntime.registerNativeProvider(faux.provider);
   const sessionManager = SessionManager.create(dir, dir);
-  const extension: ExtensionFactory = pi => {
+  const extension: ExtensionFactory = (pi) => {
     const current = installForeground(pi, { modelRuntime, agentDir: dir });
     installPeerTools(pi, current);
     installTasks(pi, current);
   };
   // Peer sessions get the identical task tools and the same Group through their own current closure.
-  setInstaller((pi, current) => { installPeerTools(pi, current); installTasks(pi, current); });
-  const resourceLoader = new DefaultResourceLoader({ cwd: dir, agentDir: dir, settingsManager, noExtensions: true, noSkills: true, noContextFiles: true, noPromptTemplates: true, noThemes: true, extensionFactories: [extension] });
+  setInstaller((pi, current) => {
+    installPeerTools(pi, current);
+    installTasks(pi, current);
+  });
+  const resourceLoader = new DefaultResourceLoader({
+    cwd: dir,
+    agentDir: dir,
+    settingsManager,
+    noExtensions: true,
+    noSkills: true,
+    noContextFiles: true,
+    noPromptTemplates: true,
+    noThemes: true,
+    extensionFactories: [extension],
+  });
   await resourceLoader.reload();
-  const tools = ["bash", "start", "fork", "send", "peers", "create_task", "set_task_title", "work_on", "leave_task", "set_task_status", "tasks", "read_task"];
-  const { session } = await createAgentSession({ cwd: dir, agentDir: dir, model: faux.getModel(), modelRuntime, resourceLoader, settingsManager, sessionManager, tools });
+  const tools = [
+    "bash",
+    "start",
+    "fork",
+    "send",
+    "peers",
+    "create_task",
+    "set_task_title",
+    "work_on",
+    "leave_task",
+    "set_task_status",
+    "tasks",
+    "read_task",
+  ];
+  const { session } = await createAgentSession({
+    cwd: dir,
+    agentDir: dir,
+    model: faux.getModel(),
+    modelRuntime,
+    resourceLoader,
+    settingsManager,
+    sessionManager,
+    tools,
+  });
   const errors: unknown[] = [];
   const notices: string[] = [];
   let confirmAnswer = true;
   const confirmations: string[] = [];
-  await session.bindExtensions({ mode: "rpc", onError: e => errors.push(e), uiContext: {
-    notify: (m: string) => notices.push(m), setStatus() {},
-    confirm: async (title: string, message: string) => { confirmations.push(`${title}\n${message}`); return confirmAnswer; },
-  } as never });
-  const done = async () => { await session.extensionRunner?.emit({ type: "session_shutdown", reason: "quit" } as never); session.dispose(); rmSync(dir, { recursive: true, force: true }); };
+  await session.bindExtensions({
+    mode: "rpc",
+    onError: (e) => errors.push(e),
+    uiContext: {
+      notify: (m: string) => notices.push(m),
+      setStatus() {},
+      confirm: async (title: string, message: string) => {
+        confirmations.push(`${title}\n${message}`);
+        return confirmAnswer;
+      },
+    } as never,
+  });
+  const done = async () => {
+    await session.extensionRunner?.emit({ type: "session_shutdown", reason: "quit" } as never);
+    session.dispose();
+    rmSync(dir, { recursive: true, force: true });
+  };
   const command = async (name: string, args = "") => {
     const runner = session.extensionRunner!;
     const command = runner.getCommand(name);
     assert.ok(command, `command ${name} is registered`);
     await command.handler(args, runner.createCommandContext());
   };
-  return { session, requests, errors, notices, done, dir, command, setConfirm: (value: boolean) => { confirmAnswer = value; }, confirmations };
+  return {
+    session,
+    requests,
+    errors,
+    notices,
+    done,
+    dir,
+    command,
+    setConfirm: (value: boolean) => {
+      confirmAnswer = value;
+    },
+    confirmations,
+  };
 }
 
-function result(requests: { agent: string; messages: Message[] }[], agent: string, back = 1): Message & { isError?: boolean } {
-  return requests.filter(r => r.agent === agent).at(-back)!.messages.at(-1) as Message & { isError?: boolean };
+function result(
+  requests: { agent: string; messages: Message[] }[],
+  agent: string,
+  back = 1,
+): Message & { isError?: boolean } {
+  return requests
+    .filter((r) => r.agent === agent)
+    .at(-back)!
+    .messages.at(-1) as Message & { isError?: boolean };
 }
 
 test("direct task tools persist metadata, descriptions, focus, provenance and status without a host", async () => {
@@ -71,16 +165,26 @@ test("direct task tools persist metadata, descriptions, focus, provenance and st
   const t = await setup((agent, count) => {
     assert.equal(agent, "main");
     switch (count) {
-      case 1: return call("create_task", { title: "  Parse markers  ", body: "# Plan\n\n- scan the input\n" });
-      case 2: return call("work_on", { task: 1 });
-      case 3: return call("set_task_title", { task: 1, title: "Parse input markers" });
-      case 4: return call("create_task", { title: "Adopt notes", path: adopted, parent: 1 });
-      case 5: return call("tasks", {});
-      case 6: return call("read_task", { task: 1 });
-      case 7: return call("set_task_status", { task: 1, status: "ready" });
-      case 8: return call("set_task_status", { task: 1, status: "closed", outcome: "Documented in task.md" });
-      case 9: return call("leave_task", { task: 1 });
-      default: return say("done");
+      case 1:
+        return call("create_task", { title: "  Parse markers  ", body: "# Plan\n\n- scan the input\n" });
+      case 2:
+        return call("work_on", { task: 1 });
+      case 3:
+        return call("set_task_title", { task: 1, title: "Parse input markers" });
+      case 4:
+        return call("create_task", { title: "Adopt notes", path: adopted, parent: 1 });
+      case 5:
+        return call("tasks", {});
+      case 6:
+        return call("read_task", { task: 1 });
+      case 7:
+        return call("set_task_status", { task: 1, status: "ready" });
+      case 8:
+        return call("set_task_status", { task: 1, status: "closed", outcome: "Documented in task.md" });
+      case 9:
+        return call("leave_task", { task: 1 });
+      default:
+        return say("done");
     }
   });
   adopted = join(t.dir, "adopted");
@@ -101,37 +205,66 @@ test("direct task tools persist metadata, descriptions, focus, provenance and st
     assert.equal(first.participants.length, 1);
     assert.equal(first.participants[0].name, "main");
     assert.ok(first.participants[0].left_at, "leaving is durable participation history");
-    assert.deepEqual(first.status_history.map((s: any) => [s.status, s.changed_by]), [["ready", "main"], ["closed", "main"]]);
+    assert.deepEqual(
+      first.status_history.map((s: any) => [s.status, s.changed_by]),
+      [
+        ["ready", "main"],
+        ["closed", "main"],
+      ],
+    );
     assert.equal(second.parent_id, 1);
     assert.equal(second.source_task_id, 1, "creation records the creator's focus");
     assert.equal(second.dir, adopted);
-    assert.equal(readFileSync(join(adopted, "task.md"), "utf8"), "Written before.\n", "an existing description is adopted, not overwritten");
+    assert.equal(
+      readFileSync(join(adopted, "task.md"), "utf8"),
+      "Written before.\n",
+      "an existing description is adopted, not overwritten",
+    );
     assert.deepEqual(JSON.parse(readFileSync(join(root, "focus.json"), "utf8")), { version: 1, focus: [] });
     assert.equal(first.created_session_id, t.session.sessionManager.getSessionId());
     assert.ok(first.participants[0].session_id);
     assert.ok(first.status_history.every((s: any) => s.changed_session_id === t.session.sessionManager.getSessionId()));
-    const allResults = t.requests.filter(r => r.agent === "main").slice(1).map(r => lastText(r.messages));
+    const allResults = t.requests
+      .filter((r) => r.agent === "main")
+      .slice(1)
+      .map((r) => lastText(r.messages));
     assert.match(allResults[3], /Created task 2/);
-    assert.ok(allResults.some(text => text.includes("1\\tdraft\\tParse input markers") && text.includes("participants main")), "listing reads current state");
-    assert.ok(allResults.some(text => text.includes("# Plan") && text.includes("On it: main (focused)")), "read_task includes the live description and focus");
-    assert.ok(allResults.some(text => text.includes("Tasks in it not closed: 2 (draft)")));
-    assert.equal(t.requests.filter(r => r.agent !== "main").length, 0, "task operations start no agent");
+    assert.ok(
+      allResults.some((text) => text.includes("1\\tdraft\\tParse input markers") && text.includes("participants main")),
+      "listing reads current state",
+    );
+    assert.ok(
+      allResults.some((text) => text.includes("# Plan") && text.includes("On it: main (focused)")),
+      "read_task includes the live description and focus",
+    );
+    assert.ok(allResults.some((text) => text.includes("Tasks in it not closed: 2 (draft)")));
+    assert.equal(t.requests.filter((r) => r.agent !== "main").length, 0, "task operations start no agent");
     assert.deepEqual(t.errors, []);
-  } finally { await t.done(); }
+  } finally {
+    await t.done();
+  }
 });
 
 test("foreground and a peer share the same files and explicit participation identities", async () => {
   const t = await setup((agent, count) => {
     if (agent === "main") {
       switch (count) {
-        case 1: return call("create_task", { title: "Shared investigation", body: "Find the cause.\n" });
-        case 2: return call("work_on", { task: 1 });
-        case 3: return call("start", { name: "Ada", message: "Join task 1." });
-        case 4: return say("Ada started.");
-        case 5: return call("tasks", {});
-        case 6: return call("read_task", { task: 1 });
-        case 7: return call("work_on", { task: 1, pickup: true });
-        default: return say("inspected");
+        case 1:
+          return call("create_task", { title: "Shared investigation", body: "Find the cause.\n" });
+        case 2:
+          return call("work_on", { task: 1 });
+        case 3:
+          return call("start", { name: "Ada", message: "Join task 1." });
+        case 4:
+          return say("Ada started.");
+        case 5:
+          return call("tasks", {});
+        case 6:
+          return call("read_task", { task: 1 });
+        case 7:
+          return call("work_on", { task: 1, pickup: true });
+        default:
+          return say("inspected");
       }
     }
     if (count === 1) return call("work_on", { task: 1 });
@@ -139,23 +272,39 @@ test("foreground and a peer share the same files and explicit participation iden
   });
   try {
     await t.session.prompt("Begin.");
-    await until(() => t.requests.filter(r => r.agent === "Ada").length >= 2, "Ada to join and settle");
+    await until(() => t.requests.filter((r) => r.agent === "Ada").length >= 2, "Ada to join and settle");
     assert.match(lastText([result(t.requests, "Ada")]), /Joined task 1; it is your focus/);
     await t.session.prompt("Inspect the shared task.");
-    const read = t.requests.filter(r => r.agent === "main").map(r => lastText(r.messages)).find(text => text.includes("On it:") && text.includes("Ada") && text.includes("Find the cause"))!;
+    const read = t.requests
+      .filter((r) => r.agent === "main")
+      .map((r) => lastText(r.messages))
+      .find((text) => text.includes("On it:") && text.includes("Ada") && text.includes("Find the cause"))!;
     assert.ok(read, "read_task result");
     assert.match(read, /On it: main \(focused\), Ada \(focused\)/);
     assert.match(read, /Find the cause/);
-    const pickup = t.requests.filter(r => r.agent === "main").map(r => r.messages.at(-1) as Message & { isError?: boolean }).find(m => lastText([m]).includes("not ready and unoccupied"))!;
+    const pickup = t.requests
+      .filter((r) => r.agent === "main")
+      .map((r) => r.messages.at(-1) as Message & { isError?: boolean })
+      .find((m) => lastText([m]).includes("not ready and unoccupied"))!;
     assert.ok(pickup, "pickup refusal");
     assert.equal(pickup.isError, true);
     assert.match(lastText([pickup]), /not ready and unoccupied; nothing changed/);
-    const group = { dir: join(t.dir, ".apple-pi-peers", t.session.sessionManager.getSessionId()), members: new Map() } as any;
-    assert.deepEqual(listTasks(group)[0].participants.filter(p => !p.left_at).map(p => p.name), ["main", "Ada"]);
+    const group = {
+      dir: join(t.dir, ".apple-pi-peers", t.session.sessionManager.getSessionId()),
+      members: new Map(),
+    } as any;
+    assert.deepEqual(
+      listTasks(group)[0]
+        .participants.filter((p) => !p.left_at)
+        .map((p) => p.name),
+      ["main", "Ada"],
+    );
     assert.equal(readTask(group, 1).description, "Find the cause.\n");
     assert.equal(tasksRoot(group), join(group.dir, "tasks"));
     assert.deepEqual(t.errors, []);
-  } finally { await t.done(); }
+  } finally {
+    await t.done();
+  }
 });
 
 test("native human commands create, inspect, retitle and confirm closure without inference", async () => {
@@ -185,24 +334,40 @@ test("native human commands create, inspect, retitle and confirm closure without
     assert.equal(task.created_by, "human");
     assert.equal(task.status, "ready");
     assert.equal(task.outcome, null);
-    assert.deepEqual(task.status_history.map((s: any) => [s.status, s.changed_by, s.outcome]), [["closed", "human", "Reviewed by the human"], ["ready", "human", null]]);
+    assert.deepEqual(
+      task.status_history.map((s: any) => [s.status, s.changed_by, s.outcome]),
+      [
+        ["closed", "human", "Reviewed by the human"],
+        ["ready", "human", null],
+      ],
+    );
     assert.equal(t.requests.length, 0, "human task commands do not wake the foreground");
     assert.deepEqual(t.errors, []);
-  } finally { await t.done(); }
+  } finally {
+    await t.done();
+  }
 });
 
 test("invalid direct mutations are explicit and leave existing descriptions and state unchanged", async () => {
   let adopted = "";
   const t = await setup((_agent, count) => {
     switch (count) {
-      case 1: return call("create_task", { title: "Keep me", body: "original\n" });
-      case 2: return call("create_task", { title: "Two\nlines" });
-      case 3: return call("create_task", { title: "Clobber", path: adopted, body: "replacement" });
-      case 4: return call("set_task_title", { task: 1, title: "Keep me" });
-      case 5: return call("set_task_status", { task: 1, status: "closed", outcome: " " });
-      case 6: return call("leave_task", { task: 1 });
-      case 7: return call("read_task", { task: 99 });
-      default: return say("done");
+      case 1:
+        return call("create_task", { title: "Keep me", body: "original\n" });
+      case 2:
+        return call("create_task", { title: "Two\nlines" });
+      case 3:
+        return call("create_task", { title: "Clobber", path: adopted, body: "replacement" });
+      case 4:
+        return call("set_task_title", { task: 1, title: "Keep me" });
+      case 5:
+        return call("set_task_status", { task: 1, status: "closed", outcome: " " });
+      case 6:
+        return call("leave_task", { task: 1 });
+      case 7:
+        return call("read_task", { task: 99 });
+      default:
+        return say("done");
     }
   });
   adopted = join(t.dir, "existing");
@@ -210,9 +375,12 @@ test("invalid direct mutations are explicit and leave existing descriptions and 
   writeFileSync(join(adopted, "task.md"), "keep this\n");
   try {
     await t.session.prompt("Begin.");
-    const results = t.requests.map(r => r.messages.at(-1) as Message & { isError?: boolean }).slice(1);
+    const results = t.requests.map((r) => r.messages.at(-1) as Message & { isError?: boolean }).slice(1);
     assert.equal(results.length, 7);
-    assert.ok(results.slice(1).every(r => r.isError), "every invalid operation is a tool error");
+    assert.ok(
+      results.slice(1).every((r) => r.isError),
+      "every invalid operation is a tool error",
+    );
     assert.match(lastText([results[1]]), /title is one line/);
     assert.match(lastText([results[2]]), /already exists; nothing was done/);
     assert.match(lastText([results[3]]), /already has this title/);
@@ -226,7 +394,9 @@ test("invalid direct mutations are explicit and leave existing descriptions and 
     assert.equal(task.status, "draft");
     assert.equal(task.title, "Keep me");
     assert.equal(readFileSync(join(root, "1", "task.md"), "utf8"), "original\n");
-  } finally { await t.done(); }
+  } finally {
+    await t.done();
+  }
 });
 
 test("a resumed group does not reassign old participation or focus when a peer name is reused", async () => {
@@ -245,9 +415,19 @@ test("a resumed group does not reassign old participation or focus when a peer n
   } as unknown as ExtensionContext;
   const makeGroup = (adaSession: string) => {
     const members = new Map<string, any>();
-    members.set("main", { name: "main", origin: null, sessionFile: join(dir, "main.jsonl"), stopped: false, stopping: false });
+    members.set("main", {
+      name: "main",
+      origin: null,
+      sessionFile: join(dir, "main.jsonl"),
+      stopped: false,
+      stopping: false,
+    });
     members.set("ada", {
-      name: "Ada", origin: "main", sessionFile: join(dir, `${adaSession}.jsonl`), stopped: false, stopping: false,
+      name: "Ada",
+      origin: "main",
+      sessionFile: join(dir, `${adaSession}.jsonl`),
+      stopped: false,
+      stopping: false,
       session: { sessionManager: { getSessionId: () => adaSession } },
     });
     return { closed: false, sessionId: "main-session", dir: groupDir, cwd: dir, members } as unknown as Group;
@@ -255,7 +435,8 @@ test("a resumed group does not reassign old participation or focus when a peer n
   const oldGroup = makeGroup("old-ada-session");
   let current = { group: oldGroup, name: "main" };
   installTasks(pi, () => current);
-  const execute = (name: string, args: Record<string, never> | any) => tools.get(name)!.execute("call", args, undefined, undefined, ctx);
+  const execute = (name: string, args: Record<string, unknown>) =>
+    tools.get(name)!.execute("call", args, undefined, undefined, ctx);
   try {
     await execute("create_task", { title: "Persistent task" });
     await execute("set_task_status", { task: 1, status: "ready" });
@@ -274,19 +455,27 @@ test("a resumed group does not reassign old participation or focus when a peer n
     const joined = await execute("work_on", { task: 1, pickup: true });
     assert.match(joined.content[0].text, /Joined task 1; it is your focus/);
     const task = readTask(resumed, 1);
-    assert.deepEqual(task.participants.map(p => [p.name, p.session_id, p.left_at]), [
-      ["Ada", "old-ada-session", null],
-      ["Ada", "new-ada-session", null],
-    ]);
-    assert.deepEqual(task.current_participants.map(p => p.session_id), ["new-ada-session"]);
+    assert.deepEqual(
+      task.participants.map((p) => [p.name, p.session_id, p.left_at]),
+      [
+        ["Ada", "old-ada-session", null],
+        ["Ada", "new-ada-session", null],
+      ],
+    );
+    assert.deepEqual(
+      task.current_participants.map((p) => p.session_id),
+      ["new-ada-session"],
+    );
     assert.equal(task.focus.length, 2, "old focus remains durable history");
     assert.deepEqual(task.focused, ["Ada"], "only the current native session is presented as focused");
-    assert.equal(task.focus.find(f => f.session_id === "new-ada-session")?.task, 1);
+    assert.equal(task.focus.find((f) => f.session_id === "new-ada-session")?.task, 1);
 
     resumed.members.get("ada")!.stopped = true;
     await assert.rejects(execute("tasks", {}), /Ada is stopped and cannot manage tasks/);
     resumed.members.get("ada")!.stopped = false;
     settings = { compaction: { enabled: true }, cacheWarming: "off" };
     await assert.rejects(execute("tasks", {}), /compaction.enabled=false/);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

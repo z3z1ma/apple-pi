@@ -13,7 +13,10 @@ const tlc = Type.Object(
   {
     config: Type.Optional(Type.String()),
     simulate: Type.Optional(
-      Type.Object({ traces: Type.Integer({ minimum: 1 }), depth: Type.Integer({ minimum: 1 }) }, { ...strict, description: "Random simulation instead of exhaustive search." }),
+      Type.Object(
+        { traces: Type.Integer({ minimum: 1 }), depth: Type.Integer({ minimum: 1 }) },
+        { ...strict, description: "Random simulation instead of exhaustive search." },
+      ),
     ),
     checkDeadlock: Type.Optional(Type.Boolean()),
     workers: Type.Optional(Type.Integer({ minimum: 1 })),
@@ -23,8 +26,12 @@ const tlc = Type.Object(
 
 const apalache = Type.Object(
   {
-    length: Type.Optional(Type.Integer({ minimum: 0, description: "Bounded check of executions up to this many steps." })),
-    invariant: Type.Optional(Type.String({ description: "Inductive check of this invariant, and that it implies each of inv." })),
+    length: Type.Optional(
+      Type.Integer({ minimum: 0, description: "Bounded check of executions up to this many steps." }),
+    ),
+    invariant: Type.Optional(
+      Type.String({ description: "Inductive check of this invariant, and that it implies each of inv." }),
+    ),
     inv: Type.Optional(names),
     temporal: Type.Optional(names),
     checkDeadlock: Type.Optional(Type.Boolean()),
@@ -36,7 +43,10 @@ const apalache = Type.Object(
   strict,
 );
 
-const alloy = Type.Object({ command: Type.Optional(Type.String({ description: "Name, wildcard or index; default: all commands." })) }, strict);
+const alloy = Type.Object(
+  { command: Type.Optional(Type.String({ description: "Name, wildcard or index; default: all commands." })) },
+  strict,
+);
 
 const lean = Type.Object({ theorems: names }, strict);
 
@@ -44,7 +54,12 @@ const parameters = Type.Object(
   {
     path: Type.String(),
     engine: Type.Object(
-      { tlc: Type.Optional(tlc), apalache: Type.Optional(apalache), alloy: Type.Optional(alloy), lean: Type.Optional(lean) },
+      {
+        tlc: Type.Optional(tlc),
+        apalache: Type.Optional(apalache),
+        alloy: Type.Optional(alloy),
+        lean: Type.Optional(lean),
+      },
       { ...strict, minProperties: 1, maxProperties: 1 },
     ),
     timeoutSeconds: Type.Optional(Type.Number({ exclusiveMinimum: 0 })),
@@ -58,7 +73,12 @@ type Run = { code: number | null; output: string; timedOut: boolean };
 type Runner = ReturnType<typeof runner>;
 
 // All engine processes of one call share the caller's environment, deadline and abort signal.
-function runner(cwd: string, env: NodeJS.ProcessEnv, timeoutSeconds: number | undefined, signal: AbortSignal | undefined) {
+function runner(
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  timeoutSeconds: number | undefined,
+  signal: AbortSignal | undefined,
+) {
   const deadline = timeoutSeconds === undefined ? undefined : Date.now() + timeoutSeconds * 1000;
   return (command: string, args: string[], input?: string) =>
     new Promise<Run>((resolvePromise, reject) => {
@@ -66,7 +86,10 @@ function runner(cwd: string, env: NodeJS.ProcessEnv, timeoutSeconds: number | un
       let output = "";
       let timedOut = false;
       const kill = () => child.pid && killGroup(child.pid);
-      const timer = deadline === undefined ? undefined : setTimeout(() => ((timedOut = true), kill()), Math.max(0, deadline - Date.now()));
+      const timer =
+        deadline === undefined
+          ? undefined
+          : setTimeout(() => ((timedOut = true), kill()), Math.max(0, deadline - Date.now()));
       signal?.addEventListener("abort", kill, { once: true });
       child.stdout.on("data", (chunk) => (output += chunk));
       child.stderr.on("data", (chunk) => (output += chunk));
@@ -97,7 +120,8 @@ export function useInstalledEngines() {
 function requireEnv(variable: string, engine: string) {
   const value = process.env[variable];
   if (!value) throw new Error(`${engine} is not available: the ${variable} environment variable is not set.`);
-  if (!existsSync(value)) throw new Error(`${engine} is not available: ${variable} points to ${value}, which does not exist.`);
+  if (!existsSync(value))
+    throw new Error(`${engine} is not available: ${variable} points to ${value}, which does not exist.`);
   return value;
 }
 
@@ -109,7 +133,13 @@ const timeoutResult = (seconds: number | undefined, output: string) => ({
 
 const errorResult = (output: string) => ({ verdict: "error", meaning: "The engine did not complete a check.", output });
 
-const TLC_VIOLATIONS: Record<number, string> = { 10: "assumption", 11: "deadlock", 12: "safety", 13: "liveness", 14: "assert" };
+const TLC_VIOLATIONS: Record<number, string> = {
+  10: "assumption",
+  11: "deadlock",
+  12: "safety",
+  13: "liveness",
+  14: "assert",
+};
 
 async function runTlc(run: Runner, file: string, options: Static<typeof tlc>, timeoutSeconds?: number) {
   const jar = requireEnv("TLA2TOOLS_JAR", "TLC");
@@ -118,9 +148,12 @@ async function runTlc(run: Runner, file: string, options: Static<typeof tlc>, ti
   const args = ["-XX:+UseParallelGC", "-cp", jar, "tlc2.TLC", "-metadir", metadir, "-config", config];
   if (options.checkDeadlock === false) args.push("-deadlock");
   if (options.workers) args.push("-workers", String(options.workers));
-  if (options.simulate) args.push("-simulate", `num=${options.simulate.traces}`, "-depth", String(options.simulate.depth));
+  if (options.simulate)
+    args.push("-simulate", `num=${options.simulate.traces}`, "-depth", String(options.simulate.depth));
   args.push(file);
-  const { code, output, timedOut } = await run("java", args).finally(() => rmSync(metadir, { recursive: true, force: true }));
+  const { code, output, timedOut } = await run("java", args).finally(() =>
+    rmSync(metadir, { recursive: true, force: true }),
+  );
 
   const stats = /(\d+) states generated, (\d+) distinct states found, (\d+) states left on queue/.exec(output);
   const facts = {
@@ -143,8 +176,13 @@ async function runTlc(run: Runner, file: string, options: Static<typeof tlc>, ti
   }
   const kind = TLC_VIOLATIONS[code ?? -1];
   if (!kind) return { ...facts, ...errorResult(output) };
-  const errors = output.split("\n").filter((line) => line.startsWith("Error: ") && !line.includes("behavior up to this point"));
-  const trace = /The behavior up to this point is:\n([\s\S]*?)\n(?=\d+ states generated|The number of states generated|Progress|Finished)/.exec(output)?.[1];
+  const errors = output
+    .split("\n")
+    .filter((line) => line.startsWith("Error: ") && !line.includes("behavior up to this point"));
+  const trace =
+    /The behavior up to this point is:\n([\s\S]*?)\n(?=\d+ states generated|The number of states generated|Progress|Finished)/.exec(
+      output,
+    )?.[1];
   return {
     ...facts,
     verdict: "violation",
@@ -181,35 +219,71 @@ async function runApalache(run: Runner, file: string, options: Static<typeof apa
   };
 
   const { length, invariant, init } = options;
-  if ((length === undefined) === (invariant === undefined)) throw new Error("Apalache needs either length, for a bounded check, or invariant, for an inductive check.");
+  if ((length === undefined) === (invariant === undefined))
+    throw new Error("Apalache needs either length, for a bounded check, or invariant, for an inductive check.");
   if (length !== undefined) {
-    const extra = [...(options.temporal ? [`--temporal=${options.temporal.join(",")}`] : []), ...(options.checkDeadlock === false ? ["--no-deadlock"] : [])];
+    const extra = [
+      ...(options.temporal ? [`--temporal=${options.temporal.join(",")}`] : []),
+      ...(options.checkDeadlock === false ? ["--no-deadlock"] : []),
+    ];
     const { version, outcome, trace, timedOut, output } = await check(init, options.inv, length, extra);
-    const facts = { version, mode: "bounded", length, init: init ?? "Init", inv: options.inv ?? [], temporal: options.temporal ?? [], checkDeadlock: options.checkDeadlock !== false };
+    const facts = {
+      version,
+      mode: "bounded",
+      length,
+      init: init ?? "Init",
+      inv: options.inv ?? [],
+      temporal: options.temporal ?? [],
+      checkDeadlock: options.checkDeadlock !== false,
+    };
     if (timedOut) return { ...facts, ...timeoutResult(timeoutSeconds, output) };
     if (outcome === "NoError")
-      return { ...facts, verdict: "no_violation_up_to_length", meaning: `No execution of at most ${length} steps from the initial states violates the checked properties; longer executions were not explored.` };
+      return {
+        ...facts,
+        verdict: "no_violation_up_to_length",
+        meaning: `No execution of at most ${length} steps from the initial states violates the checked properties; longer executions were not explored.`,
+      };
     if (outcome === "Error" || outcome === "Deadlock")
-      return { ...facts, verdict: outcome === "Error" ? "violation" : "deadlock", meaning: `Apalache found an execution of at most ${length} steps that ends in a ${outcome === "Error" ? "property violation" : "deadlock"}.`, trace };
+      return {
+        ...facts,
+        verdict: outcome === "Error" ? "violation" : "deadlock",
+        meaning: `Apalache found an execution of at most ${length} steps that ends in a ${outcome === "Error" ? "property violation" : "deadlock"}.`,
+        trace,
+      };
     return { ...facts, ...errorResult(output) };
   }
 
   const steps = [
     { claim: `${init ?? "Init"} implies ${invariant}`, init, inv: [invariant!], length: 0 },
     { claim: `${invariant} is preserved by every step`, init: invariant, inv: [invariant!], length: 1 },
-    ...(options.inv ?? []).map((inv) => ({ claim: `${invariant} implies ${inv}`, init: invariant, inv: [inv], length: 0 })),
+    ...(options.inv ?? []).map((inv) => ({
+      claim: `${invariant} implies ${inv}`,
+      init: invariant,
+      inv: [inv],
+      length: 0,
+    })),
   ];
-  const facts = { version: null as string | null, mode: "inductive", invariant, steps: [] as { claim: string; outcome: string | null }[] };
+  const facts = {
+    version: null as string | null,
+    mode: "inductive",
+    invariant,
+    steps: [] as { claim: string; outcome: string | null }[],
+  };
   for (const step of steps) {
     const result = await check(step.init, step.inv, step.length, ["--no-deadlock"]);
     facts.version = result.version;
     facts.steps.push({ claim: step.claim, outcome: result.outcome });
     if (result.timedOut) return { ...facts, ...timeoutResult(timeoutSeconds, result.output) };
-    if (result.outcome === "Error") return { ...facts, verdict: "refuted", meaning: `Apalache refuted: ${step.claim}.`, trace: result.trace };
+    if (result.outcome === "Error")
+      return { ...facts, verdict: "refuted", meaning: `Apalache refuted: ${step.claim}.`, trace: result.trace };
     if (result.outcome !== "NoError") return { ...facts, ...errorResult(result.output) };
   }
   const held = [invariant, ...(options.inv ?? [])].join(", ");
-  return { ...facts, verdict: "inductive", meaning: `${invariant} holds initially and is preserved by every step, so ${held} hold in every reachable state for the constants this run fixed.` };
+  return {
+    ...facts,
+    verdict: "inductive",
+    meaning: `${invariant} holds initially and is preserved by every step, so ${held} hold in every reachable state for the constants this run fixed.`,
+  };
 }
 
 async function runAlloy(run: Runner, file: string, options: Static<typeof alloy>, timeoutSeconds?: number) {
@@ -217,7 +291,19 @@ async function runAlloy(run: Runner, file: string, options: Static<typeof alloy>
   const version = (await run("java", ["-jar", jar, "version"])).output.trim();
   const outDir = mkdtempSync(join(tmpdir(), "alloy-"));
   try {
-    const args = ["-jar", jar, "exec", "-f", "-q", "-t", "none", "-o", outDir, ...(options.command ? ["-c", options.command] : []), file];
+    const args = [
+      "-jar",
+      jar,
+      "exec",
+      "-f",
+      "-q",
+      "-t",
+      "none",
+      "-o",
+      outDir,
+      ...(options.command ? ["-c", options.command] : []),
+      file,
+    ];
     const { code, output, timedOut } = await run("java", args);
     const facts = { version, command: options.command ?? "all" };
     if (timedOut) return { ...facts, ...timeoutResult(timeoutSeconds, output) };
@@ -226,16 +312,40 @@ async function runAlloy(run: Runner, file: string, options: Static<typeof alloy>
     const receipt = JSON.parse(readFileSync(receiptPath, "utf8"));
     const commands = Object.values(receipt.commands as Record<string, any>).map((command) => {
       const found = Boolean(command.solution);
-      const outcome = command.type === "check" ? (found ? "counterexample" : "no_counterexample_within_scope") : found ? "satisfiable" : "unsatisfiable_within_scope";
+      const outcome =
+        command.type === "check"
+          ? found
+            ? "counterexample"
+            : "no_counterexample_within_scope"
+          : found
+            ? "satisfiable"
+            : "unsatisfiable_within_scope";
       const meaning = {
         counterexample: "Alloy found an instance within the scope that violates the assertion.",
-        no_counterexample_within_scope: "No instance within the stated scope violates the assertion; larger scopes were not checked.",
+        no_counterexample_within_scope:
+          "No instance within the stated scope violates the assertion; larger scopes were not checked.",
         satisfiable: "Alloy found an instance within the scope that satisfies the predicate.",
-        unsatisfiable_within_scope: "No instance within the stated scope satisfies the predicate; the run found nothing to show, and larger scopes were not checked.",
+        unsatisfiable_within_scope:
+          "No instance within the stated scope satisfies the predicate; the run found nothing to show, and larger scopes were not checked.",
       }[outcome];
-      return { name: command.name, type: command.type, source: command.source, scope: command.overall, bitwidth: command.bitwidth, outcome, meaning, instance: command.solution?.[0]?.instances };
+      return {
+        name: command.name,
+        type: command.type,
+        source: command.source,
+        scope: command.overall,
+        bitwidth: command.bitwidth,
+        outcome,
+        meaning,
+        instance: command.solution?.[0]?.instances,
+      };
     });
-    return { ...facts, solver: receipt.solver, verdict: "completed", meaning: "Each command has its own outcome within its own scope.", commands };
+    return {
+      ...facts,
+      solver: receipt.solver,
+      verdict: "completed",
+      meaning: "Each command has its own outcome within its own scope.",
+      commands,
+    };
   } finally {
     rmSync(outDir, { recursive: true, force: true });
   }
@@ -249,7 +359,10 @@ async function runLean(run: Runner, file: string, options: Static<typeof lean>, 
   const { output, timedOut } = await run("lean", ["--json", "--stdin"], source);
   const facts = { version, theorems: options.theorems, standardAxioms: STANDARD_AXIOMS };
   if (timedOut) return { ...facts, ...timeoutResult(timeoutSeconds, output) };
-  const messages = output.split("\n").filter((line) => line.startsWith("{")).map((line) => JSON.parse(line));
+  const messages = output
+    .split("\n")
+    .filter((line) => line.startsWith("{"))
+    .map((line) => JSON.parse(line));
   const errors = messages.filter((m) => m.severity === "error").map((m) => `${m.pos.line}:${m.pos.column}: ${m.data}`);
   const sorry = messages.filter((m) => m.kind === "hasSorry").map((m) => `${m.pos.line}:${m.pos.column}: ${m.data}`);
   const axioms: Record<string, string[]> = {};
@@ -257,36 +370,63 @@ async function runLean(run: Runner, file: string, options: Static<typeof lean>, 
     const match = /^'(.+)' (?:does not depend on any axioms|depends on axioms: \[(.*)\])$/.exec(m.data);
     if (match) axioms[match[1]] = match[2] ? match[2].split(", ") : [];
   }
-  const extraAxioms = [...new Set(Object.values(axioms).flat())].filter((axiom) => !STANDARD_AXIOMS.includes(axiom) && axiom !== "sorryAx");
+  const extraAxioms = [...new Set(Object.values(axioms).flat())].filter(
+    (axiom) => !STANDARD_AXIOMS.includes(axiom) && axiom !== "sorryAx",
+  );
   const evidence = { errors, sorry, axioms, extraAxioms };
   if (errors.length || options.theorems.some((name) => !(name in axioms)))
-    return { ...facts, ...evidence, verdict: "failed", meaning: "Lean rejected the file or could not audit every listed theorem." };
+    return {
+      ...facts,
+      ...evidence,
+      verdict: "failed",
+      meaning: "Lean rejected the file or could not audit every listed theorem.",
+    };
   if (Object.values(axioms).some((list) => list.includes("sorryAx")))
-    return { ...facts, ...evidence, verdict: "incomplete", meaning: "Lean accepted the file, but a listed theorem depends on sorry, so it is not proved." };
+    return {
+      ...facts,
+      ...evidence,
+      verdict: "incomplete",
+      meaning: "Lean accepted the file, but a listed theorem depends on sorry, so it is not proved.",
+    };
   if (extraAxioms.length)
-    return { ...facts, ...evidence, verdict: "proved_assuming_axioms", meaning: `The listed theorems are proved only relative to the extra axioms ${extraAxioms.join(", ")}.` };
-  return { ...facts, ...evidence, verdict: "proved", meaning: "Lean checked the listed theorems; they depend on no axioms beyond Lean's standard ones." };
+    return {
+      ...facts,
+      ...evidence,
+      verdict: "proved_assuming_axioms",
+      meaning: `The listed theorems are proved only relative to the extra axioms ${extraAxioms.join(", ")}.`,
+    };
+  return {
+    ...facts,
+    ...evidence,
+    verdict: "proved",
+    meaning: "Lean checked the listed theorems; they depend on no axioms beyond Lean's standard ones.",
+  };
 }
 
 export const verify = {
   name: "verify",
-  description: "Check a file with one formal engine. Returns JSON with the engine's version, the options used, the verdict, its meaning and evidence.",
+  description:
+    "Check a file with one formal engine. Returns JSON with the engine's version, the options used, the verdict, its meaning and evidence.",
   parameters,
   run: async (cwd: string, { path, engine, timeoutSeconds }: Params, env: NodeJS.ProcessEnv, signal?: AbortSignal) => {
     const file = resolve(cwd, path);
-    const config = (options: { config?: string }) => ({ ...options, config: options.config && resolve(cwd, options.config) });
+    const config = (options: { config?: string }) => ({
+      ...options,
+      config: options.config && resolve(cwd, options.config),
+    });
     if (!existsSync(file)) throw new Error(`${path} does not exist.`);
     // An engine's own temporary files, such as those apalache-mc's launcher leaves, go in a directory removed after the call.
     const scratch = mkdtempSync(join(tmpdir(), "verify-"));
     const run = runner(dirname(file), { ...env, TMPDIR: scratch }, timeoutSeconds, signal);
     const { tlc, apalache, alloy, lean } = engine;
-    const result = await (tlc
-      ? runTlc(run, file, config(tlc), timeoutSeconds)
-      : apalache
-        ? runApalache(run, file, config(apalache), timeoutSeconds)
-        : alloy
-          ? runAlloy(run, file, alloy, timeoutSeconds)
-          : runLean(run, file, lean!, timeoutSeconds)
+    const result = await (
+      tlc
+        ? runTlc(run, file, config(tlc), timeoutSeconds)
+        : apalache
+          ? runApalache(run, file, config(apalache), timeoutSeconds)
+          : alloy
+            ? runAlloy(run, file, alloy, timeoutSeconds)
+            : runLean(run, file, lean!, timeoutSeconds)
     ).finally(() => rmSync(scratch, { recursive: true, force: true }));
     const report = { engine: Object.keys(engine)[0], path, timeoutSeconds: timeoutSeconds ?? null, ...result };
     return { text: JSON.stringify(report, null, 2), ...report };

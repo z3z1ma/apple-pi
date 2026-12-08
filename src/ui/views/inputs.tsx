@@ -1,41 +1,39 @@
-import { Children, createContext, useContext, useEffect, useId, useRef, useState, type ChangeEvent, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import {
+  Children,
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type CSSProperties,
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import { useBoundProp, useStateStore, useStateValue } from "@json-render/react";
 import type { inputs as schemas } from "../../instruments/components/inputs.ts";
 import type { Option } from "../../instruments/validate.ts";
 import { Live } from "../facts.ts";
 import { KEYS } from "../keys.tsx";
-import { When } from "../shell.tsx";
+import { When } from "../time.tsx";
 import { keyTitle } from "./common.tsx";
-import { fileName, Preview } from "./evidence.tsx";
+import { Preview } from "./evidence.tsx";
+import { fileName } from "./file-facts.ts";
 import { does, useView, useViewFile, within } from "./host.tsx";
 import { useHeld } from "./layout.tsx";
+import { DecisionKey, Loaded, type Recorded } from "./decision-context.ts";
 import "./inputs.css";
 import type { Renderers, ViewProps } from "./registry.tsx";
-
-type Note = { path: string; label: string };
-// The revision the host loaded, the option the human last clicked in it, the note each choice's binding reads, the
-// option the host recorded on this revision, whether the task is finished, and the human's latest message citing it.
-export type Recorded = { option: string; seal: string; title: string };
-export type Sent = { key: string; at: string };
-export const Loaded = createContext<{ revision: string; clicked: { current: string | null }; notes: Record<string, Note>; recorded: Recorded | null; finished: boolean; sent: Sent | null }>({
-  revision: "",
-  clicked: { current: null },
-  notes: {},
-  recorded: null,
-  finished: false,
-  sent: null,
-});
-// The Choice element the host is drawing as its own decision; none while the agent's view is drawn.
-export const DecisionKey = createContext<string | null>(null);
 
 // The host's choice control: the question in large words, the note that goes with the choice, and a tile per option
 // with its preview, if any, inside the preview's own agent-made boundary. Pressed only for the option the host
 // recorded, whose seal sits on the control's edge.
-export function ChoiceTiles({
+function ChoiceTiles({
   question,
   options,
   dir,
-  revision,
   bound,
   note,
   recorded,
@@ -68,7 +66,11 @@ export function ChoiceTiles({
         )}
         <div className="tiles">
           {options.map((o) => (
-            <div key={o.id} className="tile" data-state={chosen ? (o.id === chosen.option ? "chosen" : "quiet") : undefined}>
+            <div
+              key={o.id}
+              className="tile"
+              data-state={chosen ? (o.id === chosen.option ? "chosen" : "quiet") : undefined}
+            >
               {o.preview && (
                 <div className="tile-preview">
                   <Preview path={within(dir, o.preview)} />
@@ -108,12 +110,19 @@ const FormStep = createContext(0);
 // One item of the message's list; a list or a text of several lines nests under its label.
 const line = (label: string, value: string | string[] | null, ordered = false) => {
   if (value === null || value === "" || (Array.isArray(value) && !value.length)) return `- ${label}: none`;
-  if (Array.isArray(value)) return `- ${label}:\n${value.map((v, i) => `  ${ordered ? `${i + 1}.` : "-"} ${v}`).join("\n")}`;
+  if (Array.isArray(value))
+    return `- ${label}:\n${value.map((v, i) => `  ${ordered ? `${i + 1}.` : "-"} ${v}`).join("\n")}`;
   return value.includes("\n") ? `- ${label}:\n${value.replace(/^/gm, "  ")}` : `- ${label}: ${value}`;
 };
 
 // A labelled input: registered with its Form, its problem printed in place once the human left it or tried to submit.
-function useField(label: string, value: string | string[] | null, problem: string | null, ordered = false, ref: string | null = null) {
+function useField(
+  label: string,
+  value: string | string[] | null,
+  problem: string | null,
+  ordered = false,
+  ref: string | null = null,
+) {
   const form = useContext(FormFields);
   const step = useContext(FormStep);
   const id = useId();
@@ -122,12 +131,29 @@ function useField(label: string, value: string | string[] | null, problem: strin
   useEffect(() => form?.changed(), [problem]);
   useEffect(() => () => void form?.fields.delete(id), [form?.fields, id]);
   const shown = left || form?.attempted ? problem : null;
-  return { id, shown, leave: () => setLeft(true), aria: { id: `${id}-c`, "aria-invalid": !!shown || undefined, "aria-describedby": shown ? `${id}-p` : undefined } };
+  return {
+    id,
+    shown,
+    leave: () => setLeft(true),
+    aria: { id: `${id}-c`, "aria-invalid": !!shown || undefined, "aria-describedby": shown ? `${id}-p` : undefined },
+  };
 }
 
 type Registered = ReturnType<typeof useField>;
 
-function Field({ field, label, required, group, children }: { field: Registered; label: string; required?: boolean; group?: boolean; children: ReactNode }) {
+function Field({
+  field,
+  label,
+  required,
+  group,
+  children,
+}: {
+  field: Registered;
+  label: string;
+  required?: boolean;
+  group?: boolean;
+  children: ReactNode;
+}) {
   const head = (
     <>
       {label}
@@ -143,7 +169,13 @@ function Field({ field, label, required, group, children }: { field: Registered;
   );
   if (group)
     return (
-      <fieldset className="view-field" data-field={field.id} data-invalid={!!field.shown || undefined} onBlur={field.leave} aria-describedby={field.shown ? `${field.id}-p` : undefined}>
+      <fieldset
+        className="view-field"
+        data-field={field.id}
+        data-invalid={!!field.shown || undefined}
+        onBlur={field.leave}
+        aria-describedby={field.shown ? `${field.id}-p` : undefined}
+      >
         <legend className="field-label" id={`${field.id}-l`}>
           {head}
         </legend>
@@ -164,14 +196,29 @@ function Field({ field, label, required, group, children }: { field: Registered;
 
 const missing = (required: boolean | undefined, empty: boolean) => (required && empty ? "Required." : null);
 
-type TextProps = ViewProps<{ label: string; value?: string; placeholder?: string; multiline?: boolean; required?: boolean; pattern?: { regex: string; message: string } }>;
+type TextProps = ViewProps<{
+  label: string;
+  value?: string;
+  placeholder?: string;
+  multiline?: boolean;
+  required?: boolean;
+  pattern?: { regex: string; message: string };
+}>;
 
 function TextField({ props, bindings }: TextProps) {
   const [value, setValue] = useHeld(props.value ?? "", bindings?.value);
   const text = value ?? "";
-  const problem = missing(props.required, !text.trim()) ?? (props.pattern && text && !new RegExp(`^(?:${props.pattern.regex})$`).test(text) ? props.pattern.message : null);
+  const problem =
+    missing(props.required, !text.trim()) ??
+    (props.pattern && text && !new RegExp(`^(?:${props.pattern.regex})$`).test(text) ? props.pattern.message : null);
   const field = useField(props.label, text.trim() || null, problem);
-  const control = { ...field.aria, value: text, placeholder: props.placeholder, "aria-required": props.required, onChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setValue(e.target.value) };
+  const control = {
+    ...field.aria,
+    value: text,
+    placeholder: props.placeholder,
+    "aria-required": props.required,
+    onChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setValue(e.target.value),
+  };
   return (
     <Field field={field} label={props.label} required={props.required}>
       {props.multiline ? <textarea rows={4} {...control} /> : <input type="text" {...control} />}
@@ -179,7 +226,45 @@ function TextField({ props, bindings }: TextProps) {
   );
 }
 
-function Picker({ label, options, value, placeholder, required, onPick }: { label: string; options: { id: string; label: string; detail?: string | null }[]; value?: string; placeholder?: string; required?: boolean; onPick: (id: string | undefined) => void }) {
+// Shared keyboard navigation for the single- and multi-select option lists.
+function comboKey<T>(
+  e: KeyboardEvent<HTMLInputElement>,
+  open: boolean,
+  active: number,
+  matches: T[],
+  setOpen: (open: boolean) => void,
+  setActive: (active: number) => void,
+  pick: (option: T) => void,
+) {
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    setOpen(true);
+    if (open) setActive((active + (e.key === "ArrowDown" ? 1 : -1) + matches.length) % Math.max(matches.length, 1));
+    return true;
+  }
+  if (e.key === "Enter" && open && matches[active]) {
+    e.preventDefault();
+    pick(matches[active]);
+    return true;
+  }
+  return false;
+}
+
+function Picker({
+  label,
+  options,
+  value,
+  placeholder,
+  required,
+  onPick,
+}: {
+  label: string;
+  options: { id: string; label: string; detail?: string | null }[];
+  value?: string;
+  placeholder?: string;
+  required?: boolean;
+  onPick: (id: string | undefined) => void;
+}) {
   const picked = options.find((o) => o.id === value);
   const [text, setText] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
@@ -195,14 +280,8 @@ function Picker({ label, options, value, placeholder, required, onPick }: { labe
     setOpen(false);
   };
   const keys = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      setOpen(true);
-      if (open) setActive((active + (e.key === "ArrowDown" ? 1 : -1) + matches.length) % Math.max(matches.length, 1));
-    } else if (e.key === "Enter" && open && matches[active]) {
-      e.preventDefault();
-      pick(matches[active]);
-    } else if (e.key === "Escape" && (open || text !== null)) {
+    if (comboKey(e, open, active, matches, setOpen, setActive, pick)) return;
+    if (e.key === "Escape" && (open || text !== null)) {
       e.preventDefault();
       setOpen(false);
       setText(null);
@@ -235,7 +314,16 @@ function Picker({ label, options, value, placeholder, required, onPick }: { labe
         {open && (
           <ul className="combo-list" role="listbox" id={`${field.id}-list`} aria-label={label}>
             {matches.map((o, i) => (
-              <li key={o.id} id={`${field.id}-o${i}`} role="option" aria-selected={i === active} data-picked={o.id === value || undefined} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(o)} onPointerEnter={() => setActive(i)}>
+              <li
+                key={o.id}
+                id={`${field.id}-o${i}`}
+                role="option"
+                aria-selected={i === active}
+                data-picked={o.id === value || undefined}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => pick(o)}
+                onPointerEnter={() => setActive(i)}
+              >
                 <span>{o.label}</span>
                 {o.detail && <span className="detail">{o.detail}</span>}
               </li>
@@ -309,19 +397,35 @@ function RankList({ props, bindings }: ViewProps<{ label: string; items: string[
   );
 }
 
-function FilePick({ props, bindings }: ViewProps<{ label: string; files: string[]; value?: string; required?: boolean }>) {
+function FilePick({
+  props,
+  bindings,
+}: ViewProps<{ label: string; files: string[]; value?: string; required?: boolean }>) {
   const { dir } = useView();
   const [value, setValue] = useHeld(props.value, bindings?.value);
   const file = useViewFile(within(dir, value ?? props.files[0]));
   const ref = value && file?.ok ? `file:${within(dir, value)}@${file.revision}` : null;
-  const field = useField(props.label, value ? fileName(value) : null, missing(props.required, !value) ?? (value && file && !file.ok ? file.text : null), false, ref);
+  const field = useField(
+    props.label,
+    value ? fileName(value) : null,
+    missing(props.required, !value) ?? (value && file && !file.ok ? file.text : null),
+    false,
+    ref,
+  );
   return (
     <Field field={field} label={props.label} required={props.required} group>
       <div className="file-pick">
         <div className="file-options">
           {props.files.map((path, i) => (
             <label key={path} className="file-option">
-              <input type="radio" name={field.id} id={i ? undefined : field.aria.id} value={path} checked={value === path} onChange={() => setValue(path)} />
+              <input
+                type="radio"
+                name={field.id}
+                id={i ? undefined : field.aria.id}
+                value={path}
+                checked={value === path}
+                onChange={() => setValue(path)}
+              />
               <span className="file-name">{fileName(path)}</span>
               {path.includes("/") && <span className="detail">{path.slice(0, path.lastIndexOf("/") + 1)}</span>}
             </label>
@@ -352,7 +456,15 @@ export const inputs: Renderers<typeof schemas> = {
         dir={dir}
         revision={revision}
         bound={on("select").bound}
-        note={note ? { label: note.label, value: typeof noteValue === "string" ? noteValue : "", onChange: (value) => store.set(note.path, value) } : null}
+        note={
+          note
+            ? {
+                label: note.label,
+                value: typeof noteValue === "string" ? noteValue : "",
+                onChange: (value) => store.set(note.path, value),
+              }
+            : null
+        }
         recorded={recorded}
         finished={finished}
         disabled={!live}
@@ -376,7 +488,10 @@ export const inputs: Renderers<typeof schemas> = {
     const moved = useRef(false);
     const steps = props.steps ?? [props.title];
     const last = step === steps.length - 1;
-    const inOrder = () => [...form.current!.querySelectorAll<HTMLElement>("[data-field]")].flatMap((el) => fields.get(el.dataset.field!) ?? []);
+    const inOrder = () =>
+      [...form.current!.querySelectorAll<HTMLElement>("[data-field]")].flatMap(
+        (el) => fields.get(el.dataset.field!) ?? [],
+      );
     const refused = attempted ? [...fields.values()].filter((f) => f.problem && f.step === step).length : 0;
     const go = (to: number) => {
       moved.current = true;
@@ -392,13 +507,25 @@ export const inputs: Renderers<typeof schemas> = {
       const failing = inOrder().find((f) => f.problem && f.step === step);
       if (failing) return document.getElementById(failing.control)?.focus();
       if (!last) return go(step + 1);
-      if (submitted.bound) return (emitting.current = { element }), submitted.emit();
-      draft(`${props.title}\n\n${inOrder().map((f) => f.line).join("\n")}`, inOrder().flatMap((f) => (f.ref ? [f.ref] : [])));
+      if (submitted.bound) return ((emitting.current = { element }), submitted.emit());
+      draft(
+        `${props.title}\n\n${inOrder()
+          .map((f) => f.line)
+          .join("\n")}`,
+        inOrder().flatMap((f) => (f.ref ? [f.ref] : [])),
+      );
     };
     const parts = props.steps ? Children.toArray(children) : [children];
     return (
       <FormFields.Provider value={{ fields, attempted, changed: () => setChanges((n) => n + 1) }}>
-        <form className="view-form" ref={form} noValidate onSubmit={submit} aria-label={props.title} data-pending={actsOf(element).some((a) => a.status === "pending") || undefined}>
+        <form
+          className="view-form"
+          ref={form}
+          noValidate
+          onSubmit={submit}
+          aria-label={props.title}
+          data-pending={actsOf(element).some((a) => a.status === "pending") || undefined}
+        >
           <h3 className="form-title">{props.title}</h3>
           {props.steps && (
             <ol className="form-steps">
@@ -453,7 +580,11 @@ export const inputs: Renderers<typeof schemas> = {
     const unit = props.unit ? ` ${props.unit}` : "";
     const problem =
       missing(props.required, value === null) ??
-      (value !== null && props.min !== undefined && value < props.min ? `At least ${props.min}${unit}.` : value !== null && props.max !== undefined && value > props.max ? `At most ${props.max}${unit}.` : null);
+      (value !== null && props.min !== undefined && value < props.min
+        ? `At least ${props.min}${unit}.`
+        : value !== null && props.max !== undefined && value > props.max
+          ? `At most ${props.max}${unit}.`
+          : null);
     const field = useField(props.label, value === null ? null : `${value}${unit}`, problem);
     return (
       <Field field={field} label={props.label} required={props.required}>
@@ -479,7 +610,12 @@ export const inputs: Renderers<typeof schemas> = {
     const field = useField(props.label, picked?.label ?? null, missing(props.required, !picked));
     return (
       <Field field={field} label={props.label} required={props.required}>
-        <select {...field.aria} aria-required={props.required} value={picked ? value : ""} onChange={(e) => setValue(e.target.value)}>
+        <select
+          {...field.aria}
+          aria-required={props.required}
+          value={picked ? value : ""}
+          onChange={(e) => setValue(e.target.value)}
+        >
           <option value="" disabled>
             —
           </option>
@@ -494,7 +630,16 @@ export const inputs: Renderers<typeof schemas> = {
   },
   Combobox: ({ props, bindings }) => {
     const [value, setValue] = useHeld(props.value, bindings?.value);
-    return <Picker label={props.label} options={props.options} value={value} placeholder={props.placeholder} required={props.required} onPick={setValue} />;
+    return (
+      <Picker
+        label={props.label}
+        options={props.options}
+        value={value}
+        placeholder={props.placeholder}
+        required={props.required}
+        onPick={setValue}
+      />
+    );
   },
   SelectList: ({ props, bindings }) => {
     const [selected, select] = useHeld(props.selected, bindings?.selected);
@@ -510,9 +655,23 @@ export const inputs: Renderers<typeof schemas> = {
     };
     return (
       <Field field={field} label={props.label} required={props.required} group>
-        <ul className="select-list" role="listbox" tabIndex={0} {...field.aria} aria-labelledby={`${field.id}-l`} aria-activedescendant={picked < 0 ? undefined : `${field.id}-${selected}`} onKeyDown={keys}>
+        <ul
+          className="select-list"
+          role="listbox"
+          tabIndex={0}
+          {...field.aria}
+          aria-labelledby={`${field.id}-l`}
+          aria-activedescendant={picked < 0 ? undefined : `${field.id}-${selected}`}
+          onKeyDown={keys}
+        >
           {props.items.map((item) => (
-            <li key={item.id} id={`${field.id}-${item.id}`} role="option" aria-selected={item.id === selected} onClick={() => select(item.id)}>
+            <li
+              key={item.id}
+              id={`${field.id}-${item.id}`}
+              role="option"
+              aria-selected={item.id === selected}
+              onClick={() => select(item.id)}
+            >
               <span className="item-label">{item.label}</span>
               {item.detail && <span className="detail">{item.detail}</span>}
             </li>
@@ -541,7 +700,16 @@ export const inputs: Renderers<typeof schemas> = {
         </span>
         <div className="segmented" role="radiogroup" aria-labelledby={`${field.id}-l`} onKeyDown={keys}>
           {props.options.map((o, i) => (
-            <button key={o.id} type="button" role="radio" data-id={o.id} aria-checked={o.id === value} title={o.detail ?? undefined} tabIndex={i === Math.max(at, 0) ? 0 : -1} onClick={() => setValue(o.id)}>
+            <button
+              key={o.id}
+              type="button"
+              role="radio"
+              data-id={o.id}
+              aria-checked={o.id === value}
+              title={o.detail ?? undefined}
+              tabIndex={i === Math.max(at, 0) ? 0 : -1}
+              onClick={() => setValue(o.id)}
+            >
               {o.label}
             </button>
           ))}
@@ -555,18 +723,18 @@ export const inputs: Renderers<typeof schemas> = {
     const [text, setText] = useState("");
     const [open, setOpen] = useState(false);
     const [active, setActive] = useState(0);
-    const field = useField(props.label, picked.map((o) => o.label), missing(props.required, !picked.length));
-    const matches = props.options.filter((o) => !value?.includes(o.id) && o.label.toLowerCase().includes(text.trim().toLowerCase()));
+    const field = useField(
+      props.label,
+      picked.map((o) => o.label),
+      missing(props.required, !picked.length),
+    );
+    const matches = props.options.filter(
+      (o) => !value?.includes(o.id) && o.label.toLowerCase().includes(text.trim().toLowerCase()),
+    );
     const add = (id: string) => (setValue([...(value ?? []), id]), setText(""), setActive(0));
     const keys = (e: KeyboardEvent<HTMLInputElement>) => {
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        e.preventDefault();
-        setOpen(true);
-        if (open) setActive((active + (e.key === "ArrowDown" ? 1 : -1) + matches.length) % Math.max(matches.length, 1));
-      } else if (e.key === "Enter" && open && matches[active]) {
-        e.preventDefault();
-        add(matches[active].id);
-      } else if (e.key === "Escape" && open) {
+      if (comboKey(e, open, active, matches, setOpen, setActive, (option) => add(option.id))) return;
+      if (e.key === "Escape" && open) {
         e.preventDefault();
         setOpen(false);
       } else if (e.key === "Backspace" && !text && value?.length) setValue(value.slice(0, -1));
@@ -578,7 +746,11 @@ export const inputs: Renderers<typeof schemas> = {
             {picked.map((o) => (
               <span key={o.id} className="tag-chip">
                 {o.label}
-                <button type="button" aria-label={`Remove ${o.label}`} onClick={() => setValue((value ?? []).filter((id) => id !== o.id))}>
+                <button
+                  type="button"
+                  aria-label={`Remove ${o.label}`}
+                  onClick={() => setValue((value ?? []).filter((id) => id !== o.id))}
+                >
                   ×
                 </button>
               </span>
@@ -600,14 +772,30 @@ export const inputs: Renderers<typeof schemas> = {
             />
           </div>
           {open && (
-            <ul className="combo-list" role="listbox" id={`${field.id}-list`} aria-label={props.label} aria-multiselectable="true">
+            <ul
+              className="combo-list"
+              role="listbox"
+              id={`${field.id}-list`}
+              aria-label={props.label}
+              aria-multiselectable="true"
+            >
               {matches.map((o, i) => (
-                <li key={o.id} id={`${field.id}-o${i}`} role="option" aria-selected={i === active} onMouseDown={(e) => e.preventDefault()} onClick={() => add(o.id)} onPointerEnter={() => setActive(i)}>
+                <li
+                  key={o.id}
+                  id={`${field.id}-o${i}`}
+                  role="option"
+                  aria-selected={i === active}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => add(o.id)}
+                  onPointerEnter={() => setActive(i)}
+                >
                   <span>{o.label}</span>
                   {o.detail && <span className="detail">{o.detail}</span>}
                 </li>
               ))}
-              {!matches.length && <li className="combo-none">{props.options.length === picked.length ? "All chosen" : "No match"}</li>}
+              {!matches.length && (
+                <li className="combo-none">{props.options.length === picked.length ? "All chosen" : "No match"}</li>
+              )}
             </ul>
           )}
         </div>
@@ -617,14 +805,35 @@ export const inputs: Renderers<typeof schemas> = {
   DateRange: ({ props, bindings }) => {
     const [value, setValue] = useHeld(props.value ?? null, bindings?.value);
     const [from, to] = [value?.from ?? "", value?.to ?? ""];
-    const problem = from && to && to < from ? "Ends before it starts." : (from || to) && !(from && to) ? "Give both days." : missing(props.required, !from);
+    const problem =
+      from && to && to < from
+        ? "Ends before it starts."
+        : (from || to) && !(from && to)
+          ? "Give both days."
+          : missing(props.required, !from);
     const field = useField(props.label, from && to ? `${from} to ${to}` : null, problem);
     const set = (next: { from: string; to: string }) => setValue(next.from || next.to ? next : null);
     return (
       <Field field={field} label={props.label} required={props.required} group>
         <span className="date-range">
-          <input type="date" className="date-field" {...field.aria} aria-label="from" value={from} max={to || undefined} onChange={(e) => set({ from: e.target.value, to })} />
-          <input type="date" className="date-field" aria-label="to" aria-invalid={field.aria["aria-invalid"]} value={to} min={from || undefined} onChange={(e) => set({ from, to: e.target.value })} />
+          <input
+            type="date"
+            className="date-field"
+            {...field.aria}
+            aria-label="from"
+            value={from}
+            max={to || undefined}
+            onChange={(e) => set({ from: e.target.value, to })}
+          />
+          <input
+            type="date"
+            className="date-field"
+            aria-label="to"
+            aria-invalid={field.aria["aria-invalid"]}
+            value={to}
+            min={from || undefined}
+            onChange={(e) => set({ from, to: e.target.value })}
+          />
         </span>
       </Field>
     );
@@ -635,7 +844,13 @@ export const inputs: Renderers<typeof schemas> = {
     return (
       <div className="view-field" data-field={field.id} data-invalid={!!field.shown || undefined} onBlur={field.leave}>
         <label className="check-row">
-          <input type="checkbox" {...field.aria} aria-required={props.required} checked={!!checked} onChange={(e) => setChecked(e.target.checked)} />
+          <input
+            type="checkbox"
+            {...field.aria}
+            aria-required={props.required}
+            checked={!!checked}
+            onChange={(e) => setChecked(e.target.checked)}
+          />
           <span>{props.label}</span>
           {props.required && <span className="field-required">required</span>}
         </label>
@@ -656,7 +871,14 @@ export const inputs: Renderers<typeof schemas> = {
         <div className="radio-list">
           {props.options.map((o, i) => (
             <label key={o.id} className="radio-row">
-              <input type="radio" name={field.id} id={i ? undefined : field.aria.id} value={o.id} checked={o.id === value} onChange={() => setValue(o.id)} />
+              <input
+                type="radio"
+                name={field.id}
+                id={i ? undefined : field.aria.id}
+                value={o.id}
+                checked={o.id === value}
+                onChange={() => setValue(o.id)}
+              />
               <span>{o.label}</span>
               {o.detail && <span className="detail">{o.detail}</span>}
             </label>
@@ -668,14 +890,24 @@ export const inputs: Renderers<typeof schemas> = {
   Scale: ({ props, bindings }) => {
     const [value, setValue] = useHeld(props.value ?? null, bindings?.value);
     const point = value ? props.points[value - 1] : undefined;
-    const said = point && (point === String(value) ? `${value} of ${props.points.length}` : `${value} of ${props.points.length} (${point})`);
+    const said =
+      point &&
+      (point === String(value)
+        ? `${value} of ${props.points.length}`
+        : `${value} of ${props.points.length} (${point})`);
     const field = useField(props.label, said ?? null, missing(props.required, !point));
     return (
       <Field field={field} label={props.label} required={props.required} group>
         <div className="scale" style={{ "--points": props.points.length } as CSSProperties}>
           {props.points.map((p, i) => (
             <label key={i} className="scale-point" data-selected={value === i + 1 || undefined}>
-              <input type="radio" name={field.id} id={i ? undefined : field.aria.id} checked={value === i + 1} onChange={() => setValue(i + 1)} />
+              <input
+                type="radio"
+                name={field.id}
+                id={i ? undefined : field.aria.id}
+                checked={value === i + 1}
+                onChange={() => setValue(i + 1)}
+              />
               <span>{p}</span>
             </label>
           ))}
@@ -710,7 +942,14 @@ export const inputs: Renderers<typeof schemas> = {
     const field = useField(props.label, value || null, missing(props.required, !value));
     return (
       <Field field={field} label={props.label} required={props.required}>
-        <input type={props.kind === "datetime" ? "datetime-local" : props.kind} className="date-field" {...field.aria} aria-required={props.required} value={value} onChange={(e) => setValue(e.target.value)} />
+        <input
+          type={props.kind === "datetime" ? "datetime-local" : props.kind}
+          className="date-field"
+          {...field.aria}
+          aria-required={props.required}
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+        />
       </Field>
     );
   },
@@ -757,7 +996,13 @@ export const inputs: Renderers<typeof schemas> = {
   Button: ({ props, on, element }) => {
     const press = on("press");
     return (
-      <button type="button" className="btn view-button" disabled={!press.bound} title={does(element, "press")} onClick={press.emit}>
+      <button
+        type="button"
+        className="btn view-button"
+        disabled={!press.bound}
+        title={does(element, "press")}
+        onClick={press.emit}
+      >
         {props.label}
       </button>
     );

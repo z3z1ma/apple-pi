@@ -25,31 +25,76 @@ test("the validated instrument is the input itself, with state, bindings and act
   assert.equal(result.ok, true, JSON.stringify(result));
   if (!result.ok) return;
   assert.deepEqual(result.spec, JSON.parse(example));
-  assert.deepEqual(result.spec.elements.pick.on, { select: { action: "choose", params: { option: { $state: "/choice" }, note: { $state: "/note" } } } });
+  assert.deepEqual(result.spec.elements.pick.on, {
+    select: { action: "choose", params: { option: { $state: "/choice" }, note: { $state: "/note" } } },
+  });
   assert.ok(Object.isFrozen(result.spec.elements.pick));
 });
 
-test("a field json-render would drop is rejected", () => rejects(mutate((s) => (s.elements.pick.watch = { "/choice": { action: "choose" } })), /Unrecognized/));
-test("an unknown action is rejected", () => rejects(mutate((s) => (s.elements.pick.on.select.action = "deployToProd")), /action/));
-test("a state action is checked against its params", () => rejects(mutate((s) => (s.elements.pick.on.select.action = "setState")), /params\/statePath/));
-test("choose is bound only to a Choice", () => rejects(mutate((s) => (s.elements.intro = { type: "Button", props: { label: "go" }, on: { press: { action: "choose", params: { option: "A" } } } })), /choose is bound only/));
-test("a child cycle is rejected", () => rejects(mutate((s) => s.elements.a.children.push("compare")), /cycle/));
-test("a wrong prop type is rejected", () => rejects(mutate((s) => (s.elements.intro.props.text = 42)), /intro\/props\/text/));
-test("a repeated option ID is rejected", () => rejects(mutate((s) => s.elements.pick.props.options.push({ id: "A", label: "again" })), /option "A"/));
+test("a field json-render would drop is rejected", () =>
+  rejects(
+    mutate((s) => (s.elements.pick.watch = { "/choice": { action: "choose" } })),
+    /Unrecognized/,
+  ));
+test("an unknown action is rejected", () =>
+  rejects(
+    mutate((s) => (s.elements.pick.on.select.action = "deployToProd")),
+    /action/,
+  ));
+test("a state action is checked against its params", () =>
+  rejects(
+    mutate((s) => (s.elements.pick.on.select.action = "setState")),
+    /params\/statePath/,
+  ));
+test("choose is bound only to a Choice", () =>
+  rejects(
+    mutate(
+      (s) =>
+        (s.elements.intro = {
+          type: "Button",
+          props: { label: "go" },
+          on: { press: { action: "choose", params: { option: "A" } } },
+        }),
+    ),
+    /choose is bound only/,
+  ));
+test("a child cycle is rejected", () =>
+  rejects(
+    mutate((s) => s.elements.a.children.push("compare")),
+    /cycle/,
+  ));
+test("a wrong prop type is rejected", () =>
+  rejects(
+    mutate((s) => (s.elements.intro.props.text = 42)),
+    /intro\/props\/text/,
+  ));
+test("a repeated option ID is rejected", () =>
+  rejects(
+    mutate((s) => s.elements.pick.props.options.push({ id: "A", label: "again" })),
+    /option "A"/,
+  ));
 
 const chain = (depth: number) => {
   const elements: Record<string, unknown> = {};
-  for (let i = 0; i < depth; i++) elements[`e${i}`] = { type: "Stack", props: {}, children: i + 1 < depth ? [`e${i + 1}`] : [] };
+  for (let i = 0; i < depth; i++)
+    elements[`e${i}`] = { type: "Stack", props: {}, children: i + 1 < depth ? [`e${i + 1}`] : [] };
   return JSON.stringify({ root: "e0", elements });
 };
 test("a deep chain of elements is checked", () => assert.equal(validateInstrument(chain(2000)).ok, true));
 test("input too deep to check is rejected, not thrown", () => rejects(chain(20000), /could not be checked/));
 
-const view = (elements: Record<string, unknown>, extra: Record<string, unknown> = {}) => JSON.stringify({ root: "page", ...extra, elements: { page: { type: "Stack", props: {}, children: Object.keys(elements) }, ...elements } });
+const view = (elements: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+  JSON.stringify({
+    root: "page",
+    ...extra,
+    elements: { page: { type: "Stack", props: {}, children: Object.keys(elements) }, ...elements },
+  });
 
 test("every registered component's example is a valid element", () => {
   for (const [type, def] of Object.entries(components as Record<string, ComponentDef>)) {
-    const result = validateInstrument(view({ x: { ...def.example, children: [] } }, { state: { choice: null, note: "" } }));
+    const result = validateInstrument(
+      view({ x: { ...def.example, children: [] } }, { state: { choice: null, note: "" } }),
+    );
     assert.equal(result.ok, true, `${type}: ${JSON.stringify(result)}`);
   }
 });
@@ -68,14 +113,20 @@ test("a prop bound to a data source or a repeat item is checked when it renders,
   rejects(view({ f: { type: "Facts", props: { items: [{ label: "x", value: true }] } } }), /f\/props\/items\/0\/value/);
   rejects(view({ t: { type: "Text", props: { text: { $item: "name" } } } }), /only below an element with repeat/);
   rejects(view({ t: { type: "Text", props: { text: { $state: "/missing" } } } }), /t\/props\/text/);
-  rejects(view({ r: { type: "Row", props: { cells: [] }, on: { press: { action: "open", params: { ref: "http://x" } } } } }), /a reference/);
+  rejects(
+    view({ r: { type: "Row", props: { cells: [] }, on: { press: { action: "open", params: { ref: "http://x" } } } } }),
+    /a reference/,
+  );
   rejects(view({}, { data: { rows: { sql: "SELECT 1", file: "x" } } }), /data\/rows/);
   rejects(view({}, { state: { data: 1 } }), /state.data/);
 });
 
 test("a sql source reads other sources by name; an unknown name and a cycle are refused, and a stream runs once", () => {
   const sql = (from: string[]) => ({ sql: "SELECT 1", from });
-  assert.equal(validateInstrument(view({}, { data: { a: { files: "x/*.md" }, b: sql(["a"]), c: sql(["a", "b"]) } })).ok, true);
+  assert.equal(
+    validateInstrument(view({}, { data: { a: { files: "x/*.md" }, b: sql(["a"]), c: sql(["a", "b"]) } })).ok,
+    true,
+  );
   rejects(view({}, { data: { a: sql(["nope"]) } }), /data\/a\/from: no source "nope"/);
   rejects(view({}, { data: { a: sql(["a"]) } }), /data\/a\/from: cycle a -> a/);
   rejects(view({}, { data: { a: sql(["c"]), b: sql(["a"]), c: sql(["b"]) } }), /data\/a\/from: cycle a -> c -> b -> a/);
@@ -89,13 +140,18 @@ test("the checker prints the errors the host shows and exits non-zero", () => {
   const file = join(dir, "broken.json");
   const text = view({ f: { type: "Facts", props: { items: 3 } }, g: { type: "Nope", props: {} } });
   writeFileSync(file, text);
-  const run = spawnSync(process.execPath, [new URL("../src/instruments/check.ts", import.meta.url).pathname, file], { encoding: "utf8" });
+  const run = spawnSync(process.execPath, [new URL("../src/instruments/check.ts", import.meta.url).pathname, file], {
+    encoding: "utf8",
+  });
   const result = validateInstrument(text);
   assert.equal(run.status, 1);
   assert.equal(result.ok, false);
   if (!result.ok) assert.equal(run.stderr.trim(), result.errors.join("\n"));
   writeFileSync(file, readFileSync(new URL("../src/instruments/live.json", import.meta.url)));
-  assert.equal(spawnSync(process.execPath, [new URL("../src/instruments/check.ts", import.meta.url).pathname, file]).status, 0);
+  assert.equal(
+    spawnSync(process.execPath, [new URL("../src/instruments/check.ts", import.meta.url).pathname, file]).status,
+    0,
+  );
 });
 
 test("the generated reference is an index with a line per component and every action, and a part per family with each component's example", () => {
@@ -104,9 +160,17 @@ test("the generated reference is an index with a line per component and every ac
   for (const [family, defs] of Object.entries(families as Record<string, Record<string, ComponentDef>>)) {
     const part = parts[`reference/views/${family}.md`];
     assert.ok(index.includes(`### ${family}: /state/reference/views/${family}.md`), family);
-    for (const [type, def] of Object.entries(defs)) assert.ok(index.includes(`\n- ${type}: `) && part.includes(`\n${type} {`) && part.includes(JSON.stringify(def.example)), type);
+    for (const [type, def] of Object.entries(defs))
+      assert.ok(
+        index.includes(`\n- ${type}: `) && part.includes(`\n${type} {`) && part.includes(JSON.stringify(def.example)),
+        type,
+      );
   }
-  assert.deepEqual(Object.keys(parts).length, Object.keys(families).length + 2, "an index, a part per family and the HTML part");
+  assert.deepEqual(
+    Object.keys(parts).length,
+    Object.keys(families).length + 2,
+    "an index, a part per family and the HTML part",
+  );
   for (const action of Object.keys(actions)) assert.ok(index.includes(`\n- ${action} {`), action);
   assert.match(index, /check\.ts <file>/);
 });
@@ -120,10 +184,16 @@ test("the checker warns where ${…} sits in a plain string, which renders as wr
     view({
       t: { type: "Text", props: { text: raw } },
       u: { type: "Text", props: { text: { $template: raw } } },
-      b: { type: "Button", props: { label: "Ask" }, on: { press: { action: "draft", params: { text: "Hello ${name}" } } } },
+      b: {
+        type: "Button",
+        props: { label: "Ask" },
+        on: { press: { action: "draft", params: { text: "Hello ${name}" } } },
+      },
     }),
   );
-  const run = spawnSync(process.execPath, [new URL("../src/instruments/check.ts", import.meta.url).pathname, file], { encoding: "utf8" });
+  const run = spawnSync(process.execPath, [new URL("../src/instruments/check.ts", import.meta.url).pathname, file], {
+    encoding: "utf8",
+  });
   assert.equal(run.status, 0, "a warning does not stop the view");
   assert.equal(
     run.stderr.trim(),
@@ -132,5 +202,8 @@ test("the checker warns where ${…} sits in a plain string, which renders as wr
       `warning: b/on/press/params/text: "Hello \${name}" is a plain string and is shown as written; {"$template": "Hello \${name}"} fills in \${…}`,
     ].join("\n"),
   );
-  assert.match(viewReference("/state")["reference/views.md"], /Only \$template fills in \$\{…\}; any other string is shown as written/);
+  assert.match(
+    viewReference("/state")["reference/views.md"],
+    /Only \$template fills in \$\{…\}; any other string is shown as written/,
+  );
 });

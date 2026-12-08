@@ -3,7 +3,9 @@ import { test } from "node:test";
 import { call, launchBrowser, say, scriptedProvider, send, serve, settled, startHost, tempDir } from "./harness.ts";
 
 test("the observation rail page reads older pages and opens exact record references", async () => {
-  const { faux } = scriptedProvider({ Mira: [call("observe", { body: "First observation", subject: "task:1" }), say("See observation:1.")] });
+  const { faux } = scriptedProvider({
+    Mira: [call("observe", { body: "First observation", subject: "task:1" }), say("See observation:1.")],
+  });
   const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
@@ -12,7 +14,8 @@ test("the observation rail page reads older pages and opens exact record referen
     await send(host, "Mira", "Observe.");
     await settled(host);
     const row = host.store.observations(undefined, 1)[0];
-    for (let i = 2; i <= 52; i++) await host.call(null, "observe", { body: `Finding ${i}`, ...(i === 52 ? { refs: ["observation:1"] } : {}) });
+    for (let i = 2; i <= 52; i++)
+      await host.call(null, "observe", { body: `Finding ${i}`, ...(i === 52 ? { refs: ["observation:1"] } : {}) });
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.goto(server.launch());
     await page.getByRole("button", { name: "Observations", exact: true }).click();

@@ -14,12 +14,34 @@ export const viewRef = (path: string, revision: string) => (revision ? `file:${p
 // A draft from a view: from a task's view (task) or an agent's own view (null), addressed to the agents the view names in
 // to, if any.
 // source is a view written in a message, which has no file to read it from.
-export type Draft = { task: number | null; to?: string[]; path: string; revision: string; text: string; refs?: string[]; source?: string };
+export type Draft = {
+  task: number | null;
+  to?: string[];
+  path: string;
+  revision: string;
+  text: string;
+  refs?: string[];
+  source?: string;
+};
 // An act a view proposes: one call of a host operation by the human, done only when the human commits it, or at once when
 // the human lets this revision act directly. element and event name the component and the value its event carried.
-export type Proposal = { task: number | null; path: string; revision: string; operation: string; params: Record<string, unknown>; element?: string; event?: unknown; direct?: boolean };
+export type Proposal = {
+  task: number | null;
+  path: string;
+  revision: string;
+  operation: string;
+  params: Record<string, unknown>;
+  element?: string;
+  event?: unknown;
+  direct?: boolean;
+};
 // An act on this page: pending until the human commits it, then recorded with the record it made, or refused with the host's words.
-export type Act = Proposal & { id: string; status: "pending" | "recorded" | "refused"; record?: string; refusal?: string };
+export type Act = Proposal & {
+  id: string;
+  status: "pending" | "recorded" | "refused";
+  record?: string;
+  refusal?: string;
+};
 
 // Host-owned navigation, selection and drafting, available to every view.
 export type Partials = Record<string, AgentSessionEvent | null>;
@@ -47,8 +69,16 @@ export const Workspace = createContext<{
 });
 
 // The workspace as the page holds it, and the reads a host-drawn live component may make; none of them writes.
-export const reads = { entries: api.entries, commands: api.commands, timeline: api.timeline, taskMessages: api.taskMessages, openChoices: api.openChoices, instruments: api.instruments, sql: api.introspect };
-export type Live = { state?: HostState; partials: Partials; read: typeof reads };
+export const reads = {
+  entries: api.entries,
+  commands: api.commands,
+  timeline: api.timeline,
+  taskMessages: api.taskMessages,
+  openChoices: api.openChoices,
+  instruments: api.instruments,
+  sql: api.introspect,
+};
+type Live = { state?: HostState; partials: Partials; read: typeof reads };
 
 // A message the human sent that cites the view's revision shown, with the exact references in it, oldest first.
 export type SentMessage = { id: number; body: string; refs: string[]; at: string };
@@ -70,7 +100,19 @@ export type ViewHost = {
   withdraw: (id: string) => void;
   emitting: Emitting;
 };
-export const ViewContext = createContext<ViewHost>({ dir: "", theme: "light", attach() {}, draft() {}, open() {}, report() {}, sent: [], live: { partials: {}, read: reads }, actsOf: () => [], withdraw() {}, emitting: { current: null } });
+export const ViewContext = createContext<ViewHost>({
+  dir: "",
+  theme: "light",
+  attach() {},
+  draft() {},
+  open() {},
+  report() {},
+  sent: [],
+  live: { partials: {}, read: reads },
+  actsOf: () => [],
+  withdraw() {},
+  emitting: { current: null },
+});
 export const useView = () => useContext(ViewContext);
 
 // A path a view names: absolute as written, otherwise relative to the task directory. The host serves only files in
@@ -87,16 +129,22 @@ export function useAgents() {
     const t = typeof label === "string" ? state?.trajectories.find((t) => t.name === label) : undefined;
     if (!t || !state) return null;
     const doing = activity(state, t, Date.now());
-    return { style: agentStyle(state, t.name), mark: <Mark state={state} name={t.name} size="xs" ring={doing.ring} needs={doing.needs} /> };
+    return {
+      style: agentStyle(state, t.name),
+      mark: <Mark state={state} name={t.name} size="xs" ring={doing.ring} needs={doing.needs} />,
+    };
   };
 }
 
-export class Contained extends Component<{ fallback: (error: Error) => ReactNode; children: ReactNode }, { error?: Error }> {
-  state: { error?: Error } = {};
+export class Contained extends Component<
+  { fallback: (error: Error) => ReactNode; children: ReactNode },
+  { error?: Error }
+> {
+  override state: { error?: Error } = {};
   static getDerivedStateFromError(error: Error) {
     return { error };
   }
-  render() {
+  override render() {
     return this.state.error ? this.props.fallback(this.state.error) : this.props.children;
   }
 }
@@ -106,7 +154,12 @@ const hostChanges = (changed: () => void) => api.onHostEvent((event) => event.ty
 // A read made now and again at every change subscribe reports (by default every host change), and when poke changes, one
 // at a time: a change while a read runs makes exactly one more read, of the latest. The value changes only when what was
 // read changed.
-export function useLive<T>(read: (() => Promise<T>) | null, key: string, poke?: string, subscribe: (changed: () => void) => () => void = hostChanges): T | undefined {
+export function useLive<T>(
+  read: (() => Promise<T>) | null,
+  key: string,
+  poke?: string,
+  subscribe: (changed: () => void) => () => void = hostChanges,
+): T | undefined {
   const [value, setValue] = useState<{ key: string; text: string; value: T }>();
   const latest = useRef(read);
   latest.current = read;
@@ -155,7 +208,8 @@ export type SourceView = { path: string; task?: number; dir: string };
 export function watchedPath(source: { file?: unknown; files?: unknown }, dir: string) {
   const path = "file" in source ? source.file : source.files;
   if (typeof path !== "string" || !path) return null;
-  const { base, deep } = "file" in source ? { base: path.replace(/\/?[^/]*$/, "") || ".", deep: false } : globBase(path);
+  const { base, deep } =
+    "file" in source ? { base: path.replace(/\/?[^/]*$/, "") || ".", deep: false } : globBase(path);
   return { path: within(dir, base), deep };
 }
 
@@ -165,9 +219,22 @@ export function watchedPath(source: { file?: unknown; files?: unknown }, dir: st
 export function useData(spec: View, view: SourceView & { revision: string }, state: StateModel): Loaded | undefined {
   const names = Object.keys(spec.data ?? {});
   const pointers = useMemo(() => [...new Set(statePointers(spec.data ?? {}))], [spec]);
-  const key = JSON.stringify({ path: view.path, task: view.task, revision: view.revision, state: Object.fromEntries(pointers.map((p) => [p, getByPath(state, p) ?? null])) });
+  const key = JSON.stringify({
+    path: view.path,
+    task: view.task,
+    revision: view.revision,
+    state: Object.fromEntries(pointers.map((p) => [p, getByPath(state, p) ?? null])),
+  });
   const [outcomes, setOutcomes] = useState<Record<string, api.SourceOutcome>>({});
-  useEffect(() => (names.length ? api.showView(key, ({ view, name, ...outcome }) => setOutcomes((last) => ({ ...last, [name]: outcome }))) : undefined), [key]);
+  useEffect(
+    () =>
+      names.length
+        ? api.showView(key, ({ view: _view, name, ...outcome }) =>
+            setOutcomes((last) => ({ ...last, [name]: outcome })),
+          )
+        : undefined,
+    [key],
+  );
   return useMemo(() => {
     if (names.some((name) => !outcomes[name])) return undefined;
     const loaded: Loaded = { values: {}, errors: {}, stopped: [] };
@@ -181,7 +248,9 @@ export function useData(spec: View, view: SourceView & { revision: string }, sta
   }, [outcomes, spec]);
 }
 
-const darkNow = () => document.documentElement.dataset.theme === "dark" || (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches);
+const darkNow = () =>
+  document.documentElement.dataset.theme === "dark" ||
+  (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches);
 
 export function useTheme(): "light" | "dark" {
   const [dark, setDark] = useState(darkNow);
@@ -199,10 +268,21 @@ export function useTheme(): "light" | "dark" {
   return dark ? "dark" : "light";
 }
 
-const verbs: Record<string, string> = { choose: "records your choice", draft: "drafts a message for you to send", propose: "proposes an act for you to commit", open: "opens", setState: "changes this view", pushState: "changes this view", removeState: "changes this view" };
+const verbs: Record<string, string> = {
+  choose: "records your choice",
+  draft: "drafts a message for you to send",
+  propose: "proposes an act for you to commit",
+  open: "opens",
+  setState: "changes this view",
+  pushState: "changes this view",
+  removeState: "changes this view",
+};
 
 // What an event of an element does, in the host's words, printed beside the control the agent drew.
 export function does(element: { on?: Record<string, unknown> }, event: string) {
   const bound = element.on?.[event];
-  return [bound ?? []].flat().map((b) => verbs[(b as { action: string }).action]).join(", ");
+  return [bound ?? []]
+    .flat()
+    .map((b) => verbs[(b as { action: string }).action])
+    .join(", ");
 }

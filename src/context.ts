@@ -19,7 +19,9 @@ function replaceFile(file: string, text: string) {
   renameSync(temporary, file);
 }
 
-const regularFile = (file: string) => lstatSync(dirname(file), { throwIfNoEntry: false })?.isDirectory() === true && lstatSync(file, { throwIfNoEntry: false })?.isFile() === true;
+const regularFile = (file: string) =>
+  lstatSync(dirname(file), { throwIfNoEntry: false })?.isDirectory() === true &&
+  lstatSync(file, { throwIfNoEntry: false })?.isFile() === true;
 
 // The request as dispatched: the stack with the readings put first in its last message.
 export function withReadings(stack: Message[], readings: string) {
@@ -28,7 +30,8 @@ export function withReadings(stack: Message[], readings: string) {
   return [...stack.slice(0, -1), { ...last, content: [{ type: "text", text: readings }, ...content] } as Message];
 }
 
-export const requestSha256 = (messages: Message[]) => createHash("sha256").update(JSON.stringify(messages)).digest("hex");
+export const requestSha256 = (messages: Message[]) =>
+  createHash("sha256").update(JSON.stringify(messages)).digest("hex");
 
 const transcriptLines = (entries: StoredEntry[]) => entries.map((entry) => `${JSON.stringify(entry)}\n`).join("");
 
@@ -47,7 +50,17 @@ export const DEFAULT_EFFORT: Effort = "medium";
 
 // Keeps each trajectory's context.json, model.json and transcript.jsonl in step with the database, adopts or
 // rejects edits to context.json and model.json as host facts, and builds the stack each request sends.
-export function createContexts({ store, root, defaultModel, defaultEffort }: { store: Store; root: string; defaultModel: string; defaultEffort: Effort }) {
+export function createContexts({
+  store,
+  root,
+  defaultModel,
+  defaultEffort,
+}: {
+  store: Store;
+  root: string;
+  defaultModel: string;
+  defaultEffort: Effort;
+}) {
   // What the host last wrote to each context.json, and the last entry that text covers.
   const written = new Map<string, { text: string; through: number }>();
   const writtenModels = new Map<string, string>();
@@ -61,7 +74,10 @@ export function createContexts({ store, root, defaultModel, defaultEffort }: { s
   // The stack through an entry: the version's messages, then the messages of the entries after its base_seq.
   function stackFrom(version: StackVersion, trajectoryId: string, throughSeq?: number) {
     const entries = store.entries(trajectoryId, version.base_seq, throughSeq);
-    return { stack: [...version.messages, ...entries.flatMap(({ entry }) => entryMessages(entry))], through: entries.at(-1)?.seq ?? version.base_seq };
+    return {
+      stack: [...version.messages, ...entries.flatMap(({ entry }) => entryMessages(entry))],
+      through: entries.at(-1)?.seq ?? version.base_seq,
+    };
   }
 
   function stackAt(trajectoryId: string, seq: number) {
@@ -73,7 +89,11 @@ export function createContexts({ store, root, defaultModel, defaultEffort }: { s
   function dispatched(id: number) {
     const inference = store.inferenceRequest(id);
     if (!inference) return undefined;
-    const { stack: base } = stackFrom(store.stackVersion(inference.stack_version_id), inference.trajectory_id, inference.through_seq);
+    const { stack: base } = stackFrom(
+      store.stackVersion(inference.stack_version_id),
+      inference.trajectory_id,
+      inference.through_seq,
+    );
     const ambient = store.ambientContext(id);
     const stack = ambient ? withAmbient(base, ambient) : base;
     const sha256 = requestSha256(withReadings(stack, inference.readings));
@@ -102,7 +122,8 @@ export function createContexts({ store, root, defaultModel, defaultEffort }: { s
   function writeMissing(trajectory: Trajectory) {
     const { context, transcript, model } = paths(trajectory);
     if (!regularFile(context)) materialize(trajectory);
-    if (!regularFile(transcript) || lstatSync(transcript).size !== trajectory.transcript_bytes) writeTranscript(trajectory);
+    if (!regularFile(transcript) || lstatSync(transcript).size !== trajectory.transcript_bytes)
+      writeTranscript(trajectory);
     if (!regularFile(model)) writeModel(trajectory);
   }
 
@@ -125,17 +146,27 @@ export function createContexts({ store, root, defaultModel, defaultEffort }: { s
 
   // Records each entry through base_seq that the previous stack carried and the version adopted after it does not; an
   // entry is carried when each of its messages is in the stack as written.
-  function recordDropped(trajectory: Trajectory, previous: Message[], version: number, messages: Message[], baseSeq: number) {
+  function recordDropped(
+    trajectory: Trajectory,
+    previous: Message[],
+    version: number,
+    messages: Message[],
+    baseSeq: number,
+  ) {
     const carried = (stack: Message[]) => {
       const texts = new Set(stack.map((message) => JSON.stringify(message)));
-      return (messages: Message[]) => messages.length > 0 && messages.every((message) => texts.has(JSON.stringify(message)));
+      return (messages: Message[]) =>
+        messages.length > 0 && messages.every((message) => texts.has(JSON.stringify(message)));
     };
     const [before, after] = [carried(previous), carried(messages)];
     const dropped = store.entries(trajectory.id, -1, baseSeq).filter(({ entry }) => {
       const own = entryMessages(entry);
       return before(own) && !after(own);
     });
-    store.addDroppedEntries(version, dropped.map((entry) => entry.seq));
+    store.addDroppedEntries(
+      version,
+      dropped.map((entry) => entry.seq),
+    );
   }
 
   // Adopts or rejects a changed context.json. An adopted edit stands for the stack through the entry the
@@ -160,12 +191,24 @@ export function createContexts({ store, root, defaultModel, defaultEffort }: { s
     const tail = store.entries(trajectory.id, last.through).flatMap(({ entry }) => entryMessages(entry));
     error ??= stackError(Array.isArray(candidate) ? [...candidate, ...tail] : candidate, contextWindow);
     if (error) {
-      store.addFact(trajectory.id, `Rejected the context.json edit ${cause}: ${error}. The stack stays at version ${store.latestStackVersion(trajectory.id).id}; context.json shows it again.`);
+      store.addFact(
+        trajectory.id,
+        `Rejected the context.json edit ${cause}: ${error}. The stack stays at version ${store.latestStackVersion(trajectory.id).id}; context.json shows it again.`,
+      );
     } else {
       const previous = stackFrom(store.latestStackVersion(trajectory.id), trajectory.id, last.through).stack;
-      const id = store.addStackVersion({ trajectory_id: trajectory.id, base_seq: last.through, messages: candidate as any[], origin: "edit", note: cause });
+      const id = store.addStackVersion({
+        trajectory_id: trajectory.id,
+        base_seq: last.through,
+        messages: candidate as any[],
+        origin: "edit",
+        note: cause,
+      });
       recordDropped(trajectory, previous, id, candidate as Message[], last.through);
-      store.addFact(trajectory.id, `Adopted the context.json edit ${cause} as stack version ${id}. Events after it stay in the stack; context.json shows the result.`);
+      store.addFact(
+        trajectory.id,
+        `Adopted the context.json edit ${cause} as stack version ${id}. Events after it stay in the stack; context.json shows the result.`,
+      );
     }
     materialize(trajectory);
   }
@@ -177,7 +220,13 @@ export function createContexts({ store, root, defaultModel, defaultEffort }: { s
     const good = store.knownGoodStackVersion(trajectory.id);
     if (failed.id !== store.latestStackVersion(trajectory.id).id || good.id === failed.id) return;
     const messages = stackFrom(good, trajectory.id, failed.base_seq).stack;
-    const id = store.addStackVersion({ trajectory_id: trajectory.id, base_seq: failed.base_seq, messages, origin: "rollback", note: `provider rejected stack version ${failed.id}: ${error}` });
+    const id = store.addStackVersion({
+      trajectory_id: trajectory.id,
+      base_seq: failed.base_seq,
+      messages,
+      origin: "rollback",
+      note: `provider rejected stack version ${failed.id}: ${error}`,
+    });
     recordDropped(trajectory, failed.messages, id, messages, failed.base_seq);
     materialize(trajectory);
     const fact = `The provider rejected stack version ${failed.id} (${error}). The stack was rolled back to known-good version ${good.id} plus every later event, as stack version ${id}; context.json shows it.`;
@@ -192,7 +241,10 @@ export function createContexts({ store, root, defaultModel, defaultEffort }: { s
     writtenModels.set(trajectory.id, text);
   }
 
-  async function reconcileModel(trajectory: Trajectory, setModel: (name: string, choice: { model: string; effort?: Effort }) => Promise<void>) {
+  async function reconcileModel(
+    trajectory: Trajectory,
+    setModel: (name: string, choice: { model: string; effort?: Effort }) => Promise<void>,
+  ) {
     try {
       const text = readRegular(paths(trajectory).model);
       if (text === writtenModels.get(trajectory.id)) return;
@@ -201,12 +253,31 @@ export function createContexts({ store, root, defaultModel, defaultEffort }: { s
         throw new Error('model.json must hold {"model": "<provider/id>", "effort": <effort or null>}');
       await setModel(trajectory.name, { model: edit.model, effort: edit.effort ?? undefined });
       const chosen = store.trajectoryById(trajectory.id)!;
-      store.addFact(trajectory.id, `Adopted the model.json edit: model ${chosen.model ?? defaultModel}, effort ${chosen.effort ?? defaultEffort} from the next inference.`);
+      store.addFact(
+        trajectory.id,
+        `Adopted the model.json edit: model ${chosen.model ?? defaultModel}, effort ${chosen.effort ?? defaultEffort} from the next inference.`,
+      );
     } catch (error) {
       writeModel(trajectory);
-      store.addFact(trajectory.id, `Rejected the model.json edit: ${(error as Error).message.replace(/\.$/, "")}. Nothing changed; model.json shows the current model and effort again.`);
+      store.addFact(
+        trajectory.id,
+        `Rejected the model.json edit: ${(error as Error).message.replace(/\.$/, "")}. Nothing changed; model.json shows the current model and effort again.`,
+      );
     }
   }
 
-  return { paths, stackAt, dispatched, writeTranscript, appendTranscript, writeMissing, writeUnwritten, materialize, reconcile, rollback, writeModel, reconcileModel };
+  return {
+    paths,
+    stackAt,
+    dispatched,
+    writeTranscript,
+    appendTranscript,
+    writeMissing,
+    writeUnwritten,
+    materialize,
+    reconcile,
+    rollback,
+    writeModel,
+    reconcileModel,
+  };
 }

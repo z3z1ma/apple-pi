@@ -10,7 +10,11 @@ export function createAdmission(total: number, changed: (reading: AdmissionReadi
   const held = new Set<{ load: number }>();
   const queue: { load: number; admit: () => void }[] = [];
 
-  const reading = (): AdmissionReading => ({ reserved: [...held].reduce((sum, h) => sum + h.load, 0), total, queued: queue.length });
+  const reading = (): AdmissionReading => ({
+    reserved: [...held].reduce((sum, h) => sum + h.load, 0),
+    total,
+    queued: queue.length,
+  });
 
   function admitWaiting() {
     while (queue.length && reading().reserved + queue[0].load <= total) queue.shift()!.admit();

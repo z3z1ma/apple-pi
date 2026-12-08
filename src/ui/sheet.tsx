@@ -12,14 +12,25 @@ import { agentStyle, Mark, viewTitle } from "./marks.tsx";
 import { When } from "./shell.tsx";
 import "./sheet.css";
 
-const typing = (target: EventTarget) => target instanceof HTMLElement && target.closest("input, textarea, select") !== null;
+const typing = (target: EventTarget) =>
+  target instanceof HTMLElement && target.closest("input, textarea, select") !== null;
 
 function arrival(state: HostState, name: string) {
-  return state.trajectories.find((t) => t.name === name)?.state === "running" ? `${name} reads it after this step` : `wakes ${name} now`;
+  return state.trajectories.find((t) => t.name === name)?.state === "running"
+    ? `${name} reads it after this step`
+    : `wakes ${name} now`;
 }
 
 // A written answer: refused in place when empty, sent with Enter as in the composer.
-function Words({ placeholder, verb, onSend }: { placeholder: string; verb: string; onSend: (text: string) => Promise<boolean> }) {
+function Words({
+  placeholder,
+  verb,
+  onSend,
+}: {
+  placeholder: string;
+  verb: string;
+  onSend: (text: string) => Promise<boolean>;
+}) {
   const live = useContext(Live);
   const input = useRef<HTMLTextAreaElement>(null);
   const [refused, setRefused] = useState("");
@@ -58,24 +69,54 @@ function Words({ placeholder, verb, onSend }: { placeholder: string; verb: strin
   );
 }
 
-function Ask({ state, need, request, onDone, onCompose }: { state: HostState; need: Need; request: HumanRequest; onDone: (receipt: string) => void; onCompose: (request: HumanRequest, here?: boolean) => void }) {
+function Ask({
+  state,
+  need,
+  request,
+  onDone,
+  onCompose,
+}: {
+  state: HostState;
+  need: Need;
+  request: HumanRequest;
+  onDone: (receipt: string) => void;
+  onCompose: (request: HumanRequest, here?: boolean) => void;
+}) {
   const workspace = useContext(Workspace);
-  const refs = [...new Set([...(request.body.match(refPattern) ?? []), ...(request.refs ? JSON.parse(request.refs) as string[] : [])])];
-  const question = request.body.replace(refPattern, "").replace(/[ \t]+$/gm, "").trim();
+  const refs = [
+    ...new Set([
+      ...(request.body.match(refPattern) ?? []),
+      ...(request.refs ? (JSON.parse(request.refs) as string[]) : []),
+    ]),
+  ];
+  const question = request.body
+    .replace(refPattern, "")
+    .replace(/[ \t]+$/gm, "")
+    .trim();
   const to = request.sender;
   async function send(text: string) {
-    const body = to ? { message: text, to: [to], answers: request.id } : { message: text, task: request.task_id, broadcast: false, to: [], answers: request.id };
+    const body = to
+      ? { message: text, to: [to], answers: request.id }
+      : { message: text, task: request.task_id, broadcast: false, to: [], answers: request.id };
     const result = await api.operation("send", body);
     if (!result) return false;
     const id = /message (\d+)/.exec(result.text)?.[1];
-    onDone([id ? `message ${id}` : result.text, `answers request ${request.id}`, to ? arrival(state, to) : `kept on task ${request.task_id}`].join(" · "));
+    onDone(
+      [
+        id ? `message ${id}` : result.text,
+        `answers request ${request.id}`,
+        to ? arrival(state, to) : `kept on task ${request.task_id}`,
+      ].join(" · "),
+    );
     return true;
   }
   return (
     <>
       {request.sender && viewBlocks(request.body).length ? (
         // A draft from a view in the request answers it in the composer.
-        <Workspace.Provider value={{ ...workspace, draft: (draft) => (workspace.draft(draft), onCompose(request, true)) }}>
+        <Workspace.Provider
+          value={{ ...workspace, draft: (draft) => (workspace.draft(draft), onCompose(request, true)) }}
+        >
           <Linked text={request.body} said={{ ref: `message:${request.id}`, agent: request.sender }} />
           {request.refs && <Evidence refs={JSON.parse(request.refs)} />}
         </Workspace.Provider>
@@ -85,7 +126,11 @@ function Ask({ state, need, request, onDone, onCompose }: { state: HostState; ne
           {refs.length > 0 && <Evidence refs={refs} />}
         </>
       )}
-      <Words placeholder={`Answer ${to ?? `task ${request.task_id}`}`} verb={`Answer ${to ?? `task ${request.task_id}`}`} onSend={send} />
+      <Words
+        placeholder={`Answer ${to ?? `task ${request.task_id}`}`}
+        verb={`Answer ${to ?? `task ${request.task_id}`}`}
+        onSend={send}
+      />
       <p className="aside">
         <button className="link" onClick={() => onCompose(request)}>
           Answer in the composer
@@ -104,24 +149,62 @@ function decisions(file: TaskFile, open: string[]): Decision[] {
   return Object.values(result.spec.elements).flatMap((el) => {
     const props = el.props as { question: string; options: Decision["options"]; items?: unknown };
     const select = [el.on?.select ?? []].flat()[0];
-    if (el.type !== "Choice" || props.items !== undefined || select?.action !== "choose" || !open.includes(props.question)) return [];
-    return [{ question: props.question, options: props.options, note: typeof (select.params?.note as { $state?: unknown } | undefined)?.$state === "string" }];
+    if (
+      el.type !== "Choice" ||
+      props.items !== undefined ||
+      select?.action !== "choose" ||
+      !open.includes(props.question)
+    )
+      return [];
+    return [
+      {
+        question: props.question,
+        options: props.options,
+        note: typeof (select.params?.note as { $state?: unknown } | undefined)?.$state === "string",
+      },
+    ];
   });
 }
 
 // A view's choice: the question once, its options on numbered keys, then the view itself as the evidence.
-function Choose({ state, need, onDone }: { state: HostState; need: Extract<Need, { choice: unknown }>; onDone: (receipt: string) => void }) {
+function Choose({
+  state,
+  need,
+  onDone,
+}: {
+  state: HostState;
+  need: Extract<Need, { choice: unknown }>;
+  onDone: (receipt: string) => void;
+}) {
   const live = useContext(Live);
   const task = state.tasks.find((t) => t.id === need.choice.task);
   const { text } = need.choice;
-  const home = text !== null ? { task: null, agent: need.choice.agent, dir: "" } : need.choice.agent !== null ? agentHome(need.choice.agent, need.choice.path) : task && taskHome(task);
+  const home =
+    text !== null
+      ? { task: null, agent: need.choice.agent, dir: "" }
+      : need.choice.agent !== null
+        ? agentHome(need.choice.agent, need.choice.path)
+        : task && taskHome(task);
   const [file, setFile] = useState<TaskFile>();
   const note = useRef<HTMLInputElement>(null);
-  useEffect(() => void (text !== null ? setFile({ ok: true, text, revision: "" }) : api.taskFile(need.choice.path).then(setFile)), [need.choice.path]);
+  useEffect(
+    () =>
+      void (text !== null ? setFile({ ok: true, text, revision: "" }) : api.taskFile(need.choice.path).then(setFile)),
+    [need.choice.path],
+  );
   if (!file) return null;
   const asked = decisions(file, need.choice.questions);
   async function choose(option: string, button: HTMLElement) {
-    const result = await busy(button, api.choose({ task: need.choice.task ?? undefined, path: need.choice.path, revision: file!.revision, option, note: note.current?.value || undefined }));
+    const result = await busy(
+      button,
+      api.choose({
+        task: need.choice.task ?? undefined,
+        path: need.choice.path,
+        revision: file!.revision,
+        option,
+        note: note.current?.value || undefined,
+      }),
+    );
     if (result) onDone(result.text);
   }
   return (
@@ -131,7 +214,13 @@ function Choose({ state, need, onDone }: { state: HostState; need: Extract<Need,
           <Question text={decision.question} />
           <div className="options" role="group" aria-label={decision.question}>
             {decision.options.map((o, i) => (
-              <button key={o.id} className="btn option" autoFocus={d === 0 && i === 0} disabled={!live} onClick={(e) => choose(o.id, e.currentTarget)}>
+              <button
+                key={o.id}
+                className="btn option"
+                autoFocus={d === 0 && i === 0}
+                disabled={!live}
+                onClick={(e) => choose(o.id, e.currentTarget)}
+              >
                 <Kbd of={{ ...KEYS.needs.option, keys: [[String(i + 1)]] }} />
                 {o.label}
               </button>
@@ -142,7 +231,12 @@ function Choose({ state, need, onDone }: { state: HostState; need: Extract<Need,
       ))}
       {home && (
         <div className="view evidence-view" data-asked={asked.length > 0 || undefined}>
-          <AgentView path={need.choice.path} file={file} home={home} onChosen={(result) => result && onDone(result.text)} />
+          <AgentView
+            path={need.choice.path}
+            file={file}
+            home={home}
+            onChosen={(result) => result && onDone(result.text)}
+          />
         </div>
       )}
     </>
@@ -187,7 +281,15 @@ function Evidence({ refs }: { refs: string[] }) {
   );
 }
 
-export function NeedsSheet({ state, needs, onCompose }: { state: HostState; needs: Need[]; onCompose: (request: HumanRequest, here?: boolean) => void }) {
+export function NeedsSheet({
+  state,
+  needs,
+  onCompose,
+}: {
+  state: HostState;
+  needs: Need[];
+  onCompose: (request: HumanRequest, here?: boolean) => void;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const workspace = useContext(Workspace);
   const [open, setOpen] = useState(false);
@@ -195,7 +297,10 @@ export function NeedsSheet({ state, needs, onCompose }: { state: HostState; need
   const [answered, setAnswered] = useState<string[]>([]);
   const [receipt, setReceipt] = useState("");
   const list = needs.filter((need) => !answered.includes(need.key));
-  const index = Math.max(0, list.findIndex((need) => need.key === at));
+  const index = Math.max(
+    0,
+    list.findIndex((need) => need.key === at),
+  );
   const need = list[index];
 
   useEffect(() => {
@@ -205,7 +310,13 @@ export function NeedsSheet({ state, needs, onCompose }: { state: HostState; need
       setReceipt("");
       setOpen(true);
       if (!dialog.current!.open) dialog.current!.showModal();
-      requestAnimationFrame(() => dialog.current!.querySelector<HTMLElement>(".item textarea, .item .send, .item fieldset button, .sheet-h .btn:last-child")?.focus());
+      requestAnimationFrame(() =>
+        dialog
+          .current!.querySelector<HTMLElement>(
+            ".item textarea, .item .send, .item fieldset button, .sheet-h .btn:last-child",
+          )
+          ?.focus(),
+      );
     };
     addEventListener("needs", open);
     return () => removeEventListener("needs", open);
@@ -225,7 +336,10 @@ export function NeedsSheet({ state, needs, onCompose }: { state: HostState; need
       later();
     } else if (/^[1-9]$/.test(event.key) && plain) {
       const option = dialog.current!.querySelectorAll<HTMLElement>(".item .option")[Number(event.key) - 1];
-      if (option) (event.preventDefault(), option.focus());
+      if (option) {
+        event.preventDefault();
+        option.focus();
+      }
     }
     event.stopPropagation();
   }
@@ -233,55 +347,72 @@ export function NeedsSheet({ state, needs, onCompose }: { state: HostState; need
   return (
     <dialog ref={dialog} className="sheet" aria-label="Needs you" onKeyDown={onKeyDown} onClose={() => setOpen(false)}>
       {open && (
-      <Workspace.Provider value={{ ...workspace, open: (ref, from) => (close(), workspace.open(ref, from)) }}>
-        <header className="sheet-h">
-          <span className="label">
-            <i className="attn-sq" />
-            Needs you
-          </span>
-          <span className="count">{list.length > 1 && `${index + 1} of ${list.length}`}</span>
-          <button className="btn small later" disabled={list.length < 2} onClick={later}>
-            Later <Kbd of={KEYS.needs.later} />
-          </button>
-          <button className="btn small" onClick={close}>
-            Close <Kbd of={KEYS.needs.close} />
-          </button>
-        </header>
-        {receipt && (
-          <p className="receipt" role="status">
-            <span className="seal">recorded</span>
-            {receipt}
-          </p>
-        )}
-        {need ? (
-          <article key={need.key} className="item" data-kind={need.kind} style={need.who ? agentStyle(state, need.who) : undefined}>
-            <p className="who">
-              {need.who && <Mark state={state} name={need.who} size="sm" />}
-              {"choice" in need ? (
-                <>
-                  <b title={need.choice.path}>{need.choice.text === null ? viewTitle(need.choice.path) : need.choice.agent}</b>
-                  <When at={need.at} />
-                  {need.choice.text === null && <span>{need.choice.task !== null ? `task ${need.choice.task}` : need.choice.agent}</span>}
-                </>
-              ) : (
-                <>
-                  <b data-agent={need.who ?? undefined} tabIndex={need.who ? 0 : undefined}>
-                    {need.who ?? `task ${need.task}`}
-                  </b>
-                  <When at={need.at} />
-                  <span>{need.detail.split(" · ").slice(1).join(" · ")}</span>
-                </>
-              )}
+        <Workspace.Provider value={{ ...workspace, open: (ref, from) => (close(), workspace.open(ref, from)) }}>
+          <header className="sheet-h">
+            <span className="label">
+              <i className="attn-sq" />
+              Needs you
+            </span>
+            <span className="count">{list.length > 1 && `${index + 1} of ${list.length}`}</span>
+            <button className="btn small later" disabled={list.length < 2} onClick={later}>
+              Later <Kbd of={KEYS.needs.later} />
+            </button>
+            <button className="btn small" onClick={close}>
+              Close <Kbd of={KEYS.needs.close} />
+            </button>
+          </header>
+          {receipt && (
+            <p className="receipt" role="status">
+              <span className="seal">recorded</span>
+              {receipt}
             </p>
-            {"request" in need && <Ask state={state} need={need} request={need.request} onDone={done} onCompose={(request, here) => (close(), onCompose(request, here))} />}
-            {"choice" in need && <Choose state={state} need={need} onDone={done} />}
-            {"services" in need && <Services need={need} onDone={done} />}
-            <div className="refusals" />
-          </article>
-        ) : (
-          <p className="clear">Nothing waits</p>
-        )}
-      </Workspace.Provider>
+          )}
+          {need ? (
+            <article
+              key={need.key}
+              className="item"
+              data-kind={need.kind}
+              style={need.who ? agentStyle(state, need.who) : undefined}
+            >
+              <p className="who">
+                {need.who && <Mark state={state} name={need.who} size="sm" />}
+                {"choice" in need ? (
+                  <>
+                    <b title={need.choice.path}>
+                      {need.choice.text === null ? viewTitle(need.choice.path) : need.choice.agent}
+                    </b>
+                    <When at={need.at} />
+                    {need.choice.text === null && (
+                      <span>{need.choice.task !== null ? `task ${need.choice.task}` : need.choice.agent}</span>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <b data-agent={need.who ?? undefined} tabIndex={need.who ? 0 : undefined}>
+                      {need.who ?? `task ${need.task}`}
+                    </b>
+                    <When at={need.at} />
+                    <span>{need.detail.split(" · ").slice(1).join(" · ")}</span>
+                  </>
+                )}
+              </p>
+              {"request" in need && (
+                <Ask
+                  state={state}
+                  need={need}
+                  request={need.request}
+                  onDone={done}
+                  onCompose={(request, here) => (close(), onCompose(request, here))}
+                />
+              )}
+              {"choice" in need && <Choose state={state} need={need} onDone={done} />}
+              {"services" in need && <Services need={need} onDone={done} />}
+              <div className="refusals" />
+            </article>
+          ) : (
+            <p className="clear">Nothing waits</p>
+          )}
+        </Workspace.Provider>
       )}
     </dialog>
   );

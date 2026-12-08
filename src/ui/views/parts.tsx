@@ -4,13 +4,40 @@ import { useState, type CSSProperties, type KeyboardEvent, type PointerEvent, ty
 import type { charts as schemas } from "../../instruments/components/charts.ts";
 import { field, formatted, niceTicks, useSelection, useWidth, type Format } from "./common.tsx";
 import { useAgents } from "./host.tsx";
-import { CELL, CH, isPressed, keyOf, looks, PLOT, Readout, short, Spark, type Look, type Model, type PlotProps, type Reading, type Value } from "./plot.tsx";
+import {
+  CELL,
+  CH,
+  isPressed,
+  keyOf,
+  looks,
+  PLOT,
+  Readout,
+  short,
+  Spark,
+  type Look,
+  type Model,
+  type PlotProps,
+  type Reading,
+  type Value,
+} from "./plot.tsx";
 import type { Renderers } from "./registry.tsx";
 
 type Item = { head: string; rows: Reading[]; x: number; datum: Record<string, Value> };
 
 // One reading at a time over a set of items: the pointer, or the arrow keys, picks it; a click or Enter presses it.
-function Frame({ title, label, empty, width, height, items, hit, press, children, foot, sized }: {
+function Frame({
+  title,
+  label,
+  empty,
+  width,
+  height,
+  items,
+  hit,
+  press,
+  children,
+  foot,
+  sized,
+}: {
   title?: string;
   label: string;
   empty: string | null;
@@ -32,7 +59,9 @@ function Frame({ title, label, empty, width, height, items, hit, press, children
     const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
     if (step && items.length) {
       e.preventDefault();
-      setAt((n) => (n === null ? (step > 0 ? 0 : items.length - 1) : Math.min(items.length - 1, Math.max(0, n + step))));
+      setAt((n) =>
+        n === null ? (step > 0 ? 0 : items.length - 1) : Math.min(items.length - 1, Math.max(0, n + step)),
+      );
     } else if ((e.key === "Enter" || e.key === " ") && at !== null && items[at]) {
       e.preventDefault();
       press(items[at].datum);
@@ -75,7 +104,8 @@ function Frame({ title, label, empty, width, height, items, hit, press, children
   );
 }
 
-const emptyText = (m: Model, props: PlotProps["props"]) => (m.given ? (props.y ? `No row has a number in “${props.y}”.` : `No row has “${props.x}”.`) : "No rows yet.");
+const emptyText = (m: Model, props: PlotProps["props"]) =>
+  m.given ? (props.y ? `No row has a number in “${props.y}”.` : `No row has “${props.x}”.`) : "No rows yet.";
 const other: Look = { "data-k": 1 };
 const total = (m: Model, x: number, shown: number[]) => shown.reduce((sum, s) => sum + (m.value(x, s) ?? 0), 0);
 const arc = (cx: number, cy: number, r: number, a: number) => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
@@ -98,7 +128,15 @@ function Pie({ m, props, looks: look, keys, hidden, title, pressed, press }: Plo
   });
   const items: Item[] = drawn.map((s) => {
     const [mx] = arc(cx, cy, (r + hole) / 2, (s.a + s.b) / 2);
-    return { x: mx, head: s.name, rows: [{ name: "value", value: formatted(s.v, f), look: look[s.k] ?? other }, { name: "share", value: `${((s.v / sum) * 100).toFixed(1)}%` }], datum: { [keyOf(props.x)]: m.raw(s.x), [keyOf(props.y ?? "count")]: s.v } };
+    return {
+      x: mx,
+      head: s.name,
+      rows: [
+        { name: "value", value: formatted(s.v, f), look: look[s.k] ?? other },
+        { name: "share", value: `${((s.v / sum) * 100).toFixed(1)}%` },
+      ],
+      datum: { [keyOf(props.x)]: m.raw(s.x), [keyOf(props.y ?? "count")]: s.v },
+    };
   });
   const hit = (x: number, y: number) => {
     const d = Math.hypot(x - cx, y - cy);
@@ -116,17 +154,35 @@ function Pie({ m, props, looks: look, keys, hidden, title, pressed, press }: Plo
     return `M${p}A${outer},${outer} 0 ${large} 1 ${q}L${u}A${inner},${inner} 0 ${large} 0 ${v}Z`;
   };
   return (
-    <Frame title={title} label={props.title ?? `${props.mark} chart`} empty={slices.length ? null : emptyText(m, props)} width={width} height={size} items={items} hit={hit} press={press} sized={ref}>
+    <Frame
+      title={title}
+      label={props.title ?? `${props.mark} chart`}
+      empty={slices.length ? null : emptyText(m, props)}
+      width={width}
+      height={size}
+      items={items}
+      hit={hit}
+      press={press}
+      sized={ref}
+    >
       {(at) => (
         <>
           {drawn.map((s, i) => {
             const whole = s.b - s.a >= Math.PI * 2 - 1e-9;
-            const d = whole ? path(s.a, s.a + Math.PI, r, hole) + path(s.a + Math.PI, s.b, r, hole) : path(s.a, s.b, r, hole);
+            const d = whole
+              ? path(s.a, s.a + Math.PI, r, hole) + path(s.a + Math.PI, s.b, r, hole)
+              : path(s.a, s.b, r, hole);
             const [lx, ly] = arc(cx, cy, hole ? (r + hole) / 2 : r * 0.64, (s.a + s.b) / 2);
             const share = `${Math.round((s.v / sum) * 100)}%`;
             const room = (s.b - s.a) * (hole ? (r + hole) / 2 : r * 0.64);
             return (
-              <g key={s.x} {...(look[s.k] ?? other)} className="series slice" data-active={at === i || undefined} data-picked={isPressed(pressed, props, m, s.x, null) || undefined}>
+              <g
+                key={s.x}
+                {...(look[s.k] ?? other)}
+                className="series slice"
+                data-active={at === i || undefined}
+                data-picked={isPressed(pressed, props, m, s.x, null) || undefined}
+              >
                 <path d={d} />
                 {room > share.length * CH + 8 && (hole ? r - hole : r) > 32 && (
                   <text className="slice-share" x={lx} y={ly} dy="0.32em" textAnchor="middle">
@@ -171,11 +227,25 @@ function Radar({ m, props, looks: look, hidden, focus, domain, title, pressed, p
     if (Math.hypot(x - cx, y - cy) > r + 24) return null;
     const a = Math.atan2(y - cy, x - cx);
     let best = 0;
-    spokes.forEach((_, i) => Math.abs(Math.atan2(Math.sin(a - angle(i)), Math.cos(a - angle(i)))) < Math.abs(Math.atan2(Math.sin(a - angle(best)), Math.cos(a - angle(best)))) && (best = i));
+    spokes.forEach(
+      (_, i) =>
+        Math.abs(Math.atan2(Math.sin(a - angle(i)), Math.cos(a - angle(i)))) <
+          Math.abs(Math.atan2(Math.sin(a - angle(best)), Math.cos(a - angle(best)))) && (best = i),
+    );
     return best;
   };
   return (
-    <Frame title={title} label={props.title ?? "radar chart"} empty={spokes.length > 2 ? null : spokes.length ? "A radar needs three spokes or more." : emptyText(m, props)} width={width} height={height} items={items} hit={hit} press={press} sized={ref}>
+    <Frame
+      title={title}
+      label={props.title ?? "radar chart"}
+      empty={spokes.length > 2 ? null : spokes.length ? "A radar needs three spokes or more." : emptyText(m, props)}
+      width={width}
+      height={height}
+      items={items}
+      hit={hit}
+      press={press}
+      sized={ref}
+    >
       {(at) => (
         <>
           {rings.slice(1).map((t) => (
@@ -201,10 +271,21 @@ function Radar({ m, props, looks: look, hidden, focus, domain, title, pressed, p
           </text>
           {shown.map((s) => (
             <g key={s} {...look[s]} className="series radar" data-active={focus === s || undefined}>
-              <polygon className="fill" points={spokes.map((x, i) => point(i, m.value(x, s) ?? 0).join(",")).join(" ")} />
+              <polygon
+                className="fill"
+                points={spokes.map((x, i) => point(i, m.value(x, s) ?? 0).join(",")).join(" ")}
+              />
               <polygon points={spokes.map((x, i) => point(i, m.value(x, s) ?? 0).join(",")).join(" ")} />
               {spokes.map((x, i) =>
-                at === i || isPressed(pressed, props, m, x, null) ? <circle key={x} className={at === i ? "reading-dot" : "picked"} cx={point(i, m.value(x, s) ?? 0)[0]} cy={point(i, m.value(x, s) ?? 0)[1]} r="3.5" /> : null,
+                at === i || isPressed(pressed, props, m, x, null) ? (
+                  <circle
+                    key={x}
+                    className={at === i ? "reading-dot" : "picked"}
+                    cx={point(i, m.value(x, s) ?? 0)[0]}
+                    cy={point(i, m.value(x, s) ?? 0)[1]}
+                    r="3.5"
+                  />
+                ) : null,
               )}
             </g>
           ))}
@@ -233,27 +314,57 @@ function Funnel({ m, props, looks: look, hidden, focus, title, pressed, press }:
     head: names[i],
     rows: [
       ...shown.map((s) => ({ name: m.names[s], value: formatted(m.value(x, s), f), look: look[s] })),
-      ...(i ? [{ name: "from the step before", value: `${((values[i] / (values[i - 1] || 1)) * 100).toFixed(1)}%` }] : []),
+      ...(i
+        ? [{ name: "from the step before", value: `${((values[i] / (values[i - 1] || 1)) * 100).toFixed(1)}%` }]
+        : []),
       { name: `from ${names[0]}`, value: `${((values[i] / first) * 100).toFixed(1)}%` },
     ],
     datum: { [keyOf(props.x)]: m.raw(x), [keyOf(props.y ?? "count")]: values[i] },
   }));
   const hit = (_: number, y: number) => (y >= 0 && y < stages.length * ROW ? Math.floor(y / ROW) : null);
   return (
-    <Frame title={title} label={props.title ?? "funnel"} empty={stages.length ? null : emptyText(m, props)} width={width} height={stages.length * ROW} items={items} hit={hit} press={press} sized={ref}>
+    <Frame
+      title={title}
+      label={props.title ?? "funnel"}
+      empty={stages.length ? null : emptyText(m, props)}
+      width={width}
+      height={stages.length * ROW}
+      items={items}
+      hit={hit}
+      press={press}
+      sized={ref}
+    >
       {(at) =>
         stages.map((x, i) => {
           const w = (Math.max(0, values[i]) / most) * plotWidth;
           let from = left + (plotWidth - w) / 2;
           return (
-            <g key={x} className="stage" data-active={at === i || undefined} data-picked={isPressed(pressed, props, m, x, null) || undefined}>
+            <g
+              key={x}
+              className="stage"
+              data-active={at === i || undefined}
+              data-picked={isPressed(pressed, props, m, x, null) || undefined}
+            >
               {at === i && <rect className="band" x={0} y={i * ROW} width={width} height={ROW} />}
               <text className="row-name" x={nameWidth - 12} y={i * ROW + ROW / 2} dy="0.32em" textAnchor="end">
-                {names[i].length * CH > nameWidth - 12 ? `${names[i].slice(0, Math.max(1, Math.floor((nameWidth - 12) / CH) - 1))}…` : names[i]}
+                {names[i].length * CH > nameWidth - 12
+                  ? `${names[i].slice(0, Math.max(1, Math.floor((nameWidth - 12) / CH) - 1))}…`
+                  : names[i]}
               </text>
               {shown.map((s) => {
                 const part = values[i] ? (Math.max(0, m.value(x, s) ?? 0) / values[i]) * w : 0;
-                const rect = <rect key={s} {...look[s]} className="series" data-active={focus === s || undefined} x={from} y={i * ROW + 4} width={Math.max(part ? 1 : 0, part)} height={ROW - 8} />;
+                const rect = (
+                  <rect
+                    key={s}
+                    {...look[s]}
+                    className="series"
+                    data-active={focus === s || undefined}
+                    x={from}
+                    y={i * ROW + 4}
+                    width={Math.max(part ? 1 : 0, part)}
+                    height={ROW - 8}
+                  />
+                );
                 from += part;
                 return rect;
               })}
@@ -289,10 +400,16 @@ function squarify<T extends { v: number }>(items: T[], box: Box): (T & Box)[] {
     let at = across ? rest.top : rest.left;
     for (const item of row) {
       const len = (item.v * scale) / thick;
-      out.push(across ? { ...item, left: rest.left, top: at, w: thick, h: len } : { ...item, left: at, top: rest.top, w: len, h: thick });
+      out.push(
+        across
+          ? { ...item, left: rest.left, top: at, w: thick, h: len }
+          : { ...item, left: at, top: rest.top, w: len, h: thick },
+      );
       at += len;
     }
-    rest = across ? { left: rest.left + thick, top: rest.top, w: rest.w - thick, h: rest.h } : { left: rest.left, top: rest.top + thick, w: rest.w, h: rest.h - thick };
+    rest = across
+      ? { left: rest.left + thick, top: rest.top, w: rest.w - thick, h: rest.h }
+      : { left: rest.left, top: rest.top + thick, w: rest.w, h: rest.h - thick };
     row = [];
   };
   for (const item of [...items].sort((a, b) => b.v - a.v)) {
@@ -307,13 +424,18 @@ function squarify<T extends { v: number }>(items: T[], box: Box): (T & Box)[] {
 function Treemap({ m, props, looks: groupLooks, hidden, focus, title, pressed, press }: PlotProps) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const agentOf = useAgents();
-  const tileLooks = looks(m.xs.map((x) => String(m.raw(x))), agentOf);
+  const tileLooks = looks(
+    m.xs.map((x) => String(m.raw(x))),
+    agentOf,
+  );
   // Without groups, each tile takes its own hue, as a pie's slices do.
   const lookOf = (t: { x: number; s: number }) => (props.series ? groupLooks[t.s] : tileLooks[m.xs.indexOf(t.x)]);
   const f = (props.format ?? "number") as Format;
   const shown = m.names.map((_, i) => i).filter((i) => !hidden.has(i));
   const height = Math.round(PLOT * 1.5);
-  const groups = shown.map((s) => ({ s, v: m.xs.reduce((a, x) => a + Math.max(0, m.value(x, s) ?? 0), 0) })).filter((g) => g.v > 0);
+  const groups = shown
+    .map((s) => ({ s, v: m.xs.reduce((a, x) => a + Math.max(0, m.value(x, s) ?? 0), 0) }))
+    .filter((g) => g.v > 0);
   const tiles = squarify(groups, { left: 0, top: 0, w: width, h: height }).flatMap((g) =>
     squarify(
       m.xs.map((x) => ({ x, s: g.s, v: Math.max(0, m.value(x, g.s) ?? 0) })).filter((t) => t.v > 0),
@@ -324,23 +446,49 @@ function Treemap({ m, props, looks: groupLooks, hidden, focus, title, pressed, p
   const items: Item[] = tiles.map((t) => ({
     x: t.left + t.w / 2,
     head: props.series ? `${m.names[t.s]} · ${m.raw(t.x)}` : String(m.raw(t.x)),
-    rows: [{ name: "value", value: formatted(t.v, f), look: lookOf(t) }, { name: "share", value: `${((t.v / sum) * 100).toFixed(1)}%` }],
-    datum: { [keyOf(props.x)]: m.raw(t.x), ...(props.series ? { [keyOf(props.series)]: m.names[t.s] } : {}), [keyOf(props.y ?? "count")]: t.v },
+    rows: [
+      { name: "value", value: formatted(t.v, f), look: lookOf(t) },
+      { name: "share", value: `${((t.v / sum) * 100).toFixed(1)}%` },
+    ],
+    datum: {
+      [keyOf(props.x)]: m.raw(t.x),
+      ...(props.series ? { [keyOf(props.series)]: m.names[t.s] } : {}),
+      [keyOf(props.y ?? "count")]: t.v,
+    },
   }));
   const hit = (x: number, y: number) => {
     const i = tiles.findIndex((t) => x >= t.left && x < t.left + t.w && y >= t.top && y < t.top + t.h);
     return i < 0 ? null : i;
   };
   return (
-    <Frame title={title} label={props.title ?? "treemap"} empty={tiles.length ? null : emptyText(m, props)} width={width} height={height} items={items} hit={hit} press={press} sized={ref}>
+    <Frame
+      title={title}
+      label={props.title ?? "treemap"}
+      empty={tiles.length ? null : emptyText(m, props)}
+      width={width}
+      height={height}
+      items={items}
+      hit={hit}
+      press={press}
+      sized={ref}
+    >
       {(at) =>
         tiles.map((t, i) => {
           const name = String(m.raw(t.x));
           const value = short(t.v, f);
           const fits = t.w > Math.max(name.length, value.length) * CH + 12 && t.h > 36;
-          const share = props.series ? Math.round(30 + (t.v / Math.max(...tiles.filter((o) => o.s === t.s).map((o) => o.v))) * 40) : 55;
+          const share = props.series
+            ? Math.round(30 + (t.v / Math.max(...tiles.filter((o) => o.s === t.s).map((o) => o.v))) * 40)
+            : 55;
           return (
-            <g key={`${t.s}:${t.x}`} {...lookOf(t)} className="series tile" data-active={at === i || focus === t.s || undefined} data-picked={isPressed(pressed, props, m, t.x, t.s) || undefined} style={{ ...lookOf(t).style, "--share": `${share}%` } as CSSProperties}>
+            <g
+              key={`${t.s}:${t.x}`}
+              {...lookOf(t)}
+              className="series tile"
+              data-active={at === i || focus === t.s || undefined}
+              data-picked={isPressed(pressed, props, m, t.x, t.s) || undefined}
+              style={{ ...lookOf(t).style, "--share": `${share}%` } as CSSProperties}
+            >
               <rect x={t.left + 0.5} y={t.top + 0.5} width={Math.max(0, t.w - 1)} height={Math.max(0, t.h - 1)} />
               {fits && (
                 <>
@@ -372,7 +520,8 @@ function Calendar({ m, props, looks: look, hidden, title, pressed, press }: Plot
   const [ref, width] = useWidth<HTMLDivElement>();
   const f = (props.format ?? "number") as Format;
   const shown = m.names.map((_, i) => i).filter((i) => !hidden.has(i));
-  if (m.kind !== "time" && m.xs.length) throw new Error(`x must be ISO dates or times for a calendar; “${props.x}” is not`);
+  if (m.kind !== "time" && m.xs.length)
+    throw new Error(`x must be ISO dates or times for a calendar; “${props.x}” is not`);
   const days = new Map<number, number>();
   for (const x of m.xs) days.set(dayOf(x), (days.get(dayOf(x)) ?? 0) + total(m, x, shown));
   const keys = [...days.keys()].sort((a, b) => a - b);
@@ -393,7 +542,12 @@ function Calendar({ m, props, looks: look, hidden, title, pressed, press }: Plot
   };
   const items: Item[] = keys.map((t) => ({
     x: place(t).x + cell / 2,
-    head: new Date(t).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" }),
+    head: new Date(t).toLocaleDateString(undefined, {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    }),
     rows: [{ name: shown.length === 1 ? m.names[shown[0]] : "total", value: formatted(days.get(t), f) }],
     datum: { [keyOf(props.x)]: isoDay(t), [keyOf(props.y ?? "count")]: days.get(t)! },
   }));
@@ -407,11 +561,19 @@ function Calendar({ m, props, looks: look, hidden, title, pressed, press }: Plot
   const months: { x: number; y: number; text: string }[] = [];
   for (let w = 0; w < weeks; w++) {
     const first = start + w * 7 * DAY;
-    const monthStart = Array.from({ length: 7 }, (_, d) => dayOf(first + d * DAY + DAY / 2)).find((t) => new Date(t).getDate() === 1);
-    const soon = Array.from({ length: 21 }, (_, d) => new Date(dayOf(first + d * DAY + DAY / 2)).getDate() === 1).some(Boolean);
+    const monthStart = Array.from({ length: 7 }, (_, d) => dayOf(first + d * DAY + DAY / 2)).find(
+      (t) => new Date(t).getDate() === 1,
+    );
+    const soon = Array.from({ length: 21 }, (_, d) => new Date(dayOf(first + d * DAY + DAY / 2)).getDate() === 1).some(
+      Boolean,
+    );
     if (monthStart !== undefined || (w % perBand === 0 && !soon)) {
       const t = monthStart ?? first;
-      months.push({ x: gutter + (w % perBand) * cell, y: Math.floor(w / perBand) * bandHeight + 10, text: new Date(t).toLocaleDateString(undefined, { month: "short" }) });
+      months.push({
+        x: gutter + (w % perBand) * cell,
+        y: Math.floor(w / perBand) * bandHeight + 10,
+        text: new Date(t).toLocaleDateString(undefined, { month: "short" }),
+      });
     }
   }
   const agent = shown.length === 1 && look[shown[0]]["data-agent"] !== undefined ? look[shown[0]] : null;
@@ -454,7 +616,15 @@ function Calendar({ m, props, looks: look, hidden, title, pressed, press }: Plot
             .map(dayOf)
             .filter((t) => !days.has(t))
             .map((t) => (
-              <rect key={t} className="cell" data-empty="" x={place(t).x + 1} y={place(t).y + 1} width={cell - 2} height={cell - 2} />
+              <rect
+                key={t}
+                className="cell"
+                data-empty=""
+                x={place(t).x + 1}
+                y={place(t).y + 1}
+                width={cell - 2}
+                height={cell - 2}
+              />
             ))}
           {keys.map((t, i) => (
             <rect
@@ -480,7 +650,13 @@ export const parts = { pie: Pie, donut: Pie, radar: Radar, funnel: Funnel, treem
 type Components = Pick<typeof schemas, "Sparkline" | "Gauge" | "Flow">;
 
 export const partComponents: Renderers<Components> = {
-  Sparkline: ({ props }) => <Spark values={props.values.map((v) => (typeof v === "object" && v !== null ? v.value : v))} format={props.format} label={props.label} />,
+  Sparkline: ({ props }) => (
+    <Spark
+      values={props.values.map((v) => (typeof v === "object" && v !== null ? v.value : v))}
+      format={props.format}
+      label={props.label}
+    />
+  ),
 
   Gauge: ({ props }) => {
     const f = props.format ?? "number";
@@ -493,11 +669,20 @@ export const partComponents: Renderers<Components> = {
     const value = props.value;
     const target = props.target !== undefined ? [to(share(props.target), r - 8), to(share(props.target), r + 8)] : null;
     return (
-      <figure className="view-gauge" role="meter" aria-label={props.label} aria-valuenow={value ?? undefined} aria-valuemin={low} aria-valuemax={high}>
+      <figure
+        className="view-gauge"
+        role="meter"
+        aria-label={props.label}
+        aria-valuenow={value ?? undefined}
+        aria-valuemin={low}
+        aria-valuemax={high}
+      >
         <svg width={168} height={140} aria-hidden="true">
           <path className="gauge-track" d={stroke(1)} />
           {value !== null && share(value) > 0 && <path className="gauge-value" d={stroke(share(value))} />}
-          {target && <line className="gauge-target" x1={target[0][0]} y1={target[0][1]} x2={target[1][0]} y2={target[1][1]} />}
+          {target && (
+            <line className="gauge-target" x1={target[0][0]} y1={target[0][1]} x2={target[1][0]} y2={target[1][1]} />
+          )}
           <text className="gauge-reading" x={cx} y={cy + 8} textAnchor="middle">
             {value === null ? "—" : short(value, f)}
             {props.unit && <tspan className="gauge-unit"> {props.unit}</tspan>}
@@ -535,17 +720,24 @@ export const partComponents: Renderers<Components> = {
     const column = new Map<string, number>();
     const depth = (n: string, seen: string[]): number => {
       if (seen.includes(n)) throw new Error(`a flow cannot loop: ${[...seen.slice(seen.indexOf(n)), n].join(" → ")}`);
-      if (!column.has(n)) column.set(n, Math.max(0, ...links.filter((l) => l.to === n).map((l) => depth(l.from, [...seen, n]) + 1)));
+      if (!column.has(n))
+        column.set(n, Math.max(0, ...links.filter((l) => l.to === n).map((l) => depth(l.from, [...seen, n]) + 1)));
       return column.get(n)!;
     };
     names.forEach((n) => depth(n, []));
     const columns = Math.max(0, ...column.values()) + 1;
-    const through = (n: string) => Math.max(links.filter((l) => l.to === n).reduce((a, l) => a + l.v, 0), links.filter((l) => l.from === n).reduce((a, l) => a + l.v, 0));
+    const through = (n: string) =>
+      Math.max(
+        links.filter((l) => l.to === n).reduce((a, l) => a + l.v, 0),
+        links.filter((l) => l.from === n).reduce((a, l) => a + l.v, 0),
+      );
     const byColumn = Array.from({ length: columns }, (_, c) => names.filter((n) => column.get(n) === c));
     const GAP = 12;
     const tallest = Math.max(1, ...byColumn.map((c) => c.length));
     const height = Math.max(PLOT, tallest * 36);
-    const k = Math.min(...byColumn.map((c) => (height - GAP * (c.length - 1)) / (c.reduce((a, n) => a + through(n), 0) || 1)));
+    const k = Math.min(
+      ...byColumn.map((c) => (height - GAP * (c.length - 1)) / (c.reduce((a, n) => a + through(n), 0) || 1)),
+    );
     const labelWidth = Math.max(...names.map((n) => (n.length + short(through(n), f).length + 1) * CH)) + 8;
     const nodeX = (c: number) => (columns < 2 ? 0 : (c / (columns - 1)) * (width - 8));
     const look = looks(names, agentOf);
@@ -554,7 +746,10 @@ export const partComponents: Renderers<Components> = {
       const order = ci === 0 ? c : [...c].sort((a, b) => centre(a) - centre(b));
       function centre(n: string) {
         const ins = links.filter((l) => l.to === n && place.has(l.from));
-        return ins.reduce((a, l) => a + (place.get(l.from)!.y + place.get(l.from)!.h / 2) * l.v, 0) / (ins.reduce((a, l) => a + l.v, 0) || 1);
+        return (
+          ins.reduce((a, l) => a + (place.get(l.from)!.y + place.get(l.from)!.h / 2) * l.v, 0) /
+          (ins.reduce((a, l) => a + l.v, 0) || 1)
+        );
       }
       let y = (height - order.reduce((a, n) => a + through(n) * k, 0) - GAP * (order.length - 1)) / 2;
       for (const n of order) {
@@ -573,12 +768,22 @@ export const partComponents: Renderers<Components> = {
       return { ...l, w, d: `M${x0},${y0}C${mid},${y0} ${mid},${y1} ${x1},${y1}`, x: mid };
     });
     const [at, setAt] = useState<number | null>(null);
-    const pressed = props.selected && typeof props.selected === "object" ? (props.selected as Record<string, Value>) : null;
-    const datumOf = (b: (typeof bands)[number]) => ({ [keyOf(props.from)]: b.from, [keyOf(props.to)]: b.to, [keyOf(props.value ?? "count")]: b.v });
+    const pressed =
+      props.selected && typeof props.selected === "object" ? (props.selected as Record<string, Value>) : null;
+    const datumOf = (b: (typeof bands)[number]) => ({
+      [keyOf(props.from)]: b.from,
+      [keyOf(props.to)]: b.to,
+      [keyOf(props.value ?? "count")]: b.v,
+    });
     const keys = (e: KeyboardEvent) => {
       const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-      if (step && bands.length) (e.preventDefault(), setAt((n) => (n === null ? 0 : Math.min(bands.length - 1, Math.max(0, n + step)))));
-      else if ((e.key === "Enter" || e.key === " ") && at !== null) (e.preventDefault(), selection.select(datumOf(bands[at])));
+      if (step && bands.length) {
+        e.preventDefault();
+        setAt((n) => (n === null ? 0 : Math.min(bands.length - 1, Math.max(0, n + step))));
+      } else if ((e.key === "Enter" || e.key === " ") && at !== null) {
+        e.preventDefault();
+        selection.select(datumOf(bands[at]));
+      }
     };
     const reading = at !== null ? bands[at] : null;
     return (
@@ -595,7 +800,16 @@ export const partComponents: Renderers<Components> = {
             </p>
           ) : (
             width > 0 && (
-              <svg width={width} height={height} role="img" tabIndex={0} aria-label={`${props.title ?? "flow"}; arrow keys read each link, Enter picks it`} onKeyDown={keys} onBlur={() => setAt(null)} onPointerLeave={() => setAt(null)}>
+              <svg
+                width={width}
+                height={height}
+                role="img"
+                tabIndex={0}
+                aria-label={`${props.title ?? "flow"}; arrow keys read each link, Enter picks it`}
+                onKeyDown={keys}
+                onBlur={() => setAt(null)}
+                onPointerLeave={() => setAt(null)}
+              >
                 {bands.map((b, i) => (
                   <path
                     key={i}
@@ -604,7 +818,10 @@ export const partComponents: Renderers<Components> = {
                     d={b.d}
                     strokeWidth={Math.max(1, b.w)}
                     data-active={at === i || undefined}
-                    data-picked={(pressed && pressed[keyOf(props.from)] === b.from && pressed[keyOf(props.to)] === b.to) || undefined}
+                    data-picked={
+                      (pressed && pressed[keyOf(props.from)] === b.from && pressed[keyOf(props.to)] === b.to) ||
+                      undefined
+                    }
                     onPointerEnter={() => setAt(i)}
                     onClick={() => selection.select(datumOf(b))}
                   />
@@ -613,10 +830,20 @@ export const partComponents: Renderers<Components> = {
                   const p = place.get(n)!;
                   const last = column.get(n) === columns - 1 && columns > 1;
                   return (
-                    <g key={n} className="flow-node" {...look[i]} data-active={(reading && (reading.from === n || reading.to === n)) || undefined}>
+                    <g
+                      key={n}
+                      className="flow-node"
+                      {...look[i]}
+                      data-active={(reading && (reading.from === n || reading.to === n)) || undefined}
+                    >
                       <rect x={p.x} y={p.y} width={8} height={p.h} />
                       {(width - labelWidth > 0 || !last) && (
-                        <text x={last ? p.x - 6 : p.x + 14} y={p.y + p.h / 2} dy="0.32em" textAnchor={last ? "end" : "start"}>
+                        <text
+                          x={last ? p.x - 6 : p.x + 14}
+                          y={p.y + p.h / 2}
+                          dy="0.32em"
+                          textAnchor={last ? "end" : "start"}
+                        >
                           <tspan className="flow-name">{n}</tspan> {short(through(n), f)}
                         </text>
                       )}
@@ -626,7 +853,20 @@ export const partComponents: Renderers<Components> = {
               </svg>
             )
           )}
-          {reading && <Readout x={reading.x} width={width} head={`${reading.from} → ${reading.to}`} rows={[{ name: keyOf(props.value ?? "count"), value: formatted(reading.v, f), look: look[names.indexOf(reading.from)] }]} />}
+          {reading && (
+            <Readout
+              x={reading.x}
+              width={width}
+              head={`${reading.from} → ${reading.to}`}
+              rows={[
+                {
+                  name: keyOf(props.value ?? "count"),
+                  value: formatted(reading.v, f),
+                  look: look[names.indexOf(reading.from)],
+                },
+              ]}
+            />
+          )}
         </div>
       </figure>
     );

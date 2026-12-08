@@ -6,9 +6,14 @@ import { backlog, viewFile } from "./backlog.ts";
 import { burst } from "./burst.ts";
 import { launchBrowser, say, scriptedProvider, send, serve, startHost, tempDir } from "./harness.ts";
 
-const desks = (page: Page) => page.locator(".floor .desk").evaluateAll((all) => all.map((d) => (d as HTMLElement).dataset.name!));
-const lanes = (page: Page) => page.locator(".lanes .lane").evaluateAll((all) => all.map((d) => (d as HTMLElement).dataset.name!));
-const boxes = (page: Page) => page.locator(".floor .desk").evaluateAll((all) => all.map((d) => [(d as HTMLElement).dataset.name, JSON.stringify(d.getBoundingClientRect())]));
+const desks = (page: Page) =>
+  page.locator(".floor .desk").evaluateAll((all) => all.map((d) => (d as HTMLElement).dataset.name!));
+const lanes = (page: Page) =>
+  page.locator(".lanes .lane").evaluateAll((all) => all.map((d) => (d as HTMLElement).dataset.name!));
+const boxes = (page: Page) =>
+  page
+    .locator(".floor .desk")
+    .evaluateAll((all) => all.map((d) => [(d as HTMLElement).dataset.name, JSON.stringify(d.getBoundingClientRect())]));
 const row = (page: Page, name: string) => page.locator(`nav .row.trajectory[data-name="${name}"]`);
 const benched = (page: Page) => page.locator(".bench-line .bench-item:not([hidden])");
 const inView = async (page: Page, selector: string) => {
@@ -28,7 +33,12 @@ test("forty agents: a tree of roll-ups, the floor in order of need as rows or de
   const browser = await launchBrowser();
   try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-    await context.addInitScript((seen) => localStorage.getItem("apple-pi-seen") || Object.entries(seen).forEach(([key, value]) => localStorage.setItem(key, value)), c.seen);
+    await context.addInitScript(
+      (seen) =>
+        localStorage.getItem("apple-pi-seen") ||
+        Object.entries(seen).forEach(([key, value]) => localStorage.setItem(key, value)),
+      c.seen,
+    );
     const page = await context.newPage();
     await page.goto(server.launch());
 
@@ -43,11 +53,19 @@ test("forty agents: a tree of roll-ups, the floor in order of need as rows or de
     await row(page, "Bea").waitFor();
     await page.locator('.rollup[data-name="Ada"] .fold').click();
     await row(page, "Bea").waitFor({ state: "detached" });
-    assert.equal(await page.locator('.rollup[data-name="Ada"] .rollup-asks').innerText(), "1", "a folded subtree still shows who asks");
+    assert.equal(
+      await page.locator('.rollup[data-name="Ada"] .rollup-asks').innerText(),
+      "1",
+      "a folded subtree still shows who asks",
+    );
     await page.locator('.rollup[data-name="Ada"] .fold').click();
     await row(page, "Bea").waitFor();
     assert.equal(await page.locator("nav .need").count(), 2, "Needs You is one line per item");
-    assert.match(await page.locator('nav .need[data-kind="Answer"]').first().innerText(), /^Bea\s+answer\s+\d+[smh]/, "who · kind · age, and no question text");
+    assert.match(
+      await page.locator('nav .need[data-kind="Answer"]').first().innerText(),
+      /^Bea\s+answer\s+\d+[smh]/,
+      "who · kind · age, and no question text",
+    );
 
     // Forty agents arrive as rows: what asks and what failed come first, and all forty fit one screen.
     await page.locator('.floor-view[data-density="rows"]').waitFor();
@@ -60,17 +78,26 @@ test("forty agents: a tree of roll-ups, the floor in order of need as rows or de
     await page.locator('.lane[data-name="Cal"] .btn', { hasText: "Retry" }).waitFor();
     await page.locator(".floor-head .fact-line", { hasText: "10 active" }).filter({ hasText: "30 quiet" }).waitFor();
     await page.locator(".since .clause.interrupted", { hasText: "Wes" }).waitFor();
-    assert.equal(await page.locator(".since .clause.finished", { hasText: "Wes" }).count(), 0, "an interrupted agent is not said to have finished");
+    assert.equal(
+      await page.locator(".since .clause.finished", { hasText: "Wes" }).count(),
+      0,
+      "an interrupted agent is not said to have finished",
+    );
     await page.locator(".filter:not([hidden])").waitFor();
-    for (const [width, height] of [[1100, 760], [420, 860]]) {
+    for (const [width, height] of [
+      [1100, 760],
+      [420, 860],
+    ]) {
       await page.setViewportSize({ width, height });
       await page.waitForTimeout(200);
-      for (const name of ["Inez", "Bea", "Cal"]) assert.ok(await inView(page, `.lane[data-name="${name}"]`), `${name} is in the first screen at ${width}`);
+      for (const name of ["Inez", "Bea", "Cal"])
+        assert.ok(await inView(page, `.lane[data-name="${name}"]`), `${name} is in the first screen at ${width}`);
     }
     await page.setViewportSize({ width: 1440, height: 900 });
 
     // The score keeps a lane for each agent that works, as the Time view does.
-    for (const name of ["Kit", "Quin", "Hal", "Juno"]) await page.locator(`.score .t-lane[data-lane="${name}"]`).waitFor({ state: "attached" });
+    for (const name of ["Kit", "Quin", "Hal", "Juno"])
+      await page.locator(`.score .t-lane[data-lane="${name}"]`).waitFor({ state: "attached" });
 
     // One key switches to desks, and the choice is in the URL; desks keep the order of need.
     await page.locator("body").press("v");
@@ -79,7 +106,8 @@ test("forty agents: a tree of roll-ups, the floor in order of need as rows or de
     assert.deepEqual((await desks(page)).slice(0, 3), ["Inez", "Bea", "Cal"]);
     await page.locator('.desk[data-name="Inez"] .desk-ask .btn', { hasText: "Answer" }).waitFor();
     await page.locator('.desk[data-name="Cal"] .desk-fail .btn', { hasText: "Retry" }).waitFor();
-    for (const name of ["Inez", "Bea", "Cal"]) assert.ok(await inView(page, `.desk[data-name="${name}"]`), `${name}'s desk is in the first screen`);
+    for (const name of ["Inez", "Bea", "Cal"])
+      assert.ok(await inView(page, `.desk[data-name="${name}"]`), `${name}'s desk is in the first screen`);
     // Cal's whole desk is in view, so reading it there counts as seen.
     await row(page, "Cal").and(page.locator('[data-fresh="false"]')).waitFor();
 
@@ -133,7 +161,11 @@ test("forty agents: a tree of roll-ups, the floor in order of need as rows or de
     await page.locator('.floor .desk[data-name="Oli"] .pin[aria-pressed="true"]').waitFor();
     await page.reload();
     await page.locator('.floor .desk[data-name="Oli"]').waitFor();
-    assert.equal(await benched(page).and(page.locator("[data-name='Oli']")).count(), 0, "a pinned agent is not on the bench");
+    assert.equal(
+      await benched(page).and(page.locator("[data-name='Oli']")).count(),
+      0,
+      "a pinned agent is not on the bench",
+    );
 
     // At 1100 by 760 the bench costs one line and the second row of desks stays in view.
     await page.setViewportSize({ width: 1100, height: 760 });
@@ -148,7 +180,11 @@ test("forty agents: a tree of roll-ups, the floor in order of need as rows or de
     const lone = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await lone.goto(smallServer.launch());
     await lone.locator(".score .time-svg").waitFor();
-    assert.equal((await lone.locator(".score").boundingBox())!.height, crowded, "the score keeps its height with forty agents");
+    assert.equal(
+      (await lone.locator(".score").boundingBox())!.height,
+      crowded,
+      "the score keeps its height with forty agents",
+    );
     await lone.locator('.floor-view[data-density="desks"]').waitFor();
     assert.equal(await lone.locator(".filter[hidden]").count(), 1, "a short list has no filter");
     await lone.locator("body").press("f");
@@ -168,7 +204,12 @@ test("forty agents: done, next unread, the filter by prefix, and subtrees that a
   const browser = await launchBrowser();
   try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-    await context.addInitScript((seen) => localStorage.getItem("apple-pi-seen") || Object.entries(seen).forEach(([key, value]) => localStorage.setItem(key, value)), c.seen);
+    await context.addInitScript(
+      (seen) =>
+        localStorage.getItem("apple-pi-seen") ||
+        Object.entries(seen).forEach(([key, value]) => localStorage.setItem(key, value)),
+      c.seen,
+    );
     const page = await context.newPage();
     await page.goto(server.launch());
     await page.locator(".sec-h", { hasText: "Agents 40" }).waitFor();
@@ -179,7 +220,15 @@ test("forty agents: done, next unread, the filter by prefix, and subtrees that a
     await page.keyboard.type("work");
     await row(page, "Ada").waitFor({ state: "detached" });
     for (const name of ["Hal", "Juno"]) await row(page, name).waitFor();
-    assert.deepEqual((await page.locator("nav .agents .row.trajectory").evaluateAll((all) => all.map((r) => (r as HTMLElement).dataset.name))).sort(), ["Hal", "Juno", "Kit", "Mira", "Quin", "Rex"], "the working agents, and those whose purpose has a word that starts with it");
+    assert.deepEqual(
+      (
+        await page
+          .locator("nav .agents .row.trajectory")
+          .evaluateAll((all) => all.map((r) => (r as HTMLElement).dataset.name!))
+      ).sort(),
+      ["Hal", "Juno", "Kit", "Mira", "Quin", "Rex"],
+      "the working agents, and those whose purpose has a word that starts with it",
+    );
     await page.locator("nav .filter input").fill("qu");
     await page.locator('nav .agents .row.trajectory[data-name="Quy"]').waitFor();
     await page.locator("nav .filter input").fill("inter");
@@ -206,7 +255,11 @@ test("forty agents: done, next unread, the filter by prefix, and subtrees that a
     await row(page, "Bea").waitFor();
     assert.equal(await row(page, "Cal").count(), 0);
     await page.locator(".done-open", { hasText: "done 8" }).waitFor();
-    assert.equal(await page.locator('.lane[data-name="Ada"], .lane[data-name="Dov"]').count(), 0, "done agents leave the floor");
+    assert.equal(
+      await page.locator('.lane[data-name="Ada"], .lane[data-name="Dov"]').count(),
+      0,
+      "done agents leave the floor",
+    );
     await page.locator(".done-open").click();
     await page.locator("#done-list .chip", { hasText: "Dov" }).waitFor();
     await page.keyboard.press("Escape");
@@ -234,7 +287,11 @@ test("forty agents: done, next unread, the filter by prefix, and subtrees that a
     await next.locator(".done-open").waitFor();
     await next.locator(".done-open").click();
     await next.locator("#done-list .chip", { hasText: "Sol" }).waitFor();
-    assert.equal(await next.locator("#done-list .chip", { hasText: "Tam" }).count(), 0, "a fork the human wrote to is not done by itself");
+    assert.equal(
+      await next.locator("#done-list .chip", { hasText: "Tam" }).count(),
+      0,
+      "a fork the human wrote to is not done by itself",
+    );
   } finally {
     await browser.close();
     await c.host.stop();
@@ -246,7 +303,8 @@ test("a long history of tasks: the rail keeps its height, the Tasks page lists w
   const m = await backlog();
   const server = await serve(m.host, 0, () => {});
   const browser = await launchBrowser();
-  const lineIds = (page: Page) => page.locator(".task-line").evaluateAll((all) => all.map((l) => Number((l as HTMLElement).dataset.id)));
+  const lineIds = (page: Page) =>
+    page.locator(".task-line").evaluateAll((all) => all.map((l) => Number((l as HTMLElement).dataset.id)));
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.goto(server.launch());
@@ -266,17 +324,34 @@ test("a long history of tasks: the rail keeps its height, the Tasks page lists w
       const start = performance.now();
       document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "t", bubbles: true }));
       while (document.querySelectorAll(".tasks-page .task-line").length < 60) await new Promise(requestAnimationFrame);
-      return { ms: Math.round(performance.now() - start), page: document.querySelectorAll(".tasks-page *").length, all: document.querySelectorAll("*").length };
+      return {
+        ms: Math.round(performance.now() - start),
+        page: document.querySelectorAll(".tasks-page *").length,
+        all: document.querySelectorAll("*").length,
+      };
     });
-    t.diagnostic(`Tasks page with 400 tasks: ${rendered.ms} ms to render, ${rendered.page} nodes in the page, ${rendered.all} in the document`);
+    t.diagnostic(
+      `Tasks page with 400 tasks: ${rendered.ms} ms to render, ${rendered.page} nodes in the page, ${rendered.all} in the document`,
+    );
     await page.waitForURL(/\/tasks$/);
-    assert.deepEqual(await page.locator(".task-group > .group-h").evaluateAll((all) => all.map((h) => h.textContent)), ["in work 20", "ready 20", "draft 20"]);
+    assert.deepEqual(await page.locator(".task-group > .group-h").evaluateAll((all) => all.map((h) => h.textContent)), [
+      "in work 20",
+      "ready 20",
+      "draft 20",
+    ]);
     await page.locator(".tasks-page .ended .fold", { hasText: /^▸\s*340 closed$/ }).waitFor();
     assert.equal(await page.locator('.task-line[data-status="closed"]').count(), 0);
-    assert.match((await page.locator('.task-line[data-id="3"]').getAttribute("style"))!, /2 \* var\(--s4\)/, "task 3 is two levels under task 1");
+    assert.match(
+      (await page.locator('.task-line[data-id="3"]').getAttribute("style"))!,
+      /2 \* var\(--s4\)/,
+      "task 3 is two levels under task 1",
+    );
     await page.locator('.task-line[data-id="1"] .view-link', { hasText: "Design Review" }).waitFor();
     await page.locator('.task-line[data-id="2"] .need-dot').waitFor();
-    assert.ok(!/\.(json|html)\b/.test(await page.locator(".tasks-page").innerText()), "views are named without their suffix");
+    assert.ok(
+      !/\.(json|html)\b/.test(await page.locator(".tasks-page").innerText()),
+      "views are named without their suffix",
+    );
 
     // One field filters by an agent's name and by a view's name.
     await page.keyboard.press("f");
@@ -346,7 +421,10 @@ test("a busy rail: twenty-one agents four deep, five views and a terminal keep t
   await run();
   const browser = await launchBrowser();
   try {
-    for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
+    for (const viewport of [
+      { width: 1440, height: 900 },
+      { width: 1280, height: 720 },
+    ]) {
       const page = await browser.newPage({ viewport });
       await page.goto(server.launch());
       await page.locator(".sec-h", { hasText: "Agents 21" }).waitFor();
@@ -363,13 +441,21 @@ test("a busy rail: twenty-one agents four deep, five views and a terminal keep t
       const navigation = await page.evaluate(() => {
         const box = (e: Element) => e.getBoundingClientRect();
         const agents = box(document.querySelector(".rail .roster")!).top;
-        return [...document.querySelectorAll(".rail .row.go, .rail .places > .place-row, .rail .places-list, .rail .places-more")].map((e) => ({ text: e.textContent, top: box(e).top, bottom: box(e).bottom, agents }));
+        return [
+          ...document.querySelectorAll(
+            ".rail .row.go, .rail .places > .place-row, .rail .places-list, .rail .places-more",
+          ),
+        ].map((e) => ({ text: e.textContent, top: box(e).top, bottom: box(e).bottom, agents }));
       });
       for (const [i, { text, top, bottom, agents }] of navigation.entries()) {
         assert.ok(bottom <= agents + 0.5, `${text} ends at ${bottom}, above the agents at ${agents}`);
         if (i) assert.ok(top >= navigation[i - 1].bottom - 0.5, `${text} starts below ${navigation[i - 1].text}`);
       }
-      assert.match(await page.locator(".rail .places-more").innerText(), /^\+\d+$/, "the views that do not fit are behind one control");
+      assert.match(
+        await page.locator(".rail .places-more").innerText(),
+        /^\+\d+$/,
+        "the views that do not fit are behind one control",
+      );
       await page.locator(".rail .places > .place-row", { hasText: "Claims Board" }).waitFor();
 
       await page.waitForFunction(() => {
@@ -383,7 +469,12 @@ test("a busy rail: twenty-one agents four deep, five views and a terminal keep t
           scrolls: rail.scrollHeight > rail.clientHeight,
           names: [...rail.querySelectorAll(".row.trajectory")].map((r) => {
             const name = r.querySelector(".who-name")!;
-            return { name: name.textContent, right: name.getBoundingClientRect().right, facts: r.querySelector(".side")!.getBoundingClientRect().left, cut: name.scrollWidth > name.clientWidth };
+            return {
+              name: name.textContent,
+              right: name.getBoundingClientRect().right,
+              facts: r.querySelector(".side")!.getBoundingClientRect().left,
+              cut: name.scrollWidth > name.clientWidth,
+            };
           }),
           unreachable: [...rail.querySelectorAll(".row.go, .row.trajectory, .rollup, .proc")]
             .filter((e) => {
@@ -395,8 +486,12 @@ test("a busy rail: twenty-one agents four deep, five views and a terminal keep t
         };
       });
       assert.ok(rows.scrolls, "the scene is taller than the window");
-      for (const { name, right, facts } of rows.names) assert.ok(right <= facts + 0.5, `${name} ends at ${right}, before its facts at ${facts}`);
-      assert.ok(rows.names.some((n) => n.cut), "a long name is cut");
+      for (const { name, right, facts } of rows.names)
+        assert.ok(right <= facts + 0.5, `${name} ends at ${right}, before its facts at ${facts}`);
+      assert.ok(
+        rows.names.some((n) => n.cut),
+        "a long name is cut",
+      );
       assert.deepEqual(rows.unreachable, [], "every row of the rail is reached by scrolling");
 
       await page.locator(".rail .places-more").click();

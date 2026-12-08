@@ -1,10 +1,10 @@
 // Numbered lines the human reads, filters, picks and comments on: a file (Code) or a command's output (Output).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { StoredEntry } from "../api.ts";
-import { entryLine } from "../trajectory.tsx";
+import { entryLine } from "../record-facts.ts";
 import { KEYS } from "../keys.tsx";
 import { keyTitle } from "./common.tsx";
-import { fileName } from "./evidence.tsx";
+import { fileName } from "./file-facts.ts";
 import { useLive, useView, useViewFile, within } from "./host.tsx";
 import {
   AgentNote,
@@ -52,7 +52,18 @@ function patternOf(filter: string | undefined) {
   }
 }
 
-function Lines({ lines, painted, source, prefix, label: labelOf, name, head, annotations = [], filter, follow }: Lined) {
+function Lines({
+  lines,
+  painted,
+  source,
+  prefix,
+  label: labelOf,
+  name,
+  head,
+  annotations = [],
+  filter,
+  follow,
+}: Lined) {
   const { dir, attach } = useView();
   const [picked, setPicked] = useState<{ anchor: number; head: number } | null>(null);
   const [writing, setWriting] = useState<Writing>(null);
@@ -72,11 +83,19 @@ function Lines({ lines, painted, source, prefix, label: labelOf, name, head, ann
   }, [follow, lines.length]);
   useFocus(dir, source, (c) => {
     setPicked({ anchor: c.from, head: c.to });
-    requestAnimationFrame(() => root.current?.querySelector(`[data-comment="${c.id}"]`)?.scrollIntoView({ block: "center" }));
+    requestAnimationFrame(() =>
+      root.current?.querySelector(`[data-comment="${c.id}"]`)?.scrollIntoView({ block: "center" }),
+    );
   });
 
   const pattern = patternOf(filter);
-  const shown = useMemo(() => (pattern instanceof RegExp ? lines.flatMap((line, i) => (pattern.test(line) ? [i + 1] : [])) : lines.map((_, i) => i + 1)), [lines, filter]);
+  const shown = useMemo(
+    () =>
+      pattern instanceof RegExp
+        ? lines.flatMap((line, i) => (pattern.test(line) ? [i + 1] : []))
+        : lines.map((_, i) => i + 1),
+    [lines, filter],
+  );
   const [from, to] = picked ? [Math.min(picked.anchor, picked.head), Math.max(picked.anchor, picked.head)] : [0, 0];
   const label = labelOf(from, to);
   const ref = `${prefix}L${from}-L${to}`;
@@ -86,7 +105,9 @@ function Lines({ lines, painted, source, prefix, label: labelOf, name, head, ann
   const replies = annotations.filter((a) => a.re);
   const recorded = sentAt(sent, prefix).flatMap((s) => {
     const span = linesOf(s.fragment);
-    return span ? [{ id: s.id, ref: s.ref, from: span[0], to: span[1], words: wordsOf(s.body, labelOf(span[0], span[1])) }] : [];
+    return span
+      ? [{ id: s.id, ref: s.ref, from: span[0], to: span[1], words: wordsOf(s.body, labelOf(span[0], span[1])) }]
+      : [];
   });
 
   const go = (line: number, extend = false) => {
@@ -118,7 +139,8 @@ function Lines({ lines, painted, source, prefix, label: labelOf, name, head, ann
     if (event.key === "Escape") return root.current?.focus();
     if (event.key !== "Enter") return;
     event.preventDefault();
-    if (query.startsWith(":")) return go(Math.min(lines.length, Math.max(1, Number(query.slice(1)) || 1))), root.current?.focus();
+    if (query.startsWith(":"))
+      return (go(Math.min(lines.length, Math.max(1, Number(query.slice(1)) || 1))), root.current?.focus());
     if (!hits.length) return;
     const next = (Math.max(hit, 0) + (hit < 0 ? 0 : event.shiftKey ? hits.length - 1 : 1)) % hits.length;
     setHit(next);
@@ -131,18 +153,30 @@ function Lines({ lines, painted, source, prefix, label: labelOf, name, head, ann
     root.current?.focus();
   };
   const toEnd = () => scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
-  const hidden = lines.length - shown.length;
 
   const rows: ReactNode[] = [];
   shown.forEach((n, i) => {
     const gap = n - (shown[i - 1] ?? 0) - 1;
-    if (gap > 0) rows.push(<p key={`gap${n}`} className="d-gap">{gap} hidden {gap === 1 ? "line" : "lines"}</p>);
+    if (gap > 0)
+      rows.push(
+        <p key={`gap${n}`} className="d-gap">
+          {gap} hidden {gap === 1 ? "line" : "lines"}
+        </p>,
+      );
     const comments = mine.filter((c) => c.to === n);
-    const editing = writing && (writing.id ? comments.some((c) => c.id === writing.id) && writing : to === n && writing);
+    const editing =
+      writing && (writing.id ? comments.some((c) => c.id === writing.id) && writing : to === n && writing);
     rows.push(
       <div key={n} className="d-line">
         <div className="d-row" aria-selected={n >= from && n <= to}>
-          <button className="d-ln" aria-label={`line ${n}`} data-head={picked?.head === n || undefined} onClick={(e) => (e.shiftKey && picked ? go(n, true) : picked?.anchor === n && picked.head === n ? setPicked(null) : go(n))}>
+          <button
+            className="d-ln"
+            aria-label={`line ${n}`}
+            data-head={picked?.head === n || undefined}
+            onClick={(e) =>
+              e.shiftKey && picked ? go(n, true) : picked?.anchor === n && picked.head === n ? setPicked(null) : go(n)
+            }
+          >
             {n}
           </button>
           <code className="d-code">
@@ -165,11 +199,23 @@ function Lines({ lines, painted, source, prefix, label: labelOf, name, head, ann
     );
   });
   const tail = lines.length - (shown.at(-1) ?? 0);
-  if (tail > 0 && shown.length) rows.push(<p key="tail" className="d-gap">{tail} hidden {tail === 1 ? "line" : "lines"}</p>);
+  if (tail > 0 && shown.length)
+    rows.push(
+      <p key="tail" className="d-gap">
+        {tail} hidden {tail === 1 ? "line" : "lines"}
+      </p>,
+    );
   const unplaced = replies.filter((note) => !recorded.some((s) => s.ref === note.re));
 
   return (
-    <figure ref={root} className={`rv-code${wrap ? " wrap" : ""}${follow ? " follow" : ""}`} tabIndex={0} data-keys onKeyDown={onKey} aria-label={`${name}, ${lines.length} lines`}>
+    <figure
+      ref={root}
+      className={`rv-code${wrap ? " wrap" : ""}${follow ? " follow" : ""}`}
+      tabIndex={0}
+      data-keys
+      onKeyDown={onKey}
+      aria-label={`${name}, ${lines.length} lines`}
+    >
       <figcaption ref={bar} className="rv-bar">
         {head}
         {typeof pattern === "string" ? (
@@ -200,14 +246,31 @@ function Lines({ lines, painted, source, prefix, label: labelOf, name, head, ann
               onChange={(e) => (setQuery(e.target.value), setHit(-1))}
               onKeyDown={onSearch}
             />
-            {needle && <span className="rv-fact">{!hits.length ? "none" : hit < 0 ? `${hits.length} found` : `${hit + 1} of ${hits.length}`}</span>}
+            {needle && (
+              <span className="rv-fact">
+                {!hits.length ? "none" : hit < 0 ? `${hits.length} found` : `${hit + 1} of ${hits.length}`}
+              </span>
+            )}
           </label>
-          <button className="rv-toggle" role="switch" aria-checked={wrap} title={keyTitle(KEYS.view.wrap)} onClick={() => setWrap(!wrap)}>
+          <button
+            className="rv-toggle"
+            role="switch"
+            aria-checked={wrap}
+            title={keyTitle(KEYS.view.wrap)}
+            onClick={() => setWrap(!wrap)}
+          >
             wrap
           </button>
         </span>
       </figcaption>
-      <div ref={scroller} className="d-scroll" onScroll={(e) => follow && setAtEnd(e.currentTarget.scrollHeight - e.currentTarget.scrollTop - e.currentTarget.clientHeight < 1)}>
+      <div
+        ref={scroller}
+        className="d-scroll"
+        onScroll={(e) =>
+          follow &&
+          setAtEnd(e.currentTarget.scrollHeight - e.currentTarget.scrollTop - e.currentTarget.clientHeight < 1)
+        }
+      >
         {rows}
         {!shown.length && <p className="rv-empty">{lines.length ? "No match." : "Empty."}</p>}
         {unplaced.map((note, i) => (
@@ -220,7 +283,17 @@ function Lines({ lines, painted, source, prefix, label: labelOf, name, head, ann
 
 // ---------- a file ----------
 
-export function Code({ path, annotations, filter, follow }: { path: string; annotations?: Note[]; filter?: string; follow?: boolean }) {
+export function Code({
+  path,
+  annotations,
+  filter,
+  follow,
+}: {
+  path: string;
+  annotations?: Note[];
+  filter?: string;
+  follow?: boolean;
+}) {
   const { dir } = useView();
   const abs = within(dir, path);
   const file = useViewFile(abs);
@@ -258,18 +331,32 @@ type Found = { error: string } | StoredEntry[];
 
 export function CommandOutput({ agent, command, filter }: { agent: string; command: number; filter?: string }) {
   const { open, live } = useView();
-  const entries = useLive<Found>(() => live.read.entries(agent).catch((error: Error) => ({ error: error.message })), `entries:${agent}`);
+  const entries = useLive<Found>(
+    () => live.read.entries(agent).catch((error: Error) => ({ error: error.message })),
+    `entries:${agent}`,
+  );
   if (!entries) return null;
   if ("error" in entries) return <p className="view-error">{entries.error}</p>;
-  const result = entries.find((e) => (e.entry as any).message?.role === "toolResult" && (e.entry as any).message.details?.command === command);
-  if (!result) return <p className="view-error">{agent} has no recorded command {command}.</p>;
+  const result = entries.find(
+    (e) => (e.entry as any).message?.role === "toolResult" && (e.entry as any).message.details?.command === command,
+  );
+  if (!result)
+    return (
+      <p className="view-error">
+        {agent} has no recorded command {command}.
+      </p>
+    );
   const message = (result.entry as any).message;
   const details = message.details as { stdout: string; stderr: string; exitCode: number | null; state: string };
-  const callOf = (e: StoredEntry) => [(e.entry as any).message?.content].flat().find((b) => b?.type === "toolCall" && b.id === message.toolCallId);
+  const callOf = (e: StoredEntry) =>
+    [(e.entry as any).message?.content].flat().find((b) => b?.type === "toolCall" && b.id === message.toolCallId);
   const caller = entries.find(callOf);
   const call = caller && callOf(caller);
   const entry = result.entry.id;
-  const end = { ok: details.exitCode === 0, label: details.exitCode === null ? details.state : `exit ${details.exitCode}` };
+  const end = {
+    ok: details.exitCode === 0,
+    label: details.exitCode === null ? details.state : `exit ${details.exitCode}`,
+  };
   const stream = (kind: "stdout" | "stderr") => {
     const lines = details[kind].replace(/\n$/, "").split("\n");
     return (
@@ -294,7 +381,11 @@ export function CommandOutput({ agent, command, filter }: { agent: string; comma
         <code className="cmd">{call?.arguments?.command ?? `command ${command}`}</code>
         <span className={`exit${end.ok ? "" : " bad"}`}>{end.label}</span>
         <span>command {command}</span>
-        <button className="link" title={caller && entryLine(caller)} onClick={() => open(`entry:${agent}/${caller?.entry.id ?? entry}`)}>
+        <button
+          className="link"
+          title={caller && entryLine(caller)}
+          onClick={() => open(`entry:${agent}/${caller?.entry.id ?? entry}`)}
+        >
           {agent} #{(caller ?? result).seq}
         </button>
       </figcaption>

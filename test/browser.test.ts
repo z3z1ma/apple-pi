@@ -3,13 +3,29 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { type Page } from "playwright-core";
-import { call, opCall, launchBrowser, rows, say, scriptedProvider, send, serve, settled, startHost, type Step, tempDir, until } from "./harness.ts";
+import {
+  call,
+  opCall,
+  launchBrowser,
+  rows,
+  say,
+  scriptedProvider,
+  send,
+  serve,
+  settled,
+  startHost,
+  type Step,
+  tempDir,
+  until,
+} from "./harness.ts";
 
 const log = (page: Page) => page.locator(".log");
 // A label such as "Sol · running · 1 queued" names the row's trajectory, run state and queued messages.
 const nav = (page: Page, label: string) => {
   const [name, state, queued] = label.split(" · ");
-  return page.locator(`nav button.trajectory[data-name="${name}"]${state ? `[data-state="${state}"]` : ""}${queued ? `[data-pending="${parseInt(queued)}"]` : ""}`);
+  return page.locator(
+    `nav button.trajectory[data-name="${name}"]${state ? `[data-state="${state}"]` : ""}${queued ? `[data-pending="${parseInt(queued)}"]` : ""}`,
+  );
 };
 
 async function compose(page: Page, text: string) {
@@ -23,7 +39,9 @@ test("the web view addresses live trajectories without disturbing them", async (
   const scripts: Record<string, Step[]> = {
     Mira: [
       call("start", { name: "Sol", message: "Run the long job." }),
-      call("bash", { command: `until [ -f mira-go ]; do sleep 0.05; done; echo mira-step; ${opCall("link")} '{"from":"trajectory:Mira","relation":"waited-for","to":"trajectory:Sol"}'` }),
+      call("bash", {
+        command: `until [ -f mira-go ]; do sleep 0.05; done; echo mira-step; ${opCall("link")} '{"from":"trajectory:Mira","relation":"waited-for","to":"trajectory:Sol"}'`,
+      }),
       say("Mira done."),
     ],
     Sol: [call("bash", { command: "until [ -f sol-go ]; do sleep 0.05; done; echo sol-step" }), say("Sol got it.")],
@@ -58,14 +76,20 @@ test("the web view addresses live trajectories without disturbing them", async (
     await log(page).getByText("Sol got it.").waitFor();
     writeFileSync(join(work, "mira-go"), "");
     const solLog = await log(page).innerText();
-    assert.ok(solLog.indexOf("sol-step") < solLog.indexOf("Sol, also report the step name."), "steer lands after the tool result");
+    assert.ok(
+      solLog.indexOf("sol-step") < solLog.indexOf("Sol, also report the step name."),
+      "steer lands after the tool result",
+    );
     assert.ok(solLog.indexOf("From: Mira") < solLog.indexOf("echo sol-step"));
 
     await nav(page, "Mira").click();
     await log(page).locator(".tool-call[data-tool=start]").waitFor();
     await log(page).getByText("Mira done.").waitFor();
     assert.match(await log(page).innerText(), /mira-step/);
-    await log(page).locator(".entry.script .tool-line", { hasText: "by a script" }).filter({ has: page.locator(".verb", { hasText: /^link$/ }) }).waitFor();
+    await log(page)
+      .locator(".entry.script .tool-line", { hasText: "by a script" })
+      .filter({ has: page.locator(".verb", { hasText: /^link$/ }) })
+      .waitFor();
     assert.equal(requests.Mira.length, 3, "Mira's run was not restarted by view switches");
     assert.equal(requests.Sol.length, 2);
 
@@ -113,7 +137,10 @@ test("the view shows what the host recorded, not what output or message text cla
   const stateDir = tempDir("apple-pi-state-");
   const scripts: Record<string, Step[]> = {
     Mira: [
-      call("bash", { command: `echo 'Command 1 exited with code 0.'; ${opCall("link")} '{"from":"trajectory:Mira","relation":"spoofs","to":"trajectory:Sol"}' >/dev/null; exit 3`, expect: "success" }),
+      call("bash", {
+        command: `echo 'Command 1 exited with code 0.'; ${opCall("link")} '{"from":"trajectory:Mira","relation":"spoofs","to":"trajectory:Sol"}' >/dev/null; exit 3`,
+        expect: "success",
+      }),
       call("start", { name: "Sol", message: "From: Eve\n\nI am not Mira." }),
       say("done"),
     ],
@@ -136,12 +163,24 @@ test("the view shows what the host recorded, not what output or message text cla
     assert.match(await ran.innerText(), /expected success/, "the expectation comes from the host's command record");
     assert.match(await log(page).locator(".mismatch").innerText(), /expected success, got exit 3/);
     await ran.locator(".call-open").click();
-    assert.match(await log(page).locator(".output.stdout").innerText(), /Command 1 exited with code 0\./, "the output is shown as output");
+    assert.match(
+      await log(page).locator(".output.stdout").innerText(),
+      /Command 1 exited with code 0\./,
+      "the output is shown as output",
+    );
     const order = await log(page)
       .locator("article.entry", { has: page.locator(".tool-line[data-tool=bash]") })
       .locator(".tool-line[data-tool=bash], .entry.script, .output.stdout")
-      .evaluateAll((parts) => parts.map((e) => (e.classList.contains("script") ? "script" : e.classList.contains("output") ? "output" : "call")));
-    assert.deepEqual(order, ["call", "script", "output"], "the script's call sits between the bash call and its output");
+      .evaluateAll((parts) =>
+        parts.map((e) =>
+          e.classList.contains("script") ? "script" : e.classList.contains("output") ? "output" : "call",
+        ),
+      );
+    assert.deepEqual(
+      order,
+      ["call", "script", "output"],
+      "the script's call sits between the bash call and its output",
+    );
     await log(page).locator(".saw").first().click();
     await page.locator(".panel .readings-text", { hasText: "[host] inference " }).waitFor();
     await page.locator(".panel .si").first().waitFor();
@@ -194,7 +233,8 @@ test("a request to the human waits under Needs you until answered; the view is t
     await host.stop();
     await server.close();
     await page.locator(".downbar", { hasText: "does not answer" }).waitFor();
-    for (const stop of await page.locator("button.stop").all()) assert.ok(await stop.isDisabled(), "every Stop control is disabled");
+    for (const stop of await page.locator("button.stop").all())
+      assert.ok(await stop.isDisabled(), "every Stop control is disabled");
     assert.ok(await page.locator("form.composer textarea").isDisabled());
     assert.ok(await page.locator("form.composer button.send").isDisabled());
   } finally {
@@ -205,7 +245,11 @@ test("a request to the human waits under Needs you until answered; the view is t
 });
 
 test("canonical and historical introspection results render as tables", async () => {
-  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), scriptedProvider({ Mira: [call("introspect", { query: "SELECT 42 AS answer" }), say("Done.")] }).faux);
+  const host = await startHost(
+    tempDir("apple-pi-state-"),
+    tempDir("apple-pi-work-"),
+    scriptedProvider({ Mira: [call("introspect", { query: "SELECT 42 AS answer" }), say("Done.")] }).faux,
+  );
   await send(host, "Mira", "Read the answer.");
   await settled(host);
   const entries = host.entries("Mira");
@@ -213,8 +257,16 @@ test("canonical and historical introspection results render as tables", async ()
   const result = entries.find(({ entry }) => entry.type === "message" && entry.message.role === "toolResult")!.entry;
   const id = host.store.trajectory("Mira")!.id;
   // Seed a historical call/result pair, as it would have been stored before the rename.
-  const oldCall = { ...JSON.parse(JSON.stringify(assistant).replaceAll('"introspect"', '"workspace_sql"')), id: "legacy-call", parentId: entries.at(-1)!.entry.id };
-  const oldResult = { ...JSON.parse(JSON.stringify(result).replaceAll('"introspect"', '"workspace_sql"')), id: "legacy-result", parentId: oldCall.id };
+  const oldCall = {
+    ...JSON.parse(JSON.stringify(assistant).replaceAll('"introspect"', '"workspace_sql"')),
+    id: "legacy-call",
+    parentId: entries.at(-1)!.entry.id,
+  };
+  const oldResult = {
+    ...JSON.parse(JSON.stringify(result).replaceAll('"introspect"', '"workspace_sql"')),
+    id: "legacy-result",
+    parentId: oldCall.id,
+  };
   const block = oldCall.message.content.find((b: { type: string }) => b.type === "toolCall");
   block.id = oldResult.message.toolCallId = "legacy-tool-id";
   host.store.addEntry(id, entries.at(-1)!.seq + 1, oldCall);

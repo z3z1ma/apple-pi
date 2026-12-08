@@ -32,7 +32,8 @@ function apply() {
 // The stored widths, taken in as far as this window needs so the record keeps its minimum; the stored values stay.
 function fit() {
   if (!document.querySelector(".body")) return;
-  for (const side of ["panel", "rail"] as const) if (layout[side]) document.documentElement.style.setProperty(`--${side}`, `${clamp(side, layout[side])}px`);
+  for (const side of ["panel", "rail"] as const)
+    if (layout[side]) document.documentElement.style.setProperty(`--${side}`, `${clamp(side, layout[side])}px`);
 }
 apply();
 addEventListener("resize", fit);
@@ -50,17 +51,21 @@ const useLayout = () =>
     () => layout,
   );
 
-export const toggleRail = () => save({ folded: !layout.folded });
+const toggleRail = () => save({ folded: !layout.folded });
 export const toggleEven = () => save({ even: !layout.even });
 
 // The width a side may take: at least its minimum, and never so much that the record falls under its own.
 function clamp(side: "rail" | "panel", width: number) {
   const body = document.querySelector(".body")!.getBoundingClientRect().width;
-  const other = side === "rail" ? (document.querySelector(".panel")?.getBoundingClientRect().width ?? 0) : (document.querySelector(".rail, .rail-strip")?.getBoundingClientRect().width ?? 0);
+  const other =
+    side === "rail"
+      ? (document.querySelector(".panel")?.getBoundingClientRect().width ?? 0)
+      : (document.querySelector(".rail, .rail-strip")?.getBoundingClientRect().width ?? 0);
   return Math.round(Math.max(MIN[side], Math.min(width, body - other - MIN.main)));
 }
 
-const widthOf = (side: "rail" | "panel") => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(`--${side}`));
+const widthOf = (side: "rail" | "panel") =>
+  parseFloat(getComputedStyle(document.documentElement).getPropertyValue(`--${side}`));
 
 function Edge({ side }: { side: "rail" | "panel" }) {
   const current = useLayout()[side];
@@ -70,7 +75,11 @@ function Edge({ side }: { side: "rail" | "panel" }) {
     const handle = event.currentTarget;
     handle.setPointerCapture(event.pointerId);
     const body = document.querySelector(".body")!.getBoundingClientRect();
-    const move = (e: globalThis.PointerEvent) => document.documentElement.style.setProperty(`--${side}`, `${clamp(side, side === "rail" ? e.clientX - body.left : body.right - e.clientX)}px`);
+    const move = (e: globalThis.PointerEvent) =>
+      document.documentElement.style.setProperty(
+        `--${side}`,
+        `${clamp(side, side === "rail" ? e.clientX - body.left : body.right - e.clientX)}px`,
+      );
     const end = () => {
       handle.removeEventListener("pointermove", move);
       save({ [side]: widthOf(side), ...(side === "panel" ? { even: false } : {}) });
@@ -82,7 +91,10 @@ function Edge({ side }: { side: "rail" | "panel" }) {
     const step = { ArrowLeft: -STEP, ArrowRight: STEP }[event.key];
     if (!step) return;
     event.preventDefault();
-    save({ [side]: clamp(side, widthOf(side) + (side === "rail" ? step : -step)), ...(side === "panel" ? { even: false } : {}) });
+    save({
+      [side]: clamp(side, widthOf(side) + (side === "rail" ? step : -step)),
+      ...(side === "panel" ? { even: false } : {}),
+    });
   }
   return (
     <div
@@ -104,10 +116,16 @@ function Edge({ side }: { side: "rail" | "panel" }) {
 function Strip({ state, place, needs }: { state?: HostState; place: Place; needs: Need[] }) {
   const now = useNow();
   const all = state?.trajectories ?? [];
-  const order = (origin: string | null): typeof all => all.filter((t) => originOf(t) === origin).flatMap((t) => [t, ...order(t.name)]);
+  const order = (origin: string | null): typeof all =>
+    all.filter((t) => originOf(t) === origin).flatMap((t) => [t, ...order(t.name)]);
   return (
     <nav className="rail-strip" aria-label="Agents">
-      <button className="strip-open" onClick={toggleRail} title={KEYS.anywhere.rail.keys[0][0]} aria-label="Open the rail">
+      <button
+        className="strip-open"
+        onClick={toggleRail}
+        title={KEYS.anywhere.rail.keys[0][0]}
+        aria-label="Open the rail"
+      >
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <path d="M2.5 2.5h11v11h-11zM6 2.5v11M8.5 6l2 2-2 2" />
         </svg>
@@ -139,12 +157,27 @@ function Strip({ state, place, needs }: { state?: HostState; place: Place; needs
   );
 }
 
-export function Layout({ state, place, needs, panel }: { state?: HostState; place: Place; needs: Need[]; panel: boolean }) {
+export function Layout({
+  state,
+  place,
+  needs,
+  panel,
+}: {
+  state?: HostState;
+  place: Place;
+  needs: Need[];
+  panel: boolean;
+}) {
   const { folded, even } = useLayout();
   useEffect(fit, [panel, folded]);
   useEffect(() => {
     function onKey(event: globalThis.KeyboardEvent) {
-      if (!(event.metaKey || event.ctrlKey) || event.key !== "b" || (event.target instanceof HTMLElement && event.target.closest(".xterm"))) return;
+      if (
+        !(event.metaKey || event.ctrlKey) ||
+        event.key !== "b" ||
+        (event.target instanceof HTMLElement && event.target.closest(".xterm"))
+      )
+        return;
       event.preventDefault();
       toggleRail();
     }

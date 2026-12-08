@@ -13,11 +13,13 @@ export type Format = "number" | "money" | "duration" | "percent" | "time" | "sta
 // that name. A nested object or list is its JSON text.
 export function field(row: unknown, name: string): string | number | boolean | null | undefined {
   const value = name.startsWith("/") ? getByPath(row, name) : (row as Record<string, unknown> | null)?.[name];
-  return value !== null && typeof value === "object" ? JSON.stringify(value) : (value as string | number | boolean | null | undefined);
+  return value !== null && typeof value === "object"
+    ? JSON.stringify(value)
+    : (value as string | number | boolean | null | undefined);
 }
 
 const grouped = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
-export const MINUTE = 60_000;
+const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
@@ -31,13 +33,21 @@ export function duration(s: number) {
 }
 
 export const when = (t: string | number) => (typeof t === "number" ? t : Date.parse(t));
-export const isTime = (v: unknown) => typeof v === "string" && /^\d{4}-\d\d-\d\d/.test(v) && !Number.isNaN(Date.parse(v));
+export const isTime = (v: unknown) =>
+  typeof v === "string" && /^\d{4}-\d\d-\d\d/.test(v) && !Number.isNaN(Date.parse(v));
 
 export function clock(t: number, step = 1000) {
   const date = new Date(t);
   if (step >= DAY) return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
-  const time = date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: step < MINUTE ? "2-digit" : undefined, hourCycle: "h23" });
-  return new Date().toDateString() === date.toDateString() ? time : `${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })} ${time}`;
+  const time = date.toLocaleTimeString(undefined, {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: step < MINUTE ? "2-digit" : undefined,
+    hourCycle: "h23",
+  });
+  return new Date().toDateString() === date.toDateString()
+    ? time
+    : `${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })} ${time}`;
 }
 
 export function formatted(value: unknown, format?: Format): string {
@@ -75,7 +85,11 @@ export const isRef = (value: unknown): value is string => reference.safeParse(va
 function refLabel(ref: string) {
   const [kind, target] = [ref.slice(0, ref.indexOf(":")), ref.slice(ref.indexOf(":") + 1)];
   if (kind === "task") return `task ${target}`;
-  if (kind === "file" || kind === "view") return target.replace(/@sha256:\w+/, "").split("/").pop();
+  if (kind === "file" || kind === "view")
+    return target
+      .replace(/@sha256:\w+/, "")
+      .split("/")
+      .pop();
   return target.replace(/\b([0-9a-f]{6})[0-9a-f]+/g, "$1");
 }
 
@@ -106,7 +120,11 @@ export const rowKeys = (select: (press?: boolean) => void) => (e: KeyboardEvent<
   }
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault();
-    ((e.key === "ArrowDown" ? e.currentTarget.nextElementSibling : e.currentTarget.previousElementSibling) as HTMLElement | null)?.focus();
+    (
+      (e.key === "ArrowDown"
+        ? e.currentTarget.nextElementSibling
+        : e.currentTarget.previousElementSibling) as HTMLElement | null
+    )?.focus();
   }
 };
 
@@ -125,11 +143,18 @@ export function useCarried(view: ViewProps<unknown>, event: string) {
   const store = useStateStore();
   const { emitting } = useView();
   const handle = view.on(event);
-  return handle.bound ? async (value: unknown) => (store.set("/event", value), (emitting.current = { element: view.element, event: value }), await handle.emit()) : null;
+  return handle.bound
+    ? async (value: unknown) => (
+        store.set("/event", value),
+        (emitting.current = { element: view.element, event: value }),
+        handle.emit()
+      )
+    : null;
 }
 
 // Whether an event proposes an act: then what the human did waits in the composer, drawn in place, and nowhere else.
-export const proposes = (view: ViewProps<unknown>, event: string) => [view.element.on?.[event] ?? []].flat().some((b) => b.action === "propose");
+export const proposes = (view: ViewProps<unknown>, event: string) =>
+  [view.element.on?.[event] ?? []].flat().some((b) => b.action === "propose");
 
 export function useSelection(view: ViewProps<{ selected?: unknown }>, items: unknown[]) {
   const path = view.bindings?.selected;
@@ -148,7 +173,10 @@ export function useSelection(view: ViewProps<{ selected?: unknown }>, items: unk
       const again = same(item, selected);
       if (path) setBound(item);
       else setLocal(item);
-      if (!path || again || now) (emitting.current = { element: view.element, event: item }), press.emit();
+      if (!path || again || now) {
+        emitting.current = { element: view.element, event: item };
+        press.emit();
+      }
     },
   };
 }
@@ -175,7 +203,13 @@ export function niceTicks(low: number, high: number, count: number) {
   return Array.from({ length: Math.round((last - first) / step) + 1 }, (_, i) => +(first + i * step).toPrecision(12));
 }
 
-const TIME_STEPS = [1, 2, 5, 10, 15, 30].map((s) => s * 1000).concat([1, 2, 5, 10, 15, 30].map((m) => m * MINUTE), [1, 2, 3, 6, 12].map((h) => h * HOUR), [1, 2, 7, 14, 28].map((d) => d * DAY));
+const TIME_STEPS = [1, 2, 5, 10, 15, 30]
+  .map((s) => s * 1000)
+  .concat(
+    [1, 2, 5, 10, 15, 30].map((m) => m * MINUTE),
+    [1, 2, 3, 6, 12].map((h) => h * HOUR),
+    [1, 2, 7, 14, 28].map((d) => d * DAY),
+  );
 
 // Round time steps that cover [low, high] with at most `count` intervals; the ends are round, so a growing range
 // moves only its present edge.
@@ -196,7 +230,21 @@ export const Title = ({ text, children }: { text?: string; children?: ReactNode 
   ) : null;
 
 // The human's pending changes to what a view shows: each one undoable, all drafted as one message. Nothing is recorded.
-export function Pending({ count, noun, verb, lines, onDraft, onUndo }: { count: number; noun: string; verb: string; lines: ReactNode; onDraft: () => void; onUndo: () => void }) {
+export function Pending({
+  count,
+  noun,
+  verb,
+  lines,
+  onDraft,
+  onUndo,
+}: {
+  count: number;
+  noun: string;
+  verb: string;
+  lines: ReactNode;
+  onDraft: () => void;
+  onUndo: () => void;
+}) {
   if (!count) return null;
   return (
     <div className="pending-bar" role="region" aria-label={`your ${noun}`}>
@@ -214,4 +262,5 @@ export function Pending({ count, noun, verb, lines, onDraft, onUndo }: { count: 
 }
 
 // A key binding from KEYS as a control's tooltip.
-export const keyTitle = (of: { keys: string[][]; does: string }) => `${of.does} · ${of.keys.map((keys) => keys.join(" ")).join(" or ")}`;
+export const keyTitle = (of: { keys: string[][]; does: string }) =>
+  `${of.does} · ${of.keys.map((keys) => keys.join(" ")).join(" or ")}`;

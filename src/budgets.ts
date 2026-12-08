@@ -12,8 +12,10 @@ export type BudgetReading = {
 };
 
 export function validateBudget(target: BudgetTarget) {
-  if (target.usd !== undefined && (!Number.isFinite(target.usd) || target.usd < 0)) throw new Error("Budget USD must be a finite nonnegative number.");
-  if (target.responses !== undefined && (!Number.isSafeInteger(target.responses) || target.responses < 0)) throw new Error("Budget responses must be a nonnegative safe integer.");
+  if (target.usd !== undefined && (!Number.isFinite(target.usd) || target.usd < 0))
+    throw new Error("Budget USD must be a finite nonnegative number.");
+  if (target.responses !== undefined && (!Number.isSafeInteger(target.responses) || target.responses < 0))
+    throw new Error("Budget responses must be a nonnegative safe integer.");
 }
 
 export function budgetText(b: BudgetReading) {

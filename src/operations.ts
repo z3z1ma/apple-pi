@@ -35,16 +35,27 @@ export const defineOperation = <T extends TObject>(operation: Operation<T>) => o
 // Gives an enum value written with other case or surrounding whitespace its one declared spelling. Pi's validation
 // coerces the rest: a single value for a list, numbers and booleans written as text, a number for a string.
 export function coerce(schema: any, value: any): any {
-  if (typeof value === "string" && schema.enum) return schema.enum.find((option: unknown) => String(option).toLowerCase() === value.trim().toLowerCase()) ?? value;
+  if (typeof value === "string" && schema.enum)
+    return schema.enum.find((option: unknown) => String(option).toLowerCase() === value.trim().toLowerCase()) ?? value;
   if (Array.isArray(value) && schema.items) return value.map((item) => coerce(schema.items, item));
   if (value && typeof value === "object" && schema.properties)
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, schema.properties[key] ? coerce(schema.properties[key], item) : item]));
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [
+        key,
+        schema.properties[key] ? coerce(schema.properties[key], item) : item,
+      ]),
+    );
   return value;
 }
 
 // Validates parameters as Pi validates a model's tool call, coercion included.
 export const validate = (operation: Described, params: unknown) =>
-  validateToolArguments(operation, { type: "toolCall", id: "", name: operation.name, arguments: coerce(operation.parameters, params) });
+  validateToolArguments(operation, {
+    type: "toolCall",
+    id: "",
+    name: operation.name,
+    arguments: coerce(operation.parameters, params),
+  });
 
 export function toTool(operation: Operation, caller: Caller) {
   return defineTool({
@@ -67,8 +78,11 @@ function shape(schema: any): string {
   if (schema.const !== undefined) return JSON.stringify(schema.const);
   if (schema.type === "array") return schema.items.anyOf ? `(${shape(schema.items)})[]` : `${shape(schema.items)}[]`;
   if (schema.type !== "object") return schema.type;
-  const fields = Object.entries(schema.properties ?? {}).map(([name, field]) => `${name}${schema.required?.includes(name) ? "" : "?"}: ${shape(field)}`);
+  const fields = Object.entries(schema.properties ?? {}).map(
+    ([name, field]) => `${name}${schema.required?.includes(name) ? "" : "?"}: ${shape(field)}`,
+  );
   return `{${fields.join(", ")}}`;
 }
 
-export const describe = (operations: Described[]) => operations.map((o) => `${o.name} ${shape(o.parameters)}\n  ${o.description}`).join("\n");
+export const describe = (operations: Described[]) =>
+  operations.map((o) => `${o.name} ${shape(o.parameters)}\n  ${o.description}`).join("\n");

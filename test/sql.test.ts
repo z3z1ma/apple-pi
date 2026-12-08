@@ -2,7 +2,21 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { alive, call, descendants, humanToken, rows, say, scriptedProvider, send, serve, settled, startHost, tempDir, until } from "./harness.ts";
+import {
+  alive,
+  call,
+  descendants,
+  humanToken,
+  rows,
+  say,
+  scriptedProvider,
+  send,
+  serve,
+  settled,
+  startHost,
+  tempDir,
+  until,
+} from "./harness.ts";
 
 const forever = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT count(*) FROM c";
 const queries = () => descendants(/src\/reader\.ts/);
@@ -13,15 +27,31 @@ test("a query that never ends blocks no one, and ends with its client, its traje
   const server = await serve(host, 0, () => {});
   const token = await humanToken(server);
   const post = (query: string, signal?: AbortSignal) =>
-    fetch(`${server.url}api/ops/introspect`, { method: "POST", headers: { authorization: `Bearer ${token}`, accept: "application/json" }, body: JSON.stringify({ query }), signal });
+    fetch(`${server.url}api/ops/introspect`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, accept: "application/json" },
+      body: JSON.stringify({ query }),
+      signal,
+    });
   try {
     await send(host, "Mira", "Count.");
     const [mira] = await until(() => queries().length === 1 && queries(), "Mira's query to run");
     const client = new AbortController();
     const human = post(forever, client.signal).catch(() => "gone");
-    const [mine] = await until(() => queries().length === 2 && queries().filter((pid) => pid !== mira), "the human's query to run");
-    assert.equal((await fetch(`${server.url}api/state`, { headers: { authorization: `Bearer ${token}` } })).status, 200, "the host answers while they run");
-    assert.match(((await (await post("SELECT name FROM trajectories")).json()) as { text: string }).text, /\["Mira"\]/, "and another query");
+    const [mine] = await until(
+      () => queries().length === 2 && queries().filter((pid) => pid !== mira),
+      "the human's query to run",
+    );
+    assert.equal(
+      (await fetch(`${server.url}api/state`, { headers: { authorization: `Bearer ${token}` } })).status,
+      200,
+      "the host answers while they run",
+    );
+    assert.match(
+      ((await (await post("SELECT name FROM trajectories")).json()) as { text: string }).text,
+      /\["Mira"\]/,
+      "and another query",
+    );
 
     client.abort();
     assert.equal(await human, "gone");
@@ -75,13 +105,19 @@ test("a result too long for an agent is cut for the agent and saved whole; the h
 
 test("each inference's readings are columns an agent reads with introspect, paired with the response it got, a fork's first included", async () => {
   const stateDir = tempDir("apple-pi-state-");
-  const { faux } = scriptedProvider({ Mira: [call("bash", { command: "echo hi" }), say("Done.")], Inez: [say("Forked.")] });
+  const { faux } = scriptedProvider({
+    Mira: [call("bash", { command: "echo hi" }), say("Done.")],
+    Inez: [say("Forked.")],
+  });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   const sql = async (query: string) => JSON.parse((await host.call("Mira", "introspect", { query })).text).rows;
   try {
     await send(host, "Mira", "Go.");
     await settled(host);
-    const cut = rows(stateDir, "SELECT e.id FROM entries e JOIN trajectories t ON t.id = e.trajectory_id WHERE t.name = 'Mira' AND e.role = 'assistant' ORDER BY e.seq DESC LIMIT 1")[0][0];
+    const cut = rows(
+      stateDir,
+      "SELECT e.id FROM entries e JOIN trajectories t ON t.id = e.trajectory_id WHERE t.name = 'Mira' AND e.role = 'assistant' ORDER BY e.seq DESC LIMIT 1",
+    )[0][0];
     await host.call(null, "fork", { name: "Inez", from: "Mira", entry: cut, message: "Go on." });
     await settled(host);
     const responses = rows(
@@ -104,16 +140,18 @@ test("each inference's readings are columns an agent reads with introspect, pair
   }
 });
 
-
 test("both HTTP query names are read-only and cannot be committed as proposals", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), scriptedProvider({}).faux);
   const server = await serve(host, 0, () => {});
   try {
     const token = await humanToken(server);
-    const post = (name: string, query: string, suffix = "") => fetch(`${server.url}api/ops/${name}${suffix}`, {
-      method: "POST", headers: { authorization: `Bearer ${token}`, accept: "application/json" }, body: JSON.stringify({ query }),
-    });
+    const post = (name: string, query: string, suffix = "") =>
+      fetch(`${server.url}api/ops/${name}${suffix}`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, accept: "application/json" },
+        body: JSON.stringify({ query }),
+      });
     for (const name of ["introspect", "workspace_sql"]) {
       const read = await post(name, "SELECT 42 AS answer");
       assert.equal(read.status, 200);
@@ -134,17 +172,23 @@ test("trajectory HTTP JSON queries return full structured cells without model tr
   const state = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   const tokenPath = join(work, "token");
-  const { faux } = scriptedProvider({ Mira: [call("bash", { command: `printenv APPLE_PI_TOKEN > ${tokenPath}` }), say("Ready.")] });
+  const { faux } = scriptedProvider({
+    Mira: [call("bash", { command: `printenv APPLE_PI_TOKEN > ${tokenPath}` }), say("Ready.")],
+  });
   const host = await startHost(state, work, faux);
   const server = await serve(host, 0, () => {});
   try {
     await send(host, "Mira", "Ready the script.");
     await settled(host);
     const token = readFileSync(tokenPath, "utf8").trim();
-    const post = async (query: string, accept?: string) => fetch(`${server.url}api/ops/introspect`, {
-      method: "POST", headers: { authorization: `Bearer ${token}`, ...(accept ? { accept } : {}) }, body: JSON.stringify({ query }),
-    });
-    const query = "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<2500) SELECT x AS v, x AS v FROM n";
+    const post = async (query: string, accept?: string) =>
+      fetch(`${server.url}api/ops/introspect`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, ...(accept ? { accept } : {}) },
+        body: JSON.stringify({ query }),
+      });
+    const query =
+      "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<2500) SELECT x AS v, x AS v FROM n";
     const response = await post(query, "application/json");
     assert.equal(response.status, 200);
     const result = await response.json();
@@ -152,8 +196,12 @@ test("trajectory HTTP JSON queries return full structured cells without model tr
     assert.equal(result.rows.length, 2500);
     assert.deepEqual(result.rows.at(-1), [2500, 2500]);
     assert.equal(existsSync(join(state, "queries")), false);
-    const special = await (await post("SELECT 9223372036854775807, x'00ff', 1e999, NULL, '{\"blob\":\"abcd\"}'", "application/json")).json();
-    assert.deepEqual(special.rows, [[{ integer: "9223372036854775807" }, { blob: "AP8=" }, { real: "Infinity" }, null, '{"blob":"abcd"}']]);
+    const special = await (
+      await post("SELECT 9223372036854775807, x'00ff', 1e999, NULL, '{\"blob\":\"abcd\"}'", "application/json")
+    ).json();
+    assert.deepEqual(special.rows, [
+      [{ integer: "9223372036854775807" }, { blob: "AP8=" }, { real: "Infinity" }, null, '{"blob":"abcd"}'],
+    ]);
     assert.match(await (await post(query)).text(), /the whole result is in /);
     assert.deepEqual(rows(state, "SELECT count(*) FROM script_calls"), [[0]]);
   } finally {

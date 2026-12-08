@@ -5,7 +5,17 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import * as api from "./api.ts";
 import type { HostState, TrajectoryInfo } from "./api.ts";
-import { markDone, markSeen, notDone, togglePin, useNotifyPermission, usePins, useTiers, type Need, type Tiers } from "./attention.ts";
+import {
+  markDone,
+  markSeen,
+  notDone,
+  togglePin,
+  useNotifyPermission,
+  usePins,
+  useTiers,
+  type Need,
+  type Tiers,
+} from "./attention.ts";
 import { activity, dollars, elapsed, indexOf, Live, needOf, originOf, topOf, useNow } from "./facts.ts";
 import { startAgent } from "./composer.tsx";
 import { Path, viewName } from "./instruments.tsx";
@@ -21,21 +31,28 @@ import "./rail.css";
 // Each agent followed by the agents it forked or started, in creation order.
 export const roster = (state: HostState) => indexOf(state).roster;
 
-export const teamPath = (name: string) => `/?team=${encodeURIComponent(name)}`;
-
+const teamPath = (name: string) => `/?team=${encodeURIComponent(name)}`;
 
 export function Pin({ name, pinned }: { name: string; pinned: boolean }) {
   return (
-    <button className="pin" aria-pressed={pinned} aria-label={`${pinned ? "Unpin" : "Pin"} ${name}`} aria-keyshortcuts="p" title={`${pinned ? "Unpin" : "Pin"} · p`} onClick={() => togglePin(name)}>
+    <button
+      className="pin"
+      aria-pressed={pinned}
+      aria-label={`${pinned ? "Unpin" : "Pin"} ${name}`}
+      aria-keyshortcuts="p"
+      title={`${pinned ? "Unpin" : "Pin"} · p`}
+      onClick={() => togglePin(name)}
+    >
       <PinGlyph on={pinned} />
     </button>
   );
 }
 
 // An unread count: quiet text, never a block.
-export const Unread = ({ count }: { count: number }) => (count > 0 ? <span className="unread">{count} new</span> : null);
+export const Unread = ({ count }: { count: number }) =>
+  count > 0 ? <span className="unread">{count} new</span> : null;
 
-export function NeedsYou({ state, needs }: { state: HostState; needs: Need[] }) {
+function NeedsYou({ state, needs }: { state: HostState; needs: Need[] }) {
   if (!needs.length) return null;
   const twice = new Set(needs.map((need) => need.who).filter((who, i, all) => who && all.indexOf(who) !== i));
   return (
@@ -71,7 +88,23 @@ function useFolds() {
   return [folds, setOpen] as const;
 }
 
-function AgentRow({ state, t, depth, fresh, current, pinned, under }: { state: HostState; t: TrajectoryInfo; depth: number; fresh: number; current: boolean; pinned: boolean; under?: string }) {
+function AgentRow({
+  state,
+  t,
+  depth,
+  fresh,
+  current,
+  pinned,
+  under,
+}: {
+  state: HostState;
+  t: TrajectoryInfo;
+  depth: number;
+  fresh: number;
+  current: boolean;
+  pinned: boolean;
+  under?: string;
+}) {
   const now = useNow();
   const doing = activity(state, t, now);
   const menu = `more-${t.id}`;
@@ -105,7 +138,9 @@ function AgentRow({ state, t, depth, fresh, current, pinned, under }: { state: H
             {under && !t.parent && <span className="from">under {under}</span>}
             {t.purpose && <span className="purpose">{t.purpose}</span>}
           </span>
-          <span className={`doing${doing.needs && t.state !== "running" ? " attn-fact" : doing.failed ? " fail-fact" : ""}`}>
+          <span
+            className={`doing${doing.needs && t.state !== "running" ? " attn-fact" : doing.failed ? " fail-fact" : ""}`}
+          >
             {doing.words}
             {t.pending > 0 && ` · ${t.pending} queued`}
           </span>
@@ -133,14 +168,35 @@ function AgentRow({ state, t, depth, fresh, current, pinned, under }: { state: H
 }
 
 // What a subtree holds, counted: how many work, how many are quiet, a saffron mark when any asks, and its spend.
-function RollUp({ state, t, below, tiers, open, depth, onToggle }: { state: HostState; t: TrajectoryInfo; below: TrajectoryInfo[]; tiers: Tiers; open: boolean; depth: number; onToggle: () => void }) {
+function RollUp({
+  state,
+  t,
+  below,
+  tiers,
+  open,
+  depth,
+  onToggle,
+}: {
+  state: HostState;
+  t: TrajectoryInfo;
+  below: TrajectoryInfo[];
+  tiers: Tiers;
+  open: boolean;
+  depth: number;
+  onToggle: () => void;
+}) {
   const working = below.filter((x) => x.state === "running").length;
   const quiet = below.filter((x) => tiers.quiet.has(x.name)).length;
   const asks = below.filter((x) => activity(state, x, 0).needs).length;
   const spend = [t, ...below].reduce((sum, x) => sum + x.cost, 0);
   return (
     <div className="rollup" style={{ marginLeft: depth * 16 }} data-name={t.name}>
-      <button className="fold" aria-expanded={open} aria-label={`${open ? "Fold" : "Open"} the agents under ${t.name}: ${working} working, ${quiet} quiet${asks ? `, ${asks} ${asks === 1 ? "asks" : "ask"} you` : ""}`} onClick={onToggle}>
+      <button
+        className="fold"
+        aria-expanded={open}
+        aria-label={`${open ? "Fold" : "Open"} the agents under ${t.name}: ${working} working, ${quiet} quiet${asks ? `, ${asks} ${asks === 1 ? "asks" : "ask"} you` : ""}`}
+        onClick={onToggle}
+      >
         <span className="chev" aria-hidden="true">
           {open ? "▾" : "▸"}
         </span>
@@ -168,7 +224,14 @@ function QuietLine({ state, agents, depth }: { state: HostState; agents: Traject
   return (
     <p className="quiet-line" style={{ marginLeft: depth * 16 }}>
       {agents.map((t) => (
-        <button key={t.name} className="chip" data-walk={t.name} data-name={t.name} data-agent={t.name} onClick={() => go(paths.trajectory(t.name))}>
+        <button
+          key={t.name}
+          className="chip"
+          data-walk={t.name}
+          data-name={t.name}
+          data-agent={t.name}
+          onClick={() => go(paths.trajectory(t.name))}
+        >
           <Mark state={state} name={t.name} size="xs" />
           {t.parent && <span className="from">⑂</span>}
           {t.name}
@@ -199,7 +262,7 @@ function matches(state: HostState, tiers: Tiers, t: TrajectoryInfo, words: strin
 }
 
 // The agents that have something new, in the floor's order of need.
-export function unreadOf(state: HostState, tiers: Tiers) {
+function unreadOf(state: HostState, tiers: Tiers) {
   const { order } = indexOf(state);
   return roster(state)
     .map(({ t }) => t)
@@ -207,7 +270,19 @@ export function unreadOf(state: HostState, tiers: Tiers) {
     .sort((a, b) => needOf(state, a) - needOf(state, b) || order.get(a.name)! - order.get(b.name)!);
 }
 
-function Agents({ state, place, tiers, filter, setFilter }: { state: HostState; place: Place; tiers: Tiers; filter: string; setFilter: (filter: string) => void }) {
+function Agents({
+  state,
+  place,
+  tiers,
+  filter,
+  setFilter,
+}: {
+  state: HostState;
+  place: Place;
+  tiers: Tiers;
+  filter: string;
+  setFilter: (filter: string) => void;
+}) {
   const [folds, setOpen] = useFolds();
   const pins = usePins();
   const [asked, setAsked] = useState(false);
@@ -219,20 +294,48 @@ function Agents({ state, place, tiers, filter, setFilter }: { state: HostState; 
   const current = place.view === "trajectory" ? byName.get(place.name) : undefined;
   const kids = (name: string) => (tree.get(name) ?? []).filter((t) => !tiers.done.has(t.name));
   const subtrees = new Map<string, TrajectoryInfo[]>();
-  const below = (name: string): TrajectoryInfo[] => subtrees.get(name) ?? (subtrees.set(name, kids(name).flatMap((k) => [k, ...below(k.name)])), subtrees.get(name)!);
+  const below = (name: string): TrajectoryInfo[] =>
+    subtrees.get(name) ??
+    (subtrees.set(
+      name,
+      kids(name).flatMap((k) => [k, ...below(k.name)]),
+    ),
+    subtrees.get(name)!);
   const active = (t: TrajectoryInfo) => !tiers.quiet.has(t.name) || pins.has(t.name);
   const above = new Set<string>();
-  for (let up = current && byName.get(originOf(current) ?? ""); up; up = byName.get(originOf(up) ?? "")) above.add(up.name);
+  for (let up = current && byName.get(originOf(current) ?? ""); up; up = byName.get(originOf(up) ?? ""))
+    above.add(up.name);
   const isOpen = (t: TrajectoryInfo) => above.has(t.name) || (folds[t.id] ?? below(t.name).some(active));
   const asRow = (t: TrajectoryInfo) => active(t) || t === current || above.has(t.name) || below(t.name).some(active);
   const fresh = (t: TrajectoryInfo) => tiers.unseen.get(t.name) ?? 0;
 
   function node(t: TrajectoryInfo, depth: number): ReactNode[] {
     const sub = below(t.name);
-    const out: ReactNode[] = [<AgentRow key={t.name} state={state} t={t} depth={depth} fresh={fresh(t)} current={t === current} pinned={pins.has(t.name)} />];
+    const out: ReactNode[] = [
+      <AgentRow
+        key={t.name}
+        state={state}
+        t={t}
+        depth={depth}
+        fresh={fresh(t)}
+        current={t === current}
+        pinned={pins.has(t.name)}
+      />,
+    ];
     if (!sub.length) return out;
     const open = isOpen(t);
-    out.push(<RollUp key={`${t.name} rollup`} state={state} t={t} below={sub} tiers={tiers} open={open} depth={depth} onToggle={() => setOpen(t.id, !open)} />);
+    out.push(
+      <RollUp
+        key={`${t.name} rollup`}
+        state={state}
+        t={t}
+        below={sub}
+        tiers={tiers}
+        open={open}
+        depth={depth}
+        onToggle={() => setOpen(t.id, !open)}
+      />,
+    );
     if (!open) return out;
     const direct = kids(t.name);
     out.push(...direct.filter(asRow).flatMap((k) => node(k, depth + 1)));
@@ -247,7 +350,8 @@ function Agents({ state, place, tiers, filter, setFilter }: { state: HostState; 
     function onKey(event: KeyboardEvent) {
       if (typing(event.target) || event.defaultPrevented) return;
       const plain = !event.metaKey && !event.ctrlKey && !event.altKey;
-      const named = () => (event.target as HTMLElement).closest?.<HTMLElement>("[data-agent]")?.dataset.agent ?? current?.name;
+      const named = () =>
+        (event.target as HTMLElement).closest?.<HTMLElement>("[data-agent]")?.dataset.agent ?? current?.name;
       if (event.altKey && (event.code === "ArrowUp" || event.code === "ArrowDown")) {
         event.preventDefault();
         const names = [...document.querySelectorAll<HTMLElement>(".rail [data-walk]")].map((e) => e.dataset.walk!);
@@ -298,7 +402,18 @@ function Agents({ state, place, tiers, filter, setFilter }: { state: HostState; 
   const found = words.length ? roster(state).filter(({ t }) => matches(state, tiers, t, words)) : [];
   const rows =
     words.length > 0
-      ? found.map(({ t }) => <AgentRow key={t.name} state={state} t={t} depth={0} fresh={fresh(t)} current={t === current} pinned={pins.has(t.name)} under={topOf(state, t)?.name} />)
+      ? found.map(({ t }) => (
+          <AgentRow
+            key={t.name}
+            state={state}
+            t={t}
+            depth={0}
+            fresh={fresh(t)}
+            current={t === current}
+            pinned={pins.has(t.name)}
+            under={topOf(state, t)?.name}
+          />
+        ))
       : shown.filter((t) => !byName.has(originOf(t) ?? "") || tiers.done.has(originOf(t)!)).flatMap((t) => node(t, 0));
   const { marker, drawn } = useGrowing<HTMLParagraphElement>(rows.length);
   return (
@@ -313,7 +428,11 @@ function Agents({ state, place, tiers, filter, setFilter }: { state: HostState; 
           onChange={(event) => setFilter(event.target.value)}
           onBlur={() => setAsked(false)}
           onKeyDown={(event) => {
-            if (event.key === "Escape") (setFilter(""), setAsked(false), event.currentTarget.blur());
+            if (event.key === "Escape") {
+              setFilter("");
+              setAsked(false);
+              event.currentTarget.blur();
+            }
             if (event.key === "Enter" && found[0]) go(paths.trajectory(found[0].t.name));
           }}
           autoComplete="off"
@@ -396,16 +515,27 @@ function Machine({ state, place }: { state: HostState; place: Place }) {
       {owners.map((owner) => {
         const commands = lasting.filter((c) => c.trajectory === owner);
         const terminals = state.terminals.filter((t) => t.opened_by === owner);
-        const here = (place.view === "trajectory" && place.name === owner) || terminals.some((t) => place.view === "terminal" && place.id === t.id);
+        const here =
+          (place.view === "trajectory" && place.name === owner) ||
+          terminals.some((t) => place.view === "terminal" && place.id === t.id);
         const shown = open[owner] ?? (owners.length === 1 || here);
-        const counts = [commands.length && `${commands.length} command${commands.length > 1 ? "s" : ""}`, terminals.length && `${terminals.length} terminal${terminals.length > 1 ? "s" : ""}`].filter(Boolean).join(" · ");
+        const counts = [
+          commands.length && `${commands.length} command${commands.length > 1 ? "s" : ""}`,
+          terminals.length && `${terminals.length} terminal${terminals.length > 1 ? "s" : ""}`,
+        ]
+          .filter(Boolean)
+          .join(" · ");
         return (
           <div key={owner} className="owner">
             <button className="owner-h" aria-expanded={shown} onClick={() => setOpen({ ...open, [owner]: !shown })}>
               <span className="chev" aria-hidden="true">
                 {shown ? "▾" : "▸"}
               </span>
-              {state.trajectories.some((t) => t.name === owner) ? <Mark state={state} name={owner} size="xs" /> : owner === "human" && <HumanMark size="xs" />}
+              {state.trajectories.some((t) => t.name === owner) ? (
+                <Mark state={state} name={owner} size="xs" />
+              ) : (
+                owner === "human" && <HumanMark size="xs" />
+              )}
               <span className="nm">{owner === "human" ? "you" : owner}</span>
               <span className="n">{counts}</span>
             </button>
@@ -424,14 +554,24 @@ function Machine({ state, place }: { state: HostState; place: Place }) {
                       `${c.background ? "monitor" : c.steer_lines ? "watcher" : "running"} · ${elapsed(c.started_at ?? c.queued_at, now)}`
                     )}
                   </span>
-                  <button className="btn small cancel" disabled={lost} aria-label={`Cancel command ${c.id}`} onClick={() => api.cancelCommand(c.id)}>
+                  <button
+                    className="btn small cancel"
+                    disabled={lost}
+                    aria-label={`Cancel command ${c.id}`}
+                    onClick={() => api.cancelCommand(c.id)}
+                  >
                     Cancel
                   </button>
                 </div>
               ))}
             {shown &&
               terminals.map((t) => (
-                <button key={t.id} className="proc terminal" aria-current={place.view === "terminal" && place.id === t.id} onClick={() => go(paths.terminal(t.id))}>
+                <button
+                  key={t.id}
+                  className="proc terminal"
+                  aria-current={place.view === "terminal" && place.id === t.id}
+                  onClick={() => go(paths.terminal(t.id))}
+                >
                   <span className={`g pty${t.private ? " private" : ""}`} />
                   <code className="c">{t.foreground}</code>
                   <span className="x">
@@ -453,7 +593,15 @@ function Navigation({ state, place, needs }: { state?: HostState; place: Place; 
   const asks = needs.some((need) => need.task !== null && open.some((task) => task.id === need.task));
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (event.key !== "t" || event.metaKey || event.ctrlKey || event.altKey || typing(event.target) || event.defaultPrevented) return;
+      if (
+        event.key !== "t" ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        typing(event.target) ||
+        event.defaultPrevented
+      )
+        return;
       event.preventDefault();
       go(paths.tasks);
     }
@@ -474,7 +622,12 @@ function Navigation({ state, place, needs }: { state?: HostState; place: Place; 
         </svg>
         Time
       </button>
-      <button className="row go" data-place="tasks" aria-current={place.view === "tasks" || place.view === "task"} onClick={() => go(paths.tasks)}>
+      <button
+        className="row go"
+        data-place="tasks"
+        aria-current={place.view === "tasks" || place.view === "task"}
+        onClick={() => go(paths.tasks)}
+      >
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <path d="M2.5 3.5h3v3h-3zM8.5 5h5M8.5 11.5h5" />
           <path d="M2 9.5h4v4H2z" fill="currentColor" stroke="none" />
@@ -484,7 +637,9 @@ function Navigation({ state, place, needs }: { state?: HostState; place: Place; 
         {open.length > 0 && <span className="count">{open.length}</span>}
       </button>
       <button className="row go" aria-current={place.view === "observations"} onClick={() => go(paths.observations())}>
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.5h10v11H3zM5.5 5.5h5M5.5 8h5M5.5 10.5h3" /></svg>
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M3 2.5h10v11H3zM5.5 5.5h5M5.5 8h5M5.5 10.5h3" />
+        </svg>
         Observations
       </button>
       <div className="agent-places">

@@ -15,13 +15,23 @@ const gridKeys = (act: (press: boolean) => void) => (e: KeyboardEvent<HTMLElemen
   const row = cell.parentElement!;
   const at = [...row.children].indexOf(cell);
   const to =
-    e.key === "ArrowRight" ? cell.nextElementSibling
-    : e.key === "ArrowLeft" ? cell.previousElementSibling
-    : e.key === "ArrowDown" ? row.nextElementSibling?.children[at]
-    : e.key === "ArrowUp" ? row.previousElementSibling?.children[at]
-    : undefined;
-  if (to instanceof HTMLElement && to.tabIndex >= 0) (e.preventDefault(), to.focus());
-  if (e.key === "Enter" || e.key === " ") (e.preventDefault(), act(e.key === "Enter"));
+    e.key === "ArrowRight"
+      ? cell.nextElementSibling
+      : e.key === "ArrowLeft"
+        ? cell.previousElementSibling
+        : e.key === "ArrowDown"
+          ? row.nextElementSibling?.children[at]
+          : e.key === "ArrowUp"
+            ? row.previousElementSibling?.children[at]
+            : undefined;
+  if (to instanceof HTMLElement && to.tabIndex >= 0) {
+    e.preventDefault();
+    to.focus();
+  }
+  if (e.key === "Enter" || e.key === " ") {
+    e.preventDefault();
+    act(e.key === "Enter");
+  }
 };
 
 type Line = { path: string; depth: number; key: string | null; value: unknown; size: number | null };
@@ -57,7 +67,11 @@ export const matrix: Renderers<Pick<typeof schemas, "Pivot" | "Json">> = {
   Pivot: (view) => {
     const { props } = view;
     const f = (props.format ?? "number") as Format;
-    const [rowName, columnName, valueName] = [nameOf(props.row), nameOf(props.column), props.value ? nameOf(props.value) : "count"];
+    const [rowName, columnName, valueName] = [
+      nameOf(props.row),
+      nameOf(props.column),
+      props.value ? nameOf(props.value) : "count",
+    ];
     const sums = new Map<string, number>();
     const [rowKeys, columnKeys] = [new Map<string, unknown>(), new Map<string, unknown>()];
     for (const r of props.rows) {
@@ -76,7 +90,11 @@ export const matrix: Renderers<Pick<typeof schemas, "Pivot" | "Json">> = {
     const [down, setDown] = useState<boolean | null>(null);
     const rows = [...rowKeys.keys()];
     if (down !== null) rows.sort((a, b) => (rowTotal.get(a)! - rowTotal.get(b)!) * (down ? -1 : 1));
-    const cellOf = (a: string, b: string) => ({ [rowName]: rowKeys.get(a), [columnName]: columnKeys.get(b), [valueName]: at(a, b) ?? null });
+    const cellOf = (a: string, b: string) => ({
+      [rowName]: rowKeys.get(a),
+      [columnName]: columnKeys.get(b),
+      [valueName]: at(a, b) ?? null,
+    });
     const all = rows.flatMap((a) => columns.map((b) => cellOf(a, b)));
     const selection = useSelection(view, all);
     const drawn = useWindow<HTMLTableSectionElement>(rows.length);
@@ -92,7 +110,11 @@ export const matrix: Renderers<Pick<typeof schemas, "Pivot" | "Json">> = {
                   {label(columnKeys.get(b))}
                 </th>
               ))}
-              <th scope="col" className="pivot-total" aria-sort={down === null ? undefined : down ? "descending" : "ascending"}>
+              <th
+                scope="col"
+                className="pivot-total"
+                aria-sort={down === null ? undefined : down ? "descending" : "ascending"}
+              >
                 <button type="button" onClick={() => setDown(down === null ? true : down ? false : null)}>
                   total
                 </button>
@@ -114,7 +136,11 @@ export const matrix: Renderers<Pick<typeof schemas, "Pivot" | "Json">> = {
                       key={b}
                       tabIndex={0}
                       aria-selected={selection.is(cell)}
-                      style={{ "--share": `${Math.round(((v === undefined ? 0 : Math.abs(v)) / most) * 12)}%` } as CSSProperties}
+                      style={
+                        {
+                          "--share": `${Math.round(((v === undefined ? 0 : Math.abs(v)) / most) * 12)}%`,
+                        } as CSSProperties
+                      }
                       onClick={() => selection.select(cell)}
                       onKeyDown={gridKeys((now) => selection.select(cell, now))}
                     >
@@ -133,7 +159,12 @@ export const matrix: Renderers<Pick<typeof schemas, "Pivot" | "Json">> = {
               {columnTotal.map((t, i) => (
                 <td key={i}>{formatted(t, f)}</td>
               ))}
-              <td className="pivot-total">{formatted(columnTotal.reduce((s, t) => s + t, 0), f)}</td>
+              <td className="pivot-total">
+                {formatted(
+                  columnTotal.reduce((s, t) => s + t, 0),
+                  f,
+                )}
+              </td>
             </tr>
           </tfoot>
         </table>
@@ -153,18 +184,35 @@ export const matrix: Renderers<Pick<typeof schemas, "Pivot" | "Json">> = {
       moved.current = false;
       list.current?.querySelector<HTMLElement>(`[data-at="${focus}"]`)?.focus();
     });
-    const toggle = (path: string) => setOpen((now) => (now.has(path) ? new Set([...now].filter((p) => p !== path)) : new Set(now).add(path)));
+    const toggle = (path: string) =>
+      setOpen((now) => (now.has(path) ? new Set([...now].filter((p) => p !== path)) : new Set(now).add(path)));
     const keys = (e: KeyboardEvent, i: number) => {
       const line = all[i];
       const parent = all.findLastIndex((l, j) => j < i && l.depth < line.depth);
-      const go = (j: number) => (e.preventDefault(), (moved.current = true), setFocus(Math.max(0, Math.min(all.length - 1, j))));
+      const go = (j: number) => (
+        e.preventDefault(),
+        (moved.current = true),
+        setFocus(Math.max(0, Math.min(all.length - 1, j)))
+      );
       if (e.key === "ArrowDown") go(i + 1);
       else if (e.key === "ArrowUp") go(i - 1);
       else if (e.key === "Home") go(0);
       else if (e.key === "End") go(all.length - 1);
-      else if (e.key === "ArrowRight" && line.size) open.has(line.path) ? go(i + 1) : (e.preventDefault(), toggle(line.path));
-      else if (e.key === "ArrowLeft") line.size && open.has(line.path) ? (e.preventDefault(), toggle(line.path)) : parent >= 0 && go(parent);
-      else if ((e.key === "Enter" || e.key === " ") && line.size) (e.preventDefault(), toggle(line.path));
+      else if (e.key === "ArrowRight" && line.size) {
+        if (open.has(line.path)) go(i + 1);
+        else {
+          e.preventDefault();
+          toggle(line.path);
+        }
+      } else if (e.key === "ArrowLeft") {
+        if (line.size && open.has(line.path)) {
+          e.preventDefault();
+          toggle(line.path);
+        } else if (parent >= 0) go(parent);
+      } else if ((e.key === "Enter" || e.key === " ") && line.size) {
+        e.preventDefault();
+        toggle(line.path);
+      }
     };
     return (
       <ul className="json" role="tree" ref={list}>

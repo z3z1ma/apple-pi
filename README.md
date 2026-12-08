@@ -65,6 +65,7 @@ Other commands:
 - `npm run demo`: a scripted session with no external model provider and no key. It seeds every agent state, some of it live for several minutes, and prints a sign-in URL. Enter prints a new one. To regenerate the README screenshots, run `node scripts/capture-readme-screenshots.ts` (requires Chrome and `cwebp`).
 - `npm test`: builds, then runs `node --test --test-timeout=300000 test/*.test.ts`. The browser tests need Google Chrome installed (Playwright uses the `chrome` channel). The `verify` tests skip each engine that is not installed.
 - `npm run check`: `tsc`, type check only.
+- `npm run quality`: source quality checks (types, lint, formatting, documentation and structural analysis). Run `npm run quality:all` for the complete gate. See [code quality](docs/code-quality.md) for tools and optional pre-commit installation.
 - `APPLE_PI_REAL_MODEL=provider/id[,provider/id...] node --test test/real.test.ts`: the opt-in test against real providers. It spends money on your keys. Each later model takes over the same agent, so stacks cross provider formats.
 - `scripts/install-engines.sh`: installs TLC, Apalache, Alloy and Lean into `.engines/` for `verify`. It needs Java 17 or later.
 
@@ -233,7 +234,6 @@ Trust:
 - `docs/json-render.md`: the first research on json-render. Historical.
 - `docs/task.md`: the undertaking's planning record. Historical.
 - `docs/retrospective.md`: an empty retrospective template, still pending.
-
 
 ## Native Pi extension (experimental)
 

@@ -6,18 +6,38 @@ import type { IPty, IPtyForkOptions } from "node-pty";
 
 export type HostPty = Pick<IPty, "pid" | "rows" | "cols" | "process" | "onData" | "onExit" | "resize" | "write">;
 type Terminal = { close(): void; resize(cols: number, rows: number): void; write(data: string | Buffer): number };
-type Child = { pid: number; terminal: Terminal; exited: Promise<number>; signalCode: keyof typeof constants.signals | null };
+type Child = {
+  pid: number;
+  terminal: Terminal;
+  exited: Promise<number>;
+  signalCode: keyof typeof constants.signals | null;
+};
 // The Bun API used here is deliberately small; Node can still build and run the host without Bun installed.
-type BunRuntime = { spawn(args: string[], options: { cwd?: string; env?: Record<string, string | undefined>; terminal: { cols: number; rows: number; data: (terminal: Terminal, data: Buffer) => void } }): Child };
+type BunRuntime = {
+  spawn(
+    args: string[],
+    options: {
+      cwd?: string;
+      env?: Record<string, string | undefined>;
+      terminal: { cols: number; rows: number; data: (terminal: Terminal, data: Buffer) => void };
+    },
+  ): Child;
+};
 
 function event<T>() {
   const listeners = new Set<(value: T) => void>();
   return {
-    listen(listener: (value: T) => void) {
+    listen(this: void, listener: (value: T) => void) {
       listeners.add(listener);
-      return { dispose: () => { listeners.delete(listener); } };
+      return {
+        dispose: () => {
+          listeners.delete(listener);
+        },
+      };
     },
-    emit(value: T) { for (const listener of listeners) listener(value); },
+    emit(value: T) {
+      for (const listener of listeners) listener(value);
+    },
   };
 }
 
@@ -36,10 +56,14 @@ export function spawnPty(file: string, args: string[], options: IPtyForkOptions)
   const child = bun.spawn([file, ...args], {
     cwd: options.cwd,
     env: options.env,
-    terminal: { cols, rows, data: (_, bytes) => {
-      const text = decoder.write(bytes);
-      if (text) data.emit(text);
-    } },
+    terminal: {
+      cols,
+      rows,
+      data: (_, bytes) => {
+        const text = decoder.write(bytes);
+        if (text) data.emit(text);
+      },
+    },
   });
   void child.exited.then((exitCode) => {
     const tail = decoder.end();
@@ -51,13 +75,19 @@ export function spawnPty(file: string, args: string[], options: IPtyForkOptions)
   let foreground = file;
   return {
     pid: child.pid,
-    get cols() { return cols; },
-    get rows() { return rows; },
+    get cols() {
+      return cols;
+    },
+    get rows() {
+      return rows;
+    },
     get process() {
       try {
         const group = execFileSync("ps", ["-o", "tpgid=", "-p", String(child.pid)], { encoding: "utf8" }).trim();
         foreground = execFileSync("ps", ["-o", "comm=", "-p", group], { encoding: "utf8" }).trim() || foreground;
-      } catch { /* The foreground may already have exited. */ }
+      } catch {
+        /* The foreground may already have exited. */
+      }
       return foreground;
     },
     onData: data.listen,
@@ -67,6 +97,8 @@ export function spawnPty(file: string, args: string[], options: IPtyForkOptions)
       cols = nextCols;
       rows = nextRows;
     },
-    write(bytes) { child.terminal.write(bytes); },
+    write(bytes) {
+      child.terminal.write(bytes);
+    },
   };
 }

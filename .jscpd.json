@@ -1,0 +1,7 @@
+{
+  "minTokens": 80,
+  "minLines": 6,
+  "format": ["typescript", "tsx"],
+  "reporters": ["console"],
+  "threshold": 0
+}

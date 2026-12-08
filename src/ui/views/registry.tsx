@@ -16,12 +16,31 @@ import { live } from "./live.tsx";
 import { review } from "./review.tsx";
 import "./views.css";
 
-export type ViewProps<P> = { props: P; children?: ReactNode; emit: (event: string) => void; on: (event: string) => EventHandle; bindings?: Record<string, string>; element: UIElement };
-export type Renderers<F extends Record<string, ComponentDef>> = { [K in keyof F]: (view: ViewProps<z.infer<F[K]["props"]>>) => ReactNode };
+export type ViewProps<P> = {
+  props: P;
+  children?: ReactNode;
+  emit: (event: string) => void;
+  on: (event: string) => EventHandle;
+  bindings?: Record<string, string>;
+  element: UIElement;
+};
+export type Renderers<F extends Record<string, ComponentDef>> = {
+  [K in keyof F]: (view: ViewProps<z.infer<F[K]["props"]>>) => ReactNode;
+};
 
-const renderers: Renderers<typeof components> = { ...layout, ...data, ...display, ...charts, ...drawing, ...evidence, ...review, ...inputs, ...live };
+const renderers: Renderers<typeof components> = {
+  ...layout,
+  ...data,
+  ...display,
+  ...charts,
+  ...drawing,
+  ...evidence,
+  ...review,
+  ...inputs,
+  ...live,
+};
 
-export function ViewError({ type, text }: { type: string; text: string }) {
+function ViewError({ type, text }: { type: string; text: string }) {
   const { report } = useView();
   useEffect(() => report(`${type}: ${text}`), [type, text]);
   return (
@@ -38,7 +57,10 @@ export const registry: ComponentRegistry = Object.fromEntries(
     type,
     ({ element, children, emit, on, bindings }: ComponentRenderProps) => {
       const props = definition(type).props.safeParse(element.props);
-      if (!props.success) return <ViewError type={type} text={props.error.issues.map((i) => `${i.path.join("/")}: ${i.message}`).join("; ")} />;
+      if (!props.success)
+        return (
+          <ViewError type={type} text={props.error.issues.map((i) => `${i.path.join("/")}: ${i.message}`).join("; ")} />
+        );
       return (
         <Contained fallback={(error) => <ViewError type={type} text={error.message} />}>
           <Render props={props.data as never} element={element} emit={emit} on={on} bindings={bindings}>

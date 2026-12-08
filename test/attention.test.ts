@@ -4,7 +4,20 @@ import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { type Page } from "playwright-core";
-import { call, launchBrowser, rows, say, scriptedProvider, send, serve, settled, startHost, type Step, tempDir, until } from "./harness.ts";
+import {
+  call,
+  launchBrowser,
+  rows,
+  say,
+  scriptedProvider,
+  send,
+  serve,
+  settled,
+  startHost,
+  type Step,
+  tempDir,
+  until,
+} from "./harness.ts";
 
 const log = (page: Page) => page.locator(".log");
 const row = (page: Page, name: string) => page.locator(`nav button.trajectory[data-name="${name}"]`);
@@ -12,7 +25,11 @@ const row = (page: Page, name: string) => page.locator(`nav button.trajectory[da
 test("a call and its result are one item, and picked output lines travel as an exact reference", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const scripts: Record<string, Step[]> = {
-    Mira: [call("bash", { command: "printf 'alpha\\nbeta\\ngamma\\n'" }), call("start", { name: "Sol", message: "Look at gamma." }), say("Both done.")],
+    Mira: [
+      call("bash", { command: "printf 'alpha\\nbeta\\ngamma\\n'" }),
+      call("start", { name: "Sol", message: "Look at gamma." }),
+      say("Both done."),
+    ],
     Sol: [say("Looked.")],
   };
   const { faux } = scriptedProvider(scripts);
@@ -23,15 +40,26 @@ test("a call and its result are one item, and picked output lines travel as an e
     await send(host, "Mira", "Go.");
     await settled(host);
     const entries = host.entries("Mira");
-    assert.equal(host.state().trajectories.find((t) => t.name === "Mira")!.last_seq, entries.at(-1)!.seq, "the host sends each trajectory's last entry");
+    assert.equal(
+      host.state().trajectories.find((t) => t.name === "Mira")!.last_seq,
+      entries.at(-1)!.seq,
+      "the host sends each trajectory's last entry",
+    );
     const page = await browser.newPage();
     await page.goto(server.launch());
     await row(page, "Mira").click();
     await log(page).getByText("Both done.").waitFor();
 
-    const results = entries.filter(({ entry }) => entry.type === "message" && (entry.message as any).role === "toolResult");
+    const results = entries.filter(
+      ({ entry }) => entry.type === "message" && (entry.message as any).role === "toolResult",
+    );
     assert.equal(results.length, 2);
-    for (const result of results) assert.equal(await log(page).locator(`article.entry[data-entry="${result.entry.id}"]`).count(), 0, "a result is not an item of its own");
+    for (const result of results)
+      assert.equal(
+        await log(page).locator(`article.entry[data-entry="${result.entry.id}"]`).count(),
+        0,
+        "a result is not an item of its own",
+      );
     const bash = log(page).locator("article.entry", { has: page.locator(".tool-line[data-tool=bash]") });
     assert.equal(await bash.count(), 1);
     await bash.locator(".tool-line .call-open").click();
@@ -51,8 +79,13 @@ test("a call and its result are one item, and picked output lines travel as an e
     scripts.Mira.push(say("Seen."));
     await page.fill("form.composer textarea", "Why these two?");
     await page.click("form.composer button.send");
-    await until(() => rows(stateDir, "SELECT body FROM messages").some(([body]) => String(body).includes(reference)), "the stored message with the reference");
-    assert.deepEqual(rows(stateDir, "SELECT body FROM messages ORDER BY id DESC LIMIT 1"), [[`Why these two?\n\nReferences:\n- ${reference}`]]);
+    await until(
+      () => rows(stateDir, "SELECT body FROM messages").some(([body]) => String(body).includes(reference)),
+      "the stored message with the reference",
+    );
+    assert.deepEqual(rows(stateDir, "SELECT body FROM messages ORDER BY id DESC LIMIT 1"), [
+      [`Why these two?\n\nReferences:\n- ${reference}`],
+    ]);
   } finally {
     await browser.close();
     await host.stop();
@@ -86,7 +119,11 @@ test("the tab title counts what needs the human, one key walks it oldest first, 
     await send(host, "Sol", "Ask too.");
     await settled(host);
     await page.waitForFunction(() => document.title === "(2) Apple Pi");
-    assert.match((await page.locator("link[rel=icon]").getAttribute("href"))!, /circle%20cx%3D%2225%22/, "the icon carries the dot");
+    assert.match(
+      (await page.locator("link[rel=icon]").getAttribute("href"))!,
+      /circle%20cx%3D%2225%22/,
+      "the icon carries the dot",
+    );
 
     await row(page, "Mira").locator(".unread").waitFor();
     await page.locator("nav .need .kbd", { hasText: "n" }).waitFor();
@@ -114,7 +151,11 @@ test("the tab title counts what needs the human, one key walks it oldest first, 
     await sheet.locator(".question", { hasText: "Second question?" }).waitFor();
     await page.waitForFunction(() => document.title === "(1) Apple Pi");
     const [request] = rows(stateDir, "SELECT id FROM messages WHERE is_request AND body = 'First question?'")[0];
-    assert.deepEqual(rows(stateDir, "SELECT sender_id, task_id, body FROM messages WHERE answers IS NOT NULL"), [[null, null, "Answered."]], "the sheet records the human's answer as the composer does");
+    assert.deepEqual(
+      rows(stateDir, "SELECT sender_id, task_id, body FROM messages WHERE answers IS NOT NULL"),
+      [[null, null, "Answered."]],
+      "the sheet records the human's answer as the composer does",
+    );
     assert.equal(rows(stateDir, "SELECT answers FROM messages WHERE answers IS NOT NULL")[0][0], request);
     await page.keyboard.press("Escape");
     await row(page, "Sol").click();
@@ -160,13 +201,21 @@ test("the palette forks from the chosen entry and stops a trajectory by keyboard
     await page.keyboard.type("Kit");
     await page.keyboard.press("Enter");
     await page.waitForURL(/\/agent\/Kit$/);
-    const entry = host.entries("Mira").find(({ entry }) => entry.type === "message" && JSON.stringify((entry.message as any).content).includes("First thought."))!;
+    const entry = host
+      .entries("Mira")
+      .find(
+        ({ entry }) =>
+          entry.type === "message" && JSON.stringify((entry.message as any).content).includes("First thought."),
+      )!;
     const kit = host.state().trajectories.find((t) => t.name === "Kit")!;
     assert.equal(kit.parent, "Mira");
     assert.equal(kit.parent_seq, entry.seq, "the fork is cut at the chosen entry");
 
     await send(host, "Mira", "Run it.");
-    await until(() => host.state().commands.some((c) => c.trajectory === "Mira" && c.state === "running"), "Mira's command");
+    await until(
+      () => host.state().commands.some((c) => c.trajectory === "Mira" && c.state === "running"),
+      "Mira's command",
+    );
     await page.keyboard.press("Meta+k");
     await page.keyboard.type("stop mira");
     await page.locator('dialog.palette li[aria-selected="true"]', { hasText: "Stop Mira" }).waitFor();
@@ -194,14 +243,21 @@ test("a new host's desk reads as a conversation, and reading it there counts as 
     await page.locator("form.composer button.send", { hasText: "Send to Mira" }).waitFor();
     await page.fill("form.composer textarea", "Begin.");
     await page.click("form.composer button.send");
-    await until(() => rows(stateDir, "SELECT body FROM messages").some(([body]) => body === "Begin."), "the message to Mira");
+    await until(
+      () => rows(stateDir, "SELECT body FROM messages").some(([body]) => body === "Begin."),
+      "the message to Mira",
+    );
     const talk = desk.locator(".talk");
     await talk.locator(".reply", { hasText: "Hello." }).waitFor();
     await talk.locator(".said", { hasText: "Begin." }).locator(".human-mark").waitFor();
     await talk.locator(".did .work", { hasText: "printf" }).locator(".exit", { hasText: "exit 0" }).waitFor();
     await talk.locator(".did .out", { hasText: "two" }).waitFor();
     await row(page, "Mira").and(page.locator('[data-fresh="false"]')).waitFor();
-    assert.equal(await desk.locator(".unread").count(), 0, "the whole reply was in view, so nothing on the desk is new");
+    assert.equal(
+      await desk.locator(".unread").count(),
+      0,
+      "the whole reply was in view, so nothing on the desk is new",
+    );
 
     await page.click("nav [aria-label='Start an agent']");
     await page.locator("form.composer textarea:focus").waitFor();
@@ -222,7 +278,10 @@ test("a desk's Stop stays where it is when its trajectory settles", async () => 
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   const { faux } = scriptedProvider({
-    Mira: [call("bash", { command: "until [ -f go ]; do sleep 0.05; done; seq 1 40" }), say("Done with a long reply that fills more than one line of the desk. ".repeat(12))],
+    Mira: [
+      call("bash", { command: "until [ -f go ]; do sleep 0.05; done; seq 1 40" }),
+      say("Done with a long reply that fills more than one line of the desk. ".repeat(12)),
+    ],
   });
   const host = await startHost(stateDir, work, faux);
   const server = await serve(host, 0, () => {});
@@ -265,23 +324,40 @@ test("a choice made in the sheet records the same message as on the task page: t
     const sheet = page.locator("dialog.sheet[open]");
     await sheet.locator(".option").first().waitFor();
     await sheet.locator(".evidence-view .tile").first().waitFor();
-    assert.deepEqual(await sheet.locator(".question:visible, legend:visible").allInnerTexts(), ["Which layout?"], "the question is printed once");
-    const [options, view] = [await sheet.locator(".options").boundingBox(), await sheet.locator(".evidence-view").boundingBox()];
+    assert.deepEqual(
+      await sheet.locator(".question:visible, legend:visible").allInnerTexts(),
+      ["Which layout?"],
+      "the question is printed once",
+    );
+    const [options, view] = [
+      await sheet.locator(".options").boundingBox(),
+      await sheet.locator(".evidence-view").boundingBox(),
+    ];
     assert.ok(options!.y + options!.height <= view!.y, "the options come before the evidence");
     assert.deepEqual(await sheet.locator(".option").allTextContents(), ["1Layout A", "2Layout B"]);
 
     await page.keyboard.press("2");
-    assert.equal(await page.evaluate(() => document.activeElement?.textContent), "2Layout B", "2 focuses the second option");
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.textContent),
+      "2Layout B",
+      "2 focuses the second option",
+    );
     await sheet.locator(".decide .note").fill("Narrow first.");
     await page.keyboard.press("Enter");
     await page.waitForTimeout(300);
     assert.equal(await sheet.locator(".decide .note").inputValue(), "Narrow first.", "Enter in the note adds no line");
-    assert.deepEqual(rows(stateDir, "SELECT count(*) FROM messages WHERE body LIKE 'Chose %'"), [[0]], "and chooses nothing");
+    assert.deepEqual(
+      rows(stateDir, "SELECT count(*) FROM messages WHERE body LIKE 'Chose %'"),
+      [[0]],
+      "and chooses nothing",
+    );
     await page.keyboard.press("Shift+Tab");
     await page.keyboard.press("Enter");
     await sheet.locator(".receipt", { hasText: "recorded" }).waitFor();
     await sheet.locator(".clear", { hasText: "Nothing waits" }).waitFor();
-    assert.deepEqual(rows(stateDir, "SELECT sender_id, task_id, body FROM messages WHERE body LIKE 'Chose %'"), [[null, 1, `Chose Layout B (option B): file:${design}@${revision}#option=B\n\nNarrow first.`]]);
+    assert.deepEqual(rows(stateDir, "SELECT sender_id, task_id, body FROM messages WHERE body LIKE 'Chose %'"), [
+      [null, 1, `Chose Layout B (option B): file:${design}@${revision}#option=B\n\nNarrow first.`],
+    ]);
   } finally {
     await browser.close();
     await host.stop();

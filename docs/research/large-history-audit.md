@@ -38,6 +38,7 @@ Seed: `npm run month <empty dir>` (test/month.ts). Last seed: 2,581 agents, 127,
 15. **Host start** writes a transcript per agent: 100 s and 1.7 GB on the older tree. This was 28 s and 1.2 GB total on the current tree, so it is partly fixed.
 
 Known items, confirmed briefly:
+
 - Tasks sits in the rail (96 open) and competes with Needs You.
 - The diamond before view names was not seen, because no view page was shot.
 - Names past 809: forks use `-b88` style suffixes, and helper names repeat stems (Vuvi, Rati).

@@ -4,10 +4,21 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, w
 import { join } from "node:path";
 import { test } from "node:test";
 import { type Browser, type Page } from "playwright-core";
-import { descendants, launchBrowser, openTask, rows, scriptedProvider, serve, startHost, tempDir, until } from "./harness.ts";
+import {
+  descendants,
+  launchBrowser,
+  openTask,
+  rows,
+  scriptedProvider,
+  serve,
+  startHost,
+  tempDir,
+  until,
+} from "./harness.ts";
 
 const fixture = (name: string) => join(import.meta.dirname, "fixtures", "views", name);
-const review = (status: string, title: string) => `---\nstatus: ${status}\ntitle: "${title}"\nauthor: Mira\ntask: 1\n---\n# Summary\n\n${title} reads past the end.\n\n## Findings\n\n- one\n`;
+const review = (status: string, title: string) =>
+  `---\nstatus: ${status}\ntitle: "${title}"\nauthor: Mira\ntask: 1\n---\n# Summary\n\n${title} reads past the end.\n\n## Findings\n\n- one\n`;
 
 test("a folder of Markdown reviews joined with the workspace's tasks in SQL is grouped by front matter; a file added or removed, or a task's change, changes the flat rows without a reload, and a row opens its section's lines", async (t) => {
   const stateDir = tempDir("apple-pi-state-");
@@ -27,10 +38,21 @@ test("a folder of Markdown reviews joined with the workspace's tasks in SQL is g
     await page.goto(server.launch());
     await openTask(page, "Reviews");
     await page.locator(".instruments button", { hasText: "reviews" }).click();
-    const open = page.locator(".instrument .canvas details.view-section", { hasText: "Open" }).first().locator(".view-table tbody tr");
+    const open = page
+      .locator(".instrument .canvas details.view-section", { hasText: "Open" })
+      .first()
+      .locator(".view-table tbody tr");
     await open.filter({ hasText: "Parser EOF" }).waitFor();
-    assert.deepEqual(await open.locator("td:nth-child(1)").allInnerTexts(), ["parser"], "only open reviews are in the open group");
-    assert.deepEqual((await open.first().locator("td").allInnerTexts()).slice(0, 4), ["parser", "Parser EOF", "Mira", "draft"], "a flat row: file, front matter and the joined task");
+    assert.deepEqual(
+      await open.locator("td:nth-child(1)").allInnerTexts(),
+      ["parser"],
+      "only open reviews are in the open group",
+    );
+    assert.deepEqual(
+      (await open.first().locator("td").allInnerTexts()).slice(0, 4),
+      ["parser", "Parser EOF", "Mira", "draft"],
+      "a flat row: file, front matter and the joined task",
+    );
     await host.call(null, "set_task_status", { task: 1, status: "ready" });
     await open.filter({ hasText: "ready" }).waitFor();
     await page.locator(".instrument .canvas").evaluate((canvas) => ((canvas as any).kept = true));
@@ -39,13 +61,21 @@ test("a folder of Markdown reviews joined with the workspace's tasks in SQL is g
     writeFileSync(join(dir, "reviews", "lexer.md"), review("open", "Lexer tabs"));
     await open.filter({ hasText: "Lexer tabs" }).waitFor();
     t.diagnostic(`a new file reached its row in ${Date.now() - written} ms`);
-    assert.equal(await page.locator(".instrument .canvas").evaluate((canvas) => (canvas as any).kept), true, "the view was not reloaded");
+    assert.equal(
+      await page.locator(".instrument .canvas").evaluate((canvas) => (canvas as any).kept),
+      true,
+      "the view was not reloaded",
+    );
     rmSync(join(dir, "reviews", "lexer.md"));
     await open.filter({ hasText: "Lexer tabs" }).waitFor({ state: "detached" });
 
     await open.filter({ hasText: "Parser EOF" }).locator("button.ref").click();
     await page.locator(".panel .file-view .line.marked").first().waitFor();
-    assert.equal(await page.locator(".panel .file-view .line.marked").count(), 7, "the Summary section, lines 6 to 12, is marked");
+    assert.equal(
+      await page.locator(".panel .file-view .line.marked").count(),
+      7,
+      "the Summary section, lines 6 to 12, is marked",
+    );
     assert.equal(rows(stateDir, "SELECT count(*) FROM commands")[0][0], 0, "reading files runs no command");
   } finally {
     await browser.close();
@@ -77,17 +107,34 @@ test("a run source shows a command's output as its owner, runs again for a pick 
     root: "page",
     elements: {
       page: { type: "Stack", props: {}, children: ["pick", "shown"] },
-      pick: { type: "SelectList", props: { label: "Letter", items: { $state: "/data/letters" }, selected: { $bindState: "/pick" } } },
-      shown: { type: "Text", props: { text: { $template: "arg ${/data/out/arg} runs ${/data/out/runs} as ${/data/out/agent}" } } },
+      pick: {
+        type: "SelectList",
+        props: { label: "Letter", items: { $state: "/data/letters" }, selected: { $bindState: "/pick" } },
+      },
+      shown: {
+        type: "Text",
+        props: { text: { $template: "arg ${/data/out/arg} runs ${/data/out/runs} as ${/data/out/agent}" } },
+      },
     },
   };
   for (const at of [dir, join(work, "human")]) {
     mkdirSync(join(at, "instruments"), { recursive: true });
     writeFileSync(join(at, "instruments", "runs.json"), JSON.stringify(view));
   }
-  writeFileSync(join(dir, "instruments", "slow.json"), JSON.stringify({ data: { slow: { run: "sleep 30; echo done" } }, root: "t", elements: { t: { type: "Text", props: { text: { $state: "/data/slow" } } } } }));
-  const runs = () => (existsSync(join(dir, "runs.log")) ? readFileSync(join(dir, "runs.log"), "utf8").split("\n").filter(Boolean).length : 0);
-  const viewRows = () => rows(stateDir, "SELECT call_id, args, state FROM commands WHERE call_id LIKE 'view:%' ORDER BY call_id");
+  writeFileSync(
+    join(dir, "instruments", "slow.json"),
+    JSON.stringify({
+      data: { slow: { run: "sleep 30; echo done" } },
+      root: "t",
+      elements: { t: { type: "Text", props: { text: { $state: "/data/slow" } } } },
+    }),
+  );
+  const runs = () =>
+    existsSync(join(dir, "runs.log"))
+      ? readFileSync(join(dir, "runs.log"), "utf8").split("\n").filter(Boolean).length
+      : 0;
+  const viewRows = () =>
+    rows(stateDir, "SELECT call_id, args, state FROM commands WHERE call_id LIKE 'view:%' ORDER BY call_id");
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   try {
@@ -114,7 +161,10 @@ test("a run source shows a command's output as its owner, runs again for a pick 
     assert.equal(out, `view:${join(dir, "instruments", "runs.json")}#out`);
     assert.equal(args, '["b"]', "the row holds the latest run's arguments");
     assert.equal(viewRows().length, 2, `one stored run per source after ${runs()} runs`);
-    const reports = rows(stateDir, "SELECT count(*) FROM messages WHERE kind = 'note' AND body LIKE '%failed on the human''s page: data source fail:%'")[0][0];
+    const reports = rows(
+      stateDir,
+      "SELECT count(*) FROM messages WHERE kind = 'note' AND body LIKE '%failed on the human''s page: data source fail:%'",
+    )[0][0];
     assert.equal(reports, 1, "a failing source is reported once per revision, though its stderr changed every run");
 
     await page.close();
@@ -126,17 +176,34 @@ test("a run source shows a command's output as its owner, runs again for a pick 
     await slowPage.goto(server.launch());
     await openTask(slowPage, "Runs");
     await slowPage.locator(".instruments button", { hasText: "slow" }).click();
-    await until(() => host.state().commands.some((c) => c.command.startsWith("sleep 30") && c.trajectory === owner && c.state === "running"), "the view command among the running commands");
+    await until(
+      () =>
+        host
+          .state()
+          .commands.some((c) => c.command.startsWith("sleep 30") && c.trajectory === owner && c.state === "running"),
+      "the view command among the running commands",
+    );
     await until(() => descendants(/sleep 30/).length > 0, "the command's process");
-    const notes = () => rows(stateDir, "SELECT count(*) FROM messages WHERE kind = 'note' AND body LIKE '%failed on the human''s page%'")[0][0];
+    const notes = () =>
+      rows(
+        stateDir,
+        "SELECT count(*) FROM messages WHERE kind = 'note' AND body LIKE '%failed on the human''s page%'",
+      )[0][0];
     const before = notes();
     await host.stopTrajectory(owner);
     await slowPage.locator(".instrument .canvas.reading", { hasText: new RegExp(`^${owner} is stopped$`) }).waitFor();
     assert.deepEqual(descendants(/sleep 30/), [], "Stop ended the command");
-    assert.match(rows(stateDir, "SELECT body FROM messages WHERE kind = 'note' AND body LIKE 'The human stopped%'").at(-1)![0], /ended command/);
+    assert.match(
+      rows(stateDir, "SELECT body FROM messages WHERE kind = 'note' AND body LIKE 'The human stopped%'").at(-1)![0],
+      /ended command/,
+    );
     await slowPage.locator(".instruments button", { hasText: "runs" }).click();
     await slowPage.locator(".instrument .canvas.reading", { hasText: `${owner} is stopped` }).waitFor();
-    assert.equal(await slowPage.locator(".instrument .view-error", { hasText: "data source out" }).count(), 0, "a stopped owner is no failure");
+    assert.equal(
+      await slowPage.locator(".instrument .view-error", { hasText: "data source out" }).count(),
+      0,
+      "a stopped owner is no failure",
+    );
     assert.equal(notes(), before, "no view failure is told");
 
     await openTask(slowPage, "Unowned");
@@ -197,7 +264,8 @@ show();
 test("the changes example is a log of the working directory's repository that the human narrows by path and opens a commit of", async () => {
   const work = tempDir("apple-pi-work-");
   const stateDir = join(work, ".apple-pi");
-  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Mira", "-c", "user.email=mira@example.com", ...args], { cwd: work });
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=Mira", "-c", "user.email=mira@example.com", ...args], { cwd: work });
   git("init", "-q");
   writeFileSync(join(work, "a.txt"), "a\n");
   git("add", ".");
@@ -261,20 +329,32 @@ test("a run on every second for a minute evaluates no other source and fires no 
       d: { sql: "SELECT abs(random() % 1000000000) AS r, count(*) AS n FROM f", from: ["f"] },
     },
     root: "t",
-    elements: { t: { type: "Text", props: { text: { $template: "r ${/data/r/0/r} d ${/data/d/0/r} n ${/data/d/0/n}" } } } },
+    elements: {
+      t: { type: "Text", props: { text: { $template: "r ${/data/r/0/r} d ${/data/d/0/r} n ${/data/d/0/n}" } } },
+    },
   };
   writeFileSync(join(dir, "instruments", "ticks.json"), JSON.stringify(view));
   writeFileSync(
     join(dir, "instruments", "loop.html"),
     `<p id=n>0</p><script>let count = 0; applePi.onChange(async () => { n.textContent = String(++count); await applePi.run("true"); }); applePi.run("true");</script>`,
   );
-  const ticks = () => (existsSync(join(dir, "ticks.log")) ? readFileSync(join(dir, "ticks.log"), "utf8").split("\n").filter(Boolean).length : 0);
+  const ticks = () =>
+    existsSync(join(dir, "ticks.log"))
+      ? readFileSync(join(dir, "ticks.log"), "utf8").split("\n").filter(Boolean).length
+      : 0;
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   try {
-    const pages = [await viewPage(browser, server, "Ticks", "ticks"), await viewPage(browser, server, "Ticks", "ticks")];
+    const pages = [
+      await viewPage(browser, server, "Ticks", "ticks"),
+      await viewPage(browser, server, "Ticks", "ticks"),
+    ];
     const loop = await viewPage(browser, server, "Ticks", "loop");
-    const shown = (page: Page) => page.locator(".instrument .authored .canvas").getByText(/^r \d+ d \d+ n \d+$/).innerText();
+    const shown = (page: Page) =>
+      page
+        .locator(".instrument .authored .canvas")
+        .getByText(/^r \d+ d \d+ n \d+$/)
+        .innerText();
     const [first, second] = await Promise.all(pages.map(shown));
     assert.equal(first, second, "two pages show one evaluation");
     assert.equal(readFileSync(join(dir, "once.log"), "utf8"), "run\n", "two pages ran the command once");
@@ -288,9 +368,15 @@ test("a run on every second for a minute evaluates no other source and fires no 
 
     const [, r] = /^r (\d+) d (\d+)/.exec(first)!;
     writeFileSync(join(dir, "data", "a.json"), "[1, 2, 3]");
-    await pages[0].locator(".instrument .authored .canvas").getByText(new RegExp(`^r ${r} d \\d+ n 3$`)).waitFor();
+    await pages[0]
+      .locator(".instrument .authored .canvas")
+      .getByText(new RegExp(`^r ${r} d \\d+ n 3$`))
+      .waitFor();
     await host.call(null, "create_task", { title: "A record" });
-    await pages[1].locator(".instrument .authored .canvas").getByText(new RegExp(`^r (?!${r} )\\d+ d \\d+ n 3$`)).waitFor();
+    await pages[1]
+      .locator(".instrument .authored .canvas")
+      .getByText(new RegExp(`^r (?!${r} )\\d+ d \\d+ n 3$`))
+      .waitFor();
     assert.equal(await shown(pages[0]), await shown(pages[1]));
   } finally {
     await browser.close();
@@ -307,10 +393,20 @@ test("a change of one file in a folder of 2,000 reaches the page having read tha
   await host.call(host.state().trajectories[0].name, "create_task", { title: "Notes", path: dir });
   mkdirSync(join(dir, "instruments"), { recursive: true });
   mkdirSync(join(dir, "notes"));
-  const note = (i: number, status: string) => writeFileSync(join(dir, "notes", `${i}.md`), `---\nstatus: ${status}\n---\n# Note ${i}\n\n${"words ".repeat(200)}\n`);
+  const note = (i: number, status: string) =>
+    writeFileSync(
+      join(dir, "notes", `${i}.md`),
+      `---\nstatus: ${status}\n---\n# Note ${i}\n\n${"words ".repeat(200)}\n`,
+    );
   for (let i = 0; i < 2000; i++) note(i, "open");
   const view = {
-    data: { notes: { files: "notes/*.md", as: "markdown" }, done: { sql: "SELECT count(*) FILTER (WHERE meta->>'status' = 'done') AS n, count(*) AS of FROM notes", from: ["notes"] } },
+    data: {
+      notes: { files: "notes/*.md", as: "markdown" },
+      done: {
+        sql: "SELECT count(*) FILTER (WHERE meta->>'status' = 'done') AS n, count(*) AS of FROM notes",
+        from: ["notes"],
+      },
+    },
     root: "t",
     elements: { t: { type: "Text", props: { text: { $template: "${/data/done/0/n} of ${/data/done/0/of} done" } } } },
   };
@@ -325,7 +421,11 @@ test("a change of one file in a folder of 2,000 reaches the page having read tha
     t.diagnostic(`2,000 files reached the page ${Date.now() - opened} ms after it opened`);
     // A file read again would now fail: only the changed one can be read.
     for (let i = 1; i < 2000; i++) chmodSync(join(dir, "notes", `${i}.md`), 0);
-    for (const [i, done] of [[0, 1], [0, 0], [0, 1]]) {
+    for (const [i, done] of [
+      [0, 1],
+      [0, 0],
+      [0, 1],
+    ]) {
       const written = Date.now();
       note(i, done ? "done" : "open");
       await canvas.getByText(`${done} of 2000 done`).waitFor();
@@ -348,7 +448,10 @@ test("a streamed test run reaches the page as each line is printed, with pass an
   await host.call(host.state().trajectories[0].name, "create_task", { title: "Live", path: dir });
   mkdirSync(join(dir, "instruments"), { recursive: true });
   copyFileSync(fixture("tests-live.json"), join(dir, "instruments", "tests.json"));
-  writeFileSync(join(dir, "tests.sh"), 'echo "ok 1 - parses"; echo "not ok 2 - scans at EOF"; while [ ! -e go ]; do sleep 0.05; done; echo "ok 3 - prints"; exec sleep 3600\n');
+  writeFileSync(
+    join(dir, "tests.sh"),
+    'echo "ok 1 - parses"; echo "not ok 2 - scans at EOF"; while [ ! -e go ]; do sleep 0.05; done; echo "ok 3 - prints"; exec sleep 3600\n',
+  );
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   try {
@@ -359,7 +462,11 @@ test("a streamed test run reaches the page as each line is printed, with pass an
     writeFileSync(join(dir, "go"), "");
     await stat("passed").filter({ hasText: /^2$/ }).waitFor();
     await until(() => descendants(/sleep 3600/).length > 0, "the command still running");
-    assert.equal(rows(stateDir, "SELECT count(*) FROM commands WHERE call_id LIKE 'view:%'")[0][0], 1, "one stored row");
+    assert.equal(
+      rows(stateDir, "SELECT count(*) FROM commands WHERE call_id LIKE 'view:%'")[0][0],
+      1,
+      "one stored row",
+    );
     await page.close();
     await until(() => descendants(/sleep 3600/).length === 0, "the command ended with the page");
   } finally {

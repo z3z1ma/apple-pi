@@ -1,39 +1,267 @@
 {
   "root": "root",
-  "state": {"tab": "inbox", "source": "all", "page": 1, "selected": "", "search": ""},
+  "state": { "tab": "inbox", "source": "all", "page": 1, "selected": "", "search": "" },
   "data": {
-    "feed": {"run": "exec \"$@\"", "args": ["@NODE@", "@RECIPE@/view-data.ts", "@CONFIG@", {"$state": "/source"}, {"$state": "/page"}, {"$state": "/selected"}, {"$state": "/search"}], "every": 30, "as": "json"},
-    "related": {"sql": "SELECT DISTINCT 'task:' || t.id AS ref, t.status FROM links l JOIN tasks t ON l.to_key=CAST(t.id AS TEXT) WHERE l.from_kind='task' AND l.from_key=CAST(? AS TEXT) AND l.relation='routes-to' AND l.to_kind='task' ORDER BY t.id", "params": ["@TASK_ID@"]}
+    "feed": {
+      "run": "exec \"$@\"",
+      "args": [
+        "@NODE@",
+        "@RECIPE@/view-data.ts",
+        "@CONFIG@",
+        { "$state": "/source" },
+        { "$state": "/page" },
+        { "$state": "/selected" },
+        { "$state": "/search" }
+      ],
+      "every": 30,
+      "as": "json"
+    },
+    "related": {
+      "sql": "SELECT DISTINCT 'task:' || t.id AS ref, t.status FROM links l JOIN tasks t ON l.to_key=CAST(t.id AS TEXT) WHERE l.from_kind='task' AND l.from_key=CAST(? AS TEXT) AND l.relation='routes-to' AND l.to_kind='task' ORDER BY t.id",
+      "params": ["@TASK_ID@"]
+    }
   },
   "elements": {
-    "root": {"type": "Stack", "props": {"fill": true}, "children": ["bar", "inbox", "charts", "health", "related"]},
-    "bar": {"type": "Inline", "props": {}, "children": ["nav", "source", "search", "prev", "pageText", "next"]},
-    "nav": {"type": "Segmented", "props": {"label": "View", "options": [{"id": "inbox", "label": "Inbox"}, {"id": "charts", "label": "Charts"}, {"id": "health", "label": "Health"}, {"id": "related", "label": "Related work"}], "value": {"$bindState": "/tab"}}},
-    "source": {"type": "Select", "props": {"label": "Source", "options": {"$state": "/data/feed/sourceOptions"}, "value": {"$bindState": "/source"}}, "visible": {"$state": "/tab", "eq": "inbox"}},
-    "search": {"type": "TextInput", "props": {"label": "Search", "placeholder": "title, text or person", "value": {"$bindState": "/search"}}, "visible": {"$state": "/tab", "eq": "inbox"}},
-    "prev": {"type": "Button", "props": {"label": "← Newer"}, "visible": {"$and": [{"$state": "/tab", "eq": "inbox"}, {"$state": "/data/feed/hasPrev"}, {"$state": "/data/feed/request/source", "eq": {"$state": "/source"}}, {"$state": "/data/feed/request/page", "eq": {"$state": "/page"}}, {"$state": "/data/feed/request/search", "eq": {"$state": "/search"}}]}, "on": {"press": {"action": "setState", "params": {"statePath": "/page", "value": {"$state": "/data/feed/prev"}}}}},
-    "pageText": {"type": "Text", "props": {"text": {"$template": "Page ${/data/feed/page} of ${/data/feed/pages} · ${/data/feed/total} matching revisions · ${/data/feed/unreviewed} matching unreviewed"}}, "visible": {"$and": [{"$state": "/tab", "eq": "inbox"}, {"$state": "/data/feed/request/source", "eq": {"$state": "/source"}}, {"$state": "/data/feed/request/page", "eq": {"$state": "/page"}}, {"$state": "/data/feed/request/search", "eq": {"$state": "/search"}}]}},
-    "next": {"type": "Button", "props": {"label": "Older →"}, "visible": {"$and": [{"$state": "/tab", "eq": "inbox"}, {"$state": "/data/feed/hasNext"}, {"$state": "/data/feed/request/source", "eq": {"$state": "/source"}}, {"$state": "/data/feed/request/page", "eq": {"$state": "/page"}}, {"$state": "/data/feed/request/search", "eq": {"$state": "/search"}}]}, "on": {"press": {"action": "setState", "params": {"statePath": "/page", "value": {"$state": "/data/feed/next"}}}}},
-    "inbox": {"type": "Split", "props": {"sizes": [38, 62], "fill": true}, "visible": {"$state": "/tab", "eq": "inbox"}, "children": ["master", "detail"]},
-    "list": {"type": "SelectList", "props": {"label": "Activity", "items": {"$state": "/data/feed/items"}, "selected": {"$bindState": "/selected"}}, "visible": {"$and": [{"$state": "/data/feed/request/source", "eq": {"$state": "/source"}}, {"$state": "/data/feed/request/page", "eq": {"$state": "/page"}}, {"$state": "/data/feed/request/search", "eq": {"$state": "/search"}}]}},
-    "detail": {"type": "Stack", "props": {}, "children": ["pick", "body"]},
-    "pick": {"type": "Empty", "props": {"title": "Select an item", "text": "Select a row on this page to see its stored excerpt and review disposition. Details appear after the matching read completes."}, "visible": {"$or": [{"$state": "/data/feed/detail", "not": true}, {"$state": "/data/feed/request/source", "neq": {"$state": "/source"}}, {"$state": "/data/feed/request/page", "neq": {"$state": "/page"}}, {"$state": "/data/feed/request/selected", "neq": {"$state": "/selected"}}, {"$state": "/data/feed/request/search", "neq": {"$state": "/search"}}]}},
-    "body": {"type": "Stack", "props": {}, "visible": {"$and": [{"$state": "/data/feed/detail"}, {"$state": "/data/feed/request/source", "eq": {"$state": "/source"}}, {"$state": "/data/feed/request/page", "eq": {"$state": "/page"}}, {"$state": "/data/feed/request/selected", "eq": {"$state": "/selected"}}, {"$state": "/data/feed/request/search", "eq": {"$state": "/search"}}]}, "children": ["dTitle", "dFacts", "dText", "dNoteHead", "dNote"]},
-    "dTitle": {"type": "Heading", "props": {"level": 2, "text": {"$state": "/data/feed/detail/title"}}},
-    "dFacts": {"type": "Facts", "props": {"items": [{"label": "Source", "value": {"$state": "/data/feed/detail/source"}}, {"label": "When", "value": {"$state": "/data/feed/detail/occurred_at"}, "format": "time"}, {"label": "From", "value": {"$state": "/data/feed/detail/actor"}}, {"label": "Kind", "value": {"$state": "/data/feed/detail/kind"}}, {"label": "Triage review disposition", "value": {"$state": "/data/feed/detail/disposition"}}, {"label": "Reviewed at", "value": {"$state": "/data/feed/detail/reviewed_at"}, "format": "time"}, {"label": "Provider URL (text)", "value": {"$state": "/data/feed/detail/url"}}]}},
-    "dText": {"type": "Text", "props": {"text": {"$state": "/data/feed/detail/excerpt"}}, "visible": {"$state": "/data/feed/detail/excerpt"}},
-    "dNoteHead": {"type": "Heading", "props": {"level": 3, "text": "Review rationale"}, "visible": {"$state": "/data/feed/detail/note"}},
-    "dNote": {"type": "Text", "props": {"text": {"$state": "/data/feed/detail/note"}}, "visible": {"$state": "/data/feed/detail/note"}},
-    "charts": {"type": "Grid", "props": {"columns": [2, 1], "fill": true}, "visible": {"$state": "/tab", "eq": "charts"}, "children": ["byDay", "outcomes"]},
-    "byDay": {"type": "Chart", "props": {"title": "Stored revisions per day · all sources", "mark": "stacked", "rows": {"$state": "/data/feed/byDay"}, "x": "day", "y": "n", "series": "source"}},
-    "outcomes": {"type": "Chart", "props": {"title": "Triage review dispositions · all sources (not work outcomes)", "mark": "donut", "rows": {"$state": "/data/feed/counts"}, "x": "disposition", "y": "n"}},
-    "health": {"type": "Table", "props": {"columns": [{"label": "Source", "field": "source"}, {"label": "Mode", "field": "mode"}, {"label": "Recorded poll state", "field": "observation"}, {"label": "Recorded last attempt", "field": "last_attempt_at", "format": "time"}, {"label": "Recorded last success", "field": "last_success_at", "format": "time"}, {"label": "Failures in a row", "field": "consecutive_errors", "format": "number"}, {"label": "Retry at", "field": "retry_at", "format": "time"}, {"label": "Last error code", "field": "error"}], "rows": {"$state": "/data/feed/health"}}, "visible": {"$state": "/tab", "eq": "health"}},
-    "related": {"type": "Section", "props": {"title": "Related work routed from Activity (not item-specific)"}, "visible": {"$state": "/tab", "eq": "related"}, "children": ["relatedEmpty", "relatedList"]},
-    "relatedEmpty": {"type": "Empty", "props": {"title": "No routed task references recorded", "text": "Work references appear here when a routing link is recorded."}, "visible": {"$state": "/data/related/0", "not": true}},
-    "relatedList": {"type": "Stack", "props": {}, "repeat": {"statePath": "/data/related", "key": "ref"}, "children": ["relatedButton", "relatedStatus"]},
-    "relatedButton": {"type": "Button", "props": {"label": {"$item": "ref"}}, "on": {"press": {"action": "open", "params": {"ref": {"$template": "${ref}"}}}}},
-    "relatedStatus": {"type": "Text", "props": {"text": {"$template": "Task status: ${status}"}}},
-    "master": {"type": "Stack", "props": {"fill": true}, "children": ["list", "loading"]},
-    "loading": {"type": "Empty", "props": {"title": "Loading page", "text": "Reading the matching observations."}, "visible": {"$or": [{"$state": "/data/feed/request/source", "neq": {"$state": "/source"}}, {"$state": "/data/feed/request/page", "neq": {"$state": "/page"}}, {"$state": "/data/feed/request/search", "neq": {"$state": "/search"}}]}}
+    "root": { "type": "Stack", "props": { "fill": true }, "children": ["bar", "inbox", "charts", "health", "related"] },
+    "bar": { "type": "Inline", "props": {}, "children": ["nav", "source", "search", "prev", "pageText", "next"] },
+    "nav": {
+      "type": "Segmented",
+      "props": {
+        "label": "View",
+        "options": [
+          { "id": "inbox", "label": "Inbox" },
+          { "id": "charts", "label": "Charts" },
+          { "id": "health", "label": "Health" },
+          { "id": "related", "label": "Related work" }
+        ],
+        "value": { "$bindState": "/tab" }
+      }
+    },
+    "source": {
+      "type": "Select",
+      "props": {
+        "label": "Source",
+        "options": { "$state": "/data/feed/sourceOptions" },
+        "value": { "$bindState": "/source" }
+      },
+      "visible": { "$state": "/tab", "eq": "inbox" }
+    },
+    "search": {
+      "type": "TextInput",
+      "props": { "label": "Search", "placeholder": "title, text or person", "value": { "$bindState": "/search" } },
+      "visible": { "$state": "/tab", "eq": "inbox" }
+    },
+    "prev": {
+      "type": "Button",
+      "props": { "label": "← Newer" },
+      "visible": {
+        "$and": [
+          { "$state": "/tab", "eq": "inbox" },
+          { "$state": "/data/feed/hasPrev" },
+          { "$state": "/data/feed/request/source", "eq": { "$state": "/source" } },
+          { "$state": "/data/feed/request/page", "eq": { "$state": "/page" } },
+          { "$state": "/data/feed/request/search", "eq": { "$state": "/search" } }
+        ]
+      },
+      "on": {
+        "press": { "action": "setState", "params": { "statePath": "/page", "value": { "$state": "/data/feed/prev" } } }
+      }
+    },
+    "pageText": {
+      "type": "Text",
+      "props": {
+        "text": {
+          "$template": "Page ${/data/feed/page} of ${/data/feed/pages} · ${/data/feed/total} matching revisions · ${/data/feed/unreviewed} matching unreviewed"
+        }
+      },
+      "visible": {
+        "$and": [
+          { "$state": "/tab", "eq": "inbox" },
+          { "$state": "/data/feed/request/source", "eq": { "$state": "/source" } },
+          { "$state": "/data/feed/request/page", "eq": { "$state": "/page" } },
+          { "$state": "/data/feed/request/search", "eq": { "$state": "/search" } }
+        ]
+      }
+    },
+    "next": {
+      "type": "Button",
+      "props": { "label": "Older →" },
+      "visible": {
+        "$and": [
+          { "$state": "/tab", "eq": "inbox" },
+          { "$state": "/data/feed/hasNext" },
+          { "$state": "/data/feed/request/source", "eq": { "$state": "/source" } },
+          { "$state": "/data/feed/request/page", "eq": { "$state": "/page" } },
+          { "$state": "/data/feed/request/search", "eq": { "$state": "/search" } }
+        ]
+      },
+      "on": {
+        "press": { "action": "setState", "params": { "statePath": "/page", "value": { "$state": "/data/feed/next" } } }
+      }
+    },
+    "inbox": {
+      "type": "Split",
+      "props": { "sizes": [38, 62], "fill": true },
+      "visible": { "$state": "/tab", "eq": "inbox" },
+      "children": ["master", "detail"]
+    },
+    "list": {
+      "type": "SelectList",
+      "props": {
+        "label": "Activity",
+        "items": { "$state": "/data/feed/items" },
+        "selected": { "$bindState": "/selected" }
+      },
+      "visible": {
+        "$and": [
+          { "$state": "/data/feed/request/source", "eq": { "$state": "/source" } },
+          { "$state": "/data/feed/request/page", "eq": { "$state": "/page" } },
+          { "$state": "/data/feed/request/search", "eq": { "$state": "/search" } }
+        ]
+      }
+    },
+    "detail": { "type": "Stack", "props": {}, "children": ["pick", "body"] },
+    "pick": {
+      "type": "Empty",
+      "props": {
+        "title": "Select an item",
+        "text": "Select a row on this page to see its stored excerpt and review disposition. Details appear after the matching read completes."
+      },
+      "visible": {
+        "$or": [
+          { "$state": "/data/feed/detail", "not": true },
+          { "$state": "/data/feed/request/source", "neq": { "$state": "/source" } },
+          { "$state": "/data/feed/request/page", "neq": { "$state": "/page" } },
+          { "$state": "/data/feed/request/selected", "neq": { "$state": "/selected" } },
+          { "$state": "/data/feed/request/search", "neq": { "$state": "/search" } }
+        ]
+      }
+    },
+    "body": {
+      "type": "Stack",
+      "props": {},
+      "visible": {
+        "$and": [
+          { "$state": "/data/feed/detail" },
+          { "$state": "/data/feed/request/source", "eq": { "$state": "/source" } },
+          { "$state": "/data/feed/request/page", "eq": { "$state": "/page" } },
+          { "$state": "/data/feed/request/selected", "eq": { "$state": "/selected" } },
+          { "$state": "/data/feed/request/search", "eq": { "$state": "/search" } }
+        ]
+      },
+      "children": ["dTitle", "dFacts", "dText", "dNoteHead", "dNote"]
+    },
+    "dTitle": { "type": "Heading", "props": { "level": 2, "text": { "$state": "/data/feed/detail/title" } } },
+    "dFacts": {
+      "type": "Facts",
+      "props": {
+        "items": [
+          { "label": "Source", "value": { "$state": "/data/feed/detail/source" } },
+          { "label": "When", "value": { "$state": "/data/feed/detail/occurred_at" }, "format": "time" },
+          { "label": "From", "value": { "$state": "/data/feed/detail/actor" } },
+          { "label": "Kind", "value": { "$state": "/data/feed/detail/kind" } },
+          { "label": "Triage review disposition", "value": { "$state": "/data/feed/detail/disposition" } },
+          { "label": "Reviewed at", "value": { "$state": "/data/feed/detail/reviewed_at" }, "format": "time" },
+          { "label": "Provider URL (text)", "value": { "$state": "/data/feed/detail/url" } }
+        ]
+      }
+    },
+    "dText": {
+      "type": "Text",
+      "props": { "text": { "$state": "/data/feed/detail/excerpt" } },
+      "visible": { "$state": "/data/feed/detail/excerpt" }
+    },
+    "dNoteHead": {
+      "type": "Heading",
+      "props": { "level": 3, "text": "Review rationale" },
+      "visible": { "$state": "/data/feed/detail/note" }
+    },
+    "dNote": {
+      "type": "Text",
+      "props": { "text": { "$state": "/data/feed/detail/note" } },
+      "visible": { "$state": "/data/feed/detail/note" }
+    },
+    "charts": {
+      "type": "Grid",
+      "props": { "columns": [2, 1], "fill": true },
+      "visible": { "$state": "/tab", "eq": "charts" },
+      "children": ["byDay", "outcomes"]
+    },
+    "byDay": {
+      "type": "Chart",
+      "props": {
+        "title": "Stored revisions per day · all sources",
+        "mark": "stacked",
+        "rows": { "$state": "/data/feed/byDay" },
+        "x": "day",
+        "y": "n",
+        "series": "source"
+      }
+    },
+    "outcomes": {
+      "type": "Chart",
+      "props": {
+        "title": "Triage review dispositions · all sources (not work outcomes)",
+        "mark": "donut",
+        "rows": { "$state": "/data/feed/counts" },
+        "x": "disposition",
+        "y": "n"
+      }
+    },
+    "health": {
+      "type": "Table",
+      "props": {
+        "columns": [
+          { "label": "Source", "field": "source" },
+          { "label": "Mode", "field": "mode" },
+          { "label": "Recorded poll state", "field": "observation" },
+          { "label": "Recorded last attempt", "field": "last_attempt_at", "format": "time" },
+          { "label": "Recorded last success", "field": "last_success_at", "format": "time" },
+          { "label": "Failures in a row", "field": "consecutive_errors", "format": "number" },
+          { "label": "Retry at", "field": "retry_at", "format": "time" },
+          { "label": "Last error code", "field": "error" }
+        ],
+        "rows": { "$state": "/data/feed/health" }
+      },
+      "visible": { "$state": "/tab", "eq": "health" }
+    },
+    "related": {
+      "type": "Section",
+      "props": { "title": "Related work routed from Activity (not item-specific)" },
+      "visible": { "$state": "/tab", "eq": "related" },
+      "children": ["relatedEmpty", "relatedList"]
+    },
+    "relatedEmpty": {
+      "type": "Empty",
+      "props": {
+        "title": "No routed task references recorded",
+        "text": "Work references appear here when a routing link is recorded."
+      },
+      "visible": { "$state": "/data/related/0", "not": true }
+    },
+    "relatedList": {
+      "type": "Stack",
+      "props": {},
+      "repeat": { "statePath": "/data/related", "key": "ref" },
+      "children": ["relatedButton", "relatedStatus"]
+    },
+    "relatedButton": {
+      "type": "Button",
+      "props": { "label": { "$item": "ref" } },
+      "on": { "press": { "action": "open", "params": { "ref": { "$template": "${ref}" } } } }
+    },
+    "relatedStatus": { "type": "Text", "props": { "text": { "$template": "Task status: ${status}" } } },
+    "master": { "type": "Stack", "props": { "fill": true }, "children": ["list", "loading"] },
+    "loading": {
+      "type": "Empty",
+      "props": { "title": "Loading page", "text": "Reading the matching observations." },
+      "visible": {
+        "$or": [
+          { "$state": "/data/feed/request/source", "neq": { "$state": "/source" } },
+          { "$state": "/data/feed/request/page", "neq": { "$state": "/page" } },
+          { "$state": "/data/feed/request/search", "neq": { "$state": "/search" } }
+        ]
+      }
+    }
   }
 }

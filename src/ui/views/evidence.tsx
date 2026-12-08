@@ -11,21 +11,30 @@ import type { Renderers } from "./registry.tsx";
 import { log } from "./log.tsx";
 import { Code } from "./review-code.tsx";
 
-export const isImage = (path: string) => /\.(png|jpe?g|gif|webp|svg)$/i.test(path);
-const isHtml = (path: string) => /\.html$/i.test(path);
-export const short = (revision: string) => revision.slice(7, 15);
-export const fileName = (path: string) => path.split("/").pop()!;
-const strings = (value: unknown) => (Array.isArray(value) && value.every((v) => typeof v === "string") ? value : undefined);
+import { isImage, isHtml, fileName } from "./file-facts.ts";
+export { isImage, short, fileName } from "./file-facts.ts";
+const strings = (value: unknown) =>
+  Array.isArray(value) && value.every((v) => typeof v === "string") ? value : undefined;
 
 // A task image, fetched with the human's token, as an object URL that lives as long as the component.
-export function TaskImage({ path, className, onLoad }: { path: string; className?: string; onLoad?: (image: HTMLImageElement) => void }) {
+export function TaskImage({
+  path,
+  className,
+  onLoad,
+}: {
+  path: string;
+  className?: string;
+  onLoad?: (image: HTMLImageElement) => void;
+}) {
   const [url, setUrl] = useState("");
   useEffect(() => {
     let current = "";
     api.taskFileUrl(path).then((made) => setUrl((current = made)));
     return () => URL.revokeObjectURL(current);
   }, [path]);
-  return url ? <img className={className} src={url} alt={path} draggable={false} onLoad={(e) => onLoad?.(e.currentTarget)} /> : null;
+  return url ? (
+    <img className={className} src={url} alt={path} draggable={false} onLoad={(e) => onLoad?.(e.currentTarget)} />
+  ) : null;
 }
 
 // Agent-made HTML runs in an opaque origin with no network: the frame cannot reach the page, its token or storage,
@@ -36,13 +45,27 @@ export function TaskImage({ path, className, onLoad }: { path: string; className
 // through the relay below, which answers only the reads a JSON view's components make.
 export type FrameView = SourceView & { revision: string; owner: string | null; direct: boolean };
 
-const readable = /^\/api\/(state|events|timeline|choices\/open|file|path|mentions|watch|entries\/[^/]+|messages\/\d+|tasks\/\d+(\/messages|\/instruments)?|trajectories\/[^/]+(\/(entries|inferences|commands|script-calls))?)$/;
+const readable =
+  /^\/api\/(state|events|timeline|choices\/open|file|path|mentions|watch|entries\/[^/]+|messages\/\d+|tasks\/\d+(\/messages|\/instruments)?|trajectories\/[^/]+(\/(entries|inferences|commands|script-calls))?)$/;
 const writable = ["/api/ops/introspect", "/api/views/errors"];
 
 export function HtmlFrame({ html, title, view }: { html: string; title: string; view?: FrameView }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const workspace = useContext(Workspace);
-  const doc = useMemo(() => frameHead(view && { path: view.path, revision: view.revision, owner: view.owner, task: view.task ?? null, dir: view.dir }), [html]) + html;
+  const doc =
+    useMemo(
+      () =>
+        frameHead(
+          view && {
+            path: view.path,
+            revision: view.revision,
+            owner: view.owner,
+            task: view.task ?? null,
+            dir: view.dir,
+          },
+        ),
+      [html],
+    ) + html;
   const latest = useRef({ workspace, view });
   latest.current = { workspace, view };
   const name = useId();
@@ -55,7 +78,8 @@ export function HtmlFrame({ html, title, view }: { html: string; title: string; 
   }, [doc]);
   // The page's proposals waiting for the human, by act: the asks each answers.
   const waiting = useRef(new Map<string, (string | number)[]>());
-  const tell = (message: unknown, transfer: Transferable[] = []) => frame.current?.contentWindow?.postMessage(message, "*", transfer);
+  const tell = (message: unknown, transfer: Transferable[] = []) =>
+    frame.current?.contentWindow?.postMessage(message, "*", transfer);
   const mine = view ? workspace.acts.filter((a) => a.path === view.path) : [];
   const told = JSON.stringify(mine);
   const first = useRef(told);
@@ -65,7 +89,11 @@ export function HtmlFrame({ html, title, view }: { html: string; title: string; 
     for (const [id, asks] of waiting.current) {
       const act = mine.find((a) => a.id === id);
       if (act?.status === "pending") continue;
-      const answer = !act ? { error: "removed by the human" } : act.status === "refused" ? { error: act.refusal } : { value: act.record ?? null };
+      const answer = !act
+        ? { error: "removed by the human" }
+        : act.status === "refused"
+          ? { error: act.refusal }
+          : { value: act.record ?? null };
       asks.forEach((ask) => tell({ type: "apple-pi:value", id: ask, ...answer }));
       waiting.current.delete(id);
     }
@@ -80,10 +108,15 @@ export function HtmlFrame({ html, title, view }: { html: string; title: string; 
     const relays = new Map<string | number, AbortController>();
     const readSource = async (id: string | number, source: unknown) => {
       const view = latest.current.view;
-      if (!view) return tell({ type: "apple-pi:value", id, error: "only a view's own page reads files and runs commands" });
+      if (!view)
+        return tell({ type: "apple-pi:value", id, error: "only a view's own page reads files and runs commands" });
       const at = source && typeof source === "object" ? watchedPath(source, view.dir) : null;
       const key = at && `${at.deep} ${at.path}`;
-      if (at && !watching.has(key!)) watching.set(key!, api.watchPath(at.path, at.deep, () => tell({ type: "apple-pi:changed" })));
+      if (at && !watching.has(key!))
+        watching.set(
+          key!,
+          api.watchPath(at.path, at.deep, () => tell({ type: "apple-pi:changed" })),
+        );
       tell({ type: "apple-pi:value", id, ...(await api.readViewSource({ path: view.path, task: view.task, source })) });
     };
     // A read of the host's components in the page, made with the human's token and answered with its status, two headers
@@ -92,20 +125,43 @@ export function HtmlFrame({ html, title, view }: { html: string; title: string; 
       const view = latest.current.view!;
       const url = new URL(String(path), location.origin);
       const post = method === "POST" && writable.includes(url.pathname) && typeof body === "string";
-      if (url.origin !== location.origin || !(post || (method === "GET" && readable.test(url.pathname)))) return tell({ type: "apple-pi:response", id, error: `the page reads only what the host's components read, not ${method} ${url.pathname}` });
-      const sent = url.pathname === "/api/views/errors" ? JSON.stringify({ ...JSON.parse(body as string), task: view.task, path: view.path, revision: view.revision }) : (body as string);
+      if (url.origin !== location.origin || !(post || (method === "GET" && readable.test(url.pathname))))
+        return tell({
+          type: "apple-pi:response",
+          id,
+          error: `the page reads only what the host's components read, not ${method} ${url.pathname}`,
+        });
+      const sent =
+        url.pathname === "/api/views/errors"
+          ? JSON.stringify({ ...JSON.parse(body as string), task: view.task, path: view.path, revision: view.revision })
+          : (body as string);
       const gone = new AbortController();
       relays.set(id, gone);
       try {
-        const response = await api.request(url.pathname + url.search, post ? { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: sent, signal: gone.signal } : { signal: gone.signal });
-        const headers = Object.fromEntries(["content-type", "x-revision"].flatMap((name) => (response.headers.has(name) ? [[name, response.headers.get(name)!]] : [])));
+        const response = await api.request(
+          url.pathname + url.search,
+          post
+            ? {
+                method: "POST",
+                headers: { "content-type": "application/json", accept: "application/json" },
+                body: sent,
+                signal: gone.signal,
+              }
+            : { signal: gone.signal },
+        );
+        const headers = Object.fromEntries(
+          ["content-type", "x-revision"].flatMap((name) =>
+            response.headers.has(name) ? [[name, response.headers.get(name)!]] : [],
+          ),
+        );
         if (!headers["content-type"]?.includes("ndjson")) {
           const bytes = await response.arrayBuffer();
           return tell({ type: "apple-pi:response", id, status: response.status, headers, body: bytes }, [bytes]);
         }
         tell({ type: "apple-pi:response", id, status: response.status, headers, stream: true });
         const reader = response.body!.getReader();
-        for (let part = await reader.read(); !part.done; part = await reader.read()) tell({ type: "apple-pi:chunk", id, bytes: part.value }, [part.value.buffer]);
+        for (let part = await reader.read(); !part.done; part = await reader.read())
+          tell({ type: "apple-pi:chunk", id, bytes: part.value }, [part.value.buffer]);
         tell({ type: "apple-pi:end", id });
       } catch (error) {
         tell({ type: "apple-pi:response", id, error: (error as Error).message });
@@ -119,28 +175,61 @@ export function HtmlFrame({ html, title, view }: { html: string; title: string; 
       const { type, id } = data;
       const asked = typeof id === "string" || typeof id === "number";
       const using = document.activeElement === frame.current;
-      const at = (ref: unknown) => (typeof ref === "string" && reference.safeParse(ref).success && view ? absolute(ref, view.dir) : null);
-      if (type === "apple-pi:error" && typeof data.message === "string" && view) api.reportViewError({ task: view.task, path: view.path, revision: view.revision, message: data.message });
+      const at = (ref: unknown) =>
+        typeof ref === "string" && reference.safeParse(ref).success && view ? absolute(ref, view.dir) : null;
+      if (type === "apple-pi:error" && typeof data.message === "string" && view)
+        api.reportViewError({ task: view.task, path: view.path, revision: view.revision, message: data.message });
       if (!view) return;
-      if (type === "apple-pi:draft" && using && typeof data.text === "string") workspace.draft({ task: view.task ?? null, to: strings(data.to), path: view.path, revision: view.revision, text: data.text, refs: strings(data.refs) });
+      if (type === "apple-pi:draft" && using && typeof data.text === "string")
+        workspace.draft({
+          task: view.task ?? null,
+          to: strings(data.to),
+          path: view.path,
+          revision: view.revision,
+          text: data.text,
+          refs: strings(data.refs),
+        });
       if (type === "apple-pi:open" && using && at(data.ref)) workspace.open(at(data.ref)!, view.path);
       if (type === "apple-pi:attach" && using && at(data.ref)) workspace.pick(at(data.ref)!);
-      if (type === "apple-pi:withdraw" && workspace.acts.some((a) => a.id === data.act && a.path === view.path)) workspace.withdraw(data.act);
+      if (type === "apple-pi:withdraw" && workspace.acts.some((a) => a.id === data.act && a.path === view.path))
+        workspace.withdraw(data.act);
       if (type === "apple-pi:abort") relays.get(id)?.abort();
       if (!asked) return;
       if (type === "apple-pi:propose") {
-        const act = !using ? { error: "a page proposes while the human uses it" } : typeof data.operation === "string" ? proposal(data.operation, data.params ?? {}) : { error: "an act names its operation" };
+        const act = !using
+          ? { error: "a page proposes while the human uses it" }
+          : typeof data.operation === "string"
+            ? proposal(data.operation, data.params ?? {})
+            : { error: "an act names its operation" };
         if ("error" in act) return tell({ type: "apple-pi:value", id, error: act.error });
         const element = typeof data.element === "string" ? data.element : undefined;
-        const made = workspace.propose({ task: view.task ?? null, path: view.path, revision: view.revision, operation: data.operation, params: act.params, element, event: data.event, direct: view.direct });
-        if (!made) return tell({ type: "apple-pi:value", id, error: "this page's composer takes no act from this view" });
+        const made = workspace.propose({
+          task: view.task ?? null,
+          path: view.path,
+          revision: view.revision,
+          operation: data.operation,
+          params: act.params,
+          element,
+          event: data.event,
+          direct: view.direct,
+        });
+        if (!made)
+          return tell({ type: "apple-pi:value", id, error: "this page's composer takes no act from this view" });
         waiting.current.set(made, [...(waiting.current.get(made) ?? []), id]);
       }
       if (type === "apple-pi:state") tell({ type: "apple-pi:value", id, value: workspace.state ?? null });
-      if (type === "apple-pi:acts") tell({ type: "apple-pi:value", id, value: workspace.acts.filter((a) => a.path === view.path) });
-      if (type === "apple-pi:kit" && ["mermaid", "plot", "math"].includes(data.library)) tell({ type: "apple-pi:value", id, value: { js: await fetch(`/frame-drawing/${data.library}.js`).then((r) => r.text()) } });
+      if (type === "apple-pi:acts")
+        tell({ type: "apple-pi:value", id, value: workspace.acts.filter((a) => a.path === view.path) });
+      if (type === "apple-pi:kit" && ["mermaid", "plot", "math"].includes(data.library))
+        tell({
+          type: "apple-pi:value",
+          id,
+          value: { js: await fetch(`/frame-drawing/${data.library}.js`).then((r) => r.text()) },
+        });
       else if (type === "apple-pi:kit") {
-        const [js, css] = await Promise.all(["/frame.js", "/frame.css"].map((file) => fetch(file).then((r) => r.text())));
+        const [js, css] = await Promise.all(
+          ["/frame.js", "/frame.css"].map((file) => fetch(file).then((r) => r.text())),
+        );
         tell({ type: "apple-pi:value", id, value: { js, css } });
       }
       if (type === "apple-pi:fetch") relay(id, data.path, data.method, data.body);
@@ -196,12 +285,15 @@ export const evidence: Renderers<typeof schemas> = {
   Ref: ({ props }) => {
     const { dir } = useView();
     const t = props.target;
-    const ref = t.kind === "entry" ? `entry:${t.id}` : `file:${within(dir, t.path)}${t.revision ? `@${t.revision}` : ""}`;
+    const ref =
+      t.kind === "entry" ? `entry:${t.id}` : `file:${within(dir, t.path)}${t.revision ? `@${t.revision}` : ""}`;
     return (
       <span className="ref-line">
         {props.label} <RefChip value={ref} />
       </span>
     );
   },
-  Code: ({ props }) => <Code path={props.path} annotations={props.annotations} filter={props.filter} follow={props.follow} />,
+  Code: ({ props }) => (
+    <Code path={props.path} annotations={props.annotations} filter={props.filter} follow={props.follow} />
+  ),
 };

@@ -3,9 +3,9 @@ import { constants, closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { join } from "node:path";
 import type { Message } from "@earendil-works/pi-ai";
 
-export const AMBIENT_LIMIT = 4096;
+const AMBIENT_LIMIT = 4096;
 const files = ["AGENTS.md", "INVARIANTS.md"] as const;
-type Layer = { file: typeof files[number]; path: string } & (
+type Layer = { file: (typeof files)[number]; path: string } & (
   | { status: "accepted"; bytes: number; sha256: string; text: string }
   | { status: "missing" }
   | { status: "rejected"; reason: string }
@@ -21,7 +21,8 @@ function observe(root: string, file: Layer["file"]): Layer {
     fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     const before = fstatSync(fd);
     if (!before.isFile()) return { ...base, status: "rejected", reason: "not a regular file" };
-    if (before.size > AMBIENT_LIMIT) return { ...base, status: "rejected", reason: `${before.size} bytes exceeds the ${AMBIENT_LIMIT}-byte limit` };
+    if (before.size > AMBIENT_LIMIT)
+      return { ...base, status: "rejected", reason: `${before.size} bytes exceeds the ${AMBIENT_LIMIT}-byte limit` };
     const buffer = Buffer.alloc(AMBIENT_LIMIT + 1);
     let size = 0;
     while (size < buffer.length) {
@@ -31,12 +32,20 @@ function observe(root: string, file: Layer["file"]): Layer {
     }
     if (size > AMBIENT_LIMIT) return { ...base, status: "rejected", reason: `exceeds the ${AMBIENT_LIMIT}-byte limit` };
     const after = fstatSync(fd);
-    if (before.size !== after.size || before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs || size !== after.size)
+    if (
+      before.size !== after.size ||
+      before.mtimeMs !== after.mtimeMs ||
+      before.ctimeMs !== after.ctimeMs ||
+      size !== after.size
+    )
       return { ...base, status: "rejected", reason: "file changed while being read" };
     const bytes = buffer.subarray(0, size);
     let text: string;
-    try { text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); }
-    catch { return { ...base, status: "rejected", reason: "not valid UTF-8" }; }
+    try {
+      text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+    } catch {
+      return { ...base, status: "rejected", reason: "not valid UTF-8" };
+    }
     return { ...base, status: "accepted", bytes: size, sha256: createHash("sha256").update(bytes).digest("hex"), text };
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === "ENOENT"
@@ -53,8 +62,14 @@ export function readAmbient(root: string): AmbientSnapshot {
   return files.map((file) => {
     const layer = observe(root, file);
     if (layer.status === "missing") return layer;
-    const authority = layer.file === "AGENTS.md" ? "human foundational context; takes precedence over INVARIANTS.md" : "collaborative context; subordinate to AGENTS.md";
-    const body = layer.status === "accepted" ? layer.text : `Host: rejected ${layer.path}: ${layer.reason}. No contents from this file were included.`;
+    const authority =
+      layer.file === "AGENTS.md"
+        ? "human foundational context; takes precedence over INVARIANTS.md"
+        : "collaborative context; subordinate to AGENTS.md";
+    const body =
+      layer.status === "accepted"
+        ? layer.text
+        : `Host: rejected ${layer.path}: ${layer.reason}. No contents from this file were included.`;
     return { ...layer, section: `# Workspace ${layer.file} (${authority})\n\n${body}` };
   });
 }

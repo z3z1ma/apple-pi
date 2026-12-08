@@ -4,7 +4,15 @@
 // names an output line in that entry.
 import { useEffect, useState } from "react";
 
-export type Place = { view: "floor" } | { view: "trajectory"; name: string } | { view: "task"; id: number } | { view: "terminal"; id: string } | { view: "timeline" } | { view: "tasks" } | { view: "observations"; id?: number } | { view: "place"; agent: string; name: string };
+export type Place =
+  | { view: "floor" }
+  | { view: "trajectory"; name: string }
+  | { view: "task"; id: number }
+  | { view: "terminal"; id: string }
+  | { view: "timeline" }
+  | { view: "tasks" }
+  | { view: "observations"; id?: number }
+  | { view: "place"; agent: string; name: string };
 
 const enc = encodeURIComponent;
 
@@ -13,11 +21,18 @@ export const paths = {
   timeline: () => "/timeline",
   tasks: "/tasks",
   observations: (id?: number) => `/observations${id === undefined ? "" : `/${id}`}`,
-  trajectory: (name: string, entry?: string, line?: string) => `/agent/${enc(name)}${entry ? `?entry=${enc(entry)}${line ? `&line=${enc(line)}` : ""}` : ""}`,
+  trajectory: (name: string, entry?: string, line?: string) =>
+    `/agent/${enc(name)}${entry ? `?entry=${enc(entry)}${line ? `&line=${enc(line)}` : ""}` : ""}`,
   task: (id: number, instrument?: string) => `/task/${id}${instrument ? `?instrument=${enc(instrument)}` : ""}`,
   terminal: (id: string) => `/terminal/${enc(id)}`,
   // A view's address is its owner and its file name without the suffix.
-  place: (agent: string, path: string) => `/view/${enc(agent)}/${enc(path.split("/").pop()!.replace(/\.(json|html)$/i, ""))}`,
+  place: (agent: string, path: string) =>
+    `/view/${enc(agent)}/${enc(
+      path
+        .split("/")
+        .pop()!
+        .replace(/\.(json|html)$/i, ""),
+    )}`,
 };
 
 function place(): Place {
@@ -66,5 +81,11 @@ export function useRoute() {
     };
   }, []);
   const params = new URLSearchParams(location.search);
-  return { place: place(), panel: params.get("panel"), entry: params.get("entry"), line: params.get("line"), instrument: params.get("instrument") };
+  return {
+    place: place(),
+    panel: params.get("panel"),
+    entry: params.get("entry"),
+    line: params.get("line"),
+    instrument: params.get("instrument"),
+  };
 }

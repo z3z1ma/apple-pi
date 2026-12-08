@@ -5,17 +5,43 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { readViewSource } from "../src/instruments/files.ts";
 import { validateInstrument } from "../src/instruments/validate.ts";
-import { call, contextPath, opCall, launchBrowser, openTask, rows, say, scriptedProvider, serve, settled, startHost, tempDir, textOf, until } from "./harness.ts";
+import {
+  call,
+  contextPath,
+  opCall,
+  launchBrowser,
+  openTask,
+  rows,
+  say,
+  scriptedProvider,
+  serve,
+  settled,
+  startHost,
+  tempDir,
+  textOf,
+  until,
+} from "./harness.ts";
 
 const script = (body: string) => `#!/bin/sh\n# Asks for a review of a file\n${body}\n`;
 
 test("an executable in operations/ is an operation: an agent and the human call it as its owner, each call is recorded with caller, owner and revision, help finds it, and refusals reach its author", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
-  const write = (path: string, body: string) => `mkdir -p "$(dirname ${path})" && printf '%s' '${body.replaceAll("'", "'\\''")}' > ${path} && chmod +x ${path}`;
+  const write = (path: string, body: string) =>
+    `mkdir -p "$(dirname ${path})" && printf '%s' '${body.replaceAll("'", "'\\''")}' > ${path} && chmod +x ${path}`;
   const { faux, requests } = scriptedProvider({
     Ada: [call("bash", { command: `${opCall("request-review")} '{"file": "a.ts"}'` }), say("Asked.")],
-    Mira: [call("bash", (messages) => ({ command: write(join(dirname(contextPath(messages)), "operations", "request-review.sh"), script(`read -r input; echo "caller=$APPLE_PI_CALLER input=$input"; ${opCall("link")} '{"from": "human", "relation": "asks", "to": "concept:review"}'`)) })), say("Made.")],
+    Mira: [
+      call("bash", (messages) => ({
+        command: write(
+          join(dirname(contextPath(messages)), "operations", "request-review.sh"),
+          script(
+            `read -r input; echo "caller=$APPLE_PI_CALLER input=$input"; ${opCall("link")} '{"from": "human", "relation": "asks", "to": "concept:review"}'`,
+          ),
+        ),
+      })),
+      say("Made."),
+    ],
   });
   const adaRequests = () => requests.Ada.map((messages) => textOf(messages.at(-1)));
   const host = await startHost(stateDir, work, faux);
@@ -28,7 +54,10 @@ test("an executable in operations/ is an operation: an agent and the human call 
     const mira = host.state().trajectories.find((t) => t.name === "Mira")!;
     const dir = join(stateDir, "trajectories", mira.id);
     const path = join(dir, "operations", "request-review.sh");
-    await until(() => rows(stateDir, "SELECT state FROM extension_files")[0]?.[0] === "live", "the operation to be found");
+    await until(
+      () => rows(stateDir, "SELECT state FROM extension_files")[0]?.[0] === "live",
+      "the operation to be found",
+    );
 
     // Ada's program calls it through the HTTP API and gets its stdout.
     await host.call(null, "send", { to: ["Ada"], message: "Ask for a review." });
@@ -37,10 +66,17 @@ test("an executable in operations/ is an operation: an agent and the human call 
     assert.match(result, /^stdout:\ncaller=Ada input=\{"file":"a.ts"\}\nRecorded link:\d+\./);
     const revision = rows(stateDir, "SELECT revision FROM extension_files")[0][0];
     const record = () =>
-      rows(stateDir, "SELECT coalesce(t.name, 'human'), o.name, k.call_id, s.arguments, s.is_error, k.exit_code FROM script_calls s JOIN commands k ON k.id = s.command_id JOIN trajectories o ON o.id = k.trajectory_id LEFT JOIN trajectories t ON t.id = s.trajectory_id ORDER BY s.id");
+      rows(
+        stateDir,
+        "SELECT coalesce(t.name, 'human'), o.name, k.call_id, s.arguments, s.is_error, k.exit_code FROM script_calls s JOIN commands k ON k.id = s.command_id JOIN trajectories o ON o.id = k.trajectory_id LEFT JOIN trajectories t ON t.id = s.trajectory_id ORDER BY s.id",
+      );
     assert.deepEqual(record(), [["Ada", "Mira", `file:${path}@${revision}`, '{"file":"a.ts"}', 0, 0]]);
     assert.match(rows(stateDir, "SELECT result FROM script_calls WHERE command_id IS NOT NULL")[0][0], /^caller=Ada/);
-    assert.deepEqual(rows(stateDir, "SELECT a.name FROM links l JOIN trajectories a ON a.id = l.author_id").flat(), ["Mira"], "its own calls act as its owner");
+    assert.deepEqual(
+      rows(stateDir, "SELECT a.name FROM links l JOIN trajectories a ON a.id = l.author_id").flat(),
+      ["Mira"],
+      "its own calls act as its owner",
+    );
 
     // The human calls it through the ops route.
     const human = await host.call(null, "request-review", {});
@@ -50,7 +86,9 @@ test("an executable in operations/ is an operation: an agent and the human call 
     // A rewritten file is a new revision in the next call's record; a non-zero exit is the caller's error.
     writeFileSync(path, script("echo broken >&2; exit 3"));
     await until(() => rows(stateDir, "SELECT revision FROM extension_files")[0][0] !== revision, "the new revision");
-    await assert.rejects(host.call("Ada", "request-review", {}), { message: "request-review exited with code 3: broken" });
+    await assert.rejects(host.call("Ada", "request-review", {}), {
+      message: "request-review exited with code 3: broken",
+    });
     assert.notEqual(record()[2][2], record()[0][2]);
     assert.equal(record()[2][4], 1);
 
@@ -64,10 +102,19 @@ test("an executable in operations/ is an operation: an agent and the human call 
       writeFileSync(join(dir, "operations", name), script("echo x"));
       chmodSync(join(dir, "operations", name), 0o755);
     }
-    const facts = () => rows(stateDir, "SELECT m.body FROM messages m JOIN deliveries d ON d.message_id = m.id WHERE m.kind = 'note' AND d.trajectory_id = ? AND m.body LIKE 'The operation %' ORDER BY m.id".replace("?", `'${mira.id}'`)).flat();
+    const facts = () =>
+      rows(
+        stateDir,
+        "SELECT m.body FROM messages m JOIN deliveries d ON d.message_id = m.id WHERE m.kind = 'note' AND d.trajectory_id = ? AND m.body LIKE 'The operation %' ORDER BY m.id".replace(
+          "?",
+          `'${mira.id}'`,
+        ),
+      ).flat();
     await until(() => facts().length === 4, "four refusals");
     assert.deepEqual(
-      facts().map((body) => body.replace(/ at revision sha256:\w+/, "")).sort(),
+      facts()
+        .map((body) => (body as string).replace(/ at revision sha256:\w+/, ""))
+        .sort(),
       [
         `The operation ${join(dir, "operations", "Bad_Name")} is refused: its name Bad_Name is not lower-case letters, digits and hyphens.`,
         `The operation ${join(dir, "operations", "introspect")} is refused: introspect is a host operation.`,
@@ -78,7 +125,9 @@ test("an executable in operations/ is an operation: an agent and the human call 
 
     // A held owner's operation is refused.
     await host.stopTrajectory("Mira");
-    await assert.rejects(host.call("Ada", "request-review", {}), { message: "Mira is stopped, so its operation request-review is refused; nothing ran." });
+    await assert.rejects(host.call("Ada", "request-review", {}), {
+      message: "Mira is stopped, so its operation request-review is refused; nothing ran.",
+    });
 
     // The workspace owns an operation of a task the human created.
     const task = join(work, "task");
@@ -87,7 +136,10 @@ test("an executable in operations/ is an operation: an agent and the human call 
     mkdirSync(join(task, "operations"));
     writeFileSync(join(task, "operations", "tidy"), script("echo tidy"));
     chmodSync(join(task, "operations", "tidy"), 0o755);
-    await until(() => rows(stateDir, "SELECT owner, state FROM extensions WHERE name = 'tidy'")[0]?.join() === "workspace,live", "the workspace's operation");
+    await until(
+      () => rows(stateDir, "SELECT owner, state FROM extensions WHERE name = 'tidy'")[0]?.join() === "workspace,live",
+      "the workspace's operation",
+    );
     assert.equal((await host.call(null, "tidy", {})).text, "tidy");
   } finally {
     await host.stop();
@@ -99,7 +151,8 @@ test("an executable in services/ runs as its owner while the host runs: its line
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   const { faux, requests } = scriptedProvider({ Mira: Array.from({ length: 6 }, () => say("Noted.")) });
-  const woken = () => (requests.Mira ?? []).filter((messages) => /stdout: changed/.test(textOf(messages.at(-1)))).length;
+  const woken = () =>
+    (requests.Mira ?? []).filter((messages) => /stdout: changed/.test(textOf(messages.at(-1)))).length;
   let host = await startHost(stateDir, work, faux);
   let server = await serve(host, 0, () => {});
   const mira = host.state().trajectories[0];
@@ -112,18 +165,24 @@ test("an executable in services/ runs as its owner while the host runs: its line
     host = await startHost(stateDir, work, faux);
     server = await serve(host, 0, () => {});
   };
-  const approve = () => host.call(null, "link", { from: "human", relation: "approves", to: `concept:${Math.random()}` });
+  const approve = () =>
+    host.call(null, "link", { from: "human", relation: "approves", to: `concept:${Math.random()}` });
   const watching = join(work, "watching");
   const watches = () => (existsSync(watching) ? readFileSync(watching, "utf8").length : 0);
   try {
     mkdirSync(join(dir, "services"), { recursive: true });
     mkdirSync(join(dir, "operations"));
     mkdirSync(join(dir, "instruments"));
-    writeFileSync(join(dir, "instruments", "board.json"), JSON.stringify({ root: "t", elements: { t: { type: "Text", props: { text: "x" } } } }));
+    writeFileSync(
+      join(dir, "instruments", "board.json"),
+      JSON.stringify({ root: "t", elements: { t: { type: "Text", props: { text: "x" } } } }),
+    );
     writeFileSync(join(dir, "operations", "approve"), script("echo ok"));
     chmodSync(join(dir, "operations", "approve"), 0o755);
     const count = JSON.stringify({ query: "SELECT count(*) FROM links WHERE relation = ?", params: ["approves"] });
-    const watcher = script(`while :; do n=$(${opCall("introspect")} '${count}' | grep '^\\['); if [ -z "$last" ]; then echo >> ${watching}; elif [ "$n" != "$last" ]; then echo "changed $n"; fi; last=$n; sleep 0.05; done`);
+    const watcher = script(
+      `while :; do n=$(${opCall("introspect")} '${count}' | grep '^\\['); if [ -z "$last" ]; then echo >> ${watching}; elif [ "$n" != "$last" ]; then echo "changed $n"; fi; last=$n; sleep 0.05; done`,
+    );
     writeFileSync(path, watcher);
     chmodSync(path, 0o755);
     await until(running, "the service to run");
@@ -148,13 +207,21 @@ test("an executable in services/ runs as its owner while the host runs: its line
     await host.stop();
     await server.close();
     const db = new DatabaseSync(join(stateDir, "workspace.db"));
-    db.prepare("UPDATE hosts SET stopped_at = NULL, stop = NULL WHERE id = (SELECT id FROM hosts ORDER BY started_at DESC LIMIT 1)").run();
+    db.prepare(
+      "UPDATE hosts SET stopped_at = NULL, stop = NULL WHERE id = (SELECT id FROM hosts ORDER BY started_at DESC LIMIT 1)",
+    ).run();
     db.close();
     host = await startHost(stateDir, work, faux);
     server = await serve(host, 0, () => {});
     await new Promise((resolve) => setTimeout(resolve, 500));
     assert.equal(running(), false, "after a crash it waits");
-    assert.deepEqual(host.state().extensions.filter((e) => e.state === "waiting").map((e) => e.name), ["approvals"]);
+    assert.deepEqual(
+      host
+        .state()
+        .extensions.filter((e) => e.state === "waiting")
+        .map((e) => e.name),
+      ["approvals"],
+    );
     assert.equal(host.answerServices(true).text, "Started 1 service.");
     await until(running, "the service the human started");
 
@@ -165,13 +232,20 @@ test("an executable in services/ runs as its owner while the host runs: its line
     await until(running, "it runs again once its owner may act");
     await settled(host);
     rmSync(path);
-    await until(() => !running() && !rows(stateDir, "SELECT 1 FROM extension_files WHERE kind = 'service'").length, "removing its file ends it");
+    await until(
+      () => !running() && !rows(stateDir, "SELECT 1 FROM extension_files WHERE kind = 'service'").length,
+      "removing its file ends it",
+    );
 
     writeFileSync(join(dir, "services", "broken"), script("echo gone >&2; exit 4"));
     chmodSync(join(dir, "services", "broken"), 0o755);
-    const failures = () => rows(stateDir, "SELECT body FROM messages WHERE kind = 'note' AND body LIKE 'The service %'").flat();
+    const failures = () =>
+      rows(stateDir, "SELECT body FROM messages WHERE kind = 'note' AND body LIKE 'The service %'").flat();
     await until(() => failures().length === 1, "the failure fact");
-    assert.match(failures()[0], /^The service \S+\/services\/broken at revision sha256:\w+ failed: exited with code 4: gone\. It starts again when the file changes or the host starts\.$/);
+    assert.match(
+      failures()[0],
+      /^The service \S+\/services\/broken at revision sha256:\w+ failed: exited with code 4: gone\. It starts again when the file changes or the host starts\.$/,
+    );
     await settled(host);
   } finally {
     await host.stop();
@@ -193,9 +267,21 @@ test("a service removed during startup does not report a stale failure", async (
     // Simulate removal before the exit callback and filesystem reconciliation race.
     writeFileSync(path, script('rm -- "$0"; exit 127'));
     chmodSync(path, 0o755);
-    await until(() => rows(stateDir, "SELECT command,state FROM commands").some(([command,state]) => command === path && state !== "running" && state !== "queued"), "removed service to end");
-    await until(() => !host.state().extensions.some(e => e.name === "removed"), "removed service to disappear");
-    assert.deepEqual(rows(stateDir, "SELECT body FROM messages WHERE kind = 'note' AND body LIKE 'The service %/services/removed%failed:%'"), []);
+    await until(
+      () =>
+        rows(stateDir, "SELECT command,state FROM commands").some(
+          ([command, state]) => command === path && state !== "running" && state !== "queued",
+        ),
+      "removed service to end",
+    );
+    await until(() => !host.state().extensions.some((e) => e.name === "removed"), "removed service to disappear");
+    assert.deepEqual(
+      rows(
+        stateDir,
+        "SELECT body FROM messages WHERE kind = 'note' AND body LIKE 'The service %/services/removed%failed:%'",
+      ),
+      [],
+    );
   } finally {
     await host.stop();
     await server.close();
@@ -216,7 +302,10 @@ test("a small composition made only of files: an operation records a request, a 
     await host.call(owner, "work_on", { task: 1 });
     cpSync(join(import.meta.dirname, "fixtures", "factory"), dir, { recursive: true });
     assert.equal(validateInstrument(readFileSync(join(dir, "instruments", "requests.json"), "utf8")).ok, true);
-    await until(() => host.state().commands.some((c) => c.command.endsWith("services/verdicts") && c.state === "running"), "the service");
+    await until(
+      () => host.state().commands.some((c) => c.command.endsWith("services/verdicts") && c.state === "running"),
+      "the service",
+    );
 
     const page = await browser.newPage();
     await page.goto(server.launch());
@@ -227,12 +316,20 @@ test("a small composition made only of files: an operation records a request, a 
     await line.waitFor();
     assert.match(await line.innerText(), new RegExp(`^${owner}\\s*request-review`));
     await page.locator("form.composer button.send").click();
-    await until(() => rows(stateDir, "SELECT count(*) FROM links WHERE relation = 'proposed-by'")[0][0] === 1, "the proposed-by link");
-    assert.deepEqual(rows(stateDir, "SELECT from_ref, note FROM links WHERE relation = 'needs-review'"), [["task:1", "asked by human"]]);
+    await until(
+      () => rows(stateDir, "SELECT count(*) FROM links WHERE relation = 'proposed-by'")[0][0] === 1,
+      "the proposed-by link",
+    );
+    assert.deepEqual(rows(stateDir, "SELECT from_ref, note FROM links WHERE relation = 'needs-review'"), [
+      ["task:1", "asked by human"],
+    ]);
     await page.locator(".instrument .canvas", { hasText: "task:1" }).waitFor();
 
     await host.call(null, "link", { from: "human", relation: "approves", to: "task:1" });
-    await until(() => (requests[owner] ?? []).some((messages) => /stdout: verdict/.test(textOf(messages.at(-1)))), "the owner woken by the verdict");
+    await until(
+      () => (requests[owner] ?? []).some((messages) => /stdout: verdict/.test(textOf(messages.at(-1)))),
+      "the owner woken by the verdict",
+    );
     await settled(host);
   } finally {
     await browser.close();
@@ -245,7 +342,8 @@ test("the shared home outlives its author: an agent moves an operation, a servic
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   const shared = join(stateDir, "shared");
-  const keep = (from: string) => `mkdir -p ${shared} && for f in operations services instruments; do mkdir -p ${shared}/$f && mv ${from}/$f/* ${shared}/$f/; done`;
+  const keep = (from: string) =>
+    `mkdir -p ${shared} && for f in operations services instruments; do mkdir -p ${shared}/$f && mv ${from}/$f/* ${shared}/$f/; done`;
   let dir = "";
   const { faux, requests } = scriptedProvider({
     Mira: [say("Noted."), call("bash", () => ({ command: keep(dir) })), say("Kept.")],
@@ -257,12 +355,6 @@ test("the shared home outlives its author: an agent moves an operation, a servic
   const ticker = join(shared, "services", "ticker");
   const late = join(shared, "services", "late");
   const running = (path: string) => host.state().commands.some((c) => c.command === path && c.state === "running");
-  const restart = async () => {
-    await host.stop();
-    await server.close();
-    host = await startHost(stateDir, work, faux);
-    server = await serve(host, 0, () => {});
-  };
   try {
     const mira = host.state().trajectories[0];
     dir = join(stateDir, "trajectories", mira.id);
@@ -271,7 +363,10 @@ test("the shared home outlives its author: an agent moves an operation, a servic
     writeFileSync(join(dir, "operations", "notify"), script(`${opCall("send")} '{"to": ["Ada"], "message": "hello"}'`));
     writeFileSync(join(dir, "operations", "cull"), script(`${opCall("retire")} '{"names": ["Ada"]}' >&2`));
     writeFileSync(join(dir, "services", "ticker"), script("echo tick; exec sleep 1000"));
-    writeFileSync(join(dir, "instruments", "board.json"), JSON.stringify({ root: "t", elements: { t: { type: "Text", props: { text: "kept board" } } } }));
+    writeFileSync(
+      join(dir, "instruments", "board.json"),
+      JSON.stringify({ root: "t", elements: { t: { type: "Text", props: { text: "kept board" } } } }),
+    );
     for (const name of ["operations/notify", "operations/cull", "services/ticker"]) chmodSync(join(dir, name), 0o755);
     await until(() => (requests[mira.name] ?? []).length === 1, "the agent's own service waking it");
     await settled(host);
@@ -281,7 +376,8 @@ test("the shared home outlives its author: an agent moves an operation, a servic
     await settled(host);
     await until(() => !host.state().commands.some((c) => c.trajectory === mira.name), "the agent's service to end");
     await host.call(null, "retire", { names: [mira.name] });
-    const listed = () => JSON.stringify(rows(stateDir, "SELECT kind, name, owner, state FROM extensions ORDER BY name"));
+    const listed = () =>
+      JSON.stringify(rows(stateDir, "SELECT kind, name, owner, state FROM extensions ORDER BY name"));
     const expected = JSON.stringify([
       ["view", "board.json", "workspace", "live"],
       ["operation", "cull", "workspace", "live"],
@@ -292,25 +388,59 @@ test("the shared home outlives its author: an agent moves an operation, a servic
 
     // Its calls act as the workspace, with an agent's authority; its service's lines wake nobody.
     await host.call(null, "notify", {});
-    assert.deepEqual(rows(stateDir, "SELECT t.name, s.name FROM script_calls s JOIN trajectories t ON t.id = s.trajectory_id"), [["workspace", "send"]]);
-    assert.deepEqual(rows(stateDir, "SELECT s.name FROM messages m JOIN trajectories s ON s.id = m.sender_id WHERE m.body = 'hello'"), [["workspace"]]);
+    assert.deepEqual(
+      rows(stateDir, "SELECT t.name, s.name FROM script_calls s JOIN trajectories t ON t.id = s.trajectory_id"),
+      [["workspace", "send"]],
+    );
+    assert.deepEqual(
+      rows(stateDir, "SELECT s.name FROM messages m JOIN trajectories s ON s.id = m.sender_id WHERE m.body = 'hello'"),
+      [["workspace"]],
+    );
     await assert.rejects(host.call(null, "cull", {}), /you did not start Ada; nothing was retired/);
-    assert.equal(rows(stateDir, "SELECT count(*) FROM messages WHERE kind = 'watcher' AND sender_id = 'workspace'")[0][0], 0);
+    assert.equal(
+      rows(stateDir, "SELECT count(*) FROM messages WHERE kind = 'watcher' AND sender_id = 'workspace'")[0][0],
+      0,
+    );
     const board = join(shared, "instruments", "board.json");
-    assert.deepEqual(await readViewSource(host, { path: board, source: { run: "echo '[1]'" } }, new AbortController().signal), { value: [1] });
-    assert.equal(rows(stateDir, `SELECT trajectory_id FROM commands WHERE call_id LIKE 'view:${board}#%'`)[0][0], "workspace");
+    assert.deepEqual(
+      await readViewSource(host, { path: board, source: { run: "echo '[1]'" } }, new AbortController().signal),
+      { value: [1] },
+    );
+    assert.equal(
+      rows(stateDir, `SELECT trajectory_id FROM commands WHERE call_id LIKE 'view:${board}#%'`)[0][0],
+      "workspace",
+    );
 
     // A view of a task the human created runs its command as the workspace.
     const task = join(work, "task");
     await host.call(null, "create_task", { title: "Human's", path: task });
     mkdirSync(join(task, "instruments"));
-    writeFileSync(join(task, "instruments", "v.json"), JSON.stringify({ root: "t", elements: { t: { type: "Text", props: { text: "x" } } } }));
-    assert.deepEqual(await readViewSource(host, { path: join(task, "instruments", "v.json"), task: 1, source: { run: "echo '[2]'" } }, new AbortController().signal), { value: [2] });
+    writeFileSync(
+      join(task, "instruments", "v.json"),
+      JSON.stringify({ root: "t", elements: { t: { type: "Text", props: { text: "x" } } } }),
+    );
+    assert.deepEqual(
+      await readViewSource(
+        host,
+        { path: join(task, "instruments", "v.json"), task: 1, source: { run: "echo '[2]'" } },
+        new AbortController().signal,
+      ),
+      { value: [2] },
+    );
 
     // The workspace is no agent: it is in no list and cannot be written to, forked, retired or named.
-    assert.equal(host.state().trajectories.some((t) => t.id === "workspace"), false);
-    await assert.rejects(host.call(null, "send", { to: ["workspace"], message: "hi" }), /No trajectory named workspace/);
-    await assert.rejects(host.call(null, "fork", { name: "Copy", from: "workspace", entry: "x", message: "" }), /No trajectory named workspace/);
+    assert.equal(
+      host.state().trajectories.some((t) => t.id === "workspace"),
+      false,
+    );
+    await assert.rejects(
+      host.call(null, "send", { to: ["workspace"], message: "hi" }),
+      /No trajectory named workspace/,
+    );
+    await assert.rejects(
+      host.call(null, "fork", { name: "Copy", from: "workspace", entry: "x", message: "" }),
+      /No trajectory named workspace/,
+    );
     await assert.rejects(host.call(null, "retire", { names: ["workspace"] }), /No trajectory named workspace/);
     await assert.rejects(host.call(null, "start", { name: "Workspace", message: "" }), /reserved for the workspace/);
 
@@ -328,7 +458,13 @@ test("the shared home outlives its author: an agent moves an operation, a servic
     assert.equal(readFileSync(join(stateDir, ".gitignore"), "utf8"), "mine\n");
     await until(() => running(ticker), "the service that ran before");
     assert.equal(running(late), false);
-    assert.deepEqual(host.state().extensions.filter((e) => e.state === "waiting").map((e) => e.name), ["late"]);
+    assert.deepEqual(
+      host
+        .state()
+        .extensions.filter((e) => e.state === "waiting")
+        .map((e) => e.name),
+      ["late"],
+    );
     const page = await browser.newPage();
     await page.goto(server.launch());
     await page.locator(".needs button.need[data-kind='Start']").click();
@@ -345,14 +481,31 @@ test("the shared home outlives its author: an agent moves an operation, a servic
     assert.equal(await page.locator(".place-owner").count(), 0);
     const group = page.locator(".machine .owner", { hasText: "workspace" });
     await group.locator(".proc.command", { hasText: late }).waitFor();
-    await group.locator(".proc.command", { hasText: late }).getByRole("button", { name: /Cancel/ }).click();
-    await until(() => !running(late) && host.state().extensions.some((e) => e.name === "late" && e.state === "waiting"), "the cancelled service to wait");
-    assert.equal(await page.locator(".rail", { hasText: /\bworkspace\b/i }).count(), 0, "the rail lists no workspace agent");
+    await group
+      .locator(".proc.command", { hasText: late })
+      .getByRole("button", { name: /Cancel/ })
+      .click();
+    await until(
+      () => !running(late) && host.state().extensions.some((e) => e.name === "late" && e.state === "waiting"),
+      "the cancelled service to wait",
+    );
+    assert.equal(
+      await page.locator(".rail", { hasText: /\bworkspace\b/i }).count(),
+      0,
+      "the rail lists no workspace agent",
+    );
 
     // Stop all ends the workspace's services; they wait for the human.
     await host.stopAll();
     assert.equal(running(ticker) || running(late), false);
-    assert.deepEqual(host.state().extensions.filter((e) => e.state === "waiting").map((e) => e.name).sort(), ["late", "ticker"]);
+    assert.deepEqual(
+      host
+        .state()
+        .extensions.filter((e) => e.state === "waiting")
+        .map((e) => e.name)
+        .sort(),
+      ["late", "ticker"],
+    );
   } finally {
     await browser.close();
     await host.stop();

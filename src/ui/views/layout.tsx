@@ -1,4 +1,15 @@
-import { Children, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import {
+  Children,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
 import type { UIElement } from "@json-render/core";
 import { useBoundProp } from "@json-render/react";
 import { createPortal } from "react-dom";
@@ -20,8 +31,14 @@ const notes = { warning: "warning", failed: "failed", ok: "ok" };
 const filled = (name: string, fill?: boolean) => (fill ? `${name} fill` : name);
 
 // Each child in a frame of its own; children drawn by repeat go straight into the parent.
-const frames = (element: UIElement, children: ReactNode, frame: (child: ReactNode, key: string, i: number) => ReactNode) =>
-  element.repeat ? children : Children.toArray(children).map((child, i) => frame(child, element.children?.[i] ?? String(i), i));
+const frames = (
+  element: UIElement,
+  children: ReactNode,
+  frame: (child: ReactNode, key: string, i: number) => ReactNode,
+) =>
+  element.repeat
+    ? children
+    : Children.toArray(children).map((child, i) => frame(child, element.children?.[i] ?? String(i), i));
 
 // Children in a panel over the right of the view's own box, never over the host's: shown while open holds a value.
 function Drawer({ props, bindings, children }: ViewProps<{ title: string; open?: unknown }>) {
@@ -43,10 +60,22 @@ function Drawer({ props, bindings, children }: ViewProps<{ title: string; open?:
       {shown &&
         createPortal(
           <div className="view-drawer" onClick={(e) => e.target === e.currentTarget && setOpen(null)}>
-            <section ref={panel} className="view-drawer-panel" role="dialog" aria-label={props.title} onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setOpen(null))}>
+            <section
+              ref={panel}
+              className="view-drawer-panel"
+              role="dialog"
+              aria-label={props.title}
+              onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setOpen(null))}
+            >
               <header className="view-drawer-head">
                 <h3>{props.title}</h3>
-                <button type="button" className="btn small view-drawer-close" aria-label={`Close ${props.title}`} title="Close · Escape" onClick={() => setOpen(null)}>
+                <button
+                  type="button"
+                  className="btn small view-drawer-close"
+                  aria-label={`Close ${props.title}`}
+                  title="Close · Escape"
+                  onClick={() => setOpen(null)}
+                >
                   ×
                 </button>
               </header>
@@ -84,7 +113,11 @@ export const layout: Renderers<typeof schemas> = {
       <div className={filled("view-grid", props.fill)} style={style as CSSProperties}>
         {frames(element, children, (child, key) => {
           const span = props.span?.[key];
-          const style = span && { "--span": span.columns ?? 1, "--span-2": Math.min(span.columns ?? 1, 2), "--rows": span.rows ?? 1 };
+          const style = span && {
+            "--span": span.columns ?? 1,
+            "--span-2": Math.min(span.columns ?? 1, 2),
+            "--rows": span.rows ?? 1,
+          };
           return (
             <div key={key} className="grid-cell" style={style as CSSProperties}>
               {child}
@@ -100,13 +133,22 @@ export const layout: Renderers<typeof schemas> = {
     const row = useRef<HTMLDivElement>(null);
     const panes = Children.toArray(children);
     const weights = panes.map((_, i) => sizes[i] ?? 100 / panes.length);
-    const template = weights.flatMap((w, i) => [...(i ? [i === 1 && folded ? "var(--s5)" : "1px"] : []), `minmax(160px, ${w}fr)`]).slice(folded ? 1 : 0).join(" ");
+    const template = weights
+      .flatMap((w, i) => [...(i ? [i === 1 && folded ? "var(--s5)" : "1px"] : []), `minmax(160px, ${w}fr)`])
+      .slice(folded ? 1 : 0)
+      .join(" ");
     const share = (i: number) => Math.round((100 * weights[i]) / (weights[i] + weights[i + 1]));
     const resize = (i: number, by: number) => {
-      const [a, b] = [row.current!.children[2 * i], row.current!.children[2 * i + 2]].map((pane) => pane.getBoundingClientRect().width);
+      const [a, b] = [row.current!.children[2 * i], row.current!.children[2 * i + 2]].map(
+        (pane) => pane.getBoundingClientRect().width,
+      );
       const left = Math.min(Math.max(a + by, 160), a + b - 160);
       const pair = weights[i] + weights[i + 1];
-      setSizes(weights.map((w, j) => (j === i ? (pair * left) / (a + b) : j === i + 1 ? (pair * (a + b - left)) / (a + b) : w)));
+      setSizes(
+        weights.map((w, j) =>
+          j === i ? (pair * left) / (a + b) : j === i + 1 ? (pair * (a + b - left)) / (a + b) : w,
+        ),
+      );
     };
     const drag = (i: number) => (start: PointerEvent<HTMLDivElement>) => {
       const handle = start.currentTarget;
@@ -132,10 +174,24 @@ export const layout: Renderers<typeof schemas> = {
               ? [
                   <div key={`h${i}`} className="split-gutter">
                     {!(i === 1 && folded) && (
-                      <div className="split-handle" role="separator" aria-orientation="vertical" aria-label="Resize panes" aria-valuenow={share(i - 1)} tabIndex={0} onPointerDown={drag(i - 1)} onKeyDown={step(i - 1)} />
+                      <div
+                        className="split-handle"
+                        role="separator"
+                        aria-orientation="vertical"
+                        aria-label="Resize panes"
+                        aria-valuenow={share(i - 1)}
+                        tabIndex={0}
+                        onPointerDown={drag(i - 1)}
+                        onKeyDown={step(i - 1)}
+                      />
                     )}
                     {i === 1 && props.collapsible && (
-                      <button className="split-fold" aria-expanded={!folded} aria-label={folded ? "Show the first pane" : "Fold the first pane"} onClick={() => setFolded(!folded)}>
+                      <button
+                        className="split-fold"
+                        aria-expanded={!folded}
+                        aria-label={folded ? "Show the first pane" : "Fold the first pane"}
+                        onClick={() => setFolded(!folded)}
+                      >
                         {folded ? "›" : "‹"}
                       </button>
                     )}
@@ -167,13 +223,28 @@ export const layout: Renderers<typeof schemas> = {
       <div className={filled("view-tabs", props.fill)}>
         <div className="tab-row" role="tablist" ref={list} onKeyDown={move}>
           {props.tabs.map((tab, i) => (
-            <button key={tab} id={`${id}-${i}`} role="tab" aria-selected={i === at} aria-controls={`${id}-p${i}`} tabIndex={i === at ? 0 : -1} onClick={() => select(tab)}>
+            <button
+              key={tab}
+              id={`${id}-${i}`}
+              role="tab"
+              aria-selected={i === at}
+              aria-controls={`${id}-p${i}`}
+              tabIndex={i === at ? 0 : -1}
+              onClick={() => select(tab)}
+            >
               {tab}
             </button>
           ))}
         </div>
         {Children.toArray(children).map((child, i) => (
-          <div key={i} id={`${id}-p${i}`} role="tabpanel" aria-labelledby={`${id}-${i}`} hidden={i !== at} className="tab-panel">
+          <div
+            key={i}
+            id={`${id}-p${i}`}
+            role="tabpanel"
+            aria-labelledby={`${id}-${i}`}
+            hidden={i !== at}
+            className="tab-panel"
+          >
             {child}
           </div>
         ))}

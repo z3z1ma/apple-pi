@@ -12,14 +12,36 @@ export async function draw(source: string, look: Look, within: HTMLElement) {
     securityLevel: "strict",
     htmlLabels: false,
     suppressErrorRendering: true,
-    secure: ["secure", "securityLevel", "startOnLoad", "maxTextSize", "suppressErrorRendering", "maxEdges", "htmlLabels", "theme", "themeVariables", "themeCSS", "look", "darkMode", "fontFamily"],
+    secure: [
+      "secure",
+      "securityLevel",
+      "startOnLoad",
+      "maxTextSize",
+      "suppressErrorRendering",
+      "maxEdges",
+      "htmlLabels",
+      "theme",
+      "themeVariables",
+      "themeCSS",
+      "look",
+      "darkMode",
+      "fontFamily",
+    ],
     theme: "base",
     look: "classic",
     darkMode: look.dark,
     fontFamily: look.sans,
     fontSize: 13,
     gantt: { fontSize: 12, sectionFontSize: 12, barHeight: 22, barGap: 6, topPadding: 40, gridLineStartPadding: 30 },
-    sequence: { actorFontSize: 13, messageFontSize: 13, noteFontSize: 12, width: 120, height: 36, boxMargin: 8, mirrorActors: false },
+    sequence: {
+      actorFontSize: 13,
+      messageFontSize: 13,
+      noteFontSize: 12,
+      width: 120,
+      height: 36,
+      boxMargin: 8,
+      mirrorActors: false,
+    },
     themeVariables: {
       darkMode: look.dark,
       fontFamily: look.sans,
@@ -98,7 +120,9 @@ export async function draw(source: string, look: Look, within: HTMLElement) {
     },
   });
   const id = `mermaid-${++made}`;
-  const space = within.appendChild(Object.assign(document.createElement("div"), { style: "visibility: hidden; height: 0; overflow: hidden" }));
+  const space = within.appendChild(
+    Object.assign(document.createElement("div"), { style: "visibility: hidden; height: 0; overflow: hidden" }),
+  );
   try {
     return (await mermaid.render(id, source, space)).svg;
   } finally {

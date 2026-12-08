@@ -31,15 +31,17 @@ await build({
   bundle: true,
   packages: "external",
   treeShaking: false,
-  plugins: [{
-    name: "runtime-imports",
-    setup(build) {
-      build.onResolve({ filter: /^\.\.?\// }, ({ path, kind }) => {
-        if (kind === "entry-point") return;
-        return { path: path.replace(/\.ts$/, ".js"), external: true };
-      });
+  plugins: [
+    {
+      name: "runtime-imports",
+      setup(build) {
+        build.onResolve({ filter: /^\.\.?\// }, ({ path, kind }) => {
+          if (kind === "entry-point") return;
+          return { path: path.replace(/\.ts$/, ".js"), external: true };
+        });
+      },
     },
-  }],
+  ],
 });
 assets.push("ui/index.html");
 for (const path of assets) {

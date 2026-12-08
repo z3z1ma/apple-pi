@@ -6,7 +6,20 @@ import { basename, join } from "node:path";
 import { stateChanges } from "./changes.ts";
 import { type Host, type HostEvent, type HostState } from "./host.ts";
 import { describe } from "./operations.ts";
-import { choose, listInstruments, openChoices, pathFacts, readTaskFile, readViewSource, reportViewError, taskFiles, taskSummary, viewChoices, viewNamed, watchPaths } from "./instruments/files.ts";
+import {
+  choose,
+  listInstruments,
+  openChoices,
+  pathFacts,
+  readTaskFile,
+  readViewSource,
+  reportViewError,
+  taskFiles,
+  taskSummary,
+  viewChoices,
+  viewNamed,
+  watchPaths,
+} from "./instruments/files.ts";
 import { showViews } from "./instruments/sources.ts";
 import { proposable } from "./instruments/catalog.ts";
 
@@ -26,7 +39,9 @@ const files: Record<string, [string, string]> = {
 // Each view of the workspace has its own address, and every one of them is the same page.
 const staticFile = (path: string): [string, string] | undefined =>
   files[path] ??
-  (/^\/((agent|t|task|terminal)\/[^/]+|view\/[^/]+\/[^/]+|timeline|tasks)$/.test(path) ? page : /^\/fonts\/[\w.-]+\.woff2?$/.test(path)
+  (/^\/((agent|t|task|terminal)\/[^/]+|view\/[^/]+\/[^/]+|timeline|tasks)$/.test(path)
+    ? page
+    : /^\/fonts\/[\w.-]+\.woff2?$/.test(path)
       ? [resourceFile(`dist/ui/fonts/${basename(path)}`), `font/${path.split(".").pop()}`]
       : /^\/(chunks|frame-drawing)\/[\w.-]+\.js(\.map)?$/.test(path)
         ? [resourceFile(`dist/ui${path}`), path.endsWith(".map") ? "application/json" : "text/javascript"]
@@ -50,10 +65,12 @@ function send(response: ServerResponse, status: number, type: string, body: stri
 
 const requestAcceptsJson = (request: IncomingMessage) => request.headers.accept?.includes("application/json") ?? false;
 
-const sendJson = (response: ServerResponse, status: number, value: unknown) => send(response, status, "application/json", JSON.stringify(value));
+const sendJson = (response: ServerResponse, status: number, value: unknown) =>
+  send(response, status, "application/json", JSON.stringify(value));
 
 // An event stream is one JSON event per line, for as long as the request stays open.
-const openEvents = (response: ServerResponse) => response.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-cache" });
+const openEvents = (response: ServerResponse) =>
+  response.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-cache" });
 const writeEvent = (response: ServerResponse) => (event: unknown) => response.write(`${JSON.stringify(event)}\n`);
 
 const refuse = (status: number, message: string): never => {
@@ -126,12 +143,20 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
           host.subscribe((event) => {
             if (!stalled) return event.type === "state" ? send(event.state) : write(event);
             if (event.type === "state") latest = event.state;
-            else partials.set(event.trajectory, event.type === "partial" ? event : { type: "partial", trajectory: event.trajectory, event: null });
+            else
+              partials.set(
+                event.trajectory,
+                event.type === "partial" ? event : { type: "partial", trajectory: event.trajectory, event: null },
+              );
           }),
         );
       },
     ],
-    ["GET", /^\/api\/trajectories\/([^/]+)$/, ({ params: [key] }) => host.store.record(key) ?? refuse(404, `No agent ${key}.`)],
+    [
+      "GET",
+      /^\/api\/trajectories\/([^/]+)$/,
+      ({ params: [key] }) => host.store.record(key) ?? refuse(404, `No agent ${key}.`),
+    ],
     [
       "GET",
       /^\/api\/trajectories\/([^/]+)\/entries$/,
@@ -141,16 +166,33 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
         if (count === null) return host.entries(key);
         const seq = (name: string) => (url.searchParams.has(name) ? Number(url.searchParams.get(name)) : undefined);
         const id = host.store.record(key)?.id ?? host.store.requireTrajectory(key).id;
-        return host.store.transcriptWindow(id, { after: seq("after"), before: seq("before"), at: seq("at"), around: url.searchParams.get("around") ?? undefined }, Number(count));
+        return host.store.transcriptWindow(
+          id,
+          {
+            after: seq("after"),
+            before: seq("before"),
+            at: seq("at"),
+            around: url.searchParams.get("around") ?? undefined,
+          },
+          Number(count),
+        );
       },
     ],
-    ["GET", /^\/api\/trajectories\/([^/]+)\/edits$/, ({ params: [key] }) => host.store.stackEdits(host.store.record(key)?.id ?? host.store.requireTrajectory(key).id)],
+    [
+      "GET",
+      /^\/api\/trajectories\/([^/]+)\/edits$/,
+      ({ params: [key] }) => host.store.stackEdits(host.store.record(key)?.id ?? host.store.requireTrajectory(key).id),
+    ],
     [
       "GET",
       /^\/api\/score$/,
       ({ url }) => {
         const number = (name: string) => (url.searchParams.has(name) ? Number(url.searchParams.get(name)) : undefined);
-        return host.store.score({ from: number("from"), to: number("to") }, number("buckets") ?? 1, number("pitch") ?? 1);
+        return host.store.score(
+          { from: number("from"), to: number("to") },
+          number("buckets") ?? 1,
+          number("pitch") ?? 1,
+        );
       },
     ],
     ["GET", /^\/api\/trajectories\/([^/]+)\/inferences$/, ({ params: [name] }) => host.store.inferences(name)],
@@ -164,30 +206,80 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
         const { stack, sha256, recorded, wire } = host.dispatched(Number(id)) ?? refuse(404, `No inference ${id}.`);
         response.setHeader("x-request-sha256", recorded);
         if (wire) response.setHeader("x-wire-sha256", wire);
-        return sha256 === recorded ? stack : refuse(409, `The request rebuilt for inference ${id} is not what was dispatched: its sha256 is ${sha256}, the one recorded at dispatch ${recorded}.`);
+        return sha256 === recorded
+          ? stack
+          : refuse(
+              409,
+              `The request rebuilt for inference ${id} is not what was dispatched: its sha256 is ${sha256}, the one recorded at dispatch ${recorded}.`,
+            );
       },
     ],
-    ["GET", /^\/api\/entries\/([^/]+)$/, ({ params: [id] }) => host.store.entryOwner(id) ?? refuse(404, `No entry ${id}.`)],
+    [
+      "GET",
+      /^\/api\/entries\/([^/]+)$/,
+      ({ params: [id] }) => host.store.entryOwner(id) ?? refuse(404, `No entry ${id}.`),
+    ],
     ["GET", /^\/api\/path$/, ({ url }) => pathFacts(host, url.searchParams.get("path") ?? "")],
     ["GET", /^\/api\/mentions$/, ({ url }) => host.store.mentions(url.searchParams.get("text") ?? "")],
     ["GET", /^\/api\/tasks\/(\d+)$/, ({ params: [id] }) => taskSummary(host, Number(id))],
-    ["GET", /^\/api\/observations$/, ({ url }) => host.store.observations(Number(url.searchParams.get("before")) || undefined)],
-    ["GET", /^\/api\/observations\/(\d+)$/, ({ params: [id] }) => host.store.observations(undefined, Number(id))[0] ?? refuse(404, `No observation ${id}.`)],
-    ["GET", /^\/api\/messages\/(\d+)$/, ({ params: [id] }) => host.store.message(Number(id)) ?? refuse(404, `No message ${id}.`)],
+    [
+      "GET",
+      /^\/api\/observations$/,
+      ({ url }) => host.store.observations(Number(url.searchParams.get("before")) || undefined),
+    ],
+    [
+      "GET",
+      /^\/api\/observations\/(\d+)$/,
+      ({ params: [id] }) => host.store.observations(undefined, Number(id))[0] ?? refuse(404, `No observation ${id}.`),
+    ],
+    [
+      "GET",
+      /^\/api\/messages\/(\d+)$/,
+      ({ params: [id] }) => host.store.message(Number(id)) ?? refuse(404, `No message ${id}.`),
+    ],
     ["GET", /^\/api\/tasks\/(\d+)\/messages$/, ({ params: [id] }) => host.store.taskMessages(Number(id))],
-    ["GET", /^\/api\/tasks\/(\d+)\/files$/, ({ params: [id], url }) => taskFiles(host, Number(id), url.searchParams.get("path") ?? "", Number(url.searchParams.get("count")) || Infinity)],
-    ["GET", /^\/api\/tasks\/(\d+)\/links$/, ({ params: [id], url }) => host.store.taskLinks(Number(id), Number(url.searchParams.get("count")) || -1)],
+    [
+      "GET",
+      /^\/api\/tasks\/(\d+)\/files$/,
+      ({ params: [id], url }) =>
+        taskFiles(
+          host,
+          Number(id),
+          url.searchParams.get("path") ?? "",
+          Number(url.searchParams.get("count")) || Infinity,
+        ),
+    ],
+    [
+      "GET",
+      /^\/api\/tasks\/(\d+)\/links$/,
+      ({ params: [id], url }) => host.store.taskLinks(Number(id), Number(url.searchParams.get("count")) || -1),
+    ],
     ["GET", /^\/api\/tasks\/(\d+)\/instruments$/, ({ params: [id] }) => listInstruments(host, Number(id))],
     ["GET", /^\/api\/choices\/open$/, () => openChoices(host)],
     // A view reference as read where it was written; an agent's own reference is read from its own directory.
-    ["GET", /^\/api\/view$/, ({ url, caller }) => viewNamed(host, url.searchParams.get("ref") ?? "", url.searchParams.get("from") ?? (caller ? join(host.agentsRoot, host.store.requireTrajectory(caller).id) : null))],
+    [
+      "GET",
+      /^\/api\/view$/,
+      ({ url, caller }) =>
+        viewNamed(
+          host,
+          url.searchParams.get("ref") ?? "",
+          url.searchParams.get("from") ??
+            (caller ? join(host.agentsRoot, host.store.requireTrajectory(caller).id) : null),
+        ),
+    ],
     ["GET", /^\/api\/choices$/, ({ url }) => viewChoices(host, url.searchParams.get("view") ?? "")],
     [
       "GET",
       /^\/api\/file$/,
       async ({ url, response }) => {
         const file = await readTaskFile(host, url.searchParams.get("path") ?? "");
-        response.writeHead(200, { "content-type": file.type, "x-revision": file.revision, "x-content-type-options": "nosniff", "content-security-policy": "sandbox" });
+        response.writeHead(200, {
+          "content-type": file.type,
+          "x-revision": file.revision,
+          "x-content-type-options": "nosniff",
+          "content-security-policy": "sandbox",
+        });
         response.end(file.bytes);
       },
     ],
@@ -206,7 +298,10 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       ({ url }) => {
         const word = url.searchParams.get("q")?.trim() ?? "";
         const own = [...host.operations, ...host.controls];
-        if (!word) return { text: `POST /api/ops/<operation> with the JSON parameters and the header "Authorization: Bearer $APPLE_PI_TOKEN" returns the result, or the refusal with an error status.\n${describe(own)}${host.madeHelp("")}` };
+        if (!word)
+          return {
+            text: `POST /api/ops/<operation> with the JSON parameters and the header "Authorization: Bearer $APPLE_PI_TOKEN" returns the result, or the refusal with an error status.\n${describe(own)}${host.madeHelp("")}`,
+          };
         const matched = own.filter((o) => `${o.name}\n${o.description}`.toLowerCase().includes(word.toLowerCase()));
         return { text: [matched.length ? describe(matched) : "", host.madeHelp(word)].filter(Boolean).join("\n") };
       },
@@ -223,8 +318,16 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
         // An act a view proposed and the human committed: the record it made is linked, by the human, to the view's revision.
         const view = url.searchParams.get("proposed_by");
         if (view !== null && (caller !== null || !/^(file:\/\S+@sha256:[0-9a-f]{64}|(entry|message):\S+)$/.test(view)))
-          refuse(400, "proposed_by names a view revision as file:<path>@sha256:<hex>, or the entry or message a view is written in, and only the human commits a proposal; nothing was done.");
-        if (view !== null && [...host.operations, ...host.controls].some((o) => o.name === name) && !(proposable as string[]).includes(name)) refuse(400, `A view does not propose ${name}; nothing was done.`);
+          refuse(
+            400,
+            "proposed_by names a view revision as file:<path>@sha256:<hex>, or the entry or message a view is written in, and only the human commits a proposal; nothing was done.",
+          );
+        if (
+          view !== null &&
+          [...host.operations, ...host.controls].some((o) => o.name === name) &&
+          !(proposable as string[]).includes(name)
+        )
+          refuse(400, `A view does not propose ${name}; nothing was done.`);
         const result = await host.call(caller, name, body, gone.signal, requestAcceptsJson(request));
         if (!view || !result.ref) return result;
         const link = await host.call(null, "link", { from: result.ref, relation: "proposed-by", to: view });
@@ -236,7 +339,10 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     [
       "POST",
       /^\/api\/trajectories\/([^/]+)\/model$/,
-      async ({ params: [name], body: { model, effort } }) => (await host.setModel(name, { model: model || undefined, effort: effort || undefined }), {}),
+      async ({ params: [name], body: { model, effort } }) => (
+        await host.setModel(name, { model: model || undefined, effort: effort || undefined }),
+        {}
+      ),
     ],
     ["POST", /^\/api\/bash\/budget$/, ({ body }) => (host.setBashBudget(Number(body.total)), host.state().bash)],
     ["POST", /^\/api\/commands\/(\d+)\/cancel$/, ({ params: [id] }) => (host.cancelCommand(Number(id)), {})],
@@ -262,7 +368,11 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
         response.on("close", () => (gone = true));
         const sent: unknown[] = [];
         let write: (event: unknown) => void = (event) => void sent.push(event);
-        const close = await showViews(host, Array.isArray(body.views) ? body.views.map(String) : [], (view, name, outcome) => write({ view, name, ...outcome }));
+        const close = await showViews(
+          host,
+          Array.isArray(body.views) ? body.views.map(String) : [],
+          (view, name, outcome) => write({ view, name, ...outcome }),
+        );
         if (gone) return close();
         response.on("close", close);
         openEvents(response);
@@ -276,7 +386,10 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       /^\/api\/watch$/,
       async ({ request, response, url }) => {
         // One event, naming the path as asked, per change in a directory a page's view reads, for as long as the page asks.
-        const paths = [...url.searchParams.getAll("flat").map((path) => ({ path, deep: false })), ...url.searchParams.getAll("deep").map((path) => ({ path, deep: true }))];
+        const paths = [
+          ...url.searchParams.getAll("flat").map((path) => ({ path, deep: false })),
+          ...url.searchParams.getAll("deep").map((path) => ({ path, deep: true })),
+        ];
         const close = await watchPaths(host, paths, (path) => writeEvent(response)({ path }));
         if (request.destroyed) return close();
         openEvents(response);
@@ -288,12 +401,22 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       /^\/api\/checkpoint$/,
       async ({ body }) => {
         const written = await host.checkpoint(body.dir);
-        return { ...written, restore: `APPLE_PI_STATE_DIR=<empty state directory> ${runtimeCommand("main")} restore ${shell(written.dir)}` };
+        return {
+          ...written,
+          restore: `APPLE_PI_STATE_DIR=<empty state directory> ${runtimeCommand("main")} restore ${shell(written.dir)}`,
+        };
       },
     ],
     ["GET", /^\/api\/terminals\/([^/]+)$/, ({ params: [id] }) => host.terminals.record(id)],
     ["POST", /^\/api\/terminals$/, async ({ body }) => ({ id: await host.terminals.openForHuman(body.view) })],
-    ["POST", /^\/api\/terminals\/([^/]+)\/([a-z]+)$/, async ({ params: [id, action], body: { view, ...rest } }) => (await host.terminals.humanAction(id, view, action, rest), {})],
+    [
+      "POST",
+      /^\/api\/terminals\/([^/]+)\/([a-z]+)$/,
+      async ({ params: [id, action], body: { view, ...rest } }) => (
+        await host.terminals.humanAction(id, view, action, rest),
+        {}
+      ),
+    ],
     ["POST", /^\/api\/host\/stop$/, () => (setImmediate(onStopRequested), {})],
   ];
 
@@ -310,43 +433,67 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     const plain = /^\/api\/ops(\/|$)/.test(path) && !requestAcceptsJson(request);
     try {
       // A page on another site or port, or a rebound DNS name, never reaches past this.
-      const requestOrigin = `http://${request.headers.host}` === origin ? origin : publicOrigin && request.headers.host === new URL(publicOrigin).host ? publicOrigin : null;
+      const requestOrigin =
+        `http://${request.headers.host}` === origin
+          ? origin
+          : publicOrigin && request.headers.host === new URL(publicOrigin).host
+            ? publicOrigin
+            : null;
       if (!requestOrigin) refuse(403, `This server answers only to ${origin}.`);
-      if (request.headers.origin !== undefined && request.headers.origin !== requestOrigin) refuse(403, `Requests from ${request.headers.origin} are refused.`);
+      if (request.headers.origin !== undefined && request.headers.origin !== requestOrigin)
+        refuse(403, `Requests from ${request.headers.origin} are refused.`);
       const file = staticFile(path);
       // The page frames only agent-made HTML pages it posts to /frame, and nothing an agent wrote (an image, a font, a
       // chart's data) can make the page fetch from anywhere but this server.
-      if (file === page) response.setHeader("content-security-policy", "frame-src 'self'; img-src 'self' data: blob:; font-src 'self'; media-src 'self'; connect-src 'self'; object-src 'none'");
+      if (file === page)
+        response.setHeader(
+          "content-security-policy",
+          "frame-src 'self'; img-src 'self' data: blob:; font-src 'self'; media-src 'self'; connect-src 'self'; object-src 'none'",
+        );
       // An agent-made HTML page, as the page posts it into its frame: an opaque origin with no storage and no network,
       // not even this server, in force before its first byte. The connection allowlist closes what no content security
       // policy governs in Chrome: <link rel=prerender>, WebRTC, the frame navigating itself.
       if (request.method === "POST" && path === "/frame") {
         // Desktop system webviews do not yet have verified Connection-Allowlist isolation.
-        if (process.env.APPLE_PI_DESKTOP === "1") refuse(403, "Custom HTML frames are disabled in the desktop webview; use the browser host.");
+        if (process.env.APPLE_PI_DESKTOP === "1")
+          refuse(403, "Custom HTML frames are disabled in the desktop webview; use the browser host.");
         response.writeHead(200, {
           "content-type": "text/html; charset=utf-8",
-          "content-security-policy": "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; form-action 'none'; base-uri 'none'",
+          "content-security-policy":
+            "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; form-action 'none'; base-uri 'none'",
           "connection-allowlist": "()",
         });
         return response.end(new URLSearchParams(await readBody(request)).get("doc"));
       }
       if (request.method === "GET" && file) return send(response, 200, file[1], await readFile(file[0]));
       if (request.method === "POST" && path === "/api/session") {
-        if (!codes.delete((await readJson(request)).code)) refuse(401, "This launch code is used or unknown; press Enter in the host's terminal to open a new view.");
+        if (!codes.delete((await readJson(request)).code))
+          refuse(401, "This launch code is used or unknown; press Enter in the host's terminal to open a new view.");
         const token = secret();
         humans.add(token);
         return sendJson(response, 200, { token });
       }
       const caller = identify(request);
-      if (caller === undefined) return refuse(401, "No valid identity: open a view from the host's terminal, or present a trajectory token.");
+      if (caller === undefined)
+        return refuse(401, "No valid identity: open a view from the host's terminal, or present a trajectory token.");
       for (const [method, pattern, handle] of routes) {
         const match = request.method === method && pattern.exec(path);
         if (!match) continue;
-        if (caller !== null && method !== "GET" && !path.startsWith("/api/ops/")) refuse(403, "Only the human can do this.");
+        if (caller !== null && method !== "GET" && !path.startsWith("/api/ops/"))
+          refuse(403, "Only the human can do this.");
         const body = method === "POST" ? await readJson(request) : undefined;
-        const value = await handle({ request, response, url, params: match.slice(1).map(decodeURIComponent), body, caller });
+        const value = await handle({
+          request,
+          response,
+          url,
+          params: match.slice(1).map(decodeURIComponent),
+          body,
+          caller,
+        });
         if (response.headersSent) return;
-        return plain ? send(response, 200, "text/plain; charset=utf-8", `${(value as { text: string }).text}\n`) : sendJson(response, 200, value);
+        return plain
+          ? send(response, 200, "text/plain; charset=utf-8", `${(value as { text: string }).text}\n`)
+          : sendJson(response, 200, value);
       }
       refuse(404, "Not found.");
     } catch (error) {

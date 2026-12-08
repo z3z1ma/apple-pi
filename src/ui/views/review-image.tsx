@@ -2,7 +2,8 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { KEYS } from "../keys.tsx";
 import { keyTitle } from "./common.tsx";
-import { fileName, TaskImage } from "./evidence.tsx";
+import { TaskImage } from "./evidence.tsx";
+import { fileName } from "./file-facts.ts";
 import { useView, useViewFile, within } from "./host.tsx";
 import { Hanging, keyOf, PickActions, sentAt, useFocus, useReview, wordsOf, type Writing } from "./review-lines.tsx";
 
@@ -28,7 +29,9 @@ export function Picture({ path, caption }: { path: string; caption?: string }) {
   const stage = useRef<HTMLDivElement>(null);
   const layer = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const observer = new ResizeObserver(() => stage.current && setFrame([stage.current.clientWidth, stage.current.clientHeight]));
+    const observer = new ResizeObserver(
+      () => stage.current && setFrame([stage.current.clientWidth, stage.current.clientHeight]),
+    );
     observer.observe(stage.current!);
     return () => observer.disconnect();
   }, []);
@@ -54,9 +57,21 @@ export function Picture({ path, caption }: { path: string; caption?: string }) {
     const clamp = (value: number, max: number) => Math.round(Math.min(max, Math.max(0, value / scale)));
     return [clamp(event.clientX - box.left, size![0]), clamp(event.clientY - box.top, size![1])];
   };
-  const drag = (a: [number, number], b: [number, number]): Rect => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1])];
+  const drag = (a: [number, number], b: [number, number]): Rect => [
+    Math.min(a[0], b[0]),
+    Math.min(a[1], b[1]),
+    Math.abs(a[0] - b[0]),
+    Math.abs(a[1] - b[1]),
+  ];
   const place = (r: Rect): CSSProperties =>
-    size ? { left: `${(r[0] / size[0]) * 100}%`, top: `${(r[1] / size[1]) * 100}%`, width: `${(r[2] / size[0]) * 100}%`, height: `${(r[3] / size[1]) * 100}%` } : {};
+    size
+      ? {
+          left: `${(r[0] / size[0]) * 100}%`,
+          top: `${(r[1] / size[1]) * 100}%`,
+          width: `${(r[2] / size[0]) * 100}%`,
+          height: `${(r[3] / size[1]) * 100}%`,
+        }
+      : {};
   const comment = () => picked && setWriting({ text: "" });
   const onKey = (event: KeyboardEvent) => {
     const act = {
@@ -73,12 +88,20 @@ export function Picture({ path, caption }: { path: string; caption?: string }) {
   };
   const saveAt = (text: string) => {
     if (writing?.id) save({ ...mine.find((c) => c.id === writing.id)!, text });
-    else if (picked && ref) save({ source: abs, scope: "", from: 0, to: 0, label: label(picked), ref, quote: [], text });
+    else if (picked && ref)
+      save({ source: abs, scope: "", from: 0, to: 0, label: label(picked), ref, quote: [], text });
     setWriting(null);
     root.current?.focus();
   };
   return (
-    <figure ref={root} className="rv-image" tabIndex={0} data-keys onKeyDown={onKey} aria-label={`${path}: drag to pick a region`}>
+    <figure
+      ref={root}
+      className="rv-image"
+      tabIndex={0}
+      data-keys
+      onKeyDown={onKey}
+      aria-label={`${path}: drag to pick a region`}
+    >
       <figcaption className="rv-bar">
         <span className="rv-src" title={file ? `${abs}\n${file.revision}` : abs}>
           {caption && <span className="label">{caption}</span>} {fileName(path)}
@@ -118,7 +141,13 @@ export function Picture({ path, caption }: { path: string; caption?: string }) {
             if (picked && (!picked[2] || !picked[3])) setPicked(null);
           }}
         >
-          {file && <TaskImage key={file.revision} path={abs} onLoad={(img) => setSize([img.naturalWidth, img.naturalHeight])} />}
+          {file && (
+            <TaskImage
+              key={file.revision}
+              path={abs}
+              onLoad={(img) => setSize([img.naturalWidth, img.naturalHeight])}
+            />
+          )}
           {recorded.map((s, i) => (
             <span key={`s${i}`} className="rv-region sent" style={place(s.rect)}>
               <i>m{s.id}</i>
@@ -183,10 +212,18 @@ export function Compare({ before, after, layout }: { before: string; after: stri
           <div className="image-frame rv-slide" style={{ "--at": `${at}%` } as CSSProperties}>
             <TaskImage path={within(dir, before)} className="rv-under" />
             <TaskImage path={within(dir, after)} className="rv-over" />
-            <input type="range" min={0} max={100} value={at} aria-label="Before and after: drag or use arrow keys" onChange={(e) => setAt(Number(e.target.value))} />
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={at}
+              aria-label="Before and after: drag or use arrow keys"
+              onChange={(e) => setAt(Number(e.target.value))}
+            />
           </div>
           <figcaption>
-            <span className="label">before</span> {fileName(before)} <span className="label">after</span> {fileName(after)}
+            <span className="label">before</span> {fileName(before)} <span className="label">after</span>{" "}
+            {fileName(after)}
           </figcaption>
         </div>
       )}

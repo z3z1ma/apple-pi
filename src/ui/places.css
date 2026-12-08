@@ -1,17 +1,83 @@
 /* the agents' own views: a list that shrinks to the space it is given; what does not fit is behind one control */
-.places { display: contents; }
-.places::before { content: ""; flex: none; margin-top: var(--s1); padding-top: var(--s1); border-top: 1px solid var(--line); }
-.places-list { position: relative; flex: 0 1 auto; min-height: 30px; display: flex; flex-direction: column; overflow: hidden; }
-.place, .places-more { flex: none; display: flex; align-items: center; min-height: 30px; padding: 0 var(--s3) 0 calc(6px + 28px + var(--s3)); border: 1px solid transparent; background: none; font: 500 var(--sans)/1.2 var(--f-sans); color: var(--fg-2); text-align: left; text-decoration: none; }
-.place:hover, .places-more:hover { background: var(--bg-3); color: var(--fg); }
-.places-more { font: 500 var(--mono-s)/1 var(--f-mono); }
-.places-more-layer .place { padding-left: var(--s3); }
-.places-more-layer { position-area: bottom span-right; margin: var(--s1) 0 0; padding: var(--s1); border: 1px solid var(--line-2); background: var(--bg); box-shadow: var(--shadow); }
-.places-more-layer:popover-open { display: grid; }
-.place-row { flex: none; position: relative; display: grid; }
-.place .when { margin-left: auto; padding-left: var(--s2); }
-.place-row[data-old] .place:not(:hover, [aria-current]) { color: var(--fg-3); }
-.place-row > .pin { position: absolute; inset: 0 0 0 auto; padding: 0 var(--s3); }
-.place-row > .pin[aria-pressed="true"] { color: var(--fg-3); }
-.place-row > .pin:hover, .place-row:is(:hover, :focus-within) > .pin { color: var(--fg); opacity: 1; }
-.place-row:is(:hover, :focus-within) .when { visibility: hidden; }
+.places {
+  display: contents;
+}
+.places::before {
+  content: "";
+  flex: none;
+  margin-top: var(--s1);
+  padding-top: var(--s1);
+  border-top: 1px solid var(--line);
+}
+.places-list {
+  position: relative;
+  flex: 0 1 auto;
+  min-height: 30px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.place,
+.places-more {
+  flex: none;
+  display: flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 var(--s3) 0 calc(6px + 28px + var(--s3));
+  border: 1px solid transparent;
+  background: none;
+  font: 500 var(--sans)/1.2 var(--f-sans);
+  color: var(--fg-2);
+  text-align: left;
+  text-decoration: none;
+}
+.place:hover,
+.places-more:hover {
+  background: var(--bg-3);
+  color: var(--fg);
+}
+.places-more {
+  font: 500 var(--mono-s)/1 var(--f-mono);
+}
+.places-more-layer .place {
+  padding-left: var(--s3);
+}
+.places-more-layer {
+  position-area: bottom span-right;
+  margin: var(--s1) 0 0;
+  padding: var(--s1);
+  border: 1px solid var(--line-2);
+  background: var(--bg);
+  box-shadow: var(--shadow);
+}
+.places-more-layer:popover-open {
+  display: grid;
+}
+.place-row {
+  flex: none;
+  position: relative;
+  display: grid;
+}
+.place .when {
+  margin-left: auto;
+  padding-left: var(--s2);
+}
+.place-row[data-old] .place:not(:hover, [aria-current]) {
+  color: var(--fg-3);
+}
+.place-row > .pin {
+  position: absolute;
+  inset: 0 0 0 auto;
+  padding: 0 var(--s3);
+}
+.place-row > .pin[aria-pressed="true"] {
+  color: var(--fg-3);
+}
+.place-row > .pin:hover,
+.place-row:is(:hover, :focus-within) > .pin {
+  color: var(--fg);
+  opacity: 1;
+}
+.place-row:is(:hover, :focus-within) .when {
+  visibility: hidden;
+}

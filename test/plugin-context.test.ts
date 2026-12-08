@@ -3,8 +3,23 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, symlinkS
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { fauxAssistantMessage, fauxProvider, fauxToolCall, getCurrentSystemMessage, type Context, type Message } from "@earendil-works/pi-ai";
-import { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import {
+  fauxAssistantMessage,
+  fauxProvider,
+  fauxToolCall,
+  getCurrentSystemMessage,
+  type Context,
+  type Message,
+} from "@earendil-works/pi-ai";
+import {
+  createAgentSession,
+  DefaultResourceLoader,
+  ModelRuntime,
+  SessionManager,
+  SettingsManager,
+  type ExtensionAPI,
+  type ExtensionContext,
+} from "@earendil-works/pi-coding-agent";
 import { installContext } from "../extensions/context.ts";
 import { createApplePi } from "../extensions/apple-pi.ts";
 
@@ -16,28 +31,53 @@ test("native editable context adopts a closed prefix and preserves tool tail, re
   const dir = mkdtempSync(join(tmpdir(), "apple-pi-context-"));
   const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, cacheWarming: "off" });
   const faux = fauxProvider();
-  const runtime = await ModelRuntime.create({ authPath: join(dir, "auth.json"), modelsPath: null, refreshOnCreate: false });
+  const runtime = await ModelRuntime.create({
+    authPath: join(dir, "auth.json"),
+    modelsPath: null,
+    refreshOnCreate: false,
+  });
   runtime.registerNativeProvider(faux.provider);
   const manager = SessionManager.create(dir, dir);
   const file = manager.getSessionFile()!;
   const path = join(dirname(file), ".apple-pi-context", manager.getSessionId(), "context.json");
   const errors: unknown[] = [];
   async function open(sessionManager: SessionManager) {
-    const resourceLoader = new DefaultResourceLoader({ cwd: dir, agentDir: dir, settingsManager, noExtensions: true, noSkills: true, noContextFiles: true, noPromptTemplates: true, noThemes: true, extensionFactories: [installContext] });
+    const resourceLoader = new DefaultResourceLoader({
+      cwd: dir,
+      agentDir: dir,
+      settingsManager,
+      noExtensions: true,
+      noSkills: true,
+      noContextFiles: true,
+      noPromptTemplates: true,
+      noThemes: true,
+      extensionFactories: [installContext],
+    });
     await resourceLoader.reload();
-    const { session } = await createAgentSession({ cwd: dir, agentDir: dir, model: faux.getModel(), modelRuntime: runtime, resourceLoader, settingsManager, sessionManager, tools: ["bash"] });
-    await session.bindExtensions({ mode: "rpc", onError: error => errors.push(error) });
+    const { session } = await createAgentSession({
+      cwd: dir,
+      agentDir: dir,
+      model: faux.getModel(),
+      modelRuntime: runtime,
+      resourceLoader,
+      settingsManager,
+      sessionManager,
+      tools: ["bash"],
+    });
+    await session.bindExtensions({ mode: "rpc", onError: (error) => errors.push(error) });
     return session;
   }
   let session = await open(manager);
   try {
     const requests: Message[][] = [];
     faux.setResponses([
-      context => {
+      (context) => {
         requests.push(structuredClone(context.messages));
-        return fauxAssistantMessage(fauxToolCall("bash", { command: "echo ORIGINAL_NOISE" }), { stopReason: "toolUse" });
+        return fauxAssistantMessage(fauxToolCall("bash", { command: "echo ORIGINAL_NOISE" }), {
+          stopReason: "toolUse",
+        });
       },
-      context => {
+      (context) => {
         requests.push(structuredClone(context.messages));
         const draft = JSON.parse(readFileSync(path, "utf8"));
         draft.messages = [draft.messages[0], { role: "user", content: "EDITED_PREFIX", timestamp: 1 }];
@@ -45,7 +85,7 @@ test("native editable context adopts a closed prefix and preserves tool tail, re
         const command = `printf %s '${JSON.stringify(draft).replaceAll("'", "'\\''")}' > '${path}'`;
         return fauxAssistantMessage(fauxToolCall("bash", { command }), { stopReason: "toolUse" });
       },
-      context => {
+      (context) => {
         requests.push(structuredClone(context.messages));
         return fauxAssistantMessage("done");
       },
@@ -56,9 +96,12 @@ test("native editable context adopts a closed prefix and preserves tool tail, re
     assert.equal(requests[2][1].role, "user");
     assert.equal(requests[2][1].content, "EDITED_PREFIX");
     assert.doesNotMatch(text(requests[2]), /ORIGINAL_NOISE|INITIAL_PROMPT/);
-    assert.deepEqual(requests[2].map(m => m.role), ["system", "user", "assistant", "toolResult"]);
+    assert.deepEqual(
+      requests[2].map((m) => m.role),
+      ["system", "user", "assistant", "toolResult"],
+    );
     assert.match(readFileSync(file, "utf8"), /ORIGINAL_NOISE/);
-    assert.equal(manager.getBranch().filter(e => e.type === "custom" && e.customType === revisionType).length, 2);
+    assert.equal(manager.getBranch().filter((e) => e.type === "custom" && e.customType === revisionType).length, 2);
     const accepted = JSON.parse(readFileSync(path, "utf8"));
     assert.match(JSON.stringify(accepted.messages), /EDITED_PREFIX/);
     assert.match(JSON.stringify(accepted.messages), /done/);
@@ -67,14 +110,39 @@ test("native editable context adopts a closed prefix and preserves tool tail, re
     // ever passing the bad draft or reverting to canonical conversation.
     const invalid = [
       "{broken",
-      JSON.stringify({ ...accepted, baseLeafId: "stale", messages: [accepted.messages[0], { role: "user", content: "INVALID_DRAFT", timestamp: 1 }] }),
-      JSON.stringify({ ...accepted, messages: [accepted.messages[0], { role: "toolResult", toolCallId: "x", toolName: "bash", content: [{ type: "text", text: "INVALID_DRAFT" }], isError: false, timestamp: 1 }] }),
+      JSON.stringify({
+        ...accepted,
+        baseLeafId: "stale",
+        messages: [accepted.messages[0], { role: "user", content: "INVALID_DRAFT", timestamp: 1 }],
+      }),
+      JSON.stringify({
+        ...accepted,
+        messages: [
+          accepted.messages[0],
+          {
+            role: "toolResult",
+            toolCallId: "x",
+            toolName: "bash",
+            content: [{ type: "text", text: "INVALID_DRAFT" }],
+            isError: false,
+            timestamp: 1,
+          },
+        ],
+      }),
     ];
     for (const [index, candidate] of invalid.entries()) {
       // Keep envelopes current except for the deliberately stale example.
       const latest = JSON.parse(readFileSync(path, "utf8"));
-      writeFileSync(path, index === 2 ? JSON.stringify({ ...latest, messages: JSON.parse(candidate).messages }) : candidate);
-      faux.setResponses([context => { requests.push(structuredClone(context.messages)); return fauxAssistantMessage("ok"); }]);
+      writeFileSync(
+        path,
+        index === 2 ? JSON.stringify({ ...latest, messages: JSON.parse(candidate).messages }) : candidate,
+      );
+      faux.setResponses([
+        (context) => {
+          requests.push(structuredClone(context.messages));
+          return fauxAssistantMessage("ok");
+        },
+      ]);
       await session.prompt(`NEXT_${index}`);
       assert.match(text(requests.at(-1)!), /EDITED_PREFIX/);
       assert.match(text(requests.at(-1)!), new RegExp(`NEXT_${index}`));
@@ -84,11 +152,22 @@ test("native editable context adopts a closed prefix and preserves tool tail, re
     writeFileSync(sentinel, "DO_NOT_TOUCH");
     rmSync(path);
     symlinkSync(sentinel, path);
-    faux.setResponses([context => { requests.push(structuredClone(context.messages)); return fauxAssistantMessage("ok"); }]);
+    faux.setResponses([
+      (context) => {
+        requests.push(structuredClone(context.messages));
+        return fauxAssistantMessage("ok");
+      },
+    ]);
     await session.prompt("AFTER_LINK");
     assert.equal(readFileSync(sentinel, "utf8"), "DO_NOT_TOUCH");
     assert.match(text(requests.at(-1)!), /EDITED_PREFIX/);
-    assert.equal(manager.getBranch().filter(e => e.type === "custom" && e.customType === noticeType && (e.data as any)?.kind === "rejected").length, 4);
+    assert.equal(
+      manager
+        .getBranch()
+        .filter((e) => e.type === "custom" && e.customType === noticeType && (e.data as any)?.kind === "rejected")
+        .length,
+      4,
+    );
 
     // An unaccepted on-disk draft does not become durable merely by reopening.
     const draft = JSON.parse(readFileSync(path, "utf8"));
@@ -96,7 +175,12 @@ test("native editable context adopts a closed prefix and preserves tool tail, re
     writeFileSync(path, JSON.stringify(draft));
     session.dispose();
     session = await open(SessionManager.open(file, dir));
-    faux.setResponses([context => { requests.push(structuredClone(context.messages)); return fauxAssistantMessage("resumed"); }]);
+    faux.setResponses([
+      (context) => {
+        requests.push(structuredClone(context.messages));
+        return fauxAssistantMessage("resumed");
+      },
+    ]);
     await session.prompt("RESUME_PROMPT");
     assert.match(text(requests.at(-1)!), /EDITED_PREFIX/);
     assert.match(text(requests.at(-1)!), /RESUME_PROMPT/);
@@ -107,21 +191,33 @@ test("native editable context adopts a closed prefix and preserves tool tail, re
     const poisoned = JSON.parse(readFileSync(path, "utf8"));
     poisoned.messages.push({ role: "user", content: "PROVIDER_POISON", timestamp: 1 });
     writeFileSync(path, JSON.stringify(poisoned));
-    faux.setResponses([context => {
-      assert.match(text(context.messages), /PROVIDER_POISON/);
-      return fauxAssistantMessage("", { stopReason: "error", errorMessage: "invalid_request_error: unsupported message" });
-    }]);
+    faux.setResponses([
+      (context) => {
+        assert.match(text(context.messages), /PROVIDER_POISON/);
+        return fauxAssistantMessage("", {
+          stopReason: "error",
+          errorMessage: "invalid_request_error: unsupported message",
+        });
+      },
+    ]);
     await session.prompt("TEST_REFUSAL");
-    faux.setResponses([(context, options) => {
-      assert.equal(options?.signal?.aborted, true);
-      assert.doesNotMatch(text(context.messages), /PROVIDER_POISON|ORIGINAL_NOISE|EDITED_PREFIX/);
-      return fauxAssistantMessage("should abort");
-    }]);
+    faux.setResponses([
+      (context, options) => {
+        assert.equal(options?.signal?.aborted, true);
+        assert.doesNotMatch(text(context.messages), /PROVIDER_POISON|ORIGINAL_NOISE|EDITED_PREFIX/);
+        return fauxAssistantMessage("should abort");
+      },
+    ]);
     await session.prompt("BLOCKED_PROMPT");
     const repair = JSON.parse(readFileSync(path, "utf8"));
     repair.messages = [repair.messages[0], { role: "user", content: "REPAIRED_PREFIX", timestamp: 1 }];
     writeFileSync(path, JSON.stringify(repair));
-    faux.setResponses([context => { requests.push(structuredClone(context.messages)); return fauxAssistantMessage("repaired"); }]);
+    faux.setResponses([
+      (context) => {
+        requests.push(structuredClone(context.messages));
+        return fauxAssistantMessage("repaired");
+      },
+    ]);
     await session.prompt("REPAIR_PROMPT");
     assert.match(text(requests.at(-1)!), /REPAIRED_PREFIX/);
     assert.match(text(requests.at(-1)!), /REPAIR_PROMPT/);
@@ -137,17 +233,45 @@ test("an existing compacted native session bootstraps from its canonical project
   const dir = mkdtempSync(join(tmpdir(), "apple-pi-context-compacted-"));
   const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, cacheWarming: "off" });
   const faux = fauxProvider();
-  const runtime = await ModelRuntime.create({ authPath: join(dir, "auth.json"), modelsPath: null, refreshOnCreate: false });
+  const runtime = await ModelRuntime.create({
+    authPath: join(dir, "auth.json"),
+    modelsPath: null,
+    refreshOnCreate: false,
+  });
   runtime.registerNativeProvider(faux.provider);
   const manager = SessionManager.create(dir, dir);
   manager.appendMessage({ role: "user", content: "PRE_COMPACTION_SECRET", timestamp: 1 });
   const kept = manager.appendMessage(fauxAssistantMessage("KEPT_ASSISTANT"));
   manager.appendCompaction("CANONICAL_COMPACTION_SUMMARY", kept, 123);
-  const resourceLoader = new DefaultResourceLoader({ cwd: dir, agentDir: dir, settingsManager, noExtensions: true, noSkills: true, noContextFiles: true, noPromptTemplates: true, noThemes: true, extensionFactories: [installContext] });
+  const resourceLoader = new DefaultResourceLoader({
+    cwd: dir,
+    agentDir: dir,
+    settingsManager,
+    noExtensions: true,
+    noSkills: true,
+    noContextFiles: true,
+    noPromptTemplates: true,
+    noThemes: true,
+    extensionFactories: [installContext],
+  });
   await resourceLoader.reload();
-  const { session } = await createAgentSession({ cwd: dir, agentDir: dir, model: faux.getModel(), modelRuntime: runtime, resourceLoader, settingsManager, sessionManager: manager, tools: ["bash"] });
+  const { session } = await createAgentSession({
+    cwd: dir,
+    agentDir: dir,
+    model: faux.getModel(),
+    modelRuntime: runtime,
+    resourceLoader,
+    settingsManager,
+    sessionManager: manager,
+    tools: ["bash"],
+  });
   let request: Message[] = [];
-  faux.setResponses([context => { request = structuredClone(context.messages); return fauxAssistantMessage("done"); }]);
+  faux.setResponses([
+    (context) => {
+      request = structuredClone(context.messages);
+      return fauxAssistantMessage("done");
+    },
+  ]);
   try {
     await session.bindExtensions({ mode: "rpc" });
     await session.prompt("POST_COMPACTION_PROMPT");
@@ -155,7 +279,11 @@ test("an existing compacted native session bootstraps from its canonical project
     assert.match(text(request), /KEPT_ASSISTANT/);
     assert.match(text(request), /POST_COMPACTION_PROMPT/);
     assert.doesNotMatch(text(request), /PRE_COMPACTION_SECRET/);
-    assert.match(readFileSync(manager.getSessionFile()!, "utf8"), /PRE_COMPACTION_SECRET/, "native history is not rewritten");
+    assert.match(
+      readFileSync(manager.getSessionFile()!, "utf8"),
+      /PRE_COMPACTION_SECRET/,
+      "native history is not rewritten",
+    );
   } finally {
     session.dispose();
     rmSync(dir, { recursive: true, force: true });
@@ -167,10 +295,14 @@ test("owned context visibly refuses native compaction and tree/fork navigation a
   const notices: string[] = [];
   const pi = {
     getSettings: () => ({ compaction: { enabled: false }, cacheWarming: "off" }),
-    on: (event: string, handler: (event: never, ctx: ExtensionContext) => unknown) => { handlers.set(event, handler); return () => {}; },
+    on: (event: string, handler: (event: never, ctx: ExtensionContext) => unknown) => {
+      handlers.set(event, handler);
+      return () => {};
+    },
   } as unknown as ExtensionAPI;
   const ctx = {
-    mode: "tui", hasUI: true,
+    mode: "tui",
+    hasUI: true,
     sessionManager: { getSessionFile: () => "/tmp/native.jsonl" },
     ui: { notify: (message: string) => notices.push(message) },
   } as unknown as ExtensionContext;
@@ -180,36 +312,68 @@ test("owned context visibly refuses native compaction and tree/fork navigation a
   }
   assert.deepEqual(handlers.get("cache_warming_decision")!({} as never, ctx), { action: "stop" });
   assert.equal(notices.length, 3);
-  assert.ok(notices.every(message => message.startsWith("Apple Pi context:")));
+  assert.ok(notices.every((message) => message.startsWith("Apple Pi context:")));
 });
 
 test("an unexpected native edit to an owned prefix fails closed instead of mixing projections", async () => {
   const dir = mkdtempSync(join(tmpdir(), "apple-pi-context-recovery-"));
   const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, cacheWarming: "off" });
   const faux = fauxProvider();
-  const runtime = await ModelRuntime.create({ authPath: join(dir, "auth.json"), modelsPath: null, refreshOnCreate: false });
+  const runtime = await ModelRuntime.create({
+    authPath: join(dir, "auth.json"),
+    modelsPath: null,
+    refreshOnCreate: false,
+  });
   runtime.registerNativeProvider(faux.provider);
   const manager = SessionManager.create(dir, dir);
-  const resourceLoader = new DefaultResourceLoader({ cwd: dir, agentDir: dir, settingsManager, noExtensions: true, noSkills: true, noContextFiles: true, noPromptTemplates: true, noThemes: true, extensionFactories: [installContext] });
+  const resourceLoader = new DefaultResourceLoader({
+    cwd: dir,
+    agentDir: dir,
+    settingsManager,
+    noExtensions: true,
+    noSkills: true,
+    noContextFiles: true,
+    noPromptTemplates: true,
+    noThemes: true,
+    extensionFactories: [installContext],
+  });
   await resourceLoader.reload();
-  const { session } = await createAgentSession({ cwd: dir, agentDir: dir, model: faux.getModel(), modelRuntime: runtime, resourceLoader, settingsManager, sessionManager: manager, tools: ["bash"] });
+  const { session } = await createAgentSession({
+    cwd: dir,
+    agentDir: dir,
+    model: faux.getModel(),
+    modelRuntime: runtime,
+    resourceLoader,
+    settingsManager,
+    sessionManager: manager,
+    tools: ["bash"],
+  });
   const notices: string[] = [];
   let abortedRequest: Message[] | undefined;
   try {
-    await session.bindExtensions({ mode: "rpc", uiContext: { notify: (message: string) => notices.push(message) } as never });
+    await session.bindExtensions({
+      mode: "rpc",
+      uiContext: { notify: (message: string) => notices.push(message) } as never,
+    });
     faux.setResponses([() => fauxAssistantMessage("accepted")]);
     await session.prompt("ORIGINAL_ACCEPTED");
-    const target = manager.getBranch().find(entry => entry.type === "message" && entry.message.role === "user")!;
+    const target = manager.getBranch().find((entry) => entry.type === "message" && entry.message.role === "user")!;
     manager.appendContextEdit(target.id, { content: "UNEXPECTED_NATIVE_REWRITE" });
-    faux.setResponses([(context, options) => {
-      assert.equal(options?.signal?.aborted, true);
-      abortedRequest = structuredClone(context.messages);
-      return fauxAssistantMessage("must not run");
-    }]);
+    faux.setResponses([
+      (context, options) => {
+        assert.equal(options?.signal?.aborted, true);
+        abortedRequest = structuredClone(context.messages);
+        return fauxAssistantMessage("must not run");
+      },
+    ]);
     await session.prompt("MUST_NOT_DISPATCH_ACCEPTED_HISTORY");
     assert.equal(abortedRequest, undefined, "the invalid mixed projection never reaches the provider");
-    assert.ok(notices.some(message => /Unexpected native recovery edit to owned prefix/.test(message)));
-    assert.match(readFileSync(manager.getSessionFile()!, "utf8"), /UNEXPECTED_NATIVE_REWRITE/, "the native recovery record remains inspectable");
+    assert.ok(notices.some((message) => /Unexpected native recovery edit to owned prefix/.test(message)));
+    assert.match(
+      readFileSync(manager.getSessionFile()!, "utf8"),
+      /UNEXPECTED_NATIVE_REWRITE/,
+      "the native recovery record remains inspectable",
+    );
   } finally {
     session.dispose();
     rmSync(dir, { recursive: true, force: true });
@@ -220,10 +384,19 @@ test("a tool fork rebinds the accepted context and the child edits independently
   const dir = mkdtempSync(join(tmpdir(), "apple-pi-context-fork-"));
   const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, cacheWarming: "off" });
   const faux = fauxProvider();
-  const runtime = await ModelRuntime.create({ authPath: join(dir, "auth.json"), modelsPath: null, refreshOnCreate: false });
+  const runtime = await ModelRuntime.create({
+    authPath: join(dir, "auth.json"),
+    modelsPath: null,
+    refreshOnCreate: false,
+  });
   runtime.registerNativeProvider(faux.provider);
   const manager = SessionManager.create(dir, dir);
-  const parentPath = join(dirname(manager.getSessionFile()!), ".apple-pi-context", manager.getSessionId(), "context.json");
+  const parentPath = join(
+    dirname(manager.getSessionFile()!),
+    ".apple-pi-context",
+    manager.getSessionId(),
+    "context.json",
+  );
   const requests: { agent: string; messages: Message[] }[] = [];
   let childPath: string | undefined;
   const edit = (path: string, replacement: string) => {
@@ -231,42 +404,84 @@ test("a tool fork rebinds the accepted context and the child edits independently
     draft.messages = [draft.messages[0], { role: "user", content: replacement, timestamp: 1 }];
     return `printf %s '${JSON.stringify(draft).replaceAll("'", "'\\''")}' > '${path}'`;
   };
-  faux.setResponses(Array.from({ length: 20 }, () => (context: Context) => {
-    const messages = context.messages as Message[];
-    const system = getCurrentSystemMessage(messages);
-    const agent = /Your name is (\w+)\./.exec(JSON.stringify(system?.sections ?? ""))?.[1] ?? "main";
-    requests.push({ agent, messages: structuredClone(messages) });
-    const prior = requests.filter(request => request.agent === agent).length;
-    if (agent === "main") {
-      if (prior === 1) return fauxAssistantMessage(fauxToolCall("bash", { command: edit(parentPath, "EDITED_PARENT_PREFIX") }), { stopReason: "toolUse" });
-      if (prior === 2) return fauxAssistantMessage(fauxToolCall("fork", { name: "Child", message: "CHILD_FIRST" }), { stopReason: "toolUse" });
-      return fauxAssistantMessage("PARENT_DONE");
-    }
-    if (prior === 1) {
-      childPath = /Your working context is (.+?context\.json)\./.exec(system?.sections?.preamble ?? "")?.[1];
-      assert.ok(childPath, "the child receives its own context path");
-      return fauxAssistantMessage(fauxToolCall("bash", { command: edit(childPath, "CHILD_EDITED") }), { stopReason: "toolUse" });
-    }
-    return fauxAssistantMessage("CHILD_DONE");
-  }));
-  const resourceLoader = new DefaultResourceLoader({ cwd: dir, agentDir: dir, settingsManager, noExtensions: true, noSkills: true, noContextFiles: true, noPromptTemplates: true, noThemes: true, extensionFactories: [createApplePi({ modelRuntime: runtime, agentDir: dir })] });
+  faux.setResponses(
+    Array.from({ length: 20 }, () => (context: Context) => {
+      const messages = context.messages as Message[];
+      const system = getCurrentSystemMessage(messages);
+      const agent = /Your name is (\w+)\./.exec(JSON.stringify(system?.sections ?? ""))?.[1] ?? "main";
+      requests.push({ agent, messages: structuredClone(messages) });
+      const prior = requests.filter((request) => request.agent === agent).length;
+      if (agent === "main") {
+        if (prior === 1)
+          return fauxAssistantMessage(fauxToolCall("bash", { command: edit(parentPath, "EDITED_PARENT_PREFIX") }), {
+            stopReason: "toolUse",
+          });
+        if (prior === 2)
+          return fauxAssistantMessage(fauxToolCall("fork", { name: "Child", message: "CHILD_FIRST" }), {
+            stopReason: "toolUse",
+          });
+        return fauxAssistantMessage("PARENT_DONE");
+      }
+      if (prior === 1) {
+        childPath = /Your working context is (.+?context\.json)\./.exec(system?.sections?.preamble ?? "")?.[1];
+        assert.ok(childPath, "the child receives its own context path");
+        return fauxAssistantMessage(fauxToolCall("bash", { command: edit(childPath, "CHILD_EDITED") }), {
+          stopReason: "toolUse",
+        });
+      }
+      return fauxAssistantMessage("CHILD_DONE");
+    }),
+  );
+  const resourceLoader = new DefaultResourceLoader({
+    cwd: dir,
+    agentDir: dir,
+    settingsManager,
+    noExtensions: true,
+    noSkills: true,
+    noContextFiles: true,
+    noPromptTemplates: true,
+    noThemes: true,
+    extensionFactories: [createApplePi({ modelRuntime: runtime, agentDir: dir })],
+  });
   await resourceLoader.reload();
-  const { session } = await createAgentSession({ cwd: dir, agentDir: dir, model: faux.getModel(), modelRuntime: runtime, resourceLoader, settingsManager, sessionManager: manager, tools: ["bash", "start", "fork", "send", "peers"] });
+  const { session } = await createAgentSession({
+    cwd: dir,
+    agentDir: dir,
+    model: faux.getModel(),
+    modelRuntime: runtime,
+    resourceLoader,
+    settingsManager,
+    sessionManager: manager,
+    tools: ["bash", "start", "fork", "send", "peers"],
+  });
   const errors: unknown[] = [];
   try {
-    await session.bindExtensions({ mode: "rpc", onError: error => errors.push(error) });
+    await session.bindExtensions({ mode: "rpc", onError: (error) => errors.push(error) });
     await session.prompt("ORIGINAL_PARENT");
     const deadline = Date.now() + 5000;
-    while ((requests.filter(request => request.agent === "Child").length < 2 || !childPath) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
-    assert.equal(requests.filter(request => request.agent === "Child").length, 2);
+    while ((requests.filter((request) => request.agent === "Child").length < 2 || !childPath) && Date.now() < deadline)
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(requests.filter((request) => request.agent === "Child").length, 2);
     assert.ok(childPath);
-    const childFirst = requests.find(request => request.agent === "Child")!.messages;
+    const childFirst = requests.find((request) => request.agent === "Child")!.messages;
     assert.match(text(childFirst), /EDITED_PARENT_PREFIX/);
     assert.match(text(childFirst), /CHILD_FIRST/);
     assert.doesNotMatch(text(childFirst), /ORIGINAL_PARENT/);
-    assert.deepEqual(childFirst.flatMap(message => message.role === "assistant" ? message.content.filter(block => block.type === "toolCall").map(block => block.name) : []), ["bash"], "only the completed parent edit call is copied");
-    assert.match(JSON.stringify(childFirst.at(-1)), /observed since load input 0, output 0/, "copied usage is inherited, not new spend");
-    const childSecond = requests.filter(request => request.agent === "Child")[1].messages;
+    assert.deepEqual(
+      childFirst.flatMap((message) =>
+        message.role === "assistant"
+          ? message.content.filter((block) => block.type === "toolCall").map((block) => block.name)
+          : [],
+      ),
+      ["bash"],
+      "only the completed parent edit call is copied",
+    );
+    assert.match(
+      JSON.stringify(childFirst.at(-1)),
+      /observed since load input 0, output 0/,
+      "copied usage is inherited, not new spend",
+    );
+    const childSecond = requests.filter((request) => request.agent === "Child")[1].messages;
     assert.match(text(childSecond), /CHILD_EDITED/);
     assert.doesNotMatch(text(childSecond), /ORIGINAL_PARENT|CHILD_FIRST/);
     const childId = JSON.parse(readFileSync(childPath, "utf8")).sessionId;
@@ -275,11 +490,17 @@ test("a tool fork rebinds the accepted context and the child edits independently
     assert.match(readFileSync(parentPath, "utf8"), /EDITED_PARENT_PREFIX/);
     assert.doesNotMatch(readFileSync(parentPath, "utf8"), /CHILD_EDITED/);
     const peerDir = join(dir, ".apple-pi-peers", manager.getSessionId());
-    const childFile = readdirSync(peerDir).filter(file => file.endsWith(".jsonl")).map(file => join(peerDir, file)).find(file => readFileSync(file, "utf8").includes(childId))!;
-    const records = readFileSync(childFile, "utf8").trim().split("\n").map(line => JSON.parse(line));
-    const revisions = records.filter(entry => entry.type === "custom" && entry.customType === revisionType);
+    const childFile = readdirSync(peerDir)
+      .filter((file) => file.endsWith(".jsonl"))
+      .map((file) => join(peerDir, file))
+      .find((file) => readFileSync(file, "utf8").includes(childId))!;
+    const records = readFileSync(childFile, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    const revisions = records.filter((entry) => entry.type === "custom" && entry.customType === revisionType);
     assert.ok(revisions.length >= 2, "the copied parent revision and independent child revision are retained");
-    assert.ok(revisions.every(entry => entry.data.sessionId === childId));
+    assert.ok(revisions.every((entry) => entry.data.sessionId === childId));
     assert.doesNotMatch(readFileSync(manager.getSessionFile()!, "utf8"), /CHILD_DONE/);
     assert.deepEqual(errors, []);
   } finally {

@@ -143,11 +143,13 @@ Also: `session-checkpoint-policy` makes the log durable before a model request a
 ### Which interception points matter
 
 For the human's trust:
+
 - **Before an effect, a veto that cannot be bypassed** (pre-execute + guard + approval). This is the only point that *prevents*; everything else *reports*.
 - **The record is written before the effect** (`tool/call` first; checkpoint policy). Apple Pi already records calls and answers unfinished ones "Interrupted".
 - **What changed** (`packages/deliverables/workspace-changes`: per-turn file diffs). Apple Pi has no per-agent file-change record.
 
 For agents building checks on each other ("nothing merges without a verdict link"):
+
 - A **deny-only precondition on an action**, evaluated against the record, attributed to whoever set it.
 - A **reaction after the fact** (observe `tools/result`, `session/event`): detection, not prevention.
 
@@ -156,9 +158,11 @@ For agents building checks on each other ("nothing merges without a verdict link
 What `watch` already covers (after-the-fact, no inference): detect a `set_task_status closed` without a verdict link and reopen it or tell the human; detect repeated identical calls (dsh's `repeat-tool-reminder`, `packages/guard/repeat-tool-reminder`) and `send` a quiet note; summarize per-agent spend; enforce conventions socially.
 
 Prevention without in-process hooks, by composition:
+
 - Make the protected act go through something that checks the record. For merging: a bare integration repository whose `pre-receive` Git hook runs `agent introspect` and refuses a push without a `verdict` link to the exact revision. Git enforces it; `--no-verify` does not bypass a server-side hook. This needs no Apple Pi change.
 
 Where records and `watch` are not enough:
+
 1. **Host operations themselves** (`set_task_status`, `send`, `start`, `link`, agent-made operations) cannot be vetoed by anyone before they commit; a watcher can only undo after. Smallest addition: deny-only SQL guards on operations (idea 6) and per-call SQL preconditions (idea 4).
 2. **Races.** A watcher reacts after commit; two agents can both claim one task. Per-call preconditions evaluated in the write's transaction fix this (idea 4).
 3. **Liveness of a check.** A watcher is a process; after a restart it is gone and nothing says so. Standing commands (idea 5) and registrations-as-records (idea 7) make "is this check running?" a query.

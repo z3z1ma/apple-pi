@@ -62,7 +62,9 @@ export type FrameIdentity = { path: string; revision: string; owner: string | nu
 
 export function frameHead(view?: FrameIdentity) {
   const root = getComputedStyle(document.documentElement);
-  const tokens = [...root].filter((name) => name.startsWith("--")).map((name) => `${name}:${root.getPropertyValue(name)}`);
+  const tokens = [...root]
+    .filter((name) => name.startsWith("--"))
+    .map((name) => `${name}:${root.getPropertyValue(name)}`);
   // One line, so line n of the agent's file is line n + 1 of the page and an error's place is the file's.
   const head = `<!doctype html><meta name="color-scheme" content="${scheme()}"><style>:root{${tokens.join(";")}}${style}</style><script>${script(JSON.stringify(view ?? null).replaceAll("<", "\\u003c"))}</script>`;
   return `${head.replaceAll("\n", " ")}\n`;

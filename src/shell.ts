@@ -63,7 +63,10 @@ export interface RunOptions {
   onStderr: (text: string) => void;
 }
 
-export type RunEnd = { state: "exited"; exitCode: number } | { state: "cancelled" | "timed_out"; exitCode: null } | { state: "failed"; exitCode: null; error: string };
+export type RunEnd =
+  | { state: "exited"; exitCode: number }
+  | { state: "cancelled" | "timed_out"; exitCode: null }
+  | { state: "failed"; exitCode: null; error: string };
 
 // Runs a command as its own process group with stdout and stderr kept apart, each also written to its file.
 // The result ends when the shell exits. A job it left running (`cmd &`) keeps writing to the files until it
@@ -75,8 +78,14 @@ export async function runCommand(command: string, options: RunOptions): Promise<
   let child: ChildProcessByStdio<Writable | null, Socket, Socket>;
   try {
     mkdirSync(dirname(options.stdoutPath), { recursive: true });
-    for (const path of [options.stdoutPath, options.stderrPath]) files.push(createWriteStream(path, { fd: openSync(path, "w") }));
-    child = spawn("bash", ["-c", command, "bash", ...(options.args ?? [])], { cwd: options.cwd, env: options.env, detached: true, stdio: [options.input === undefined ? "ignore" : "pipe", "pipe", "pipe"] }) as typeof child;
+    for (const path of [options.stdoutPath, options.stderrPath])
+      files.push(createWriteStream(path, { fd: openSync(path, "w") }));
+    child = spawn("bash", ["-c", command, "bash", ...(options.args ?? [])], {
+      cwd: options.cwd,
+      env: options.env,
+      detached: true,
+      stdio: [options.input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
+    }) as typeof child;
     // A command that exits without reading its stdin closes the pipe; that is no error.
     child.stdin?.on("error", () => {}).end(options.input);
   } catch (error) {
@@ -89,7 +98,10 @@ export async function runCommand(command: string, options: RunOptions): Promise<
     const pgid = child.pid;
     if (pgid === undefined) {
       files.forEach((file) => file.end());
-      return child.once("error", (error) => resolve({ state: "failed", exitCode: null, error: `could not start: ${error.message}` }));
+      child.once("error", (error) =>
+        resolve({ state: "failed", exitCode: null, error: `could not start: ${error.message}` }),
+      );
+      return;
     }
     options.onStart(pgid);
 
@@ -138,6 +150,9 @@ export async function runCommand(command: string, options: RunOptions): Promise<
     child.once("close", () => ((closed = true), finish()));
   });
   if (closed || child.pid === undefined)
-    for (const result of await Promise.allSettled(files.map((file) => finished(file)))) if (result.status === "rejected") writeError ??= result.reason;
-  return writeError ? { state: "failed", exitCode: null, error: `failed writing its output: ${writeError.message}` } : end;
+    for (const result of await Promise.allSettled(files.map((file) => finished(file))))
+      if (result.status === "rejected") writeError ??= result.reason;
+  return writeError
+    ? { state: "failed", exitCode: null, error: `failed writing its output: ${writeError.message}` }
+    : end;
 }

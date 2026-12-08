@@ -21,7 +21,10 @@ const stderrTail = (path: string) => truncateTail(readFileSync(path, "utf8")).co
 // The author's own words for an operation: the first comment line after the shebang.
 function descriptionOf(path: string) {
   try {
-    const comment = readFileSync(path, "utf8").split("\n").slice(1).find((line) => line.startsWith("#"));
+    const comment = readFileSync(path, "utf8")
+      .split("\n")
+      .slice(1)
+      .find((line) => line.startsWith("#"));
     return comment?.replace(/^#\s?/, "").trim() ?? "";
   } catch {
     return "";
@@ -69,7 +72,9 @@ export function createExtensions({
   // The files of agents that are not retired and of open tasks; a task whose creator is retired keeps only its views.
   function found() {
     const files: (HomeFile & { owner_id: string | null; task_id: number | null })[] = [];
-    for (const file of finder.all()) if (store.trajectoryById(file.trajectory)?.retired_at === null) files.push({ ...file, owner_id: file.trajectory, task_id: null });
+    for (const file of finder.all())
+      if (store.trajectoryById(file.trajectory)?.retired_at === null)
+        files.push({ ...file, owner_id: file.trajectory, task_id: null });
     for (const file of shared.all()) files.push({ ...file, owner_id: WORKSPACE, task_id: null });
     // Tasks that share a directory share its files; each file belongs to the newest of them.
     const byPath = new Map<string, (typeof files)[number]>();
@@ -77,7 +82,9 @@ export function createExtensions({
       if (!list.length) continue;
       const creator = store.task(id).created_by ?? WORKSPACE;
       const retired = store.trajectoryById(creator)!.retired_at !== null;
-      for (const file of list) if (!retired || file.folder === "instruments") byPath.set(file.path, { ...file, owner_id: retired ? null : creator, task_id: id });
+      for (const file of list)
+        if (!retired || file.folder === "instruments")
+          byPath.set(file.path, { ...file, owner_id: retired ? null : creator, task_id: id });
     }
     return [...files, ...byPath.values()];
   }
@@ -85,9 +92,18 @@ export function createExtensions({
   // The author of a refused or failed file learns why, once per revision: the agent whose directory holds it, or the
   // participants of its task, as with a view's failure. The shared home has no author to tell.
   function tell(file: ExtensionFile, body: string) {
-    const to = file.task_id !== null ? store.participants(file.task_id) : file.owner_id === WORKSPACE ? [] : [store.trajectoryById(file.owner_id!)!];
+    const to =
+      file.task_id !== null
+        ? store.participants(file.task_id)
+        : file.owner_id === WORKSPACE
+          ? []
+          : [store.trajectoryById(file.owner_id!)!];
     if (!to.length) return;
-    const { id } = store.addFact(to.map((t) => t.id), body, { wake: true });
+    const { id } = store.addFact(
+      to.map((t) => t.id),
+      body,
+      { wake: true },
+    );
     store.updateExtensionFile(file.id, { fact_id: id });
     for (const t of to) deliver(store.requireTrajectory(t.name)).catch(() => {});
   }
@@ -112,17 +128,41 @@ export function createExtensions({
       const known = byPath.get(file.path);
       byPath.delete(file.path);
       const kind = kinds[file.folder];
-      if (!known) store.addExtensionFile({ kind, name: kind === "operation" ? basename(file.path, extname(file.path)) : basename(file.path), path: file.path, owner_id: file.owner_id, task_id: file.task_id, revision: file.revision });
-      else if (known.revision !== file.revision || known.owner_id !== file.owner_id) store.updateExtensionFile(known.id, { revision: file.revision, owner_id: file.owner_id, state: "live", note: null, fact_id: null });
+      if (!known)
+        store.addExtensionFile({
+          kind,
+          name: kind === "operation" ? basename(file.path, extname(file.path)) : basename(file.path),
+          path: file.path,
+          owner_id: file.owner_id,
+          task_id: file.task_id,
+          revision: file.revision,
+        });
+      else if (known.revision !== file.revision || known.owner_id !== file.owner_id)
+        store.updateExtensionFile(known.id, {
+          revision: file.revision,
+          owner_id: file.owner_id,
+          state: "live",
+          note: null,
+          fact_id: null,
+        });
       else continue;
       touched = true;
     }
-    for (const gone of byPath.values()) (store.removeExtensionFile(gone.id), (touched = true));
+    for (const gone of byPath.values()) {
+      store.removeExtensionFile(gone.id);
+      touched = true;
+    }
     const taken = new Map<string, ExtensionFile>();
     for (const file of store.extensionFiles()) {
       const refused = refusal(file, taken);
-      if (refused && file.state !== "refused") (store.updateExtensionFile(file.id, { state: "refused", note: refused }), (touched = true));
-      if (!refused && file.state === "refused") (store.updateExtensionFile(file.id, { state: "live", note: null }), (touched = true));
+      if (refused && file.state !== "refused") {
+        store.updateExtensionFile(file.id, { state: "refused", note: refused });
+        touched = true;
+      }
+      if (!refused && file.state === "refused") {
+        store.updateExtensionFile(file.id, { state: "live", note: null });
+        touched = true;
+      }
       if (refused && file.fact_id === null) tell(file, `${what(file)} is refused: ${refused}.`);
     }
     if (services() || touched) changed();
@@ -139,7 +179,8 @@ export function createExtensions({
     };
     for (const [path, run] of running) {
       const file = wanted.get(path);
-      if (!file || file.revision !== run.revision || resting(file)) run.controller.abort("because its file or its owner changed");
+      if (!file || file.revision !== run.revision || resting(file))
+        run.controller.abort("because its file or its owner changed");
     }
     let touched = false;
     for (const file of serving ? files : []) {
@@ -157,7 +198,16 @@ export function createExtensions({
     if (!existsSync(file.path)) return;
     const owner = store.trajectoryById(file.owner_id!)!;
     const controller = new AbortController();
-    const run = commands.script(owner, { callId: `file:${file.path}@${file.revision}`, command: quoted(file.path), cwd: dirname(dirname(file.path)), steer: owner.id !== WORKSPACE }, controller.signal);
+    const run = commands.script(
+      owner,
+      {
+        callId: `file:${file.path}@${file.revision}`,
+        command: quoted(file.path),
+        cwd: dirname(dirname(file.path)),
+        steer: owner.id !== WORKSPACE,
+      },
+      controller.signal,
+    );
     store.updateExtensionFile(file.id, { state: "running", note: null, command_id: run.id });
     const ran = run.ran.then(({ end }) => {
       running.delete(file.path);
@@ -171,10 +221,21 @@ export function createExtensions({
         if (now) store.updateExtensionFile(now.id, { state: "stopped" });
       } else {
         ended.set(file.path, file.revision);
-        const failure = end.state === "exited" ? (end.exitCode === 0 ? null : `exited with code ${end.exitCode}`) : end.state === "failed" ? end.error : end.state;
+        const failure =
+          end.state === "exited"
+            ? end.exitCode === 0
+              ? null
+              : `exited with code ${end.exitCode}`
+            : end.state === "failed"
+              ? end.error
+              : end.state;
         if (now) store.updateExtensionFile(now.id, { state: failure ? "failed" : "exited", note: failure });
         const tail = stderrTail(run.stderr);
-        if (now && failure && now.fact_id === null && existsSync(file.path)) tell(now, `${what(now)} failed: ${failure}${tail ? `: ${tail}` : ""}. It starts again when the file changes or the host starts.`);
+        if (now && failure && now.fact_id === null && existsSync(file.path))
+          tell(
+            now,
+            `${what(now)} failed: ${failure}${tail ? `: ${tail}` : ""}. It starts again when the file changes or the host starts.`,
+          );
       }
       reconcile();
       changed();
@@ -197,14 +258,30 @@ export function createExtensions({
         if (owner.held) throw new Error(`${owner.name} is stopped, so its operation ${name} is refused; nothing ran.`);
         const revision = revisionOf(readFileSync(file.path));
         const env = { APPLE_PI_CALLER: caller.trajectory?.name ?? "human" };
-        const run = commands.script(owner, { callId: `file:${file.path}@${revision}`, command: quoted(file.path), cwd: dirname(dirname(file.path)), input: JSON.stringify(params), env, steer: false }, signal);
+        const run = commands.script(
+          owner,
+          {
+            callId: `file:${file.path}@${revision}`,
+            command: quoted(file.path),
+            cwd: dirname(dirname(file.path)),
+            input: JSON.stringify(params),
+            env,
+            steer: false,
+          },
+          signal,
+        );
         store.setScriptCallCommand(caller.position().callId!, run.id);
         const { end } = await run.ran;
         if (end.state === "exited" && end.exitCode === 0) {
           const text = readFileSync(run.stdout, "utf8").replace(/\n$/, "");
           return { text, ref: /(?:^|\n)Recorded (\S+)\.$/.exec(text)?.[1] };
         }
-        const failure = end.state === "exited" ? `exited with code ${end.exitCode}` : end.state === "failed" ? end.error : `was ${end.state.replace("_", " ")}`;
+        const failure =
+          end.state === "exited"
+            ? `exited with code ${end.exitCode}`
+            : end.state === "failed"
+              ? end.error
+              : `was ${end.state.replace("_", " ")}`;
         const tail = stderrTail(run.stderr);
         throw new Error(`${name} ${failure}${tail ? `: ${tail}` : ""}`);
       },
@@ -215,7 +292,16 @@ export function createExtensions({
   function list() {
     return store.extensionFiles().map((file) => {
       const owner = file.owner_id ? store.trajectoryById(file.owner_id)! : null;
-      return { id: file.id, kind: file.kind, name: file.name, path: file.path, owner: owner?.name ?? null, task: file.task_id, revision: file.revision, state: owner?.held && file.kind !== "view" && ["live", "running"].includes(file.state) ? "stopped" : file.state };
+      return {
+        id: file.id,
+        kind: file.kind,
+        name: file.name,
+        path: file.path,
+        owner: owner?.name ?? null,
+        task: file.task_id,
+        revision: file.revision,
+        state: owner?.held && file.kind !== "view" && ["live", "running"].includes(file.state) ? "stopped" : file.state,
+      };
     });
   }
   const operations = () => list().filter((file) => file.kind === "operation" && file.state !== "refused");
@@ -226,14 +312,23 @@ export function createExtensions({
     if (!word)
       return `\n${all.length} operation${all.length === 1 ? " was" : "s were"} made by agents; GET /api/ops?q=<word> lists the operations whose name or description has the word.`;
     const lower = word.toLowerCase();
-    const matched = all.map((file) => ({ ...file, description: descriptionOf(file.path) })).filter((file) => `${file.name}\n${file.description}`.toLowerCase().includes(lower));
+    const matched = all
+      .map((file) => ({ ...file, description: descriptionOf(file.path) }))
+      .filter((file) => `${file.name}\n${file.description}`.toLowerCase().includes(lower));
     if (!matched.length) return `No operation made by agents has ${word} in its name or description.`;
-    return matched.map((file) => `${file.name} (by ${file.owner}${file.task === null ? "" : `, task ${file.task}`}${file.state === "stopped" ? ", stopped" : ""})\n  ${file.description}`).join("\n");
+    return matched
+      .map(
+        (file) =>
+          `${file.name} (by ${file.owner}${file.task === null ? "" : `, task ${file.task}`}${file.state === "stopped" ? ", stopped" : ""})\n  ${file.description}`,
+      )
+      .join("\n");
   }
 
   // Ends the workspace's services; they wait for the human.
   async function pause() {
-    const files = store.extensionFiles().filter((file) => file.kind === "service" && file.owner_id === WORKSPACE && file.state !== "refused");
+    const files = store
+      .extensionFiles()
+      .filter((file) => file.kind === "service" && file.owner_id === WORKSPACE && file.state !== "refused");
     for (const file of files) ended.set(file.path, file.revision);
     const runs = files.flatMap((file) => running.get(file.path) ?? []);
     runs.forEach((run) => run.controller.abort("because the human stopped all work"));
@@ -262,7 +357,11 @@ export function createExtensions({
   reconcile();
   const unsafe = ["crash", "checkpoint"].includes(store.previousStop(hostId) ?? "");
   for (const file of store.extensionFiles())
-    if (file.kind === "service" && file.state !== "refused" && (unsafe || (file.owner_id === WORKSPACE && !store.ran(`file:${file.path}@${file.revision}`)))) {
+    if (
+      file.kind === "service" &&
+      file.state !== "refused" &&
+      (unsafe || (file.owner_id === WORKSPACE && !store.ran(`file:${file.path}@${file.revision}`)))
+    ) {
       ended.set(file.path, file.revision);
       store.updateExtensionFile(file.id, { state: "waiting" });
     }

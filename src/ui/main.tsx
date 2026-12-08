@@ -3,6 +3,33 @@ import "@fontsource-variable/geist/wght.css";
 import "@fontsource-variable/geist-mono/wght.css";
 import "./tokens.css";
 import "./base.css";
+// Preserve the cascade independently of the component import graph.
+import "./marks.css";
+import "./composer.css";
+import "./places.css";
+import "@xterm/xterm/css/xterm.css";
+import "./terminal.css";
+import "./rail.css";
+import "./floor.css";
+import "./record.css";
+import "./views/drawing.css";
+import "./words.css";
+import "./views/layout.css";
+import "./views/inputs.css";
+import "./views/charts.css";
+import "./views/parts.css";
+import "./views/data.css";
+import "./tasks.css";
+import "./timeline.css";
+import "./views/views.css";
+import "./instruments.css";
+import "./shell.css";
+import "./palette.css";
+import "./evidence.css";
+import "./panel.css";
+import "./sheet.css";
+import { InlineRenderer, ViewRegistry } from "./render-context.ts";
+import { registry } from "./views/registry.tsx";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
@@ -13,7 +40,7 @@ import { AgentCard } from "./card.tsx";
 import { Composer, type Addressee, type ComposerHandle } from "./composer.tsx";
 import { Live } from "./facts.ts";
 import { Floor } from "./floor.tsx";
-import { AgentPlace, openPlace, Workspace, type Act, type Draft, type Proposal } from "./instruments.tsx";
+import { InlineView, AgentPlace, openPlace, Workspace, type Act, type Draft, type Proposal } from "./instruments.tsx";
 import { KeySheet, typing } from "./keys.tsx";
 import { Layout } from "./layout.tsx";
 import { Palette } from "./palette.tsx";
@@ -48,7 +75,11 @@ window.addEventListener("resize", fitViewport);
 fitViewport();
 
 applyTheme();
-provideLibraries({ mermaid: () => import("./drawing/mermaid.ts"), plot: () => import("./drawing/plot.ts"), math: () => import("./drawing/math.ts") });
+provideLibraries({
+  mermaid: () => import("./drawing/mermaid.ts"),
+  plot: () => import("./drawing/plot.ts"),
+  math: () => import("./drawing/math.ts"),
+});
 
 // While the host does not answer, no key reaches the page but Tab and Escape; the banner takes focus instead.
 addEventListener(
@@ -87,9 +118,14 @@ function App() {
   const unheld = Boolean(current && state && !state.trajectories.some((t) => t.name === current));
   useEffect(() => {
     setRecord(null);
-    if (unheld) api.agentRecord(current).then((found) => setRecord(found.retired_at ? found : null), () => {});
+    if (unheld)
+      api.agentRecord(current).then(
+        (found) => setRecord(found.retired_at ? found : null),
+        () => {},
+      );
   }, [current, unheld]);
-  const retired = record?.id === current && record.retired_at ? { id: record.id, retired_at: record.retired_at } : undefined;
+  const retired =
+    record?.id === current && record.retired_at ? { id: record.id, retired_at: record.retired_at } : undefined;
   const liveRef = useRef(false);
   api.onRefusal(setRefusal);
   api.onSignedOut(() => setSignedIn(false));
@@ -163,7 +199,9 @@ function App() {
     if (view instanceof Error && /^view:/i.test(ref)) return setRefusal(view.message);
     if (view && !(view instanceof Error)) {
       if (view.agent !== null) return openPlace(view.agent, view.path);
-      return place.view === "trajectory" ? setParam("panel", `view:${view.path}`) : go(paths.task(view.task!, view.path));
+      return place.view === "trajectory"
+        ? setParam("panel", `view:${view.path}`)
+        : go(paths.task(view.task!, view.path));
     }
     if (/^observation:\d+$/.test(ref)) return go(paths.observations(Number(ref.slice(12))));
     if (/^(file|message):/.test(ref)) return setParam("panel", ref);
@@ -196,7 +234,11 @@ function App() {
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if ((event.metaKey || event.ctrlKey) && event.key === "k" && !(event.target instanceof HTMLElement && event.target.closest(".xterm"))) {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        event.key === "k" &&
+        !(event.target instanceof HTMLElement && event.target.closest(".xterm"))
+      ) {
         event.preventDefault();
         setPalette((open) => !open);
         return;
@@ -221,16 +263,17 @@ function App() {
   if (signedIn === false) return <SignedOut />;
 
   // An agent's own view is its owner's place: the composer there writes to the owner; the shared home has none.
-  const owner = place.view === "place" ? (state?.trajectories.some((t) => t.name === place.agent) ? place.agent : null) : current;
+  const owner =
+    place.view === "place" ? (state?.trajectories.some((t) => t.name === place.agent) ? place.agent : null) : current;
   const to: Addressee | null = task
     ? { kind: "task", id: task.id, title: task.title }
     : retired
       ? null
       : owner
-      ? { kind: "trajectory", name: owner }
-      : place.view !== "place" && state?.trajectories.length === 1
-        ? { kind: "trajectory", name: state.trajectories[0].name }
-        : null;
+        ? { kind: "trajectory", name: owner }
+        : place.view !== "place" && state?.trajectories.length === 1
+          ? { kind: "trajectory", name: state.trajectories[0].name }
+          : null;
 
   let view = null;
   function quoteTerminal(to: string | null, text: string) {
@@ -241,54 +284,100 @@ function App() {
   if (place.view === "timeline") view = state && <TimelineView state={state} />;
   else if (place.view === "observations") view = <Observations key={place.id ?? "all"} id={place.id} />;
   else if (place.view === "tasks") view = state && <TasksPage state={state} needs={needs} />;
-  else if (place.view === "terminal") view = <TerminalView key={place.id} id={place.id} onClose={() => go(paths.floor)} onQuote={quoteTerminal} />;
+  else if (place.view === "terminal")
+    view = <TerminalView key={place.id} id={place.id} onClose={() => go(paths.floor)} onQuote={quoteTerminal} />;
   else if (place.view === "place") view = state && <AgentPlace state={state} agent={place.agent} name={place.name} />;
-  else if (place.view === "task") view = task ? <TaskView key={task.id} task={task} version={state} parentTitle={state?.tasks.find((t) => t.id === task.parent_id)?.title} instrument={instrument} /> : state && <p className="empty">No task {place.id}.</p>;
+  else if (place.view === "task")
+    view = task ? (
+      <TaskView
+        key={task.id}
+        task={task}
+        version={state}
+        parentTitle={state?.tasks.find((t) => t.id === task.parent_id)?.title}
+        instrument={instrument}
+      />
+    ) : (
+      state && <p className="empty">No task {place.id}.</p>
+    );
   else if (place.view === "trajectory")
-    view = <TrajectoryView key={current} name={retired ? record!.name : current} retired={retired} state={state} partial={partials[current] ?? null} highlight={entry} panel={panel} onChoose={setChosen} onWrite={(text) => handle.current?.insert(text)} onQuote={(words, reference) => handle.current?.quote(words, reference)} />;
+    view = (
+      <TrajectoryView
+        key={current}
+        name={retired ? record!.name : current}
+        retired={retired}
+        state={state}
+        partial={partials[current] ?? null}
+        highlight={entry}
+        panel={panel}
+        onChoose={setChosen}
+        onWrite={(text) => handle.current?.insert(text)}
+        onQuote={(words, reference) => handle.current?.quote(words, reference)}
+      />
+    );
   else if (state) view = <Floor state={state} partials={partials} needs={needs} />;
 
   return (
     <Live.Provider value={connected}>
-      <Workspace.Provider value={workspace}>
-        <div className={`app${lost ? " lost" : ""}`}>
-          <a className="skip btn" href="#main" onClick={(e) => (e.preventDefault(), document.getElementById("main")?.focus())}>
-            Skip to the main view
-          </a>
-          <HostBar state={state} connected={connected} lastEvent={lastEvent} waiting={needs.length} onPalette={() => setPalette(true)} />
-          {stopped && <StopReceipt stopped={stopped} />}
-          {state && <Score state={state} focus={current || null} entry={entry} here={place.view === "timeline"} />}
-          <div className={`body${panel ? " with-panel" : ""}`}>
-            <div id="drawer" className="drawer" popover="auto">
-              <Rail state={state} place={place} needs={needs} />
-            </div>
-            <main className="main" id="main" tabIndex={-1}>
-              {lost && <LostBanner state={state!} lastEvent={lastEvent} />}
-              <div className="view">{view}</div>
-              {refusal && <Refusal message={refusal} onDismiss={() => setRefusal("")} />}
-              {place.view !== "terminal" && state && (
-                <Composer
+      <InlineRenderer.Provider value={InlineView}>
+        <ViewRegistry.Provider value={registry}>
+          <Workspace.Provider value={workspace}>
+            <div className={`app${lost ? " lost" : ""}`}>
+              <a
+                className="skip btn"
+                href="#main"
+                onClick={(e) => (e.preventDefault(), document.getElementById("main")?.focus())}
+              >
+                Skip to the main view
+              </a>
+              <HostBar
+                state={state}
+                connected={connected}
+                lastEvent={lastEvent}
+                waiting={needs.length}
+                onPalette={() => setPalette(true)}
+              />
+              {stopped && <StopReceipt stopped={stopped} />}
+              {state && <Score state={state} focus={current || null} entry={entry} here={place.view === "timeline"} />}
+              <div className={`body${panel ? " with-panel" : ""}`}>
+                <div id="drawer" className="drawer" popover="auto">
+                  <Rail state={state} place={place} needs={needs} />
+                </div>
+                <main className="main" id="main" tabIndex={-1}>
+                  {lost && <LostBanner state={state!} lastEvent={lastEvent} />}
+                  <div className="view">{view}</div>
+                  {refusal && <Refusal message={refusal} onDismiss={() => setRefusal("")} />}
+                  {place.view !== "terminal" && state && (
+                    <Composer
+                      state={state}
+                      to={to}
+                      context={task ? `task:${task.id}` : owner ? `agent:${owner}` : "floor"}
+                      answering={open}
+                      onAnswered={() => setAnswering(null)}
+                      input={composer}
+                      handle={handle}
+                      live={connected}
+                      onActs={setActs}
+                    />
+                  )}
+                </main>
+                {panel && <Panel panel={panel} place={place} state={state} />}
+                {state && <NeedsSheet state={state} needs={needs} onCompose={answer} />}
+                <Palette
                   state={state}
-                  to={to}
-                  context={task ? `task:${task.id}` : owner ? `agent:${owner}` : "floor"}
-                  answering={open}
-                  onAnswered={() => setAnswering(null)}
-                  input={composer}
-                  handle={handle}
-                  live={connected}
-                  onActs={setActs}
+                  place={place}
+                  chosen={chosen}
+                  open={palette}
+                  onClose={() => setPalette(false)}
+                  waiting={needs.length}
                 />
-              )}
-            </main>
-            {panel && <Panel panel={panel} place={place} state={state} />}
-            {state && <NeedsSheet state={state} needs={needs} onCompose={answer} />}
-            <Palette state={state} place={place} chosen={chosen} open={palette} onClose={() => setPalette(false)} waiting={needs.length} />
-            <Layout state={state} place={place} needs={needs} panel={Boolean(panel)} />
-            <KeySheet />
-            <AgentCard state={state} />
-          </div>
-        </div>
-      </Workspace.Provider>
+                <Layout state={state} place={place} needs={needs} panel={Boolean(panel)} />
+                <KeySheet />
+                <AgentCard state={state} />
+              </div>
+            </div>
+          </Workspace.Provider>
+        </ViewRegistry.Provider>
+      </InlineRenderer.Provider>
     </Live.Provider>
   );
 }

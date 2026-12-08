@@ -28,7 +28,11 @@ function Body({ state, name, onDone }: { state: HostState; name: string; onDone:
           <span className="card-origin">{t.parent ? `⑂ ${t.parent} #${t.parent_seq}` : origin(state, t)}</span>
         </span>
       </header>
-      <p className={`card-doing${doing.needs && t.state !== "running" ? " attn-fact" : doing.failed ? " fail-fact" : ""}`}>{doing.words}</p>
+      <p
+        className={`card-doing${doing.needs && t.state !== "running" ? " attn-fact" : doing.failed ? " fail-fact" : ""}`}
+      >
+        {doing.words}
+      </p>
       <dl className="card-facts">
         <dt>model</dt>
         <dd>
@@ -49,7 +53,12 @@ function Body({ state, name, onDone }: { state: HostState; name: string; onDone:
         </dd>
         <dt>spend</dt>
         <dd>{dollars(t.cost)}</dd>
-        {t.budgets.map(b => <div key={b.trajectory_id} style={{display: "contents"}}><dt>budget</dt><dd>{budgetText(b)} (advisory)</dd></div>)}
+        {t.budgets.map((b) => (
+          <div key={b.trajectory_id} style={{ display: "contents" }}>
+            <dt>budget</dt>
+            <dd>{budgetText(b)} (advisory)</dd>
+          </div>
+        ))}
         <dt>focus</dt>
         <dd>{focus ? `task ${focus.id} · ${focus.title}` : "—"}</dd>
       </dl>
@@ -119,7 +128,13 @@ export function AgentCard({ state }: { state?: HostState }) {
   }, [shown]);
   // Inside a modal sheet the card lives in the sheet, or the sheet would make it inert.
   return createPortal(
-    <div ref={card} popover="manual" className="agent-card" role="dialog" aria-label={name ? `${name}, agent` : "Agent"}>
+    <div
+      ref={card}
+      popover="manual"
+      className="agent-card"
+      role="dialog"
+      aria-label={name ? `${name}, agent` : "Agent"}
+    >
       {state && name && <Body state={state} name={name} onDone={() => card.current!.hidePopover()} />}
     </div>,
     shown?.anchor.closest("dialog") ?? document.body,

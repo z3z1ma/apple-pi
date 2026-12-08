@@ -3,7 +3,20 @@ import { createHash } from "node:crypto";
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { call, launchBrowser, openTask, rows, say, scriptedProvider, send, serve, settled, startHost, tempDir, until } from "./harness.ts";
+import {
+  call,
+  launchBrowser,
+  openTask,
+  rows,
+  say,
+  scriptedProvider,
+  send,
+  serve,
+  settled,
+  startHost,
+  tempDir,
+  until,
+} from "./harness.ts";
 
 const fixtures = join(import.meta.dirname, "fixtures", "views");
 const revision = (path: string) => `sha256:${createHash("sha256").update(readFileSync(path)).digest("hex")}`;
@@ -14,7 +27,9 @@ test("a review view: the diff shows the patch's files and line numbers; two comm
   const dir = join(work, "task");
   const { faux } = scriptedProvider({
     Mira: [
-      call("bash", { command: `cp -R ${join(fixtures, "scan")}/. ${dir}/ && mkdir -p ${dir}/instruments && cp ${join(fixtures, "review.json")} ${dir}/instruments/review.json` }),
+      call("bash", {
+        command: `cp -R ${join(fixtures, "scan")}/. ${dir}/ && mkdir -p ${dir}/instruments && cp ${join(fixtures, "review.json")} ${dir}/instruments/review.json`,
+      }),
       // Under node --test, a nested run skips its files unless it leaves the parent's test context.
       call("bash", { command: `cd ${dir} && unset NODE_TEST_CONTEXT && node --test test/scan.test.ts` }),
       say("Ready for review."),
@@ -40,20 +55,31 @@ test("a review view: the diff shows the patch's files and line numbers; two comm
     const diff = canvas.locator(".rv-diff");
     await diff.locator(".d-file").first().waitFor();
 
-    assert.deepEqual(await diff.locator(".d-file-head .rv-path").allInnerTexts(), ["fixtures/117.bin", "src/scan.ts", "src/tokens.ts", "test/scan.test.ts"]);
+    assert.deepEqual(await diff.locator(".d-file-head .rv-path").allInnerTexts(), [
+      "fixtures/117.bin",
+      "src/scan.ts",
+      "src/tokens.ts",
+      "test/scan.test.ts",
+    ]);
     await diff.locator(".d-file", { hasText: "fixtures/117.bin" }).getByText("binary").first().waitFor();
     await diff.locator(".d-file-head", { hasText: "src/tokens.ts" }).getByText("renamed from src/token.ts").waitFor();
     const scan = diff.locator('.d-file[data-file="src/scan.ts"]');
     await scan.getByText("@@ -35,19 +35,18 @@").waitFor();
     // The patched file is readable at its path, so the lines the patch leaves out open in place.
     await scan.getByRole("button", { name: "Show 14 unchanged lines" }).click();
-    await scan.locator(".d-row", { hasText: "function scanWord(buf: Uint8Array, from: number): number {" }).first().waitFor();
+    await scan
+      .locator(".d-row", { hasText: "function scanWord(buf: Uint8Array, from: number): number {" })
+      .first()
+      .waitFor();
     assert.equal(await scan.getByText("14 unchanged lines").count(), 0);
     assert.equal(await scan.getByRole("button", { name: "old line 44" }).count(), 1);
     assert.equal(await scan.getByRole("button", { name: "new line 49" }).count(), 1);
     assert.equal(await scan.locator(".rv-note").count(), 2, "the agent's two notes hang under their lines");
     await canvas.locator(".rv-tests-sum", { hasText: "3 passed1 failed" }).waitFor();
-    await canvas.locator(".rv-output .tool-line", { hasText: "node --test test/scan.test.ts" }).getByText("exit 1").waitFor();
+    await canvas
+      .locator(".rv-output .tool-line", { hasText: "node --test test/scan.test.ts" })
+      .getByText("exit 1")
+      .waitFor();
 
     // The file tree drives which file the diff shows, through view state.
     const tree = canvas.locator(".rv-files");
@@ -74,16 +100,31 @@ test("a review view: the diff shows the patch's files and line numbers; two comm
     await page.keyboard.press("c");
     await page.keyboard.type("Clamp once at the top of the loop instead?");
     await page.keyboard.press("Enter");
-    await scan.locator(".rv-mine", { hasText: "Clamp once at the top of the loop instead?" }).getByText("draft", { exact: true }).waitFor();
+    await scan
+      .locator(".rv-mine", { hasText: "Clamp once at the top of the loop instead?" })
+      .getByText("draft", { exact: true })
+      .waitFor();
 
     // Switching to split keeps the picked lines.
     await diff.getByRole("radio", { name: "Split" }).click();
     await diff.locator(".rv-picked", { hasText: "src/scan.ts:41–43" }).waitFor();
-    assert.equal(await scan.locator('.d-row[aria-selected="true"]').count(), 3, "the three picked new-side lines stay picked in split");
+    assert.equal(
+      await scan.locator('.d-row[aria-selected="true"]').count(),
+      3,
+      "the three picked new-side lines stay picked in split",
+    );
     const pair = scan.locator(".d-pair", { has: page.getByRole("button", { name: "new line 41" }) });
-    assert.equal(await pair.getByRole("button", { name: "old line 42" }).count(), 1, "split pairs a changed line with the removed line most like it, not the first");
+    assert.equal(
+      await pair.getByRole("button", { name: "old line 42" }).count(),
+      1,
+      "split pairs a changed line with the removed line most like it, not the first",
+    );
     await diff.getByRole("radio", { name: "Unified" }).click();
-    assert.equal(await scan.locator('.d-row[aria-selected="true"]').count(), 4, "unified shows the picked range with the removed line inside it");
+    assert.equal(
+      await scan.locator('.d-row[aria-selected="true"]').count(),
+      4,
+      "unified shows the picked range with the removed line inside it",
+    );
     await diff.getByRole("radio", { name: "Split" }).click();
 
     await scan.getByRole("button", { name: "old line 17" }).click();
@@ -124,13 +165,20 @@ test("a review view: the diff shows the patch's files and line numbers; two comm
       ].join("\n\n"),
       "the human's words carry readable places, no paths or hashes",
     );
-    assert.deepEqual(await page.locator(".composer .refs-row .ref").evaluateAll((chips) => chips.map((c) => c.getAttribute("data-ref"))), [first, second, `file:${view}@${revision(view)}`]);
+    assert.deepEqual(
+      await page
+        .locator(".composer .refs-row .ref")
+        .evaluateAll((chips) => chips.map((c) => c.getAttribute("data-ref"))),
+      [first, second, `file:${view}@${revision(view)}`],
+    );
     await page.waitForTimeout(300);
     assert.deepEqual(messages(), [], "a draft records nothing before Send");
 
     await page.locator(".composer .send").click();
     await until(() => messages().length === 1, "the human's message");
-    assert.deepEqual(messages(), [[null, 1, `${text}\n\nReferences:\n- ${first}\n- ${second}\n- file:${view}@${revision(view)}`]]);
+    assert.deepEqual(messages(), [
+      [null, 1, `${text}\n\nReferences:\n- ${first}\n- ${second}\n- file:${view}@${revision(view)}`],
+    ]);
     const id = rows(stateDir, "SELECT id FROM messages WHERE task_id = 1")[0][0];
 
     // Each sent comment is now a solid mark at its lines carrying the message; the strip has no drafts left.
@@ -149,9 +197,16 @@ test("a review view: the diff shows the patch's files and line numbers; two comm
 
     // The agent replies under the human's comment by naming the exact reference that comment carried.
     const spec = JSON.parse(readFileSync(view, "utf8"));
-    spec.elements.diff.props.annotations.push({ re: first, author: "Mira", text: "Yes: one clamp at the loop head covers both branches." });
+    spec.elements.diff.props.annotations.push({
+      re: first,
+      author: "Mira",
+      text: "Yes: one clamp at the loop head covers both branches.",
+    });
     writeFileSync(view, JSON.stringify(spec));
-    await sent.filter({ hasText: "Clamp once at the top of the loop instead?" }).locator(".rv-note", { hasText: "one clamp at the loop head" }).waitFor();
+    await sent
+      .filter({ hasText: "Clamp once at the top of the loop instead?" })
+      .locator(".rv-note", { hasText: "one clamp at the loop head" })
+      .waitFor();
 
     // A comment written after Send is a new draft.
     await scan.getByRole("button", { name: "new line 49" }).click();
@@ -164,7 +219,7 @@ test("a review view: the diff shows the patch's files and line numbers; two comm
     const bin = diff.locator('.d-file[data-file="fixtures/117.bin"]');
     await bin.getByRole("checkbox", { name: "viewed" }).check();
     await bin.getByRole("button", { name: "Open fixtures/117.bin" }).waitFor();
-    await tree.locator('.rv-file[data-viewed]', { hasText: "117.bin" }).getByText("viewed").waitFor();
+    await tree.locator(".rv-file[data-viewed]", { hasText: "117.bin" }).getByText("viewed").waitFor();
     // A viewed mark survives a reload.
     await page.reload();
     await bin.getByRole("button", { name: "Open fixtures/117.bin" }).waitFor();
@@ -192,7 +247,9 @@ test("two texts compared, an image region and a filtered log: each comment trave
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   const dir = join(work, "task");
-  const { faux } = scriptedProvider({ Mira: [call("bash", { command: `cp -R ${join(fixtures, "scan")}/. ${dir}/` }), say("Ready.")] });
+  const { faux } = scriptedProvider({
+    Mira: [call("bash", { command: `cp -R ${join(fixtures, "scan")}/. ${dir}/` }), say("Ready.")],
+  });
   const host = await startHost(stateDir, work, faux);
   await host.call(null, "create_task", { title: "Compare the answers", path: dir });
   mkdirSync(dir, { recursive: true });
@@ -241,7 +298,13 @@ test("two texts compared, an image region and a filtered log: each comment trave
     await page.mouse.up();
     const region = await canvas.locator(".rv-image .rv-picked").innerText();
     const rect = /^review\/after\.svg (\d+)×(\d+) at (\d+),(\d+)$/.exec(region)!.slice(1).map(Number);
-    for (const [got, want] of [[rect[0], 160], [rect[1], 120], [rect[2], 80], [rect[3], 60]]) assert.ok(Math.abs(got - want) <= 2, `${region} is near 160×120 at 80,60`);
+    for (const [got, want] of [
+      [rect[0], 160],
+      [rect[1], 120],
+      [rect[2], 80],
+      [rect[3], 60],
+    ])
+      assert.ok(Math.abs(got - want) <= 2, `${region} is near 160×120 at 80,60`);
     await page.keyboard.press("c");
     await page.keyboard.type("The quote sits inside the token now.");
     await page.keyboard.press("Enter");
@@ -251,7 +314,11 @@ test("two texts compared, an image region and a filtered log: each comment trave
     const log = canvas.locator(".rv-code");
     await log.getByText("3 of 60 match /not ok/", { exact: true }).waitFor();
     assert.deepEqual(await log.locator(".d-ln").allInnerTexts(), ["14", "15", "37"]);
-    assert.deepEqual(await log.locator(".d-gap").allInnerTexts(), ["13 hidden lines", "21 hidden lines", "23 hidden lines"]);
+    assert.deepEqual(await log.locator(".d-gap").allInnerTexts(), [
+      "13 hidden lines",
+      "21 hidden lines",
+      "23 hidden lines",
+    ]);
     await canvas.getByLabel("Show lines matching").fill("fixture 15\\d");
     await log.getByText("9 of 60 match").waitFor();
     await canvas.getByLabel("Show lines matching").fill("not ok");
@@ -269,19 +336,37 @@ test("two texts compared, an image region and a filtered log: each comment trave
     await page.locator(".composer .drafting", { hasText: "Compare" }).waitFor();
     const text = await page.locator(".composer textarea").inputValue();
     assert.ok(!text.includes("sha256:") && !text.includes(dir), "the human's words carry no paths or hashes");
-    for (const label of ["1. review/answer-ada.md:3", "2. review/answer-kit.md:7", `3. ${region}`, "4. instruments/logs/run.log:37"]) assert.ok(text.includes(label), label);
-    const refs = await page.locator(".composer .refs-row .ref").evaluateAll((chips) => chips.map((c) => c.getAttribute("data-ref")!));
+    for (const label of [
+      "1. review/answer-ada.md:3",
+      "2. review/answer-kit.md:7",
+      `3. ${region}`,
+      "4. instruments/logs/run.log:37",
+    ])
+      assert.ok(text.includes(label), label);
+    const refs = await page
+      .locator(".composer .refs-row .ref")
+      .evaluateAll((chips) => chips.map((c) => c.getAttribute("data-ref")!));
     const ada = join(dir, "review", "answer-ada.md");
     const kit = join(dir, "review", "answer-kit.md");
     const svg = join(dir, "review", "after.svg");
-    assert.deepEqual(refs.slice(0, 3), [`file:${ada}@${revision(ada)}#L3-L3`, `file:${kit}@${revision(kit)}#L7-L7`, `file:${svg}@${revision(svg)}#rect=${[rect[2], rect[3], rect[0], rect[1]].join(",")}`]);
-    assert.match(refs[3], new RegExp(`^file:${join(dir, "instruments", "logs", "run.log")}@sha256:[0-9a-f]{64}#L37-L37$`));
+    assert.deepEqual(refs.slice(0, 3), [
+      `file:${ada}@${revision(ada)}#L3-L3`,
+      `file:${kit}@${revision(kit)}#L7-L7`,
+      `file:${svg}@${revision(svg)}#rect=${[rect[2], rect[3], rect[0], rect[1]].join(",")}`,
+    ]);
+    assert.match(
+      refs[3],
+      new RegExp(`^file:${join(dir, "instruments", "logs", "run.log")}@sha256:[0-9a-f]{64}#L37-L37$`),
+    );
     await page.locator(".composer .send").click();
     await until(() => messages().length === 1, "the review");
     const [[id, body]] = messages();
     for (const ref of refs) assert.ok(body.includes(`- ${ref}`), ref);
 
-    await prose.locator(".rv-sent", { hasText: "Ada names the token." }).getByRole("button", { name: `sent · m${id}` }).waitFor();
+    await prose
+      .locator(".rv-sent", { hasText: "Ada names the token." })
+      .getByRole("button", { name: `sent · m${id}` })
+      .waitFor();
     await prose.locator(".rv-sent", { hasText: "Kit stops short here." }).waitFor();
     await canvas.locator(".rv-image .rv-region.sent", { hasText: `m${id}` }).waitFor();
     await canvas.locator(".rv-image .rv-sent", { hasText: "The quote sits inside the token now." }).waitFor();

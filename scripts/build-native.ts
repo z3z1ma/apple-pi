@@ -5,7 +5,8 @@ import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 const [major, minor, patch] = process.versions.bun.split(".").map(Number);
-if (major < 1 || major === 1 && (minor < 4 || minor === 4 && patch < 5)) throw new Error("Native Apple Pi needs Bun >= 1.4.5 (node:sqlite authorizer support).");
+if (major < 1 || (major === 1 && (minor < 4 || (minor === 4 && patch < 5))))
+  throw new Error("Native Apple Pi needs Bun >= 1.4.5 (node:sqlite authorizer support).");
 const root = resolve(import.meta.dirname, "..");
 const outfile = resolve(process.argv[2] ?? join(root, "dist/native/apple-pi"));
 const require = createRequire(join(root, "package.json"));
@@ -18,7 +19,9 @@ run(process.execPath, ["run", "build"]);
 const temporary = mkdtempSync(join(root, "dist/.native-build-"));
 try {
   const resources = new Map<string, string>();
-  function file(name: string, path: string) { resources.set(name, path); }
+  function file(name: string, path: string) {
+    resources.set(name, path);
+  }
   function tree(name: string, path: string) {
     for (const entry of readdirSync(path, { withFileTypes: true })) {
       const key = `${name}/${entry.name}`;
@@ -32,22 +35,27 @@ try {
   tree("dist/ui", join(root, "dist/ui"));
   // Pi's Bun distribution detects a binary and searches for these resources.
   file("pi/package.json", join(piRoot, "package.json"));
-  for (const name of ["dark.json", "light.json"]) file(`pi/theme/${name}`, join(piRoot, "dist/modes/interactive/theme", name));
+  for (const name of ["dark.json", "light.json"])
+    file(`pi/theme/${name}`, join(piRoot, "dist/modes/interactive/theme", name));
   const entries = [...resources];
   // Treat copied resources as opaque files, not modules (a .js theme or UI
   // filename can otherwise interfere with the compiler’s module resolution).
-  const imports = entries.map(([, path], i) => {
-    const copy = join(temporary, `asset-${i}.bin`);
-    copyFileSync(path, copy);
-    return `import asset${i} from ${JSON.stringify(copy)} with { type: "file" };`;
-  }).join("\n");
+  const imports = entries
+    .map(([, path], i) => {
+      const copy = join(temporary, `asset-${i}.bin`);
+      copyFileSync(path, copy);
+      return `import asset${i} from ${JSON.stringify(copy)} with { type: "file" };`;
+    })
+    .join("\n");
   const mapping = entries.map(([name], i) => `${JSON.stringify(name)}: asset${i}`).join(",\n");
   // Pi AI's default OAuth loaders use computed imports relative to their own
   // module URL. Those cannot resolve inside Bun's compiled virtual filesystem.
   // Register the SDK's statically bundled alternatives before loading the host.
   const entry = join(temporary, "entry.ts");
   const version = require(join(root, "package.json")).version;
-  writeFileSync(entry, `${imports}
+  writeFileSync(
+    entry,
+    `${imports}
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
@@ -80,8 +88,20 @@ else {
     await import(${JSON.stringify(join(root, "src/main.ts"))});
   }
 }
-`);
+`,
+  );
   mkdirSync(dirname(outfile), { recursive: true });
-  run(process.execPath, ["build", "--compile", "--env=disable", "--no-compile-autoload-bunfig", "--no-compile-autoload-dotenv", entry, "--outfile", outfile]);
+  run(process.execPath, [
+    "build",
+    "--compile",
+    "--env=disable",
+    "--no-compile-autoload-bunfig",
+    "--no-compile-autoload-dotenv",
+    entry,
+    "--outfile",
+    outfile,
+  ]);
   console.log(`Native executable: ${outfile}`);
-} finally { rmSync(temporary, { recursive: true, force: true }); }
+} finally {
+  rmSync(temporary, { recursive: true, force: true });
+}

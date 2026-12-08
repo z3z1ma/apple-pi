@@ -63,7 +63,9 @@ export function needsOf(state: HostState, choices: OpenChoice[]): Need[] {
       detail: waiting.map((e) => `${e.owner} · ${e.name}`).join(" · "),
       services: waiting.map((e) => e.path),
     } as never);
-  return needs.map((need) => ({ ...need, act: () => openNeeds(need.key) }) as Need).sort((a, b) => a.at.localeCompare(b.at));
+  return needs
+    .map((need) => ({ ...need, act: () => openNeeds(need.key) }) as Need)
+    .sort((a, b) => a.at.localeCompare(b.at));
 }
 
 const SEEN = "apple-pi-seen";
@@ -84,14 +86,21 @@ export function markSeen(t: TrajectoryInfo, seq: number, written: number) {
 }
 
 // Whether the agent wrote an entry, as the host counts them in a trajectory's written.
-export const wrote = ({ source, entry }: StoredEntry) =>
-  source !== "human" && entry.type !== "model_change" && entry.type !== "thinking_level_change" && !(entry.type === "message" && (entry.message as { role: string }).role === "system");
+const wrote = ({ source, entry }: StoredEntry) =>
+  source !== "human" &&
+  entry.type !== "model_change" &&
+  entry.type !== "thinking_level_change" &&
+  !(entry.type === "message" && (entry.message as { role: string }).role === "system");
 
 // How many entries the agent had written through seq: the host's count at its last seq, corrected by the entries the
 // page holds between that seq and this one, as entries and state arrive apart.
 export const writtenThrough = (t: TrajectoryInfo, entries: StoredEntry[], seq: number) => {
   const last = t.last_seq ?? -1;
-  return t.written + entries.filter((e) => wrote(e) && e.seq > last && e.seq <= seq).length - entries.filter((e) => wrote(e) && e.seq > seq && e.seq <= last).length;
+  return (
+    t.written +
+    entries.filter((e) => wrote(e) && e.seq > last && e.seq <= seq).length -
+    entries.filter((e) => wrote(e) && e.seq > seq && e.seq <= last).length
+  );
 };
 
 export function useSeen() {
@@ -112,8 +121,11 @@ export function useSeen() {
 // stored with its last entry then, or null when the human took it back.
 const PINS = "apple-pi-pins";
 const DONE = "apple-pi-done";
-const local = <T,>(key: string, fallback: T): T => JSON.parse(localStorage.getItem(key) ?? "null") ?? fallback;
-const save = (key: string, value: unknown) => (localStorage.setItem(key, JSON.stringify(value)), dispatchEvent(new Event(key)));
+const local = <T>(key: string, fallback: T): T => JSON.parse(localStorage.getItem(key) ?? "null") ?? fallback;
+const save = (key: string, value: unknown) => (
+  localStorage.setItem(key, JSON.stringify(value)),
+  dispatchEvent(new Event(key))
+);
 
 function useLocal<T>(key: string, fallback: T) {
   const [value, setValue] = useState(() => local(key, fallback));
@@ -140,7 +152,10 @@ export const usePins = () => new Set(useLocal<string[]>(PINS, []));
 export function markDone(state: HostState, name: string) {
   const all = state.trajectories.filter((t) => t.name === name).flatMap((t) => [t, ...below(state, t.name)]);
   for (const t of all) if (t.last_seq !== null) markSeen(t, t.last_seq, t.written);
-  save(PINS, local<string[]>(PINS, []).filter((pin) => !all.some((t) => t.name === pin)));
+  save(
+    PINS,
+    local<string[]>(PINS, []).filter((pin) => !all.some((t) => t.name === pin)),
+  );
   save(DONE, { ...local(DONE, {}), ...Object.fromEntries(all.map((t) => [t.name, t.last_seq ?? -1])) });
 }
 
@@ -181,14 +196,24 @@ export function useTiers(state: HostState | undefined): Tiers | null {
   const settled = new Map<string, boolean>();
   const settledLong = (t: TrajectoryInfo): boolean =>
     settled.get(t.name) ??
-    (settled.set(t.name, kept.has(t.name) && lastVisit !== null && (t.last_entry_at ?? "") < lastVisit && (kids.get(t.name) ?? []).every(settledLong)), settled.get(t.name)!);
+    (settled.set(
+      t.name,
+      kept.has(t.name) &&
+        lastVisit !== null &&
+        (t.last_entry_at ?? "") < lastVisit &&
+        (kids.get(t.name) ?? []).every(settledLong),
+    ),
+    settled.get(t.name)!);
   const auto = new Set<string>();
-  for (const { t } of roster) if (auto.has(originOf(t) ?? "") || (originOf(t) !== null && !t.addressed && settledLong(t))) auto.add(t.name);
+  for (const { t } of roster)
+    if (auto.has(originOf(t) ?? "") || (originOf(t) !== null && !t.addressed && settledLong(t))) auto.add(t.name);
   const done = new Set<string>();
   for (const t of state.trajectories) {
     const mark = marked[t.name];
-    const back = t.state === "running" || activity(state, t, 0).needs || (typeof mark === "number" && (t.last_seq ?? -1) > mark);
-    if (!pins.has(t.name) && !back && (typeof mark === "number" || (mark !== null && auto.has(t.name)))) done.add(t.name);
+    const back =
+      t.state === "running" || activity(state, t, 0).needs || (typeof mark === "number" && (t.last_seq ?? -1) > mark);
+    if (!pins.has(t.name) && !back && (typeof mark === "number" || (mark !== null && auto.has(t.name))))
+      done.add(t.name);
   }
   return { quiet: kept, unseen, done };
 }
@@ -231,9 +256,17 @@ export function useNotifications(needs: Need[], ready: boolean) {
     if (!ready) return;
     const fresh = known.current ? needs.filter((need) => !known.current!.has(need.key)) : [];
     known.current = new Set(needs.map((need) => need.key));
-    if (document.visibilityState === "visible" || typeof Notification === "undefined" || Notification.permission !== "granted") return;
+    if (
+      document.visibilityState === "visible" ||
+      typeof Notification === "undefined" ||
+      Notification.permission !== "granted"
+    )
+      return;
     for (const need of fresh) {
-      const notice = new Notification(`${need.kind}${need.who ? ` · ${need.who}` : ""}`, { body: need.what, tag: need.key });
+      const notice = new Notification(`${need.kind}${need.who ? ` · ${need.who}` : ""}`, {
+        body: need.what,
+        tag: need.key,
+      });
       notice.onclick = () => {
         focus();
         need.act();

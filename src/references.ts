@@ -13,11 +13,16 @@ export interface Reference {
 }
 
 // A reference as stored: human in lower case, and an agent's name as the agent holds it now.
-export function reference(written: string, agentNamed: (name: string, entry?: string) => { id: string; name: string }): Reference {
+export function reference(
+  written: string,
+  agentNamed: (name: string, entry?: string) => { id: string; name: string },
+): Reference {
   const ref = written.trim();
-  if (ref.toLowerCase() === "human") return { ref: "human", kind: "human", key: "human", agent: null, revision: null, fragment: null };
+  if (ref.toLowerCase() === "human")
+    return { ref: "human", kind: "human", key: "human", agent: null, revision: null, fragment: null };
   const [, scheme, body] = /^([a-z][\w+.-]*):(.+)$/i.exec(ref) ?? [];
-  if (!scheme) throw new Error(`${ref} is not a reference: <kind>:<id>, such as task:3, file:/abs/path or jira:PI-7, or human.`);
+  if (!scheme)
+    throw new Error(`${ref} is not a reference: <kind>:<id>, such as task:3, file:/abs/path or jira:PI-7, or human.`);
   const kind = scheme.toLowerCase();
   const [rest, fragment = null] = splitAt(body, body.indexOf("#"));
   // An @ followed by a path, as in node_modules/@scope/name, or in a URL, does not start a revision.
@@ -30,9 +35,13 @@ export function reference(written: string, agentNamed: (name: string, entry?: st
   return { ref: stored, kind, key: entry ?? agent.name, agent: agent.id, revision, fragment };
 }
 
-const splitAt = (text: string, i: number): [string, string?] => (i < 0 ? [text] : [text.slice(0, i), text.slice(i + 1)]);
+const splitAt = (text: string, i: number): [string, string?] =>
+  i < 0 ? [text] : [text.slice(0, i), text.slice(i + 1)];
 
 // The exact references written in a text, each once, in order: the host's kinds and URLs. A reference ends at whitespace,
 // a quote or bracket, and does not take the punctuation that ends a sentence.
-const written = /(?<![\w/])(?:(?:task|message|observation|link):\d+(?:[@#][^\s`"'<>()[\]]+)?|(?:trajectory|entry|concept):[^\s`"'<>()[\]]+|file:\/[^\s`"'<>()[\]]+|[a-z][\w+.-]*:\/\/[^\s`"'<>()[\]]+)/gi;
-export const referencesIn = (text: string) => [...new Set(text.match(written)?.map((ref) => ref.replace(/[.,;:!?]+$/, "")))];
+const written =
+  /(?<![\w/])(?:(?:task|message|observation|link):\d+(?:[@#][^\s`"'<>()[\]]+)?|(?:trajectory|entry|concept):[^\s`"'<>()[\]]+|file:\/[^\s`"'<>()[\]]+|[a-z][\w+.-]*:\/\/[^\s`"'<>()[\]]+)/gi;
+export const referencesIn = (text: string) => [
+  ...new Set(text.match(written)?.map((ref) => ref.replace(/[.,;:!?]+$/, ""))),
+];

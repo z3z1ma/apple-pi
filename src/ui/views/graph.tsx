@@ -14,7 +14,8 @@ function layout({ nodes, edges }: Props) {
   const ids = nodes.map((n) => String(n.id));
   const known = new Set(ids);
   for (const e of edges)
-    for (const end of [e.from, e.to]) if (!known.has(String(end))) throw new Error(`edge ${e.from} → ${e.to}: no node has id ${end}`);
+    for (const end of [e.from, e.to])
+      if (!known.has(String(end))) throw new Error(`edge ${e.from} → ${e.to}: no node has id ${end}`);
   const into = new Map(ids.map((id) => [id, [] as string[]]));
   for (const e of edges) if (String(e.from) !== String(e.to)) into.get(String(e.to))!.push(String(e.from));
 
@@ -35,7 +36,17 @@ function layout({ nodes, edges }: Props) {
   // Longest path from a source.
   const layer = new Map<string, number>();
   const depth = (id: string): number => {
-    if (!layer.has(id)) layer.set(id, Math.max(0, ...into.get(id)!.filter((p) => !closing.has(`${p}\n${id}`)).map((p) => depth(p) + 1)));
+    if (!layer.has(id))
+      layer.set(
+        id,
+        Math.max(
+          0,
+          ...into
+            .get(id)!
+            .filter((p) => !closing.has(`${p}\n${id}`))
+            .map((p) => depth(p) + 1),
+        ),
+      );
     return layer.get(id)!;
   };
   ids.forEach(depth);
@@ -69,7 +80,10 @@ function layout({ nodes, edges }: Props) {
       const ns = link(id)[side].filter((n) => at.has(n));
       return ns.length ? ns.reduce((s, n) => s + at.get(n)!, 0) / ns.length : i;
     };
-    layers[l] = layers[l].map((id, i) => ({ id, k: key(id, i) })).sort((a, b) => a.k - b.k).map((x) => x.id);
+    layers[l] = layers[l]
+      .map((id, i) => ({ id, k: key(id, i) }))
+      .sort((a, b) => a.k - b.k)
+      .map((x) => x.id);
   };
   for (let l = 1; l < layers.length; l++) sweep(l, "up", layers[l - 1]);
   for (let l = layers.length - 2; l >= 0; l--) sweep(l, "down", layers[l + 1]);
@@ -93,7 +107,8 @@ function crossing(xa: number, ya: number, xb: number, yb: number, y: number) {
   return xa + (xb - xa) * (3 * t * t - 2 * t * t * t);
 }
 
-const curve = (a: { x: number; y: number }, b: { x: number; y: number }) => `C${a.x},${(a.y + b.y) / 2} ${b.x},${(a.y + b.y) / 2} ${b.x},${b.y}`;
+const curve = (a: { x: number; y: number }, b: { x: number; y: number }) =>
+  `C${a.x},${(a.y + b.y) / 2} ${b.x},${(a.y + b.y) / 2} ${b.x},${b.y}`;
 
 type Graphs = Pick<typeof schemas, "Graph">;
 
@@ -116,25 +131,48 @@ export const graph: Renderers<Graphs> = {
         const boxes = new Map<string, Box>();
         for (const el of root.querySelectorAll<HTMLElement>("[data-node]")) {
           const r = el.getBoundingClientRect();
-          boxes.set(el.dataset.node!, { x: r.left - origin.left + r.width / 2, width: r.width, top: r.top - origin.top, bottom: r.bottom - origin.top });
+          boxes.set(el.dataset.node!, {
+            x: r.left - origin.left + r.width / 2,
+            width: r.width,
+            top: r.top - origin.top,
+            bottom: r.bottom - origin.top,
+          });
         }
         const gapEls = [...root.querySelectorAll<HTMLElement>(".graph-gap")].map((el) => {
           const r = el.getBoundingClientRect();
           return { top: r.top - origin.top, height: r.height };
         });
-        const widths = new Map([...root.querySelectorAll<HTMLElement>(".graph-edge-label")].map((el) => [Number(el.dataset.edge), el.offsetWidth]));
-        const lh = Math.max(0, ...[...root.querySelectorAll<HTMLElement>(".graph-edge-label")].map((el) => el.offsetHeight));
+        const widths = new Map(
+          [...root.querySelectorAll<HTMLElement>(".graph-edge-label")].map((el) => [
+            Number(el.dataset.edge),
+            el.offsetWidth,
+          ]),
+        );
+        const lh = Math.max(
+          0,
+          ...[...root.querySelectorAll<HTMLElement>(".graph-edge-label")].map((el) => el.offsetHeight),
+        );
         // Edges leave a node's bottom and reach a node's top side by side, in the order of their other ends.
         const ports = new Map<string, number>();
         const spread = (id: string, side: "out" | "in", ends: { key: string; x: number }[]) => {
           const b = boxes.get(id)!;
           const gap = Math.min(16, (b.width * 0.6) / Math.max(1, ends.length));
-          ends.sort((p, q) => p.x - q.x).forEach((end, n) => ports.set(`${side}${end.key}`, b.x + (n - (ends.length - 1) / 2) * gap));
+          ends
+            .sort((p, q) => p.x - q.x)
+            .forEach((end, n) => ports.set(`${side}${end.key}`, b.x + (n - (ends.length - 1) / 2) * gap));
         };
         for (const id of boxes.keys()) {
           if (!byId.has(id)) continue;
-          spread(id, "out", edges.flatMap((e, i) => (e.from === id ? [{ key: String(i), x: boxes.get(e.chain[1])!.x }] : [])));
-          spread(id, "in", edges.flatMap((e, i) => (e.to === id ? [{ key: String(i), x: boxes.get(e.chain.at(-2)!)!.x }] : [])));
+          spread(
+            id,
+            "out",
+            edges.flatMap((e, i) => (e.from === id ? [{ key: String(i), x: boxes.get(e.chain[1])!.x }] : [])),
+          );
+          spread(
+            id,
+            "in",
+            edges.flatMap((e, i) => (e.to === id ? [{ key: String(i), x: boxes.get(e.chain.at(-2)!)!.x }] : [])),
+          );
         }
         const paths = edges.map((e, n) => {
           const points = e.chain.map((id, i) => {
@@ -154,7 +192,9 @@ export const graph: Renderers<Graphs> = {
         const labels: (Placed | null)[] = edges.map(() => null);
         const gaps = gapEls.map(() => 0);
         gapEls.forEach((gap, g) => {
-          const mine = edges.map((e, i) => ({ e, i })).filter(({ e }) => e.label && layer.get(e.from) === g && layer.get(e.chain[1]) === g + 1);
+          const mine = edges
+            .map((e, i) => ({ e, i }))
+            .filter(({ e }) => e.label && layer.get(e.from) === g && layer.get(e.chain[1]) === g + 1);
           let rows = 1;
           for (;;) {
             const height = rows * (lh + 4) + 12;
@@ -199,7 +239,15 @@ export const graph: Renderers<Graphs> = {
           {geometry && (
             <svg className="graph-edges" width={geometry.width} height={geometry.height} aria-hidden="true">
               <defs>
-                <marker id={arrow} viewBox="0 0 6 6" refX="6" refY="3" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <marker
+                  id={arrow}
+                  viewBox="0 0 6 6"
+                  refX="6"
+                  refY="3"
+                  markerWidth="6"
+                  markerHeight="6"
+                  orient="auto-start-reverse"
+                >
                   <path className="arrow" d="M0,0 L6,3 L0,6 z" />
                 </marker>
               </defs>
@@ -231,25 +279,46 @@ export const graph: Renderers<Graphs> = {
                       {node.status && <StatusMark status={node.status} />}
                     </>
                   );
-                  const common = { key: id, "data-node": id, style: agent?.style, "data-agent": agent ? "" : undefined, onPointerEnter: () => setHover(id), onPointerLeave: () => setHover(null) };
+                  const common = {
+                    "data-node": id,
+                    style: agent?.style,
+                    "data-agent": agent ? "" : undefined,
+                    onPointerEnter: () => setHover(id),
+                    onPointerLeave: () => setHover(null),
+                  };
                   return node.ref ? (
-                    <button type="button" className="graph-node" title={`Open ${node.ref}`} onClick={() => open(node.ref!)} {...common}>
+                    <button
+                      key={id}
+                      type="button"
+                      className="graph-node"
+                      title={`Open ${node.ref}`}
+                      onClick={() => open(node.ref!)}
+                      {...common}
+                    >
                       {inner}
                     </button>
                   ) : (
-                    <div className="graph-node" {...common}>
+                    <div key={id} className="graph-node" {...common}>
                       {inner}
                     </div>
                   );
                 })}
               </div>
-              {l < layers.length - 1 && <div className="graph-gap" style={{ height: geometry?.gaps[l] || undefined }} />}
+              {l < layers.length - 1 && (
+                <div className="graph-gap" style={{ height: geometry?.gaps[l] || undefined }} />
+              )}
             </div>
           ))}
           {labelled.map(({ e, i }) => {
             const at = geometry?.labels[i];
             return (
-              <span key={i} className="graph-edge-label" data-edge={i} data-active={hover !== null && (e.from === hover || e.to === hover) ? "" : undefined} style={at ? { left: at.left, top: at.top } : { visibility: "hidden" }}>
+              <span
+                key={i}
+                className="graph-edge-label"
+                data-edge={i}
+                data-active={hover !== null && (e.from === hover || e.to === hover) ? "" : undefined}
+                style={at ? { left: at.left, top: at.top } : { visibility: "hidden" }}
+              >
                 {e.label}
               </span>
             );

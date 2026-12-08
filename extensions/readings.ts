@@ -14,7 +14,12 @@ export function installReadings(pi: ExtensionAPI): void {
   let projectionWindow: number | undefined;
 
   function observed(ctx: ExtensionContext) {
-    let input = 0, output = 0, cacheRead = 0, cacheWrite = 0, cost = 0, inferences = 0;
+    let input = 0,
+      output = 0,
+      cacheRead = 0,
+      cacheWrite = 0,
+      cost = 0,
+      inferences = 0;
     for (const entry of ctx.sessionManager.getEntries()) {
       if (inherited.has(entry.id)) continue;
       let usage: Usage | undefined;
@@ -24,7 +29,8 @@ export function installReadings(pi: ExtensionAPI): void {
       } else if (entry.type === "message" && entry.message.role === "toolResult") {
         // Tools may report their own model spend; native session totals include it too.
         usage = entry.message.usage;
-      } else if (entry.type === "usage" || entry.type === "compaction" || entry.type === "branch_summary") usage = entry.usage;
+      } else if (entry.type === "usage" || entry.type === "compaction" || entry.type === "branch_summary")
+        usage = entry.usage;
       if (!usage) continue;
       input += usage.input;
       output += usage.output;
@@ -42,12 +48,15 @@ export function installReadings(pi: ExtensionAPI): void {
       return;
     }
     const tokens = projection === undefined ? "pending" : `${projection}/${projectionWindow ?? "?"}`;
-    ctx.ui.setStatus(STATUS, `Apple Pi · last projection estimate ${tokens} · ${requests} request hooks · $${observed(ctx).cost.toFixed(4)} since load`);
+    ctx.ui.setStatus(
+      STATUS,
+      `Apple Pi · last projection estimate ${tokens} · ${requests} request hooks · $${observed(ctx).cost.toFixed(4)} since load`,
+    );
   }
 
   pi.on("session_start", (_event, ctx) => {
     // Never charge inherited history (including a copied session) as fresh work.
-    inherited = new Set(ctx.sessionManager.getEntries().map(entry => entry.id));
+    inherited = new Set(ctx.sessionManager.getEntries().map((entry) => entry.id));
     started = performance.now();
     requests = 0;
     projection = undefined;
@@ -89,7 +98,10 @@ export function installReadings(pi: ExtensionAPI): void {
     const content = carrier.content;
     messages[i] = {
       ...carrier,
-      content: [{ type: "text", text: reading }, ...(typeof content === "string" ? [{ type: "text" as const, text: content }] : content)],
+      content: [
+        { type: "text", text: reading },
+        ...(typeof content === "string" ? [{ type: "text" as const, text: content }] : content),
+      ],
     };
     return { messages };
   });

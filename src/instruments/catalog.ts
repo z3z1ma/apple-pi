@@ -31,16 +31,34 @@ import { layout } from "./components/layout.ts";
 import { live } from "./components/live.ts";
 import { review } from "./components/review.ts";
 
-export type ComponentDef = { props: z.ZodObject; description: string; example: Record<string, unknown>; children?: true; events?: string[] };
+export type ComponentDef = {
+  props: z.ZodObject;
+  description: string;
+  example: Record<string, unknown>;
+  children?: true;
+  events?: string[];
+};
 
 export const families = { layout, data, display, charts, drawing, evidence, review, inputs, live };
-export const components = { ...layout, ...data, ...display, ...charts, ...drawing, ...evidence, ...review, ...inputs, ...live };
+export const components = {
+  ...layout,
+  ...data,
+  ...display,
+  ...charts,
+  ...drawing,
+  ...evidence,
+  ...review,
+  ...inputs,
+  ...live,
+};
 export type ComponentName = keyof typeof components;
 export const componentNames = Object.keys(components) as [ComponentName, ...ComponentName[]];
 export const definition = (type: string): ComponentDef => (components as Record<string, ComponentDef>)[type];
 
 const pointer = z.string().startsWith("/");
-export const reference = z.string().regex(/^((entry|file|task|agent):\S+|view:\S.*)$/, "a reference: entry:, file:, task:, agent: or view:");
+export const reference = z
+  .string()
+  .regex(/^((entry|file|task|agent):\S+|view:\S.*)$/, "a reference: entry:, file:, task:, agent: or view:");
 
 // The operations a view can propose: every host operation except introspect and verify, which make no record to link
 // to the view; work_on and leave_task, which only an agent can call; and stop, retire, set_budget and set_deadline, which are
@@ -58,19 +76,39 @@ export const actions = {
   },
   draft: {
     params: z.strictObject({ text: z.string().min(1) }),
-    description: "offers text to the human's composer on this task with a reference to this view's revision. Only the human sends it; it never replaces what they typed.",
+    description:
+      "offers text to the human's composer on this task with a reference to this view's revision. Only the human sends it; it never replaces what they typed.",
   },
   propose: {
-    params: z.strictObject({ operation: z.union([z.enum(proposable), z.string().regex(madeName, "a host operation a view proposes, or an operation an agent made: lower-case letters, digits and hyphens").refine((name) => name !== "introspect", "a host operation a view proposes, or an operation an agent made")]), params: z.record(z.string(), z.unknown()).optional() }),
+    params: z.strictObject({
+      operation: z.union([
+        z.enum(proposable),
+        z
+          .string()
+          .regex(
+            madeName,
+            "a host operation a view proposes, or an operation an agent made: lower-case letters, digits and hyphens",
+          )
+          .refine((name) => name !== "introspect", "a host operation a view proposes, or an operation an agent made"),
+      ]),
+      params: z.record(z.string(), z.unknown()).optional(),
+    }),
     description:
-      "puts one call of a host operation, or of an operation an agent made, by the human in their composer, printed by the host from operation and params. On commit the host calls it as the human and links the record it made proposed-by this view's revision. A commit's acts run in order, not atomically: a refused one stays with the host's refusal. The checker checks params against the operation's parameters, as GET /api/ops lists them; a $template where a number goes is one \${…}.",
+      "puts one call of a host operation, or of an operation an agent made, by the human in their composer, printed by the host from operation and params. On commit the host calls it as the human and links the record it made proposed-by this view's revision. A commit's acts run in order, not atomically: a refused one stays with the host's refusal. The checker checks params against the operation's parameters, as GET /api/ops lists them; a $template where a number goes is one ${…}.",
   },
   open: {
     params: z.strictObject({ ref: reference }),
-    description: "asks the host to show entry:<agent>/<id>[#stdout:L2-L3], file:<path>[@sha256:<hex>][#L1-L5] (relative to the task directory or absolute), task:<id>, agent:<name> or view:<name>, a view of yours, of the task or of the workspace.",
+    description:
+      "asks the host to show entry:<agent>/<id>[#stdout:L2-L3], file:<path>[@sha256:<hex>][#L1-L5] (relative to the task directory or absolute), task:<id>, agent:<name> or view:<name>, a view of yours, of the task or of the workspace.",
   },
   setState: { params: z.strictObject({ statePath: pointer, value: z.unknown() }), description: "sets view state." },
-  pushState: { params: z.strictObject({ statePath: pointer, value: z.unknown(), clearStatePath: pointer.optional() }), description: "appends to an array in view state." },
-  removeState: { params: z.strictObject({ statePath: pointer, index: z.number().int() }), description: "removes an item from an array in view state." },
+  pushState: {
+    params: z.strictObject({ statePath: pointer, value: z.unknown(), clearStatePath: pointer.optional() }),
+    description: "appends to an array in view state.",
+  },
+  removeState: {
+    params: z.strictObject({ statePath: pointer, index: z.number().int() }),
+    description: "removes an item from an array in view state.",
+  },
 };
 export type ActionName = keyof typeof actions;

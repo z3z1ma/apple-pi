@@ -6,8 +6,10 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { call, say, scriptedProvider, send, settled, startHost, tempDir, until, type Step } from "./harness.ts";
 
-const work = (name: string) => call("bash", { command: `until [ -f ${name}.go ]; do sleep 0.2; done; echo ${name} done` });
-const starts = (helpers: Record<string, string>) => Object.entries(helpers).map(([name, message]) => call("start", { name, message }));
+const work = (name: string) =>
+  call("bash", { command: `until [ -f ${name}.go ]; do sleep 0.2; done; echo ${name} done` });
+const starts = (helpers: Record<string, string>) =>
+  Object.entries(helpers).map(([name, message]) => call("start", { name, message }));
 const failure: Step = () => {
   throw new Error("provider overloaded (529)");
 };
@@ -85,7 +87,9 @@ const said: Record<string, string> = {
 };
 
 // A helper sends its result to the agent that started it, quietly, then says it in its reply.
-const starterOf = Object.fromEntries(Object.entries(helpers).flatMap(([starter, started]) => Object.keys(started).map((name) => [name, starter])));
+const starterOf = Object.fromEntries(
+  Object.entries(helpers).flatMap(([starter, started]) => Object.keys(started).map((name) => [name, starter])),
+);
 const report = (name: string, text: string): Step[] =>
   starterOf[name] ? [call("send", { to: [starterOf[name]], quiet: true, message: text }), say(text)] : [say(text)];
 
@@ -93,12 +97,33 @@ export async function crowd() {
   const stateDir = tempDir("apple-pi-crowd-state-");
   const dir = tempDir("apple-pi-crowd-work-");
   const scripts: Record<string, Step[]> = {
-    Mira: [...starts(helpers.Mira), say("Seven helpers are on the scanner fix. I'll **merge** once Kit's run of 204 is back.")],
+    Mira: [
+      ...starts(helpers.Mira),
+      say("Seven helpers are on the scanner fix. I'll **merge** once Kit's run of 204 is back."),
+    ],
     Kit: [...starts(helpers.Kit), ...report("Kit", "Quin and Rho split the fixtures between them."), work("kit")],
     Quin: [...report("Quin", "Fixtures 1 to 120 pass."), work("quin")],
-    Inez: [call("send", { request: "human", message: "At 320 px the filter row wraps to three lines. Is a horizontal scroll acceptable there?" }), say("Asked the human.")],
-    Ada: [...starts(helpers.Ada), say("The deploy check is split seven ways. **Cal's** bundle comparison is the one that matters for the 480 px pane."), say("The bundle comparison failed. It can retry once the provider answers.")],
-    Bea: [call("send", { request: "human", message: "Staging still uses the old token scope. May I rotate the deploy token?" }), say("Asked the human.")],
+    Inez: [
+      call("send", {
+        request: "human",
+        message: "At 320 px the filter row wraps to three lines. Is a horizontal scroll acceptable there?",
+      }),
+      say("Asked the human."),
+    ],
+    Ada: [
+      ...starts(helpers.Ada),
+      say(
+        "The deploy check is split seven ways. **Cal's** bundle comparison is the one that matters for the 480 px pane.",
+      ),
+      say("The bundle comparison failed. It can retry once the provider answers."),
+    ],
+    Bea: [
+      call("send", {
+        request: "human",
+        message: "Staging still uses the old token scope. May I rotate the deploy token?",
+      }),
+      say("Asked the human."),
+    ],
     Cal: [failure],
     Rex: [...starts(helpers.Rex), say("The survey is out to seven helpers.")],
     Hal: [...starts(helpers.Hal), ...report("Hal", "Max and Noa count the entries."), work("hal")],
@@ -110,26 +135,49 @@ export async function crowd() {
   let host = await startHost(stateDir, dir, faux);
 
   await send(host, "Mira", "The parser fails on fixtures 117 and 204. Find out why and split the work.");
-  await host.call(null, "start", { name: "Ada", message: "Check that the dashboard deploy is ready for the new board." });
+  await host.call(null, "start", {
+    name: "Ada",
+    message: "Check that the dashboard deploy is ready for the new board.",
+  });
   await host.call(null, "start", { name: "Rex", message: "Survey the workspace records." });
   await host.call(null, "start", { name: "Juno", message: "Find out why the board is slow to start." });
   await until(() => host.state().trajectories.length === 35, "the started helpers", 60_000);
   await settled(host);
   const entryOf = (name: string) => host.entries(name).findLast(({ entry }) => entry.type === "message")!.entry.id;
-  for (const [name, from] of [["Tam", "Mira"], ["Vic", "Kit"], ["Uma", "Ada"], ["Xan", "Juno"], ["Wes", "Rex"]])
+  for (const [name, from] of [
+    ["Tam", "Mira"],
+    ["Vic", "Kit"],
+    ["Uma", "Ada"],
+    ["Xan", "Juno"],
+    ["Wes", "Rex"],
+  ])
     await host.call(null, "fork", { name, from, entry: entryOf(from), message: "Take it from here and report back." });
-  await until(() => host.state().commands.some((c) => c.trajectory === "Wes" && c.state === "running"), "Wes's long command", 30_000);
+  await until(
+    () => host.state().commands.some((c) => c.trajectory === "Wes" && c.state === "running"),
+    "Wes's long command",
+    30_000,
+  );
   await until(() => host.state().trajectories.every((t) => t.state === "idle" && t.pending === 0), "the forks", 30_000);
 
   // A host restart cuts Wes off; the agents at work start after it.
   await host.stop();
   host = await startHost(stateDir, dir, faux);
   for (const name of ["Kit", "Quin", "Hal", "Juno"]) await send(host, name, "Go on with the run.");
-  await until(() => ["Kit", "Quin", "Hal", "Juno"].every((name) => host.state().commands.some((c) => c.trajectory === name && c.state === "running")), "the running agents", 30_000);
+  await until(
+    () =>
+      ["Kit", "Quin", "Hal", "Juno"].every((name) =>
+        host.state().commands.some((c) => c.trajectory === name && c.state === "running"),
+      ),
+    "the running agents",
+    30_000,
+  );
 
   const active = new Set(["Mira", "Kit", "Quin", "Inez", "Ada", "Bea", "Cal", "Hal", "Wes", "Juno"]);
   const read = host.state().trajectories.filter((t) => !active.has(t.name));
-  const seen = { "apple-pi-seen": JSON.stringify(Object.fromEntries(read.map((t) => [t.id, t.last_seq]))), "apple-pi-read": JSON.stringify(Object.fromEntries(read.map((t) => [t.id, t.written]))) };
+  const seen = {
+    "apple-pi-seen": JSON.stringify(Object.fromEntries(read.map((t) => [t.id, t.last_seq]))),
+    "apple-pi-read": JSON.stringify(Object.fromEntries(read.map((t) => [t.id, t.written]))),
+  };
   const finish = (name: string) => writeFileSync(join(dir, `${name.toLowerCase()}.go`), "");
   return { host, stateDir, dir, scripts, seen, active, finish };
 }

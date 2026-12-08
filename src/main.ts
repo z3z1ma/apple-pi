@@ -15,8 +15,13 @@ const desktop = process.env.APPLE_PI_DESKTOP === "1";
 const cwd = process.cwd();
 const stateDir = process.env.APPLE_PI_STATE_DIR ?? join(cwd, ".apple-pi");
 const piAgentDir = join(homedir(), ".pi", "agent");
-const piSettings = existsSync(join(piAgentDir, "settings.json")) ? JSON.parse(readFileSync(join(piAgentDir, "settings.json"), "utf8")) : {};
-const piDefaultModel = piSettings.defaultProvider && piSettings.defaultModel ? `${piSettings.defaultProvider}/${piSettings.defaultModel}` : undefined;
+const piSettings = existsSync(join(piAgentDir, "settings.json"))
+  ? JSON.parse(readFileSync(join(piAgentDir, "settings.json"), "utf8"))
+  : {};
+const piDefaultModel =
+  piSettings.defaultProvider && piSettings.defaultModel
+    ? `${piSettings.defaultProvider}/${piSettings.defaultModel}`
+    : undefined;
 const modelName = process.env.APPLE_PI_MODEL ?? piDefaultModel ?? "fireworks/accounts/fireworks/models/kimi-k3p1-pro";
 const port = Number(process.env.PORT ?? 4740);
 const [command, dir] = process.argv.slice(2);
@@ -37,7 +42,11 @@ if (command === "restore") {
   console.log(`Restored ${dir} into ${stateDir}: ${JSON.stringify(restored)}`);
 } else if (command) throw new Error(`Unknown command ${command}. Commands: restore <dir>.`);
 
-const modelRuntime = await ModelRuntime.create({ authPath: join(piAgentDir, "auth.json"), modelsPath: join(piAgentDir, "models.json"), refreshOnCreate: false });
+const modelRuntime = await ModelRuntime.create({
+  authPath: join(piAgentDir, "auth.json"),
+  modelsPath: join(piAgentDir, "models.json"),
+  refreshOnCreate: false,
+});
 const unusable = (reason: string): never => {
   console.error(`Model ${modelName} is not usable: ${reason}. Set APPLE_PI_MODEL to another provider/id.`);
   process.exit(1);
@@ -51,11 +60,18 @@ try {
 const model = found ?? unusable("it is not in Pi's model catalog");
 const { provider } = model;
 // findEnvKeys lists only the variables that are set; an environment where every name is set yields all of them.
-const keyNames = () => findEnvKeys(provider, new Proxy({}, { get: () => "set" }))?.join(" or ") ?? `an API key for ${provider}`;
+const keyNames = () =>
+  findEnvKeys(provider, new Proxy({}, { get: () => "set" }))?.join(" or ") ?? `an API key for ${provider}`;
 if (!(await modelRuntime.checkAuth(provider))) unusable(`${keyNames()} is not set`);
 
 useInstalledEngines();
-const host = await createHost({ stateDir, cwd, model, modelRuntime, effort: EFFORTS.find((effort) => effort === piSettings.defaultThinkingLevel) }).catch(refuse);
+const host = await createHost({
+  stateDir,
+  cwd,
+  model,
+  modelRuntime,
+  effort: EFFORTS.find((effort) => effort === piSettings.defaultThinkingLevel),
+}).catch(refuse);
 const server = await serve(host, port, () => shutdown());
 
 let shuttingDown = false;
@@ -72,12 +88,17 @@ process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
 
 const { hostname, pid } = host.state().host;
-console.log(`Apple Pi host ${hostname} pid ${pid}\nState: ${stateDir}\nModel: ${modelName}\nUI: ${server.url}${desktop ? "" : "\nEnter opens another view. Ctrl-C stops the host and its work."}`);
+console.log(
+  `Apple Pi host ${hostname} pid ${pid}\nState: ${stateDir}\nModel: ${modelName}\nUI: ${server.url}${desktop ? "" : "\nEnter opens another view. Ctrl-C stops the host and its work."}`,
+);
 // Each view opens with a fresh single-use launch code, so a code seen later in ps or browser history is spent.
 function openView() {
   const url = server.launch();
   console.log(`Sign in: ${url}`);
-  if (process.env.APPLE_PI_PUBLIC_ORIGIN) console.log(`Remote sign in: ${process.env.APPLE_PI_PUBLIC_ORIGIN}/#code=${new URL(server.launch()).hash.slice(6)}`);
+  if (process.env.APPLE_PI_PUBLIC_ORIGIN)
+    console.log(
+      `Remote sign in: ${process.env.APPLE_PI_PUBLIC_ORIGIN}/#code=${new URL(server.launch()).hash.slice(6)}`,
+    );
   spawn(process.platform === "darwin" ? "open" : "xdg-open", [url], { stdio: "ignore", detached: true }).unref();
 }
 if (desktop) {

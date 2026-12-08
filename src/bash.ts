@@ -1,6 +1,12 @@
 import { join } from "node:path";
 import { Type, type Static } from "typebox";
-import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, defineTool, truncateTail, type ToolDefinition } from "@earendil-works/pi-coding-agent";
+import {
+  DEFAULT_MAX_BYTES,
+  DEFAULT_MAX_LINES,
+  defineTool,
+  truncateTail,
+  type ToolDefinition,
+} from "@earendil-works/pi-coding-agent";
 import type { Admission } from "./admission.ts";
 import { coerce } from "./operations.ts";
 import type { createTerminals } from "./pty.ts";
@@ -23,8 +29,9 @@ const bashParameters = Type.Object(
     timeout,
     load: commandLoad,
     expect: Type.Optional(
-    Type.Enum(["success", "failure"], {
-        description: "What you predict, success (exit 0) or failure, recorded before the command runs. On a mismatch the result says so and its entry is recorded as a point to fork from.",
+      Type.Enum(["success", "failure"], {
+        description:
+          "What you predict, success (exit 0) or failure, recorded before the command runs. On a mismatch the result says so and its entry is recorded as a point to fork from.",
       }),
     ),
   },
@@ -32,7 +39,13 @@ const bashParameters = Type.Object(
 );
 
 const monitorParameters = Type.Object(
-  { command: Type.String(), timeout, load: load(`Units of the host's Bash budget it holds while it runs; default ${DEFAULT_LOAD}. It waits for room at no cost to you.`) },
+  {
+    command: Type.String(),
+    timeout,
+    load: load(
+      `Units of the host's Bash budget it holds while it runs; default ${DEFAULT_LOAD}. It waits for room at no cost to you.`,
+    ),
+  },
   strict,
 );
 
@@ -45,7 +58,14 @@ const terminalParameters = Type.Object(
 );
 
 export type TerminalParams = Static<typeof terminalParameters>;
-type Launch = Static<typeof bashParameters> & { background?: boolean; steer_lines?: boolean; cwd?: string; args?: string[]; input?: string; env?: Record<string, string> };
+type Launch = Static<typeof bashParameters> & {
+  background?: boolean;
+  steer_lines?: boolean;
+  cwd?: string;
+  args?: string[];
+  input?: string;
+  env?: Record<string, string>;
+};
 
 // What a bash tool result says about its command, beside the text the model reads. stdout and stderr are the
 // shown tails of each stream.
@@ -78,7 +98,10 @@ type StreamTail = ReturnType<typeof streamTail>;
 function streamSection(name: string, tail: StreamTail, path: string) {
   if (!tail.text) return [];
   const shown = truncateTail(tail.text);
-  const note = shown.truncated || tail.dropped ? `\n[showing the last ${shown.outputLines} of ${tail.lines} lines; the full ${name} is in ${path}]` : "";
+  const note =
+    shown.truncated || tail.dropped
+      ? `\n[showing the last ${shown.outputLines} of ${tail.lines} lines; the full ${name} is in ${path}]`
+      : "";
   return [`${name}:\n${shown.content}${note}`];
 }
 
@@ -106,7 +129,14 @@ export function createCommands({
 
   type Hooks = { onOutput?: (stdout: StreamTail, stderr: StreamTail) => void; onStart?: (pid: number) => void };
 
-  async function run(trajectory: Trajectory, id: number, paths: { stdout: string; stderr: string }, params: Launch, signal: AbortSignal, hooks: Hooks) {
+  async function run(
+    trajectory: Trajectory,
+    id: number,
+    paths: { stdout: string; stderr: string },
+    params: Launch,
+    signal: AbortSignal,
+    hooks: Hooks,
+  ) {
     const stdout = streamTail();
     const stderr = streamTail();
     let partialLine = "";
@@ -116,7 +146,17 @@ export function createCommands({
       store.transaction(() => {
         for (const line of lines)
           store.acceptMessage(
-            { send_id: null, sender_id: trajectory.id, task_id: null, kind: "watcher", body: line, is_request: false, responder_id: null, answers: null, command_id: id },
+            {
+              send_id: null,
+              sender_id: trajectory.id,
+              task_id: null,
+              kind: "watcher",
+              body: line,
+              is_request: false,
+              responder_id: null,
+              answers: null,
+              command_id: id,
+            },
             [{ trajectory_id: trajectory.id, reason: "to", wake: !signal.aborted }],
           );
       });
@@ -126,50 +166,58 @@ export function createCommands({
     let end: RunEnd = { state: "cancelled", exitCode: null };
     const load = params.load ?? DEFAULT_LOAD;
     const { total } = admission.reading();
-    if (total > 0 && load > total) end = { state: "failed", exitCode: null, error: `was refused: its load ${load} is more than the host's whole Bash budget of ${total}` };
-    else try {
-      const release = await admission.reserve(load, signal);
+    if (total > 0 && load > total)
+      end = {
+        state: "failed",
+        exitCode: null,
+        error: `was refused: its load ${load} is more than the host's whole Bash budget of ${total}`,
+      };
+    else
       try {
-        store.startCommand(id);
-        changed();
-        end = await runCommand(params.command, {
-          cwd: params.cwd ?? trajectory.cwd,
-          args: params.args,
-          input: params.input,
-          env: { ...env(trajectory.name), ...params.env, [TRAJECTORY_MARKER]: trajectory.id },
-          stdoutPath: paths.stdout,
-          stderrPath: paths.stderr,
-          signal,
-          timeout: params.timeout,
-          onStart: (pgid) => {
-            pid = pgid;
-            store.setCommandPgid(id, pgid);
-            hooks.onStart?.(pgid);
-          },
-          onStdout: (text) => {
-            stdout.add(text);
-            if (params.steer_lines) {
-              const lines = (partialLine + text).split("\n");
-              partialLine = lines.pop()!;
-              for (; partialLine.length >= DEFAULT_MAX_BYTES; partialLine = partialLine.slice(DEFAULT_MAX_BYTES)) lines.push(partialLine.slice(0, DEFAULT_MAX_BYTES));
-              steer(lines);
-            }
-            hooks.onOutput?.(stdout, stderr);
-          },
-          onStderr: (text) => {
-            stderr.add(text);
-            hooks.onOutput?.(stdout, stderr);
-          },
-        });
-        if (partialLine) steer([partialLine]);
-        if (params.background && pid !== undefined) killGroup(pid);
-      } finally {
-        release();
+        const release = await admission.reserve(load, signal);
+        try {
+          store.startCommand(id);
+          changed();
+          end = await runCommand(params.command, {
+            cwd: params.cwd ?? trajectory.cwd,
+            args: params.args,
+            input: params.input,
+            env: { ...env(trajectory.name), ...params.env, [TRAJECTORY_MARKER]: trajectory.id },
+            stdoutPath: paths.stdout,
+            stderrPath: paths.stderr,
+            signal,
+            timeout: params.timeout,
+            onStart: (pgid) => {
+              pid = pgid;
+              store.setCommandPgid(id, pgid);
+              hooks.onStart?.(pgid);
+            },
+            onStdout: (text) => {
+              stdout.add(text);
+              if (params.steer_lines) {
+                const lines = (partialLine + text).split("\n");
+                partialLine = lines.pop()!;
+                for (; partialLine.length >= DEFAULT_MAX_BYTES; partialLine = partialLine.slice(DEFAULT_MAX_BYTES))
+                  lines.push(partialLine.slice(0, DEFAULT_MAX_BYTES));
+                steer(lines);
+              }
+              hooks.onOutput?.(stdout, stderr);
+            },
+            onStderr: (text) => {
+              stderr.add(text);
+              hooks.onOutput?.(stdout, stderr);
+            },
+          });
+          if (partialLine) steer([partialLine]);
+          if (params.background && pid !== undefined) killGroup(pid);
+        } finally {
+          release();
+        }
+      } catch (error) {
+        if ((error as Error).message !== "aborted") throw error;
       }
-    } catch (error) {
-      if ((error as Error).message !== "aborted") throw error;
-    }
-    const mismatch = end.state === "exited" && params.expect ? (end.exitCode === 0) !== (params.expect === "success") : null;
+    const mismatch =
+      end.state === "exited" && params.expect ? (end.exitCode === 0) !== (params.expect === "success") : null;
     const name = params.background && pid !== undefined ? `Process ${pid}` : `Command ${id}`;
     const status =
       end.state === "exited"
@@ -185,21 +233,31 @@ export function createCommands({
         : mismatch
           ? ` It was expected to ${params.expect === "success" ? "succeed" : "fail"}: the entry holding this result is recorded as a fork point (commands.fork_entry_id of command ${id}).`
           : ` It was expected to ${params.expect === "success" ? "succeed" : "fail"}.`;
-    const output = [...(params.steer_lines ? [] : streamSection("stdout", stdout, paths.stdout)), ...streamSection("stderr", stderr, paths.stderr)];
+    const output = [
+      ...(params.steer_lines ? [] : streamSection("stdout", stdout, paths.stdout)),
+      ...streamSection("stderr", stderr, paths.stderr),
+    ];
     const text = [...output, status + expectation].join("\n\n");
     // A monitor that ran reports its end to its trajectory as a waking fact, after its stdout lines, unless a stop
     // ended it: the stop's own fact names it. One that never ran ends its call with the result.
     const report = params.background && pid !== undefined && (!signal.aborted || signal.reason === HUMAN_CANCEL);
     store.transaction(() => {
       store.endCommand(id, end.state, end.exitCode, mismatch);
-      if (report) store.addFact(trajectory.id, [status + expectation, ...output].join("\n\n"), { command: id, wake: true });
+      if (report)
+        store.addFact(trajectory.id, [status + expectation, ...output].join("\n\n"), { command: id, wake: true });
     });
     if (report) deliver(trajectory).catch(() => {});
     changed();
     return { end, text };
   }
 
-  function launch(trajectory: Trajectory, id: number, paths: { stdout: string; stderr: string }, params: Launch, hooks: Hooks = {}) {
+  function launch(
+    trajectory: Trajectory,
+    id: number,
+    paths: { stdout: string; stderr: string },
+    params: Launch,
+    hooks: Hooks = {},
+  ) {
     const controller = new AbortController();
     const ran = run(trajectory, id, paths, params, controller.signal, hooks).finally(() => active.delete(id));
     active.set(id, { trajectoryId: trajectory.id, controller, ran });
@@ -219,14 +277,17 @@ export function createCommands({
       dir: outputDir(trajectory),
     });
 
-  const result = (text: string, details: BashDetails, isError = false) => ({ content: [{ type: "text" as const, text }], details, isError });
+  const result = (text: string, details: BashDetails, isError = false) => ({
+    content: [{ type: "text" as const, text }],
+    details,
+    isError,
+  });
 
   function tools(trajectory: Trajectory) {
     const bash = defineTool({
       name: "bash",
       label: "bash",
-      description:
-        `Run a command with bash -c in your working directory, stdin closed, and wait for it to end. Returns stdout and stderr, each cut to its last ${DEFAULT_MAX_LINES} lines or ${DEFAULT_MAX_BYTES / 1024}KB with the whole stream in a file named in the result, and the exit code.`,
+      description: `Run a command with bash -c in your working directory, stdin closed, and wait for it to end. Returns stdout and stderr, each cut to its last ${DEFAULT_MAX_LINES} lines or ${DEFAULT_MAX_BYTES / 1024}KB with the whole stream in a file named in the result, and the exit code.`,
       parameters: bashParameters,
       prepareArguments: (args) => coerce(bashParameters, args),
       execute: async (callId, params, signal, onUpdate) => {
@@ -235,13 +296,23 @@ export function createCommands({
         const { controller, ran } = launch(trajectory, id, paths, params, {
           onOutput: (stdout, stderr) => {
             shown = { stdout: truncateTail(stdout.text).content, stderr: truncateTail(stderr.text).content };
-            const live = [...streamSection("stdout", stdout, paths.stdout), ...streamSection("stderr", stderr, paths.stderr)].join("\n\n");
-            onUpdate?.({ content: [{ type: "text", text: live }], details: { command: id, state: "running", exitCode: null, ...shown } });
+            const live = [
+              ...streamSection("stdout", stdout, paths.stdout),
+              ...streamSection("stderr", stderr, paths.stderr),
+            ].join("\n\n");
+            onUpdate?.({
+              content: [{ type: "text", text: live }],
+              details: { command: id, state: "running", exitCode: null, ...shown },
+            });
           },
         });
         signal?.addEventListener("abort", () => controller.abort("because its call was aborted"), { once: true });
         const { end, text } = await ran;
-        return result(text, { command: id, state: end.state, exitCode: end.exitCode, ...shown }, end.state !== "exited" || end.exitCode !== 0);
+        return result(
+          text,
+          { command: id, state: end.state, exitCode: end.exitCode, ...shown },
+          end.state !== "exited" || end.exitCode !== 0,
+        );
       },
     });
 
@@ -267,7 +338,10 @@ export function createCommands({
           return result(text, { ...details, state: end.state }, true);
         }
         ran.catch(() => {});
-        return result(`Process ${pid} runs. Its stdout goes to ${paths.stdout} and its stderr to ${paths.stderr}.`, details);
+        return result(
+          `Process ${pid} runs. Its stdout goes to ${paths.stdout} and its stderr to ${paths.stderr}.`,
+          details,
+        );
       },
     });
 
@@ -278,7 +352,10 @@ export function createCommands({
         "A bash terminal (PTY) the host owns, for a program that needs a terminal or a human at the keys. Without `id` it opens one; `input` is typed into it. Returns at once with the screen, its process ID and the file its output is appended to. A human can take it over; what happens while they hold it never reaches you. `kill <pid>` ends it.",
       parameters: terminalParameters,
       prepareArguments: (args) => coerce(terminalParameters, args),
-      execute: async (_callId, params, signal) => ({ content: [{ type: "text", text: await terminalCall(trajectory.name, params, trajectory.cwd, signal) }], details: {} }),
+      execute: async (_callId, params, signal) => ({
+        content: [{ type: "text", text: await terminalCall(trajectory.name, params, trajectory.cwd, signal) }],
+        details: {},
+      }),
     });
 
     return [bash, monitor, terminal] as ToolDefinition[];
@@ -304,8 +381,21 @@ export function createCommands({
   // A view's command: run as the trajectory like its own Bash, in cwd with args as $1, $2…, on the one commands row of its
   // view source (key), which each run resets. Only the page that shows the view reads it, so it holds no Bash budget and
   // is no host change; Stop ends it like the trajectory's other commands.
-  async function view(trajectory: Trajectory, key: string, { command, args, cwd }: { command: string; args: string[]; cwd: string }, signal: AbortSignal, onStdout?: (text: string) => void) {
-    const { id, ...paths } = store.viewCommand({ trajectory_id: trajectory.id, host_id: hostId, call_id: key, command, args, dir: outputDir(trajectory) });
+  async function view(
+    trajectory: Trajectory,
+    key: string,
+    { command, args, cwd }: { command: string; args: string[]; cwd: string },
+    signal: AbortSignal,
+    onStdout?: (text: string) => void,
+  ) {
+    const { id, ...paths } = store.viewCommand({
+      trajectory_id: trajectory.id,
+      host_id: hostId,
+      call_id: key,
+      command,
+      args,
+      dir: outputDir(trajectory),
+    });
     const controller = new AbortController();
     const abort = () => controller.abort(signal.reason);
     if (signal.aborted) abort();
@@ -331,7 +421,11 @@ export function createCommands({
 
   // A program an agent made, run as its owner like the owner's own Bash, with the Bash budget's default load: an
   // operation's call, its input on stdin, or a service, whose stdout lines reach the owner as a monitor's do. Its record is a commands row; Stop ends it like the owner's other commands.
-  function script(trajectory: Trajectory, run: { callId: string; command: string; cwd: string; input?: string; env?: Record<string, string>; steer: boolean }, signal: AbortSignal) {
+  function script(
+    trajectory: Trajectory,
+    run: { callId: string; command: string; cwd: string; input?: string; env?: Record<string, string>; steer: boolean },
+    signal: AbortSignal,
+  ) {
     const launched = { command: run.command, cwd: run.cwd, input: run.input, env: run.env, steer_lines: run.steer };
     const { id, ...paths } = add(trajectory, run.callId, launched);
     const { controller, ran } = launch(trajectory, id, paths, launched);

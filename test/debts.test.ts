@@ -6,8 +6,14 @@ import { call, rows, say, scriptedProvider, send, settled, startHost, tempDir, t
 
 const waitFor = (work: string) => call("bash", { command: `until [ -f ${work}/go ]; do sleep 0.05; done` });
 const facts = (stateDir: string) =>
-  rows(stateDir, "SELECT t.name, m.body FROM messages m JOIN deliveries d ON d.message_id = m.id JOIN trajectories t ON t.id = d.trajectory_id WHERE m.kind = 'note' AND m.body LIKE '% ended its run and sent you nothing%' ORDER BY m.id");
-const reported = (name: string, reply: string) => new RegExp(`^Host: ${name} ended its run and sent you nothing since you woke it\\. Its final reply, entry:${name}/\\S+:\\n\\n${reply}$`);
+  rows(
+    stateDir,
+    "SELECT t.name, m.body FROM messages m JOIN deliveries d ON d.message_id = m.id JOIN trajectories t ON t.id = d.trajectory_id WHERE m.kind = 'note' AND m.body LIKE '% ended its run and sent you nothing%' ORDER BY m.id",
+  );
+const reported = (name: string, reply: string) =>
+  new RegExp(
+    `^Host: ${name} ended its run and sent you nothing since you woke it\\. Its final reply, entry:${name}/\\S+:\\n\\n${reply}$`,
+  );
 
 async function scene(scripts: (work: string) => Parameters<typeof scriptedProvider>[0]) {
   const stateDir = tempDir("apple-pi-state-");
@@ -53,11 +59,18 @@ test("an agent that sends to the agent that woke it is not reported, and the rep
 test("an agent that waits on an agent it started is reported only once that agent and then it end silent", async () => {
   const { stateDir, requests, host, idle, go } = await scene((work) => ({
     Mira: [call("start", { name: "Kit", message: "Find X." }), say("Started."), say("Read Kit's reply.")],
-    Kit: [call("start", { name: "Sol", message: "Compute X." }), say("Waiting for Sol."), say("Sol finished; X is 42.")],
+    Kit: [
+      call("start", { name: "Sol", message: "Compute X." }),
+      say("Waiting for Sol."),
+      say("Sol finished; X is 42."),
+    ],
     Sol: [waitFor(work), say("X is 42.")],
   }));
   await send(host, "Mira", "Get X.");
-  await until(() => idle("Mira") && idle("Kit") && requests.Kit.length === 2 && requests.Sol?.length === 1, "Mira and Kit to wait on Sol");
+  await until(
+    () => idle("Mira") && idle("Kit") && requests.Kit.length === 2 && requests.Sol?.length === 1,
+    "Mira and Kit to wait on Sol",
+  );
   assert.deepEqual(facts(stateDir), []);
   go();
   await until(() => requests.Mira.length === 3, "the fact about Kit to wake Mira");
@@ -65,13 +78,21 @@ test("an agent that waits on an agent it started is reported only once that agen
   assert.match(textOf(requests.Kit[2].at(-1)), reported("Sol", "X is 42\\."));
   assert.match(textOf(requests.Mira[2].at(-1)), reported("Kit", "Sol finished; X is 42\\."));
   assert.deepEqual([requests.Mira.length, requests.Kit.length, requests.Sol.length], [3, 3, 2]);
-  assert.deepEqual(facts(stateDir).map(([name]) => name), ["Kit", "Mira"]);
+  assert.deepEqual(
+    facts(stateDir).map(([name]) => name),
+    ["Kit", "Mira"],
+  );
 });
 
 test("an agent woken by the fact about the agent it waited on that then sends to its starter is not reported", async () => {
   const { stateDir, requests, host, idle, go } = await scene((work) => ({
     Mira: [call("start", { name: "Kit", message: "Find X." }), say("Started."), say("Got it.")],
-    Kit: [call("start", { name: "Sol", message: "Compute X." }), say("Waiting for Sol."), call("send", { to: ["Mira"], message: "X is 42." }), say("Sent.")],
+    Kit: [
+      call("start", { name: "Sol", message: "Compute X." }),
+      say("Waiting for Sol."),
+      call("send", { to: ["Mira"], message: "X is 42." }),
+      say("Sent."),
+    ],
     Sol: [waitFor(work), say("X is 42.")],
   }));
   await send(host, "Mira", "Get X.");
@@ -81,13 +102,20 @@ test("an agent woken by the fact about the agent it waited on that then sends to
   await settled(host);
   assert.match(textOf(requests.Mira[2].at(-1)), /^From: Kit · message \d+\n\nX is 42\.$/);
   assert.deepEqual([requests.Mira.length, requests.Kit.length, requests.Sol.length], [3, 4, 2]);
-  assert.deepEqual(facts(stateDir).map(([name]) => name), ["Kit"]);
+  assert.deepEqual(
+    facts(stateDir).map(([name]) => name),
+    ["Kit"],
+  );
 });
 
 test("an agent with a running monitor is reported only after the monitor ends and its run after that ends", async () => {
   const { stateDir, requests, host, idle, go } = await scene((work) => ({
     Mira: [call("start", { name: "Kit", message: "Watch for go." }), say("Started."), say("Read Kit's reply.")],
-    Kit: [call("monitor", { command: `until [ -f ${work}/go ]; do sleep 0.05; done` }), say("Watching."), say("go appeared.")],
+    Kit: [
+      call("monitor", { command: `until [ -f ${work}/go ]; do sleep 0.05; done` }),
+      say("Watching."),
+      say("go appeared."),
+    ],
   }));
   await send(host, "Mira", "Watch.");
   await until(() => idle("Mira") && idle("Kit") && requests.Kit?.length === 2, "Kit to wait on its monitor");
@@ -105,7 +133,10 @@ test("a run the human woke, a quiet message and an answer to the agent's own req
       call("send", { to: ["Kit"], quiet: true, message: "For later." }),
       say("Noted."),
       waitFor(work),
-      call("send", (messages) => ({ answers: Number(/message (\d+) · response needed from Mira/.exec(messages.map(textOf).join("\n"))![1]), message: "42" })),
+      call("send", (messages) => ({
+        answers: Number(/message (\d+) · response needed from Mira/.exec(messages.map(textOf).join("\n"))![1]),
+        message: "42",
+      })),
       say("Answered."),
     ],
     Kit: [say("Hello."), call("send", { request: "Mira", message: "What is X?" }), say("Asked."), say("Thanks.")],
@@ -116,7 +147,10 @@ test("a run the human woke, a quiet message and an answer to the agent's own req
   await send(host, "Mira", "Leave Kit a note.");
   await settled(host);
   await send(host, "Kit", "Ask Mira what X is.");
-  await until(() => idle("Kit") && requests.Kit.length === 3 && requests.Mira.length === 3, "Kit to wait on its request");
+  await until(
+    () => idle("Kit") && requests.Kit.length === 3 && requests.Mira.length === 3,
+    "Kit to wait on its request",
+  );
   go();
   await until(() => requests.Kit.length === 4, "Mira's answer to wake Kit");
   await settled(host);
@@ -128,7 +162,12 @@ test("a run the human woke, a quiet message and an answer to the agent's own req
 
 test("two waking messages before the agent ends its run give one fact", async () => {
   const { stateDir, requests, host, idle, go } = await scene((work) => ({
-    Mira: [call("start", { name: "Kit", message: "Find X." }), call("send", { to: ["Kit"], message: "Find Y too." }), say("Started."), say("Read Kit's reply.")],
+    Mira: [
+      call("start", { name: "Kit", message: "Find X." }),
+      call("send", { to: ["Kit"], message: "Find Y too." }),
+      say("Started."),
+      say("Read Kit's reply."),
+    ],
     Kit: [waitFor(work), say("X is 42, Y is 7.")],
   }));
   await send(host, "Mira", "Get X and Y.");
@@ -159,7 +198,10 @@ test("an agent the human stopped gets the fact only when the human writes to it 
   assert.match(textOf(requests.Mira[2].at(-2)), reported("Kit", "X is 42\\."));
   assert.equal(requests.Mira.length, 3);
 
-  const retired = await scene((work) => ({ Mira: [call("send", { to: ["Kit"], message: "Find X." }), say("Asked Kit.")], Kit: [waitFor(work), say("X is 42.")] }));
+  const retired = await scene((work) => ({
+    Mira: [call("send", { to: ["Kit"], message: "Find X." }), say("Asked Kit.")],
+    Kit: [waitFor(work), say("X is 42.")],
+  }));
   await retired.host.call(null, "start", { name: "Kit", message: "" });
   await send(retired.host, "Mira", "Ask Kit for X.");
   await until(() => retired.idle("Mira") && retired.requests.Kit?.length === 1, "Mira to end its run while Kit works");
@@ -174,15 +216,28 @@ test("an agent the human stopped gets the fact only when the human writes to it 
 test("a debt survives a host restart; an agent whose run the restart cut is not reported until it ends a run itself", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
-  const first = scriptedProvider({ Mira: [call("start", { name: "Kit", message: "Find X." }), say("Started.")], Kit: [waitFor(work)] });
+  const first = scriptedProvider({
+    Mira: [call("start", { name: "Kit", message: "Find X." }), say("Started.")],
+    Kit: [waitFor(work)],
+  });
   let host = await startHost(stateDir, work, first.faux);
   await send(host, "Mira", "Get X.");
-  await until(() => host.state().trajectories.find((t) => t.name === "Mira")!.state === "idle" && first.requests.Kit?.length === 1, "Mira to end its run while Kit works");
+  await until(
+    () =>
+      host.state().trajectories.find((t) => t.name === "Mira")!.state === "idle" && first.requests.Kit?.length === 1,
+    "Mira to end its run while Kit works",
+  );
   await host.stop();
 
   const { faux, requests } = scriptedProvider({ Mira: [say("Read Kit's reply.")], Kit: [say("X is 42.")] });
   host = await startHost(stateDir, work, faux);
-  assert.deepEqual(rows(stateDir, "SELECT d.name, c.name FROM debts JOIN trajectories d ON d.id = debtor_id JOIN trajectories c ON c.id = creditor_id"), [["Kit", "Mira"]]);
+  assert.deepEqual(
+    rows(
+      stateDir,
+      "SELECT d.name, c.name FROM debts JOIN trajectories d ON d.id = debtor_id JOIN trajectories c ON c.id = creditor_id",
+    ),
+    [["Kit", "Mira"]],
+  );
   const burst = new Promise<void>((resolve) => {
     const off = host.onChanges(() => (off(), resolve()));
   });

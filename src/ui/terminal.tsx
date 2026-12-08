@@ -14,7 +14,8 @@ const view = crypto.randomUUID();
 // A second identity of this page that never controls, so it receives exactly what every other view receives.
 const otherView = crypto.randomUUID();
 
-const act = (id: string, action: string, body: Record<string, unknown> = {}) => api.terminalAction(id, view, action, body);
+const act = (id: string, action: string, body: Record<string, unknown> = {}) =>
+  api.terminalAction(id, view, action, body);
 
 type StateEvent = Extract<ViewerEvent, { type: "state" }>;
 type TerminalEvent = TerminalRecord["events"][number];
@@ -91,12 +92,19 @@ function PrivateCover({ since }: { since?: string }) {
 // The public screen exactly as any other view receives it, read through this page's second identity, row for row at
 // the PTY's size.
 export function usePublicScreen(id: string) {
-  const [screen, setScreen] = useState<{ lines: string[]; cols: number; rows: number }>({ lines: [], cols: 80, rows: 24 });
+  const [screen, setScreen] = useState<{ lines: string[]; cols: number; rows: number }>({
+    lines: [],
+    cols: 80,
+    rows: 24,
+  });
   useEffect(() => {
     const term = new Terminal({ allowProposedApi: true });
     const read = () => {
       const buffer = term.buffer.active;
-      const lines = Array.from({ length: term.rows }, (_, row) => buffer.getLine(buffer.viewportY + row)?.translateToString(true) ?? "");
+      const lines = Array.from(
+        { length: term.rows },
+        (_, row) => buffer.getLine(buffer.viewportY + row)?.translateToString(true) ?? "",
+      );
       setScreen({ lines, cols: term.cols, rows: term.rows });
     };
     const abort = new AbortController();
@@ -104,9 +112,13 @@ export function usePublicScreen(id: string) {
       id,
       otherView,
       (event) => {
-        if (event.type === "state") (term.resize(event.terminal.cols, event.terminal.rows), read());
-        else if (event.type === "reset") (term.reset(), term.write(event.screen, read));
-        else if (event.type === "data") term.write(event.data, read);
+        if (event.type === "state") {
+          term.resize(event.terminal.cols, event.terminal.rows);
+          read();
+        } else if (event.type === "reset") {
+          term.reset();
+          term.write(event.screen, read);
+        } else if (event.type === "data") term.write(event.data, read);
       },
       abort.signal,
     );
@@ -118,7 +130,15 @@ export function usePublicScreen(id: string) {
   return screen;
 }
 
-export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: () => void; onQuote: (to: string | null, text: string) => void }) {
+export function TerminalView({
+  id,
+  onClose,
+  onQuote,
+}: {
+  id: string;
+  onClose: () => void;
+  onQuote: (to: string | null, text: string) => void;
+}) {
   const live = useContext(Live);
   const box = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<StateEvent>();
@@ -145,7 +165,8 @@ export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: ()
     if (sizePty && you.current) {
       terminal.resize(fits.cols, fits.rows);
       act(id, "resize", { cols: fits.cols, rows: fits.rows });
-    } else terminal.options.fontSize = fontSize.current * Math.min(1, fits.cols / terminal.cols, fits.rows / terminal.rows);
+    } else
+      terminal.options.fontSize = fontSize.current * Math.min(1, fits.cols / terminal.cols, fits.rows / terminal.rows);
   };
   const resizeWindow = () => layout(true);
 
@@ -238,26 +259,46 @@ export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: ()
   const controller = t?.controller ?? row?.controller ?? null;
   const agentController = controller && controller !== "human" ? controller : null;
   const agent = agentController ?? t?.returns_to?.name ?? (row && row.opened_by !== "human" ? row.opened_by : null);
-  const controlSince = events.findLast((e) => ["opened", "took control", "released control"].includes(e.event))?.created_at;
+  const controlSince = events.findLast((e) =>
+    ["opened", "took control", "released control"].includes(e.event),
+  )?.created_at;
   const mine = Boolean(state?.you);
   const spans = controlSpans(events);
   const returnsTo = t?.returns_to?.name ?? null;
 
   async function hangUp() {
-    if (await ask(`Hang up terminal ${short}?`, "Its shell and every process in it are killed.", "Hang up")) act(id, "hangup");
+    if (await ask(`Hang up terminal ${short}?`, "Its shell and every process in it are killed.", "Hang up"))
+      act(id, "hangup");
   }
 
   function quote() {
-    const lines = selection.trimEnd().split("\n").map((line) => `> ${line}`);
+    const lines = selection
+      .trimEnd()
+      .split("\n")
+      .map((line) => `> ${line}`);
     onQuote(agent, `${lines.join("\n")}\n(screen text from terminal ${id}; not a host record)\n\n`);
   }
 
   let strip;
   if (lost) strip = <span className="control lost">Host lost · last fact {lastFact ? clock(lastFact) : "none"}</span>;
-  else if (ended) strip = <span className="control ended">Ended · {row!.state} at {clock(row!.ended_at!)}</span>;
+  else if (ended)
+    strip = (
+      <span className="control ended">
+        Ended · {row!.state} at {clock(row!.ended_at!)}
+      </span>
+    );
   else if (!t) strip = <span className="control">Connecting</span>;
   else if (mine) strip = <span className="control you">You control this terminal</span>;
-  else strip = <span className="control">{controller === "human" ? "You control it in another tab" : controller ? `${controller} controls` : "Nobody controls"}</span>;
+  else
+    strip = (
+      <span className="control">
+        {controller === "human"
+          ? "You control it in another tab"
+          : controller
+            ? `${controller} controls`
+            : "Nobody controls"}
+      </span>
+    );
 
   return (
     <section className={`terminal-view${t?.private ? " private" : ""}${lost ? " gone" : ""}`}>
@@ -306,7 +347,8 @@ export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: ()
           {spans.map((span) => (
             <li key={span.from} className={span.who === "human" ? "private" : span.who ? "" : "free"}>
               <span className={`g${span.who === "human" ? " hatched" : ""}`} />
-              {span.who === "human" ? "you · not recorded" : (span.who ?? "nobody")} {clock(span.from)}–{span.to ? clock(span.to) : "now"}
+              {span.who === "human" ? "you · not recorded" : (span.who ?? "nobody")} {clock(span.from)}–
+              {span.to ? clock(span.to) : "now"}
             </li>
           ))}
         </ol>
@@ -316,13 +358,19 @@ export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: ()
         <div className={`term-wrap${mine ? " hatched" : ""}`}>
           <div className="term-bar">
             {strip}
-            {active && controlSince && (mine || controller) && <span className="since">since {clock(controlSince)}</span>}
+            {active && controlSince && (mine || controller) && (
+              <span className="since">since {clock(controlSince)}</span>
+            )}
             {active && mine && (
               <button className={`btn small${returnsTo ? " primary" : ""}`} onClick={() => act(id, "release")}>
                 {returnsTo ? `Give control back to ${returnsTo}` : "Give control back"}
               </button>
             )}
-            {t && <span className="size">{t.cols}×{t.rows}</span>}
+            {t && (
+              <span className="size">
+                {t.cols}×{t.rows}
+              </span>
+            )}
           </div>
           <div className="screen">
             <div className="xterm-box" ref={box} />
@@ -335,7 +383,12 @@ export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: ()
               </div>
             )}
           </div>
-          {stale && active && !mine && <p className="banner">Control moved to another tab{lastOf(events, "took control") && ` at ${clock(lastOf(events, "took control")!.created_at)}`}</p>}
+          {stale && active && !mine && (
+            <p className="banner">
+              Control moved to another tab
+              {lastOf(events, "took control") && ` at ${clock(lastOf(events, "took control")!.created_at)}`}
+            </p>
+          )}
           {mine && <p className="banner">Not recorded · not sent to agents · not shown in other tabs</p>}
           {ended && !t && <p className="banner">No screen kept</p>}
           {((active && mine) || (selection.trim() && !t?.private)) && (

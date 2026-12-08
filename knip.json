@@ -1,0 +1,24 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "src/instruments/check.ts",
+    "src/ui/drawing/*.ts",
+    "extensions/apple-pi.ts",
+    "test/*.test.ts",
+    "test/{demo,long-*,backlog,burst,crowd}.ts",
+    "scripts/*.{ts,mjs}",
+    "examples/activity/{collect,install,retention,view-data,review-queue}.{ts,mjs}"
+  ],
+  "project": [
+    "src/**/*.{ts,tsx}",
+    "extensions/**/*.ts",
+    "test/**/*.ts",
+    "scripts/*.{ts,mjs}",
+    "examples/**/*.{ts,mjs}"
+  ],
+  "ignoreBinaries": ["cwebp", "shellcheck"],
+  "ignore": ["test/fixtures/views/scan/**"],
+  "rules": {
+    "cycles": "error"
+  }
+}

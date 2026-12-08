@@ -1,0 +1,54 @@
+# Code quality
+
+The source quality gate is `npm run quality`. It is intended to run on a developer's machine without model credentials, a browser, or a native desktop build. Install the locked JavaScript tools with `npm ci` (Node 26 or newer). Run `npm run format` to apply formatting, then rerun the gate.
+
+For the full gate, including native tooling, dependency advisories and tests, run `npm run quality:all`. It requires ShellCheck, Rust with `rustfmt` and `clippy`, `cargo-audit`, Chrome, and the Tauri build prerequisites described in [desktop build instructions](desktop.md). Before the first native check, build the desktop sidecar using the desktop instructions (Tauri validates the presence of its target-specific external binary). The optional formal verification engines are described in the [README](../README.md).
+
+## Tool choices
+
+| Command | Tool | Purpose |
+|---|---|---|
+| `npm run check:types` | TypeScript 7 | Strict compiler checks, including explicit overrides and complete return paths. `npm run check` remains a compatibility alias. |
+| `npm run lint` | Oxlint + native TypeScript-aware linting | Fast correctness and semantic rules across application, tests, extensions, examples and scripts. |
+| `npm run format:check` | Oxfmt | Consistent TS, JS, CSS, JSON and configuration formatting. Generated output, lockfiles and intentionally authored test fixtures are excluded. |
+| `npm run lint:docs` | markdownlint-cli2 | Structural Markdown checks, preserving long prose lines. |
+| `npm run lint:css` | Stylelint + recommended config | CSS syntax, values, selectors and declarations. |
+| `npm run check:dead` | Knip | Unused files, exports and dependencies, accounting for dynamic entry points. |
+| `npm run check:cycles` | Knip | Static runtime import cycles (type-only and dynamic import edges excluded). |
+| `npm run check:complexity` | Oxlint + Oxc parser | Cyclomatic complexity and control-flow nesting, with a per-function debt baseline. |
+| `npm run check:duplicates` | jscpd | Token-based production TypeScript and TSX duplication (at least 80 tokens and 6 lines; no clones allowed). |
+| `npm run check:shell` | ShellCheck | Shell correctness and portability. |
+| `npm run check:rust` | rustfmt + Clippy | Native formatting and lint diagnostics; warnings fail the check. |
+| `npm run check:audit` | npm audit | Dependency advisories, with moderate or higher severity failing the gate. |
+| `npm run check:audit:rust` | cargo-audit | RustSec advisories for the desktop lockfile. |
+| `npm run test:coverage` | Node test runner + V8 coverage | Test coverage of the TypeScript source loaded by Node; not a measurement of browser execution. |
+
+Oxlint and Oxfmt use native implementations and work with TypeScript 7, making full-project checks inexpensive. Knip complements the compiler with whole-project reachability and dependency-graph analysis, using the same entry-point configuration for unused code and static import cycles. Cycles are configured as errors. These tools serve different purposes; adding multiple overlapping generic lint engines is less useful than enforcing a well-understood set of checks. The lockfile fixes tool versions for reproducibility.
+
+## Formatting and markup scope
+
+- Oxfmt formats supported source files with two-space indentation, double quotes, semicolons and a 120-column target. It also rejects malformed JSON, so no separate JSON syntax checker is needed for those files. The generated npm lockfile, ignored state, build outputs and intentionally authored test fixtures are excluded.
+- Markdownlint checks `README.md`, `docs/**/*.md` and `examples/**/*.md`, not fixture documents. It allows long prose lines, varied table layout, list numbering and bold labels, retaining the existing writing style.
+- ShellCheck checks the maintained shell scripts in `scripts/`, `src-tauri/` and `src-tauri/icons/`.
+- Stylelint checks CSS under `src/` using the recommended correctness rules rather than the standard preset, which adds many stylistic rules that overlap with or conflict with Oxfmt. Specificity and repeated-selector checks are disabled because the UI intentionally uses layered overrides and separate state rules. The narrow property-value exception, `position-visibility: anchors-visible`, is valid CSS anchor positioning ahead of the linter grammar data.
+- Formatting and linting do not replace application schema validation or behavioral and visual browser tests.
+
+## Git hook (optional)
+
+Install [pre-commit](https://pre-commit.com/) and the npm dependencies, then run:
+
+```sh
+pre-commit install
+pre-commit run --all-files
+```
+
+The hook checks the whole source graph, not just staged filenames, because unused exports, types and cycles are cross-file properties. Native Rust formatting and ShellCheck run when their corresponding files are modified. The hook does not rewrite code, download packages, audit the network or run the full test suite. Use the full gate separately before integrating a substantial change.
+
+## Policy and limitations
+
+- Fix diagnostics at the source. Narrow exceptions should explain why the code is correct; avoid file-wide suppressions or disabling a rule just to make a check pass.
+- TypeScript is strict. `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes` and `noPropertyAccessFromIndexSignature` are not yet enabled: they require extensive work on dynamic schemas, optional fields and array/record access. Do not replace these diagnostics with widespread non-null assertions just to change a compiler flag. `skipLibCheck` remains enabled because installed SDK declarations currently fail the full dependency declaration check.
+- Dependency audits are not proof of security. The latest audit still reports a low-severity transitive KaTeX advisory through `micromark-extension-math` (used by `remark-math` and the Markdown linter). npm's proposed repair would downgrade `remark-math` across major versions; track upstream compatible updates instead. RustSec reports the transitive `chrono` crate as unmaintained. A narrow override updates the SDK's pinned `minimatch` to a patched version; remove it when the SDK updates its pin.
+- New functions must stay at cyclomatic complexity 10 or below and block depth 3 or below. Existing violations are recorded in `scripts/complexity-baseline.json` by source file and lexical function identity (including occurrence numbers for repeated anonymous callbacks), not line number. The baseline stores each measured complexity and a sorted list of over-depth blocks, so a regression in one function cannot be offset by improvements elsewhere. `node scripts/check-complexity.mjs --report` prints current measurements. Remove or reduce obsolete allowances when improving a function; do not add allowances or raise them to accommodate new complexity. Review identity changes from moved or renamed functions explicitly rather than replacing the baseline wholesale. The baseline is reviewed like source code.
+- Initial measurements found 228 over-complex functions and 35 over-depth blocks across 234 function entries. The largest existing functions are UI components (`Composer`, `Plot`, `TrajectoryView`), with substantial debt in request routing, context validation, instrument validation and timeline scoring. Their behavior merits dedicated refactoring and regression tests rather than a broad mechanical decomposition. Cyclomatic complexity and block depth are not cognitive-complexity measurements.
+- Coverage and complexity are signals for improving behavior, not targets for mechanical refactoring. Browser, integration and scale tests are particularly important for changes to the host or UI.

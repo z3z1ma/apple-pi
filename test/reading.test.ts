@@ -2,16 +2,34 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type Page } from "playwright-core";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
-import { call, launchBrowser, say, scriptedProvider, send, serve, settled, startHost, type Step, tempDir, until } from "./harness.ts";
+import {
+  call,
+  launchBrowser,
+  say,
+  scriptedProvider,
+  send,
+  serve,
+  settled,
+  startHost,
+  type Step,
+  tempDir,
+  until,
+} from "./harness.ts";
 
-const act = (text: string, tool: string, args: Parameters<typeof fauxToolCall>[1]): Step => () => fauxAssistantMessage([fauxText(text), fauxToolCall(tool, args)]);
+const act =
+  (text: string, tool: string, args: Parameters<typeof fauxToolCall>[1]): Step =>
+  () =>
+    fauxAssistantMessage([fauxText(text), fauxToolCall(tool, args)]);
 const TURNS = 16;
 
-const gapToEnd = (page: Page) => page.locator(".log").evaluate((log) => log.scrollHeight - log.scrollTop - log.clientHeight);
+const gapToEnd = (page: Page) =>
+  page.locator(".log").evaluate((log) => log.scrollHeight - log.scrollTop - log.clientHeight);
 const firstShown = (page: Page) =>
   page.locator(".log").evaluate((log) => {
     const top = log.getBoundingClientRect().top;
-    const article = [...log.querySelectorAll<HTMLElement>("article.entry[data-seq]")].find((a) => a.getBoundingClientRect().bottom > top + 1);
+    const article = [...log.querySelectorAll<HTMLElement>("article.entry[data-seq]")].find(
+      (a) => a.getBoundingClientRect().bottom > top + 1,
+    );
     return article && { seq: article.dataset.seq, offset: Math.round(article.getBoundingClientRect().top - top) };
   });
 
@@ -53,12 +71,26 @@ test("the record keeps the human's place, folds finished turns, and forks and qu
     assert.ok((await gapToEnd(page)) < 8, "the record opens at its end");
     const third = page.locator(".turn.folded", { has: page.getByText("Turn 3. Check part 3.") });
     const first = log.getByText("Turn 1. Read the scanner.");
-    await until(async () => (await log.evaluate((element) => (element.scrollTop = 0)), (await first.count()) > 0), "the record to read back to its start");
+    await until(
+      async () => (await log.evaluate((element) => (element.scrollTop = 0)), (await first.count()) > 0),
+      "the record to read back to its start",
+    );
     await third.locator(".turn-fold .fail-fact", { hasText: "1 failed" }).waitFor();
     await third.locator(".output.stderr", { hasText: "fixture 3 missing" }).waitFor();
     assert.equal(await third.getByText("echo part 3").count(), 0, "a folded turn hides the calls that did not fail");
     await third.getByText("Part 3 is done.").waitFor();
-    await until(async () => (await log.evaluate((element) => (element.scrollTop = element.scrollHeight)), (await gapToEnd(page)) < 8), "the record back at its end");
+    // Folded turns use content-visibility; newly laid-out turns can change the
+    // bottom between assigning scrollTop and the queued scroll event. Wait for
+    // the record to acknowledge following, not just a transient zero gap.
+    await until(async () => {
+      await log.evaluate((element) => (element.scrollTop = element.scrollHeight));
+      return (
+        (await gapToEnd(page)) < 8 &&
+        (await page.evaluate(
+          () => JSON.parse(sessionStorage.getItem("apple-pi-reading") ?? "{}").Vera?.follow === true,
+        ))
+      );
+    }, "the record back at its end and following");
     await fromMira("Vera, one more look.", "Looked once more.");
     await log.getByText("Looked once more.").waitFor();
     await page.waitForFunction(() => {
@@ -73,11 +105,17 @@ test("the record keeps the human's place, folds finished turns, and forks and qu
     const arrivals = page.locator(".arrivals");
     await arrivals.waitFor();
     assert.match(await arrivals.innerText(), /new/);
-    assert.equal(await log.evaluate((element) => element.scrollTop), before, "nothing moves while the human reads above");
+    assert.equal(
+      await log.evaluate((element) => element.scrollTop),
+      before,
+      "nothing moves while the human reads above",
+    );
     await arrivals.click();
     await page.waitForFunction(() => {
       const frame = document.querySelector(".log")!.getBoundingClientRect();
-      const unseen = [...document.querySelectorAll(".log article.entry")].find((a) => a.textContent!.includes("Vera, and one more."));
+      const unseen = [...document.querySelectorAll(".log article.entry")].find((a) =>
+        a.textContent!.includes("Vera, and one more."),
+      );
       const box = unseen?.getBoundingClientRect();
       return box && box.top >= frame.top - 1 && box.top < frame.bottom - box.height / 2;
     });
@@ -101,7 +139,11 @@ test("the record keeps the human's place, folds finished turns, and forks and qu
     await fork.waitFor();
     assert.equal(await fork.locator("textarea").inputValue(), "Turn 5. Check part 5.");
     const beside = async () => {
-      const [form, entry, frame] = [(await fork.boundingBox())!, (await human.boundingBox())!, (await log.boundingBox())!];
+      const [form, entry, frame] = [
+        (await fork.boundingBox())!,
+        (await human.boundingBox())!,
+        (await log.boundingBox())!,
+      ];
       return Math.abs(form.y - entry.y) < 48 && form.x > entry.x && form.y >= frame.y;
     };
     assert.ok(await beside(), "the form opens beside its entry");
@@ -111,7 +153,11 @@ test("the record keeps the human's place, folds finished turns, and forks and qu
     assert.ok(await beside(), "the form goes with its entry when the record scrolls");
     await page.keyboard.press("Escape");
     await fork.waitFor({ state: "hidden" });
-    await page.waitForFunction(() => document.activeElement?.textContent?.includes("Turn 5. Check part 5.") && document.activeElement.matches("article.entry"));
+    await page.waitForFunction(
+      () =>
+        document.activeElement?.textContent?.includes("Turn 5. Check part 5.") &&
+        document.activeElement.matches("article.entry"),
+    );
     await log.evaluate((element) => (element.scrollTop = element.scrollHeight));
     await page.keyboard.press("f");
     await fork.waitFor();
@@ -143,7 +189,9 @@ test("the record keeps the human's place, folds finished turns, and forks and qu
     assert.ok(!draft.includes("entry:"), "the message keeps only words");
     await page.locator(`form.composer .ref[data-ref="entry:Vera/${id}"]`).waitFor();
 
-    const open = log.locator("section.turn:not(.folded)", { has: page.locator("article.entry", { hasText: "Part 6 is done." }) });
+    const open = log.locator("section.turn:not(.folded)", {
+      has: page.locator("article.entry", { hasText: "Part 6 is done." }),
+    });
     await open.locator(".turn-readings").waitFor();
     assert.equal(await open.locator(".readings").count(), 1, "an open turn has one readings line, at its head");
     await open.locator(".author .inf").first().click();
@@ -161,14 +209,22 @@ test("the record keeps the human's place, folds finished turns, and forks and qu
     await log.getByText("Noted.").waitFor();
     await page.waitForTimeout(300);
     assert.doesNotMatch(await log.innerText(), /References:|entry:Vera\//, "no raw reference is printed in the record");
-    assert.doesNotMatch(await page.locator(".turn-bar").innerText(), /References:|entry:/, "no raw reference is printed in the turn bar");
+    assert.doesNotMatch(
+      await page.locator(".turn-bar").innerText(),
+      /References:|entry:/,
+      "no raw reference is printed in the turn bar",
+    );
 
     // On a fresh record page the record's keys work at once and win over the rail's.
     await page.goto(`${origin}/t/Vera`);
     await log.locator("article.entry").last().waitFor();
     await page.keyboard.press("j");
     await log.locator("article.entry.chosen").waitFor();
-    assert.equal(await log.locator("article.entry.chosen").getAttribute("data-seq"), await log.locator("article.entry[tabindex]").last().getAttribute("data-seq"), "the first j chooses the latest entry");
+    assert.equal(
+      await log.locator("article.entry.chosen").getAttribute("data-seq"),
+      await log.locator("article.entry[tabindex]").last().getAttribute("data-seq"),
+      "the first j chooses the latest entry",
+    );
     await page.keyboard.press("f");
     await fork.waitFor();
     await page.waitForFunction(() => document.querySelector("#fork-form")!.contains(document.activeElement));
@@ -194,7 +250,10 @@ test("the record keeps the human's place, folds finished turns, and forks and qu
 });
 
 test("the record follows growing streamed text until the reader moves up, then resumes at the end", async () => {
-  const text = Array.from({ length: 100 }, (_, n) => `Paragraph ${n}: streamed output fills another line of the conversation.\n\n`).join("");
+  const text = Array.from(
+    { length: 100 },
+    (_, n) => `Paragraph ${n}: streamed output fills another line of the conversation.\n\n`,
+  ).join("");
   const { faux } = scriptedProvider({ Mira: [say(text)] }, { tokensPerSecond: 500, tokenSize: { min: 20, max: 20 } });
   const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
   const server = await serve(host, 0, () => {});
@@ -207,20 +266,36 @@ test("the record follows growing streamed text until the reader moves up, then r
     await send(host, "Mira", "Write a long answer.");
     const log = page.locator(".log");
     await page.locator(".streaming").waitFor();
-    await log.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await log.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
     await page.waitForFunction(() => document.querySelector(".log")!.scrollHeight > 1000);
     for (let i = 0; i < 4; i++) {
       await page.waitForTimeout(200);
-      assert.ok(await gapToEnd(page) < 8, "stream follows the bottom as it grows");
+      assert.ok((await gapToEnd(page)) < 8, "stream follows the bottom as it grows");
     }
-    await log.evaluate(el => { el.scrollTop = 100; });
+    await log.evaluate((el) => {
+      el.scrollTop = 100;
+    });
     await page.waitForTimeout(200);
-    const top = await log.evaluate(el => el.scrollTop);
+    const top = await log.evaluate((el) => el.scrollTop);
     await page.waitForTimeout(500);
-    assert.equal(await log.evaluate(el => el.scrollTop), top, "reading above the stream does not jump down");
-    await log.evaluate(el => { el.scrollTop = el.scrollHeight; });
-    await page.waitForFunction(() => { const el = document.querySelector(".log")!; return el.scrollHeight - el.scrollTop - el.clientHeight < 8; });
+    assert.equal(await log.evaluate((el) => el.scrollTop), top, "reading above the stream does not jump down");
+    await log.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await page.waitForFunction(() => {
+      const el = document.querySelector(".log")!;
+      return el.scrollHeight - el.scrollTop - el.clientHeight < 8;
+    });
     await settled(host);
-    await page.waitForFunction(() => { const el = document.querySelector(".log")!; return !document.querySelector(".streaming") && el.scrollHeight - el.scrollTop - el.clientHeight < 8; });
-  } finally { await browser.close(); await host.stop(); await server.close(); }
+    await page.waitForFunction(() => {
+      const el = document.querySelector(".log")!;
+      return !document.querySelector(".streaming") && el.scrollHeight - el.scrollTop - el.clientHeight < 8;
+    });
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
 });

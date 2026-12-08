@@ -31,7 +31,9 @@
   --shadow-near: light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.5));
   --shadow-far: light-dark(rgb(0 0 0 / 0.14), rgb(0 0 0 / 0.75));
   --shadow-lift: light-dark(rgb(255 255 255 / 0), rgb(255 255 255 / 0.08));
-  --shadow: 0 0 0 1px var(--shadow-rim), 0 2px 4px -1px var(--shadow-near), 0 20px 40px -12px var(--shadow-far), inset 0 1px var(--shadow-lift);
+  --shadow:
+    0 0 0 1px var(--shadow-rim), 0 2px 4px -1px var(--shadow-near), 0 20px 40px -12px var(--shadow-far),
+    inset 0 1px var(--shadow-lift);
   --scrim: light-dark(rgb(10 10 10 / 0.24), rgb(0 0 0 / 0.62));
 
   --term-bg: #0a0a0a;

@@ -6,25 +6,28 @@ import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import * as api from "./api.ts";
 import { validateInstrument, viewBlocks } from "../instruments/validate.ts";
-import { InlineView, Workspace, type Said } from "./instruments.tsx";
-import { Output, type Selecting } from "./trajectory.tsx";
+import { Workspace } from "./views/host.tsx";
+import { InlineRenderer, type Said } from "./render-context.ts";
+import { Output, type Selecting } from "./output.tsx";
 import { Diagram, InlineMath, MathBlock, Plot, Svg } from "./views/drawing.tsx";
+import { splitRefs } from "./record-facts.ts";
+export { splitRefs } from "./record-facts.ts";
 import "./words.css";
 
 // A reference ends at whitespace, a closing parenthesis or punctuation that ends a sentence.
 export const refPattern = /(\b(?:entry|file):[^\s)]*[^\s).,;:!?]|\b(?:message|observation):\d+)/g;
 
-// A sent message ends with the exact references the human attached, one per line under "References:".
-export function splitRefs(text: string) {
-  const block = /(?:^|\n\n)References:\n((?:- \S+(?:\n|$))+)$/.exec(text);
-  if (!block) return { words: text, refs: [] as string[] };
-  return { words: text.slice(0, block.index).trimEnd(), refs: block[1].trim().split("\n").map((line) => line.slice(2)) };
-}
-
 const isRef = (value: string) => /^(entry|file|message|observation):/.test(value);
 
 type Parsed =
-  | { kind: "entry"; trajectory: string; id: string; stream: string; lines: [number, number] | null; view: string | null }
+  | {
+      kind: "entry";
+      trajectory: string;
+      id: string;
+      stream: string;
+      lines: [number, number] | null;
+      view: string | null;
+    }
   | { kind: "file"; path: string; revision: string | null; lines: [number, number] | null; fragment: string | null }
   | { kind: "message"; id: number }
   | { kind: "observation"; id: number }
@@ -32,11 +35,25 @@ type Parsed =
 
 function parse(value: string): Parsed {
   const entry = /^entry:(.+)\/([^/#]+)(?:#(?:(?:(stdout|stderr):)?L(\d+)-L(\d+)|view=(\d+)))?$/.exec(value);
-  if (entry) return { kind: "entry", trajectory: entry[1], id: entry[2], stream: entry[3] ?? "", lines: entry[4] ? [Number(entry[4]), Number(entry[5])] : null, view: entry[6] ?? null };
+  if (entry)
+    return {
+      kind: "entry",
+      trajectory: entry[1],
+      id: entry[2],
+      stream: entry[3] ?? "",
+      lines: entry[4] ? [Number(entry[4]), Number(entry[5])] : null,
+      view: entry[6] ?? null,
+    };
   const file = /^file:([^@#]+)(?:@([^#]+))?(?:#(.*))?$/.exec(value);
   if (file) {
     const lines = /^L(\d+)-L(\d+)$/.exec(file[3] ?? "");
-    return { kind: "file", path: file[1], revision: file[2] ?? null, lines: lines ? [Number(lines[1]), Number(lines[2])] : null, fragment: lines ? null : (file[3] ?? null) };
+    return {
+      kind: "file",
+      path: file[1],
+      revision: file[2] ?? null,
+      lines: lines ? [Number(lines[1]), Number(lines[2])] : null,
+      fragment: lines ? null : (file[3] ?? null),
+    };
   }
   if (value.startsWith("observation:")) return { kind: "observation", id: Number(value.slice(12)) };
   if (value.startsWith("message:")) return { kind: "message", id: Number(value.slice(8)) };
@@ -44,17 +61,23 @@ function parse(value: string): Parsed {
 }
 
 // A file directly in a task's instruments/ folder is a view: it opens as the view, not as its source.
-const viewOf = (parsed: Parsed) => (parsed.kind === "file" && /\/instruments\/[^/]+\.(json|html)$/.test(parsed.path) ? parsed.path : null);
+const viewOf = (parsed: Parsed) =>
+  parsed.kind === "file" && /\/instruments\/[^/]+\.(json|html)$/.test(parsed.path) ? parsed.path : null;
 
 const span = ([from, to]: [number, number]) => (from === to ? `${from}` : `${from}-${to}`);
 
 // Reads shared by every chip and preview of the same target.
 const reads = new Map<string, Promise<any>>();
 const once = <T,>(key: string, read: () => Promise<T>): Promise<T & { error?: string }> => {
-  if (!reads.has(key)) reads.set(key, read().catch((error: Error) => ({ error: error.message })));
+  if (!reads.has(key))
+    reads.set(
+      key,
+      read().catch((error: Error) => ({ error: error.message })),
+    );
   return reads.get(key)!;
 };
-const ownerOf = (trajectory: string, id: string) => once(`owner:${trajectory}/${id}`, () => api.entryOwner(`${trajectory}/${id}`));
+const ownerOf = (trajectory: string, id: string) =>
+  once(`owner:${trajectory}/${id}`, () => api.entryOwner(`${trajectory}/${id}`));
 
 function useSeq(parsed: Parsed) {
   const [seq, setSeq] = useState<number | null>(null);
@@ -76,7 +99,11 @@ function label(parsed: Parsed, seq: number | null, value: string) {
 }
 
 const textOf = (content: unknown): string =>
-  typeof content === "string" ? content : Array.isArray(content) ? content.map((b: any) => (b.type === "text" ? b.text : "")).join("\n") : "";
+  typeof content === "string"
+    ? content
+    : Array.isArray(content)
+      ? content.map((b: any) => (b.type === "text" ? b.text : "")).join("\n")
+      : "";
 
 // The lines a reference points to, or the head of its target.
 async function previewOf(parsed: Parsed): Promise<{ lines: string[]; from: number } | { error: string }> {
@@ -144,14 +171,25 @@ export function RefChip({ value }: { value: string }) {
   const chip = useRef<HTMLButtonElement>(null);
   const layer = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (previewing && layer.current && !layer.current.matches(":popover-open")) (layer.current.showPopover as (options: { source: HTMLElement }) => void)({ source: chip.current! });
+    if (previewing && layer.current && !layer.current.matches(":popover-open"))
+      (layer.current.showPopover as (options: { source: HTMLElement }) => void)({ source: chip.current! });
   }, [previewing]);
   const view = viewOf(parsed);
   const show = () => parsed.kind !== "other" && !view && setPreviewing(true);
   const hide = () => setPreviewing(false);
   return (
     <>
-      <button ref={chip} className="ref" data-ref={value} title={value} onClick={() => open(view ? `view:${view}` : value, said?.ref)} onPointerEnter={show} onPointerLeave={hide} onFocus={show} onBlur={hide}>
+      <button
+        ref={chip}
+        className="ref"
+        data-ref={value}
+        title={value}
+        onClick={() => open(view ? `view:${view}` : value, said?.ref)}
+        onPointerEnter={show}
+        onPointerLeave={hide}
+        onFocus={show}
+        onBlur={hide}
+      >
         {label(parsed, seq, value)}
       </button>
       {previewing && (
@@ -169,11 +207,15 @@ function remarkRefs() {
   const walk = (node: any) => {
     if (!node.children || node.type === "link") return;
     node.children = node.children.flatMap((child: any) => {
-      if (child.type !== "text") return walk(child), [child];
+      if (child.type !== "text") return (walk(child), [child]);
       return child.value
         .split(refPattern)
         .filter(Boolean)
-        .map((part: string) => (isRef(part) ? { type: "link", url: part, children: [{ type: "text", value: part }] } : { type: "text", value: part }));
+        .map((part: string) =>
+          isRef(part)
+            ? { type: "link", url: part, children: [{ type: "text", value: part }] }
+            : { type: "text", value: part },
+        );
     });
   };
   return walk;
@@ -210,7 +252,12 @@ const components: Components = {
     </span>
   ),
   pre: ({ node, children }) => <Code node={node} children={children} />,
-  code: ({ node, className, children }) => (className?.includes("math-inline") ? <Dollars node={node} value={String(children)} /> : <code className={className}>{children}</code>),
+  code: ({ node, className, children }) =>
+    className?.includes("math-inline") ? (
+      <Dollars node={node} value={String(children)} />
+    ) : (
+      <code className={className}>{children}</code>
+    ),
 };
 
 // The Markdown as written, for what its tree does not keep: whether a fence is closed yet, what follows a $.
@@ -238,7 +285,12 @@ function Code({ node, children }: { node?: any; children: ReactNode }) {
   const language = /language-(\S+)/.exec(code?.props?.className ?? "")?.[1];
   const fence = node?.position?.start.line;
   const lines = slice(useContext(Raw), node).trimEnd().split("\n");
-  const closed = lines.length > 1 && lines.at(-1)!.trim().startsWith(/^\s*(`{3,}|~{3,}|\${2,})/.exec(lines[0])?.[1] ?? "\n");
+  const closed =
+    lines.length > 1 &&
+    lines
+      .at(-1)!
+      .trim()
+      .startsWith(/^\s*(`{3,}|~{3,}|\${2,})/.exec(lines[0])?.[1] ?? "\n");
   const output = (
     <Output
       value={value}
@@ -261,7 +313,18 @@ const Saying = createContext<Said | null>(null);
 
 // A view an agent wrote, drawn in place once its fence closes. One the checker refuses stays the code it is, with the
 // errors, which its author gets at its next inference.
-function ViewBlock({ source, closed, fallback, fence }: { source: string; closed: boolean; fallback: ReactNode; fence?: number }) {
+function ViewBlock({
+  source,
+  closed,
+  fallback,
+  fence,
+}: {
+  source: string;
+  closed: boolean;
+  fallback: ReactNode;
+  fence?: number;
+}) {
+  const InlineView = useContext(InlineRenderer);
   const said = useContext(Saying);
   const raw = useContext(Raw);
   const index = useMemo(() => viewBlocks(raw).findIndex((block) => block.line === fence), [raw, fence]);
@@ -286,14 +349,30 @@ function ViewBlock({ source, closed, fallback, fence }: { source: string; closed
   );
 }
 
-export function Words({ text, className = "", source = null, said = null, children }: { text: string; className?: string; source?: Source | null; said?: Said | null; children?: ReactNode }) {
+export function Words({
+  text,
+  className = "",
+  source = null,
+  said = null,
+  children,
+}: {
+  text: string;
+  className?: string;
+  source?: Source | null;
+  said?: Said | null;
+  children?: ReactNode;
+}) {
   const { words, refs } = splitRefs(text);
   return (
     <div className={`md prose ${className}`}>
       <Written.Provider value={source}>
         <Saying.Provider value={said}>
           <Raw.Provider value={words}>
-            <Markdown remarkPlugins={[remarkGfm, remarkMath, remarkBreaks, remarkRefs]} components={components} urlTransform={(url) => url}>
+            <Markdown
+              remarkPlugins={[remarkGfm, remarkMath, remarkBreaks, remarkRefs]}
+              components={components}
+              urlTransform={(url) => url}
+            >
               {words}
             </Markdown>
           </Raw.Provider>

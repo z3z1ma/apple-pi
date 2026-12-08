@@ -1,3 +1,7 @@
 /* inside an HTML page every rule is scoped to the element a component is mounted in; the page's own layout and ground stay */
-:scope > .authored { background: none; }
-:scope > .authored > .canvas { padding: 0; }
+:scope > .authored {
+  background: none;
+}
+:scope > .authored > .canvas {
+  padding: 0;
+}

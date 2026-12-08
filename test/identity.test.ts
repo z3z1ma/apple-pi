@@ -4,7 +4,19 @@ import { createServer, request as httpRequest, Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
-import { call, humanToken, launchBrowser, rows, say, scriptedProvider, send, serve, settled, startHost, tempDir } from "./harness.ts";
+import {
+  call,
+  humanToken,
+  launchBrowser,
+  rows,
+  say,
+  scriptedProvider,
+  send,
+  serve,
+  settled,
+  startHost,
+  tempDir,
+} from "./harness.ts";
 
 function filesContaining(dir: string, needle: string) {
   return readdirSync(dir, { recursive: true, encoding: "utf8" })
@@ -28,11 +40,14 @@ test("only the human's token does human actions; a trajectory token reads and ca
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
   const checkpointDir = join(tempDir("apple-pi-checkpoint-"), "cp");
-  const { faux } = scriptedProvider({ Mira: [call("bash", { command: `printenv APPLE_PI_TOKEN > ${work}/token` }), say("ok")] });
+  const { faux } = scriptedProvider({
+    Mira: [call("bash", { command: `printenv APPLE_PI_TOKEN > ${work}/token` }), say("ok")],
+  });
   let host = await startHost(stateDir, work, faux);
   let stopRequested = false;
   let server = await serve(host, 0, () => (stopRequested = true));
-  const status = (path: string, headers: Record<string, string>, body?: unknown) => raw(server.url, path, { host: new URL(server.url).host, ...headers }, body);
+  const status = (path: string, headers: Record<string, string>, body?: unknown) =>
+    raw(server.url, path, { host: new URL(server.url).host, ...headers }, body);
   const secrets: string[] = [];
   try {
     await send(host, "Mira", "Note your token.");
@@ -77,11 +92,17 @@ test("only the human's token does human actions; a trajectory token reads and ca
     ];
     const ops: [string, unknown][] = [["api/ops/introspect", { query: "SELECT 1" }]];
 
-    for (const path of pages) assert.equal(await status(path, {}), 200, `${path} holds no workspace data and needs no identity`);
-    const strangers: Record<string, string>[] = [{}, { authorization: "Bearer not-a-token" }, { authorization: `Bearer ${code}` }];
+    for (const path of pages)
+      assert.equal(await status(path, {}), 200, `${path} holds no workspace data and needs no identity`);
+    const strangers: Record<string, string>[] = [
+      {},
+      { authorization: "Bearer not-a-token" },
+      { authorization: `Bearer ${code}` },
+    ];
     for (const headers of strangers) {
       for (const path of reads) assert.equal(await status(path, headers), 401, `${path} without identity`);
-      for (const [path, body] of [...humanOnly, ...ops]) assert.equal(await status(path, headers, body), 401, `${path} without identity`);
+      for (const [path, body] of [...humanOnly, ...ops])
+        assert.equal(await status(path, headers, body), 401, `${path} without identity`);
     }
     // Another site, another local port, or a rebound DNS name gets nothing, even holding the human's token.
     const foreign: Record<string, string>[] = [
@@ -92,23 +113,48 @@ test("only the human's token does human actions; a trajectory token reads and ca
       { host: `localhost:${new URL(server.url).port}` },
     ];
     for (const headers of foreign) {
-      for (const path of [...pages, ...reads]) assert.equal(await status(path, { ...humanHeaders, ...headers }), 403, `${path} with ${JSON.stringify(headers)}`);
-      for (const [path, body] of [...humanOnly, ...ops, ["api/session", { code: server.launch().split("code=")[1] }] as [string, unknown]])
-        assert.equal(await status(path, { ...humanHeaders, ...headers }, body), 403, `${path} with ${JSON.stringify(headers)}`);
+      for (const path of [...pages, ...reads])
+        assert.equal(
+          await status(path, { ...humanHeaders, ...headers }),
+          403,
+          `${path} with ${JSON.stringify(headers)}`,
+        );
+      for (const [path, body] of [
+        ...humanOnly,
+        ...ops,
+        ["api/session", { code: server.launch().split("code=")[1] }] as [string, unknown],
+      ])
+        assert.equal(
+          await status(path, { ...humanHeaders, ...headers }, body),
+          403,
+          `${path} with ${JSON.stringify(headers)}`,
+        );
     }
 
-    for (const [path, body] of humanOnly) assert.equal(await status(path, bearer, body), 403, `${path} with a trajectory token`);
+    for (const [path, body] of humanOnly)
+      assert.equal(await status(path, bearer, body), 403, `${path} with a trajectory token`);
     assert.deepEqual([host.state().terminals.length, stopRequested], [0, false]);
     assert.equal(await status("api/ops/create_task", bearer, { title: "Mira's task" }), 200);
-    for (const path of reads) assert.ok(![401, 403].includes(await status(path, bearer)), `${path} with a trajectory token`);
+    for (const path of reads)
+      assert.ok(![401, 403].includes(await status(path, bearer)), `${path} with a trajectory token`);
 
     const sameOrigin = { ...humanHeaders, origin: server.url.slice(0, -1) };
     assert.equal(await status("api/ops/create_task", sameOrigin, { title: "Human task" }), 200);
-    for (const [path, body] of humanOnly) assert.ok(![401, 403].includes(await status(path, sameOrigin, body)), `${path} as the human`);
+    for (const [path, body] of humanOnly)
+      assert.ok(![401, 403].includes(await status(path, sameOrigin, body)), `${path} as the human`);
     for (const path of reads) assert.ok(![401, 403].includes(await status(path, humanHeaders)), `${path} as the human`);
     await settled(host);
     assert.equal(stopRequested, true);
-    assert.deepEqual(rows(stateDir, "SELECT t.title, c.name FROM tasks t LEFT JOIN trajectories c ON c.id = t.created_by ORDER BY t.id"), [["Mira's task", "Mira"], ["Human task", null]]);
+    assert.deepEqual(
+      rows(
+        stateDir,
+        "SELECT t.title, c.name FROM tasks t LEFT JOIN trajectories c ON c.id = t.created_by ORDER BY t.id",
+      ),
+      [
+        ["Mira's task", "Mira"],
+        ["Human task", null],
+      ],
+    );
     assert.ok(existsSync(join(checkpointDir, "workspace.db")));
   } finally {
     await host.stop();
@@ -119,13 +165,22 @@ test("only the human's token does human actions; a trajectory token reads and ca
   host = await startHost(stateDir, work, faux);
   server = await serve(host, 0, () => {});
   try {
-    for (const old of secrets.slice(0, 2)) assert.equal(await status("api/state", { authorization: `Bearer ${old}` }), 401, "a token from an earlier host start");
+    for (const old of secrets.slice(0, 2))
+      assert.equal(
+        await status("api/state", { authorization: `Bearer ${old}` }),
+        401,
+        "a token from an earlier host start",
+      );
   } finally {
     await host.stop();
     await server.close();
   }
   for (const secret of secrets) {
-    assert.deepEqual(filesContaining(stateDir, secret), [], "no identity secret is in the state directory or its SQLite file");
+    assert.deepEqual(
+      filesContaining(stateDir, secret),
+      [],
+      "no identity secret is in the state directory or its SQLite file",
+    );
     assert.deepEqual(filesContaining(checkpointDir, secret), [], "no identity secret is in the checkpoint");
   }
 });
@@ -139,14 +194,21 @@ test("a page on another local port finds no credential to replay and cannot act 
 
   // Every request line and header set the host's server receives.
   const seen: string[] = [];
+  // Preserve the original method for restoration; the wrapper invokes it with the server receiver.
+  // oxlint-disable-next-line typescript/unbound-method
   const emit = Server.prototype.emit;
   Server.prototype.emit = function (this: Server, event: string, ...args: any[]) {
     if (event === "request") seen.push(`${args[0].method} ${args[0].url} ${JSON.stringify(args[0].headers)}`);
     return emit.call(this, event, ...args) as boolean;
   } as typeof emit;
   const logs: string[] = [];
+  // Preserve the original method for restoration; the wrapper invokes it with stdout as receiver.
+  // oxlint-disable-next-line typescript/unbound-method
   const write = process.stdout.write;
-  process.stdout.write = ((chunk: string, ...rest: any[]) => (logs.push(String(chunk)), write.call(process.stdout, chunk, ...rest))) as typeof process.stdout.write;
+  process.stdout.write = ((chunk: string, ...rest: any[]) => (
+    logs.push(String(chunk)),
+    write.call(process.stdout, chunk, ...rest)
+  )) as typeof process.stdout.write;
 
   // The reviewer's attack: a page on another 127.0.0.1 port tries to act on the host, and its own server
   // looks for anything it could replay.
@@ -177,13 +239,22 @@ test("a page on another local port finds no credential to replay and cannot act 
     await page.locator(".hostbar .brand").waitFor();
 
     await page.goto(attackerUrl);
-    await page.waitForFunction(() => performance.getEntriesByType("resource").filter((e) => e.name.includes("/leak?")).length >= 2);
+    await page.waitForFunction(
+      () => performance.getEntriesByType("resource").filter((e) => e.name.includes("/leak?")).length >= 2,
+    );
     await page.waitForTimeout(500);
     const leaks = received.map((r) => JSON.stringify(r)).join("\n");
     assert.ok(!leaks.includes(token), `the other port's server saw no credential: ${leaks}`);
     assert.ok(received.every((r) => r.cookie === undefined && r.authorization === undefined));
-    assert.ok(received.some((r) => r.url === "/leak?blocked"), `the other port's page could not read host state: ${leaks}`);
-    assert.deepEqual(rows(stateDir, "SELECT body FROM messages WHERE body LIKE 'CSRF%'"), [], "the other port's page could not send as the human");
+    assert.ok(
+      received.some((r) => r.url === "/leak?blocked"),
+      `the other port's page could not read host state: ${leaks}`,
+    );
+    assert.deepEqual(
+      rows(stateDir, "SELECT body FROM messages WHERE body LIKE 'CSRF%'"),
+      [],
+      "the other port's page could not send as the human",
+    );
 
     // A fresh tab, or the launch URL again, has no identity and says how to get one.
     for (const url of [server.url, launch]) {
@@ -196,9 +267,19 @@ test("a page on another local port finds no credential to replay and cannot act 
     const requestLines = seen.map((line) => line.slice(0, line.indexOf(" {")));
     assert.ok(requestLines.length > 10);
     for (const secret of [token, new URLSearchParams(new URL(launch).hash.slice(1)).get("code")!])
-      assert.deepEqual(requestLines.filter((line) => line.includes(secret)), [], "no request line the server received carries the token or code");
-    assert.ok(seen.every((line) => !line.includes('"cookie"')), "no request carries a cookie");
-    assert.ok(seen.some((line) => line.includes(`"authorization":"Bearer ${token}"`)), "the page sends its token in the header");
+      assert.deepEqual(
+        requestLines.filter((line) => line.includes(secret)),
+        [],
+        "no request line the server received carries the token or code",
+      );
+    assert.ok(
+      seen.every((line) => !line.includes('"cookie"')),
+      "no request carries a cookie",
+    );
+    assert.ok(
+      seen.some((line) => line.includes(`"authorization":"Bearer ${token}"`)),
+      "the page sends its token in the header",
+    );
     assert.ok(!logs.join("").includes(token), "no log carries the token");
     assert.deepEqual(filesContaining(stateDir, token), [], "the state directory holds no token");
   } finally {

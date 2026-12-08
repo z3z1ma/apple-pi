@@ -2,10 +2,19 @@
 <ul id="people"></ul>
 <button id="ask">Draft: go with A</button>
 <script>
-  const read = () => parent.postMessage({ type: "apple-pi:sql", id: "people", sql: "SELECT name, state FROM trajectories ORDER BY created_at" }, "*");
+  const read = () =>
+    parent.postMessage(
+      { type: "apple-pi:sql", id: "people", sql: "SELECT name, state FROM trajectories ORDER BY created_at" },
+      "*",
+    );
   addEventListener("message", ({ data }) => {
     if (data.type === "apple-pi:changed") read();
-    if (data.type === "apple-pi:rows" && data.id === "people") people.replaceChildren(...(data.rows ?? []).map(([name, state]) => Object.assign(document.createElement("li"), { textContent: `${name} · ${state}` })));
+    if (data.type === "apple-pi:rows" && data.id === "people")
+      people.replaceChildren(
+        ...(data.rows ?? []).map(([name, state]) =>
+          Object.assign(document.createElement("li"), { textContent: `${name} · ${state}` }),
+        ),
+      );
   });
   read();
   ask.onclick = () => parent.postMessage({ type: "apple-pi:draft", text: "Go with layout A: it fits at 320 px." }, "*");

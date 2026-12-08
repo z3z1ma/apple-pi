@@ -1,93 +1,352 @@
 /* the score: one strip under the host bar; lanes share its fixed height */
-.score { display: grid; grid-template-columns: minmax(0, 1fr); height: calc(var(--s6) + var(--s3)); border-bottom: 1px solid var(--line); background: var(--bg); position: relative; z-index: 3; }
-.score[data-names] { border: 1px solid var(--line); }
-.score .time-plot { grid-column: -2; position: relative; margin: var(--s1) var(--s4); min-width: 0; }
-.score .time-svg { cursor: crosshair; }
+.score {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  height: calc(var(--s6) + var(--s3));
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  position: relative;
+  z-index: 3;
+}
+.score[data-names] {
+  border: 1px solid var(--line);
+}
+.score .time-plot {
+  grid-column: -2;
+  position: relative;
+  margin: var(--s1) var(--s4);
+  min-width: 0;
+}
+.score .time-svg {
+  cursor: crosshair;
+}
 
-.time-svg { display: block; user-select: none; overflow: visible; touch-action: none; }
-.time-svg:focus { outline: none; }
-.time-svg:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
-.time-svg text { font: 400 var(--mono-s) var(--f-mono); font-variant-numeric: tabular-nums; fill: var(--fg-3); }
-.t-grid line, .t-group { stroke: var(--line); stroke-width: 1; }
+.time-svg {
+  display: block;
+  user-select: none;
+  overflow: visible;
+  touch-action: none;
+}
+.time-svg:focus {
+  outline: none;
+}
+.time-svg:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+.time-svg text {
+  font: 400 var(--mono-s) var(--f-mono);
+  font-variant-numeric: tabular-nums;
+  fill: var(--fg-3);
+}
+.t-grid line,
+.t-group {
+  stroke: var(--line);
+  stroke-width: 1;
+}
 
 /* a lane: a line in the agent's hue where it worked and nothing where it did not; commands thicker in the full view */
-.t-work, .t-command, .t-background, .t-wait-line { fill: none; stroke: var(--a); stroke-width: calc(var(--s1) / 2); }
-.t-command { stroke-width: var(--s1); }
-.t-background { stroke-width: 1; }
-.t-human :is(.t-work, .t-command) { stroke: var(--fg-2); }
-.t-dim { opacity: 0.35; }
+.t-work,
+.t-command,
+.t-background,
+.t-wait-line {
+  fill: none;
+  stroke: var(--a);
+  stroke-width: calc(var(--s1) / 2);
+}
+.t-command {
+  stroke-width: var(--s1);
+}
+.t-background {
+  stroke-width: 1;
+}
+.t-human :is(.t-work, .t-command) {
+  stroke: var(--fg-2);
+}
+.t-dim {
+  opacity: 0.35;
+}
 
 /* a wait for the human: a saffron tick on the asking lane and a saffron line on the human's until it is answered */
-.t-wait-line { stroke: var(--line-2); stroke-width: 1; }
-.t-wait-line.t-open { stroke: var(--attn-mark); stroke-width: calc(var(--s1) / 2); }
-.t-mark.t-wait { fill: var(--fg-3); }
-.t-mark.t-wait.t-open { fill: var(--attn-mark); }
-.t-mark.t-fail { fill: var(--fail); }
-.t-mark.t-checkpoint, .t-mark.t-edit { fill: var(--ink); }
-.t-host { stroke: var(--fg-3); stroke-width: 1; }
-.t-mark.t-fork { fill: none; stroke: var(--a); stroke-width: calc(var(--s1) / 2); }
-.t-said { fill: var(--fg-2); }
+.t-wait-line {
+  stroke: var(--line-2);
+  stroke-width: 1;
+}
+.t-wait-line.t-open {
+  stroke: var(--attn-mark);
+  stroke-width: calc(var(--s1) / 2);
+}
+.t-mark.t-wait {
+  fill: var(--fg-3);
+}
+.t-mark.t-wait.t-open {
+  fill: var(--attn-mark);
+}
+.t-mark.t-fail {
+  fill: var(--fail);
+}
+.t-mark.t-checkpoint,
+.t-mark.t-edit {
+  fill: var(--ink);
+}
+.t-host {
+  stroke: var(--fg-3);
+  stroke-width: 1;
+}
+.t-mark.t-fork {
+  fill: none;
+  stroke: var(--a);
+  stroke-width: calc(var(--s1) / 2);
+}
+.t-said {
+  fill: var(--fg-2);
+}
 
 /* an idle stretch: two bar lines and its length between them */
-.t-break line { stroke: var(--line-2); stroke-width: 1; }
-.t-break text { text-anchor: middle; }
-.score .t-break text { dominant-baseline: central; }
+.t-break line {
+  stroke: var(--line-2);
+  stroke-width: 1;
+}
+.t-break text {
+  text-anchor: middle;
+}
+.score .t-break text {
+  dominant-baseline: central;
+}
 
 /* the range the Time view shows, on the score; the range being dragged */
-.t-range { fill: var(--select); stroke: var(--ink); stroke-width: 1; }
-.t-play { stroke: var(--ink); stroke-width: calc(var(--s1) / 2); }
-.t-now { stroke: var(--fg-3); stroke-width: 1; }
-.t-now.t-moving { stroke: var(--ok); }
+.t-range {
+  fill: var(--select);
+  stroke: var(--ink);
+  stroke-width: 1;
+}
+.t-play {
+  stroke: var(--ink);
+  stroke-width: calc(var(--s1) / 2);
+}
+.t-now {
+  stroke: var(--fg-3);
+  stroke-width: 1;
+}
+.t-now.t-moving {
+  stroke: var(--ok);
+}
 /* the crosshair: one hairline through every lane at the pointer, its time printed at its foot */
-.t-cross { stroke: var(--ink); stroke-width: 1; }
-.time-cross { position: absolute; z-index: 4; transform: translateX(-50%); padding: 0 var(--s1); background: var(--ink); pointer-events: none; }
-.time-cross .when { min-width: 0; color: var(--on-ink); line-height: var(--s4); }
+.t-cross {
+  stroke: var(--ink);
+  stroke-width: 1;
+}
+.time-cross {
+  position: absolute;
+  z-index: 4;
+  transform: translateX(-50%);
+  padding: 0 var(--s1);
+  background: var(--ink);
+  pointer-events: none;
+}
+.time-cross .when {
+  min-width: 0;
+  color: var(--on-ink);
+  line-height: var(--s4);
+}
 
-.t-edge { fill: none; stroke: var(--fg-3); stroke-width: 1; opacity: 0.5; }
-.t-edge.t-fork { stroke: var(--a); opacity: 0.8; }
-.t-edge.t-on { stroke: var(--ink); opacity: 1; }
+.t-edge {
+  fill: none;
+  stroke: var(--fg-3);
+  stroke-width: 1;
+  opacity: 0.5;
+}
+.t-edge.t-fork {
+  stroke: var(--a);
+  opacity: 0.8;
+}
+.t-edge.t-on {
+  stroke: var(--ink);
+  opacity: 1;
+}
 
-.t-label { paint-order: stroke; stroke: var(--bg); stroke-width: 4px; stroke-linejoin: round; fill: var(--fg-2); }
-.t-label-span { fill: var(--fg-3); }
-.t-label-fail { fill: var(--fail); }
-.t-label-wait { fill: var(--attn); }
-.t-label-edit { fill: var(--fg); }
+.t-label {
+  paint-order: stroke;
+  stroke: var(--bg);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  fill: var(--fg-2);
+}
+.t-label-span {
+  fill: var(--fg-3);
+}
+.t-label-fail {
+  fill: var(--fail);
+}
+.t-label-wait {
+  fill: var(--attn);
+}
+.t-label-edit {
+  fill: var(--fg);
+}
 
 .time-tip {
-  position: absolute; z-index: 4; max-width: 360px; pointer-events: none; margin: 0; padding: 6px var(--s2); display: grid; gap: var(--s2);
-  background: var(--bg-float); border: 1px solid var(--line-2); box-shadow: var(--shadow); font: 400 var(--mono-s)/1.5 var(--f-mono); color: var(--fg);
+  position: absolute;
+  z-index: 4;
+  max-width: 360px;
+  pointer-events: none;
+  margin: 0;
+  padding: 6px var(--s2);
+  display: grid;
+  gap: var(--s2);
+  background: var(--bg-float);
+  border: 1px solid var(--line-2);
+  box-shadow: var(--shadow);
+  font: 400 var(--mono-s)/1.5 var(--f-mono);
+  color: var(--fg);
 }
-.t-doing { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 2px var(--s2); align-items: center; padding-top: var(--s2); border-top: 1px solid var(--line); }
-.t-doing-row { display: contents; }
-.t-doing-words { color: var(--fg-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.t-keys { color: var(--fg-3); display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1); }
-.score .time-tip { pointer-events: auto; }
-.t-you { width: var(--s2); height: var(--s2); flex: none; border-radius: 50%; background: var(--fg); margin: 0 2px; }
+.t-doing {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  gap: 2px var(--s2);
+  align-items: center;
+  padding-top: var(--s2);
+  border-top: 1px solid var(--line);
+}
+.t-doing-row {
+  display: contents;
+}
+.t-doing-words {
+  color: var(--fg-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.t-keys {
+  color: var(--fg-3);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1);
+}
+.score .time-tip {
+  pointer-events: auto;
+}
+.t-you {
+  width: var(--s2);
+  height: var(--s2);
+  flex: none;
+  border-radius: 50%;
+  background: var(--fg);
+  margin: 0 2px;
+}
 
 /* the host does not answer: grey and still */
-.lost .time-svg { filter: grayscale(1); opacity: 0.7; }
+.lost .time-svg {
+  filter: grayscale(1);
+  opacity: 0.7;
+}
 
 /* the full view */
-.timeline-view { display: flex; flex-direction: column; }
-.time-panel { margin: 0 var(--s5) var(--s5); border: 1px solid var(--line); }
-.time-full { position: relative; display: flex; padding-bottom: var(--s2); }
-.time-names { flex: none; border-right: 1px solid var(--line); background: var(--bg-2); }
-.time-name { display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s2) 0 var(--s3); min-width: 0; font: 500 var(--sans-s)/1 var(--f-sans); color: var(--fg); }
-.time-name[data-top]:not(:first-child) { box-shadow: inset 0 1px var(--line); }
-.time-name span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.time-foot { display: flex; align-items: center; gap: var(--s3); padding: 0 var(--s3) var(--s2); font-size: var(--mono-s); }
-.time-foot .btn:first-of-type { margin-left: auto; }
-.time-play { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); min-height: calc(var(--s6) + var(--s4)); margin: 0; padding: var(--s2) var(--s3); border-top: 1px solid var(--line); }
-.time-play[data-entry] { border-top-color: var(--ink); background: var(--select); }
-.time-play .fact-line { font-size: var(--mono-s); }
-.time-acts { margin-left: auto; display: flex; gap: var(--s1); flex-wrap: wrap; }
-#timeline-fork { width: 400px; position-area: bottom span-left; }
-.time-shares { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--s1) var(--s3); margin: 0; font: 400 var(--mono-s)/1.5 var(--f-mono); }
-.time-shares dt { color: var(--fg-3); }
-.time-shares dd { margin: 0; color: var(--fg); overflow-wrap: anywhere; }
+.timeline-view {
+  display: flex;
+  flex-direction: column;
+}
+.time-panel {
+  margin: 0 var(--s5) var(--s5);
+  border: 1px solid var(--line);
+}
+.time-full {
+  position: relative;
+  display: flex;
+  padding-bottom: var(--s2);
+}
+.time-names {
+  flex: none;
+  border-right: 1px solid var(--line);
+  background: var(--bg-2);
+}
+.time-name {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: 0 var(--s2) 0 var(--s3);
+  min-width: 0;
+  font: 500 var(--sans-s)/1 var(--f-sans);
+  color: var(--fg);
+}
+.time-name[data-top]:not(:first-child) {
+  box-shadow: inset 0 1px var(--line);
+}
+.time-name span:last-child {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.time-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding: 0 var(--s3) var(--s2);
+  font-size: var(--mono-s);
+}
+.time-foot .btn:first-of-type {
+  margin-left: auto;
+}
+.time-play {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  min-height: calc(var(--s6) + var(--s4));
+  margin: 0;
+  padding: var(--s2) var(--s3);
+  border-top: 1px solid var(--line);
+}
+.time-play[data-entry] {
+  border-top-color: var(--ink);
+  background: var(--select);
+}
+.time-play .fact-line {
+  font-size: var(--mono-s);
+}
+.time-acts {
+  margin-left: auto;
+  display: flex;
+  gap: var(--s1);
+  flex-wrap: wrap;
+}
+#timeline-fork {
+  width: 400px;
+  position-area: bottom span-left;
+}
+.time-shares {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--s1) var(--s3);
+  margin: 0;
+  font: 400 var(--mono-s)/1.5 var(--f-mono);
+}
+.time-shares dt {
+  color: var(--fg-3);
+}
+.time-shares dd {
+  margin: 0;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
 
 @media (max-width: 760px) {
-  .score .time-plot { margin: var(--s1) var(--s3); }
-  .time-panel { margin: 0 var(--s3) var(--s3); }
+  .score .time-plot {
+    margin: var(--s1) var(--s3);
+  }
+  .time-panel {
+    margin: 0 var(--s3) var(--s3);
+  }
 }
-.t-play, .t-now, .t-cross, .t-grid, .t-group, .t-label, .t-edge, .t-break, .t-range { pointer-events: none; }
+.t-play,
+.t-now,
+.t-cross,
+.t-grid,
+.t-group,
+.t-label,
+.t-edge,
+.t-break,
+.t-range {
+  pointer-events: none;
+}

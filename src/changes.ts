@@ -8,7 +8,8 @@ type Item = { id: Id };
 type ListChange = { set: Item[]; removed: Id[]; order?: Id[] };
 export type StateChanges = { fields: Partial<HostState>; lists: Record<string, ListChange> };
 
-const isList = (value: unknown): value is Item[] => Array.isArray(value) && value.every((item) => typeof item === "object" && item !== null && "id" in item);
+const isList = (value: unknown): value is Item[] =>
+  Array.isArray(value) && value.every((item) => typeof item === "object" && item !== null && "id" in item);
 
 function merge(items: Item[], { set, removed, order }: ListChange) {
   const byId = new Map(items.map((item) => [item.id, item]));
@@ -24,7 +25,10 @@ export function stateChanges(before: HostState, after: HostState): StateChanges 
     if (isList(old) && isList(value)) {
       const was = new Map(old.map((item) => [item.id, JSON.stringify(item)]));
       const ids = new Set(value.map((item) => item.id));
-      const change: ListChange = { set: value.filter((item) => was.get(item.id) !== JSON.stringify(item)), removed: old.flatMap((item) => (ids.has(item.id) ? [] : [item.id])) };
+      const change: ListChange = {
+        set: value.filter((item) => was.get(item.id) !== JSON.stringify(item)),
+        removed: old.flatMap((item) => (ids.has(item.id) ? [] : [item.id])),
+      };
       if (merge(old, change).some((item, i) => item.id !== value[i].id)) change.order = value.map((item) => item.id);
       if (change.set.length || change.removed.length || change.order) changes.lists[key] = change;
     } else if (JSON.stringify(old) !== JSON.stringify(value)) Object.assign(changes.fields, { [key]: value });

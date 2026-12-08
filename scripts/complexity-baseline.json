@@ -1,0 +1,713 @@
+{
+  "examples/activity/adapter.ts:/normalize#1": {
+    "complexity": 18
+  },
+  "examples/activity/collect.ts:/failure#1": {
+    "complexity": 12
+  },
+  "examples/activity/collect.ts:/main#1": {
+    "complexity": 33,
+    "depths": [6, 5, 5, 5, 5, 4, 4, 4, 4, 4, 4, 4, 4]
+  },
+  "examples/activity/collect.ts:/ReadWindow/constructor#1": {
+    "complexity": 18
+  },
+  "examples/activity/collect.ts:/setupIdentity#1": {
+    "complexity": 19
+  },
+  "examples/activity/collect.ts:/slackDMRevision#1": {
+    "complexity": 13
+  },
+  "examples/activity/collect.ts:/sources#1/slack#1/pointer#1/walk#1": {
+    "complexity": 11
+  },
+  "examples/activity/collect.ts:/sources#1/slack#1/readPage#1": {
+    "complexity": 29
+  },
+  "examples/activity/config.ts:/readConfig#1": {
+    "complexity": 36
+  },
+  "examples/activity/inbox.ts:/Inbox/commitPage#1/transaction[0]#1": {
+    "complexity": 20
+  },
+  "examples/activity/providers/atlassian-attention.ts:/AtlassianAttentionAdapter/readPage#1": {
+    "complexity": 27
+  },
+  "examples/activity/providers/atlassian-attention.ts:/validAtlassianAttentionConfig#1": {
+    "complexity": 14
+  },
+  "examples/activity/providers/github-attention-client.ts:/GitHubAttentionRestClient/readNotifications#1": {
+    "complexity": 37
+  },
+  "examples/activity/providers/github-attention-client.ts:/hasNext#1": {
+    "complexity": 19
+  },
+  "examples/activity/providers/github-attention.ts:/GitHubAttentionAdapter/readPage#1": {
+    "complexity": 41
+  },
+  "examples/activity/providers/github-attention.ts:/validGitHubAttentionConfig#1": {
+    "complexity": 12
+  },
+  "examples/activity/providers/slack-attention-client.ts:/SlackActivityFeedClient/readFeed#1": {
+    "complexity": 14
+  },
+  "examples/activity/providers/slack.ts:/messageDetails#1/anonymous#1": {
+    "complexity": 29
+  },
+  "examples/activity/review-queue.ts:/main#1": {
+    "complexity": 13
+  },
+  "examples/activity/review-queue.ts:/ReviewQueue/listUnreviewed#1": {
+    "complexity": 13
+  },
+  "examples/activity/slack-browser-transport.ts:/createSlackBrowserFetch#1/call#1": {
+    "complexity": 12
+  },
+  "extensions/context.ts:/installContext#1/on:context_with_system[1]#1": {
+    "complexity": 28,
+    "depths": [5, 4]
+  },
+  "extensions/context.ts:/installContext#1/on:turn_end[1]#1": {
+    "complexity": 12
+  },
+  "extensions/context.ts:/validate#1": {
+    "complexity": 50,
+    "depths": [4, 4, 4]
+  },
+  "extensions/human.ts:/installHuman#1/handler#1": {
+    "complexity": 25
+  },
+  "extensions/peers.ts:/installForeground#1/on:session_start[1]#1/pump#1": {
+    "complexity": 14
+  },
+  "extensions/peers.ts:/spawn#1": {
+    "complexity": 13
+  },
+  "extensions/readings.ts:/installReadings#1/observed#1": {
+    "complexity": 11
+  },
+  "extensions/readings.ts:/installReadings#1/on:context_with_system[1]#1": {
+    "complexity": 18
+  },
+  "extensions/records.ts:/nativeFile#1": {
+    "complexity": 19
+  },
+  "extensions/records.ts:/nativeReference#1": {
+    "complexity": 16
+  },
+  "extensions/records.ts:/queryRecords#1": {
+    "complexity": 18
+  },
+  "extensions/tasks.ts:/createTask#1": {
+    "complexity": 12
+  },
+  "extensions/tasks.ts:/need#1": {
+    "complexity": 12
+  },
+  "extensions/tasks.ts:/record#1": {
+    "complexity": 14
+  },
+  "src/ambient.ts:/observe#1": {
+    "complexity": 14
+  },
+  "src/bash.ts:/createCommands#1/run#1": {
+    "complexity": 26,
+    "depths": [4, 4]
+  },
+  "src/checkpoint.ts:/restoreCheckpoint#1": {
+    "complexity": 13
+  },
+  "src/extensions.ts:/createExtensions#1/found#1": {
+    "complexity": 12
+  },
+  "src/extensions.ts:/createExtensions#1/operation#1/run#1": {
+    "complexity": 11
+  },
+  "src/extensions.ts:/createExtensions#1/reconcile#1": {
+    "complexity": 17
+  },
+  "src/extensions.ts:/createExtensions#1/start#1/then[0]#1": {
+    "complexity": 18
+  },
+  "src/host.ts:/createHost#1": {
+    "complexity": 12
+  },
+  "src/host.ts:/createHost#1/call#1": {
+    "complexity": 20
+  },
+  "src/host.ts:/createHost#1/forkTrajectory#1": {
+    "complexity": 19
+  },
+  "src/host.ts:/createHost#1/halt#1": {
+    "complexity": 11
+  },
+  "src/host.ts:/createHost#1/lineageOf#1": {
+    "complexity": 11
+  },
+  "src/host.ts:/createHost#1/onSessionEvent#1": {
+    "complexity": 20
+  },
+  "src/host.ts:/createHost#1/retire#1": {
+    "complexity": 24
+  },
+  "src/host.ts:/createHost#1/run#5": {
+    "complexity": 21
+  },
+  "src/host.ts:/createHost#1/startTrajectory#1": {
+    "complexity": 13
+  },
+  "src/instruments/files.ts:/choose#1": {
+    "complexity": 23
+  },
+  "src/instruments/files.ts:/openChoices#1": {
+    "complexity": 22
+  },
+  "src/instruments/files.ts:/readViewSource#1": {
+    "complexity": 11
+  },
+  "src/instruments/files.ts:/recordText#1": {
+    "complexity": 12
+  },
+  "src/instruments/files.ts:/reportViewError#1": {
+    "complexity": 12
+  },
+  "src/instruments/files.ts:/viewNamed#1": {
+    "complexity": 11
+  },
+  "src/instruments/parse.ts:/csv#1": {
+    "complexity": 18,
+    "depths": [4]
+  },
+  "src/instruments/parse.ts:/frontMatter#1": {
+    "complexity": 13
+  },
+  "src/instruments/reference.ts:/signature#1": {
+    "complexity": 14
+  },
+  "src/instruments/sources.ts:/evaluated#1": {
+    "complexity": 15
+  },
+  "src/instruments/validate.ts:/check#1": {
+    "complexity": 50
+  },
+  "src/instruments/validate.ts:/proposalErrors#1": {
+    "complexity": 15
+  },
+  "src/instruments/validate.ts:/scan#1": {
+    "complexity": 21
+  },
+  "src/pty.ts:/createTerminals#1/agentCall#1": {
+    "complexity": 18
+  },
+  "src/pty.ts:/createTerminals#1/humanAction#1": {
+    "complexity": 16
+  },
+  "src/references.ts:/reference#1": {
+    "complexity": 17
+  },
+  "src/server.ts:/serve#1/createServer[0]#1": {
+    "complexity": 32
+  },
+  "src/shell.ts:/runCommand#1": {
+    "complexity": 13
+  },
+  "src/stack.ts:/blockError#1": {
+    "complexity": 14
+  },
+  "src/stack.ts:/messageError#1": {
+    "complexity": 12
+  },
+  "src/store.ts:/openDatabase#1": {
+    "complexity": 13
+  },
+  "src/store.ts:/openStore#1/acceptMessage#1/transaction[0]#1": {
+    "complexity": 24
+  },
+  "src/store.ts:/openStore#1/addEntry#1/transaction[0]#1": {
+    "complexity": 19
+  },
+  "src/store.ts:/openStore#1/addTrajectory#1/transaction[0]#1": {
+    "complexity": 11
+  },
+  "src/store.ts:/openStore#1/score#1": {
+    "complexity": 48
+  },
+  "src/tasks.ts:/createTasks#1/createTask#1": {
+    "complexity": 13
+  },
+  "src/tasks.ts:/createTasks#1/refresh#1": {
+    "complexity": 12
+  },
+  "src/tasks.ts:/createTasks#1/send#1": {
+    "complexity": 53
+  },
+  "src/tasks.ts:/deliveryContent#1": {
+    "complexity": 14
+  },
+  "src/ui/attention.ts:/useTiers#1": {
+    "complexity": 23
+  },
+  "src/ui/card.tsx:/Body#1": {
+    "complexity": 11
+  },
+  "src/ui/composer.tsx:/Composer#1": {
+    "complexity": 124,
+    "depths": [4, 4]
+  },
+  "src/ui/composer.tsx:/Composer#1/onKey#1": {
+    "complexity": 28
+  },
+  "src/ui/composer.tsx:/Composer#1/send#1": {
+    "complexity": 25
+  },
+  "src/ui/composer.tsx:/linkedRef#1": {
+    "complexity": 13
+  },
+  "src/ui/evidence.tsx:/EntryEvidence#1": {
+    "complexity": 20
+  },
+  "src/ui/evidence.tsx:/FileEvidence#1": {
+    "complexity": 24
+  },
+  "src/ui/evidence.tsx:/MessageEvidence#1": {
+    "complexity": 13
+  },
+  "src/ui/facts.ts:/activity#1": {
+    "complexity": 23
+  },
+  "src/ui/floor.tsx:/Desk#1": {
+    "complexity": 17
+  },
+  "src/ui/floor.tsx:/Floor#1": {
+    "complexity": 39,
+    "depths": [4]
+  },
+  "src/ui/floor.tsx:/Lane#1": {
+    "complexity": 16
+  },
+  "src/ui/floor.tsx:/partsOf#1": {
+    "complexity": 20
+  },
+  "src/ui/instruments.tsx:/InlineView#1": {
+    "complexity": 11
+  },
+  "src/ui/instruments.tsx:/InstrumentView#1": {
+    "complexity": 27
+  },
+  "src/ui/instruments.tsx:/PositionRow#1": {
+    "complexity": 17
+  },
+  "src/ui/instruments.tsx:/recordsOf#1": {
+    "complexity": 25
+  },
+  "src/ui/keys.tsx:/addEventListener:keydown[1]#1": {
+    "complexity": 15
+  },
+  "src/ui/main.tsx:/App#1": {
+    "complexity": 55
+  },
+  "src/ui/main.tsx:/App#1/openRef#1": {
+    "complexity": 14
+  },
+  "src/ui/main.tsx:/App#1/useEffect[0]#8/onKey#1": {
+    "complexity": 18
+  },
+  "src/ui/marks.tsx:/Mark#1": {
+    "complexity": 15
+  },
+  "src/ui/marks.tsx:/Tile#1": {
+    "complexity": 11
+  },
+  "src/ui/observations.tsx:/Observations#1/map[0]#1": {
+    "complexity": 11
+  },
+  "src/ui/output.tsx:/Output#1": {
+    "complexity": 34
+  },
+  "src/ui/output.tsx:/Output#1/onKeyDown#1": {
+    "complexity": 15
+  },
+  "src/ui/palette.tsx:/Palette#1": {
+    "complexity": 57
+  },
+  "src/ui/palette.tsx:/Palette#1/anonymous#3": {
+    "complexity": 12
+  },
+  "src/ui/palette.tsx:/Palette#1/map[0]#16": {
+    "complexity": 22
+  },
+  "src/ui/panel.tsx:/align#1": {
+    "complexity": 13
+  },
+  "src/ui/panel.tsx:/ComparePanel#1": {
+    "complexity": 19
+  },
+  "src/ui/panel.tsx:/ComparePanel#1/map[0]#4": {
+    "complexity": 13
+  },
+  "src/ui/panel.tsx:/Panel#1": {
+    "complexity": 11
+  },
+  "src/ui/panel.tsx:/StackPanel#1": {
+    "complexity": 11
+  },
+  "src/ui/rail.tsx:/AgentRow#1": {
+    "complexity": 14
+  },
+  "src/ui/rail.tsx:/Agents#1": {
+    "complexity": 14
+  },
+  "src/ui/rail.tsx:/Agents#1/useEffect[0]#1/onKey#1": {
+    "complexity": 36
+  },
+  "src/ui/rail.tsx:/Machine#1/map[0]#3": {
+    "complexity": 15
+  },
+  "src/ui/route.ts:/place#2": {
+    "complexity": 12
+  },
+  "src/ui/sheet.tsx:/NeedsSheet#1": {
+    "complexity": 17
+  },
+  "src/ui/sheet.tsx:/NeedsSheet#1/onKeyDown#1": {
+    "complexity": 11
+  },
+  "src/ui/tasks.tsx:/LinkEnd#1": {
+    "complexity": 11
+  },
+  "src/ui/tasks.tsx:/Messages#1/map[0]#1": {
+    "complexity": 14
+  },
+  "src/ui/tasks.tsx:/TasksPage#1": {
+    "complexity": 12
+  },
+  "src/ui/tasks.tsx:/TaskView#1": {
+    "complexity": 13
+  },
+  "src/ui/terminal.tsx:/controlSpans#1": {
+    "complexity": 12
+  },
+  "src/ui/terminal.tsx:/TerminalView#1": {
+    "complexity": 88
+  },
+  "src/ui/timeline.tsx:/Playhead#1": {
+    "complexity": 14
+  },
+  "src/ui/timeline.tsx:/Time#1": {
+    "complexity": 69
+  },
+  "src/ui/timeline.tsx:/Time#1/map[0]#7": {
+    "complexity": 15
+  },
+  "src/ui/timeline.tsx:/Time#1/pick#1": {
+    "complexity": 12
+  },
+  "src/ui/trajectory.tsx:/BashCall#1": {
+    "complexity": 64
+  },
+  "src/ui/trajectory.tsx:/Blocks#1/map[0]#1": {
+    "complexity": 18
+  },
+  "src/ui/trajectory.tsx:/Delivery#1": {
+    "complexity": 18
+  },
+  "src/ui/trajectory.tsx:/exchangeOf#1": {
+    "complexity": 12
+  },
+  "src/ui/trajectory.tsx:/factsOf#1": {
+    "complexity": 18
+  },
+  "src/ui/trajectory.tsx:/ForkForm#1": {
+    "complexity": 12
+  },
+  "src/ui/trajectory.tsx:/itemsOf#1": {
+    "complexity": 16,
+    "depths": [4]
+  },
+  "src/ui/trajectory.tsx:/ItemView#1": {
+    "complexity": 44
+  },
+  "src/ui/trajectory.tsx:/ItemView#1/anonymous#3": {
+    "complexity": 12
+  },
+  "src/ui/trajectory.tsx:/kindOf#1": {
+    "complexity": 15
+  },
+  "src/ui/trajectory.tsx:/markdownOf#1": {
+    "complexity": 16
+  },
+  "src/ui/trajectory.tsx:/MessageView#1/map[0]#2": {
+    "complexity": 11
+  },
+  "src/ui/trajectory.tsx:/OperationCall#1": {
+    "complexity": 52
+  },
+  "src/ui/trajectory.tsx:/Readings#1": {
+    "complexity": 12
+  },
+  "src/ui/trajectory.tsx:/ScriptCallRow#1": {
+    "complexity": 11
+  },
+  "src/ui/trajectory.tsx:/TerminalCall#1": {
+    "complexity": 14
+  },
+  "src/ui/trajectory.tsx:/TrajectoryView#1": {
+    "complexity": 98
+  },
+  "src/ui/trajectory.tsx:/TrajectoryView#1/draw#1": {
+    "complexity": 13
+  },
+  "src/ui/trajectory.tsx:/TrajectoryView#1/drawTurn#1": {
+    "complexity": 21
+  },
+  "src/ui/trajectory.tsx:/TrajectoryView#1/onScroll#1": {
+    "complexity": 16
+  },
+  "src/ui/trajectory.tsx:/TrajectoryView#1/useEffect[0]#13/onKey#1": {
+    "complexity": 16
+  },
+  "src/ui/trajectory.tsx:/TrajectoryView#1/useEffect[0]#14/offer#1": {
+    "complexity": 16
+  },
+  "src/ui/trajectory.tsx:/TrajectoryView#1/useLayoutEffect[0]#1": {
+    "complexity": 11
+  },
+  "src/ui/views/chart.tsx:/ChartView#1": {
+    "complexity": 28
+  },
+  "src/ui/views/chart.tsx:/extent#1": {
+    "complexity": 20
+  },
+  "src/ui/views/chart.tsx:/model#1": {
+    "complexity": 19
+  },
+  "src/ui/views/chart.tsx:/Plot#1": {
+    "complexity": 118,
+    "depths": [4, 4, 4]
+  },
+  "src/ui/views/chart.tsx:/Plot#1/forEach[0]#3/map[0]#1": {
+    "complexity": 12
+  },
+  "src/ui/views/chart.tsx:/Plot#1/keys#1": {
+    "complexity": 14
+  },
+  "src/ui/views/chart.tsx:/Plot#1/pick#1": {
+    "complexity": 16
+  },
+  "src/ui/views/chart.tsx:/Rows#1": {
+    "complexity": 15
+  },
+  "src/ui/views/chart.tsx:/Timeline#1": {
+    "complexity": 22
+  },
+  "src/ui/views/chart.tsx:/Timeline#1/map[0]#12": {
+    "complexity": 13
+  },
+  "src/ui/views/common.tsx:/formatted#1": {
+    "complexity": 13
+  },
+  "src/ui/views/data.tsx:/EditCell#1": {
+    "complexity": 15
+  },
+  "src/ui/views/data.tsx:/Table#1": {
+    "complexity": 17
+  },
+  "src/ui/views/data.tsx:/Table#1/write#1": {
+    "complexity": 11
+  },
+  "src/ui/views/dated.tsx:/Calendar#1/map[0]#3/map[0]#1/from[1]#1": {
+    "complexity": 17
+  },
+  "src/ui/views/display.tsx:/Board#1/map[0]#2/map[0]#1": {
+    "complexity": 13
+  },
+  "src/ui/views/display.tsx:/Stat#1": {
+    "complexity": 14
+  },
+  "src/ui/views/display.tsx:/Tree#1/map[0]#1": {
+    "complexity": 13
+  },
+  "src/ui/views/evidence.tsx:/HtmlFrame#1/useEffect[0]#3/receive#1": {
+    "complexity": 44
+  },
+  "src/ui/views/evidence.tsx:/HtmlFrame#1/useEffect[0]#3/relay#1": {
+    "complexity": 13
+  },
+  "src/ui/views/frame-shim.ts:/addEventListener:message[1]#1": {
+    "complexity": 13
+  },
+  "src/ui/views/frame.tsx:/render#1": {
+    "complexity": 13
+  },
+  "src/ui/views/graph.tsx:/Graph#1/useLayoutEffect[0]#1/measure#1/forEach[0]#1": {
+    "depths": [4]
+  },
+  "src/ui/views/graph.tsx:/layout#1": {
+    "complexity": 15
+  },
+  "src/ui/views/inputs.tsx:/DateRange#1": {
+    "complexity": 18
+  },
+  "src/ui/views/inputs.tsx:/FilePick#1": {
+    "complexity": 12
+  },
+  "src/ui/views/inputs.tsx:/Form#1": {
+    "complexity": 11
+  },
+  "src/ui/views/inputs.tsx:/NumberInput#1": {
+    "complexity": 14
+  },
+  "src/ui/views/inputs.tsx:/Picker#1": {
+    "complexity": 13
+  },
+  "src/ui/views/live.tsx:/add#1": {
+    "complexity": 11
+  },
+  "src/ui/views/live.tsx:/Agents#1": {
+    "complexity": 16
+  },
+  "src/ui/views/live.tsx:/CommandRow#1": {
+    "complexity": 14
+  },
+  "src/ui/views/live.tsx:/Excerpt#1": {
+    "complexity": 19
+  },
+  "src/ui/views/live.tsx:/Messages#1": {
+    "complexity": 15
+  },
+  "src/ui/views/log.tsx:/paint#1/map[0]#1": {
+    "complexity": 17
+  },
+  "src/ui/views/matrix.tsx:/gridKeys#1/anonymous#1": {
+    "complexity": 11
+  },
+  "src/ui/views/matrix.tsx:/Json#1/keys#1": {
+    "complexity": 15
+  },
+  "src/ui/views/matrix.tsx:/Pivot#1": {
+    "complexity": 16
+  },
+  "src/ui/views/parts.tsx:/Calendar#1": {
+    "complexity": 19
+  },
+  "src/ui/views/parts.tsx:/Flow#1": {
+    "complexity": 19
+  },
+  "src/ui/views/parts.tsx:/Gauge#1": {
+    "complexity": 11
+  },
+  "src/ui/views/parts.tsx:/Radar#1": {
+    "complexity": 12
+  },
+  "src/ui/views/plot.tsx:/short#1": {
+    "complexity": 12
+  },
+  "src/ui/views/review-code.tsx:/CommandOutput#1": {
+    "complexity": 16
+  },
+  "src/ui/views/review-code.tsx:/Lines#1": {
+    "complexity": 21
+  },
+  "src/ui/views/review-code.tsx:/Lines#1/forEach[0]#1": {
+    "complexity": 13
+  },
+  "src/ui/views/review-diff.tsx:/align#1": {
+    "complexity": 13
+  },
+  "src/ui/views/review-diff.tsx:/compareLines#1": {
+    "complexity": 21
+  },
+  "src/ui/views/review-diff.tsx:/mark#1": {
+    "complexity": 17
+  },
+  "src/ui/views/review-diff.tsx:/marked#1": {
+    "depths": [4]
+  },
+  "src/ui/views/review-diff.tsx:/parsePatch#1/forEach[0]#1": {
+    "complexity": 37
+  },
+  "src/ui/views/review-diff.tsx:/Surface#1": {
+    "complexity": 24
+  },
+  "src/ui/views/review-diff.tsx:/Surface#1/hang#1": {
+    "complexity": 12
+  },
+  "src/ui/views/review-diff.tsx:/Surface#1/map[0]#3": {
+    "complexity": 15
+  },
+  "src/ui/views/review-diff.tsx:/useText#1": {
+    "complexity": 11
+  },
+  "src/ui/views/review-image.tsx:/Picture#1": {
+    "complexity": 18
+  },
+  "src/ui/words.tsx:/Code#1": {
+    "complexity": 25
+  },
+  "src/ui/words.tsx:/label#1": {
+    "complexity": 12
+  },
+  "src/ui/words.tsx:/parse#1": {
+    "complexity": 13
+  },
+  "src/ui/words.tsx:/previewOf#1": {
+    "complexity": 19
+  },
+  "src/verify.ts:/runApalache#1": {
+    "complexity": 21
+  },
+  "src/verify.ts:/runApalache#1/check#1": {
+    "complexity": 12
+  },
+  "src/verify.ts:/runTlc#1": {
+    "complexity": 23
+  },
+  "test/harness.ts:/scriptedProvider#1/route#1": {
+    "complexity": 18
+  },
+  "test/identity.test.ts:/test:only the human's token does human actions; a trajectory token reads and calls operations; no identity, a foreign origin or a foreign host is refused[1]#1": {
+    "complexity": 14
+  },
+  "test/long-agent.ts:/longAgent#1/route#1": {
+    "complexity": 12
+  },
+  "test/long-workspace.ts:/longWorkspace#1": {
+    "complexity": 33
+  },
+  "test/long-workspace.ts:/longWorkspace#1/message#1": {
+    "complexity": 31
+  },
+  "test/long-workspace.ts:/longWorkspace#1/next#1": {
+    "complexity": 12
+  },
+  "test/long-workspace.ts:/longWorkspace#1/run#1": {
+    "complexity": 24
+  },
+  "test/long-workspace.ts:/longWorkspace#1/step#1": {
+    "complexity": 42
+  },
+  "test/plugin-context.test.ts:/test:a tool fork rebinds the accepted context and the child edits independently[1]#1/from[1]#1/anonymous#1": {
+    "complexity": 13
+  },
+  "test/plugin-peers.test.ts:/test:fork carries the accepted edited context, rebinds its session ID, and the child edits independently[1]#1/setup[0]#1": {
+    "complexity": 14
+  },
+  "test/plugin-peers.test.ts:/test:nested peers and peer-to-peer sends preserve provenance and attribution[1]#1/setup[0]#1": {
+    "complexity": 11
+  },
+  "test/plugin-readings.test.ts:/test:native readings prefix actual requests only, after editable context[1]#1": {
+    "complexity": 15
+  },
+  "test/proposals.test.ts:/test:the composer holds one, three and twelve pending acts without leaving the page, at 1440 and 420, light and dark[1]#1/workspace[0]#1": {
+    "depths": [4]
+  },
+  "test/scale.test.ts:/test:a busy rail: twenty-one agents four deep, five views and a terminal keep the navigation clear of the agents, cut long names before their counts and scroll to every row[1]#1": {
+    "depths": [4]
+  },
+  "test/timeline.test.ts:/test:the score is the Time view smaller: with a page open through a quiet hour and a burst of twenty-one agents, a lane for each agent that worked where it worked, the quiet folded[1]#1": {
+    "depths": [5, 4]
+  },
+  "test/views-data.test.ts:/test:a chart reads exact values, hides a series and binds a brushed range; a graph keeps its edge labels off every node and label[1]#1": {
+    "depths": [4]
+  }
+}

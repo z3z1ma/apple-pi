@@ -12,10 +12,14 @@ async function until(check: () => boolean) {
 }
 
 test("PTY receives input, preserves Unicode output, resizes and reports exit", async () => {
-  const pty = spawnPty("bash", ["--noprofile", "--norc", "-c", "printf 'ready\\n'; read x; stty size; printf 'answer: %s\\n' \"$x\"; exit 7"], { cwd: process.cwd(), env: process.env, cols: 80, rows: 24 });
+  const pty = spawnPty(
+    "bash",
+    ["--noprofile", "--norc", "-c", "printf 'ready\\n'; read x; stty size; printf 'answer: %s\\n' \"$x\"; exit 7"],
+    { cwd: process.cwd(), env: process.env, cols: 80, rows: 24 },
+  );
   let output = "";
-  pty.onData((text) => output += text);
-  const exit = new Promise<{exitCode: number; signal?: number}>((resolve) => pty.onExit(resolve));
+  pty.onData((text) => (output += text));
+  const exit = new Promise<{ exitCode: number; signal?: number }>((resolve) => pty.onExit(resolve));
   try {
     await until(() => output.includes("ready"));
     pty.resize(101, 39);
@@ -26,17 +30,25 @@ test("PTY receives input, preserves Unicode output, resizes and reports exit", a
     assert.match(output, /39 101/);
     assert.match(output, /answer: こんにちは/);
   } finally {
-    try { process.kill(pty.pid, "SIGKILL"); } catch { /* already exited */ }
+    try {
+      process.kill(pty.pid, "SIGKILL");
+    } catch {
+      /* already exited */
+    }
   }
 });
 
 test("PTY reports a signal death", async () => {
   const pty = spawnPty("bash", ["--noprofile", "--norc", "-c", "read x"], { env: process.env, cols: 80, rows: 24 });
-  const exit = new Promise<{exitCode: number; signal?: number}>((resolve) => pty.onExit(resolve));
+  const exit = new Promise<{ exitCode: number; signal?: number }>((resolve) => pty.onExit(resolve));
   try {
     process.kill(pty.pid, "SIGTERM");
     assert.equal((await exit).signal, 15);
   } finally {
-    try { process.kill(pty.pid, "SIGKILL"); } catch { /* already exited */ }
+    try {
+      process.kill(pty.pid, "SIGKILL");
+    } catch {
+      /* already exited */
+    }
   }
 });

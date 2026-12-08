@@ -4,3 +4,5 @@ dist/
 .scratch/
 .engines/
 .claude/
+
+coverage/

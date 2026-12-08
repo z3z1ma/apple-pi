@@ -6,15 +6,37 @@ import { test } from "node:test";
 import { restoreCheckpoint } from "../src/checkpoint.ts";
 import type { Host } from "../src/host.ts";
 import { LISTED } from "../src/names.ts";
-import { call, humanToken, launchBrowser, rows, say, scriptedProvider, send, serve, settled, startHost, tempDir, textOf, until } from "./harness.ts";
+import {
+  call,
+  humanToken,
+  launchBrowser,
+  rows,
+  say,
+  scriptedProvider,
+  send,
+  serve,
+  settled,
+  startHost,
+  tempDir,
+  textOf,
+  until,
+} from "./harness.ts";
 
 const retire = (host: Host, ...names: string[]) => host.call(null, "retire", { names });
-const refusal = (work: Promise<unknown>) => work.then(() => assert.fail("not refused"), (error: Error) => error.message);
-const noteBodies = (stateDir: string) => rows(stateDir, "SELECT body FROM messages WHERE kind = 'note' ORDER BY id").flat();
+const refusal = (work: Promise<unknown>) =>
+  work.then(
+    () => assert.fail("not refused"),
+    (error: Error) => error.message,
+  );
+const noteBodies = (stateDir: string) =>
+  rows(stateDir, "SELECT body FROM messages WHERE kind = 'note' ORDER BY id").flat();
 // Agents started by others, added as the store records them.
 function seed(host: Host, tree: [name: string, startedBy: string | null][]) {
   for (const [name, by] of tree)
-    host.store.addTrajectory({ id: randomUUID(), name, started_by: by && host.store.trajectory(by)!.id, cwd: host.cwd }, { base_seq: -1, messages: [], origin: "start", note: null });
+    host.store.addTrajectory(
+      { id: randomUUID(), name, started_by: by && host.store.trajectory(by)!.id, cwd: host.cwd },
+      { base_seq: -1, messages: [], origin: "start", note: null },
+    );
 }
 
 test("retiring an agent reaches three levels below it, and is refused as a whole while one of them runs a command", async () => {
@@ -22,19 +44,46 @@ test("retiring an agent reaches three levels below it, and is refused as a whole
   const { faux, requests } = scriptedProvider({ Ada: [call("monitor", { command: "sleep 30" }), say("Running.")] });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   try {
-    seed(host, [["Kit", "Mira"], ["Rex", "Kit"], ["Ada", "Rex"], ["Sol", null]]);
+    seed(host, [
+      ["Kit", "Mira"],
+      ["Rex", "Kit"],
+      ["Ada", "Rex"],
+      ["Sol", null],
+    ]);
     await send(host, "Ada", "Run it.");
     await settled(host);
     const [[command]] = rows(stateDir, "SELECT id FROM commands WHERE state = 'running'");
-    assert.equal(await refusal(retire(host, "Kit")), `1 agent in reach is not at rest: Ada (command ${command} running); nothing was retired.`);
+    assert.equal(
+      await refusal(retire(host, "Kit")),
+      `1 agent in reach is not at rest: Ada (command ${command} running); nothing was retired.`,
+    );
     assert.deepEqual(rows(stateDir, "SELECT count(*) FROM trajectories WHERE retired_at IS NOT NULL"), [[0]]);
 
     await host.stopTrajectory("Kit");
-    assert.equal((await retire(host, "Kit")).text, "Retired Kit and the agents it started directly or indirectly (Rex and Ada).");
-    assert.deepEqual(host.state().trajectories.map((t) => t.name), ["Mira", "Sol"]);
-    assert.deepEqual(rows(stateDir, "SELECT name FROM trajectories WHERE retired_at IS NOT NULL ORDER BY created_at").flat(), ["Kit", "Rex", "Ada"]);
-    assert.equal(noteBodies(stateDir).at(-1), "The human retired Kit and the agents it started directly or indirectly (Rex and Ada).");
-    assert.deepEqual(rows(stateDir, "SELECT t.name, d.wake FROM deliveries d JOIN trajectories t ON t.id = d.trajectory_id WHERE d.message_id = (SELECT max(id) FROM messages)"), [["Mira", 0]], "Mira, who started Kit, is told without being woken");
+    assert.equal(
+      (await retire(host, "Kit")).text,
+      "Retired Kit and the agents it started directly or indirectly (Rex and Ada).",
+    );
+    assert.deepEqual(
+      host.state().trajectories.map((t) => t.name),
+      ["Mira", "Sol"],
+    );
+    assert.deepEqual(
+      rows(stateDir, "SELECT name FROM trajectories WHERE retired_at IS NOT NULL ORDER BY created_at").flat(),
+      ["Kit", "Rex", "Ada"],
+    );
+    assert.equal(
+      noteBodies(stateDir).at(-1),
+      "The human retired Kit and the agents it started directly or indirectly (Rex and Ada).",
+    );
+    assert.deepEqual(
+      rows(
+        stateDir,
+        "SELECT t.name, d.wake FROM deliveries d JOIN trajectories t ON t.id = d.trajectory_id WHERE d.message_id = (SELECT max(id) FROM messages)",
+      ),
+      [["Mira", 0]],
+      "Mira, who started Kit, is told without being woken",
+    );
     assert.equal(requests.Mira, undefined);
   } finally {
     await host.stop();
@@ -47,29 +96,77 @@ test("an agent stops and retires agents it started, and is refused for itself, a
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   const server = await serve(host, 0, () => {});
   try {
-    seed(host, [["Kit", "Mira"], ["Rex", "Kit"], ["Ada", "Rex"], ["Sol", null]]);
-    const help = await (await fetch(`${server.url}api/ops`, { headers: { authorization: `Bearer ${await humanToken(server)}` } })).text();
+    seed(host, [
+      ["Kit", "Mira"],
+      ["Rex", "Kit"],
+      ["Ada", "Rex"],
+      ["Sol", null],
+    ]);
+    const help = await (
+      await fetch(`${server.url}api/ops`, { headers: { authorization: `Bearer ${await humanToken(server)}` } })
+    ).text();
     assert.match(help, /^stop \{names: string\[\]\}\n {2}Stop the named agents/m);
     assert.match(help, /^retire \{names: string\[\]\}\n {2}Retire the named agents/m);
 
-    for (const [name, fact] of [["Kit", "Kit is you"], ["Mira", "Mira started you"], ["Sol", "you did not start Sol"]])
+    for (const [name, fact] of [
+      ["Kit", "Kit is you"],
+      ["Mira", "Mira started you"],
+      ["Sol", "you did not start Sol"],
+    ])
       for (const act of ["stop", "retire"])
-        assert.equal(await refusal(host.call("Kit", act, { names: [name] })), `An agent ${act}s only the agents it started directly or indirectly, and ${fact}; nothing was ${act === "stop" ? "stopped" : "retired"}.`);
+        assert.equal(
+          await refusal(host.call("Kit", act, { names: [name] })),
+          `An agent ${act}s only the agents it started directly or indirectly, and ${fact}; nothing was ${act === "stop" ? "stopped" : "retired"}.`,
+        );
 
-    assert.equal((await host.call("Kit", "stop", { names: ["Rex"] })).text, "Stopped Rex and the agents it started directly or indirectly (Ada).");
-    assert.equal(noteBodies(stateDir).at(-1), "Kit stopped Rex and the agents it started directly or indirectly (Ada).");
-    assert.equal(await refusal(host.call("Rex", "send", { to: ["Kit"], message: "hi" })), "Kit stopped Rex, and Rex stays stopped until Kit or the human writes to it; nothing was done.");
+    assert.equal(
+      (await host.call("Kit", "stop", { names: ["Rex"] })).text,
+      "Stopped Rex and the agents it started directly or indirectly (Ada).",
+    );
+    assert.equal(
+      noteBodies(stateDir).at(-1),
+      "Kit stopped Rex and the agents it started directly or indirectly (Ada).",
+    );
+    assert.equal(
+      await refusal(host.call("Rex", "send", { to: ["Kit"], message: "hi" })),
+      "Kit stopped Rex, and Rex stays stopped until Kit or the human writes to it; nothing was done.",
+    );
     await host.call("Sol", "send", { to: ["Rex"], message: "Go." });
-    assert.deepEqual(host.state().trajectories.filter((t) => t.held).map((t) => t.name).sort(), ["Ada", "Rex"], "a stranger's message does not release Kit's hold");
+    assert.deepEqual(
+      host
+        .state()
+        .trajectories.filter((t) => t.held)
+        .map((t) => t.name)
+        .sort(),
+      ["Ada", "Rex"],
+      "a stranger's message does not release Kit's hold",
+    );
     await host.call("Kit", "send", { to: ["Rex"], message: "Go on." });
     await settled(host);
-    assert.deepEqual(host.state().trajectories.filter((t) => t.held).map((t) => t.name), ["Ada"], "the stopper's message releases the one it reaches");
+    assert.deepEqual(
+      host
+        .state()
+        .trajectories.filter((t) => t.held)
+        .map((t) => t.name),
+      ["Ada"],
+      "the stopper's message releases the one it reaches",
+    );
     assert.equal(requests.Rex.length, 1);
 
     assert.equal((await host.call("Kit", "retire", { names: ["Ada"] })).text, "Retired Ada.");
     assert.equal((await host.call("Kit", "retire", { names: ["Rex"] })).text, "Retired Rex.");
-    assert.deepEqual(rows(stateDir, "SELECT t.name, m.body FROM deliveries d JOIN messages m ON m.id = d.message_id JOIN trajectories t ON t.id = d.trajectory_id WHERE m.body LIKE '%retired%'"), [["Rex", "Kit retired Ada."]], "the acting agent is not told what its own result says");
-    assert.deepEqual(rows(stateDir, "SELECT name FROM script_calls ORDER BY id").flat().slice(-2), ["retire", "retire"]);
+    assert.deepEqual(
+      rows(
+        stateDir,
+        "SELECT t.name, m.body FROM deliveries d JOIN messages m ON m.id = d.message_id JOIN trajectories t ON t.id = d.trajectory_id WHERE m.body LIKE '%retired%'",
+      ),
+      [["Rex", "Kit retired Ada."]],
+      "the acting agent is not told what its own result says",
+    );
+    assert.deepEqual(rows(stateDir, "SELECT name FROM script_calls ORDER BY id").flat().slice(-2), [
+      "retire",
+      "retire",
+    ]);
   } finally {
     await server.close();
     await host.stop();
@@ -85,35 +182,85 @@ test("after a retire the name starts a new agent and send reaches it, while old 
     await host.call(null, "start", { name: "Kit", message: "Hello." });
     await settled(host);
     const old = host.store.trajectory("Kit")!;
-    const { seq, entry: { id: entry } } = host.entries("Kit").at(-1)!;
+    const {
+      seq,
+      entry: { id: entry },
+    } = host.entries("Kit").at(-1)!;
     await host.call(null, "link", { from: "trajectory:Kit", relation: "wrote", to: `entry:Kit/${entry}` });
     await send(host, "Mira", `See entry:Kit/${entry} by trajectory:Kit.`);
     await settled(host);
     await retire(host, "Kit");
 
     assert.equal(await refusal(send(host, "Kit", "Anyone?")), "No trajectory named Kit; nearest of 1: Mira.");
-    assert.equal(await refusal(host.call(null, "fork", { name: "Kat", from: "Kit", entry, message: "" })), "No trajectory named Kit; nearest of 1: Mira.");
+    assert.equal(
+      await refusal(host.call(null, "fork", { name: "Kat", from: "Kit", entry, message: "" })),
+      "No trajectory named Kit; nearest of 1: Mira.",
+    );
 
     await host.call(null, "start", { name: "kit", message: "Hello again." });
     await settled(host);
     const fresh = host.store.trajectory("Kit")!;
     assert.notEqual(fresh.id, old.id);
-    assert.deepEqual(rows(stateDir, "SELECT trajectory_id FROM deliveries WHERE message_id = (SELECT max(id) FROM messages WHERE kind = 'message')").flat(), [fresh.id]);
-    assert.deepEqual(rows(stateDir, "SELECT from_agent, to_agent FROM links WHERE relation = 'wrote'"), [[old.id, old.id]]);
-    assert.deepEqual(rows(stateDir, "SELECT to_ref, to_agent FROM links WHERE relation = 'cites' ORDER BY to_ref"), [[`entry:Kit/${entry}`, old.id], ["trajectory:Kit", old.id]]);
-    assert.deepEqual(rows(stateDir, "SELECT name, id, retired_at IS NOT NULL FROM trajectories WHERE name = 'Kit' ORDER BY created_at"), [["Kit", old.id, 1], ["kit", fresh.id, 0]], "two holders of one name are told apart");
+    assert.deepEqual(
+      rows(
+        stateDir,
+        "SELECT trajectory_id FROM deliveries WHERE message_id = (SELECT max(id) FROM messages WHERE kind = 'message')",
+      ).flat(),
+      [fresh.id],
+    );
+    assert.deepEqual(rows(stateDir, "SELECT from_agent, to_agent FROM links WHERE relation = 'wrote'"), [
+      [old.id, old.id],
+    ]);
+    assert.deepEqual(rows(stateDir, "SELECT to_ref, to_agent FROM links WHERE relation = 'cites' ORDER BY to_ref"), [
+      [`entry:Kit/${entry}`, old.id],
+      ["trajectory:Kit", old.id],
+    ]);
+    assert.deepEqual(
+      rows(
+        stateDir,
+        "SELECT name, id, retired_at IS NOT NULL FROM trajectories WHERE name = 'Kit' ORDER BY created_at",
+      ),
+      [
+        ["Kit", old.id, 1],
+        ["kit", fresh.id, 0],
+      ],
+      "two holders of one name are told apart",
+    );
 
     // A handoff written after the name was reused still points to the entry's original owner.
-    await host.call(null, "send", { task: (await host.call(null, "create_task", { title: "Historical handoff" })).id, message: "Prior result.", refs: [`entry:Kit/${entry}`, `trajectory:${old.id}`] });
-    assert.deepEqual(rows(stateDir, "SELECT to_ref, to_agent FROM links WHERE relation = 'cites' ORDER BY id DESC LIMIT 2"), [[`trajectory:${old.id}`, old.id], [`entry:Kit/${entry}`, old.id]]);
+    await host.call(null, "send", {
+      task: (await host.call(null, "create_task", { title: "Historical handoff" })).id,
+      message: "Prior result.",
+      refs: [`entry:Kit/${entry}`, `trajectory:${old.id}`],
+    });
+    assert.deepEqual(
+      rows(stateDir, "SELECT to_ref, to_agent FROM links WHERE relation = 'cites' ORDER BY id DESC LIMIT 2"),
+      [
+        [`trajectory:${old.id}`, old.id],
+        [`entry:Kit/${entry}`, old.id],
+      ],
+    );
 
     const token = await humanToken(server);
-    const get = async (path: string) => (await fetch(`${server.url}api/${path}`, { headers: { authorization: `Bearer ${token}` } })).json();
-    assert.deepEqual(await get(`entries/${encodeURIComponent(`Kit/${entry}`)}`), { trajectory: "Kit", id: old.id, retired_at: host.store.trajectoryById(old.id)!.retired_at, seq });
-    assert.equal((await get(`trajectories/${old.id}/entries`)).at(-1).entry.id, entry, "the retired record opens by id");
+    const get = async (path: string) =>
+      (await fetch(`${server.url}api/${path}`, { headers: { authorization: `Bearer ${token}` } })).json();
+    assert.deepEqual(await get(`entries/${encodeURIComponent(`Kit/${entry}`)}`), {
+      trajectory: "Kit",
+      id: old.id,
+      retired_at: host.store.trajectoryById(old.id)!.retired_at,
+      seq,
+    });
+    assert.equal(
+      (await get(`trajectories/${old.id}/entries`)).at(-1).entry.id,
+      entry,
+      "the retired record opens by id",
+    );
     assert.equal((await get(`trajectories/${old.id}`)).retired_at !== null, true);
     assert.equal((await get("trajectories/Kit")).id, fresh.id, "the name opens its holder now");
-    assert.deepEqual((await get("trajectories/Kit/entries")).map((e: { entry: { id: string } }) => e.entry.id), host.entries(fresh.id).map((e) => e.entry.id));
+    assert.deepEqual(
+      (await get("trajectories/Kit/entries")).map((e: { entry: { id: string } }) => e.entry.id),
+      host.entries(fresh.id).map((e) => e.entry.id),
+    );
   } finally {
     await server.close();
     await host.stop();
@@ -128,16 +275,24 @@ test("names come back oldest first: never-held listed names, then the listed nam
     const built = (await host.call(null, "start", { message: "" })).name as string;
     assert.match(built, /^[BDFGKLMNPRSTVZ][aeiou]([bdfgklmnprstvz][aeiou])+[nlr]?$/);
     const word = built.toLowerCase();
-    for (let i = 2; i + 1 < word.length; i += 2) assert.ok(word[i] !== word[i - 2] && word[i + 1] !== word[i - 1], built);
+    for (let i = 2; i + 1 < word.length; i += 2)
+      assert.ok(word[i] !== word[i - 2] && word[i + 1] !== word[i - 1], built);
 
     for (const name of [LISTED[500], LISTED[3], LISTED[200]]) {
       await retire(host, name);
       await new Promise((resolve) => setTimeout(resolve, 5));
     }
     assert.equal((await host.call(null, "start", { message: "" })).name, LISTED[500]);
-    assert.equal((await host.call(null, "start", { name: LISTED[200], message: "" })).text, `Created ${LISTED[200]}; it is idle until a message reaches it.`);
+    assert.equal(
+      (await host.call(null, "start", { name: LISTED[200], message: "" })).text,
+      `Created ${LISTED[200]}; it is idle until a message reaches it.`,
+    );
     assert.equal((await host.call(null, "start", { message: "" })).name, LISTED[3]);
-    assert.notEqual((await host.call(null, "start", { message: "" })).name, built, "no listed name is free, so the next built name");
+    assert.notEqual(
+      (await host.call(null, "start", { message: "" })).name,
+      built,
+      "no listed name is free, so the next built name",
+    );
   } finally {
     await host.stop();
   }
@@ -145,14 +300,20 @@ test("names come back oldest first: never-held listed names, then the listed nam
 
 test("a retired agent's directory and owned views are gone, its record answers introspect, and a requester waiting on it gets one fact without being woken", async () => {
   const stateDir = tempDir("apple-pi-state-");
-  const { faux, requests } = scriptedProvider({ Mira: [call("send", { request: "Kit", message: "Review this?" }), say("Asked."), say("Kit did not answer.")], Kit: [say("Later.")] });
+  const { faux, requests } = scriptedProvider({
+    Mira: [call("send", { request: "Kit", message: "Review this?" }), say("Asked."), say("Kit did not answer.")],
+    Kit: [say("Later.")],
+  });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   try {
     await host.call(null, "start", { name: "Kit", message: "" });
     const kit = host.store.trajectory("Kit")!;
     const dir = join(host.agentsRoot, kit.id);
     mkdirSync(join(dir, "instruments"), { recursive: true });
-    writeFileSync(join(dir, "instruments", "board.json"), JSON.stringify({ root: "r", elements: { r: { type: "Text", props: { text: "hi" }, children: [] } } }));
+    writeFileSync(
+      join(dir, "instruments", "board.json"),
+      JSON.stringify({ root: "r", elements: { r: { type: "Text", props: { text: "hi" }, children: [] } } }),
+    );
     await until(() => host.state().views.some((v) => v.trajectory === kit.id), "Kit's view to be listed");
     await send(host, "Mira", "Ask Kit.");
     await settled(host);
@@ -162,12 +323,25 @@ test("a retired agent's directory and owned views are gone, its record answers i
     await retire(host, "Kit");
     assert.equal(existsSync(dir), false);
     await until(() => !host.state().views.length, "the view to leave the state");
-    const { text } = await host.call(null, "introspect", { query: "SELECT name, retired_at IS NOT NULL, (SELECT count(*) FROM entries WHERE trajectory_id = t.id) FROM trajectories t WHERE id = ?", params: [kit.id] });
+    const { text } = await host.call(null, "introspect", {
+      query:
+        "SELECT name, retired_at IS NOT NULL, (SELECT count(*) FROM entries WHERE trajectory_id = t.id) FROM trajectories t WHERE id = ?",
+      params: [kit.id],
+    });
     assert.deepEqual(JSON.parse(text).rows, [["Kit", 1, host.store.entries(kit.id).length]]);
-    assert.deepEqual(rows(stateDir, `SELECT m.body, d.wake FROM deliveries d JOIN messages m ON m.id = d.message_id WHERE d.trajectory_id = '${host.store.trajectory("Mira")!.id}' AND m.kind = 'note' ORDER BY m.id`), [
-      [`Kit ended its run and sent you nothing since you woke it. Its final reply, entry:Kit/${host.store.entries(kit.id).at(-1)!.entry.id}:\n\nLater.`, 1],
-      [`The human retired Kit. Request ${request} now has no responder.`, 0],
-    ]);
+    assert.deepEqual(
+      rows(
+        stateDir,
+        `SELECT m.body, d.wake FROM deliveries d JOIN messages m ON m.id = d.message_id WHERE d.trajectory_id = '${host.store.trajectory("Mira")!.id}' AND m.kind = 'note' ORDER BY m.id`,
+      ),
+      [
+        [
+          `Kit ended its run and sent you nothing since you woke it. Its final reply, entry:Kit/${host.store.entries(kit.id).at(-1)!.entry.id}:\n\nLater.`,
+          1,
+        ],
+        [`The human retired Kit. Request ${request} now has no responder.`, 0],
+      ],
+    );
     await new Promise((resolve) => setTimeout(resolve, 200));
     assert.equal(requests.Mira.length, asked, "Mira was not woken");
   } finally {
@@ -218,17 +392,26 @@ test("the human retires an agent from its record's facts, is asked once when it 
     await page.locator("nav.score").waitFor();
     await page.goto(`${server.url}agent/Kit`);
     await page.getByRole("button", { name: "Retire 2 agents" }).click();
-    await page.locator("dialog.confirm", { hasText: "Kit and the 1 it started" }).getByRole("button", { name: "Retire" }).click();
+    await page
+      .locator("dialog.confirm", { hasText: "Kit and the 1 it started" })
+      .getByRole("button", { name: "Retire" })
+      .click();
     await page.waitForURL(`${server.url}agent/${kit.id}`);
     await page.locator(".record-head .head-facts", { hasText: "retired" }).waitFor();
     await page.getByText("Kit's last words.").waitFor();
     assert.equal(await page.locator(".record-head .btn.stop").count(), 0);
     assert.equal(await page.locator('.composer .recipient[data-name="Kit"]').count(), 0);
-    assert.deepEqual(host.state().trajectories.map((t) => t.name), ["Mira"]);
+    assert.deepEqual(
+      host.state().trajectories.map((t) => t.name),
+      ["Mira"],
+    );
 
     await page.keyboard.press("Meta+k");
     await page.keyboard.type("Kit");
-    await page.locator(".palette li", { hasText: /retired \d{4}-\d\d-\d\d/ }).first().waitFor();
+    await page
+      .locator(".palette li", { hasText: /retired \d{4}-\d\d-\d\d/ })
+      .first()
+      .waitFor();
   } finally {
     await browser.close();
     await server.close();

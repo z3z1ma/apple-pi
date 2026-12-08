@@ -1,62 +1,30 @@
 // Host chrome: the top bar, confirmations, the lost-connection banner and the signed-out screen. Nothing an agent
 // wrote is drawn here, so these stay usable whatever a view shows.
-import { useContext, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent } from "react";
+import { useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import * as api from "./api.ts";
 import { openNeeds } from "./attention.ts";
 import type { Checkpoint, HostState } from "./api.ts";
 import { clock } from "./api.ts";
-import { busy, dollars, elapsed, Live, stopsAll, useNow } from "./facts.ts";
+import { busy, dollars, elapsed, stopsAll, useNow } from "./facts.ts";
 import { KEYS, Kbd } from "./keys.tsx";
-import { Path } from "./instruments.tsx";
+import { Path } from "./path.tsx";
+import { ask, Copy } from "./controls.tsx";
+import { When } from "./time.tsx";
+export { ask, Copy } from "./controls.tsx";
+export { When, fullTime } from "./time.tsx";
 import { go, paths, useRoute } from "./route.ts";
 import "./shell.css";
-
-// A modal confirmation; resolves true only for the named action. A list body prints each consequence as a fact.
-export function ask(title: string, body: string | string[], verb: string) {
-  return new Promise<boolean>((resolve) => {
-    const dialog = document.createElement("dialog");
-    dialog.className = "confirm";
-    const form = document.createElement("form");
-    form.method = "dialog";
-    form.className = "form";
-    const heading = document.createElement("h2");
-    heading.textContent = title;
-    const text = document.createElement(typeof body === "string" ? "p" : "ul");
-    if (typeof body === "string") text.textContent = body;
-    else {
-      text.className = "facts";
-      text.append(...body.map((fact) => Object.assign(document.createElement("li"), { textContent: fact })));
-    }
-    const row = document.createElement("div");
-    row.className = "row";
-    const no = document.createElement("button");
-    no.className = "btn";
-    no.value = "no";
-    no.textContent = "Cancel";
-    const yes = document.createElement("button");
-    yes.className = "btn primary stop";
-    yes.value = "yes";
-    yes.textContent = verb;
-    row.append(no, yes);
-    form.append(heading, text, row);
-    dialog.append(form);
-    dialog.addEventListener("close", () => {
-      resolve(dialog.returnValue === "yes");
-      dialog.remove();
-    });
-    document.body.append(dialog);
-    dialog.showModal();
-    no.focus();
-  });
-}
 
 const THEME = "apple-pi-theme";
 export const applyTheme = () => {
   const chosen = localStorage.getItem(THEME);
   if (chosen) document.documentElement.dataset.theme = chosen;
 };
-export const isDark = () => (document.documentElement.dataset.theme ? document.documentElement.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches);
+export const isDark = () =>
+  document.documentElement.dataset.theme
+    ? document.documentElement.dataset.theme === "dark"
+    : matchMedia("(prefers-color-scheme: dark)").matches;
 export function toggleTheme() {
   localStorage.setItem(THEME, isDark() ? "light" : "dark");
   applyTheme();
@@ -64,7 +32,7 @@ export function toggleTheme() {
 
 export const openCheckpoint = () => document.querySelector<HTMLButtonElement>(".open-checkpoint")?.click();
 
-export function stopHost(state: HostState) {
+function stopHost(state: HostState) {
   const { hostname, pid } = state.host;
   const runs = state.trajectories.filter((t) => t.state === "running").length;
   return ask(
@@ -80,7 +48,7 @@ export function stopHost(state: HostState) {
   ).then((yes) => yes && api.stopHost());
 }
 
-const compact = new Intl.NumberFormat([], { notation: "compact", maximumFractionDigits: 1 }).format;
+const compact = new Intl.NumberFormat([], { notation: "compact", maximumFractionDigits: 1 });
 
 const field = (form: HTMLFormElement, name: string) => (form.elements.namedItem(name) as HTMLInputElement).value;
 
@@ -95,7 +63,12 @@ function BashMeter({ bash, lost }: { bash: HostState["bash"]; lost: boolean }) {
   }
   return (
     <>
-      <button className="cell bash-meter" popoverTarget="bash-budget" disabled={lost} aria-label={`Bash ${bash.reserved} of ${bash.total} reserved, ${bash.queued} queued`}>
+      <button
+        className="cell bash-meter"
+        popoverTarget="bash-budget"
+        disabled={lost}
+        aria-label={`Bash ${bash.reserved} of ${bash.total} reserved, ${bash.queued} queued`}
+      >
         <span className="k">Bash</span>
         <span className={`gauge${bash.total > 0 ? "" : " none"}`} aria-hidden="true">
           {Array.from({ length: cells }, (_, k) => (
@@ -103,8 +76,8 @@ function BashMeter({ bash, lost }: { bash: HostState["bash"]; lost: boolean }) {
           ))}
         </span>
         <span className="v">
-          {compact(bash.reserved)}
-          <span className="k">/{compact(bash.total)}</span>
+          {compact.format(bash.reserved)}
+          <span className="k">/{compact.format(bash.total)}</span>
         </span>
         <span className={`queued${bash.queued > 0 ? "" : " none"}`}>{bash.queued} queued</span>
       </button>
@@ -142,7 +115,11 @@ function CheckpointDialog({ lost, stateDir }: { lost: boolean; stateDir: string 
   }
   return (
     <>
-      <button className="btn open-checkpoint" disabled={lost} onClick={() => (setWritten(null), setEmpty(false), setDir(freshDir(stateDir)), ref.current?.showModal())}>
+      <button
+        className="btn open-checkpoint"
+        disabled={lost}
+        onClick={() => (setWritten(null), setEmpty(false), setDir(freshDir(stateDir)), ref.current?.showModal())}
+      >
         Checkpoint…
       </button>
       <dialog ref={ref} className="checkpoint" onClick={(e) => e.target === ref.current && ref.current.close()}>
@@ -150,7 +127,12 @@ function CheckpointDialog({ lost, stateDir }: { lost: boolean; stateDir: string 
           <h2>Checkpoint</h2>
           <label>
             <span className="label">Directory</span>
-            <input name="dir" value={dir} spellCheck={false} onChange={(e) => (setDir(e.target.value), setEmpty(false))} />
+            <input
+              name="dir"
+              value={dir}
+              spellCheck={false}
+              onChange={(e) => (setDir(e.target.value), setEmpty(false))}
+            />
           </label>
           {empty && <p className="refusal">No directory</p>}
           <div className="refusals" />
@@ -166,7 +148,9 @@ function CheckpointDialog({ lost, stateDir }: { lost: boolean; stateDir: string 
                 </span>
                 <Copy value={written.dir} />
               </p>
-              {written.dependencies.length > 0 && <p>{`not captured:\n${written.dependencies.map((d) => `task ${d.task} ${d.path} → ${d.target} (${d.reason})`).join("\n")}`}</p>}
+              {written.dependencies.length > 0 && (
+                <p>{`not captured:\n${written.dependencies.map((d) => `task ${d.task} ${d.path} → ${d.target} (${d.reason})`).join("\n")}`}</p>
+              )}
               <span className="label">Restore, in the agents' working directory</span>
               <div className="restore">
                 <pre>{written.restore}</pre>
@@ -186,12 +170,27 @@ function CheckpointDialog({ lost, stateDir }: { lost: boolean; stateDir: string 
   );
 }
 
-function HostPlate({ state, live, lastEvent, working }: { state: HostState; live: boolean; lastEvent: string; working: boolean }) {
+function HostPlate({
+  state,
+  live,
+  lastEvent,
+  working,
+}: {
+  state: HostState;
+  live: boolean;
+  lastEvent: string;
+  working: boolean;
+}) {
   const now = useNow();
   const { host } = state;
   return (
     <>
-      <button className={`cell host-plate${live ? "" : " down"}`} popoverTarget="host-facts" title={host.hostname} aria-label={`Host ${host.hostname}, ${live ? "live" : "no answer"}`}>
+      <button
+        className={`cell host-plate${live ? "" : " down"}`}
+        popoverTarget="host-facts"
+        title={host.hostname}
+        aria-label={`Host ${host.hostname}, ${live ? "live" : "no answer"}`}
+      >
         <i className={`live-dot${live && working ? " working" : ""}`} />
         <b className="hn">{host.hostname}</b>
       </button>
@@ -259,7 +258,13 @@ export type Stopped = { agents: string[]; commands: number; at: string };
 export function StopReceipt({ stopped: { agents, commands, at } }: { stopped: Stopped }) {
   const parts = [
     ...agents.map((name) => (
-      <a key={name} className="link" href={paths.trajectory(name)} data-agent={name} onClick={(e) => (e.preventDefault(), go(paths.trajectory(name)))}>
+      <a
+        key={name}
+        className="link"
+        href={paths.trajectory(name)}
+        data-agent={name}
+        onClick={(e) => (e.preventDefault(), go(paths.trajectory(name)))}
+      >
         {name}
       </a>
     )),
@@ -277,11 +282,26 @@ export function StopReceipt({ stopped: { agents, commands, at } }: { stopped: St
   );
 }
 
-export function HostBar({ state, connected, lastEvent, waiting, onPalette }: { state?: HostState; connected: boolean; lastEvent: string; waiting: number; onPalette: () => void }) {
+export function HostBar({
+  state,
+  connected,
+  lastEvent,
+  waiting,
+  onPalette,
+}: {
+  state?: HostState;
+  connected: boolean;
+  lastEvent: string;
+  waiting: number;
+  onPalette: () => void;
+}) {
   const { place } = useRoute();
   const lost = Boolean(state) && !connected;
   const spend = state?.trajectories.reduce((sum, t) => sum + t.cost, 0) ?? 0;
-  const working = Boolean(state && (state.trajectories.some((t) => t.state === "running") || state.commands.some((c) => c.state === "running")));
+  const working = Boolean(
+    state &&
+    (state.trajectories.some((t) => t.state === "running") || state.commands.some((c) => c.state === "running")),
+  );
   return (
     <header className="hostbar">
       <button className="cell drawer-open" popoverTarget="drawer" aria-label="Agents and tasks">
@@ -289,12 +309,22 @@ export function HostBar({ state, connected, lastEvent, waiting, onPalette }: { s
           <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" />
         </svg>
       </button>
-      <a className="brand" href="/" aria-label="Floor" title="Floor" onClick={(e) => (e.preventDefault(), go(paths.floor))}>
+      <a
+        className="brand"
+        href="/"
+        aria-label="Floor"
+        title="Floor"
+        onClick={(e) => (e.preventDefault(), go(paths.floor))}
+      >
         <Glyph />
         <span className="brand-name">Apple Pi</span>
         {place.view !== "floor" && <span className="back">Floor</span>}
       </a>
-      {state ? <HostPlate state={state} live={connected} lastEvent={lastEvent} working={working} /> : <span className="cell host-plate down">connecting</span>}
+      {state ? (
+        <HostPlate state={state} live={connected} lastEvent={lastEvent} working={working} />
+      ) : (
+        <span className="cell host-plate down">connecting</span>
+      )}
       {state && (
         <>
           <button className="cell do-anything" onClick={onPalette} aria-label="Go to or do anything">
@@ -305,7 +335,13 @@ export function HostBar({ state, connected, lastEvent, waiting, onPalette }: { s
             <span className="hint">Search</span>
             <Kbd of={KEYS.anywhere.palette} />
           </button>
-          <button className="cell needs-tile" data-waiting={waiting > 0} aria-disabled={waiting === 0} onClick={() => waiting > 0 && openNeeds()} aria-label={waiting ? `${waiting} waiting for you` : "Nothing waits for you"}>
+          <button
+            className="cell needs-tile"
+            data-waiting={waiting > 0}
+            aria-disabled={waiting === 0}
+            onClick={() => waiting > 0 && openNeeds()}
+            aria-label={waiting ? `${waiting} waiting for you` : "Nothing waits for you"}
+          >
             <i />
             <b>{waiting}</b>
             <span className="w">waiting</span>
@@ -346,7 +382,15 @@ function Glyph() {
 export function LostBanner({ state, lastEvent }: { state: HostState; lastEvent: string }) {
   return (
     <div className="downbar" role="alert" tabIndex={-1}>
-      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+      <svg
+        width="16"
+        height="16"
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        aria-hidden="true"
+      >
         <path d="M2 2l12 12M5 5.5A4 4 0 0 0 8 13M11 10.5A4 4 0 0 0 8 3" />
       </svg>
       <span>
@@ -383,70 +427,3 @@ export function Refusal({ message, onDismiss }: { message: string; onDismiss: ()
 
 // The time of the last event from the host, if one came.
 const Last = ({ at }: { at: string }) => (at ? <When at={at} /> : "—");
-
-const dayMonth = new Intl.DateTimeFormat([], { day: "numeric", month: "short" });
-const dayMonthYear = new Intl.DateTimeFormat([], { day: "numeric", month: "short", year: "numeric" });
-const full = new Intl.DateTimeFormat([], { dateStyle: "full", timeStyle: "medium", hour12: false });
-
-// A time as people read it: seconds, minutes or hours ago while recent, the clock today, the date before; the full
-// time on hover. It keeps one width per kind, so a ticking value never moves what is beside it.
-export function when(iso: string, now: number) {
-  const at = new Date(iso);
-  const s = Math.max(0, Math.round((now - at.getTime()) / 1000));
-  if (s < 60) return `${s}s`;
-  if (s < 3600) return `${Math.floor(s / 60)}m`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h`;
-  return (at.getFullYear() === new Date(now).getFullYear() ? dayMonth : dayMonthYear).format(at);
-}
-
-export const fullTime = (iso: string) => full.format(new Date(iso));
-
-// One clock for every time on the page, ticking each second while anything reads it.
-export let now = Date.now();
-const ticks = new Set<() => void>();
-let timer = 0;
-export function onTick(tick: () => void) {
-  ticks.add(tick);
-  if (!timer) {
-    now = Date.now();
-    timer = window.setInterval(() => {
-      now = Date.now();
-      ticks.forEach((t) => t());
-    }, 1000);
-  }
-  return () => {
-    ticks.delete(tick);
-    if (!ticks.size) timer = (clearInterval(timer), 0);
-  };
-}
-const still = () => () => {};
-
-// Re-renders only when its printed text changes; still while the host does not answer.
-export function When({ at }: { at: string }) {
-  const text = useSyncExternalStore(useContext(Live) ? onTick : still, () => when(at, now));
-  return (
-    <time
-      className="when"
-      dateTime={at}
-      data-kind={/^\d+[smh]$/.test(text) ? "ago" : "date"}
-      onPointerEnter={(e) => (e.currentTarget.title ||= fullTime(at))}
-    >
-      {text}
-    </time>
-  );
-}
-
-// Copies a value; the control says "copied" until it returns to rest.
-export function Copy({ value }: { value: string }) {
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const rest = setTimeout(() => setCopied(false), 1600);
-    return () => clearTimeout(rest);
-  }, [copied]);
-  return (
-    <button type="button" className="copy" data-copied={copied} title={`Copy ${value}`} onClick={() => navigator.clipboard.writeText(value).then(() => setCopied(true))}>
-      <span aria-live="polite">{copied ? "copied" : "copy"}</span>
-    </button>
-  );
-}
