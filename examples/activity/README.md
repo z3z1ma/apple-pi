@@ -27,3 +27,7 @@ node --test --test-timeout=60000 test/activity-*.test.ts
 ```
 
 The real-host scripted test in `test/activity-flow.test.ts` is the reproducible end-to-end example; no service is installed in the current workspace by running it. Formal model results and abstraction limits are in [model-evidence.md](../../docs/activity-factory/model-evidence.md).
+
+## Offline provider contracts
+
+`providers/{jira,slack,confluence}.ts` implement `SourceAdapter` over injected semantic read clients, with deterministic mock tests. They are **not live connectors**: no network implementation, authentication, provider registration or service wrapper is included for them. They model authorized bounded metadata/history windows with explicit resource scopes; real API pagination and indexing coverage require separately approved validation. See [checkpoint evidence](../../docs/activity-factory/synthetic-checkpoint.md) for coverage and limitations.

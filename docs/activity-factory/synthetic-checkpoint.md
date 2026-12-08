@@ -8,3 +8,13 @@ Main implementation at `42da62cf` (before this evidence document), pushed to ori
 - TLC: see [model evidence](model-evidence.md) for state counts, negative controls, and abstraction boundaries.
 
 The initial tracer proves scripted orchestration, not real model judgment or production source completeness. The helper is single-dispatcher, draft-only with at most one approved existing worker, and conservative on unknown host results. No live provider activation, fresh worker spawn, automatic scope changes, or external writes. Remaining planned gates include extended soak/burst/fault schedules, actual model evaluation, offline provider adapter tests, and a human-scoped read-only pilot. Do not treat this checkpoint as release acceptance.
+
+## Offline provider contract checkpoint
+
+Standalone injected-client modules committed/pushed: Slack `30224ffd`, Jira `e4241b34`, Confluence `e0fbba76`. `node --test --test-timeout=60000 test/activity-*.test.ts` passed 29/29 in 3.57s on that cut; `npm run check` passed with all three adapters present. These are semantic read-client contracts, not installed HTTP connectors. The synthetic CLI and inbox source registration intentionally remain local-jsonl only. No transport, credential lookup, live provider validation or external mutation is implemented or exercised.
+
+- Jira: explicit tenant/project IDs, fixed bounded window, lexical issue-ID tie break, overlap replay, validated metadata and optional assignee-based direct signal. Requires transport translating the keyset contract correctly; not a complete audit log.
+- Slack: explicit workspace/public channel IDs, exact timestamp identity, bounded fixed window, paginated top-level history, direct explicit mention only. No private channels, replies, edits/deletes or late visibility discovery; scope asserted in response and must be verified by a real transport. Immediate repeated token rejected, longer token cycles not detected.
+- Confluence: explicit tenant and spaces, fixed scoped metadata window, continuation and overlap, scope checks, generated provenance URL; no body/detail or historical deletion reconstruction. Actual indexing/API pagination and origin validation remain to be tested with an authorized client.
+
+Independent live activation remains a separate gate. A provider-specific official read client and scoped approval manifest must be reviewed and validated before enabling recurring acquisition. No secrets were read for this checkpoint.
