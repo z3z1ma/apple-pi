@@ -61,3 +61,31 @@ test('commit-before-doorbell fault leaves pending recoverable on startup; off ne
     assert.equal(inbox.getSource('off')!.poll_count,0);
   }finally{inbox.close();}
 });
+
+test('transient failures back off without advancing cursor; reminders recover lost notification and stop after reservation',async()=>{
+  const work=tempDir('activity-reminder-'),file=join(work,'feed.jsonl');writeFileSync(file,line('a'));
+  const inbox=new Inbox(join(work,'inbox.sqlite'));
+  const signal=new AbortController(),adapter=new LocalJsonl(file);
+  let reads=0,reminders=0;
+  const rings:string[]=[];
+  try {
+    await poll(inbox,{readPage:async(cursor,s)=>{
+      reads++;
+      if(reads===1) throw new Error('synthetic read failure');
+      if(reads===2) {assert.equal(cursor,null);assert.equal(inbox.getSource(config.sourceKey)!.consecutive_errors,1);}
+      if(reads>=8) signal.abort();
+      return adapter.readPage(cursor,s);
+    }},{...config,intervalMs:10,reminderMs:20},signal.signal,{ring:s=>{
+      rings.push(s);
+      if(s==='activity: pending synthetic') {
+        reminders++;
+        const item=inbox.listPending()[0];
+        inbox.db.exec('CREATE TABLE triage_intents(source_key TEXT,event_id TEXT,revision TEXT)');
+        inbox.db.prepare('INSERT INTO triage_intents VALUES(?,?,?)').run(item.source_key,item.event_id,item.revision);
+      }
+    }});
+    assert.deepEqual(rings,['activity: synthetic source health changed','activity: 1 new synthetic','activity: pending synthetic']);
+    assert.equal(reminders,1);assert.equal(inbox.getSource(config.sourceKey)!.error_code,null);
+    assert.equal(inbox.status().counts!.total,1);assert.equal(inbox.listPending().length,1);
+  }finally{inbox.close();}
+});

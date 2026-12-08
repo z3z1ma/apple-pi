@@ -25,6 +25,7 @@ test('atomic acceptance, CAS, namespace and revision identity, immutable decisio
   assert.throws(()=>db.commitPage('a',2,{...page([],'2'),more:true}),/cursor_stalled/);
   assert.throws(()=>db.commitPage('a',2,page([event('valid'),{...event(),direct:'bad'} as unknown as Observation],'3')),/invalid_record/);
   assert.equal(db.getSource('a')!.cursor,'2');
+  assert.ok(db.status().sources.every(s=>!Object.hasOwn(s,'cursor')));
   const pending=db.listPending();assert.equal(pending.length,3);assert.deepEqual(db.listPending(),pending);
   assert.deepEqual(db.getConversation('a','x').map(i=>i.revision),['2','1']);
   const d={disposition:'pass' as const,note:'Synthetic observation only'};
@@ -52,5 +53,6 @@ test('JSONL complete-line boundaries, pagination, cutoff, poison and cursor gap'
   const third=await a.readPage(second.nextCursor,signal);assert.equal(third.nextCursor,second.nextCursor);assert.equal(third.items.length,0);
   appendFileSync(file,'\n');const fourth=await a.readPage(third.nextCursor,signal);assert.deepEqual(fourth.items,[event('y')]);
   appendFileSync(file,'bad\n');await assert.rejects(a.readPage(fourth.nextCursor,signal),/invalid_record/);
+  writeFileSync(file,line(event('replacement')));await assert.rejects(a.readPage(fourth.nextCursor,signal),/cursor_gap/);
   renameSync(file,file+'.old');writeFileSync(file,line(event()));await assert.rejects(a.readPage(fourth.nextCursor,signal),/cursor_gap/);
 });
