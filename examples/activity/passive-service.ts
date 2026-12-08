@@ -7,6 +7,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { Inbox } from './inbox.ts';
 import { runConfluenceShadow, type ConfluenceShadowConfig } from './confluence-shadow.ts';
 import { runGitHubShadow, type GitHubShadowConfig } from './github-shadow.ts';
+import { runGitHubAttention, type GitHubAttentionShadowConfig } from './github-attention.ts';
+import { validGitHubAttentionConfig } from './providers/github-attention.ts';
 import { validatePassive } from './passive-shadow.ts';
 
 interface ServiceSettings {
@@ -14,16 +16,17 @@ interface ServiceSettings {
   intervalMs: number;
   authorizationEnv: string;
 }
-export type PassiveServiceConfig = (ConfluenceShadowConfig | GitHubShadowConfig) & ServiceSettings;
+export type PassiveServiceConfig = (ConfluenceShadowConfig | GitHubShadowConfig | GitHubAttentionShadowConfig) & ServiceSettings;
 const common=['approval','sourceKey','policyVersion','mode','initialCutoff','approvedUntil','timeoutMs','pageSize',
   'inboxPath','intervalMs','authorizationEnv'];
 const confFields=new Set([...common,'tenantId','origin','spaceIds','overlapMs']);
 const githubFields=new Set([...common,'organization','repositories']);
+const attentionFields=new Set([...common,'accountKey','maxPages']);
 const invalid=()=>new Error('invalid_passive_service_config');
 function snapshot(raw:unknown):Readonly<PassiveServiceConfig> {
   if(!raw || typeof raw!=='object' || Array.isArray(raw)) throw invalid();
   const c=raw as PassiveServiceConfig;
-  const fields=c.approval==='confluence-metadata-shadow'?confFields:c.approval==='github-notification-shadow'?githubFields:null;
+  const fields=c.approval==='confluence-metadata-shadow'?confFields:c.approval==='github-notification-shadow'?githubFields:c.approval==='github-personal-notifications'?attentionFields:null;
   if(!fields || Object.keys(c).some(k=>!fields.has(k)) || [...fields].some(k=>!Object.hasOwn(c,k)) ||
      typeof c.approvedUntil!=='string' || !Number.isFinite(Date.parse(c.approvedUntil)) ||
      // Validate common static fields independent of wall clock, allowing expired configs to exit quietly.
@@ -35,6 +38,10 @@ function snapshot(raw:unknown):Readonly<PassiveServiceConfig> {
   if(c.approval==='confluence-metadata-shadow') {
     if(!Array.isArray(c.spaceIds)||!c.spaceIds.every(v=>typeof v==='string')) throw invalid();
     return Object.freeze({...c,spaceIds:Object.freeze([...c.spaceIds])});
+  }
+  if(c.approval==='github-personal-notifications') {
+    if(!validGitHubAttentionConfig(c)) throw invalid();
+    return Object.freeze({...c});
   }
   if(!Array.isArray(c.repositories)||!c.repositories.every(v=>typeof v==='string')) throw invalid();
   return Object.freeze({...c,repositories:Object.freeze([...c.repositories])});
@@ -51,7 +58,7 @@ interface Clock {
 }
 const realClock:Clock={now:Date.now,sleep:(ms,signal)=>delay(ms,undefined,{signal})};
 function validAuthorization(config:PassiveServiceConfig,authorization:unknown):authorization is string {
-  return typeof authorization==='string' && (config.approval==='github-notification-shadow'
+  return typeof authorization==='string' && (config.approval!=='confluence-metadata-shadow'
     ?/^Bearer [A-Za-z0-9_.-]{1,8192}$/:/^(?:Basic|Bearer) [A-Za-z0-9+/=_\-.~]{1,8192}$/).test(authorization);
 }
 /** Serial bounded acquisitions with durable health, no doorbells. Caller owns inbox and
@@ -66,10 +73,12 @@ export async function runPassiveService(inbox:Inbox,raw:PassiveServiceConfig,aut
     if(!Number.isSafeInteger(start)||start>=lastStart) return;
     const result=config.approval==='confluence-metadata-shadow'
       ?await runConfluenceShadow(inbox,config,authorization,fetchImpl,signal,clock.now)
-      :await runGitHubShadow(inbox,config,authorization,fetchImpl,signal,clock.now);
+      :config.approval==='github-personal-notifications'
+        ?await runGitHubAttention(inbox,config,authorization,fetchImpl,signal,clock.now)
+        :await runGitHubShadow(inbox,config,authorization,fetchImpl,signal,clock.now);
     if(signal.aborted||result.status==='cancelled'||result.status==='conflict') return;
     // A timeout may leave a noncooperative transport in flight. Never overlap it.
-    if(result.status==='failed' && result.code.endsWith('_shadow_timeout')) return;
+    if(result.status==='failed' && result.code.endsWith('_timeout')) return;
     const source=inbox.getSource(config.sourceKey);
     if(!source || (source.error_code && source.retry_at===null)) return;
     const completed=clock.now();

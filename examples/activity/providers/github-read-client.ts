@@ -8,7 +8,7 @@ export interface GitHubReadClientConfig {
 }
 const gap=():never=>{throw new SourceError('cursor_gap',true);};
 const deny=():never=>{throw new SourceError('forbidden',true);};
-async function boundedJson(response: Response, signal: AbortSignal): Promise<unknown> {
+export async function boundedJson(response: Response, signal: AbortSignal): Promise<unknown> {
   const reader=response.body?.getReader();
   if(!reader) throw new SourceError('read_failed');
   try {
@@ -29,7 +29,7 @@ async function boundedJson(response: Response, signal: AbortSignal): Promise<unk
   } finally {void reader.cancel().catch(()=>{});reader.releaseLock();}
 }
 // Only recognize page-number continuation; never follow a response URL.
-function hasNext(header: string | null, current: URL, page: number): boolean {
+export function hasNext(header: string | null, current: URL, page: number): boolean {
   if(header===null) return false;
   if(header.length>8192 || !header) return gap();
   const seen=new Set<string>();

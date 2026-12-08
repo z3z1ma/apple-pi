@@ -15,7 +15,7 @@ export type PassiveShadowResult =
   | {status:'committed';inserted:number}
   | {status:'conflict'|'held'|'cancelled'}
   | {status:'failed';code:string};
-type Provider = 'slack-shadow'|'confluence-shadow'|'github-shadow';
+type Provider = 'slack-shadow'|'confluence-shadow'|'github-shadow'|'github-attention';
 const iso=(v:unknown):v is string=>typeof v==='string' && Number.isFinite(Date.parse(v)) && new Date(v).toISOString()===v;
 export function validatePassive(config:PassiveShadowConfig,start:number):boolean {
   return !!config && config.mode==='list' && iso(config.initialCutoff) && Date.parse(config.initialCutoff)<=start &&

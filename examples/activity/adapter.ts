@@ -16,7 +16,7 @@ export interface Page { items: Observation[]; nextCursor: string; more: boolean 
 export interface SourceAdapter { readPage(cursor: string | null, signal: AbortSignal): Promise<Page> }
 export interface SourceConfig {
   sourceKey: string;
-  adapter: 'local-jsonl' | 'jira-shadow' | 'slack-shadow' | 'confluence-shadow' | 'github-shadow';
+  adapter: 'local-jsonl' | 'jira-shadow' | 'slack-shadow' | 'confluence-shadow' | 'github-shadow' | 'github-attention';
   scopeFingerprint: string;
   initialCutoff: string;
   mode: Mode;
