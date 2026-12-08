@@ -117,3 +117,30 @@ test('Slack enrichment never substitutes a neighboring message for the reference
    return {ok:true,messages:[{ts:'99.999',text:'wrong message'}]};
  });assert.deepEqual(await enrich(ref,new AbortController().signal),{title:'dm in DM',excerpt:''});
 });
+
+test('a changed DM target on a later, older Slack page survives the feed-time overlap', async () => {
+  const { Inbox } = await import('../examples/activity/inbox.ts');
+  const { sources } = await import('../examples/activity/collect.ts');
+  const inbox = new Inbox(':memory:');
+  try {
+    const now = Date.now(), stamp = (minutes: number) => ((now - minutes * 60000) / 1000).toFixed(6);
+    const src = { sourceKey:'s', workspace:'fixture', initialCutoff:new Date(now - 20*60000).toISOString(), policyVersion:'1', maxPages:2, pageSize:2 };
+    const dm = {key:'bundle', version:'one', feed_ts:stamp(12), item:{type:'dm',bundle_info:{payload:{dm_entry:{latest_message:{channel:'D123',ts:stamp(12)}}}}}};
+    const older = {key:'ordinary',version:'one',feed_ts:stamp(10),item:{type:'mention'}};
+    const requests:(string|null)[]=[];
+    const feed={async readFeed({cursor}:{cursor:string|null}) {
+      requests.push(cursor); return cursor===null ? {items:[older],nextCursor:'second'} : {items:[dm],nextCursor:null};
+    }};
+    const signal=new AbortController().signal;
+    const {adapter}=await sources(src,()=>{},signal,inbox,feed).slack();
+    inbox.registerSource({sourceKey:'s',scopeFingerprint:'test',adapter:'slack-attention',mode:'list',policyVersion:'1',initialCutoff:src.initialCutoff});
+    const poll=async()=>{const s=inbox.getSource('s')!; return readAndCommit(inbox,adapter,'s',s.cursor_version,s.cursor,signal,()=>{});};
+    assert.equal((await poll()).inserted,2);
+    // Only the target changes. Even the new target is outside the overlap.
+    dm.item.bundle_info.payload.dm_entry.latest_message.ts=stamp(7);
+    assert.equal((await poll()).inserted,1); assert.equal((await poll()).inserted,0);
+    assert.deepEqual(requests,[null,'second',null,'second',null,'second']);
+    const before=inbox.getSource('s'); src.maxPages=1;
+    await assert.rejects(poll(),{code:'cursor_gap'}); assert.deepEqual(inbox.getSource('s'),before);
+  } finally { inbox.close(); }
+});
