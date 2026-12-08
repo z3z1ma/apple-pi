@@ -124,7 +124,7 @@ export function manyAgents(store: Store, cwd: string, agents: number, entries: n
       store.addTrajectory({ id, name: `Seed${a}`, started_by: null, cwd }, { base_seq: -1, messages: [], origin: "start", note: null });
       let parent: string | null = null;
       for (let seq = 0; seq < entries; seq++) {
-        const entryId = randomUUID().slice(0, 8);
+        const entryId = seq.toString(16).padStart(8, "0");
         const timestamp = new Date(Date.now() - (entries - seq) * 1000).toISOString();
         const call = `call_${a}_${seq - 1}`;
         const message =
