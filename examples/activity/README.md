@@ -14,3 +14,16 @@ The initial tracer uses synthetic local JSONL only, with an explicitly configure
 ## Development
 
 Run the focused deterministic tests on an isolated temporary host and synthetic source. The example is intended to be imported by tests and checked with the same TypeScript configuration as the host. The activity instrument is only an observation surface: it does not execute or authorize dispatch.
+
+## Synthetic commands
+
+The fixture runner is deliberately explicit. `node examples/activity/cli.ts <absolute-inbox.sqlite> poll <config.json>` polls an append-only local JSONL file. Its config has `sourceKey`, `adapter: "local-jsonl"`, `scopeFingerprint`, `initialCutoff` (ISO timestamp), `mode` (`off`, `list`, `direct`, or `all`), `policyVersion`, `file`, optional `intervalMs`, `reminderMs`, `pageSize`. Each line has `eventId`, `revision`, `conversationKey`, `occurredAt`, `kind`, `title`, `excerpt`, `direct`. The synthetic file is limited to 16 MiB; replaced/truncated accepted prefixes, malformed pages, revision conflicts and changed config are rejected rather than silently resetting a cursor. The status command omits the raw cursor. The low-level `decide` command is fixture-only and restricted to pass on unreserved items; task/links go through the triage ledger.
+
+See [policy.md](policy.md) for the explicit mandate and triage helper, and [view.md](view.md) for the read-only instrument. The initial bounded helper does not automatically spawn workers, change task readiness, replay uncertain effects, or transfer a mandate. It creates draft tasks and can assign one approved existing worker for benign local synthetic research. The mandatory human review path for ambiguity is intentional.
+
+```sh
+npm run check
+node --test --test-timeout=60000 test/activity-*.test.ts
+```
+
+The real-host scripted test in `test/activity-flow.test.ts` is the reproducible end-to-end example; no service is installed in the current workspace by running it. Formal model results and abstraction limits are in [model-evidence.md](../../docs/activity-factory/model-evidence.md).
