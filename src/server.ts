@@ -79,6 +79,10 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
   const codes = new Set<string>();
   const humans = new Set<string>();
   let origin = "";
+  // Explicit HTTPS reverse-proxy origin, e.g. Tailscale Serve. Never trust forwarded headers.
+  const publicOrigin = process.env.APPLE_PI_PUBLIC_ORIGIN;
+  if (publicOrigin && (new URL(publicOrigin).protocol !== "https:" || new URL(publicOrigin).origin !== publicOrigin))
+    throw new Error("APPLE_PI_PUBLIC_ORIGIN must be an HTTPS origin without a path.");
 
   const routes: [string, RegExp, (call: Call) => unknown][] = [
     ["GET", /^\/api\/state$/, () => host.state()],
@@ -302,8 +306,9 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     const plain = /^\/api\/ops(\/|$)/.test(path) && !request.headers.accept?.includes("application/json");
     try {
       // A page on another site or port, or a rebound DNS name, never reaches past this.
-      if (`http://${request.headers.host}` !== origin) refuse(403, `This server answers only to ${origin}.`);
-      if (request.headers.origin !== undefined && request.headers.origin !== origin) refuse(403, `Requests from ${request.headers.origin} are refused.`);
+      const requestOrigin = `http://${request.headers.host}` === origin ? origin : publicOrigin && request.headers.host === new URL(publicOrigin).host ? publicOrigin : null;
+      if (!requestOrigin) refuse(403, `This server answers only to ${origin}.`);
+      if (request.headers.origin !== undefined && request.headers.origin !== requestOrigin) refuse(403, `Requests from ${request.headers.origin} are refused.`);
       const file = staticFile(path);
       // The page frames only agent-made HTML pages it posts to /frame, and nothing an agent wrote (an image, a font, a
       // chart's data) can make the page fetch from anywhere but this server.

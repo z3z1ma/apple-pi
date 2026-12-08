@@ -77,6 +77,7 @@ console.log(`Apple Pi host ${hostname} pid ${pid}\nState: ${stateDir}\nModel: ${
 function openView() {
   const url = server.launch();
   console.log(`Sign in: ${url}`);
+  if (process.env.APPLE_PI_PUBLIC_ORIGIN) console.log(`Remote sign in: ${process.env.APPLE_PI_PUBLIC_ORIGIN}/#code=${new URL(server.launch()).hash.slice(6)}`);
   spawn(process.platform === "darwin" ? "open" : "xdg-open", [url], { stdio: "ignore", detached: true }).unref();
 }
 if (desktop) {

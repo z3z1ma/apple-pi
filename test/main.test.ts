@@ -3,6 +3,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { request } from "node:http";
 import { rows, tempDir, until } from "./harness.ts";
 
 const MAIN = join(import.meta.dirname, "..", "src", "main.ts");
@@ -57,4 +58,35 @@ test("src/main.ts without a key names the variable and exits; with one it serves
   } finally {
     if (child.exitCode === null) child.kill("SIGKILL");
   }
+});
+
+test("an explicitly configured HTTPS proxy origin preserves local origin checks and launch authentication", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const cwd = tempDir("apple-pi-work-");
+  const { env } = environment(stateDir);
+  const remote = "https://workspace.example.test";
+  const child = spawn(process.execPath, [MAIN], { cwd, env: { ...env, FIREWORKS_API_KEY: "not-a-real-key", APPLE_PI_PUBLIC_ORIGIN: remote }, stdio: ["pipe", "pipe", "pipe"] });
+  let out = "";
+  child.stdout.on("data", chunk => out += chunk);
+  child.stderr.on("data", chunk => out += chunk);
+  try {
+    const url = (await until(() => /UI: (\S+)/.exec(out)?.[1], "host URL"))!;
+    const link = (await until(() => /Remote sign in: (\S+)/.exec(out)?.[1], "remote launch link"))!;
+    assert.equal(new URL(link).origin, remote);
+    const headers = { host: new URL(remote).host, origin: remote };
+    const fetch = (url: string, options: {method?: string; headers?: Record<string,string>; body?: string} = {}) => new Promise<Response>((resolve, reject) => {
+      const req = request(url, options, res => { const chunks: Buffer[] = []; res.on("data", chunk => chunks.push(chunk)); res.on("end", () => resolve(new Response(Buffer.concat(chunks), {status: res.statusCode}))); });
+      req.on("error", reject); req.end(options.body);
+    });
+    assert.equal((await fetch(url, { headers })).status, 200);
+    assert.equal((await fetch(url, { headers: { ...headers, origin: "https://other.example.test" } })).status, 403);
+    assert.equal((await fetch(url, { headers: { host: "other.example.test" } })).status, 403);
+    assert.equal((await fetch(`${url}api/state`, { headers })).status, 401);
+    const code = new URLSearchParams(new URL(link).hash.slice(1)).get("code");
+    const response = await fetch(`${url}api/session`, { method: "POST", headers, body: JSON.stringify({ code }) });
+    assert.equal(response.status, 200);
+    const { token } = await response.json() as {token:string};
+    assert.equal((await fetch(`${url}api/state`, { headers: { ...headers, authorization: `Bearer ${token}` } })).status, 200);
+    assert.equal((await fetch(`${url}api/session`, { method: "POST", headers, body: JSON.stringify({ code }) })).status, 401);
+  } finally { child.kill("SIGINT"); await new Promise(resolve => child.once("exit", resolve)); }
 });

@@ -52,6 +52,9 @@ The current directory is the agents' working directory. To give agents another d
 | `APPLE_PI_MODEL` | Pi's configured default model; Fireworks Kimi K3.1 Pro only as a fallback | Override the startup model with `provider/id` from Pi's built-in or custom model catalog, or a unique model-ID suffix. |
 | `APPLE_PI_STATE_DIR` | `.apple-pi` in the current directory | Where all state lives. |
 | `PORT` | `4740` | The port. The server listens on 127.0.0.1 only. |
+| `APPLE_PI_PUBLIC_ORIGIN` | unset | Explicit HTTPS reverse-proxy origin (e.g. Tailscale Serve); prints a separate remote sign-in link. |
+
+For tailnet access, run `tailscale serve --bg 4740`, then start Apple Pi with `APPLE_PI_PUBLIC_ORIGIN=https://<your-machine>.<tailnet>.ts.net apple-pi`. Use the **Remote sign in** link printed in the terminal (press Enter for another). The local listener and single-use authentication remain unchanged.
 
 The state directory holds `workspace.db` (the record), `trajectories/<id>/` (each agent's `context.json`, `model.json`, `transcript.jsonl`, and `commands/<command id>/` with each of its commands' full output), `tasks/<id>/` (task directories), `models.tsv`, `reference/views.md` with `reference/views/<family>.md` (the generated view reference: an index and one part per component family) and `agent/` (Pi's own files). One live host owns a state directory at a time.
 
