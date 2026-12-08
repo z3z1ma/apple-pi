@@ -4,8 +4,13 @@ import type { SlackReadClient } from './slack.ts';
 export interface SlackReadClientConfig {
   workspaceId: string;
   channelIds: readonly string[];
-  authorization: string;
+  /** A bot or user OAuth token, sent as `Authorization: Bearer`. */
+  authorization?: string;
+  /** A browser session from the signed-in web client: its xoxc token and `d` cookie. */
+  session?: { token: string; cookie: string };
 }
+const sessionToken = (v: unknown): v is string => typeof v === 'string' && /^xoxc-[A-Za-z0-9-]{10,4096}$/.test(v);
+const sessionCookie = (v: unknown): v is string => typeof v === 'string' && /^xoxd-[A-Za-z0-9%+/.=_-]{10,8192}$/.test(v);
 const workspace = (v: unknown): v is string => typeof v === 'string' && /^T[A-Z0-9]{1,63}$/.test(v);
 const channel = (v: unknown): v is string => typeof v === 'string' && /^C[A-Z0-9]{1,63}$/.test(v);
 const timestamp = (v: unknown): v is string => typeof v === 'string' && /^(0|[1-9]\d{0,10})\.\d{6}$/.test(v);
@@ -45,18 +50,33 @@ async function boundedJson(response: Response, signal: AbortSignal): Promise<unk
 export class SlackWebReadClient implements SlackReadClient {
   readonly #workspace: string;
   readonly #channels: ReadonlySet<string>;
-  readonly #authorization: string;
+  readonly #authorization: string | null;
+  readonly #session: { token: string; cookie: string } | null;
   readonly #fetch: typeof fetch;
   constructor(config: SlackReadClientConfig, fetchImpl: typeof fetch) {
+    const oauth = typeof config.authorization === 'string' && /^Bearer [A-Za-z0-9_\-.]{1,8192}$/.test(config.authorization);
+    const browser = !!config.session && sessionToken(config.session.token) && sessionCookie(config.session.cookie);
     if(!workspace(config.workspaceId) || !Array.isArray(config.channelIds) || config.channelIds.length<1 || config.channelIds.length>50 ||
        !config.channelIds.every(channel) || new Set(config.channelIds).size!==config.channelIds.length ||
-       typeof config.authorization!=='string' || !/^Bearer [A-Za-z0-9_\-.]{1,8192}$/.test(config.authorization) || typeof fetchImpl!=='function') throw new SourceError('invalid_config',true);
-    this.#workspace=config.workspaceId;this.#channels=new Set(config.channelIds);this.#authorization=config.authorization;this.#fetch=fetchImpl;
+       oauth === browser || typeof fetchImpl!=='function') throw new SourceError('invalid_config',true);
+    this.#workspace=config.workspaceId;this.#channels=new Set(config.channelIds);
+    this.#authorization=oauth?config.authorization as string:null;
+    this.#session=browser?{token:config.session!.token,cookie:config.session!.cookie}:null;
+    this.#fetch=fetchImpl;
   }
   async #get(method: 'auth.test'|'conversations.info'|'conversations.history', params: URLSearchParams, signal: AbortSignal) {
+    // A browser session authenticates as the signed-in web client does: the xoxc token
+    // with the `d` cookie. It is sent exactly like the browser's own requests.
     const url=new URL(`https://slack.com/api/${method}`);url.search=params.toString();
-    const response=await this.#fetch(url.href,{method:method==='auth.test'?'POST':'GET',redirect:'error',credentials:'omit',cache:'no-store',signal,
-      headers:{Authorization:this.#authorization, Accept:'application/json'}});
+    const session=this.#session;
+    if(session) url.searchParams.set('token',session.token);
+    const init: RequestInit={method:method==='auth.test'?'POST':'GET',redirect:'error',credentials:'omit',cache:'no-store',signal,
+      headers:session?{Cookie:`d=${session.cookie}`, Accept:'application/json'}:{Authorization:this.#authorization!, Accept:'application/json'}};
+    if(session && method==='auth.test') {
+      init.body=new URLSearchParams({token:session.token}).toString();
+      (init.headers as Record<string,string>)['Content-Type']='application/x-www-form-urlencoded; charset=utf-8';
+    }
+    const response=await this.#fetch(url.href,init);
     if(signal.aborted || response.redirected || (response.url && response.url!==url.href) || response.status!==200) {
       void response.body?.cancel().catch(()=>{});signal.throwIfAborted();
       if(response.redirected || (response.url && response.url!==url.href) || response.status>=300 && response.status<400) deny();

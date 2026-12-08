@@ -37,3 +37,5 @@ Injected HTTP clients are now available in `providers/*-read-client.ts`. The [Ji
 The optional [recurring Jira shadow service recipe](jira-shadow-service.md) is a separately approved passive-only runner with fixed config digest, named credential environment, expiry and bounded cadence/backoff. It is not installed by default, emits no activity doorbells and never invokes triage. Its offline tests do not establish live API or authorization correctness. The one-shot pilot approval does not authorize recurring operation.
 
 The [passive Slack and Confluence shadow runners](passive-shadows.md) provide explicit one-shot bounded intake without dispatch.
+
+The [Slack browser session recipe](slack-session.md) captures a human-signed-in web session into a private jar and uses it for passive public-channel reads. It is separate from the official app-token setup.
