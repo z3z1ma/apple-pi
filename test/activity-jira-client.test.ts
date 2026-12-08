@@ -32,13 +32,13 @@ test('Jira Cloud validates configured destination, credentials syntax and reques
 });
 
 test('Jira Cloud incomplete window or unsupported continuation never advances adapter cursor',async()=>{
-  let body:unknown={isLast:false,nextPageToken:'opaque',issues:[row('1')]};let calls=0;
+  let body:unknown={isLast:false,nextPageToken:'opaque',issues:[]};let calls=0;
   const client=new JiraCloudReadClient(config,async()=>{calls++;return response(body);});
   const a=new JiraAdapter(client,{tenantId:'demo',projectIds:['100'],initialCutoff:request.fromInclusive,overlapMs:1000,maxLookbackMs:120000,pageSize:1},()=>Date.parse(request.untilExclusive));
   for(const bad of [body,{issues:[]},{isLast:true,nextPageToken:'opaque',issues:[]},{isLast:true,issues:[row('1'),row('2')]}]) {
     body=bad;await assert.rejects(a.readPage(null,signal),{code:'jira_denied',permanent:true});
   }
-  body={isLast:true,issues:[row('1')]};const page=await a.readPage(null,signal);assert.equal(page.more,false);assert.equal(page.items[0].eventId,'demo:1');assert.equal(calls,5);
+  body={isLast:true,issues:[row('1')]};const page=await a.readPage(null,signal);assert.equal(page.more,false);assert.equal(page.items[0].eventId,'demo:1');assert.equal(calls,6);
 });
 
 test('Jira Cloud rejects malformed, out-of-scope, duplicate or oversized response without leaking data',async()=>{
@@ -85,4 +85,69 @@ test('Jira Cloud rejects invalid timezone and refuses windows crossing or near o
     ['2025-11-03T18:00:00.000Z','2025-11-03T18:01:00.000Z'], // conservative guard
   ]) await assert.rejects(c.readIssues({...request,fromInclusive,untilExclusive},signal),err('denied'));
   assert.equal(calls,0);
+});
+
+test('Jira Cloud drains opaque pages with fixed scope and globally sorts exact interval rows',async()=>{
+  const pages=[{isLast:false,nextPageToken:'opaque/+ =1',issues:[row('2'),row('3',request.untilExclusive)]},
+    {isLast:false,nextPageToken:'opaque/+ =2',issues:[]},
+    {isLast:true,issues:[row('10'),row('1','2025-01-01T12:30:00.000Z')]}];
+  let calls=0;let initial:unknown;
+  const c=new JiraCloudReadClient(config,async(url,init)=>{
+    assert.equal(url,config.origin+'/rest/api/3/search/jql');assert.equal(init?.signal,signal);
+    assert.equal(new Headers(init?.headers).get('authorization'),config.authorization);
+    const {nextPageToken,...body}=JSON.parse(String(init?.body));
+    if(calls===0) initial=body;
+    assert.deepEqual(body,initial);assert.equal(nextPageToken,calls===0?undefined:pages[calls-1].nextPageToken);
+    return response(pages[calls++]);
+  });
+  const result=await c.readIssues(request,signal);
+  assert.deepEqual(result.issues.map(i=>i.id),['10','2']);assert.equal(result.more,false);assert.equal(calls,3);
+});
+
+test('Jira Cloud rejects malformed continuation and cross-page invalid rows without partial success',async()=>{
+  for(const [body,reason] of [
+    [{isLast:false,issues:[]},'denied'],
+    [{isLast:false,nextPageToken:'',issues:[]},'denied'],
+    [{isLast:false,nextPageToken:42,issues:[]},'denied'],
+    [{isLast:false,nextPageToken:'x'.repeat(8193),issues:[]},'denied'],
+    [{isLast:true,nextPageToken:null,issues:[]},'denied'],
+    [{nextPageToken:'another',issues:[]},'denied'],
+    [{isLast:false,nextPageToken:'previous',issues:[]},'denied'],
+    [{isLast:true,issues:[row('1')]},'unavailable'],
+    [{isLast:true,issues:[row('2',undefined,'200')]},'unavailable'],
+    [{isLast:true,issues:[row('2'),row('3'),row('4'),row('5')]},'denied'],
+  ] as const) {
+    let calls=0;
+    const c=new JiraCloudReadClient(config,async()=>response(calls++===0?{isLast:false,nextPageToken:'previous',issues:[row('1')]}:body));
+    await assert.rejects(c.readIssues(request,signal),err(reason));assert.equal(calls,2);
+  }
+});
+
+test('Jira Cloud bounds aggregate page, byte and raw row counts',async()=>{
+  let calls=0;
+  const endless=new JiraCloudReadClient(config,async()=>response({isLast:false,nextPageToken:`token-${++calls}`,issues:[]}));
+  await assert.rejects(endless.readIssues(request,signal),err('denied'));assert.equal(calls,20);
+  calls=0;
+  const big=new JiraCloudReadClient(config,async()=>response({isLast:++calls===2,...(calls===1?{nextPageToken:'next'}:{}),issues:[],padding:'x'.repeat(600000)}));
+  await assert.rejects(big.readIssues(request,signal),err('unavailable'));assert.equal(calls,2);
+  calls=0;
+  const many=new JiraCloudReadClient(config,async()=>{
+    const page=calls++;
+    return response({isLast:false,nextPageToken:`token-${page}`,issues:Array.from({length:100},(_,i)=>row(String(page*100+i+1),'2025-01-01T12:30:00.000Z'))});
+  });
+  await assert.rejects(many.readIssues(request,signal),err('denied'));assert.equal(calls,11);
+});
+
+test('Jira Cloud second-page failure or abort discards buffered rows',async()=>{
+  for(const status of [429,503]) {
+    let calls=0;
+    const c=new JiraCloudReadClient(config,async()=>calls++===0?response({isLast:false,nextPageToken:'next',issues:[row('1')]}):new Response('private',{status,headers:{'retry-after':'12'}}));
+    await assert.rejects(c.readIssues(request,signal),err(status===429?'rate_limited':'unavailable'));assert.equal(calls,2);
+  }
+  let calls=0;const controller=new AbortController();
+  const c=new JiraCloudReadClient(config,async()=>{
+    if(calls++===0)return response({isLast:false,nextPageToken:'next',issues:[row('1')]});
+    controller.abort(new Error('private'));return response({isLast:true,issues:[]});
+  });
+  await assert.rejects(c.readIssues(request,controller.signal),err('unavailable'));assert.equal(calls,2);
 });

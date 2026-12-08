@@ -36,7 +36,7 @@ test('Jira shadow refuses unapproved, expired or active configuration before acq
 test('Jira shadow incomplete result holds without item or cursor progress',async()=>{
   const inbox=new Inbox(':memory:');let calls=0;
   try {
-    const f:typeof fetch=async()=>{calls++;return Response.json({isLast:false,nextPageToken:'private-token',issues:[row]});};
+    const f:typeof fetch=async()=>{calls++;return Response.json({isLast:false,issues:[row]});};
     assert.deepEqual(await run(inbox,f),{status:'failed',code:'jira_denied'});
     assert.equal(inbox.getSource('shadow')?.cursor,null);assert.equal(inbox.status().counts?.total,0);
     assert.deepEqual(await run(inbox,f),{status:'held'});assert.equal(calls,1);
