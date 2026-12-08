@@ -32,11 +32,11 @@ The real-host scripted test in `test/activity-flow.test.ts` is the reproducible 
 
 The intended coordinator listens to a person's provider-native notification inbox, respecting follows, subscriptions, mutes and other notification settings already maintained in the provider. Do not maintain a parallel Apple Pi resource watch list. Real acquisition remains disabled until separately approved; the [workspace installation guide](../../docs/activity-factory/install-in-workspace.md) begins with synthetic proof.
 
-- GitHub: official authenticated-user unread notifications API, without Apple Pi repository filters. `github-attention.ts` provides the bounded passive one-shot; `passive-service.ts` supports the separately approved `github-personal-notifications` config. See [the native setup](../../docs/activity-factory/install-in-workspace.md#github-native-personal-notifications) for limits, private provisioning and manual installation. Offline tests only; no live deployment is implied.
-- Slack: [no documented official read API](../../docs/activity-factory/slack-personal-attention.md) for the personal Activity feed and unread DM state; native personal attention is unsupported pending an official equivalent.
-- Jira and Confluence: [no documented official read API](providers/atlassian-attention.md) for the personal notification bell inbox; native personal attention remains unsupported. Assigned issues, searches and resource changes are distinct from notifications.
+- GitHub: `GET /notifications` for the authenticated user. No repository list. `providers/github-attention.ts`.
+- Slack: the signed-in Activity feed, `activity.feed` with `mode=chrono_v1`, using the browser session jar. `providers/slack-attention.ts`.
+- Jira and Confluence: the signed-in notification bell, `notificationGroupsClientFeedQuery`, paged with its own cursor. Product is a field on the item, not a separate watch list. `providers/atlassian-attention.ts`.
 
-Do not substitute email or resource history for personal notifications, or represent unsupported sources as healthy empty inboxes.
+Setup for a workspace is [install-in-workspace.md](../../docs/activity-factory/install-in-workspace.md). Do not ask the human to pick repos, channels, projects or spaces.
 
 ## Optional resource scans (separate tools)
 
@@ -44,7 +44,7 @@ The following explicitly scoped metadata/history contracts remain useful for a s
 
 `providers/{jira,slack,confluence}.ts` implement `SourceAdapter` over injected semantic read clients, with deterministic mock tests. They are **not live connectors**: no network implementation, authentication, provider registration or service wrapper is included for them. They model authorized bounded metadata/history windows with explicit resource scopes; real API pagination and indexing coverage require separately approved validation. See [checkpoint evidence](../../docs/activity-factory/synthetic-checkpoint.md) for coverage and limitations.
 
-Injected HTTP clients are now available in `providers/*-read-client.ts`. The [Jira shadow runner](jira-shadow.ts) accepts a trusted operator config, separately supplied authorization, explicit injected fetch and cancellation signal for one bounded passive acquisition. It does not auto-discover credentials, install itself or invoke the triager. See each adjacent client document for prerequisites and limitations; offline tests do not validate live API behavior. The standard collector CLI remains local-jsonl-only.
+Injected HTTP clients are now available in `providers/*-read-client.ts`. The [Jira shadow runner](jira-shadow.ts) accepts a trusted operator config, separately supplied authorization, explicit injected fetch and cancellation signal for one bounded passive acquisition. It does not auto-discover credentials, install itself or invoke the triager. See each adjacent client document for prerequisites and limitations; offline tests do not validate live API behavior. The standard collector CLI supports explicit local JSONL polling; it does not acquire provider data directly.
 
 The optional [recurring Jira shadow service recipe](jira-shadow-service.md) is a separately approved passive-only runner with fixed config digest, named credential environment, expiry and bounded cadence/backoff. It is not installed by default, emits no activity doorbells and never invokes triage. Its offline tests do not establish live API or authorization correctness. The one-shot pilot approval does not authorize recurring operation.
 
