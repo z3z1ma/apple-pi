@@ -78,7 +78,9 @@ export class GitHubAttentionAdapter implements SourceAdapter {
         const n=githubRecord(entry),subject=githubRecord(n.subject);
         if(typeof n.id!=='string'||!/^\d{1,32}$/.test(n.id)||seen.has(n.id)) throw new SourceError('cursor_gap',true);
         seen.add(n.id);
-        if(typeof n.unread!=='boolean'||!githubTime(n.updated_at)||n.updated_at<since||n.updated_at>before) throw new SourceError('invalid_record',true);
+        // GitHub can return a thread whose updated_at predates the requested since.
+        // Keep late revisions within the approved lookback; the inbox deduplicates replays.
+        if(typeof n.unread!=='boolean'||!githubTime(n.updated_at)||n.updated_at>before) throw new SourceError('invalid_record',true);
         // Native provider relevance, not inferred from searched repositories. Drop nonordinary reasons/types.
         if(!n.unread||!ordinaryNotification(subject.type,n.reason)||Date.parse(n.updated_at)<this.#initial||n.updated_at===before) continue;
         const repo=githubRecord(n.repository);

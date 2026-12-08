@@ -35,3 +35,19 @@ test('incomplete or suspicious pagination never returns a partial page',async()=
     await assert.rejects(new GitHubAttentionAdapter(client,cfg,()=>start).readPage(null,signal),{code:'cursor_gap'});
   }
 });
+
+test('late threads inside the approved lookback survive a newer since watermark', async () => {
+  let now = start;
+  const late = fixture('1'); // updated before the next poll's since, but after initialCutoff
+  const adapter = new GitHubAttentionAdapter({ async readNotifications({since}) {
+    if (now === start) return { notifications: [], more: false };
+    assert.ok(late.updated_at < since);
+    return { notifications: [late, {...fixture('2'), updated_at:'2025-12-31T23:59:59Z'}], more: false };
+  } }, cfg, () => now);
+  const first = await adapter.readPage(null, signal);
+  now += 60_000;
+  const second = await adapter.readPage(first.nextCursor, signal);
+  assert.deepEqual(second.items.map(i => i.eventId), ['notification:1']);
+  now += 60_000;
+  assert.deepEqual((await adapter.readPage(second.nextCursor, signal)).items, second.items);
+});
