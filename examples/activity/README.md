@@ -36,7 +36,7 @@ The intended coordinator listens to a person's provider-native notification inbo
 - Slack: [no documented official read API](../../docs/activity-factory/slack-personal-attention.md) for the personal Activity feed and unread DM state; native personal attention is unsupported pending an official equivalent.
 - Jira and Confluence: [no documented official read API](providers/atlassian-attention.md) for the personal notification bell inbox; native personal attention remains unsupported. Assigned issues, searches and resource changes are distinct from notifications.
 
-Where appropriate, separately approved human-forwarded or exported native email notifications may provide an alternative local intake, but no mailbox connector or full inbox equivalence is claimed here. Do not silently substitute resource history for personal notifications, or represent unsupported sources as healthy empty inboxes.
+Do not substitute email or resource history for personal notifications, or represent unsupported sources as healthy empty inboxes.
 
 ## Optional resource scans (separate tools)
 

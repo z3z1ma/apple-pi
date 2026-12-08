@@ -16,7 +16,7 @@ The commands below download a reviewed recipe revision directly from GitHub for 
 # Set this to the absolute task directory returned by create_task.
 TASK_DIR=/absolute/path/to/activity-task
 TASK_DIR=$(cd "$TASK_DIR" && pwd -P) || exit 1
-REV=3c182492255ad808d8256e3dabc1797d49567904
+REV=ae72ac77cf6cef5fafe2d3906fdc3d6266fa9658
 RECIPE="$TASK_DIR/recipe-$REV"
 ARCHIVE=$(mktemp)
 mkdir -m 700 "$RECIPE" || exit 1
@@ -25,7 +25,7 @@ curl -fsSL "https://codeload.github.com/z3z1ma/apple-pi/tar.gz/$REV" -o "$ARCHIV
 PREFIX="apple-pi-$REV/examples/activity"
 tar -xzf "$ARCHIVE" -C "$RECIPE" --strip-components=3 \
   "$PREFIX/adapter.ts" "$PREFIX/inbox.ts" "$PREFIX/cli.ts" "$PREFIX/poll.ts" \
-  "$PREFIX/adapters/local-jsonl.ts" "$PREFIX/doorbell.ts" "$PREFIX/review-queue.ts" \
+  "$PREFIX/adapters/local-jsonl.ts" "$PREFIX/adapters/notification-mail-jsonl.ts" "$PREFIX/doorbell.ts" "$PREFIX/review-queue.ts" \
   "$PREFIX/view.ts" "$PREFIX/fleet-view.ts" \
   "$PREFIX/passive-shadow.ts" "$PREFIX/passive-service.ts" "$PREFIX/github-attention.ts" \
   "$PREFIX/github-shadow.ts" "$PREFIX/confluence-shadow.ts" "$PREFIX/providers" || exit 1
@@ -109,7 +109,7 @@ The pin above includes the native GitHub adapter. Do not reuse a resource-shadow
 
 Unsupported providers must remain visibly unsupported/off; do not register a healthy but empty collector.
 
-Where a provider supports native email notifications, a human may separately approve forwarding or exporting those notifications into a local, approved intake. This is a possible handoff, not an implemented mailbox connector or a guarantee of full inbox fidelity. Apply the same retention, identity, revision and review rules; do not collect an entire mailbox.
+Do not substitute email, channel history, or resource scans for the native notification inbox.
 
 Keep real source inboxes separate from the synthetic fixture. Use one collector per approved account/source and, only where the source contract and data owner permit model exposure, a separate doorbell per inbox. Stage configs as nonexecutable ordinary files; no credential or prior-workspace cursor is part of the recipe. Provision official read-only credentials privately as required by the provider-specific docs, never in config, wrapper, chat, logs or checkpoints. Where safe credential provisioning or the required provider access is unavailable, leave the source disabled.
 
