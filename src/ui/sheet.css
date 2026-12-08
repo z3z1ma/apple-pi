@@ -1,5 +1,5 @@
 dialog.sheet {
-  width: min(720px, 100vw - var(--s6)); max-width: none; max-height: calc(100vh - var(--bar) - var(--s6) * 2);
+  width: min(720px, 100vw - var(--s6)); max-width: none; max-height: calc(var(--app-height, 100dvh) - var(--bar) - var(--s6) * 2);
   margin: calc(var(--bar) + var(--s6)) auto auto; padding: 0; overflow: auto;
 }
 .sheet-h { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: var(--s2); padding: var(--s3) var(--s3) var(--s3) var(--s5); background: var(--bg); border-bottom: 1px solid var(--line); }
@@ -48,7 +48,7 @@ dialog.sheet {
 .sheet .clear { padding: var(--s6); font: 400 var(--mono)/1.5 var(--f-mono); color: var(--fg-3); }
 
 @media (max-width: 760px) {
-  dialog.sheet { width: 100vw; max-height: calc(100vh - var(--bar)); margin-top: var(--bar); }
+  dialog.sheet { width: 100vw; max-height: calc(var(--app-height, 100dvh) - var(--bar)); margin-top: var(--bar); }
   .sheet .item { padding: var(--s4); }
   .sheet .act { flex-wrap: wrap; }
 }

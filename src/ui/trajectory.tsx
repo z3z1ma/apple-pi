@@ -1861,12 +1861,14 @@ export function TrajectoryView({
     const grow = new ResizeObserver(() => {
       if (placed.current && follow.current) followEnd(log);
     });
-    let width = log.clientWidth;
+    let width = log.clientWidth, height = log.clientHeight;
     const resize = new ResizeObserver(() => {
-      if (log.clientWidth === width) return;
+      const reflow = log.clientWidth !== width;
+      if (!reflow && log.clientHeight === height) return;
       width = log.clientWidth;
+      height = log.clientHeight;
       if (follow.current) followEnd(log);
-      else if (where.current) placeAt(log, where.current);
+      else if (reflow && where.current) placeAt(log, where.current);
     });
     grow.observe(innerRef.current!);
     resize.observe(log);

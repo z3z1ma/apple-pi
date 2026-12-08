@@ -289,7 +289,7 @@
 .picture:hover { border-color: var(--fg-3); }
 .picture-dialog { width: min(var(--measure), calc(100vw - var(--s5))); gap: var(--s3); }
 .picture-dialog[open] { display: grid; }
-.picture-dialog > img { justify-self: center; max-width: 100%; max-height: calc(100vh - 220px); object-fit: contain; }
+.picture-dialog > img { justify-self: center; max-width: 100%; max-height: calc(var(--app-height, 100dvh) - 220px); object-fit: contain; }
 .picture-dialog .row { display: flex; gap: var(--s2); justify-content: flex-end; }
 
 @media (hover: none) {

@@ -1,10 +1,10 @@
-dialog.palette { width: min(640px, calc(100vw - var(--s5))); padding: 0; margin: 12vh auto auto; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; }
+dialog.palette { width: min(640px, calc(100vw - var(--s5))); padding: 0; margin: calc(var(--app-height, 100dvh) * 0.12) auto auto; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; }
 dialog.palette:not([open]) { display: none; }
 .palette-head { display: flex; align-items: center; gap: var(--s3); height: 52px; padding: 0 var(--s4); border-bottom: 1px solid var(--line); }
 .palette-head svg { width: 16px; height: 16px; flex: none; fill: none; stroke: var(--fg-3); stroke-width: 1.5; }
 .palette-head .palette-field { flex: 1; height: 100%; padding: 0; border: 0; background: none; font: 400 var(--sans-l)/1 var(--f-sans); }
 .palette-field:focus-visible { outline: none; }
-.palette-lines { list-style: none; margin: 0; padding: var(--s1) var(--s2) var(--s2); max-height: min(60vh, 560px); overflow: auto; scroll-padding: var(--s6) 0 var(--s2); }
+.palette-lines { list-style: none; margin: 0; padding: var(--s1) var(--s2) var(--s2); max-height: min(calc(var(--app-height, 100dvh) * 0.6), 560px); overflow: auto; scroll-padding: var(--s6) 0 var(--s2); }
 .palette-lines .group-h { position: sticky; top: calc(-1 * var(--s1)); z-index: 1; padding: var(--s3) var(--s2) var(--s2); background: var(--bg-float); }
 .palette-lines [role="option"] { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 var(--s2); border: 1px solid transparent; font: 500 var(--sans)/1.2 var(--f-sans); color: var(--fg); }
 .palette-lines [role="option"]:active { background: var(--bg-3); }

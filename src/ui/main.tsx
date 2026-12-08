@@ -28,6 +28,24 @@ import { Score, TimelineView } from "./timeline.tsx";
 import { TrajectoryView, type ChosenEntry } from "./trajectory.tsx";
 import { provideLibraries } from "./views/drawing.tsx";
 
+// Mobile browsers may resize only the visual viewport when their keyboard opens.
+// Keep the application shell inside that visible rectangle, not under browser chrome.
+const visual = window.visualViewport;
+function fitViewport() {
+  const root = document.documentElement;
+  if (visual && visual.scale === 1) {
+    root.style.setProperty("--app-height", `${visual.height}px`);
+    root.style.setProperty("--app-top", `${visual.offsetTop}px`);
+  } else {
+    root.style.removeProperty("--app-height");
+    root.style.removeProperty("--app-top");
+  }
+}
+visual?.addEventListener("resize", fitViewport);
+visual?.addEventListener("scroll", fitViewport);
+window.addEventListener("resize", fitViewport);
+fitViewport();
+
 applyTheme();
 provideLibraries({ mermaid: () => import("./drawing/mermaid.ts"), plot: () => import("./drawing/plot.ts"), math: () => import("./drawing/math.ts") });
 

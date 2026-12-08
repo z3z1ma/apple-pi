@@ -418,3 +418,37 @@ test("every key the other places print comes from KEYS", () => {
   const offenders = others.filter((file) => printsKeysItself(source(file)) > 0);
   assert.deepEqual(offenders, []);
 });
+
+test("mobile composer and navigation fit the visible viewport even when the keyboard reduces it", async () => {
+  const { faux } = scriptedProvider({ Mira: [say("Ready to chat."), say("Received.")] });
+  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  try {
+    await send(host, "Mira", "Hello"); await settled(host);
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    // Chromium device emulation has no OS keyboard. Simulate the visual viewport geometry
+    // independently of the layout viewport, as mobile Safari does on keyboard opening.
+    await page.addInitScript(() => {
+      const v = new EventTarget() as EventTarget & {height:number;offsetTop:number;scale:number};
+      Object.assign(v,{ height: 744, offsetTop: 0, scale: 1 });
+      Object.defineProperty(window,"visualViewport",{value:v});
+    });
+    await page.goto(server.launch());
+    await page.locator(".hostbar").waitFor();
+    await page.goto(`${new URL(server.url).origin}/agent/Mira`);
+    const sendButton = page.locator(".composer .send");
+    await sendButton.waitFor();
+    const visible = async (selector: string, top: number, bottom: number) => {
+      const box = await page.locator(selector).boundingBox();
+      assert.ok(box && box.y >= top - 1 && box.y + box.height <= bottom + 1, `${selector} fits ${top}–${bottom}: ${JSON.stringify(box)}`);
+    };
+    await visible(".hostbar",0,744); await visible(".composer .send",0,744);
+    await page.locator(".composer textarea").fill("A mobile message");
+    await page.evaluate(() => { Object.assign(window.visualViewport!,{height: 400,offsetTop: 90}); window.visualViewport!.dispatchEvent(new Event("resize")); });
+    await visible(".hostbar",90,490); await visible(".composer .send",90,490);
+    await sendButton.click(); await settled(host);
+    await page.evaluate(() => { Object.assign(window.visualViewport!,{height:744,offsetTop:0}); window.visualViewport!.dispatchEvent(new Event("resize")); });
+    await visible(".hostbar",0,744); await visible(".composer .send",0,744);
+  } finally { await browser.close(); await host.stop(); await server.close(); }
+});

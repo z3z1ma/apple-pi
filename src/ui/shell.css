@@ -1,6 +1,7 @@
 /* layout: host bar over rail | main | side panel */
 /* a column: the top bar, a stop receipt while there is one, the score, then the body */
-.app { display: flex; flex-direction: column; height: 100vh; }
+.app { display: flex; flex-direction: column; height: 100dvh; height: var(--app-height, 100dvh); }
+.app { position: relative; top: var(--app-top, 0px); }
 .app > * { flex: none; }
 .app > .body { flex: 1; }
 .body { display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-height: 0; position: relative; }
@@ -205,7 +206,7 @@ dialog.key-sheet { width: min(880px, calc(100vw - var(--s5))); padding: 0; }
 }
 @media (max-width: 760px) {
   .drawer:popover-open {
-    display: flex; position: fixed; inset: var(--bar) auto 0 0; position-area: none; width: min(var(--rail), 100vw - var(--s6)); height: auto; max-height: none;
+    display: flex; position: fixed; inset: calc(var(--app-top, 0px) + var(--bar)) auto auto 0; height: calc(var(--app-height, 100dvh) - var(--bar)); position-area: none; width: min(var(--rail), 100vw - var(--s6)); max-height: none;
     margin: 0; padding: 0; border: 0; border-right: 1px solid var(--line); overflow: hidden;
   }
   .body > .drawer:popover-open > .rail { position: static; flex: 1; width: auto; height: auto; overflow: hidden; visibility: visible; border: 0; }

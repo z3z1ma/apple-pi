@@ -115,7 +115,7 @@ button.btn.queue-option[data-recorded]:disabled { opacity: 1; }
 .place-owner { display: inline-flex; }
 .view-line > .place-name { flex: 1 1 auto; min-width: 0; margin: 0; padding: 0 var(--s3); font: 600 var(--sans-l)/1 var(--f-sans); letter-spacing: -0.01em; }
 .view-info { width: 24px; justify-content: center; padding: 0; font: 600 var(--mono-s)/1 var(--f-mono); color: var(--fg-2); }
-.view-info-layer { position-area: bottom span-left; width: min(var(--panel), 100vw - 2 * var(--s3)); max-height: calc(100vh - 2 * var(--bar)); margin: var(--s1) 0 0; padding: var(--s3) var(--s4); overflow: auto; border: 1px solid var(--line-2); background: var(--bg); gap: var(--s3); box-shadow: var(--shadow); }
+.view-info-layer { position-area: bottom span-left; width: min(var(--panel), 100vw - 2 * var(--s3)); max-height: calc(var(--app-height, 100dvh) - 2 * var(--bar)); margin: var(--s1) 0 0; padding: var(--s3) var(--s4); overflow: auto; border: 1px solid var(--line-2); background: var(--bg); gap: var(--s3); box-shadow: var(--shadow); }
 .view-info-layer:popover-open { display: grid; }
 .view-facts-host { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--s2) var(--s4); align-items: baseline; margin: 0; font: 400 var(--mono-s)/1.4 var(--f-mono); color: var(--fg-2); }
 .view-facts-host > div { display: contents; }

@@ -85,7 +85,7 @@ select option { background: var(--bg-float); color: var(--fg); }
 [popover]:popover-open, dialog[open] { opacity: 1; }
 @starting-style { [popover]:popover-open, dialog[open] { opacity: 0; } }
 [popover] { margin: 0; inset: auto; width: 320px; position-area: bottom span-left; margin-top: var(--s1); position-try-fallbacks: flip-block, flip-inline; }
-dialog { width: min(560px, calc(100vw - var(--s5))); max-width: none; max-height: calc(100vh - var(--s6)); overflow-x: hidden; padding: var(--s5); }
+dialog { width: min(560px, calc(100vw - var(--s5))); max-width: none; max-height: calc(var(--app-height, 100dvh) - var(--s6)); overflow-x: hidden; padding: var(--s5); }
 dialog::backdrop { background: var(--scrim); }
 .form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
 .form label { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s1); font-weight: 500; }
