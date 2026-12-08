@@ -31,3 +31,7 @@ Offline tests:
 node --test test/activity-slack-session.test.ts test/activity-slack-read-client.test.ts
 npm run check
 ```
+
+## Browser transport note
+
+Slack may reject the same session request from a generic Node HTTP client while accepting it from the signed-in browser. `slack-browser-transport.ts` therefore executes the fixed Slack API calls inside the persistent Chrome context, installing the jar's `d` cookie when needed. It maps API URLs to same-origin browser fetches, never navigates arbitrary URLs, and returns ordinary `Response` objects to the existing client. This is the transport used by the live passive pilot.
