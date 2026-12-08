@@ -1,14 +1,13 @@
-// The score: under the top bar on every view, a thin lane per agent in roster order and one for the human. A lane is
-// drawn only where its agent worked. When the lanes would sit closer than the lane pitch, each top-level agent's lane
-// carries its whole team. Time is worked time: an idle stretch that would take more room than its break mark, the one
-// from the last work to now included, is drawn as that mark, with its length. /timeline is its full view, with
-// a lane for every agent, where messages, labels and the playhead are drawn as well; there the human can turn the
-// breaks off to see wall-clock time.
-import { useContext, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent, type WheelEvent } from "react";
+// The score: under the top bar on every view, a thin lane per agent that worked in the span, in roster order, and one
+// for the human. A lane is drawn only where its agent worked. Time is worked time: an idle stretch that would take more
+// room than its break mark, the one from the last work to now included, is drawn as that mark, with its length.
+// /timeline is its full view, the same lanes at full size, where messages, labels and the playhead are drawn as well;
+// there the human can turn the breaks off to see wall-clock time.
+import { useContext, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent, type WheelEvent } from "react";
 import * as api from "./api.ts";
 import { clock, type HostState, type Inference, type Score as Read, type StackEdit, type StoredEntry } from "./api.ts";
 import { lastVisit } from "./attention.ts";
-import { age, contextOf, indexOf, Live, tokens, topOf } from "./facts.ts";
+import { age, contextOf, Live, tokens } from "./facts.ts";
 import { KEYS, KeyHint } from "./keys.tsx";
 import { agentStyle, Mark } from "./marks.tsx";
 import { When } from "./shell.tsx";
@@ -56,32 +55,27 @@ const hm = (t: number, seconds = false) => new Date(t).toLocaleTimeString([], { 
 const open = (t: number | null | undefined) => t ?? Infinity;
 
 // What the score draws, keyed by lane: a trajectory's name, or HUMAN. The host sends the span already reduced to the
-// strip's width; what happened since is added from the state as it changes (see useLive).
-function model(read: Read, live: { agents: Read["agents"]; spans: Span[]; ticks: Tick[] }) {
-  const known = new Set(read.agents.map((t) => t.id));
-  const agents = [...read.agents, ...live.agents.filter((t) => !known.has(t.id))];
-  const ids = new Map(agents.map((t) => [t.id, t.name]));
-  const own = new Map<string, Entry[]>(agents.map((t) => [t.name, []]));
+// strip's width, and again whenever what runs or waits changes.
+function model(read: Read) {
+  const ids = new Map(read.agents.map((t) => [t.id, t.name]));
+  const own = new Map<string, Entry[]>(read.agents.map((t) => [t.name, []]));
   for (const e of read.entries) own.get(e.lane)?.push(e);
-  const spans: Span[] = [...read.runs.map((r) => ({ lane: r.lane, kind: r.kind, from: r.from, to: open(r.to), words: r.count > 1 ? `${r.words} · ${r.count} runs` : r.words })), ...live.spans];
-  const ticks: Tick[] = [
-    ...read.marks.map((m) => ({
-      lane: m.lane,
-      kind: m.kind as Tick["kind"],
-      at: m.at,
-      open: m.open,
-      until: m.until === undefined ? undefined : open(m.until),
-      from: m.from,
-      ref: m.entry && { lane: m.entry.lane, entry: m.entry },
-      label: m.label,
-      fact: m.count > 1 ? `${m.fact} · ${m.count - 1} more here` : m.fact,
-    })),
-    ...live.ticks,
-  ].sort((a, b) => a.at - b.at);
+  const spans: Span[] = read.runs.map((r) => ({ lane: r.lane, kind: r.kind, from: r.from, to: open(r.to), words: r.count > 1 ? `${r.words} · ${r.count} runs` : r.words }));
+  const ticks: Tick[] = read.marks.map((m) => ({
+    lane: m.lane,
+    kind: m.kind as Tick["kind"],
+    at: m.at,
+    open: m.open,
+    until: m.until === undefined ? undefined : open(m.until),
+    from: m.from,
+    ref: m.entry && { lane: m.entry.lane, entry: m.entry },
+    label: m.label,
+    fact: m.count > 1 ? `${m.fact} · ${m.count - 1} more here` : m.fact,
+  }));
   const edges: Edge[] = read.edges.map((e) => ({ ...e, end: e.at }));
   // Creation order, each agent under the one that forked or started it, as the rail lists them.
   const kids = new Map<string | null, Read["agents"]>();
-  for (const t of agents) {
+  for (const t of read.agents) {
     const up = t.parent_id ?? t.started_by;
     const key = up && ids.has(up) ? up : null;
     kids.set(key, [...(kids.get(key) ?? []), t]);
@@ -90,7 +84,6 @@ function model(read: Read, live: { agents: Read["agents"]; spans: Span[]; ticks:
   const walk = (parent: string | null, depth: number) => kids.get(parent)?.forEach((t) => (lanes.push({ key: t.name, t, depth }), walk(t.id, depth + 1)));
   walk(null, 0);
   lanes.push({ key: HUMAN, t: undefined, depth: 0 });
-  const last = Math.max(read.last, ...live.spans.map((s) => s.from), ...live.ticks.map((t) => t.at));
   // Idle: no work or command running and no recorded fact. The last gap reaches the present.
   const busy = [...spans.filter((s) => s.kind === "work" || s.kind === "command").map((s) => [s.from, s.to]), ...[...read.entries, ...ticks].map((e) => [e.at, e.at])].sort((a, b) => a[0] - b[0]);
   const gaps: Gap[] = [];
@@ -100,48 +93,12 @@ function model(read: Read, live: { agents: Read["agents"]; spans: Span[]; ticks:
     reach = Math.max(reach, to);
   }
   gaps.push({ from: reach, to: Infinity });
-  return { lanes, spans, ticks, edges, own, start: read.from, last, working: read.working || live.spans.some((s) => s.to === Infinity), gaps };
+  return { lanes, spans, ticks, edges, own, start: read.from, last: read.last, working: read.working, gaps };
 }
 
-// What happened since the score was read, from the host state as it changes: work and commands that run now, what
-// ended since, and the failures and asks that came.
-function useLive(state: HostState, since: number) {
-  const seen = useRef<{ since: number; inferences: Map<string, NonNullable<HostState["trajectories"][number]["inference"]>>; commands: Map<number, HostState["commands"][number]>; spans: Span[]; ticks: Tick[] }>(null);
-  if (seen.current?.since !== since) seen.current = { since, inferences: new Map(), commands: new Map(), spans: [], ticks: [] };
-  const log = seen.current;
-  const now = Date.now();
-  for (const t of state.trajectories) {
-    const was = log.inferences.get(t.name);
-    if (was && was.id !== t.inference?.id) log.spans.push({ lane: t.name, kind: "work", from: Date.parse(was.created_at), to: Date.parse(t.last_entry_at ?? iso(now)), words: "inferring" });
-    if (was && t.inference?.id === was.id && t.inference.stop_reason !== null) {
-      log.spans.push({ lane: t.name, kind: "work", from: Date.parse(was.created_at), to: Date.parse(t.last_entry_at ?? iso(now)), words: "inferring" });
-      if (t.inference.stop_reason === "error") log.ticks.push({ lane: t.name, kind: "fail", at: Date.parse(t.inference.created_at), label: "inference failed", fact: `inference ${t.inference.id} · ${t.name} · failed: ${t.inference.error}` });
-    }
-    if (t.inference && t.inference.stop_reason === null && Date.parse(t.inference.created_at) >= since) log.inferences.set(t.name, t.inference);
-    else log.inferences.delete(t.name);
-  }
-  const running = new Set(state.commands.map((c) => c.id));
-  for (const [id, c] of log.commands)
-    if (!running.has(id)) {
-      log.spans.push({ lane: c.trajectory, kind: c.background ? "background" : "command", from: Date.parse(c.queued_at), to: now, words: c.command.split("\n")[0] });
-      log.commands.delete(id);
-    }
-  for (const c of state.commands) if (Date.parse(c.queued_at) >= since) log.commands.set(c.id, c);
-  const spans = [
-    ...log.spans,
-    ...[...log.inferences].map(([lane, i]) => ({ lane, kind: "work" as const, from: Date.parse(i.created_at), to: Infinity, words: "inferring" })),
-    ...[...log.commands.values()].map((c) => ({ lane: c.trajectory, kind: c.background ? ("background" as const) : ("command" as const), from: Date.parse(c.queued_at), to: Infinity, words: c.command.split("\n")[0] })),
-  ];
-  const asks = state.requests
-    .filter((r) => r.sender && Date.parse(r.created_at) >= since)
-    .map((r) => ({ lane: r.sender, kind: "wait" as const, at: Date.parse(r.created_at), open: true, until: Infinity, label: `${r.sender} asks you`, fact: `request ${r.id} · ${r.sender} asks you · “${r.body.split("\n")[0]}” · open` }));
-  const { byName } = indexOf(state);
-  const agents = state.trajectories
-    .filter((t) => Date.parse(t.created_at) >= since)
-    .map((t) => ({ id: t.id, name: t.name, parent_id: byName.get(t.parent ?? "")?.id ?? null, started_by: byName.get(t.started_by ?? "")?.id ?? null, created_at: t.created_at }));
-  const forks = agents.filter((t) => t.parent_id).map((t) => ({ lane: t.name, kind: "fork" as const, at: Date.parse(t.created_at), from: byName.get(t.name)!.parent!, label: `fork of ${byName.get(t.name)!.parent}`, fact: `fork · ${t.name} forked from ${byName.get(t.name)!.parent}` }));
-  return { agents, spans, ticks: [...log.ticks, ...asks, ...forks] };
-}
+// What runs and what waits: the score is read again when any of it starts or ends, or an agent is added.
+const moves = (state: HostState) =>
+  [state.trajectories.length, ...state.trajectories.flatMap((t) => (t.inference?.stop_reason === null ? [t.inference.id] : [])), "c", ...state.commands.map((c) => c.id), "r", ...state.requests.map((r) => r.id)].join();
 
 // What the record prints for an entry, as one line of host facts.
 const entryFact = ({ lane, entry: e }: Ref) => `${lane} #${e.seq} · ${clock(iso(e.at))}`;
@@ -210,7 +167,7 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
   const [cross, setCross] = useState<number | null>(null);
   const [cursor, setCursor] = useState(-1);
   const [brush, setBrush] = useState<[number, number] | null>(null);
-  const drag = useRef<{ x: number; moved: boolean } | null>(null);
+  const drag = useRef<{ x: number; to: number; moved: boolean } | null>(null);
   // A click's coordinates are whole pixels; the press keeps the fractional position the hover resolved from.
   const pressed = useRef<Hit | null>(null);
   const tip = useRef<HTMLParagraphElement>(null);
@@ -220,14 +177,14 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
   const span = full && range ? range : { from: lastVisit ? Date.parse(lastVisit) : undefined, to: undefined };
   const width = Math.max(1, size.w - (full ? (size.w < 560 ? size.s6 : size.s6 * 5) : 0));
   const [read, setRead] = useState<Read | null>(null);
+  const moved = moves(state);
   useEffect(() => {
     if (!size.w) return;
     let current = true;
     api.score(span, width, size.s2).then((next) => current && (setRead(next), setNow(Date.now())), () => {});
     return () => void (current = false);
-  }, [span.from, span.to, width, size.s2]);
-  const added = useLive(state, read && !(full && range) ? read.to : Infinity);
-  const m = read && model(read, added);
+  }, [span.from, span.to, width, size.s2, moved]);
+  const m = read && model(read);
   // The present edge moves only while something works, and only as often as it moves a pixel.
   const [now, setNow] = useState(Date.now());
   const every = useRef(1000);
@@ -262,21 +219,9 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
   const own = m.own;
   const end = (t: number) => Math.min(t, present);
 
-  // On the strip, when the lanes would sit closer than the lane pitch, each top-level agent's lane carries the marks of
-  // its whole team. A score for a set of agents keeps a lane for each of them and the human's.
+  // A score for a set of agents keeps a lane for each of them and the human's.
   const keep = names && new Set([...names, HUMAN]);
-  const busy = m.lanes.filter((l) => l.t && (!keep || keep.has(l.key)));
-  const team = !full && !keep && size.h / (busy.length + 1) < s2;
-  const { byName } = indexOf(state);
-  const lanesOf = new Map<string, string>();
-  const topName = (name: string) => {
-    const t = byName.get(name);
-    return (t && topOf(state, t)?.name) ?? name;
-  };
-  for (const l of m.lanes) if (l.t) lanesOf.set(l.key, team ? topName(l.key) : l.key);
-  const laneOf = (name: string) => lanesOf.get(name) ?? name;
-  const used = new Set(busy.map((l) => laneOf(l.key)));
-  const lanes = [...m.lanes.filter((l) => l.t && used.has(l.key)).map((l) => ({ ...l, depth: team ? 0 : l.depth })), m.lanes.at(-1)!];
+  const lanes = m.lanes.filter((l) => !keep || keep.has(l.key));
   const kept = (lane: string | null) => !keep || lane === null || keep.has(lane);
   const spans = m.spans.filter((s) => kept(s.lane));
   const ticks = m.ticks.filter((t) => (t.lane === HUMAN ? kept(t.ref?.lane ?? null) : kept(t.lane)));
@@ -291,9 +236,9 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
   const n = lanes.length;
   const height = full ? axisH + n * s6 : size.h;
   const index = new Map(lanes.map((lane, i) => [lane.key, i]));
-  const pitch = Math.min(s3, size.h / n);
-  const yLane = (key: string) => (full ? axisH + index.get(key)! * s6 + s6 / 2 : size.h / 2 + (index.get(key)! - (n - 1) / 2) * pitch);
-  const y = (name: string) => yLane(laneOf(name));
+  // The same lanes at two sizes: a lane pitch each in the full view, sharing the strip's height on the score.
+  const pitch = full ? s6 : Math.min(s3, size.h / n);
+  const yLane = (key: string) => (height + (full ? axisH : 0)) / 2 + (index.get(key)! - (n - 1) / 2) * pitch;
   const axis = scale(from, to, wall ? [] : m.gaps, plot, (label) => label.length * CHAR + 2 * s3, s1 / 2);
   const x = axis.x;
   every.current = Math.max(1000, 1 / axis.k);
@@ -301,20 +246,20 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
   const shown = ticks.filter((t) => (full ? true : ON_SCORE.has(t.kind) && (t.kind !== "wait" || t.open)));
   const marks = shown.filter((t) => t.ref || t.kind === "checkpoint");
   const selected = entry && focus ? own.get(focus)?.find((e) => e.id === entry) : undefined;
-  const strong = (key: string) => full || !focus || key === laneOf(focus) || key === HUMAN;
+  const strong = (key: string) => full || !focus || key === focus || key === HUMAN;
   const touches = (e: Edge, lane: string | undefined) => lane !== undefined && (e.from === lane || e.to === lane);
 
   // One resolver for hover, click and keys: the nearest mark on the nearest lane, else that lane's nearest entry.
   function pick(px: number, py: number): Hit | null {
     const lane = lanes.reduce((best, l) => (Math.abs(yLane(l.key) - py) < Math.abs(yLane(best.key) - py) ? l : best)).key;
     const tick = shown
-      .filter((t) => (t.lane === null || laneOf(t.lane) === lane) && Math.abs(x(t.at) - px) <= s2)
+      .filter((t) => (t.lane === null || t.lane === lane) && Math.abs(x(t.at) - px) <= s2)
       .sort((p, q) => Math.abs(x(p.at) - px) - Math.abs(x(q.at) - px) || Number(p.lane === null) - Number(q.lane === null))[0];
     if (tick) return { lane, at: tick.at, ref: tick.ref, tick, fact: tick.fact };
     if (px > x(present) + s2) return null;
     let near: Ref | undefined;
     for (const [name, list] of own) {
-      if (laneOf(name) !== lane || !list.length || !kept(name)) continue;
+      if (name !== lane || !list.length || !kept(name)) continue;
       const i = firstFrom(list, axis.time(px));
       for (const e of [list[i - 1], list[i]])
         if (e && (!near || Math.abs(x(e.at) - px) < Math.abs(x(near.entry.at) - px))) near = { lane: name, entry: e };
@@ -330,7 +275,7 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
     if (onPick) onPick(h.ref);
     else go(paths.trajectory(h.ref.lane, h.ref.entry.id));
   }
-  const toHit = (t: Tick): Hit => ({ lane: t.lane ? laneOf(t.lane) : lanes[0].key, at: t.at, ref: t.ref, tick: t, fact: t.fact });
+  const toHit = (t: Tick): Hit => ({ lane: t.lane ?? lanes[0].key, at: t.at, ref: t.ref, tick: t, fact: t.fact });
   function onKey(event: KeyboardEvent) {
     const move = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
     if (move && marks.length) {
@@ -360,22 +305,23 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
     const d = drag.current;
     if (d && (d.moved || Math.abs(px - d.x) > s1)) {
       d.moved = true;
+      d.to = Math.max(0, Math.min(plot, px));
       setHit(null);
       setCross(null);
-      return setBrush([d.x, Math.max(0, Math.min(plot, px))]);
+      return setBrush([d.x, d.to]);
     }
     setCross(px);
     setHit(pick(px, py));
   }
   function onPointerUp() {
     const d = drag.current;
-    if (d?.moved && brush) {
-      const value = rangeOf(axis.time(brush[0]), axis.time(brush[1]));
+    if (d?.moved) {
+      const value = rangeOf(axis.time(d.x), axis.time(d.to));
       if (full) setParam("range", value);
       else go(`${paths.timeline()}?range=${value}`);
     }
     setBrush(null);
-    setTimeout(() => (drag.current = null));
+    setTimeout(() => drag.current === d && (drag.current = null));
   }
 
   const hovered = hit && !hit.keys ? (hit.ref?.lane ?? hit.lane) : undefined;
@@ -398,8 +344,8 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
     };
     const marked = [play, hit?.tick, ...shown.filter((t) => t.kind === "fail" || t.kind === "edit" || (t.kind === "wait" && t.open))].filter((t, i, list): t is Tick => Boolean(t && t.lane && list.indexOf(t) === i));
     return [
-      ...marked.flatMap((t) => place(laneOf(t.lane!), t.at, t.label, t.kind)),
-      ...spans.filter((s) => s.kind === "command").flatMap((s) => place(laneOf(s.lane), s.from, s.words, "span", x(end(s.to)) - x(s.from))),
+      ...marked.flatMap((t) => place(t.lane!, t.at, t.label, t.kind)),
+      ...spans.filter((s) => s.kind === "command").flatMap((s) => place(s.lane, s.from, s.words, "span", x(end(s.to)) - x(s.from))),
     ];
   })();
 
@@ -407,7 +353,7 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
   function workPath(key: string, kinds: Span["kind"][]) {
     const ly = yLane(key);
     const runs = spans
-      .filter((s) => laneOf(s.lane) === key && kinds.includes(s.kind))
+      .filter((s) => s.lane === key && kinds.includes(s.kind))
       .map((s) => [x(s.from), Math.max(x(end(s.to)), x(s.from) + s1 / 2)])
       .sort((a, b) => a[0] - b[0]);
     const joined: number[][] = [];
@@ -428,7 +374,7 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
         {full && <path className="t-command" d={workPath(key, ["command", "private"])} />}
         {full &&
           spans
-            .filter((s) => laneOf(s.lane) === key && s.kind === "background")
+            .filter((s) => s.lane === key && s.kind === "background")
             .map((s, j) => <line key={j} className="t-background" x1={x(s.from)} x2={x(end(s.to))} y1={ly + s2} y2={ly + s2} />)}
         {waits.map((w, j) => (
           <line key={j} className={`t-wait-line${w.open ? " t-open" : ""}`} x1={x(w.at)} x2={x(end(w.until!))} y1={ly} y2={ly} />
@@ -467,14 +413,13 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
       tabIndex={0}
       role="group"
       aria-label={full ? "Lanes" : "The score"}
-      data-lanes={team ? "team" : "agent"}
       onKeyDown={onKey}
       onBlur={() => setHit(null)}
       onWheel={onWheel}
       onPointerDown={(event) => {
         pressed.current = pick(...(local(event) as [number, number]));
         if (event.button !== 0) return;
-        drag.current = { x: local(event)[0], moved: false };
+        drag.current = { x: local(event)[0], to: 0, moved: false };
         event.currentTarget.setPointerCapture(event.pointerId);
       }}
       onPointerMove={onPointerMove}
@@ -501,19 +446,19 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
       {!full && here && range && <rect className="t-range" x={x(range.from)} y={0.5} width={Math.max(1, x(range.to) - x(range.from))} height={size.h - 1} />}
       {lanes.map((l) => lane(l.key, l.t))}
       {edges.map((e, i) => {
-        const [x0, x1, y0, y1] = [x(e.at), x(end(e.end)), y(e.from), y(e.to)];
+        const [x0, x1, y0, y1] = [x(e.at), x(end(e.end)), yLane(e.from), yLane(e.to)];
         const bend = Math.max(s3, Math.abs(x1 - x0) / 2);
         const on = touches(e, hovered) || touches(e, selected && focus ? focus : undefined);
         return <path key={i} className={`t-edge t-${e.kind}${on ? " t-on" : ""}`} style={e.kind === "fork" ? agentStyle(state, e.to) : undefined} d={`M${x0} ${y0} C${x0 + bend} ${y0} ${x1 - bend} ${y1} ${x1} ${y1}`} data-edge={e.kind} />;
       })}
       {shown.map((t, i) => {
         const tx = Math.round(x(end(t.at)));
-        const cls = `t-mark t-${t.kind}${t.open ? " t-open" : ""}${t.lane && !strong(laneOf(t.lane)) ? " t-dim" : ""}`;
+        const cls = `t-mark t-${t.kind}${t.open ? " t-open" : ""}${t.lane && !strong(t.lane) ? " t-dim" : ""}`;
         if (t.lane === null) return t.kind === "checkpoint" ? <rect key={i} className={cls} x={tx - 1} y={top} width={2} height={s2} data-kind={t.kind} /> : <line key={i} className={cls} x1={tx + 0.5} x2={tx + 0.5} y1={top} y2={height} />;
-        const ly = y(t.lane);
+        const ly = yLane(t.lane);
         if (t.kind === "fork") {
           if (full) return null;
-          const py = index.has(laneOf(t.from!)) ? y(t.from!) : ly;
+          const py = index.has(t.from!) ? yLane(t.from!) : ly;
           const d = py === ly ? `M${tx} ${ly}q${s1} 0 ${s2} ${-s1}` : `M${tx} ${py}C${tx + s1} ${py} ${tx + s1} ${ly} ${tx + s2} ${ly}`;
           return <path key={i} className={cls} style={agentStyle(state, t.lane)} d={d} data-kind={t.kind} data-entry={t.ref?.entry.id} />;
         }
@@ -560,7 +505,7 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
       data-entry={hit.ref?.entry.id}
       data-agent={hit.ref?.lane}
       onPointerLeave={() => setHit(null)}
-      style={{ left: Math.max(0, Math.min(gutter + x(end(hit.at)) - s3, size.w - 360)), top: (full ? (hit.ref ? y(hit.ref.lane) : yLane(hit.lane)) + s3 : size.h) + s2 + (full ? 0 : s4) }}
+      style={{ left: Math.max(0, Math.min(gutter + x(end(hit.at)) - s3, size.w - 360)), top: (full ? (hit.ref ? yLane(hit.ref.lane) : yLane(hit.lane)) + s3 : size.h) + s2 + (full ? 0 : s4) }}
     >
       <span>{hit.fact}</span>
       {doing.length > 0 && (

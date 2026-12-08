@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
 import type { Timeline } from "../src/ui/api.ts";
+import { burst, EARLY, LATE } from "./burst.ts";
 import { call, contextPath, humanToken, launchBrowser, say, scriptedProvider, send, serve, settled, startHost, tempDir, until } from "./harness.ts";
 
 // A session with a start, a failed command, a stack edit followed by another inference, a checkpoint and a fork.
@@ -158,8 +159,8 @@ test("the score is on every view; a failure tick and the full view's lanes open 
     const tess = await until(() => host.state().trajectories.find((t) => t.name === "Tess"), "the fork Tess");
     assert.deepEqual([tess.parent, tess.parent_seq], ["Mira", failed.seq], "the fork's parent entry is the selected entry");
     await page.waitForURL(`${origin}/agent/Tess`);
-    await score.locator('.time-svg[data-lanes="team"]').waitFor();
-    assert.equal((await score.boundingBox())!.height, height, "the score keeps its height when a trajectory is added: the lanes carry their teams");
+    await score.locator('.t-lane[data-lane="Tess"]').waitFor({ state: "attached" });
+    assert.equal((await score.boundingBox())!.height, height, "the score keeps its height when a trajectory is added: the lanes share it");
 
     await page.goto(`${origin}/timeline`);
     await lanes.locator('.t-mark[data-kind="edit"]').click();
@@ -341,6 +342,54 @@ test("the score of one agent that answered once is one visible stretch of its wo
     const { work, s1 } = await strip(page, "Mira");
     assert.equal(work.length, 1);
     assert.ok(work[0][1] - work[0][0] >= s1 / 2);
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});
+
+// Each lane's drawn work and the longest break, as [left, right] on the score or on the Time view's lanes.
+const drawn = (svg: import("playwright-core").Locator) =>
+  svg.evaluate((svg) => {
+    const lanes = [...svg.querySelectorAll<SVGGElement>(".t-lane")].map((g) => ({
+      lane: g.dataset.lane!,
+      work: [...(g.querySelector(".t-work")!.getAttribute("d") ?? "").matchAll(/M(-?[\d.]+) [\d.]+H([\d.]+)/g)].map((m) => [Number(m[1]), Number(m[2])]),
+    }));
+    const breaks = [...svg.querySelectorAll<SVGGElement>(".t-break")].map((b) => ({ idle: Number(b.dataset.idle), label: b.textContent, at: [...b.querySelectorAll("line")].map((l) => Number(l.getAttribute("x1"))) }));
+    return { lanes, quiet: breaks.sort((a, b) => b.idle - a.idle)[0] };
+  });
+
+test("the score is the Time view smaller: with a page open through a quiet hour and a burst of twenty-one agents, a lane for each agent that worked where it worked, the quiet folded", async () => {
+  const { host, server, run, began } = await burst();
+  const browser = await launchBrowser();
+  try {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    await context.addInitScript((visit) => sessionStorage.getItem("apple-pi-visit") === null && localStorage.setItem("apple-pi-visit", visit), new Date(began - 60_000).toISOString());
+    const page = await context.newPage();
+    await page.goto(server.launch());
+    const score = page.locator(".score .time-svg");
+    await score.locator('.t-lane[data-lane="Mira"]').waitFor({ state: "attached" });
+    await run();
+
+    const worked = [...EARLY, ...LATE];
+    await page.waitForFunction((n) => document.querySelectorAll(".score .t-lane").length === n, worked.length + 1);
+    const strip = await drawn(score);
+    await page.goto(`${new URL(server.url).origin}/timeline`);
+    const full = page.locator(".time-full .time-svg");
+    await page.waitForFunction((n) => document.querySelectorAll(".time-full .t-lane").length === n, worked.length + 1);
+    const time = await drawn(full);
+
+    assert.deepEqual(strip.lanes.map((l) => l.lane), time.lanes.map((l) => l.lane), "the same lanes in the same order");
+    assert.deepEqual(new Set(strip.lanes.map((l) => l.lane)), new Set([...worked, "human"]));
+    for (const { lanes, quiet } of [strip, time]) {
+      assert.match(quiet.label!, /^idle 1h$/, "the quiet hour is one break");
+      for (const { lane, work } of lanes.filter((l) => l.lane !== "human")) {
+        assert.ok(work.length > 0, `${lane} is drawn where it worked`);
+        const [left, right] = quiet.at;
+        if (lane !== "Mira") for (const [a, b] of work) assert.ok(EARLY.includes(lane) ? b <= left + 1 : a >= right - 1, `${lane} works on its side of the quiet hour: ${JSON.stringify({ work, quiet })}`);
+      }
+    }
   } finally {
     await browser.close();
     await host.stop();

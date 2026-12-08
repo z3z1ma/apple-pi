@@ -1,5 +1,6 @@
 /* the agents' own views: a list that shrinks to the space it is given; what does not fit is behind one control */
-.places { display: flex; flex-direction: column; min-height: 0; }
+.places { display: contents; }
+.places::before { content: ""; flex: none; margin-top: var(--s1); padding-top: var(--s1); border-top: 1px solid var(--line); }
 .places-list { position: relative; flex: 0 1 auto; min-height: 30px; display: flex; flex-direction: column; overflow: hidden; }
 .place, .places-more { flex: none; display: flex; align-items: center; min-height: 30px; padding: 0 var(--s3) 0 calc(6px + 28px + var(--s3)); border: 1px solid transparent; background: none; font: 500 var(--sans)/1.2 var(--f-sans); color: var(--fg-2); text-align: left; text-decoration: none; }
 .place:hover, .places-more:hover { background: var(--bg-3); color: var(--fg); }

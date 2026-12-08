@@ -95,7 +95,7 @@ function AgentRow({ state, t, depth, fresh, current, pinned, under }: { state: H
         <Mark state={state} name={t.name} size={depth ? "sm" : "md"} ring={doing.ring} needs={doing.needs} />
         <span className="who">
           <span className="nm">
-            {t.name}
+            <span className="who-name">{t.name}</span>
             {pinned && <PinGlyph on />}
             {t.parent && (
               <span className="from">

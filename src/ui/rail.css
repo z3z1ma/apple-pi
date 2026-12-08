@@ -1,9 +1,10 @@
 .rail { border-right: 1px solid var(--line); background: var(--bg-2); display: flex; flex-direction: column; min-height: 0; }
 .roster, .agents { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
 .rail-scroll { overflow: auto; flex: 1; min-height: 0; padding: var(--s3) var(--s3) var(--s5); display: flex; flex-direction: column; }
-/* the views agents made give up their space first: those that do not fit go behind their more control */
+/* every row keeps its height and the rail scrolls; only the list of views agents made gives up space, down to one row,
+   so its wrappers lay out in the rail's own column */
 .rail-scroll > *, .go-to > * { flex: none; }
-.rail-scroll > .go-to, .go-to > .agent-places { flex: 0 1 auto; min-height: 0; }
+.go-to, .agent-places { display: contents; }
 .sec-h { display: flex; align-items: center; gap: var(--s2); margin: var(--s5) var(--s1) var(--s2); min-height: 22px; }
 .rail-scroll > section:first-child .sec-h { margin-top: var(--s1); }
 .sec-h .add { flex: none; margin: -3px 0 -3px auto; width: 28px; height: 28px; display: grid; place-items: center; border: 1px solid transparent; background: none; color: var(--fg-2); font: 400 15px/1 var(--f-sans); padding: 0 0 1px; }
@@ -37,7 +38,9 @@
 .row.trajectory[data-depth]:not([data-depth="0"]) { grid-template-columns: 20px minmax(0, 1fr) auto; gap: 0 var(--s2); padding: var(--s1) 6px; }
 .row.trajectory[data-depth]:not([data-depth="0"]) .mark { width: 20px; height: 20px; }
 .row .who { display: grid; min-width: 0; }
-.row .nm { font: 500 var(--sans)/1.35 var(--f-sans); display: flex; gap: var(--s2); align-items: baseline; color: var(--fg); min-width: 0; white-space: nowrap; }
+.row .nm { font: 500 var(--sans)/1.35 var(--f-sans); display: flex; gap: var(--s2); align-items: baseline; color: var(--fg); min-width: 0; white-space: nowrap; overflow: hidden; }
+/* the name keeps its whole width before anything beside it, and is cut with an ellipsis at the line's end */
+.row .nm .who-name { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .row .nm .from { font: 400 var(--mono-s)/1 var(--f-mono); color: var(--fg-3); overflow: hidden; text-overflow: ellipsis; }
 .row .nm .purpose { min-width: 0; font: 400 var(--sans-s)/1.35 var(--f-sans); color: var(--fg-3); overflow: hidden; text-overflow: ellipsis; }
 .row .doing { font: 400 var(--mono-s)/1.45 var(--f-mono); color: var(--fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
@@ -108,7 +111,6 @@
 .filter .kbd { position: absolute; right: 5px; top: 5px; pointer-events: none; }
 
 /* the workspace's places: one line each, the current one selected; agents' places follow a hairline */
-.go-to { display: flex; flex-direction: column; gap: 1px; }
 .row.go { display: flex; align-items: center; gap: var(--s3); height: 30px; padding: 0 var(--s3) 0 6px; font: 500 var(--sans)/1 var(--f-sans); color: var(--fg-2); }
 .row.go svg { width: 16px; height: 16px; margin: 0 6px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; color: var(--fg-3); }
 .row.go:hover, .row.go[aria-current="true"], .place[aria-current="page"], .places-more[data-here] { color: var(--fg); }
@@ -117,8 +119,6 @@
 .row.go[aria-current="true"]:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; box-shadow: inset 2px 0 var(--ink); }
 .row.go .count { margin-left: auto; }
 .row.go > .need-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--attn-mark); }
-.agent-places { display: flex; flex-direction: column; }
-.agent-places:not(:empty) { margin-top: var(--s1); padding-top: var(--s1); border-top: 1px solid var(--line); }
 
 /* machine: the host's commands and terminals */
 .machine { font: 400 var(--mono-s)/1.4 var(--f-mono); color: var(--fg-2); }

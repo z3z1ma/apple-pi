@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { type Page } from "playwright-core";
 import { crowd } from "./crowd.ts";
 import { backlog, viewFile } from "./backlog.ts";
+import { burst } from "./burst.ts";
 import { launchBrowser, say, scriptedProvider, send, serve, startHost, tempDir } from "./harness.ts";
 
 const desks = (page: Page) => page.locator(".floor .desk").evaluateAll((all) => all.map((d) => (d as HTMLElement).dataset.name!));
@@ -68,9 +69,8 @@ test("forty agents: a tree of roll-ups, the floor in order of need as rows or de
     }
     await page.setViewportSize({ width: 1440, height: 900 });
 
-    // With ten active agents the score's lanes would be thinner than the lane pitch: a lane per team carries them.
-    await page.locator('.score .time-svg[data-lanes="team"]').waitFor();
-    assert.equal(await page.locator(".score .t-lane").count(), 4 + 1, "a lane per team and the human's");
+    // The score keeps a lane for each agent that works, as the Time view does.
+    for (const name of ["Kit", "Quin", "Hal", "Juno"]) await page.locator(`.score .t-lane[data-lane="${name}"]`).waitFor({ state: "attached" });
 
     // One key switches to desks, and the choice is in the URL; desks keep the order of need.
     await page.locator("body").press("v");
@@ -149,7 +149,6 @@ test("forty agents: a tree of roll-ups, the floor in order of need as rows or de
     await lone.goto(smallServer.launch());
     await lone.locator(".score .time-svg").waitFor();
     assert.equal((await lone.locator(".score").boundingBox())!.height, crowded, "the score keeps its height with forty agents");
-    await lone.locator('.score .time-svg[data-lanes="agent"]').waitFor();
     await lone.locator('.floor-view[data-density="desks"]').waitFor();
     assert.equal(await lone.locator(".filter[hidden]").count(), 1, "a short list has no filter");
     await lone.locator("body").press("f");
@@ -338,6 +337,75 @@ test("a long history of tasks: the rail keeps its height, the Tasks page lists w
   } finally {
     await browser.close();
     await m.host.stop();
+    await server.close();
+  }
+});
+
+test("a busy rail: twenty-one agents four deep, five views and a terminal keep the navigation clear of the agents, cut long names before their counts and scroll to every row", async () => {
+  const { host, server, run } = await burst();
+  await run();
+  const browser = await launchBrowser();
+  try {
+    for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
+      const page = await browser.newPage({ viewport });
+      await page.goto(server.launch());
+      await page.locator(".sec-h", { hasText: "Agents 21" }).waitFor();
+      if (!host.state().terminals.length) {
+        await page.locator(".machine .add").click();
+        await page.waitForURL(/\/terminal\//);
+        await page.locator(".rail .places-more").click();
+        await page.locator('.places-more-layer .pin[aria-label="Pin Claims Board"]').click();
+        await page.locator('.rail .places > .place-row .pin[aria-label="Unpin Claims Board"]').waitFor();
+      }
+      await row(page, "Mira").waitFor();
+      await page.locator(".machine .proc.terminal").waitFor();
+
+      const navigation = await page.evaluate(() => {
+        const box = (e: Element) => e.getBoundingClientRect();
+        const agents = box(document.querySelector(".rail .roster")!).top;
+        return [...document.querySelectorAll(".rail .row.go, .rail .places > .place-row, .rail .places-list, .rail .places-more")].map((e) => ({ text: e.textContent, top: box(e).top, bottom: box(e).bottom, agents }));
+      });
+      for (const [i, { text, top, bottom, agents }] of navigation.entries()) {
+        assert.ok(bottom <= agents + 0.5, `${text} ends at ${bottom}, above the agents at ${agents}`);
+        if (i) assert.ok(top >= navigation[i - 1].bottom - 0.5, `${text} starts below ${navigation[i - 1].text}`);
+      }
+      assert.match(await page.locator(".rail .places-more").innerText(), /^\+\d+$/, "the views that do not fit are behind one control");
+      await page.locator(".rail .places > .place-row", { hasText: "Claims Board" }).waitFor();
+
+      await page.waitForFunction(() => {
+        const rail = document.querySelector(".rail-scroll")!;
+        rail.scrollTop = rail.scrollHeight;
+        return document.querySelectorAll(".rail .row.trajectory").length === 21;
+      });
+      const rows = await page.evaluate(() => {
+        const rail = document.querySelector(".rail-scroll")!;
+        return {
+          scrolls: rail.scrollHeight > rail.clientHeight,
+          names: [...rail.querySelectorAll(".row.trajectory")].map((r) => {
+            const name = r.querySelector(".who-name")!;
+            return { name: name.textContent, right: name.getBoundingClientRect().right, facts: r.querySelector(".side")!.getBoundingClientRect().left, cut: name.scrollWidth > name.clientWidth };
+          }),
+          unreachable: [...rail.querySelectorAll(".row.go, .row.trajectory, .rollup, .proc")]
+            .filter((e) => {
+              e.scrollIntoView({ block: "nearest" });
+              const [r, b] = [e.getBoundingClientRect(), rail.getBoundingClientRect()];
+              return r.top < b.top - 0.5 || r.bottom > b.bottom + 0.5;
+            })
+            .map((e) => e.textContent),
+        };
+      });
+      assert.ok(rows.scrolls, "the scene is taller than the window");
+      for (const { name, right, facts } of rows.names) assert.ok(right <= facts + 0.5, `${name} ends at ${right}, before its facts at ${facts}`);
+      assert.ok(rows.names.some((n) => n.cut), "a long name is cut");
+      assert.deepEqual(rows.unreachable, [], "every row of the rail is reached by scrolling");
+
+      await page.locator(".rail .places-more").click();
+      await page.locator(".places-more-layer .place").first().waitFor();
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+    await host.stop();
     await server.close();
   }
 });

@@ -98,7 +98,7 @@ The workspace must read as well with forty agents as with two. One derived notio
 - **The rail** is a tree by origin: an agent sits under the agent that started or forked it; the agents the human started are the top level. A parent row carries a roll-up of its descendants (how many work, how many are quiet, and a saffron mark with a count if any of them asks). A subtree in which everything is quiet folds to its roll-up line; the human can open it.
 - **The floor** holds desks for active agents. The order is set when the human arrives: what asks them, what failed, what was cut off, what works, then the rest. While they look, a desk already there never moves and a new one takes the next free cell. The floor has two densities, desks and rows; in rows forty agents fit one screen. The first row is never empty while agents exist: its free cells hold the quiet agents that worked most recently, drawn as quiet desks. Other quiet agents sit on **the bench**: one line of marks with names under the desks, each a link to its record.
 - **A pin** is the human's own mark on an agent. A pinned agent keeps its desk and its rail row whatever its state.
-- **The score** draws a lane per active agent and one merged lane for the quiet ones. When lanes would be too thin to read, it draws a lane per top-level agent that carries the marks of everything under it. One crosshair runs through all lanes at the pointer.
+- **The score** is the Time view's lanes at the strip's height: a lane for each agent that worked in its span, in the rail's order. One crosshair runs through all lanes at the pointer.
 - An agent becomes quiet only through the human's own act (reading it) and becomes active through real work, so nothing leaves from under the cursor.
 
 ## Writing to agents
