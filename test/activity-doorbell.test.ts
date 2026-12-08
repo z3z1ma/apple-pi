@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict';
+import { test, type TestContext } from 'node:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { Inbox } from '../examples/activity/inbox.ts';
+import { Doorbell, DOORBELL_LINE, runDoorbell } from '../examples/activity/doorbell.ts';
+import type { Observation, SourceConfig } from '../examples/activity/adapter.ts';
+
+const config: SourceConfig = {sourceKey:'private-source', adapter:'local-jsonl', scopeFingerprint:'fixture', initialCutoff:'2020-01-01T00:00:00Z', mode:'direct', policyVersion:'1'};
+const event=(id:string, direct=true, revision='1'): Observation=>({eventId:id, revision, conversationKey:id, occurredAt:'2025-01-01T00:00:00Z', kind:'fixture', title:'private-title', excerpt:'private-excerpt', direct});
+function fixture(t:TestContext) {
+  const dir=mkdtempSync(join(tmpdir(),'activity-doorbell-')),path=join(dir,'inbox.sqlite');
+  const writer=new Inbox(path), reader=new Inbox(path);writer.registerSource(config);
+  t.after(()=>{reader.close();writer.close();rmSync(dir,{recursive:true,force:true});});
+  const commit=(...items:Observation[])=>{const version=writer.getSource(config.sourceKey)!.cursor_version;return writer.commitPage(config.sourceKey,version,{items,nextCursor:`private-cursor-${version}`,more:false});};
+  const lines:string[]=[];
+  const bell=new Doorbell(reader,line=>{lines.push(line);});
+  return {path,writer,reader,commit,bell,lines};
+}
+
+test('only committed runnable arrivals ring, coalesced and content-free; idle and duplicates quiet',async t=>{
+  const {writer,reader,commit,bell,lines}=fixture(t);
+  assert.equal(await bell.scan(),false);
+  commit(event('passive',false));assert.equal(await bell.scan(),false);
+  commit(event('decided'));writer.recordDecision(writer.listPending()[0],{disposition:'pass',note:'fixture'});
+  assert.equal(await bell.scan(),false);
+  assert.throws(()=>commit(event('rollback'),{...event('passive',false),excerpt:'conflict'}),/revision_conflict/);
+  assert.equal(await bell.scan(),false);
+  commit(event('new'),event('second'));
+  assert.equal(await bell.scan(),true);assert.deepEqual(lines,[DOORBELL_LINE]);
+  assert.equal(reader.listPending().length,2);
+  const source=reader.getSource(config.sourceKey);
+  assert.equal(await bell.scan(),false);assert.deepEqual(reader.getSource(config.sourceKey),source);
+  commit(event('new'));assert.equal(await bell.scan(),false);
+  writer.registerSource({...config,sourceKey:'another',mode:'all'});
+  writer.commitPage('another',0,{items:[event('new')],nextCursor:'other',more:false});
+  commit(event('new',true,'2'));assert.equal(await bell.scan(),true);
+  assert.deepEqual(lines,[DOORBELL_LINE,DOORBELL_LINE]);
+});
+
+test('startup recovery after commit and failed output; cursor survives reopen',async t=>{
+  const {path,reader,commit}=fixture(t);
+  commit(event('committed-before-service'));
+  const fail=new Doorbell(reader,()=>{throw Error('fake stdout failure');});
+  await assert.rejects(fail.scan(),/fake stdout failure/);
+  assert.equal(reader.db.prepare('SELECT last_seq FROM doorbell_cursor').get()!.last_seq,0);
+  const lines:string[]=[];
+  for(const expected of [true,false]) {
+    const reopened=new Inbox(path);
+    try {assert.equal(await new Doorbell(reopened,line=>{lines.push(line);}).scan(),expected);}
+    finally {reopened.close();}
+  }
+  assert.deepEqual(lines,[DOORBELL_LINE]);assert.equal(reader.listPending().length,1);
+});
+
+test('arrivals during stdout are not skipped; reserved items do not ring',async t=>{
+  const {writer,reader,commit}=fixture(t);
+  commit(event('reserved'));
+  writer.db.exec('CREATE TABLE triage_intents(source_key TEXT,event_id TEXT,revision TEXT)');
+  writer.db.prepare('INSERT INTO triage_intents VALUES(?,?,?)').run(config.sourceKey,'reserved','1');
+  let count=0;
+  const bell=new Doorbell(reader,async()=>{if(++count===1) commit(event('during-output'));});
+  assert.equal(await bell.scan(),false);
+  commit(event('first'));
+  assert.equal(await bell.scan(),true);assert.equal(await bell.scan(),true);
+  assert.equal(await bell.scan(),false);assert.equal(count,2);
+});
+
+test('recurring service scans startup and stays quiet across idle intervals; abort stops',async t=>{
+  const {commit,bell,lines}=fixture(t);
+  const stop=new AbortController();
+  commit(event('startup'));
+  const running=runDoorbell(bell,stop.signal,100);
+  try {
+    await delay(350);assert.deepEqual(lines,[DOORBELL_LINE]);
+    commit(event('later'));await delay(350);assert.deepEqual(lines,[DOORBELL_LINE,DOORBELL_LINE]);
+    await delay(250);assert.equal(lines.length,2);
+  } finally {stop.abort();await running;}
+  commit(event('after-stop'));await delay(150);assert.equal(lines.length,2);
+});
