@@ -12,7 +12,7 @@ Common config fields:
 - `sourceKey`, `policyVersion`, `initialCutoff` (canonical UTC ISO timestamp, not future)
 - `approvedUntil` (canonical UTC ISO timestamp), `timeoutMs` (10–30000; must fit strictly before expiry)
 
-Slack-specific config: `approval: "slack-public-history-shadow"`, `workspaceId`, `channelIds` (exactly one approved public, non-shared channel), `pageSize` (1–15), optional `directUserId`. The client checks workspace and channel visibility before and after reading history. The runner **retains message text excerpts and actor IDs**; this is not metadata-only. Direct mentions remain passive. See [Slack client limitations](providers/slack-read-client.md).
+Slack-specific config: `approval: "slack-public-history-shadow"`, `workspaceId`, `channelIds` (exactly one approved public, non-shared channel), `pageSize` (1–15), optional `directUserId`. The client checks workspace and channel visibility before and after reading history. The runner **retains message text excerpts and actor IDs**; this is not metadata-only. Direct mentions remain passive. See [Slack client limitations](providers/slack-read-client.md) and [human-only official app setup runbook](../../docs/activity-factory/slack-setup-runbook.md).
 
 Confluence-specific config: `approval: "confluence-metadata-shadow"`, exact HTTPS `origin`, `tenantId`, `spaceIds` (1–32 approved numeric IDs), `pageSize` (1–100), `overlapMs` (0–86400000). Titles, version metadata and derived page URLs are retained, page bodies are not. Origin-to-tenant binding must be verified by the operator. The client refuses incomplete current-page scans, including pagination links, even when the date filter would select few rows. See [Confluence client limitations](providers/confluence-read-client.md).
 
