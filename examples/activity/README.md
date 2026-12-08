@@ -35,3 +35,5 @@ The real-host scripted test in `test/activity-flow.test.ts` is the reproducible 
 Injected HTTP clients are now available in `providers/*-read-client.ts`. The [Jira shadow runner](jira-shadow.ts) accepts a trusted operator config, separately supplied authorization, explicit injected fetch and cancellation signal for one bounded passive acquisition. It does not auto-discover credentials, install itself or invoke the triager. See each adjacent client document for prerequisites and limitations; no live API assumptions have yet been validated. The standard collector CLI remains local-jsonl-only.
 
 The optional [recurring Jira shadow service recipe](jira-shadow-service.md) is a separately approved passive-only runner with fixed config digest, named credential environment, expiry and bounded cadence/backoff. It is not installed by default, emits no activity doorbells and never invokes triage. Its offline tests do not establish live API or authorization correctness. The one-shot pilot approval does not authorize recurring operation.
+
+The [passive Slack and Confluence shadow runners](passive-shadows.md) provide explicit one-shot bounded intake without dispatch.
