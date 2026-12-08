@@ -32,10 +32,10 @@ try {
   tree("dist/ui", join(root, "dist/ui"));
   // Pi's Bun distribution detects a binary and searches for these resources.
   file("pi/package.json", join(piRoot, "package.json"));
-  tree("pi/theme", join(piRoot, "dist/modes/interactive/theme"));
-  tree("pi/export-html", join(piRoot, "dist/core/export-html"));
-  file("pi/photon_rs_bg.wasm", require.resolve("@silvia-odwyer/photon-node/photon_rs_bg.wasm"));
+  for (const name of ["dark.json", "light.json"]) file(`pi/theme/${name}`, join(piRoot, "dist/modes/interactive/theme", name));
   const entries = [...resources];
+  // Treat copied resources as opaque files, not modules (a .js theme or UI
+  // filename can otherwise interfere with the compiler’s module resolution).
   const imports = entries.map(([, path], i) => {
     const copy = join(temporary, `asset-${i}.bin`);
     copyFileSync(path, copy);
@@ -46,6 +46,6 @@ try {
   const version = require(join(root, "package.json")).version;
   writeFileSync(entry, `${imports}\nimport { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";\nimport { join, dirname } from "node:path";\nimport { tmpdir } from "node:os";\nconst assets = {${mapping}};\nglobalThis.applePiNativeAssets = assets;\nconst command = process.argv[2];\nif (command === "--version") console.log(${JSON.stringify(version)});\nelse if (command === "--help" || command === "-h") console.log("Usage: apple-pi [restore <checkpoint-directory> | check-view [--inline] <file>]\\nStarts the Apple Pi web host in the current working directory.\\nEnvironment: APPLE_PI_STATE_DIR, APPLE_PI_MODEL, PORT.");\nelse if (command === "check-view") await import(${JSON.stringify(join(root, "src/instruments/check.ts"))});\nelse if (command === "__reader") (await import(${JSON.stringify(join(root, "src/reader.ts"))})).runReader(process.argv[3]);\nelse {\n  const pi = mkdtempSync(join(tmpdir(), "apple-pi-resources-"));\n  process.on("exit", () => rmSync(pi, {recursive: true, force: true}));\n  for (const [name, path] of Object.entries(assets)) if (name.startsWith("pi/")) {\n    const destination = join(pi, name.slice(3)); mkdirSync(dirname(destination), {recursive: true}); writeFileSync(destination, readFileSync(path));\n  }\n  process.env.PI_PACKAGE_DIR = pi;\n  await import(${JSON.stringify(join(root, "src/main.ts"))});\n}\n`);
   mkdirSync(dirname(outfile), { recursive: true });
-  run(process.execPath, ["build", "--compile", "--no-compile-autoload-bunfig", "--no-compile-autoload-dotenv", entry, "--outfile", outfile]);
+  run(process.execPath, ["build", "--compile", "--env=disable", "--no-compile-autoload-bunfig", "--no-compile-autoload-dotenv", entry, "--outfile", outfile]);
   console.log(`Native executable: ${outfile}`);
 } finally { rmSync(temporary, { recursive: true, force: true }); }

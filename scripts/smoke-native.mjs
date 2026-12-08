@@ -1,0 +1,69 @@
+// Local-only smoke of the standalone artifact without a provider request.
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdtempSync, copyFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { createInterface } from 'node:readline';
+
+const root = mkdtempSync(join(tmpdir(), 'apple-pi-native-smoke-'));
+const executable = join(root, 'apple-pi');
+let host;
+try {
+  copyFileSync(resolve(process.argv[2] ?? 'dist/native/apple-pi'), executable);
+  const home = join(root, 'home');
+  mkdirSync(home);
+  // Do not inherit real credentials or Pi settings from the smoke-test operator.
+  const env = { HOME: home, PATH: process.env.PATH, APPLE_PI_DESKTOP: '1', PORT: '0', APPLE_PI_MODEL: 'openai/gpt-4o', OPENAI_API_KEY: 'smoke-not-a-key' };
+  function run(...args) {
+    const result = spawnSync(executable, args, { cwd: root, env, encoding: 'utf8', timeout: 10000 });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  }
+  assert.match(run('--help'), /Usage: apple-pi/);
+  assert.match(run('--version'), /^\d+\.\d+\.\d+/);
+  writeFileSync(join(root, 'view.json'), JSON.stringify({ root: 'x', elements: { x: { type: 'Text', props: { text: 'hello' } } } }));
+  assert.match(run('check-view', 'view.json'), /can be shown/);
+  host = spawn(executable, [], { cwd: root, env, stdio: ['pipe', 'pipe', 'inherit'] });
+  const exited = once(host, 'exit');
+  const output = createInterface({ input: host.stdout });
+  const timeout = setTimeout(() => host.kill('SIGKILL'), 30000);
+  try {
+    let count = 0;
+    const ready = new Promise((resolve, reject) => {
+      output.on('line', line => {
+        if (line.startsWith('APPLE_PI_DESKTOP_URL=')) { count++; resolve(new URL(line.slice('APPLE_PI_DESKTOP_URL='.length))); }
+        else console.log(line);
+      });
+      host.once('exit', code => reject(new Error(`host exited before ready: ${code}`)));
+      host.once('error', reject);
+    });
+    const url = await ready;
+    assert.equal(url.hostname, '127.0.0.1');
+    assert.match(url.hash, /^#code=\S+$/);
+    const request = (path, options = {}) => fetch(new URL(path, url), { ...options, signal: AbortSignal.timeout(5000) });
+    for (const path of ['/', '/app.js', '/app.css', '/frame.js', '/frame.css']) {
+      const response = await request(path);
+      assert.equal(response.status, 200, path);
+      assert.ok((await response.arrayBuffer()).byteLength > 100, path);
+    }
+    assert.equal((await request("/frame", { method: "POST", body: new URLSearchParams({ doc: "<p>hello</p>" }) })).status, 403);
+    const session = await request('/api/session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: url.hash.slice(6) }) });
+    assert.equal(session.status, 200);
+    const { token } = await session.json();
+    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+    assert.equal((await request('/api/state', { headers })).status, 200);
+    const sql = query => request('/api/ops/introspect', { method: 'POST', headers, body: JSON.stringify({ query }) });
+    const result = await sql('SELECT 42 AS answer');
+    assert.equal(result.status, 200);
+    assert.deepEqual(await result.json(), { columns: ['answer'], rows: [[42]] });
+    host.stdin.end();
+    assert.deepEqual(await exited, [0, null]);
+    assert.equal(count, 1);
+    console.log('Native smoke passed (standalone files, launch, HTTP, live SQLite reader, graceful EOF).');
+  } finally { clearTimeout(timeout); }
+} finally {
+  if (host && host.exitCode === null && host.signalCode === null) { host.kill('SIGKILL'); await once(host, 'exit'); }
+  rmSync(root, { recursive: true, force: true });
+}
