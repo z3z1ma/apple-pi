@@ -56,6 +56,8 @@ export async function runJiraShadow(inbox:Inbox, config:JiraShadowConfig, author
   try {
     const page=await Promise.race([adapter.readPage(s.cursor,deadline),cancelled]);
     deadline.throwIfAborted();
+    const completed=now();
+    if(!Number.isSafeInteger(completed)||completed<start||completed>=Date.parse(config.approvedUntil)||completed-start>=timeoutMs) throw new SourceError('jira_shadow_timeout');
     if(page.more) throw new SourceError('jira_shadow_incomplete',true);
     const result=inbox.commitPage(sourceKey,s.cursor_version,page);
     return result.advanced?{status:'committed',inserted:result.inserted}:{status:'conflict'};

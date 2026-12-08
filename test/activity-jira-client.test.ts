@@ -151,3 +151,22 @@ test('Jira Cloud second-page failure or abort discards buffered rows',async()=>{
   });
   await assert.rejects(c.readIssues(request,controller.signal),err('unavailable'));assert.equal(calls,2);
 });
+
+test('Jira Cloud adapter advances only after final page and never persists a provider token',async()=>{
+  let calls=0;
+  const client=new JiraCloudReadClient(config,async()=>response(calls++===0?
+    {isLast:false,nextPageToken:'opaque-secret-token',issues:[row('2')]}:
+    {isLast:true,issues:[row('10')]}));
+  const a=new JiraAdapter(client,{tenantId:'demo',projectIds:['100'],initialCutoff:request.fromInclusive,overlapMs:1000,maxLookbackMs:120000,pageSize:4},()=>Date.parse(request.untilExclusive));
+  const page=await a.readPage(null,signal);
+  assert.equal(calls,2);assert.equal(page.more,false);
+  assert.deepEqual(page.items.map(i=>i.eventId),['demo:10','demo:2']);
+  assert.equal(JSON.parse(page.nextCursor!).after,null);assert.doesNotMatch(page.nextCursor!,/opaque-secret-token/);
+  assert.equal(JSON.parse(page.nextCursor!).until,request.untilExclusive);
+});
+
+test('Jira Cloud rejects a nonadjacent token cycle',async()=>{
+  let calls=0;
+  const client=new JiraCloudReadClient(config,async()=>response({isLast:false,nextPageToken:['a','b','a'][calls++],issues:[]}));
+  await assert.rejects(client.readIssues(request,signal),err('denied'));assert.equal(calls,3);
+});
