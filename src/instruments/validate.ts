@@ -114,7 +114,7 @@ function proposalErrors({ operation, params = {} }: Record<string, unknown>, at:
 // An act as a view proposes it while it runs: its parameters with the host's coercion, so a $template that reads as one
 // number is that number, or the error that keeps it from the composer.
 export function proposal(operation: string, params: Record<string, unknown>): { params: Record<string, unknown> } | { error: string } {
-  if (operation === "introspect" || operation === "workspace_sql" || operation === "set_budget") return { error: `A view does not propose ${operation}.` };
+  if (operation === "introspect" || operation === "workspace_sql" || operation === "set_budget" || operation === "set_deadline") return { error: `A view does not propose ${operation}.` };
   // An operation an agent made takes any JSON; the host checks the name when the human commits.
   if (!Object.hasOwn(parameters, operation)) return { params };
   const errors = proposalErrors({ operation, params }, operation);

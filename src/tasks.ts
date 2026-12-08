@@ -4,6 +4,7 @@ import type { SQLInputValue } from "node:sqlite";
 import { Type } from "typebox";
 import { revisionOf } from "./instruments/files.ts";
 import { parse as parseText } from "./instruments/parse.ts";
+import { deadlineText, normalizeDeadline } from "./time.ts";
 import { defineOperation, type Caller } from "./operations.ts";
 import { parameters } from "./parameters.ts";
 import { reference, referencesIn, type Reference } from "./references.ts";
@@ -140,6 +141,7 @@ export function createTasks({
       `Task ${task.id} “${task.title}” · ${task.status} · ${task.dir}`,
       [...description, error && `front matter does not parse: ${error}`].filter(Boolean).join(" · "),
       `On it: ${members.join(", ")}`,
+      store.taskDeadline(taskId) && `Advisory deadline: ${deadlineText(store.taskDeadline(taskId)!, Date.now())}`,
       requests.length && `Requests without answer: ${fewOf(requests)}`,
       links.out + links.inbound && `Links: ${links.out} from it, ${links.inbound} to it`,
       parent && `Part of task ${parent.id} “${parent.title}” (${parent.status})`,
@@ -295,10 +297,22 @@ export function createTasks({
       },
     }),
     defineOperation({
+      name: "observe",
+      description: "Record an attributed observation with its body, optional subject reference and supporting refs. It is durable, changes no task or message state, and wakes no one. Query observations and their about/cites links with introspect. Use send instead when someone needs to hear or act on it.",
+      parameters: parameters.observe,
+      run: (caller, { body, subject, refs = [] }) => {
+        if (!body.trim()) throw new Error("An observation needs a nonempty body.");
+        const { entryId, callId } = caller.position();
+        const id = store.addObservation({ body, subject, refs, author_id: caller.trajectory?.id ?? null, source_entry_id: entryId, script_call_id: callId }, subject === undefined ? undefined : parse(subject), refs.map(parse));
+        changed();
+        return { text: `Recorded observation:${id}.`, ref: `observation:${id}` };
+      },
+    }),
+    defineOperation({
       name: "link",
       description:
         "Record an attributed, directed assertion `from` one reference `relation` `to` another, such as task:3 rhymes-with file:/abs/path@sha256:<hex>; `relation` is any word you choose. The host records you, the time and your current entry; it delivers nothing and changes nothing else. " +
-        "References: task:<id>, trajectory:<name>, entry:<trajectory>/<id>, message:<id>, link:<id>, file:<absolute path>, concept:<name>, human, or a URL or provider ID such as jira:PI-7; @<revision> names an observed revision.",
+        "References: task:<id>, trajectory:<name>, entry:<trajectory>/<id>, message:<id>, observation:<id>, link:<id>, file:<absolute path>, concept:<name>, human, or a URL or provider ID such as jira:PI-7; @<revision> names an observed revision.",
       parameters: parameters.link,
       run: (caller, { from, relation, to, note }) => {
         const { entryId, callId } = caller.position();
@@ -312,8 +326,14 @@ export function createTasks({
       description:
         "Create a task with a one-line `title`. The task is its directory, at `path` or under the workspace state directory. task.md there is its full description, Markdown as long and detailed as the work needs: `body` writes it; a task.md already at `path` is kept. The task's other files live beside it. It starts as draft, with no participants. `parent` makes it part of another task.",
       parameters: parameters.create_task,
-      run: (caller, { title, body, path, parent }) => {
+      run: (caller, { title, body, path, parent, deadline }) => {
+        const target = deadline === undefined ? null : normalizeDeadline(deadline);
         const { id, dir, file, text } = createTask(caller.trajectory, title, caller.cwd, { body, path, parent, entryId: caller.position().entryId });
+        if (target) {
+          const { entryId, callId } = caller.position();
+          store.setDeadline({ task: id }, target, caller.trajectory?.id ?? null, entryId, callId);
+          changed();
+        }
         return { text: `Created task ${id}. Its directory is ${dir}; its description is ${file} (${text ? plural(lineCount(text), "line") : "empty"}).`, id, dir, ref: `task:${id}` };
       },
     }),

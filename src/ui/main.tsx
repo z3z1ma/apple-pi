@@ -24,6 +24,7 @@ import { go, paths, setParam, useRoute } from "./route.ts";
 import { applyTheme, HostBar, LostBanner, Refusal, SignedOut, StopReceipt, type Stopped } from "./shell.tsx";
 import { TasksPage, TaskView } from "./tasks.tsx";
 import { TerminalView } from "./terminal.tsx";
+import { Observations } from "./observations.tsx";
 import { Score, TimelineView } from "./timeline.tsx";
 import { TrajectoryView, type ChosenEntry } from "./trajectory.tsx";
 import { provideLibraries } from "./views/drawing.tsx";
@@ -164,6 +165,7 @@ function App() {
       if (view.agent !== null) return openPlace(view.agent, view.path);
       return place.view === "trajectory" ? setParam("panel", `view:${view.path}`) : go(paths.task(view.task!, view.path));
     }
+    if (/^observation:\d+$/.test(ref)) return go(paths.observations(Number(ref.slice(12))));
     if (/^(file|message):/.test(ref)) return setParam("panel", ref);
     if (ref.startsWith("task:")) return go(paths.task(Number(ref.slice("task:".length))));
     if (ref.startsWith("agent:")) return go(paths.trajectory(ref.slice("agent:".length)));
@@ -237,6 +239,7 @@ function App() {
   }
 
   if (place.view === "timeline") view = state && <TimelineView state={state} />;
+  else if (place.view === "observations") view = <Observations key={place.id ?? "all"} id={place.id} />;
   else if (place.view === "tasks") view = state && <TasksPage state={state} needs={needs} />;
   else if (place.view === "terminal") view = <TerminalView key={place.id} id={place.id} onClose={() => go(paths.floor)} onQuote={quoteTerminal} />;
   else if (place.view === "place") view = state && <AgentPlace state={state} agent={place.agent} name={place.name} />;

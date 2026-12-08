@@ -270,6 +270,7 @@ export function Palette({
     { id: "floor", group: "Go", label: "Floor", run: () => go(paths.floor) },
     { id: "time", group: "Go", label: "Time", run: () => go(paths.timeline()) },
     { id: "tasks", group: "Go", label: "Tasks", key: KEYS.anywhere.tasks, run: () => go(paths.tasks) },
+    { id: "observations", group: "Go", label: "Observations", run: () => go(paths.observations()) },
     ...(waiting ? [{ id: "needs", group: "Go" as const, label: "Needs you", hint: String(waiting), key: KEYS.anywhere.needs, needs: true, run: () => openNeeds() }] : []),
     ...order.map((t) => {
       const { words, ring, needs } = doing(t.name);

@@ -1,3 +1,4 @@
+import { DeadlineForm } from "./deadline.tsx";
 import { budgetText } from "../budgets.ts";
 // An agent's record, read as a conversation and as a document. A turn opens with a message to the agent and runs
 // until it settles; earlier turns fold to their head, their facts and the agent's last words. Each item has a margin
@@ -310,7 +311,7 @@ function useOpen(entry: string | undefined, selecting: Selecting) {
 const lastLine = (value: string) => value.trimEnd().split("\n").at(-1) ?? "";
 
 // Operations whose result is a one-line acknowledgment printed on the call's line; start and fork already say it.
-const ACKNOWLEDGED = new Set(["start", "fork", "send", "link", "create_task", "work_on", "leave_task", "set_task_status", "set_task_title"]);
+const ACKNOWLEDGED = new Set(["start", "fork", "send", "link", "observe", "create_task", "work_on", "leave_task", "set_task_status", "set_task_title"]);
 
 const COMMAND_TOOLS = new Set(["bash", "monitor"]);
 
@@ -2177,6 +2178,7 @@ export function TrajectoryView({
                 {info.cwd !== state.cwd && <Path value={info.cwd} />}
                 <span>{dollars(info.cost ?? 0)}</span>
                 <BudgetForm info={info} />
+                <DeadlineForm target={{ name }} deadline={info.deadline} />
                 <span>{entries.length} entries</span>
               </>
             )}

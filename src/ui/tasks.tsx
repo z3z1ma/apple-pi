@@ -1,3 +1,4 @@
+import { DeadlineForm } from "./deadline.tsx";
 import { namesView } from "../instruments/validate.ts";
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as KeyEvent, type ReactNode } from "react";
 import { parse } from "../instruments/parse.ts";
@@ -197,6 +198,7 @@ export function TaskView({ task, version: state, parentTitle, instrument }: { ta
           </div>
           <span className="task-controls">
             <StatusControl key={`${task.id}:${task.status}`} task={task} />
+            <DeadlineForm target={{ task: task.id }} deadline={task.deadline} closed={task.status === "closed"} />
             <TaskDetail task={task} messages={messages.length} />
           </span>
         </header>
@@ -354,7 +356,7 @@ function LinkEnd({ value, state }: { value: string; state?: HostState }) {
         {value}
       </a>
     );
-  if (/^(entry|file|message):/.test(value)) return <RefChip value={value} />;
+  if (/^(entry|file|message|observation):/.test(value)) return <RefChip value={value} />;
   return <span className="end">{value}</span>;
 }
 

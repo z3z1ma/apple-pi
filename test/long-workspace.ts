@@ -493,6 +493,7 @@ export async function longWorkspace(stateDir: string) {
       `context ${a.context} of ${a.model.window} tokens`,
       `total in ${a.usage.input} (cached ${a.usage.cacheRead}, written ${a.usage.cacheWrite}) out ${a.usage.output}`,
       `$${a.usage.cost.toFixed(4)}`,
+      `UTC now ${iso(clock())}`,
       `${elapsed} min elapsed since ${iso(a.createdAt)}`,
       `bash ${int(0, 40)}/500, 0 queued`,
     ].join(" | ");

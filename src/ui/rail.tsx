@@ -483,6 +483,10 @@ function Navigation({ state, place, needs }: { state?: HostState; place: Place; 
         {asks && <i className="need-dot" />}
         {open.length > 0 && <span className="count">{open.length}</span>}
       </button>
+      <button className="row go" aria-current={place.view === "observations"} onClick={() => go(paths.observations())}>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.5h10v11H3zM5.5 5.5h5M5.5 8h5M5.5 10.5h3" /></svg>
+        Observations
+      </button>
       <div className="agent-places">
         <PlacesNav />
       </div>

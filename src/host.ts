@@ -28,6 +28,7 @@ import { agentViews, homeViews } from "./instruments/files.ts";
 import { viewReference } from "./instruments/reference.ts";
 import { defineOperation, toTool, validate, type Caller } from "./operations.ts";
 import { LISTED, listedPosition, nameAt } from "./names.ts";
+import { deadlineText, normalizeDeadline } from "./time.ts";
 import { budgetText, type BudgetTarget } from "./budgets.ts";
 import { budgetTarget, parameters } from "./parameters.ts";
 import { createTerminals } from "./pty.ts";
@@ -64,6 +65,7 @@ interface Live {
   failure?: { inference: number; error: string; tokens: number; contextWindow: number; overflow: boolean };
   stopping?: Promise<{ running: boolean; ended: number[] }>;
   stops: number;
+  runStarted?: number;
 }
 
 // The spec's suggested starting value for the host-wide Bash budget, not a measured safe capacity.
@@ -286,13 +288,14 @@ export async function createHost({ stateDir, cwd, model, modelRuntime, effort: d
         cwd: trajectory.cwd,
         cost: trajectory.cost,
         budgets: store.budgetReadings(trajectory.id, inFlight),
+        deadline: store.trajectoryDeadline(trajectory.id),
         interrupted: interrupted(trajectory),
         held: trajectory.held === 1,
       })),
       requests: store.humanRequests(),
       bash: admission.reading(),
       commands: store.activeCommands(identity.id),
-      tasks: store.taskSummaries(),
+      tasks: store.taskSummaries().map(task => ({ ...task, deadline: store.taskDeadline(task.id) })),
       views: placed([
         ...views.list().flatMap(({ trajectory, path, revision, created, changed }) => (names.has(trajectory) ? [{ trajectory, agent: names.get(trajectory)!, path, revision, created, changed }] : [])),
         ...shared.all().flatMap(({ folder, path, revision, created, changed }) => (folder === "instruments" ? [{ trajectory: WORKSPACE, agent: WORKSPACE, path, revision, created, changed }] : [])),
@@ -402,7 +405,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime, effort: d
         const ambient = readAmbient(cwd);
         const dispatched = withAmbient(stack, ambient);
         const tokens = dispatched.reduce((sum, message) => sum + estimateTokens(message), 0);
-        const reading = readings(live.trajectory, tokens, ctx.model!);
+        const reading = readings(live, tokens, ctx.model!);
         const messages = withReadings(dispatched, reading);
         const id = store.addInference({
           trajectory_id: live.trajectory.id,
@@ -434,18 +437,29 @@ export async function createHost({ stateDir, cwd, model, modelRuntime, effort: d
   // trailing message as if the human had written it, and echoed readings placed after the message's text. They
   // are not part of the stack, so editing context.json cannot remove them, and earlier requests' readings are
   // not resent.
-  function readings(trajectory: Trajectory, tokens: number, current: Model<Api>) {
+  function readings(live: Live, tokens: number, current: Model<Api>) {
+    const { trajectory } = live;
+    const now = Date.now();
+    const ownDeadline = store.trajectoryDeadline(trajectory.id);
+    const focus = store.focusedTask(trajectory.id);
+    const taskDeadlines = store.activeTaskDeadlines(trajectory.id);
     const usage = store.usage(trajectory.id);
     const bash = admission.reading();
     const scopes = store.budgetReadings(trajectory.id, inFlight);
-    const elapsed = Math.round((Date.now() - Date.parse(trajectory.created_at)) / 60000);
+    const elapsed = Math.round((now - Date.parse(trajectory.created_at)) / 60000);
     return [
       `[host] inference ${usage.responses + 1}`,
       `${current.provider}/${current.id}`,
       `context ${tokens} of ${current.contextWindow} tokens`,
       `total in ${usage.input_tokens} (cached ${usage.cache_read_tokens}, written ${usage.cache_write_tokens}) out ${usage.output_tokens}`,
       `$${usage.cost.toFixed(4)}`,
+      `UTC now ${new Date(now).toISOString()}`,
       `${elapsed} min elapsed since ${trajectory.created_at}`,
+      ...(live.runStarted === undefined ? [] : [`current run ${Math.floor((performance.now() - live.runStarted) / 1000)}s elapsed`]),
+      ...(focus ? [`focused task ${focus.id}: ${Math.floor((now - Date.parse(focus.created_at)) / 60000)} min since creation`] : []),
+      ...(ownDeadline ? [`advisory trajectory deadline ${deadlineText(ownDeadline, now)}`] : []),
+      ...store.ancestorDeadlines(trajectory.id).map(t => `advisory ancestor ${t.name} deadline ${deadlineText(t.deadline, now)}`),
+      ...taskDeadlines.map(t => `advisory task ${t.id} deadline ${deadlineText(t.deadline, now)}`),
       `bash ${bash.reserved}/${bash.total}, ${bash.queued} queued`,
       ...(scopes.length ? [`advisory shared budget (not reserved; provider-reported cost): ${scopes.map(budgetText).join(" | ")}`] : []),
     ].join(" | ");
@@ -491,8 +505,8 @@ export async function createHost({ stateDir, cwd, model, modelRuntime, effort: d
       name: "start",
       description: "Start a trajectory: a fresh agent whose first message is `message` from you. It runs concurrently.",
       parameters: parameters.start,
-      run: async (caller, { name, message, model, effort, budget, cwd: dir }) => {
-        name = await startTrajectory(name, message || undefined, caller.trajectory, { model, effort }, workingDirectory(caller.cwd, dir ?? caller.cwd), budget);
+      run: async (caller, { name, message, model, effort, budget, deadline, cwd: dir }) => {
+        name = await startTrajectory(name, message || undefined, caller.trajectory, { model, effort }, workingDirectory(caller.cwd, dir ?? caller.cwd), budget, deadline, caller.position());
         return { text: message ? `Started ${name}.` : `Created ${name}; it is idle until a message reaches it.`, name, ref: `trajectory:${name}` };
       },
     }),
@@ -501,8 +515,8 @@ export async function createHost({ stateDir, cwd, model, modelRuntime, effort: d
       description:
         "Create a named trajectory that shares the history and working stack of trajectory `from` through its `entry` (an entries.id), then receives `message` from you. It runs concurrently.",
       parameters: parameters.fork,
-      run: async (caller, { name, from, entry, message, model, effort, budget, cwd: dir }) => {
-        const fork = await forkTrajectory(name, from, entry, message || undefined, caller.trajectory, { model, effort }, dir === undefined ? undefined : workingDirectory(caller.cwd, dir), budget);
+      run: async (caller, { name, from, entry, message, model, effort, budget, deadline, cwd: dir }) => {
+        const fork = await forkTrajectory(name, from, entry, message || undefined, caller.trajectory, { model, effort }, dir === undefined ? undefined : workingDirectory(caller.cwd, dir), budget, deadline, caller.position());
         return { text: `Forked ${fork.name} from ${fork.from} at entry ${fork.entry}.`, ref: `trajectory:${fork.name}` };
       },
     }),
@@ -578,13 +592,14 @@ export async function createHost({ stateDir, cwd, model, modelRuntime, effort: d
     const { context } = contexts.paths(trajectory);
     return [
       `You are ${trajectory.name}, a trajectory in an Apple Pi workspace on host ${identity.hostname}, shared with other trajectories and a human.`,
-      `You run inside a minimal host: one loop that sends your working stack to your model, runs the tools you call, and appends their results and the messages and host facts that reach you. Nothing else is decided for you. How you approach the work, how you use your context, whether you work alone or with other trajectories, and so on are all yours to manage. Your goal is to do what is asked as efficiently and accurately as possible, giving it your best effort. One trajectory does one thing at a time; you are not limited to one. When parts of the work can proceed at once, or would gain from a fresh context or a second opinion, start or fork other trajectories and coordinate them with send. Work in this workspace belongs to tasks. Work on the task your work belongs to, and make one when none exists; whether a piece of work is too small to need one is yours to judge.`,
+      `You run inside a minimal host: one loop that sends your working stack to your model, runs the tools you call, and appends their results and the messages and host facts that reach you. Nothing else is decided for you. How you approach the work, how you use your context, whether you work alone or with other trajectories, and so on are all yours to manage. Your goal is to do what is asked efficiently and accurately. One trajectory does one thing at a time; you are not limited to one. Look for opportunities to work concurrently, explore independently, or benefit from a second perspective. Start or fork other trajectories when doing so would improve the work or shorten the time to completion. Coordinate with them using send. Tasks give substantial, persistent, or collaborative work a durable home. Join an existing task when working on it, or create one when the work would benefit from a shared place for its goals, artifacts, and evidence.`,
+      `If you encounter a problem or discover something useful about your work or this environment, you may record it with observe. Observations are durable and attributed but wake no one.`,
       `Workspace context is read by the host at every inference from ${join(cwd, "AGENTS.md")} (human foundational rules; change only with human approval) and ${join(cwd, "INVARIANTS.md")} (collaborative invariants; agents may edit directly). Each is optional, at most 4096 UTF-8 bytes, and AGENTS.md takes precedence if they conflict. Keep them small and durable, not a log. Edits take effect at the next inference without waking anyone; they are shared ordinary files, not authenticated authorship.`,
       `Your working stack is stored in ${context}. The host writes it at every inference and never shortens it. You can edit it to remove, shorten or reorganize anything; if the file changes, your version, followed by what happened since, is what gets sent next, and a host fact says whether the host adopted it. Good context management reduces overhead and removes irrelevant information from the context, so you can stay more focused and do better work. To view an image, add it as {"type": "image", "data": "<base64>", "mimeType": "image/png"} to a user message in it; a model that takes images sees it at the next inference.`,
       `transcript.jsonl beside it keeps every event${trajectory.parent_seq === null ? "" : ` from seq ${trajectory.parent_seq + 1} on, and the transcript view has them all`}, whatever you edit. model.json there holds your model and effort for later inferences, checked and reported the same way; ${modelsFile} lists the models this host can use.`,
       `Humans read your replies in your transcript; another trajectory receives only what you send it. Human messages are plain text, or begin "From: human" on a task or a request; other trajectories' begin "From: <name>"; host facts begin "Host:". Ask the human a question or for approval with \`send\` and \`request: "human"\`; it stays in front of them until answered.`,
       `Scripts you write can call your own tools except bash, monitor and terminal: \`curl -H "Authorization: Bearer $APPLE_PI_TOKEN" -d '<JSON parameters>' $APPLE_PI_URL/api/ops/<tool>\`. You can also make views for humans (a file in instruments/, or a \`\`\`view block in a reply), operations anyone calls, and services that wake you: ${viewsFile} and ${hostFile} say how. Processes you start end when host ${identity.hostname} stops.`,
-      `Each request starts its last message with one host line: the inference number, your model, the context size and window, tokens and cost so far, elapsed time and the host's Bash budget.`,
+      `Each request starts its last message with one host line: the inference number, your model, the context size and window, tokens and cost so far, current UTC time, trajectory and run elapsed time, advisory deadlines when set, and the host's Bash budget.`,
       `A reply without a tool call ends your run. Make one only when your goal, as you now understand it, is met, or when you wait for something that will wake you; until then, keep going. Before you end a run, send every trajectory that depends on your result what it needs to continue: it waits for your send, and your reply is not one. When you do end, say what you produced and where. You then wait, at no cost, until a waking message or host fact, such as a monitor's line or end, starts you again; to wait for one, end your run.`,
     ].join("\n");
   }
@@ -673,6 +688,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime, effort: d
     const { state, held, retired_at } = store.trajectoryById(id)!;
     if (closed || live.stopping || state === "running" || held || retired_at || !store.pendingDeliveries(id).some((message) => message.wake)) return;
     store.setTrajectoryState(id, "running");
+    live.runStarted = performance.now();
     const stops = live.stops;
     const failed = (error: Error) => {
       store.setTrajectoryState(id, "idle");
@@ -778,7 +794,8 @@ export async function createHost({ stateDir, cwd, model, modelRuntime, effort: d
     return dir;
   }
 
-  async function startTrajectory(name: string | undefined, message: string | undefined, startedBy: Trajectory | null, choice: ModelChoice = {}, dir = cwd, budget?: BudgetTarget) {
+  async function startTrajectory(name: string | undefined, message: string | undefined, startedBy: Trajectory | null, choice: ModelChoice = {}, dir = cwd, budget?: BudgetTarget, deadline?: string, position?: ReturnType<Caller["position"]>) {
+    const target = deadline === undefined ? null : normalizeDeadline(deadline);
     const given = name === undefined ? freeName() : newName(name);
     name = given.name;
     store.addTrajectory(
@@ -786,12 +803,14 @@ export async function createHost({ stateDir, cwd, model, modelRuntime, effort: d
       { base_seq: -1, messages: [], origin: "start", note: null },
       budget,
     );
+    if (target) store.setDeadline({ trajectory: store.requireTrajectory(name).id }, target, startedBy?.id ?? null, position?.entryId, position?.callId);
     added(name);
     if (message) await tasks.send(startedBy, { to: [name], message });
     return name;
   }
 
-  async function forkTrajectory(name: string, from: string, entryId: string, message: string | undefined, forkedBy: Trajectory | null, choice: ModelChoice = {}, dir?: string, budget?: BudgetTarget) {
+  async function forkTrajectory(name: string, from: string, entryId: string, message: string | undefined, forkedBy: Trajectory | null, choice: ModelChoice = {}, dir?: string, budget?: BudgetTarget, deadline?: string, position?: ReturnType<Caller["position"]>) {
+    const target = deadline === undefined ? null : normalizeDeadline(deadline);
     const given = newName(name);
     name = given.name;
     const source = store.requireTrajectory(from);
@@ -806,6 +825,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime, effort: d
       { base_seq: cut.seq, messages: contexts.stackAt(source.id, cut.seq), origin: "fork", note: `forked from ${from} at entry ${entryId}` },
       budget,
     );
+    if (target) store.setDeadline({ trajectory: store.requireTrajectory(name).id }, target, forkedBy?.id ?? null, position?.entryId, position?.callId);
     const fork = added(name);
     store.addFact(
       fork.id,
@@ -945,6 +965,33 @@ export async function createHost({ stateDir, cwd, model, modelRuntime, effort: d
   }
 
   const controls = [
+    defineOperation({
+      name: "set_deadline",
+      description: "Set or clear an advisory wall-clock deadline on exactly one task or trajectory. ISO 8601 with timezone; null clears. Agents can change any task, themselves, or their own descendants. Deadlines never wake, stop, or constrain work.",
+      parameters: Type.Object({ task: Type.Optional(Type.Integer()), name: Type.Optional(Type.String()), deadline: Type.Union([Type.String(), Type.Null()]) }),
+      run: (caller, { task, name, deadline }) => {
+        if ((task === undefined) === (name === undefined)) throw new Error("Name exactly one task or trajectory.");
+        const target = normalizeDeadline(deadline);
+        const { entryId, callId } = caller.position();
+        if (task !== undefined) {
+          store.task(task);
+          store.setDeadline({ task }, target, caller.trajectory?.id ?? null, entryId, callId);
+          const participants = store.participants(task).map(p => p.id);
+          if (participants.length) store.addFact(participants, `Task ${task} advisory deadline ${target ?? "cleared"} by ${caller.trajectory?.name ?? "the human"}.`);
+        } else {
+          const agent = store.requireTrajectory(name!);
+          if (caller.trajectory) {
+            let within = agent.id === caller.trajectory.id;
+            for (let up = agent.started_by; !within && up; up = store.trajectoryById(up)?.started_by ?? null) within = up === caller.trajectory.id;
+            if (!within) throw new Error("An agent can set trajectory deadlines only on itself or its descendants.");
+          }
+          store.setDeadline({ trajectory: agent.id }, target, caller.trajectory?.id ?? null, entryId, callId);
+          store.addFact(agent.id, `Your advisory deadline ${target ?? "cleared"} by ${caller.trajectory?.name ?? "the human"}.`);
+        }
+        emitState();
+        return { text: `Advisory deadline ${target ?? "cleared"}.` };
+      },
+    }),
     defineOperation({
       name: "set_budget",
       description: "Set a trajectory's advisory subtree budget (human only after creation). Empty target removes constraints; baseline is retained. Targets do not block work.",

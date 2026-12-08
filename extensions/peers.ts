@@ -319,7 +319,7 @@ function installPeerTools(pi: ExtensionAPI, current: () => { group: Group; name:
   pi.on("before_agent_start", (event, ctx) => {
     const me = current();
     if (!me || profileProblem(pi, ctx)) return;
-    event.systemPromptOptions.customPrompt = `Your name is ${me.name}.\n${event.systemPromptOptions.customPrompt ?? ""}\nOther agents can work beside you: start a fresh one, fork yourself, and send messages; whether and how to use them is yours to decide. A message from another agent begins "From: <name>". They share your working directory.`;
+    event.systemPromptOptions.customPrompt = `Your name is ${me.name}.\n${event.systemPromptOptions.customPrompt ?? ""}\nOne agent does one thing at a time; you are not limited to one. Look for opportunities to work concurrently, explore independently, or benefit from a second perspective. Start or fork other agents when doing so would improve the work or shorten the time to completion. Coordinate with them using send. A message from another agent begins "From: <name>". They share your working directory.`;
   });
   pi.registerTool({
     name: "start", label: "Start agent",

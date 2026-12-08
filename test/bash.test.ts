@@ -129,7 +129,7 @@ test("monitors, host-wide admission, expectation fork points and readings at eve
   assert.equal(readings.Mira.length, mira().length, "every request carries readings");
   assert.match(
     readings.Mira.at(-1)!,
-    /^\[host\] inference \d+ \| faux\/faux-1 \| context \d+ of 128000 tokens \| total in \d+ \(cached \d+, written \d+\) out \d+ \| \$0\.0000 \| \d+ min elapsed since \S+ \| bash 0\/1, 0 queued$/,
+    /^\[host\] inference \d+ \| faux\/faux-1 \| context \d+ of 128000 tokens \| total in \d+ \(cached \d+, written \d+\) out \d+ \| \$0\.0000 \| UTC now \S+ \| \d+ min elapsed since \S+ \| current run \d+s elapsed \| bash 0\/1, 0 queued$/,
   );
   assert.deepEqual(db("SELECT name, responses > 0, cost FROM usage ORDER BY name"), [["Mira", 1, 0], ["Probe", 1, 0]], "peer costs are visible in SQL");
   assert.deepEqual(host.state().trajectories.map((t) => [t.name, t.cost]), [["Mira", 0], ["Probe", 0]]);

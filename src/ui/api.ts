@@ -226,6 +226,9 @@ export const taskFiles = (task: number, path: string, count: number) => get<Task
 export const terminalRecord = (id: string) => get<TerminalRecord>(`/api/terminals/${enc(id)}`);
 export const instruments = (task: number) => get<Instrument[]>(`/api/tasks/${task}/instruments`);
 export const taskSummary = (task: number) => get<TaskSummary>(`/api/tasks/${task}`);
+export type Observation = ReturnType<Store["observations"]>[number];
+export const observations = (before?: number) => get<Observation[]>(`/api/observations${before === undefined ? "" : `?before=${before}`}`);
+export const observation = (id: number) => get<Observation>(`/api/observations/${id}`);
 export const message = (id: number) => get<MessageRecord>(`/api/messages/${id}`);
 export const models = () => get<Host["models"]>("/api/models");
 export const pathAt = (path: string) => get<{ entries?: { name: string; dir: boolean }[]; revision?: string }>(`/api/path?path=${enc(path)}`);

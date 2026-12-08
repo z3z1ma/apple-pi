@@ -50,6 +50,8 @@ test("native readings prefix actual requests only, after editable context", asyn
     assert.match(JSON.stringify(first), /You are an agent in a local Apple Pi session/);
     const system = getCurrentSystemMessage(first);
     assert.ok(system?.role === "system");
+    assert.match(system.sections?.preamble ?? "", /Tasks give substantial, persistent, or collaborative work a durable home/);
+    assert.match(system.sections?.preamble ?? "", /Look for opportunities to work concurrently/);
     const path = /Your working context is (.+?context\.json)\./.exec(system.sections?.preamble ?? "")?.[1];
     assert.ok(path, "the preamble names the editable stack");
     assert.ok(!readFileSync(path, "utf8").includes(prefix));

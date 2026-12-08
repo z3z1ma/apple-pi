@@ -12,7 +12,7 @@ import { Diagram, InlineMath, MathBlock, Plot, Svg } from "./views/drawing.tsx";
 import "./words.css";
 
 // A reference ends at whitespace, a closing parenthesis or punctuation that ends a sentence.
-export const refPattern = /(\b(?:entry|file):[^\s)]*[^\s).,;:!?]|\bmessage:\d+)/g;
+export const refPattern = /(\b(?:entry|file):[^\s)]*[^\s).,;:!?]|\b(?:message|observation):\d+)/g;
 
 // A sent message ends with the exact references the human attached, one per line under "References:".
 export function splitRefs(text: string) {
@@ -21,12 +21,13 @@ export function splitRefs(text: string) {
   return { words: text.slice(0, block.index).trimEnd(), refs: block[1].trim().split("\n").map((line) => line.slice(2)) };
 }
 
-const isRef = (value: string) => /^(entry|file|message):/.test(value);
+const isRef = (value: string) => /^(entry|file|message|observation):/.test(value);
 
 type Parsed =
   | { kind: "entry"; trajectory: string; id: string; stream: string; lines: [number, number] | null; view: string | null }
   | { kind: "file"; path: string; revision: string | null; lines: [number, number] | null; fragment: string | null }
   | { kind: "message"; id: number }
+  | { kind: "observation"; id: number }
   | { kind: "other" };
 
 function parse(value: string): Parsed {
@@ -37,6 +38,7 @@ function parse(value: string): Parsed {
     const lines = /^L(\d+)-L(\d+)$/.exec(file[3] ?? "");
     return { kind: "file", path: file[1], revision: file[2] ?? null, lines: lines ? [Number(lines[1]), Number(lines[2])] : null, fragment: lines ? null : (file[3] ?? null) };
   }
+  if (value.startsWith("observation:")) return { kind: "observation", id: Number(value.slice(12)) };
   if (value.startsWith("message:")) return { kind: "message", id: Number(value.slice(8)) };
   return { kind: "other" };
 }
@@ -69,7 +71,7 @@ function label(parsed: Parsed, seq: number | null, value: string) {
   if (view) return `view ${view.split("/").pop()}`;
   if (parsed.kind === "file")
     return `${parsed.path.split("/").pop()}${parsed.lines ? ` · lines ${span(parsed.lines)}` : parsed.fragment ? ` · ${parsed.fragment.replace("=", " ")}` : ""}`;
-  if (parsed.kind === "message") return `message ${parsed.id}`;
+  if (parsed.kind === "message" || parsed.kind === "observation") return `${parsed.kind} ${parsed.id}`;
   return value;
 }
 
@@ -94,6 +96,10 @@ async function previewOf(parsed: Parsed): Promise<{ lines: string[]; from: numbe
   if (parsed.kind === "file") {
     const file = await once(`file:${parsed.path}`, () => api.taskFile(parsed.path));
     return file.ok ? cut(file.text, parsed.lines) : { error: file.text };
+  }
+  if (parsed.kind === "observation") {
+    const observation = await once(`observation:${parsed.id}`, () => api.observation(parsed.id));
+    return observation.error ? { error: observation.error } : cut(observation.body, null);
   }
   if (parsed.kind === "message") {
     const message = await once(`message:${parsed.id}`, () => api.message(parsed.id));

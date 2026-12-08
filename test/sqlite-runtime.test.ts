@@ -77,3 +77,24 @@ test("the budget migration also opens workspaces with message attachments alread
     assert.deepEqual(store.budgetReadings("absent"), []);
   } finally { store.close(); }
 });
+
+test("the observations and deadlines migration preserves the existing workspace record", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "apple-pi-sqlite-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "workspace.db");
+  openStore(path).close();
+  const db = new DatabaseSync(path);
+  db.exec(`DROP VIEW deadlines; DROP TABLE deadline_events; DROP TABLE observations;
+    PRAGMA user_version = -496260161;
+    INSERT INTO messages(kind,body,created_at) VALUES ('message','existing record','2026-12-08');`);
+  db.close();
+  const store = openStore(path);
+  try {
+    assert.equal(store.message(1)?.body, "existing record");
+    const reader = openReader(path);
+    try {
+      assert.deepEqual(reader.query("SELECT count(*) FROM observations").rows, [[0]]);
+      assert.deepEqual(reader.query("SELECT count(*) FROM deadlines").rows, [[0]]);
+    } finally { reader.close(); }
+  } finally { store.close(); }
+});

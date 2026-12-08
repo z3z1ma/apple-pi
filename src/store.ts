@@ -313,6 +313,21 @@ CREATE TABLE IF NOT EXISTS tasks (
   description_lines INTEGER,
   meta TEXT
 );
+CREATE TABLE IF NOT EXISTS deadline_events (
+  id INTEGER PRIMARY KEY,
+  trajectory_id TEXT REFERENCES trajectories(id),
+  task_id INTEGER REFERENCES tasks(id),
+  deadline TEXT,
+  changed_by TEXT REFERENCES trajectories(id),
+  source_entry_id TEXT,
+  script_call_id INTEGER REFERENCES script_calls(id),
+  created_at TEXT NOT NULL,
+  CHECK ((trajectory_id IS NULL) != (task_id IS NULL))
+);
+CREATE INDEX IF NOT EXISTS deadline_by_trajectory ON deadline_events (trajectory_id, id);
+CREATE INDEX IF NOT EXISTS deadline_by_task ON deadline_events (task_id, id);
+CREATE VIEW IF NOT EXISTS deadlines AS
+  SELECT * FROM deadline_events WHERE id IN (SELECT max(id) FROM deadline_events GROUP BY trajectory_id, task_id);
 CREATE TABLE IF NOT EXISTS task_status (
   id INTEGER PRIMARY KEY,
   task_id INTEGER NOT NULL REFERENCES tasks(id),
@@ -435,6 +450,21 @@ CREATE INDEX IF NOT EXISTS links_from ON links (from_kind, from_key);
 CREATE INDEX IF NOT EXISTS links_to ON links (to_kind, to_key);
 CREATE INDEX IF NOT EXISTS links_from_agent ON links (from_agent) WHERE from_agent IS NOT NULL;
 CREATE INDEX IF NOT EXISTS links_to_agent ON links (to_agent) WHERE to_agent IS NOT NULL;
+CREATE TABLE IF NOT EXISTS observations (
+  id INTEGER PRIMARY KEY,
+  body TEXT NOT NULL,
+  -- Original subject and supporting references, if supplied; parsed references are links from observation:<id>.
+  subject TEXT,
+  refs TEXT NOT NULL,
+  author_id TEXT REFERENCES trajectories(id),
+  -- Latest inference and focused task at recording time. For scripts the inference is context, not a causal claim.
+  context_inference_id INTEGER REFERENCES inferences(id),
+  focused_task_id INTEGER REFERENCES tasks(id),
+  source_entry_id TEXT,
+  script_call_id INTEGER REFERENCES script_calls(id),
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS observations_author ON observations (author_id, id);
 CREATE TABLE IF NOT EXISTS script_calls (
   -- Operations called by a script a trajectory launched, attributed to that trajectory, and the human's calls of
   -- operations agents made (trajectory_id NULL). No model saw them, so they are not transcript entries.
@@ -519,7 +549,9 @@ CREATE INDEX IF NOT EXISTS messages_by_answers ON messages (answers);
 CREATE INDEX IF NOT EXISTS entries_with_views ON entries (trajectory_id) WHERE role = 'assistant' AND instr(entry, char(96, 96, 96) || 'view') > 0;
 CREATE INDEX IF NOT EXISTS messages_with_views ON messages (id) WHERE kind = 'message' AND instr(body, char(96, 96, 96) || 'view') > 0;
 CREATE INDEX IF NOT EXISTS participation_by_task ON participation (task_id);
+CREATE INDEX IF NOT EXISTS participation_active_by_trajectory ON participation (trajectory_id, task_id) WHERE left_at IS NULL;
 CREATE INDEX IF NOT EXISTS focus_by_trajectory ON focus (trajectory_id);
+CREATE INDEX IF NOT EXISTS focus_active_by_trajectory ON focus (trajectory_id) WHERE ended_at IS NULL;
 CREATE TABLE IF NOT EXISTS terminal_events (
   id INTEGER PRIMARY KEY,
   terminal_id TEXT NOT NULL REFERENCES terminals(id),
@@ -694,6 +726,7 @@ const schemaId = createHash("sha256").update(schema).digest().readInt32BE(0);
 // This additive migration keeps existing workspaces and checkpoints readable.
 const beforeMessageRefs = -784036270;
 const beforeBudgets = -726817921;
+const beforeObservationsAndDeadlines = -496260161;
 const derivedId = createHash("sha256").update(derived).digest().readInt32BE(0);
 
 // Indexes the searchable text of the entries the condition selects: the leaves a human reads as someone's words, a
@@ -754,7 +787,11 @@ function openDatabase(path: string) {
   warned_usd INTEGER NOT NULL DEFAULT 0,
   warned_responses INTEGER NOT NULL DEFAULT 0
 );
- PRAGMA user_version = ${schemaId}; COMMIT;`);
+ PRAGMA user_version = ${beforeObservationsAndDeadlines}; COMMIT;`);
+  }
+  if (!empty && db.prepare("PRAGMA user_version").get()!.user_version === beforeObservationsAndDeadlines) {
+    // All additions are CREATE IF NOT EXISTS; the journal/foreign-key pragmas stay outside the transaction.
+    db.exec(`BEGIN; ${schema.slice(schema.indexOf("CREATE TABLE"))} PRAGMA user_version = ${schemaId}; COMMIT;`);
   }
   if (!empty && db.prepare("PRAGMA user_version").get()!.user_version !== schemaId) {
     db.close();
@@ -1007,6 +1044,16 @@ export function openStore(path: string) {
       });
     },
 
+    setDeadline(target: { trajectory?: string; task?: number }, deadline: string | null, author: string | null, entryId: string | null = null, callId: number | null = null) {
+      db.prepare("INSERT INTO deadline_events (trajectory_id, task_id, deadline, changed_by, source_entry_id, script_call_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+        .run(target.trajectory ?? null, target.task ?? null, deadline, author, entryId, callId, now());
+    },
+    trajectoryDeadline: (id: string) => (db.prepare("SELECT deadline FROM deadline_events WHERE trajectory_id=? ORDER BY id DESC LIMIT 1").get(id)?.deadline as string | null | undefined) ?? null,
+    taskDeadline: (id: number) => (db.prepare("SELECT deadline FROM deadline_events WHERE task_id=? ORDER BY id DESC LIMIT 1").get(id)?.deadline as string | null | undefined) ?? null,
+    ancestorDeadlines: (id: string) => db.prepare(`WITH RECURSIVE ancestors(id) AS (SELECT started_by FROM trajectories WHERE id=? UNION ALL SELECT t.started_by FROM trajectories t JOIN ancestors a ON t.id=a.id)
+      SELECT t.name, d.deadline FROM ancestors a JOIN trajectories t ON t.id=a.id JOIN deadline_events d ON d.id=(SELECT id FROM deadline_events WHERE trajectory_id=t.id ORDER BY id DESC LIMIT 1) WHERE d.deadline IS NOT NULL`).all(id) as { name: string; deadline: string }[],
+    activeTaskDeadlines: (id: string) => db.prepare("SELECT t.id, d.deadline FROM participation p JOIN tasks t ON t.id=p.task_id JOIN deadline_events d ON d.id=(SELECT id FROM deadline_events WHERE task_id=t.id ORDER BY id DESC LIMIT 1) WHERE p.trajectory_id=? AND p.left_at IS NULL AND t.status!='closed' AND d.deadline IS NOT NULL ORDER BY t.id").all(id) as { id: number; deadline: string }[],
+    focusedTask: (id: string) => db.prepare("SELECT t.id, t.created_at FROM tasks t JOIN focus f ON f.task_id=t.id WHERE f.trajectory_id=? AND f.ended_at IS NULL AND t.status!='closed'").get(id) as { id: number; created_at: string } | undefined,
     setBudget,
     budgetReadings,
     // Thresholds are durable and quiet. Once per dimension and level until the human changes that target.
@@ -1350,6 +1397,30 @@ export function openStore(path: string) {
       )?.changed_by ?? null,
 
     addLink,
+    addObservation(observation: { body: string; subject?: string; refs: string[]; author_id: string | null; source_entry_id: string | null; script_call_id: number | null }, subject: Reference | undefined, cites: Reference[]) {
+      return transaction(() => {
+        const { body, refs, author_id, source_entry_id, script_call_id } = observation;
+        const id = Number(db.prepare(`INSERT INTO observations (body, subject, refs, author_id, source_entry_id, script_call_id, created_at, context_inference_id, focused_task_id)
+          VALUES (?, ?, ?, ?4, ?, ?, ?, (SELECT id FROM inferences WHERE trajectory_id = ?4 ORDER BY id DESC LIMIT 1),
+            (SELECT f.task_id FROM focus f JOIN tasks t ON t.id=f.task_id WHERE f.trajectory_id = ?4 AND f.ended_at IS NULL AND t.status != 'closed'))`)
+          .run(body, observation.subject ?? null, JSON.stringify(refs), author_id, source_entry_id, script_call_id, now()).lastInsertRowid);
+        const from: Reference = { ref: `observation:${id}`, kind: "observation", key: String(id), agent: null, revision: null, fragment: null };
+        const attribution = { from, note: null, author_id, source_entry_id, script_call_id };
+        if (subject) addLink({ ...attribution, relation: "about", to: subject });
+        for (const to of cites) addLink({ ...attribution, relation: "cites", to });
+        return id;
+      });
+    },
+    observations(before?: number, id?: number) {
+      const bound = id ?? before;
+      const where = id !== undefined ? "WHERE o.id = ?" : before !== undefined ? "WHERE o.id < ?" : "";
+      const rows = db.prepare(`SELECT o.*, a.name AS author, i.model FROM observations o LEFT JOIN trajectories a ON a.id = o.author_id
+        LEFT JOIN inferences i ON i.id = o.context_inference_id ${where} ORDER BY o.id DESC LIMIT 50`).all(...(bound === undefined ? [] : [bound])) as unknown as {
+        id: number; body: string; subject: string | null; refs: string; author_id: string | null; author: string | null; source_entry_id: string | null; script_call_id: number | null; created_at: string;
+        context_inference_id: number | null; focused_task_id: number | null; model: string | null;
+      }[];
+      return rows.map(row => ({ ...row, refs: JSON.parse(row.refs) as string[] }));
+    },
 
     // Of these files, those the human keeps pinned, each with the id of its pin: their latest pinned or unpinned link to it.
     pinnedFiles(paths: string[]) {

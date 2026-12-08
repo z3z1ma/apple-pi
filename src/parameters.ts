@@ -11,15 +11,16 @@ const model = {
 
 export const budgetTarget = Type.Object({ usd: Type.Optional(Type.Number({ minimum: 0 })), responses: Type.Optional(Type.Integer({ minimum: 0 })) }, { description: "Optional advisory subtree targets from creation; not reserved or enforced. Descendants share all enclosing targets." });
 
+const deadline = Type.String({ description: "Advisory absolute ISO 8601 deadline with timezone; not enforced." });
 export const parameters = {
-  start: Type.Object({ name: Type.Optional(Type.String()), message: Type.String(), ...model, budget: Type.Optional(budgetTarget), cwd: Type.Optional(Type.String({ description: "Working directory; default yours." })) }),
+  start: Type.Object({ name: Type.Optional(Type.String()), message: Type.String(), ...model, budget: Type.Optional(budgetTarget), deadline: Type.Optional(deadline), cwd: Type.Optional(Type.String({ description: "Working directory; default yours." })) }),
   fork: Type.Object({
     name: Type.String(),
     from: Type.String(),
     entry: Type.String(),
     message: Type.String(),
     ...model,
-    budget: Type.Optional(budgetTarget),
+    budget: Type.Optional(budgetTarget), deadline: Type.Optional(deadline),
     model: Type.Optional(Type.String({ description: "provider/id, or a unique ending of it; default: from's model and effort." })),
     cwd: Type.Optional(Type.String({ description: "Working directory; default from's." })),
   }),
@@ -34,8 +35,9 @@ export const parameters = {
     answers: Type.Optional(Type.Integer()),
     id: Type.Optional(Type.String()),
   }),
+  observe: Type.Object({ body: Type.String({ minLength: 1 }), subject: Type.Optional(Type.String()), refs: Type.Optional(Type.Array(Type.String())) }),
   link: Type.Object({ from: Type.String(), relation: Type.String(), to: Type.String(), note: Type.Optional(Type.String()) }),
-  create_task: Type.Object({ title: Type.String(), body: Type.Optional(Type.String()), path: Type.Optional(Type.String()), parent: Type.Optional(Type.Integer()) }),
+  create_task: Type.Object({ title: Type.String(), body: Type.Optional(Type.String()), path: Type.Optional(Type.String()), parent: Type.Optional(Type.Integer()), deadline: Type.Optional(deadline) }),
   set_task_title: Type.Object({ task: Type.Integer(), title: Type.String() }),
   set_task_status: Type.Object({ task: Type.Integer(), status: Type.Enum(["draft", "ready", "closed"]), outcome: Type.Optional(Type.String()) }),
 };

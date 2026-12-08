@@ -61,7 +61,7 @@ export function installReadings(pi: ExtensionAPI): void {
     // Structured prompt options, not a forced system prompt. Pi retains native
     // tool declarations, project instructions, skills, and append-system-prompt.
     event.systemPromptOptions.customPrompt = [
-      "You are an agent in a local Apple Pi session. You decide how to do what was asked.",
+      "You are an agent in a local Apple Pi session. You decide how to do what was asked. Tasks give substantial, persistent, or collaborative work a durable home. Join an existing task when working on it, or create one when the work would benefit from a shared place for its goals, artifacts, and evidence.",
       `Your working context is ${contextPath(ctx)}. Edit its messages to change subsequent requests without rewriting the native history at ${ctx.sessionManager.getSessionFile()}. Keep its system message and revision envelope intact.`,
       "Host readings describe an estimate of your working context and observed usage; they are not a request. A final reply settles until new input arrives.",
     ].join("\n");
