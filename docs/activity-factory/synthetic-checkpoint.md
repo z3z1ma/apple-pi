@@ -18,3 +18,11 @@ Standalone injected-client modules committed/pushed: Slack `30224ffd`, Jira `e42
 - Confluence: explicit tenant and spaces, fixed scoped metadata window, continuation and overlap, scope checks, generated provenance URL; no body/detail or historical deletion reconstruction. Actual indexing/API pagination and origin validation remain to be tested with an authorized client.
 
 Independent live activation remains a separate gate. A provider-specific official read client and scoped approval manifest must be reviewed and validated before enabling recurring acquisition. No secrets were read for this checkpoint.
+
+## Injected transport and passive intake checkpoint
+
+At `a46f2a22`, the Jira (`10a0a10b`), Confluence (`15d6796d`) and Slack (`a46f2a22`) official API-shaped read clients have injected transport tests. Jira passive one-shot intake (`0a262e0c`) persists observations in list mode only and does not dispatch or wake. Transport documentation adjacent to each client describes bounded windows, exact scopes, unsupported response denial and provider coverage limits. No live calls or credentials were used. Actual site behavior and account authorization remain unverified.
+
+Integrated `npm run check` passed and `node --test --test-timeout=60000 test/activity-*.test.ts` passed **57/57**, zero failures/skips, 16.52 s. See [load evidence](load-evidence.md) and [judgment evidence](evaluation.md) for the separate experiments. A full repository regression after this cut remains pending. The original full regression was not entirely green (Chrome framework startup failure, isolated rerun passed).
+
+Before a real pilot, obtain explicit resource IDs, approval expiry, data retention/model exposure permission, official read-only account and Jira UTC timezone confirmation. Use a dedicated task-local inbox and one-shot shadow acquisition; review health/coverage without automatic task dispatch. No live service or automatic deployment is installed by this example.
