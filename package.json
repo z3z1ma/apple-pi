@@ -45,9 +45,9 @@
     "check": "tsc",
     "postinstall": "node scripts/prepare-package.mjs",
     "build:runtime": "node scripts/build-runtime.mjs",
-    "prepare": "npm run build && npm run build:runtime",
     "build:native": "bun scripts/build-native.ts",
-    "build:desktop": "sh src-tauri/build-desktop.sh"
+    "build:desktop": "sh src-tauri/build-desktop.sh",
+    "pack:build": "npm run build && npm run build:runtime && npm pack"
   },
   "keywords": [
     "pi-package"

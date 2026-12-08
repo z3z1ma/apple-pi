@@ -2,10 +2,22 @@
 import { createRequire } from 'node:module';
 import { chmodSync, existsSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const root = dirname(require.resolve('node-pty/package.json'));
 const prebuilds = join(root, 'prebuilds');
 if (existsSync(prebuilds)) for (const platform of readdirSync(prebuilds)) {
   const helper = join(prebuilds, platform, 'spawn-helper');
   if (existsSync(helper)) chmodSync(helper, 0o755);
+}
+
+// Git installs may pack a clean tree before a UI build exists. Build only after
+// the package's dependencies have been installed, and skip prebuilt tarballs.
+import { spawnSync } from 'node:child_process';
+const packageRoot = dirname(dirname(fileURLToPath(import.meta.url)));
+if (!existsSync(join(packageRoot, 'dist/runtime/main.js')) || !existsSync(join(packageRoot, 'dist/ui/app.js'))) {
+  for (const target of ['build', 'build:runtime']) {
+    const result = spawnSync('npm', ['run', target], { cwd: packageRoot, stdio: 'inherit' });
+    if (result.status !== 0) process.exit(result.status ?? 1);
+  }
 }
