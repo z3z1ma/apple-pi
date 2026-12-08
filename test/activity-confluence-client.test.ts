@@ -135,3 +135,27 @@ test('multi-space native link may reorder but not omit or duplicate approved fil
     const result=await c.readPageMetadata(multi,signal);assert.equal(result.status,ok?'ok':'forbidden');assert.equal(calls,ok?2:1);
   }
 });
+
+test('Cloud Link header next plus base and final base-only relation',async()=>{
+  let calls=0;
+  const c=new ConfluenceCloudReadClient(config,async(url)=>{
+    const u=new URL(String(url));
+    assert.equal(u.origin+u.pathname,config.origin+'/wiki/api/v2/pages');
+    assert.equal(u.searchParams.get('cursor'),calls===0?null:'opaque');
+    return calls++===0?new Response(JSON.stringify(continued([row('1')],'opaque')),{headers:{Link:`<${config.origin+next('opaque')}>; rel="next", <${config.origin}/wiki>; rel="base"`}}):new Response(JSON.stringify(final([row('2')])),{headers:{Link:`<${config.origin}/wiki>; rel="base"`}});
+  });
+  const result=await c.readPageMetadata(query,signal);assert.equal(calls,2);assert.equal(result.status,'ok');
+  if(result.status==='ok')assert.deepEqual(result.pages.map(p=>p.id),['1','2']);
+});
+
+test('base relation is advisory only, reject unapproved base, duplicates or other relations',async()=>{
+  for(const link of [
+    `<${next('opaque')}>; rel="next", <https://foreign.invalid/wiki>; rel="base"`,
+    `<${next('opaque')}>; rel="next", <${config.origin}/wiki?extra=1>; rel="base"`,
+    `<${config.origin}/wiki>; rel="base", <${config.origin}/wiki>; rel="base"`,
+    `<${config.origin}/wiki>; rel="base", <${next('opaque')}>; rel="last"`,
+  ]){
+    let calls=0;const c=new ConfluenceCloudReadClient(config,async()=>{calls++;return new Response(JSON.stringify(final([])),{headers:{Link:link}});});
+    assert.deepEqual(await c.readPageMetadata(query,signal),{status:'forbidden'});assert.equal(calls,1);
+  }
+});

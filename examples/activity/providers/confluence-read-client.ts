@@ -135,8 +135,19 @@ export class ConfluenceCloudReadClient implements ConfluenceReadClient {
         const header=response.headers.get('link');
         let headerCursor:string|null=null,bodyCursor:string|null=null;
         if(header!==null){
-          const match=/^<([^<>]+)>;[ \t]*rel="next"$/.exec(header);
-          if(!match || !(headerCursor=nextCursor(match[1],url))) return {status:'forbidden'};
+          // Cloud may include a base relation alongside next (or on the final
+          // page). Permit only those two relations, each at most once.
+          let baseSeen=false;
+          for(const part of header.split(',')){
+            const match=/^<([^<>]+)>;[ \t]*rel="(next|base)"$/.exec(part.trim());
+            if(!match) return {status:'forbidden'};
+            if(match[2]==='next'){
+              if(headerCursor!==null || !(headerCursor=nextCursor(match[1],url))) return {status:'forbidden'};
+            }else{
+              if(baseSeen || ![url.origin,url.origin+'/',url.origin+'/wiki',url.origin+'/wiki/'].includes(match[1])) return {status:'forbidden'};
+              baseSeen=true;
+            }
+          }
         }
         if(links.next!==undefined && !(bodyCursor=nextCursor(links.next,url))) return {status:'forbidden'};
         if(headerCursor!==null && bodyCursor!==null && headerCursor!==bodyCursor) return {status:'forbidden'};
