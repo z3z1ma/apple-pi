@@ -94,7 +94,7 @@ async function playwrightHost(profile: string, headless: boolean): Promise<Sessi
     now: Date.now,
     sleep: (ms) => delay(ms),
     async launch() {
-      context = await chromium.launchPersistentContext(profile, { headless, args: ['--no-first-run'] });
+      context = await chromium.launchPersistentContext(profile, { headless, channel: 'chrome', args: ['--no-first-run'] });
       const first = context.pages()[0] ?? await context.newPage();
       if (!/app\\.slack\\.com|slack\\.com/.test(first.url())) await first.goto(SIGN_IN_URL).catch(() => {});
       return {
