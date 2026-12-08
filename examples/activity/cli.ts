@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { Inbox } from './inbox.ts';
 import { LocalJsonl } from './adapters/local-jsonl.ts';
+import { NotificationMailJsonl } from './adapters/notification-mail-jsonl.ts';
 import { poll } from './poll.ts';
 
 async function main() {
@@ -19,11 +20,11 @@ async function main() {
       }
       case 'poll': {
         const config=JSON.parse(readFileSync(args[0],'utf8'));
-        if(config.adapter!=='local-jsonl'||typeof config.file!=='string') throw new Error('invalid_config');
+        if(!(config.adapter==='local-jsonl'||(config.adapter==='notification-mail-jsonl'&&config.mode==='list'))||typeof config.file!=='string') throw new Error('invalid_config');
         const controller=new AbortController();
         const stop=()=>controller.abort();
         process.once('SIGTERM',stop);process.once('SIGINT',stop);
-        try {await poll(inbox,new LocalJsonl(config.file,config.pageSize,config.initialCutoff),config,controller.signal);}
+        try {await poll(inbox,config.adapter==='notification-mail-jsonl'?new NotificationMailJsonl(config.file,config):new LocalJsonl(config.file,config.pageSize,config.initialCutoff),config,controller.signal);}
         finally {process.off('SIGTERM',stop);process.off('SIGINT',stop);}
         break;
       }
