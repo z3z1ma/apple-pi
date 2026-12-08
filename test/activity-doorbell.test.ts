@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Inbox } from '../examples/activity/inbox.ts';
-import { Doorbell, DOORBELL_LINE, runDoorbell } from '../examples/activity/doorbell.ts';
+import { ReviewQueue } from '../examples/activity/review-queue.ts';
+import { Doorbell, DOORBELL_LINE, PASSIVE_DOORBELL_LINE, runDoorbell } from '../examples/activity/doorbell.ts';
 import type { Observation, SourceConfig } from '../examples/activity/adapter.ts';
 
 const config: SourceConfig = {sourceKey:'private-source', adapter:'local-jsonl', scopeFingerprint:'fixture', initialCutoff:'2020-01-01T00:00:00Z', mode:'direct', policyVersion:'1'};
@@ -91,4 +92,32 @@ test('output succeeded but cursor write failed: replay after recovery without ac
   reader.db.exec('DROP TRIGGER fixture_cut');
   assert.equal(await new Doorbell(reader,line=>{lines.push(line);}).scan(),true);
   assert.deepEqual(lines,[DOORBELL_LINE,DOORBELL_LINE]);assert.equal(reader.listPending().length,1);
+});
+
+test('explicit passive review mode has independent startup recovery, review suppression and cursor',async t=>{
+  const {path,writer,reader,commit,bell,lines}=fixture(t);
+  commit(event('older-passive',false),event('active'));
+  assert.equal(await bell.scan(),true);assert.deepEqual(lines,[DOORBELL_LINE]);
+  const passiveLines:string[]=[];
+  const passive = new Doorbell(reader,line=>{passiveLines.push(line);},'passive-review');
+  assert.equal(await passive.scan(),true);assert.deepEqual(passiveLines,[PASSIVE_DOORBELL_LINE]);
+  assert.equal(await passive.scan(),false);
+  // The review ledger may be installed after the watcher has started.
+  const review=new ReviewQueue(writer);
+  commit(event('reviewed',false),event('active-2'));
+  review.recordReview({source_key:config.sourceKey,event_id:'reviewed',revision:'1'},{disposition:'pass',note:'synthetic review'});
+  // Reviewing active items is independent of the active disposition ledger.
+  review.recordReview({source_key:config.sourceKey,event_id:'active-2',revision:'1'},{disposition:'pass',note:'synthetic review'});
+  assert.equal(await passive.scan(),false);assert.equal(await bell.scan(),true);
+  commit(event('older-passive',false),event('reviewed',false,'2'));
+  const failure=new Doorbell(reader,()=>{throw Error('fake passive output failure');},'passive-review');
+  await assert.rejects(failure.scan(),/fake passive output failure/);
+  const reopened=new Inbox(path);
+  try {
+    const recovered=new Doorbell(reopened,line=>{passiveLines.push(line);},'passive-review');
+    assert.equal(await recovered.scan(),true);assert.equal(await recovered.scan(),false);
+  } finally {reopened.close();}
+  assert.deepEqual(passiveLines,[PASSIVE_DOORBELL_LINE,PASSIVE_DOORBELL_LINE]);
+  assert.deepEqual(lines,[DOORBELL_LINE,DOORBELL_LINE]);assert.equal(reader.listPending().length,2);
+  assert.notEqual(reader.db.prepare('SELECT last_seq FROM doorbell_cursor').get()!.last_seq,reader.db.prepare('SELECT last_seq FROM passive_doorbell_cursor').get()!.last_seq);
 });
