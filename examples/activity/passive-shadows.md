@@ -1,5 +1,7 @@
 # Slack and Confluence one-shot passive shadows (offline evidence only)
 
+Slack here means public-channel history, not the signed-in operator’s personal notifications. See the [supported personal attention API gap](../../docs/activity-factory/slack-personal-attention.md).
+
 `runSlackShadow` and `runConfluenceShadow` are importable one-shot functions, not a CLI or service installer. They compose the existing provider clients, normalization adapters, and SQLite inbox. No live requests have been made in validating these runners. There is no default transport, credential lookup, provider write, service registration, doorbell, triage, dispatch, automatic retry or cursor reset.
 
 ## Trusted operator contract

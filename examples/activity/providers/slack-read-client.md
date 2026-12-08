@@ -1,5 +1,7 @@
 # Experimental Slack public-channel history transport
 
+**Not a personal attention source.** This transport observes approved channel content, not the operator’s Slack Activity feed or notification settings. Do not enable it as personal attention; see the [supported API gap](../../../docs/activity-factory/slack-personal-attention.md).
+
 `SlackWebReadClient` implements `SlackReadClient` without credential discovery, global fetch defaults, automatic retry, or CLI/service wiring. Construction is inert. Supply the workspace ID, a finite public channel ID allowlist, an explicit Bearer authorization header, and a trusted injected fetch implementation. No requests have been made to Slack in development or tests. Do not use untrusted configuration/fetch; the operator controls egress, deadlines and cancellation.
 
 The only remote operations are Slack Web API [`auth.test`](https://docs.slack.dev/reference/methods/auth.test/) (POST, identity read), [`conversations.info`](https://docs.slack.dev/reference/methods/conversations.info/) (GET, scoped metadata) and [`conversations.history`](https://docs.slack.dev/reference/methods/conversations.history/) (GET, scoped content). All target the fixed `https://slack.com/api/` origin with redirects disabled, omitted ambient credentials and explicit authorization. The intended identity is a workspace-scoped, least-privileged bot authorized for the specified ordinary public channels (`channels:read`, `channels:history`). No private conversation, thread reply, enumeration, posting or mark-read operation is implemented.
