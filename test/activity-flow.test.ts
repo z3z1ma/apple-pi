@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import { appendFileSync, chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { test } from 'node:test';
+import { Inbox } from '../examples/activity/inbox.ts';
+import type { Proposal } from '../examples/activity/triage.ts';
+import { call, rows, say, scriptedProvider, serve, settled, startHost, tempDir, until, type Step } from './harness.ts';
+const recipe=fileURLToPath(new URL('../examples/activity/',import.meta.url));
+const quote=(s:string)=>`'${s.replaceAll("'","'\\''")}'`;
+const obs=(eventId:string,revision:string,conversationKey=eventId)=>({eventId,revision,conversationKey,occurredAt:'2026-01-01T00:00:00Z',kind:'question',title:'Office library notes',excerpt:'Summarize the local catalogue of meeting rooms.',direct:true});
+
+test('synthetic doorbell → durable local decisions, task/link, bounded worker assignment, no idle wakes',async()=>{
+  const state=tempDir('activity-host-'), root=tempDir('activity-work-');
+  const db=join(root,'inbox.sqlite'), source=join(root,'feed.jsonl'), config=join(root,'config.json'), mandate=join(root,'mandate.json');
+  writeFileSync(source,'');
+  writeFileSync(config,JSON.stringify({sourceKey:'synthetic-room',adapter:'local-jsonl',scopeFingerprint:'fixture',initialCutoff:'2025-01-01T00:00:00Z',mode:'all',policyVersion:'v1',file:source,intervalMs:50,reminderMs:30000}));
+  const run=(cmd:string,arg?:unknown)=>call('bash',{command:[process.execPath,join(recipe,'triage-cli.ts'),db,mandate,cmd,...(arg?[JSON.stringify(arg)]:[])].map(quote).join(' ')});
+  const proposal=(event_id:string,revision:string,disposition:Proposal['disposition'],research=false):Proposal=>({source_key:'synthetic-room',event_id,revision,disposition,reason:'Fixture exercise',goal:'Summarize meeting-room catalogue locally.',research});
+  const scripts:Record<string,Step[]>={Mira:[],Research:[call('work_on',()=>({task:Number(rows(state,"SELECT id FROM tasks WHERE title='Synthetic organizational draft' ORDER BY id LIMIT 1")[0][0])})),call('send',()=>({task:Number(rows(state,"SELECT id FROM tasks WHERE title='Synthetic organizational draft' ORDER BY id LIMIT 1")[0][0]),message:'Local fixture summary: catalogue concerns meeting rooms.',to:['Mira'],quiet:true})),say('Summary recorded.')]};
+  const {faux,requests}=scriptedProvider(scripts);
+  const host=await startHost(state,root,faux); await serve(host,0,()=>{});
+  await host.call(null,'start',{name:'Research',message:''});
+  const owner=host.state().trajectories.find(t=>t.name==='Mira')!, worker=host.state().trajectories.find(t=>t.name==='Research')!;
+  writeFileSync(mandate,JSON.stringify({ownerId:owner.id,policyVersion:'v1',root,maxTasks:3,worker:{id:worker.id,name:worker.name}}));
+  const service=join(state,'trajectories',owner.id,'services','synthetic');
+  mkdirSync(join(service,'..'),{recursive:true});
+  writeFileSync(service,`#!/bin/sh\nexec ${[process.execPath,join(recipe,'cli.ts'),db,'poll',config].map(quote).join(' ')}\n`);chmodSync(service,0o755);
+  const inspect=()=>new Inbox(db);
+  const stats=()=>{const i=inspect();try{return {poll:i.getSource('synthetic-room')?.poll_count??0,total:i.db.prepare('SELECT count(*) n FROM items').get()!.n,final:i.db.prepare('SELECT count(*) n FROM decisions').get()!.n};}finally{i.close();}};
+  await until(()=>stats().poll>=2,'collector running');
+  scripts.Mira.push(run('reconcile'),run('pending'),run('propose',proposal('A','1','task',true)),say('Draft and assignment recorded.'));
+  appendFileSync(source,[obs('A','1'),obs('A','1')].map(o=>JSON.stringify(o)+'\n').join(''));
+  await until(()=>stats().final===1,'first decision');await settled(host);
+  scripts.Mira.push(run('reconcile'),run('pending'),run('propose',proposal('A','2','link')),run('propose',proposal('B','1','task')),run('propose',proposal('C','1','draft')),run('propose',proposal('D','1','pass')),say('Decisions recorded.'));
+  appendFileSync(source,[obs('A','1'),obs('A','2'),obs('B','1'),obs('C','1'),obs('D','1')].map(o=>JSON.stringify(o)+'\n').join(''));
+  await until(()=>stats().final===5,'second decisions');await settled(host);
+  const i=inspect();try {
+    assert.equal(stats().total,5);assert.deepEqual(i.db.prepare('SELECT disposition,target_ref FROM decisions ORDER BY event_id,revision').all().map(x=>[x.disposition,x.target_ref?.toString().split(':')[0]??null]),[['task','task'],['link','task'],['task','task'],['draft','file'],['pass',null]]);
+    const draft=String(i.db.prepare("SELECT target_ref FROM decisions WHERE disposition='draft'").get()!.target_ref);assert.match(readFileSync(draft.slice(5),'utf8'),/unsent/);
+    assert.equal(i.db.prepare("SELECT count(*) n FROM triage_effects WHERE state!='observed'").get()!.n,0);
+  }finally{i.close();}
+  assert.equal(rows(state,'SELECT count(*) FROM tasks')[0][0],2);assert.equal(rows(state,'SELECT count(*) FROM links')[0][0],3);
+  assert.equal(rows(state,"SELECT count(*) FROM messages WHERE send_id LIKE 'activity-%'")[0][0],1);
+  assert.equal(rows(state,"SELECT count(*) FROM participation WHERE trajectory_id='"+worker.id+"'")[0][0],1);
+  assert.equal(rows(state,"SELECT count(*) FROM messages WHERE body LIKE 'Local fixture summary:%'")[0][0],1);
+  const before=requests.Mira.length,poll=stats().poll;
+  appendFileSync(source,JSON.stringify(obs('A','2'))+'\n');
+  await until(()=>stats().poll>=poll+20,'20 idle polls');
+  assert.equal(requests.Mira.length,before);assert.equal(stats().final,5);
+});
