@@ -28,14 +28,24 @@ node --test --test-timeout=60000 test/activity-*.test.ts
 
 The real-host scripted test in `test/activity-flow.test.ts` is the reproducible end-to-end example; no service is installed in the current workspace by running it. Formal model results and abstraction limits are in [model-evidence.md](../../docs/activity-factory/model-evidence.md).
 
-## Offline provider contracts
+## Native personal attention (real-source default, opt-in)
+
+The intended coordinator listens to a person's provider-native notification inbox, respecting follows, subscriptions, mutes and other notification settings already maintained in the provider. Do not maintain a parallel Apple Pi resource watch list. Real acquisition remains disabled until separately approved; the [workspace installation guide](../../docs/activity-factory/install-in-workspace.md) begins with synthetic proof.
+
+- GitHub: official authenticated-user unread notifications API, without Apple Pi repository filters. `github-attention.ts` provides the bounded passive one-shot; `passive-service.ts` supports the separately approved `github-personal-notifications` config. See [the native setup](../../docs/activity-factory/install-in-workspace.md#github-native-personal-notifications) for limits, private provisioning and manual installation. Offline tests only; no live deployment is implied.
+- Slack: [no documented official read API](../../docs/activity-factory/slack-personal-attention.md) for the personal Activity feed and unread DM state; native personal attention is unsupported pending an official equivalent.
+- Jira and Confluence: [no documented official read API](providers/atlassian-attention.md) for the personal notification bell inbox; native personal attention remains unsupported. Assigned issues, searches and resource changes are distinct from notifications.
+
+Where appropriate, separately approved human-forwarded or exported native email notifications may provide an alternative local intake, but no mailbox connector or full inbox equivalence is claimed here. Do not silently substitute resource history for personal notifications, or represent unsupported sources as healthy empty inboxes.
+
+## Optional resource scans (separate tools)
+
+The following explicitly scoped metadata/history contracts remain useful for a separate task. They are not the default source for the coordinator and do not implement personal attention. Their own narrower access and consumer restrictions still apply.
 
 `providers/{jira,slack,confluence}.ts` implement `SourceAdapter` over injected semantic read clients, with deterministic mock tests. They are **not live connectors**: no network implementation, authentication, provider registration or service wrapper is included for them. They model authorized bounded metadata/history windows with explicit resource scopes; real API pagination and indexing coverage require separately approved validation. See [checkpoint evidence](../../docs/activity-factory/synthetic-checkpoint.md) for coverage and limitations.
 
-Injected HTTP clients are now available in `providers/*-read-client.ts`. The [Jira shadow runner](jira-shadow.ts) accepts a trusted operator config, separately supplied authorization, explicit injected fetch and cancellation signal for one bounded passive acquisition. It does not auto-discover credentials, install itself or invoke the triager. See each adjacent client document for prerequisites and limitations; no live API assumptions have yet been validated. The standard collector CLI remains local-jsonl-only.
+Injected HTTP clients are now available in `providers/*-read-client.ts`. The [Jira shadow runner](jira-shadow.ts) accepts a trusted operator config, separately supplied authorization, explicit injected fetch and cancellation signal for one bounded passive acquisition. It does not auto-discover credentials, install itself or invoke the triager. See each adjacent client document for prerequisites and limitations; offline tests do not validate live API behavior. The standard collector CLI remains local-jsonl-only.
 
 The optional [recurring Jira shadow service recipe](jira-shadow-service.md) is a separately approved passive-only runner with fixed config digest, named credential environment, expiry and bounded cadence/backoff. It is not installed by default, emits no activity doorbells and never invokes triage. Its offline tests do not establish live API or authorization correctness. The one-shot pilot approval does not authorize recurring operation.
 
 The [passive Slack and Confluence shadow runners](passive-shadows.md) provide explicit one-shot bounded intake without dispatch.
-
-The [Slack browser session recipe](slack-session.md) captures a human-signed-in web session into a private jar and uses it for passive public-channel reads. It is separate from the official app-token setup.
