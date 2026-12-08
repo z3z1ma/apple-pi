@@ -18,7 +18,7 @@ function fixture(dir: string) {
   inbox.commitPage('synthetic', 0, { nextCursor: secret, more: false, items: [
     { ...observation, eventId: 'one' }, { ...observation, eventId: 'two' }, { ...observation, eventId: 'three', direct: false },
   ] });
-  inbox.recordDecision({ source_key: 'synthetic', event_id: 'one', revision: '1' }, { disposition: 'pass', note: secret, target_ref: 'task:1' });
+  inbox.recordDecision({ source_key: 'synthetic', event_id: 'one', revision: '1' }, { disposition: 'pass', note: secret });
   inbox.recordHealth('synthetic', 1, 'rate_limit', '2026-12-31T00:00:00Z');
   return { inbox, dbPath };
 }
@@ -27,6 +27,8 @@ test('activity view is metadata-only, file-backed and has no executable or mutat
   const dir = tempDir('activity-view-');
   const { inbox, dbPath } = fixture(dir);
   try {
+    // Legacy pass rows may contain a target; do not expose it as clickable evidence.
+    inbox.db.prepare("UPDATE decisions SET target_ref='file:/untrusted-reference' WHERE event_id='one'").run();
     const before = inbox.status();
     const snap = refreshActivityView(dbPath, dir);
     const viewFile = join(dir, 'instruments', 'activity.json');
@@ -44,7 +46,7 @@ test('activity view is metadata-only, file-backed and has no executable or mutat
     assert.equal(typeof oldestSeconds, 'number');
     assert.deepEqual(totals, { total: 3, pending: 1, passive: 1, handled: 1, review: 0 });
     assert.deepEqual(snap.items.map(r => r.state), ['pending', 'passive', 'handled']);
-    assert.equal(snap.items.find(r => r.state === 'handled')?.target_ref, 'task:1');
+    assert.equal(snap.items.find(r => r.state === 'handled')?.target_ref, null);
     assert.equal(snap.sources[0].error_code, 'rate_limit');
     assert.equal(snap.sources[0].health, 'backoff');
     assert.equal(snap.sources[0].poll_count, 2);
@@ -62,6 +64,9 @@ test('view opens, renders recorded decision, navigates evidence, and reopens wit
   await host.call(null, 'create_task', { title: 'Activity task', path: dir });
   const { inbox, dbPath } = fixture(dir);
   try {
+    // Seed a terminal task decision for the navigation-only projection test.
+    // Live ledger projection is exercised separately below; a pass cannot carry evidence.
+    inbox.db.prepare("UPDATE decisions SET disposition='task', target_ref='task:1' WHERE event_id='one'").run();
     refreshActivityView(dbPath, dir);
     const snapshot = readActivitySnapshot(dbPath);
     const track = () => [rows(stateDir, 'SELECT count(*) FROM tasks'), rows(stateDir, 'SELECT count(*) FROM links'), rows(stateDir, 'SELECT count(*) FROM commands'), rows(stateDir, 'SELECT count(*) FROM inferences')];
@@ -93,7 +98,7 @@ test('view opens, renders recorded decision, navigates evidence, and reopens wit
 test('read-only projection includes actual intent and effect ledger without conflating attempts and decisions', async () => {
   const dir = tempDir('activity-view-triage-');
   const { inbox, dbPath } = fixture(dir);
-  const triage = new Triage(dbPath, { ownerId: 'owner', policyVersion: 'v1', root: dir, maxTasks: 1 }, {
+  const triage = new Triage(dbPath, { ownerId: 'owner', policyVersion: 'v1', root: dir, sources: [{sourceKey:'synthetic',scopeFingerprint:secret,adapter:'local-jsonl'}], maxTasks: 1 }, {
     query: async () => [['owner']], call: async () => { throw Error('Must not dispatch'); },
   });
   try {
@@ -120,7 +125,7 @@ test('read-only projection includes actual intent and effect ledger without conf
 test('finalized local draft is projected with observed artifact evidence', async () => {
   const dir = tempDir('activity-view-final-');
   const { inbox, dbPath } = fixture(dir);
-  const triage = new Triage(dbPath, { ownerId: 'owner', policyVersion: 'v1', root: dir, maxTasks: 0 }, {
+  const triage = new Triage(dbPath, { ownerId: 'owner', policyVersion: 'v1', root: dir, sources: [{sourceKey:'synthetic',scopeFingerprint:secret,adapter:'local-jsonl'}], maxTasks: 0 }, {
     query: async () => [['owner']], call: async () => { throw Error('Unexpected host mutation'); },
   });
   try {

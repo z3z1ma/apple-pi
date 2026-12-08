@@ -103,6 +103,7 @@ export class Inbox {
     // Fixture-only low-level pass: effectful dispositions require the triage ledger.
     return this.transaction(() => {
       if (d.disposition !== 'pass') throw new Error('triage_required');
+      if (d.target_ref != null) throw new Error('pass_has_no_target');
       if (this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='triage_intents'").get() &&
           this.db.prepare('SELECT 1 FROM triage_intents WHERE source_key=? AND event_id=? AND revision=?').get(key.source_key,key.event_id,key.revision)) throw new Error('intent_reserved');
       return this.insertDecision(key,d);

@@ -11,7 +11,7 @@ function fixture() {
   const inbox=new Inbox(path);
   inbox.registerSource({sourceKey:'org',adapter:'local-jsonl',scopeFingerprint:'fixture',initialCutoff:'2025-01-01T00:00:00Z',mode:'all',policyVersion:'v1'});
   inbox.commitPage('org',0,{nextCursor:'1',more:false,items:['A','B','C','D'].map(eventId=>({eventId,revision:'1',conversationKey:eventId,occurredAt:'2026-01-01T00:00:00Z',kind:'question',title:'Local library',excerpt:'Local summary',direct:true}))});inbox.close();
-  const mandate:Mandate={root,ownerId:'owner',policyVersion:'v1',maxTasks:3,worker:{name:'Research',id:'worker'}};
+  const mandate:Mandate={root,ownerId:'owner',policyVersion:'v1',maxTasks:3,sources:[{sourceKey:'org',scopeFingerprint:'fixture',adapter:'local-jsonl'}],worker:{name:'Research',id:'worker'}};
   const proposal=(event_id='A',disposition:Proposal['disposition']='task',research=false):Proposal=>({event_id,source_key:'org',revision:'1',disposition,goal:'Summarize local catalogue',reason:'Fixture',research});
   type RecordRow={op:string,p:Record<string,unknown>};
   const records:RecordRow[]=[];
@@ -31,7 +31,7 @@ function fixture() {
     if(cut===op)throw Error('lost response after effect');
   }};
   const open=()=>new Triage(path,mandate,host);
-  return {open,proposal,records,control:(opts:{cut?:string;absent?:boolean;held?:boolean;worker?:string;partial?:boolean;unavailable?:boolean})=>{cut=opts.cut;absent=!!opts.absent;held=!!opts.held;worker=opts.worker??'worker';partial=!!opts.partial;unavailable=!!opts.unavailable;}};
+  return {open,proposal,records,path,mandate,host,control:(opts:{cut?:string;absent?:boolean;held?:boolean;worker?:string;partial?:boolean;unavailable?:boolean})=>{cut=opts.cut;absent=!!opts.absent;held=!!opts.held;worker=opts.worker??'worker';partial=!!opts.partial;unavailable=!!opts.unavailable;}};
 }
 
 for(const cut of ['create_task','link','send']) test(`lost ${cut} response reconciles observed effect without replay`,async()=>{
@@ -71,4 +71,37 @@ test('recipient replacement blocks assignment; malformed effects and budget exce
     f.control({});assert.equal((await t.reconcile(id)).state,'uncertain');assert.equal(f.records.length,2);
     t.propose(f.proposal('B'));t.propose(f.proposal('C'));assert.throws(()=>t.propose(f.proposal('D')),/Task budget/);
   }finally{t.close();}
+});
+
+
+test('source mandate excludes same-version unapproved source and blocks scope drift on resume',async()=>{
+  const f=fixture(),t=f.open();try {
+    t.inbox.registerSource({sourceKey:'unapproved',adapter:'local-jsonl',scopeFingerprint:'fixture',initialCutoff:'2025-01-01T00:00:00Z',mode:'all',policyVersion:'v1'});
+    t.inbox.commitPage('unapproved',0,{nextCursor:'1',more:false,items:[{eventId:'A',revision:'1',conversationKey:'A',occurredAt:'2026-01-01T00:00:00Z',kind:'question',title:'Local library',excerpt:'Local summary',direct:true}]});
+    assert.deepEqual(t.pending().map(x=>x.source_key),['org','org','org','org']);
+    assert.throws(()=>t.propose({...f.proposal(),source_key:'unapproved'}),/not eligible/);
+    const id=t.propose(f.proposal());
+    t.db.prepare("UPDATE sources SET scope_fingerprint='changed' WHERE source_key='org'").run();
+    assert.equal(t.pending().length,0);
+    assert.equal((await t.reconcile(id)).state,'blocked');
+    assert.equal(f.records.length,0);
+  } finally {t.close();}
+});
+
+test('installation identity persists across reopen but differs across independent ledgers',async()=>{
+  const f=fixture(),g=fixture();
+  // Two independent inboxes using the very same mandate and host must not reuse effect IDs.
+  let a=f.open();const id=a.propose(f.proposal('A','task',true));const installation=a.installationId;a.close();
+  a=f.open();const b=new Triage(g.path,f.mandate,f.host);
+  try {
+    assert.equal(a.installationId,installation);assert.notEqual(b.installationId,installation);
+    assert.equal(a.propose(f.proposal('A','task',true)),id);
+    const other=b.propose(f.proposal('A','task',true));assert.notEqual(other,id);
+    // Observe distinct deterministic create paths before either host effect can succeed.
+    f.control({cut:'create_task',absent:true});
+    await a.reconcile(id);await b.reconcile(other);
+    const payload=(t:Triage)=>JSON.parse(String(t.db.prepare("SELECT payload FROM triage_effects WHERE kind='create'").get()!.payload));
+    assert.notEqual(payload(a).path,payload(b).path);
+    assert.notEqual(payload(a).body,payload(b).body);
+  } finally {a.close();b.close();}
 });

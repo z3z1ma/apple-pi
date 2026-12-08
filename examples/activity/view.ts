@@ -66,7 +66,7 @@ export function readActivitySnapshot(dbPath: string, now = new Date()) {
     const sources = db.prepare(`SELECT source_key,mode,poll_count,cursor_version,last_attempt_at,last_success_at,consecutive_errors,error_code,retry_at,
       CASE WHEN mode='off' THEN 'disabled' WHEN error_code IS NOT NULL AND retry_at IS NOT NULL THEN 'backoff' WHEN error_code IS NOT NULL THEN 'error' WHEN last_success_at IS NOT NULL THEN 'ok' ELSE 'pending' END health
       FROM sources ORDER BY source_key LIMIT ${limit}`).all();
-    const items = db.prepare(`SELECT i.seq,i.source_key,i.received_at,${state} state,d.disposition,d.target_ref,${reviewReason} review_reason,${hasLedger ? 't.disposition' : 'NULL'} proposed_disposition,${intentState} intent_state,${hasLedger ? 't.id' : 'NULL'} intent_id
+    const items = db.prepare(`SELECT i.seq,i.source_key,i.received_at,${state} state,d.disposition,CASE WHEN d.disposition!='pass' THEN d.target_ref END target_ref,${reviewReason} review_reason,${hasLedger ? 't.disposition' : 'NULL'} proposed_disposition,${intentState} intent_state,${hasLedger ? 't.id' : 'NULL'} intent_id
       ${from} ORDER BY CASE WHEN d.disposition IS NULL AND i.eligible=1 THEN 0 ELSE 1 END,i.seq DESC LIMIT ${limit}`).all();
     const effects = hasLedger ? db.prepare(`SELECT intent_id,kind,state,CASE WHEN state='observed' THEN ref ELSE NULL END ref FROM triage_effects ORDER BY intent_id,kind LIMIT ${limit}`).all() : [];
     const safeRef = (value: unknown) => typeof value === 'string' && /^(task:[1-9]\d*|link:[1-9]\d*|message:[1-9]\d*|file:[^\r\n]+)$/.test(value) ? value : null;

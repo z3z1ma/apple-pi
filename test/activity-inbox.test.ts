@@ -29,6 +29,7 @@ test('atomic acceptance, CAS, namespace and revision identity, immutable decisio
   const pending=db.listPending();assert.equal(pending.length,3);assert.deepEqual(db.listPending(),pending);
   assert.deepEqual(db.getConversation('a','x').map(i=>i.revision),['2','1']);
   const d={disposition:'pass' as const,note:'Synthetic observation only'};
+  assert.throws(()=>db.recordDecision(pending[0],{...d,target_ref:'file:/arbitrary.txt'}),/pass_has_no_target/);
   assert.equal(db.recordDecision(pending[0],d),true);assert.equal(db.recordDecision(pending[0],d),false);
   assert.throws(()=>db.recordDecision(pending[0],{...d,note:'changed'}),/decision_conflict/);
   assert.throws(()=>db.recordDecision({source_key:'a',event_id:'passive',revision:'1'},d),/not_eligible/);

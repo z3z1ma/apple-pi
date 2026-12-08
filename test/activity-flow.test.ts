@@ -22,7 +22,7 @@ test('synthetic doorbell → durable local decisions, task/link, bounded worker 
   const host=await startHost(state,root,faux); await serve(host,0,()=>{});
   await host.call(null,'start',{name:'Research',message:''});
   const owner=host.state().trajectories.find(t=>t.name==='Mira')!, worker=host.state().trajectories.find(t=>t.name==='Research')!;
-  writeFileSync(mandate,JSON.stringify({ownerId:owner.id,policyVersion:'v1',root,maxTasks:3,worker:{id:worker.id,name:worker.name}}));
+  writeFileSync(mandate,JSON.stringify({ownerId:owner.id,policyVersion:'v1',root,maxTasks:3,sources:[{sourceKey:'synthetic-room',scopeFingerprint:'fixture',adapter:'local-jsonl'}],worker:{id:worker.id,name:worker.name}}));
   const service=join(state,'trajectories',owner.id,'services','synthetic');
   mkdirSync(join(service,'..'),{recursive:true});
   writeFileSync(service,`#!/bin/sh\nexec ${[process.execPath,join(recipe,'cli.ts'),db,'poll',config].map(quote).join(' ')}\n`);chmodSync(service,0o755);
