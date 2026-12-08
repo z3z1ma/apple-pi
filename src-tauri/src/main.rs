@@ -1,10 +1,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(target_os = "macos")]
+mod login_path;
+
 use std::{
+    ffi::OsString,
     io::{BufRead, BufReader},
     path::PathBuf,
     process::{Child, Command, Stdio},
-    sync::{Mutex, mpsc},
+    sync::{Arc, Mutex, OnceLock, mpsc},
     thread,
     time::{Duration, Instant},
 };
@@ -49,9 +53,50 @@ fn launch_url(line: &str) -> Option<Url> {
     Some(url)
 }
 
-fn start_host(binary: PathBuf, cwd: PathBuf) -> Result<(Host, Url), Box<dyn std::error::Error>> {
+// LaunchServices starts GUI apps via launchd without a terminal. In particular, a
+// desktop binary run from a script with redirected stdio still inherits that script's PATH.
+#[cfg(target_os = "macos")]
+fn desktop_path() -> Option<OsString> {
+    use std::io::IsTerminal;
+    if unsafe { libc::getppid() } != 1
+        || std::io::stdin().is_terminal()
+        || std::io::stdout().is_terminal()
+        || std::io::stderr().is_terminal()
+    {
+        return None;
+    }
+    let (tx, rx) = mpsc::sync_channel(1);
+    thread::spawn(move || {
+        let _ = tx.send(login_path::discover());
+    });
+    // Include directory-service lookup and exec in the caller's time budget.
+    rx.recv_timeout(login_path::TIMEOUT).ok().flatten()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn desktop_path() -> Option<OsString> {
+    None
+}
+
+// Register the child with the app before waiting for readiness. Closing the launch
+// window must also stop a host that hasn't yet printed its private handshake.
+#[derive(Default)]
+struct Lifecycle {
+    host: Option<Host>,
+    exiting: bool,
+}
+
+fn spawn_host(
+    binary: PathBuf,
+    cwd: PathBuf,
+    path: Option<OsString>,
+) -> std::io::Result<(Host, mpsc::Receiver<Option<Url>>)> {
+    let mut command = Command::new(binary);
+    if let Some(path) = path {
+        command.env("PATH", path);
+    }
     let mut host = Host(
-        Command::new(binary)
+        command
             .current_dir(cwd)
             .env("APPLE_PI_DESKTOP", "1")
             .env("PORT", "0")
@@ -75,10 +120,17 @@ fn start_host(binary: PathBuf, cwd: PathBuf) -> Result<(Host, Url), Box<dyn std:
             }
         }
     });
-    let url = rx
-        .recv_timeout(Duration::from_secs(60))?
-        .ok_or("Invalid Apple Pi host readiness URL")?;
-    Ok((host, url))
+    Ok((host, rx))
+}
+
+fn may_navigate(url: &Url, ready: Option<&Url>) -> bool {
+    match ready {
+        Some(host) => url.origin() == host.origin(),
+        None => matches!(
+            url.as_str(),
+            "tauri://localhost/" | "tauri://localhost/index.html"
+        ),
+    }
 }
 
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
@@ -97,23 +149,52 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         return Err("Workspace must be a directory".into());
     }
     let binary = app.path().resolve_external_bin("apple-pi")?;
-    let (host, url) = start_host(binary, cwd)?;
-    let origin = url.origin();
-    WebviewWindowBuilder::new(app, "workspace", WebviewUrl::External(url))
+    let destination = Arc::new(OnceLock::new());
+    let allowed = Arc::clone(&destination);
+    let window = WebviewWindowBuilder::new(app, "workspace", WebviewUrl::App("index.html".into()))
         .title("Apple Pi")
         .inner_size(1280.0, 840.0)
         .incognito(true)
-        .on_navigation(move |url| url.origin() == origin)
+        .on_navigation(move |url| may_navigate(url, allowed.get()))
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .build()?;
-    app.manage(Mutex::new(Some(host)));
-    // Do not leave an authenticated webview on a dead host's now-reusable port.
+    app.manage(Mutex::new(Lifecycle::default()));
     let handle = app.handle().clone();
     thread::spawn(move || {
+        let state = handle.state::<Mutex<Lifecycle>>();
+        let start = || -> Result<(), Box<dyn std::error::Error>> {
+            // Neither profiles nor the readiness handshake block the window's event loop.
+            let path = desktop_path();
+            let ready = {
+                let mut life = state.lock().unwrap();
+                if life.exiting {
+                    return Ok(());
+                }
+                let (host, rx) = spawn_host(binary, cwd, path)?;
+                life.host = Some(host);
+                rx
+            };
+            let url = ready
+                .recv_timeout(Duration::from_secs(60))?
+                .ok_or("Invalid Apple Pi host readiness URL")?;
+            // Store the origin only, never the private launch fragment.
+            destination
+                .set(Url::parse(&url.origin().ascii_serialization())?)
+                .expect("first handshake");
+            window.navigate(url)?;
+            Ok(())
+        };
+        if let Err(error) = start() {
+            if !state.lock().unwrap().exiting {
+                report_failure(&*error);
+                handle.exit(1);
+            }
+            return;
+        }
+        // Do not leave an authenticated webview on a dead host's now-reusable port.
         loop {
             thread::sleep(Duration::from_millis(100));
-            let state = handle.state::<Mutex<Option<Host>>>();
-            let stopped = match state.lock().unwrap().as_mut() {
+            let stopped = match state.lock().unwrap().host.as_mut() {
                 None => return,
                 Some(host) => !matches!(host.0.try_wait(), Ok(None)),
             };
@@ -148,10 +229,14 @@ fn main() {
         .build(tauri::generate_context!());
     match result {
         Ok(app) => app.run(|app, event| {
-            if let RunEvent::Exit = event {
-                if let Some(state) = app.try_state::<Mutex<Option<Host>>>() {
-                    drop(state.lock().unwrap().take());
-                }
+            if let RunEvent::Exit = event
+                && let Some(state) = app.try_state::<Mutex<Lifecycle>>()
+            {
+                let mut life = state.lock().unwrap();
+                life.exiting = true;
+                let host = life.host.take();
+                drop(life);
+                drop(host);
             }
         }),
         Err(error) => {
@@ -164,6 +249,19 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn navigation_changes_from_packaged_page_to_verified_origin_only() {
+        let host = Url::parse("http://127.0.0.1:4242/").unwrap();
+        let loading = Url::parse("tauri://localhost/index.html").unwrap();
+        assert!(may_navigate(&loading, None));
+        assert!(!may_navigate(&host, None));
+        assert!(!may_navigate(&loading, Some(&host)));
+        assert!(may_navigate(&host.join("tasks").unwrap(), Some(&host)));
+        for other in ["http://127.0.0.1:4243/", "https://example.invalid/"] {
+            assert!(!may_navigate(&Url::parse(other).unwrap(), Some(&host)));
+        }
+    }
+
     #[test]
     fn only_accepts_exact_loopback_launch_url() {
         let code = "a".repeat(43);
