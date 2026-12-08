@@ -4,7 +4,14 @@ import { chmodSync, existsSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
-const root = dirname(require.resolve('node-pty/package.json'));
+// npm's Git packing pass can invoke postinstall before dependencies exist.
+// The installed package runs the same script after its dependencies are present.
+let root;
+try { root = dirname(require.resolve('node-pty/package.json')); }
+catch (error) {
+  if (error.code !== 'MODULE_NOT_FOUND') throw error;
+  process.exit(0);
+}
 const prebuilds = join(root, 'prebuilds');
 if (existsSync(prebuilds)) for (const platform of readdirSync(prebuilds)) {
   const helper = join(prebuilds, platform, 'spawn-helper');
