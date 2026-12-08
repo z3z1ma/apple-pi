@@ -9,7 +9,9 @@ if (args[0] === '--help' || args[0] === '-h') {
 } else if (args[0] === '--version') {
   console.log(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version);
 } else {
-  const runtime = new URL(args[0] === 'check-view' ? '../dist/runtime/instruments/check.js' : '../dist/runtime/main.js', import.meta.url);
+  const check = args[0] === 'check-view';
+  if (check) { args.shift(); process.argv.splice(2, 1); }
+  const runtime = new URL(check ? '../dist/runtime/instruments/check.js' : '../dist/runtime/main.js', import.meta.url);
   if (!existsSync(fileURLToPath(runtime))) {
     console.error('Apple Pi runtime is missing; reinstall with package lifecycle scripts enabled.');
     process.exitCode = 1;
