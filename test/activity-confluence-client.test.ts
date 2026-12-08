@@ -61,3 +61,77 @@ test('sanitized access failures, rate limit, malformed or aborted transport',asy
   }
   const ac=new AbortController();const aborting=new ConfluenceCloudReadClient(config,async()=>{ac.abort();return response(final([row('1')]));});assert.deepEqual(await aborting.readPageMetadata(query,ac.signal),{status:'unavailable'});
 });
+
+const next=(cursor:string)=>`/wiki/api/v2/pages?space-id=100&status=current&limit=100&cursor=${encodeURIComponent(cursor)}`;
+const continued=(results:unknown[],cursor:string)=>({...final(results),_links:{next:next(cursor)}});
+const old='2024-12-31T00:00:00.000Z';
+
+test('native v2 continuation drained internally using unchanged approved query and credentials',async()=>{
+  let calls=0;
+  const c=new ConfluenceCloudReadClient(config,async(url,init)=>{
+    const u=new URL(String(url));
+    assert.equal(u.origin+u.pathname,config.origin+'/wiki/api/v2/pages');
+    assert.deepEqual([...u.searchParams],[['space-id','100'],['status','current'],['limit','100'],...(calls?[['cursor',['a+/=','second'][calls-1]]]:[])]);
+    assert.equal(init?.signal,signal);assert.equal(init?.redirect,'error');assert.equal(new Headers(init?.headers).get('authorization'),config.authorization);
+    switch(calls++){
+      case 0:return new Response(JSON.stringify(continued([row('1',old)],'a+/=')),{headers:{Link:`<${config.origin+next('a+/=')}>; rel="next"`}});
+      case 1:return new Response(JSON.stringify(final([row('2')])),{headers:{Link:`<${next('second')}>; rel="next"`}});
+      default:return response(final([row('3',query.fromInclusive)]));
+    }
+  });
+  const r=await c.readPageMetadata(query,signal);assert.equal(calls,3);assert.equal(r.status,'ok');
+  if(r.status==='ok'){assert.equal(r.continuation,null);assert.deepEqual(r.pages.map(p=>p.id),['2','3']);}
+});
+
+test('reject unsafe, ambiguous or scope-changing native continuation without second fetch',async()=>{
+  const good=next('opaque');
+  for(const bad of [null,'',123,good.replace('space-id=100','space-id=200'),good.replace('space-id=100&',''),good+'&space-id=200',good+'&status=current',good+'&limit=1',good+'&cursor=extra',good+'&body-format=storage',good.replace('current','draft'),good.replace('/pages','/blogposts'),good.replace('/pages','/../v2/pages'),good+'#fragment',good.replace('opaque','%0a'),good.replace('opaque','%ZZ'),good.replace('opaque','x'.repeat(8193)),`https://foreign.invalid${good}`,`//${config.origin.slice(8)}${good}`,`https://user@${config.origin.slice(8)}${good}`]){
+    let calls=0;
+    const c=new ConfluenceCloudReadClient(config,async()=>{calls++;return response({...final([row('1')]),_links:{next:bad}});});
+    assert.deepEqual(await c.readPageMetadata(query,signal),{status:'forbidden'});assert.equal(calls,1);
+  }
+  for(const link of [`<${next('different')}>; rel="next"`,`<${good}>; rel="previous"`,`<${good}>; rel="next", <${good}>; rel="next"`]){
+    let calls=0;const c=new ConfluenceCloudReadClient(config,async()=>{calls++;return new Response(JSON.stringify(continued([],'opaque')),{headers:{Link:link}});});
+    assert.deepEqual(await c.readPageMetadata(query,signal),{status:'forbidden'});assert.equal(calls,1);
+  }
+});
+
+test('late failure discards whole scan: duplicate old rows, cycle, excess retained rows, rate limit, abort',async()=>{
+  for(const [later,expected] of [
+    [()=>response(final([row('1',old)])),{status:'forbidden'}],
+    [()=>response(continued([],'same')),{status:'forbidden'}],
+    [()=>response(final([row('3'),row('4')])),{status:'forbidden'}],
+    [()=>response(final([row('3',old,'200')])),{status:'forbidden'}],
+    [()=>new Response('secret',{status:429,headers:{'retry-after':'12'}}),{status:'rate_limited',retryAfterMs:12000}],
+    [()=>new Response('secret',{status:500}),{status:'unavailable'}],
+  ] as const){
+    let calls=0;const c=new ConfluenceCloudReadClient(config,async()=>calls++===0?response(continued([row('1',old),row('2')],'same')):later());
+    assert.deepEqual(await c.readPageMetadata(query,signal),expected);assert.equal(calls,2);
+  }
+  let calls=0;const ac=new AbortController();const c=new ConfluenceCloudReadClient(config,async()=>{if(calls++===0)return response(continued([row('1')],'same'));ac.abort();return response(final([]));});
+  assert.deepEqual(await c.readPageMetadata(query,ac.signal),{status:'unavailable'});assert.equal(calls,2);
+});
+
+test('aggregate request, raw-row and decoded byte caps cannot advance partial scan',async()=>{
+  let calls=0;
+  const c=new ConfluenceCloudReadClient(config,async()=>response(continued([],String(++calls))));
+  assert.deepEqual(await c.readPageMetadata(query,signal),{status:'forbidden'});assert.equal(calls,20);
+  calls=0;
+  const rows=new ConfluenceCloudReadClient(config,async()=>response(continued(Array.from({length:100},(_,i)=>row(String(100*calls+i+1),old)),String(++calls))));
+  assert.deepEqual(await rows.readPageMetadata(query,signal),{status:'forbidden'});assert.equal(calls,10);
+  calls=0;
+  const bytes=new ConfluenceCloudReadClient(config,async()=>response({...++calls===1?continued([row('1')],'same'):final([]),padding:'x'.repeat(600000)}));
+  assert.deepEqual(await bytes.readPageMetadata(query,signal),{status:'unavailable'});assert.equal(calls,2);
+});
+
+test('multi-space native link may reorder but not omit or duplicate approved filters',async()=>{
+  const multi={...query,spaceIds:['200','100']};
+  for(const [filters,ok] of [['space-id=200&space-id=100',true],['space-id=200',false],['space-id=200&space-id=100&space-id=100',false]] as const){
+    let calls=0;
+    const c=new ConfluenceCloudReadClient(config,async(url)=>{
+      assert.deepEqual(new URL(String(url)).searchParams.getAll('space-id'),['100','200']);
+      return calls++===0?response({...final([row('1')]),_links:{next:`/wiki/api/v2/pages?limit=100&cursor=next&status=current&${filters}`}}):response(final([row('2',undefined,'200')]));
+    });
+    const result=await c.readPageMetadata(multi,signal);assert.equal(result.status,ok?'ok':'forbidden');assert.equal(calls,ok?2:1);
+  }
+});
