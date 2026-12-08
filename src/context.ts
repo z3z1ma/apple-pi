@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { Message } from "@earendil-works/pi-ai";
+import { withAmbient } from "./ambient.ts";
 import { EFFORTS } from "./parameters.ts";
 import { entryMessages, stackError } from "./stack.ts";
 import type { StackVersion, StoredEntry, Store, Trajectory } from "./store.ts";
@@ -72,7 +73,9 @@ export function createContexts({ store, root, defaultModel, defaultEffort }: { s
   function dispatched(id: number) {
     const inference = store.inferenceRequest(id);
     if (!inference) return undefined;
-    const { stack } = stackFrom(store.stackVersion(inference.stack_version_id), inference.trajectory_id, inference.through_seq);
+    const { stack: base } = stackFrom(store.stackVersion(inference.stack_version_id), inference.trajectory_id, inference.through_seq);
+    const ambient = store.ambientContext(id);
+    const stack = ambient ? withAmbient(base, ambient) : base;
     const sha256 = requestSha256(withReadings(stack, inference.readings));
     return { stack, sha256, recorded: inference.request_sha256, wire: inference.wire_sha256 };
   }

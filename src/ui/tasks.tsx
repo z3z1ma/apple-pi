@@ -51,6 +51,7 @@ function Messages({ messages, state, children }: { messages: TaskMessage[]; stat
               ) : (
                 <div className="said">
                   <Linked text={message.body} said={message.sender ? { ref: `message:${message.id}`, agent: message.sender } : null} />
+                  {message.refs && <p className="refs">{(JSON.parse(message.refs) as string[]).map((ref, i) => <RefChip key={i} value={ref} />)}</p>}
                 </div>
               )}
             </div>

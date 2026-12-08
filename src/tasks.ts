@@ -6,11 +6,12 @@ import { revisionOf } from "./instruments/files.ts";
 import { parse as parseText } from "./instruments/parse.ts";
 import { defineOperation, type Caller } from "./operations.ts";
 import { parameters } from "./parameters.ts";
-import { reference, referencesIn } from "./references.ts";
+import { reference, referencesIn, type Reference } from "./references.ts";
 import { bareName, fewOf, type Audience, type Delivery, type Store, type TaskStatus, type Trajectory } from "./store.ts";
 
 interface SendOptions {
   message: string;
+  refs?: string[];
   to?: string[];
   task?: number;
   broadcast?: boolean;
@@ -36,8 +37,10 @@ export function deliveryContent(message: Delivery) {
     message.answers !== null && `answers request ${message.answers}`,
   ].filter(Boolean);
   if (message.kind === "notice") return `Host: Notice from ${sender} · ${facts.join(" · ")}: ${message.body}`;
-  if (!message.sender && facts.length === 1) return message.body;
-  return `From: ${[sender, ...facts].join(" · ")}\n\n${message.body}`;
+  const refs = message.refs ? JSON.parse(message.refs) as string[] : [];
+  const body = refs.length ? `${message.body}\n\nReferences:\n${refs.map((ref) => `- ${ref}`).join("\n")}` : message.body;
+  if (!message.sender && facts.length === 1) return body;
+  return `From: ${[sender, ...facts].join(" · ")}\n\n${body}`;
 }
 
 // What the human's view needs to show a delivered message without reading its text.
@@ -67,8 +70,8 @@ export function createTasks({
   // A read-only query in a reader process, ended when signal aborts.
   read: (sql: string, params: SQLInputValue[], signal?: AbortSignal) => Promise<{ rows: unknown[] }>;
 }) {
-  async function accept(message: Parameters<Store["acceptMessage"]>[0], audience: Audience[], cites: string[] = []) {
-    const result = store.acceptMessage(message, audience, cites.flatMap((ref) => known(ref) ?? []));
+  async function accept(message: Parameters<Store["acceptMessage"]>[0], audience: Audience[], cites: Reference[] = []) {
+    const result = store.acceptMessage(message, audience, cites);
     // A recipient that cannot be activated keeps the message pending; the others still get it.
     const unreached: string[] = [];
     for (const { trajectory_id, wake } of audience) {
@@ -212,7 +215,7 @@ export function createTasks({
   }
 
   // Returns the accepted message with its audience; human is true when the human is asked or answered.
-  async function send(actor: Actor, { message, to = [], task, broadcast = false, quiet = false, request, answers, id }: SendOptions) {
+  async function send(actor: Actor, { message, refs = [], to = [], task, broadcast = false, quiet = false, request, answers, id }: SendOptions) {
     const answered = answers === undefined ? undefined : store.message(answers);
     if (answers !== undefined) {
       if (!answered?.is_request) throw new Error(`Message ${answers} is not a request.`);
@@ -235,8 +238,13 @@ export function createTasks({
     const closer = record?.status === "closed" && request !== undefined ? store.lastCloser(record.id) : null;
     if (closer && closer !== actor?.id) audience.push({ trajectory_id: closer, reason: "closer", wake: false });
     const recipients = audience.filter((a, i) => audience.findIndex((b) => b.trajectory_id === a.trajectory_id) === i);
+    // Explicit references are validated as written, never guessed or silently discarded. Automatic citations are
+    // still best-effort and deduplicated against the explicit ones by their parsed identity.
+    const citations = [...refs.map(parse), ...referencesIn(message).flatMap((ref) => known(ref) ?? [])];
+    const unique = [...new Map(citations.map((ref) => [ref.ref, ref])).values()];
     const result = await accept(
       {
+        refs: refs.length ? JSON.stringify(refs) : null,
         send_id: id ?? null,
         sender_id: actor?.id ?? null,
         task_id: record?.id ?? null,
@@ -247,12 +255,15 @@ export function createTasks({
         answers: answers ?? null,
       },
       recipients,
-      referencesIn(message),
+      unique,
     );
     return { ...result, recipients, human: asksHuman || (reply !== undefined && !reply.sender_id) };
   }
 
-  const parse = (ref: string) => reference(ref, store.requireTrajectory);
+  const parse = (ref: string) => reference(ref, (name, entry) => {
+    const owner = entry && store.entryOwner(`${name}/${entry}`);
+    return (owner ? store.trajectoryById(owner.id) : store.record(name)) ?? store.requireTrajectory(name);
+  });
   // A reference in a message's text that names no trajectory the host knows is not one.
   const known = (ref: string) => {
     try {
@@ -273,11 +284,11 @@ export function createTasks({
       description:
         "Record a message. Each trajectory in `to` gets it at its next inference and is woken if idle, unless `quiet`. `task` files it on a task; `broadcast` also delivers it to the task's participants. " +
         '`request` names the one responder, a trajectory or "human", whose response it needs. `answers` marks the request with that message ID answered; only its responder can answer, and with no `to` or `task` the answer goes to the request\'s sender. ' +
-        "A repeated `id` records nothing new. The result names who gets it and who wakes.",
+        "`refs` attaches exact references alongside the text; they are recorded as citations and delivered to recipients. A repeated `id` records nothing new. The result names who gets it and who wakes.",
       parameters: parameters.send,
       run: async (caller, options) => {
         const { id, accepted, recipients, human, unreached } = await send(caller.trajectory, options);
-        if (!accepted) return { text: `Message ${id} was already accepted with this send ID; nothing new was recorded.` };
+        if (!accepted) return { text: `Message ${id} was already accepted with this send ID; nothing new was recorded.`, ref: `message:${id}` };
         const audience = [...(human ? ["the human"] : []), ...recipients.map((r) => `${store.trajectoryById(r.trajectory_id)!.name} (${r.wake ? "wakes" : "at next turn"})`)];
         const text = audience.length ? `Accepted message ${id} for ${fewOf(audience)}.` : `Accepted message ${id} as a task record; no recipients.`;
         return { text: [text, ...unreached].join(" "), ref: `message:${id}` };

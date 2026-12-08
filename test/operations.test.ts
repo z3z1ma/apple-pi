@@ -79,7 +79,7 @@ test("a script launched by an agent's Bash acts as that agent through the same o
     assert.equal(out("bad-column").trim(), "no such column: outcome. Columns: tasks(id, title, dir, parent_id, status, created_by, created_at, source_entry_id, source_task_id, description_revision, description_changed_at, description_lines, meta).", "an unknown name gets the columns of the tables the query names");
 
     // The list has every operation with its meaning and parameters.
-    assert.match(out("help"), /^send \{message: string, to\?: string\[\], .*\}\n {2}Record a message\./m);
+    assert.match(out("help"), /^send \{message: string, refs\?: string\[\], to\?: string\[\], .*\}\n {2}Record a message\./m);
     assert.match(out("help"), /^introspect \{query: string, params\?: \(string \| number \| null\)\[\]\}\n {2}Examine the workspace's recorded state with one read-only SQLite query/m);
     assert.doesNotMatch(out("help"), /^(bash|workspace_sql) /m);
     assert.match(out("help"), /^POST \/api\/ops\/<operation> with the JSON parameters/);

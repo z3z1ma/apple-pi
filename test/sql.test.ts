@@ -129,3 +129,35 @@ test("both HTTP query names are read-only and cannot be committed as proposals",
     await server.close();
   }
 });
+
+test("trajectory HTTP JSON queries return full structured cells without model truncation or script-call records", async () => {
+  const state = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  const tokenPath = join(work, "token");
+  const { faux } = scriptedProvider({ Mira: [call("bash", { command: `printenv APPLE_PI_TOKEN > ${tokenPath}` }), say("Ready.")] });
+  const host = await startHost(state, work, faux);
+  const server = await serve(host, 0, () => {});
+  try {
+    await send(host, "Mira", "Ready the script.");
+    await settled(host);
+    const token = readFileSync(tokenPath, "utf8").trim();
+    const post = async (query: string, accept?: string) => fetch(`${server.url}api/ops/introspect`, {
+      method: "POST", headers: { authorization: `Bearer ${token}`, ...(accept ? { accept } : {}) }, body: JSON.stringify({ query }),
+    });
+    const query = "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<2500) SELECT x AS v, x AS v FROM n";
+    const response = await post(query, "application/json");
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.deepEqual(result.columns, ["v", "v"]);
+    assert.equal(result.rows.length, 2500);
+    assert.deepEqual(result.rows.at(-1), [2500, 2500]);
+    assert.equal(existsSync(join(state, "queries")), false);
+    const special = await (await post("SELECT 9223372036854775807, x'00ff', 1e999, NULL, '{\"blob\":\"abcd\"}'", "application/json")).json();
+    assert.deepEqual(special.rows, [[{ integer: "9223372036854775807" }, { blob: "AP8=" }, { real: "Infinity" }, null, '{"blob":"abcd"}']]);
+    assert.match(await (await post(query)).text(), /the whole result is in /);
+    assert.deepEqual(rows(state, "SELECT count(*) FROM script_calls"), [[0]]);
+  } finally {
+    await host.stop();
+    await server.close();
+  }
+});

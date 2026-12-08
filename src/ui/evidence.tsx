@@ -3,7 +3,7 @@
 import { useContext, useEffect, useState } from "react";
 import * as api from "./api.ts";
 import { type HostState, type MessageRecord, type StoredEntry, type TaskFile } from "./api.ts";
-import { isImage, Linked, Path, TaskImage, Workspace } from "./instruments.tsx";
+import { isImage, Linked, RefChip, Path, TaskImage, Workspace } from "./instruments.tsx";
 import { go, paths } from "./route.ts";
 import { When } from "./shell.tsx";
 import { blocksText, Output } from "./trajectory.tsx";
@@ -155,6 +155,7 @@ function MessageEvidence({ value, state, onClose }: { value: string; state?: Hos
             {found.answers !== null && ` · answers m${found.answers}`}
           </p>
           <div className={found.kind === "message" ? "said" : "host-note"}>{found.kind === "message" ? <Linked text={found.body} /> : found.body}</div>
+          {found.refs && <p className="refs">{(JSON.parse(found.refs) as string[]).map((ref, i) => <RefChip key={i} value={ref} />)}</p>}
           <p className="evidence-actions">
             <button className="btn" onClick={() => pick(value)}>Attach</button>
           </p>

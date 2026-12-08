@@ -48,6 +48,8 @@ function send(response: ServerResponse, status: number, type: string, body: stri
   response.end(body);
 }
 
+const requestAcceptsJson = (request: IncomingMessage) => request.headers.accept?.includes("application/json") ?? false;
+
 const sendJson = (response: ServerResponse, status: number, value: unknown) => send(response, status, "application/json", JSON.stringify(value));
 
 // An event stream is one JSON event per line, for as long as the request stays open.
@@ -210,7 +212,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     [
       "POST",
       /^\/api\/ops\/([^/]+)$/,
-      async ({ params: [requestedName], body, caller, response, url }) => {
+      async ({ params: [requestedName], body, caller, request, response, url }) => {
         // Legacy HTTP consumers use the same read-only operation, including proposal restrictions.
         const name = requestedName === "workspace_sql" ? "introspect" : requestedName;
         // A client that goes away ends its call's work, such as a query still running.
@@ -221,7 +223,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
         if (view !== null && (caller !== null || !/^(file:\/\S+@sha256:[0-9a-f]{64}|(entry|message):\S+)$/.test(view)))
           refuse(400, "proposed_by names a view revision as file:<path>@sha256:<hex>, or the entry or message a view is written in, and only the human commits a proposal; nothing was done.");
         if (view !== null && [...host.operations, ...host.controls].some((o) => o.name === name) && !(proposable as string[]).includes(name)) refuse(400, `A view does not propose ${name}; nothing was done.`);
-        const result = await host.call(caller, name, body, gone.signal);
+        const result = await host.call(caller, name, body, gone.signal, requestAcceptsJson(request));
         if (!view || !result.ref) return result;
         const link = await host.call(null, "link", { from: result.ref, relation: "proposed-by", to: view });
         return { ...result, provenance: link.ref };
@@ -303,7 +305,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     const url = new URL(request.url ?? "/", origin);
     const path = url.pathname;
     // Programs read operation results as plain text; the page asks for JSON.
-    const plain = /^\/api\/ops(\/|$)/.test(path) && !request.headers.accept?.includes("application/json");
+    const plain = /^\/api\/ops(\/|$)/.test(path) && !requestAcceptsJson(request);
     try {
       // A page on another site or port, or a rebound DNS name, never reaches past this.
       const requestOrigin = `http://${request.headers.host}` === origin ? origin : publicOrigin && request.headers.host === new URL(publicOrigin).host ? publicOrigin : null;

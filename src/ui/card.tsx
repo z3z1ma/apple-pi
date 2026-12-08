@@ -1,3 +1,4 @@
+import { budgetText } from "../budgets.ts";
 // One card for any agent the chrome names: rest the pointer or focus on an element with data-agent="<name>" and the
 // card shows what the host knows about that agent, with the two things one does next.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -48,6 +49,7 @@ function Body({ state, name, onDone }: { state: HostState; name: string; onDone:
         </dd>
         <dt>spend</dt>
         <dd>{dollars(t.cost)}</dd>
+        {t.budgets.map(b => <div key={b.trajectory_id} style={{display: "contents"}}><dt>budget</dt><dd>{budgetText(b)} (advisory)</dd></div>)}
         <dt>focus</dt>
         <dd>{focus ? `task ${focus.id} · ${focus.title}` : "—"}</dd>
       </dl>

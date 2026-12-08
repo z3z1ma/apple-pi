@@ -60,7 +60,7 @@ function Words({ placeholder, verb, onSend }: { placeholder: string; verb: strin
 
 function Ask({ state, need, request, onDone, onCompose }: { state: HostState; need: Need; request: HumanRequest; onDone: (receipt: string) => void; onCompose: (request: HumanRequest, here?: boolean) => void }) {
   const workspace = useContext(Workspace);
-  const refs = request.body.match(refPattern) ?? [];
+  const refs = [...new Set([...(request.body.match(refPattern) ?? []), ...(request.refs ? JSON.parse(request.refs) as string[] : [])])];
   const question = request.body.replace(refPattern, "").replace(/[ \t]+$/gm, "").trim();
   const to = request.sender;
   async function send(text: string) {
@@ -77,6 +77,7 @@ function Ask({ state, need, request, onDone, onCompose }: { state: HostState; ne
         // A draft from a view in the request answers it in the composer.
         <Workspace.Provider value={{ ...workspace, draft: (draft) => (workspace.draft(draft), onCompose(request, true)) }}>
           <Linked text={request.body} said={{ ref: `message:${request.id}`, agent: request.sender }} />
+          {request.refs && <Evidence refs={JSON.parse(request.refs)} />}
         </Workspace.Provider>
       ) : (
         <>

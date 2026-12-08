@@ -138,7 +138,7 @@ function useSent() {
   const messages = useLive(task === undefined ? null : () => live.read.taskMessages(task), `messages:${task}`);
   return useMemo(
     () => ({
-      sent: (messages ?? []).filter((m) => m.sender === null && m.kind === "message").map((m): Sent => ({ id: m.id, at: m.created_at, body: m.body, refs: m.body.match(refPattern) ?? [] })),
+      sent: (messages ?? []).filter((m) => m.sender === null && m.kind === "message").map((m): Sent => ({ id: m.id, at: m.created_at, body: m.body, refs: [...new Set([...(m.body.match(refPattern) ?? []), ...(m.refs ? JSON.parse(m.refs) as string[] : [])])] })),
       latest: Math.max(0, ...(messages ?? []).map((m) => m.id)),
     }),
     [messages],

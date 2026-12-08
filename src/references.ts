@@ -13,7 +13,7 @@ export interface Reference {
 }
 
 // A reference as stored: human in lower case, and an agent's name as the agent holds it now.
-export function reference(written: string, agentNamed: (name: string) => { id: string; name: string }): Reference {
+export function reference(written: string, agentNamed: (name: string, entry?: string) => { id: string; name: string }): Reference {
   const ref = written.trim();
   if (ref.toLowerCase() === "human") return { ref: "human", kind: "human", key: "human", agent: null, revision: null, fragment: null };
   const [, scheme, body] = /^([a-z][\w+.-]*):(.+)$/i.exec(ref) ?? [];
@@ -25,8 +25,8 @@ export function reference(written: string, agentNamed: (name: string) => { id: s
   const [key, revision = null] = at > 0 && !rest.includes("/", at) ? splitAt(rest, at) : [rest];
   if (kind !== "trajectory" && kind !== "entry") return { ref, kind, key, agent: null, revision, fragment };
   const [name, entry] = splitAt(key, key.indexOf("/"));
-  const agent = agentNamed(name);
-  const stored = `${kind}:${agent.name}${entry === undefined ? "" : `/${entry}`}${revision === null ? "" : `@${revision}`}${fragment === null ? "" : `#${fragment}`}`;
+  const agent = agentNamed(name, kind === "entry" ? entry : undefined);
+  const stored = `${kind}:${name === agent.id ? agent.id : agent.name}${entry === undefined ? "" : `/${entry}`}${revision === null ? "" : `@${revision}`}${fragment === null ? "" : `#${fragment}`}`;
   return { ref: stored, kind, key: entry ?? agent.name, agent: agent.id, revision, fragment };
 }
 
@@ -34,5 +34,5 @@ const splitAt = (text: string, i: number): [string, string?] => (i < 0 ? [text] 
 
 // The exact references written in a text, each once, in order: the host's kinds and URLs. A reference ends at whitespace,
 // a quote or bracket, and does not take the punctuation that ends a sentence.
-const written = /(?<![\w/])(?:(?:task|message|link):\d+|(?:trajectory|entry|concept):[^\s`"'<>()[\]]+|file:\/[^\s`"'<>()[\]]+|[a-z][\w+.-]*:\/\/[^\s`"'<>()[\]]+)/gi;
+const written = /(?<![\w/])(?:(?:task|message|link):\d+(?:[@#][^\s`"'<>()[\]]+)?|(?:trajectory|entry|concept):[^\s`"'<>()[\]]+|file:\/[^\s`"'<>()[\]]+|[a-z][\w+.-]*:\/\/[^\s`"'<>()[\]]+)/gi;
 export const referencesIn = (text: string) => [...new Set(text.match(written)?.map((ref) => ref.replace(/[.,;:!?]+$/, "")))];

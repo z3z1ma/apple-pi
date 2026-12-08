@@ -274,16 +274,13 @@ export async function readViewSource(read: { path: string; task?: number; source
 }
 
 // The read an agent-made page asks for: the same introspect every agent has. Its refusal goes back to the page, not
-// to the human; a result too large to return whole answers with the host's note about it.
+// to the human. JSON callers receive the complete rows.
 export async function introspect(query: string, signal?: AbortSignal, params: unknown[] = []): Promise<{ columns: string[]; rows: unknown[][] } | { error: string }> {
   const response = await request("/api/ops/introspect", { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify({ query, params }), signal });
   const result = await response.json().catch(() => ({}));
   if (!response.ok) return { error: result.error ?? `The host answered ${response.status}.` };
-  try {
-    return JSON.parse(result.text);
-  } catch {
-    return { error: String(result.text).split("\n").at(-1)! };
-  }
+  if (Array.isArray(result.columns) && Array.isArray(result.rows)) return { columns: result.columns, rows: result.rows };
+  return { error: "The host did not return columns and rows." };
 }
 
 // Each Stop is announced with whom it stops (null: everything) and the request, so the chrome prints one receipt for

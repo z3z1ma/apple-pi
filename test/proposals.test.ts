@@ -294,13 +294,13 @@ test("the checker reads a proposal's parameters against the host's own operation
     "b/on/press/params/params/status: must be equal to one of the allowed values",
   ]);
   assert.deepEqual(errors({ operation: "link", params: { from: "human", relation: "approves", to: "task:3", notes: "x" } }), ["b/on/press/params/params/notes: link takes from, relation, to, note"]);
-  for (const operation of ["introspect", "workspace_sql", "work_on", "Deploy"]) assert.match(errors({ operation, params: {} }).join(), /b\/on\/press\/params\/operation: a host operation a view proposes, or an operation an agent made/, operation);
-  for (const operation of ["introspect", "workspace_sql"]) assert.deepEqual(proposal(operation, { query: "SELECT 1" }), { error: `A view does not propose ${operation}.` });
+  for (const operation of ["introspect", "workspace_sql", "work_on", "set_budget", "Deploy"]) assert.match(errors({ operation, params: {} }).join(), /b\/on\/press\/params\/operation: a host operation a view proposes, or an operation an agent made/, operation);
+  for (const operation of ["introspect", "workspace_sql", "set_budget"]) assert.deepEqual(proposal(operation, { query: "SELECT 1" }), { error: `A view does not propose ${operation}.` });
   assert.deepEqual(errors({ operation: "request-review", params: { of: "task:1" } }), [], "an operation an agent made takes any parameters");
 
   const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), scriptedProvider({}).faux);
   try {
-    const outside = ["introspect", "verify", "work_on", "leave_task", "stop", "retire"];
+    const outside = ["introspect", "verify", "work_on", "leave_task", "stop", "retire", "set_budget"];
     const all = [...host.operations, ...host.controls];
     assert.deepEqual(all.map((o) => o.name).filter((name) => !outside.includes(name)).sort(), [...proposable].sort(), "a new host operation is proposable or named here");
     for (const name of proposable) assert.equal(all.find((o) => o.name === name)!.parameters, parameters[name], `${name} checks against the operation's own schema`);

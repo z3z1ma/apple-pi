@@ -75,10 +75,12 @@ const isChoice = (l: Mentions["links"][number]) => l.relation === "chose" && l.a
 
 function recordsOf(path: string, mentions: Mentions) {
   const prefix = `file:${path}@`;
-  const cite = (text: string) => {
+  const cite = (text: string, exact?: string[]) => {
+    const found = exact?.find((ref) => ref.startsWith(prefix));
     const at = text.indexOf(prefix);
-    if (at < 0) return null;
-    const ref = text.slice(at).match(refPattern)![0];
+    if (at < 0 && !found) return null;
+    const ref = found ?? text.slice(at).match(refPattern)?.[0];
+    if (!ref) return null;
     const [revision, selection = ""] = ref.slice(prefix.length).split("#");
     const chosen = new URLSearchParams(selection.startsWith("option=") ? selection : "");
     return { ref, revision, option: chosen.get("option"), item: chosen.get("item") };
@@ -89,7 +91,8 @@ function recordsOf(path: string, mentions: Mentions) {
   const chosen = new Set(mentions.links.filter(isChoice).map((l) => l.to_ref));
   const telling = new Set(mentions.links.filter((l) => l.relation === "cites" && chosen.has(l.to_ref)).map((l) => l.from_ref));
   for (const m of mentions.messages) {
-    const c = cite(m.body)!;
+    const c = cite(m.body, m.refs ? JSON.parse(m.refs) : []);
+    if (!c) continue;
     if (m.author === null && telling.has(`message:${m.id}`)) continue;
     if (m.responder) {
       asked.push({ key: `r${m.id}`, revision: c.revision, responder: m.responder, asker: m.author, request: m.id, answeredBy: m.answered_by, at: m.created_at });
@@ -791,8 +794,8 @@ export function InstrumentView({ path, revision, home, state, finished, tabs }: 
     title: `Host record: ${recorded.what}`,
   };
   const messages = mentions.messages
-    .filter((m) => m.kind === "message" && m.author === null && m.body.includes(`file:${path}@${file.revision}`))
-    .map((m) => ({ id: m.id, body: m.body, refs: m.body.match(refPattern) ?? [], at: m.created_at }));
+    .filter((m) => m.kind === "message" && m.author === null && (m.body.includes(`file:${path}@${file.revision}`) || (m.refs && (JSON.parse(m.refs) as string[]).some((ref) => ref.startsWith(`file:${path}@${file.revision}`)))))
+    .map((m) => ({ id: m.id, body: m.body, refs: [...new Set([...(m.body.match(refPattern) ?? []), ...(m.refs ? JSON.parse(m.refs) as string[] : [])])], at: m.created_at }));
   const info = (
     <ViewInfo path={path} revision={file.revision} home={home} options={options}>
       <Positions revision={file.revision} positions={positions} asked={asked} state={state} />

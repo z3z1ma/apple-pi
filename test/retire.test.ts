@@ -103,6 +103,10 @@ test("after a retire the name starts a new agent and send reaches it, while old 
     assert.deepEqual(rows(stateDir, "SELECT to_ref, to_agent FROM links WHERE relation = 'cites' ORDER BY to_ref"), [[`entry:Kit/${entry}`, old.id], ["trajectory:Kit", old.id]]);
     assert.deepEqual(rows(stateDir, "SELECT name, id, retired_at IS NOT NULL FROM trajectories WHERE name = 'Kit' ORDER BY created_at"), [["Kit", old.id, 1], ["kit", fresh.id, 0]], "two holders of one name are told apart");
 
+    // A handoff written after the name was reused still points to the entry's original owner.
+    await host.call(null, "send", { task: (await host.call(null, "create_task", { title: "Historical handoff" })).id, message: "Prior result.", refs: [`entry:Kit/${entry}`, `trajectory:${old.id}`] });
+    assert.deepEqual(rows(stateDir, "SELECT to_ref, to_agent FROM links WHERE relation = 'cites' ORDER BY id DESC LIMIT 2"), [[`trajectory:${old.id}`, old.id], [`entry:Kit/${entry}`, old.id]]);
+
     const token = await humanToken(server);
     const get = async (path: string) => (await fetch(`${server.url}api/${path}`, { headers: { authorization: `Bearer ${token}` } })).json();
     assert.deepEqual(await get(`entries/${encodeURIComponent(`Kit/${entry}`)}`), { trajectory: "Kit", id: old.id, retired_at: host.store.trajectoryById(old.id)!.retired_at, seq });

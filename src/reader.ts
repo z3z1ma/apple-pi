@@ -27,7 +27,7 @@ export function createReader(path: string, env: NodeJS.ProcessEnv) {
     });
   }
 
-  function query(sql: string, params: SQLInputValue[], signal?: AbortSignal) {
+  function query(sql: string, params: SQLInputValue[], signal?: AbortSignal, lossless = false) {
     return new Promise<Result>((resolve, reject) => {
       if (signal?.aborted) return reject(new Error("aborted"));
       if (closed) return reject(new Error("The host stopped."));
@@ -50,7 +50,7 @@ export function createReader(path: string, env: NodeJS.ProcessEnv) {
       const aborted = () => settle(() => (child.kill("SIGKILL"), reject(new Error("aborted"))));
       child.on("message", answered).on("exit", exited);
       signal?.addEventListener("abort", aborted, { once: true });
-      child.send({ sql, params });
+      child.send({ sql, params, lossless });
     });
   }
 
@@ -59,9 +59,9 @@ export function createReader(path: string, env: NodeJS.ProcessEnv) {
 
 export function runReader(path: string) {
   const reader = openReader(path);
-  process.on("message", ({ sql, params }: { sql: string; params: SQLInputValue[] }) => {
+  process.on("message", ({ sql, params, lossless }: { sql: string; params: SQLInputValue[]; lossless?: boolean }) => {
     try {
-      process.send!(reader.query(sql, params));
+      process.send!(reader.query(sql, params, lossless));
     } catch (error) {
       process.send!({ error: (error as Error).message });
     }

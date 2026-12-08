@@ -43,7 +43,9 @@ const pointer = z.string().startsWith("/");
 export const reference = z.string().regex(/^((entry|file|task|agent):\S+|view:\S.*)$/, "a reference: entry:, file:, task:, agent: or view:");
 
 // The operations a view can propose: every host operation except introspect and verify, which make no record to link
-// to the view, and work_on and leave_task, which only an agent can call. bash is a tool, not an operation.
+// to the view; work_on and leave_task, which only an agent can call; and stop, retire and set_budget, which are
+// dedicated host controls. In particular a view's durable allows-acts grant must not permit budget adjustments.
+// bash is a tool, not an operation.
 export const proposable = Object.keys(parameters) as [keyof typeof parameters, ...(keyof typeof parameters)[]];
 // The name of an operation an agent made: its file name without suffix.
 export const madeName = /^[a-z0-9-]+$/;

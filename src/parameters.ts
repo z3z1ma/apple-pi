@@ -9,19 +9,23 @@ const model = {
   effort: Type.Optional(Type.Enum([...EFFORTS], { description: "Thinking effort; the nearest level the model supports is used." })),
 };
 
+export const budgetTarget = Type.Object({ usd: Type.Optional(Type.Number({ minimum: 0 })), responses: Type.Optional(Type.Integer({ minimum: 0 })) }, { description: "Optional advisory subtree targets from creation; not reserved or enforced. Descendants share all enclosing targets." });
+
 export const parameters = {
-  start: Type.Object({ name: Type.Optional(Type.String()), message: Type.String(), ...model, cwd: Type.Optional(Type.String({ description: "Working directory; default yours." })) }),
+  start: Type.Object({ name: Type.Optional(Type.String()), message: Type.String(), ...model, budget: Type.Optional(budgetTarget), cwd: Type.Optional(Type.String({ description: "Working directory; default yours." })) }),
   fork: Type.Object({
     name: Type.String(),
     from: Type.String(),
     entry: Type.String(),
     message: Type.String(),
     ...model,
+    budget: Type.Optional(budgetTarget),
     model: Type.Optional(Type.String({ description: "provider/id, or a unique ending of it; default: from's model and effort." })),
     cwd: Type.Optional(Type.String({ description: "Working directory; default from's." })),
   }),
   send: Type.Object({
     message: Type.String(),
+    refs: Type.Optional(Type.Array(Type.String(), { description: "Exact references to hand off alongside the unchanged message body." })),
     to: Type.Optional(Type.Array(Type.String())),
     task: Type.Optional(Type.Integer()),
     broadcast: Type.Optional(Type.Boolean()),

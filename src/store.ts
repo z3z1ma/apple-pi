@@ -1,9 +1,11 @@
+import type { AmbientSnapshot } from "./ambient.ts";
 import { createHash } from "node:crypto";
 import { constants, copyFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { constants as sqlite, DatabaseSync, type SQLInputValue } from "node:sqlite";
 import type { Message } from "@earendil-works/pi-ai";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import { validateBudget, type BudgetTarget, type BudgetReading } from "./budgets.ts";
 import type { Dependency } from "./checkpoint.ts";
 import type { Reference } from "./references.ts";
 
@@ -78,6 +80,7 @@ interface MessageRow {
   task_id: number | null;
   kind: MessageKind;
   body: string;
+  refs?: string | null;
   is_request: boolean;
   responder_id: string | null;
   answers: number | null;
@@ -95,6 +98,7 @@ export interface TaskMessage {
   id: number;
   kind: MessageRow["kind"];
   body: string;
+  refs: string | null;
   answers: number | null;
   created_at: string;
   sender: string | null;
@@ -119,6 +123,7 @@ export interface ScriptCall {
   name: string;
   arguments: string;
   result: string | null;
+  result_json: string | null;
   is_error: 0 | 1 | null;
   seq: number;
   created_at: string;
@@ -143,6 +148,7 @@ export interface Delivery {
   id: number;
   kind: MessageKind;
   body: string;
+  refs?: string | null;
   command_id: number | null;
   // The process ID of command_id once it ran.
   pid: number | null;
@@ -207,6 +213,17 @@ CREATE TABLE IF NOT EXISTS trajectories (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS trajectories_name ON trajectories (name) WHERE retired_at IS NULL;
 CREATE INDEX IF NOT EXISTS trajectories_name_index ON trajectories (name_index);
+CREATE TABLE IF NOT EXISTS budgets (
+  trajectory_id TEXT PRIMARY KEY REFERENCES trajectories(id),
+  usd REAL CHECK (usd >= 0),
+  responses INTEGER CHECK (responses >= 0),
+  baseline_usd REAL NOT NULL,
+  baseline_responses INTEGER NOT NULL,
+  baseline_unknown INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  warned_usd INTEGER NOT NULL DEFAULT 0,
+  warned_responses INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS stack_versions (
   -- A stack version stands for the ordered stack through base_seq; the stack at a later entry of the
   -- trajectory is the version's messages followed by the messages of the entries after base_seq.
@@ -265,6 +282,11 @@ CREATE TABLE IF NOT EXISTS inferences (
   stop_reason TEXT,
   error TEXT,
   created_at TEXT NOT NULL
+);
+-- The exact workspace context observations of each inference (absent for older records).
+CREATE TABLE IF NOT EXISTS ambient_contexts (
+  inference_id INTEGER PRIMARY KEY REFERENCES inferences(id),
+  snapshot TEXT NOT NULL
 );
 -- Each entry, by its seq in the trajectory's transcript, that the stack before the version's adoption carried and the
 -- version does not.
@@ -337,7 +359,9 @@ CREATE TABLE IF NOT EXISTS messages (
   -- The request this message disposes of, which marks that request answered.
   answers INTEGER REFERENCES messages(id),
   command_id INTEGER REFERENCES commands(id),
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  -- A JSON array of exact references explicitly attached to a send.
+  refs TEXT
 );
 CREATE TABLE IF NOT EXISTS commands (
   -- Every Bash launch. The id is the command's handle; pgid is its process group, the pid of its shell, once it
@@ -424,7 +448,9 @@ CREATE TABLE IF NOT EXISTS script_calls (
   seq INTEGER NOT NULL,
   -- The run of an operation an agent made: its owner, file revision (call_id), exit and times.
   command_id INTEGER REFERENCES commands(id),
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  -- The structured operation result, or the error it returned. Older calls have only result text.
+  result_json TEXT
 );
 -- Each file agents made by convention, as the running host last found it: a view in instruments/, an operation or a
 -- service (executables in operations/ and services/) of an agent's own directory, of a task directory or of the shared home. Of two
@@ -569,7 +595,21 @@ WHERE c.role = 'assistant';
 CREATE VIEW stack_messages AS
 SELECT v.id AS stack_version_id, v.trajectory_id, CAST(m.key AS INTEGER) AS position, json_extract(m.value, '$.role') AS role, m.value AS message
 FROM stack_versions v JOIN json_each(v.messages) m;
--- What each inference sent, before its readings: the stack version's messages by position, then the transcript entries
+-- Spending ancestry is independent of transcript lineage.
+CREATE INDEX budget_children ON trajectories(started_by);
+CREATE VIEW budget_members AS
+WITH RECURSIVE members(scope_id, trajectory_id) AS (
+  SELECT trajectory_id, trajectory_id FROM budgets WHERE usd IS NOT NULL OR responses IS NOT NULL
+  UNION ALL SELECT m.scope_id, t.id FROM members m JOIN trajectories t ON t.started_by = m.trajectory_id
+) SELECT * FROM members;
+CREATE VIEW budget_readings AS
+SELECT b.trajectory_id, t.name, b.usd, b.responses,
+  coalesce(sum(u.cost), 0) - b.baseline_usd AS spent,
+  coalesce(sum(u.responses), 0) - b.baseline_responses AS completed,
+  sum((SELECT count(*) FROM entry_usage e WHERE e.trajectory_id = m.trajectory_id AND e.cost IS NULL)) - b.baseline_unknown AS unknown
+FROM budgets b JOIN trajectories t ON t.id=b.trajectory_id JOIN budget_members m ON m.scope_id=b.trajectory_id
+JOIN usage_totals u ON u.trajectory_id=m.trajectory_id GROUP BY b.trajectory_id;
+-- The editable stack of each inference, before ambient context and readings: stack version messages by position, then transcript entries
 -- whose messages follow them, by seq.
 CREATE VIEW inference_messages AS
 SELECT i.id AS inference_id, i.trajectory_id, CAST(m.key AS INTEGER) AS position, NULL AS seq, json_extract(m.value, '$.role') AS role, m.value AS message
@@ -651,6 +691,9 @@ export function fewOf(items: string[]) {
 }
 
 const schemaId = createHash("sha256").update(schema).digest().readInt32BE(0);
+// This additive migration keeps existing workspaces and checkpoints readable.
+const beforeMessageRefs = -784036270;
+const beforeBudgets = -726817921;
 const derivedId = createHash("sha256").update(derived).digest().readInt32BE(0);
 
 // Indexes the searchable text of the entries the condition selects: the leaves a human reads as someone's words, a
@@ -696,6 +739,23 @@ export class Refusal extends Error {}
 function openDatabase(path: string) {
   const db = new DatabaseSync(path);
   const empty = !db.prepare("SELECT 1 FROM sqlite_schema").get();
+  if (!empty && db.prepare("PRAGMA user_version").get()!.user_version === beforeMessageRefs) {
+    db.exec(`BEGIN; ALTER TABLE messages ADD COLUMN refs TEXT; ALTER TABLE script_calls ADD COLUMN result_json TEXT; PRAGMA user_version = ${beforeBudgets}; COMMIT;`);
+  }
+  if (!empty && db.prepare("PRAGMA user_version").get()!.user_version === beforeBudgets) {
+    db.exec(`BEGIN; CREATE TABLE IF NOT EXISTS budgets (
+  trajectory_id TEXT PRIMARY KEY REFERENCES trajectories(id),
+  usd REAL CHECK (usd >= 0),
+  responses INTEGER CHECK (responses >= 0),
+  baseline_usd REAL NOT NULL,
+  baseline_responses INTEGER NOT NULL,
+  baseline_unknown INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  warned_usd INTEGER NOT NULL DEFAULT 0,
+  warned_responses INTEGER NOT NULL DEFAULT 0
+);
+ PRAGMA user_version = ${schemaId}; COMMIT;`);
+  }
   if (!empty && db.prepare("PRAGMA user_version").get()!.user_version !== schemaId) {
     db.close();
     throw new Refusal(
@@ -729,6 +789,29 @@ export function openStore(path: string) {
       db.exec("ROLLBACK");
       throw error;
     }
+  }
+
+  // Attach a scope with a baseline of recorded usage. Adjustments keep that baseline (even if disabled).
+  function setBudget(id: string, target: BudgetTarget) {
+    validateBudget(target);
+    transaction(() => {
+      const baseline = db.prepare(`WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tree JOIN trajectories t ON t.started_by=tree.id)
+        SELECT coalesce(sum(u.cost),0) AS usd, coalesce(sum(u.responses),0) AS responses,
+          coalesce(sum((SELECT count(*) FROM entry_usage e WHERE e.trajectory_id=tree.id AND e.cost IS NULL)),0) AS unknown
+        FROM tree JOIN usage_totals u ON u.trajectory_id=tree.id`).get(id)!;
+      db.prepare(`INSERT INTO budgets (trajectory_id, usd, responses, baseline_usd, baseline_responses, baseline_unknown, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(trajectory_id) DO UPDATE SET usd=excluded.usd, responses=excluded.responses,
+        warned_usd=CASE WHEN budgets.usd IS excluded.usd THEN budgets.warned_usd ELSE 0 END,
+        warned_responses=CASE WHEN budgets.responses IS excluded.responses THEN budgets.warned_responses ELSE 0 END`)
+        .run(id, target.usd ?? null, target.responses ?? null, baseline.usd, baseline.responses, baseline.unknown, now());
+    });
+  }
+
+  function budgetReadings(id: string, inFlight: ReadonlySet<string> = new Set()) {
+    if (!db.prepare("SELECT 1 FROM budgets WHERE usd IS NOT NULL OR responses IS NOT NULL LIMIT 1").get()) return [];
+    const rows = db.prepare(`SELECT r.* FROM budget_readings r WHERE r.trajectory_id IN
+      (SELECT scope_id FROM budget_members WHERE trajectory_id=?)`).all(id) as unknown as Omit<BudgetReading, "in_flight">[];
+    return rows.map(b => ({ ...b, in_flight: (db.prepare("SELECT trajectory_id FROM budget_members WHERE scope_id=?").all(b.trajectory_id)).filter(m => inFlight.has(String(m.trajectory_id))).length }));
   }
 
   // Whether a query returns a row, read on this connection: it is compiled under an authorizer that lets it only read
@@ -797,7 +880,7 @@ export function openStore(path: string) {
       const id = Number(
         db
           .prepare(
-            "INSERT INTO messages (send_id, sender_id, task_id, kind, body, is_request, responder_id, answers, command_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO messages (send_id, sender_id, task_id, kind, body, is_request, responder_id, answers, command_id, created_at, refs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
           )
           .run(
             message.send_id,
@@ -810,6 +893,7 @@ export function openStore(path: string) {
             message.answers,
             message.command_id ?? null,
             now(),
+            message.refs ?? null,
           )
           .lastInsertRowid,
       );
@@ -895,6 +979,7 @@ export function openStore(path: string) {
     addTrajectory(
       trajectory: Pick<Trajectory, "id" | "name" | "started_by" | "cwd"> & Partial<Pick<Trajectory, "parent_id" | "parent_seq" | "model" | "effort" | "held" | "held_by" | "name_index">>,
       stack: Pick<StackVersion, "base_seq" | "messages" | "origin" | "note">,
+      budget?: BudgetTarget,
     ) {
       transaction(() => {
         db.prepare("INSERT INTO trajectories (id, name, started_by, cwd, created_at, parent_id, parent_seq, model, effort, held, held_by, name_index) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
@@ -918,7 +1003,23 @@ export function openStore(path: string) {
           trajectory.parent_seq ?? null,
         );
         db.prepare("INSERT INTO usage_totals (trajectory_id) VALUES (?)").run(trajectory.id);
+        if (budget) setBudget(trajectory.id, budget);
       });
+    },
+
+    setBudget,
+    budgetReadings,
+    // Thresholds are durable and quiet. Once per dimension and level until the human changes that target.
+    budgetCrossings(id: string) {
+      return transaction(() => budgetReadings(id).flatMap(b => {
+        const old = db.prepare("SELECT warned_usd, warned_responses FROM budgets WHERE trajectory_id=?").get(b.trajectory_id)!;
+        const level = (used: number, target: number | null) => target === null ? 0 : used >= target ? 100 : used >= target * .8 ? 80 : 0;
+        const usd = level(b.spent, b.usd), responses = level(b.completed, b.responses);
+        const crossings = [usd > Number(old.warned_usd) && `USD ${usd}%`, responses > Number(old.warned_responses) && `responses ${responses}%`].filter(Boolean);
+        if (!crossings.length) return [];
+        db.prepare("UPDATE budgets SET warned_usd=max(warned_usd,?), warned_responses=max(warned_responses,?) WHERE trajectory_id=?").run(usd, responses, b.trajectory_id);
+        return [{ ...b, crossings }];
+      }));
     },
 
     // The trajectory's transcript, including its ancestry through the fork cut.
@@ -995,25 +1096,30 @@ export function openStore(path: string) {
       readings: string;
       request_sha256: string;
       context_tokens: number;
+      ambient?: AmbientSnapshot;
     }) {
-      const result = db
-        .prepare(
-          "INSERT INTO inferences (trajectory_id, host_id, leaf_entry_id, model, effort, stack_version_id, through_seq, readings, request_sha256, context_tokens, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        )
-        .run(
-          inference.trajectory_id,
-          inference.host_id,
-          inference.leaf_entry_id,
-          inference.model,
-          inference.effort,
-          inference.stack_version_id,
-          inference.through_seq,
-          inference.readings,
-          inference.request_sha256,
-          inference.context_tokens,
-          now(),
-        );
-      return Number(result.lastInsertRowid);
+      return transaction(() => {
+        const result = db
+          .prepare(
+            "INSERT INTO inferences (trajectory_id, host_id, leaf_entry_id, model, effort, stack_version_id, through_seq, readings, request_sha256, context_tokens, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          )
+          .run(
+            inference.trajectory_id,
+            inference.host_id,
+            inference.leaf_entry_id,
+            inference.model,
+            inference.effort,
+            inference.stack_version_id,
+            inference.through_seq,
+            inference.readings,
+            inference.request_sha256,
+            inference.context_tokens,
+            now(),
+          );
+        const id = Number(result.lastInsertRowid);
+        if (inference.ambient) db.prepare("INSERT INTO ambient_contexts (inference_id, snapshot) VALUES (?, ?)").run(id, JSON.stringify(inference.ambient));
+        return id;
+      });
     },
 
     setInferenceOutcome: (id: number, stopReason: string, error: string | null) =>
@@ -1080,7 +1186,7 @@ export function openStore(path: string) {
     pendingDeliveries: (trajectoryId: string) =>
       db
         .prepare(
-          `SELECT m.id, m.kind, m.body, m.command_id, c.pgid AS pid, m.task_id, m.answers, s.name AS sender, m.is_request, r.name AS responder, d.wake
+          `SELECT m.id, m.kind, m.body, m.refs, m.command_id, c.pgid AS pid, m.task_id, m.answers, s.name AS sender, m.is_request, r.name AS responder, d.wake
            FROM deliveries d JOIN messages m ON m.id = d.message_id LEFT JOIN commands c ON c.id = m.command_id
            LEFT JOIN trajectories s ON s.id = m.sender_id LEFT JOIN trajectories r ON r.id = m.responder_id
            WHERE d.trajectory_id = ? AND d.entry_id IS NULL ORDER BY m.id`,
@@ -1090,7 +1196,7 @@ export function openStore(path: string) {
     taskMessages: (taskId: number) =>
       db
         .prepare(
-          `SELECT m.id, m.kind, m.body, m.answers, m.created_at, s.name AS sender, IIF(m.is_request, coalesce(r.name, 'human'), NULL) AS responder,
+          `SELECT m.id, m.kind, m.body, m.refs, m.answers, m.created_at, s.name AS sender, IIF(m.is_request, coalesce(r.name, 'human'), NULL) AS responder,
              (SELECT min(a.id) FROM messages a WHERE a.answers = m.id) AS answered_by,
              (SELECT json_group_array(json_object('name', t.name, 'reason', d.reason, 'delivered', d.entry_id IS NOT NULL))
               FROM deliveries d JOIN trajectories t ON t.id = d.trajectory_id WHERE d.message_id = m.id) AS audience
@@ -1313,7 +1419,7 @@ export function openStore(path: string) {
     scriptCalls: (trajectory: string) =>
       db
         .prepare(
-          `SELECT c.id, c.name, c.arguments, c.result, c.is_error, c.seq, c.created_at
+          `SELECT c.id, c.name, c.arguments, c.result, c.result_json, c.is_error, c.seq, c.created_at
            FROM script_calls c WHERE c.trajectory_id = ? ORDER BY c.id`,
         )
         .all(idOf(trajectory)) as unknown as ScriptCall[],
@@ -1357,6 +1463,11 @@ export function openStore(path: string) {
         | { trajectory_id: string; stack_version_id: number; through_seq: number; readings: string; request_sha256: string; wire_sha256: string | null }
         | undefined,
 
+    ambientContext: (id: number) => {
+      const row = db.prepare("SELECT snapshot FROM ambient_contexts WHERE inference_id = ?").get(id);
+      return row ? JSON.parse(row.snapshot as string) as AmbientSnapshot : undefined;
+    },
+
     setWireSha256: (id: number, sha256: string) => db.prepare("UPDATE inferences SET wire_sha256 = ? WHERE id = ?").run(sha256, id),
 
     addDroppedEntries: (stackVersionId: number, seqs: number[]) =>
@@ -1366,23 +1477,24 @@ export function openStore(path: string) {
 
     transcriptBytes: (id: string) => (db.prepare("SELECT transcript_bytes FROM trajectories WHERE id = ?").get(id) as { transcript_bytes: number }).transcript_bytes,
 
-    endScriptCall: (id: number, result: string, isError: boolean) =>
-      db.prepare("UPDATE script_calls SET result = ?, is_error = ? WHERE id = ?").run(result, isError ? 1 : 0, id),
+    endScriptCall: (id: number, result: string, isError: boolean, structured?: unknown) =>
+      db.prepare("UPDATE script_calls SET result = ?, is_error = ?, result_json = ? WHERE id = ?").run(result, isError ? 1 : 0, structured === undefined ? null : JSON.stringify(structured), id),
 
     // Messages and links whose text contains a reference, with their authors.
     mentions: (text: string) => ({
       messages: db
         .prepare(
-          `SELECT m.id, m.task_id, m.kind, m.body, m.created_at, s.name AS author, IIF(m.is_request, coalesce(r.name, 'human'), NULL) AS responder,
+          `SELECT m.id, m.task_id, m.kind, m.body, m.refs, m.created_at, s.name AS author, IIF(m.is_request, coalesce(r.name, 'human'), NULL) AS responder,
              (SELECT min(a.id) FROM messages a WHERE a.answers = m.id) AS answered_by
            FROM messages m LEFT JOIN trajectories s ON s.id = m.sender_id LEFT JOIN trajectories r ON r.id = m.responder_id
-           WHERE instr(m.body, ?) > 0 ORDER BY m.id`,
+           WHERE instr(m.body, ?1) > 0 OR EXISTS (SELECT 1 FROM json_each(m.refs) WHERE instr(value, ?1) > 0) ORDER BY m.id`,
         )
         .all(text) as {
         id: number;
         task_id: number | null;
         kind: MessageRow["kind"];
         body: string;
+        refs: string | null;
         created_at: string;
         author: string | null;
         responder: string | null;
@@ -1487,10 +1599,10 @@ export function openStore(path: string) {
     humanRequests: () =>
       db
         .prepare(
-          `SELECT m.id, s.name AS sender, m.task_id, m.body, m.created_at FROM messages m LEFT JOIN trajectories s ON s.id = m.sender_id
+          `SELECT m.id, s.name AS sender, m.task_id, m.body, m.refs, m.created_at FROM messages m LEFT JOIN trajectories s ON s.id = m.sender_id
            WHERE m.is_request AND m.responder_id IS NULL AND s.retired_at IS NULL AND NOT EXISTS (SELECT 1 FROM messages d WHERE d.answers = m.id) ORDER BY m.id`,
         )
-        .all() as { id: number; sender: string | null; task_id: number | null; body: string; created_at: string }[],
+        .all() as { id: number; sender: string | null; task_id: number | null; body: string; refs: string | null; created_at: string }[],
 
     // Terminal actors are given and read as trajectory names, or "human".
     addTerminal(terminal: { id: string; host_id: string; cwd: string; opened_by: string }) {
@@ -1996,11 +2108,20 @@ export function openReader(path: string) {
       ? sqlite.SQLITE_OK
       : sqlite.SQLITE_DENY,
   );
-  function query(query: string, params: SQLInputValue[] = []) {
+  function query(query: string, params: SQLInputValue[] = [], lossless = false) {
     try {
       const statement = db.prepare(query);
       statement.setReturnArrays(true);
-      return { columns: statement.columns().map((column) => column.name), rows: statement.all(...params) };
+      if (lossless) statement.setReadBigInts(true);
+      const rows = statement.all(...params);
+      // JSON cannot represent all SQLite values natively. The tagged cells preserve large integers, blobs and
+      // infinities without colliding with SQLite's scalar text values (including JSON stored as text).
+      return { columns: statement.columns().map((column) => column.name), rows: lossless ? rows.map((row) => (row as unknown as unknown[]).map((value) => {
+        if (typeof value === "bigint") return Number.isSafeInteger(Number(value)) ? Number(value) : { integer: value.toString() };
+        if (value instanceof Uint8Array) return { blob: Buffer.from(value).toString("base64") };
+        if (typeof value === "number" && !Number.isFinite(value)) return { real: String(value) };
+        return value;
+      })) : rows };
     } catch (error) {
       const message = (error as Error).message;
       if (!/^no such (table|column)/.test(message)) throw error;

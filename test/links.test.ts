@@ -138,3 +138,30 @@ test("the review queue an agent writes now is requests without a verdict from th
     await host.stop();
   }
 });
+
+test("explicit send refs preserve exact attachment text, atomically cite parsed targets and never rewrite the body", async () => {
+  const state = tempDir("apple-pi-state-");
+  const refs = ["jira:PI-7@v2#comment-9", "file:/w/a path.ts@sha256:ab#L1-L9", "task:1@sha256:cd#section", "trajectory:kit"];
+  const body = "Please review task:1@sha256:cd#section.\n";
+  const { faux, requests } = scriptedProvider({ Kit: [say("Read.")] });
+  const host = await startHost(state, tempDir("apple-pi-work-"), faux);
+  try {
+    await host.call(null, "create_task", { title: "Handoff" });
+    await host.call(null, "start", { name: "Kit", message: "" });
+    const result = await host.call("Mira", "send", { to: ["Kit"], message: body, refs, id: "handoff" });
+    await settled(host);
+    const id = Number(result.ref?.split(":")[1]);
+    assert.deepEqual(rows(state, `SELECT body, refs FROM messages WHERE id=${id}`), [[body, JSON.stringify(refs)]]);
+    assert.deepEqual(rows(state, `SELECT to_ref, to_key, to_revision, to_fragment FROM links WHERE from_key='${id}' ORDER BY id`), [
+      [refs[0], "PI-7", "v2", "comment-9"], [refs[1], "/w/a path.ts", "sha256:ab", "L1-L9"], [refs[2], "1", "sha256:cd", "section"], ["trajectory:Kit", "Kit", null, null],
+    ]);
+    assert.equal(requests.Kit[0].map(textOf).find((text) => text.startsWith("From: Mira")), `From: Mira · message ${id}\n\n${body}\n\nReferences:\n${refs.map((ref) => `- ${ref}`).join("\n")}`);
+    assert.equal((await host.call("Mira", "send", { to: ["Kit"], message: "Changed", refs: ["concept:other"], id: "handoff", quiet: true })).ref, result.ref);
+    await assert.rejects(host.call("Mira", "send", { to: ["Kit"], message: "Bad", refs: ["not a reference"] }), /not a reference/);
+    assert.deepEqual(rows(state, `SELECT count(*) FROM messages WHERE body IN ('Changed','Bad')`), [[0]]);
+    const calls = rows(state, "SELECT result_json, is_error FROM script_calls WHERE name='send' ORDER BY id");
+    assert.deepEqual(JSON.parse(calls[0][0]), result);
+    assert.equal(JSON.parse(calls[1][0]).ref, result.ref);
+    assert.match(JSON.parse(calls[2][0]).error, /not a reference/);
+  } finally { await host.stop(); }
+});

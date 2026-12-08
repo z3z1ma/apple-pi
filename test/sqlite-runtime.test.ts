@@ -44,3 +44,36 @@ test("SQLite supports authorizer installation, denial and removal", () => {
     db.close();
   }
 });
+
+test("the message attachment migration preserves an existing record", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "apple-pi-sqlite-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "workspace.db");
+  openStore(path).close();
+  const db = new DatabaseSync(path);
+  db.exec("DROP VIEW budget_readings; DROP VIEW budget_members; DROP INDEX budget_children; DROP TABLE budgets; DROP TABLE ambient_contexts; UPDATE derived SET schema_id = 0; ALTER TABLE messages DROP COLUMN refs; ALTER TABLE script_calls DROP COLUMN result_json; PRAGMA user_version = -784036270; INSERT INTO messages (kind, body, created_at) VALUES ('message','old body','2026-01-01'); INSERT INTO script_calls(name, arguments, result, seq, created_at) VALUES ('link','{}','Recorded link:1.',-1,'2026-01-01')");
+  db.close();
+  const store = openStore(path);
+  try {
+    assert.equal(store.message(1)?.body, "old body");
+    assert.equal(store.message(1)?.refs, null);
+    const reader = openReader(path);
+    try { assert.deepEqual(reader.query("SELECT result, result_json FROM script_calls").rows, [["Recorded link:1.", null]]); } finally { reader.close(); }
+  } finally { store.close(); }
+});
+
+
+test("the budget migration also opens workspaces with message attachments already installed", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "apple-pi-sqlite-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "workspace.db");
+  openStore(path).close();
+  const db = new DatabaseSync(path);
+  db.exec("DROP VIEW budget_readings; DROP VIEW budget_members; DROP INDEX budget_children; DROP TABLE budgets; DROP TABLE ambient_contexts; UPDATE derived SET schema_id = 0; PRAGMA user_version = -726817921; INSERT INTO messages (kind,body,refs,created_at) VALUES ('message','attached','[\"task:1\"]','2026-01-01')");
+  db.close();
+  const store = openStore(path);
+  try {
+    assert.equal(store.message(1)?.refs, '["task:1"]');
+    assert.deepEqual(store.budgetReadings("absent"), []);
+  } finally { store.close(); }
+});

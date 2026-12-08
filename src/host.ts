@@ -18,6 +18,7 @@ import {
   type ExtensionFactory,
   type ModelRuntime,
 } from "@earendil-works/pi-coding-agent";
+import { readAmbient, withAmbient } from "./ambient.ts";
 import { createAdmission } from "./admission.ts";
 import { createCommands, DEFAULT_LOAD } from "./bash.ts";
 import { captureTasks, interruptions, recoverCrashedHosts, revisionOf, uncommittedChanges } from "./checkpoint.ts";
@@ -27,7 +28,8 @@ import { agentViews, homeViews } from "./instruments/files.ts";
 import { viewReference } from "./instruments/reference.ts";
 import { defineOperation, toTool, validate, type Caller } from "./operations.ts";
 import { LISTED, listedPosition, nameAt } from "./names.ts";
-import { parameters } from "./parameters.ts";
+import { budgetText, type BudgetTarget } from "./budgets.ts";
+import { budgetTarget, parameters } from "./parameters.ts";
 import { createTerminals } from "./pty.ts";
 import { createReader } from "./reader.ts";
 import { endMarked, HOST_MARKER, TRAJECTORY_MARKER } from "./shell.ts";
@@ -107,6 +109,8 @@ Scripts you write can call the host's operations as you, your tools except bash,
 
 curl -sS --fail-with-body -H "Authorization: Bearer $APPLE_PI_TOKEN" -d '{"query": "SELECT name FROM trajectories"}' "$APPLE_PI_URL/api/ops/introspect"
 
+Add the header "Accept: application/json" for structured operation results (including the recorded ref when one is returned). For introspect this gives the complete columns and rows directly, without model-facing truncation, even for a trajectory token. SQLite integers beyond the JSON safe-integer range are returned as {"integer":"<decimal>"}, blobs as {"blob":"<base64>"}, and infinities as {"real":"Infinity"} or {"real":"-Infinity"}.
+
 GET $APPLE_PI_URL/api/ops, with the same header, lists every operation with its meaning and parameters: the tools except bash, monitor and terminal, and retire and stop, which are not tools. GET $APPLE_PI_URL/api/ops?q=<word> lists the operations whose name or description has the word, those agents made included.
 
 ## operations/ and services/
@@ -171,6 +175,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime, effort: d
   };
 
   const lives = new Map<string, Promise<Live>>();
+  const inFlight = new Set<string>();
   const agentsRoot = join(stateDir, "trajectories");
   const contexts = createContexts({ store, root: agentsRoot, defaultModel: `${model.provider}/${model.id}`, defaultEffort });
   mkdirSync(agentsRoot, { recursive: true });
@@ -280,6 +285,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime, effort: d
         effort: trajectory.effort,
         cwd: trajectory.cwd,
         cost: trajectory.cost,
+        budgets: store.budgetReadings(trajectory.id, inFlight),
         interrupted: interrupted(trajectory),
         held: trajectory.held === 1,
       })),
@@ -308,6 +314,15 @@ export async function createHost({ stateDir, cwd, model, modelRuntime, effort: d
       partials.delete(live.trajectory.name);
       emit({ type: "entry", trajectory: live.trajectory.name, entry });
     }
+    if (added.some(({ entry }) => entry.type === "message" && entry.message.role === "assistant")) {
+      inFlight.delete(live.trajectory.id);
+      store.transaction(() => {
+        for (const b of store.budgetCrossings(live.trajectory.id)) {
+          store.addFact(b.trajectory_id, `Advisory budget reached ${b.crossings.join(" and ")}: ${budgetText(b)}. Work is not blocked; consider remaining shared headroom.`);
+        }
+      });
+      emitState();
+    }
     if (added.some(({ entry }) => entry.type === "custom_message")) emitState();
   }
 
@@ -331,6 +346,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime, effort: d
       live.inference = undefined;
     }
     if (event.type === "agent_settled") {
+      inFlight.delete(live.trajectory.id);
       store.setTrajectoryState(live.trajectory.id, "idle");
       if (live.failure && !event.aborted) reportFailure(live.trajectory, live.failure);
       live.failure = undefined;
@@ -378,13 +394,16 @@ export async function createHost({ stateDir, cwd, model, modelRuntime, effort: d
       pi.on("context_with_system", (_event, ctx) => {
         sync(live);
         live.inference = undefined;
+        inFlight.delete(live.trajectory.id);
         if (ctx.signal?.aborted) return;
         reconcile(live.trajectory, "found before an inference");
         append(live, store.pendingDeliveries(live.trajectory.id));
         const { version, stack, through } = contexts.materialize(live.trajectory);
-        const tokens = stack.reduce((sum, message) => sum + estimateTokens(message), 0);
+        const ambient = readAmbient(cwd);
+        const dispatched = withAmbient(stack, ambient);
+        const tokens = dispatched.reduce((sum, message) => sum + estimateTokens(message), 0);
         const reading = readings(live.trajectory, tokens, ctx.model!);
-        const messages = withReadings(stack, reading);
+        const messages = withReadings(dispatched, reading);
         const id = store.addInference({
           trajectory_id: live.trajectory.id,
           host_id: identity.id,
@@ -396,8 +415,11 @@ export async function createHost({ stateDir, cwd, model, modelRuntime, effort: d
           readings: reading,
           request_sha256: requestSha256(messages),
           context_tokens: tokens,
+          ambient,
         });
         live.inference = { id, stackVersionId: version.id, tokens, contextWindow: ctx.model!.contextWindow };
+        inFlight.add(live.trajectory.id);
+        emitState();
         return { messages };
       });
       // Pi chooses the model of a request before the context hooks run, so model.json is read at the end of each turn.
@@ -415,6 +437,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime, effort: d
   function readings(trajectory: Trajectory, tokens: number, current: Model<Api>) {
     const usage = store.usage(trajectory.id);
     const bash = admission.reading();
+    const scopes = store.budgetReadings(trajectory.id, inFlight);
     const elapsed = Math.round((Date.now() - Date.parse(trajectory.created_at)) / 60000);
     return [
       `[host] inference ${usage.responses + 1}`,
@@ -424,6 +447,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime, effort: d
       `$${usage.cost.toFixed(4)}`,
       `${elapsed} min elapsed since ${trajectory.created_at}`,
       `bash ${bash.reserved}/${bash.total}, ${bash.queued} queued`,
+      ...(scopes.length ? [`advisory shared budget (not reserved; provider-reported cost): ${scopes.map(budgetText).join(" | ")}`] : []),
     ].join(" | ");
   }
 
@@ -467,8 +491,8 @@ export async function createHost({ stateDir, cwd, model, modelRuntime, effort: d
       name: "start",
       description: "Start a trajectory: a fresh agent whose first message is `message` from you. It runs concurrently.",
       parameters: parameters.start,
-      run: async (caller, { name, message, model, effort, cwd: dir }) => {
-        name = await startTrajectory(name, message || undefined, caller.trajectory, { model, effort }, workingDirectory(caller.cwd, dir ?? caller.cwd));
+      run: async (caller, { name, message, model, effort, budget, cwd: dir }) => {
+        name = await startTrajectory(name, message || undefined, caller.trajectory, { model, effort }, workingDirectory(caller.cwd, dir ?? caller.cwd), budget);
         return { text: message ? `Started ${name}.` : `Created ${name}; it is idle until a message reaches it.`, name, ref: `trajectory:${name}` };
       },
     }),
@@ -477,8 +501,8 @@ export async function createHost({ stateDir, cwd, model, modelRuntime, effort: d
       description:
         "Create a named trajectory that shares the history and working stack of trajectory `from` through its `entry` (an entries.id), then receives `message` from you. It runs concurrently.",
       parameters: parameters.fork,
-      run: async (caller, { name, from, entry, message, model, effort, cwd: dir }) => {
-        const fork = await forkTrajectory(name, from, entry, message || undefined, caller.trajectory, { model, effort }, dir === undefined ? undefined : workingDirectory(caller.cwd, dir));
+      run: async (caller, { name, from, entry, message, model, effort, budget, cwd: dir }) => {
+        const fork = await forkTrajectory(name, from, entry, message || undefined, caller.trajectory, { model, effort }, dir === undefined ? undefined : workingDirectory(caller.cwd, dir), budget);
         return { text: `Forked ${fork.name} from ${fork.from} at entry ${fork.entry}.`, ref: `trajectory:${fork.name}` };
       },
     }),
@@ -489,8 +513,9 @@ export async function createHost({ stateDir, cwd, model, modelRuntime, effort: d
         `Examine the workspace's recorded state with one read-only SQLite query (trajectories, messages, entries, inferences, tasks, commands and links, among others); params bind its ? placeholders in order. Returns column names and rows as JSON; a result over ${DEFAULT_MAX_LINES} lines or ${DEFAULT_MAX_BYTES / 1024}KB is cut and saved whole to a file named in the result. sqlite_schema and PRAGMA table_info show the schema.`,
       parameters: Type.Object({ query: Type.String(), params: Type.Optional(Type.Array(Type.Union([Type.String(), Type.Number(), Type.Null()]))) }),
       run: async (caller, { query, params = [] }, signal) => {
-        const { columns, rows } = await reader.query(query, params, signal);
+        const { columns, rows } = await reader.query(query, params, signal, caller.fullResult);
         const text = `{"columns":${JSON.stringify(columns)},"rows":[\n${rows.map((row) => JSON.stringify(row)).join(",\n")}\n]}`;
+        if (caller.fullResult) return { text, columns, rows };
         const shown = truncateHead(text);
         if (!caller.trajectory || !shown.truncated) return { text };
         const file = join(stateDir, "queries", `${randomUUID()}.json`);
@@ -518,25 +543,25 @@ export async function createHost({ stateDir, cwd, model, modelRuntime, effort: d
   // Runs an operation for the human (null) or for a script of the named trajectory. A script's calls are recorded
   // in script_calls, except read-only introspect, which changes nothing, and so are the human's calls of operations
   // agents made.
-  async function call(by: string | null, name: string, params: unknown, signal?: AbortSignal) {
+  async function call(by: string | null, name: string, params: unknown, signal?: AbortSignal, fullResult = false) {
     if (closed) throw new Error("The host is stopping; nothing was done.");
     const own = [...operations, ...controls].find((candidate) => candidate.name === name);
     const operation = own ?? made!.operation(name);
     if (!operation) throw new Error(`No operation ${name}; ${nearestOf(name, [...operations, ...controls].map((o) => o.name).concat(made!.names()))}.`);
     const checked = () => (own ? validate(operation, params) : params);
-    if (by === null && own) return operation.run(human, checked(), signal);
+    if (by === null && own) return operation.run({ ...human, fullResult }, checked(), signal);
     const trajectory = by === null ? null : acting(by);
-    if (trajectory && name === "introspect") return operation.run({ trajectory, cwd: trajectory.cwd, position: human.position }, checked(), signal);
+    if (trajectory && name === "introspect") return operation.run({ trajectory, cwd: trajectory.cwd, position: human.position, fullResult }, checked(), signal);
     const live = trajectory && (await liveOf(trajectory.id));
     if (live) sync(live);
     const seq = trajectory ? (store.entries(trajectory.id).at(-1)?.seq ?? -1) : -1;
     const callId = store.addScriptCall(trajectory?.id ?? null, name, params, seq);
     try {
       const result = await operation.run({ trajectory, cwd: trajectory?.cwd ?? cwd, position: () => ({ seq, entryId: null, callId }) }, checked(), signal);
-      store.endScriptCall(callId, result.text, false);
+      store.endScriptCall(callId, result.text, false, result);
       return result;
     } catch (error) {
-      store.endScriptCall(callId, (error as Error).message, true);
+      store.endScriptCall(callId, (error as Error).message, true, { error: (error as Error).message });
       throw error;
     }
   }
@@ -554,6 +579,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime, effort: d
     return [
       `You are ${trajectory.name}, a trajectory in an Apple Pi workspace on host ${identity.hostname}, shared with other trajectories and a human.`,
       `You run inside a minimal host: one loop that sends your working stack to your model, runs the tools you call, and appends their results and the messages and host facts that reach you. Nothing else is decided for you. How you approach the work, how you use your context, whether you work alone or with other trajectories, and so on are all yours to manage. Your goal is to do what is asked as efficiently and accurately as possible, giving it your best effort. One trajectory does one thing at a time; you are not limited to one. When parts of the work can proceed at once, or would gain from a fresh context or a second opinion, start or fork other trajectories and coordinate them with send. Work in this workspace belongs to tasks. Work on the task your work belongs to, and make one when none exists; whether a piece of work is too small to need one is yours to judge.`,
+      `Workspace context is read by the host at every inference from ${join(cwd, "AGENTS.md")} (human foundational rules; change only with human approval) and ${join(cwd, "INVARIANTS.md")} (collaborative invariants; agents may edit directly). Each is optional, at most 4096 UTF-8 bytes, and AGENTS.md takes precedence if they conflict. Keep them small and durable, not a log. Edits take effect at the next inference without waking anyone; they are shared ordinary files, not authenticated authorship.`,
       `Your working stack is stored in ${context}. The host writes it at every inference and never shortens it. You can edit it to remove, shorten or reorganize anything; if the file changes, your version, followed by what happened since, is what gets sent next, and a host fact says whether the host adopted it. Good context management reduces overhead and removes irrelevant information from the context, so you can stay more focused and do better work. To view an image, add it as {"type": "image", "data": "<base64>", "mimeType": "image/png"} to a user message in it; a model that takes images sees it at the next inference.`,
       `transcript.jsonl beside it keeps every event${trajectory.parent_seq === null ? "" : ` from seq ${trajectory.parent_seq + 1} on, and the transcript view has them all`}, whatever you edit. model.json there holds your model and effort for later inferences, checked and reported the same way; ${modelsFile} lists the models this host can use.`,
       `Humans read your replies in your transcript; another trajectory receives only what you send it. Human messages are plain text, or begin "From: human" on a task or a request; other trajectories' begin "From: <name>"; host facts begin "Host:". Ask the human a question or for approval with \`send\` and \`request: "human"\`; it stays in front of them until answered.`,
@@ -752,19 +778,20 @@ export async function createHost({ stateDir, cwd, model, modelRuntime, effort: d
     return dir;
   }
 
-  async function startTrajectory(name: string | undefined, message: string | undefined, startedBy: Trajectory | null, choice: ModelChoice = {}, dir = cwd) {
+  async function startTrajectory(name: string | undefined, message: string | undefined, startedBy: Trajectory | null, choice: ModelChoice = {}, dir = cwd, budget?: BudgetTarget) {
     const given = name === undefined ? freeName() : newName(name);
     name = given.name;
     store.addTrajectory(
       { id: randomUUID(), name, name_index: given.position, started_by: startedBy?.id ?? null, cwd: dir, ...heldBy(startedBy), ...modelChoice(choice) },
       { base_seq: -1, messages: [], origin: "start", note: null },
+      budget,
     );
     added(name);
     if (message) await tasks.send(startedBy, { to: [name], message });
     return name;
   }
 
-  async function forkTrajectory(name: string, from: string, entryId: string, message: string | undefined, forkedBy: Trajectory | null, choice: ModelChoice = {}, dir?: string) {
+  async function forkTrajectory(name: string, from: string, entryId: string, message: string | undefined, forkedBy: Trajectory | null, choice: ModelChoice = {}, dir?: string, budget?: BudgetTarget) {
     const given = newName(name);
     name = given.name;
     const source = store.requireTrajectory(from);
@@ -777,6 +804,7 @@ export async function createHost({ stateDir, cwd, model, modelRuntime, effort: d
     store.addTrajectory(
       { id: randomUUID(), name, name_index: given.position, started_by: forkedBy?.id ?? null, cwd: dir ?? source.cwd, ...heldBy(forkedBy), parent_id: source.id, parent_seq: cut.seq, ...modelChoice({ model: choice.model || source.model || `${model.provider}/${model.id}`, effort: choice.effort || (source.effort as Effort | null) || defaultEffort }) },
       { base_seq: cut.seq, messages: contexts.stackAt(source.id, cut.seq), origin: "fork", note: `forked from ${from} at entry ${entryId}` },
+      budget,
     );
     const fork = added(name);
     store.addFact(
@@ -917,6 +945,19 @@ export async function createHost({ stateDir, cwd, model, modelRuntime, effort: d
   }
 
   const controls = [
+    defineOperation({
+      name: "set_budget",
+      description: "Set a trajectory's advisory subtree budget (human only after creation). Empty target removes constraints; baseline is retained. Targets do not block work.",
+      parameters: Type.Object({ name: Type.String(), budget: budgetTarget }),
+      run: (caller, { name, budget }) => {
+        if (caller.trajectory) throw new Error("Only the human may adjust a budget after creation; start/fork accept optional targets.");
+        const scope = store.requireTrajectory(name);
+        store.setBudget(scope.id, budget);
+        store.addFact(scope.id, `The human set your advisory subtree budget: ${JSON.stringify(budget)} (empty means unlimited). Measured usage baseline is retained.`);
+        emitState();
+        return { text: `Set advisory budget for ${scope.name}.` };
+      },
+    }),
     defineOperation({
       name: "stop",
       description:
