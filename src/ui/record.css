@@ -116,6 +116,9 @@
   padding: var(--s2) var(--s5) var(--s6) 0;
   container-type: size;
 }
+.log.following {
+  overflow-anchor: none;
+}
 .log:focus {
   outline: 0;
 }

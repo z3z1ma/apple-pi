@@ -8,7 +8,8 @@ import { useSeen } from "./attention.ts";
 import { booleanMap, decodePreference, readingPlace } from "./preferences.ts";
 import { itemsOf, turnsOf, setupEntry, streamingText, type Item, type Turn, type Edit } from "./record-facts.ts";
 
-const PLACES = "apple-pi-reading";
+// Earlier versions persisted automatic jumps to unread entries as reading positions.
+const PLACES = "apple-pi-reading-v2";
 const FOLDS = "apple-pi-folds";
 export type Place = { seq: number; offset: number; follow: boolean };
 const places = z.record(z.string(), readingPlace);
@@ -102,14 +103,14 @@ function recordOpening(
   name: string,
   highlight: string | null,
   since: number | null | undefined,
-  retired: boolean,
   info: TrajectoryInfo | undefined,
 ) {
   if (highlight) return { around: highlight };
-  if (since === undefined) return retired ? null : undefined;
+  if (since === undefined) return undefined;
   const saved = savedPlace(name);
-  if (saved && !saved.follow) return { at: saved.seq };
-  return since !== null && info && info.last_seq !== null && since < info.last_seq ? { at: since + 1 } : null;
+  if (saved && !saved.follow && saved.seq >= 0 && (info?.last_seq == null || saved.seq <= info.last_seq))
+    return { at: saved.seq };
+  return null;
 }
 function firstUnread(items: Item[], since: number | null | undefined) {
   return since == null
@@ -139,12 +140,9 @@ export function useRecordData(
   info: TrajectoryInfo | undefined,
 ) {
   const { seen } = useSeen();
-  const [since, setSince] = useState<number | null | undefined>(undefined);
-  // Where the record opens: at the entry the link names, else where the human was reading, else at what is new, else at the end.
-  const opening = useMemo(
-    () => recordOpening(name, highlight, since, Boolean(retired), info),
-    [highlight, since === undefined, !retired],
-  );
+  const [since, setSince] = useState<number | null | undefined>(retired ? null : undefined);
+  // Open at a linked entry or a saved reading position, otherwise at the latest entries.
+  const opening = useMemo(() => recordOpening(key, highlight, since, info), [highlight, since === undefined, !retired]);
   const { entries, older, newer } = useRecordWindow(key, name, opening, retired ? null : (info?.last_seq ?? null));
   const [inferences, setInferences] = useState<Inference[]>([]);
   const [calls, setCalls] = useState<ScriptCall[]>([]);

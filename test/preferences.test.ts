@@ -28,7 +28,7 @@ test("malformed browser presentation preferences do not prevent opening a worksp
     localStorage.setItem("apple-pi-done", '{"Mira":false}');
     localStorage.setItem("apple-pi-folds", "{");
     localStorage.setItem("apple-pi-recent", "{");
-    sessionStorage.setItem("apple-pi-reading", "{");
+    sessionStorage.setItem("apple-pi-reading-v2", "{");
     sessionStorage.setItem("apple-pi-folds", "null");
     sessionStorage.setItem("apple-pi-draft:agent:Mira", JSON.stringify({ text: "Keep my draft" }));
   });

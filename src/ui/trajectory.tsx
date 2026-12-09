@@ -1997,7 +1997,9 @@ function lastInView(log: HTMLElement) {
 }
 const placeAt = (log: HTMLElement, at: { seq: number; offset: number }) => {
   const element = drawnAt(log, at.seq);
-  if (element) log.scrollTop += element.getBoundingClientRect().top - log.getBoundingClientRect().top - at.offset;
+  if (!element) return false;
+  log.scrollTop += element.getBoundingClientRect().top - log.getBoundingClientRect().top - at.offset;
+  return true;
 };
 
 // What the agent is doing at the end of its record when it is not working, and the one thing to do about it.
@@ -2101,13 +2103,11 @@ const Streaming = ({ state, name, text }: { state?: HostState | undefined; name:
 
 export type ChosenEntry = { trajectory: string; id: string; seq: number };
 
-function restorePlace(log: HTMLElement, name: string) {
+const logClass = (away: number | null) => `doc log${away === null ? " following" : ""}`;
+
+function restorePlace(log: HTMLElement, name: string, entries: StoredEntry[]) {
   const saved = savedPlace(name);
-  const marker = log.querySelector(".new-since");
-  if (saved && !saved.follow) placeAt(log, saved);
-  else if (marker) marker.scrollIntoView({ block: "start" });
-  else return false;
-  return true;
+  return Boolean(saved && !saved.follow && saved.seq <= entries.at(-1)!.seq && placeAt(log, saved));
 }
 function arrivalsSince(items: Item[], away: number | null) {
   const arrivals: Item[] = [];
@@ -2576,18 +2576,23 @@ export function TrajectoryView({
     [],
   );
 
-  // Opening: at the entry the link names, else where the human was reading, else at what is new, else at the end.
+  // Opening: at a linked entry or a saved reading position, otherwise at the end.
   useLayoutEffect(() => {
     const log = logRef.current;
     if (!log || placed.current || since === undefined || !items.length || highlight) return;
     placed.current = true;
     // What the record holds now is not new, however much of it the window has read.
     lastSeq.current = Math.max(entries.at(-1)!.seq, info?.last_seq ?? -1);
-    if (!restorePlace(log, name)) return followEnd(log);
+    if (!restorePlace(log, key, entries)) {
+      followEnd(log);
+      saveReading(log);
+      return;
+    }
     follow.current = false;
     lastTop.current = log.scrollTop;
     lastEnd.current = Math.max(0, log.scrollHeight - log.clientHeight);
     setAway(lastSeq.current);
+    saveReading(log);
   }, [items.length, since]);
   // A link to an entry opens its turn and group, then puts the entry under the header once.
   useEffect(() => {
@@ -2715,19 +2720,22 @@ export function TrajectoryView({
 
   function onScroll() {
     const log = logRef.current!;
-    if (placed.current) readAtEdges(log, older, newer);
+    if (!placed.current) return;
+    readAtEdges(log, older, newer);
     const end = Math.max(0, log.scrollHeight - log.clientHeight);
     const atEnd = nearEnd(log.scrollTop, end, lastTop.current, lastEnd.current);
     // A shrinking/folding turn can clamp scrollTop without the human scrolling up.
     const up = log.scrollTop < Math.min(lastTop.current, Math.max(0, log.scrollHeight - log.clientHeight)) - 1;
     lastTop.current = log.scrollTop;
     lastEnd.current = end;
-    if (placed.current && (atEnd ? !follow.current : follow.current && up)) {
+    if (atEnd ? !follow.current : follow.current && up) {
       follow.current = atEnd;
       setAway(atEnd ? null : lastSeq.current);
     }
     saveReading(log);
   }
+
+  useLayoutEffect(() => () => cancelAnimationFrame(frame.current), []);
 
   function saveReading(log: HTMLElement) {
     if (frame.current) return;
@@ -2737,7 +2745,7 @@ export function TrajectoryView({
       if (top) {
         const seq = Number(top.element.dataset.seq);
         where.current = { seq, offset: top.element.getBoundingClientRect().top - top.top, follow: follow.current };
-        savePlace(name, where.current);
+        savePlace(key, where.current);
         setReading(
           Math.max(
             0,
@@ -3056,7 +3064,7 @@ export function TrajectoryView({
       <SendForm from={name} reference={sendRef} state={state} />
       <div className="log-frame">
         <div
-          className="doc log"
+          className={logClass(away)}
           ref={logRef}
           onScroll={onScroll}
           tabIndex={-1}

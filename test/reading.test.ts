@@ -64,11 +64,45 @@ test("the record keeps the human's place, folds finished turns, and forks and qu
     await page.goto(server.launch());
     await page.locator(".hostbar").waitFor();
     const origin = new URL(server.url).origin;
-    await page.goto(`${origin}/t/Vera`);
+    const veraId = host.store.trajectory("Vera")!.id;
+    const transcript = host.entries("Vera");
+    assert.ok(transcript.length > 50, "the record contains more than one page");
     const log = page.locator(".log");
-    await log.locator("article.entry").last().waitFor();
-
-    assert.ok((await gapToEnd(page)) < 8, "the record opens at its end");
+    // Even if the human has not seen most of this long record, opening it without a saved reading position
+    // should load its newest page rather than a window around the unread boundary.
+    await page.evaluate(
+      ({ id, seq }) => {
+        localStorage.setItem("apple-pi-seen", JSON.stringify({ [id]: seq }));
+        sessionStorage.removeItem("apple-pi-reading-v2");
+        // The previous storage format could not distinguish a deliberate reading position from an unread jump.
+        sessionStorage.setItem("apple-pi-reading", JSON.stringify({ Vera: { seq, offset: 0, follow: false } }));
+      },
+      { id: veraId, seq: transcript[0]!.seq },
+    );
+    // Subsequent opens reuse whatever position the opening scroll persisted.
+    for (let i = 0; i < 3; i++) {
+      if (i === 2) {
+        // A stale saved position (e.g. from an earlier holder of this name) cannot take precedence over the tail.
+        await page.evaluate(
+          (seq) => {
+            sessionStorage.setItem("apple-pi-reading-v2", JSON.stringify({ Vera: { seq, offset: 0, follow: false } }));
+          },
+          transcript.at(-1)!.seq + 1000,
+        );
+      }
+      await page.goto(`${origin}/t/Vera`);
+      await log.getByText(`Part ${TURNS} is done.`).waitFor();
+      await page.waitForFunction(() => {
+        const el = document.querySelector(".log")!;
+        return el.scrollHeight - el.scrollTop - el.clientHeight < 8;
+      });
+      // Delayed layout (e.g. content-visibility, fonts) must not turn an opening scroll into a saved reading place.
+      for (let frame = 0; frame < 3; frame++) {
+        await page.waitForTimeout(100);
+        assert.ok((await gapToEnd(page)) < 8, "an opened record stays at its end");
+      }
+      if (i < 2) await page.goto(origin);
+    }
     const third = page.locator(".turn.folded", { has: page.getByText("Turn 3. Check part 3.") });
     const first = log.getByText("Turn 1. Read the scanner.");
     await until(
@@ -87,7 +121,7 @@ test("the record keeps the human's place, folds finished turns, and forks and qu
       return (
         (await gapToEnd(page)) < 8 &&
         (await page.evaluate(
-          () => JSON.parse(sessionStorage.getItem("apple-pi-reading") ?? "{}").Vera?.follow === true,
+          () => JSON.parse(sessionStorage.getItem("apple-pi-reading-v2") ?? "{}").Vera?.follow === true,
         ))
       );
     }, "the record back at its end and following");
@@ -242,6 +276,19 @@ test("the record keeps the human's place, folds finished turns, and forks and qu
     await output.locator(".ln.picked").waitFor();
     await page.keyboard.press("a");
     await page.locator('form.composer .ref[data-ref*="#stderr:L1-L1"]').waitFor();
+
+    // Retired records have no live trajectory info (and no unread boundary), but still open at the end.
+    await host.call(null, "retire", { names: ["Vera"] });
+    await page.evaluate(() => sessionStorage.removeItem("apple-pi-reading-v2"));
+    await page.goto(`${origin}/agent/${veraId}`);
+    await page.locator(".record-head .head-facts", { hasText: "retired" }).waitFor();
+    await log.getByText("Noted.").waitFor();
+    await page.waitForFunction(() => {
+      const el = document.querySelector(".log")!;
+      return el.scrollHeight - el.scrollTop - el.clientHeight < 8;
+    });
+    await page.waitForTimeout(300);
+    assert.ok((await gapToEnd(page)) < 8, "the retired record opens at its end");
   } finally {
     await browser.close();
     await server.close();

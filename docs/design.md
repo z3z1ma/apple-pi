@@ -164,4 +164,4 @@ A component that needs a value outside the token sheet is wrong.
 - Rail rows say what the agent is doing in plain words built from host facts. The agent's own latest sentence is words and is set as words.
 - What needs the human is reachable from every view, counted in the tab title, and announced by a desktop notification only when the page is not visible.
 - Final prose from an agent the human has messaged and non-quiet messages explicitly addressed to the human play a short sound, even when the page is visible. Settings on the rail and in the palette offer a sound choice, preview, mute, desktop notification permission, and System, Light or Dark appearance. Preferences belong to the browser.
-- The interface shows what is new since the human last looked.
+- The interface shows what is new since the human last looked. Opening a conversation defaults to its latest entries, not the first unread entry. Explicit entry links and saved reading positions take precedence.

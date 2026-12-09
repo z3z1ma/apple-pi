@@ -185,7 +185,7 @@ function renderTrajectory({
 }: Omit<PlaceViewProps, "place" | "needs" | "task" | "instrument">) {
   return (
     <TrajectoryView
-      key={current}
+      key={retired ? `retired:${retired.id}` : current}
       name={retired ? record!.name : current}
       {...(retired ? { retired } : {})}
       {...(state ? { state } : {})}
