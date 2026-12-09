@@ -347,6 +347,24 @@
 .gauge.none i {
   background: var(--hatch);
 }
+/* The budget control uses the same segmented instrument face as its trigger. */
+#bash-budget .bash-reading,
+#bash-budget .bash-scale {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s2);
+  font: 400 var(--mono-s)/1.4 var(--f-mono);
+  color: var(--fg-3);
+  font-variant-numeric: tabular-nums;
+}
+#bash-budget .bash-reading {
+  padding-bottom: var(--s2);
+  border-bottom: 1px solid var(--line);
+}
+#bash-budget input[type="number"] {
+  font-family: var(--f-mono);
+  font-variant-numeric: tabular-nums;
+}
 .bash-meter .v {
   min-width: 11ch;
 }

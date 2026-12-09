@@ -27,7 +27,7 @@ import {
   type ChatDetail,
 } from "./chat-focus-controls.tsx";
 import { splitRefs, withReferences } from "../references.ts";
-import { budgetText } from "../budgets.ts";
+import { BudgetForm } from "./budget.tsx";
 // An agent's record, read as a conversation and as a document. A turn opens with a message to the agent and runs
 // until it settles; earlier turns fold to their head, their facts and the agent's last words. Each item has a margin
 // of host facts beside its body; a tool call and its result are one item; a run of calls without words is one group.
@@ -1397,55 +1397,6 @@ export function ModelFields({
 export function useModels() {
   const [models, setModels] = useState<Awaited<ReturnType<typeof api.models>>>([]);
   return [models, () => api.models().then(setModels, () => setModels([]))] as const;
-}
-
-function BudgetForm({ info }: { info: TrajectoryInfo }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const live = useContext(Live);
-  const own = info.budgets.find((b) => b.trajectory_id === info.id);
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const value = (key: string) => (form.elements.namedItem(key) as HTMLInputElement).value;
-    const budget = {
-      ...(value("usd") !== "" && { usd: Number(value("usd")) }),
-      ...(value("responses") !== "" && { responses: Number(value("responses")) }),
-    };
-    if (await busy(form, api.operation("set_budget", { name: info.name, budget }))) ref.current?.hidePopover();
-  }
-  return (
-    <>
-      <button className="link" popoverTarget="budget-form" disabled={!live}>
-        {info.budgets.length ? "Advisory budget" : "Set budget"}
-      </button>
-      <div popover="auto" id="budget-form" className="model-form" ref={ref}>
-        <form className="form" onSubmit={submit} key={`${info.id}:${own?.usd}:${own?.responses}`}>
-          {info.budgets.map((b) => (
-            <span key={b.trajectory_id}>{budgetText(b)}</span>
-          ))}
-          <span className="label">Shared headroom, not reserved or enforced</span>
-          <label>
-            Own subtree USD target{" "}
-            <input type="number" min="0" step="any" name="usd" defaultValue={own?.usd ?? ""} placeholder="Unlimited" />
-          </label>
-          <label>
-            Own subtree response target{" "}
-            <input
-              type="number"
-              min="0"
-              step="1"
-              name="responses"
-              defaultValue={own?.responses ?? ""}
-              placeholder="Unlimited"
-            />
-          </label>
-          <div className="row">
-            <button className="btn primary">Set</button>
-          </div>
-        </form>
-      </div>
-    </>
-  );
 }
 
 function ModelForm({

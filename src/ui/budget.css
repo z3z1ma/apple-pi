@@ -1,0 +1,136 @@
+.budget-picker {
+  width: min(360px, calc(100vw - var(--s4)));
+  max-height: calc(var(--app-height, 100dvh) - var(--s4));
+  overflow: auto;
+}
+.budget-picker h2,
+.budget-scope-head,
+.budget-usage-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--s2);
+}
+.budget-scopes {
+  display: grid;
+  gap: var(--s2);
+  max-height: 220px;
+  overflow: auto;
+}
+.budget-scope {
+  display: grid;
+  gap: var(--s1);
+  padding: var(--s2);
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  font: 400 var(--mono-s)/1.45 var(--f-mono);
+}
+.budget-usage {
+  display: grid;
+  gap: var(--s1);
+}
+.budget-usage-track {
+  height: 8px;
+  background:
+    repeating-linear-gradient(90deg, transparent 0 calc(10% - 2px), var(--bg-2) calc(10% - 2px) 10%),
+    linear-gradient(to right, var(--meter) 0 var(--usage), var(--line-2) var(--usage) 100%);
+}
+.budget-remaining {
+  font: 400 var(--mono-s)/1.4 var(--f-mono);
+  color: var(--fg-3);
+}
+.budget-dial {
+  display: grid;
+  gap: var(--s1);
+  border-top: 1px solid var(--line);
+  padding-block: var(--s2);
+}
+.budget-dial label {
+  grid-template-columns: minmax(0, 1fr) 110px;
+  align-items: center;
+}
+.budget-dial input[type="number"] {
+  font-family: var(--f-mono);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.budget-dial-track {
+  padding: var(--s1) 0 0;
+}
+.budget-slider {
+  appearance: none;
+  display: block;
+  height: 26px;
+  margin: 0;
+  background: transparent;
+}
+.budget-slider::-webkit-slider-runnable-track {
+  height: 12px;
+  border: 1px solid var(--line-2);
+  background:
+    repeating-linear-gradient(to right, transparent 0 calc(6.25% - 1px), var(--bg-float) 0 6.25%),
+    linear-gradient(to right, var(--meter) var(--target), var(--bg-3) 0);
+}
+.budget-slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 10px;
+  height: 22px;
+  margin-top: -6px;
+  border: 1px solid var(--ink);
+  background: var(--bg-float);
+  box-shadow:
+    inset 0 0 0 2px var(--bg-float),
+    inset 0 0 0 4px var(--ink);
+}
+.budget-slider::-moz-range-track {
+  height: 10px;
+  border: 1px solid var(--line-2);
+  background:
+    repeating-linear-gradient(to right, transparent 0 calc(6.25% - 1px), var(--bg-float) 0 6.25%),
+    linear-gradient(to right, var(--meter) var(--target), var(--bg-3) 0);
+}
+.budget-slider::-moz-range-thumb {
+  width: 8px;
+  height: 20px;
+  border: 1px solid var(--ink);
+  border-radius: 0;
+  background: var(--bg-float);
+  box-shadow:
+    inset 0 0 0 2px var(--bg-float),
+    inset 0 0 0 4px var(--ink);
+}
+.budget-dial-track[data-unlimited="true"] input[type="range"] {
+  opacity: 0.55;
+}
+.budget-scale {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s1);
+  color: var(--fg-3);
+  font: 400 var(--mono-s)/1.3 var(--f-mono);
+}
+.budget-scale > span {
+  position: relative;
+  padding-top: 6px;
+}
+.budget-scale > span::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  height: 4px;
+  border-left: 1px solid var(--line-2);
+}
+.budget-dial-actions,
+.budget-zoom {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+}
+.budget-dial-actions {
+  justify-content: space-between;
+}
+.budget-unlimited {
+  color: var(--fg-2);
+  font-size: var(--sans-s);
+}

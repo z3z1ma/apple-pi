@@ -39,16 +39,22 @@ function stopHost(state: HostState) {
 
 const compact = new Intl.NumberFormat([], { notation: "compact", maximumFractionDigits: 1 });
 
-const field = (form: HTMLFormElement, name: string) => (form.elements.namedItem(name) as HTMLInputElement).value;
+// The slider offers a working scale, not a limit on the exact budget.
+const bashScale = (total: number) => Math.max(16, Math.ceil(total), Math.min(Number.MAX_VALUE, Math.ceil(total * 2)));
 
 function BashMeter({ bash, lost }: { bash: HostState["bash"]; lost: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
+  const [target, setTarget] = useState(String(bash.total));
+  const [scale, setScale] = useState(bashScale(bash.total));
+  const value = Number(target);
+  const sliderValue = Math.max(0, Math.min(scale, value || 0));
+  const sliderStep = scale >= 100 || scale < 10 ? scale / 100 : 1;
   const cells = bash.total > 0 && bash.total <= 16 ? Math.ceil(bash.total) : 16;
   const filled = bash.total > 0 ? Math.min(1, bash.reserved / bash.total) * cells : 0;
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
-    if (await busy(form, api.setBashBudget(Number(field(form, "total"))))) ref.current?.hidePopover();
+    if (await busy(form, api.setBashBudget(Number(target)))) ref.current?.hidePopover();
   }
   return (
     <>
@@ -70,12 +76,80 @@ function BashMeter({ bash, lost }: { bash: HostState["bash"]; lost: boolean }) {
         </span>
         <span className={`queued${bash.queued > 0 ? "" : " none"}`}>{bash.queued} queued</span>
       </button>
-      <div popover="auto" id="bash-budget" ref={ref}>
+      <div
+        popover="auto"
+        id="bash-budget"
+        ref={ref}
+        onBeforeToggle={(event) => {
+          if (event.newState === "open") {
+            setTarget(String(bash.total));
+            setScale(bashScale(bash.total));
+          }
+        }}
+      >
         <form className="form" onSubmit={submit}>
+          <h2>Bash budget</h2>
+          <div className="bash-reading">
+            <span>
+              {bash.reserved} reserved / {bash.total} total
+            </span>
+            <span>{bash.queued} queued</span>
+          </div>
           <label>
-            <span className="label">Bash budget</span>
-            <input name="total" type="number" min={0} step="any" defaultValue={bash.total} />
+            <span className="label">Adjust capacity</span>
+            <input
+              className="budget-slider"
+              type="range"
+              min={0}
+              max={scale}
+              step={sliderStep}
+              value={sliderValue}
+              style={{ "--target": `${(sliderValue / scale) * 100}%` } as CSSProperties}
+              onChange={(e) => setTarget(e.target.value)}
+            />
+            <span aria-hidden="true" className="bash-scale">
+              <span>0</span>
+              <span>{compact.format(scale / 2)}</span>
+              <span>{compact.format(scale)}</span>
+            </span>
           </label>
+          <div className="budget-zoom" aria-label="Bash capacity scale">
+            <button
+              type="button"
+              className="btn small"
+              aria-label="Narrow Bash capacity range"
+              disabled={scale / 10 < 1 || value > scale / 10}
+              onClick={() => setScale(scale / 10)}
+            >
+              ÷10
+            </button>
+            <button
+              type="button"
+              className="btn small"
+              aria-label="Widen Bash capacity range"
+              disabled={scale >= Number.MAX_VALUE}
+              onClick={() => setScale(Math.min(Number.MAX_VALUE, scale * 10))}
+            >
+              ×10
+            </button>
+          </div>
+          <label>
+            <span className="label">Exact budget</span>
+            <input
+              name="total"
+              type="number"
+              min={0}
+              step="any"
+              required
+              value={target}
+              onChange={(e) => {
+                setTarget(e.target.value);
+                const value = e.target.valueAsNumber;
+                if (Number.isFinite(value) && value > scale) setScale(bashScale(value));
+              }}
+            />
+          </label>
+          <p>Zero pauses new reservations; running commands are not stopped.</p>
           <div className="row">
             <button className="btn primary">Set</button>
           </div>
