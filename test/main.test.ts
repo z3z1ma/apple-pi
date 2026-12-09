@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { request } from "node:http";
 import { createServer, type AddressInfo } from "node:net";
+import { DatabaseSync } from "node:sqlite";
 import { readPort, readPublicOrigin } from "../src/startup-config.ts";
-import { rows, tempDir, until } from "./harness.ts";
+import { rows, scriptedProvider, serve, startHost, tempDir, until } from "./harness.ts";
 
 const MAIN = join(import.meta.dirname, "..", "src", "main.ts");
 
@@ -162,10 +163,22 @@ test("invalid startup configuration is refused before attempting a restore or in
   }
 });
 
-test("an occupied loopback port refuses startup and deliberately stops the initialized host", async () => {
+test("an occupied loopback port refuses startup, cleans up and preserves the crash service gate", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const cwd = tempDir("apple-pi-work-");
   const { env } = environment(stateDir);
+  const { faux } = scriptedProvider({});
+  const crashed = await startHost(stateDir, cwd, faux);
+  const agent = crashed.state().trajectories[0]!;
+  await crashed.stop();
+  // Simulate an unrecorded stop without leaving actual orphan processes.
+  const db = new DatabaseSync(join(stateDir, "workspace.db"));
+  db.exec("UPDATE hosts SET pid = 2147483647, stopped_at = NULL, stop = NULL");
+  db.close();
+  const services = join(stateDir, "trajectories", agent.id, "services");
+  mkdirSync(services, { recursive: true });
+  writeFileSync(join(services, "waiting"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+
   const blocker = createServer();
   await new Promise<void>((resolve, reject) => {
     blocker.once("error", reject);
@@ -181,7 +194,19 @@ test("an occupied loopback port refuses startup and deliberately stops the initi
     assert.equal(child.status, 1, child.stderr);
     assert.match(child.stderr, /EADDRINUSE/);
     assert.doesNotMatch(child.stdout, /Sign in:/);
-    assert.deepEqual(rows(stateDir, "SELECT stop FROM hosts"), [["deliberate"]]);
+    assert.deepEqual(rows(stateDir, "SELECT stop FROM hosts ORDER BY started_at"), [["crash"], ["crash"]]);
+    const restarted = await startHost(stateDir, cwd, faux);
+    const server = await serve(restarted, 0, () => {});
+    try {
+      assert.deepEqual(
+        restarted.state().extensions.map((e) => [e.name, e.state]),
+        [["waiting", "waiting"]],
+      );
+      assert.equal(restarted.state().commands.length, 0, "the service was never started");
+    } finally {
+      await restarted.stop();
+      await server.close();
+    }
   } finally {
     await new Promise<void>((resolve) => blocker.close(() => resolve()));
   }

@@ -1284,7 +1284,7 @@ export async function createHost({
   }
 
   let stopping: Promise<void> | undefined;
-  function stop() {
+  function stop({ startupFailed = false }: { startupFailed?: boolean } = {}) {
     stopping ??= (async () => {
       closed = true;
       await made?.close();
@@ -1295,13 +1295,19 @@ export async function createHost({
       shared.close();
       const all = await allLive();
       all.forEach(sync);
-      const cutOff = interruptions(store, identity.id, "by a deliberate shutdown", "aborted by the stop");
+      const cutOff = interruptions(
+        store,
+        identity.id,
+        startupFailed ? "after startup failed" : "by a deliberate shutdown",
+        "aborted by the stop",
+      );
       await Promise.all(all.map((live) => stopLive(live, "because the host stopped")));
       for (const [trajectory, fact] of cutOff) store.addFact(trajectory, fact, { kind: "interruption" });
       all.forEach((live) => live.session.dispose());
       await terminals.stop();
       await endMarked(HOST_MARKER, identity.id);
-      store.markHostStopped(identity.id, "deliberate");
+      // A failed startup must not release services waiting for human approval on the next startup.
+      store.markHostStopped(identity.id, startupFailed ? "crash" : "deliberate");
       store.close();
       listeners.clear();
     })();
@@ -1327,7 +1333,7 @@ export async function createHost({
     watchers.add(made.reconcile);
     watchers.add(reportBrokenDebts);
   } catch (error) {
-    await stop();
+    await stop({ startupFailed: true });
     throw error;
   }
 

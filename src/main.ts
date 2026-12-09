@@ -81,7 +81,7 @@ const server = await (async () => {
   try {
     return await serve(host, port, () => shutdown());
   } catch (error) {
-    await host.stop();
+    await host.stop({ startupFailed: true });
     throw error;
   }
 })();
