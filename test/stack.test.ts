@@ -17,6 +17,7 @@ import { restoreCheckpoint } from "../src/checkpoint.ts";
 import {
   call,
   contextPath,
+  omitReadings,
   rows,
   say,
   scriptedProvider,
@@ -328,9 +329,9 @@ test("the working stack is edited through context.json, history stays, forks cut
 
   // Every Mira inference's stack, rebuilt from the records, is exactly what the provider received, the first trimmed stack included.
   const rebuilt = host.store.inferences("Mira").map((inference) => host.dispatched(inference.id)!);
-  assert.deepEqual(json(rebuilt.map((r) => r.stack)), json(mira()));
+  assert.deepEqual(json(rebuilt.map((r) => omitReadings(r.stack))), json(mira()));
   assert.ok(rebuilt.every((r) => r.sha256 === r.recorded));
-  assert.deepEqual(json(host.dispatched(Number(dispatched))!.stack), json(req[1]!));
+  assert.deepEqual(json(omitReadings(host.dispatched(Number(dispatched))!.stack)), json(req[1]!));
   await host.stop();
 });
 

@@ -211,7 +211,7 @@ test("monitors, host-wide admission, expectation fork points and readings at eve
   );
   assert.equal(textOf(probe.at(-1)), "Why did it fail?");
 
-  // Readings join the last message of every request, so trimming context.json cannot remove them.
+  // Trimming context.json removes historical readings, but the fresh reading still arrives.
   await send(host, "Mira", "Trim your stack.");
   await settled(host);
   const trimmed = mira().at(-1)!;
@@ -219,7 +219,7 @@ test("monitors, host-wide admission, expectation fork points and readings at eve
   assert.ok(trimmed.length < mira().at(-2)!.length, "the edit was adopted");
   assert.ok(
     mira().every((stack) => !JSON.stringify(stack).includes("[host] inference")),
-    "readings never enter the stack",
+    "content-only request snapshots omit readings",
   );
   assert.equal(readings.Mira!.length, mira().length, "every request carries readings");
   assert.match(

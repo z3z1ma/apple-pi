@@ -483,7 +483,7 @@ export async function createHost({
         if (ctx.signal?.aborted) return;
         reconcile(live.trajectory, "found before an inference");
         append(live, store.pendingDeliveries(live.trajectory.id));
-        const { version, stack, through } = contexts.materialize(live.trajectory);
+        const { version, stack, through } = contexts.current(live.trajectory);
         const ambient = readAmbient(cwd);
         const dispatched = withAmbient(stack, ambient);
         const tokens = estimateStackTokens(dispatched);
@@ -501,7 +501,9 @@ export async function createHost({
           request_sha256: requestSha256(messages),
           context_tokens: tokens,
           ambient,
+          retainReadings: true,
         });
+        contexts.publish(live.trajectory, withReadings(stack, reading), through);
         live.inference = { id, stackVersionId: version.id, tokens, contextWindow: ctx.model!.contextWindow };
         inFlight.add(live.trajectory.id);
         emitState();
@@ -521,8 +523,7 @@ export async function createHost({
 
   // Facts about the present, put first in the last message of every request: real models answered a separate
   // trailing message as if the human had written it, and echoed readings placed after the message's text. They
-  // are not part of the stack, so editing context.json cannot remove them, and earlier requests' readings are
-  // not resent.
+  // become historical snapshots in the editable stack; only the newest reading describes the present.
   function readings(live: Live, tokens: number, current: Model<Api>) {
     const { trajectory } = live;
     const now = Date.now();
@@ -754,7 +755,7 @@ export async function createHost({
       `transcript.jsonl beside it keeps every event${trajectory.parent_seq === null ? "" : ` from seq ${trajectory.parent_seq + 1} on, and the transcript view has them all`}, whatever you edit. model.json there holds your model and effort for later inferences, checked and reported the same way; ${modelsFile} lists the models this host can use.`,
       `Humans read your replies in your transcript; another trajectory receives only what you send it. Human messages are plain text, or begin "From: human" on a task or a request; other trajectories' begin "From: <name>"; host facts begin "Host:". Ask the human a question or for approval with \`send\` and \`request: "human"\`; it stays in front of them until answered.`,
       `Scripts you write can call your own tools except bash, monitor and terminal: \`curl -H "Authorization: Bearer $APPLE_PI_TOKEN" -d '<JSON parameters>' $APPLE_PI_URL/api/ops/<tool>\`. You can also make views for humans (a file in instruments/, or a \`\`\`view block in a reply), operations anyone calls, and services that wake you: ${viewsFile} and ${hostFile} say how. Processes you start end when host ${identity.hostname} stops.`,
-      `Each request starts its last message with one host line: the inference number, your model, the context size and window, tokens and cost so far, current UTC time, trajectory and run elapsed time, advisory deadlines when set, and the host's Bash budget.`,
+      `Each request starts its last message with one host line: the inference number, your model, the context size and window, tokens and cost so far, current UTC time, trajectory and run elapsed time, advisory deadlines when set, and the host's Bash budget. Older readings remain historical snapshots in your editable stack; use the latest for current decisions.`,
       `A reply without a tool call ends your run. Make one only when your goal, as you now understand it, is met, or when you wait for something that will wake you; until then, keep going. Before you end a run, send every trajectory that depends on your result what it needs to continue: it waits for your send, and your reply is not one. When you do end, say what you produced and where. You then wait, at no cost, until a waking message or host fact, such as a monitor's line or end, starts you again; to wait for one, end your run.`,
     ].join("\n");
   }

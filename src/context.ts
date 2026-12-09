@@ -24,10 +24,14 @@ const regularFile = (file: string) =>
   lstatSync(file, { throwIfNoEntry: false })?.isFile() === true;
 
 // The request as dispatched: the stack with the readings put first in its last message.
+function addReading(message: Message, readings: string): Message {
+  const content =
+    typeof message.content === "string" ? [{ type: "text" as const, text: message.content }] : message.content;
+  return { ...message, content: [{ type: "text", text: readings }, ...content] } as Message;
+}
+
 export function withReadings(stack: Message[], readings: string) {
-  const last = stack.at(-1)!;
-  const content = typeof last.content === "string" ? [{ type: "text" as const, text: last.content }] : last.content;
-  return [...stack.slice(0, -1), { ...last, content: [{ type: "text", text: readings }, ...content] } as Message];
+  return [...stack.slice(0, -1), addReading(stack.at(-1)!, readings)];
 }
 
 export const requestSha256 = (messages: Message[]) =>
@@ -71,19 +75,37 @@ export function createContexts({
     model: join(root, trajectory.id, "model.json"),
   });
 
-  // The stack through an entry: the version's messages, then the messages of the entries after its base_seq.
-  function stackFrom(version: StackVersion, trajectoryId: string, throughSeq?: number) {
+  // Interleave retained dispatch snapshots with entries, in order. Stack versions already absorb the
+  // readings through their base; only later readings (or new attempts at that same base) are replayed.
+  function stackFrom(
+    version: StackVersion,
+    trajectoryId: string,
+    throughSeq?: number,
+    beforeId?: number,
+    atEntry = false,
+  ) {
     const entries = store.entries(trajectoryId, version.base_seq, throughSeq);
-    return {
-      stack: [...version.messages, ...entries.flatMap(({ entry }) => entryMessages(entry))],
-      through: entries.at(-1)?.seq ?? version.base_seq,
+    const through = entries.at(-1)?.seq ?? version.base_seq;
+    const snapshots = store.retainedReadings(version, atEntry ? through - 1 : through, beforeId);
+    const stack = [...version.messages];
+    let next = 0;
+    const apply = (seq: number) => {
+      while (next < snapshots.length && snapshots[next]!.through_seq <= seq) {
+        stack[stack.length - 1] = addReading(stack.at(-1)!, snapshots[next++]!.readings);
+      }
     };
+    apply(version.base_seq);
+    for (const { seq, entry } of entries) {
+      stack.push(...entryMessages(entry));
+      apply(seq);
+    }
+    return { stack, through };
   }
 
   function stackAt(trajectoryId: string, seq: number) {
     const [entry] = store.entries(trajectoryId, seq - 1, seq);
     if (!entry) throw new Error(`No entry at sequence ${seq} for trajectory ${trajectoryId}`);
-    return stackFrom(store.stackVersion(entry.stack_version_id), trajectoryId, seq).stack;
+    return stackFrom(store.stackVersion(entry.stack_version_id), trajectoryId, seq, undefined, true).stack;
   }
 
   // The stack an inference dispatched, rebuilt from its records, with the sha256 of the rebuilt request and the one recorded at dispatch.
@@ -94,6 +116,7 @@ export function createContexts({
       store.stackVersion(inference.stack_version_id),
       inference.trajectory_id,
       inference.through_seq,
+      id,
     );
     const ambient = store.ambientContext(id);
     const stack = ambient ? withAmbient(base, ambient) : base;
@@ -135,14 +158,22 @@ export function createContexts({
     if (!writtenModels.has(trajectory.id)) writeModel(trajectory);
   }
 
+  function current(trajectory: Trajectory) {
+    const version = store.latestStackVersion(trajectory.id);
+    return { version, ...stackFrom(version, trajectory.id) };
+  }
+
   // Writes the current stack to context.json and returns it with its version and the last entry it covers.
   function materialize(trajectory: Trajectory) {
-    const version = store.latestStackVersion(trajectory.id);
-    const { stack, through } = stackFrom(version, trajectory.id);
+    const result = current(trajectory);
+    publish(trajectory, result.stack, result.through);
+    return result;
+  }
+
+  function publish(trajectory: Trajectory, stack: Message[], through: number) {
     const text = JSON.stringify(stack, null, 2);
     replaceFile(paths(trajectory).context, text);
     written.set(trajectory.id, { text, through });
-    return { version, stack, through };
   }
 
   // Records each entry through base_seq that the previous stack carried and the version adopted after it does not; an
@@ -155,9 +186,17 @@ export function createContexts({
     baseSeq: number,
   ) {
     const carried = (stack: Message[]) => {
-      const texts = new Set(stack.map((message) => JSON.stringify(message)));
-      return (messages: Message[]) =>
-        messages.length > 0 && messages.every((message) => texts.has(JSON.stringify(message)));
+      const key = (message: Message) => {
+        if (message.role !== "user" && message.role !== "toolResult") return JSON.stringify(message);
+        const content =
+          typeof message.content === "string" ? [{ type: "text", text: message.content }] : message.content;
+        return JSON.stringify({
+          ...message,
+          content: content.filter((block) => block.type !== "text" || !block.text.startsWith("[host] inference ")),
+        });
+      };
+      const texts = new Set(stack.map(key));
+      return (messages: Message[]) => messages.length > 0 && messages.every((message) => texts.has(key(message)));
     };
     const [before, after] = [carried(previous), carried(messages)];
     const dropped = store.entries(trajectory.id, -1, baseSeq).filter(({ entry }) => {
@@ -276,6 +315,8 @@ export function createContexts({
     writeMissing,
     writeUnwritten,
     materialize,
+    current,
+    publish,
     reconcile,
     rollback,
     writeModel,

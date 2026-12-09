@@ -258,6 +258,10 @@ CREATE TABLE IF NOT EXISTS inferences (
   error TEXT,
   created_at TEXT NOT NULL
 );
+-- New host readings become part of the editable stack after dispatch. Older inference rows remain transient.
+CREATE TABLE IF NOT EXISTS retained_readings (
+  inference_id INTEGER PRIMARY KEY REFERENCES inferences(id)
+);
 -- The exact workspace context observations of each inference (absent for older records).
 CREATE TABLE IF NOT EXISTS ambient_contexts (
   inference_id INTEGER PRIMARY KEY REFERENCES inferences(id),
@@ -700,6 +704,7 @@ const schemaId = createHash("sha256").update(schema).digest().readInt32BE(0);
 const beforeMessageRefs = -784036270;
 const beforeBudgets = -726817921;
 const beforeObservationsAndDeadlines = -496260161;
+const beforeRetainedReadings = 915295238;
 const derivedId = createHash("sha256").update(derived).digest().readInt32BE(0);
 
 // Indexes the searchable text of the entries the condition selects: the leaves a human reads as someone's words, a
@@ -745,7 +750,8 @@ export class Refusal extends Error {}
 // Only these explicitly supported legacy schemas are eligible for the additive upgrade.
 // Revisit this list and the migration when changing the record schema; never infer compatibility from table names.
 function migrateDatabase(db: DatabaseSync, version: number) {
-  if (![beforeMessageRefs, beforeBudgets, beforeObservationsAndDeadlines].includes(version)) return;
+  if (![beforeMessageRefs, beforeBudgets, beforeObservationsAndDeadlines, beforeRetainedReadings].includes(version))
+    return;
   db.exec("BEGIN IMMEDIATE");
   try {
     if (version === beforeMessageRefs)
@@ -1352,6 +1358,7 @@ export function openStore(path: string) {
       request_sha256: string;
       context_tokens: number;
       ambient?: AmbientSnapshot;
+      retainReadings?: boolean;
     }) {
       return transaction(() => {
         const result = db
@@ -1372,6 +1379,7 @@ export function openStore(path: string) {
             now(),
           );
         const id = Number(result.lastInsertRowid);
+        if (inference.retainReadings) db.prepare("INSERT INTO retained_readings VALUES (?)").run(id);
         if (inference.ambient)
           db.prepare("INSERT INTO ambient_contexts (inference_id, snapshot) VALUES (?, ?)").run(
             id,
@@ -1889,6 +1897,20 @@ export function openStore(path: string) {
         queued_at: string;
         started_at: string | null;
         ended_at: string | null;
+      }[],
+
+    // Readings dispatched after the version's base, including same-entry attempts on this or a later version.
+    retainedReadings: (version: StackVersion, throughSeq: number, beforeId = Number.MAX_SAFE_INTEGER) =>
+      db
+        .prepare(
+          `SELECT i.id, i.through_seq, i.readings FROM inferences i JOIN retained_readings r ON r.inference_id = i.id
+         WHERE i.trajectory_id = ? AND i.id < ? AND i.through_seq <= ?
+           AND (i.through_seq > ? OR (i.through_seq = ? AND i.stack_version_id >= ?)) ORDER BY i.through_seq, i.id`,
+        )
+        .all(version.trajectory_id, beforeId, throughSeq, version.base_seq, version.base_seq, version.id) as {
+        id: number;
+        through_seq: number;
+        readings: string;
       }[],
 
     // What an inference's request is rebuilt from.

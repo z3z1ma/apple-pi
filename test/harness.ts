@@ -50,24 +50,42 @@ function trajectoryName(messages: Message[]) {
   return /^You are (\S+),/.exec(preamble ?? "")?.[1] ?? "unknown";
 }
 
-// Remove just the transient host readings from the cloned stack, preserving exact message contents otherwise.
+// Extract the current reading and remove all historical readings for content-only assertions.
 function takeReading(messages: Message[]): string | undefined {
   const content = messages.at(-1)?.content;
   const reading = Array.isArray(content) ? content[0] : undefined;
   if (reading?.type !== "text" || !reading.text.startsWith("[host] inference ")) return undefined;
-  (content as unknown[]).shift();
+  omitReadingsInPlace(messages);
   return reading.text;
+}
+
+function omitReadingsInPlace(messages: Message[]) {
+  for (const message of messages) {
+    if (message.role !== "user" && message.role !== "toolResult") continue;
+    if (!Array.isArray(message.content)) continue;
+    for (let i = message.content.length - 1; i >= 0; i--) {
+      const block = message.content[i];
+      if (block?.type === "text" && block.text.startsWith("[host] inference ")) message.content.splice(i, 1);
+    }
+  }
+}
+
+export function omitReadings(messages: Message[]) {
+  const clone = structuredClone(messages);
+  omitReadingsInPlace(clone);
+  return clone;
 }
 
 // One faux provider serves every trajectory; each request is routed to the script of the
 // trajectory named in its latest system prompt, and every request the provider received is kept.
-// The last message of a request starts with the host's readings block: `requests` keeps each request without it
-// and `readings` keeps its text, so stack assertions do not depend on readings that change every inference.
+// `fullRequests` preserves all reading blocks; `requests` omits them so existing
+// content assertions do not depend on changing readings. `readings` tracks the fresh block each time.
 // Like a real provider, each request first hands its payload, here the context, to the SDK's payload hook; `wire`
 // keeps the sha256 of each payload's JSON.
 export function scriptedProvider(scripts: Record<string, Step[]>, options?: RegisterFauxProviderOptions) {
   const faux = fauxProvider(options);
   const requests: Record<string, Message[][]> = {};
+  const fullRequests: Record<string, Message[][]> = {};
   const readings: Record<string, string[]> = {};
   const wire: Record<string, string[]> = {};
   const route: FauxResponseFactory = async (context, stream, _state, model) => {
@@ -75,6 +93,7 @@ export function scriptedProvider(scripts: Record<string, Step[]>, options?: Regi
     const name = trajectoryName(context.messages);
     (wire[name] ??= []).push(createHash("sha256").update(JSON.stringify(context)).digest("hex"));
     await stream?.onPayload?.(context, model);
+    (fullRequests[name] ??= []).push(structuredClone(context.messages));
     const messages = structuredClone(context.messages);
     const reading = takeReading(messages);
     if (reading !== undefined) (readings[name] ??= []).push(reading);
@@ -86,7 +105,7 @@ export function scriptedProvider(scripts: Record<string, Step[]>, options?: Regi
   // The faux provider takes a queued response when a request starts and runs it later, so each
   // scripted trajectory gets a queued route to let all of them request at the same time.
   faux.setResponses(Object.keys(scripts).map(() => route));
-  return { faux, requests, readings, wire };
+  return { faux, requests, fullRequests, readings, wire };
 }
 
 // Every directory made here is removed when the test process exits, whether its tests passed or not.
