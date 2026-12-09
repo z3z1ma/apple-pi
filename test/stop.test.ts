@@ -110,6 +110,11 @@ test("a Stop does not wake the agent it stopped: the cut-off line of its monitor
   try {
     await send(host, "Mira", "Start a job.");
     await settled(host);
+    // The monitor may be admitted before the child has actually written its partial line.
+    await until(() => {
+      const path = rows(stateDir, "SELECT stdout_path FROM commands")[0]?.[0];
+      return typeof path === "string" && existsSync(path) && readFileSync(path, "utf8") === "partial";
+    }, "the monitor to produce its partial line");
     await Promise.all([host.stopTrajectory("Mira"), host.stopTrajectory("Mira")]);
     await settled(host);
     assert.equal(requests.Mira!.length, 2);
