@@ -9,11 +9,14 @@ export const lineCount = (text: string) => (text ? text.replace(/\n$/, "").split
 function descriptionBytes(task: Task, quick: boolean) {
   const file = join(task.dir, "task.md");
   try {
-    const changedAt = statSync(file).mtime.toISOString();
+    const info = statSync(file);
+    if (!info.isFile()) throw new Error("not a regular file");
+    const changedAt = info.mtime.toISOString();
     if (quick && changedAt === task.description_changed_at) return;
     return { bytes: readFileSync(file), changedAt };
-  } catch {
-    return { bytes: null, changedAt: null };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { bytes: null, changedAt: null };
+    return { error: `could not read ${file}: ${(error as Error).message}; retaining last observed metadata` };
   }
 }
 
@@ -22,7 +25,7 @@ function frontMatter(text: string) {
     const front = (parseText(text, "markdown") as { meta: Record<string, unknown> }).meta;
     return { meta: Object.keys(front).length ? JSON.stringify(front) : null, error: undefined };
   } catch (problem) {
-    return { meta: null, error: (problem as Error).message };
+    return { meta: null, error: `front matter does not parse: ${(problem as Error).message}` };
   }
 }
 
@@ -30,6 +33,7 @@ function frontMatter(text: string) {
 export function readDescription(task: Task, quick: boolean) {
   const source = descriptionBytes(task, quick);
   if (!source) return;
+  if (source.error !== undefined) return { error: source.error };
   const { bytes, changedAt } = source;
   const text = bytes?.toString("utf8") ?? "";
   const { meta, error } = frontMatter(text);

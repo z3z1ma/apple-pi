@@ -109,7 +109,7 @@ export function createTasks({
     const task = store.task(taskId);
     const snapshot = readDescription(task, quick);
     if (!snapshot) return;
-    if (store.setDescription(taskId, snapshot.description)) changed();
+    if (snapshot.description && store.setDescription(taskId, snapshot.description)) changed();
     return snapshot.error;
   }
 
@@ -138,7 +138,7 @@ export function createTasks({
     const children = store.children(taskId).map((c) => `${c.id} “${c.title}” (${c.status})`);
     return [
       `Task ${task.id} “${task.title}” · ${task.status} · ${task.dir}`,
-      [...description, error && `front matter does not parse: ${error}`].filter(Boolean).join(" · "),
+      [...description, error].filter(Boolean).join(" · "),
       `On it: ${members.join(", ")}`,
       store.taskDeadline(taskId) && `Advisory deadline: ${deadlineText(store.taskDeadline(taskId)!, Date.now())}`,
       requests.length && `Requests without answer: ${fewOf(requests)}`,

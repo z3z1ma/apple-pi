@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -864,6 +864,42 @@ test("the task row follows task.md as any writer changes it while the task is no
     writeFileSync(file, "Written while stopped.\nTwo.\n");
     host = await startHost(stateDir, work, faux);
     assert.deepEqual(row(), [null, 2, sha("Written while stopped.\nTwo.\n")], "a start brings open tasks up to date");
+  } finally {
+    await host.stop();
+  }
+});
+
+test("task description metadata is retained on an unreadable observation and cleared when absent", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  const dir = join(work, "plan");
+  const file = join(dir, "task.md");
+  const { faux } = scriptedProvider({});
+  let host = await startHost(stateDir, work, faux);
+  const row = () =>
+    rows(
+      stateDir,
+      "SELECT description_revision, description_changed_at, description_lines, meta FROM tasks WHERE id = 1",
+    )[0];
+  try {
+    await host.call(null, "create_task", { title: "Plan", path: dir, body: "---\ncolour: teal\n---\nPlan.\n" });
+    const observed = row();
+    assert.ok(observed?.[0]);
+    await host.stop();
+    // Deterministic non-file error, even when tests run with elevated privileges.
+    rmSync(file);
+    mkdirSync(file);
+    host = await startHost(stateDir, work, faux);
+    assert.deepEqual(row(), observed, "startup refresh retains the last observation");
+    const result = await host.call("Mira", "work_on", { task: 1 });
+    assert.match(result.text, /could not read .*task\.md: not a regular file; retaining last observed metadata/);
+    assert.deepEqual(row(), observed, "explicit refresh retains the last observation");
+    rmSync(file, { recursive: true });
+    await until(() => row()?.every((cell) => cell === null) ?? false, "absence clears description metadata");
+    const absent = await host.call("Mira", "work_on", { task: 1 });
+    assert.match(absent.text, /task\.md: no file/);
+    writeFileSync(file, "Recreated.\n");
+    await until(() => row()?.[2] === 1, "regular file observation recovers");
   } finally {
     await host.stop();
   }
