@@ -34,7 +34,7 @@ test(
         ([, error]) =>
           !isRetryableAssistantError({ stopReason: "error", errorMessage: error } as any) && !/\b429\b/.test(error),
       );
-    const last = (dir = stateDir) => rows(dir, "SELECT coalesce(max(id), 0) FROM inferences")[0][0] as number;
+    const last = (dir = stateDir) => rows(dir, "SELECT coalesce(max(id), 0) FROM inferences")[0]![0] as number;
     const edit = (name: string, body: string) =>
       writeFileSync(
         join(work, name),
@@ -52,7 +52,7 @@ test(
       "badimage.cjs",
       `const out = [...s, { role: "user", content: [{ type: "image", data: "bm90IGFuIGltYWdl", mimeType: "image/png" }], timestamp: 1 }];`,
     );
-    let host = await startHost(stateDir, work, models[0]);
+    let host = await startHost(stateDir, work, models[0]!);
     const ask = async (message: string) => {
       await send(host, "Mira", message);
       await settled(host);
@@ -63,7 +63,7 @@ test(
     await ask(
       "In one response, make two bash calls at once: `echo par-a` and `ls /nonexistent-dir; exit 3`. Then reply with both outcomes in one line.",
     );
-    assert.ok(rows(stateDir, "SELECT count(*) FROM commands")[0][0] >= 2, "both commands ran");
+    assert.ok(rows(stateDir, "SELECT count(*) FROM commands")[0]![0] >= 2, "both commands ran");
     await ask("Reply with exactly: ok");
     assert.doesNotMatch(assistantTexts(host, "Mira").at(-1)!, /Host readings/, "the readings are not echoed");
     assert.deepEqual(refusals(0), []);
@@ -71,7 +71,8 @@ test(
     // A stop in the middle of a tool call, then a new message.
     await send(host, "Mira", "Run `sleep 30` with bash, then reply done.");
     await until(
-      () => rows(stateDir, "SELECT count(*) FROM commands WHERE command LIKE '%sleep 30%' AND state = 'running'")[0][0],
+      () =>
+        rows(stateDir, "SELECT count(*) FROM commands WHERE command LIKE '%sleep 30%' AND state = 'running'")[0]![0],
       "the sleep",
       60000,
     );
@@ -120,7 +121,8 @@ test(
     // A checkpoint while a command runs, with a pending message, restored into an empty directory.
     await send(host, "Mira", `Run \`echo run >> ${work}/runs.txt; sleep 60\` with bash, then reply done.`);
     await until(
-      () => rows(stateDir, "SELECT count(*) FROM commands WHERE command LIKE '%sleep 60%' AND state = 'running'")[0][0],
+      () =>
+        rows(stateDir, "SELECT count(*) FROM commands WHERE command LIKE '%sleep 60%' AND state = 'running'")[0]![0],
       "the long command",
       60000,
     );
@@ -131,7 +133,7 @@ test(
     const destState = join(tempDir("apple-pi-real-dest-"), "state");
     const destWork = tempDir("apple-pi-real-empty-");
     restoreCheckpoint(checkpoint, destState, destWork);
-    host = await startHost(destState, destWork, models[0]);
+    host = await startHost(destState, destWork, models[0]!);
     mark = last(destState);
     await ask(
       "You were moved to another host. In one sentence each: what happened to your last command, and what was the pending note?",
@@ -151,7 +153,7 @@ test(
       assert.deepEqual(refusals(mark, destState), [], `${next} accepts the stack`);
     }
 
-    const [[cost]] = rows(destState, "SELECT sum(cost) FROM usage");
+    const [cost] = rows(destState, "SELECT sum(cost) FROM usage")[0]!;
     assert.ok(cost > 0, "real usage and cost are recorded");
     console.log(`real-provider journeys cost $${cost.toFixed(4)} (${models.join(", ")})`);
     await host.stop();

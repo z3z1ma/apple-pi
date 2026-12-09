@@ -130,6 +130,7 @@ test("native verify checks benign TLC models and retains a violation trace", { s
     { path: "Counter.tla", engine: { tlc: { config: "CounterSmall.cfg" } } },
     { path: "Counter.tla", engine: { tlc: { length: 5 } } },
   ]);
+  assert.ok(pass && violation && foreign);
   assert.equal(pass.json().verdict, "no_violation");
   assert.equal(pass.json().exhaustive, true);
   assert.deepEqual(pass.json().states, { generated: 6, distinct: 6, leftOnQueue: 0 });
@@ -148,6 +149,7 @@ test(
       { path: "Counter.tla", engine: { apalache: { cinit: "CInit", length: 4, inv: ["Bounded"] } } },
       { path: "Counter.tla", engine: { apalache: { cinit: "CInit", length: 5, inv: ["Small"] } } },
     ]);
+    assert.ok(pass && violation);
     assert.equal(pass.json().verdict, "no_violation_up_to_length");
     assert.match(pass.json().meaning, /at most 4 steps/);
     assert.equal(violation.json().verdict, "violation");
@@ -160,6 +162,7 @@ test(
 
 test("native verify returns Alloy's per-command scoped outcomes", { skip: missing.alloy }, async () => {
   const [result] = await verifyThroughNative([{ path: "list.als", engine: { alloy: {} } }]);
+  assert.ok(result);
   assert.equal(result.json().verdict, "completed");
   assert.deepEqual(
     result.json().commands.map((command: any) => [command.name, command.outcome]),
@@ -175,6 +178,7 @@ test("native verify audits Lean proofs and does not call a sorry complete", { sk
     { path: "proofs.lean", engine: { lean: { theorems: ["add_zero'", "em'"] } } },
     { path: "proofs.lean", engine: { lean: { theorems: ["holey"] } } },
   ]);
+  assert.ok(proved && incomplete);
   assert.equal(proved.json().verdict, "proved");
   assert.deepEqual(proved.json().axioms, { "add_zero'": [], "em'": ["propext", "Classical.choice", "Quot.sound"] });
   assert.equal(incomplete.json().verdict, "incomplete");

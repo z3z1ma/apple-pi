@@ -38,7 +38,7 @@ test("the record keeps the human's place, folds finished turns, and forks and qu
   const work = tempDir("apple-pi-work-");
   const scripts: Record<string, Step[]> = { Vera: [] };
   for (let k = 1; k <= TURNS; k++)
-    scripts.Vera.push(
+    scripts.Vera!.push(
       act(`Turn ${k}: looking at part ${k}.`, "bash", { command: `echo part ${k}` }),
       call("bash", { command: k === 3 ? `echo "fixture ${k} missing" >&2; exit 1` : `echo "check ${k}: ok"` }),
       call("bash", { command: `echo "again ${k}: ok"` }),
@@ -56,7 +56,7 @@ test("the record keeps the human's place, folds finished turns, and forks and qu
       await settled(host);
     }
     const fromMira = async (message: string, answer: string) => {
-      scripts.Vera.push(say(answer));
+      scripts.Vera!.push(say(answer));
       await host.call("Mira", "send", { to: ["Vera"], message });
     };
 
@@ -201,7 +201,7 @@ test("the record keeps the human's place, folds finished turns, and forks and qu
     await page.waitForURL((url) => /^stack:\d+$/.test(url.searchParams.get("panel") ?? ""));
 
     // A sent quote reads as words and a chip by what it points to, in the record and in the turn bar.
-    scripts.Vera.push(say("Noted."));
+    scripts.Vera!.push(say("Noted."));
     await page.locator("form.composer textarea").fill(`${draft}Why?`);
     await page.click("form.composer button.send");
     const sent = log.locator("article.entry.human", { hasText: "Why?" });

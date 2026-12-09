@@ -179,7 +179,7 @@ test("a review view: the diff shows the patch's files and line numbers; two comm
     assert.deepEqual(messages(), [
       [null, 1, `${text}\n\nReferences:\n- ${first}\n- ${second}\n- file:${view}@${revision(view)}`],
     ]);
-    const id = rows(stateDir, "SELECT id FROM messages WHERE task_id = 1")[0][0];
+    const id = rows(stateDir, "SELECT id FROM messages WHERE task_id = 1")[0]![0];
 
     // Each sent comment is now a solid mark at its lines carrying the message; the strip has no drafts left.
     await strip.getByText("no comments").waitFor();
@@ -303,8 +303,8 @@ test("two texts compared, an image region and a filtered log: each comment trave
       [rect[1], 120],
       [rect[2], 80],
       [rect[3], 60],
-    ])
-      assert.ok(Math.abs(got - want) <= 2, `${region} is near 160×120 at 80,60`);
+    ] as const)
+      assert.ok(Math.abs(got! - want) <= 2, `${region} is near 160×120 at 80,60`);
     await page.keyboard.press("c");
     await page.keyboard.type("The quote sits inside the token now.");
     await page.keyboard.press("Enter");
@@ -355,12 +355,12 @@ test("two texts compared, an image region and a filtered log: each comment trave
       `file:${svg}@${revision(svg)}#rect=${[rect[2], rect[3], rect[0], rect[1]].join(",")}`,
     ]);
     assert.match(
-      refs[3],
+      refs[3]!,
       new RegExp(`^file:${join(dir, "instruments", "logs", "run.log")}@sha256:[0-9a-f]{64}#L37-L37$`),
     );
     await page.locator(".composer .send").click();
     await until(() => messages().length === 1, "the review");
-    const [[id, body]] = messages();
+    const [id, body] = messages()[0]!;
     for (const ref of refs) assert.ok(body.includes(`- ${ref}`), ref);
 
     await prose

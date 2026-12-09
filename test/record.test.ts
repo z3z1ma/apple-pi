@@ -100,7 +100,7 @@ fs.writeFileSync(f, JSON.stringify(s.map((m) => m.role === "toolResult" && JSON.
     await page.waitForURL((url) => /^compare:\d+:\d+$/.test(url.searchParams.get("panel") ?? ""));
     await page.locator('.panel .cmp-row[data-change="new"]', { hasText: "Summary." }).waitFor();
 
-    const inference = Number(rows(stateDir, "SELECT max(id) FROM inferences")[0][0]);
+    const inference = Number(rows(stateDir, "SELECT max(id) FROM inferences")[0]![0]);
     await page.goto(`${origin}/t/Mira?panel=stack:${inference}`);
     const token = await page.evaluate(() => sessionStorage.getItem("apple-pi-token"));
     const stack = (await (
@@ -111,8 +111,8 @@ fs.writeFileSync(f, JSON.stringify(s.map((m) => m.role === "toolResult" && JSON.
     const system = await page.locator(".panel .si.system .output").first().innerText();
     assert.ok(system.includes("\n") && !system.includes("\\n"), "the system prompt keeps its real line breaks");
 
-    scripts.Mira.push(say("Seen."));
-    scripts.Sol.push(say("Seen too."));
+    scripts.Mira!.push(say("Seen."));
+    scripts.Sol!.push(say("Seen too."));
     await page.goto(`${origin}/t/Mira`);
     await page.fill("form.composer textarea", "Both of you, look. ");
     await page.locator("form.composer textarea").pressSequentially("@So");
@@ -132,7 +132,7 @@ fs.writeFileSync(f, JSON.stringify(s.map((m) => m.role === "toolResult" && JSON.
       );
     await settled(host);
 
-    scripts.Mira.push(call("bash", { command: "sleep 30" }));
+    scripts.Mira!.push(call("bash", { command: "sleep 30" }));
     await page.fill("form.composer textarea", "Run long.");
     await page.click("form.composer button.send");
     await until(

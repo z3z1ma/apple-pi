@@ -233,28 +233,19 @@ export function createTerminals({
     return t.exited;
   }
 
-  async function agentCall(caller: string, params: TerminalParams, cwd: string, signal?: AbortSignal) {
-    const t = params.id === undefined ? await open({ trajectory: caller }, cwd, signal) : liveTerminal(params.id);
-    if (held(t))
+  function claimForInput(t: Terminal, caller: string) {
+    if (t.controller && !isTrajectory(t, caller))
       throw new Error(
-        `The human holds terminal ${t.id}; nothing was sent, and you see nothing of it until they give it back.`,
+        `Terminal ${t.id} is controlled by ${label(t.controller)}; nothing was sent. Only the controller can type.`,
       );
-    if (!t.output) setOutput(t, caller);
-    const input = (params.input ?? "").replaceAll("\n", "\r");
-    if (input && params.id !== undefined) {
-      if (t.controller && !isTrajectory(t, caller))
-        throw new Error(
-          `Terminal ${t.id} is controlled by ${label(t.controller)}; nothing was sent. Only the controller can type.`,
-        );
-      if (!t.controller) {
-        t.controller = { trajectory: caller };
-        event(t, caller, "took control");
-        publish(t);
-      }
+    if (!t.controller) {
+      t.controller = { trajectory: caller };
+      event(t, caller, "took control");
+      publish(t);
     }
-    if (params.id === undefined) await Promise.race([t.prompted, t.exited]);
-    if (input && live.has(t.id)) t.pty.write(input);
-    const head = `Terminal ${t.id} on host ${host.hostname}, process ${t.pty.pid}, in ${t.cwd}; its output is appended to ${t.output!.path}. Control: ${label(t.controller) ?? "nobody"}.${input ? ` Typed ${Buffer.byteLength(input)} bytes.` : ""}`;
+  }
+
+  async function describeScreen(t: Terminal, head: string) {
     if (!live.has(t.id))
       return `${head}\nThe terminal's shell exited with code ${await t.exited}; the terminal is gone.`;
     await flushed(t);
@@ -269,6 +260,24 @@ export function createTerminals({
       `Cursor: row ${buffer.cursorY + 1}, column ${buffer.cursorX + 1} of ${t.pty.rows}x${t.pty.cols}.`,
       `Screen:\n${lines.join("\n")}`,
     ].join("\n");
+  }
+
+  async function agentCall(caller: string, params: TerminalParams, cwd: string, signal?: AbortSignal) {
+    const t = params.id === undefined ? await open({ trajectory: caller }, cwd, signal) : liveTerminal(params.id);
+    if (held(t))
+      throw new Error(
+        `The human holds terminal ${t.id}; nothing was sent, and you see nothing of it until they give it back.`,
+      );
+    if (!t.output) setOutput(t, caller);
+    const input = (params.input ?? "").replaceAll("\n", "\r");
+    if (input && params.id !== undefined) claimForInput(t, caller);
+    if (params.id === undefined) await Promise.race([t.prompted, t.exited]);
+    if (input && live.has(t.id)) t.pty.write(input);
+    return describeScreen(t, describeTerminal(t, input));
+  }
+
+  function describeTerminal(t: Terminal, input: string) {
+    return `Terminal ${t.id} on host ${host.hostname}, process ${t.pty.pid}, in ${t.cwd}; its output is appended to ${t.output!.path}. Control: ${label(t.controller) ?? "nobody"}.${input ? ` Typed ${Buffer.byteLength(input)} bytes.` : ""}`;
   }
 
   function attach(id: string, view: string, send: (event: ViewerEvent) => void) {
@@ -286,6 +295,30 @@ export function createTerminals({
 
   function requireControl(t: Terminal, view: string) {
     if (!isView(t, view)) throw new Error(`This view does not control terminal ${t.id}; take control first.`);
+  }
+
+  async function takeControl(t: Terminal, view: string) {
+    if (t.controller && "trajectory" in t.controller)
+      [t.previous, t.taken] = [t.controller.trajectory, new Date().toISOString()];
+    t.controller = { human: view };
+    refreshForeground(t);
+    event(t, "human", "took control");
+    publish(t);
+    await flushed(t);
+    for (const viewer of t.viewers)
+      if (viewer.ready && viewer.view === view) viewer.send({ type: "reset", screen: screenFor(t, view) });
+  }
+
+  // What the screen showed while the human held the terminal is dropped; agents and other views see only what follows.
+  function releaseControl(t: Terminal, view: string) {
+    requireControl(t, view);
+    t.controller = t.previous ? { trajectory: t.previous } : null;
+    t.previous = null;
+    refreshForeground(t);
+    newScreen(t);
+    event(t, "human", "released control", t.controller ? `to ${label(t.controller)}` : null);
+    for (const viewer of t.viewers) if (viewer.ready) viewer.send({ type: "reset", screen: "" });
+    publish(t);
   }
 
   async function humanAction(
@@ -306,26 +339,9 @@ export function createTerminals({
         t.screen.resize(body.cols!, body.rows!);
         return publish(t);
       case "take":
-        if (t.controller && "trajectory" in t.controller)
-          [t.previous, t.taken] = [t.controller.trajectory, new Date().toISOString()];
-        t.controller = { human: view };
-        refreshForeground(t);
-        event(t, "human", "took control");
-        publish(t);
-        await flushed(t);
-        for (const viewer of t.viewers)
-          if (viewer.ready && viewer.view === view) viewer.send({ type: "reset", screen: screenFor(t, view) });
-        return;
-      // What the screen showed while the human held the terminal is dropped; agents and other views see only what follows.
+        return takeControl(t, view);
       case "release":
-        requireControl(t, view);
-        t.controller = t.previous ? { trajectory: t.previous } : null;
-        t.previous = null;
-        refreshForeground(t);
-        newScreen(t);
-        event(t, "human", "released control", t.controller ? `to ${label(t.controller)}` : null);
-        for (const viewer of t.viewers) if (viewer.ready) viewer.send({ type: "reset", screen: "" });
-        return publish(t);
+        return releaseControl(t, view);
       case "hangup":
         event(t, "human", "hangup");
         await hangup(t, "hung up by the human");

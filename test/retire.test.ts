@@ -52,7 +52,7 @@ test("retiring an agent reaches three levels below it, and is refused as a whole
     ]);
     await send(host, "Ada", "Run it.");
     await settled(host);
-    const [[command]] = rows(stateDir, "SELECT id FROM commands WHERE state = 'running'");
+    const [command] = rows(stateDir, "SELECT id FROM commands WHERE state = 'running'")[0]!;
     assert.equal(
       await refusal(retire(host, "Kit")),
       `1 agent in reach is not at rest: Ada (command ${command} running); nothing was retired.`,
@@ -151,7 +151,7 @@ test("an agent stops and retires agents it started, and is refused for itself, a
       ["Ada"],
       "the stopper's message releases the one it reaches",
     );
-    assert.equal(requests.Rex.length, 1);
+    assert.equal(requests.Rex!.length, 1);
 
     assert.equal((await host.call("Kit", "retire", { names: ["Ada"] })).text, "Retired Ada.");
     assert.equal((await host.call("Kit", "retire", { names: ["Rex"] })).text, "Retired Rex.");
@@ -278,7 +278,7 @@ test("names come back oldest first: never-held listed names, then the listed nam
     for (let i = 2; i + 1 < word.length; i += 2)
       assert.ok(word[i] !== word[i - 2] && word[i + 1] !== word[i - 1], built);
 
-    for (const name of [LISTED[500], LISTED[3], LISTED[200]]) {
+    for (const name of [LISTED[500]!, LISTED[3]!, LISTED[200]!]) {
       await retire(host, name);
       await new Promise((resolve) => setTimeout(resolve, 5));
     }
@@ -317,8 +317,8 @@ test("a retired agent's directory and owned views are gone, its record answers i
     await until(() => host.state().views.some((v) => v.trajectory === kit.id), "Kit's view to be listed");
     await send(host, "Mira", "Ask Kit.");
     await settled(host);
-    const asked = requests.Mira.length;
-    const [[request]] = rows(stateDir, "SELECT id FROM messages WHERE is_request");
+    const asked = requests.Mira!.length;
+    const [request] = rows(stateDir, "SELECT id FROM messages WHERE is_request")[0]!;
 
     await retire(host, "Kit");
     assert.equal(existsSync(dir), false);
@@ -343,7 +343,7 @@ test("a retired agent's directory and owned views are gone, its record answers i
       ],
     );
     await new Promise((resolve) => setTimeout(resolve, 200));
-    assert.equal(requests.Mira.length, asked, "Mira was not woken");
+    assert.equal(requests.Mira!.length, asked, "Mira was not woken");
   } finally {
     await host.stop();
   }

@@ -69,4 +69,8 @@ export function runReader(path: string) {
   });
 }
 
-if (import.meta.main && !isNative) runReader(process.argv[2]);
+if (import.meta.main && !isNative) {
+  const path = process.argv[2];
+  if (path === undefined) throw new Error("Missing reader database path.");
+  runReader(path);
+}

@@ -31,17 +31,19 @@ test("a query that never ends blocks no one, and ends with its client, its traje
       method: "POST",
       headers: { authorization: `Bearer ${token}`, accept: "application/json" },
       body: JSON.stringify({ query }),
-      signal,
+      ...(signal ? { signal } : {}),
     });
   try {
     await send(host, "Mira", "Count.");
     const [mira] = await until(() => queries().length === 1 && queries(), "Mira's query to run");
+    assert.ok(mira !== undefined);
     const client = new AbortController();
     const human = post(forever, client.signal).catch(() => "gone");
     const [mine] = await until(
       () => queries().length === 2 && queries().filter((pid) => pid !== mira),
       "the human's query to run",
     );
+    assert.ok(mine !== undefined);
     assert.equal(
       (await fetch(`${server.url}api/state`, { headers: { authorization: `Bearer ${token}` } })).status,
       200,
@@ -59,7 +61,7 @@ test("a query that never ends blocks no one, and ends with its client, its traje
 
     await host.stopTrajectory("Mira");
     await until(() => !alive(mira), "Mira's query to end with her stop");
-    assert.equal(host.state().trajectories[0].state, "idle");
+    assert.equal(host.state().trajectories[0]!.state, "idle");
 
     const last = host.call(null, "introspect", { query: forever }).catch((error: Error) => error);
     await until(() => queries().length === 1, "the last query to run");
@@ -96,7 +98,7 @@ test("a result too long for an agent is cut for the agent and saved whole; the h
     assert.equal(JSON.parse((await host.call(null, "introspect", { query })).text).rows.length, 2500);
     assert.equal(existsSync(join(stateDir, "queries")), false);
     const cut = (await host.call("Mira", "introspect", { query })).text;
-    const file = /the whole result is in (\S+)\]$/.exec(cut)![1];
+    const file = /the whole result is in (\S+)\]$/.exec(cut)![1]!;
     assert.equal(JSON.parse(readFileSync(file, "utf8")).rows.length, 2500);
   } finally {
     await host.stop();
@@ -117,7 +119,7 @@ test("each inference's readings are columns an agent reads with introspect, pair
     const cut = rows(
       stateDir,
       "SELECT e.id FROM entries e JOIN trajectories t ON t.id = e.trajectory_id WHERE t.name = 'Mira' AND e.role = 'assistant' ORDER BY e.seq DESC LIMIT 1",
-    )[0][0];
+    )[0]![0];
     await host.call(null, "fork", { name: "Inez", from: "Mira", entry: cut, message: "Go on." });
     await settled(host);
     const responses = rows(

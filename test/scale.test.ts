@@ -87,7 +87,7 @@ test("forty agents: a tree of roll-ups, the floor in order of need as rows or de
     for (const [width, height] of [
       [1100, 760],
       [420, 860],
-    ]) {
+    ] as const) {
       await page.setViewportSize({ width, height });
       await page.waitForTimeout(200);
       for (const name of ["Inez", "Bea", "Cal"])
@@ -134,7 +134,7 @@ test("forty agents: a tree of roll-ups, the floor in order of need as rows or de
     assert.deepEqual(back.slice(0, 2), ["Inez", "Bea"]);
 
     const settledBoxes = await boxes(page);
-    c.scripts.Sol.push(say("Back at it: the preview builds again."));
+    c.scripts.Sol!.push(say("Back at it: the preview builds again."));
     await send(c.host, "Sol", "Build the preview once more.");
     await page.locator('.floor .desk[data-name="Sol"]').waitFor();
     assert.equal((await desks(page)).at(-1), "Sol", "the new desk is appended after the others");
@@ -265,7 +265,7 @@ test("forty agents: done, next unread, the filter by prefix, and subtrees that a
     await page.keyboard.press("Escape");
 
     // It returns by itself when it works again; the key marks done too.
-    c.scripts.Dov.push(say("Two more flags turned up."));
+    c.scripts.Dov!.push(say("Two more flags turned up."));
     await send(c.host, "Dov", "Look again.");
     await row(page, "Dov").waitFor();
     await page.goto(`${server.url}agent/Rho`);
@@ -416,6 +416,21 @@ test("a long history of tasks: the rail keeps its height, the Tasks page lists w
   }
 });
 
+async function checkNavigationAboveAgents(page: Page) {
+  const navigation = await page.evaluate(() => {
+    const box = (e: Element) => e.getBoundingClientRect();
+    const agents = box(document.querySelector(".rail .roster")!).top;
+    return [
+      ...document.querySelectorAll(".rail .row.go, .rail .places > .place-row, .rail .places-list, .rail .places-more"),
+    ].map((e) => ({ text: e.textContent, top: box(e).top, bottom: box(e).bottom, agents }));
+  });
+  for (const [i, { text, top, bottom, agents }] of navigation.entries()) {
+    assert.ok(bottom <= agents + 0.5, `${text} ends at ${bottom}, above the agents at ${agents}`);
+    const previous = navigation[i - 1];
+    if (previous) assert.ok(top >= previous.bottom - 0.5, `${text} starts below ${previous.text}`);
+  }
+}
+
 test("a busy rail: twenty-one agents four deep, five views and a terminal keep the navigation clear of the agents, cut long names before their counts and scroll to every row", async () => {
   const { host, server, run } = await burst();
   await run();
@@ -438,19 +453,7 @@ test("a busy rail: twenty-one agents four deep, five views and a terminal keep t
       await row(page, "Mira").waitFor();
       await page.locator(".machine .proc.terminal").waitFor();
 
-      const navigation = await page.evaluate(() => {
-        const box = (e: Element) => e.getBoundingClientRect();
-        const agents = box(document.querySelector(".rail .roster")!).top;
-        return [
-          ...document.querySelectorAll(
-            ".rail .row.go, .rail .places > .place-row, .rail .places-list, .rail .places-more",
-          ),
-        ].map((e) => ({ text: e.textContent, top: box(e).top, bottom: box(e).bottom, agents }));
-      });
-      for (const [i, { text, top, bottom, agents }] of navigation.entries()) {
-        assert.ok(bottom <= agents + 0.5, `${text} ends at ${bottom}, above the agents at ${agents}`);
-        if (i) assert.ok(top >= navigation[i - 1].bottom - 0.5, `${text} starts below ${navigation[i - 1].text}`);
-      }
+      await checkNavigationAboveAgents(page);
       assert.match(
         await page.locator(".rail .places-more").innerText(),
         /^\+\d+$/,

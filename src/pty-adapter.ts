@@ -54,8 +54,8 @@ export function spawnPty(file: string, args: string[], options: IPtyForkOptions)
   let cols = options.cols ?? 80;
   let rows = options.rows ?? 24;
   const child = bun.spawn([file, ...args], {
-    cwd: options.cwd,
-    env: options.env,
+    ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
+    ...(options.env === undefined ? {} : { env: options.env }),
     terminal: {
       cols,
       rows,
@@ -70,7 +70,7 @@ export function spawnPty(file: string, args: string[], options: IPtyForkOptions)
     if (tail) data.emit(tail);
     child.terminal.close();
     const signal = child.signalCode ? constants.signals[child.signalCode] : undefined;
-    exit.emit({ exitCode, signal });
+    exit.emit(signal === undefined ? { exitCode } : { exitCode, signal });
   });
   let foreground = file;
   return {

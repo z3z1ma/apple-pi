@@ -23,7 +23,7 @@ const revision = (path: string) => `sha256:${createHash("sha256").update(readFil
 const shots = process.env.APPLE_PI_SHOTS;
 
 // The tasks the board shows: task 1 holds the views; 2 to 4 are the work.
-const GOALS = ["Plan the parser", "Write the parser", "Review the parser", "Ship the parser"];
+const GOALS = ["Plan the parser", "Write the parser", "Review the parser", "Ship the parser"] as const;
 
 // A button per task that proposes the task ready, written by an agent as a view.
 const readyButtons = {
@@ -102,7 +102,7 @@ const edits = {
 async function workspace(
   run: (
     page: Page,
-    views: Record<string, string>,
+    views: Record<"kanban" | "ready" | "approve" | "page" | "edits" | "promises", string>,
     db: (query: string) => any[][],
     server: { url: string; launch: () => string },
   ) => Promise<void>,
@@ -160,7 +160,7 @@ const open = async (page: Page, name: string) => {
   await page.locator(".instruments button", { hasText: new RegExp(`^${name}$`, "i") }).click();
 };
 const status = (db: (query: string) => any[][], task: number) =>
-  db(`SELECT status FROM tasks WHERE id = ${task}`)[0][0];
+  db(`SELECT status FROM tasks WHERE id = ${task}`)[0]![0];
 const acts = (page: Page) => page.locator(".composer .acts li");
 const commit = (page: Page) => page.locator(".composer .send");
 
@@ -223,7 +223,7 @@ test("a card moved on a board bound to propose waits in the composer only, drawn
     assert.equal(await acts(page).count(), 0);
     assert.equal(status(db, 2), "ready");
     assert.deepEqual(db("SELECT changed_by FROM task_status WHERE task_id = 2"), [[null]], "changed by the human");
-    const notice = db("SELECT id FROM messages WHERE task_id = 2 AND kind = 'notice' ORDER BY id DESC LIMIT 1")[0][0];
+    const notice = db("SELECT id FROM messages WHERE task_id = 2 AND kind = 'notice' ORDER BY id DESC LIMIT 1")[0]![0];
     assert.deepEqual(db("SELECT from_ref, relation, to_ref, author_id FROM links"), [
       [`message:${notice}`, "proposed-by", `file:${views.kanban}@${revision(views.kanban)}`, null],
     ]);
@@ -262,7 +262,7 @@ test("a Table edit and a Form submit bound to propose wait in the composer and d
     await page
       .locator(".canvas", { hasText: "set_task_status refused Closing a task needs an outcome or reference." })
       .waitFor();
-    assert.equal(db("SELECT title FROM tasks WHERE id = 5")[0][0], "Benchmark the parser");
+    assert.equal(db("SELECT title FROM tasks WHERE id = 5")[0]![0], "Benchmark the parser");
     assert.equal(await page.locator("form.view-form[data-pending]").count(), 0);
     assert.equal(await row.locator("td[data-pending]").count(), 0, "a refused edit is not drawn as waiting");
     await acts(page).getByRole("button", { name: "Remove set_task_status" }).click();
@@ -297,7 +297,7 @@ test("an Approve button proposes a link the composer prints as the operation, no
 
     await commit(page).click();
     await page.locator(".acts-done .recorded").waitFor();
-    const [[id, author]] = db("SELECT id, author_id FROM links WHERE relation = 'approves'");
+    const [id, author] = db("SELECT id, author_id FROM links WHERE relation = 'approves'")[0]!;
     assert.equal(author, null, "authored by the human");
     assert.deepEqual(db("SELECT from_ref, to_ref, author_id FROM links WHERE relation = 'proposed-by'"), [
       [`link:${id}`, `file:${views.approve}@${revision(views.approve)}`, null],
@@ -314,7 +314,7 @@ test("three acts and typed words commit together in order; a refused act stays w
     assert.equal(await commit(page).innerText(), "Do 3 · Record");
     await commit(page).click();
     await until(
-      () => db("SELECT count(*) FROM messages WHERE task_id = 1 AND kind = 'message'")[0][0] === 1,
+      () => db("SELECT count(*) FROM messages WHERE task_id = 1 AND kind = 'message'")[0]![0] === 1,
       "the words",
     );
     assert.deepEqual(
@@ -329,7 +329,7 @@ test("three acts and typed words commit together in order; a refused act stays w
       notices,
       "the acts ran in order, each linked",
     );
-    const [[body]] = db("SELECT body FROM messages WHERE task_id = 1 AND kind = 'message'");
+    const [body] = db("SELECT body FROM messages WHERE task_id = 1 AND kind = 'message'")[0]!;
     assert.equal(
       body,
       `These are ready.\n\nReferences:\n${notices.map((ref) => `- ${ref}`).join("\n")}`,
@@ -362,7 +362,7 @@ test("three acts and typed words commit together in order; a refused act stays w
     );
     assert.equal(await field.inputValue(), "Moved.", "the words wait while an act is refused");
     if (shots) await page.screenshot({ path: join(shots, "refused.png") });
-    assert.equal(db("SELECT count(*) FROM messages WHERE task_id = 1 AND kind = 'message'")[0][0], 1);
+    assert.equal(db("SELECT count(*) FROM messages WHERE task_id = 1 AND kind = 'message'")[0]![0], 1);
   }));
 
 test("a proposal for bash or an unknown operation is refused at commit; proposals survive leaving the view; an HTML page proposes and drafts with references", () =>
@@ -403,7 +403,7 @@ test("a proposal for bash or an unknown operation is refused at commit; proposal
     await page.locator(`.composer .refs-row button.ref[data-ref="task:2"]`).waitFor();
     assert.equal(await commit(page).innerText(), "Do 1 · Record");
     await commit(page).click();
-    await until(() => db("SELECT count(*) FROM links WHERE relation = 'proposed-by'")[0][0] === 1, "the page's act");
+    await until(() => db("SELECT count(*) FROM links WHERE relation = 'proposed-by'")[0]![0] === 1, "the page's act");
     assert.deepEqual(db("SELECT to_ref FROM links WHERE relation = 'proposed-by'"), [
       [`file:${views.page}@${revision(views.page)}`],
     ]);
@@ -485,7 +485,7 @@ test("an HTML page's proposal is a promise: it resolves with the record when the
     await commit(page).click();
     const said = frame.locator("#out li");
     await until(async () => (await said.count()) === 2, "both answered");
-    const link = db("SELECT id FROM links WHERE relation = 'approves'")[0][0];
+    const link = db("SELECT id FROM links WHERE relation = 'approves'")[0]![0];
     assert.deepEqual((await said.allInnerTexts()).sort(), [
       `recorded link:${link}`,
       "refused Closing a task needs an outcome or reference.",
@@ -495,7 +495,7 @@ test("an HTML page's proposal is a promise: it resolves with the record when the
     await acts(page).first().waitFor();
     await acts(page).getByRole("button", { name: "Remove link" }).click();
     await frame.locator("#out li", { hasText: "refused removed by the human" }).waitFor();
-    assert.equal(db("SELECT count(*) FROM links WHERE relation = 'approves'")[0][0], 1);
+    assert.equal(db("SELECT count(*) FROM links WHERE relation = 'approves'")[0]![0], 1);
   }));
 
 test("the human lets one view revision act directly from the host line: a link by the human to that revision, drawn only from the record, revoked by the same control; a rewritten file asks again; direct records fold to the last few and a count", () =>
@@ -551,7 +551,7 @@ test("the human lets one view revision act directly from the host line: a link b
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.locator(".acts-done .acts-more").click();
     assert.equal(await page.locator(".acts-done > li.recorded").count(), 5);
-    assert.equal(db("SELECT count(*) FROM links WHERE relation = 'proposed-by'")[0][0], 4);
+    assert.equal(db("SELECT count(*) FROM links WHERE relation = 'proposed-by'")[0]![0], 4);
 
     writeFileSync(
       views.kanban,
@@ -574,6 +574,20 @@ test("the human lets one view revision act directly from the host line: a link b
     );
   }));
 
+// Check the same composer geometry at both viewport sizes and themes.
+async function checkComposerLayouts(page: Page, count: number) {
+  for (const width of [1440, 420]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const theme of ["light", "dark"]) {
+      await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
+      const box = (await page.locator(".composer").boundingBox())!;
+      assert.ok(box.y >= 0 && box.y + box.height <= 900, `${count} acts at ${width}: the composer is on the page`);
+      assert.ok(await page.locator(".composer .send").isVisible());
+      if (shots) await page.screenshot({ path: join(shots, `acts-${count}-${width}-${theme}.png`) });
+    }
+  }
+}
+
 test("the composer holds one, three and twelve pending acts without leaving the page, at 1440 and 420, light and dark", () =>
   workspace(
     async (page) => {
@@ -584,22 +598,10 @@ test("the composer holds one, three and twelve pending acts without leaving the 
         [1, 1],
         [3, 3],
         [12, 12],
-      ]) {
+      ] as const) {
         for (let i = await acts(page).count(); i < upto; i++) await buttons.nth(i).click();
         await until(async () => (await acts(page).count()) === count, `${count} acts`);
-        for (const width of [1440, 420]) {
-          await page.setViewportSize({ width, height: 900 });
-          for (const theme of ["light", "dark"]) {
-            await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
-            const box = (await page.locator(".composer").boundingBox())!;
-            assert.ok(
-              box.y >= 0 && box.y + box.height <= 900,
-              `${count} acts at ${width}: the composer is on the page`,
-            );
-            assert.ok(await page.locator(".composer .send").isVisible());
-            if (shots) await page.screenshot({ path: join(shots, `acts-${count}-${width}-${theme}.png`) });
-          }
-        }
+        await checkComposerLayouts(page, count);
         await page.setViewportSize({ width: 1440, height: 900 });
       }
     },

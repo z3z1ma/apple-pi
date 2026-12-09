@@ -37,6 +37,7 @@ export async function endMarked(name: string, value: string) {
       .filter(([pid]) => pid !== process.pid);
     if (!found.length) return;
     for (const [pid, pgid] of found) {
+      if (pid === undefined || pgid === undefined) continue;
       if (pid === pgid) killGroup(pgid);
       try {
         process.kill(pid, "SIGKILL");
@@ -68,6 +69,13 @@ export type RunEnd =
   | { state: "cancelled" | "timed_out"; exitCode: null }
   | { state: "failed"; exitCode: null; error: string };
 
+async function outputError(files: WriteStream[]): Promise<Error | undefined> {
+  const results = await Promise.allSettled(files.map((file) => finished(file)));
+  let error: Error | undefined;
+  for (const result of results) if (result.status === "rejected") error ??= result.reason;
+  return error;
+}
+
 // Runs a command as its own process group with stdout and stderr kept apart, each also written to its file.
 // The result ends when the shell exits. A job it left running (`cmd &`) keeps writing to the files until it
 // closes the pipes, without keeping the host's event loop alive.
@@ -75,11 +83,15 @@ export async function runCommand(command: string, options: RunOptions): Promise<
   const { signal, timeout } = options;
   if (signal.aborted) return { state: "cancelled", exitCode: null };
   const files: WriteStream[] = [];
+  let stdoutFile: WriteStream;
+  let stderrFile: WriteStream;
   let child: ChildProcessByStdio<Writable | null, Socket, Socket>;
   try {
     mkdirSync(dirname(options.stdoutPath), { recursive: true });
-    for (const path of [options.stdoutPath, options.stderrPath])
-      files.push(createWriteStream(path, { fd: openSync(path, "w") }));
+    stdoutFile = createWriteStream(options.stdoutPath, { fd: openSync(options.stdoutPath, "w") });
+    files.push(stdoutFile);
+    stderrFile = createWriteStream(options.stderrPath, { fd: openSync(options.stderrPath, "w") });
+    files.push(stderrFile);
     child = spawn("bash", ["-c", command, "bash", ...(options.args ?? [])], {
       cwd: options.cwd,
       env: options.env,
@@ -138,8 +150,8 @@ export async function runCommand(command: string, options: RunOptions): Promise<
       });
       from.once("end", () => file.end());
     };
-    stream(child.stdout, files[0], options.onStdout);
-    stream(child.stderr, files[1], options.onStderr);
+    stream(child.stdout, stdoutFile, options.onStdout);
+    stream(child.stderr, stderrFile, options.onStderr);
     child.once("exit", (code, signalName) => {
       exitCode = code ?? 128 + (signalName ? constants.signals[signalName] : 0);
       exited = true;
@@ -149,9 +161,10 @@ export async function runCommand(command: string, options: RunOptions): Promise<
     });
     child.once("close", () => ((closed = true), finish()));
   });
-  if (closed || child.pid === undefined)
-    for (const result of await Promise.allSettled(files.map((file) => finished(file))))
-      if (result.status === "rejected") writeError ??= result.reason;
+  if (closed || child.pid === undefined) {
+    const fileError = await outputError(files);
+    writeError ??= fileError;
+  }
   return writeError
     ? { state: "failed", exitCode: null, error: `failed writing its output: ${writeError.message}` }
     : end;

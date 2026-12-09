@@ -102,17 +102,8 @@
   "src/host.ts:/createHost#1/startTrajectory#1": {
     "complexity": 13
   },
-  "src/pty.ts:/createTerminals#1/agentCall#1": {
-    "complexity": 18
-  },
-  "src/pty.ts:/createTerminals#1/humanAction#1": {
-    "complexity": 16
-  },
   "src/server.ts:/serve#1/createServer[0]#1": {
     "complexity": 32
-  },
-  "src/shell.ts:/runCommand#1": {
-    "complexity": 13
   },
   "src/ui/output.tsx:/Output#1": {
     "complexity": 34
@@ -382,11 +373,5 @@
   },
   "test/long-workspace.ts:/longWorkspace#1/step#1": {
     "complexity": 42
-  },
-  "test/proposals.test.ts:/test:the composer holds one, three and twelve pending acts without leaving the page, at 1440 and 420, light and dark[1]#1/workspace[0]#1": {
-    "depths": [4]
-  },
-  "test/scale.test.ts:/test:a busy rail: twenty-one agents four deep, five views and a terminal keep the navigation clear of the agents, cut long names before their counts and scroll to every row[1]#1": {
-    "depths": [4]
   }
 }
