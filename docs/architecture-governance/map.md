@@ -1,6 +1,6 @@
 # Architecture and ownership map
 
-Baseline: repository `c69caab7`, static inspection (not a fresh runtime verification). The host, native extension, desktop shell and activity example are distinct runtime boundaries, not four implementations of the same product. See [README](../../README.md), [host spec](../spec.md), [design rules](../design.md), [native capabilities](../plugin-capabilities.md), and [desktop](../desktop.md).
+Initial baseline: repository `c69caab7`; task 18 review at `7878e2f5` with concurrent worktree changes. Static inspection unless otherwise noted. The host, native extension, desktop shell and activity example are distinct runtime boundaries, not four implementations of the same product. See [README](../../README.md), [host spec](../spec.md), [design rules](../design.md), [native capabilities](../plugin-capabilities.md), and [desktop](../desktop.md).
 
 ## Dependency graph
 
@@ -8,7 +8,7 @@ Arrows mean invokes or imports; dashed descriptions denote process/protocol boun
 
 ```text
 bin/apple-pi.js / native executable / Tauri sidecar launcher
-  -> src/main.ts -> host.ts -> Pi SDK (inference/session manager)
+  -> src/main.ts / startup-config.ts -> host.ts -> Pi SDK (inference/session manager)
                           -> store.ts -> node:sqlite
                           -> context.ts / stack.ts -> store.ts + files
                           -> tasks.ts / budgets.ts / time.ts -> store.ts
@@ -20,7 +20,7 @@ bin/apple-pi.js / native executable / Tauri sidecar launcher
                    -> instruments/files.ts + sources.ts -> run.ts
                    -> reader.ts (via host) -> read-only SQLite worker
 Browser (HTTP/NDJSON) -> server.ts
-  ui/main.tsx -> ui/api.ts -> changes.ts (state delta application)
+  ui/main.tsx -> ui/api.ts -> browser-contract.ts / changes.ts
               -> UI places/components -> ui/views/registry.tsx
   sandboxed frame -> ui/views/frame.tsx -> frame-shim.ts (parent bridge)
   instruments/catalog.ts + components/* -> Zod schemas
@@ -64,19 +64,42 @@ Test names refer to `test/<name>.test.ts`; they identify existing coverage seams
 | xterm | Headless terminal emulation, serialization and browser terminal display; node-pty provides process transport. Roles are complementary. |
 | Vega/Vega-Lite, Mermaid, KaTeX | Separate chart, diagram and mathematical expression formats, loaded by drawing modules; review bundle costs before replacing. |
 | SQLite + JSONL + ordinary files | Host authoritative database and projections, native SDK history and task files, activity inbox transactions. Ownership boundaries intentionally differ. |
-| Two context validators | `src/stack.ts` and `extensions/context.ts` validate editable context and preserve tool history; candidate for shared pure validation rules, not shared persistence. |
+| Two context validators | `src/stack.ts` and `extensions/context.ts` share field checks and token estimates through `stack-validation.ts`; replay/branch policies and persistence remain distinct. |
 | Two peer/task implementations | `src/host.ts`/`src/tasks.ts` vs `extensions/peers.ts`/`extensions/tasks.ts`. Contracts intentionally not equivalent: mailbox durability, routing, fork cuts and storage differ. Share only proven common semantics. |
-| Frame and top-level CSS import order | `ui/main.tsx` and `ui/views/frame.tsx` list overlapping style entry points explicitly to preserve cascade; candidate for shared ordered stylesheet with visual equivalence tests. |
-| UI DTOs | `ui/api.ts` derives many types directly from `Host`/`Store` return types; type-only dependency avoids runtime DB in browser but couples client evolution to implementation shape. |
+| Frame and top-level CSS import order | `ui/component-styles.ts` is the canonical ordered shared entry; app and frame retain their own additional styles with byte-identical compiled CSS. |
+| UI DTOs | `browser-contract.ts` owns explicit state/stream types shared lockstep by server and client; other read models can retain type-only inferred DTOs. |
 | Formal engines | Already shared through `src/verify.ts`; no duplicate native backend needed. |
 
 The existing `check:duplicates` gate detects token clones, not conceptual overlap. An architectural overlap is not itself a violation.
 
 ## Observed deviations and open boundaries
 
-- `docs/spec.md` explicitly records historical deviations; its claim of no schema migrations is no longer accurate: `store.ts` has `beforeMessageRefs`, `beforeBudgets`, and `beforeObservationsAndDeadlines` upgrade branches. Unknown schema IDs still refuse. Decide supported upgrade/restore policy before adding further branches.
-- `spec.md` describes a bearer held in memory; `ui/api.ts` currently keeps the tab token in session storage. Update the current contract, not historical prose by stealth.
-- Shared browser-facing types are inferred from host/store implementation (`ui/api.ts`); a stable versioned wire boundary is not yet independently defined. This is coupling, not evidence of a broken API.
+- `store.ts` supports `beforeMessageRefs`, `beforeBudgets`, and `beforeObservationsAndDeadlines`; unknown schema IDs still refuse. The historical spec is now annotated; [ADR-005](decisions.md) bounds support without a breaking migration.
+- Browser token retention differs from the historical memory-only wording; the current contract is below.
+- The explicit `browser-contract.ts` state/stream slice preserves the lockstep wire payload and shared delta behavior; independent API versioning is not required by ADR-004.
 - `host.ts` and `store.ts` are broad coordination and persistence modules, respectively. Their size is not proof that splitting helps; isolate boundaries only with contract and performance evidence.
 - `docs/plugin-spec.md` initial minimal scope has been superseded by `plugin-capabilities.md`; native task/record functionality is not drift against the current capability map. No evidence supports making it an HTTP client or forcing host database parity.
 - Current strictness exceptions and complexity debt are documented in `docs/code-quality.md`; a passing quality gate is not proof of behavioral equivalence or useful ownership separation.
+
+## Current browser identity contract
+
+- The host issues single-use launch codes, without a time-based expiry, in the URL fragment. The browser removes the fragment and exchanges the code once for a human bearer (`src/server.ts`, `src/ui/api.ts:signIn`). A failed exchange does not overwrite an already-held bearer.
+- Human and trajectory authority belongs to the running host; server-side identity records are process-local. Human-only endpoints and shared operations remain distinct. The browser retains its bearer in memory and session storage scoped to the origin (including port) and page session; reload preserves it. An independently opened fresh tab does not automatically sign in. This is not a universal guarantee about browser session restoration or tab duplication.
+- Requests carry the bearer in the authorization header, not as a cookie or URL parameter. A restart invalidates old bearers. A protected request returning 401 clears the browser's memory and session storage token and invokes the signed-out callback (`request`, `onSignedOut`, `main.tsx:useHost`). Connection loss alone is not sign-out; no separate explicit sign-out/revocation operation is defined by this client. A new valid launch link can sign in again.
+- Regression evidence in `test/identity.test.ts` directly asserts one-time exchange, human/trajectory separation, invalidation on restart, absent durable secrets, fragment removal, storage, reload, fresh-tab refusal and header transport. `test/browser.test.ts` exercises active views and reload; it is not the direct storage/identity suite. Client-side 401 clearing and signed-out screen following restart are established by code inspection, not a dedicated end-to-end assertion located in this review. No new runtime result claimed.
+
+## Additional semantic ownership findings (task 18)
+
+| Candidate | Evidence and boundary | Assessment |
+|---|---|---|
+| Reference grammar (AG-10) | `src/references.ts:reference`, `extensions/records.ts:nativeReference`, `src/ui/words.tsx:parseFile`, `src/ui/evidence.tsx:FileEvidence` | Host and native now share `parseReference` and `formatAgentReference`, retaining different identity/history owners. UI has a narrower duplicate file parser that treats every `@` as a revision delimiter, unlike canonical grammar for scoped paths. Explicit UI selection interpretation remains a separate follow-up; do not change accepted references silently. |
+| Draft ownership (AG-11) | Previously `src/ui/composer.tsx` and `src/ui/palette.tsx` separately declared the shape and key. Now `src/ui/drafts.ts` owns the schema, default, key and codec. | Composer owns writes; palette reads the shared contract. Tab/place scope retained, distinct from host-authoritative messages and local-storage read marks. |
+| Browser preference decoding (AG-12) | `attention.ts`, `layout.tsx`, `record-model.ts`, `rail.tsx`, `palette.tsx`, `composer.tsx` parse locally persisted JSON | `src/ui/preferences.ts` validates JSON preference shapes and recovers invalid data to caller defaults without a read-time rewrite. Drafts and credentials remain separate contracts. |
+
+AG-10 and AG-11 are concrete cross-consumer ownership gaps, not line-count findings. AG-12 now has bounded malformed-presentation-data recovery tests; malformed draft recovery is outside this scope.
+
+## Enforced ownership and startup
+
+- `scripts/check-architecture.mjs` checks runtime imports against host, browser, pure, SDK-contract, engine, native and example layers. See its actual policy and `test/architecture.test.ts`; a type-only edge is not necessarily a runtime edge. The quality gate now includes this check.
+- `scripts/build-ui.mjs` owns generated browser asset build options; app, isolated frame and on-demand drawing assets retain separate entry points.
+- `src/startup-config.ts` validates startup configuration before durable state is opened or restored; host lifetime is cleaned up on bind failure. `src/task-description.ts` retains last observed metadata on transient file-read failure, and treats actual absence differently. The DB still owns the observed projection and the file remains the source of the description.

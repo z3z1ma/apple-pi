@@ -29,7 +29,7 @@ The task directory can be outside the repository. Its ordinary files travel with
 - `start` takes an optional name; without one the host picks a free short name (Mira, Kit, Sol, ...). A first agent exists from the host's first start (7e58475).
 - Stop on an agent and Stop all act at once, with no confirmation. They end the agent's inference, commands and marked processes, but not processes inside terminals. A terminal ends at hangup, at `kill <pid>` or when the host stops. Stop host and a terminal hangup ask to confirm.
 - After a crash, a deliberate stop or a restore, pending deliveries do not start agents. Interruption and host-change facts wait for the agent's next waking message, so nothing runs again by itself.
-- Sign-in is a single-use launch code in the URL fragment, exchanged for a bearer token held in memory. Codes have no expiry. A host restart signs every view out (4cca505: no cookie).
+- Historical sign-in note (4cca505): single-use launch code in the URL fragment, bearer held in memory, no cookie, no code expiry, and restart invalidates all identities. **Current clarification:** the browser also retains its bearer in tab/origin-scoped session storage across reloads; the host authority remains process-local. See the [current identity contract](architecture-governance/map.md#current-browser-identity-contract).
 - A human choice in a view is a quiet task message from the human. It reaches participants at their next inference and wakes no agent.
 - The private step is the human's hold: a terminal is private whenever the human controls it, with no agent parameter, request or Share; the agent asks with `send` and sees only what follows the hand-back on a cleared screen. There is no foreground guard, wait or load on `terminal`; `kill <pid>` ends a terminal, and its public output is appended to a file in its agent's directory.
 - The interface says "agent". The code and all model-facing text say "trajectory" (7023451).
@@ -39,7 +39,7 @@ The task directory can be outside the repository. Its ordinary files travel with
 - Model and effort are chosen per agent, in `start`, `fork` or `model.json`, and apply from the next inference. There is no per-call model option.
 - Restore puts every task directory at `<state>/tasks/<id>` and gives every agent the restore's working directory. The host-change fact names the old and new paths.
 - There is no separate protection against underestimated or zero-cost Bash load. A launch may declare load 0. Stop and process markers are the only containment.
-- There are no schema migrations. A host refuses a database written by a different build (a19e39e).
+- Historical schema note (a19e39e): no migrations; a host refused a database written by a different build. The current host supports a bounded set of known additive upgrades and refuses unknown schema IDs. See [ADR-005](architecture-governance/decisions.md#adr-005--bounded-schema-evolution-executive-choice).
 
 ## Complete agent-facing toolset
 

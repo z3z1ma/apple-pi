@@ -1,17 +1,22 @@
 # Optimization task pool
 
-Status: candidates, not assigned implementation. Priority is risk-first, not line-count-first. Each change requires focused behavioral checks and the source quality gate; baseline debt must not grow to conceal regressions. See [decisions](decisions.md) and [map](map.md).
+Status: task 18 bounded consolidation and verification; additional work requires an evidence-backed decision. Priority is risk-first, not line-count-first. Each change requires focused behavioral checks and the source quality gate; baseline debt must not grow to conceal regressions. See [decisions](decisions.md) and [map](map.md).
 
 | ID / priority | Scope and evidence | Bounded deliverable / acceptance |
 |---|---|---|
-| AG-01 / P0 | `src/store.ts` upgrade branches vs `docs/spec.md` | Decide ADR-005; fixtures for supported prior schemas, unknown-ID refusal and checkpoint restore; reconcile current docs. |
-| AG-02 / P0 | `src/ui/api.ts` token storage vs `docs/spec.md` | Verify actual sign-in/reload/sign-out behavior using `test/browser.test.ts`; clarify current contract and preserve historical note. |
-| AG-03 / P1 | `src/stack.ts`, `extensions/context.ts` | Shared table of accepted/rejected message cases; host `stack` and native `plugin-context` tests preserve branch/tail behavior; extract only equal pure rules after ADR-006 review. |
-| AG-04 / P1 | `src/ui/api.ts`, `src/changes.ts`, `src/server.ts` | ADR-004 pilot: explicit DTO for one read-model slice, unchanged payload and state-delta reconstruction; `browser`, `state`, `scale` tests. |
-| AG-05 / P1 | `src/host.ts`, `src/store.ts`, complexity baseline | Pick one high-complexity lifecycle or record projection function; characterize through stop/recovery/ordering tests, reduce baseline allowance without changing behavior. No broad rewrite. |
-| AG-06 / P2 | `src/ui/main.tsx`, `src/ui/views/frame.tsx` stylesheet lists | Audit cascade and frame-only styles; shared ordered entry only if browser/frame rendered appearance and bundle isolation are equivalent (`pages`, `drawing`, `browser`). |
-| AG-07 / P2 | `src/instruments/catalog.ts`, `validate.ts`, `ui/views/registry.tsx` | Catalog/renderer coverage audit, retain distinct schema domains; demonstrate every declared component/action contract covered by validator/renderer and `instruments-validate`, `view-parts`, `view-forms` tests. |
-| AG-08 / P2 | `src/ui/drawing/*`, `package.json` build entries | Measure main/frame/lazy asset sizes and loading before optimization; preserve Mermaid/Vega/math functionality and HTML sandbox behavior (`drawing`, `charts`, `pages`). |
-| AG-09 / P2 | `examples/activity/*` and `extensions/*` architecture boundaries | Document supported imports and ownership; static check only after confirming allowed shared pure modules and recipe deployment needs. No merging separate stores. |
+| AG-01 / P0 | `src/store.ts` upgrade branches vs `docs/spec.md` | Done: bounded compatibility, atomic migration, exact historical fixtures, refusal, copy-only restore; 19/19 scoped tests. |
+| AG-02 / P0 | `src/ui/api.ts` token storage vs `docs/spec.md` | Documentation audit complete (implementation + `test/identity.test.ts`, `test/browser.test.ts` inspected). Optional dedicated client 401 cleanup regression; no auth change authorized. |
+| AG-03 / P1 | `src/stack.ts`, `extensions/context.ts` | Done: `stack-validation.ts` shares field checks/token estimation only; 3 parity, 7 native, 4 host tests passed. |
+| AG-04 / P1 | `src/ui/api.ts`, `src/changes.ts`, `src/server.ts` | Done: `browser-contract.ts` owns state/stream shape, shared delta codec unchanged; 10/10 contract and state/browser/scale tests. |
+| AG-05 / P1 | `src/host.ts`, `src/store.ts`, complexity baseline | Done in task 17: all 234 baseline allowances eliminated at unchanged limits. Task 18 targeted lifecycle/metadata pilots below; no broad rewrite. |
+| AG-06 / P2 | `src/ui/main.tsx`, `src/ui/views/frame.tsx` stylesheet lists | Done: `ui/component-styles.ts` canonical ordered component styles; compiled app/frame CSS byte-identical. |
+| AG-07 / P2 | `src/instruments/catalog.ts`, `validate.ts`, `ui/views/registry.tsx` | Done: exhaustive renderer registry and canonical instrument action semantics; 28/28 validation/parts/forms tests. |
+| AG-08 / P2 | `src/ui/drawing/*`, `package.json` build entries | Done: `scripts/build-ui.mjs` canonical build, 254 output files byte-identical, packaged fallback preserved, 10/10 drawing/charts/pages. Eager JS closure 2.02 MB raw, conceptual gzip 557 KB; further bundle optimization deferred absent measured bottleneck. |
+| AG-09 / P2 | `examples/activity/*` and `extensions/*` architecture boundaries | Done: `scripts/check-architecture.mjs`, 22 fixtures, 155 files checked; integrated `npm run quality`. No merging stores. |
+| AG-10 / P1 | Reference syntax duplicated in `src/references.ts`, `extensions/records.ts`, `ui/words.tsx`, `ui/evidence.tsx` | Host/native lexical and formatting consolidation implemented (`test/domain.test.ts` and existing link/record tests, 16 passing reported); UI selection grammar deliberately separate. Review scoped paths in UI only with compatibility fixtures. No history rewrite. |
+| AG-11 / P1 | Draft schema and key duplicated in `ui/composer.tsx` and `ui/palette.tsx` | Implemented: `ui/drafts.ts`, `test/drafts.test.ts` 1/1, `composer`, `chrome`, `places` 17/17. Preserved tab/place ownership and keys. Malformed-data recovery remains AG-12. |
+| AG-12 / P2 | Repeated unchecked JSON preference reads (`attention`, `layout`, `record-model`, `rail`, `palette`) | Done for JSON presentation preferences: `ui/preferences.ts` validates shapes and defaults invalid data without writing on read; 27/27 scoped unit/browser tests. Draft/auth storage excluded; malformed draft recovery deferred. |
 
-Order: decide AG-01 before any schema refactor. Establish AG-03 case parity before extraction. AG-04 pilot before wider DTO migration. Capture measurements and existing tests before changing AG-05–08. Defer candidates without demonstrable maintenance or runtime improvement.
+Additional task 18 pilots: startup configuration and bind cleanup (`startup-config.ts`, `main.ts`, `server.ts`, 5/5 main cases); task description metadata read failures retain last observed state (`task-description.ts`, 2/2 focused tests); exact POSIX quoting helper (`core/shell-quote.ts`, 2/2 unit cases). None add product features or change ownership. See ADR-009.
+
+Future work: retain the quality/boundary gates and compatibility tests. Defer broader DTO, bundle, UI grammar or persistence migrations without a demonstrable maintenance or runtime improvement.

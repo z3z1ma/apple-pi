@@ -14,14 +14,30 @@ Context: edits must not rewrite the historical record or lose later entries. Dec
 
 Decision: host operations are defined once using `src/operations.ts` and available to SDK tools and authenticated HTTP callers, with caller attribution; instrument schemas and renderer remain a separate boundary. Human choices/proposals must preserve authority. Consequence: retain operation validation and caller semantics through any schema or routing refactor. Evidence: `test/operations.test.ts`, `test/proposals.test.ts`, `test/view-forms.test.ts`.
 
-## ADR-004 — Derive a stable browser read-model boundary (proposed)
+## ADR-004 — Lockstep browser wire contract (executive choice)
 
-Problem: `ui/api.ts` infers transport DTOs from `Host`, `Store`, and instrument implementation return types. Proposal: identify one existing endpoint/stream contract, introduce explicit shared serializable types and test snapshot/delta equivalence; migrate only that slice first. Alternative: retain inferred types for lockstep deploys if independent evolution is not needed. Pending: decide API compatibility/versioning policy and whether extraction materially improves change isolation.
+The host and bundled browser assets are one release unit. Keep inferred host/store types where useful; no independent public API/version-negotiation scheme is required. Preserve serializable payloads and whole-state/delta reconstruction across internal refactors. Evidence: `package.json` build, `src/server.ts`, `src/ui/api.ts`, `src/changes.ts`, `test/long-run.test.ts`. An explicit DTO may be justified by a concrete boundary problem, not by hypothetical independent deployment. AG-04 implemented a focused explicit `src/browser-contract.ts` state/stream boundary with contract tests; no wider migration program.
 
-## ADR-005 — Schema evolution policy (pending)
+## ADR-005 — Bounded schema evolution (executive choice)
 
-Problem: historical spec says no migrations, yet `src/store.ts` supports selected prior IDs. Options: supported sequential upgrade chain with fixtures, or explicit bounded supported versions plus export/restore path and clear refusal. Do not assume support for all past builds. Pending: human/product decision on support window, rollback and checkpoint compatibility; verify actual prior DB fixtures before claiming coverage.
+Do not introduce a breaking migration. Preserve existing additive upgrades for the three explicitly known legacy IDs, plus the current schema and initialization of empty databases. Refuse unknown schemas. Restore opens a copied checkpoint database through the same `openDatabase` gate (`src/store.ts:restoreDatabase`); this does not promise arbitrary cross-version or reverse compatibility. Evidence: `test/sqlite-runtime.test.ts` and `test/fixtures/schema/` cover historical DDL, atomic upgrade, refusal, reopen and copied checkpoint recovery; `test/state.test.ts` covers refusal. Compatibility beyond the known IDs still needs explicit evidence. No rollback/downgrade guarantee or new support window is implied.
 
-## ADR-006 — Share only tested pure semantics (proposed)
+## ADR-006 — Share only tested pure semantics (implemented principle)
 
-Start with a common fixture corpus across host/native context validation; extract only rules that demonstrably agree, leave native session branch and host sequence/revision handling independent. Consider a shared ordered stylesheet entry only if browser/frame cascade tests demonstrate equivalence. Avoid a generic services layer, wholesale Zod/TypeBox replacement or shared task repository without proven need. Pending: compare behavior and maintenance cost before choosing any extraction.
+`src/stack-validation.ts` extracts common field checks and token estimation, with a parity corpus; native branch and host sequence/revision handling remain independent. `ui/component-styles.ts` extracts a common ordered stylesheet entry with byte-identical compiled CSS. Avoid a generic services layer, wholesale Zod/TypeBox replacement or shared task repository without proven need. Future extractions require equivalent behavior and measurable maintenance value.
+
+## ADR-007 — One syntax contract, separate reference resolution (partially implemented)
+
+`reference` and `nativeReference` now share pure lexical grammar and formatting while identity resolution differs deliberately. Browser evidence and chip parsing retain a narrower file grammar pending compatibility evidence. Establish shared fixtures for paths containing `@`, scheme URLs, revision/fragment parsing, canonicalization and UI line/view fragments. Share only lossless pure syntax after parity; keep host trajectory IDs, native session IDs, target lookup and browser presentation separate. No automatic rewrite of recorded references. AG-10.
+
+## ADR-008 — Browser-local draft contract (implemented in task 18)
+
+Composer is the write owner of unsent per-place drafts; palette is a read projection. Both consume one draft definition and storage API (`src/ui/drafts.ts`). Preserve existing key format, lifecycle and restore behavior; no server persistence or global UI state migration. Treat malformed preferences and malformed drafts differently: `ui/preferences.ts` validates JSON shapes and returns caller-owned defaults for invalid presentation preferences, without rewriting storage on read. Subsequent preference writes follow normal behavior. No draft or authentication decoder change; malformed draft recovery must preserve user input. AG-11 and AG-12.
+
+## ADR-009 — Validate configuration before opening a host; preserve observed metadata (implemented)
+
+Startup has an explicit configuration reader (`src/startup-config.ts`); validate port and configured public origin before opening/restoring durable state. Binding failures reject startup and release the host rather than leaving it running. This does not change identity or public-origin authority. Task metadata snapshots distinguish absent files from transient I/O failures: absence clears, transient failure retains last observed revision, timestamp, line count and metadata, reporting the problem separately. Evidence: `test/main.test.ts`, task metadata pilot. Canonical exact POSIX argument quoting is shared as a pure helper, not a new command execution layer.
+
+## ADR-010 — Enforce dependency and build ownership (implemented)
+
+Runtime import policy is checked by `scripts/check-architecture.mjs` in the quality gate. Browser, pure contracts, SDK contracts, native extension, host, engine and separately deployable recipes retain distinct responsibilities; explicit contract type imports differ from runtime imports. Build options and emitted asset names are owned by `scripts/build-ui.mjs`; preserve application/frame isolation and lazy drawing assets. The measured output was byte-identical. No further asset optimization without actual load or runtime bottleneck evidence.
