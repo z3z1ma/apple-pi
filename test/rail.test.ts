@@ -1,0 +1,72 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  call,
+  launchBrowser,
+  say,
+  scriptedProvider,
+  send,
+  serve,
+  settled,
+  startHost,
+  tempDir,
+  until,
+} from "./harness.ts";
+
+test("large rail branches fold, preserve explicit choices and reveal current ancestry; archive is searchable and restorable", async () => {
+  const names = ["Alpha", "Bravo", "Charlie", "Delta", "Echo"];
+  const scripts = Object.fromEntries(names.map((name) => [name, [say(`${name} report`)]]));
+  const provider = scriptedProvider({
+    ...scripts,
+    Mira: [...names.map((name) => call("start", { name, message: "Check preview" })), say("Delegated checks")],
+  });
+  const host = await startHost(tempDir("rail-state-"), tempDir("rail-work-"), provider.faux);
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  try {
+    await send(host, "Mira", "Check the preview");
+    await until(() => host.state().trajectories.length === 6, "five descendants");
+    await settled(host);
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const launch = new URL(server.launch());
+    launch.pathname = "/timeline"; // No floor desks silently mark the fixture read before the initial assertion.
+    await page.goto(launch.toString());
+    const fold = page.locator('.rollup[data-name="Mira"] .fold');
+    const alpha = page.locator('.agents [data-name="Alpha"]');
+    await fold.and(page.locator('[aria-expanded="false"]')).waitFor();
+    assert.match((await fold.getAttribute("aria-label")) ?? "", /5 agents.*[1-9]\d* new/);
+    assert.equal(await alpha.count(), 0);
+    await fold.click();
+    await alpha.waitFor();
+    await page.reload();
+    await alpha.waitFor();
+    await fold.click();
+    await page.getByRole("searchbox", { name: "Filter agents" }).fill("Alpha");
+    await alpha.click();
+    await page.getByRole("searchbox", { name: "Filter agents" }).fill("");
+    await fold.and(page.locator('[aria-expanded="true"]:disabled')).waitFor();
+    await page.getByRole("button", { name: "Floor", exact: true }).click();
+    await fold.and(page.locator('[aria-expanded="false"]')).waitFor();
+
+    // Explicitly archive via the roster filter, then restore one result from searchable history.
+    await page.getByRole("searchbox", { name: "Filter agents" }).fill("Alpha");
+    await alpha.hover();
+    await page.getByRole("button", { name: "More for Alpha" }).click();
+    await page.getByRole("menuitem", { name: /Archive/ }).click();
+    await page.getByRole("searchbox", { name: "Filter agents" }).fill("");
+    await page.locator(".roster .sec-h", { hasText: "Agents 5" }).waitFor();
+    await page.locator(".archive-open", { hasText: "Archive 1" }).click();
+    const search = page.getByRole("searchbox", { name: "Search archive" });
+    await search.fill("no-match");
+    await page.locator("#archive-list .empty", { hasText: "No match" }).waitFor();
+    await search.fill("alp");
+    await page.getByRole("button", { name: "Restore Alpha" }).click();
+    await page.locator("#archive-list .empty", { hasText: "No archived agents" }).waitFor();
+    await page.locator(".roster .sec-h", { hasText: "Agents 6" }).waitFor();
+    assert.equal(await search.evaluate((el) => el === document.activeElement), true);
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});

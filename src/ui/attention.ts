@@ -4,8 +4,9 @@
 import type { ZodType } from "zod";
 import { useEffect, useRef, useState } from "react";
 import type { HostState, HumanRequest, OpenChoice, StoredEntry, TrajectoryInfo } from "./api.ts";
-import { below, indexOf, originOf, quiet, topOf } from "./facts.ts";
+import { below, indexOf, quiet, topOf } from "./facts.ts";
 import { decodePreference, nullableNumberMap, numberMap, stringList } from "./preferences.ts";
+import { archiveCandidates, heldCandidates, holdArchive, markedDone } from "./archive-policy.ts";
 import { viewTitle } from "./marks.tsx";
 
 export type Need = {
@@ -151,10 +152,9 @@ export function togglePin(name: string) {
 
 export const usePins = () => new Set(useLocal(PINS, stringList, []));
 
-// Done takes the agent and every agent under it off the floor and the rail, read and unpinned.
+// Done takes the agent and every agent under it off the floor and the rail, unpinned but without acknowledging unread entries.
 export function markDone(state: HostState, name: string) {
   const all = state.trajectories.filter((t) => t.name === name).flatMap((t) => [t, ...below(state, t.name)]);
-  for (const t of all) if (t.last_seq !== null) markSeen(t, t.last_seq, t.written);
   save(
     PINS,
     local(PINS, stringList, []).filter((pin) => !all.some((t) => t.name === pin)),
@@ -165,6 +165,7 @@ export function markDone(state: HostState, name: string) {
   });
 }
 
+// An explicit restore overrides automatic aging until the human archives the agent again.
 export const notDone = (name: string) => save(DONE, { ...local(DONE, nullableNumberMap, {}), [name]: null });
 
 // When the human last opened the workspace before this tab; a reload is the same visit.
@@ -175,25 +176,40 @@ if (sessionStorage.getItem(VISIT) === null) {
 }
 export const lastVisit = sessionStorage.getItem(VISIT) || null;
 
-export type Tiers = { quiet: Set<string>; unseen: Map<string, number>; done: Set<string> };
+export type Tiers = { quiet: Set<string>; unseen: Map<string, number>; done: Set<string>; autoArchived: Set<string> };
 
-// Which agents are quiet, how many entries of each the human has not seen, and which are done. An agent turns quiet
-// only when the view changes, so nothing leaves from under the human's eyes; it turns active at once. A done agent
-// comes back as soon as it works or asks again. A quiet subtree an agent started, that the human never wrote to and
-// that has been quiet since before their last visit, is done without a click.
-export function useTiers(state: HostState | undefined): Tiers | null {
+// Quiet and automatic archive additions wait for navigation; neither may remove work from under the human's eyes.
+// Restorations, requests and other protection changes take effect immediately. Auto archive never marks entries read.
+export function useTiers(state: HostState | undefined, needs: Need[] = []): Tiers | null {
   const { read } = useSeen();
   const pins = usePins();
   const marked = useLocal(DONE, nullableNumberMap, {});
-  const held = useRef<{ at: string; quiet: Set<string> } | null>(null);
+  const held = useRef<{ at: string; quietAt: string; quiet: Set<string>; auto: Map<string, string> } | null>(null);
   if (!state) return null;
   const { unseen, now } = attentionCounts(state, read);
-  const at = location.pathname + location.search;
-  const kept = held.current?.at === at ? new Set([...held.current.quiet].filter((name) => now.has(name))) : now;
-  held.current = { at, quiet: kept };
+  const at = location.pathname;
+  const previous = held.current?.at === at ? held.current : null;
+  const quietAt = at + location.search;
+  const kept = heldCandidates(held.current?.quietAt === quietAt ? held.current.quiet : undefined, now);
+  const choices = needs.flatMap((need) => ("choice" in need ? [need.choice] : []));
+  const auto = holdArchive(state, archiveCandidates(state, unseen, pins, marked, choices, Date.now()), previous?.auto);
+  held.current = { at, quietAt, quiet: kept, auto };
 
-  const auto = automaticallyDone(state, kept);
-  return { quiet: kept, unseen, done: markedDone(state, pins, marked, auto) };
+  // Viewing an archived record exposes it in the rail without permanently undoing its archive status.
+  const current = state.trajectories.find(
+    (t) =>
+      at === `/agent/${encodeURIComponent(t.name)}` ||
+      at === `/t/${encodeURIComponent(t.name)}` ||
+      at.startsWith(`/view/${encodeURIComponent(t.name)}/`),
+  )?.name;
+  const manual = markedDone(state, pins, marked, choices);
+  const autoArchived = new Set([...auto.keys()].filter((name) => !manual.has(name)));
+  return {
+    quiet: kept,
+    unseen,
+    done: new Set([...manual, ...[...autoArchived].filter((name) => name !== current)]),
+    autoArchived,
+  };
 }
 
 function attentionCounts(state: HostState, read: Record<string, number>) {
@@ -205,44 +221,6 @@ function attentionCounts(state: HostState, read: Record<string, number>) {
     if (quiet(state, t, count)) now.add(t.name);
   }
   return { unseen, now };
-}
-
-function automaticallyDone(state: HostState, kept: Set<string>) {
-  const { kids, roster } = indexOf(state);
-  const settled = new Map<string, boolean>();
-  const settledLong = (t: TrajectoryInfo): boolean =>
-    settled.get(t.name) ??
-    (settled.set(
-      t.name,
-      kept.has(t.name) &&
-        lastVisit !== null &&
-        (t.last_entry_at ?? "") < lastVisit &&
-        (kids.get(t.name) ?? []).every(settledLong),
-    ),
-    settled.get(t.name)!);
-  const auto = new Set<string>();
-  for (const { t } of roster)
-    if (auto.has(originOf(t) ?? "") || (originOf(t) !== null && !t.addressed && settledLong(t))) auto.add(t.name);
-  return auto;
-}
-
-function returned(state: HostState, t: TrajectoryInfo, mark: number | null | undefined) {
-  return (
-    t.state === "running" ||
-    indexOf(state).requests.has(t.name) ||
-    (typeof mark === "number" && (t.last_seq ?? -1) > mark)
-  );
-}
-
-function markedDone(state: HostState, pins: Set<string>, marked: Record<string, number | null>, auto: Set<string>) {
-  const done = new Set<string>();
-  for (const t of state.trajectories) {
-    const mark = marked[t.name];
-    const back = returned(state, t, mark);
-    if (!pins.has(t.name) && !back && (typeof mark === "number" || (mark !== null && auto.has(t.name))))
-      done.add(t.name);
-  }
-  return done;
 }
 
 function resolved(color: string) {

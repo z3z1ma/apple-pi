@@ -370,8 +370,8 @@
   align-items: center;
   gap: var(--s2);
   min-width: 0;
-  height: 22px;
-  padding: 0 6px 0 2px;
+  min-height: 22px;
+  padding: 3px 6px 3px 2px;
   border: 1px solid transparent;
   background: none;
   font: 400 var(--mono-s)/1 var(--f-mono);
@@ -382,7 +382,7 @@
 .fold > span:not(.chev) + span:not(.rollup-asks)::before {
   content: "· ";
 }
-.fold:hover {
+.fold:not(:disabled):hover {
   color: var(--fg);
   background: var(--bg-3);
 }
@@ -405,7 +405,7 @@
   border-radius: 50%;
   background: var(--attn-mark);
 }
-/* the subtree's spend, whole or absent: it wraps onto a line that is never shown */
+/* Counts wrap instead of hiding unread or asks at narrow widths. */
 .fold {
   flex-wrap: wrap;
 }
@@ -472,15 +472,14 @@
   }
 }
 
-.filter {
+.filter,
+.archive-filter {
   position: relative;
   display: grid;
   margin: 0 0 var(--s1);
 }
-.filter[hidden] {
-  display: none;
-}
-.filter input {
+.filter input,
+.archive-filter input {
   height: 28px;
   padding: 0 30px 0 var(--s2);
   border: 1px solid var(--line);
@@ -489,7 +488,8 @@
   font: 400 var(--mono-s)/1 var(--f-mono);
   appearance: none;
 }
-.filter input:hover {
+.filter input:hover,
+.archive-filter input:hover {
   border-color: var(--line-2);
 }
 .filter .kbd {
@@ -669,7 +669,7 @@ button.proc:active {
   grid-row: 2;
   justify-self: end;
 }
-/* the foot: the done list, notifications and the keys; the fold control sits at its right end */
+/* the foot: the archive, notifications and the keys; the fold control sits at its right end */
 .rail > .keys {
   flex: none;
   margin: 0;
@@ -688,7 +688,7 @@ button.proc:active {
   margin-left: auto;
   white-space: nowrap;
 }
-.done-open {
+.archive-open {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -699,11 +699,11 @@ button.proc:active {
   font: 400 var(--mono-s)/1 var(--f-mono);
   color: var(--fg-2);
 }
-.done-open:hover {
+.archive-open:hover {
   background: var(--bg-3);
   color: var(--fg);
 }
-.done-list {
+.archive-list {
   width: calc(var(--rail) - var(--s5));
   max-height: 60vh;
   overflow: auto;
@@ -711,11 +711,11 @@ button.proc:active {
   position-area: top span-right;
   margin: 0 0 var(--s1);
 }
-.done-list:popover-open {
+.archive-list:popover-open {
   display: grid;
   gap: 1px;
 }
-.done-item {
+.archive-item {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
   gap: var(--s3);
@@ -723,8 +723,19 @@ button.proc:active {
   font: 400 var(--mono-s)/1 var(--f-mono);
   color: var(--fg-3);
 }
-.done-item .chip {
+.archive-item .chip {
   min-width: 0;
+}
+.archive-item .chip > span:not(.mark) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.archive-count {
+  margin: var(--s1) 0;
+  color: var(--fg-3);
+}
+.archive-item .link {
+  min-height: 28px;
 }
 .notify-ask {
   height: 24px;

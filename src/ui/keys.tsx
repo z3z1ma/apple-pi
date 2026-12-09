@@ -45,7 +45,7 @@ export const KEYS = {
   floor: {
     title: "The floor",
     pin: { keys: [["p"]], does: "pin the agent in focus to a desk" },
-    done: { keys: [["d"]], does: "done with the agent in focus and those under it" },
+    done: { keys: [["d"]], does: "archive the agent in focus and those under it" },
     density: { keys: [["v"]], does: "desks or rows" },
   },
   record: {

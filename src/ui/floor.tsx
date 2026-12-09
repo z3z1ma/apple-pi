@@ -953,7 +953,7 @@ export function Floor({
   partials: Record<string, AgentSessionEvent | null>;
   needs: Need[];
 }) {
-  const tiers = useTiers(state);
+  const tiers = useTiers(state, needs);
   const pins = usePins();
   const now = useNow();
   const [box, cols] = useColumns();
@@ -985,7 +985,7 @@ export function Floor({
         {drawn.length > 0 && density === "rows" && (
           <Lanes state={state} drawn={drawn} now={now} fresh={fresh} needs={needs} quiet={tiers!.quiet} pins={pins} />
         )}
-        {ready && !drawn.length && <p className="floor-empty">No agents</p>}
+        {ready && !drawn.length && <p className="floor-empty">No agents in the working set</p>}
       </div>
       {density === "desks" && bench.length > 0 && (
         <Bench state={state} agents={bench} grouped={!lead} away={new Set(drawn.map((t) => t.name))} />

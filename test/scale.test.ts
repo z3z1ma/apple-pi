@@ -25,7 +25,7 @@ const inView = async (page: Page, selector: string) => {
 // the two with unread replies.
 const NEED = ["Inez", "Bea", "Cal", "Wes", "Kit", "Quin", "Hal", "Juno", "Mira", "Ada"];
 
-test("forty agents: a tree of roll-ups, the floor in order of need as rows or desks, and nothing leaves without the human", async () => {
+test("forty agents: a tree of roll-ups, the floor in order of need as rows or desks, and stable rows during work", async () => {
   const c = await crowd();
   const server = await serve(c.host, 0, () => {});
   const small = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), scriptedProvider({}).faux);
@@ -50,9 +50,8 @@ test("forty agents: a tree of roll-ups, the floor in order of need as rows or de
     assert.equal(await row(page, "Oli").count(), 0, "a subtree where everything is quiet is folded");
     await page.locator('.rollup[data-name="Juno"] .fold[aria-expanded="false"]').waitFor();
 
-    await row(page, "Bea").waitFor();
-    await page.locator('.rollup[data-name="Ada"] .fold').click();
-    await row(page, "Bea").waitFor({ state: "detached" });
+    await page.locator('.rollup[data-name="Ada"] .fold[aria-expanded="false"]').waitFor();
+    assert.equal(await row(page, "Bea").count(), 0, "a large active team starts folded");
     assert.equal(
       await page.locator('.rollup[data-name="Ada"] .rollup-asks').innerText(),
       "1",
@@ -66,6 +65,9 @@ test("forty agents: a tree of roll-ups, the floor in order of need as rows or de
       /^Bea\s+answer\s+\d+[smh]/,
       "who · kind · age, and no question text",
     );
+
+    // Expand Mira to inspect the per-agent read state below when needed.
+    await page.locator('.rollup[data-name="Mira"] .fold').click();
 
     // Forty agents arrive as rows: what asks and what failed come first, and all forty fit one screen.
     await page.locator('.floor-view[data-density="rows"]').waitFor();
@@ -186,7 +188,7 @@ test("forty agents: a tree of roll-ups, the floor in order of need as rows or de
       "the score keeps its height with forty agents",
     );
     await lone.locator('.floor-view[data-density="desks"]').waitFor();
-    assert.equal(await lone.locator(".filter[hidden]").count(), 1, "a short list has no filter");
+    assert.equal(await lone.locator(".filter:not([hidden])").count(), 1, "search stays available even in a short list");
     await lone.locator("body").press("f");
     await lone.locator(".filter:not([hidden]) input:focus").waitFor();
   } finally {
@@ -198,7 +200,7 @@ test("forty agents: a tree of roll-ups, the floor in order of need as rows or de
   }
 });
 
-test("forty agents: done, next unread, the filter by prefix, and subtrees that are done without a click", async () => {
+test("forty agents: archive, next unread, the filter by prefix, and delegated agents that age out without a click", async () => {
   const c = await crowd();
   const server = await serve(c.host, 0, () => {});
   const browser = await launchBrowser();
@@ -246,52 +248,80 @@ test("forty agents: done, next unread, the filter by prefix, and subtrees that a
     await page.locator("body").press("u");
     await page.waitForURL(/\/agent\/Cal$/);
 
-    // Done takes Ada and her subtree off the rail and the floor; Bea still asks, so she stays.
+    // Archive takes Ada and her subtree off the rail and the floor; Bea still asks, so she stays.
     await page.goto(server.url);
     await row(page, "Ada").hover();
     await page.locator('nav .agent-row:has(.row[data-name="Ada"]) .row-more').click();
-    await page.getByRole("menuitem", { name: /Done/ }).click();
+    await page.getByRole("menuitem", { name: /Archive/ }).click();
     await row(page, "Ada").waitFor({ state: "detached" });
     await row(page, "Bea").waitFor();
     assert.equal(await row(page, "Cal").count(), 0);
-    await page.locator(".done-open", { hasText: "done 8" }).waitFor();
+    await page.locator(".archive-open", { hasText: "Archive 8" }).waitFor();
     assert.equal(
       await page.locator('.lane[data-name="Ada"], .lane[data-name="Dov"]').count(),
       0,
-      "done agents leave the floor",
+      "archived agents leave the floor",
     );
-    await page.locator(".done-open").click();
-    await page.locator("#done-list .chip", { hasText: "Dov" }).waitFor();
+    await page.locator(".archive-open").click();
+    await page.locator("#archive-list .chip", { hasText: "Dov" }).waitFor();
     await page.keyboard.press("Escape");
 
-    // It returns by itself when it works again; the key marks done too.
+    // It returns by itself when it works again; the key archives too.
     c.scripts.Dov!.push(say("Two more flags turned up."));
     await send(c.host, "Dov", "Look again.");
     await row(page, "Dov").waitFor();
     await page.goto(`${server.url}agent/Rho`);
     await page.locator(".hostbar").waitFor();
     await page.locator("body").press("d");
-    await page.locator(".done-open", { hasText: "done 8" }).waitFor();
+    await page.locator(".archive-open", { hasText: "Archive 8" }).waitFor();
 
-    // On a later visit, a quiet subtree an agent started and the human never wrote to is done without a click; a
-    // fork the human made is not.
+    // After two hours, settled delegated agents age out without a click, even if unread.
+    // A fork the human made has a longer lifetime.
     const later = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-    await later.addInitScript((seen) => {
-      if (sessionStorage.getItem("visited")) return;
-      sessionStorage.setItem("visited", "1");
-      Object.entries(seen).forEach(([key, value]) => localStorage.setItem(key, value));
-      localStorage.setItem("apple-pi-visit", new Date().toISOString());
-    }, c.seen);
+    await later.addInitScript(
+      ({ seen, louId }) => {
+        if (sessionStorage.getItem("visited")) return;
+        sessionStorage.setItem("visited", "1");
+        Object.entries(seen).forEach(([key, value]) => localStorage.setItem(key, value));
+        const now = Date.now.bind(Date);
+        Date.now = () => now() + 2 * 60 * 60 * 1000;
+        // Leave Lou unread to exercise delegated aging without read receipts.
+        const read = JSON.parse(localStorage.getItem("apple-pi-read")!);
+        // Lou is deliberately identified below from the host summary.
+        delete read[louId];
+        localStorage.setItem("apple-pi-read", JSON.stringify(read));
+      },
+      { seen: c.seen, louId: c.host.state().trajectories.find((t) => t.name === "Lou")!.id },
+    );
     const next = await later.newPage();
     await next.goto(server.launch());
-    await next.locator(".done-open").waitFor();
-    await next.locator(".done-open").click();
-    await next.locator("#done-list .chip", { hasText: "Sol" }).waitFor();
+    await next.locator(".archive-open").waitFor();
+    await next.locator(".archive-open").click();
+    await next.locator("#archive-list .chip", { hasText: "Sol" }).waitFor();
+    await next.locator("#archive-list .chip", { hasText: "Lou" }).waitFor();
     assert.equal(
-      await next.locator("#done-list .chip", { hasText: "Tam" }).count(),
+      await next.locator("#archive-list .chip", { hasText: "Tam" }).count(),
       0,
-      "a fork the human wrote to is not done by itself",
+      "a fork the human wrote to is not archived after only two hours",
     );
+    const lou = c.host.state().trajectories.find((t) => t.name === "Lou")!;
+    assert.equal(await row(next, "Lou").count(), 0, "archived worker leaves the working set");
+    assert.equal(
+      await next.evaluate((id) => JSON.parse(localStorage.getItem("apple-pi-read")!)[id], lou.id),
+      undefined,
+      "automatic archiving does not acknowledge unread output",
+    );
+    await next.getByRole("button", { name: "Restore Lou", exact: true }).click();
+    await next.locator("#archive-list .chip", { hasText: "Lou" }).waitFor({ state: "detached" });
+    await next.keyboard.press("Escape");
+    await next.locator("nav .filter input").fill("lou");
+    await row(next, "Lou").waitFor();
+    assert.equal(await row(next, "Lou").getAttribute("data-fresh"), "true");
+    await next.locator("nav .filter input").press("Escape");
+    c.scripts.Sol!.push(say("A new preview is ready."));
+    await send(c.host, "Sol", "Refresh the preview.");
+    await next.locator(".archive-open").click();
+    await next.locator("#archive-list .chip", { hasText: "Sol" }).waitFor({ state: "detached" });
   } finally {
     await browser.close();
     await c.host.stop();
@@ -431,7 +461,28 @@ async function checkNavigationAboveAgents(page: Page) {
   }
 }
 
-test("a busy rail: twenty-one agents four deep, five views and a terminal keep the navigation clear of the agents, cut long names before their counts and scroll to every row", async () => {
+async function expandBusyTeams(page: Page) {
+  // Explicitly expand all teams before measuring the full tree; scroll to materialize windowed rows.
+  for (const name of [
+    "Mira",
+    "readme-runtime-audit",
+    "readme-tools-audit",
+    "readme-ui-audit",
+    "readme-views-audit",
+    "readme-workspace-audit",
+    "readme-native-audit",
+  ]) {
+    const fold = page.locator(`.rollup[data-name="${name}"] .fold`);
+    await page.waitForFunction((name) => {
+      const rail = document.querySelector(".rail-scroll")!;
+      rail.scrollTop = rail.scrollHeight;
+      return Boolean(document.querySelector(`.rollup[data-name="${name}"] .fold`));
+    }, name);
+    if ((await fold.getAttribute("aria-expanded")) === "false") await fold.click();
+  }
+}
+
+test("a busy rail: eighteen visible agents four deep (three archived), five views and a terminal keep the navigation clear of the agents, cut long names before their counts and scroll to every row", async () => {
   const { host, server, run } = await burst();
   await run();
   const browser = await launchBrowser();
@@ -441,8 +492,11 @@ test("a busy rail: twenty-one agents four deep, five views and a terminal keep t
       { width: 1280, height: 720 },
     ]) {
       const page = await browser.newPage({ viewport });
-      await page.goto(server.launch());
-      await page.locator(".sec-h", { hasText: "Agents 21" }).waitFor();
+      const launch = new URL(server.launch());
+      launch.pathname = "/timeline";
+      await page.goto(launch.toString());
+      await page.locator(".sec-h", { hasText: "Agents 18" }).waitFor();
+      await expandBusyTeams(page);
       if (!host.state().terminals.length) {
         await page.locator(".machine .add").click();
         await page.waitForURL(/\/terminal\//);
@@ -464,7 +518,7 @@ test("a busy rail: twenty-one agents four deep, five views and a terminal keep t
       await page.waitForFunction(() => {
         const rail = document.querySelector(".rail-scroll")!;
         rail.scrollTop = rail.scrollHeight;
-        return document.querySelectorAll(".rail .row.trajectory").length === 21;
+        return document.querySelectorAll(".rail .row.trajectory").length === 18;
       });
       const rows = await page.evaluate(() => {
         const rail = document.querySelector(".rail-scroll")!;

@@ -1,8 +1,8 @@
 // The left rail: the workspace's places, what waits for the human, the agents as a tree by origin, and the machine's
 // live commands and terminals. Order is creation order, each agent under the one that forked or started it; nothing
-// re-sorts on activity. A subtree whose agents are all quiet folds to one line that counts them; done agents leave
-// the tree for the list at the foot.
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+// re-sorts on activity. Large and quiet subtrees fold to one line that counts their descendants; archived agents leave
+// the tree for the searchable archive at the foot.
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import * as api from "./api.ts";
 import type { HostState, TrajectoryInfo } from "./api.ts";
 import {
@@ -107,6 +107,10 @@ function AgentIdentity({ t, pinned, under }: { t: TrajectoryInfo; pinned: boolea
   );
 }
 
+function rowStatus(doing: ReturnType<typeof activity>, t: TrajectoryInfo) {
+  return doing.needs && t.state !== "running" ? " attn-fact" : doing.failed ? " fail-fact" : "";
+}
+
 function AgentRow({
   state,
   t,
@@ -115,6 +119,7 @@ function AgentRow({
   current,
   pinned,
   under,
+  archived = false,
 }: {
   state: HostState;
   t: TrajectoryInfo;
@@ -123,6 +128,7 @@ function AgentRow({
   current: boolean;
   pinned: boolean;
   under?: string | undefined;
+  archived?: boolean;
 }) {
   const now = useNow();
   const doing = activity(state, t, now);
@@ -147,9 +153,8 @@ function AgentRow({
         <Mark state={state} name={t.name} size={depth ? "sm" : "md"} ring={doing.ring} needs={doing.needs} />
         <span className="who">
           <AgentIdentity t={t} pinned={pinned} under={under} />
-          <span
-            className={`doing${doing.needs && t.state !== "running" ? " attn-fact" : doing.failed ? " fail-fact" : ""}`}
-          >
+          <span className={`doing${rowStatus(doing, t)}`}>
+            {archived ? "archived · " : ""}
             {doing.words}
             {t.pending > 0 && ` · ${t.pending} queued`}
           </span>
@@ -168,55 +173,81 @@ function AgentRow({
         <button role="menuitem" onClick={() => (togglePin(t.name), document.getElementById(menu)?.hidePopover())}>
           {pinned ? "Unpin" : "Pin"} <Kbd of={KEYS.floor.pin} />
         </button>
-        <button role="menuitem" onClick={() => markDone(state, t.name)}>
-          Done <Kbd of={KEYS.floor.done} />
-        </button>
+        {archived ? (
+          <button role="menuitem" onClick={() => (notDone(t.name), document.getElementById(menu)?.hidePopover())}>
+            Restore
+          </button>
+        ) : (
+          <button role="menuitem" onClick={() => markDone(state, t.name)}>
+            Archive <Kbd of={KEYS.floor.done} />
+          </button>
+        )}
       </div>
     </div>
   );
 }
 
+function rollupCounts(below: TrajectoryInfo[], tiers: Tiers, needs: Need[]) {
+  const working = below.filter((x) => x.state === "running").length;
+  const quiet = below.filter((x) => tiers.quiet.has(x.name)).length;
+  const idle = below.length - working - quiet;
+  const names = new Set(below.map((x) => x.name));
+  const asks = needs.filter((need) =>
+    names.has(need.who ?? ("choice" in need ? need.choice.agent : null) ?? ""),
+  ).length;
+  const unread = below.reduce((sum, x) => sum + (tiers.unseen.get(x.name) ?? 0), 0);
+  const spend = below.reduce((sum, x) => sum + x.cost, 0);
+  const summary = `${below.length} agents, ${working} working, ${idle} active idle, ${quiet} quiet, ${unread} new, ${asks} asks`;
+  return { working, quiet, idle, asks, unread, spend, summary };
+}
+
 // What a subtree holds, counted: how many work, how many are quiet, a saffron mark when any asks, and its spend.
+const foldLabel = (forced: boolean, open: boolean) => (forced ? "Open for the current agent" : open ? "Fold" : "Open");
+
 function RollUp({
-  state,
   t,
   below,
   tiers,
+  needs,
   open,
+  forced,
   depth,
   onToggle,
 }: {
-  state: HostState;
   t: TrajectoryInfo;
   below: TrajectoryInfo[];
   tiers: Tiers;
+  needs: Need[];
   open: boolean;
+  forced: boolean;
   depth: number;
   onToggle: () => void;
 }) {
-  const working = below.filter((x) => x.state === "running").length;
-  const quiet = below.filter((x) => tiers.quiet.has(x.name)).length;
-  const asks = below.filter((x) => activity(state, x, 0).needs).length;
-  const spend = [t, ...below].reduce((sum, x) => sum + x.cost, 0);
+  const { working, quiet, idle, asks, unread, spend, summary } = rollupCounts(below, tiers, needs);
   return (
     <div className="rollup" style={{ marginLeft: depth * 16 }} data-name={t.name}>
       <button
         className="fold"
         aria-expanded={open}
-        aria-label={`${open ? "Fold" : "Open"} the agents under ${t.name}: ${working} working, ${quiet} quiet${asks ? `, ${asks} ${asks === 1 ? "asks" : "ask"} you` : ""}`}
+        disabled={forced}
+        aria-label={`${foldLabel(forced, open)} the agents under ${t.name}: ${summary}`}
+        title={`${summary} · ${dollars(spend)}${forced ? " · Open for the current agent" : ""}`}
         onClick={onToggle}
       >
         <span className="chev" aria-hidden="true">
           {open ? "▾" : "▸"}
         </span>
-        <span>{working} working</span>
-        <span>{quiet} quiet</span>
+        <span>{below.length} agents</span>
+        {unread > 0 && <Unread count={unread} />}
         {asks > 0 && (
-          <span className="rollup-asks attn-fact">
+          <span className="rollup-asks attn-fact" title={`${asks} asks`}>
             <i className="need-dot" />
             {asks}
           </span>
         )}
+        {working > 0 && <span>{working} working</span>}
+        {idle > 0 && <span>{idle} idle</span>}
+        {quiet > 0 && <span>{quiet} quiet</span>}
         <span className="spend">{dollars(spend)}</span>
       </button>
       {depth === 0 && (
@@ -258,7 +289,8 @@ const STATES: Record<string, (state: HostState, tiers: Tiers, t: TrajectoryInfo)
   interrupted: (_, __, t) => t.interrupted,
   settled: (state, _, t) => activity(state, t, 0).word === "settled",
   quiet: (_, tiers, t) => tiers.quiet.has(t.name),
-  done: (_, tiers, t) => tiers.done.has(t.name),
+  done: (_, tiers, t) => archived(tiers, t),
+  archived: (_, tiers, t) => archived(tiers, t),
 };
 
 // Each word matches the start of a name or of a word of the purpose, or a state once only one state word starts with it.
@@ -283,6 +315,7 @@ function unreadOf(state: HostState, tiers: Tiers) {
 function agentTree(
   state: HostState,
   place: Place,
+  needs: Need[],
   tiers: Tiers,
   pins: ReturnType<typeof usePins>,
   folds: Record<string, boolean>,
@@ -304,8 +337,17 @@ function agentTree(
   const above = new Set<string>();
   for (let up = current && byName.get(originOf(current) ?? ""); up; up = byName.get(originOf(up) ?? ""))
     above.add(up.name);
-  const isOpen = (t: TrajectoryInfo) => above.has(t.name) || (folds[t.id] ?? below(t.name).some(active));
-  const asRow = (t: TrajectoryInfo) => active(t) || t === current || above.has(t.name) || below(t.name).some(active);
+  const isOpen = (t: TrajectoryInfo) =>
+    above.has(t.name) ||
+    (folds[t.id] ??
+      (below(t.name).some((x) => pins.has(x.name)) || (below(t.name).length < 5 && below(t.name).some(active))));
+  const asRow = (t: TrajectoryInfo) =>
+    active(t) ||
+    t === current ||
+    above.has(t.name) ||
+    below(t.name).some(active) ||
+    folds[t.id] !== undefined ||
+    below(t.name).some((x) => folds[x.id] !== undefined);
   const fresh = (t: TrajectoryInfo) => tiers.unseen.get(t.name) ?? 0;
 
   function node(t: TrajectoryInfo, depth: number): ReactNode[] {
@@ -319,6 +361,7 @@ function agentTree(
         fresh={fresh(t)}
         current={t === current}
         pinned={pins.has(t.name)}
+        archived={archived(tiers, t)}
       />,
     ];
     if (!sub.length) return out;
@@ -326,11 +369,12 @@ function agentTree(
     out.push(
       <RollUp
         key={`${t.name} rollup`}
-        state={state}
         t={t}
         below={sub}
         tiers={tiers}
+        needs={needs}
         open={open}
+        forced={above.has(t.name)}
         depth={depth}
         onToggle={() => setOpen(t.id, !open)}
       />,
@@ -437,38 +481,23 @@ function Agents({
   state,
   place,
   tiers,
+  needs,
   filter,
   setFilter,
 }: {
   state: HostState;
   place: Place;
   tiers: Tiers;
+  needs: Need[];
   filter: string;
   setFilter: (filter: string) => void;
 }) {
   const [folds, setOpen] = useFolds();
   const pins = usePins();
-  const [asked, setAsked] = useState(false);
-  const [long, setLong] = useState(false);
   const field = useRef<HTMLInputElement>(null);
-  const list = useRef<HTMLDivElement>(null);
-  const { current, below, isOpen, fresh, treeRows } = agentTree(state, place, tiers, pins, folds, setOpen);
+  const { current, below, isOpen, fresh, treeRows } = agentTree(state, place, needs, tiers, pins, folds, setOpen);
 
-  useAgentKeys(state, place, tiers, current, below, isOpen, setOpen, () => {
-    setAsked(true);
-    requestAnimationFrame(() => field.current?.focus());
-  });
-
-  // The filter is drawn only when the list is longer than the rail shows; f always brings it.
-  useLayoutEffect(() => {
-    const scroller = list.current?.closest(".rail-scroll");
-    if (!scroller) return;
-    const measure = () => setLong(list.current!.offsetHeight > scroller.clientHeight);
-    const observer = new ResizeObserver(measure);
-    observer.observe(list.current!);
-    observer.observe(scroller);
-    return () => observer.disconnect();
-  }, []);
+  useAgentKeys(state, place, tiers, current, below, isOpen, setOpen, () => field.current?.focus());
 
   const words = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const found = words.length ? roster(state).filter(({ t }) => matches(state, tiers, t, words)) : [];
@@ -484,13 +513,14 @@ function Agents({
             current={t === current}
             pinned={pins.has(t.name)}
             under={topOf(state, t)?.name}
+            archived={archived(tiers, t)}
           />
         ))
       : treeRows();
   const { marker, drawn } = useGrowing<HTMLParagraphElement>(rows.length);
   return (
     <>
-      <label className="filter" hidden={!long && !asked && !filter}>
+      <label className="filter">
         <input
           ref={field}
           type="search"
@@ -498,11 +528,9 @@ function Agents({
           aria-label="Filter agents"
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
-          onBlur={() => setAsked(false)}
           onKeyDown={(event) => {
             if (event.key === "Escape") {
               setFilter("");
-              setAsked(false);
               event.currentTarget.blur();
             }
             if (event.key === "Enter" && found[0]) go(paths.trajectory(found[0].t.name));
@@ -512,7 +540,7 @@ function Agents({
         />
         {!filter && <Kbd of={KEYS.rail.filter} />}
       </label>
-      <div className="agents" ref={list}>
+      <div className="agents">
         {rows.slice(0, drawn)}
         {drawn < rows.length && <p ref={marker} />}
         {words.length > 0 && found.length === 0 && <p className="empty">No match</p>}
@@ -521,30 +549,71 @@ function Agents({
   );
 }
 
-// The agents the human is done with, counted at the foot of the rail; the count opens them.
-function DoneList({ state, tiers }: { state: HostState; tiers: Tiers }) {
+// An automatically archived agent may temporarily appear in the tree while its record is open.
+const archived = (tiers: Tiers, t: TrajectoryInfo) => tiers.done.has(t.name) || tiers.autoArchived.has(t.name);
+
+// Search all archived agents, newest activity first, independently of the roster's filter.
+function ArchiveList({ state, tiers }: { state: HostState; tiers: Tiers }) {
   const [open, setOpen] = useState(false);
-  const done = roster(state).filter(({ t }) => tiers.done.has(t.name));
-  if (!done.length) return null;
+  const [filter, setFilter] = useState("");
+  const field = useRef<HTMLInputElement>(null);
+  const archive = state.trajectories.filter((t) => archived(tiers, t));
+  const words = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const found = archive
+    .filter((t) => matches(state, tiers, t, words))
+    .sort((a, b) => (b.last_entry_at ?? b.created_at).localeCompare(a.last_entry_at ?? a.created_at));
+  const { marker, drawn } = useGrowing<HTMLParagraphElement>(open ? found.length : 0);
   return (
     <>
-      <button className="done-open" popoverTarget="done-list">
-        done <span className="count">{done.length}</span>
+      <button className="archive-open" popoverTarget="archive-list">
+        Archive <span className="count">{archive.length}</span>
       </button>
-      <div popover="auto" id="done-list" className="done-list" onToggle={(event) => setOpen(event.newState === "open")}>
+      <div
+        popover="auto"
+        id="archive-list"
+        className="archive-list"
+        role="region"
+        aria-label="Archived agents"
+        onToggle={(event) => setOpen(event.newState === "open")}
+      >
+        <label className="archive-filter">
+          <input
+            ref={field}
+            type="search"
+            autoFocus
+            aria-label="Search archive"
+            placeholder="Search archive"
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+          />
+        </label>
+        <p className="archive-count" role="status">
+          {found.length} of {archive.length} archived
+        </p>
         {open &&
-          done.map(({ t }) => (
-            <div key={t.name} className="done-item">
-              <button className="chip" data-agent={t.name} onClick={() => go(paths.trajectory(t.name))}>
+          found.slice(0, drawn).map((t) => (
+            <div key={t.name} className="archive-item">
+              <button
+                className="chip"
+                data-agent={t.name}
+                onClick={() => go(paths.trajectory(t.name))}
+                title={t.purpose ?? t.name}
+              >
                 <Mark state={state} name={t.name} size="xs" />
-                {t.name}
+                <span>{t.name}</span>
               </button>
-              {t.last_entry_at && <When at={t.last_entry_at} />}
-              <button className="link" onClick={() => notDone(t.name)}>
-                Not done
+              <When at={t.last_entry_at ?? t.created_at} />
+              <button
+                className="link"
+                aria-label={`Restore ${t.name}`}
+                onClick={() => (field.current?.focus(), notDone(t.name))}
+              >
+                Restore
               </button>
             </div>
           ))}
+        {open && drawn < found.length && <p ref={marker} />}
+        {found.length === 0 && <p className="empty">{archive.length ? "No match" : "No archived agents"}</p>}
       </div>
     </>
   );
@@ -730,7 +799,7 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
 }
 
 export function Rail({ state, place, needs }: { state?: HostState | undefined; place: Place; needs: Need[] }) {
-  const tiers = useTiers(state);
+  const tiers = useTiers(state, needs);
   const [filter, setFilter] = useState("");
   return (
     <nav className="rail" aria-label="Places">
@@ -740,21 +809,26 @@ export function Rail({ state, place, needs }: { state?: HostState | undefined; p
 
         <section className="roster">
           <h2 className="label sec-h">
-            Agents <span className="count">{state?.trajectories.length ?? ""}</span>
+            Agents{" "}
+            <span className="count" title="Agents in the roster">
+              {state && tiers ? state.trajectories.length - tiers.done.size : ""}
+            </span>
             <button className="add" onClick={startAgent} aria-label="Start an agent" title="Start an agent">
               +
             </button>
           </h2>
-          {state && tiers && <Agents state={state} place={place} tiers={tiers} filter={filter} setFilter={setFilter} />}
+          {state && tiers && (
+            <Agents state={state} place={place} tiers={tiers} needs={needs} filter={filter} setFilter={setFilter} />
+          )}
         </section>
 
         {state && <Machine state={state} place={place} />}
       </div>
-      <p className="keys">
-        {state && tiers && <DoneList state={state} tiers={tiers} />}
+      <div className="keys">
+        {state && tiers && <ArchiveList state={state} tiers={tiers} />}
         <NotifyControl />
         <KeyHint of={KEYS.anywhere.help} />
-      </p>
+      </div>
     </nav>
   );
 }
