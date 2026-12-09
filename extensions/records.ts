@@ -443,7 +443,10 @@ function queryColumns(source: Exclude<Source, "peers">, query: NativeQuery): str
 
 function projectColumn(row: Row, source: Exclude<Source, "peers">, column: string): Scalar {
   const value = row[column];
-  if (value === undefined) throw Error(`Invalid ${source} record: missing column ${column}.`);
+  if (value === undefined) {
+    if (SCHEMA[source][column]?.endsWith("|null")) return null;
+    throw Error(`Invalid ${source} record: missing column ${column}.`);
+  }
   return value;
 }
 

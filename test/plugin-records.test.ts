@@ -334,6 +334,7 @@ test("record projections reject missing fields and validate query columns before
     // Legacy provenance is normalized, but the original required link fields must be present.
     writeFileSync(file, '{"id":1}\n', "utf8");
     assert.deepEqual(t.query({ source: "links", select: ["id", "author_session_id"] }).rows, [[1, null]]);
+    assert.deepEqual(t.query({ source: "links", select: ["note", "from_revision"] }).rows, [[null, null]]);
     assert.throws(() => t.query({ source: "links", select: ["relation"] }), /missing column relation/);
     writeFileSync(file, "not-json\n", "utf8");
     assert.throws(() => t.query({ source: "links", select: ["unknown"] }), /No column unknown/);

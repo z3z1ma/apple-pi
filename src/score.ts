@@ -104,7 +104,7 @@ export function readScore(db: DatabaseSync, span: { from?: number; to?: number }
     if (list) list.push(e);
     else own.set(e.lane, [e]);
     const index = entryIndex.get(e.lane) ?? new Map<string, Entry>();
-    index.set(e.id, e);
+    if (!index.has(e.id)) index.set(e.id, e);
     entryIndex.set(e.lane, index);
     lanes.add(e.lane);
   }

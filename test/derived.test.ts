@@ -117,3 +117,50 @@ test("an edit records the entries it dropped, a fork's file holds only its own e
     assert.deepEqual(snapshot(), original, change);
   }
 });
+
+test("score delivery lookup retains the first entry when a reused lane and entry ID coincide", () => {
+  const store = openStore(":memory:");
+  try {
+    const add = (id: string) => {
+      store.addTrajectory(
+        { id, name: "Kit", started_by: null, cwd: "/" },
+        { base_seq: -1, messages: [], origin: "start", note: null },
+      );
+      const { id: messageId } = store.acceptMessage(
+        {
+          send_id: null,
+          sender_id: null,
+          task_id: null,
+          kind: "message",
+          body: id,
+          is_request: false,
+          responder_id: null,
+          answers: null,
+        },
+        [{ trajectory_id: id, reason: "to", wake: true }],
+      );
+      return messageId;
+    };
+    const from = Date.now() - 60_000;
+    const entry = (messageId: number, at: number) => ({
+      type: "custom_message" as const,
+      customType: "human",
+      id: "same-entry",
+      parentId: null,
+      timestamp: new Date(at).toISOString(),
+      content: "Hello",
+      display: true,
+      details: { messageId },
+    });
+    const first = add("old");
+    store.addEntry("old", 0, entry(first, from + 1000));
+    store.retire(["old"]);
+    const second = add("new");
+    store.addEntry("new", 0, entry(second, from + 2000));
+    const score = store.score({ from, to: Date.now() + 1000 }, 100, 1);
+    assert.equal(score.entries.length, 2);
+    assert.equal(score.marks.find((mark) => mark.kind === "said")?.entry?.at, from + 1000);
+  } finally {
+    store.close();
+  }
+});
