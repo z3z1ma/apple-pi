@@ -190,7 +190,7 @@ export const finalOf = (turn: Turn) => {
   return last !== turn.head && assistantOf(last) && !callsOf(assistantOf(last)).length ? last : null;
 };
 
-export type Part = { item: Item } | { group: Item[] };
+type Part = { item: Item } | { group: Item[] };
 
 export function partsOf(items: Item[]) {
   const parts: Part[] = [];
