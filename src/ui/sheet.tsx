@@ -1,19 +1,16 @@
 // The Needs You sheet: one waiting item at a time over the current view, oldest first, with its evidence and the
 // host's own control for its kind. Answering records what the other paths record and moves to the next item.
-import { useContext, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import * as api from "./api.ts";
 import { type HostState, type HumanRequest, type TaskFile } from "./api.ts";
 import { validateInstrument, viewBlocks } from "../instruments/validate.ts";
 import type { Need } from "./attention.ts";
 import { busy, Live } from "./facts.ts";
 import { AgentView, agentHome, Linked, refPattern, RefChip, taskHome, Workspace } from "./instruments.tsx";
-import { Kbd, KEYS } from "./keys.tsx";
+import { Kbd, KEYS, typing } from "./keys.tsx";
 import { agentStyle, Mark, viewTitle } from "./marks.tsx";
 import { When } from "./shell.tsx";
 import "./sheet.css";
-
-const typing = (target: EventTarget) =>
-  target instanceof HTMLElement && target.closest("input, textarea, select") !== null;
 
 function arrival(state: HostState, name: string) {
   return state.trajectories.find((t) => t.name === name)?.state === "running"
@@ -194,15 +191,17 @@ function Choose({
   );
   if (!file) return null;
   const asked = decisions(file, need.choice.questions);
+  const revision = file.revision;
   async function choose(option: string, button: HTMLElement) {
+    const writtenNote = note.current?.value;
     const result = await busy(
       button,
       api.choose({
-        task: need.choice.task ?? undefined,
+        ...(need.choice.task !== null ? { task: need.choice.task } : {}),
         path: need.choice.path,
-        revision: file!.revision,
+        revision,
         option,
-        note: note.current?.value || undefined,
+        ...(writtenNote ? { note: writtenNote } : {}),
       }),
     );
     if (result) onDone(result.text);
@@ -281,6 +280,35 @@ function Evidence({ refs }: { refs: string[] }) {
   );
 }
 
+function plainKey(event: KeyboardEvent) {
+  return !event.metaKey && !event.ctrlKey && !event.altKey && !typing(event.target);
+}
+
+function NeedAuthor({ state, need }: { state: HostState; need: Need }) {
+  return (
+    <p className="who">
+      {need.who && <Mark state={state} name={need.who} size="sm" />}
+      {"choice" in need ? (
+        <>
+          <b title={need.choice.path}>{need.choice.text === null ? viewTitle(need.choice.path) : need.choice.agent}</b>
+          <When at={need.at} />
+          {need.choice.text === null && (
+            <span>{need.choice.task !== null ? `task ${need.choice.task}` : need.choice.agent}</span>
+          )}
+        </>
+      ) : (
+        <>
+          <b data-agent={need.who ?? undefined} tabIndex={need.who ? 0 : undefined}>
+            {need.who ?? `task ${need.task}`}
+          </b>
+          <When at={need.at} />
+          <span>{need.detail.split(" · ").slice(1).join(" · ")}</span>
+        </>
+      )}
+    </p>
+  );
+}
+
 export function NeedsSheet({
   state,
   needs,
@@ -296,7 +324,10 @@ export function NeedsSheet({
   const [at, setAt] = useState<string | null>(null);
   const [answered, setAnswered] = useState<string[]>([]);
   const [receipt, setReceipt] = useState("");
-  const list = needs.filter((need) => !answered.includes(need.key));
+  const list = useMemo(() => {
+    const excluded = new Set(answered);
+    return needs.filter((need) => !excluded.has(need.key));
+  }, [needs, answered]);
   const index = Math.max(
     0,
     list.findIndex((need) => need.key === at),
@@ -325,12 +356,13 @@ export function NeedsSheet({
   const close = () => dialog.current!.close();
   const later = () => setAt(list[(index + 1) % list.length]?.key ?? null);
   function done(line: string) {
+    if (!need) return;
     setReceipt(line);
     setAnswered((keys) => [...keys, need.key]);
     setAt(list[index + 1]?.key ?? list[0]?.key ?? null);
   }
   function onKeyDown(event: KeyboardEvent) {
-    const plain = !event.metaKey && !event.ctrlKey && !event.altKey && !typing(event.target);
+    const plain = plainKey(event);
     if ((event.altKey && event.code === "KeyN") || (event.key === "n" && plain)) {
       event.preventDefault();
       later();
@@ -374,28 +406,7 @@ export function NeedsSheet({
               data-kind={need.kind}
               style={need.who ? agentStyle(state, need.who) : undefined}
             >
-              <p className="who">
-                {need.who && <Mark state={state} name={need.who} size="sm" />}
-                {"choice" in need ? (
-                  <>
-                    <b title={need.choice.path}>
-                      {need.choice.text === null ? viewTitle(need.choice.path) : need.choice.agent}
-                    </b>
-                    <When at={need.at} />
-                    {need.choice.text === null && (
-                      <span>{need.choice.task !== null ? `task ${need.choice.task}` : need.choice.agent}</span>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <b data-agent={need.who ?? undefined} tabIndex={need.who ? 0 : undefined}>
-                      {need.who ?? `task ${need.task}`}
-                    </b>
-                    <When at={need.at} />
-                    <span>{need.detail.split(" · ").slice(1).join(" · ")}</span>
-                  </>
-                )}
-              </p>
+              <NeedAuthor state={state} need={need} />
               {"request" in need && (
                 <Ask
                   state={state}

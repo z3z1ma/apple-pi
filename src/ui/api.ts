@@ -368,7 +368,7 @@ export async function introspect(
     method: "POST",
     headers: { "content-type": "application/json", accept: "application/json" },
     body: JSON.stringify({ query, params }),
-    signal,
+    ...(signal ? { signal } : {}),
   });
   const result = await response.json().catch(() => ({}));
   if (!response.ok) return { error: result.error ?? `The host answered ${response.status}.` };

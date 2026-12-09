@@ -60,7 +60,7 @@ export function useGrowing<T extends HTMLElement>(count: number) {
   useLayoutEffect(() => {
     const element = marker.current;
     if (!element || drawn >= count) return;
-    const observer = new IntersectionObserver(([seen]) => seen.isIntersecting && setDrawn((n) => n * 2), {
+    const observer = new IntersectionObserver(([seen]) => seen?.isIntersecting && setDrawn((n) => n * 2), {
       root: scrollerOf(element),
       rootMargin: "100% 0px",
     });

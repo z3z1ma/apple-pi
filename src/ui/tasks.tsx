@@ -5,6 +5,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent as KeyEvent,
@@ -34,7 +35,7 @@ import {
 } from "./api.ts";
 import type { Need } from "./attention.ts";
 import { InstrumentView, Linked, openView, Path, taskHome, Workspace } from "./instruments.tsx";
-import { Live } from "./facts.ts";
+import { indexOf, Live } from "./facts.ts";
 import { Kbd, KEYS, typing } from "./keys.tsx";
 import { agentStyle, HumanMark, Mark, viewTitle } from "./marks.tsx";
 import { go, paths, setParam } from "./route.ts";
@@ -50,7 +51,36 @@ function audience(message: TaskMessage) {
     .join(" · ");
 }
 
-function Messages({ messages, state, children }: { messages: TaskMessage[]; state?: HostState; children?: ReactNode }) {
+function MessageAuthor({ message, state }: { message: TaskMessage; state?: HostState | undefined }) {
+  return (
+    <p className="author">
+      {message.sender ? (
+        <Mark state={state} name={message.sender} size="xs" />
+      ) : (
+        message.kind === "message" && <span className="you-mark" aria-hidden="true" />
+      )}
+      <b>{message.sender ?? (message.kind === "message" ? "you" : "host")}</b>
+      <span>→ {audience(message)}</span>
+      {message.responder && (
+        <span className={message.answered_by === null ? "request open" : "request"}>
+          request to {message.responder} ·{" "}
+          {message.answered_by === null ? "open" : `answered by m${message.answered_by}`}
+        </span>
+      )}
+      {message.answers !== null && <span>answers request m{message.answers}</span>}
+    </p>
+  );
+}
+
+function Messages({
+  messages,
+  state,
+  children,
+}: {
+  messages: TaskMessage[];
+  state?: HostState | undefined;
+  children?: ReactNode;
+}) {
   return (
     <div className="task-messages">
       {children}
@@ -70,22 +100,7 @@ function Messages({ messages, state, children }: { messages: TaskMessage[]; stat
               {message.kind !== "message" && <span className="kind">{message.kind}</span>}
             </div>
             <div className="bd">
-              <p className="author">
-                {message.sender ? (
-                  <Mark state={state} name={message.sender} size="xs" />
-                ) : (
-                  message.kind === "message" && <span className="you-mark" aria-hidden="true" />
-                )}
-                <b>{message.sender ?? (message.kind === "message" ? "you" : "host")}</b>
-                <span>→ {audience(message)}</span>
-                {message.responder && (
-                  <span className={message.answered_by === null ? "request open" : "request"}>
-                    request to {message.responder} ·{" "}
-                    {message.answered_by === null ? "open" : `answered by m${message.answered_by}`}
-                  </span>
-                )}
-                {message.answers !== null && <span>answers request m{message.answers}</span>}
-              </p>
+              <MessageAuthor message={message} state={state} />
               {printed ? (
                 <p className="host-note">{message.body}</p>
               ) : (
@@ -193,6 +208,55 @@ function TaskDetail({ task, messages }: { task: TaskInfo; messages: number }) {
   );
 }
 
+function TaskHeader({
+  task,
+  state,
+  summary,
+  parentTitle,
+  messages,
+}: {
+  task: TaskInfo;
+  state: HostState | undefined;
+  summary: TaskSummary | undefined;
+  parentTitle: string | undefined;
+  messages: number;
+}) {
+  const status = statusFact(summary);
+  return (
+    <header className="viewhead task-bar">
+      <div className="titles">
+        <p className="fact-line">
+          {status && <span className="status-fact">{status}</span>}
+          {parentTitle && <span>part of {parentTitle}</span>}
+          {task.creator && <Origin task={task} state={state} />}
+          <Path value={task.dir} />
+        </p>
+        <h1>{task.title}</h1>
+        <dl className="task-facts">
+          <div className="participants">
+            <dt className="label">on it</dt>{" "}
+            <dd>
+              {task.participants.length === 0 && <span className="nobody">nobody</span>}
+              {task.participants.map((p) => (
+                <span key={p.id} className="participant" style={agentStyle(state, p.name)}>
+                  <Mark state={state} name={p.name} size="xs" />
+                  <b>{p.name}</b>
+                  {p.focused ? <span className="focus">focus</span> : null}
+                </span>
+              ))}
+            </dd>
+          </div>
+        </dl>
+      </div>
+      <span className="task-controls">
+        <StatusControl key={`${task.id}:${task.status}`} task={task} />
+        <DeadlineForm target={{ task: task.id }} deadline={task.deadline} closed={task.status === "closed"} />
+        <TaskDetail task={task} messages={messages} />
+      </span>
+    </header>
+  );
+}
+
 export function TaskView({
   task,
   version: state,
@@ -200,7 +264,7 @@ export function TaskView({
   instrument,
 }: {
   task: TaskInfo;
-  version?: HostState;
+  version?: HostState | undefined;
   parentTitle?: string;
   instrument: string | null;
 }) {
@@ -273,37 +337,7 @@ export function TaskView({
   return (
     <Workspace.Provider value={here}>
       <section className="task-view">
-        <header className="viewhead task-bar">
-          <div className="titles">
-            <p className="fact-line">
-              {statusFact(summary) && <span className="status-fact">{statusFact(summary)}</span>}
-              {parentTitle && <span>part of {parentTitle}</span>}
-              {task.creator && <Origin task={task} state={state} />}
-              <Path value={task.dir} />
-            </p>
-            <h1>{task.title}</h1>
-            <dl className="task-facts">
-              <div className="participants">
-                <dt className="label">on it</dt>{" "}
-                <dd>
-                  {task.participants.length === 0 && <span className="nobody">nobody</span>}
-                  {task.participants.map((p) => (
-                    <span key={p.id} className="participant" style={agentStyle(state, p.name)}>
-                      <Mark state={state} name={p.name} size="xs" />
-                      <b>{p.name}</b>
-                      {p.focused ? <span className="focus">focus</span> : null}
-                    </span>
-                  ))}
-                </dd>
-              </div>
-            </dl>
-          </div>
-          <span className="task-controls">
-            <StatusControl key={`${task.id}:${task.status}`} task={task} />
-            <DeadlineForm target={{ task: task.id }} deadline={task.deadline} closed={task.status === "closed"} />
-            <TaskDetail task={task} messages={messages.length} />
-          </span>
-        </header>
+        <TaskHeader task={task} state={state} summary={summary} parentTitle={parentTitle} messages={messages.length} />
         {tabs}
         <div className="task-body">
           {folder !== null ? (
@@ -323,7 +357,7 @@ export function TaskView({
 export { Messages };
 
 // The agent that made the task, at its entry then, and the task it was focused on.
-function Origin({ task, state }: { task: TaskInfo; state?: HostState }) {
+function Origin({ task, state }: { task: TaskInfo; state?: HostState | undefined }) {
   const { open } = useContext(Workspace);
   const from = task.source_task_id;
   return (
@@ -334,7 +368,7 @@ function Origin({ task, state }: { task: TaskInfo; state?: HostState }) {
         <>
           {" · while on "}
           <button className="ref" onClick={() => open(`task:${from}`)}>
-            {state?.tasks.find((t) => t.id === from)?.title ?? `task ${from}`}
+            {taskTitle(state, from) ?? `task ${from}`}
           </button>
         </>
       )}
@@ -368,7 +402,11 @@ function Description({ dir, title }: { dir: string; title: string }) {
       </div>
       <div className="bd">
         {invalid && <p className="fail-fact fact-line">{invalid}</p>}
-        <Words text={top && loose(top[2]) === loose(title) ? top[1] + file.text.slice(top[0].length) : file.text} />
+        <Words
+          text={
+            top && loose(top[2] ?? "") === loose(title) ? (top[1] ?? "") + file.text.slice(top[0].length) : file.text
+          }
+        />
       </div>
     </article>
   );
@@ -429,8 +467,12 @@ function Files({ task, at }: { task: TaskInfo; at: string }) {
   );
 }
 
+function taskTitle(state: HostState | undefined, id: number) {
+  return state?.tasks.find((t) => t.id === id)?.title;
+}
+
 // The other end of a link: an agent by its mark, a task by its name, a URL as a link, a record as a chip, the rest as written.
-function LinkEnd({ value, state }: { value: string; state?: HostState }) {
+function LinkEnd({ value, state }: { value: string; state?: HostState | undefined }) {
   const { open } = useContext(Workspace);
   const [, kind, key = ""] = /^([a-z][\w+.-]*):([^@#]*)/i.exec(value) ?? [];
   if (value === "human")
@@ -450,7 +492,7 @@ function LinkEnd({ value, state }: { value: string; state?: HostState }) {
   if (kind === "task")
     return (
       <button className="ref" onClick={() => open(`task:${key}`)}>
-        {state?.tasks.find((t) => t.id === Number(key))?.title ?? value}
+        {taskTitle(state, Number(key)) ?? value}
       </button>
     );
   if (/^https?:\/\//i.test(value))
@@ -464,7 +506,7 @@ function LinkEnd({ value, state }: { value: string; state?: HostState }) {
 }
 
 // The links with this task at an end, newest first and a page at a time, grouped by direction and relation.
-function Links({ task, state }: { task: number; state?: HostState }) {
+function Links({ task, state }: { task: number; state?: HostState | undefined }) {
   const [pages, setPages] = useState(1);
   const [read, setRead] = useState<TaskLinks>();
   useEffect(() => {
@@ -565,9 +607,10 @@ function Tabs({
   const id = `tabs-${useId()}`;
   const at = list.findIndex((view) => view.path === current);
   const fit = Math.max(1, list.length - over);
+  const active = list[at];
   const order =
-    at >= fit
-      ? [...list.slice(0, fit - 1), list[at], ...list.slice(fit - 1).filter((view) => view !== list[at])]
+    active && at >= fit
+      ? [...list.slice(0, fit - 1), active, ...list.slice(fit - 1).filter((view) => view !== active)]
       : list;
   const tab = (view: Instrument) => (
     <button
@@ -617,10 +660,32 @@ function Tabs({
 // The list the human opened a task from, so Escape on the task returns to it.
 let listAt: string | null = null;
 
-function taskTree(tasks: TaskInfo[], parent: number | null = null, depth = 0): { task: TaskInfo; depth: number }[] {
-  return tasks
-    .filter((t) => t.parent_id === parent)
-    .flatMap((task) => [{ task, depth }, ...taskTree(tasks, task.id, depth + 1)]);
+function taskTree(tasks: TaskInfo[]): TaskInfo[] {
+  const children = new Map<number | null, TaskInfo[]>();
+  for (const task of tasks) {
+    const siblings = children.get(task.parent_id);
+    if (siblings) siblings.push(task);
+    else children.set(task.parent_id, [task]);
+  }
+  const ordered: TaskInfo[] = [];
+  const walk = (parent: number | null) => {
+    for (const task of children.get(parent) ?? []) {
+      ordered.push(task);
+      walk(task.id);
+    }
+  };
+  walk(null);
+  return ordered;
+}
+
+// Indent only through parents present in this group, preserving its preorder.
+function groupDepths(tasks: TaskInfo[]) {
+  const depths = new Map<number, number>();
+  for (const task of tasks) {
+    const parentDepth = task.parent_id === null ? undefined : depths.get(task.parent_id);
+    depths.set(task.id, parentDepth === undefined ? 0 : parentDepth + 1);
+  }
+  return depths;
 }
 
 const GROUPS = [
@@ -631,10 +696,14 @@ const GROUPS = [
 
 // When a task last moved: its creation, or the latest entry of an agent whose focus it is.
 function movedAt(state: HostState, task: TaskInfo) {
-  const entries = task.participants
-    .filter((p) => p.focused)
-    .map((p) => state.trajectories.find((t) => t.name === p.name)?.last_entry_at ?? "");
-  return [task.created_at, ...entries].sort().at(-1)!;
+  let latest = task.created_at;
+  const { byName } = indexOf(state);
+  for (const participant of task.participants) {
+    if (!participant.focused) continue;
+    const at = byName.get(participant.name)?.last_entry_at;
+    if (at && at > latest) latest = at;
+  }
+  return latest;
 }
 
 // Each task's views, read again when the task moves.
@@ -647,7 +716,9 @@ function useTaskViews(state: HostState, tasks: TaskInfo[]) {
       if (read.current.get(task.id) === moved) continue;
       read.current.set(task.id, moved);
       instruments(task.id).then(
-        (list) => setViews((all) => new Map(all).set(task.id, list)),
+        (list) => {
+          if (read.current.get(task.id) === moved) setViews((all) => new Map(all).set(task.id, list));
+        },
         () => {},
       );
     }
@@ -657,6 +728,7 @@ function useTaskViews(state: HostState, tasks: TaskInfo[]) {
 
 // Each word matches the start of a word of the task's name, of an agent on it, of one of its views, or of its state.
 function matches(task: TaskInfo, group: string, views: Instrument[], words: string[]) {
+  if (!words.length) return true;
   const parts = [
     task.title,
     ...task.participants.map((p) => p.name),
@@ -728,6 +800,12 @@ function TaskLine({
   );
 }
 
+function EmptyTaskList({ total, shown }: { total: number; shown: boolean }) {
+  if (!total) return <p className="empty">No tasks yet</p>;
+  if (!shown) return <p className="empty">No match</p>;
+  return null;
+}
+
 // Every task on one page: in work, ready and draft, each nested by parent, then the closed ones as one count that opens in
 // place. One field filters them all. The selected task and the filter are in the address, so the list returns as it was.
 export function TasksPage({ state, needs }: { state: HostState; needs: Need[] }) {
@@ -741,7 +819,8 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
   const open = state.tasks.filter((task) => task.status !== "closed");
   const views = useTaskViews(state, closedOpen ? state.tasks : open);
   const viewsOf = (task: TaskInfo) => views.get(task.id) ?? [];
-  const tree = taskTree(state.tasks);
+  const tree = useMemo(() => taskTree(state.tasks), [state.tasks]);
+  const waiting = new Set(needs.map((need) => need.task));
 
   function remember(next: { q?: string; at?: number | null }) {
     const url = new URL(location.href);
@@ -785,28 +864,24 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
     all[now < 0 ? (step > 0 ? 0 : all.length - 1) : Math.max(0, Math.min(all.length - 1, now + step))]?.focus();
   }
 
-  const line = ({ task }: { task: TaskInfo }, group: { task: TaskInfo }[]) => {
-    const depthOf = (t: TaskInfo): number => {
-      const parent = group.find(({ task: p }) => p.id === t.parent_id)?.task;
-      return parent ? depthOf(parent) + 1 : 0;
-    };
-    return (
+  const lines = (group: TaskInfo[]) => {
+    const depths = groupDepths(group);
+    return group.map((task) => (
       <TaskLine
         key={task.id}
         state={state}
         task={task}
-        depth={depthOf(task)}
+        depth={depths.get(task.id) ?? 0}
         views={viewsOf(task)}
-        waits={needs.some((need) => need.task === task.id)}
+        waits={waiting.has(task.id)}
         selected={at === task.id}
         onSelect={() => select(task.id)}
       />
-    );
+    ));
   };
-  const closed = tree.filter(({ task }) => task.status === "closed" && matches(task, "closed", viewsOf(task), words));
+  const closed = tree.filter((task) => task.status === "closed" && matches(task, "closed", viewsOf(task), words));
   const groups = GROUPS.map(
-    ([name, holds]) =>
-      [name, tree.filter(({ task }) => holds(task) && matches(task, name, viewsOf(task), words))] as const,
+    ([name, holds]) => [name, tree.filter((task) => holds(task) && matches(task, name, viewsOf(task), words))] as const,
   );
   const shown = groups.some(([, group]) => group.length) || closed.length;
 
@@ -839,8 +914,7 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
         </label>
       </header>
       <div className="task-list" ref={list}>
-        {!state.tasks.length && <p className="empty">No tasks yet</p>}
-        {state.tasks.length > 0 && !shown && <p className="empty">No match</p>}
+        <EmptyTaskList total={state.tasks.length} shown={Boolean(shown)} />
         {groups.map(
           ([name, group]) =>
             group.length > 0 && (
@@ -848,7 +922,7 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
                 <h2 className="group-h">
                   {name} <span className="count">{group.length}</span>
                 </h2>
-                {group.map((row) => line(row, group))}
+                {lines(group)}
               </div>
             ),
         )}
@@ -860,7 +934,7 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
               </span>
               <span>{closed.length} closed</span>
             </button>
-            {closedOpen && closed.map((row) => line(row, closed))}
+            {closedOpen && lines(closed)}
           </div>
         )}
       </div>

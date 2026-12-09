@@ -242,21 +242,30 @@ addEventListener(
     const target = event.target as HTMLElement;
     const stop = () => (event.preventDefault(), event.stopPropagation());
     const layer = open.findLast((l) => shown(l.layer))?.layer;
-    if (layer) {
-      if (layer.id === "mention-list" || layer.contains(target)) return;
-      if (layer.popover === "manual") return (stop(), layer.hidePopover());
-      return event.stopPropagation();
-    }
+    if (layer) return closeLayer(event, layer, target);
     if (typing(target)) return;
-    if (pickedLines.clear) {
-      if (document.querySelector(".ln.picked")?.parentElement!.contains(target)) return;
-      stop();
-      return pickedLines.clear();
-    }
-    if (new URLSearchParams(location.search).has("panel") && !target.closest(".panel")) {
-      stop();
-      setParam("panel", null);
-    }
+    closeSelectionOrPanel(target, stop);
   },
   true,
 );
+
+function closeLayer(event: KeyboardEvent, layer: HTMLElement, target: HTMLElement) {
+  if (layer.id === "mention-list" || layer.contains(target)) return;
+  event.stopPropagation();
+  if (layer.popover === "manual") {
+    event.preventDefault();
+    layer.hidePopover();
+  }
+}
+
+function closeSelectionOrPanel(target: HTMLElement, stop: () => void) {
+  if (pickedLines.clear) {
+    if (document.querySelector(".ln.picked")?.parentElement!.contains(target)) return;
+    stop();
+    return pickedLines.clear();
+  }
+  if (new URLSearchParams(location.search).has("panel") && !target.closest(".panel")) {
+    stop();
+    setParam("panel", null);
+  }
+}

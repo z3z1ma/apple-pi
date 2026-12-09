@@ -3,7 +3,7 @@
 // page is not visible.
 import { useEffect, useRef, useState } from "react";
 import type { HostState, HumanRequest, OpenChoice, StoredEntry, TrajectoryInfo } from "./api.ts";
-import { activity, below, indexOf, originOf, quiet, topOf } from "./facts.ts";
+import { below, indexOf, originOf, quiet, topOf } from "./facts.ts";
 import { viewTitle } from "./marks.tsx";
 
 export type Need = {
@@ -181,6 +181,16 @@ export function useTiers(state: HostState | undefined): Tiers | null {
   const marked = useLocal<Record<string, number | null>>(DONE, {});
   const held = useRef<{ at: string; quiet: Set<string> } | null>(null);
   if (!state) return null;
+  const { unseen, now } = attentionCounts(state, read);
+  const at = location.pathname + location.search;
+  const kept = held.current?.at === at ? new Set([...held.current.quiet].filter((name) => now.has(name))) : now;
+  held.current = { at, quiet: kept };
+
+  const auto = automaticallyDone(state, kept);
+  return { quiet: kept, unseen, done: markedDone(state, pins, marked, auto) };
+}
+
+function attentionCounts(state: HostState, read: Record<string, number>) {
   const unseen = new Map<string, number>();
   const now = new Set<string>();
   for (const t of state.trajectories) {
@@ -188,10 +198,10 @@ export function useTiers(state: HostState | undefined): Tiers | null {
     unseen.set(t.name, count);
     if (quiet(state, t, count)) now.add(t.name);
   }
-  const at = location.pathname + location.search;
-  const kept = held.current?.at === at ? new Set([...held.current.quiet].filter((name) => now.has(name))) : now;
-  held.current = { at, quiet: kept };
+  return { unseen, now };
+}
 
+function automaticallyDone(state: HostState, kept: Set<string>) {
   const { kids, roster } = indexOf(state);
   const settled = new Map<string, boolean>();
   const settledLong = (t: TrajectoryInfo): boolean =>
@@ -207,15 +217,26 @@ export function useTiers(state: HostState | undefined): Tiers | null {
   const auto = new Set<string>();
   for (const { t } of roster)
     if (auto.has(originOf(t) ?? "") || (originOf(t) !== null && !t.addressed && settledLong(t))) auto.add(t.name);
+  return auto;
+}
+
+function returned(state: HostState, t: TrajectoryInfo, mark: number | null | undefined) {
+  return (
+    t.state === "running" ||
+    indexOf(state).requests.has(t.name) ||
+    (typeof mark === "number" && (t.last_seq ?? -1) > mark)
+  );
+}
+
+function markedDone(state: HostState, pins: Set<string>, marked: Record<string, number | null>, auto: Set<string>) {
   const done = new Set<string>();
   for (const t of state.trajectories) {
     const mark = marked[t.name];
-    const back =
-      t.state === "running" || activity(state, t, 0).needs || (typeof mark === "number" && (t.last_seq ?? -1) > mark);
+    const back = returned(state, t, mark);
     if (!pins.has(t.name) && !back && (typeof mark === "number" || (mark !== null && auto.has(t.name))))
       done.add(t.name);
   }
-  return { quiet: kept, unseen, done };
+  return done;
 }
 
 function resolved(color: string) {

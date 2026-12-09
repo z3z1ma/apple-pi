@@ -68,49 +68,54 @@ export function activity(state: HostState, t: TrajectoryInfo, now: number) {
   const foreground = commands.find((c) => !c.background);
   const watcher = commands.find((c) => c.background && c.steer_lines && c.state === "running");
   const background = commands.find((c) => c.background && c.state === "running");
-  const inference = t.inference && t.inference.stop_reason === null ? t.inference : null;
+  const inference = t.inference?.stop_reason === null ? t.inference : null;
   const failed = t.state !== "running" && t.inference?.stop_reason === "error";
-  const needs = Boolean(request);
-  let word: string;
-  let detail = "";
-  let ring: Ring = null;
-  if (t.state === "running" && foreground?.state === "queued") {
-    word = "waits for Bash";
-    detail = `needs ${foreground.load}, ${Math.max(0, state.bash.total - state.bash.reserved)} free`;
-    ring = "waiting";
-  } else if (t.state === "running" && foreground) {
-    word = "bash";
-    detail = `${elapsed(foreground.started_at ?? foreground.queued_at, now)} · ${foreground.command}`;
-  } else if (t.state === "running" && inference) {
-    word = "inferring";
-    detail = `inference ${inference.id} · ${elapsed(inference.created_at, now)}`;
-    ring = "inferring";
-  } else if (t.state === "running") word = "running";
-  else if (request) {
-    word = "waits for you";
-    detail = `request ${request.id}`;
-  } else if (watcher) {
-    word = "waits for a line";
-    detail = `stdout of process ${watcher.pgid}`;
-    ring = "waiting";
-  } else if (t.interrupted) {
-    word = "interrupted";
-    detail = "cut off by a host restart";
-    ring = "settled";
-  } else if (failed) {
-    word = "failed";
-    detail = `inference ${t.inference!.id}${t.inference!.error ? ` · ${t.inference!.error}` : ""}`;
-    ring = "settled";
-  } else if (t.last_entry_at) {
-    word = "settled";
-    detail = background ? `command ${background.id} runs in the background` : when(t.last_entry_at, now);
-    ring = "settled";
-  } else {
-    word = "no entries yet";
-    ring = "settled";
-  }
+  const details = { request, foreground, watcher, background, inference, failed };
+  const { word, detail, ring } =
+    t.state === "running" ? runningActivity(state, details, now) : settledActivity(t, details, now);
   const words = `${word}${detail ? ` · ${detail}` : ""}`;
-  return { word, detail, words, ring, needs, failed, request, foreground, watcher, background, inference };
+  return { word, detail, words, ring, needs: Boolean(request), ...details };
+}
+
+type ActivityDetails = {
+  request: HostState["requests"][number] | undefined;
+  foreground: HostState["commands"][number] | undefined;
+  watcher: HostState["commands"][number] | undefined;
+  background: HostState["commands"][number] | undefined;
+  inference: TrajectoryInfo["inference"];
+  failed: boolean;
+};
+const status = (word: string, detail = "", ring: Ring = null) => ({ word, detail, ring });
+function runningActivity(state: HostState, { foreground, inference }: ActivityDetails, now: number) {
+  if (foreground?.state === "queued")
+    return status(
+      "waits for Bash",
+      `needs ${foreground.load}, ${Math.max(0, state.bash.total - state.bash.reserved)} free`,
+      "waiting",
+    );
+  if (foreground)
+    return status("bash", `${elapsed(foreground.started_at ?? foreground.queued_at, now)} · ${foreground.command}`);
+  if (inference)
+    return status("inferring", `inference ${inference.id} · ${elapsed(inference.created_at, now)}`, "inferring");
+  return status("running");
+}
+function settledActivity(t: TrajectoryInfo, { request, watcher, background, failed }: ActivityDetails, now: number) {
+  if (request) return status("waits for you", `request ${request.id}`);
+  if (watcher) return status("waits for a line", `stdout of process ${watcher.pgid}`, "waiting");
+  if (t.interrupted) return status("interrupted", "cut off by a host restart", "settled");
+  if (failed && t.inference)
+    return status(
+      "failed",
+      `inference ${t.inference.id}${t.inference.error ? ` · ${t.inference.error}` : ""}`,
+      "settled",
+    );
+  if (t.last_entry_at)
+    return status(
+      "settled",
+      background ? `command ${background.id} runs in the background` : when(t.last_entry_at, now),
+      "settled",
+    );
+  return status("no entries yet", "", "settled");
 }
 
 // The state's facts by agent name and the agent tree, built once per state.
@@ -118,13 +123,19 @@ const indexes = new WeakMap<HostState, ReturnType<typeof buildIndex>>();
 export const indexOf = (state: HostState) =>
   indexes.get(state) ?? (indexes.set(state, buildIndex(state)), indexes.get(state)!);
 
+function appendTo<K, V>(map: Map<K, V[]>, key: K, value: V) {
+  const group = map.get(key);
+  if (group) group.push(value);
+  else map.set(key, [value]);
+}
+
 function buildIndex(state: HostState) {
   const byName = new Map(state.trajectories.map((t) => [t.name, t]));
   const kids = new Map<string | null, TrajectoryInfo[]>();
   for (const t of state.trajectories) {
     const up = originOf(t);
     const key = up !== null && byName.has(up) ? up : null;
-    kids.set(key, [...(kids.get(key) ?? []), t]);
+    appendTo(kids, key, t);
   }
   const roster: { t: TrajectoryInfo; depth: number }[] = [];
   const walk = (parent: string | null, depth: number) =>
@@ -133,8 +144,18 @@ function buildIndex(state: HostState) {
   const requests = new Map<string | null, HostState["requests"][number]>();
   for (const r of state.requests) if (!requests.has(r.sender)) requests.set(r.sender, r);
   const commandsOf = new Map<string, HostState["commands"]>();
-  for (const c of state.commands) commandsOf.set(c.trajectory, [...(commandsOf.get(c.trajectory) ?? []), c]);
-  return { byName, kids, roster, order: new Map(roster.map(({ t }, i) => [t.name, i])), requests, commandsOf };
+  for (const c of state.commands) appendTo(commandsOf, c.trajectory, c);
+  return {
+    byName,
+    byId: new Map(state.trajectories.map((t) => [t.id, t])),
+    creationByName: new Map(state.trajectories.map((t, i) => [t.name, i])),
+    creationById: new Map(state.trajectories.map((t, i) => [t.id, i])),
+    kids,
+    roster,
+    order: new Map(roster.map(({ t }, i) => [t.name, i])),
+    requests,
+    commandsOf,
+  };
 }
 
 // Every agent under one, in roster order.

@@ -88,6 +88,22 @@ function useFolds() {
   return [folds, setOpen] as const;
 }
 
+function AgentIdentity({ t, pinned, under }: { t: TrajectoryInfo; pinned: boolean; under?: string | undefined }) {
+  return (
+    <span className="nm">
+      <span className="who-name">{t.name}</span>
+      {pinned && <PinGlyph on />}
+      {t.parent && (
+        <span className="from">
+          ⑂ {under ? `${t.parent} ` : ""}#{t.parent_seq}
+        </span>
+      )}
+      {under && !t.parent && <span className="from">under {under}</span>}
+      {t.purpose && <span className="purpose">{t.purpose}</span>}
+    </span>
+  );
+}
+
 function AgentRow({
   state,
   t,
@@ -103,7 +119,7 @@ function AgentRow({
   fresh: number;
   current: boolean;
   pinned: boolean;
-  under?: string;
+  under?: string | undefined;
 }) {
   const now = useNow();
   const doing = activity(state, t, now);
@@ -127,17 +143,7 @@ function AgentRow({
       >
         <Mark state={state} name={t.name} size={depth ? "sm" : "md"} ring={doing.ring} needs={doing.needs} />
         <span className="who">
-          <span className="nm">
-            <span className="who-name">{t.name}</span>
-            {pinned && <PinGlyph on />}
-            {t.parent && (
-              <span className="from">
-                ⑂ {under ? `${t.parent} ` : ""}#{t.parent_seq}
-              </span>
-            )}
-            {under && !t.parent && <span className="from">under {under}</span>}
-            {t.purpose && <span className="purpose">{t.purpose}</span>}
-          </span>
+          <AgentIdentity t={t} pinned={pinned} under={under} />
           <span
             className={`doing${doing.needs && t.state !== "running" ? " attn-fact" : doing.failed ? " fail-fact" : ""}`}
           >
@@ -255,9 +261,10 @@ const STATES: Record<string, (state: HostState, tiers: Tiers, t: TrajectoryInfo)
 // Each word matches the start of a name or of a word of the purpose, or a state once only one state word starts with it.
 function matches(state: HostState, tiers: Tiers, t: TrajectoryInfo, words: string[]) {
   return words.every((word) => {
-    const states = Object.keys(STATES).filter((s) => s.startsWith(word));
+    const states = Object.entries(STATES).filter(([name]) => name.startsWith(word));
     const named = [t.name, ...(t.purpose ?? "").split(/\W+/)].some((part) => part.toLowerCase().startsWith(word));
-    return named || (states.length === 1 && STATES[states[0]](state, tiers, t));
+    const [match] = states;
+    return named || (states.length === 1 && match !== undefined && match[1](state, tiers, t));
   });
 }
 
@@ -270,25 +277,14 @@ function unreadOf(state: HostState, tiers: Tiers) {
     .sort((a, b) => needOf(state, a) - needOf(state, b) || order.get(a.name)! - order.get(b.name)!);
 }
 
-function Agents({
-  state,
-  place,
-  tiers,
-  filter,
-  setFilter,
-}: {
-  state: HostState;
-  place: Place;
-  tiers: Tiers;
-  filter: string;
-  setFilter: (filter: string) => void;
-}) {
-  const [folds, setOpen] = useFolds();
-  const pins = usePins();
-  const [asked, setAsked] = useState(false);
-  const [long, setLong] = useState(false);
-  const field = useRef<HTMLInputElement>(null);
-  const list = useRef<HTMLDivElement>(null);
+function agentTree(
+  state: HostState,
+  place: Place,
+  tiers: Tiers,
+  pins: ReturnType<typeof usePins>,
+  folds: Record<string, boolean>,
+  setOpen: (id: string, open: boolean) => void,
+) {
   const { byName, kids: tree } = indexOf(state);
   const shown = state.trajectories.filter((t) => !tiers.done.has(t.name));
   const current = place.view === "trajectory" ? byName.get(place.name) : undefined;
@@ -344,47 +340,120 @@ function Agents({
     return out;
   }
 
-  // The switching keys walk the agents as they are shown; the fold keys fold or open the current agent's subtree.
-  // Pin and done act on the agent in focus, else the one whose record is open.
+  const treeRows = () =>
+    shown.filter((t) => !byName.has(originOf(t) ?? "") || tiers.done.has(originOf(t)!)).flatMap((t) => node(t, 0));
+  return { current, below, isOpen, fresh, treeRows };
+}
+
+// The switching keys walk the agents as they are shown; the fold keys fold or open the current agent's subtree.
+function walkAgent(event: KeyboardEvent, current: TrajectoryInfo | undefined) {
+  event.preventDefault();
+  const names = [...document.querySelectorAll<HTMLElement>(".rail [data-walk]")].map((e) => e.dataset.walk!);
+  const at = names.indexOf(current?.name ?? "");
+  const next = names[(at + (event.code === "ArrowUp" ? -1 : 1) + names.length) % names.length];
+  if (next) go(paths.trajectory(next));
+}
+
+function foldAgent(
+  event: KeyboardEvent,
+  current: TrajectoryInfo,
+  hasKids: boolean,
+  isOpen: (t: TrajectoryInfo) => boolean,
+  setOpen: (id: string, open: boolean) => void,
+) {
+  event.preventDefault();
+  const parent = originOf(current);
+  if (event.code === "ArrowRight" && hasKids) setOpen(current.id, true);
+  else if (event.code === "ArrowLeft" && hasKids && isOpen(current)) setOpen(current.id, false);
+  else if (event.code === "ArrowLeft" && parent) go(paths.trajectory(parent));
+}
+
+function nextUnread(event: KeyboardEvent, state: HostState, tiers: Tiers, current: TrajectoryInfo | undefined) {
+  const next = unreadOf(state, tiers).find((t) => t !== current);
+  if (!next) return;
+  event.preventDefault();
+  if (next.last_seq !== null) markSeen(next, next.last_seq, next.written);
+  go(paths.trajectory(next.name));
+}
+
+// Pin and done act on the agent in focus, else the one whose record is open.
+function focusedAgent(event: KeyboardEvent, current: TrajectoryInfo | undefined) {
+  return (event.target as HTMLElement).closest?.<HTMLElement>("[data-agent]")?.dataset.agent ?? current?.name;
+}
+
+function useAgentKeys(
+  state: HostState,
+  place: Place,
+  tiers: Tiers,
+  current: TrajectoryInfo | undefined,
+  below: (name: string) => TrajectoryInfo[],
+  isOpen: (t: TrajectoryInfo) => boolean,
+  setOpen: (id: string, open: boolean) => void,
+  askFilter: () => void,
+) {
   useEffect(() => {
+    function modifiedKey(event: KeyboardEvent) {
+      if (event.altKey && (event.code === "ArrowUp" || event.code === "ArrowDown")) walkAgent(event, current);
+      else if (event.altKey && (event.code === "ArrowLeft" || event.code === "ArrowRight") && current) {
+        foldAgent(event, current, below(current.name).length > 0, isOpen, setOpen);
+      }
+    }
+    function plainKey(event: KeyboardEvent) {
+      switch (event.key) {
+        case "f":
+          if (place.view !== "tasks") {
+            event.preventDefault();
+            askFilter();
+          }
+          break;
+        case "p":
+        case "d": {
+          const name = focusedAgent(event, current);
+          if (!name) break;
+          event.preventDefault();
+          if (event.key === "p") togglePin(name);
+          else markDone(state, name);
+          break;
+        }
+        case "u":
+          nextUnread(event, state, tiers, current);
+          break;
+      }
+    }
     function onKey(event: KeyboardEvent) {
       if (typing(event.target) || event.defaultPrevented) return;
-      const plain = !event.metaKey && !event.ctrlKey && !event.altKey;
-      const named = () =>
-        (event.target as HTMLElement).closest?.<HTMLElement>("[data-agent]")?.dataset.agent ?? current?.name;
-      if (event.altKey && (event.code === "ArrowUp" || event.code === "ArrowDown")) {
-        event.preventDefault();
-        const names = [...document.querySelectorAll<HTMLElement>(".rail [data-walk]")].map((e) => e.dataset.walk!);
-        const at = names.indexOf(current?.name ?? "");
-        const next = names[(at + (event.code === "ArrowUp" ? -1 : 1) + names.length) % names.length];
-        if (next) go(paths.trajectory(next));
-      } else if (event.altKey && (event.code === "ArrowLeft" || event.code === "ArrowRight") && current) {
-        event.preventDefault();
-        const parent = originOf(current);
-        const hasKids = below(current.name).length > 0;
-        if (event.code === "ArrowRight" && hasKids) setOpen(current.id, true);
-        else if (event.code === "ArrowLeft" && hasKids && isOpen(current)) setOpen(current.id, false);
-        else if (event.code === "ArrowLeft" && parent) go(paths.trajectory(parent));
-      } else if (event.key === "f" && plain && place.view !== "tasks") {
-        event.preventDefault();
-        setAsked(true);
-        requestAnimationFrame(() => field.current?.focus());
-      } else if (event.key === "p" && plain && named()) {
-        event.preventDefault();
-        togglePin(named()!);
-      } else if (event.key === "d" && plain && named()) {
-        event.preventDefault();
-        markDone(state, named()!);
-      } else if (event.key === "u" && plain) {
-        const next = unreadOf(state, tiers).find((t) => t !== current);
-        if (!next) return;
-        event.preventDefault();
-        if (next.last_seq !== null) markSeen(next, next.last_seq, next.written);
-        go(paths.trajectory(next.name));
-      }
+      if (event.metaKey || event.ctrlKey || event.altKey) modifiedKey(event);
+      else plainKey(event);
     }
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
+  });
+}
+
+function Agents({
+  state,
+  place,
+  tiers,
+  filter,
+  setFilter,
+}: {
+  state: HostState;
+  place: Place;
+  tiers: Tiers;
+  filter: string;
+  setFilter: (filter: string) => void;
+}) {
+  const [folds, setOpen] = useFolds();
+  const pins = usePins();
+  const [asked, setAsked] = useState(false);
+  const [long, setLong] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const { current, below, isOpen, fresh, treeRows } = agentTree(state, place, tiers, pins, folds, setOpen);
+
+  useAgentKeys(state, place, tiers, current, below, isOpen, setOpen, () => {
+    setAsked(true);
+    requestAnimationFrame(() => field.current?.focus());
   });
 
   // The filter is drawn only when the list is longer than the rail shows; f always brings it.
@@ -414,7 +483,7 @@ function Agents({
             under={topOf(state, t)?.name}
           />
         ))
-      : shown.filter((t) => !byName.has(originOf(t) ?? "") || tiers.done.has(originOf(t)!)).flatMap((t) => node(t, 0));
+      : treeRows();
   const { marker, drawn } = useGrowing<HTMLParagraphElement>(rows.length);
   return (
     <>
@@ -488,6 +557,47 @@ function NotifyControl() {
   );
 }
 
+function CommandRow({ c, now, lost }: { c: HostState["commands"][number]; now: number; lost: boolean }) {
+  return (
+    <div className="proc command" data-state={c.state}>
+      <span className={`g ${c.state === "queued" ? "queue" : c.steer_lines ? "watch" : "run"}`} />
+      <code className="c">{c.command}</code>
+      <span className="x">load {c.load}</span>
+      <span className="m">
+        {c.state === "queued" ? (
+          <>
+            queued <When at={c.queued_at} />
+          </>
+        ) : (
+          `${c.background ? "monitor" : c.steer_lines ? "watcher" : "running"} · ${elapsed(c.started_at ?? c.queued_at, now)}`
+        )}
+      </span>
+      <button
+        className="btn small cancel"
+        disabled={lost}
+        aria-label={`Cancel command ${c.id}`}
+        onClick={() => api.cancelCommand(c.id)}
+      >
+        Cancel
+      </button>
+    </div>
+  );
+}
+
+function machineCounts(commands: number, terminals: number) {
+  return [
+    commands && `${commands} command${commands > 1 ? "s" : ""}`,
+    terminals && `${terminals} terminal${terminals > 1 ? "s" : ""}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function OwnerMark({ state, owner }: { state: HostState; owner: string }) {
+  if (state.trajectories.some((t) => t.name === owner)) return <Mark state={state} name={owner} size="xs" />;
+  return owner === "human" ? <HumanMark size="xs" /> : null;
+}
+
 // The machine: running and queued commands and live terminals under the agent they belong to, each named by what runs
 // in it. An agent's group folds to its counts.
 function Machine({ state, place }: { state: HostState; place: Place }) {
@@ -519,51 +629,18 @@ function Machine({ state, place }: { state: HostState; place: Place }) {
           (place.view === "trajectory" && place.name === owner) ||
           terminals.some((t) => place.view === "terminal" && place.id === t.id);
         const shown = open[owner] ?? (owners.length === 1 || here);
-        const counts = [
-          commands.length && `${commands.length} command${commands.length > 1 ? "s" : ""}`,
-          terminals.length && `${terminals.length} terminal${terminals.length > 1 ? "s" : ""}`,
-        ]
-          .filter(Boolean)
-          .join(" · ");
+        const counts = machineCounts(commands.length, terminals.length);
         return (
           <div key={owner} className="owner">
             <button className="owner-h" aria-expanded={shown} onClick={() => setOpen({ ...open, [owner]: !shown })}>
               <span className="chev" aria-hidden="true">
                 {shown ? "▾" : "▸"}
               </span>
-              {state.trajectories.some((t) => t.name === owner) ? (
-                <Mark state={state} name={owner} size="xs" />
-              ) : (
-                owner === "human" && <HumanMark size="xs" />
-              )}
+              <OwnerMark state={state} owner={owner} />
               <span className="nm">{owner === "human" ? "you" : owner}</span>
               <span className="n">{counts}</span>
             </button>
-            {shown &&
-              commands.map((c) => (
-                <div key={c.id} className="proc command" data-state={c.state}>
-                  <span className={`g ${c.state === "queued" ? "queue" : c.steer_lines ? "watch" : "run"}`} />
-                  <code className="c">{c.command}</code>
-                  <span className="x">load {c.load}</span>
-                  <span className="m">
-                    {c.state === "queued" ? (
-                      <>
-                        queued <When at={c.queued_at} />
-                      </>
-                    ) : (
-                      `${c.background ? "monitor" : c.steer_lines ? "watcher" : "running"} · ${elapsed(c.started_at ?? c.queued_at, now)}`
-                    )}
-                  </span>
-                  <button
-                    className="btn small cancel"
-                    disabled={lost}
-                    aria-label={`Cancel command ${c.id}`}
-                    onClick={() => api.cancelCommand(c.id)}
-                  >
-                    Cancel
-                  </button>
-                </div>
-              ))}
+            {shown && commands.map((c) => <CommandRow key={c.id} c={c} now={now} lost={lost} />)}
             {shown &&
               terminals.map((t) => (
                 <button
@@ -588,7 +665,7 @@ function Machine({ state, place }: { state: HostState; place: Place }) {
 }
 
 // The workspace's places: the floor, time and the tasks, then the views agents made for the whole workspace.
-function Navigation({ state, place, needs }: { state?: HostState; place: Place; needs: Need[] }) {
+function Navigation({ state, place, needs }: { state?: HostState | undefined; place: Place; needs: Need[] }) {
   const open = state?.tasks.filter((task) => task.status !== "closed") ?? [];
   const asks = needs.some((need) => need.task !== null && open.some((task) => task.id === need.task));
   useEffect(() => {
@@ -649,7 +726,7 @@ function Navigation({ state, place, needs }: { state?: HostState; place: Place; 
   );
 }
 
-export function Rail({ state, place, needs }: { state?: HostState; place: Place; needs: Need[] }) {
+export function Rail({ state, place, needs }: { state?: HostState | undefined; place: Place; needs: Need[] }) {
   const tiers = useTiers(state);
   const [filter, setFilter] = useState("");
   return (

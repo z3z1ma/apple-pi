@@ -45,47 +45,7 @@ export function Observations({ id }: { id?: number }) {
         {!rows && !error && <p>Reading observations…</p>}
         {rows?.length === 0 && <p className="empty">No observations yet.</p>}
         {rows?.map((row) => (
-          <article key={row.id} style={{ borderBottom: "1px solid var(--line)", paddingBottom: "var(--s3)" }}>
-            <p className="label">
-              <button className="link" onClick={() => go(paths.observations(row.id))}>
-                #{row.id}
-              </button>{" "}
-              · {row.author ?? "human"} ·{" "}
-              <time dateTime={row.created_at}>{new Date(row.created_at).toLocaleString()}</time>
-            </p>
-            {(row.model || row.focused_task_id !== null) && (
-              <p className="label">
-                {row.model}
-                {row.context_inference_id !== null && ` · inference ${row.context_inference_id}`}
-                {row.focused_task_id !== null && (
-                  <>
-                    {" "}
-                    ·{" "}
-                    <button className="link" onClick={() => go(paths.task(row.focused_task_id!))}>
-                      task:{row.focused_task_id}
-                    </button>
-                  </>
-                )}
-              </p>
-            )}
-            {row.subject && (
-              <div>
-                About: <Words text={row.subject} />
-              </div>
-            )}
-            <Words text={row.body} />
-            {row.refs.length > 0 && (
-              <ul>
-                {row.refs.map((ref, i) => (
-                  <li key={i}>
-                    <Words text={ref} />
-                  </li>
-                ))}
-              </ul>
-            )}
-            {row.author && row.source_entry_id && <RefChip value={`entry:${row.author_id}/${row.source_entry_id}`} />}
-            {row.script_call_id !== null && <span className="label"> · script call {row.script_call_id}</span>}
-          </article>
+          <ObservationRow key={row.id} row={row} />
         ))}
         {more && (
           <button className="btn" disabled={loading} onClick={() => void read(rows?.at(-1)?.id)}>
@@ -94,5 +54,58 @@ export function Observations({ id }: { id?: number }) {
         )}
       </div>
     </section>
+  );
+}
+
+function ObservationRow({ row }: { row: api.Observation }) {
+  return (
+    <article style={{ borderBottom: "1px solid var(--line)", paddingBottom: "var(--s3)" }}>
+      <p className="label">
+        <button className="link" onClick={() => go(paths.observations(row.id))}>
+          #{row.id}
+        </button>{" "}
+        · {row.author ?? "human"} · <time dateTime={row.created_at}>{new Date(row.created_at).toLocaleString()}</time>
+      </p>
+      <ObservationMetadata row={row} />
+      {row.subject && (
+        <div>
+          About: <Words text={row.subject} />
+        </div>
+      )}
+      <Words text={row.body} />
+      {row.refs.length > 0 && (
+        <ul>
+          {row.refs.map((ref, i) => (
+            <li key={i}>
+              <Words text={ref} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {row.author && row.source_entry_id && <RefChip value={`entry:${row.author_id}/${row.source_entry_id}`} />}
+      {row.script_call_id !== null && <span className="label"> · script call {row.script_call_id}</span>}
+    </article>
+  );
+}
+
+function ObservationMetadata({ row }: { row: api.Observation }) {
+  return (
+    <>
+      {(row.model || row.focused_task_id !== null) && (
+        <p className="label">
+          {row.model}
+          {row.context_inference_id !== null && ` · inference ${row.context_inference_id}`}
+          {row.focused_task_id !== null && (
+            <>
+              {" "}
+              ·{" "}
+              <button className="link" onClick={() => go(paths.task(row.focused_task_id!))}>
+                task:{row.focused_task_id}
+              </button>
+            </>
+          )}
+        </p>
+      )}
+    </>
   );
 }

@@ -229,12 +229,6 @@
   "src/store.ts:/openStore#1/score#1": {
     "complexity": 48
   },
-  "src/ui/attention.ts:/useTiers#1": {
-    "complexity": 23
-  },
-  "src/ui/card.tsx:/Body#1": {
-    "complexity": 11
-  },
   "src/ui/composer.tsx:/Composer#1": {
     "complexity": 124,
     "depths": [4, 4]
@@ -257,22 +251,6 @@
   "src/ui/evidence.tsx:/MessageEvidence#1": {
     "complexity": 13
   },
-  "src/ui/facts.ts:/activity#1": {
-    "complexity": 23
-  },
-  "src/ui/floor.tsx:/Desk#1": {
-    "complexity": 17
-  },
-  "src/ui/floor.tsx:/Floor#1": {
-    "complexity": 39,
-    "depths": [4]
-  },
-  "src/ui/floor.tsx:/Lane#1": {
-    "complexity": 16
-  },
-  "src/ui/floor.tsx:/partsOf#1": {
-    "complexity": 20
-  },
   "src/ui/instruments.tsx:/InlineView#1": {
     "complexity": 11
   },
@@ -285,9 +263,6 @@
   "src/ui/instruments.tsx:/recordsOf#1": {
     "complexity": 25
   },
-  "src/ui/keys.tsx:/addEventListener:keydown[1]#1": {
-    "complexity": 15
-  },
   "src/ui/main.tsx:/App#1": {
     "complexity": 55
   },
@@ -297,29 +272,11 @@
   "src/ui/main.tsx:/App#1/useEffect[0]#8/onKey#1": {
     "complexity": 18
   },
-  "src/ui/marks.tsx:/Mark#1": {
-    "complexity": 15
-  },
-  "src/ui/marks.tsx:/Tile#1": {
-    "complexity": 11
-  },
-  "src/ui/observations.tsx:/Observations#1/map[0]#1": {
-    "complexity": 11
-  },
   "src/ui/output.tsx:/Output#1": {
     "complexity": 34
   },
   "src/ui/output.tsx:/Output#1/onKeyDown#1": {
     "complexity": 15
-  },
-  "src/ui/palette.tsx:/Palette#1": {
-    "complexity": 57
-  },
-  "src/ui/palette.tsx:/Palette#1/anonymous#3": {
-    "complexity": 12
-  },
-  "src/ui/palette.tsx:/Palette#1/map[0]#16": {
-    "complexity": 22
   },
   "src/ui/panel.tsx:/align#1": {
     "complexity": 13
@@ -335,39 +292,6 @@
   },
   "src/ui/panel.tsx:/StackPanel#1": {
     "complexity": 11
-  },
-  "src/ui/rail.tsx:/AgentRow#1": {
-    "complexity": 14
-  },
-  "src/ui/rail.tsx:/Agents#1": {
-    "complexity": 14
-  },
-  "src/ui/rail.tsx:/Agents#1/useEffect[0]#1/onKey#1": {
-    "complexity": 36
-  },
-  "src/ui/rail.tsx:/Machine#1/map[0]#3": {
-    "complexity": 15
-  },
-  "src/ui/route.ts:/place#2": {
-    "complexity": 12
-  },
-  "src/ui/sheet.tsx:/NeedsSheet#1": {
-    "complexity": 17
-  },
-  "src/ui/sheet.tsx:/NeedsSheet#1/onKeyDown#1": {
-    "complexity": 11
-  },
-  "src/ui/tasks.tsx:/LinkEnd#1": {
-    "complexity": 11
-  },
-  "src/ui/tasks.tsx:/Messages#1/map[0]#1": {
-    "complexity": 14
-  },
-  "src/ui/tasks.tsx:/TasksPage#1": {
-    "complexity": 12
-  },
-  "src/ui/tasks.tsx:/TaskView#1": {
-    "complexity": 13
   },
   "src/ui/terminal.tsx:/controlSpans#1": {
     "complexity": 12

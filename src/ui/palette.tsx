@@ -1,6 +1,6 @@
 // One field that reaches every place and every operation the human has. It only calls existing operations and
 // routes; a control that lives elsewhere is opened in its place through the URL (?open=<popover id>).
-import { Fragment, useContext, useEffect, useRef, useState } from "react";
+import { Fragment, type KeyboardEvent as ReactKeyboardEvent, useContext, useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import type { HostState, Instrument } from "./api.ts";
 import { openNeeds } from "./attention.ts";
@@ -22,11 +22,11 @@ type Line = {
   id: string;
   group: string;
   label: string;
-  sub?: string;
-  hint?: string;
-  key?: Binding;
+  sub?: string | undefined;
+  hint?: string | undefined;
+  key?: Binding | undefined;
   ended?: boolean;
-  mark?: string;
+  mark?: string | undefined;
   ring?: Ring;
   needs?: boolean;
   stop?: boolean;
@@ -89,7 +89,8 @@ function openForm(id: string) {
 }
 
 // Acts on the chosen entry as its own key does, so the entry's form knows which entry it is for.
-function pressOnChosen({ keys: [[key]] }: { keys: string[][] }) {
+function pressOnChosen({ keys }: { keys: string[][] }) {
+  const key = keys[0]?.[0] ?? "";
   return () =>
     void document
       .querySelector("article.entry.chosen")
@@ -276,78 +277,12 @@ async function stackAt(trajectory: string, id: string) {
   };
 }
 
-export function Palette({
-  state,
-  place,
-  chosen,
-  open,
-  onClose,
-  waiting,
-}: {
-  state?: HostState;
-  place: Place;
-  chosen: ChosenEntry | null;
-  open: boolean;
-  onClose: () => void;
-  waiting: number;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [query, setQuery] = useState("");
-  const [mode, setMode] = useState<"go" | "search">("go");
-  const [active, setActive] = useState(0);
-  const [pages, setPages] = useState(1);
-  const [stack, setStack] = useState<Awaited<ReturnType<typeof stackAt>>>({});
-  const current = place.view === "trajectory" ? place.name : null;
-  const picked = chosen && chosen.trajectory === current ? chosen : null;
-  const [views, setViews] = useState<(Instrument & { task: number })[]>([]);
-  const workspace = useContext(Workspace);
-  useOpenParam(location.pathname + location.search);
+type Stack = Awaited<ReturnType<typeof stackAt>>;
+type Order = ReturnType<typeof roster>[number]["t"][];
+type TaskView = Instrument & { task: number };
 
-  useEffect(() => {
-    if (!open || !state) return;
-    let current = true;
-    Promise.all(
-      state.tasks.map((task) =>
-        api
-          .instruments(task.id)
-          .then((list) => list.map((view) => ({ ...view, task: task.id })))
-          .catch(() => []),
-      ),
-    ).then((lists) => current && setViews(lists.flat()));
-    return () => void (current = false);
-  }, [open]);
-
-  useEffect(() => {
-    if (open) {
-      if (!dialog.current!.open) dialog.current!.showModal();
-      return;
-    }
-    if (dialog.current!.open) dialog.current!.close();
-    setQuery("");
-    setMode("go");
-    setActive(0);
-    setPages(1);
-  }, [open]);
-
-  useEffect(() => {
-    setStack({});
-    if (!open || !picked) return;
-    let current = true;
-    stackAt(picked.trajectory, picked.id).then(
-      (found) => current && setStack(found),
-      () => {},
-    );
-    return () => void (current = false);
-  }, [open, picked?.id]);
-
-  const now = Date.now();
-  const order = state ? roster(state).map(({ t }) => t) : [];
-  const doing = (name: string) => activity(state!, indexOf(state!).byName.get(name)!, now);
-  const path = query.trim();
-  const working = (name: string) =>
-    state!.trajectories.some((t) => t.name === name && t.state === "running") ||
-    state!.commands.some((c) => c.trajectory === name);
-  const unsent = open
+function draftLines(open: boolean): Line[] {
+  return open
     ? drafts().map(({ context, draft }): Line => {
         const colon = context.indexOf(":");
         const kind = colon < 0 ? context : context.slice(0, colon);
@@ -374,53 +309,35 @@ export function Palette({
         };
       })
     : [];
-  const lines: Line[] = [
-    ...(/^[~/.]/.test(path)
-      ? [{ id: "file", group: "Go" as const, label: `Open file ${path}`, run: () => setParam("panel", `file:${path}`) }]
-      : []),
-    { id: "floor", group: "Go", label: "Floor", run: () => go(paths.floor) },
-    { id: "time", group: "Go", label: "Time", run: () => go(paths.timeline()) },
-    { id: "tasks", group: "Go", label: "Tasks", key: KEYS.anywhere.tasks, run: () => go(paths.tasks) },
-    { id: "observations", group: "Go", label: "Observations", run: () => go(paths.observations()) },
-    ...(waiting
-      ? [
-          {
-            id: "needs",
-            group: "Go" as const,
-            label: "Needs you",
-            hint: String(waiting),
-            key: KEYS.anywhere.needs,
-            needs: true,
-            run: () => openNeeds(),
-          },
-        ]
-      : []),
-    ...order.map((t) => {
-      const { words, ring, needs } = doing(t.name);
-      const purpose = (t as { purpose?: string | null }).purpose ?? undefined;
-      return {
-        id: `go:${t.name}`,
-        group: "Go" as const,
-        label: t.name,
-        sub: purpose,
-        hint: words,
-        mark: t.name,
-        ring,
-        needs,
-        run: () => go(paths.trajectory(t.name)),
-      };
-    }),
-    ...(stack.saw
-      ? [
-          {
-            id: "saw",
-            group: "Go" as const,
-            label: `Context at #${picked!.seq}`,
-            hint: `inference ${stack.saw.id}`,
-            run: () => setParam("panel", `stack:${stack.saw!.id}`),
-          },
-        ]
-      : []),
+}
+function contextLines(picked: ChosenEntry | null, stack: Stack): Line[] {
+  return stack.saw
+    ? [
+        {
+          id: "saw",
+          group: "Go" as const,
+          label: `Context at #${picked!.seq}`,
+          hint: `inference ${stack.saw.id}`,
+          run: () => setParam("panel", `stack:${stack.saw!.id}`),
+        },
+      ]
+    : [];
+}
+function compareLines(picked: ChosenEntry | null, stack: Stack): Line[] {
+  return stack.before && stack.after
+    ? [
+        {
+          id: "compare",
+          group: "Do" as const,
+          label: `Compare the stack edit at #${picked!.seq}`,
+          hint: `inference ${stack.before.id} → ${stack.after.id}`,
+          run: () => setParam("panel", `compare:${stack.before!.id}:${stack.after!.id}`),
+        },
+      ]
+    : [];
+}
+function placeLines(state: HostState | undefined, views: TaskView[]): Line[] {
+  return [
     ...(state?.tasks.map((task) => ({
       id: `task:${task.id}`,
       group: "Go" as const,
@@ -463,46 +380,64 @@ export function Palette({
       mark: c.trajectory,
       run: () => go(paths.trajectory(c.trajectory)),
     })) ?? []),
-    ...unsent,
-
-    { id: "start", group: "Do", label: "Start an agent", run: startAgent },
-    ...order.map((t) => ({
-      id: `write:${t.name}`,
-      group: "Do" as const,
-      label: `Write to ${t.name}`,
-      key: t.name === current ? KEYS.anywhere.write : undefined,
-      mark: t.name,
-      run: () => writeTo(t.name),
-    })),
-    ...(picked
+  ];
+}
+function goLines(
+  state: HostState | undefined,
+  order: Order,
+  path: string,
+  waiting: number,
+  picked: ChosenEntry | null,
+  stack: Stack,
+  views: TaskView[],
+): Line[] {
+  const now = Date.now();
+  const doing = (name: string) => activity(state!, indexOf(state!).byName.get(name)!, now);
+  return [
+    ...(/^[~/.]/.test(path)
+      ? [{ id: "file", group: "Go" as const, label: `Open file ${path}`, run: () => setParam("panel", `file:${path}`) }]
+      : []),
+    { id: "floor", group: "Go", label: "Floor", run: () => go(paths.floor) },
+    { id: "time", group: "Go", label: "Time", run: () => go(paths.timeline()) },
+    { id: "tasks", group: "Go", label: "Tasks", key: KEYS.anywhere.tasks, run: () => go(paths.tasks) },
+    { id: "observations", group: "Go", label: "Observations", run: () => go(paths.observations()) },
+    ...(waiting
       ? [
           {
-            id: "fork",
-            group: "Do" as const,
-            label: `Fork ${picked.trajectory} from #${picked.seq}`,
-            key: KEYS.record.fork,
-            run: pressOnChosen(KEYS.record.fork),
-          },
-          {
-            id: "send-entry",
-            group: "Do" as const,
-            label: `Send #${picked.seq} to another agent`,
-            key: KEYS.record.send,
-            run: pressOnChosen(KEYS.record.send),
+            id: "needs",
+            group: "Go" as const,
+            label: "Needs you",
+            hint: String(waiting),
+            key: KEYS.anywhere.needs,
+            needs: true,
+            run: () => openNeeds(),
           },
         ]
       : []),
-    ...(stack.before && stack.after
-      ? [
-          {
-            id: "compare",
-            group: "Do" as const,
-            label: `Compare the stack edit at #${picked!.seq}`,
-            hint: `inference ${stack.before.id} → ${stack.after.id}`,
-            run: () => setParam("panel", `compare:${stack.before!.id}:${stack.after!.id}`),
-          },
-        ]
-      : []),
+    ...order.map((t) => {
+      const { words, ring, needs } = doing(t.name);
+      const purpose = (t as { purpose?: string | null }).purpose ?? undefined;
+      return {
+        id: `go:${t.name}`,
+        group: "Go" as const,
+        label: t.name,
+        sub: purpose,
+        hint: words,
+        mark: t.name,
+        ring,
+        needs,
+        run: () => go(paths.trajectory(t.name)),
+      };
+    }),
+    ...contextLines(picked, stack),
+    ...placeLines(state, views),
+  ];
+}
+function agentControlLines(state: HostState | undefined, order: Order, current: string | null): Line[] {
+  const working = (name: string) =>
+    state!.trajectories.some((t) => t.name === name && t.state === "running") ||
+    state!.commands.some((c) => c.trajectory === name);
+  return [
     ...(state
       ? [
           {
@@ -535,28 +470,77 @@ export function Palette({
       mark: t.name,
       run: () => go(`${paths.trajectory(t.name)}?open=model-form`),
     })),
-    // An operation an agent made waits in the composer as a pending act; JSON typed after its name is its parameters.
-    ...(state?.extensions ?? [])
-      .filter((e) => e.kind === "operation" && e.state !== "refused")
-      .map((e) => {
-        const typed = path.startsWith(`${e.name} `) ? path.slice(e.name.length + 1) : "";
-        const params = (() => {
-          try {
-            return typed ? JSON.parse(typed) : {};
-          } catch {
-            return null;
-          }
-        })();
-        return {
-          id: `made:${e.name}`,
-          group: "Do" as const,
-          label: `${e.name}${typed ? ` ${typed}` : ""}`,
-          hint: e.owner ?? undefined,
-          mark: e.owner ?? undefined,
-          run: () =>
-            params && workspace.propose({ task: null, path: e.path, revision: e.revision, operation: e.name, params }),
-        };
-      }),
+  ];
+}
+function extensionLines(
+  state: HostState | undefined,
+  path: string,
+  workspace: React.ContextType<typeof Workspace>,
+): Line[] {
+  return (state?.extensions ?? [])
+    .filter((e) => e.kind === "operation" && e.state !== "refused")
+    .map((e) => {
+      const typed = path.startsWith(`${e.name} `) ? path.slice(e.name.length + 1) : "";
+      const params = (() => {
+        try {
+          return typed ? JSON.parse(typed) : {};
+        } catch {
+          return null;
+        }
+      })();
+      return {
+        id: `made:${e.name}`,
+        group: "Do" as const,
+        label: `${e.name}${typed ? ` ${typed}` : ""}`,
+        hint: e.owner ?? undefined,
+        mark: e.owner ?? undefined,
+        run: () =>
+          params && workspace.propose({ task: null, path: e.path, revision: e.revision, operation: e.name, params }),
+      };
+    });
+}
+function doLines(
+  state: HostState | undefined,
+  order: Order,
+  current: string | null,
+  picked: ChosenEntry | null,
+  stack: Stack,
+  path: string,
+  open: boolean,
+  workspace: React.ContextType<typeof Workspace>,
+  search: () => void,
+): Line[] {
+  return [
+    { id: "start", group: "Do", label: "Start an agent", run: startAgent },
+    ...order.map((t) => ({
+      id: `write:${t.name}`,
+      group: "Do" as const,
+      label: `Write to ${t.name}`,
+      key: t.name === current ? KEYS.anywhere.write : undefined,
+      mark: t.name,
+      run: () => writeTo(t.name),
+    })),
+    ...(picked
+      ? [
+          {
+            id: "fork",
+            group: "Do" as const,
+            label: `Fork ${picked.trajectory} from #${picked.seq}`,
+            key: KEYS.record.fork,
+            run: pressOnChosen(KEYS.record.fork),
+          },
+          {
+            id: "send-entry",
+            group: "Do" as const,
+            label: `Send #${picked.seq} to another agent`,
+            key: KEYS.record.send,
+            run: pressOnChosen(KEYS.record.send),
+          },
+        ]
+      : []),
+    ...compareLines(picked, stack),
+    ...agentControlLines(state, order, current),
+    ...extensionLines(state, path, workspace),
     { id: "checkpoint", group: "Do", label: "Write a checkpoint", run: openCheckpoint },
     { id: "theme", group: "Do", label: open && isDark() ? "Light theme" : "Dark theme", run: toggleTheme },
     ...(new URLSearchParams(location.search).has("panel")
@@ -567,16 +551,13 @@ export function Palette({
       group: "Do",
       label: path ? `Search every record for “${path}”` : "Search every record",
       key: KEYS.palette.search,
-      run: () => setMode("search"),
+      run: search,
     },
   ];
-  const search = useSearch(mode === "search" ? path : "", api.PAGE * pages);
-  lines.push(...useRetired(open && mode === "go" ? path : ""), ...useEndedTerminals(open && mode === "go" ? path : ""));
-  const used = recent();
-  const groups = [...new Set(search.hits.map((hit) => hit.agent ?? `Task ${hit.task}`))];
-  const older = search.total - search.hits.length;
+}
+function searchLines(hits: Hit[], path: string, groups: string[], older: number, more: () => void): Line[] {
   const collapsed = new Map<string, Line>();
-  for (const [i, hit] of search.hits.entries()) {
+  for (const [i, hit] of hits.entries()) {
     const { text, found } = lineOf(hit, path.length);
     const group = hit.agent ?? `Task ${hit.task}`;
     const same = collapsed.get(`${group}\n${text}`);
@@ -597,42 +578,353 @@ export function Palette({
       run,
     });
   }
-  const shown: Line[] = !open
-    ? []
-    : mode === "search"
+  return [
+    ...[...collapsed.values()].sort((a, b) => groups.indexOf(a.group) - groups.indexOf(b.group)),
+    ...(older > 0
       ? [
-          ...[...collapsed.values()].sort((a, b) => groups.indexOf(a.group) - groups.indexOf(b.group)),
-          ...(older > 0
-            ? [
-                {
-                  id: "more",
-                  group: "",
-                  label: `${older} older ${older === 1 ? "match" : "matches"} · show more`,
-                  run: () => setPages((n) => n + 1),
-                },
-              ]
-            : []),
+          {
+            id: "more",
+            group: "",
+            label: `${older} older ${older === 1 ? "match" : "matches"} · show more`,
+            run: more,
+          },
         ]
-      : lines
-          .filter((line) => line.id === "search" || matches(words(line), query))
-          .map((line, i) => ({
-            line,
-            i,
-            fit: line.id === "search" ? 3 : Math.min(fit(line.label, query), fit(words(line), query) + 1),
-            group: GROUPS.indexOf(line.group),
-          }))
-          .sort(
-            (a, b) =>
-              a.fit - b.fit ||
-              Number(a.line.ended ?? 0) - Number(b.line.ended ?? 0) ||
-              a.group - b.group ||
-              (path ? 0 : (used[b.line.id] ?? 0) - (used[a.line.id] ?? 0)) ||
-              a.i - b.i,
-          )
-          .map(({ line }) => line);
-  const at = Math.min(active, shown.length - 1);
+      : []),
+  ];
+}
+function rankedLines(lines: Line[], query: string, path: string, used: Record<string, number>): Line[] {
+  return lines
+    .filter((line) => line.id === "search" || matches(words(line), query))
+    .map((line, i) => ({
+      line,
+      i,
+      fit: line.id === "search" ? 3 : Math.min(fit(line.label, query), fit(words(line), query) + 1),
+      group: GROUPS.indexOf(line.group),
+    }))
+    .sort(
+      (a, b) =>
+        a.fit - b.fit ||
+        Number(a.line.ended ?? 0) - Number(b.line.ended ?? 0) ||
+        a.group - b.group ||
+        (path ? 0 : (used[b.line.id] ?? 0) - (used[a.line.id] ?? 0)) ||
+        a.i - b.i,
+    )
+    .map(({ line }) => line);
+}
+type Mode = "go" | "search";
+function exitsSearch(key: string, query: string) {
+  return key === "Escape" || (key === "Backspace" && !query);
+}
+function keyDown(
+  e: ReactKeyboardEvent<HTMLInputElement>,
+  mode: Mode,
+  query: string,
+  shown: Line[],
+  at: number,
+  setActive: (i: number) => void,
+  setMode: (mode: Mode) => void,
+  run: (line: Line | undefined) => void,
+) {
+  switch (e.key) {
+    case "ArrowDown":
+    case "ArrowUp":
+      e.preventDefault();
+      setActive((at + (e.key === "ArrowDown" ? 1 : -1) + shown.length) % Math.max(1, shown.length));
+      return;
+    case "Enter":
+      e.preventDefault();
+      run(shown[at]);
+      return;
+    case "Tab":
+      if (mode !== "go" || e.shiftKey) return;
+      e.preventDefault();
+      setMode("search");
+      setActive(0);
+      return;
+    default:
+      if (mode === "search" && exitsSearch(e.key, query)) {
+        e.preventDefault();
+        setMode("go");
+        setActive(0);
+      }
+  }
+}
+function SearchStatus({
+  search,
+  groups,
+  older,
+}: {
+  search: ReturnType<typeof useSearch>;
+  groups: string[];
+  older: number;
+}) {
+  return (
+    <p className="palette-status" role="status">
+      {search.searching
+        ? "searching"
+        : search.error
+          ? search.error
+          : search.total === 0
+            ? "nothing found"
+            : `${search.total} ${search.total === 1 ? "entry" : "entries"} · ${groups.length}${older > 0 ? "+" : ""} ${groups.length === 1 && older === 0 ? "place" : "places"}`}
+    </p>
+  );
+}
+function lineClass(line: Line) {
+  return line.stop ? "stopping" : line.id === "more" ? "more" : line.ended ? "ended" : "";
+}
+function LineContent({ line, state, mode }: { line: Line; state: HostState | undefined; mode: Mode }) {
+  return (
+    <>
+      {mode === "go" &&
+        (line.mark ? (
+          <Mark
+            {...(state ? { state } : {})}
+            name={line.mark}
+            size="xs"
+            ring={line.ring ?? null}
+            needs={line.needs ?? false}
+          />
+        ) : (
+          <span className={`glyph${line.needs ? " needs" : ""}`} />
+        ))}
+      {line.found ? (
+        <span className="what found">
+          {line.label.slice(0, line.found[0])}
+          <mark>{line.label.slice(...line.found)}</mark>
+          {line.label.slice(line.found[1])}
+        </span>
+      ) : line.sub ? (
+        <span className="what">
+          {line.label}
+          <span className="sub">{line.sub}</span>
+        </span>
+      ) : (
+        <span className="what">{line.label}</span>
+      )}
+    </>
+  );
+}
+function LineHeading({
+  line,
+  state,
+  mode,
+  priorGroup,
+}: {
+  line: Line;
+  state: HostState | undefined;
+  mode: Mode;
+  priorGroup: string | undefined;
+}) {
+  return (
+    <>
+      {line.group && line.group !== priorGroup && (
+        <li
+          role="presentation"
+          className={`label group-h${mode === "search" ? " place" : ""}`}
+          data-agent={mode === "search" ? line.mark : undefined}
+        >
+          {mode === "search" && line.mark && <Mark {...(state ? { state } : {})} name={line.mark} size="xs" />}
+          {line.group === "Go" ? "Go to" : line.group}
+        </li>
+      )}
+    </>
+  );
+}
+function PaletteItem({
+  line,
+  state,
+  mode,
+  i,
+  at,
+  setActive,
+  run,
+}: {
+  line: Line;
+  state: HostState | undefined;
+  mode: Mode;
+  i: number;
+  at: number;
+  setActive: (i: number) => void;
+  run: (line: Line) => void;
+}) {
+  return (
+    <li
+      id={`palette-line-${i}`}
+      role="option"
+      aria-selected={i === at}
+      data-line={line.id}
+      className={lineClass(line)}
+      onMouseMove={() => setActive(i)}
+      onClick={() => run(line)}
+    >
+      <LineContent line={line} state={state} mode={mode} />
+      {line.hint && <span className={`hint${line.needs ? " attn-fact" : ""}`}>{line.hint}</span>}
+      {line.times && <span className="times">{line.times} times</span>}
+      {line.at && <When at={line.at} />}
+      {line.key && <Kbd of={line.key} />}
+    </li>
+  );
+}
+
+type Navigation = {
+  mode: Mode;
+  shown: Line[];
+  at: number;
+  setActive: (i: number) => void;
+  run: (line: Line | undefined) => void;
+};
+function PaletteHead({
+  mode,
+  query,
+  shown,
+  at,
+  setQuery,
+  setActive,
+  setPages,
+  setMode,
+  run,
+}: Navigation & {
+  query: string;
+  setQuery: (q: string) => void;
+  setPages: (n: number) => void;
+  setMode: (m: Mode) => void;
+}) {
+  return (
+    <div className="palette-head">
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <circle cx="7" cy="7" r="4.5" />
+        <path d="M10.5 10.5 14 14" />
+      </svg>
+      {mode === "search" && <span className="scope">Search</span>}
+      <input
+        className="palette-field"
+        value={query}
+        autoFocus
+        aria-label={mode === "search" ? "Search every record" : "Go to or do"}
+        role="combobox"
+        aria-expanded="true"
+        aria-controls="palette-lines"
+        aria-activedescendant={shown.length ? `palette-line-${at}` : undefined}
+        onChange={(e) => (setQuery(e.target.value), setActive(0), setPages(1))}
+        onKeyDown={(e) => keyDown(e, mode, query, shown, at, setActive, setMode, run)}
+      />
+      <Kbd of={KEYS.anywhere.close} />
+    </div>
+  );
+}
+function PaletteList({ state, mode, shown, at, setActive, run }: Navigation & { state: HostState | undefined }) {
   const { marker, drawn } = useGrowing<HTMLLIElement>(shown.length);
   const listed = shown.slice(0, Math.max(drawn, at + 1));
+  return (
+    <ul id="palette-lines" role="listbox" className="palette-lines">
+      {mode === "go" && shown.length === 0 && <li className="empty">Nothing matches</li>}
+      {listed.map((line, i) => (
+        <Fragment key={line.id}>
+          <LineHeading line={line} state={state} mode={mode} priorGroup={shown[i - 1]?.group} />
+          <PaletteItem line={line} state={state} mode={mode} i={i} at={at} setActive={setActive} run={run} />
+        </Fragment>
+      ))}
+      {listed.length < shown.length && <li ref={marker} role="presentation" />}
+    </ul>
+  );
+}
+function useTaskViews(open: boolean, state: HostState | undefined) {
+  const [views, setViews] = useState<TaskView[]>([]);
+  useEffect(() => {
+    if (!open || !state) return;
+    let current = true;
+    Promise.all(
+      state.tasks.map((task) =>
+        api
+          .instruments(task.id)
+          .then((list) => list.map((view) => ({ ...view, task: task.id })))
+          .catch(() => []),
+      ),
+    ).then((lists) => current && setViews(lists.flat()));
+    return () => void (current = false);
+  }, [open]);
+
+  return views;
+}
+function usePickedStack(open: boolean, picked: ChosenEntry | null) {
+  const [stack, setStack] = useState<Stack>({});
+  useEffect(() => {
+    setStack({});
+    if (!open || !picked) return;
+    let current = true;
+    stackAt(picked.trajectory, picked.id).then(
+      (found) => current && setStack(found),
+      () => {},
+    );
+    return () => void (current = false);
+  }, [open, picked?.id]);
+
+  return stack;
+}
+function chooseLines(open: boolean, mode: Mode, search: () => Line[], go: () => Line[]) {
+  return !open ? [] : mode === "search" ? search() : go();
+}
+
+export function Palette({
+  state,
+  place,
+  chosen,
+  open,
+  onClose,
+  waiting,
+}: {
+  state?: HostState;
+  place: Place;
+  chosen: ChosenEntry | null;
+  open: boolean;
+  onClose: () => void;
+  waiting: number;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [query, setQuery] = useState("");
+  const [mode, setMode] = useState<"go" | "search">("go");
+  const [active, setActive] = useState(0);
+  const [pages, setPages] = useState(1);
+  const current = place.view === "trajectory" ? place.name : null;
+  const picked = chosen && chosen.trajectory === current ? chosen : null;
+  const stack = usePickedStack(open, picked);
+  const views = useTaskViews(open, state);
+  const workspace = useContext(Workspace);
+  useOpenParam(location.pathname + location.search);
+
+  useEffect(() => {
+    if (open) {
+      if (!dialog.current!.open) dialog.current!.showModal();
+      return;
+    }
+    if (dialog.current!.open) dialog.current!.close();
+    setQuery("");
+    setMode("go");
+    setActive(0);
+    setPages(1);
+  }, [open]);
+
+  const path = query.trim();
+  const order = state ? roster(state).map(({ t }) => t) : [];
+  const lines = [
+    ...goLines(state, order, path, waiting, picked, stack, views),
+    ...draftLines(open),
+    ...doLines(state, order, current, picked, stack, path, open, workspace, () => setMode("search")),
+  ];
+  const search = useSearch(mode === "search" ? path : "", api.PAGE * pages);
+  const placeQuery = open && mode === "go" ? path : "";
+  lines.push(...useRetired(placeQuery), ...useEndedTerminals(placeQuery));
+  const used = recent();
+  const groups = [...new Set(search.hits.map((hit) => hit.agent ?? `Task ${hit.task}`))];
+  const older = search.total - search.hits.length;
+  const shown = chooseLines(
+    open,
+    mode,
+    () => searchLines(search.hits, path, groups, older, () => setPages((n) => n + 1)),
+    () => rankedLines(lines, query, path, used),
+  );
+  const at = Math.min(active, shown.length - 1);
 
   function run(line: Line | undefined) {
     if (!line) return;
@@ -652,105 +944,19 @@ export function Palette({
       onClose={onClose}
       onClick={(e) => e.target === dialog.current && onClose()}
     >
-      <div className="palette-head">
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <circle cx="7" cy="7" r="4.5" />
-          <path d="M10.5 10.5 14 14" />
-        </svg>
-        {mode === "search" && <span className="scope">Search</span>}
-        <input
-          className="palette-field"
-          value={query}
-          autoFocus
-          aria-label={mode === "search" ? "Search every record" : "Go to or do"}
-          role="combobox"
-          aria-expanded="true"
-          aria-controls="palette-lines"
-          aria-activedescendant={shown.length ? `palette-line-${at}` : undefined}
-          onChange={(e) => (setQuery(e.target.value), setActive(0), setPages(1))}
-          onKeyDown={(e) => {
-            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-              e.preventDefault();
-              setActive((at + (e.key === "ArrowDown" ? 1 : -1) + shown.length) % Math.max(1, shown.length));
-            } else if (e.key === "Enter") {
-              e.preventDefault();
-              run(shown[at]);
-            } else if (e.key === "Tab" && mode === "go" && !e.shiftKey) {
-              e.preventDefault();
-              setMode("search");
-              setActive(0);
-            } else if (mode === "search" && (e.key === "Escape" || (e.key === "Backspace" && !query))) {
-              e.preventDefault();
-              setMode("go");
-              setActive(0);
-            }
-          }}
-        />
-        <Kbd of={KEYS.anywhere.close} />
-      </div>
-      {mode === "search" && path && (
-        <p className="palette-status" role="status">
-          {search.searching
-            ? "searching"
-            : search.error
-              ? search.error
-              : search.total === 0
-                ? "nothing found"
-                : `${search.total} ${search.total === 1 ? "entry" : "entries"} · ${groups.length}${older > 0 ? "+" : ""} ${groups.length === 1 && older === 0 ? "place" : "places"}`}
-        </p>
-      )}
-      <ul id="palette-lines" role="listbox" className="palette-lines">
-        {mode === "go" && shown.length === 0 && <li className="empty">Nothing matches</li>}
-        {listed.map((line, i) => (
-          <Fragment key={line.id}>
-            {line.group && line.group !== shown[i - 1]?.group && (
-              <li
-                role="presentation"
-                className={`label group-h${mode === "search" ? " place" : ""}`}
-                data-agent={mode === "search" ? line.mark : undefined}
-              >
-                {mode === "search" && line.mark && <Mark state={state} name={line.mark} size="xs" />}
-                {line.group === "Go" ? "Go to" : line.group}
-              </li>
-            )}
-            <li
-              id={`palette-line-${i}`}
-              role="option"
-              aria-selected={i === at}
-              data-line={line.id}
-              className={line.stop ? "stopping" : line.id === "more" ? "more" : line.ended ? "ended" : ""}
-              onMouseMove={() => setActive(i)}
-              onClick={() => run(line)}
-            >
-              {mode === "go" &&
-                (line.mark ? (
-                  <Mark state={state} name={line.mark} size="xs" ring={line.ring} needs={line.needs} />
-                ) : (
-                  <span className={`glyph${line.needs ? " needs" : ""}`} />
-                ))}
-              {line.found ? (
-                <span className="what found">
-                  {line.label.slice(0, line.found[0])}
-                  <mark>{line.label.slice(...line.found)}</mark>
-                  {line.label.slice(line.found[1])}
-                </span>
-              ) : line.sub ? (
-                <span className="what">
-                  {line.label}
-                  <span className="sub">{line.sub}</span>
-                </span>
-              ) : (
-                <span className="what">{line.label}</span>
-              )}
-              {line.hint && <span className={`hint${line.needs ? " attn-fact" : ""}`}>{line.hint}</span>}
-              {line.times && <span className="times">{line.times} times</span>}
-              {line.at && <When at={line.at} />}
-              {line.key && <Kbd of={line.key} />}
-            </li>
-          </Fragment>
-        ))}
-        {listed.length < shown.length && <li ref={marker} role="presentation" />}
-      </ul>
+      <PaletteHead
+        mode={mode}
+        query={query}
+        shown={shown}
+        at={at}
+        setQuery={setQuery}
+        setActive={setActive}
+        setPages={setPages}
+        setMode={setMode}
+        run={run}
+      />
+      {mode === "search" && path && <SearchStatus search={search} groups={groups} older={older} />}
+      <PaletteList state={state} mode={mode} shown={shown} at={at} setActive={setActive} run={run} />
     </dialog>
   );
 }

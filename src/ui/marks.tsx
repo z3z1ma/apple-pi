@@ -1,8 +1,8 @@
 // A generated emblem per trajectory, seeded by its id, in its own hue. A fork keeps its parent's top row and a
 // band of its parent's hue. The ring around it is host state only.
 import type { CSSProperties } from "react";
-import type { HostState, TrajectoryInfo } from "./api.ts";
-import type { Ring } from "./facts.ts";
+import type { HostState } from "./api.ts";
+import { indexOf, type Ring } from "./facts.ts";
 import "./marks.css";
 
 function random(seed: string) {
@@ -18,10 +18,11 @@ function random(seed: string) {
 
 function grid(seed: string) {
   const next = random(seed);
-  return [0, 1, 2].map(() => {
+  const row = () => {
     const side = Math.floor(next() * 7);
     return [side, 1 + Math.floor(next() * 6), side];
-  });
+  };
+  return [row(), row(), row()] as const;
 }
 
 // Hues in creation order: blue, violet, magenta, berry, cyan, slate and petrol families, apart from each other in OKLab
@@ -44,18 +45,19 @@ export const tints = HUES.length;
 
 // The nth hue: an agent's by creation order, or a chart's nth series when no agent is charted.
 export function tint(n: number) {
-  const [l, ld, c, cd, h] = HUES[n % HUES.length];
+  const [l, ld, c, cd, h] = HUES[n % HUES.length] ?? HUES[0]!;
   return `light-dark(oklch(${l} ${c} ${h}), oklch(${ld} ${cd} ${h}))`;
 }
 
 // An agent's hue by its place in the state, or one seeded by its id (else its name) when the state does not hold it.
-function hue(trajectories: TrajectoryInfo[] | undefined, name: string, id?: string) {
-  const n = trajectories?.findIndex((t) => (id ? t.id === id : t.name === name)) ?? -1;
+function hue(state: HostState | undefined, name: string, id?: string) {
+  const index = state && indexOf(state);
+  const n = (id ? index?.creationById.get(id) : index?.creationByName.get(name)) ?? -1;
   return tint(n >= 0 ? n : Math.floor(random(id ?? name)() * tints));
 }
 
 export const agentStyle = (state: HostState | undefined, name: string, id?: string) =>
-  ({ "--a": hue(state?.trajectories, name, id) }) as CSSProperties;
+  ({ "--a": hue(state, name, id) }) as CSSProperties;
 
 // Each tile is a 6x6 cell: empty, dot, block, or a quarter disc anchored in one corner.
 function Tile({ kind, x, y }: { kind: number; x: number; y: number }) {
@@ -64,13 +66,25 @@ function Tile({ kind, x, y }: { kind: number; x: number; y: number }) {
   if (kind === 0) return null;
   if (kind === 1) return <circle cx={px + 3} cy={py + 3} r={1.9} />;
   if (kind === 2) return <rect x={px + 0.6} y={py + 0.6} width={4.8} height={4.8} rx={1.2} />;
-  let corner = kind - 3;
-  if (x === 2) corner = [1, 0, 3, 2][corner];
+  return <Quarter kind={kind} x={x} px={px} py={py} />;
+}
+
+function Quarter({ kind, x, px, py }: { kind: number; x: number; px: number; py: number }) {
+  const corner = x === 2 ? (kind - 3) ^ 1 : kind - 3;
   const cx = corner === 0 || corner === 3 ? px : px + 6;
   const cy = corner < 2 ? py : py + 6;
   const sx = cx === px ? 1 : -1;
   const sy = cy === py ? 1 : -1;
   return <path d={`M${cx} ${cy} h${6 * sx} A6 6 0 0 ${sx * sy > 0 ? 1 : 0} ${cx} ${cy + 6 * sy} z`} />;
+}
+
+function emblem(state: HostState | undefined, name: string, id?: string) {
+  if (!state) return { parent: undefined, rows: grid(id ?? name) };
+  const index = indexOf(state);
+  const t = id ? index.byId.get(id) : index.byName.get(name);
+  const parent = t?.parent ? index.byName.get(t.parent) : undefined;
+  const rows = grid(t?.id ?? id ?? name);
+  return { parent, rows: parent ? [grid(parent.id)[0], rows[1], rows[2]] : rows };
 }
 
 // id names a retired agent, whose name the state may not hold or may give to another.
@@ -82,24 +96,19 @@ export function Mark({
   ring = null,
   needs = false,
 }: {
-  state?: HostState;
+  state?: HostState | undefined;
   name: string;
-  id?: string;
+  id?: string | undefined;
   size?: "xs" | "sm" | "md" | "lg";
   ring?: Ring;
   needs?: boolean;
 }) {
-  const t = state?.trajectories.find((x) => (id ? x.id === id : x.name === name));
-  const parent: TrajectoryInfo | undefined = t?.parent
-    ? state!.trajectories.find((x) => x.name === t.parent)
-    : undefined;
-  const seed = t?.id ?? id ?? name;
-  const rows = parent ? [grid(parent.id)[0], ...grid(seed).slice(1)] : grid(seed);
+  const { parent, rows } = emblem(state, name, id);
   return (
     <span className={`mark ${size}${ring ? ` ${ring}` : ""}`} style={agentStyle(state, name, id)} aria-hidden="true">
       <svg viewBox="0 0 24 24">
         <rect width="24" height="24" fill="var(--a)" opacity=".12" />
-        {parent && <rect width="24" height="9" fill={hue(state?.trajectories, parent.name)} opacity=".3" />}
+        {parent && <rect width="24" height="9" fill={hue(state, parent.name)} opacity=".3" />}
         <g fill="var(--a)">
           {rows.flatMap((row, y) => row.map((kind, x) => <Tile key={`${x}${y}`} kind={kind} x={x} y={y} />))}
         </g>

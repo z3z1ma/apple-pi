@@ -3,7 +3,7 @@
 import { useEffect, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from "react";
 import type { HostState } from "./api.ts";
 import { openNeeds, type Need } from "./attention.ts";
-import { activity, originOf, useNow } from "./facts.ts";
+import { activity, indexOf, useNow } from "./facts.ts";
 import { KEYS, Kbd } from "./keys.tsx";
 import { Mark } from "./marks.tsx";
 import { go, paths, type Place } from "./route.ts";
@@ -113,17 +113,14 @@ function Edge({ side }: { side: "rail" | "panel" }) {
 }
 
 // The rail folded: one mark per agent in the rail's order, the count of what waits, and the control that opens it.
-function Strip({ state, place, needs }: { state?: HostState; place: Place; needs: Need[] }) {
+function Strip({ state, place, needs }: { state?: HostState | undefined; place: Place; needs: Need[] }) {
   const now = useNow();
-  const all = state?.trajectories ?? [];
-  const order = (origin: string | null): typeof all =>
-    all.filter((t) => originOf(t) === origin).flatMap((t) => [t, ...order(t.name)]);
   return (
     <nav className="rail-strip" aria-label="Agents">
       <button
         className="strip-open"
         onClick={toggleRail}
-        title={KEYS.anywhere.rail.keys[0][0]}
+        title={KEYS.anywhere.rail.keys[0]?.[0]}
         aria-label="Open the rail"
       >
         <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -138,7 +135,7 @@ function Strip({ state, place, needs }: { state?: HostState; place: Place; needs
       )}
       <div className="strip-marks">
         {state &&
-          order(null).map((t) => {
+          indexOf(state).roster.map(({ t }) => {
             const doing = activity(state, t, now);
             return (
               <button
@@ -163,7 +160,7 @@ export function Layout({
   needs,
   panel,
 }: {
-  state?: HostState;
+  state?: HostState | undefined;
   place: Place;
   needs: Need[];
   panel: boolean;

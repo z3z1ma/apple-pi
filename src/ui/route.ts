@@ -36,17 +36,31 @@ export const paths = {
 };
 
 function place(): Place {
-  const [, agent, name] = /^\/view\/([^/]+)\/([^/]+)$/.exec(location.pathname) ?? [];
-  if (agent) return { view: "place", agent: decodeURIComponent(agent), name: decodeURIComponent(name) };
-  const [, kind, value] = /^\/(agent|t|task|terminal)\/([^/]+)$/.exec(location.pathname) ?? [];
-  if (kind === "agent" || kind === "t") return { view: "trajectory", name: decodeURIComponent(value) };
-  if (kind === "task") return { view: "task", id: Number(value) };
-  if (kind === "terminal") return { view: "terminal", id: decodeURIComponent(value) };
+  const path = location.pathname;
+  const [, agent, name] = /^\/view\/([^/]+)\/([^/]+)$/.exec(path) ?? [];
+  if (agent && name) return { view: "place", agent: decodeURIComponent(agent), name: decodeURIComponent(name) };
+  const [, kind, value] = /^\/(agent|t|task|terminal)\/([^/]+)$/.exec(path) ?? [];
+  if (value) return detailPlace(kind, value);
   if (location.pathname === "/timeline") return { view: "timeline" };
   const observation = /^\/observations(?:\/(\d+))?$/.exec(location.pathname);
-  if (observation) return { view: "observations", id: observation[1] ? Number(observation[1]) : undefined };
+  if (observation)
+    return observation[1] ? { view: "observations", id: Number(observation[1]) } : { view: "observations" };
   if (location.pathname === "/tasks") return { view: "tasks" };
   return { view: "floor" };
+}
+
+function detailPlace(kind: string | undefined, value: string): Place {
+  switch (kind) {
+    case "agent":
+    case "t":
+      return { view: "trajectory", name: decodeURIComponent(value) };
+    case "task":
+      return { view: "task", id: Number(value) };
+    case "terminal":
+      return { view: "terminal", id: decodeURIComponent(value) };
+    default:
+      return { view: "floor" };
+  }
 }
 
 const changed = () => dispatchEvent(new Event("route"));

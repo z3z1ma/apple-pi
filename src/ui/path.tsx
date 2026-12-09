@@ -4,7 +4,7 @@ export function Path({ value }: { value: string }) {
   const names = value.split("/");
   let kept = 0;
   let at = names.length;
-  while (at > 1 && kept < 2) if (!/^\d+$/.test(names[--at])) kept++;
+  while (at > 1 && kept < 2) if (!/^\d+$/.test(names[--at] ?? "")) kept++;
   const cut = names.slice(0, at).join("/").length;
   return (
     <span className="path" title={value}>

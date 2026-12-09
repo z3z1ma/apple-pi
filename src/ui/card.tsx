@@ -12,6 +12,11 @@ import { go, paths } from "./route.ts";
 const REST = 450;
 const LEAVE = 200;
 
+function doingTone(doing: ReturnType<typeof activity>, state: string) {
+  if (doing.needs && state !== "running") return " attn-fact";
+  return doing.failed ? " fail-fact" : "";
+}
+
 function Body({ state, name, onDone }: { state: HostState; name: string; onDone: () => void }) {
   const now = useNow();
   const t = state.trajectories.find((x) => x.name === name);
@@ -19,6 +24,7 @@ function Body({ state, name, onDone }: { state: HostState; name: string; onDone:
   const doing = activity(state, t, now);
   const focus = focusOf(state, name);
   const context = t.inference ? contextOf(t.inference.readings) : null;
+  const tone = doingTone(doing, t.state);
   return (
     <>
       <header className="card-h">
@@ -28,11 +34,7 @@ function Body({ state, name, onDone }: { state: HostState; name: string; onDone:
           <span className="card-origin">{t.parent ? `⑂ ${t.parent} #${t.parent_seq}` : origin(state, t)}</span>
         </span>
       </header>
-      <p
-        className={`card-doing${doing.needs && t.state !== "running" ? " attn-fact" : doing.failed ? " fail-fact" : ""}`}
-      >
-        {doing.words}
-      </p>
+      <p className={`card-doing${tone}`}>{doing.words}</p>
       <dl className="card-facts">
         <dt>model</dt>
         <dd>
@@ -74,7 +76,7 @@ function Body({ state, name, onDone }: { state: HostState; name: string; onDone:
   );
 }
 
-export function AgentCard({ state }: { state?: HostState }) {
+export function AgentCard({ state }: { state?: HostState | undefined }) {
   const card = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState<{ name: string; anchor: HTMLElement } | null>(null);
   const name = shown?.name;

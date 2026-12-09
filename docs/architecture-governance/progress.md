@@ -16,3 +16,9 @@ Update this page with reviewed findings, decisions, evidence paths, and complete
 - Bounded ambient reading now separates descriptor lifecycle, consistency checks and decoding.
 - Targeted strict TypeScript, type-aware lint, format and complexity checks passed; ten focused nonbrowser task/ambient tests passed.
 - Whole-tree gate remains pending while concurrent independent strictness migrations are in progress. The stricter compiler options are enabled in the worktree but will be committed with the converged migration.
+
+## Batch 2: workspace UI selection, navigation and rendering
+
+- Removed complexity debt from attention, cards, activity facts, keys, marks, observations, routing, tasks, sheets, floor, rail and palette.
+- Shared creation-order indexes replace repeated roster scans; task preorder/depth and attention membership use linear traversals and sets; transcript parts are memoized across streaming updates; seating ranks computed once per arrival.
+- Scoped strict TypeScript, complexity, type-aware lint and formatting passed. Integrated browser verification is pending the other concurrent UI migrations.
