@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { join, resolve } from "node:path";
 import { findEnvKeys } from "@earendil-works/pi-ai/compat";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { registerClaudeBridge } from "./claude-bridge.ts";
 import { restoreCheckpoint } from "./checkpoint.ts";
 import { EFFORTS } from "./parameters.ts";
 import { createHost, findModel } from "./host.ts";
@@ -41,6 +42,13 @@ const modelRuntime = await ModelRuntime.create({
   modelsPath: join(piAgentDir, "models.json"),
   refreshOnCreate: false,
 });
+const bridge = await registerClaudeBridge(modelRuntime, modelName.startsWith("claude-bridge/")).catch(
+  (error: unknown) => {
+    if (modelName.startsWith("claude-bridge/")) throw error;
+    console.warn(`Claude Bridge unavailable: ${String(error)}`);
+    return undefined;
+  },
+);
 const unusable = (reason: string): never => {
   console.error(`Model ${modelName} is not usable: ${reason}. Set APPLE_PI_MODEL to another provider/id.`);
   process.exit(1);
@@ -75,6 +83,7 @@ const host = await createHost({
   cwd,
   model,
   modelRuntime,
+  ...(bridge ? { providerExtension: bridge } : {}),
   ...(effort === undefined ? {} : { effort }),
 }).catch(refuse);
 const server = await (async () => {

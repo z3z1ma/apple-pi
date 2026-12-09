@@ -54,6 +54,7 @@ interface HostOptions {
   cwd: string;
   model: Model<Api>;
   modelRuntime: ModelRuntime;
+  providerExtension?: ExtensionFactory;
 }
 
 export type { HostEvent, HostState } from "./browser-contract.ts";
@@ -120,6 +121,7 @@ export async function createHost({
   cwd,
   model,
   modelRuntime,
+  providerExtension,
   effort: defaultEffort = DEFAULT_EFFORT,
 }: HostOptions) {
   const agentDir = join(stateDir, "agent");
@@ -806,7 +808,7 @@ export async function createHost({
       noContextFiles: true,
       noThemes: true,
       systemPrompt: systemPrompt(trajectory),
-      extensionFactories: [recorder(live)],
+      extensionFactories: [recorder(live), ...(providerExtension ? [providerExtension] : [])],
     });
     await resourceLoader.reload();
     const customTools = tools(live);
@@ -823,6 +825,7 @@ export async function createHost({
       customTools,
     });
     live.session = session;
+    if (providerExtension) await session.bindExtensions({ onError: (error) => console.error(error.error) });
     session.subscribe((event) => onSessionEvent(live, event));
     sync(live);
     return live;
@@ -842,7 +845,7 @@ export async function createHost({
   const liveOf = async (id: string) => lives.get(id)?.catch(() => undefined);
 
   // A settled trajectory that owns nothing gives its session back; activate rebuilds it from the store when it next runs.
-  function release(live: Live) {
+  async function release(live: Live) {
     const { id, name } = live.trajectory;
     if (
       closed ||
@@ -856,6 +859,10 @@ export async function createHost({
     if (store.pendingDeliveries(id).some((message) => message.wake)) return;
     if (terminals.list().some((terminal) => terminal.controller === name || terminal.returns_to?.name === name)) return;
     lives.delete(id);
+    await disposeSession(live);
+  }
+  async function disposeSession(live: Live) {
+    if (providerExtension) await live.session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
     live.session.dispose();
   }
   const allLive = async () => (await Promise.all([...lives.keys()].map(liveOf))).filter((live) => live !== undefined);
@@ -1237,7 +1244,8 @@ export async function createHost({
     lives.delete(t.id);
     partials.delete(t.name);
     for (const [token, name] of tokens) if (name === t.name) tokens.delete(token);
-    (await live?.catch(() => undefined))?.session.dispose();
+    const session = await live?.catch(() => undefined);
+    if (session) await disposeSession(session);
     rmSync(join(agentsRoot, t.id), { recursive: true, force: true });
   }
 
@@ -1334,7 +1342,7 @@ export async function createHost({
       );
       await Promise.all(all.map((live) => stopLive(live, "because the host stopped")));
       for (const [trajectory, fact] of cutOff) store.addFact(trajectory, fact, { kind: "interruption" });
-      all.forEach((live) => live.session.dispose());
+      await Promise.all(all.map(disposeSession));
       await terminals.stop();
       await endMarked(HOST_MARKER, identity.id);
       // A failed startup must not release services waiting for human approval on the next startup.

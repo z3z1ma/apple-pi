@@ -87,7 +87,7 @@ const packagePolicy = {
   "sdk-contract": new Set([...sdkPackages, ...purePackages]),
   native: new Set([...sdkPackages, ...purePackages]),
   example: new Set(["playwright-core"]),
-  host: new Set([...sdkPackages, ...purePackages, "node-pty", "@xterm/headless", "@xterm/addon-serialize"]),
+  host: new Set([...sdkPackages, ...purePackages, "node-pty", "jiti", "@xterm/headless", "@xterm/addon-serialize"]),
 };
 const nodeLayers = new Set(["engine", "native", "example", "host"]);
 const sdkTypeLayers = new Set(["browser", "pure"]);
