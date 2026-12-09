@@ -54,7 +54,7 @@ test("a link from an agent, the human and a script is found by an equality join 
         ["approves", null, 0],
       ],
     );
-    const kit = rows(stateDir, "SELECT id FROM trajectories WHERE name = 'Kit'")[0][0];
+    const kit = rows(stateDir, "SELECT id FROM trajectories WHERE name = 'Kit'")[0]![0];
     assert.deepEqual(
       rows(stateDir, `SELECT from_ref, from_kind, from_key, from_agent FROM links WHERE from_agent = '${kit}'`),
       [["trajectory:Kit", "trajectory", "Kit", kit]],
@@ -98,7 +98,7 @@ test("a message records one cites link, by its sender, per reference it carries;
     await send(host, "Kit", "Why these?\n\nReferences:\n- message:1\n- file:/w/b.ts@sha256:cd#L1-L1");
     await settled(host);
 
-    assert.match(textOf(requests.Mira[2].at(-1)), /already accepted with this send ID/);
+    assert.match(textOf(requests.Mira![2]!.at(-1)), /already accepted with this send ID/);
     assert.deepEqual(
       rows(
         stateDir,
@@ -121,7 +121,7 @@ test("a message records one cites link, by its sender, per reference it carries;
       "what cites task 1 is an equality join",
     );
     assert.equal(
-      requests.Kit[0].map(textOf).find((text) => text.startsWith("From: Mira")),
+      requests.Kit![0]!.map(textOf).find((text) => text.startsWith("From: Mira")),
       `From: Mira · message 2\n\n${said}`,
       "the model reads the body as sent",
     );
@@ -152,13 +152,13 @@ test("a monitored loop that reads introspect through the HTTP API wakes its idle
     await host.call(null, "link", { from: "human", relation: "objects", to: "task:1" });
     await host.call(null, "link", { from: "trajectory:Mira", relation: "approves", to: "task:1" });
     await new Promise((resolve) => setTimeout(resolve, 300));
-    assert.equal(requests.Mira.length, 2, "no wake for links the query does not count");
+    assert.equal(requests.Mira!.length, 2, "no wake for links the query does not count");
 
     await host.call(null, "link", { from: "human", relation: "approves", to: "task:1" });
-    await until(() => requests.Mira.length === 3, "the approval to wake Mira");
+    await until(() => requests.Mira!.length === 3, "the approval to wake Mira");
     await settled(host);
-    assert.match(textOf(requests.Mira[2].at(-1)), /^Host: Process \d+ stdout: \[1\]$/);
-    assert.equal(rows(stateDir, "SELECT count(*) FROM inferences")[0][0], 3, "two runs and one wake");
+    assert.match(textOf(requests.Mira![2]!.at(-1)), /^Host: Process \d+ stdout: \[1\]$/);
+    assert.equal(rows(stateDir, "SELECT count(*) FROM inferences")[0]![0], 3, "two runs and one wake");
   } finally {
     await host.stop();
     await server.close();
@@ -247,7 +247,7 @@ test("explicit send refs preserve exact attachment text, atomically cite parsed 
       ],
     );
     assert.equal(
-      requests.Kit[0].map(textOf).find((text) => text.startsWith("From: Mira")),
+      requests.Kit![0]!.map(textOf).find((text) => text.startsWith("From: Mira")),
       `From: Mira · message ${id}\n\n${body}\n\nReferences:\n${refs.map((ref) => `- ${ref}`).join("\n")}`,
     );
     assert.equal(
@@ -268,9 +268,9 @@ test("explicit send refs preserve exact attachment text, atomically cite parsed 
     );
     assert.deepEqual(rows(state, `SELECT count(*) FROM messages WHERE body IN ('Changed','Bad')`), [[0]]);
     const calls = rows(state, "SELECT result_json, is_error FROM script_calls WHERE name='send' ORDER BY id");
-    assert.deepEqual(JSON.parse(calls[0][0]), result);
-    assert.equal(JSON.parse(calls[1][0]).ref, result.ref);
-    assert.match(JSON.parse(calls[2][0]).error, /not a reference/);
+    assert.deepEqual(JSON.parse(calls[0]![0]), result);
+    assert.equal(JSON.parse(calls[1]![0]).ref, result.ref);
+    assert.match(JSON.parse(calls[2]![0]).error, /not a reference/);
   } finally {
     await host.stop();
   }

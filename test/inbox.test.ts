@@ -78,10 +78,10 @@ test("an agent-authored collector commits each source event once with its cursor
   writeFileSync(join(taskDir, "crash-after-commit"), "");
   await send(host, "Mira", "Start a collector for the feed.");
   await until(() => mira().length === 5, "Mira to drain and restart the collector");
-  assert.match(textOf(mira()[2].at(-1)), /^Host: Process \d+ exited with code [1-9]/, "the crash woke her");
+  assert.match(textOf(mira()[2]!.at(-1)), /^Host: Process \d+ exited with code [1-9]/, "the crash woke her");
   await settled(host);
   assert.deepEqual(
-    JSON.parse(textOf(mira()[3].findLast((m: Message) => m.role === "toolResult")).match(/\[.*\]/)![0]).map(
+    JSON.parse(textOf(mira()[3]!.findLast((m: Message) => m.role === "toolResult")).match(/\[.*\]/)![0]).map(
       (i: any) => i.source_id,
     ),
     ["a", "b"],
@@ -104,7 +104,7 @@ test("an agent-authored collector commits each source event once with its cursor
   await until(() => inbox(taskDir).items.includes("e@1"), "e to commit");
   appendFileSync(source, event("f") + event("e"));
   await until(
-    () => rows(stateDir, "SELECT count(*) FROM messages WHERE kind = 'watcher' AND body = 'inbox: 1 new'")[0][0] === 2,
+    () => rows(stateDir, "SELECT count(*) FROM messages WHERE kind = 'watcher' AND body = 'inbox: 1 new'")[0]![0] === 2,
     "f's doorbell",
   );
   writeFileSync(join(work, "go"), "");
@@ -124,7 +124,7 @@ test("an agent-authored collector commits each source event once with its cursor
   const checkpointDir = join(tempDir("apple-pi-checkpoint-"), "cut");
   await host.checkpoint(checkpointDir);
   const restored = restoreCheckpoint(checkpointDir, join(tempDir("apple-pi-dest-"), "state"), work);
-  assert.deepEqual(inbox(restored.tasks[0].dir), inbox(taskDir));
+  assert.deepEqual(inbox(restored.tasks[0]!.dir), inbox(taskDir));
 
   // A deliberate stop ends the collector; a restart reruns nothing.
   const collector = Number(readFileSync(join(taskDir, "collector.pid"), "utf8"));

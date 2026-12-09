@@ -25,7 +25,7 @@ test("the validated instrument is the input itself, with state, bindings and act
   assert.equal(result.ok, true, JSON.stringify(result));
   if (!result.ok) return;
   assert.deepEqual(result.spec, JSON.parse(example));
-  assert.deepEqual(result.spec.elements.pick.on, {
+  assert.deepEqual(result.spec.elements.pick!.on, {
     select: { action: "choose", params: { option: { $state: "/choice" }, note: { $state: "/note" } } },
   });
   assert.ok(Object.isFrozen(result.spec.elements.pick));
@@ -38,12 +38,12 @@ test("a field json-render would drop is rejected", () =>
   ));
 test("an unknown action is rejected", () =>
   rejects(
-    mutate((s) => (s.elements.pick.on.select.action = "deployToProd")),
+    mutate((s) => (s.elements.pick!.on.select.action = "deployToProd")),
     /action/,
   ));
 test("a state action is checked against its params", () =>
   rejects(
-    mutate((s) => (s.elements.pick.on.select.action = "setState")),
+    mutate((s) => (s.elements.pick!.on.select.action = "setState")),
     /params\/statePath/,
   ));
 test("choose is bound only to a Choice", () =>
@@ -157,8 +157,10 @@ test("the checker prints the errors the host shows and exits non-zero", () => {
 test("the generated reference is an index with a line per component and every action, and a part per family with each component's example", () => {
   const parts = viewReference("/state");
   const index = parts["reference/views.md"];
+  assert.ok(index);
   for (const [family, defs] of Object.entries(families as Record<string, Record<string, ComponentDef>>)) {
     const part = parts[`reference/views/${family}.md`];
+    assert.ok(part);
     assert.ok(index.includes(`### ${family}: /state/reference/views/${family}.md`), family);
     for (const [type, def] of Object.entries(defs))
       assert.ok(
@@ -203,7 +205,7 @@ test("the checker warns where ${…} sits in a plain string, which renders as wr
     ].join("\n"),
   );
   assert.match(
-    viewReference("/state")["reference/views.md"],
+    viewReference("/state")["reference/views.md"]!,
     /Only \$template fills in \$\{…\}; any other string is shown as written/,
   );
 });

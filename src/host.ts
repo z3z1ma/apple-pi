@@ -1,6 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from "node:fs";
-import { hostname } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { Type } from "typebox";
 import {
@@ -27,12 +26,11 @@ import {
 import { readAmbient, withAmbient } from "./ambient.ts";
 import { createAdmission } from "./admission.ts";
 import { createCommands, DEFAULT_LOAD } from "./bash.ts";
-import { captureTasks, interruptions, recoverCrashedHosts, revisionOf, uncommittedChanges } from "./checkpoint.ts";
+import { captureTasks, interruptions, revisionOf, uncommittedChanges } from "./checkpoint.ts";
 import { createContexts, DEFAULT_EFFORT, EFFORTS, requestSha256, withReadings, type Effort } from "./context.ts";
 import { createExtensions } from "./extensions.ts";
 import { agentViews, homeViews } from "./instruments/files.ts";
-import { viewReference } from "./instruments/reference.ts";
-import { defineOperation, toTool, validate, type Caller } from "./operations.ts";
+import { defineOperation, toTool, validate, type Caller, type Operation } from "./operations.ts";
 import { LISTED, listedPosition, nameAt } from "./names.ts";
 import { deadlineText, normalizeDeadline } from "./time.ts";
 import { budgetText, type BudgetTarget } from "./budgets.ts";
@@ -44,7 +42,6 @@ import {
   bareName,
   fewOf,
   nearestOf,
-  openStore,
   WORKSPACE,
   type Delivery,
   type Store,
@@ -53,6 +50,8 @@ import {
 } from "./store.ts";
 import { createTasks, deliveryContent, deliveryDetails, deliverySource } from "./tasks.ts";
 import { unansweredCalls } from "./stack.ts";
+import { lineageOf, notifyRetired, setTaskDeadline, setAgentDeadline } from "./host-lineage.ts";
+import { initializeStore, initializeModels, writeReferences } from "./host-initialize.ts";
 import { verify } from "./verify.ts";
 
 interface HostOptions {
@@ -76,10 +75,10 @@ interface Live {
   session: AgentSession;
   manager: SessionManager;
   synced: number;
-  inference?: { id: number; stackVersionId: number; tokens: number; contextWindow: number };
+  inference?: undefined | { id: number; stackVersionId: number; tokens: number; contextWindow: number };
   // The run's latest response, when it was a provider error.
-  failure?: { inference: number; error: string; tokens: number; contextWindow: number; overflow: boolean };
-  stopping?: Promise<{ running: boolean; ended: number[] }>;
+  failure?: undefined | { inference: number; error: string; tokens: number; contextWindow: number; overflow: boolean };
+  stopping?: undefined | Promise<{ running: boolean; ended: number[] }>;
   stops: number;
   runStarted?: number;
 }
@@ -88,8 +87,8 @@ interface Live {
 const BASH_BUDGET = 500;
 
 interface ModelChoice {
-  model?: string;
-  effort?: Effort;
+  model?: string | undefined;
+  effort?: Effort | undefined;
 }
 
 // Answers calls that have no result, so the model neither reads Pi's generic "No result provided" nor reruns them.
@@ -118,35 +117,6 @@ export function findModel(models: readonly Model<Api>[], name: string) {
   return endings[0];
 }
 
-function processAlive(pid: number) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-// What an agent reads to call the host's HTTP API from a script and to extend the host with operations and services.
-const hostReference = (stateDir: string) => `# Host
-
-Scripts you write can call the host's operations as you, your tools except bash, monitor and terminal among them, through its HTTP API: POST an operation's JSON parameters to $APPLE_PI_URL/api/ops/<operation> with the header "Authorization: Bearer $APPLE_PI_TOKEN". The result text comes back with status 200; a refusal comes back as text with an error status, so curl --fail-with-body prints it and exits non-zero:
-
-curl -sS --fail-with-body -H "Authorization: Bearer $APPLE_PI_TOKEN" -d '{"query": "SELECT name FROM trajectories"}' "$APPLE_PI_URL/api/ops/introspect"
-
-Add the header "Accept: application/json" for structured operation results (including the recorded ref when one is returned). For introspect this gives the complete columns and rows directly, without model-facing truncation, even for a trajectory token. SQLite integers beyond the JSON safe-integer range are returned as {"integer":"<decimal>"}, blobs as {"blob":"<base64>"}, and infinities as {"real":"Infinity"} or {"real":"-Infinity"}.
-
-GET $APPLE_PI_URL/api/ops, with the same header, lists every operation with its meaning and parameters: the tools except bash, monitor and terminal, and retire and stop, which are not tools. GET $APPLE_PI_URL/api/ops?q=<word> lists the operations whose name or description has the word, those agents made included.
-
-## operations/ and services/
-
-Each is a folder in three homes: your stack's directory, owned by you; a task directory, owned by the task's creator; ${join(stateDir, "shared")}, owned by the workspace, which outlives every agent. The extensions table lists what agents made.
-
-An executable file in operations/ is an operation named by its file name without suffix: lower-case letters, digits and hyphens, not a host operation's name, one file per name. Anyone calls it with POST /api/ops/<name>. It runs as its owner in the directory that holds operations/: the JSON is its stdin, APPLE_PI_CALLER names the caller or human, stdout is the result, a non-zero exit is the error with the end of stderr, and a last line "Recorded <reference>." names the record it made. Its description is the first comment line after #!.
-
-An executable file in services/ runs as its owner while the host runs and its owner is not stopped; once it ends, it starts again when its file changes or the host starts. Each line it prints wakes its owner, if an agent, as a monitor's line does; a shared service wakes nobody. A service waits for the human to start it after a crash or a restore, after the human cancels it, and, if shared, after the human stops all work or when the host never ran its revision.
-`;
-
 export async function createHost({
   stateDir,
   cwd,
@@ -158,46 +128,9 @@ export async function createHost({
   mkdirSync(agentDir, { recursive: true });
   process.env.PI_CODING_AGENT_DIR = agentDir;
 
-  const store = openStore(join(stateDir, "workspace.db"));
-  let claimed;
-  try {
-    claimed = store.claimHost(
-      { id: randomUUID(), hostname: hostname(), pid: process.pid, state_dir: stateDir },
-      (pid) => pid !== process.pid && processAlive(pid),
-    );
-  } catch (error) {
-    store.close();
-    throw error;
-  }
-  const { identity } = claimed;
-  await recoverCrashedHosts(store, claimed.crashed);
-  store.idleTrajectories();
-  // The models this host can use: those in Pi's catalog whose provider has a credential, with prices in USD per million tokens.
-  const modelsFile = join(stateDir, "models.tsv");
-  const usable = (
-    await Promise.all(modelRuntime.getProviders().map((provider) => modelRuntime.getAvailable(provider.id)))
-  ).flat();
-  const models = usable.map((m) => ({
-    model: `${m.provider}/${m.id}`,
-    context_window: m.contextWindow,
-    input_price: m.cost?.input ?? null,
-    output_price: m.cost?.output ?? null,
-  }));
-  const modelRows = models.map((m) =>
-    [m.model, m.context_window, m.input_price ?? "", m.output_price ?? ""].join("\t"),
-  );
-  writeFileSync(modelsFile, ["model\tcontext_window\tinput_price\toutput_price", ...modelRows, ""].join("\n"));
-  const viewsFile = join(stateDir, "reference", "views.md");
-  mkdirSync(join(stateDir, "reference", "views"), { recursive: true });
-  for (const [name, text] of Object.entries(viewReference(stateDir))) {
-    writeFileSync(join(stateDir, name), text);
-    // Where earlier hosts wrote the reference, beside the views agents make.
-    rmSync(join(stateDir, name.slice("reference/".length)), { force: true });
-  }
-  const hostFile = join(stateDir, "reference", "host.md");
-  writeFileSync(hostFile, hostReference(stateDir));
-  if (existsSync(join(stateDir, "views")) && !readdirSync(join(stateDir, "views")).length)
-    rmSync(join(stateDir, "views"), { recursive: true });
+  const { store, identity } = await initializeStore(stateDir);
+  const { modelsFile, usable, models } = await initializeModels(stateDir, modelRuntime);
+  const { viewsFile, hostFile } = writeReferences(stateDir);
   store.interruptForeignCommands(identity.id);
 
   const listeners = new Set<(event: HostEvent) => void>();
@@ -278,7 +211,7 @@ export async function createHost({
         const watcher = watch(dir, { recursive: true }, (_, name) => {
           const [first, ...deeper] = (name ?? "").split(sep);
           if (first === "task.md" && !deeper.length) tasks.refresh(id);
-          if (first === "instruments" || (["operations", "services"].includes(first) && deeper.length <= 1)) {
+          if (first === "instruments" || (["operations", "services"].includes(first ?? "") && deeper.length <= 1)) {
             made?.taskChanged(id);
             emitState();
           }
@@ -402,7 +335,7 @@ export async function createHost({
     const added: StoredEntry[] = [];
     store.transaction(() => {
       for (; live.synced < entries.length; live.synced++)
-        added.push(store.addEntry(live.trajectory.id, live.synced, entries[live.synced]));
+        added.push(store.addEntry(live.trajectory.id, live.synced, entries[live.synced]!));
     });
     contexts.appendTranscript(live.trajectory, added);
     for (const entry of added) {
@@ -446,6 +379,27 @@ export async function createHost({
       delete event.message.errorMessage;
     sync(live);
     const name = live.trajectory.name;
+    recordSessionOutcome(live, event);
+    if (event.type === "agent_settled") settleSession(live, event.aborted);
+    else if (event.type === "message_update" || event.type === "tool_execution_update") {
+      partials.set(name, event);
+      emit({ type: "partial", trajectory: name, event });
+    }
+  }
+
+  function settleSession(live: Live, aborted: boolean) {
+    inFlight.delete(live.trajectory.id);
+    store.setTrajectoryState(live.trajectory.id, "idle");
+    if (live.failure && !aborted) reportFailure(live.trajectory, live.failure);
+    live.failure = undefined;
+    partials.delete(live.trajectory.name);
+    emit({ type: "partial", trajectory: live.trajectory.name, event: null });
+    // A waking message that arrived after the run's last inference boundary starts the next run.
+    if (!aborted) void startTurn(live).then(() => release(live));
+    emitState();
+  }
+
+  function recordSessionOutcome(live: Live, event: AgentSessionEvent) {
     if (event.type === "message_end" && event.message.role === "assistant" && live.inference) {
       const { stopReason, errorMessage } = event.message;
       store.setInferenceOutcome(live.inference.id, stopReason, errorMessage ?? null);
@@ -464,20 +418,6 @@ export async function createHost({
             }
           : undefined;
       live.inference = undefined;
-    }
-    if (event.type === "agent_settled") {
-      inFlight.delete(live.trajectory.id);
-      store.setTrajectoryState(live.trajectory.id, "idle");
-      if (live.failure && !event.aborted) reportFailure(live.trajectory, live.failure);
-      live.failure = undefined;
-      partials.delete(name);
-      emit({ type: "partial", trajectory: name, event: null });
-      // A waking message that arrived after the run's last inference boundary starts the next run.
-      if (!event.aborted) void startTurn(live).then(() => release(live));
-      emitState();
-    } else if (event.type === "message_update" || event.type === "tool_execution_update") {
-      partials.set(name, event);
-      emit({ type: "partial", trajectory: name, event });
     }
   }
 
@@ -750,10 +690,18 @@ export async function createHost({
         checked(),
         signal,
       );
-    const live = trajectory && (await liveOf(trajectory.id));
-    if (live) sync(live);
-    const seq = trajectory ? (store.entries(trajectory.id).at(-1)?.seq ?? -1) : -1;
-    const callId = store.addScriptCall(trajectory?.id ?? null, name, params, seq);
+    return recordedCall(trajectory, operation, params, checked, signal);
+  }
+
+  async function recordedCall(
+    trajectory: Trajectory | null,
+    operation: Operation,
+    params: unknown,
+    checked: () => ReturnType<typeof validate>,
+    signal?: AbortSignal,
+  ) {
+    const seq = trajectory ? await scriptPosition(trajectory) : -1;
+    const callId = store.addScriptCall(trajectory?.id ?? null, operation.name, params, seq);
     try {
       const result = await operation.run(
         { trajectory, cwd: trajectory?.cwd ?? cwd, position: () => ({ seq, entryId: null, callId }) },
@@ -766,6 +714,12 @@ export async function createHost({
       store.endScriptCall(callId, (error as Error).message, true, { error: (error as Error).message });
       throw error;
     }
+  }
+
+  async function scriptPosition(trajectory: Trajectory) {
+    const live = await liveOf(trajectory.id);
+    if (live) sync(live);
+    return store.entries(trajectory.id).at(-1)?.seq ?? -1;
   }
 
   function acting(by: string) {
@@ -1010,7 +964,7 @@ export async function createHost({
       .filter((row) => !row.held)
       .sort((a, b) => a.retired_at!.localeCompare(b.retired_at!))[0]?.position;
     const position = fresh >= 0 ? fresh : reused;
-    if (position !== undefined) return { name: LISTED[position], position };
+    if (position !== undefined) return { name: LISTED[position]!, position };
     for (let position = Math.max(store.nextNameIndex(), LISTED.length); ; position++) {
       const name = nameAt(position);
       if (name && !store.trajectory(name)) return { name, position };
@@ -1029,6 +983,29 @@ export async function createHost({
     if (!statSync(dir, { throwIfNoEntry: false })?.isDirectory())
       throw new Error(`${dir} is not a directory; nothing was started.`);
     return dir;
+  }
+
+  function setInitialDeadline(
+    name: string,
+    target: string | null,
+    actor: Trajectory | null,
+    position?: ReturnType<Caller["position"]>,
+  ) {
+    if (target)
+      store.setDeadline(
+        { trajectory: store.requireTrajectory(name).id },
+        target,
+        actor?.id ?? null,
+        position?.entryId,
+        position?.callId,
+      );
+  }
+
+  function inheritedChoice(source: Trajectory, choice: ModelChoice) {
+    return modelChoice({
+      model: choice.model || source.model || `${model.provider}/${model.id}`,
+      effort: choice.effort || (source.effort as Effort | null) || defaultEffort,
+    });
   }
 
   async function startTrajectory(
@@ -1057,14 +1034,7 @@ export async function createHost({
       { base_seq: -1, messages: [], origin: "start", note: null },
       budget,
     );
-    if (target)
-      store.setDeadline(
-        { trajectory: store.requireTrajectory(name).id },
-        target,
-        startedBy?.id ?? null,
-        position?.entryId,
-        position?.callId,
-      );
+    setInitialDeadline(name, target, startedBy, position);
     added(name);
     if (message) await tasks.send(startedBy, { to: [name], message });
     return name;
@@ -1102,10 +1072,7 @@ export async function createHost({
         ...heldBy(forkedBy),
         parent_id: source.id,
         parent_seq: cut.seq,
-        ...modelChoice({
-          model: choice.model || source.model || `${model.provider}/${model.id}`,
-          effort: choice.effort || (source.effort as Effort | null) || defaultEffort,
-        }),
+        ...inheritedChoice(source, choice),
       },
       {
         base_seq: cut.seq,
@@ -1115,14 +1082,7 @@ export async function createHost({
       },
       budget,
     );
-    if (target)
-      store.setDeadline(
-        { trajectory: store.requireTrajectory(name).id },
-        target,
-        forkedBy?.id ?? null,
-        position?.entryId,
-        position?.callId,
-      );
+    setInitialDeadline(name, target, forkedBy, position);
     const fork = added(name);
     store.addFact(
       fork.id,
@@ -1193,53 +1153,28 @@ export async function createHost({
     );
     const ended = stopped.flatMap((result) => result.ended).sort((a, b) => a - b);
     if (fresh || ended.length || stopped.some((result) => result.running)) {
-      const list = ended.length ? ` and ended command${ended.length > 1 ? "s" : ""} ${fewOf(ended.map(String))}` : "";
-      const { id } = store.addFact(
-        trajectories.map((t) => t.id),
-        `${stopper?.name ?? "The human"} stopped ${what}${list}${after}.`,
-      );
-      store.stoppedCommands(ended, id);
+      recordHalt(stopper, trajectories, what, after, ended);
     }
     emitState();
   }
 
-  // The named agents with every agent they started or forked, and those started in turn: for the human any agents, for an
-  // agent only agents it started directly or indirectly. `act` names the act in a refusal.
-  function lineageOf(actor: Trajectory | null, names: string[], act: { verb: string; done: string }) {
-    const all = store.trajectories();
-    const byId = new Map(all.map((t) => [t.id, t]));
-    const startedBy = (t: Trajectory, by: string) => {
-      for (let up = t.started_by; up; up = byId.get(up)?.started_by ?? null) if (up === by) return true;
-      return false;
-    };
-    const roots = [...new Map(names.map((name) => store.requireTrajectory(name)).map((t) => [t.id, t])).values()];
-    for (const t of actor ? roots : []) {
-      const fact =
-        t.id === actor!.id
-          ? `${t.name} is you`
-          : startedBy(actor!, t.id)
-            ? `${t.name} started you`
-            : startedBy(t, actor!.id)
-              ? null
-              : `you did not start ${t.name}`;
-      if (fact)
-        throw new Error(
-          `An agent ${act.verb}s only the agents it started directly or indirectly, and ${fact}; nothing was ${act.done}.`,
-        );
-    }
-    const children = Map.groupBy(all, (t) => t.started_by);
-    const lineage = roots.filter((root) => !roots.some((other) => startedBy(root, other.id)));
-    for (const t of lineage) lineage.push(...(children.get(t.id) ?? []));
-    const top = lineage.filter((t) => roots.includes(t)).map((t) => t.name);
-    const started = lineage.filter((t) => !roots.includes(t)).map((t) => t.name);
-    const what = started.length
-      ? `${fewOf(top)} and the agents ${top.length > 1 ? "they" : "it"} started directly or indirectly (${fewOf(started)})`
-      : fewOf(top);
-    return { lineage, what };
+  function recordHalt(
+    stopper: Trajectory | null,
+    trajectories: Trajectory[],
+    what: string,
+    after: string,
+    ended: number[],
+  ) {
+    const list = ended.length ? ` and ended command${ended.length > 1 ? "s" : ""} ${fewOf(ended.map(String))}` : "";
+    const { id } = store.addFact(
+      trajectories.map((t) => t.id),
+      `${stopper?.name ?? "The human"} stopped ${what}${list}${after}.`,
+    );
+    store.stoppedCommands(ended, id);
   }
 
   async function stopAgents(stopper: Trajectory | null, names: string[]) {
-    const { lineage, what } = lineageOf(stopper, names, { verb: "stop", done: "stopped" });
+    const { lineage, what } = lineageOf(store, stopper, names, { verb: "stop", done: "stopped" });
     await halt(stopper, lineage, what);
     return what;
   }
@@ -1261,7 +1196,7 @@ export async function createHost({
   // Retires the named agents with every agent they started, as a whole or not at all: each must be at rest. Each other
   // agent that started one of them, or waits on one for a response, gets one fact without being woken.
   async function retire(actor: Trajectory | null, names: string[]) {
-    const { lineage, what } = lineageOf(actor, names, { verb: "retire", done: "retired" });
+    const { lineage, what } = lineageOf(store, actor, names, { verb: "retire", done: "retired" });
     const busy = lineage.flatMap((t) => {
       const why = unrest(t);
       return why ? [`${t.name} (${why})`] : [];
@@ -1276,30 +1211,19 @@ export async function createHost({
       tasks.retired(ended.left);
       return ended;
     });
-    const told = new Map<string, number[]>();
-    for (const t of lineage) if (t.started_by && !ids.has(t.started_by)) told.set(t.started_by, []);
-    for (const request of orphaned)
-      if (request.sender_id && !ids.has(request.sender_id))
-        told.set(request.sender_id, [...(told.get(request.sender_id) ?? []), request.id]);
-    const done = `${actor?.name ?? "The human"} retired ${what}.`;
-    for (const [id, requests] of told)
-      if (id !== actor?.id)
-        store.addFact(
-          id,
-          requests.length
-            ? `${done} Request${requests.length > 1 ? "s" : ""} ${fewOf(requests.map(String))} now ${requests.length > 1 ? "have" : "has"} no responder.`
-            : done,
-        );
-    for (const t of lineage) {
-      const live = lives.get(t.id);
-      lives.delete(t.id);
-      partials.delete(t.name);
-      for (const [token, name] of tokens) if (name === t.name) tokens.delete(token);
-      (await live?.catch(() => undefined))?.session.dispose();
-      rmSync(join(agentsRoot, t.id), { recursive: true, force: true });
-    }
+    notifyRetired(store, actor, lineage, ids, orphaned, what);
+    for (const t of lineage) await disposeRetired(t);
     emitState();
     return `Retired ${what}.`;
+  }
+
+  async function disposeRetired(t: Trajectory) {
+    const live = lives.get(t.id);
+    lives.delete(t.id);
+    partials.delete(t.name);
+    for (const [token, name] of tokens) if (name === t.name) tokens.delete(token);
+    (await live?.catch(() => undefined))?.session.dispose();
+    rmSync(join(agentsRoot, t.id), { recursive: true, force: true });
   }
 
   const controls = [
@@ -1315,30 +1239,8 @@ export async function createHost({
       run: (caller, { task, name, deadline }) => {
         if ((task === undefined) === (name === undefined)) throw new Error("Name exactly one task or trajectory.");
         const target = normalizeDeadline(deadline);
-        const { entryId, callId } = caller.position();
-        if (task !== undefined) {
-          store.task(task);
-          store.setDeadline({ task }, target, caller.trajectory?.id ?? null, entryId, callId);
-          const participants = store.participants(task).map((p) => p.id);
-          if (participants.length)
-            store.addFact(
-              participants,
-              `Task ${task} advisory deadline ${target ?? "cleared"} by ${caller.trajectory?.name ?? "the human"}.`,
-            );
-        } else {
-          const agent = store.requireTrajectory(name!);
-          if (caller.trajectory) {
-            let within = agent.id === caller.trajectory.id;
-            for (let up = agent.started_by; !within && up; up = store.trajectoryById(up)?.started_by ?? null)
-              within = up === caller.trajectory.id;
-            if (!within) throw new Error("An agent can set trajectory deadlines only on itself or its descendants.");
-          }
-          store.setDeadline({ trajectory: agent.id }, target, caller.trajectory?.id ?? null, entryId, callId);
-          store.addFact(
-            agent.id,
-            `Your advisory deadline ${target ?? "cleared"} by ${caller.trajectory?.name ?? "the human"}.`,
-          );
-        }
+        if (task !== undefined) setTaskDeadline(store, caller, task, target);
+        else setAgentDeadline(store, caller, name!, target);
         emitState();
         return { text: `Advisory deadline ${target ?? "cleared"}.` };
       },

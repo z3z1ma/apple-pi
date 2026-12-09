@@ -63,48 +63,6 @@
   "examples/activity/slack-browser-transport.ts:/createSlackBrowserFetch#1/call#1": {
     "complexity": 12
   },
-  "src/extensions.ts:/createExtensions#1/found#1": {
-    "complexity": 12
-  },
-  "src/extensions.ts:/createExtensions#1/operation#1/run#1": {
-    "complexity": 11
-  },
-  "src/extensions.ts:/createExtensions#1/reconcile#1": {
-    "complexity": 17
-  },
-  "src/extensions.ts:/createExtensions#1/start#1/then[0]#1": {
-    "complexity": 18
-  },
-  "src/host.ts:/createHost#1": {
-    "complexity": 12
-  },
-  "src/host.ts:/createHost#1/call#1": {
-    "complexity": 20
-  },
-  "src/host.ts:/createHost#1/forkTrajectory#1": {
-    "complexity": 19
-  },
-  "src/host.ts:/createHost#1/halt#1": {
-    "complexity": 11
-  },
-  "src/host.ts:/createHost#1/lineageOf#1": {
-    "complexity": 11
-  },
-  "src/host.ts:/createHost#1/onSessionEvent#1": {
-    "complexity": 20
-  },
-  "src/host.ts:/createHost#1/retire#1": {
-    "complexity": 24
-  },
-  "src/host.ts:/createHost#1/run#5": {
-    "complexity": 21
-  },
-  "src/host.ts:/createHost#1/startTrajectory#1": {
-    "complexity": 13
-  },
-  "src/server.ts:/serve#1/createServer[0]#1": {
-    "complexity": 32
-  },
   "src/ui/output.tsx:/Output#1": {
     "complexity": 34
   },
@@ -352,12 +310,6 @@
   },
   "src/ui/words.tsx:/previewOf#1": {
     "complexity": 19
-  },
-  "test/identity.test.ts:/test:only the human's token does human actions; a trajectory token reads and calls operations; no identity, a foreign origin or a foreign host is refused[1]#1": {
-    "complexity": 14
-  },
-  "test/long-agent.ts:/longAgent#1/route#1": {
-    "complexity": 12
   },
   "test/long-workspace.ts:/longWorkspace#1": {
     "complexity": 33

@@ -37,7 +37,7 @@ test("a task instrument written with Bash renders, records one attributed choice
     rows(
       stateDir,
       `SELECT e.id FROM entries e JOIN trajectories t ON t.id = e.trajectory_id WHERE t.name = '${name}' ${role && `AND e.role = '${role}'`} ORDER BY e.seq DESC LIMIT 1`,
-    )[0][0] as string;
+    )[0]![0] as string;
 
   let optionA = "";
   const scripts: Record<string, Step[]> = {
@@ -122,12 +122,12 @@ test("a task instrument written with Bash renders, records one attributed choice
     await need.waitFor({ state: "detached" });
     const choices = () => rows(stateDir, "SELECT id, sender_id, task_id, body FROM messages WHERE body LIKE 'Chose %'");
     assert.equal(choices().length, 1);
-    const [choiceId, sender, task, body] = choices()[0];
+    const [choiceId, sender, task, body] = choices()[0]!;
     assert.deepEqual([sender, task, body], [null, 1, `Chose Layout A (option A): ${optionA}\n\nnarrow first`]);
-    const [[chose, ...choice]] = rows(
+    const [chose, ...choice] = rows(
       stateDir,
       "SELECT id, from_ref, author_id, to_ref, note FROM links WHERE relation = 'chose'",
-    );
+    )[0]!;
     assert.deepEqual(choice, ["human", null, optionA, "narrow first"], "the choice is the human's link to the option");
     const participants = rows(
       stateDir,
@@ -170,7 +170,7 @@ test("a task instrument written with Bash renders, records one attributed choice
     assert.equal(inferences(), before, "the choice started no inference");
 
     // Peers answer with send and link; a forked peer's objection cites a real tool result.
-    scripts.Mira.push(
+    scripts.Mira!.push(
       call("fork", () => ({
         name: "Inez",
         from: "Mira",
@@ -191,12 +191,12 @@ test("a task instrument written with Bash renders, records one attributed choice
       })),
       say("Objected."),
     ];
-    scripts.Sol.push(call("send", { task: 1, message: `Endorse ${optionA}` }), say("Endorsed."));
-    scripts.Ada.push(say("Noted."));
+    scripts.Sol!.push(call("send", { task: 1, message: `Endorse ${optionA}` }), say("Endorsed."));
+    scripts.Ada!.push(say("Noted."));
     await send(host, "Mira", "Ask Sol and an independent fork.");
     await settled(host);
     const [lines, note] = rows(stateDir, "SELECT to_ref, note FROM links WHERE relation = 'objection'")[0] as string[];
-    const evidence = /entry:(\S+)/.exec(note)![1];
+    const evidence = /entry:(\S+)/.exec(note!)![1];
 
     // Each position is attributed separately, one step away; a request with no answer is silence, shown as such.
     await instrument.locator(".view-info").click();
@@ -232,7 +232,7 @@ test("a task instrument written with Bash renders, records one attributed choice
     await page.fill("form.lines input[name=from]", "2");
     await page.fill("form.lines input[name=to]", "3");
     await page.click("form.lines button");
-    scripts.Mira.push(say("Looking."));
+    scripts.Mira!.push(say("Looking."));
     await page.locator("form.composer .refs-row button.ref").first().waitFor();
     await page.fill("form.composer textarea", "These disagree. ");
     await page.locator("form.composer textarea").pressSequentially("@Mira");
@@ -240,10 +240,11 @@ test("a task instrument written with Bash renders, records one attributed choice
     await page.locator(".composer .recipient", { hasText: "Mira" }).waitFor();
     await page.locator("form.composer select[name=delivery]").selectOption("quiet");
     await page.click("form.composer button.send");
-    await until(() => scripts.Mira.length === 0, "Mira's reply");
+    await until(() => scripts.Mira!.length === 0, "Mira's reply");
     await settled(host);
     const received =
-      requests.Mira.at(-1)!
+      requests
+        .Mira!.at(-1)!
         .map(textOf)
         .find((text) => text.includes("These disagree.")) ?? "";
     for (const ref of [
@@ -255,9 +256,9 @@ test("a task instrument written with Bash renders, records one attributed choice
 
     // Malformed and unknown-action instruments fall back to their source; nothing runs but the host's report of the
     // failure to those on the task; host controls work.
-    const messagesBefore = rows(stateDir, "SELECT count(*) FROM messages WHERE kind != 'note'")[0][0] as number;
+    const messagesBefore = rows(stateDir, "SELECT count(*) FROM messages WHERE kind != 'note'")[0]![0] as number;
     const reports = () =>
-      rows(stateDir, "SELECT count(*) FROM messages WHERE kind = 'note' AND body LIKE 'The view %'")[0][0] as number;
+      rows(stateDir, "SELECT count(*) FROM messages WHERE kind = 'note' AND body LIKE 'The view %'")[0]![0] as number;
     const onTask = rows(
       stateDir,
       "SELECT t.name FROM participation p JOIN trajectories t ON t.id = p.trajectory_id WHERE p.task_id = 1 AND p.left_at IS NULL",
@@ -266,7 +267,7 @@ test("a task instrument written with Bash renders, records one attributed choice
       ["broken.json", 'references child "ghost"', 1],
       ["deploy.json", "action", 2],
     ] as const) {
-      for (const agent of onTask) scripts[agent].push(say("Seen."));
+      for (const agent of onTask) scripts[agent]!.push(say("Seen."));
       await openInstrument(page, name);
       await instrument.locator(".fallback", { hasText: shown }).waitFor();
       await until(() => reports() === after * onTask.length, `the ${name} failure reported`);
@@ -274,8 +275,8 @@ test("a task instrument written with Bash renders, records one attributed choice
     }
     assert.equal(await instrument.locator("fieldset").count(), 0);
     assert.match(await instrument.locator(".fallback pre").innerText(), /"deploy"/);
-    assert.equal(rows(stateDir, "SELECT count(*) FROM messages WHERE kind != 'note'")[0][0], messagesBefore);
-    scripts.Mira.push(call("bash", { command: "sleep 30" }));
+    assert.equal(rows(stateDir, "SELECT count(*) FROM messages WHERE kind != 'note'")[0]![0], messagesBefore);
+    scripts.Mira!.push(call("bash", { command: "sleep 30" }));
     await page.fill("form.composer textarea", "Run the long check. ");
     await page.locator("form.composer textarea").pressSequentially("@Mira");
     await page.keyboard.press("Enter");
@@ -288,7 +289,7 @@ test("a task instrument written with Bash renders, records one attributed choice
     await page.locator('nav button.trajectory[data-name="Mira"][data-state="idle"]').waitFor();
 
     // A new revision starts with no choice; the earlier choice stays with its revision.
-    scripts.Mira.push(
+    scripts.Mira!.push(
       call("bash", { command: `perl -pi -e 's/Two layouts/Two revised layouts/' ${design}` }),
       say("Revised."),
     );
@@ -320,7 +321,7 @@ test("a task instrument written with Bash renders, records one attributed choice
       .waitFor();
 
     // Deleting the file discards the view, not the record.
-    scripts.Mira.push(
+    scripts.Mira!.push(
       call("bash", { command: `rm ${design}` }),
       call("introspect", {
         query:
@@ -335,7 +336,8 @@ test("a task instrument written with Bash renders, records one attributed choice
     await page.locator(".instruments button", { hasText: "broken" }).waitFor();
     assert.equal(await page.locator(".instruments button", { hasText: "design" }).count(), 0);
     const sql =
-      requests.Mira.at(-1)!
+      requests
+        .Mira!.at(-1)!
         .map(textOf)
         .find((text) => text.includes('"columns"')) ?? "";
     assert.ok(sql.includes(`Chose Layout A (option A): ${optionA}`) && sql.includes(`objection ${optionA}`), sql);
@@ -372,7 +374,7 @@ test("an instrument cannot preset a pressed choice, pass a monitor line off as t
   try {
     await send(host, "Mira", "go");
     await until(
-      () => rows(stateDir, "SELECT count(*) FROM messages WHERE body LIKE 'Chose %'")[0][0] === 1,
+      () => rows(stateDir, "SELECT count(*) FROM messages WHERE body LIKE 'Chose %'")[0]![0] === 1,
       "the monitor line",
     );
     await settled(host);
@@ -753,7 +755,7 @@ write.onclick = () => ask(7, "DELETE FROM tasks");
     await openTask(page, "Live");
     await page.locator(".instruments button", { hasText: "live" }).click();
     const frame = page.frameLocator(".instrument.whole iframe");
-    const first = host.state().trajectories[0].name;
+    const first = host.state().trajectories[0]!.name;
     await frame.locator("#names", { hasText: new RegExp(`^${first}$`) }).waitFor();
     const born = await frame.locator("#born").innerText();
 
@@ -854,7 +856,7 @@ test("a view's data sources stay live with no agent; its Button drafts with the 
     await openTask(page, "Live board");
     await page.locator(".instruments button", { hasText: "live" }).click();
     const canvas = page.locator(".instrument .authored .canvas");
-    const first = host.state().trajectories[0].name;
+    const first = host.state().trajectories[0]!.name;
     await canvas.locator("tr.pressable", { hasText: first }).waitFor();
     await canvas.locator(".view-facts div", { hasText: /^agents\s*1$/ }).waitFor();
     await canvas.getByText("Fixture 117 fails.").waitFor();
@@ -864,11 +866,11 @@ test("a view's data sources stay live with no agent; its Button drafts with the 
     await canvas.locator("tr.pressable", { hasText: "Sol" }).waitFor();
     await canvas.locator(".view-facts div", { hasText: /^agents\s*2$/ }).waitFor();
     await settled(host);
-    const before = rows(stateDir, "SELECT count(*) FROM inferences")[0][0];
+    const before = rows(stateDir, "SELECT count(*) FROM inferences")[0]![0];
     writeFileSync(join(dir, "instruments", "data", "notes.md"), "Fixture **117** passes now.");
     await canvas.getByText("Fixture 117 passes now.").waitFor();
     assert.equal(
-      rows(stateDir, "SELECT count(*) FROM inferences")[0][0],
+      rows(stateDir, "SELECT count(*) FROM inferences")[0]![0],
       before,
       "the file source updated with no agent involved",
     );
@@ -1037,7 +1039,7 @@ test("a view that fails on the human's page tells the agents on its task once pe
         `${name} ${error} in ${bodies.join("\n")}`,
       );
     await until(
-      () => requests.Mira.flat().some((m) => textOf(m).startsWith(`Host: ${at("shape.json")}`)),
+      () => requests.Mira!.flat().some((m) => textOf(m).startsWith(`Host: ${at("shape.json")}`)),
       "Mira to read the failure",
     );
 
@@ -1161,7 +1163,7 @@ test("a choice is recorded on the task whose page shows it; the host says it wok
       "on a task with participants, they are the default addressees",
     );
 
-    const inferences = requests.Sol.length;
+    const inferences = requests.Sol!.length;
     await instrument.locator(".tile-press", { hasText: "Layout A" }).click();
     await instrument.locator(".chose-line", { hasText: "Recorded. Nobody was woken." }).waitFor();
     assert.deepEqual(
@@ -1169,7 +1171,7 @@ test("a choice is recorded on the task whose page shows it; the host says it wok
       [[1]],
       "on the task the page showed, not the newest sharing its folder",
     );
-    assert.equal(requests.Sol.length, inferences);
+    assert.equal(requests.Sol!.length, inferences);
 
     await page.locator("form.composer textarea").fill("Go with A.");
     await page.locator("form.composer select[name=delivery]").selectOption("quiet");
@@ -1177,7 +1179,7 @@ test("a choice is recorded on the task whose page shows it; the host says it wok
     await page.waitForFunction(() => document.activeElement?.matches("form.composer textarea"));
     assert.equal(await page.locator("form.composer select[name=delivery]").inputValue(), "broadcast");
     await page.keyboard.press("Enter");
-    await until(() => requests.Sol.length > inferences, "Sol to wake");
+    await until(() => requests.Sol!.length > inferences, "Sol to wake");
     await settled(host);
 
     await openTask(page, "Same folder, newer");
@@ -1223,7 +1225,7 @@ test("a draft sent from a view on a task nobody joined reaches the agent that cr
   try {
     await send(host, "Mira", "Make a view.");
     await settled(host);
-    assert.deepEqual(host.state().tasks[0].participants, []);
+    assert.deepEqual(host.state().tasks[0]!.participants, []);
     const page = await browser.newPage();
     await page.goto(server.launch());
     await openTask(page, "Ask about the scan");
@@ -1233,10 +1235,10 @@ test("a draft sent from a view on a task nobody joined reaches the agent that cr
     const sendButton = page.locator("form.composer button.send");
     assert.equal(await sendButton.innerText(), "Send to Mira");
 
-    const before = requests.Mira.length;
+    const before = requests.Mira!.length;
     await sendButton.click();
-    await until(() => requests.Mira.length > before, "Mira to wake");
-    assert.match(requests.Mira.at(-1)!.map(textOf).join("\n"), /Is the scan fixed\?/);
+    await until(() => requests.Mira!.length > before, "Mira to wake");
+    assert.match(requests.Mira!.at(-1)!.map(textOf).join("\n"), /Is the scan fixed\?/);
     await settled(host);
 
     await page.locator("form.composer textarea").fill("A note for the record.");

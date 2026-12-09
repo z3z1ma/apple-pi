@@ -1,8 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { stateChanges } from "./changes.ts";
 import { type Host, type HostEvent, type HostState } from "./host.ts";
 import { describe } from "./operations.ts";
@@ -23,46 +22,9 @@ import {
 import { showViews } from "./instruments/sources.ts";
 import { proposable } from "./instruments/catalog.ts";
 
-import { resourceFile, runtimeCommand } from "./layout.ts";
-// The page and its bundle hold no workspace data, so any request on the server's own host gets them.
-const page: [string, string] = [resourceFile("ui/index.html"), "text/html"];
-const files: Record<string, [string, string]> = {
-  "/": page,
-  "/app.js": [resourceFile("dist/ui/app.js"), "text/javascript"],
-  "/app.css": [resourceFile("dist/ui/app.css"), "text/css"],
-  "/app.js.map": [resourceFile("dist/ui/app.js.map"), "application/json"],
-  "/app.css.map": [resourceFile("dist/ui/app.css.map"), "application/json"],
-  // The host's components for an agent's HTML page, which the page's own frame cannot fetch; the page sends them to it.
-  "/frame.js": [resourceFile("dist/ui/frame.js"), "text/javascript"],
-  "/frame.css": [resourceFile("dist/ui/frame.css"), "text/css"],
-};
-// Each view of the workspace has its own address, and every one of them is the same page.
-const staticFile = (path: string): [string, string] | undefined =>
-  files[path] ??
-  (/^\/((agent|t|task|terminal)\/[^/]+|view\/[^/]+\/[^/]+|timeline|tasks)$/.test(path)
-    ? page
-    : /^\/fonts\/[\w.-]+\.woff2?$/.test(path)
-      ? [resourceFile(`dist/ui/fonts/${basename(path)}`), `font/${path.split(".").pop()}`]
-      : /^\/(chunks|frame-drawing)\/[\w.-]+\.js(\.map)?$/.test(path)
-        ? [resourceFile(`dist/ui${path}`), path.endsWith(".map") ? "application/json" : "text/javascript"]
-        : undefined);
-
-async function readBody(request: IncomingMessage) {
-  let body = "";
-  for await (const chunk of request) body += chunk;
-  return body;
-}
-
-async function readJson(request: IncomingMessage) {
-  const body = await readBody(request);
-  return body ? JSON.parse(body) : {};
-}
-
-function send(response: ServerResponse, status: number, type: string, body: string | Buffer) {
-  response.writeHead(status, { "content-type": type });
-  response.end(body);
-}
-
+import { runtimeCommand } from "./layout.ts";
+import { serveStatic } from "./server-assets.ts";
+import { readJson, send, refuse } from "./server-http.ts";
 const requestAcceptsJson = (request: IncomingMessage) => request.headers.accept?.includes("application/json") ?? false;
 
 const sendJson = (response: ServerResponse, status: number, value: unknown) =>
@@ -72,10 +34,6 @@ const sendJson = (response: ServerResponse, status: number, value: unknown) =>
 const openEvents = (response: ServerResponse) =>
   response.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-cache" });
 const writeEvent = (response: ServerResponse) => (event: unknown) => response.write(`${JSON.stringify(event)}\n`);
-
-const refuse = (status: number, message: string): never => {
-  throw Object.assign(new Error(message), { status });
-};
 
 const shell = (value: string) => (/^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`);
 
@@ -155,7 +113,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     [
       "GET",
       /^\/api\/trajectories\/([^/]+)$/,
-      ({ params: [key] }) => host.store.record(key) ?? refuse(404, `No agent ${key}.`),
+      ({ params: [key] }) => host.store.record(key!) ?? refuse(404, `No agent ${key}.`),
     ],
     [
       "GET",
@@ -163,41 +121,39 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       ({ params: [key], url }) => {
         // A window of the record: the entries after a seq, or `count` of them before a seq, around an entry, or at the end.
         const count = url.searchParams.get("count");
-        if (count === null) return host.entries(key);
-        const seq = (name: string) => (url.searchParams.has(name) ? Number(url.searchParams.get(name)) : undefined);
-        const id = host.store.record(key)?.id ?? host.store.requireTrajectory(key).id;
-        return host.store.transcriptWindow(
-          id,
-          {
-            after: seq("after"),
-            before: seq("before"),
-            at: seq("at"),
-            around: url.searchParams.get("around") ?? undefined,
-          },
-          Number(count),
-        );
+        if (count === null) return host.entries(key!);
+        const window: { after?: number; before?: number; at?: number; around?: string } = {};
+        for (const name of ["after", "before", "at"] as const) {
+          if (url.searchParams.has(name)) window[name] = Number(url.searchParams.get(name));
+        }
+        const around = url.searchParams.get("around");
+        if (around !== null) window.around = around;
+        const id = host.store.record(key!)?.id ?? host.store.requireTrajectory(key!).id;
+        return host.store.transcriptWindow(id, window, Number(count));
       },
     ],
     [
       "GET",
       /^\/api\/trajectories\/([^/]+)\/edits$/,
-      ({ params: [key] }) => host.store.stackEdits(host.store.record(key)?.id ?? host.store.requireTrajectory(key).id),
+      ({ params: [key] }) =>
+        host.store.stackEdits(host.store.record(key!)?.id ?? host.store.requireTrajectory(key!).id),
     ],
     [
       "GET",
       /^\/api\/score$/,
       ({ url }) => {
         const number = (name: string) => (url.searchParams.has(name) ? Number(url.searchParams.get(name)) : undefined);
-        return host.store.score(
-          { from: number("from"), to: number("to") },
-          number("buckets") ?? 1,
-          number("pitch") ?? 1,
-        );
+        const span: { from?: number; to?: number } = {};
+        for (const name of ["from", "to"] as const) {
+          const value = number(name);
+          if (value !== undefined) span[name] = value;
+        }
+        return host.store.score(span, number("buckets") ?? 1, number("pitch") ?? 1);
       },
     ],
-    ["GET", /^\/api\/trajectories\/([^/]+)\/inferences$/, ({ params: [name] }) => host.store.inferences(name)],
-    ["GET", /^\/api\/trajectories\/([^/]+)\/commands$/, ({ params: [name] }) => host.store.commands(name)],
-    ["GET", /^\/api\/trajectories\/([^/]+)\/script-calls$/, ({ params: [name] }) => host.store.scriptCalls(name)],
+    ["GET", /^\/api\/trajectories\/([^/]+)\/inferences$/, ({ params: [name] }) => host.store.inferences(name!)],
+    ["GET", /^\/api\/trajectories\/([^/]+)\/commands$/, ({ params: [name] }) => host.store.commands(name!)],
+    ["GET", /^\/api\/trajectories\/([^/]+)\/script-calls$/, ({ params: [name] }) => host.store.scriptCalls(name!)],
     ["GET", /^\/api\/timeline$/, () => host.store.timeline()],
     [
       "GET",
@@ -217,7 +173,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     [
       "GET",
       /^\/api\/entries\/([^/]+)$/,
-      ({ params: [id] }) => host.store.entryOwner(id) ?? refuse(404, `No entry ${id}.`),
+      ({ params: [id] }) => host.store.entryOwner(id!) ?? refuse(404, `No entry ${id}.`),
     ],
     ["GET", /^\/api\/path$/, ({ url }) => pathFacts(host, url.searchParams.get("path") ?? "")],
     ["GET", /^\/api\/mentions$/, ({ url }) => host.store.mentions(url.searchParams.get("text") ?? "")],
@@ -288,7 +244,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       /^\/api\/terminals\/([^/]+)\/stream$/,
       ({ request, response, url, params: [id] }) => {
         // Terminal bytes travel only on a view's own stream, never on the shared event stream.
-        request.on("close", host.terminals.attach(id, url.searchParams.get("view") ?? "", writeEvent(response)));
+        request.on("close", host.terminals.attach(id!, url.searchParams.get("view") ?? "", writeEvent(response)));
         openEvents(response);
       },
     ],
@@ -325,10 +281,10 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
         if (
           view !== null &&
           [...host.operations, ...host.controls].some((o) => o.name === name) &&
-          !(proposable as string[]).includes(name)
+          !(proposable as string[]).includes(name!)
         )
           refuse(400, `A view does not propose ${name}; nothing was done.`);
-        const result = await host.call(caller, name, body, gone.signal, requestAcceptsJson(request));
+        const result = await host.call(caller, name!, body, gone.signal, requestAcceptsJson(request));
         if (!view || !result.ref) return result;
         const link = await host.call(null, "link", { from: result.ref, relation: "proposed-by", to: view });
         return { ...result, provenance: link.ref };
@@ -340,7 +296,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       "POST",
       /^\/api\/trajectories\/([^/]+)\/model$/,
       async ({ params: [name], body: { model, effort } }) => (
-        await host.setModel(name, { model: model || undefined, effort: effort || undefined }),
+        await host.setModel(name!, { model: model || undefined, effort: effort || undefined }),
         {}
       ),
     ],
@@ -407,13 +363,13 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
         };
       },
     ],
-    ["GET", /^\/api\/terminals\/([^/]+)$/, ({ params: [id] }) => host.terminals.record(id)],
+    ["GET", /^\/api\/terminals\/([^/]+)$/, ({ params: [id] }) => host.terminals.record(id!)],
     ["POST", /^\/api\/terminals$/, async ({ body }) => ({ id: await host.terminals.openForHuman(body.view) })],
     [
       "POST",
       /^\/api\/terminals\/([^/]+)\/([a-z]+)$/,
       async ({ params: [id, action], body: { view, ...rest } }) => (
-        await host.terminals.humanAction(id, view, action, rest),
+        await host.terminals.humanAction(id!, view, action!, rest),
         {}
       ),
     ],
@@ -426,76 +382,68 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     return humans.has(token) ? null : host.trajectoryOf(token);
   }
 
+  function checkOrigin(request: IncomingMessage) {
+    // A page on another site or port, or a rebound DNS name, never reaches past this.
+    const requestOrigin =
+      `http://${request.headers.host}` === origin
+        ? origin
+        : publicOrigin && request.headers.host === new URL(publicOrigin).host
+          ? publicOrigin
+          : null;
+    if (!requestOrigin) refuse(403, `This server answers only to ${origin}.`);
+    if (request.headers.origin !== undefined && request.headers.origin !== requestOrigin)
+      refuse(403, `Requests from ${request.headers.origin} are refused.`);
+  }
+
+  async function exchangeLaunchCode(request: IncomingMessage, response: ServerResponse) {
+    if (!codes.delete((await readJson(request)).code))
+      refuse(401, "This launch code is used or unknown; press Enter in the host's terminal to open a new view.");
+    const token = secret();
+    humans.add(token);
+    sendJson(response, 200, { token });
+  }
+
+  function checkRouteAccess(caller: string | null, method: string, path: string) {
+    if (caller !== null && method !== "GET" && !path.startsWith("/api/ops/"))
+      refuse(403, "Only the human can do this.");
+  }
+
+  async function dispatchRoute(request: IncomingMessage, response: ServerResponse, url: URL, plain: boolean) {
+    const path = url.pathname;
+    const caller = identify(request);
+    if (caller === undefined)
+      return refuse(401, "No valid identity: open a view from the host's terminal, or present a trajectory token.");
+    for (const [method, pattern, handle] of routes) {
+      const match = request.method === method && pattern.exec(path);
+      if (!match) continue;
+      checkRouteAccess(caller, method, path);
+      const body = method === "POST" ? await readJson(request) : undefined;
+      const value = await handle({
+        request,
+        response,
+        url,
+        params: match.slice(1).map(decodeURIComponent),
+        body,
+        caller,
+      });
+      if (response.headersSent) return;
+      return plain
+        ? send(response, 200, "text/plain; charset=utf-8", `${(value as { text: string }).text}\n`)
+        : sendJson(response, 200, value);
+    }
+    refuse(404, "Not found.");
+  }
+
   const server = createServer(async (request, response) => {
     const url = new URL(request.url ?? "/", origin);
     const path = url.pathname;
     // Programs read operation results as plain text; the page asks for JSON.
     const plain = /^\/api\/ops(\/|$)/.test(path) && !requestAcceptsJson(request);
     try {
-      // A page on another site or port, or a rebound DNS name, never reaches past this.
-      const requestOrigin =
-        `http://${request.headers.host}` === origin
-          ? origin
-          : publicOrigin && request.headers.host === new URL(publicOrigin).host
-            ? publicOrigin
-            : null;
-      if (!requestOrigin) refuse(403, `This server answers only to ${origin}.`);
-      if (request.headers.origin !== undefined && request.headers.origin !== requestOrigin)
-        refuse(403, `Requests from ${request.headers.origin} are refused.`);
-      const file = staticFile(path);
-      // The page frames only agent-made HTML pages it posts to /frame, and nothing an agent wrote (an image, a font, a
-      // chart's data) can make the page fetch from anywhere but this server.
-      if (file === page)
-        response.setHeader(
-          "content-security-policy",
-          "frame-src 'self'; img-src 'self' data: blob:; font-src 'self'; media-src 'self'; connect-src 'self'; object-src 'none'",
-        );
-      // An agent-made HTML page, as the page posts it into its frame: an opaque origin with no storage and no network,
-      // not even this server, in force before its first byte. The connection allowlist closes what no content security
-      // policy governs in Chrome: <link rel=prerender>, WebRTC, the frame navigating itself.
-      if (request.method === "POST" && path === "/frame") {
-        // Desktop system webviews do not yet have verified Connection-Allowlist isolation.
-        if (process.env.APPLE_PI_DESKTOP === "1")
-          refuse(403, "Custom HTML frames are disabled in the desktop webview; use the browser host.");
-        response.writeHead(200, {
-          "content-type": "text/html; charset=utf-8",
-          "content-security-policy":
-            "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; form-action 'none'; base-uri 'none'",
-          "connection-allowlist": "()",
-        });
-        return response.end(new URLSearchParams(await readBody(request)).get("doc"));
-      }
-      if (request.method === "GET" && file) return send(response, 200, file[1], await readFile(file[0]));
-      if (request.method === "POST" && path === "/api/session") {
-        if (!codes.delete((await readJson(request)).code))
-          refuse(401, "This launch code is used or unknown; press Enter in the host's terminal to open a new view.");
-        const token = secret();
-        humans.add(token);
-        return sendJson(response, 200, { token });
-      }
-      const caller = identify(request);
-      if (caller === undefined)
-        return refuse(401, "No valid identity: open a view from the host's terminal, or present a trajectory token.");
-      for (const [method, pattern, handle] of routes) {
-        const match = request.method === method && pattern.exec(path);
-        if (!match) continue;
-        if (caller !== null && method !== "GET" && !path.startsWith("/api/ops/"))
-          refuse(403, "Only the human can do this.");
-        const body = method === "POST" ? await readJson(request) : undefined;
-        const value = await handle({
-          request,
-          response,
-          url,
-          params: match.slice(1).map(decodeURIComponent),
-          body,
-          caller,
-        });
-        if (response.headersSent) return;
-        return plain
-          ? send(response, 200, "text/plain; charset=utf-8", `${(value as { text: string }).text}\n`)
-          : sendJson(response, 200, value);
-      }
-      refuse(404, "Not found.");
+      checkOrigin(request);
+      if (await serveStatic(request, response, path)) return;
+      if (request.method === "POST" && path === "/api/session") return await exchangeLaunchCode(request, response);
+      await dispatchRoute(request, response, url, plain);
     } catch (error) {
       const { message, status = 400 } = error as Error & { status?: number };
       if (response.headersSent) return response.end();

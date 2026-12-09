@@ -37,7 +37,7 @@ test("with two thousand agents, twenty run and settle: each settled agent gives 
     store.transaction(() => {
       for (let i = 0; i < AGENTS - 1; i++) {
         const id = randomUUID();
-        const name = i < RUNNERS.length ? RUNNERS[i] : `Seed${i}`;
+        const name = i < RUNNERS.length ? RUNNERS[i]! : `Seed${i}`;
         store.addTrajectory(
           { id, name, started_by: null, cwd: host.cwd },
           { base_seq: -1, messages: [], origin: "start", note: null },
@@ -54,14 +54,16 @@ test("with two thousand agents, twenty run and settle: each settled agent gives 
     await settled(host);
     await until(() => host.sessions().length === 0, "every runner to give its session back again");
     for (const name of RUNNERS) {
-      const [first, second] = requests[name];
+      const [first, second] = requests[name]!;
+      assert.ok(first);
+      assert.ok(second);
       assert.equal(second.length, first.length + 2, name);
       assert.deepEqual(
         second.slice(0, first.length),
         first,
         `${name}'s second request extends its first exactly: system prompt, tools and stack`,
       );
-      assert.equal(readings[name].length, 2);
+      assert.equal(readings[name]!.length, 2);
     }
     assert.ok(states.length > 0 && states.every((count) => count === AGENTS));
 
@@ -111,10 +113,10 @@ test("one agent through two thousand inferences, with stack edits, forks, a mode
     // Measured on the development Mac: 587 bytes per inference (572 KB with the whole stack stored, before), and 2.2 KB
     // written per entry, one line (before, the whole file at every entry: 7.4 MB on average, 15.7 MB at the end). The
     // bounds allow four times that.
-    const [[inferenceBytes, inferences, entries]] = rows(
+    const [inferenceBytes, inferences, entries] = rows(
       stateDir,
       "SELECT (SELECT sum(pgsize) FROM dbstat WHERE name = 'inferences'), (SELECT count(*) FROM inferences), (SELECT count(*) FROM entries WHERE trajectory_id = (SELECT id FROM trajectories WHERE name = 'Long'))",
-    );
+    )[0]!;
     assert.ok(inferenceBytes / inferences < 2400, `${(inferenceBytes / inferences).toFixed(0)} bytes per inference`);
     const file = statSync(join(stateDir, "trajectories", host.store.trajectory("Long")!.id, "transcript.jsonl"));
     assert.equal(
@@ -216,7 +218,7 @@ test("with two thousand agents a state event carries what changed: one agent's r
       for (let i = 0; i < AGENTS - 1; i++) {
         const id = randomUUID();
         host.store.addTrajectory(
-          { id, name: i < runners.length ? runners[i] : `Seed${i}`, started_by: null, cwd: host.cwd },
+          { id, name: i < runners.length ? runners[i]! : `Seed${i}`, started_by: null, cwd: host.cwd },
           { base_seq: -1, messages: [], origin: "start", note: null },
         );
         if (i >= runners.length) host.store.addFact(id, `seeded ${i}`);
@@ -253,7 +255,7 @@ test("with two thousand agents a state event carries what changed: one agent's r
 
     const tasks: number[] = [];
     for (let i = 0; sizes.length < 500; i++) {
-      const runner = runners[i % runners.length];
+      const runner = runners[i % runners.length]!;
       if (i % 5 === 0) await send(host, runner, `step ${i}`);
       else if (i % 5 === 1)
         tasks.push(Number(/\d+/.exec((await host.call(null, "create_task", { title: `Task ${i}` })).text)![0]));
@@ -354,10 +356,10 @@ test("with two thousand agents, fifty retires of thirty-eight agents each give b
     }
     const after = { state: perState(), disk: bytesUnder(host.agentsRoot) };
     const grown = (process.memoryUsage().rss - before.rss) / 1e6;
-    const [[retired, entryBytes, entries, databaseBytes]] = rows(
+    const [retired, entryBytes, entries, databaseBytes] = rows(
       stateDir,
       "SELECT (SELECT count(*) FROM trajectories WHERE retired_at IS NOT NULL), (SELECT sum(length(e.entry)) FROM entries e JOIN trajectories t ON t.id = e.trajectory_id WHERE t.retired_at IS NOT NULL), (SELECT count(*) FROM entries e JOIN trajectories t ON t.id = e.trajectory_id WHERE t.retired_at IS NOT NULL), (SELECT page_count * page_size FROM pragma_page_count, pragma_page_size)",
-    );
+    )[0]!;
     t.diagnostic(
       `state ${before.state.toFixed(1)} ms at ${AGENTS} agents, ${after.state.toFixed(1)} ms after; retire ${Math.min(...times).toFixed(0)}-${Math.max(...times).toFixed(0)} ms each; ` +
         `disk ${before.disk} bytes before, ${after.disk} after (${((before.disk - after.disk) / retired).toFixed(0)} per retired agent); ` +

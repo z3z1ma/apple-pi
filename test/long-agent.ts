@@ -16,6 +16,14 @@ import type { Host } from "../src/host.ts";
 import type { Store } from "../src/store.ts";
 import { contextPath, send, settled, startHost, until } from "./harness.ts";
 
+// Only the preamble identifies which branch is making a provider request.
+function requestingAgent(messages: Message[]): string {
+  const preamble = (messages as { sections?: Record<string, string> }[]).findLast(
+    (message) => message.sections?.preamble,
+  )?.sections?.preamble;
+  return /^You are (\S+),/.exec(preamble ?? "")?.[1] ?? "unknown";
+}
+
 const WORDS =
   "parser scanner token buffer offset marker fixture expected received assert line column error warning build test suite case pass fail module import export function return value index range cache flush retry timeout".split(
     " ",
@@ -96,7 +104,7 @@ fs.writeFileSync(f, JSON.stringify([s[0], { role: "user", content: [{ type: "tex
     fauxAssistantMessage([fauxText(text), fauxToolCall(name, args)], { stopReason: "toolUse" });
 
   function step(i: number, messages: Message[]): AssistantMessage {
-    const context = contextPath(messages);
+    const context = contextPath(messages)!;
     if (i === count - 1) return fauxAssistantMessage("Done: the long run is complete.");
     if (i === events.restart) return fauxAssistantMessage("Pausing here until the host is back.");
     if (JSON.stringify(messages).includes("POISON-MARK")) {
@@ -135,10 +143,7 @@ fs.writeFileSync(f, JSON.stringify([s[0], { role: "user", content: [{ type: "tex
 
   const route = (context: { messages: Message[] }) => {
     faux.appendResponses([route]);
-    const preamble = (context.messages as { sections?: Record<string, string> }[]).findLast(
-      (message) => message.sections?.preamble,
-    )?.sections?.preamble;
-    const name = /^You are (\S+),/.exec(preamble ?? "")?.[1] ?? "unknown";
+    const name = requestingAgent(context.messages);
     (received[name] ??= []).push(sha256(JSON.stringify(context.messages)));
     if (name !== "Long") return fauxAssistantMessage("Branch noted.");
     samples.push({
@@ -147,7 +152,7 @@ fs.writeFileSync(f, JSON.stringify([s[0], { role: "user", content: [{ type: "tex
       wal: size(join(stateDir, "workspace.db-wal")),
       db: size(join(stateDir, "workspace.db")),
     });
-    return step(received.Long.length - 1, context.messages);
+    return step(received.Long!.length - 1, context.messages);
   };
   faux.setResponses([route, route, route, route]);
 
@@ -161,7 +166,7 @@ fs.writeFileSync(f, JSON.stringify([s[0], { role: "user", content: [{ type: "tex
   await host.stop();
   host = await startHost(stateDir, work, faux);
   await send(host, "Long", "Continue.");
-  await until(() => received.Long.length === count, "the long agent's second half", long);
+  await until(() => received.Long!.length === count, "the long agent's second half", long);
   await settled(host);
   return { host, stateDir, received, events, samples };
 }

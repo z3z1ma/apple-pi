@@ -36,6 +36,56 @@ function raw(url: string, path: string, headers: Record<string, string>, body?: 
   });
 }
 
+type StatusRequest = (path: string, headers: Record<string, string>, body?: unknown) => Promise<number>;
+
+// Apply the same access-control matrix to every public page, protected read and mutation.
+async function assertUntrustedRequests(
+  status: StatusRequest,
+  url: string,
+  launch: () => string,
+  code: string,
+  humanHeaders: Record<string, string>,
+  pages: string[],
+  reads: string[],
+  humanOnly: [string, unknown][],
+  ops: [string, unknown][],
+) {
+  for (const path of pages)
+    assert.equal(await status(path, {}), 200, `${path} holds no workspace data and needs no identity`);
+  const strangers: Record<string, string>[] = [
+    {},
+    { authorization: "Bearer not-a-token" },
+    { authorization: `Bearer ${code}` },
+  ];
+  for (const headers of strangers) {
+    for (const path of reads) assert.equal(await status(path, headers), 401, `${path} without identity`);
+    for (const [path, body] of [...humanOnly, ...ops])
+      assert.equal(await status(path, headers, body), 401, `${path} without identity`);
+  }
+  // Another site, another local port, or a rebound DNS name gets nothing, even holding the human's token.
+  const foreign: Record<string, string>[] = [
+    { origin: "http://127.0.0.1:1" },
+    { origin: "null" },
+    { origin: "https://example.com" },
+    { host: `rebound.example:${new URL(url).port}` },
+    { host: `localhost:${new URL(url).port}` },
+  ];
+  for (const headers of foreign) {
+    for (const path of [...pages, ...reads])
+      assert.equal(await status(path, { ...humanHeaders, ...headers }), 403, `${path} with ${JSON.stringify(headers)}`);
+    for (const [path, body] of [
+      ...humanOnly,
+      ...ops,
+      ["api/session", { code: launch().split("code=")[1] }] as [string, unknown],
+    ])
+      assert.equal(
+        await status(path, { ...humanHeaders, ...headers }, body),
+        403,
+        `${path} with ${JSON.stringify(headers)}`,
+      );
+  }
+}
+
 test("only the human's token does human actions; a trajectory token reads and calls operations; no identity, a foreign origin or a foreign host is refused", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const work = tempDir("apple-pi-work-");
@@ -92,44 +142,17 @@ test("only the human's token does human actions; a trajectory token reads and ca
     ];
     const ops: [string, unknown][] = [["api/ops/introspect", { query: "SELECT 1" }]];
 
-    for (const path of pages)
-      assert.equal(await status(path, {}), 200, `${path} holds no workspace data and needs no identity`);
-    const strangers: Record<string, string>[] = [
-      {},
-      { authorization: "Bearer not-a-token" },
-      { authorization: `Bearer ${code}` },
-    ];
-    for (const headers of strangers) {
-      for (const path of reads) assert.equal(await status(path, headers), 401, `${path} without identity`);
-      for (const [path, body] of [...humanOnly, ...ops])
-        assert.equal(await status(path, headers, body), 401, `${path} without identity`);
-    }
-    // Another site, another local port, or a rebound DNS name gets nothing, even holding the human's token.
-    const foreign: Record<string, string>[] = [
-      { origin: "http://127.0.0.1:1" },
-      { origin: "null" },
-      { origin: "https://example.com" },
-      { host: `rebound.example:${new URL(server.url).port}` },
-      { host: `localhost:${new URL(server.url).port}` },
-    ];
-    for (const headers of foreign) {
-      for (const path of [...pages, ...reads])
-        assert.equal(
-          await status(path, { ...humanHeaders, ...headers }),
-          403,
-          `${path} with ${JSON.stringify(headers)}`,
-        );
-      for (const [path, body] of [
-        ...humanOnly,
-        ...ops,
-        ["api/session", { code: server.launch().split("code=")[1] }] as [string, unknown],
-      ])
-        assert.equal(
-          await status(path, { ...humanHeaders, ...headers }, body),
-          403,
-          `${path} with ${JSON.stringify(headers)}`,
-        );
-    }
+    await assertUntrustedRequests(
+      status,
+      server.url,
+      () => server.launch(),
+      code,
+      humanHeaders,
+      pages,
+      reads,
+      humanOnly,
+      ops,
+    );
 
     for (const [path, body] of humanOnly)
       assert.equal(await status(path, bearer, body), 403, `${path} with a trajectory token`);

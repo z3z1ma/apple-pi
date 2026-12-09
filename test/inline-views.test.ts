@@ -167,9 +167,9 @@ test("a view block in an agent's answer is drawn in place on the floor and in th
       assert.deepEqual(db("SELECT from_ref, relation, to_ref, author_id FROM links WHERE relation = 'chose'"), [
         ["human", "chose", `entry:Mira/${entry}#view=1&option=patch`, null],
       ]);
-      const [[body, wake]] = db(
+      const [body, wake] = db(
         `SELECT m.body, d.wake FROM messages m JOIN deliveries d ON d.message_id = m.id JOIN trajectories t ON t.id = d.trajectory_id WHERE t.name = 'Mira' AND m.body LIKE 'Chose %'`,
-      );
+      )[0]!;
       assert.equal(body, `Chose Patch it (option patch): entry:Mira/${entry}#view=1&option=patch`);
       assert.equal(wake, 0, "the author gets it without being woken");
       await page.locator('nav .need[data-kind="Choose"]').waitFor({ state: "detached" });
@@ -182,7 +182,7 @@ test("a request to the human whose body holds a Form shows it in Needs you with 
     async ({ page, db, host }) => {
       await send(host, "Mira", "Ask me.");
       await settled(host);
-      const [[request]] = db("SELECT id FROM messages WHERE is_request");
+      const [request] = db("SELECT id FROM messages WHERE is_request")[0]!;
       await page.locator('nav .need[data-kind="Answer"]').click();
       const sheet = page.locator("dialog.sheet[open]");
       await sheet.locator(".inline-view form.view-form").waitFor();
@@ -193,10 +193,10 @@ test("a request to the human whose body holds a Form shows it in Needs you with 
       const field = page.locator(".composer textarea");
       assert.match(await field.inputValue(), /Brief\n\n- Goal: A parser that never throws/);
       await page.locator(".composer .send").click();
-      await until(() => db(`SELECT count(*) FROM messages WHERE answers = ${request}`)[0][0] === 1, "the answer");
-      const [[answer, to]] = db(
+      await until(() => db(`SELECT count(*) FROM messages WHERE answers = ${request}`)[0]![0] === 1, "the answer");
+      const [answer, to] = db(
         `SELECT m.body, t.name FROM messages m JOIN deliveries d ON d.message_id = m.id JOIN trajectories t ON t.id = d.trajectory_id WHERE m.answers = ${request}`,
-      );
+      )[0]!;
       assert.match(answer, /- Goal: A parser that never throws/);
       assert.equal(to, "Mira");
     },
@@ -232,10 +232,10 @@ test("a block the checker refuses shows as code with its errors and its author l
       }, "the author's fact");
       assert.equal(facts.length, 1);
       assert.match(
-        facts[0][0],
+        facts[0]![0],
         /cannot be shown on the human's page: data: a view in a message shows what was written; live data needs a view file/,
       );
-      assert.equal(facts[0][1], 0, "not woken");
+      assert.equal(facts[0]![1], 0, "not woken");
     },
   ));
 
@@ -256,7 +256,7 @@ test("an act proposed from a view block waits in the composer and is done only w
     );
     await page.locator(".composer .send").click();
     await page.locator(".acts-done .recorded").waitFor();
-    const [[link]] = db("SELECT id FROM links WHERE relation = 'approves' AND author_id IS NULL");
+    const [link] = db("SELECT id FROM links WHERE relation = 'approves' AND author_id IS NULL")[0]!;
     assert.deepEqual(db("SELECT from_ref, to_ref FROM links WHERE relation = 'proposed-by'"), [
       [`link:${link}`, `entry:Mira/${entry}#view=1`],
     ]);

@@ -106,7 +106,7 @@ test("a lead's control room shows its fleet live from host facts, filters and se
     const glance = view.locator(".live-agents[data-density=marks]");
     const settledGroup = glance.locator(".live-group[data-group=settled]");
     assert.equal(await settledGroup.locator(".count").innerText(), "2 agents");
-    scripts.Kit.push(call("bash", { command: "sleep 2" }), say("Slept."));
+    scripts.Kit!.push(call("bash", { command: "sleep 2" }), say("Slept."));
     await send(host, "Kit", "Sleep for two seconds.");
     await roster.locator(".live-row[data-name=Kit]", { hasText: "bash" }).waitFor();
     // Grouped by state, Kit's mark stays where the human saw it; the head counts who is settled now.
@@ -136,7 +136,7 @@ test("a lead's control room shows its fleet live from host facts, filters and se
     await page.keyboard.type("hello\n");
     await page.waitForTimeout(500);
     assert.doesNotMatch(await screen.innerText(), /hello/);
-    assert.equal(host.state().terminals[0].controller, "Kit", "the view took no control");
+    assert.equal(host.state().terminals[0]!.controller, "Kit", "the view took no control");
 
     // The origin tree under Mira: no part of a row covers another or leaves the boundary, wide or narrow.
     await roster.locator(".live-row[data-name=Mira]").click();

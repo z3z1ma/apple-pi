@@ -74,11 +74,11 @@ test("Mira starts Sol, a busy Sol is steered while Mira runs, host stop kills ow
   writeFileSync(join(work, "mira-go"), "");
   await settled(host);
 
-  const miraFirst = requests.Mira[0];
+  const miraFirst = requests.Mira![0]!;
   const system = miraFirst[0] as { sections: Record<string, string> };
   assert.deepEqual(Object.keys(system.sections), ["preamble", "cwd"]);
 
-  const solSecond = requests.Sol[1];
+  const solSecond = requests.Sol![1]!;
   assert.match(textOf(solSecond[1]), /^From: Mira · message \d+\n\nRun the long job\./);
   assert.equal(solSecond.at(-2)?.role, "toolResult");
   assert.match(textOf(solSecond.at(-2)), /sol-step/);
@@ -88,7 +88,7 @@ test("Mira starts Sol, a busy Sol is steered while Mira runs, host stop kills ow
     "the human message arrives after the tool result",
   );
 
-  const miraSql = requests.Mira[3].at(-1);
+  const miraSql = requests.Mira![3]!.at(-1);
   assert.equal(miraSql?.role, "toolResult");
   assert.deepEqual(
     JSON.parse(textOf(miraSql)),
@@ -135,7 +135,7 @@ test("Mira starts Sol, a busy Sol is steered while Mira runs, host stop kills ow
   const first = host.dispatched(1)!;
   assert.deepEqual(
     JSON.parse(JSON.stringify(first.stack)),
-    JSON.parse(JSON.stringify(requests.Mira[0])),
+    JSON.parse(JSON.stringify(requests.Mira![0]!)),
     "the rebuilt stack is what the provider received",
   );
   assert.equal(first.sha256, first.recorded);
@@ -165,7 +165,7 @@ test("Mira starts Sol, a busy Sol is steered while Mira runs, host stop kills ow
   assert.ok(hosts.every((h) => h.stopped_at));
   db.close();
 
-  scripts.Mira.push(say("I started Sol earlier."));
+  scripts.Mira!.push(say("I started Sol earlier."));
   const restarted = await startHost(stateDir, work, faux);
   assert.deepEqual(
     restarted.state().trajectories.map((t) => [t.name, t.state]),
@@ -179,8 +179,8 @@ test("Mira starts Sol, a busy Sol is steered while Mira runs, host stop kills ow
   await settled(restarted);
 
   const json = (value: unknown) => JSON.parse(JSON.stringify(value));
-  const before = requests.Mira[3];
-  const resumed = requests.Mira.at(-1)!;
+  const before = requests.Mira![3]!;
+  const resumed = requests.Mira!.at(-1)!;
   assert.deepEqual(
     json(resumed.slice(0, before.length)),
     json(before),
