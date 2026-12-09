@@ -2,9 +2,9 @@
 // browser only, never sent to the host), which agents are quiet, the tab title and icon, and a notification when the
 // page is not visible.
 import type { ZodType } from "zod";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import type { HostState, HumanRequest, OpenChoice, StoredEntry, TrajectoryInfo } from "./api.ts";
-import { below, indexOf, quiet, topOf } from "./facts.ts";
+import { below, indexOf, Live, quiet, topOf } from "./facts.ts";
 import { decodePreference, nullableNumberMap, numberMap, stringList } from "./preferences.ts";
 import { archiveCandidates, heldCandidates, holdArchive, markedDone } from "./archive-policy.ts";
 import { viewTitle } from "./marks.tsx";
@@ -178,13 +178,40 @@ export const lastVisit = sessionStorage.getItem(VISIT) || null;
 
 export type Tiers = { quiet: Set<string>; unseen: Map<string, number>; done: Set<string>; autoArchived: Set<string> };
 
-// Quiet and automatic archive additions wait for navigation; neither may remove work from under the human's eyes.
-// Restorations, requests and other protection changes take effect immediately. Auto archive never marks entries read.
+// A low-frequency clock independent of host events. Catch up immediately after sleep or a background tab.
+function useArchiveClock() {
+  const live = useContext(Live);
+  const [clock, setClock] = useState(Date.now);
+  useEffect(() => {
+    if (!live) return;
+    const refresh = () => setClock(Date.now());
+    refresh();
+    const timer = window.setInterval(refresh, 30_000);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [live]);
+  return clock;
+}
+
+// Quiet additions wait for navigation. Archive additions also happen on a clock, even in a long-lived idle tab.
+// Restorations and protection changes take effect immediately. Auto archive never marks entries read.
 export function useTiers(state: HostState | undefined, needs: Need[] = []): Tiers | null {
   const { read } = useSeen();
   const pins = usePins();
   const marked = useLocal(DONE, nullableNumberMap, {});
-  const held = useRef<{ at: string; quietAt: string; quiet: Set<string>; auto: Map<string, string> } | null>(null);
+  const clock = useArchiveClock();
+  const held = useRef<{
+    at: string;
+    clock: number;
+    quietAt: string;
+    quiet: Set<string>;
+    auto: Map<string, string>;
+  } | null>(null);
   if (!state) return null;
   const { unseen, now } = attentionCounts(state, read);
   const at = location.pathname;
@@ -192,8 +219,9 @@ export function useTiers(state: HostState | undefined, needs: Need[] = []): Tier
   const quietAt = at + location.search;
   const kept = heldCandidates(held.current?.quietAt === quietAt ? held.current.quiet : undefined, now);
   const choices = needs.flatMap((need) => ("choice" in need ? [need.choice] : []));
-  const auto = holdArchive(state, archiveCandidates(state, unseen, pins, marked, choices, Date.now()), previous?.auto);
-  held.current = { at, quietAt, quiet: kept, auto };
+  const snapshot = previous?.clock === clock ? previous.auto : undefined;
+  const auto = holdArchive(state, archiveCandidates(state, unseen, pins, marked, choices, Date.now()), snapshot);
+  held.current = { at, clock, quietAt, quiet: kept, auto };
 
   // Viewing an archived record exposes it in the rail without permanently undoing its archive status.
   const current = state.trajectories.find(

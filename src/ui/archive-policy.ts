@@ -5,7 +5,7 @@ const hour = 60 * 60 * 1000;
 
 function oldEnough(t: TrajectoryInfo, unread: number, now: number) {
   const delegated = t.started_by !== null && !t.addressed;
-  const age = delegated ? hour : unread > 0 ? 7 * 24 * hour : 24 * hour;
+  const age = delegated ? hour : unread > 0 ? 8 * hour : 4 * hour;
   // A never-used agent ages from creation. A newly created fork may have old entries; malformed times do not hide it.
   const last = Math.max(Date.parse(t.created_at), Date.parse(t.last_entry_at ?? t.created_at));
   return now - last >= age;
@@ -69,7 +69,7 @@ function choiceOwners(state: HostState, choice: OpenChoice) {
   return state.tasks.find((t) => t.id === choice.task)?.participants.map((p) => p.name) ?? [];
 }
 
-// New eligible agents leave the floor only on navigation. Restored agents return immediately.
+// Quiet additions wait for navigation. Restored agents return immediately.
 export function heldCandidates(previous: ReadonlySet<string> | undefined, candidates: ReadonlySet<string>) {
   return new Set(previous ? [...previous].filter((name) => candidates.has(name)) : candidates);
 }

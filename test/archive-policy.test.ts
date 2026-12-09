@@ -63,10 +63,10 @@ test("automatic archive uses inclusive inactivity thresholds independent of quie
   const s = state([
     agent("delegated", hour),
     agent("recent", hour - 1),
-    agent("root", 24 * hour, { started_by: null }),
-    agent("root-recent", 24 * hour - 1, { started_by: null }),
-    agent("addressed", 7 * 24 * hour, { addressed: true }),
-    agent("addressed-recent", 7 * 24 * hour - 1, { addressed: true }),
+    agent("root", 4 * hour, { started_by: null }),
+    agent("root-recent", 4 * hour - 1, { started_by: null }),
+    agent("addressed", 8 * hour, { addressed: true }),
+    agent("addressed-recent", 8 * hour - 1, { addressed: true }),
     agent("human-fork", hour, { started_by: null, parent: "Root" }),
     agent("empty", 9 * 24 * hour, { last_entry_at: null }),
     agent("new-fork", 9 * 24 * hour, { created_at: ago(hour - 1) }),
@@ -165,7 +165,7 @@ test("automatic archive protects pins, explicit restore, pending/running/interru
   );
 });
 
-test("auto archive adds only on navigation and restores on new record activity even if its timestamp looks old", () => {
+test("auto archive refreshes on clock or navigation and restores on new record activity even if its timestamp looks old", () => {
   const before = state([agent("old", hour), agent("soon", hour - 1)]);
   const snapshot = holdArchive(before, candidates(before));
   const after = state([agent("old", hour, { last_seq: 5 }), agent("soon", hour)]);

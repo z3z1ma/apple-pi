@@ -70,3 +70,38 @@ test("large rail branches fold, preserve explicit choices and reveal current anc
     await server.close();
   }
 });
+
+test("an open floor archives aged delegated workers without navigation, and new activity brings them back", async () => {
+  const scripts = {
+    Mira: [call("start", { name: "Alpha", message: "Check preview" }), say("Delegated check")],
+    Alpha: [say("Report ready"), say("Fresh report")],
+  };
+  const host = await startHost(
+    tempDir("rail-clock-state-"),
+    tempDir("rail-clock-work-"),
+    scriptedProvider(scripts).faux,
+  );
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  try {
+    await send(host, "Mira", "Check the preview");
+    await settled(host);
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.clock.install();
+    await page.goto(server.launch());
+    await page.locator(".roster .sec-h", { hasText: "Agents 2" }).waitFor();
+    await page.locator('.desk[data-name="Alpha"]').waitFor();
+    await page.clock.fastForward(60 * 60 * 1000 + 60_000);
+    await page.locator(".archive-open", { hasText: "Archive 1" }).waitFor();
+    await page.locator(".roster .sec-h", { hasText: "Agents 1" }).waitFor();
+    await page.locator('.desk[data-name="Alpha"]').waitFor({ state: "detached" });
+    await send(host, "Alpha", "Check again");
+    await settled(host);
+    await page.locator(".archive-open", { hasText: "Archive 0" }).waitFor();
+    await page.locator(".roster .sec-h", { hasText: "Agents 2" }).waitFor();
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});
