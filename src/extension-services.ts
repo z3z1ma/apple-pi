@@ -1,8 +1,9 @@
 // Service process lifetime and restart policy. The extension catalog owns file discovery and invokes
 // reconcile when files or their owners change; this module owns the in-memory run history.
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname } from "node:path";
 import type { createCommands } from "./bash.ts";
+import { revisionOf } from "./instruments/files.ts";
 import { what, stderrTail } from "./extension-script.ts";
 import { quoteShellArgument } from "./core/shell-quote.ts";
 import type { RunEnd } from "./shell.ts";
@@ -52,16 +53,19 @@ export function createServices({
     for (const file of serving ? files : []) {
       if (running.has(file.path) || ended.get(file.path) === file.revision || resting(file)) continue;
       ended.delete(file.path);
-      start(file);
-      touched = true;
+      if (start(file)) touched = true;
     }
     return touched;
   }
 
   function start(file: ExtensionFile) {
-    // A watcher can observe a removal between reconciliation and process launch.
-    // Do not turn a deliberately removed service into a misleading failure.
-    if (!existsSync(file.path)) return;
+    // Discovery may retain metadata while its file cannot be read. Start only a revision we can still observe.
+    try {
+      const info = statSync(file.path);
+      if (!info.isFile() || !(info.mode & 0o111) || revisionOf(readFileSync(file.path)) !== file.revision) return false;
+    } catch {
+      return false;
+    }
     const owner = store.trajectoryById(file.owner_id!)!;
     const controller = new AbortController();
     const run = commands.script(
@@ -85,6 +89,7 @@ export function createServices({
       changed();
     });
     running.set(file.path, { revision: file.revision, controller, ran });
+    return true;
   }
 
   function cancelledService(file: ExtensionFile, now: ExtensionFile | undefined, controller: AbortController) {

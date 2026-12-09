@@ -132,7 +132,10 @@ export type HomeFile = { folder: Folder; path: string; revision: string; created
 const isFolder = (folder: string | undefined): folder is Folder =>
   folder !== undefined && Object.hasOwn(folders, folder);
 
-function homeFile(dir: string, folder: Folder, name: string): HomeFile | null {
+// A missing path or a confirmed non-extension is gone; other observation failures are unknown.
+const absent = (error: unknown) => ["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "");
+
+function homeFile(dir: string, folder: Folder, name: string): HomeFile | null | undefined {
   const path = join(dir, folder, name);
   try {
     const info = statSync(path);
@@ -145,20 +148,25 @@ function homeFile(dir: string, folder: Folder, name: string): HomeFile | null {
           changed: info.mtime.toISOString(),
         }
       : null;
-  } catch {
-    return null;
+  } catch (error) {
+    return absent(error) ? null : undefined;
   }
 }
 
-export function homeFiles(dir: string) {
+// Retain last observed metadata only for paths whose current state could not be determined.
+export function homeFiles(dir: string, known: HomeFile[] = []) {
   return (Object.keys(folders) as Folder[]).flatMap((folder) => {
-    let names: string[] = [];
+    const previous = new Map(known.filter((file) => file.folder === folder).map((file) => [file.path, file]));
+    let names: string[];
     try {
       names = readdirSync(join(dir, folder));
-    } catch {
-      // No folder.
+    } catch (error) {
+      return absent(error) ? [] : [...previous.values()];
     }
-    return names.flatMap((name) => homeFile(dir, folder, name) ?? []);
+    return names.flatMap((name) => {
+      const file = homeFile(dir, folder, name);
+      return (file === undefined ? previous.get(join(dir, folder, name)) : file) ?? [];
+    });
   });
 }
 
@@ -169,11 +177,12 @@ export function agentViews(root: string, changed: () => void) {
   const read = (trajectory: string, folder: Folder, name: string) => {
     const file = homeFile(join(root, trajectory), folder, name);
     if (file) files.set(file.path, { ...file, trajectory });
-    else files.delete(join(root, trajectory, folder, name));
+    else if (file === null) files.delete(join(root, trajectory, folder, name));
   };
   const scan = (trajectory: string) => {
-    for (const file of files.values()) if (file.trajectory === trajectory) files.delete(file.path);
-    for (const file of homeFiles(join(root, trajectory))) files.set(file.path, { ...file, trajectory });
+    const known = [...files.values()].filter((file) => file.trajectory === trajectory);
+    for (const file of known) files.delete(file.path);
+    for (const file of homeFiles(join(root, trajectory), known)) files.set(file.path, { ...file, trajectory });
   };
   readdirSync(root).forEach(scan);
   const watcher = watch(root, { recursive: true }, (_, file) => {
@@ -195,7 +204,10 @@ export function agentViews(root: string, changed: () => void) {
 export function homeViews(dir: string, changed: () => void) {
   mkdirSync(dir, { recursive: true });
   let files = homeFiles(dir);
-  const watcher = watch(dir, { recursive: true }, () => ((files = homeFiles(dir)), changed())).on("error", () => {});
+  const watcher = watch(dir, { recursive: true }, () => ((files = homeFiles(dir, files)), changed())).on(
+    "error",
+    () => {},
+  );
   return { all: () => files, close: () => watcher.close() };
 }
 

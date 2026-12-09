@@ -211,7 +211,12 @@ export function createExtensions({
 
   return {
     reconcile,
-    taskChanged: (id: number) => (taskFiles.delete(id), scanTasks(), reconcile()),
+    taskChanged: (id: number) => {
+      const task = store.task(id);
+      if (task.status !== "closed") taskFiles.set(id, homeFiles(task.dir, taskFiles.get(id)));
+      scanTasks();
+      reconcile();
+    },
     tasksChanged: () => (scanTasks(), reconcile()),
     serve: () => {
       services.serve();
