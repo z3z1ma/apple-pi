@@ -1,0 +1,202 @@
+import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { isBuiltin } from "node:module";
+import { dirname, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseSync } from "oxc-parser";
+
+// These are shared contracts, not exceptions for individual consumers. New shared
+// pure modules belong in src/core; the existing names retain their public paths.
+const pureModules = new Set([
+  "src/budgets.ts",
+  "src/time.ts",
+  "src/references.ts",
+  "src/parameters.ts",
+  "src/changes.ts",
+  "src/browser-contract.ts",
+  "src/instruments/catalog.ts",
+  "src/instruments/validate.ts",
+  "src/instruments/parse.ts",
+]);
+// The native Pi extension uses the standalone engine adapter, not the host's
+// runtime or storage. Keep the adapter's dependency closure independent.
+const engineModules = new Set(["src/verify.ts", "src/shell.ts", "src/layout.ts"]);
+const browserPackages = new Set([
+  "react",
+  "react-dom",
+  "react-markdown",
+  "remark-gfm",
+  "remark-math",
+  "@json-render/react",
+  "@xterm/xterm",
+  "@xterm/addon-fit",
+  "@fontsource-variable/geist",
+  "@fontsource-variable/geist-mono",
+  "katex",
+  "mermaid",
+  "vega",
+  "vega-lite",
+  "vega-interpreter",
+]);
+const purePackages = new Set(["typebox", "zod", "@json-render/core"]);
+const sdkPackages = new Set(["@earendil-works/pi-ai", "@earendil-works/pi-coding-agent"]);
+const packageName = (specifier) =>
+  specifier
+    .split("/")
+    .slice(0, specifier.startsWith("@") ? 2 : 1)
+    .join("/");
+
+function layer(file) {
+  if (file.startsWith("src/ui/")) return "browser";
+  if (pureModules.has(file) || /^src\/(?:core|instruments\/components)\//.test(file)) return "pure";
+  if (engineModules.has(file)) return "engine";
+  if (file === "src/stack-validation.ts") return "sdk-contract";
+  if (file.startsWith("src/")) return "host";
+  if (file.startsWith("extensions/")) return "native";
+  if (file.startsWith("examples/")) return "example";
+  return "outside";
+}
+
+const dependencies = {
+  browser: ["pure"],
+  pure: [],
+  engine: ["pure"],
+  "sdk-contract": ["pure"],
+  native: ["pure", "sdk-contract"],
+  host: ["pure", "engine", "sdk-contract"],
+  example: [],
+};
+
+function sameLayer(file, target, owner) {
+  return owner !== "outside" && (owner !== "example" || file.split("/")[1] === target.split("/")[1]);
+}
+
+function localAllowed(file, target, typeOnly) {
+  const from = layer(file);
+  const to = layer(target);
+  if (from === to) return sameLayer(file, target, from);
+  // The UI's HTTP facade still derives endpoint return types from host methods.
+  if (typeOnly && to === "host" && file === "src/ui/api.ts") return true;
+  if (from === "native" && target === "src/verify.ts") return true;
+  return dependencies[from].includes(to);
+}
+
+const packagePolicy = {
+  browser: new Set([...purePackages, ...browserPackages]),
+  pure: purePackages,
+  engine: purePackages,
+  "sdk-contract": new Set([...sdkPackages, ...purePackages]),
+  native: new Set([...sdkPackages, ...purePackages]),
+  example: new Set(["playwright-core"]),
+  host: new Set([...sdkPackages, ...purePackages, "node-pty", "@xterm/headless", "@xterm/addon-serialize"]),
+};
+const nodeLayers = new Set(["engine", "native", "example", "host"]);
+const sdkTypeLayers = new Set(["browser", "pure"]);
+
+function externalAllowed(file, specifier, typeOnly) {
+  const owner = layer(file);
+  if (isBuiltin(specifier)) return nodeLayers.has(owner);
+  const pkg = packageName(specifier);
+  return packagePolicy[owner].has(pkg) || (typeOnly && sdkTypeLayers.has(owner) && sdkPackages.has(pkg));
+}
+
+function moduleEdge(node) {
+  switch (node.type) {
+    case "ImportDeclaration":
+      // `import { type T }` can emit an empty runtime import with verbatimModuleSyntax.
+      return { source: node.source, typeOnly: node.importKind === "type" };
+    case "ExportNamedDeclaration":
+    case "ExportAllDeclaration":
+      return node.source ? { source: node.source, typeOnly: node.exportKind === "type" } : null;
+    case "ImportExpression":
+      return { source: node.source, typeOnly: false };
+    case "TSImportType":
+      return { source: node.source, typeOnly: true };
+    default:
+      return alternateEdge(node);
+  }
+}
+
+function alternateEdge(node) {
+  if (node.type === "TSImportEqualsDeclaration" && node.moduleReference.type === "TSExternalModuleReference") {
+    return { source: node.moduleReference.expression, typeOnly: node.importKind === "type" };
+  }
+  if (node.type === "CallExpression" && node.callee.name === "require") {
+    return { source: node.arguments[0], typeOnly: false };
+  }
+  return null;
+}
+
+function* walk(node) {
+  if (!node?.type) return;
+  yield node;
+  for (const value of Object.values(node)) {
+    for (const child of Array.isArray(value) ? value : [value]) {
+      if (child && typeof child === "object") yield* walk(child);
+    }
+  }
+}
+
+const sourceFile = /\.[cm]?[jt]sx?$/;
+function* files(directory) {
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) yield* files(path);
+    else if (sourceFile.test(entry.name)) yield path;
+  }
+}
+
+function resolveLocal(root, file, specifier) {
+  const path = resolve(root, dirname(file), specifier);
+  // Runtime output may use .js specifiers for TypeScript source.
+  const candidates = [path, path.replace(/\.js$/, ".ts"), path.replace(/\.js$/, ".tsx")];
+  for (const ext of [".ts", ".tsx", ".js", ".mjs"]) candidates.push(path + ext, join(path, `index${ext}`));
+  for (const candidate of candidates) {
+    try {
+      if (statSync(candidate).isFile()) return relative(root, realpathSync(candidate));
+    } catch (error) {
+      if (!["ENOENT", "ENOTDIR"].includes(error.code)) throw error;
+    }
+  }
+  return null;
+}
+
+function reason(root, file, edge) {
+  if (typeof edge.source?.value !== "string") return "module specifier must be a string literal";
+  const specifier = edge.source.value;
+  if (specifier.startsWith(".")) {
+    const target = resolveLocal(root, file, specifier);
+    if (!target) return `unresolved local module ${specifier}`;
+    if (localAllowed(file, target, edge.typeOnly)) return null;
+    return `${layer(file)} must not import ${layer(target)} module ${target}`;
+  }
+  if (externalAllowed(file, specifier, edge.typeOnly)) return null;
+  return `${layer(file)} must not import package ${specifier}`;
+}
+
+function checkFile(root, path) {
+  const file = relative(root, path);
+  const source = readFileSync(path, "utf8");
+  const parsed = parseSync(file, source);
+  if (parsed.errors.length) throw new Error(`Cannot parse ${file}: ${JSON.stringify(parsed.errors)}`);
+  let failures = 0;
+  for (const node of walk(parsed.program)) {
+    const edge = moduleEdge(node);
+    const violation = edge && reason(root, file, edge);
+    if (!violation) continue;
+    console.error(`${file}:${source.slice(0, node.start).split("\n").length}: ${violation}`);
+    failures++;
+  }
+  return failures;
+}
+
+const root = realpathSync(process.argv[2] ?? fileURLToPath(new URL("..", import.meta.url)));
+let failures = 0;
+let checked = 0;
+for (const directory of ["src", "extensions", "examples"]) {
+  for (const path of files(join(root, directory))) {
+    checked++;
+    failures += checkFile(root, path);
+  }
+}
+if (failures) process.exitCode = 1;
+else console.log(`Architecture check passed (${checked} source files).`);

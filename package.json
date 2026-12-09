@@ -41,14 +41,15 @@
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "lint:docs": "markdownlint-cli2",
-    "quality": "npm run check:types && npm run lint && npm run format:check && npm run lint:css && npm run lint:docs && npm run check:dead && npm run check:cycles && npm run check:duplicates && npm run check:complexity",
+    "quality": "npm run check:types && npm run lint && npm run format:check && npm run lint:css && npm run lint:docs && npm run check:dead && npm run check:cycles && npm run check:duplicates && npm run check:complexity && npm run check:architecture",
     "quality:all": "npm run quality && npm run check:shell && npm run check:rust && npm run check:audit && npm run check:audit:rust && npm run test:rust && npm test",
     "lint": "oxlint --type-aware --deny-warnings src extensions test scripts bin examples",
     "check:dead": "knip --no-progress --treat-config-hints-as-errors",
     "check:cycles": "knip --cycles --reporter cycles --no-progress",
     "check:duplicates": "jscpd src extensions examples --config .jscpd.json",
     "lint:css": "stylelint \"src/**/*.css\"",
-    "check:complexity": "node scripts/check-complexity.mjs"
+    "check:complexity": "node scripts/check-complexity.mjs",
+    "check:architecture": "node scripts/check-architecture.mjs"
   },
   "dependencies": {
     "@earendil-works/pi-ai": "^1.8.0",

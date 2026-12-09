@@ -2,6 +2,8 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": [
     "src/instruments/check.ts",
+    "src/ui/main.tsx",
+    "src/ui/views/frame.tsx",
     "src/ui/drawing/*.ts",
     "extensions/apple-pi.ts",
     "test/*.test.ts",
