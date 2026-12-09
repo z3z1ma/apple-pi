@@ -69,7 +69,7 @@ test("the web view addresses live trajectories without disturbing them", async (
 
     await nav(page, "Sol").click();
     // The exact order of the peer-started tool, steer, and tool result belongs to the full transcript.
-    await page.getByRole("button", { name: "Full record", exact: true }).click();
+    await page.getByRole("combobox", { name: "Record detail" }).selectOption("full");
     await log(page).locator(".tool-line[data-tool=bash]").first().waitFor();
     await nav(page, "Mira · running").waitFor();
     await compose(page, "Sol, also report the step name.");
@@ -85,6 +85,7 @@ test("the web view addresses live trajectories without disturbing them", async (
     assert.ok(solLog.indexOf("From: Mira") < solLog.indexOf("echo sol-step"));
 
     await nav(page, "Mira").click();
+    await page.getByRole("combobox", { name: "Record detail" }).selectOption("tools");
     await log(page).locator(".tool-call[data-tool=start]").waitFor();
     await log(page).getByText("Mira done.").waitFor();
     assert.match(await log(page).innerText(), /mira-step/);
@@ -116,6 +117,7 @@ test("the web view addresses live trajectories without disturbing them", async (
 
     scripts.Sol!.push(call("bash", { command: "sleep 30" }));
     await reopened.evaluate(() => (history.pushState(null, "", "/agent/Sol"), dispatchEvent(new Event("route"))));
+    await reopened.getByRole("combobox", { name: "Record detail" }).selectOption("tools");
     host.setBashBudget(0);
     await compose(reopened, "Run forever.");
     await nav(reopened, "Sol · running").and(reopened.locator('[data-waiting="true"]')).waitFor();
@@ -158,6 +160,7 @@ test("the view shows what the host recorded, not what output or message text cla
     const page = await browser.newPage();
     await page.goto(server.launch());
     await nav(page, "Mira").click();
+    await page.getByRole("combobox", { name: "Record detail" }).selectOption("tools");
     await log(page).getByText("done").waitFor();
     const ran = log(page).locator(".tool-line[data-tool=bash]");
     await ran.filter({ hasText: "command 1" }).waitFor();
@@ -189,7 +192,7 @@ test("the view shows what the host recorded, not what output or message text cla
 
     await page.evaluate(() => (history.pushState(null, "", "/agent/Sol"), dispatchEvent(new Event("route"))));
     // Audit the real peer delivery and its author, even though the default conversation folds it.
-    await page.getByRole("button", { name: "Full record", exact: true }).click();
+    await page.getByRole("combobox", { name: "Record detail" }).selectOption("full");
     await log(page).getByText("I am not Mira.").waitFor();
     await log(page).locator(".entry.peer .delivery", { hasText: "Mira → Sol" }).first().waitFor();
   } finally {
@@ -281,6 +284,7 @@ test("canonical and historical introspection results render as tables", async ()
     const page = await browser.newPage();
     await page.goto(server.launch());
     await nav(page, "Mira").click();
+    await page.getByRole("combobox", { name: "Record detail" }).selectOption("tools");
     for (const name of ["introspect", "workspace_sql"]) {
       const tool = log(page).locator(`.tool-call[data-tool=${name}]`);
       await tool.locator(".call-open").click();

@@ -309,6 +309,7 @@ test("Escape closes the topmost layer and nothing else, and focus returns to wha
       ),
       `file:${join(work, "notes.txt")}`,
     );
+    await page.getByRole("combobox", { name: "Record detail" }).selectOption("tools");
     await page.locator(".log .tool-line[data-tool=bash] .call-open").click();
     const output = page.locator("pre[data-entry]").first();
     await output.focus();

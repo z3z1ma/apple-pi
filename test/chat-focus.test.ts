@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import {
   call,
   launchBrowser,
@@ -45,9 +46,8 @@ test("agent conversation stays human-first amid peer traffic; the full record an
     await page.goto(server.launch());
     await page.locator('nav button.trajectory[data-name="Mira"]').click();
     const log = page.locator(".log");
-    const conversation = page.getByRole("button", { name: "Conversation", exact: true });
-    const full = page.getByRole("button", { name: "Full record", exact: true });
-    await conversation.and(page.locator('[aria-pressed="true"]')).waitFor();
+    const detail = page.getByRole("combobox", { name: "Record detail" });
+    await detail.locator("option:checked[value=conversation]").waitFor({ state: "attached" });
     await log.getByText("Please review the report.", { exact: true }).waitFor();
     await log.getByText("Your review is underway.", { exact: true }).waitFor();
     await log.getByText("The report is ready for your review.", { exact: true }).waitFor();
@@ -64,7 +64,7 @@ test("agent conversation stays human-first amid peer traffic; the full record an
     await earlySummary.and(page.locator('[aria-expanded="true"]')).waitFor();
     await log.getByText("Internal handoff 1.", { exact: true }).waitFor();
     await log.getByText("Internal acknowledgment 1.", { exact: true }).waitFor();
-    assert.equal(await conversation.getAttribute("aria-pressed"), "true", "local reveal keeps conversation mode");
+    assert.equal(await detail.inputValue(), "conversation", "local reveal keeps conversation mode");
     await earlySummary.click();
     await log.getByText("Internal handoff 1.", { exact: true }).waitFor({ state: "hidden" });
 
@@ -78,13 +78,13 @@ test("agent conversation stays human-first amid peer traffic; the full record an
     await log.getByText("Please keep the draft for now.", { exact: true }).waitFor();
     assert.doesNotMatch(await log.innerText(), /Internal handoff 36\.|Internal acknowledgment 36\./);
 
-    await full.click();
-    await full.and(page.locator('[aria-pressed="true"]')).waitFor();
+    await detail.selectOption("full");
+    await detail.locator("option:checked[value=full]").waitFor({ state: "attached" });
     await log.getByText("Internal handoff 1.", { exact: true }).waitFor();
     await log.getByText("Internal acknowledgment 1.", { exact: true }).waitFor();
     await log.getByText("Internal handoff 36.", { exact: true }).waitFor();
     await log.getByText("Internal acknowledgment 36.", { exact: true }).waitFor();
-    await conversation.click();
+    await detail.selectOption("conversation");
     await log.getByText("Internal handoff 1.", { exact: true }).waitFor({ state: "hidden" });
     await log.getByText("Your instructions are noted.", { exact: true }).waitFor();
 
@@ -93,7 +93,7 @@ test("agent conversation stays human-first amid peer traffic; the full record an
       .find(({ entry, source }) => source === "peer" && JSON.stringify(entry).includes("Internal handoff 1."));
     assert.ok(hidden);
     await page.goto(`${server.url}agent/Mira?entry=${hidden.entry.id}`);
-    await full.and(page.locator('[aria-pressed="true"]')).waitFor();
+    await detail.locator("option:checked[value=full]").waitFor({ state: "attached" });
     await log.locator("article.entry.highlight").getByText("Internal handoff 1.", { exact: true }).waitFor();
   } finally {
     await browser.close();
@@ -238,9 +238,8 @@ exit 7`,
     await page.goto(server.launch());
     await page.locator('nav button.trajectory[data-name="Mira"]').click();
     const log = page.locator(".log");
-    const conversation = page.getByRole("button", { name: "Conversation", exact: true });
-    const full = page.getByRole("button", { name: "Full record", exact: true });
-    await conversation.and(page.locator('[aria-pressed="true"]')).waitFor();
+    const detail = page.getByRole("combobox", { name: "Record detail" });
+    await detail.locator("option:checked[value=conversation]").waitFor({ state: "attached" });
     await log.getByText("Keep watching the sensor.", { exact: true }).waitFor();
     await log.getByText("The sensor is being watched.", { exact: true }).waitFor();
     const folds = log.locator("button.coordination-fold");
@@ -251,7 +250,7 @@ exit 7`,
     await burst.click();
     await firstPulse.waitFor();
     await log.locator(".host-note.watcher", { hasText: "sensor-pulse-3" }).waitFor();
-    assert.equal(await conversation.getAttribute("aria-pressed"), "true");
+    assert.equal(await detail.inputValue(), "conversation");
     await burst.click();
     await firstPulse.waitFor({ state: "hidden" });
 
@@ -301,22 +300,179 @@ exit 7`,
     await log.getByText(/Process \d+ exited with code 7\./).waitFor();
     await settled(host);
 
-    await full.click();
-    await full.and(page.locator('[aria-pressed="true"]')).waitFor();
+    await detail.selectOption("full");
+    await detail.locator("option:checked[value=full]").waitFor({ state: "attached" });
     await firstPulse.waitFor();
     await log.locator(".host-note.watcher", { hasText: "sensor-pulse-7" }).waitFor();
     assert.equal(await log.locator(".host-note.watcher").count(), 7);
     await log.getByText("Internal sensor acknowledgment four.", { exact: true }).waitFor();
     await log.getByText("Internal sensor handoff.", { exact: true }).waitFor();
-    await conversation.click();
+    await detail.selectOption("conversation");
     await firstPulse.waitFor({ state: "hidden" });
     const hidden = host
       .entries("Mira")
       .find(({ entry, source }) => source === "watcher" && JSON.stringify(entry).includes("sensor-pulse-1"));
     assert.ok(hidden);
     await page.goto(`${server.url}agent/Mira?entry=${hidden.entry.id}`);
-    await full.and(page.locator('[aria-pressed="true"]')).waitFor();
+    await detail.locator("option:checked[value=full]").waitFor({ state: "attached" });
     await log.locator("article.entry.highlight .host-note.watcher", { hasText: "sensor-pulse-1" }).waitFor();
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});
+
+test("conversation folds routine tools locally; Tools shows the calls and Full reveals background traffic", async () => {
+  const scripts: Record<string, Step[]> = {
+    Mira: [
+      say("Internal-only acknowledgment."),
+      call("bash", { command: "printf 'routine-output-one\\n'" }),
+      call("bash", { command: "printf 'routine-output-two\\n'" }),
+      call("send", { to: ["human"], message: "The checks are complete." }),
+      call("send", { request: "human", message: "Do you want the details?" }),
+      call("bash", { command: "printf 'critical-output\\n' >&2; exit 3" }),
+      say("The report is complete."),
+    ],
+    Sol: [],
+  };
+  const { faux } = scriptedProvider(scripts);
+  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  try {
+    await host.call(null, "start", { name: "Sol", message: "" });
+    await host.call("Sol", "send", { to: ["Mira"], message: "Internal-only handoff." });
+    await settled(host);
+    await send(host, "Mira", "Check the report.");
+    await settled(host);
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    await page.goto(server.launch());
+    await page.locator('nav button.trajectory[data-name="Mira"]').click();
+    const log = page.locator(".log");
+    const detail = page.getByRole("combobox", { name: "Record detail" });
+    await detail.locator("option:checked[value=conversation]").waitFor({ state: "attached" });
+    const routine = log.locator(".tool-line[data-tool=bash]", { hasText: "routine-output" });
+    const first = routine.filter({ hasText: "routine-output-one" });
+    const activity = log.getByRole("button", { name: /Tool activity.*2 tool calls/ });
+    const background = log.getByRole("button", { name: /Agent coordination/ });
+    const handoff = log.getByText("Internal-only handoff.", { exact: true });
+    for (const words of [
+      "Check the report.",
+      "The checks are complete.",
+      "Do you want the details?",
+      "The report is complete.",
+    ])
+      await log.getByText(words, { exact: true }).waitFor();
+    await activity.waitFor();
+    await background.waitFor();
+    const failure = log.getByRole("button", { name: /Tool activity.*1 failed/ });
+    await failure.waitFor();
+    await failure.click();
+    await log.locator(".tool-line[data-tool=bash]", { hasText: "critical-output" }).waitFor();
+    await failure.click();
+    assert.equal(await routine.count(), 0, "ordinary tool rows are absent by default");
+    assert.equal(await handoff.count(), 0);
+
+    await activity.click();
+    await first.waitFor();
+    assert.equal(await routine.count(), 2);
+    assert.equal(await detail.inputValue(), "conversation", "expansion affects only this group");
+    assert.equal(await handoff.count(), 0, "background activity stays folded");
+    await first.locator(".call-open").click();
+    await log.locator(".output.stdout", { hasText: "routine-output-one" }).waitFor();
+    await activity.click();
+    await first.waitFor({ state: "hidden" });
+
+    await detail.selectOption("tools");
+    await first.waitFor();
+    assert.equal(await routine.count(), 2, "Tools has the former conversation's routine tool rows");
+    await activity.waitFor({ state: "hidden" });
+    assert.equal(await handoff.count(), 0);
+    await detail.selectOption("full");
+    await handoff.waitFor();
+    await detail.selectOption("conversation");
+    await first.waitFor({ state: "hidden" });
+    await handoff.waitFor({ state: "hidden" });
+
+    const exact = host
+      .entries("Mira")
+      .find(
+        ({ entry }) =>
+          entry.type === "message" &&
+          entry.message.role === "assistant" &&
+          JSON.stringify(entry).includes("routine-output-one"),
+      );
+    assert.ok(exact);
+    await page.goto(`${server.url}agent/Mira?entry=${exact.entry.id}`);
+    await detail.locator("option:checked[value=full]").waitFor({ state: "attached" });
+    await log
+      .locator("article.entry.highlight .tool-line[data-tool=bash]", { hasText: "routine-output-one" })
+      .waitFor();
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});
+
+test("a mixed assistant item keeps human words and messages in Conversation, with opt-in exact tool details", async () => {
+  const { faux } = scriptedProvider({
+    Mira: [
+      () =>
+        fauxAssistantMessage([
+          fauxText("I found something worth checking."),
+          fauxToolCall("bash", { command: "printf 'prose-check\\n'" }),
+        ]),
+      () =>
+        fauxAssistantMessage([
+          fauxText("A little more checking."),
+          fauxToolCall("send", { to: ["human"], message: "The main result looks good." }),
+          fauxToolCall("bash", { command: "printf 'mixed-check\\n'" }),
+        ]),
+      say("All done."),
+    ],
+  });
+  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  try {
+    await send(host, "Mira", "Check once more.");
+    await settled(host);
+    const page = await browser.newPage();
+    await page.goto(server.launch());
+    await page.locator('nav button.trajectory[data-name="Mira"]').click();
+    const log = page.locator(".log");
+    const detail = page.getByRole("combobox", { name: "Record detail" });
+    const item = log.locator("article.entry", { hasText: "A little more checking." });
+    const raw = item.locator(".tool-call[data-tool=send], .tool-line[data-tool=bash]");
+    const show = item.getByRole("button", { name: "Tool details · 2 calls", exact: true });
+    const hide = item.getByRole("button", { name: "Hide tool details · 2 calls", exact: true });
+    await item.getByText("The main result looks good.", { exact: true }).waitFor();
+    await log.getByText("All done.", { exact: true }).waitFor();
+    assert.equal(await detail.inputValue(), "conversation");
+    const prose = log.locator("article.entry", { hasText: "I found something worth checking." });
+    await prose.getByRole("button", { name: "Tool details · 1 call", exact: true }).waitFor();
+    assert.equal(
+      await prose.locator(".tool-line[data-tool=bash]").count(),
+      0,
+      "assistant prose survives a collapsed tool call",
+    );
+    assert.equal(await raw.count(), 0);
+    const id = await item.getAttribute("data-entry");
+    assert.ok(id);
+    await show.click();
+    await hide.waitFor();
+    assert.equal(await raw.count(), 2);
+    assert.equal(await item.getAttribute("data-entry"), id, "the disclosure reveals the original item");
+    assert.equal(await detail.inputValue(), "conversation");
+    await hide.click();
+    await show.waitFor();
+    assert.equal(await raw.count(), 0);
+    await detail.selectOption("tools");
+    await item.locator(".tool-line[data-tool=bash]").waitFor();
+    assert.equal(await raw.count(), 2);
+    assert.equal(await show.count(), 0);
   } finally {
     await browser.close();
     await host.stop();

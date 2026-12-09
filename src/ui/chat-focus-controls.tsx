@@ -5,16 +5,18 @@ import type { CommandRecord } from "./api.ts";
 import { assistantOf, callsOf, factsOf, type Item } from "./record-facts.ts";
 import "./chat-focus.css";
 
-export function ChatMode({ full, onChange }: { full: boolean; onChange: (full: boolean) => void }) {
+export type ChatDetail = "conversation" | "tools" | "full";
+
+export function ChatMode({ detail, onChange }: { detail: ChatDetail; onChange: (detail: ChatDetail) => void }) {
   return (
-    <div className="chat-mode" role="group" aria-label="Record view">
-      <button type="button" aria-pressed={!full} onClick={() => onChange(false)}>
-        Conversation
-      </button>
-      <button type="button" aria-pressed={full} onClick={() => onChange(true)}>
-        Full record
-      </button>
-    </div>
+    <label className="chat-mode">
+      Record detail
+      <select value={detail} onChange={(event) => onChange(event.currentTarget.value as ChatDetail)}>
+        <option value="conversation">Conversation</option>
+        <option value="tools">Tools</option>
+        <option value="full">Full</option>
+      </select>
+    </label>
   );
 }
 
@@ -57,7 +59,7 @@ function activityCounts(messages: number, monitorLines: number, calls: number, i
   return counts.length ? counts : [plural(items, "activity entry", "activity entries")];
 }
 
-function CoordinationFacts({
+function ActivityFacts({
   messages,
   monitorLines,
   items,
@@ -84,48 +86,69 @@ function CoordinationFacts({
   );
 }
 
-export function CoordinationFold({
-  items,
-  turns,
-  fallback,
-  open,
-  working,
-  onToggle,
-  children,
-  records,
-  now,
-}: {
+type ActivityFoldProps = {
   items: Item[];
-  turns?: number | undefined;
-  fallback?: "peer" | "monitor" | undefined;
   open: boolean;
   working: boolean;
   onToggle: () => void;
   children: ReactNode;
   records: Map<string, CommandRecord>;
   now: number;
-}) {
+};
+
+type CoordinationFoldProps = ActivityFoldProps & {
+  turns?: number | undefined;
+  fallback?: "peer" | "monitor" | undefined;
+};
+
+export function CoordinationFold({ items, turns, fallback, ...props }: CoordinationFoldProps) {
+  return (
+    <ActivityFold
+      items={items}
+      turns={turns}
+      label={backgroundLabel(backgroundKind(items, fallback))}
+      kind="coordination"
+      {...props}
+    />
+  );
+}
+
+export function ToolActivityFold(props: ActivityFoldProps) {
+  return <ActivityFold kind="tool-activity" label="Tool activity" {...props} />;
+}
+
+function ActivityFold({
+  items,
+  turns,
+  label,
+  kind,
+  open,
+  working,
+  onToggle,
+  children,
+  records,
+  now,
+}: ActivityFoldProps & { turns?: number | undefined; label: string; kind: "coordination" | "tool-activity" }) {
   if (!items.length) return null;
   const first = items[0]!.entries[0].seq;
   const last = items.reduce((seq, item) => Math.max(seq, item.entries.at(-1)!.seq), first);
   const messages = messageCount(items);
   const monitorLines = items.filter((item) => item.entries[0].source === "watcher").length;
-  const label = backgroundLabel(backgroundKind(items, fallback));
   const facts = factsOf(items, records, now);
   return (
-    <div className="coordination" data-open={open}>
+    <div className={kind} data-open={open}>
       <article
-        className="entry coordination-summary"
+        className={`entry activity-summary ${kind}-summary`}
         data-seq={open ? undefined : first}
         data-last={open ? undefined : last}
       >
         <div className="mg">
           <b>#{first}</b>
         </div>
-        <button type="button" className="coordination-fold" aria-expanded={open} onClick={onToggle}>
+        <button type="button" className={`activity-fold ${kind}-fold`} aria-expanded={open} onClick={onToggle}>
           <span className="sq" aria-hidden="true" />
           <b>{label}</b>
-          <CoordinationFacts
+          <ActivityFacts
             messages={messages}
             monitorLines={monitorLines}
             items={items.length}

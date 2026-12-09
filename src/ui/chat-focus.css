@@ -3,34 +3,11 @@
   display: flex;
   align-items: center;
   flex: none;
-  gap: 0;
+  gap: var(--s2);
+  color: var(--fg-2);
   padding: var(--s2) var(--s5) var(--s2) calc(var(--margin) + var(--s5));
   border-bottom: 1px solid var(--line);
 }
-.chat-mode button {
-  min-height: 28px;
-  padding: var(--s1) var(--s3);
-  background: var(--bg);
-  border: 1px solid var(--line-2);
-  font-weight: 500;
-  color: var(--fg-2);
-}
-.chat-mode button + button {
-  border-left: 0;
-}
-.chat-mode button:hover {
-  background: var(--bg-3);
-  color: var(--fg);
-}
-.chat-mode button[aria-pressed="true"] {
-  background: var(--ink);
-  color: var(--on-ink);
-  border-color: var(--ink);
-}
-.chat-mode button:focus-visible {
-  z-index: 1;
-}
-
 .load-earlier-record {
   display: block;
   margin: var(--s2) 0 var(--s3) calc(var(--margin) + var(--s5));
@@ -47,10 +24,10 @@
 }
 
 /* A quiet compact disclosure; the original record is rendered in place on expansion. */
-.coordination-summary > .mg {
+.activity-summary > .mg {
   padding-top: var(--s3);
 }
-.coordination-fold {
+.activity-fold {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -69,30 +46,30 @@
   font-variant-numeric: tabular-nums;
   white-space: normal;
 }
-.coordination-fold b {
+.activity-fold b {
   color: var(--fg);
   font-weight: 600;
 }
-.coordination-fold .sq {
+.activity-fold .sq {
   width: 7px;
   height: 8px;
   flex: none;
   background: var(--fg-3);
   clip-path: polygon(0 0, 100% 50%, 0 100%);
 }
-.coordination-fold[aria-expanded="true"] .sq {
+.activity-fold[aria-expanded="true"] .sq {
   width: 8px;
   height: 7px;
   clip-path: polygon(0 0, 100% 0, 50% 100%);
 }
-.coordination-fold:hover {
+.activity-fold:hover {
   background: var(--bg-2);
   color: var(--fg);
 }
 .coordination-working {
   color: var(--ok);
 }
-.coordination-fold .fail-fact {
+.activity-fold .fail-fact {
   color: var(--fail);
 }
 @container (max-width: 40rem) {
@@ -102,10 +79,10 @@
   .load-earlier-record {
     margin-left: 0;
   }
-  .coordination-summary > .mg {
+  .activity-summary > .mg {
     display: none;
   }
-  .coordination-fold {
+  .activity-fold {
     grid-column: 1 / -1;
   }
 }
@@ -136,4 +113,10 @@
   .record-toolbar .turn-bar {
     flex-basis: 100%;
   }
+}
+
+.concise-details {
+  justify-self: start;
+  color: var(--fg-3);
+  font: 400 var(--mono-s)/1.4 var(--f-mono);
 }

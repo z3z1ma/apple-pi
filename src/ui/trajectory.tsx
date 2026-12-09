@@ -13,12 +13,19 @@ import {
   conversationTurns,
   conversationItems,
   humanFacing,
+  humanVisibleCalls,
   conversationSignal,
   backgroundContext,
   backgroundHead,
   backgroundKind,
 } from "./chat-focus.ts";
-import { ChatMode, CoordinationFold, backgroundLabel } from "./chat-focus-controls.tsx";
+import {
+  ChatMode,
+  CoordinationFold,
+  ToolActivityFold,
+  backgroundLabel,
+  type ChatDetail,
+} from "./chat-focus-controls.tsx";
 import { splitRefs, withReferences } from "../references.ts";
 import { budgetText } from "../budgets.ts";
 // An agent's record, read as a conversation and as a document. A turn opens with a message to the agent and runs
@@ -733,6 +740,8 @@ type Context = {
   scripts: (from: number, to: number) => ReactNode;
   selecting: Selecting;
   marks?: ReactNode;
+  concise?: boolean | undefined;
+  humanCalls?: ReadonlySet<string> | undefined;
 };
 
 // Who wrote an entry: an agent with its mark, or the human with theirs, and to whom it went.
@@ -838,7 +847,104 @@ function OtherBlock({ block, reference }: { block: any; reference: string }) {
   return <Output value={text(block)} />;
 }
 
-function Blocks({ entry, seq, ctx, stopped }: { entry: SessionEntry; seq: number; ctx: Context; stopped: boolean }) {
+function HumanCallPreview({ block, outcome, name }: { block: any; outcome?: Outcome | undefined; name: string }) {
+  return (
+    <>
+      <OperationMessage name={name} block={block} message={block.arguments?.message} outcome={outcome} />
+      {outcome?.message.isError && <p className="host-note fail-fact">Message was not sent.</p>}
+      {!outcome && <span className="attn-fact">Sending…</span>}
+    </>
+  );
+}
+function toolDetailsLabel(message: any, ctx: Context, expanded: boolean) {
+  const calls = callsOf(message);
+  const failed = calls.filter(
+    (call) =>
+      ctx.outcomes.get(call.id)?.message.isError ||
+      endOf(ctx.records.find((record) => record.call_id === call.id))?.ok === false,
+  ).length;
+  return `${expanded ? "Hide tool details" : "Tool details"} · ${calls.length} ${calls.length === 1 ? "call" : "calls"}${failed ? ` · ${failed} failed` : ""}`;
+}
+function Blocks(props: { entry: SessionEntry; seq: number; ctx: Context; stopped: boolean }) {
+  const [expanded, setExpanded] = useState(false);
+  if (!props.ctx.concise) return <DetailedBlocks {...props} />;
+  const message = (props.entry as any).message;
+  return (
+    <>
+      {expanded ? <DetailedBlocks {...props} /> : <ConciseBlocks {...props} />}
+      {callsOf(message).length > 0 && (
+        <button className="link concise-details" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {toolDetailsLabel(message, props.ctx, expanded)}
+        </button>
+      )}
+    </>
+  );
+}
+// Keep reference line numbers and inline-view offsets identical at every detail level.
+function renderAssistantBlocks(
+  entry: SessionEntry,
+  ctx: Context,
+  content: any[],
+  renderOther: (block: any, index: number, reference: string) => ReactNode,
+) {
+  const said = { ref: `entry:${ctx.name}/${entry.id}`, agent: ctx.name };
+  let line = 1;
+  let views = 0;
+  return content.map((block, index) => {
+    const at = line;
+    line += block.type === "text" ? linesIn(block.text) : 1;
+    if (block.type !== "text") return renderOther(block, index, said.ref);
+    const before = views;
+    views += viewBlocks(block.text).length;
+    return block.text.trim() ? (
+      <Words
+        key={index}
+        className="said"
+        text={block.text}
+        source={{ entry: entry.id, selecting: ctx.selecting, line: at }}
+        said={{ ...said, before }}
+      />
+    ) : null;
+  });
+}
+function ConciseBlocks({ entry, ctx, stopped }: { entry: SessionEntry; ctx: Context; stopped: boolean }) {
+  const message = (entry as any).message;
+  const content =
+    typeof message.content === "string" ? [{ type: "text", text: message.content }] : (message.content as any[]);
+  return (
+    <>
+      {(content.length > 0 || message.errorMessage) && <Author state={ctx.state} who={ctx.name} />}
+      {renderAssistantBlocks(entry, ctx, content, (block, index, reference) => {
+        if (block.type === "toolCall" && ctx.humanCalls?.has(block.id))
+          return <HumanCallPreview key={index} block={block} outcome={ctx.outcomes.get(block.id)} name={ctx.name} />;
+        return block.type === "image" ? <OtherBlock key={index} block={block} reference={reference} /> : null;
+      })}
+      <AssistantStatus message={message} stopped={stopped} />
+    </>
+  );
+}
+function AssistantStatus({ message, stopped }: { message: any; stopped: boolean }) {
+  return (
+    <>
+      {message.errorMessage && <p className="host-note fail-fact">{message.errorMessage}</p>}
+      {!stopped && message.stopReason === "aborted" && <p className="host-note">The host stopped this inference.</p>}
+      {message.stopReason && !["stop", "toolUse", "aborted", "error"].includes(message.stopReason) && (
+        <p className="host-note">stopped: {message.stopReason}</p>
+      )}
+    </>
+  );
+}
+function DetailedBlocks({
+  entry,
+  seq,
+  ctx,
+  stopped,
+}: {
+  entry: SessionEntry;
+  seq: number;
+  ctx: Context;
+  stopped: boolean;
+}) {
   const message = (entry as any).message;
   const content = message.content;
   const source = (line: number) => ({ entry: entry.id, selecting: ctx.selecting, line });
@@ -853,8 +959,6 @@ function Blocks({ entry, seq, ctx, stopped }: { entry: SessionEntry; seq: number
   // Script calls made while a call ran sit between its line and its output.
   let from = seq;
   // A code block's lines are counted in the message's text, where its blocks are joined by line breaks.
-  let line = 1;
-  let views = 0;
   return (
     <>
       {((content as any[]).length > 0 || message.errorMessage) && (
@@ -862,16 +966,7 @@ function Blocks({ entry, seq, ctx, stopped }: { entry: SessionEntry; seq: number
           {ctx.marks}
         </Author>
       )}
-      {(content as any[]).map((block, index) => {
-        const at = line;
-        line += block.type === "text" ? linesIn(block.text) : 1;
-        if (block.type === "text") {
-          const before = views;
-          views += viewBlocks(block.text).length;
-          return block.text.trim() ? (
-            <Words key={index} className="said" text={block.text} source={source(at)} said={{ ...said, before }} />
-          ) : null;
-        }
+      {renderAssistantBlocks(entry, ctx, content, (block, index, reference) => {
         if (block.type === "toolCall") {
           const outcome = ctx.outcomes.get(block.id);
           const live =
@@ -882,13 +977,9 @@ function Blocks({ entry, seq, ctx, stopped }: { entry: SessionEntry; seq: number
           if (outcome) from = outcome.entry.seq;
           return <BlockCall key={index} block={block} outcome={outcome} live={live} scripts={scripts} ctx={ctx} />;
         }
-        return <OtherBlock key={index} block={block} reference={said.ref} />;
+        return <OtherBlock key={index} block={block} reference={reference} />;
       })}
-      {message.errorMessage && <p className="host-note fail-fact">{message.errorMessage}</p>}
-      {!stopped && message.stopReason === "aborted" && <p className="host-note">The host stopped this inference.</p>}
-      {message.stopReason && !["stop", "toolUse", "aborted", "error"].includes(message.stopReason) && (
-        <p className="host-note">stopped: {message.stopReason}</p>
-      )}
+      <AssistantStatus message={message} stopped={stopped} />
     </>
   );
 }
@@ -1617,6 +1708,7 @@ type ItemProps = {
   forked: string[];
   cut: string | null;
   fresh: number;
+  concise: boolean;
   turn: number | null;
   act: Acts;
 };
@@ -1689,7 +1781,19 @@ function ItemActions({ props, controls, livePage }: ItemActionProps) {
   );
 }
 
-function useItemContext({ item, calls, answers, openStack, owner, people, records, live, picked, act }: ItemProps) {
+function useItemContext({
+  item,
+  calls,
+  answers,
+  openStack,
+  owner,
+  people,
+  records,
+  live,
+  picked,
+  act,
+  concise,
+}: ItemProps) {
   const outcomes = new Map<string, Outcome>();
   for (const stored of item.entries.slice(1))
     if (stored.entry.type === "message") outcomes.set((stored.entry.message as any).toolCallId, outcomeOf(stored));
@@ -1721,6 +1825,8 @@ function useItemContext({ item, calls, answers, openStack, owner, people, record
     scripts,
     selecting: { selection: picked, select: act.select },
     marks,
+    concise,
+    humanCalls: concise ? new Set(humanVisibleCalls(item).map((call) => call.id)) : undefined,
   };
   return { ctx, shown };
 }
@@ -1824,7 +1930,7 @@ function ItemMargin({ props, ancestral }: { props: ItemProps; ancestral: boolean
 }
 
 function ItemFoot({ props, shown }: { props: ItemProps; shown: number[] }) {
-  const { item, cut, answers, openStack, orphans, calls } = props;
+  const { item, cut, answers, openStack, orphans, calls, concise } = props;
   const first = item.entries[0];
   const last = item.entries.at(-1)!;
   return (
@@ -1839,14 +1945,10 @@ function ItemFoot({ props, shown }: { props: ItemProps; shown: number[] }) {
         .map((answer) => (
           <Readings key={answer.id} inference={answer} response={first} open={openStack === answer.id} />
         ))}
-      {orphans.map((orphan) => (
-        <Readings key={orphan.id} inference={orphan} open={openStack === orphan.id} />
-      ))}
-      {calls
-        .filter((call) => call.seq === last.seq)
-        .map((call) => (
-          <ScriptCallRow key={`c${call.id}`} call={call} />
-        ))}
+      {!concise &&
+        orphans.map((orphan) => <Readings key={orphan.id} inference={orphan} open={openStack === orphan.id} />)}
+      {!concise &&
+        calls.filter((call) => call.seq === last.seq).map((call) => <ScriptCallRow key={`c${call.id}`} call={call} />)}
     </>
   );
 }
@@ -2121,20 +2223,41 @@ function arrivalsSince(items: Item[], away: number | null) {
   return arrivals;
 }
 // While reading above the tail, distinguish coordination from messages/work the conversation actually shows.
-function compactItems(part: ReturnType<typeof conversationTurns>[number], records: Map<string, CommandRecord>) {
-  if (part.kind === "coordination") return part.turns.flatMap((turn) => turn.items);
-  return conversationItems(part.turn.items, backgroundContext(part.turn), records).flatMap((piece) =>
-    piece.kind === "coordination" ? piece.items : [],
+function visibleWork(item: Item, records: Map<string, CommandRecord>, concise: boolean) {
+  return (
+    humanFacing(item) ||
+    (concise && Boolean(wordsOf(assistantOf(item)))) ||
+    (conversationSignal(item, records) && (!concise || !callsOf(assistantOf(item)).length))
   );
 }
+function compactItems(
+  part: ReturnType<typeof conversationTurns>[number],
+  records: Map<string, CommandRecord>,
+  detail: ChatDetail,
+) {
+  if (part.kind === "coordination") return part.turns.flatMap((turn) => turn.items);
+  const { turn } = part;
+  const background = backgroundContext(turn);
+  const final = finalOf(turn);
+  return conversationItems(turn.items, background, records).flatMap((piece) => {
+    if (piece.kind === "coordination") return piece.items;
+    const { item } = piece;
+    return detail === "conversation" && item !== turn.head && item !== final && !visibleWork(item, records, true)
+      ? [item]
+      : [];
+  });
+}
+
 function arrivalSummary(
   arrivals: Item[],
   projected: ReturnType<typeof conversationTurns>,
   records: Map<string, CommandRecord>,
-  full: boolean,
+  detail: ChatDetail,
   preview: Item | null,
 ) {
-  const compact = new Set(full || !arrivals.length ? [] : projected.flatMap((part) => compactItems(part, records)));
+  const compact = new Set(
+    detail === "full" || !arrivals.length ? [] : projected.flatMap((part) => compactItems(part, records, detail)),
+  );
   if (preview) compact.delete(preview);
   const visible = arrivals.filter((item) => !compact.has(item));
   const coordination = arrivals.length - visible.length;
@@ -2530,6 +2653,8 @@ function workerReply(info: TrajectoryInfo | undefined, turns: Turn[], projected:
   return finalOf(last.turns.at(-1)!);
 }
 
+const initialChatDetail = (highlight: string | null): ChatDetail => (highlight ? "full" : "conversation");
+
 export function TrajectoryView({
   name,
   retired,
@@ -2572,11 +2697,12 @@ export function TrajectoryView({
   const [selection, select] = useState<LineSelection | null>(null);
   const [away, setAway] = useState<number | null>(null);
   const [readingIndex, setReading] = useState(0);
-  const [full, setFull] = useState(Boolean(highlight));
+  const [detail, setDetail] = useState<ChatDetail>(initialChatDetail(highlight));
+  const full = detail === "full";
   const projectionPlace = useRef<Place | null>(null);
   // Explicit links always open the lossless record, even when the agent was already open in conversation mode.
   useEffect(() => {
-    if (highlight) setFull(true);
+    if (highlight) setDetail("full");
   }, [highlight]);
   const [menu, setMenu] = useState<{ item: Item; owner: string } | null>(null);
   const [quote, setQuote] = useState<{ words: string; reference: string } | null>(null);
@@ -2645,8 +2771,8 @@ export function TrajectoryView({
     folds,
     setFolds,
   } = useRecordFolds(name, items, entries, turns, itemOf, since, highlight, info, partial);
-  function changeMode(next: boolean) {
-    if (next === full) return;
+  function changeMode(next: ChatDetail) {
+    if (next === detail) return;
     const log = logRef.current;
     const top = log && firstVisible(log);
     if (!follow.current && top)
@@ -2657,7 +2783,7 @@ export function TrajectoryView({
       };
     choose(null);
     select(null);
-    setFull(next);
+    setDetail(next);
   }
   useLayoutEffect(() => {
     const log = logRef.current;
@@ -2667,7 +2793,7 @@ export function TrajectoryView({
     lastTop.current = log.scrollTop;
     lastEnd.current = Math.max(0, log.scrollHeight - log.clientHeight);
     saveReading(log);
-  }, [full, folds]);
+  }, [detail, folds]);
   function choose(item: Item | null) {
     setChosen(item ? item.entries[0].seq : null);
     const last = item?.entries.at(-1);
@@ -2861,7 +2987,7 @@ export function TrajectoryView({
     );
     log.querySelectorAll("[data-last]").forEach((element) => observer.observe(element));
     return () => observer.disconnect();
-  }, [entries, folds, full, info?.id]);
+  }, [entries, folds, detail, info?.id]);
 
   // A window shorter than the view, or read back to within a view of its top, reads further back.
   useEffect(() => {
@@ -3005,9 +3131,9 @@ export function TrajectoryView({
 
   const arrivals = arrivalsSince(items, away);
   const asking = arrivals.filter(asksHuman).length;
-  const arrival = arrivalSummary(arrivals, projected, byCall, full, latestWorkerReply);
+  const arrival = arrivalSummary(arrivals, projected, byCall, detail, latestWorkerReply);
 
-  const draw = (item: Item, turn: number | null = null) => {
+  const draw = (item: Item, turn: number | null = null, concise = false) => {
     const first = item.entries[0];
     const last = item.entries.at(-1)!;
     const ids = item.entries.map((e) => e.entry.id);
@@ -3038,6 +3164,7 @@ export function TrajectoryView({
           .map((t) => t.name)}
         cut={itemCut(item, info, name)}
         fresh={item === newFrom ? newCount : 0}
+        concise={concise}
         turn={turn}
         act={act}
       />
@@ -3068,9 +3195,9 @@ export function TrajectoryView({
         })
       : facts?.failed.map((item) => draw(item));
   }
-  function toggleCoordination(key: number, open: boolean) {
+  function toggleActivity(prefix: "p" | "w", key: number, open: boolean) {
     const log = logRef.current;
-    const row = log?.querySelector<HTMLElement>(`article.coordination-summary[data-seq="${key}"]`);
+    const row = log?.querySelector<HTMLElement>(`article.activity-summary[data-seq="${key}"]`);
     if (!open && log && row) {
       follow.current = false;
       setAway(lastSeq.current);
@@ -3080,7 +3207,7 @@ export function TrajectoryView({
         follow: false,
       };
     }
-    fold(`p${key}`, !open);
+    fold(`${prefix}${key}`, !open);
   }
   function drawCoordination(
     key: number,
@@ -3099,7 +3226,7 @@ export function TrajectoryView({
         fallback={fallback}
         open={open}
         working={active}
-        onToggle={() => toggleCoordination(key, open)}
+        onToggle={() => toggleActivity("p", key, open)}
         records={byCall}
         now={now}
       >
@@ -3107,20 +3234,42 @@ export function TrajectoryView({
       </CoordinationFold>
     );
   }
+  function drawToolActivity(items: Item[], active: boolean) {
+    const key = items[0]!.entries[0].seq;
+    const open = isOpen(`w${key}`, false);
+    return (
+      <ToolActivityFold
+        key={`w${key}`}
+        items={items}
+        open={open}
+        working={active}
+        onToggle={() => toggleActivity("w", key, open)}
+        records={byCall}
+        now={now}
+      >
+        {open && items.map((item) => draw(item))}
+      </ToolActivityFold>
+    );
+  }
   function drawFocusedWork(turn: Turn, list: Item[], open: boolean, background: boolean, active: boolean) {
     const pieces = conversationItems(list, background, byCall);
+    const concise = detail === "conversation";
     const nodes: ReactNode[] = [];
     let ordinary: Item[] = [];
     const flush = () => {
       if (!ordinary.length) return;
       const items = ordinary;
       ordinary = [];
-      nodes.push(drawWork(open, items, factsOf(items, byCall, now), (key) => isOpen(`g${key}`, turn.key >= opened)));
+      nodes.push(
+        concise
+          ? drawToolActivity(items, active && items.at(-1) === turn.items.at(-1))
+          : drawWork(open, items, factsOf(items, byCall, now), (key) => isOpen(`g${key}`, turn.key >= opened)),
+      );
     };
     for (const part of pieces) {
       if (part.kind === "coordination") {
         flush();
-        const streamingHere = active && part.items.at(-1) === turn.items.at(-1);
+        const streamingHere = background && active && part.items.at(-1) === turn.items.at(-1);
         nodes.push(
           drawCoordination(
             part.key,
@@ -3136,9 +3285,9 @@ export function TrajectoryView({
             turn.head?.entries[0].source === "watcher" ? "monitor" : "peer",
           ),
         );
-      } else if (humanFacing(part.item) || conversationSignal(part.item, byCall)) {
+      } else if (visibleWork(part.item, byCall, concise)) {
         flush();
-        nodes.push(draw(part.item, part.item === turn.head ? (turnIndex.get(turn.key) ?? 0) + 1 : null));
+        nodes.push(draw(part.item, part.item === turn.head ? (turnIndex.get(turn.key) ?? 0) + 1 : null, concise));
       } else ordinary.push(part.item);
     }
     flush();
@@ -3156,7 +3305,7 @@ export function TrajectoryView({
     const head = turn.head;
     if (!head) return null;
     if (focused && backgroundHead(head)) return drawCoordination(turn.key, [head], () => draw(head, index + 1), false);
-    return draw(head, index + 1);
+    return draw(head, index + 1, focused && detail === "conversation");
   }
   function drawTurn(turn: Turn, index: number, expanded = false) {
     const focused = !full && !expanded;
@@ -3164,27 +3313,39 @@ export function TrajectoryView({
       ? drawBackgroundTurn(turn, index)
       : drawOrdinaryTurn(turn, index, focused, expanded);
   }
+  function drawTurnFold(
+    turn: Turn,
+    concise: boolean,
+    facts: ReturnType<typeof factsOf> | null,
+    open: boolean,
+    inProgress: boolean,
+    end: number,
+  ) {
+    if (concise || !turn.head || !facts) return null;
+    return (
+      <TurnFold
+        head={turn.head}
+        facts={facts}
+        open={open}
+        inProgress={inProgress}
+        end={end}
+        onToggle={() => fold(`t${turn.key}`, !open)}
+      />
+    );
+  }
   function drawOrdinaryTurn(turn: Turn, index: number, focused: boolean, expanded: boolean) {
     const open = expanded ? isOpen(`t${turn.key}`, true) : turnOpen(turn);
     const { final, work, inProgress, facts, end } = turnSummary(turn, lastTurn, working, byCall, now);
-    const answers = turnAnswers(turn, open, byResponse);
+    const concise = focused && detail === "conversation";
+    const answers = turnAnswers(turn, open && !concise, byResponse);
     const groupOpen = (key: number) => isOpen(`g${key}`, expanded || turn.key >= opened);
     return (
       <section key={turn.key} className={turnClass(inProgress, open, turn === lastTurn)} data-turn={index}>
         {drawTurnHead(turn, index, focused)}
-        {turn.head && facts && (
-          <TurnFold
-            head={turn.head}
-            facts={facts}
-            open={open}
-            inProgress={inProgress}
-            end={end}
-            onToggle={() => fold(`t${turn.key}`, !open)}
-          />
-        )}
+        {drawTurnFold(turn, concise, facts, open, inProgress, end)}
         {answers.length > 0 && <TurnReadings answered={answers} openStack={openStack} />}
-        {focused ? drawFocusedWork(turn, work, open, false, false) : drawWork(open, work, facts, groupOpen)}
-        {final && draw(final)}
+        {focused ? drawFocusedWork(turn, work, open, false, inProgress) : drawWork(open, work, facts, groupOpen)}
+        {final && draw(final, null, concise)}
         {inProgress && streaming && <Streaming state={state} name={name} text={streaming} />}
       </section>
     );
@@ -3205,15 +3366,16 @@ export function TrajectoryView({
             part.turns.includes(lastTurn!) && working,
             part.turns.length,
           )}
-          {preview && draw(preview)}
+          {preview && draw(preview, null, detail === "conversation")}
         </Fragment>
       );
     });
   }
 
-  function drawLog() {
+  function drawSetup() {
+    if (detail === "conversation") return null;
     return (
-      <div className="log-in" ref={innerRef}>
+      <>
         {calls
           .filter((call) => call.seq === -1)
           .map((call) => (
@@ -3223,6 +3385,13 @@ export function TrajectoryView({
         {setup.flatMap(({ seq }) =>
           calls.filter((call) => call.seq === seq).map((call) => <ScriptCallRow key={`c${call.id}`} call={call} />),
         )}
+      </>
+    );
+  }
+  function drawLog() {
+    return (
+      <div className="log-in" ref={innerRef}>
+        {drawSetup()}
         {!full && older && (
           <button className="load-earlier-record" onClick={older}>
             Load earlier entries
@@ -3340,7 +3509,7 @@ export function TrajectoryView({
     <section className="record-view" style={agentStyle(state, name, retired?.id)}>
       <RecordHeader state={state} info={info} name={name} retired={retired} entryCount={entries.length} needs={needs} />
       <div className="record-toolbar">
-        <ChatMode full={full} onChange={changeMode} />
+        <ChatMode detail={detail} onChange={changeMode} />
         <TurnBar
           turns={navigation}
           reading={reading}
