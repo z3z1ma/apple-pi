@@ -12,6 +12,47 @@ type Layer = { file: (typeof files)[number]; path: string } & (
 );
 export type AmbientSnapshot = Array<Layer & { section?: string }>;
 
+type LayerIdentity = Pick<Layer, "file" | "path">;
+
+function changedDuringRead(before: ReturnType<typeof fstatSync>, after: ReturnType<typeof fstatSync>, size: number) {
+  return (
+    before.size !== after.size ||
+    before.mtimeMs !== after.mtimeMs ||
+    before.ctimeMs !== after.ctimeMs ||
+    size !== after.size
+  );
+}
+
+function decodeLayer(base: LayerIdentity, bytes: Buffer): Layer {
+  const size = bytes.length;
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    return { ...base, status: "rejected", reason: "not valid UTF-8" };
+  }
+  return { ...base, status: "accepted", bytes: size, sha256: createHash("sha256").update(bytes).digest("hex"), text };
+}
+
+function readLayer(fd: number, base: LayerIdentity): Layer {
+  const before = fstatSync(fd);
+  if (!before.isFile()) return { ...base, status: "rejected", reason: "not a regular file" };
+  if (before.size > AMBIENT_LIMIT)
+    return { ...base, status: "rejected", reason: `${before.size} bytes exceeds the ${AMBIENT_LIMIT}-byte limit` };
+  const buffer = Buffer.alloc(AMBIENT_LIMIT + 1);
+  let size = 0;
+  while (size < buffer.length) {
+    const n = readSync(fd, buffer, size, buffer.length - size, null);
+    if (!n) break;
+    size += n;
+  }
+  if (size > AMBIENT_LIMIT) return { ...base, status: "rejected", reason: `exceeds the ${AMBIENT_LIMIT}-byte limit` };
+  const after = fstatSync(fd);
+  if (changedDuringRead(before, after, size))
+    return { ...base, status: "rejected", reason: "file changed while being read" };
+  return decodeLayer(base, buffer.subarray(0, size));
+}
+
 // A bounded read of regular files only. No partial text from an invalid revision enters the prompt.
 function observe(root: string, file: Layer["file"]): Layer {
   const path = join(root, file);
@@ -19,34 +60,7 @@ function observe(root: string, file: Layer["file"]): Layer {
   let fd: number | undefined;
   try {
     fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-    const before = fstatSync(fd);
-    if (!before.isFile()) return { ...base, status: "rejected", reason: "not a regular file" };
-    if (before.size > AMBIENT_LIMIT)
-      return { ...base, status: "rejected", reason: `${before.size} bytes exceeds the ${AMBIENT_LIMIT}-byte limit` };
-    const buffer = Buffer.alloc(AMBIENT_LIMIT + 1);
-    let size = 0;
-    while (size < buffer.length) {
-      const n = readSync(fd, buffer, size, buffer.length - size, null);
-      if (!n) break;
-      size += n;
-    }
-    if (size > AMBIENT_LIMIT) return { ...base, status: "rejected", reason: `exceeds the ${AMBIENT_LIMIT}-byte limit` };
-    const after = fstatSync(fd);
-    if (
-      before.size !== after.size ||
-      before.mtimeMs !== after.mtimeMs ||
-      before.ctimeMs !== after.ctimeMs ||
-      size !== after.size
-    )
-      return { ...base, status: "rejected", reason: "file changed while being read" };
-    const bytes = buffer.subarray(0, size);
-    let text: string;
-    try {
-      text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
-    } catch {
-      return { ...base, status: "rejected", reason: "not valid UTF-8" };
-    }
-    return { ...base, status: "accepted", bytes: size, sha256: createHash("sha256").update(bytes).digest("hex"), text };
+    return readLayer(fd, base);
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === "ENOENT"
       ? { ...base, status: "missing" }

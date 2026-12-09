@@ -107,9 +107,6 @@
   "extensions/tasks.ts:/record#1": {
     "complexity": 14
   },
-  "src/ambient.ts:/observe#1": {
-    "complexity": 14
-  },
   "src/bash.ts:/createCommands#1/run#1": {
     "complexity": 26,
     "depths": [4, 4]
@@ -231,18 +228,6 @@
   },
   "src/store.ts:/openStore#1/score#1": {
     "complexity": 48
-  },
-  "src/tasks.ts:/createTasks#1/createTask#1": {
-    "complexity": 13
-  },
-  "src/tasks.ts:/createTasks#1/refresh#1": {
-    "complexity": 12
-  },
-  "src/tasks.ts:/createTasks#1/send#1": {
-    "complexity": 53
-  },
-  "src/tasks.ts:/deliveryContent#1": {
-    "complexity": 14
   },
   "src/ui/attention.ts:/useTiers#1": {
     "complexity": 23

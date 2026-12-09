@@ -1,37 +1,26 @@
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { routeMessage, type SendOptions } from "./message-routing.ts";
+import { lineCount, prepareTaskDirectory, readDescription } from "./task-description.ts";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { SQLInputValue } from "node:sqlite";
 import { Type } from "typebox";
-import { revisionOf } from "./instruments/files.ts";
-import { parse as parseText } from "./instruments/parse.ts";
 import { deadlineText, normalizeDeadline } from "./time.ts";
 import { defineOperation, type Caller } from "./operations.ts";
 import { parameters } from "./parameters.ts";
 import { reference, referencesIn, type Reference } from "./references.ts";
-import {
-  bareName,
-  fewOf,
-  type Audience,
-  type Delivery,
-  type Store,
-  type TaskStatus,
-  type Trajectory,
-} from "./store.ts";
-
-interface SendOptions {
-  message: string;
-  refs?: string[];
-  to?: string[];
-  task?: number;
-  broadcast?: boolean;
-  quiet?: boolean;
-  request?: string;
-  answers?: number;
-  id?: string;
-}
+import { fewOf, type Audience, type Delivery, type Store, type TaskStatus, type Trajectory } from "./store.ts";
 
 // A null actor is the human operator.
 type Actor = Trajectory | null;
+
+function deliveryFacts(message: Delivery) {
+  return [
+    `message ${message.id}`,
+    message.task_id !== null && `task ${message.task_id}`,
+    message.is_request && `response needed from ${message.responder ?? "human"}`,
+    message.answers !== null && `answers request ${message.answers}`,
+  ].filter(Boolean);
+}
 
 // The text a delivery becomes for the model: host facts begin with "Host:", messages from trajectories and the
 // human's task messages and requests with "From:", and the human's other messages are their own text.
@@ -39,12 +28,7 @@ export function deliveryContent(message: Delivery) {
   if (message.kind === "note" || message.kind === "interruption") return `Host: ${message.body}`;
   if (message.kind === "watcher") return `Host: Process ${message.pid} stdout: ${message.body}`;
   const sender = message.sender ?? "human";
-  const facts = [
-    `message ${message.id}`,
-    message.task_id !== null && `task ${message.task_id}`,
-    message.is_request && `response needed from ${message.responder ?? "human"}`,
-    message.answers !== null && `answers request ${message.answers}`,
-  ].filter(Boolean);
+  const facts = deliveryFacts(message);
   if (message.kind === "notice") return `Host: Notice from ${sender} · ${facts.join(" · ")}: ${message.body}`;
   const refs = message.refs ? (JSON.parse(message.refs) as string[]) : [];
   const body = refs.length
@@ -69,7 +53,6 @@ export function deliverySource(message: Delivery) {
   return message.sender ? "peer" : "human";
 }
 
-const lineCount = (text: string) => (text ? text.replace(/\n$/, "").split("\n").length : 0);
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 export function createTasks({
@@ -122,37 +105,12 @@ export function createTasks({
     return result;
   }
 
-  // Brings the task's row up to date with its task.md; returns the error of front matter that does not parse. Quick
-  // reads the file only if its modification time differs from the row's.
   function refresh(taskId: number, quick = false) {
     const task = store.task(taskId);
-    const file = join(task.dir, "task.md");
-    let bytes: Buffer | null = null;
-    let changedAt: string | null = null;
-    try {
-      changedAt = statSync(file).mtime.toISOString();
-      if (quick && changedAt === task.description_changed_at) return;
-      bytes = readFileSync(file);
-    } catch {
-      changedAt = null;
-    }
-    const text = bytes?.toString("utf8") ?? "";
-    let meta: string | null = null;
-    let error: string | undefined;
-    try {
-      const front = (parseText(text, "markdown") as { meta: Record<string, unknown> }).meta;
-      if (Object.keys(front).length) meta = JSON.stringify(front);
-    } catch (problem) {
-      error = (problem as Error).message;
-    }
-    const description = {
-      description_revision: bytes && revisionOf(bytes),
-      description_changed_at: changedAt,
-      description_lines: bytes && lineCount(text),
-      meta,
-    };
-    if (store.setDescription(taskId, description)) changed();
-    return error;
+    const snapshot = readDescription(task, quick);
+    if (!snapshot) return;
+    if (store.setDescription(taskId, snapshot.description)) changed();
+    return snapshot.error;
   }
 
   // The task's facts as a few lines of text, from its row brought up to date.
@@ -210,13 +168,16 @@ export function createTasks({
     actor: Actor,
     title: string,
     cwd: string,
-    { body, path, parent, entryId = null }: { body?: string; path?: string; parent?: number; entryId?: string | null },
+    {
+      body,
+      path,
+      parent,
+      entryId = null,
+    }: { body?: string | undefined; path?: string | undefined; parent?: number | undefined; entryId?: string | null },
   ) {
     title = checkedTitle(title);
     if (parent !== undefined) store.task(parent);
-    const dir = path === undefined ? null : resolve(cwd, path);
-    if (dir && body !== undefined && existsSync(join(dir, "task.md")))
-      throw new Error(`${join(dir, "task.md")} already exists; nothing was done.`);
+    const dir = prepareTaskDirectory(cwd, path, body);
     const task = store.addTask(
       { title, dir, parent_id: parent ?? null, created_by: actor?.id ?? null, source_entry_id: entryId },
       tasksRoot,
@@ -279,32 +240,8 @@ export function createTasks({
     actor: Actor,
     { message, refs = [], to = [], task, broadcast = false, quiet = false, request, answers, id }: SendOptions,
   ) {
-    const answered = answers === undefined ? undefined : store.message(answers);
-    if (answers !== undefined) {
-      if (!answered?.is_request) throw new Error(`Message ${answers} is not a request.`);
-      if (answered.responder_id !== (actor?.id ?? null))
-        throw new Error(`Only the named responder can answer request ${answers}.`);
-    }
-    // A disposition with no other address goes to the request's sender, on the request's task.
-    const reply = answered && !to.length && task === undefined ? answered : undefined;
-    if (reply?.task_id != null) task = reply.task_id;
-    if (broadcast && task === undefined) throw new Error("A broadcast needs a task.");
-    if (!to.length && task === undefined && request === undefined && !reply)
-      throw new Error("A message needs recipients or a task.");
-    const record = task === undefined ? undefined : store.task(task);
-    const asksHuman = request !== undefined && bareName(request).toLowerCase() === "human";
-    const responder = request === undefined || asksHuman ? undefined : store.requireTrajectory(request);
-    const audience: Audience[] = [];
-    if (responder) audience.push({ trajectory_id: responder.id, reason: "responder", wake: !quiet });
-    if (reply?.sender_id) audience.push({ trajectory_id: reply.sender_id, reason: "to", wake: !quiet });
-    for (const name of to)
-      audience.push({ trajectory_id: store.requireTrajectory(name).id, reason: "to", wake: !quiet });
-    if (record && broadcast)
-      for (const p of store.participants(record.id))
-        if (p.id !== actor?.id) audience.push({ trajectory_id: p.id, reason: "participant", wake: !quiet });
-    const closer = record?.status === "closed" && request !== undefined ? store.lastCloser(record.id) : null;
-    if (closer && closer !== actor?.id) audience.push({ trajectory_id: closer, reason: "closer", wake: false });
-    const recipients = audience.filter((a, i) => audience.findIndex((b) => b.trajectory_id === a.trajectory_id) === i);
+    const address = routeMessage(store, actor, { to, task, broadcast, quiet, request, answers });
+    const { recipients, taskId, responderId, human } = address;
     // Explicit references are validated as written, never guessed or silently discarded. Automatic citations are
     // still best-effort and deduplicated against the explicit ones by their parsed identity.
     const citations = [...refs.map(parse), ...referencesIn(message).flatMap((ref) => known(ref) ?? [])];
@@ -314,17 +251,17 @@ export function createTasks({
         refs: refs.length ? JSON.stringify(refs) : null,
         send_id: id ?? null,
         sender_id: actor?.id ?? null,
-        task_id: record?.id ?? null,
+        task_id: taskId,
         kind: "message",
         body: message,
         is_request: request !== undefined,
-        responder_id: responder?.id ?? null,
+        responder_id: responderId,
         answers: answers ?? null,
       },
       recipients,
       unique,
     );
-    return { ...result, recipients, human: asksHuman || (reply !== undefined && !reply.sender_id) };
+    return { ...result, recipients, human };
   }
 
   const parse = (ref: string) =>
@@ -384,7 +321,7 @@ export function createTasks({
         const id = store.addObservation(
           {
             body,
-            subject,
+            ...(subject === undefined ? {} : { subject }),
             refs,
             author_id: caller.trajectory?.id ?? null,
             source_entry_id: entryId,
