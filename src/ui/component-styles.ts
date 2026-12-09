@@ -8,6 +8,7 @@ import "./terminal.css";
 import "./rail.css";
 import "./floor.css";
 import "./record.css";
+import "./deadline.css";
 import "./views/drawing.css";
 import "./words.css";
 import "./views/layout.css";
