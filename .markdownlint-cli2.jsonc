@@ -1,5 +1,5 @@
 {
-  "globs": ["README.md", "docs/**/*.md", "examples/**/*.md"],
+  "globs": ["README.md", "docs/**/*.md", "examples/**/*.md", "src/prompts/*.md"],
   "config": {
     // Preserve prose paragraphs, deliberate bold labels and historical
     // documents without a title. Tables and list numbering may use any style.

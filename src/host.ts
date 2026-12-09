@@ -1340,6 +1340,7 @@ export async function createHost({
   return {
     state,
     cwd,
+    stateDir,
     // A record by the agent's id, retired or not, or by the name it holds now.
     entries: (key: string) => store.entries(store.record(key)?.id ?? store.requireTrajectory(key).id),
     dispatched: contexts.dispatched,

@@ -9,7 +9,7 @@ import { test } from "node:test";
 
 const repo = resolve(import.meta.dirname, "..");
 const pi = join(repo, "node_modules/.bin/pi");
-const pluginCommands = ["apple-pi", "ap-peers", "ap-send", "ap-stop"];
+const pluginCommands = ["apple-pi", "ap-peers", "ap-send", "ap-stop", "grill"];
 type Command = { name: string; sourceInfo?: { origin?: string; source?: string } };
 
 async function until(check: () => boolean, what: string, ms = 30_000) {
@@ -76,7 +76,7 @@ test(
       for (const name of pluginCommands) {
         const command = oneShot.find((c) => c.name === name);
         assert.ok(command, `one-shot package discovery provides /${name}`);
-        assert.equal(command.sourceInfo?.origin, "top-level");
+        assert.equal(command.sourceInfo?.origin, name === "grill" ? "package" : "top-level");
       }
       command("install", repo);
       assert.ok(command("list").includes(repo));

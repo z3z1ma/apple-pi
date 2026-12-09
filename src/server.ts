@@ -28,6 +28,7 @@ import { runtimeCommand } from "./layout.ts";
 import { quoteShellArgument } from "./core/shell-quote.ts";
 import { serveStatic } from "./server-assets.ts";
 import { readJson, send, refuse } from "./server-http.ts";
+import { getPrompt, listPrompts } from "./prompt-library.ts";
 const requestAcceptsJson = (request: IncomingMessage) => request.headers.accept?.includes("application/json") ?? false;
 
 const sendJson = (response: ServerResponse, status: number, value: unknown) =>
@@ -63,6 +64,22 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
   const routes: [string, RegExp, (call: Call) => unknown][] = [
     ["GET", /^\/api\/state$/, () => host.state()],
     ["GET", /^\/api\/models$/, () => host.models],
+    [
+      "GET",
+      /^\/api\/prompts$/,
+      ({ caller }) => {
+        if (caller !== null) refuse(403, "Only the human can read the prompt library.");
+        return listPrompts(host.cwd, host.stateDir);
+      },
+    ],
+    [
+      "GET",
+      /^\/api\/prompts\/([^/]+)$/,
+      ({ caller, params: [id] }) => {
+        if (caller !== null) refuse(403, "Only the human can read the prompt library.");
+        return getPrompt(host.cwd, id!, host.stateDir) ?? refuse(404, "Prompt not found.");
+      },
+    ],
     [
       "GET",
       /^\/api\/events$/,

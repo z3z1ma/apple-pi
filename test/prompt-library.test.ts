@@ -1,0 +1,114 @@
+import assert from "node:assert/strict";
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { getPrompt, listPrompts } from "../src/prompt-library.ts";
+import { humanToken, say, scriptedProvider, send, serve, settled, startHost, tempDir } from "./harness.ts";
+
+test("prompt discovery uses direct Markdown children in all four scopes, retains scope and reads current literal bodies", () => {
+  const home = tempDir("apple-pi-home-");
+  const workspace = tempDir("apple-pi-workspace-");
+  const stateDir = tempDir("apple-pi-state-");
+  const core = listPrompts(workspace, stateDir, home);
+  assert.equal(core.length, 26);
+  assert.ok(core.every((entry) => entry.source === "core" && entry.description));
+  for (const entry of core) {
+    const prompt = getPrompt(workspace, entry.id, stateDir, home);
+    assert.ok(prompt?.text.trim(), entry.id);
+    assert.equal(prompt?.description, entry.description);
+  }
+  assert.equal(getPrompt(workspace, "core:../review.md", stateDir, home), undefined);
+  const personal = join(home, ".pi", "agent", "prompts");
+  const project = join(workspace, ".pi", "prompts");
+  const state = join(stateDir, "prompts");
+  mkdirSync(personal, { recursive: true });
+  mkdirSync(state, { recursive: true });
+  writeFileSync(join(state, "review.md"), "State review");
+  symlinkSync(join(personal, "review.md"), join(state, "link.md"));
+  mkdirSync(join(project, "nested"), { recursive: true });
+  writeFileSync(join(personal, "review.md"), '---\ndescription: "Personal review"\n---\nReview $1 and $ARGUMENTS.');
+  writeFileSync(join(project, "review.md"), "\nProject review\n\nMore details.\n");
+  writeFileSync(join(project, "nested", "other.md"), "not discovered");
+  writeFileSync(join(project, "other.txt"), "not discovered");
+  writeFileSync(join(project, "invalid.md"), Buffer.from([255]));
+  writeFileSync(join(project, "malformed.md"), "---\ndescription: [\n---\nBad YAML");
+  writeFileSync(join(project, "large.md"), "X".repeat(256 * 1024 + 1));
+  symlinkSync(join(personal, "review.md"), join(project, "link.md"));
+  const all = listPrompts(workspace, stateDir, home);
+  assert.deepEqual(
+    all.filter((entry) => entry.source === "core"),
+    core,
+  );
+  const entries = all.filter((entry) => entry.source !== "core");
+  assert.deepEqual(entries, [
+    { id: "personal:review.md", name: "review", description: "Personal review", source: "personal" },
+    { id: "workspace:review.md", name: "review", description: "Project review", source: "workspace" },
+    { id: "state:review.md", name: "review", description: "State review", source: "state" },
+  ]);
+  assert.deepEqual(getPrompt(workspace, entries[0]!.id, stateDir, home), {
+    ...entries[0],
+    text: "Review $1 and $ARGUMENTS.",
+  });
+  assert.deepEqual(getPrompt(workspace, entries[1]!.id, stateDir, home), {
+    ...entries[1],
+    text: "\nProject review\n\nMore details.\n",
+  });
+  assert.deepEqual(getPrompt(workspace, entries[2]!.id, stateDir, home), { ...entries[2], text: "State review" });
+  assert.equal(getPrompt(workspace, "state:../review.md", stateDir, home), undefined);
+  assert.equal(getPrompt(workspace, "state:link.md", stateDir, home), undefined);
+  assert.equal(getPrompt(workspace, "workspace:../review.md", stateDir, home), undefined);
+  assert.equal(getPrompt(workspace, "workspace:link.md", stateDir, home), undefined);
+  writeFileSync(join(project, "review.md"), "Updated");
+  assert.equal(getPrompt(workspace, entries[1]!.id, stateDir, home)?.text, "Updated");
+  rmSync(join(project, "review.md"));
+  assert.equal(getPrompt(workspace, entries[1]!.id, stateDir, home), undefined);
+});
+
+test("prompt API is an explicit authenticated human read, with no ambient or automatic expansion", async () => {
+  const workspace = tempDir("apple-pi-workspace-");
+  const stateDir = tempDir("apple-pi-state-");
+  const project = join(workspace, ".pi", "prompts");
+  const state = join(stateDir, "prompts");
+  mkdirSync(project, { recursive: true });
+  mkdirSync(state, { recursive: true });
+  writeFileSync(join(state, "review #1.md"), "A unique state prompt body.");
+  writeFileSync(join(project, "review #1.md"), "---\ndescription: Example\n---\nA unique reusable prompt body.");
+  const { faux, requests } = scriptedProvider({ Mira: [say("done")] });
+  const host = await startHost(stateDir, workspace, faux);
+  const server = await serve(host, 0, () => {});
+  try {
+    const token = await humanToken(server);
+    const get = (path: string) =>
+      fetch(`${server.url}api/prompts${path}`, { headers: { authorization: `Bearer ${token}` } });
+    assert.equal((await fetch(`${server.url}api/prompts`)).status, 401);
+    const list = await (await get("")).json();
+    assert.equal((list as ReturnType<typeof listPrompts>).filter((entry) => entry.source === "core").length, 26);
+    const coreEntry = await get(`/${encodeURIComponent("core:review.md")}`);
+    assert.equal(coreEntry.status, 200);
+    assert.match(((await coreEntry.json()) as { text: string }).text, /Return findings in severity order/);
+    assert.deepEqual(
+      (list as ReturnType<typeof listPrompts>).filter((entry) => entry.source === "workspace"),
+      [{ id: "workspace:review #1.md", name: "review #1", description: "Example", source: "workspace" }],
+    );
+    assert.deepEqual(
+      (list as ReturnType<typeof listPrompts>).filter((entry) => entry.source === "state"),
+      [{ id: "state:review #1.md", name: "review #1", description: "A unique state prompt body.", source: "state" }],
+    );
+    const stateEntry = await get(`/${encodeURIComponent("state:review #1.md")}`);
+    assert.equal(stateEntry.status, 200);
+    assert.equal(((await stateEntry.json()) as { text: string }).text, "A unique state prompt body.");
+    const entry = await get(`/${encodeURIComponent("workspace:review #1.md")}`);
+    assert.equal(entry.status, 200);
+    assert.equal(((await entry.json()) as { text: string }).text, "A unique reusable prompt body.");
+    assert.equal((await get(`/${encodeURIComponent("workspace:../secret.md")}`)).status, 404);
+    assert.equal(requests.Mira?.length ?? 0, 0);
+    await send(host, "Mira", "/review #1");
+    await settled(host);
+    assert.doesNotMatch(JSON.stringify(requests.Mira), /A unique reusable prompt body/);
+    assert.doesNotMatch(JSON.stringify(requests.Mira), /A unique state prompt body/);
+    assert.match(JSON.stringify(requests.Mira), /\/review #1/);
+  } finally {
+    await server.close();
+    await host.stop();
+  }
+});

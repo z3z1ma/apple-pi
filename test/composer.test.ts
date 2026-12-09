@@ -353,3 +353,72 @@ test("a long draft from a view rests folded with its references as chips, Send k
     await server.close();
   }
 });
+
+test("prompt slash and palette choices insert literal editable text without sending or changing draft addressing and references", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  const dir = join(work, ".pi", "prompts");
+  mkdirSync(dir, { recursive: true });
+  const body = "Read $ARGUMENTS literally.\n@Mira remains text.";
+  writeFileSync(join(dir, "fixture-prompt.md"), `---\ndescription: Unique fixture description\n---\n${body}`);
+  const statePrompts = join(stateDir, "prompts");
+  mkdirSync(statePrompts, { recursive: true });
+  writeFileSync(join(statePrompts, "fixture-prompt.md"), `---\ndescription: State fixture description\n---\n${body}`);
+  const host = await startHost(
+    stateDir,
+    work,
+    scriptedProvider({ Mira: [say("Here.")], Sol: [say("Here too.")] }).faux,
+  );
+  await host.call(null, "start", { name: "Sol", message: "" });
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(server.launch());
+    await page.locator(".hostbar").waitFor();
+    await page.goto(`${new URL(server.url).origin}/agent/Mira`);
+    const field = page.locator("form.composer textarea");
+    await mention(page, "@So", "Sol");
+    await field.evaluate((area) => {
+      const event = new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: new DataTransfer() });
+      event.clipboardData!.setData("text", "message:17");
+      area.dispatchEvent(event);
+    });
+    await page.locator('.composer .refs-row [data-ref="message:17"]').waitFor();
+    const before = rows(stateDir, "SELECT body FROM messages");
+    await field.pressSequentially("/fixture-p");
+    const option = page.locator('#mention-list [role="option"][aria-selected="true"]', { hasText: "/fixture-prompt" });
+    await option.waitFor();
+    assert.match(await option.innerText(), /Unique fixture description/);
+    const stateOption = page.locator('#mention-list [role="option"]', { hasText: "State fixture description" });
+    assert.match(await stateOption.innerText(), /state/);
+    await field.press("Enter");
+    await until(async () => (await field.inputValue()) === `@Sol ${body}`, "literal prompt inserted");
+    assert.equal(await page.locator(".composer button.send").innerText(), "Send to Mira + Sol");
+    await page.locator('.composer .refs-row [data-ref="message:17"]').waitFor();
+    assert.deepEqual(rows(stateDir, "SELECT body FROM messages"), before);
+
+    await field.pressSequentially(" More: ");
+    await page.click(".hostbar .do-anything");
+    await page.fill("dialog.palette input", "fixture-prompt");
+    const stateLine = page.locator('dialog.palette [data-line="prompt:state:fixture-prompt.md"]');
+    assert.match(await stateLine.innerText(), /state · insert in draft/);
+    await stateLine.click();
+    await until(async () => (await field.inputValue()) === `@Sol ${body} More: ${body}`, "palette inserted at caret");
+    assert.deepEqual(rows(stateDir, "SELECT body FROM messages"), before);
+    assert.equal(await page.locator(".composer button.send").innerText(), "Send to Mira + Sol");
+    await page.locator('.composer .refs-row [data-ref="message:17"]').waitFor();
+
+    await field.fill("@Sol /tmp/local/file");
+    assert.equal(await page.locator("#mention-list:popover-open").count(), 0);
+    assert.equal(await field.inputValue(), "@Sol /tmp/local/file");
+    await field.pressSequentially(" /unknown-fixture-command");
+    await field.press("Shift+Enter");
+    assert.equal(await field.inputValue(), "@Sol /tmp/local/file /unknown-fixture-command\n");
+    assert.deepEqual(rows(stateDir, "SELECT body FROM messages"), before);
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});

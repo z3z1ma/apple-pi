@@ -145,6 +145,33 @@ The system prompt follows the preamble of the Freehand harness ([docs/research/f
 
 The definitions are in `src/host.ts`, `src/bash.ts`, `src/tasks.ts` and `src/verify.ts`.
 
+## Prompt library
+
+Prompts are reusable instructions you deliberately choose to send, not skills selected automatically by the model. They are ordinary Markdown files, discovered in the bundled library, Pi's two conventional prompt directories and Apple Pi's host state directory:
+
+- Core: shipped with Apple Pi, available in every workspace without setup.
+
+- Personal: `~/.pi/agent/prompts/*.md`.
+- Workspace: `.pi/prompts/*.md` in the host's launch directory.
+- State: `<state dir>/prompts/*.md`, normally `.apple-pi/prompts/*.md` (uses the actual `APPLE_PI_STATE_DIR` when configured).
+
+Type `/` in the composer or find a prompt in the `⌘K` palette to insert its body into the editable draft. Add your question, change the instructions, select the recipient or attach evidence, then send as usual. Selecting a prompt alone never starts an agent or sends a message. The host records the resulting message just like any other message; prompts are not loaded into the system prompt or automatically read by agents.
+
+To create a prompt, write a Markdown file in your personal, workspace or state directory. Direct `.md` children are discovered on demand; the filename provides the command name, and optional YAML front matter supplies a `description` for discovery. Prompts with the same name in different scopes are listed separately. For example, `grill.md`:
+
+```markdown
+---
+description: Stress-test a design through a decision-tree interview.
+---
+Interview me about the design. Ask questions whose prerequisites
+are settled, recommend an answer for each, and investigate facts
+yourself. Do not implement the design until we agree on it.
+```
+
+Apple Pi inserts the literal body, not a parameterized template. Add arguments in ordinary language. Agents can read these files with Bash and compose messages from them too; there is no additional model tool. Review unfamiliar prompts before sending them, just as you would review any instructions copied from elsewhere.
+
+The [core library](src/prompts/) shipped with Apple Pi contains reusable Apple Pi workflows for design, review, research, independent reasoning, verification and reflection. Several are inspired by [Matt Pocock’s skills library](https://github.com/mattpocock/skills/tree/9169c92c5e536f285f006f878095963b4afc675e/skills), including test-first vertical slices, deep module design, decision frontiers, and writing for agents; they are standalone prompts adapted to Apple Pi’s primitives. Copy the ones you want to customize into your personal or workspace directory, or ask an agent to distill a successful session into a new prompt. The core library is also exposed as prompt templates when Apple Pi is installed as a Pi package. Core prompts are versioned with Apple Pi; additional prompts live in the filesystem, not the host database or checkpoint. Manage and version those as ordinary source material. State prompts are ignored by Git by default and are not copied by checkpoint or restore; back them up separately and copy them into the destination state directory after restoring.
+
 ## Agent-made views
 
 **Worked example: Activity Factory.**

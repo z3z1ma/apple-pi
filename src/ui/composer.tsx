@@ -21,6 +21,7 @@ import { activity, busy, focusOf } from "./facts.ts";
 import { RefChip, short, viewRef, type Act as ViewAct, type Draft, type Proposal } from "./instruments.tsx";
 import { KEYS, KeyHint } from "./keys.tsx";
 import { agentStyle, authorOf, Mark, viewTitle } from "./marks.tsx";
+import { matchingPrompts, slashAt, usePrompts } from "./prompts.ts";
 import { go, paths } from "./route.ts";
 import { EFFORTS, FEW } from "./trajectory.tsx";
 import { refPattern } from "./words.tsx";
@@ -71,9 +72,16 @@ const mention = (name: string) =>
 const isRef = (value: string) => value.match(refPattern)?.[0] === value;
 
 // The `@` word that ends at the caret, if any.
-function tokenAt(text: string, caret: number) {
+function mentionAt(text: string, caret: number) {
   const match = /(^|\s)@([^\s@]*)$/.exec(text.slice(0, caret));
   return match?.[2] !== undefined ? { start: caret - match[2].length - 1, query: match[2] } : null;
+}
+
+function tokenAt(text: string, caret: number) {
+  const mention = mentionAt(text, caret);
+  if (mention) return { ...mention, kind: "mention" as const };
+  const slash = slashAt(text, caret);
+  return slash ? { ...slash, kind: "prompt" as const } : null;
 }
 
 // Where the caret is drawn, measured on a copy of the field's text.
@@ -243,6 +251,12 @@ let newAgent: (() => void) | null = null;
 let newAgentPending = false;
 let focusFor: string | null = null;
 let focusNow: (() => void) | null = null;
+let insertPrompt: ((id: string) => void) | null = null;
+
+// The palette and slash picker both put literal text into the current draft.
+export function choosePrompt(id: string) {
+  insertPrompt?.(id);
+}
 
 // Opens an agent's record with the composer focused and addressed to that agent; a draft already there stays.
 export function writeTo(name: string) {
@@ -290,6 +304,9 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
   const list = useRef<HTMLDivElement>(null);
   const caretNext = useRef<number | null>(null);
   const tiers = useTiers(state);
+  const promptRequest = useRef(0);
+  const [loadingPrompt, setLoadingPrompt] = useState(false);
+  const [promptError, setPromptError] = useState("");
 
   if (context !== shownFor) {
     setShownFor(context);
@@ -325,8 +342,19 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
     agents,
   );
 
+  const promptOpen = pickerOpen(open, token, "prompt");
+  const mentionOpen = pickerOpen(open, token, "mention");
+  const prompts = usePrompts(promptOpen);
+
+  // A response belongs to the exact draft and caret where it was requested.
+  useLayoutEffect(() => {
+    setLoadingPrompt(false);
+    setPromptError("");
+    return () => void ++promptRequest.current;
+  }, [context, message.text, caret, live]);
+
   useEffect(() => {
-    if (!open) return;
+    if (!mentionOpen) return;
     for (const root of roots) {
       const dir = `${root}/${token!.query.slice(0, token!.query.lastIndexOf("/") + 1)}`;
       if (!(dir in listed))
@@ -335,16 +363,16 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
           () => setListed((l) => ({ ...l, [dir]: [] })),
         );
     }
-  }, [open, folder, roots.join("\n")]);
+  }, [mentionOpen, folder, roots.join("\n")]);
 
   useEffect(() => {
-    if (open && entriesOf && entries?.name !== entriesOf)
+    if (mentionOpen && entriesOf && entries?.name !== entriesOf)
       api.entries(entriesOf).then(
         (list) => setEntries({ name: entriesOf, list }),
         () => {},
       );
-    if (!open) setListed({});
-  }, [open, entriesOf]);
+    if (!mentionOpen) setListed({});
+  }, [mentionOpen, entriesOf]);
 
   function replaceToken(insert: string) {
     const text = message.text.slice(0, token!.start) + insert + message.text.slice(caret);
@@ -372,29 +400,54 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
   }
 
   const written = read<string[]>(WRITTEN, []);
-  const rows = mentionRows({
-    query,
-    written,
-    taskInfo,
-    tiers,
-    open,
-    state,
-    agents,
-    message,
-    base,
-    roots,
-    listed,
-    token,
-    leaf,
-    entries,
-    entriesOf,
-    update,
-    replaceToken,
-    pickFile,
-    addRefs,
-    pickAgent,
-    pickFresh,
-  });
+  function expandPrompt(id: string, start: number, end: number) {
+    if (!live) return;
+    const request = ++promptRequest.current;
+    setLoadingPrompt(true);
+    setPromptError("");
+    api.prompt(id).then(
+      ({ text }) => {
+        if (request !== promptRequest.current) return;
+        setLoadingPrompt(false);
+        const expanded = message.text.slice(0, start) + text + message.text.slice(end);
+        setClosedAt(tokenAt(expanded, start + text.length)?.start ?? -1);
+        caretNext.current = start + text.length;
+        // Text only: not a send, operation, reference or recipient selection.
+        setMessage((m) => ({ ...m, text: m.text.slice(0, start) + text + m.text.slice(end) }));
+      },
+      (error: unknown) => {
+        if (request !== promptRequest.current) return;
+        setLoadingPrompt(false);
+        setPromptError(error instanceof Error ? error.message : "Could not read prompt");
+      },
+    );
+  }
+
+  const rows = pickerRows(promptOpen, prompts, query, token, expandPrompt, () =>
+    mentionRows({
+      query,
+      written,
+      taskInfo,
+      tiers,
+      open: mentionOpen,
+      state,
+      agents,
+      message,
+      base,
+      roots,
+      listed,
+      token,
+      leaf,
+      entries,
+      entriesOf,
+      update,
+      replaceToken,
+      pickFile,
+      addRefs,
+      pickAgent,
+      pickFresh,
+    }),
+  );
   const at = Math.min(active, rows.length - 1);
 
   useEffect(() => setActive(0), [query, open]);
@@ -495,7 +548,15 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
       input.current?.focus();
     };
     focusNow();
-    return () => void (newAgent = focusNow = null);
+    insertPrompt = (id) => {
+      const area = input.current;
+      if (!area || !live) return;
+      area.focus();
+      const start = area.selectionStart;
+      const end = area.selectionEnd;
+      expandPrompt(id, start, end);
+    };
+    return () => void (newAgent = focusNow = insertPrompt = null);
   });
 
   // Runs each pending act in order as the human; a refused one stays with the host's refusal and the rest still run.
@@ -545,6 +606,7 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
     const saying = hasWords(message);
     if (!canSend(live, message.acts.length, addressed, saying)) return;
     const form = input.current!.form!;
+    if (loadingPrompt) return;
     if (message.acts.length) setRecorded(null);
     const committed = message.acts.length ? await busy(form, commit(message.acts)) : { left: [], refs: [] };
     if (committed.left.length || !addressed || !saying) return;
@@ -604,6 +666,7 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
 
   function onKey(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.nativeEvent.isComposing) return;
+    if (pendingPromptKey(event)) return;
     if (mentionKey(event)) return;
     if (recallKey(event)) return;
     if (event.key === "Enter" && (!event.shiftKey || event.metaKey || event.ctrlKey)) {
@@ -612,8 +675,36 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
     } else if (event.key === "Escape") event.currentTarget.blur();
   }
 
+  function pendingPromptKey(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (loadingPrompt && ["Enter", "Tab", "Escape"].includes(event.key)) {
+      event.preventDefault();
+      if (event.key === "Escape") {
+        ++promptRequest.current;
+        setLoadingPrompt(false);
+        setClosedAt(token?.start ?? -1);
+      }
+      return true;
+    }
+    return false;
+  }
+
   function mentionKey(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (!open) return false;
+    if (promptOpen && event.key === "Enter" && event.shiftKey) return false;
+    if (chooseRow(event)) return true;
+    if (promptOpen && prompts === null && ["Enter", "Tab"].includes(event.key)) {
+      event.preventDefault();
+      return true;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      setClosedAt(token!.start);
+      return true;
+    }
+    return false;
+  }
+
+  function chooseRow(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (rows.length) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
@@ -625,11 +716,6 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
         rows[at]?.pick();
         return true;
       }
-    }
-    if (event.key === "Escape") {
-      event.preventDefault();
-      setClosedAt(token!.start);
-      return true;
     }
     return false;
   }
@@ -981,7 +1067,7 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
     return (
       <button
         className={`btn send${reached.length || message.fresh || acts ? " primary" : ""}`}
-        disabled={!live || (!addressed && !acts)}
+        disabled={!live || loadingPrompt || (!addressed && !acts)}
         title={why || label}
       >
         <span>{label}</span>
@@ -1026,7 +1112,7 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
           id="mention-list"
           className="mentions"
           role="listbox"
-          aria-label="Mention"
+          aria-label={promptOpen ? "Prompts" : "Mention"}
           onPointerDown={(e) => e.preventDefault()}
         >
           <ul>
@@ -1080,11 +1166,37 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
         {renderPendingActs()}
         {renderReferences()}
         {renderDrafts()}
+        {promptError && <p role="alert">{promptError}</p>}
+        {loadingPrompt && <p role="status">Reading prompt…</p>}
         {renderWriting()}
       </form>
       {renderMentions()}
     </>
   );
+}
+
+function pickerOpen(open: boolean, token: ReturnType<typeof tokenAt>, kind: "mention" | "prompt") {
+  return open && token?.kind === kind;
+}
+
+function pickerRows(
+  promptOpen: boolean,
+  prompts: ReturnType<typeof usePrompts>,
+  query: string,
+  token: ReturnType<typeof tokenAt>,
+  expand: (id: string, start: number, end: number) => void,
+  mentions: () => Row[],
+): Row[] {
+  if (!promptOpen || token?.kind !== "prompt") return mentions();
+  return matchingPrompts(prompts ?? [], query).map((prompt) => ({
+    key: `prompt:${prompt.id}`,
+    group: "Prompts",
+    label: `/${prompt.name}`,
+    purpose: prompt.description,
+    hint: prompt.source,
+    lead: "/",
+    pick: () => expand(prompt.id, token.start, token.end),
+  }));
 }
 
 function addressingOf(message: Message, to: Addressee | null, state: HostState | undefined, placed: Placed | null) {

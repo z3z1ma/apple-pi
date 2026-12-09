@@ -4,7 +4,7 @@ import { Fragment, type KeyboardEvent as ReactKeyboardEvent, useContext, useEffe
 import * as api from "./api.ts";
 import type { HostState, Instrument } from "./api.ts";
 import { openNeeds } from "./attention.ts";
-import { startAgent, writeTo } from "./composer.tsx";
+import { choosePrompt, startAgent, writeTo } from "./composer.tsx";
 import { listDrafts } from "./drafts.ts";
 import { activity, indexOf, stops, stopsAll, type Ring } from "./facts.ts";
 import { Mark, viewTitle } from "./marks.tsx";
@@ -13,6 +13,7 @@ import { roster } from "./rail.tsx";
 import { Kbd, KEYS } from "./keys.tsx";
 import { toggleEven } from "./layout.tsx";
 import { decodePreference, numberMap } from "./preferences.ts";
+import { usePrompts } from "./prompts.ts";
 import { go, paths, setParam, type Place } from "./route.ts";
 import { isDark, openCheckpoint, toggleTheme, When } from "./shell.tsx";
 import type { ChosenEntry } from "./trajectory.tsx";
@@ -149,7 +150,7 @@ SELECT agent, task, entry, at, field, role,
   substr(text, max(1, p - 160), 320 + ${text.length}) AS text, p - max(1, p - 160) AS offset, (SELECT count(*) FROM entry_text WHERE entry_text MATCH ${words}) + sum(task IS NOT NULL) OVER () AS total, address
 FROM placed ORDER BY at DESC LIMIT ${limit}`;
 }
-const GROUPS = ["Go", "Drafts", "Do"];
+const GROUPS = ["Go", "Drafts", "Prompts", "Do"];
 const words = (line: Line) => (line.sub ? `${line.label} ${line.sub}` : line.label);
 
 // The matched line out of the text around a hit, cut so the match is in view, and where the match sits in it.
@@ -860,6 +861,18 @@ function chooseLines(open: boolean, mode: Mode, search: () => Line[], go: () => 
   return !open ? [] : mode === "search" ? search() : go();
 }
 
+function usePromptLines(open: boolean, mode: Mode, place: Place): Line[] {
+  const prompts = usePrompts(open && mode === "go" && place.view !== "terminal");
+  return (prompts ?? []).map((prompt) => ({
+    id: `prompt:${prompt.id}`,
+    group: "Prompts",
+    label: `/${prompt.name}`,
+    sub: prompt.description,
+    hint: `${prompt.source} · insert in draft`,
+    run: () => choosePrompt(prompt.id),
+  }));
+}
+
 export function Palette({
   state,
   place,
@@ -884,6 +897,7 @@ export function Palette({
   const picked = chosen && chosen.trajectory === current ? chosen : null;
   const stack = usePickedStack(open, picked);
   const views = useTaskViews(open, state);
+  const prompts = usePromptLines(open, mode, place);
   const workspace = useContext(Workspace);
   useOpenParam(location.pathname + location.search);
 
@@ -904,6 +918,7 @@ export function Palette({
   const lines = [
     ...goLines(state, order, path, waiting, picked, stack, views),
     ...draftLines(open),
+    ...prompts,
     ...doLines(state, order, current, picked, stack, path, open, workspace, () => setMode("search")),
   ];
   const search = useSearch(mode === "search" ? path : "", api.PAGE * pages);

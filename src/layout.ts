@@ -5,6 +5,17 @@ import { quoteShellArgument } from "./core/shell-quote.ts";
 // supplies an explicit map of embedded resources; it never resolves those against cwd.
 const native = (globalThis as typeof globalThis & { applePiNativeAssets?: Record<string, string> }).applePiNativeAssets;
 export const isNative = !!native;
+// Native asset paths are opaque; directory enumeration uses their logical names.
+export function nativeResourceFiles(directory: string): string[] | undefined {
+  const prefix = `${directory}/`;
+  return (
+    native &&
+    Object.keys(native)
+      .filter((key) => key.startsWith(prefix))
+      .map((key) => key.slice(prefix.length))
+      .filter((name) => name && !name.includes("/"))
+  );
+}
 const runtimeRoot = import.meta.dirname;
 const runtimeExtension = extname(import.meta.filename);
 export const packageRoot = native

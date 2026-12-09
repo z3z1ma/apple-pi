@@ -9,6 +9,8 @@ import type {
   HostState,
   HostStreamEvent,
   Inference,
+  PromptTemplate,
+  PromptContent,
   StoredEntry,
   ViewerEvent,
 } from "../browser-contract.ts";
@@ -386,6 +388,8 @@ export const observations = (before?: number) =>
   get<Observation[]>(`/api/observations${before === undefined ? "" : `?before=${before}`}`);
 export const observation = (id: number) => get<Observation>(`/api/observations/${id}`);
 export const message = (id: number) => get<MessageRecord>(`/api/messages/${id}`);
+export const prompts = () => get<PromptTemplate[]>("/api/prompts");
+export const prompt = (id: string) => get<PromptContent>(`/api/prompts/${enc(id)}`);
 export const models = () => get<Host["models"]>("/api/models");
 export const pathAt = (path: string) =>
   get<{ entries?: { name: string; dir: boolean }[]; revision?: string }>(`/api/path?path=${enc(path)}`);

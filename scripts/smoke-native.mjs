@@ -75,6 +75,16 @@ try {
     const { token } = await session.json();
     const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
     assert.equal((await request("/api/state", { headers })).status, 200);
+    // Core prompts must be available with only the binary and an empty workspace/home.
+    const catalog = await request("/api/prompts", { headers });
+    assert.equal(catalog.status, 200);
+    const prompts = await catalog.json();
+    assert.ok(prompts.length >= 26 && prompts.every((prompt) => prompt.source === "core"));
+    const grill = prompts.find((prompt) => prompt.name === "grill");
+    assert.ok(grill, "bundled grill prompt");
+    const prompt = await request(`/api/prompts/${encodeURIComponent(grill.id)}`, { headers });
+    assert.equal(prompt.status, 200);
+    assert.match((await prompt.json()).text, /Grill me on the plan/);
     const sql = (query) => request("/api/ops/introspect", { method: "POST", headers, body: JSON.stringify({ query }) });
     const result = await sql("SELECT 42 AS answer");
     assert.equal(result.status, 200);
@@ -82,7 +92,9 @@ try {
     host.stdin.end();
     assert.deepEqual(await exited, [0, null]);
     assert.equal(count, 1);
-    console.log("Native smoke passed (standalone files, launch, HTTP, live SQLite reader, graceful EOF).");
+    console.log(
+      "Native smoke passed (standalone files, core prompts, launch, HTTP, live SQLite reader, graceful EOF).",
+    );
   } finally {
     clearTimeout(timeout);
   }

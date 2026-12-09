@@ -181,3 +181,15 @@ export type StateChanges = { fields: Partial<HostState>; lists: Record<string, L
 
 // The first state is whole, subsequent states are changes; other events are sent unchanged.
 export type HostStreamEvent = HostEvent | { type: "state"; changes: StateChanges };
+
+// Explicit, editable prompt library entries (never part of ambient agent context).
+export interface PromptTemplate {
+  id: string;
+  name: string;
+  description: string;
+  source: "core" | "personal" | "workspace" | "state";
+}
+
+export interface PromptContent extends PromptTemplate {
+  text: string;
+}
