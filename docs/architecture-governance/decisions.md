@@ -41,3 +41,7 @@ Startup has an explicit configuration reader (`src/startup-config.ts`); validate
 ## ADR-010 — Enforce dependency and build ownership (implemented)
 
 Runtime import policy is checked by `scripts/check-architecture.mjs` in the quality gate. Browser, pure contracts, SDK contracts, native extension, host, engine and separately deployable recipes retain distinct responsibilities; explicit contract type imports differ from runtime imports. Build options and emitted asset names are owned by `scripts/build-ui.mjs`; preserve application/frame isolation and lazy drawing assets. The measured output was byte-identical. No further asset optimization without actual load or runtime bottleneck evidence.
+
+## ADR-010 — Preserve authoritative state through transient observation failure (implemented)
+
+Distinguish lack of evidence from evidence of removal. Task and extension discovery retain last observed metadata in memory on unexpected I/O, clear it on confirmed absence or ineligibility, and launch services only with a currently observable matching executable revision. Failed host startup remains a crash for restart approval. Browser subscriptions retry transient transport failure, retain established source holds through replacement, and end on abort or identity refusal. Presentation preferences use caller defaults on malformed data without read-time writes. Durable records, unsent drafts and credentials are excluded from preference recovery. Tests: `extension-observation`, `main`, `tasks`, `ui-subscriptions`, `preferences`.

@@ -219,10 +219,14 @@ test("a failed or pending view replacement retains live updates only for still-h
 test("host subscriptions reset their state baseline, stop on abort or identity refusal; operations remain one shot", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const requests: string[] = [];
+  const bearers: (string | null)[] = [];
+  let signedOut = 0;
+  api.onSignedOut(() => signedOut++);
   const first = connection();
   const second = connection();
-  t.mock.method(globalThis, "fetch", async (path: string) => {
+  t.mock.method(globalThis, "fetch", async (path: string, init: RequestInit) => {
     requests.push(path);
+    bearers.push(new Headers(init.headers).get("authorization"));
     if (path.startsWith("/api/ops/")) throw new Error("offline");
     return requests.length === 1
       ? first.response
@@ -254,18 +258,25 @@ test("host subscriptions reset their state baseline, stop on abort or identity r
     assert.deepEqual(events, [state("a"), state("b"), state("c")]);
     assert.deepEqual(mirror, events);
     assert.deepEqual(live, [true, true, false, true]);
+    assert.equal(signedOut, 0, "connection loss alone does not sign out");
+    assert.equal(sessionStorage.getItem("apple-pi-token"), "test-token");
     second.end();
     await settled();
     t.mock.timers.tick(1000);
     await watch;
     assert.deepEqual(live, [true, true, false, true, false, false]);
     assert.equal(requests.length, 3);
+    assert.equal(signedOut, 1, "a protected 401 invokes the signed-out handler");
+    assert.equal(sessionStorage.getItem("apple-pi-token"), null, "401 clears session storage");
+    assert.deepEqual(bearers, Array(3).fill("Bearer test-token"));
     await assert.rejects(api.operation("test", {}), /offline/);
+    assert.equal(bearers.at(-1), "Bearer null", "subsequent requests no longer carry the old in-memory token");
     t.mock.timers.tick(1000);
     await settled();
     assert.deepEqual(requests, ["/api/events", "/api/events", "/api/events", "/api/ops/test"]);
   } finally {
     controller.abort();
     off();
+    api.onSignedOut(() => {});
   }
 });
