@@ -242,7 +242,7 @@ test("catalog state actions run through the renderer and change only their view'
       },
     },
   });
-  const canvas = await show("state-actions");
+  const canvas = await show("state actions");
   await canvas.getByText("before", { exact: true }).waitFor();
   await canvas.getByText("first", { exact: true }).waitFor();
   await canvas.getByRole("button", { name: "Change" }).click();
