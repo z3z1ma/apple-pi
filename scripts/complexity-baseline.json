@@ -151,37 +151,6 @@
   "src/ui/trajectory.tsx:/TrajectoryView#1/useLayoutEffect[0]#1": {
     "complexity": 11
   },
-  "src/ui/views/chart.tsx:/ChartView#1": {
-    "complexity": 28
-  },
-  "src/ui/views/chart.tsx:/extent#1": {
-    "complexity": 20
-  },
-  "src/ui/views/chart.tsx:/model#1": {
-    "complexity": 19
-  },
-  "src/ui/views/chart.tsx:/Plot#1": {
-    "complexity": 118,
-    "depths": [4, 4, 4]
-  },
-  "src/ui/views/chart.tsx:/Plot#1/forEach[0]#3/map[0]#1": {
-    "complexity": 12
-  },
-  "src/ui/views/chart.tsx:/Plot#1/keys#1": {
-    "complexity": 14
-  },
-  "src/ui/views/chart.tsx:/Plot#1/pick#1": {
-    "complexity": 16
-  },
-  "src/ui/views/chart.tsx:/Rows#1": {
-    "complexity": 15
-  },
-  "src/ui/views/chart.tsx:/Timeline#1": {
-    "complexity": 22
-  },
-  "src/ui/views/chart.tsx:/Timeline#1/map[0]#12": {
-    "complexity": 13
-  },
   "src/ui/views/common.tsx:/formatted#1": {
     "complexity": 13
   },

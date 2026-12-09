@@ -1,13 +1,26 @@
 import { fewOf, type Store, type Trajectory } from "./store.ts";
 import type { Caller } from "./operations.ts";
 
-function ancestorOf(trajectory: Trajectory, ancestor: string, lookup: (id: string) => Trajectory | undefined | null) {
-  for (let up = trajectory.started_by; up; up = lookup(up)?.started_by ?? null) if (up === ancestor) return true;
+function hasAncestor(
+  trajectory: Trajectory,
+  matches: (id: string) => boolean,
+  lookup: (id: string) => Trajectory | undefined | null,
+) {
+  for (let up = trajectory.started_by; up; up = lookup(up)?.started_by ?? null) if (matches(up)) return true;
   return false;
 }
 
 function checkDeadlinePermission(store: Store, actor: Trajectory | null, agent: Trajectory) {
-  if (!actor || actor.id === agent.id || ancestorOf(agent, actor.id, (id) => store.trajectoryById(id))) return;
+  if (
+    !actor ||
+    actor.id === agent.id ||
+    hasAncestor(
+      agent,
+      (id) => id === actor.id,
+      (id) => store.trajectoryById(id),
+    )
+  )
+    return;
   throw new Error("An agent can set trajectory deadlines only on itself or its descendants.");
 }
 
@@ -21,16 +34,25 @@ export function lineageOf(
 ) {
   const all = store.trajectories();
   const byId = new Map(all.map((t) => [t.id, t]));
-  const startedBy = (t: Trajectory, by: string) => ancestorOf(t, by, (id) => byId.get(id));
+  const startedBy = (t: Trajectory, by: string) =>
+    hasAncestor(
+      t,
+      (id) => id === by,
+      (id) => byId.get(id),
+    );
   const roots = [...new Map(names.map((name) => store.requireTrajectory(name)).map((t) => [t.id, t])).values()];
   if (actor) checkLineage(actor, roots, act, startedBy);
   const children = Map.groupBy(all, (t) => t.started_by);
   const rootIds = new Set(roots.map((root) => root.id));
-  const lineage = roots.filter((root) => {
-    for (let up = root.started_by; up; up = byId.get(up)?.started_by ?? null) if (rootIds.has(up)) return false;
-    return true;
-  });
-  const topRoots = new Set(lineage);
+  const lineage = roots.filter(
+    (root) =>
+      !hasAncestor(
+        root,
+        (id) => rootIds.has(id),
+        (id) => byId.get(id),
+      ),
+  );
+  const topRoots = new Set(roots);
   for (const t of lineage) lineage.push(...(children.get(t.id) ?? []));
   const top = lineage.filter((t) => topRoots.has(t)).map((t) => t.name);
   const started = lineage.filter((t) => !topRoots.has(t)).map((t) => t.name);
