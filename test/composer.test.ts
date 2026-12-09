@@ -19,6 +19,14 @@ import {
 
 const revision = (path: string) => `sha256:${createHash("sha256").update(readFileSync(path)).digest("hex")}`;
 
+// The parent accepts drafts only while the human uses the frame. Wait for its bridge and focus before asking.
+async function clickDraft(page: Page, frame: string) {
+  const button = page.frameLocator(frame).locator("#ask:enabled");
+  await button.focus();
+  await page.waitForFunction((selector) => document.activeElement?.matches(selector), frame);
+  await button.click();
+}
+
 async function mention(page: Page, typed: string, option: string) {
   await page.locator("form.composer textarea").pressSequentially(typed);
   await page.locator('#mention-list [role="option"][aria-selected="true"]', { hasText: option }).waitFor();
@@ -180,7 +188,7 @@ test("a draft from a view opened beside an agent's record lands in that record's
   mkdirSync(join(dir, "instruments"));
   writeFileSync(
     view,
-    `<button id=ask disabled>Draft</button><script>ask.onclick = () => parent.postMessage({ type: "apple-pi:draft", text: ${JSON.stringify(words)} }, "*"); ask.disabled = false;</script>`,
+    `<button id=ask disabled>Draft</button><script>ask.onclick = () => parent.postMessage({ type: "apple-pi:draft", text: ${JSON.stringify(words)} }, "*"); applePi.state().then(() => ask.disabled = false);</script>`,
   );
   await host.call(null, "send", { to: ["Mira"], message: "Join task 1." });
   await settled(host);
@@ -191,7 +199,7 @@ test("a draft from a view opened beside an agent's record lands in that record's
     await page.goto(server.launch());
     await page.locator(".hostbar").waitFor();
     await page.goto(`${new URL(server.url).origin}/agent/Mira?panel=view:${view}`);
-    await page.frameLocator(".panel iframe").locator("#ask").click();
+    await clickDraft(page, ".panel iframe");
     await page.locator(".composer .drafting", { hasText: "draft from board" }).waitFor();
     assert.equal(await page.locator("form.composer textarea").inputValue(), words);
     await page.locator(`.composer .refs-row button.ref[data-ref="file:${view}@${revision(view)}"]`).waitFor();
@@ -264,7 +272,7 @@ test("a long draft from a view rests folded with its references as chips, Send k
   mkdirSync(join(dir, "instruments"));
   writeFileSync(
     view,
-    `<button id=ask disabled>Draft</button><script>ask.onclick = () => parent.postMessage({ type: "apple-pi:draft", text: ${JSON.stringify(words)} }, "*"); ask.disabled = false;</script>`,
+    `<button id=ask disabled>Draft</button><script>ask.onclick = () => parent.postMessage({ type: "apple-pi:draft", text: ${JSON.stringify(words)} }, "*"); applePi.state().then(() => ask.disabled = false);</script>`,
   );
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
@@ -290,7 +298,7 @@ test("a long draft from a view rests folded with its references as chips, Send k
     assert.equal(await send.innerText(), "Record");
     assert.doesNotMatch((await send.getAttribute("class"))!, /primary/, "a record that reaches no one is quiet");
 
-    await page.frameLocator(".instrument iframe").locator("#ask").click();
+    await clickDraft(page, ".instrument iframe");
     await page.locator(".composer .drafting", { hasText: "draft from board" }).waitFor();
     assert.equal(await field.inputValue(), words, "the draft's text is what is sent");
     const viewChip = page.locator(`.composer .refs-row button.ref[data-ref="file:${view}@${revision(view)}"]`);
@@ -331,7 +339,7 @@ test("a long draft from a view rests folded with its references as chips, Send k
     await page.locator(`.composer .refs-row button.ref[data-ref="file:${view}"]`).waitFor();
     assert.equal(await field.inputValue(), "", "a pasted link to a view becomes a chip");
 
-    await page.frameLocator(".instrument iframe").locator("#ask").click();
+    await clickDraft(page, ".instrument iframe");
     await page.locator(".composer .drafting").getByRole("button", { name: "Edit" }).click();
     assert.equal(
       await field.evaluate((el) => el.matches(":focus:not(.folded)")),
