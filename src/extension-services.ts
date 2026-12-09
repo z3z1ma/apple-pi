@@ -35,15 +35,18 @@ export function createServices({
 
   let closing = false;
 
+  const resting = (file: ExtensionFile) => {
+    const owner = store.trajectoryById(file.owner_id!)!;
+    return owner.held === 1 || owner.retired_at !== null;
+  };
+  const shouldStart = (file: ExtensionFile) =>
+    !running.has(file.path) && ended.get(file.path) !== file.revision && !resting(file);
+
   // Ends each service whose file changed or went away or whose owner is held or retired; starts each whose
   // owner can act and whose revision has not run to its end here. Nothing starts before the host serves HTTP.
   function sync() {
     const files = store.extensionFiles().filter((file) => file.kind === "service" && file.state !== "refused");
     const wanted = new Map(files.map((file) => [file.path, file]));
-    const resting = (file: ExtensionFile) => {
-      const owner = store.trajectoryById(file.owner_id!)!;
-      return owner.held === 1 || owner.retired_at !== null;
-    };
     for (const [path, run] of running) {
       const file = wanted.get(path);
       if (!file || file.revision !== run.revision || resting(file))
@@ -51,7 +54,7 @@ export function createServices({
     }
     let touched = false;
     for (const file of serving ? files : []) {
-      if (running.has(file.path) || ended.get(file.path) === file.revision || resting(file)) continue;
+      if (!shouldStart(file)) continue;
       ended.delete(file.path);
       if (start(file)) touched = true;
     }
