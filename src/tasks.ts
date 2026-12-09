@@ -58,17 +58,25 @@ export function createTasks({
   tasksRoot,
   deliver,
   changed,
+  attention,
   read,
 }: {
   store: Store;
   tasksRoot: string;
   deliver: (trajectory: Trajectory) => Promise<void>;
   changed: () => void;
+  attention: (agent: string) => void;
   // A read-only query in a reader process, ended when signal aborts.
   read: (sql: string, params: SQLInputValue[], signal?: AbortSignal) => Promise<{ rows: unknown[] }>;
 }) {
-  async function accept(message: Parameters<Store["acceptMessage"]>[0], audience: Audience[], cites: Reference[] = []) {
+  async function accept(
+    message: Parameters<Store["acceptMessage"]>[0],
+    audience: Audience[],
+    cites: Reference[] = [],
+    notifyHuman = false,
+  ) {
     const result = store.acceptMessage(message, audience, cites);
+    if (result.accepted && message.sender_id && notifyHuman) attention(store.trajectoryById(message.sender_id)!.name);
     // A recipient that cannot be activated keeps the message pending; the others still get it.
     const unreached: string[] = [];
     for (const { trajectory_id, wake } of audience) {
@@ -239,7 +247,7 @@ export function createTasks({
     { message, refs = [], to = [], task, broadcast = false, quiet = false, request, answers, id }: SendOptions,
   ) {
     const address = routeMessage(store, actor, { to, task, broadcast, quiet, request, answers });
-    const { recipients, taskId, responderId, human } = address;
+    const { recipients, taskId, responderId, human, notifyHuman } = address;
     // Explicit references are validated as written, never guessed or silently discarded. Automatic citations are
     // still best-effort and deduplicated against the explicit ones by their parsed identity.
     const citations = [...refs.map(parse), ...referencesIn(message).flatMap((ref) => known(ref) ?? [])];
@@ -258,6 +266,7 @@ export function createTasks({
       },
       recipients,
       unique,
+      notifyHuman,
     );
     return { ...result, recipients, human };
   }
@@ -285,7 +294,7 @@ export function createTasks({
     defineOperation({
       name: "send",
       description:
-        "Record a message. Each trajectory in `to` gets it at its next inference and is woken if idle, unless `quiet`. `task` files it on a task; `broadcast` also delivers it to the task's participants. " +
+        'Record a message. Each trajectory in `to` gets it at its next inference and is woken if idle, unless `quiet`. Include "human" in `to` to notify the human unless `quiet`. `task` files it on a task; `broadcast` also delivers it to the task\'s participants. ' +
         '`request` names the one responder, a trajectory or "human", whose response it needs. `answers` marks the request with that message ID answered; only its responder can answer, and with no `to` or `task` the answer goes to the request\'s sender. ' +
         "`refs` attaches exact references alongside the text; they are recorded as citations and delivered to recipients. A repeated `id` records nothing new. The result names who gets it and who wakes.",
       parameters: parameters.send,

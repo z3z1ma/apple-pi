@@ -16,6 +16,7 @@ import { decodePreference, numberMap } from "./preferences.ts";
 import { usePrompts } from "./prompts.ts";
 import { go, paths, setParam, type Place } from "./route.ts";
 import { isDark, openCheckpoint, toggleTheme, When } from "./shell.tsx";
+import { openSettings } from "./settings.tsx";
 import type { ChosenEntry } from "./trajectory.tsx";
 import { useGrowing } from "./windowing.ts";
 import "./palette.css";
@@ -537,6 +538,7 @@ function doLines(
     ...agentControlLines(state, order, current),
     ...extensionLines(state, path, workspace),
     { id: "checkpoint", group: "Do", label: "Write a checkpoint", run: openCheckpoint },
+    { id: "settings", group: "Do", label: "Settings", run: openSettings },
     { id: "theme", group: "Do", label: open && isDark() ? "Light theme" : "Dark theme", run: toggleTheme },
     ...(new URLSearchParams(location.search).has("panel")
       ? [{ id: "even", group: "Do" as const, label: "Split the page evenly with the panel", run: toggleEven }]

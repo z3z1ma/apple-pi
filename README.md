@@ -132,7 +132,7 @@ The system prompt follows the preamble of the Freehand harness ([docs/research/f
 | `terminal` | Open, type into or read a host-owned PTY. |
 | `start` | Start a fresh agent with a first message from the caller. |
 | `fork` | Start an agent that shares another agent's history through one entry. |
-| `send` | Record a message to agents or a task; ask or answer a request. |
+| `send` | Record a message to agents or a task; ask or answer a request. Include `"human"` in `to` to draw the human’s attention unless `quiet`. |
 | `link` | Record an attributed assertion between two references. |
 | `observe` | Record a durable attributed observation, optionally about a subject and citing evidence; wakes no one. |
 | `create_task` | Create a task: a title and one directory, whose `task.md` is its full description. |
@@ -207,6 +207,7 @@ Trust:
 - **The score.** A strip under the top bar: a lane for each agent that worked and one for the human. When the lanes would be too dense, each top-level agent's lane carries its whole team. Ticks mark waits, failures, forks and checkpoints. `/timeline` is the full view.
 - **Needs You.** Requests to the human, open choices and services that wait to start, oldest first. `n` opens the sheet with the evidence and the host's control to answer, choose, or start or leave the services.
 - **The rail.** Agents as a tree by origin, each under the agent that started or forked it. A subtree that is all quiet folds to one line. Navigation lists the floor, Time, tasks and workspace views above the agents; commands and terminals are in Machine below them.
+- **Settings.** Open Settings at the bottom of the rail or from the palette. Choose and preview a notification sound (or mute it), enable desktop notifications, or choose Light, Dark or System appearance. Sounds play for final replies from agents you have messaged and non-quiet messages explicitly sent to you. Browser audio needs an initial click or key press; settings are saved in your browser.
 - **The floor and the bench.** `/` shows active agents as desks, or as rows when they do not fit (`v` toggles). Initial placement is by need, then roster order. In desk view, quiet agents not kept on the floor by a pin or recent activity sit on the bench under it.
 - **An agent's record.** `/agent/<name>`: one column of entries. Tool calls are past-tense lines with output on a rail. Each open turn has one readings line summarizing its inferences; an inference's mark expands its own readings. From an entry you can fork, attach it, send it, or open what the model saw.
 - **The composer.** One field. `@` addresses agents, tasks, files or a new agent; writing to a new agent starts it. Picked lines and entries travel as exact references.

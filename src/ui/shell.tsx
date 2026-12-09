@@ -16,19 +16,8 @@ export { When, fullTime } from "./time.tsx";
 import { go, paths, useRoute } from "./route.ts";
 import "./shell.css";
 
-const THEME = "apple-pi-theme";
-export const applyTheme = () => {
-  const chosen = localStorage.getItem(THEME);
-  if (chosen) document.documentElement.dataset.theme = chosen;
-};
-export const isDark = () =>
-  document.documentElement.dataset.theme
-    ? document.documentElement.dataset.theme === "dark"
-    : matchMedia("(prefers-color-scheme: dark)").matches;
-export function toggleTheme() {
-  localStorage.setItem(THEME, isDark() ? "light" : "dark");
-  applyTheme();
-}
+export { applyTheme, isDark, toggleTheme } from "./settings.tsx";
+import { Settings, toggleTheme } from "./settings.tsx";
 
 export const openCheckpoint = () => document.querySelector<HTMLButtonElement>(".open-checkpoint")?.click();
 
@@ -362,6 +351,7 @@ export function HostBar({
               </svg>
             </button>
             <StopAll state={state} lost={lost} />
+            <Settings />
           </span>
         </>
       )}

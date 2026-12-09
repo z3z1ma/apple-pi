@@ -1,0 +1,21 @@
+#settings {
+  width: min(440px, calc(100vw - var(--s5)));
+}
+#settings section {
+  display: grid;
+  gap: var(--s2);
+  padding-block: var(--s3);
+  border-top: 1px solid var(--line);
+}
+#settings section .btn {
+  justify-self: start;
+}
+#settings .sound-toggle {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--s2);
+}
+#settings .sound-toggle input {
+  width: auto;
+  accent-color: var(--ink);
+}

@@ -207,7 +207,7 @@ Create a named trajectory that shares the history and working stack of trajector
 }
 
 # tool send
-Record a message. Each trajectory in `to` gets it at its next inference and is woken if idle, unless `quiet`. `task` files it on a task; `broadcast` also delivers it to the task's participants. `request` names the one responder, a trajectory or "human", whose response it needs. `answers` marks the request with that message ID answered; only its responder can answer, and with no `to` or `task` the answer goes to the request's sender. `refs` attaches exact references alongside the text; they are recorded as citations and delivered to recipients. A repeated `id` records nothing new. The result names who gets it and who wakes.
+Record a message. Each trajectory in `to` gets it at its next inference and is woken if idle, unless `quiet`. Include "human" in `to` to notify the human unless `quiet`. `task` files it on a task; `broadcast` also delivers it to the task's participants. `request` names the one responder, a trajectory or "human", whose response it needs. `answers` marks the request with that message ID answered; only its responder can answer, and with no `to` or `task` the answer goes to the request's sender. `refs` attaches exact references alongside the text; they are recorded as citations and delivered to recipients. A repeated `id` records nothing new. The result names who gets it and who wakes.
 {
   "type": "object",
   "required": [
@@ -584,4 +584,4 @@ Check a file with one formal engine. Returns JSON with the engine's version, the
 }
 
 # tokens
-3983
+3999

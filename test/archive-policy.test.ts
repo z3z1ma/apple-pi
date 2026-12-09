@@ -41,6 +41,7 @@ function state(trajectories: TrajectoryInfo[], extra: Partial<HostState> = {}): 
     model: "model",
     trajectories,
     requests: [],
+    attention: [],
     bash: { total: 1, reserved: 0 } as HostState["bash"],
     commands: [],
     tasks: [],

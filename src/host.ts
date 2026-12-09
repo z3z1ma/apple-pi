@@ -6,6 +6,7 @@ import {
   isContextOverflow,
   isRetryableAssistantError,
   type Api,
+  type AssistantMessage,
   type Model,
   type ToolCall,
 } from "@earendil-works/pi-ai";
@@ -45,7 +46,7 @@ import { estimateStackTokens } from "./stack-validation.ts";
 import { lineageOf, notifyRetired, setTaskDeadline, setAgentDeadline } from "./host-lineage.ts";
 import { initializeStore, initializeModels, writeReferences } from "./host-initialize.ts";
 import { verify } from "./verify.ts";
-import type { HostEvent, HostState } from "./browser-contract.ts";
+import type { AttentionEvent, HostEvent, HostState } from "./browser-contract.ts";
 
 interface HostOptions {
   effort?: Effort;
@@ -69,6 +70,7 @@ interface Live {
   stopping?: undefined | Promise<{ running: boolean; ended: number[] }>;
   stops: number;
   runStarted?: number;
+  finalReply?: boolean;
 }
 
 // The spec's suggested starting value for the host-wide Bash budget, not a measured safe capacity.
@@ -77,6 +79,14 @@ const BASH_BUDGET = 500;
 interface ModelChoice {
   model?: string | undefined;
   effort?: Effort | undefined;
+}
+
+// A final reply has actual text and ends the inference without a tool call or error.
+function isFinalReply(message: AssistantMessage): boolean {
+  return (
+    (message.stopReason === "stop" || message.stopReason === "length") &&
+    message.content.some((block) => block.type === "text" && Boolean(block.text.trim()))
+  );
 }
 
 // Answers calls that have no result, so the model neither reads Pi's generic "No result provided" nor reruns them.
@@ -139,6 +149,14 @@ export async function createHost({
     });
   };
 
+  // A short host-local event history survives state coalescing and brief reconnects; it is not a replay inbox.
+  let attentionId = 0;
+  let attention: AttentionEvent[] = [];
+  const notify = (kind: AttentionEvent["kind"], agent: string) => {
+    attention = [...attention.slice(-127), { id: ++attentionId, kind, agent }];
+    emitState();
+  };
+
   const lives = new Map<string, Promise<Live>>();
   const inFlight = new Set<string>();
   const agentsRoot = join(stateDir, "trajectories");
@@ -178,6 +196,7 @@ export async function createHost({
     store,
     tasksRoot: join(stateDir, "tasks"),
     deliver,
+    attention: (agent) => notify("send", agent),
     changed: () => (watchInstruments(), made?.tasksChanged(), emitState()),
     read: reader.query,
   });
@@ -293,6 +312,7 @@ export async function createHost({
         held: trajectory.held === 1,
       })),
       requests: store.humanRequests(),
+      attention,
       bash: admission.reading(),
       commands: store.activeCommands(identity.id),
       tasks: store.taskSummaries().map((task) => ({ ...task, deadline: store.taskDeadline(task.id) })),
@@ -378,6 +398,8 @@ export async function createHost({
   function settleSession(live: Live, aborted: boolean) {
     inFlight.delete(live.trajectory.id);
     store.setTrajectoryState(live.trajectory.id, "idle");
+    if (!aborted && live.finalReply && store.wasAddressed(live.trajectory.id)) notify("reply", live.trajectory.name);
+    live.finalReply = false;
     if (live.failure && !aborted) reportFailure(live.trajectory, live.failure);
     live.failure = undefined;
     partials.delete(live.trajectory.name);
@@ -390,6 +412,7 @@ export async function createHost({
   function recordSessionOutcome(live: Live, event: AgentSessionEvent) {
     if (event.type === "message_end" && event.message.role === "assistant" && live.inference) {
       const { stopReason, errorMessage } = event.message;
+      live.finalReply = isFinalReply(event.message);
       store.setInferenceOutcome(live.inference.id, stopReason, errorMessage ?? null);
       // Pi retries a rate limit, overload or server error itself; only a refusal of the request rolls back an edit.
       if (stopReason === "error" && !isRetryableAssistantError(event.message))
@@ -853,6 +876,7 @@ export async function createHost({
       return;
     store.setTrajectoryState(id, "running");
     live.runStarted = performance.now();
+    live.finalReply = false;
     const stops = live.stops;
     const failed = (error: Error) => {
       store.setTrajectoryState(id, "idle");

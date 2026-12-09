@@ -16,6 +16,8 @@ import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import * as api from "./api.ts";
 import type { HostState, HumanRequest, OpenChoice } from "./api.ts";
 import { needsOf, openNeeds, useNotifications, useTabSignals } from "./attention.ts";
+import { trackAttention } from "./notification-events.ts";
+import { installSoundUnlock, playNotificationSound } from "./notification-sounds.ts";
 import { AgentCard } from "./card.tsx";
 import { Composer, type Addressee, type ComposerHandle } from "./composer.tsx";
 import { Live } from "./facts.ts";
@@ -268,6 +270,7 @@ function useHost() {
   const [lastEvent, setLastEvent] = useState("");
   const [partials, setPartials] = useState<Record<string, AgentSessionEvent | null>>({});
   const [choices, setChoices] = useState<OpenChoice[]>([]);
+  useEffect(installSoundUnlock, []);
   useEffect(() => {
     const signIn = () => void api.signIn().then(setSignedIn);
     signIn();
@@ -278,11 +281,14 @@ function useHost() {
   useEffect(() => {
     if (!signedIn) return;
     const abort = new AbortController();
+    const attention = trackAttention(() => void playNotificationSound());
     api.watchHost(
       (event) => {
         setLastEvent(new Date().toISOString());
-        if (event.type === "state") setState(event.state);
-        else if (event.type === "entry") setPartials((p) => ({ ...p, [event.trajectory]: null }));
+        if (event.type === "state") {
+          attention(event.state);
+          setState(event.state);
+        } else if (event.type === "entry") setPartials((p) => ({ ...p, [event.trajectory]: null }));
         else setPartials((p) => ({ ...p, [event.trajectory]: event.event }));
       },
       (live) => {

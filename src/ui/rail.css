@@ -737,7 +737,7 @@ button.proc:active {
 .archive-item .link {
   min-height: 28px;
 }
-.notify-ask {
+.settings-open {
   height: 24px;
   padding: 0 var(--s2);
   border: 1px solid var(--line-2);
@@ -745,7 +745,7 @@ button.proc:active {
   color: var(--fg-2);
   font: 400 var(--mono-s)/1 var(--f-mono);
 }
-.notify-ask:hover {
+.settings-open:hover {
   background: var(--bg-3);
   color: var(--fg);
 }

@@ -1988,6 +1988,15 @@ export function openStore(path: string) {
         | undefined;
     },
 
+    wasAddressed: (id: string) =>
+      Boolean(
+        db
+          .prepare(
+            "SELECT 1 FROM deliveries d JOIN messages m ON m.id = d.message_id WHERE d.trajectory_id = ? AND m.sender_id IS NULL AND m.kind = 'message' LIMIT 1",
+          )
+          .get(id),
+      ),
+
     // Each trajectory with the facts the interface shows about it, in one statement. The purpose is the first message
     // from whoever started it; the latest text is that of its own latest assistant entry that has any.
     trajectorySummaries: () =>

@@ -5,17 +5,7 @@
 import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import * as api from "./api.ts";
 import type { HostState, TrajectoryInfo } from "./api.ts";
-import {
-  markDone,
-  markSeen,
-  notDone,
-  togglePin,
-  useNotifyPermission,
-  usePins,
-  useTiers,
-  type Need,
-  type Tiers,
-} from "./attention.ts";
+import { markDone, markSeen, notDone, togglePin, usePins, useTiers, type Need, type Tiers } from "./attention.ts";
 import { booleanMap, decodePreference } from "./preferences.ts";
 import { activity, dollars, elapsed, indexOf, Live, needOf, originOf, topOf, useNow } from "./facts.ts";
 import { startAgent } from "./composer.tsx";
@@ -24,6 +14,7 @@ import { Kbd, KEYS, KeyHint, typing } from "./keys.tsx";
 import { HumanMark, Mark, PinGlyph } from "./marks.tsx";
 import { PlacesNav } from "./places.tsx";
 import { When } from "./shell.tsx";
+import { openSettings } from "./settings.tsx";
 import { go, paths, type Place } from "./route.ts";
 import { openTerminal, terminalFacts } from "./terminal.tsx";
 import { useGrowing } from "./windowing.ts";
@@ -619,16 +610,6 @@ function ArchiveList({ state, tiers }: { state: HostState; tiers: Tiers }) {
   );
 }
 
-function NotifyControl() {
-  const { supported, permission, ask } = useNotifyPermission();
-  if (!supported || permission !== "default") return null;
-  return (
-    <button className="notify-ask" onClick={ask}>
-      Notify me
-    </button>
-  );
-}
-
 function CommandRow({ c, now, lost }: { c: HostState["commands"][number]; now: number; lost: boolean }) {
   return (
     <div className="proc command" data-state={c.state}>
@@ -826,7 +807,11 @@ export function Rail({ state, place, needs }: { state?: HostState | undefined; p
       </div>
       <div className="keys">
         {state && tiers && <ArchiveList state={state} tiers={tiers} />}
-        <NotifyControl />
+        {state && (
+          <button className="settings-open" onClick={openSettings}>
+            Settings
+          </button>
+        )}
         <KeyHint of={KEYS.anywhere.help} />
       </div>
     </nav>

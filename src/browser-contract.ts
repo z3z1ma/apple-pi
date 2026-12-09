@@ -154,12 +154,19 @@ export type ViewerEvent =
   | { type: "data"; data: string }
   | { type: "gone"; reason: string };
 
+export interface AttentionEvent {
+  id: number;
+  kind: "reply" | "send";
+  agent: string;
+}
+
 export interface HostState {
   host: HostIdentity;
   cwd: string;
   model: string;
   trajectories: TrajectoryInfo[];
   requests: HumanRequest[];
+  attention: AttentionEvent[];
   bash: AdmissionReading;
   commands: Command[];
   tasks: TaskInfo[];

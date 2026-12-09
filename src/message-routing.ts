@@ -80,11 +80,14 @@ function directAudience(store: Store, address: Address, reply: ReturnType<typeof
   const audience: Audience[] = [];
   if (responderId) audience.push({ trajectory_id: responderId, reason: "responder", wake: !quiet });
   if (reply?.sender_id) audience.push({ trajectory_id: reply.sender_id, reason: "to", wake: !quiet });
-  for (const name of to) audience.push({ trajectory_id: store.requireTrajectory(name).id, reason: "to", wake: !quiet });
+  for (const name of to) {
+    if (!isHumanName(bareName(name)))
+      audience.push({ trajectory_id: store.requireTrajectory(name).id, reason: "to", wake: !quiet });
+  }
   return {
     audience,
     responderId,
-    human: asksHuman || (reply !== undefined && !reply.sender_id),
+    human: asksHuman || to.some((name) => isHumanName(bareName(name))) || (reply !== undefined && !reply.sender_id),
   };
 }
 
@@ -106,5 +109,6 @@ export function routeMessage(store: Store, actor: Trajectory | null, address: Ad
     taskId: record?.id ?? null,
     responderId,
     human,
+    notifyHuman: human && !address.quiet,
   };
 }

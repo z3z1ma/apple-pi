@@ -47,3 +47,48 @@ test("malformed browser presentation preferences do not prevent opening a worksp
   );
   assert.ok(await page.evaluate(() => sessionStorage.getItem("apple-pi-token")), "sign-in remains independent");
 });
+
+test("settings preview, mute, and theme choices persist in this browser", async () => {
+  const host = await startHost(
+    tempDir("apple-pi-state-"),
+    tempDir("apple-pi-work-"),
+    scriptedProvider({ Mira: [] }).faux,
+  );
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(server.launch());
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Settings" });
+    const enabled = dialog.getByRole("checkbox");
+    const sound = dialog.getByLabel("Sound", { exact: true });
+    const theme = dialog.getByLabel("Theme", { exact: true });
+    assert.equal(await enabled.isChecked(), true);
+    await sound.selectOption("arcade");
+    await enabled.uncheck();
+    await dialog.getByRole("button", { name: "Preview sound" }).click();
+    await theme.selectOption("dark");
+    assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
+    await dialog.getByRole("button", { name: "Done" }).click();
+    await page.reload();
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    assert.equal(await enabled.isChecked(), false);
+    assert.equal(await sound.inputValue(), "arcade");
+    assert.equal(await theme.inputValue(), "dark");
+    await theme.selectOption("system");
+    assert.equal(await page.locator("html").getAttribute("data-theme"), null);
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("button", { name: "Agents and tasks" }).click();
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await dialog.waitFor();
+    const bounds = (await dialog.boundingBox())!;
+    assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 390);
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});
