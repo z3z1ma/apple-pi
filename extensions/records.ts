@@ -1,3 +1,4 @@
+import { parseReference, agentReferenceKey, formatAgentReference } from "../src/references.ts";
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Type } from "typebox";
@@ -177,8 +178,6 @@ const SCHEMA: Record<Exclude<Source, "peers">, Record<string, string>> = {
 
 const text = (value: string) => ({ content: [{ type: "text" as const, text: value }], details: undefined });
 const key = (name: string) => name.replace(/^@/, "").toLowerCase();
-const splitAt = (value: string, index: number): [string, string?] =>
-  index < 0 ? [value] : [value.slice(0, index), value.slice(index + 1)];
 type Member = Group["members"] extends Map<string, infer M> ? M : never;
 function memberSessionId(group: Group, member: Member): string | null {
   return member.session?.sessionManager.getSessionId() ?? (member.origin === null ? group.sessionId : null);
@@ -186,25 +185,10 @@ function memberSessionId(group: Group, member: Member): string | null {
 
 /** Parse and canonicalize the harness reference grammar without resolving or opening its target. */
 export function nativeReference(written: string, group: Group): NativeReference {
-  const ref = written.trim();
-  if (ref.toLowerCase() === "human")
-    return { ref: "human", kind: "human", key: "human", agent: null, session_id: null, revision: null, fragment: null };
-  const [, scheme, body] = /^([a-z][\w+.-]*):(.+)$/i.exec(ref) ?? [];
-  if (!scheme || !body)
-    throw Error(`${ref} is not a reference: <kind>:<id>, such as task:3, file:/abs/path or jira:PI-7, or human.`);
-  const kind = scheme.toLowerCase();
-  const { referenceKey, revision, fragment } = referenceParts(body);
-  if (kind !== "trajectory" && kind !== "entry")
-    return { ref, kind, key: referenceKey, agent: null, session_id: null, revision, fragment };
-  return memberReference(group, kind, referenceKey, revision, fragment);
-}
-
-function referenceParts(body: string) {
-  const [rest, fragment = null] = splitAt(body, body.indexOf("#"));
-  // An @ followed by a path (node_modules/@scope/name), or in a URL, is not a revision.
-  const at = rest.startsWith("//") ? -1 : rest.lastIndexOf("@");
-  const [referenceKey, revision = null] = at > 0 && !rest.includes("/", at) ? splitAt(rest, at) : [rest];
-  return { referenceKey, revision, fragment };
+  const parsed = parseReference(written);
+  const { kind, key, revision, fragment } = parsed;
+  if (kind !== "trajectory" && kind !== "entry") return { ...parsed, agent: null, session_id: null };
+  return memberReference(group, kind, key, revision, fragment);
 }
 
 function memberReference(
@@ -214,10 +198,10 @@ function memberReference(
   revision: string | null,
   fragment: string | null,
 ): NativeReference {
-  const [name, entry] = splitAt(referenceKey, referenceKey.indexOf("/"));
+  const [name, entry] = agentReferenceKey(referenceKey);
   const member = group.members.get(key(name));
   if (!member) throw Error(`No agent ${name} in this group; the reference was not recorded.`);
-  const stored = `${kind}:${member.name}${entry === undefined ? "" : `/${entry}`}${revision === null ? "" : `@${revision}`}${fragment === null ? "" : `#${fragment}`}`;
+  const stored = formatAgentReference(kind, member.name, entry, revision, fragment);
   return {
     ref: stored,
     kind,

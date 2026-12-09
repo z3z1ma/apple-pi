@@ -11,9 +11,12 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { isNameWord, isHumanName } from "../core/trajectory-name.ts";
+import { withReferences } from "../references.ts";
 import * as api from "./api.ts";
 import { operation, type HostState, type HumanRequest, type StoredEntry, type TrajectoryInfo } from "./api.ts";
 import { useTiers } from "./attention.ts";
+import { EMPTY, readDraft, saveDraft, type Act, type Fresh, type Message } from "./drafts.ts";
 import { activity, busy, focusOf } from "./facts.ts";
 import { RefChip, short, viewRef, type Act as ViewAct, type Draft, type Proposal } from "./instruments.tsx";
 import { KEYS, KeyHint } from "./keys.tsx";
@@ -36,25 +39,11 @@ export type ComposerHandle = {
   toParticipants: (task: number) => void;
 };
 
-type Fresh = { name: string; model: string; effort: string };
-// A proposed act waiting for the human, with the host's refusal when a commit refused it.
-type Act = Proposal & { id: string; refused?: string };
 // An act the host was asked to do on this page: running, or what it answered.
 type Done = { act: Act; status: ViewAct["status"]; ref?: string | undefined; refused?: string | undefined };
 // A link that lets a view act directly, or takes that back, is made only by the human's own control on the view's page.
 const grants = (act: Proposal) =>
   act.operation === "link" && /^(allows|revokes)-acts$/.test(String(act.params.relation));
-// An unsent message: its words, the agents mentioned in them, a task it is filed on, whether it reaches those on the task
-// (null: the default), the picked references, a new agent it starts and the acts views proposed.
-type Message = {
-  text: string;
-  to: string[];
-  task: number | null;
-  broadcast: boolean | null;
-  refs: string[];
-  fresh: Fresh | null;
-  acts: Act[];
-};
 type Row = {
   key: string;
   group: string;
@@ -66,8 +55,6 @@ type Row = {
   pick: () => void;
 };
 
-const EMPTY: Message = { text: "", to: [], task: null, broadcast: null, refs: [], fresh: null, acts: [] };
-const DRAFT = "apple-pi-draft:";
 const SENT = "apple-pi-sent:";
 const WRITTEN = "apple-pi-written";
 
@@ -81,7 +68,6 @@ const lines = (draft: Draft) => {
 };
 const mention = (name: string) =>
   new RegExp(`(^|\\s)@${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_.-]) ?`, "u");
-const isName = (value: string) => /^[\p{L}\p{N}_.-]+$/u.test(value) && value.toLowerCase() !== "human";
 const isRef = (value: string) => value.match(refPattern)?.[0] === value;
 
 // The `@` word that ends at the caret, if any.
@@ -286,7 +272,7 @@ type ComposerProps = {
 };
 
 export function Composer({ state, to, context, answering, onAnswered, input, handle, live, onActs }: ComposerProps) {
-  const [message, setMessage] = useState<Message>(() => ({ ...EMPTY, ...read(DRAFT + context, EMPTY) }));
+  const [message, setMessage] = useState<Message>(() => readDraft(context));
   const [shownFor, setShownFor] = useState(context);
   const [placed, setPlaced] = useState<Placed | null>(null);
   const [offered, setOffered] = useState<Placed | null>(null);
@@ -307,7 +293,7 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
 
   if (context !== shownFor) {
     setShownFor(context);
-    setMessage({ ...EMPTY, ...read(DRAFT + context, EMPTY) });
+    setMessage(readDraft(context));
     setRecorded(null);
     setDone([]);
     setAllDone(false);
@@ -317,8 +303,7 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
   }
 
   useEffect(() => {
-    if (JSON.stringify(message) === JSON.stringify(EMPTY)) sessionStorage.removeItem(DRAFT + shownFor);
-    else write(DRAFT + shownFor, message);
+    saveDraft(shownFor, message);
   }, [message, shownFor]);
 
   useLayoutEffect(() => {
@@ -564,7 +549,7 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
     const committed = message.acts.length ? await busy(form, commit(message.acts)) : { left: [], refs: [] };
     if (committed.left.length || !addressed || !saying) return;
     const refs = [...new Set([...message.refs, ...committed.refs])];
-    const body = refs.length ? `${words}\n\nReferences:\n${refs.map((ref) => `- ${ref}`).join("\n")}` : words;
+    const body = withReferences(words, refs);
     const sent = { ...message, acts: [] };
     if (message.fresh) return sendFresh(message.fresh, form, body, sent);
     return sendExisting(form, body, sent);
@@ -1347,7 +1332,7 @@ function appendEntryRows({
 }
 
 function unusedName(named: string, state: HostState) {
-  return isName(named) && !state.trajectories.some((t) => t.name === named);
+  return isNameWord(named) && !isHumanName(named) && !state.trajectories.some((t) => t.name === named);
 }
 
 function matchesFile(name: string, leaf: string) {

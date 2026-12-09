@@ -9,15 +9,11 @@ import type { Admission } from "./admission.ts";
 import { DEFAULT_LOAD, type TerminalParams } from "./bash.ts";
 import { endMarked, TERMINAL_MARKER } from "./shell.ts";
 import type { Store } from "./store.ts";
+import type { TerminalInfo, ViewerEvent } from "./browser-contract.ts";
+export type { TerminalInfo, ViewerEvent } from "./browser-contract.ts";
 
 // A human controller is one browser view; its view ID is known only to that view and never stored or broadcast.
 type Controller = { human: string } | { trajectory: string } | null;
-
-export type ViewerEvent =
-  | { type: "state"; terminal: TerminalInfo; you: boolean }
-  | { type: "reset"; screen: string }
-  | { type: "data"; data: string }
-  | { type: "gone"; reason: string };
 
 interface Viewer {
   view: string;
@@ -49,8 +45,6 @@ interface Terminal {
   prompted: Promise<void>;
 }
 
-export type TerminalInfo = ReturnType<ReturnType<typeof createTerminals>["list"]>[number];
-
 const label = (controller: Controller) =>
   !controller ? null : "human" in controller ? "human" : controller.trajectory;
 const held = (t: Terminal) => !!t.controller && "human" in t.controller;
@@ -78,7 +72,7 @@ export function createTerminals({
 }) {
   const live = new Map<string, Terminal>();
 
-  const info = (t: Terminal) => ({
+  const info = (t: Terminal): TerminalInfo => ({
     id: t.id,
     host: host.hostname,
     host_id: host.id,

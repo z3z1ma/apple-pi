@@ -10,8 +10,7 @@ import { Workspace } from "./views/host.tsx";
 import { InlineRenderer, type Said } from "./render-context.ts";
 import { Output, type Selecting } from "./output.tsx";
 import { Diagram, InlineMath, MathBlock, Plot, Svg } from "./views/drawing.tsx";
-import { splitRefs } from "./record-facts.ts";
-export { splitRefs } from "./record-facts.ts";
+import { splitRefs } from "../references.ts";
 import "./words.css";
 
 // A reference ends at whitespace, a closing parenthesis or punctuation that ends a sentence.

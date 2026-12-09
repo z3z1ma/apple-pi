@@ -1,8 +1,5 @@
-export interface AdmissionReading {
-  reserved: number;
-  total: number;
-  queued: number;
-}
+import type { AdmissionReading } from "./browser-contract.ts";
+export type { AdmissionReading } from "./browser-contract.ts";
 
 // One host-wide reservation budget. Each reservation waits in arrival order until its load fits under the
 // total, holds the load until released, and lowering the total only delays later admissions.

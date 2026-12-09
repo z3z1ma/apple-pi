@@ -1,3 +1,4 @@
+import { splitRefs } from "../references.ts";
 import type { CommandRecord, Inference, StackEdit, StoredEntry } from "./api.ts";
 import type { End } from "./output.tsx";
 import type { AgentSessionEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
@@ -21,19 +22,6 @@ export const streamingText = (event: AgentSessionEvent | null | undefined) =>
     : "";
 
 export const FEW = 3;
-
-// A sent message ends with the exact references the human attached, one per line under "References:".
-export function splitRefs(text: string) {
-  const block = /(?:^|\n\n)References:\n((?:- \S+(?:\n|$))+)$/.exec(text);
-  if (!block?.[1]) return { words: text, refs: [] as string[] };
-  return {
-    words: text.slice(0, block.index).trimEnd(),
-    refs: block[1]
-      .trim()
-      .split("\n")
-      .map((line) => line.slice(2)),
-  };
-}
 
 // One item of the record: an entry, and for a tool call the entries holding its results.
 export type Item = { entries: [StoredEntry, ...StoredEntry[]] };

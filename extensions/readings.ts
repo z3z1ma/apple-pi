@@ -1,11 +1,11 @@
 import {
-  estimateTokens,
   type ContextWithSystemEvent,
   type ExtensionAPI,
   type ExtensionContext,
   type SessionEntry,
 } from "@earendil-works/pi-coding-agent";
 import type { Usage } from "@earendil-works/pi-ai";
+import { estimateStackTokens } from "../src/stack-validation.ts";
 import { contextPath } from "./context.ts";
 import { profileProblem } from "./profile.ts";
 
@@ -109,7 +109,7 @@ export function installReadings(pi: ExtensionAPI): void {
   pi.on("context_with_system", (event, ctx) => {
     if (profileProblem(pi, ctx) || ctx.signal?.aborted) return;
     requests++;
-    projection = event.messages.reduce((sum, message) => sum + estimateTokens(message), 0);
+    projection = estimateStackTokens(event.messages);
     projectionWindow = ctx.model?.contextWindow;
     const { input, output, cacheRead, cacheWrite, cost, inferences } = observed(ctx);
     const reading = `Host readings at this inference (not a request): inference ${requests} (request-hook attempt), completed inferences ${inferences}; ${ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : "unknown model"}; effort ${ctx.thinkingLevel ?? pi.getThinkingLevel()}; projected tokens estimate ${projection}/${ctx.model?.contextWindow ?? "unknown"} (before readings); observed since load input ${input}, output ${output}, cache read ${cacheRead}, cache write ${cacheWrite}, cost $${cost.toFixed(4)} (reported or estimated); ${((performance.now() - started) / 1000).toFixed(1)}s elapsed this run.\n\n`;

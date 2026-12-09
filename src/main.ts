@@ -9,6 +9,7 @@ import { EFFORTS } from "./parameters.ts";
 import { createHost, findModel } from "./host.ts";
 import { serve } from "./server.ts";
 import { Refusal } from "./store.ts";
+import { readPort, readPublicOrigin } from "./startup-config.ts";
 import { useInstalledEngines } from "./verify.ts";
 
 const desktop = process.env.APPLE_PI_DESKTOP === "1";
@@ -23,7 +24,8 @@ const piDefaultModel =
     ? `${piSettings.defaultProvider}/${piSettings.defaultModel}`
     : undefined;
 const modelName = process.env.APPLE_PI_MODEL ?? piDefaultModel ?? "fireworks/accounts/fireworks/models/kimi-k3p1-pro";
-const port = Number(process.env.PORT ?? 4740);
+const port = readPort();
+const publicOrigin = readPublicOrigin();
 const [command, dir] = process.argv.slice(2);
 const refuse = (error: unknown): never => {
   if (!(error instanceof Refusal)) throw error;
@@ -31,16 +33,8 @@ const refuse = (error: unknown): never => {
   process.exit(1);
 };
 
-if (command === "restore") {
-  if (!dir) throw new Error("Usage: restore <checkpoint directory>");
-  let restored;
-  try {
-    restored = restoreCheckpoint(resolve(dir), stateDir, cwd);
-  } catch (error) {
-    refuse(error);
-  }
-  console.log(`Restored ${dir} into ${stateDir}: ${JSON.stringify(restored)}`);
-} else if (command) throw new Error(`Unknown command ${command}. Commands: restore <dir>.`);
+if (command === "restore" && !dir) throw new Error("Usage: restore <checkpoint directory>");
+if (command && command !== "restore") throw new Error(`Unknown command ${command}. Commands: restore <dir>.`);
 
 const modelRuntime = await ModelRuntime.create({
   authPath: join(piAgentDir, "auth.json"),
@@ -64,6 +58,16 @@ const keyNames = () =>
   findEnvKeys(provider, new Proxy({}, { get: () => "set" }))?.join(" or ") ?? `an API key for ${provider}`;
 if (!(await modelRuntime.checkAuth(provider))) unusable(`${keyNames()} is not set`);
 
+if (command === "restore") {
+  let restored;
+  try {
+    restored = restoreCheckpoint(resolve(dir!), stateDir, cwd);
+  } catch (error) {
+    refuse(error);
+  }
+  console.log(`Restored ${dir} into ${stateDir}: ${JSON.stringify(restored)}`);
+}
+
 useInstalledEngines();
 const effort = EFFORTS.find((effort) => effort === piSettings.defaultThinkingLevel);
 const host = await createHost({
@@ -73,15 +77,25 @@ const host = await createHost({
   modelRuntime,
   ...(effort === undefined ? {} : { effort }),
 }).catch(refuse);
-const server = await serve(host, port, () => shutdown());
+const server = await (async () => {
+  try {
+    return await serve(host, port, () => shutdown());
+  } catch (error) {
+    await host.stop();
+    throw error;
+  }
+})();
 
 let shuttingDown = false;
 async function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
   console.log("Stopping host...");
-  await host.stop();
-  await server.close();
+  try {
+    await host.stop();
+  } finally {
+    await server.close();
+  }
   console.log("Host stopped.");
   process.exit(0);
 }
@@ -96,10 +110,7 @@ console.log(
 function openView() {
   const url = server.launch();
   console.log(`Sign in: ${url}`);
-  if (process.env.APPLE_PI_PUBLIC_ORIGIN)
-    console.log(
-      `Remote sign in: ${process.env.APPLE_PI_PUBLIC_ORIGIN}/#code=${new URL(server.launch()).hash.slice(6)}`,
-    );
+  if (publicOrigin) console.log(`Remote sign in: ${publicOrigin}/#code=${new URL(server.launch()).hash.slice(6)}`);
   spawn(process.platform === "darwin" ? "open" : "xdg-open", [url], { stdio: "ignore", detached: true }).unref();
 }
 if (desktop) {

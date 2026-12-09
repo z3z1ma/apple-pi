@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { request } from "node:http";
+import { createServer, type AddressInfo } from "node:net";
+import { readPort, readPublicOrigin } from "../src/startup-config.ts";
 import { rows, tempDir, until } from "./harness.ts";
 
 const MAIN = join(import.meta.dirname, "..", "src", "main.ts");
@@ -120,5 +122,67 @@ test("an explicitly configured HTTPS proxy origin preserves local origin checks 
   } finally {
     child.kill("SIGINT");
     await new Promise((resolve) => child.once("exit", resolve));
+  }
+});
+
+test("startup configuration validates port and canonical HTTPS origin", () => {
+  for (const port of ["", "-1", "65536", "1.5", "abc", " 80", "0x50", "1e3"])
+    assert.throws(() => readPort(port), /PORT must be an integer/);
+  assert.equal(readPort("0"), 0);
+  assert.equal(readPort("65535"), 65535);
+  for (const origin of [
+    "invalid",
+    "http://example.test",
+    "https://example.test/",
+    "https://example.test/path",
+    "https://username@example.test",
+  ])
+    assert.throws(() => readPublicOrigin(origin), /APPLE_PI_PUBLIC_ORIGIN must be an HTTPS origin/);
+  assert.equal(readPublicOrigin(""), undefined);
+  assert.equal(readPublicOrigin("https://example.test:444"), "https://example.test:444");
+});
+
+test("invalid startup configuration is refused before attempting a restore or initializing state", () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const cwd = tempDir("apple-pi-work-");
+  const { env } = environment(stateDir);
+  for (const [override, message] of [
+    [{ PORT: "65536" }, /PORT must be an integer/],
+    [{ APPLE_PI_PUBLIC_ORIGIN: "http://workspace.example.test" }, /APPLE_PI_PUBLIC_ORIGIN must be an HTTPS origin/],
+  ] as const) {
+    const child = spawnSync(process.execPath, [MAIN, "restore", join(cwd, "missing-checkpoint")], {
+      cwd,
+      env: { ...env, ...override },
+      encoding: "utf8",
+      timeout: 30000,
+    });
+    assert.equal(child.status, 1);
+    assert.match(child.stderr, message);
+    assert.deepEqual(readdirSync(stateDir), []);
+  }
+});
+
+test("an occupied loopback port refuses startup and deliberately stops the initialized host", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const cwd = tempDir("apple-pi-work-");
+  const { env } = environment(stateDir);
+  const blocker = createServer();
+  await new Promise<void>((resolve, reject) => {
+    blocker.once("error", reject);
+    blocker.listen(0, "127.0.0.1", resolve);
+  });
+  try {
+    const child = spawnSync(process.execPath, [MAIN], {
+      cwd,
+      env: { ...env, PORT: String((blocker.address() as AddressInfo).port), FIREWORKS_API_KEY: "not-a-real-key" },
+      encoding: "utf8",
+      timeout: 30000,
+    });
+    assert.equal(child.status, 1, child.stderr);
+    assert.match(child.stderr, /EADDRINUSE/);
+    assert.doesNotMatch(child.stdout, /Sign in:/);
+    assert.deepEqual(rows(stateDir, "SELECT stop FROM hosts"), [["deliberate"]]);
+  } finally {
+    await new Promise<void>((resolve) => blocker.close(() => resolve()));
   }
 });

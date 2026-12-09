@@ -1,0 +1,183 @@
+// Browser wire contract for the host state and event stream. This slice is shared by lockstep host and page;
+// it describes the existing JSON shape, not persistence queries or live host objects. SDK entries and partial
+// events retain their SDK types because they cross this boundary unchanged.
+import type { AgentSessionEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { BudgetReading } from "./budgets.ts";
+
+export interface AdmissionReading {
+  reserved: number;
+  total: number;
+  queued: number;
+}
+
+export type Source = "human" | "peer" | "tool" | "self" | "note" | "watcher";
+
+export interface StoredEntry {
+  seq: number;
+  source: Source;
+  entry: SessionEntry;
+  stack_version_id: number;
+}
+
+export type TaskStatus = "draft" | "ready" | "closed";
+
+export interface Task {
+  id: number;
+  title: string;
+  dir: string;
+  parent_id: number | null;
+  status: TaskStatus;
+  created_by: string | null;
+  created_at: string;
+  source_entry_id: string | null;
+  source_task_id: number | null;
+  description_revision: string | null;
+  description_changed_at: string | null;
+  description_lines: number | null;
+  meta: string | null;
+}
+
+export interface Inference {
+  id: number;
+  leaf_entry_id: string | null;
+  model: string;
+  effort: string;
+  readings: string;
+  stop_reason: string | null;
+  error: string | null;
+  created_at: string;
+}
+
+interface HostIdentity {
+  id: string;
+  hostname: string;
+  pid: number;
+  state_dir: string;
+  started_at: string;
+}
+
+export interface TrajectoryInfo {
+  id: string;
+  name: string;
+  purpose: string | null;
+  started_by: string | null;
+  parent: string | null;
+  parent_seq: number | null;
+  inference: Inference | null;
+  last_text: string | null;
+  last_entry_at: string | null;
+  last_seq: number | null;
+  created_at: string;
+  state: "running" | "idle";
+  pending: number;
+  written: number;
+  addressed: boolean;
+  model: string | null;
+  effort: string | null;
+  cwd: string;
+  cost: number;
+  budgets: BudgetReading[];
+  deadline: string | null;
+  interrupted: boolean;
+  held: boolean;
+}
+
+export type TaskSummaryRow = Task & {
+  creator: string | null;
+  participants: { id: string; name: string; focused: number }[];
+};
+export type TaskInfo = TaskSummaryRow & { deadline: string | null };
+
+export interface HumanRequest {
+  id: number;
+  sender: string | null;
+  task_id: number | null;
+  body: string;
+  refs: string | null;
+  created_at: string;
+}
+
+export interface Command {
+  id: number;
+  trajectory: string;
+  command: string;
+  background: number;
+  steer_lines: number;
+  load: number;
+  state: string;
+  pgid: number | null;
+  queued_at: string;
+  started_at: string | null;
+}
+
+interface ViewInfo {
+  trajectory: string;
+  agent: string;
+  path: string;
+  revision: string;
+  created: string;
+  changed: string;
+  pinned: boolean;
+}
+
+interface ExtensionInfo {
+  id: number;
+  kind: "view" | "operation" | "service";
+  name: string;
+  path: string;
+  owner: string | null;
+  task: number | null;
+  revision: string;
+  state: string;
+}
+
+export interface TerminalInfo {
+  id: string;
+  host: string;
+  host_id: string;
+  cwd: string;
+  opened_by: string;
+  opened_at: string;
+  controller: string | null;
+  returns_to: { name: string; since: string } | null;
+  private: boolean;
+  foreground: string;
+  command_line: string;
+  load: number;
+  cols: number;
+  rows: number;
+}
+
+export type ViewerEvent =
+  | { type: "state"; terminal: TerminalInfo; you: boolean }
+  | { type: "reset"; screen: string }
+  | { type: "data"; data: string }
+  | { type: "gone"; reason: string };
+
+export interface HostState {
+  host: HostIdentity;
+  cwd: string;
+  model: string;
+  trajectories: TrajectoryInfo[];
+  requests: HumanRequest[];
+  bash: AdmissionReading;
+  commands: Command[];
+  tasks: TaskInfo[];
+  views: ViewInfo[];
+  terminals: TerminalInfo[];
+  extensions: ExtensionInfo[];
+}
+
+export type HostEvent =
+  | { type: "state"; state: HostState }
+  | { type: "entry"; trajectory: string; entry: StoredEntry }
+  | { type: "partial"; trajectory: string; event: AgentSessionEvent | null };
+
+type Id = string | number;
+export type Item = { id: Id };
+// The list's order is sent only when keeping the old order and adding new items at the end would not give it.
+export type ListChange = { set: Item[]; removed: Id[]; order?: Id[] };
+export type StateChanges = { fields: Partial<HostState>; lists: Record<string, ListChange> };
+
+// The first state is whole, subsequent states are changes; other events are sent unchanged.
+export type HostStreamEvent = HostEvent | { type: "state"; changes: StateChanges };

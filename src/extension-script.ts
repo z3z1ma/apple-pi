@@ -7,8 +7,8 @@ import type { createCommands } from "./bash.ts";
 import type { Caller, Operation } from "./operations.ts";
 import { revisionOf } from "./instruments/files.ts";
 import type { RunEnd } from "./shell.ts";
+import { quoteShellArgument } from "./core/shell-quote.ts";
 
-export const quoted = (path: string) => (/^[\w@%+=:,./-]+$/.test(path) ? path : `'${path.replaceAll("'", `'\\''`)}'`);
 export const what = (file: ExtensionFile) => `The ${file.kind} ${file.path} at revision ${file.revision}`;
 export const stderrTail = (path: string) => truncateTail(readFileSync(path, "utf8")).content.trim();
 
@@ -52,7 +52,7 @@ export function scriptOperation(
         owner,
         {
           callId: `file:${file.path}@${revision}`,
-          command: quoted(file.path),
+          command: quoteShellArgument(file.path),
           cwd: dirname(dirname(file.path)),
           input: JSON.stringify(params),
           env,

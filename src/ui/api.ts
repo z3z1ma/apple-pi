@@ -2,35 +2,39 @@
 // of what the host sends.
 import type { Message } from "@earendil-works/pi-ai";
 import type { BashDetails } from "../bash.ts";
-import { applyChanges, type StateChanges } from "../changes.ts";
-import type { Host, HostEvent, HostState } from "../host.ts";
-import type { Result } from "../operations.ts";
-import type { TerminalInfo, ViewerEvent } from "../pty.ts";
-import type { Store, StoredEntry } from "../store.ts";
-import type { DeliveryDetails } from "../tasks.ts";
-
-export type {
-  BashDetails,
-  DeliveryDetails,
+import { applyChanges } from "../changes.ts";
+import type { Host } from "../host.ts";
+import type {
   HostEvent,
   HostState,
-  Message,
-  Result,
+  HostStreamEvent,
+  Inference,
   StoredEntry,
-  TerminalInfo,
   ViewerEvent,
-};
-export type TrajectoryInfo = HostState["trajectories"][number];
-export type TaskInfo = HostState["tasks"][number];
-export type Command = HostState["commands"][number];
+} from "../browser-contract.ts";
+export type {
+  Command,
+  HostEvent,
+  HostState,
+  HumanRequest,
+  Inference,
+  StoredEntry,
+  TaskInfo,
+  TerminalInfo,
+  TrajectoryInfo,
+  ViewerEvent,
+} from "../browser-contract.ts";
+import type { Result } from "../operations.ts";
+import type { Store } from "../store.ts";
+import type { DeliveryDetails } from "../tasks.ts";
+
+export type { BashDetails, DeliveryDetails, Message, Result };
 export type TaskMessage = ReturnType<Store["taskMessages"]>[number];
 export type TaskLinks = ReturnType<Store["taskLinks"]>;
-export type Inference = ReturnType<Store["inferences"]>[number];
 export type ScriptCall = ReturnType<Store["scriptCalls"]>[number];
 export type Mentions = ReturnType<Store["mentions"]>;
 export type CommandRecord = ReturnType<Store["commands"]>[number];
 export type OpenChoice = Awaited<ReturnType<typeof import("../instruments/files.ts").openChoices>>[number];
-export type HumanRequest = HostState["requests"][number];
 export type Instrument = { name: string; path: string; revision: string };
 export type TaskSummary = ReturnType<typeof import("../instruments/files.ts").taskSummary>;
 export type TaskFiles = Awaited<ReturnType<typeof import("../instruments/files.ts").taskFiles>>;
@@ -151,7 +155,7 @@ export async function watchHost(
 ) {
   while (!signal.aborted && token) {
     let state: HostState;
-    const receive = (received: HostEvent | { type: "state"; changes: StateChanges }) => {
+    const receive = (received: HostStreamEvent) => {
       const event: HostEvent =
         "changes" in received ? { type: "state", state: (state = applyChanges(state, received.changes)) } : received;
       if (event.type === "state") state = event.state;

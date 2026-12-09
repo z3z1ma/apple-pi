@@ -3,7 +3,8 @@
 import { existsSync } from "node:fs";
 import { dirname } from "node:path";
 import type { createCommands } from "./bash.ts";
-import { quoted, what, stderrTail } from "./extension-script.ts";
+import { what, stderrTail } from "./extension-script.ts";
+import { quoteShellArgument } from "./core/shell-quote.ts";
 import type { RunEnd } from "./shell.ts";
 import { WORKSPACE, type ExtensionFile, type Store } from "./store.ts";
 
@@ -67,7 +68,7 @@ export function createServices({
       owner,
       {
         callId: `file:${file.path}@${file.revision}`,
-        command: quoted(file.path),
+        command: quoteShellArgument(file.path),
         cwd: dirname(dirname(file.path)),
         steer: owner.id !== WORKSPACE,
       },

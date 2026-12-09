@@ -1,3 +1,4 @@
+import { bareName } from "./core/trajectory-name.ts";
 import { readScore } from "./score.ts";
 import type { AmbientSnapshot } from "./ambient.ts";
 import { createHash } from "node:crypto";
@@ -9,8 +10,17 @@ import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { validateBudget, type BudgetTarget, type BudgetReading } from "./budgets.ts";
 import type { Dependency } from "./checkpoint.ts";
 import type { Reference } from "./references.ts";
-
-type Source = "human" | "peer" | "tool" | "self" | "note" | "watcher";
+import type {
+  Command,
+  HumanRequest,
+  Inference,
+  Source,
+  StoredEntry,
+  Task,
+  TaskStatus,
+  TaskSummaryRow,
+} from "./browser-contract.ts";
+export type { StoredEntry, Task, TaskStatus } from "./browser-contract.ts";
 
 // The id and name of the owner of what the workspace keeps: the shared home and the tasks the human created. It is a
 // trajectory row that never infers, takes no messages, is never retired and is in no list of agents.
@@ -43,31 +53,6 @@ export interface StackVersion {
   messages: Message[];
   origin: "start" | "fork" | "edit" | "rollback";
   note: string | null;
-}
-
-export interface StoredEntry {
-  seq: number;
-  source: Source;
-  entry: SessionEntry;
-  stack_version_id: number;
-}
-
-export type TaskStatus = "draft" | "ready" | "closed";
-
-export interface Task {
-  id: number;
-  title: string;
-  dir: string;
-  parent_id: number | null;
-  status: TaskStatus;
-  created_by: string | null;
-  created_at: string;
-  source_entry_id: string | null;
-  source_task_id: number | null;
-  description_revision: string | null;
-  description_changed_at: string | null;
-  description_lines: number | null;
-  meta: string | null;
 }
 
 export type Description = Pick<Task, "description_revision" | "description_changed_at" | "description_lines" | "meta">;
@@ -106,17 +91,6 @@ interface TaskMessage {
   responder: string | null;
   answered_by: number | null;
   audience: { name: string; reason: Audience["reason"]; delivered: 0 | 1 }[];
-}
-
-interface Inference {
-  id: number;
-  leaf_entry_id: string | null;
-  model: string;
-  effort: string;
-  readings: string;
-  stop_reason: string | null;
-  error: string | null;
-  created_at: string;
 }
 
 interface ScriptCall {
@@ -690,9 +664,6 @@ function sourceOf(entry: SessionEntry): Source {
   }
 }
 
-// A name as written to address a trajectory: surrounding whitespace and a leading @ are not part of it.
-export const bareName = (name: string) => name.trim().replace(/^@/, "");
-
 // How a wrong word relates to the words that exist: their count and the three nearest, by edit distance and then by
 // shared prefix, without regard to case.
 export function nearestOf(word: string, candidates: string[]) {
@@ -771,53 +742,48 @@ function rebuildDerived(db: DatabaseSync) {
 // A state directory this host cannot use, with a message for the operator.
 export class Refusal extends Error {}
 
-function migrateDatabase(db: DatabaseSync) {
-  if (db.prepare("PRAGMA user_version").get()!.user_version === beforeMessageRefs) {
-    db.exec(
-      `BEGIN; ALTER TABLE messages ADD COLUMN refs TEXT; ALTER TABLE script_calls ADD COLUMN result_json TEXT; PRAGMA user_version = ${beforeBudgets}; COMMIT;`,
-    );
-  }
-  if (db.prepare("PRAGMA user_version").get()!.user_version === beforeBudgets) {
-    db.exec(`BEGIN; CREATE TABLE IF NOT EXISTS budgets (
-  trajectory_id TEXT PRIMARY KEY REFERENCES trajectories(id),
-  usd REAL CHECK (usd >= 0),
-  responses INTEGER CHECK (responses >= 0),
-  baseline_usd REAL NOT NULL,
-  baseline_responses INTEGER NOT NULL,
-  baseline_unknown INTEGER NOT NULL,
-  created_at TEXT NOT NULL,
-  warned_usd INTEGER NOT NULL DEFAULT 0,
-  warned_responses INTEGER NOT NULL DEFAULT 0
-);
- PRAGMA user_version = ${beforeObservationsAndDeadlines}; COMMIT;`);
-  }
-  if (db.prepare("PRAGMA user_version").get()!.user_version === beforeObservationsAndDeadlines) {
-    // All additions are CREATE IF NOT EXISTS; the journal/foreign-key pragmas stay outside the transaction.
-    db.exec(`BEGIN; ${schema.slice(schema.indexOf("CREATE TABLE"))} PRAGMA user_version = ${schemaId}; COMMIT;`);
+// Only these explicitly supported legacy schemas are eligible for the additive upgrade.
+// Revisit this list and the migration when changing the record schema; never infer compatibility from table names.
+function migrateDatabase(db: DatabaseSync, version: number) {
+  if (![beforeMessageRefs, beforeBudgets, beforeObservationsAndDeadlines].includes(version)) return;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    if (version === beforeMessageRefs)
+      db.exec("ALTER TABLE messages ADD COLUMN refs TEXT; ALTER TABLE script_calls ADD COLUMN result_json TEXT;");
+    // All other changes are additive CREATE IF NOT EXISTS statements. Use the canonical definitions, with
+    // the journal/foreign-key pragmas outside the transaction.
+    db.exec(`${schema.slice(schema.indexOf("CREATE TABLE"))} PRAGMA user_version = ${schemaId}; COMMIT;`);
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
   }
 }
 
-// Gives the schema to an empty database and refuses one that holds another schema, without changing it.
+// Gives the schema to an empty database, upgrades known versions and refuses unknown record schemas.
 function openDatabase(path: string) {
   const db = new DatabaseSync(path);
-  const empty = !db.prepare("SELECT 1 FROM sqlite_schema").get();
-  if (!empty) migrateDatabase(db);
-  if (!empty && db.prepare("PRAGMA user_version").get()!.user_version !== schemaId) {
+  try {
+    const empty = !db.prepare("SELECT 1 FROM sqlite_schema").get();
+    if (!empty) migrateDatabase(db, Number(db.prepare("PRAGMA user_version").get()!.user_version));
+    if (!empty && db.prepare("PRAGMA user_version").get()!.user_version !== schemaId) {
+      throw new Refusal(
+        `${path} was written by a different build of Apple Pi. This build cannot open it. Move ${dirname(path)} away, or start with APPLE_PI_STATE_DIR set to another directory.`,
+      );
+    }
+    db.exec(schema);
+    if (empty) db.exec(`PRAGMA user_version = ${schemaId}`);
+    const built =
+      db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'derived'").get() &&
+      db.prepare("SELECT schema_id FROM derived").get()?.schema_id;
+    if (built !== derivedId) rebuildDerived(db);
+    // Not 0x10002: that also counts tables with no index, and the search index's table, counted while small, is then
+    // scanned on every merge as it grows.
+    db.exec("PRAGMA optimize=0x02");
+    return db;
+  } catch (error) {
     db.close();
-    throw new Refusal(
-      `${path} was written by a different build of Apple Pi. This build cannot open it. Move ${dirname(path)} away, or start with APPLE_PI_STATE_DIR set to another directory.`,
-    );
+    throw error;
   }
-  db.exec(schema);
-  if (empty) db.exec(`PRAGMA user_version = ${schemaId}`);
-  const built =
-    db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'derived'").get() &&
-    db.prepare("SELECT schema_id FROM derived").get()?.schema_id;
-  if (built !== derivedId) rebuildDerived(db);
-  // Not 0x10002: that also counts tables with no index, and the search index's table, counted while small, is then
-  // scanned on every merge as it grows.
-  db.exec("PRAGMA optimize=0x02");
-  return db;
 }
 
 const outputPaths = (dir: string, id: number) => ({
@@ -2087,10 +2053,10 @@ export function openStore(path: string) {
            FROM tasks t ORDER BY t.id`,
         )
         .all()
-        .map((row) => ({ ...row, participants: JSON.parse(row.participants as string) })) as unknown as (Task & {
-        creator: string | null;
-        participants: { id: string; name: string; focused: number }[];
-      })[],
+        .map((row) => ({
+          ...row,
+          participants: JSON.parse(row.participants as string),
+        })) as unknown as TaskSummaryRow[],
 
     // Requests whose responder is the human, that have no disposition, and whose sender is not retired.
     humanRequests: () =>
@@ -2099,14 +2065,7 @@ export function openStore(path: string) {
           `SELECT m.id, s.name AS sender, m.task_id, m.body, m.refs, m.created_at FROM messages m LEFT JOIN trajectories s ON s.id = m.sender_id
            WHERE m.is_request AND m.responder_id IS NULL AND s.retired_at IS NULL AND NOT EXISTS (SELECT 1 FROM messages d WHERE d.answers = m.id) ORDER BY m.id`,
         )
-        .all() as {
-        id: number;
-        sender: string | null;
-        task_id: number | null;
-        body: string;
-        refs: string | null;
-        created_at: string;
-      }[],
+        .all() as unknown as HumanRequest[],
 
     // Terminal actors are given and read as trajectory names, or "human".
     addTerminal(terminal: { id: string; host_id: string; cwd: string; opened_by: string }) {
@@ -2287,18 +2246,7 @@ export function openStore(path: string) {
           `SELECT c.id, t.name AS trajectory, c.command, c.background, c.steer_lines, c.load, c.state, c.pgid, c.queued_at, c.started_at
            FROM commands c JOIN trajectories t ON t.id = c.trajectory_id WHERE c.host_id = ? AND c.state IN ('queued', 'running') ORDER BY c.id`,
         )
-        .all(hostId) as {
-        id: number;
-        trajectory: string;
-        command: string;
-        background: number;
-        steer_lines: number;
-        load: number;
-        state: string;
-        pgid: number | null;
-        queued_at: string;
-        started_at: string | null;
-      }[],
+        .all(hostId) as unknown as Command[],
 
     setBashReading: (hostId: string, reading: { reserved: number; total: number; queued: number }) =>
       db

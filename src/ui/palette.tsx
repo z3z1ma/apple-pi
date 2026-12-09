@@ -5,6 +5,7 @@ import * as api from "./api.ts";
 import type { HostState, Instrument } from "./api.ts";
 import { openNeeds } from "./attention.ts";
 import { startAgent, writeTo } from "./composer.tsx";
+import { listDrafts } from "./drafts.ts";
 import { activity, indexOf, stops, stopsAll, type Ring } from "./facts.ts";
 import { Mark, viewTitle } from "./marks.tsx";
 import { openPlace, openView, Workspace } from "./instruments.tsx";
@@ -63,14 +64,6 @@ const fit = (label: string, query: string) => {
   const at = label.toLowerCase().indexOf(query.toLowerCase().trim());
   return at === 0 ? 0 : at > 0 ? 1 : 2;
 };
-
-// The composer's unsent drafts in this tab, by the place they were written: an agent, a task or the floor.
-const DRAFT = "apple-pi-draft:";
-type Unsent = { text: string; to: string[]; fresh: unknown };
-const drafts = () =>
-  Object.keys(sessionStorage)
-    .filter((key) => key.startsWith(DRAFT))
-    .map((key) => ({ context: key.slice(DRAFT.length), draft: JSON.parse(sessionStorage.getItem(key)!) as Unsent }));
 
 function focusComposer() {
   requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>("form.composer textarea")?.focus());
@@ -283,7 +276,7 @@ type TaskView = Instrument & { task: number };
 
 function draftLines(open: boolean): Line[] {
   return open
-    ? drafts().map(({ context, draft }): Line => {
+    ? listDrafts().map(({ context, draft }): Line => {
         const colon = context.indexOf(":");
         const kind = colon < 0 ? context : context.slice(0, colon);
         const value = context.slice(colon + 1);

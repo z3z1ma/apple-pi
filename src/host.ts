@@ -14,7 +14,6 @@ import {
   DEFAULT_MAX_BYTES,
   DEFAULT_MAX_LINES,
   DefaultResourceLoader,
-  estimateTokens,
   SessionManager,
   SettingsManager,
   truncateHead,
@@ -38,21 +37,15 @@ import { budgetTarget, parameters } from "./parameters.ts";
 import { createTerminals } from "./pty.ts";
 import { createReader } from "./reader.ts";
 import { endMarked, HOST_MARKER, TRAJECTORY_MARKER } from "./shell.ts";
-import {
-  bareName,
-  fewOf,
-  nearestOf,
-  WORKSPACE,
-  type Delivery,
-  type Store,
-  type StoredEntry,
-  type Trajectory,
-} from "./store.ts";
+import { fewOf, nearestOf, WORKSPACE, type Delivery, type Store, type StoredEntry, type Trajectory } from "./store.ts";
+import { bareName, isNameWord, isHumanName } from "./core/trajectory-name.ts";
 import { createTasks, deliveryContent, deliveryDetails, deliverySource } from "./tasks.ts";
 import { unansweredCalls } from "./stack.ts";
+import { estimateStackTokens } from "./stack-validation.ts";
 import { lineageOf, notifyRetired, setTaskDeadline, setAgentDeadline } from "./host-lineage.ts";
 import { initializeStore, initializeModels, writeReferences } from "./host-initialize.ts";
 import { verify } from "./verify.ts";
+import type { HostEvent, HostState } from "./browser-contract.ts";
 
 interface HostOptions {
   effort?: Effort;
@@ -62,12 +55,7 @@ interface HostOptions {
   modelRuntime: ModelRuntime;
 }
 
-export type HostEvent =
-  | { type: "state"; state: HostState }
-  | { type: "entry"; trajectory: string; entry: StoredEntry }
-  | { type: "partial"; trajectory: string; event: AgentSessionEvent | null };
-
-export type HostState = ReturnType<Host["state"]>;
+export type { HostEvent, HostState } from "./browser-contract.ts";
 export type Host = Awaited<ReturnType<typeof createHost>>;
 
 interface Live {
@@ -272,7 +260,7 @@ export async function createHost({
       .sort((a, b) => rank(a) - rank(b) || b.changed.localeCompare(a.changed));
   }
 
-  function state() {
+  function state(): HostState {
     const summaries = store.trajectorySummaries();
     const names = new Map(summaries.map((t) => [t.id, t.name]));
     return {
@@ -475,7 +463,7 @@ export async function createHost({
         const { version, stack, through } = contexts.materialize(live.trajectory);
         const ambient = readAmbient(cwd);
         const dispatched = withAmbient(stack, ambient);
-        const tokens = dispatched.reduce((sum, message) => sum + estimateTokens(message), 0);
+        const tokens = estimateStackTokens(dispatched);
         const reading = readings(live, tokens, ctx.model!);
         const messages = withReadings(dispatched, reading);
         const id = store.addInference({
@@ -936,9 +924,8 @@ export async function createHost({
 
   function newName(name: string) {
     name = bareName(name);
-    if (!/^[\p{L}\p{N}_.-]+$/u.test(name))
-      throw new Error(`A name is one word of letters, digits, -, _ or .; "${name}" is not.`);
-    if (name.toLowerCase() === "human") throw new Error("The name human is reserved for the human.");
+    if (!isNameWord(name)) throw new Error(`A name is one word of letters, digits, -, _ or .; "${name}" is not.`);
+    if (isHumanName(name)) throw new Error("The name human is reserved for the human.");
     if (name.toLowerCase() === WORKSPACE) throw new Error(`The name ${WORKSPACE} is reserved for the workspace.`);
     const existing = store.trajectory(name);
     if (existing) throw new Error(`A trajectory named ${existing.name} already exists.`);

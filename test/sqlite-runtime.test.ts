@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync, constants } from "node:sqlite";
 import { test } from "node:test";
-import { openReader, openStore } from "../src/store.ts";
+import { openReader, openStore, Refusal, restoreDatabase } from "../src/store.ts";
 
 test("the runtime reads live and closed WAL databases through read-only SQLite connections", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "apple-pi-sqlite-"));
@@ -46,71 +46,132 @@ test("SQLite supports authorizer installation, denial and removal", () => {
   }
 });
 
-test("the message attachment migration preserves an existing record", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "apple-pi-sqlite-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const path = join(dir, "workspace.db");
-  openStore(path).close();
+// The fixtures contain record and derived DDL from the actual historical commits, not a
+// current database with a different version number. The intermediate supported ID has
+// the oldest shape plus the two nullable attachment columns, before budgets existed.
+const versions = [-784036270, -726817921, -496260161];
+
+function legacyDatabase(path: string, version: number) {
   const db = new DatabaseSync(path);
-  db.exec(
-    "DROP VIEW budget_readings; DROP VIEW budget_members; DROP INDEX budget_children; DROP TABLE budgets; DROP TABLE ambient_contexts; UPDATE derived SET schema_id = 0; ALTER TABLE messages DROP COLUMN refs; ALTER TABLE script_calls DROP COLUMN result_json; PRAGMA user_version = -784036270; INSERT INTO messages (kind, body, created_at) VALUES ('message','old body','2026-01-01'); INSERT INTO script_calls(name, arguments, result, seq, created_at) VALUES ('link','{}','Recorded link:1.',-1,'2026-01-01')",
-  );
+  const fixture = version === -496260161 ? "before-observations-and-deadlines" : "before-message-refs";
+  db.exec(readFileSync(join(import.meta.dirname, "fixtures", "schema", `${fixture}.sql`), "utf8"));
+  if (version === -726817921) {
+    db.exec(`ALTER TABLE messages ADD COLUMN refs TEXT; ALTER TABLE script_calls ADD COLUMN result_json TEXT;
+      PRAGMA user_version = -726817921;`);
+  }
+  db.exec(`INSERT INTO hosts(id, hostname, pid, state_dir, started_at) VALUES ('h','source',1,'/old/state','2026-01-01');
+    INSERT INTO trajectories(id,name,cwd,created_at) VALUES ('a','Mira','/old/work','2026-01-01');
+    INSERT INTO stack_versions(id,trajectory_id,base_seq,messages,origin,created_at) VALUES (1,'a',-1,'[]','start','2026-01-01');
+    INSERT INTO entries(trajectory_id,seq,id,type,role,source,entry,stack_version_id) VALUES
+      ('a',0,'e','message','assistant','self','{"timestamp":"2026-01-01","message":{"content":[{"type":"text","text":"historical witness"}],"usage":{"input":5,"output":2,"cost":{"total":0.1}}}}',1);
+    INSERT INTO messages(kind,body,created_at) VALUES ('message','old body','2026-01-01');
+    INSERT INTO script_calls(name,arguments,result,seq,created_at) VALUES ('link','{}','Recorded link:1.',-1,'2026-01-01');
+    INSERT INTO tasks(id,title,dir,status,created_at) VALUES (1,'old task','/old/task','draft','2026-01-01');
+    INSERT INTO checkpoints(id,host_id,dir,cwd,dependencies,created_at) VALUES ('cut','h','/old/cut','/old/work','[]','2026-01-01');
+    INSERT INTO lineage VALUES ('a','a',NULL);
+    INSERT INTO entry_usage VALUES ('a',0,5,2,NULL,NULL,0.1);
+    INSERT INTO usage_totals VALUES ('a',1,5,2,0,0,0.1);
+    INSERT INTO entry_times VALUES ('a',0,'2026-01-01','assistant');
+    INSERT INTO entry_text(rowid,text) SELECT rowid,'historical witness' FROM entries;`);
+  if (version !== -784036270)
+    db.exec(`UPDATE messages SET refs='["task:1"]'; UPDATE script_calls SET result_json='{"id":1}';`);
+  if (version === -496260161)
+    db.exec(
+      `INSERT INTO budgets(trajectory_id,responses,baseline_usd,baseline_responses,baseline_unknown,created_at) VALUES ('a',3,0,0,0,'2026-01-01');`,
+    );
   db.close();
+}
+
+function assertUpgraded(path: string, version: number) {
   const store = openStore(path);
   try {
     assert.equal(store.message(1)?.body, "old body");
-    assert.equal(store.message(1)?.refs, null);
-    const reader = openReader(path);
-    try {
-      assert.deepEqual(reader.query("SELECT result, result_json FROM script_calls").rows, [["Recorded link:1.", null]]);
-    } finally {
-      reader.close();
-    }
+    assert.equal(store.message(1)?.refs, version === -784036270 ? null : '["task:1"]');
+    assert.equal(store.ambientContext(1), undefined);
   } finally {
     store.close();
   }
-});
+  const reader = openReader(path);
+  try {
+    assert.deepEqual(reader.query("PRAGMA user_version").rows, [[915295238]]);
+    assert.deepEqual(reader.query("SELECT schema_id FROM derived").rows, [[-1799657385]]);
+    assert.deepEqual(reader.query("PRAGMA integrity_check").rows, [["ok"]]);
+    assert.deepEqual(reader.query("PRAGMA foreign_key_check").rows, []);
+    assert.deepEqual(reader.query("SELECT result, result_json FROM script_calls").rows, [
+      ["Recorded link:1.", version === -784036270 ? null : '{"id":1}'],
+    ]);
+    assert.deepEqual(reader.query("SELECT responses FROM budgets").rows, version === -496260161 ? [[3]] : []);
+    assert.deepEqual(reader.query("SELECT count(*) FROM observations").rows, [[0]]);
+    assert.deepEqual(reader.query("SELECT count(*) FROM deadlines").rows, [[0]]);
+    assert.deepEqual(
+      reader.query("SELECT trajectory_id, responses, input_tokens, output_tokens, cost FROM usage").rows,
+      [["a", 1, 5, 2, 0.1]],
+    );
+    assert.deepEqual(reader.query("SELECT entry_id FROM transcript WHERE trajectory_id='a'").rows, [["e"]]);
+    assert.deepEqual(reader.query("SELECT count(*) FROM entry_text WHERE entry_text MATCH 'witness'").rows, [[1]]);
+  } finally {
+    reader.close();
+  }
+}
 
-test("the budget migration also opens workspaces with message attachments already installed", (t) => {
+for (const version of versions) {
+  test(`legacy schema ${version} upgrades on open and on checkpoint restore, preserving records`, (t) => {
+    const dir = mkdtempSync(join(tmpdir(), "apple-pi-sqlite-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const source = join(dir, "workspace.db");
+    legacyDatabase(source, version);
+    const before = readFileSync(source);
+    const destination = join(dir, "restored");
+    mkdirSync(destination);
+    const path = join(destination, "workspace.db");
+    assert.deepEqual(restoreDatabase(dir, path, "/new/work", join(destination, "tasks")), {
+      checkpoint: "cut",
+      dependencies: [],
+      tasks: [{ id: 1, source: "/old/task", dir: join(destination, "tasks", "1") }],
+    });
+    assertUpgraded(path, version);
+    const reader = openReader(path);
+    try {
+      assert.deepEqual(reader.query("SELECT cwd, restored_from FROM trajectories").rows, [["/new/work", "cut"]]);
+      assert.deepEqual(reader.query("SELECT stop FROM hosts").rows, [["checkpoint"]]);
+    } finally {
+      reader.close();
+    }
+    assert.deepEqual(readFileSync(source), before, "restore upgrades only its copy");
+    assertUpgraded(source, version);
+    assertUpgraded(source, version); // Reopening is idempotent.
+  });
+}
+
+test("unknown nonempty schemas refuse without changing the record", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "apple-pi-sqlite-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const path = join(dir, "workspace.db");
-  openStore(path).close();
   const db = new DatabaseSync(path);
-  db.exec(
-    "DROP VIEW budget_readings; DROP VIEW budget_members; DROP INDEX budget_children; DROP TABLE budgets; DROP TABLE ambient_contexts; UPDATE derived SET schema_id = 0; PRAGMA user_version = -726817921; INSERT INTO messages (kind,body,refs,created_at) VALUES ('message','attached','[\"task:1\"]','2026-01-01')",
+  db.exec("CREATE TABLE unknown(value); INSERT INTO unknown VALUES (42); PRAGMA user_version=123;");
+  db.close();
+  const before = readFileSync(path);
+  assert.throws(() => openStore(path), Refusal);
+  const destination = join(dir, "restored");
+  mkdirSync(destination);
+  assert.throws(
+    () => restoreDatabase(dir, join(destination, "workspace.db"), "/new/work", join(destination, "tasks")),
+    Refusal,
   );
-  db.close();
-  const store = openStore(path);
-  try {
-    assert.equal(store.message(1)?.refs, '["task:1"]');
-    assert.deepEqual(store.budgetReadings("absent"), []);
-  } finally {
-    store.close();
-  }
+  assert.deepEqual(readFileSync(path), before);
 });
 
-test("the observations and deadlines migration preserves the existing workspace record", (t) => {
+test("a failed legacy upgrade rolls back earlier DDL and keeps its original version", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "apple-pi-sqlite-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const path = join(dir, "workspace.db");
-  openStore(path).close();
+  legacyDatabase(path, -784036270);
   const db = new DatabaseSync(path);
-  db.exec(`DROP VIEW deadlines; DROP TABLE deadline_events; DROP TABLE observations;
-    PRAGMA user_version = -496260161;
-    INSERT INTO messages(kind,body,created_at) VALUES ('message','existing record','2026-12-08');`);
+  // Both attachment ALTERs and the budget ADD succeed; a later CREATE fails.
+  // No intermediate version or partially upgraded record should be committed.
+  db.exec("CREATE INDEX observations ON tasks(title);");
   db.close();
-  const store = openStore(path);
-  try {
-    assert.equal(store.message(1)?.body, "existing record");
-    const reader = openReader(path);
-    try {
-      assert.deepEqual(reader.query("SELECT count(*) FROM observations").rows, [[0]]);
-      assert.deepEqual(reader.query("SELECT count(*) FROM deadlines").rows, [[0]]);
-    } finally {
-      reader.close();
-    }
-  } finally {
-    store.close();
-  }
+  const before = readFileSync(path);
+  assert.throws(() => openStore(path), /index named observations/);
+  assert.deepEqual(readFileSync(path), before);
 });

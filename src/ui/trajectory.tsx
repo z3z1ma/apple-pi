@@ -9,6 +9,7 @@ import {
   type Retired,
 } from "./record-model.ts";
 import { DeadlineForm } from "./deadline.tsx";
+import { splitRefs, withReferences } from "../references.ts";
 import { budgetText } from "../budgets.ts";
 // An agent's record, read as a conversation and as a document. A turn opens with a message to the agent and runs
 // until it settles; earlier turns fold to their head, their facts and the agent's last words. Each item has a margin
@@ -72,7 +73,7 @@ import { agentStyle, Mark } from "./marks.tsx";
 import { Kbd, KEYS, pickedLines, typing } from "./keys.tsx";
 import { go, paths, setParam, useRoute } from "./route.ts";
 import { ask, Copy, When } from "./shell.tsx";
-import { RefChip, RefName, splitRefs, Words } from "./words.tsx";
+import { RefChip, RefName, Words } from "./words.tsx";
 import { viewBlocks } from "../instruments/validate.ts";
 import "./record.css";
 
@@ -1472,7 +1473,7 @@ function SendForm({
     const form = event.currentTarget;
     const field = (key: string) => (form.elements.namedItem(key) as HTMLInputElement).value;
     const words = field("message").trim();
-    const message = `${words ? `${words}\n\n` : ""}References:\n- ${reference}`;
+    const message = withReferences(words, [reference], true);
     if (!(await busy(form, api.operation("send", { to: [field("to")], message })))) return;
     form.reset();
     ref.current?.hidePopover();

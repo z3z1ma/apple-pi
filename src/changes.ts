@@ -1,12 +1,7 @@
 // A state event carries the host state whole once, when a stream opens, and after that only what changed: in each
 // list whose items have ids, the items that are new or changed and the ids removed; any other field whole.
-import type { HostState } from "./host.ts";
-
-type Id = string | number;
-type Item = { id: Id };
-// The list's order is sent only when keeping the old order and adding new items at the end would not give it.
-type ListChange = { set: Item[]; removed: Id[]; order?: Id[] };
-export type StateChanges = { fields: Partial<HostState>; lists: Record<string, ListChange> };
+import type { HostState, Item, ListChange, StateChanges } from "./browser-contract.ts";
+export type { StateChanges } from "./browser-contract.ts";
 
 const isList = (value: unknown): value is Item[] =>
   Array.isArray(value) && value.every((item) => typeof item === "object" && item !== null && "id" in item);
@@ -37,7 +32,8 @@ export function stateChanges(before: HostState, after: HostState): StateChanges 
 }
 
 export function applyChanges(state: HostState, { fields, lists }: StateChanges): HostState {
-  const next: Record<string, unknown> = { ...state, ...fields };
-  for (const [key, change] of Object.entries(lists)) next[key] = merge(next[key] as Item[], change);
-  return next as HostState;
+  const next = { ...state, ...fields };
+  for (const [key, change] of Object.entries(lists))
+    Object.assign(next, { [key]: merge(next[key as keyof HostState] as Item[], change) });
+  return next;
 }

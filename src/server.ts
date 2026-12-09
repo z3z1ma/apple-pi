@@ -3,7 +3,9 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { stateChanges } from "./changes.ts";
-import { type Host, type HostEvent, type HostState } from "./host.ts";
+import { readPublicOrigin } from "./startup-config.ts";
+import type { Host } from "./host.ts";
+import type { HostEvent, HostState, HostStreamEvent } from "./browser-contract.ts";
 import { describe } from "./operations.ts";
 import {
   choose,
@@ -23,6 +25,7 @@ import { showViews } from "./instruments/sources.ts";
 import { proposable } from "./instruments/catalog.ts";
 
 import { runtimeCommand } from "./layout.ts";
+import { quoteShellArgument } from "./core/shell-quote.ts";
 import { serveStatic } from "./server-assets.ts";
 import { readJson, send, refuse } from "./server-http.ts";
 const requestAcceptsJson = (request: IncomingMessage) => request.headers.accept?.includes("application/json") ?? false;
@@ -34,8 +37,6 @@ const sendJson = (response: ServerResponse, status: number, value: unknown) =>
 const openEvents = (response: ServerResponse) =>
   response.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-cache" });
 const writeEvent = (response: ServerResponse) => (event: unknown) => response.write(`${JSON.stringify(event)}\n`);
-
-const shell = (value: string) => (/^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`);
 
 const secret = () => randomBytes(32).toString("base64url");
 
@@ -57,9 +58,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
   const humans = new Set<string>();
   let origin = "";
   // Explicit HTTPS reverse-proxy origin, e.g. Tailscale Serve. Never trust forwarded headers.
-  const publicOrigin = process.env.APPLE_PI_PUBLIC_ORIGIN;
-  if (publicOrigin && (new URL(publicOrigin).protocol !== "https:" || new URL(publicOrigin).origin !== publicOrigin))
-    throw new Error("APPLE_PI_PUBLIC_ORIGIN must be an HTTPS origin without a path.");
+  const publicOrigin = readPublicOrigin();
 
   const routes: [string, RegExp, (call: Call) => unknown][] = [
     ["GET", /^\/api\/state$/, () => host.state()],
@@ -76,7 +75,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
         let stalled = false;
         let latest: HostState | null = null;
         const partials = new Map<string, HostEvent>();
-        const write = (event: unknown) => {
+        const write = (event: HostStreamEvent) => {
           if (!response.write(`${JSON.stringify(event)}\n`) && !stalled) {
             stalled = true;
             response.once("drain", drain);
@@ -359,7 +358,7 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
         const written = await host.checkpoint(body.dir);
         return {
           ...written,
-          restore: `APPLE_PI_STATE_DIR=<empty state directory> ${runtimeCommand("main")} restore ${shell(written.dir)}`,
+          restore: `APPLE_PI_STATE_DIR=<empty state directory> ${runtimeCommand("main")} restore ${quoteShellArgument(written.dir)}`,
         };
       },
     ],
@@ -452,10 +451,18 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     }
   });
 
-  return new Promise<{ url: string; launch: () => string; close: () => Promise<void> }>((resolve) => {
+  return new Promise<{ url: string; launch: () => string; close: () => Promise<void> }>((resolve, reject) => {
+    server.once("error", reject);
     server.listen(port, "127.0.0.1", () => {
       origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-      host.serving(origin);
+      server.removeListener("error", reject);
+      try {
+        host.serving(origin);
+      } catch (error) {
+        server.closeAllConnections();
+        server.close(() => reject(error));
+        return;
+      }
       resolve({
         url: `${origin}/`,
         // The code is in the fragment, which browsers never send to a server; the page exchanges it once for a token.

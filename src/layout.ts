@@ -1,4 +1,5 @@
 import { extname, dirname, join } from "node:path";
+import { quoteShellArgument } from "./core/shell-quote.ts";
 
 // Source checkout: src/*.ts. Installed build: dist/runtime/*.js. Native bundle
 // supplies an explicit map of embedded resources; it never resolves those against cwd.
@@ -17,6 +18,7 @@ export const resourceFile = (path: string) =>
     : path.startsWith("dist/")
       ? join(packageRoot, path)
       : join(runtimeRoot, path));
-const shell = (value: string) => (/^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`);
 export const runtimeCommand = (path: "main" | "instruments/check") =>
-  native ? `${shell(process.execPath)}${path === "main" ? "" : " check-view"}` : `node ${shell(runtimeFile(path))}`;
+  native
+    ? `${quoteShellArgument(process.execPath)}${path === "main" ? "" : " check-view"}`
+    : `node ${quoteShellArgument(runtimeFile(path))}`;

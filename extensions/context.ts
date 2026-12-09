@@ -15,7 +15,6 @@ import { dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
   convertToLlm,
-  estimateTokens,
   type ExtensionAPI,
   type ExtensionContext,
   type SessionEntry,
@@ -27,6 +26,15 @@ import {
   type Message,
   type SystemMessage,
 } from "@earendil-works/pi-ai";
+import {
+  estimateStackTokens,
+  hasImageFields,
+  hasLeadingSystem,
+  hasText,
+  hasThinking,
+  hasToolCallFields,
+  isObject as object,
+} from "../src/stack-validation.ts";
 import { profileProblem } from "./profile.ts";
 
 const REVISION = "apple-pi.context.v1";
@@ -100,7 +108,6 @@ function publish(path: string, snapshot: Snapshot): Published {
 }
 const jsonCopy = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 const same = (a: unknown, b: unknown) => isDeepStrictEqual(a, b);
-const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const finite = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= 0;
 function requireThat(condition: unknown, reason: string): asserts condition {
   if (!condition) throw Error(reason);
@@ -181,8 +188,7 @@ function validateToolResult(m: MessageRecord, pending: Map<string, string>): voi
 }
 function validateText(block: MessageRecord, m: MessageRecord, original: Message[] | undefined): void {
   requireThat(
-    typeof block["text"] === "string" &&
-      (block["textSignature"] === undefined || typeof block["textSignature"] === "string"),
+    hasText(block) && (block["textSignature"] === undefined || typeof block["textSignature"] === "string"),
     "Invalid text content",
   );
   if (block["textSignature"] !== undefined && original)
@@ -194,8 +200,7 @@ function validateText(block: MessageRecord, m: MessageRecord, original: Message[
 function validateImage(block: MessageRecord, m: MessageRecord, ctx: ExtensionContext | undefined): void {
   requireThat(
     m["role"] !== "assistant" &&
-      typeof block["data"] === "string" &&
-      typeof block["mimeType"] === "string" &&
+      hasImageFields(block) &&
       ["image/png", "image/jpeg", "image/gif", "image/webp"].includes(block["mimeType"]),
     "Invalid image content",
   );
@@ -210,7 +215,7 @@ function validateImage(block: MessageRecord, m: MessageRecord, ctx: ExtensionCon
 function validateThinking(block: MessageRecord, m: MessageRecord): void {
   requireThat(
     m["role"] === "assistant" &&
-      typeof block["thinking"] === "string" &&
+      hasThinking(block) &&
       (block["thinkingSignature"] === undefined || typeof block["thinkingSignature"] === "string"),
     "Invalid thinking content",
   );
@@ -218,11 +223,9 @@ function validateThinking(block: MessageRecord, m: MessageRecord): void {
 function validateToolCall(block: MessageRecord, m: MessageRecord, { pending, ids, original }: ValidationState): void {
   requireThat(
     m["role"] === "assistant" &&
-      typeof block["id"] === "string" &&
+      hasToolCallFields(block) &&
       block["id"] &&
-      typeof block["name"] === "string" &&
       block["name"] &&
-      object(block["arguments"]) &&
       jsonValue(block["arguments"]),
     "Invalid tool call",
   );
@@ -262,16 +265,17 @@ function validateMessage(m: unknown, i: number, state: ValidationState): void {
   if (m["role"] === "toolResult") validateToolResult(m, state.pending);
   for (const block of m["content"]) validateBlock(block, m, state);
 }
-function validate(messages: unknown, ctx?: ExtensionContext, original?: Message[]): asserts messages is Message[] {
-  requireThat(
-    Array.isArray(messages) && messages.length > 0 && messages[0]?.role === "system",
-    "Context requires a leading system message",
-  );
+export function validateNativeContext(
+  messages: unknown,
+  ctx?: ExtensionContext,
+  original?: Message[],
+): asserts messages is Message[] {
+  requireThat(Array.isArray(messages) && hasLeadingSystem(messages), "Context requires a leading system message");
   const state: ValidationState = { pending: new Map(), ids: new Set(), ctx, original };
   for (const [i, m] of messages.entries()) validateMessage(m, i, state);
   requireThat(state.pending.size === 0, "Tool batch is missing one or more results");
   if (ctx?.model) {
-    const tokens = messages.reduce((n, m) => n + estimateTokens(m), 0);
+    const tokens = estimateStackTokens(messages);
     requireThat(
       tokens + 512 <= ctx.model.contextWindow,
       `Projected context estimate ${tokens} plus readings allowance exceeds model window ${ctx.model.contextWindow}`,
@@ -296,7 +300,7 @@ function latestRevision(branch: SessionEntry[], sessionId: string) {
     object(data) && data.version === 1 && data.sessionId === sessionId && data.throughLeafId === entry.parentId,
     "Invalid or copied context revision; disable the extension for native repair",
   );
-  validate(data.messages);
+  validateNativeContext(data.messages);
   return { id: entry.id, data };
 }
 function tail(ctx: ExtensionContext, branch: SessionEntry[], after: string | null): Message[] {
@@ -356,10 +360,10 @@ function editedCandidate(
       base.baseRevisionId === projection.id,
     "Stale or invalid context revision envelope",
   );
-  validate(candidate.messages, undefined, base.messages);
+  validateNativeContext(candidate.messages, undefined, base.messages);
   if (same(candidate.messages, base.messages)) return;
   const edited = normalized([...candidate.messages, ...tail(ctx, branch, base.baseLeafId)], system);
-  validate(edited, ctx, projection.messages);
+  validateNativeContext(edited, ctx, projection.messages);
   return edited;
 }
 function providerRejected(ctx: ExtensionContext, id: string | null): boolean {
@@ -439,7 +443,7 @@ export function installContext(pi: ExtensionAPI): void {
     const system = getCurrentSystemMessage(native);
     if (revision && system) {
       const messages = normalized([...revision.data.messages, ...tail(ctx, branch, revision.id)], system);
-      validate(messages);
+      validateNativeContext(messages);
       published = publish(path, snapshot(ctx, messages, revision.id));
     }
     notify(ctx, path);
@@ -491,10 +495,10 @@ export function installContext(pi: ExtensionAPI): void {
     );
     // Keep a well-formed oversized projection repairable out of band. The
     // candidate still must fit before it can be adopted or sent.
-    validate(messages);
+    validateNativeContext(messages);
     if (!id) id = commit(ctx, snapshot(ctx, messages, null), messages);
     published = publish(path, snapshot(ctx, messages, id));
-    validate(messages, ctx);
+    validateNativeContext(messages, ctx);
     return messages;
   }
   function projectRequest(
@@ -571,7 +575,7 @@ export function installContext(pi: ExtensionAPI): void {
         [...revision.data.messages, ...tail(ctx, branch, revision.id)],
         getCurrentSystemMessage(native),
       );
-      validate(messages);
+      validateNativeContext(messages);
       published = publish(path, snapshot(ctx, messages, revision.id));
     } catch (error) {
       notify(ctx, `Could not refresh settled context: ${String(error)}`, "warning");

@@ -7,7 +7,7 @@ import { Type } from "typebox";
 import { deadlineText, normalizeDeadline } from "./time.ts";
 import { defineOperation, type Caller } from "./operations.ts";
 import { parameters } from "./parameters.ts";
-import { reference, referencesIn, type Reference } from "./references.ts";
+import { reference, referencesIn, withReferences, type Reference } from "./references.ts";
 import { fewOf, type Audience, type Delivery, type Store, type TaskStatus, type Trajectory } from "./store.ts";
 
 // A null actor is the human operator.
@@ -31,9 +31,7 @@ export function deliveryContent(message: Delivery) {
   const facts = deliveryFacts(message);
   if (message.kind === "notice") return `Host: Notice from ${sender} · ${facts.join(" · ")}: ${message.body}`;
   const refs = message.refs ? (JSON.parse(message.refs) as string[]) : [];
-  const body = refs.length
-    ? `${message.body}\n\nReferences:\n${refs.map((ref) => `- ${ref}`).join("\n")}`
-    : message.body;
+  const body = withReferences(message.body, refs);
   if (!message.sender && facts.length === 1) return body;
   return `From: ${[sender, ...facts].join(" · ")}\n\n${body}`;
 }

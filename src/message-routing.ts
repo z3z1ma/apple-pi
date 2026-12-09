@@ -1,4 +1,5 @@
-import { bareName, type Audience, type Store, type Trajectory } from "./store.ts";
+import type { Audience, Store, Trajectory } from "./store.ts";
+import { bareName, isHumanName } from "./core/trajectory-name.ts";
 
 export interface SendOptions {
   message: string;
@@ -69,7 +70,7 @@ function resolveAddress(store: Store, actor: Trajectory | null, address: Address
 
 function resolveResponder(store: Store, request: string | undefined) {
   if (request === undefined) return { responderId: null, asksHuman: false };
-  if (bareName(request).toLowerCase() === "human") return { responderId: null, asksHuman: true };
+  if (isHumanName(bareName(request))) return { responderId: null, asksHuman: true };
   return { responderId: store.requireTrajectory(request).id, asksHuman: false };
 }
 
