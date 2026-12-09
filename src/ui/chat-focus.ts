@@ -79,21 +79,34 @@ export function conversationSignal(item: Item, records?: Records) {
 }
 
 const fromPeer = (item: Item) => item.entries[0].source === "peer";
+const fromWatcher = (item: Item) => item.entries[0].source === "watcher";
 
-export const peerContext = (turn: Turn) => Boolean(turn.head && fromPeer(turn.head) && !turn.items.some(fromHuman));
+export const backgroundHead = (item: Item | null) => Boolean(item && (fromPeer(item) || fromWatcher(item)));
+
+export const backgroundContext = (turn: Turn) => backgroundHead(turn.head) && !turn.items.some(fromHuman);
+
+// Label groups by their actual traffic, using the triggering context only when no traffic occurs in a piece.
+export function backgroundKind(items: Item[], fallback: "peer" | "monitor" = "peer"): "peer" | "monitor" | "mixed" {
+  const monitor = items.some(fromWatcher);
+  const peer = items.some(
+    (item) =>
+      fromPeer(item) || callsOf(assistantOf(item)).some((call) => call.name === "send" && !humanSend(item, call)),
+  );
+  return monitor && peer ? "mixed" : monitor ? "monitor" : peer ? "peer" : fallback;
+}
 
 export function coordinationItem(item: Item, records?: Records) {
   if (humanFacing(item) || conversationSignal(item, records)) return false;
-  if (fromPeer(item)) return true;
+  if (backgroundHead(item)) return true;
   // Mixed assistant items are indivisible. Never hide other work just because it includes a send.
   const calls = callsOf(assistantOf(item));
   return calls.length > 0 && calls.every((call) => call.name === "send");
 }
 
-export function conversationItems(items: Item[], peerContext = false, records?: Records): ConversationItemPart[] {
+export function conversationItems(items: Item[], inBackground = false, records?: Records): ConversationItemPart[] {
   const parts: ConversationItemPart[] = [];
   for (const item of items) {
-    const compact = peerContext
+    const compact = inBackground
       ? !humanFacing(item) && !conversationSignal(item, records)
       : coordinationItem(item, records);
     if (!compact) parts.push({ kind: "item", item });
@@ -110,9 +123,7 @@ export function conversationTurns(turns: Turn[], records?: Records): Conversatio
   const parts: ConversationTurnPart[] = [];
   for (const turn of turns) {
     const compact =
-      turn.head &&
-      fromPeer(turn.head) &&
-      turn.items.every((item) => !humanFacing(item) && !conversationSignal(item, records));
+      backgroundHead(turn.head) && turn.items.every((item) => !humanFacing(item) && !conversationSignal(item, records));
     if (!compact) parts.push({ kind: "turn", turn });
     else {
       const last = parts.at(-1);

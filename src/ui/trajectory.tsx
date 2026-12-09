@@ -9,8 +9,16 @@ import {
   type Retired,
 } from "./record-model.ts";
 import { DeadlineForm } from "./deadline.tsx";
-import { conversationTurns, conversationItems, humanFacing, conversationSignal, peerContext } from "./chat-focus.ts";
-import { ChatMode, CoordinationFold } from "./chat-focus-controls.tsx";
+import {
+  conversationTurns,
+  conversationItems,
+  humanFacing,
+  conversationSignal,
+  backgroundContext,
+  backgroundHead,
+  backgroundKind,
+} from "./chat-focus.ts";
+import { ChatMode, CoordinationFold, backgroundLabel } from "./chat-focus-controls.tsx";
 import { splitRefs, withReferences } from "../references.ts";
 import { budgetText } from "../budgets.ts";
 // An agent's record, read as a conversation and as a document. A turn opens with a message to the agent and runs
@@ -2115,7 +2123,7 @@ function arrivalsSince(items: Item[], away: number | null) {
 // While reading above the tail, distinguish coordination from messages/work the conversation actually shows.
 function compactItems(part: ReturnType<typeof conversationTurns>[number], records: Map<string, CommandRecord>) {
   if (part.kind === "coordination") return part.turns.flatMap((turn) => turn.items);
-  return conversationItems(part.turn.items, peerContext(part.turn), records).flatMap((piece) =>
+  return conversationItems(part.turn.items, backgroundContext(part.turn), records).flatMap((piece) =>
     piece.kind === "coordination" ? piece.items : [],
   );
 }
@@ -2135,7 +2143,7 @@ function arrivalSummary(
 function arrivalLabel(visible: number, coordination: number, asking: number) {
   return [
     visible ? `${visible} new` : null,
-    coordination ? `${coordination} coordination ${coordination === 1 ? "update" : "updates"}` : null,
+    coordination ? `${coordination} background ${coordination === 1 ? "update" : "updates"}` : null,
     asking ? `${asking} ${asking === 1 ? "asks" : "ask"} you` : null,
   ]
     .filter(Boolean)
@@ -2434,17 +2442,27 @@ function RecordHeader({
   );
 }
 function conversationHead(turn: Turn, focused: boolean) {
-  return focused && turn.head?.entries[0].source === "peer" ? turn.items.find(fromHuman) : turn.head;
+  return focused && backgroundHead(turn.head) ? turn.items.find(fromHuman) : turn.head;
 }
-function TurnName({ turn, grouped, focused }: { turn: Turn; grouped: number | undefined; focused: boolean }) {
+type BackgroundSection = { count: number; label: string };
+function TurnName({
+  turn,
+  grouped,
+  focused,
+}: {
+  turn: Turn;
+  grouped: BackgroundSection | undefined;
+  focused: boolean;
+}) {
   if (grouped)
     return (
       <span>
-        Agent coordination · {grouped} {grouped === 1 ? "turn" : "turns"}
+        {grouped.label} · {grouped.count} {grouped.count === 1 ? "turn" : "turns"}
       </span>
     );
   const head = conversationHead(turn, focused);
-  if (!head) return <span>{turn.head ? "Agent coordination" : "before the first message"}</span>;
+  if (!head)
+    return <span>{turn.head ? backgroundLabel(backgroundKind([turn.head])) : "before the first message"}</span>;
   return (
     <>
       <b>{fromHuman(head) ? "you" : ((head.entries[0].entry as any).details?.sender ?? "host")}</b>
@@ -2467,7 +2485,7 @@ function TurnBar({
   reading: number;
   toTurn: (index: number) => void;
   previousTurn: () => void;
-  coordination: Map<number, number>;
+  coordination: Map<number, BackgroundSection>;
   focused: boolean;
 }) {
   const current = turns[reading];
@@ -2491,11 +2509,14 @@ function TurnBar({
 }
 
 function conversationNavigation(turns: Turn[], full: boolean, projected: ReturnType<typeof conversationTurns>) {
-  const coordination = new Map<number, number>();
+  const coordination = new Map<number, BackgroundSection>();
   if (full) return { navigation: turns, coordination };
   const navigation = projected.map((part) => {
     if (part.kind === "turn") return part.turn;
-    coordination.set(part.key, part.turns.length);
+    coordination.set(part.key, {
+      count: part.turns.length,
+      label: backgroundLabel(backgroundKind(part.turns.flatMap((turn) => turn.items))),
+    });
     return part.turns[0]!;
   });
   return { navigation, coordination };
@@ -3061,13 +3082,21 @@ export function TrajectoryView({
     }
     fold(`p${key}`, !open);
   }
-  function drawCoordination(key: number, items: Item[], render: () => ReactNode, active: boolean, count?: number) {
+  function drawCoordination(
+    key: number,
+    items: Item[],
+    render: () => ReactNode,
+    active: boolean,
+    count?: number,
+    fallback?: "peer" | "monitor",
+  ) {
     const open = isOpen(`p${key}`, false);
     return (
       <CoordinationFold
         key={`p${key}`}
         items={items}
         turns={count}
+        fallback={fallback}
         open={open}
         working={active}
         onToggle={() => toggleCoordination(key, open)}
@@ -3078,8 +3107,8 @@ export function TrajectoryView({
       </CoordinationFold>
     );
   }
-  function drawFocusedWork(turn: Turn, list: Item[], open: boolean, peer: boolean, active: boolean) {
-    const pieces = conversationItems(list, peer, byCall);
+  function drawFocusedWork(turn: Turn, list: Item[], open: boolean, background: boolean, active: boolean) {
+    const pieces = conversationItems(list, background, byCall);
     const nodes: ReactNode[] = [];
     let ordinary: Item[] = [];
     const flush = () => {
@@ -3103,6 +3132,8 @@ export function TrajectoryView({
               </>
             ),
             streamingHere,
+            undefined,
+            turn.head?.entries[0].source === "watcher" ? "monitor" : "peer",
           ),
         );
       } else if (humanFacing(part.item) || conversationSignal(part.item, byCall)) {
@@ -3113,7 +3144,7 @@ export function TrajectoryView({
     flush();
     return nodes;
   }
-  function drawPeerTurn(turn: Turn, index: number) {
+  function drawBackgroundTurn(turn: Turn, index: number) {
     const inProgress = turn === lastTurn && working;
     return (
       <section key={turn.key} className={turnClass(inProgress, true, turn === lastTurn)} data-turn={index}>
@@ -3124,13 +3155,14 @@ export function TrajectoryView({
   function drawTurnHead(turn: Turn, index: number, focused: boolean) {
     const head = turn.head;
     if (!head) return null;
-    if (focused && head.entries[0].source === "peer")
-      return drawCoordination(turn.key, [head], () => draw(head, index + 1), false);
+    if (focused && backgroundHead(head)) return drawCoordination(turn.key, [head], () => draw(head, index + 1), false);
     return draw(head, index + 1);
   }
   function drawTurn(turn: Turn, index: number, expanded = false) {
     const focused = !full && !expanded;
-    return focused && peerContext(turn) ? drawPeerTurn(turn, index) : drawOrdinaryTurn(turn, index, focused, expanded);
+    return focused && backgroundContext(turn)
+      ? drawBackgroundTurn(turn, index)
+      : drawOrdinaryTurn(turn, index, focused, expanded);
   }
   function drawOrdinaryTurn(turn: Turn, index: number, focused: boolean, expanded: boolean) {
     const open = expanded ? isOpen(`t${turn.key}`, true) : turnOpen(turn);

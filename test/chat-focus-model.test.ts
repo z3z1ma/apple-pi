@@ -7,7 +7,8 @@ import {
   conversationTurns,
   coordinationItem,
   humanFacing,
-  peerContext,
+  backgroundContext,
+  backgroundKind,
 } from "../src/ui/chat-focus.ts";
 import { turnsOf, type Item } from "../src/ui/record-facts.ts";
 
@@ -131,8 +132,8 @@ test("a peer-started turn containing human traffic is not hidden as a peer-only 
     { kind: "coordination", key: 2, items: [final] },
   ]);
   assert.equal(humanFacing(later[2]!), true);
-  assert.equal(peerContext(turns[0]!), true);
-  assert.equal(peerContext(turns[1]!), false);
+  assert.equal(backgroundContext(turns[0]!), true);
+  assert.equal(backgroundContext(turns[1]!), false);
 });
 
 test("unaddressed answer uses its own accepted receipt, conservatively preserving unknown or human delivery", () => {
@@ -230,4 +231,78 @@ test("informational notes do not fragment peer turns; interruptions and errors r
     conversationItems(routine),
     routine.map((item) => ({ kind: "item", item })),
   );
+});
+
+test("monitor bursts and peer turns share one projection without changing order or identities", () => {
+  const items = [
+    inbound(0, "human"),
+    prose(1),
+    ...Array.from({ length: 200 }, (_, i) => [inbound(i * 2 + 2, "watcher"), prose(i * 2 + 3)]).flat(),
+    inbound(402, "peer"),
+    prose(403),
+    inbound(404, "human"),
+    prose(405),
+  ];
+  const turns = turnsOf(items);
+  const parts = conversationTurns(turns);
+  assert.deepEqual(parts, [
+    { kind: "turn", turn: turns[0] },
+    { kind: "coordination", key: 2, turns: turns.slice(1, -1) },
+    { kind: "turn", turn: turns.at(-1) },
+  ]);
+  assert.equal(backgroundContext(turns[1]!), true);
+  assert.equal(backgroundKind(turns[1]!.items), "monitor");
+  assert.equal(backgroundKind(items.slice(2, -2)), "mixed");
+});
+
+test("monitor deliveries within human work compact with peer traffic, not the work itself", () => {
+  const items = [
+    inbound(0, "human"),
+    call(1, "bash", { command: "pwd" }),
+    inbound(2, "watcher"),
+    inbound(3, "watcher"),
+    call(4, "send", { to: ["Mira"] }),
+    prose(5),
+  ];
+  const turns = turnsOf(items);
+  assert.equal(turns.length, 1);
+  assert.equal(backgroundContext(turns[0]!), false);
+  assert.deepEqual(conversationItems(items), [
+    { kind: "item", item: items[0] },
+    { kind: "item", item: items[1] },
+    { kind: "coordination", key: 2, items: items.slice(2, 5) },
+    { kind: "item", item: items[5] },
+  ]);
+  assert.equal(backgroundKind(items.slice(2, 5)), "mixed");
+  assert.equal(backgroundKind([items[4]!]), "peer");
+  assert.equal(backgroundKind([items[5]!], "monitor"), "monitor");
+});
+
+test("monitor-driven human sends, failures and stops stay visible", () => {
+  const items = [
+    inbound(0, "watcher"),
+    call(1, "send", { request: "human" }),
+    inbound(2, "watcher"),
+    note(3, "note", "Process 11 exited with code 2."),
+    prose(4, "aborted"),
+    inbound(5, "watcher"),
+    call(6, "bash", { command: "false" }, "exit 1"),
+    inbound(8, "human"),
+    prose(9),
+  ];
+  const records = new Map<string, CommandRecord>([["call-6", { state: "exited", exit_code: 1 } as CommandRecord]]);
+  const turns = turnsOf(items);
+  assert.deepEqual(
+    conversationTurns(turns, records),
+    turns.map((turn) => ({ kind: "turn", turn })),
+  );
+  assert.equal(backgroundContext(turns[0]!), true);
+  assert.equal(backgroundContext(turns[1]!), false);
+  assert.deepEqual(conversationItems(turns[0]!.items, true, records), [
+    { kind: "coordination", key: 0, items: [items[0]] },
+    { kind: "item", item: items[1] },
+    { kind: "coordination", key: 2, items: [items[2]] },
+    { kind: "item", item: items[3] },
+    { kind: "item", item: items[4] },
+  ]);
 });

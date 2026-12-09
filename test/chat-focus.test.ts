@@ -188,3 +188,138 @@ test("a delegated worker without a human exchange still previews its latest sett
     await server.close();
   }
 });
+
+test("monitor bursts stay folded in conversation while alerts, failures and the exact record remain accessible", async () => {
+  const work = tempDir("apple-pi-work-");
+  const scripts: Record<string, Step[]> = {
+    Mira: [
+      call("monitor", {
+        command: `until [ -f burst ]; do sleep 0.05; done
+for n in 1 2 3; do printf 'sensor-pulse-%s\\n' "$n"; done
+for n in 4 5 6 7; do
+  until [ -f "pulse-$n" ]; do sleep 0.05; done
+  printf 'sensor-pulse-%s\\n' "$n"
+done
+until [ -f finish ]; do sleep 0.05; done
+exit 7`,
+      }),
+      call("bash", { command: "until [ -f proceed ]; do sleep 0.05; done" }),
+      say("The sensor is being watched."),
+    ],
+    Sol: [],
+  };
+  const { faux } = scriptedProvider(scripts);
+  const host = await startHost(tempDir("apple-pi-state-"), work, faux);
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  try {
+    await host.call(null, "start", { name: "Sol", message: "" });
+    await send(host, "Mira", "Keep watching the sensor.");
+    await until(
+      () =>
+        host
+          .state()
+          .commands.some(
+            (command) =>
+              command.trajectory === "Mira" && command.state === "running" && command.command.includes("proceed"),
+          ),
+      "the human-started turn to block",
+    );
+    writeFileSync(join(work, "burst"), "");
+    // A burst is delivered within the human-started turn, not as three separate turns.
+    await until(
+      () => host.state().trajectories.find((trajectory) => trajectory.name === "Mira")?.pending === 3,
+      "the monitor burst to queue",
+    );
+    writeFileSync(join(work, "proceed"), "");
+    await settled(host);
+
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    await page.goto(server.launch());
+    await page.locator('nav button.trajectory[data-name="Mira"]').click();
+    const log = page.locator(".log");
+    const conversation = page.getByRole("button", { name: "Conversation", exact: true });
+    const full = page.getByRole("button", { name: "Full record", exact: true });
+    await conversation.and(page.locator('[aria-pressed="true"]')).waitFor();
+    await log.getByText("Keep watching the sensor.", { exact: true }).waitFor();
+    await log.getByText("The sensor is being watched.", { exact: true }).waitFor();
+    const folds = log.locator("button.coordination-fold");
+    const burst = folds.filter({ hasText: "Monitor activity" }).filter({ hasText: "3 monitor lines" });
+    await burst.waitFor();
+    const firstPulse = log.locator(".host-note.watcher", { hasText: "sensor-pulse-1" });
+    assert.equal(await firstPulse.count(), 0);
+    await burst.click();
+    await firstPulse.waitFor();
+    await log.locator(".host-note.watcher", { hasText: "sensor-pulse-3" }).waitFor();
+    assert.equal(await conversation.getAttribute("aria-pressed"), "true");
+    await burst.click();
+    await firstPulse.waitFor({ state: "hidden" });
+
+    // Subsequent stdout deliveries start independent runs while the page is open.
+    const pulse = async (n: number, ...steps: Step[]) => {
+      scripts.Mira!.push(...steps);
+      writeFileSync(join(work, `pulse-${n}`), "");
+      await until(
+        () =>
+          host
+            .entries("Mira")
+            .some(({ entry, source }) => source === "watcher" && JSON.stringify(entry).includes(`sensor-pulse-${n}`)),
+        `pulse ${n} to be delivered`,
+      );
+      await settled(host);
+    };
+    await pulse(4, say("Internal sensor acknowledgment four."));
+    const monitorRun = folds.filter({ hasText: "Monitor activity" }).filter({ hasText: "1 monitor line" });
+    await monitorRun.waitFor();
+    assert.match(await monitorRun.innerText(), /1 turn/);
+    await pulse(5, say("Internal sensor acknowledgment five."));
+    const monitorRuns = folds.filter({ hasText: "Monitor activity" }).filter({ hasText: "2 turns" });
+    await monitorRuns.waitFor();
+    assert.match(await monitorRuns.innerText(), /2 monitor lines/);
+    scripts.Mira!.push(say("Internal peer acknowledgment."));
+    await host.call("Sol", "send", { to: ["Mira"], message: "Internal sensor handoff." });
+    await settled(host);
+    await pulse(6, say("Internal sensor acknowledgment six."));
+    const mixed = folds.filter({ hasText: "Background activity" }).filter({ hasText: "4 turns" });
+    await mixed.waitFor();
+    assert.match(await mixed.innerText(), /3 monitor lines/);
+    assert.match(await mixed.innerText(), /1 message/);
+    assert.match(await mixed.innerText(), /4 turns/);
+    assert.doesNotMatch(await log.innerText(), /Internal (?:sensor|peer) acknowledgment|Internal sensor handoff/);
+
+    await mixed.click();
+    const internal = log.getByText("Internal sensor acknowledgment five.", { exact: true });
+    await internal.waitFor();
+    await log.getByText("Internal sensor handoff.", { exact: true }).waitFor();
+    await mixed.click();
+    await internal.waitFor({ state: "hidden" });
+
+    await pulse(7, call("send", { to: ["human"], message: "Sensor needs your attention." }), say("Alert sent."));
+    await log.getByText("Sensor needs your attention.", { exact: true }).waitFor();
+    scripts.Mira!.push(say("Sensor monitoring has ended."));
+    writeFileSync(join(work, "finish"), "");
+    await log.getByText(/Process \d+ exited with code 7\./).waitFor();
+    await settled(host);
+
+    await full.click();
+    await full.and(page.locator('[aria-pressed="true"]')).waitFor();
+    await firstPulse.waitFor();
+    await log.locator(".host-note.watcher", { hasText: "sensor-pulse-7" }).waitFor();
+    assert.equal(await log.locator(".host-note.watcher").count(), 7);
+    await log.getByText("Internal sensor acknowledgment four.", { exact: true }).waitFor();
+    await log.getByText("Internal sensor handoff.", { exact: true }).waitFor();
+    await conversation.click();
+    await firstPulse.waitFor({ state: "hidden" });
+    const hidden = host
+      .entries("Mira")
+      .find(({ entry, source }) => source === "watcher" && JSON.stringify(entry).includes("sensor-pulse-1"));
+    assert.ok(hidden);
+    await page.goto(`${server.url}agent/Mira?entry=${hidden.entry.id}`);
+    await full.and(page.locator('[aria-pressed="true"]')).waitFor();
+    await log.locator("article.entry.highlight .host-note.watcher", { hasText: "sensor-pulse-1" }).waitFor();
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});
