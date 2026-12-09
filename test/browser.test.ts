@@ -68,6 +68,8 @@ test("the web view addresses live trajectories without disturbing them", async (
     await nav(page, "Sol").waitFor();
 
     await nav(page, "Sol").click();
+    // The exact order of the peer-started tool, steer, and tool result belongs to the full transcript.
+    await page.getByRole("button", { name: "Full record", exact: true }).click();
     await log(page).locator(".tool-line[data-tool=bash]").first().waitFor();
     await nav(page, "Mira · running").waitFor();
     await compose(page, "Sol, also report the step name.");
@@ -186,6 +188,8 @@ test("the view shows what the host recorded, not what output or message text cla
     await page.locator(".panel .si").first().waitFor();
 
     await page.evaluate(() => (history.pushState(null, "", "/agent/Sol"), dispatchEvent(new Event("route"))));
+    // Audit the real peer delivery and its author, even though the default conversation folds it.
+    await page.getByRole("button", { name: "Full record", exact: true }).click();
     await log(page).getByText("I am not Mira.").waitFor();
     await log(page).locator(".entry.peer .delivery", { hasText: "Mira → Sol" }).first().waitFor();
   } finally {

@@ -1,0 +1,124 @@
+// A presentation-only projection: never change the recorded turns, items, or entry IDs.
+import { bareName, isHumanName } from "../core/trajectory-name.ts";
+import type { CommandRecord, StoredEntry } from "./api.ts";
+import { assistantOf, blocksText, callsOf, endOf, fromHuman, type Item, type Turn } from "./record-facts.ts";
+
+type Records = ReadonlyMap<string, CommandRecord>;
+export type ConversationTurnPart = { kind: "turn"; turn: Turn } | { kind: "coordination"; key: number; turns: Turn[] };
+export type ConversationItemPart = { kind: "item"; item: Item } | { kind: "coordination"; key: number; items: Item[] };
+
+const humanName = (name: unknown) => typeof name === "string" && isHumanName(bareName(name));
+
+// The host routes an unaddressed answer to the request's sender. The tool receipt always lists
+// the human first when that is the audience; a duplicate, missing or unrecognised receipt is ambiguous.
+function answeredPeer(item: Item, id: string) {
+  for (const { entry } of item.entries) {
+    if (entry.type !== "message" || entry.message.role !== "toolResult") continue;
+    const result = entry.message;
+    if (result.toolCallId !== id || result.isError) continue;
+    const receipt = result.content.find((block) => block.type === "text")?.text ?? "";
+    return /^Accepted message \d+ (?:for [\p{L}\p{N}_.-]+ \((?:wakes|at next turn)\)(?:\.|, | and )|as a task record; no recipients\.)/u.test(
+      receipt,
+    );
+  }
+  return false;
+}
+
+function ambiguousAddress(to: unknown, task: unknown, request: unknown) {
+  return (
+    (to !== undefined && (!Array.isArray(to) || !to.every((name) => typeof name === "string"))) ||
+    (request !== undefined && typeof request !== "string") ||
+    (task !== undefined && typeof task !== "number")
+  );
+}
+
+function humanSend(item: Item, call: { id: string; arguments?: Record<string, unknown> }) {
+  const { to, task, request, answers } = call.arguments ?? {};
+  if (humanName(request) || (Array.isArray(to) && to.some(humanName))) return true;
+  // Malformed addresses and unknown routing should not disappear behind a coordination group.
+  if (ambiguousAddress(to, task, request)) return true;
+  if ((Array.isArray(to) && to.length) || typeof task === "number") return false;
+  if (answers !== undefined) return !answeredPeer(item, call.id);
+  return !request;
+}
+
+// True for direct human messages, human-directed sends/requests, and ambiguously routed sends.
+export const humanFacing = (item: Item) =>
+  fromHuman(item) || callsOf(assistantOf(item)).some((call) => call.name === "send" && humanSend(item, call));
+
+// Host notices (task updates, debt replies, context adoption) are routine traffic. The kind
+// identifies interruptions; legacy stop/error facts use stable host-generated text patterns.
+function criticalNote({ source, entry }: StoredEntry) {
+  if (entry.type === "custom") return entry.customType === "host_error";
+  if (source !== "note" || entry.type !== "custom_message") return false;
+  const kind = (entry.details as { kind?: string } | undefined)?.kind;
+  if (kind === "interruption") return true;
+  if (kind === "notice") return false;
+  const firstLine = blocksText(entry.content)
+    .split("\n", 1)[0]!
+    .replace(/^Host: /, "");
+  return (
+    /^(?:(?:The human|[\p{L}\p{N}_.-]+) stopped |[\p{L}\p{N}_.-]+'s inference \d+ failed|Rejected the (?:context|model)\.json edit|The provider rejected stack version)/u.test(
+      firstLine,
+    ) ||
+    /^(?:Process|Command) \d+ (?!exited with code 0\.(?!.*fork point))/.test(firstLine) ||
+    /\bnow (?:has|have) no responder\./.test(firstLine)
+  );
+}
+
+// Signal-bearing rows stay outside the coordination fold so the reader sees the fault or stop.
+export function conversationSignal(item: Item, records?: Records) {
+  const message = assistantOf(item);
+  if (message?.errorMessage || (message?.stopReason && !["stop", "toolUse"].includes(message.stopReason))) return true;
+  if (callsOf(message).some((call) => records && endOf(records.get(call.id))?.ok === false)) return true;
+  return item.entries.some(
+    (stored) =>
+      criticalNote(stored) ||
+      (stored.entry.type === "message" && stored.entry.message.role === "toolResult" && stored.entry.message.isError),
+  );
+}
+
+const fromPeer = (item: Item) => item.entries[0].source === "peer";
+
+export const peerContext = (turn: Turn) => Boolean(turn.head && fromPeer(turn.head) && !turn.items.some(fromHuman));
+
+export function coordinationItem(item: Item, records?: Records) {
+  if (humanFacing(item) || conversationSignal(item, records)) return false;
+  if (fromPeer(item)) return true;
+  // Mixed assistant items are indivisible. Never hide other work just because it includes a send.
+  const calls = callsOf(assistantOf(item));
+  return calls.length > 0 && calls.every((call) => call.name === "send");
+}
+
+export function conversationItems(items: Item[], peerContext = false, records?: Records): ConversationItemPart[] {
+  const parts: ConversationItemPart[] = [];
+  for (const item of items) {
+    const compact = peerContext
+      ? !humanFacing(item) && !conversationSignal(item, records)
+      : coordinationItem(item, records);
+    if (!compact) parts.push({ kind: "item", item });
+    else {
+      const last = parts.at(-1);
+      if (last?.kind === "coordination") last.items.push(item);
+      else parts.push({ kind: "coordination", key: item.entries[0].seq, items: [item] });
+    }
+  }
+  return parts;
+}
+
+export function conversationTurns(turns: Turn[], records?: Records): ConversationTurnPart[] {
+  const parts: ConversationTurnPart[] = [];
+  for (const turn of turns) {
+    const compact =
+      turn.head &&
+      fromPeer(turn.head) &&
+      turn.items.every((item) => !humanFacing(item) && !conversationSignal(item, records));
+    if (!compact) parts.push({ kind: "turn", turn });
+    else {
+      const last = parts.at(-1);
+      if (last?.kind === "coordination") last.turns.push(turn);
+      else parts.push({ kind: "coordination", key: turn.key, turns: [turn] });
+    }
+  }
+  return parts;
+}

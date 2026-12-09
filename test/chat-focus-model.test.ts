@@ -1,0 +1,233 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { CommandRecord, StoredEntry } from "../src/ui/api.ts";
+import {
+  conversationItems,
+  conversationSignal,
+  conversationTurns,
+  coordinationItem,
+  humanFacing,
+  peerContext,
+} from "../src/ui/chat-focus.ts";
+import { turnsOf, type Item } from "../src/ui/record-facts.ts";
+
+type Source = StoredEntry["source"];
+const stored = (seq: number, source: Source, data: object): StoredEntry => ({
+  seq,
+  source,
+  stack_version_id: 0,
+  entry: {
+    id: `entry-${seq}`,
+    parentId: null,
+    timestamp: new Date(seq * 1000).toISOString(),
+    ...data,
+  } as StoredEntry["entry"],
+});
+const inbound = (seq: number, source: Source): Item => ({
+  entries: [stored(seq, source, { type: "custom_message", customType: source, content: `Message ${seq}` })],
+});
+const prose = (seq: number, stopReason = "stop"): Item => ({
+  entries: [
+    stored(seq, "self", {
+      type: "message",
+      message: { role: "assistant", stopReason, content: [{ type: "text", text: `Prose ${seq}` }] },
+    }),
+  ],
+});
+const call = (seq: number, name: string, args: object, receipt?: string, isError = false): Item => {
+  const id = `call-${seq}`;
+  const item: Item = {
+    entries: [
+      stored(seq, "self", {
+        type: "message",
+        message: {
+          role: "assistant",
+          stopReason: "toolUse",
+          content: [{ type: "toolCall", id, name, arguments: args }],
+        },
+      }),
+    ],
+  };
+  if (receipt !== undefined)
+    item.entries.push(
+      stored(seq + 1, "tool", {
+        type: "message",
+        message: {
+          role: "toolResult",
+          toolCallId: id,
+          toolName: name,
+          content: [{ type: "text", text: receipt }],
+          isError,
+        },
+      }),
+    );
+  return item;
+};
+
+test("consecutive peer-only turns compress, preserving order and original objects", () => {
+  const items = [
+    inbound(0, "human"),
+    prose(1),
+    inbound(2, "peer"),
+    prose(3),
+    inbound(4, "peer"),
+    prose(5),
+    inbound(6, "human"),
+    prose(7),
+    inbound(8, "peer"),
+    prose(9),
+  ];
+  const turns = turnsOf(items);
+  const parts = conversationTurns(turns);
+  assert.deepEqual(parts, [
+    { kind: "turn", turn: turns[0] },
+    { kind: "coordination", key: 2, turns: turns.slice(1, 3) },
+    { kind: "turn", turn: turns[3] },
+    { kind: "coordination", key: 8, turns: turns.slice(4) },
+  ]);
+  assert.deepEqual(
+    parts.flatMap((part) => (part.kind === "turn" ? [part.turn] : part.turns)),
+    turns,
+  );
+  assert.equal(parts[0]?.kind === "turn" && parts[0].turn, turns[0]);
+});
+
+test("human-origin turn keeps prose, mixed-call work and explicit human sends around coordination runs", () => {
+  const items = [
+    inbound(0, "human"),
+    inbound(1, "peer"),
+    call(2, "send", { to: ["Ada"] }, "Accepted message 2 for Ada (wakes)."),
+    call(4, "send", { task: 1, broadcast: true }),
+    call(5, "bash", { command: "pwd" }),
+    call(6, "send", { to: ["Ada", " @HuMaN "] }),
+    call(7, "send", { request: "human", task: 1 }),
+    prose(8),
+  ];
+  const parts = conversationItems(items);
+  assert.deepEqual(parts, [
+    { kind: "item", item: items[0] },
+    { kind: "coordination", key: 1, items: items.slice(1, 4) },
+    ...items.slice(4).map((item) => ({ kind: "item", item })),
+  ]);
+  assert.deepEqual(
+    parts.flatMap((part) => (part.kind === "item" ? [part.item] : part.items)),
+    items,
+  );
+});
+
+test("a peer-started turn containing human traffic is not hidden as a peer-only turn", () => {
+  const peer = inbound(0, "peer");
+  const send = call(1, "send", { request: "human" });
+  const final = prose(2);
+  const later = [inbound(3, "peer"), call(4, "send", { to: ["Mira"] }), inbound(5, "human"), prose(6)];
+  const turns = turnsOf([peer, send, final, ...later]);
+  assert.deepEqual(
+    conversationTurns(turns),
+    turns.map((turn) => ({ kind: "turn", turn })),
+  );
+  assert.deepEqual(conversationItems([peer, send, final], true), [
+    { kind: "coordination", key: 0, items: [peer] },
+    { kind: "item", item: send },
+    { kind: "coordination", key: 2, items: [final] },
+  ]);
+  assert.equal(humanFacing(later[2]!), true);
+  assert.equal(peerContext(turns[0]!), true);
+  assert.equal(peerContext(turns[1]!), false);
+});
+
+test("unaddressed answer uses its own accepted receipt, conservatively preserving unknown or human delivery", () => {
+  const answer = (receipt?: string, isError = false) => call(1, "send", { answers: 42 }, receipt, isError);
+  assert.equal(humanFacing(answer("Accepted message 1 for the human.")), true);
+  assert.equal(humanFacing(answer("Accepted message 1 for the human and Mira (wakes).")), true);
+  assert.equal(humanFacing(answer("Accepted message 1 for Mira (wakes).")), false);
+  assert.equal(humanFacing(answer("Accepted message 1 for Mira (at next turn), Ada (wakes), and 3 more.")), false);
+  assert.equal(humanFacing(answer()), true);
+  assert.equal(
+    humanFacing(answer("Message 1 was already accepted with this send ID; nothing new was recorded.")),
+    true,
+  );
+  assert.equal(humanFacing(answer("Accepted message 1 for Mira (wakes).", true)), true);
+  assert.equal(humanFacing(call(1, "send", { answers: 42, to: ["Mira"] })), false);
+  assert.equal(humanFacing(call(1, "send", { answers: 42, task: 1 })), false);
+});
+
+test("failure, stop and unknown head remain visible; plain peer traffic compresses", () => {
+  const bad = call(2, "send", { to: ["Ada"] }, "failed", true);
+  const stopped = prose(4, "aborted");
+  const failedCommand = call(6, "bash", { command: "false" }, "exit 1");
+  const commandRecords = new Map<string, CommandRecord>([
+    ["call-6", { state: "exited", exit_code: 1 } as CommandRecord],
+  ]);
+  assert.equal(coordinationItem(bad), false);
+  assert.deepEqual(
+    conversationItems([bad, stopped, failedCommand], true, commandRecords),
+    [bad, stopped, failedCommand].map((item) => ({ kind: "item", item })),
+  );
+  const turns = turnsOf([
+    prose(0),
+    inbound(1, "peer"),
+    bad,
+    stopped,
+    inbound(5, "peer"),
+    failedCommand,
+    prose(8),
+    inbound(9, "peer"),
+    prose(10),
+  ]);
+  assert.deepEqual(conversationTurns(turns, commandRecords), [
+    ...turns.slice(0, 3).map((turn) => ({ kind: "turn", turn })),
+    { kind: "coordination", key: 9, turns: turns.slice(3) },
+  ]);
+});
+
+test("hundreds of consecutive peer turns are one group, split only by human turns", () => {
+  const items = Array.from({ length: 1000 }, (_, i) => [
+    inbound(i * 2, i === 500 ? "human" : "peer"),
+    prose(i * 2 + 1),
+  ]).flat();
+  const parts = conversationTurns(turnsOf(items));
+  assert.equal(parts.length, 3);
+  assert.deepEqual(
+    parts.flatMap((part) => (part.kind === "turn" ? part.turn.items : part.turns.flatMap((turn) => turn.items))),
+    items,
+  );
+});
+
+const note = (seq: number, kind: string, content: string): Item => ({
+  entries: [
+    stored(seq, "note", { type: "custom_message", customType: "note", details: { kind }, content: `Host: ${content}` }),
+  ],
+});
+
+test("informational notes do not fragment peer turns; interruptions and errors remain visible", () => {
+  const routine = [
+    note(1, "notice", "Notice from Ada: task opened"),
+    note(2, "note", "Mira ended its run and sent you nothing since you woke it. Its final reply:\n\nFailed a test."),
+    note(3, "note", "Adopted the context.json edit as stack version 2."),
+    note(4, "note", "Process 10 exited with code 0."),
+  ];
+  const critical = [
+    note(7, "interruption", "Resumed after the host restarted."),
+    note(8, "note", "The human stopped this agent."),
+    note(9, "note", "Ada's inference 3 failed with this provider error: timeout."),
+    note(10, "note", "Process 11 exited with code 2."),
+    note(11, "note", "Process 12 timed out after 1 seconds and was killed."),
+    note(12, "note", "Rejected the context.json edit: invalid JSON."),
+    note(13, "note", "Ada retired Mira. Request 7 now has no responder."),
+    {
+      entries: [stored(14, "note", { type: "custom", customType: "host_error", data: { message: "failure" } })],
+    } satisfies Item,
+  ];
+  assert.ok(routine.every((item) => !conversationSignal(item)));
+  assert.ok(critical.every((item) => conversationSignal(item)));
+  const turns = turnsOf([inbound(0, "peer"), ...routine, prose(5), inbound(6, "peer"), ...critical, prose(15)]);
+  assert.deepEqual(conversationTurns(turns), [
+    { kind: "coordination", key: 0, turns: turns.slice(0, 1) },
+    { kind: "turn", turn: turns[1] },
+  ]);
+  // In a human-started turn, informational notes remain ordinary visible items.
+  assert.deepEqual(
+    conversationItems(routine),
+    routine.map((item) => ({ kind: "item", item })),
+  );
+});

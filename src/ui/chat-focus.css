@@ -1,0 +1,139 @@
+/* Reading modes change only the presentation of the agent's record. */
+.chat-mode {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 0;
+  padding: var(--s2) var(--s5) var(--s2) calc(var(--margin) + var(--s5));
+  border-bottom: 1px solid var(--line);
+}
+.chat-mode button {
+  min-height: 28px;
+  padding: var(--s1) var(--s3);
+  background: var(--bg);
+  border: 1px solid var(--line-2);
+  font-weight: 500;
+  color: var(--fg-2);
+}
+.chat-mode button + button {
+  border-left: 0;
+}
+.chat-mode button:hover {
+  background: var(--bg-3);
+  color: var(--fg);
+}
+.chat-mode button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--on-ink);
+  border-color: var(--ink);
+}
+.chat-mode button:focus-visible {
+  z-index: 1;
+}
+
+.load-earlier-record {
+  display: block;
+  margin: var(--s2) 0 var(--s3) calc(var(--margin) + var(--s5));
+  padding: var(--s1) var(--s3);
+  min-height: 28px;
+  border: 1px solid var(--line-2);
+  background: var(--bg);
+  color: var(--fg-2);
+  font-weight: 500;
+}
+.load-earlier-record:hover {
+  color: var(--fg);
+  background: var(--bg-3);
+}
+
+/* A quiet compact disclosure; the original record is rendered in place on expansion. */
+.coordination-summary > .mg {
+  padding-top: var(--s3);
+}
+.coordination-fold {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: center;
+  gap: var(--s1) var(--s3);
+  min-width: 0;
+  min-height: 36px;
+  width: 100%;
+  padding: var(--s2) 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  color: var(--fg-2);
+  text-align: left;
+  font: 400 var(--mono-s)/1.4 var(--f-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: normal;
+}
+.coordination-fold b {
+  color: var(--fg);
+  font-weight: 600;
+}
+.coordination-fold .sq {
+  width: 7px;
+  height: 8px;
+  flex: none;
+  background: var(--fg-3);
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+.coordination-fold[aria-expanded="true"] .sq {
+  width: 8px;
+  height: 7px;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+.coordination-fold:hover {
+  background: var(--bg-2);
+  color: var(--fg);
+}
+.coordination-working {
+  color: var(--ok);
+}
+.coordination-fold .fail-fact {
+  color: var(--fail);
+}
+@container (max-width: 40rem) {
+  .chat-mode {
+    padding-inline: var(--s3);
+  }
+  .load-earlier-record {
+    margin-left: 0;
+  }
+  .coordination-summary > .mg {
+    display: none;
+  }
+  .coordination-fold {
+    grid-column: 1 / -1;
+  }
+}
+
+/* One compact toolbar at normal widths; keep the modes reachable on narrow records. */
+.record-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  flex: none;
+  border-bottom: 1px solid var(--line);
+  padding: 2px var(--s3);
+}
+.record-toolbar .chat-mode {
+  padding: 0;
+  border: 0;
+}
+.record-toolbar .turn-bar {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+}
+@container (max-width: 40rem) {
+  .record-toolbar {
+    flex-wrap: wrap;
+  }
+  .record-toolbar .turn-bar {
+    flex-basis: 100%;
+  }
+}

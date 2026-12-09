@@ -125,6 +125,8 @@ test("the record keeps the human's place, folds finished turns, and forks and qu
         ))
       );
     }, "the record back at its end and following");
+    // This section checks raw peer arrivals and transcript navigation, rather than the default conversation summary.
+    await page.getByRole("button", { name: "Full record", exact: true }).click();
     await fromMira("Vera, one more look.", "Looked once more.");
     await log.getByText("Looked once more.").waitFor();
     await page.waitForFunction(() => {
@@ -160,6 +162,7 @@ test("the record keeps the human's place, folds finished turns, and forks and qu
     await page.goto(`${origin}/t/Mira`);
     await page.locator(".record-view").waitFor();
     await page.goto(`${origin}/t/Vera`);
+    await page.getByRole("button", { name: "Full record", exact: true }).click();
     await log.locator("article.entry").last().waitFor();
     await page.waitForTimeout(300);
     assert.deepEqual(await firstShown(page), reading, "the record opens where the human was reading");
@@ -251,6 +254,7 @@ test("the record keeps the human's place, folds finished turns, and forks and qu
 
     // On a fresh record page the record's keys work at once and win over the rail's.
     await page.goto(`${origin}/t/Vera`);
+    await page.getByRole("button", { name: "Full record", exact: true }).click();
     await log.locator("article.entry").last().waitFor();
     await page.keyboard.press("j");
     await log.locator("article.entry.chosen").waitFor();
