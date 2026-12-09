@@ -16,6 +16,7 @@ import {
   type Need,
   type Tiers,
 } from "./attention.ts";
+import { booleanMap, decodePreference } from "./preferences.ts";
 import { activity, dollars, elapsed, indexOf, Live, needOf, originOf, topOf, useNow } from "./facts.ts";
 import { startAgent } from "./composer.tsx";
 import { Path, viewName } from "./instruments.tsx";
@@ -79,9 +80,11 @@ const FOLDS = "apple-pi-folds";
 
 // The subtrees the human opened or closed, by agent id; the rest follow their default.
 function useFolds() {
-  const [folds, setFolds] = useState<Record<string, boolean>>(() => JSON.parse(localStorage.getItem(FOLDS) ?? "{}"));
+  const [folds, setFolds] = useState<Record<string, boolean>>(() =>
+    decodePreference(localStorage.getItem(FOLDS), booleanMap, {}),
+  );
   function setOpen(id: string, open: boolean) {
-    const next = { ...JSON.parse(localStorage.getItem(FOLDS) ?? "{}"), [id]: open };
+    const next = { ...decodePreference(localStorage.getItem(FOLDS), booleanMap, {}), [id]: open };
     localStorage.setItem(FOLDS, JSON.stringify(next));
     setFolds(next);
   }

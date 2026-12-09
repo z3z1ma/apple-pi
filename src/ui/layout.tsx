@@ -6,16 +6,17 @@ import { openNeeds, type Need } from "./attention.ts";
 import { activity, indexOf, useNow } from "./facts.ts";
 import { KEYS, Kbd } from "./keys.tsx";
 import { Mark } from "./marks.tsx";
+import { decodePreference, layoutPreference } from "./preferences.ts";
 import { go, paths, type Place } from "./route.ts";
 
-type Layout = { rail?: number; panel?: number; folded?: boolean; even?: boolean };
+type Layout = ReturnType<typeof layoutPreference.parse>;
 
 const STORE = "apple-pi-layout";
 const S6 = 32;
 const MIN = { rail: 8 * S6, panel: 10 * S6, main: 12 * S6 };
 const STEP = 16;
 
-let layout: Layout = JSON.parse(localStorage.getItem(STORE) ?? "{}");
+let layout: Layout = decodePreference(localStorage.getItem(STORE), layoutPreference, {});
 const listeners = new Set<() => void>();
 
 function apply() {

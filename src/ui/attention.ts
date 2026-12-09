@@ -1,9 +1,11 @@
 // How the page reaches the human: what waits for them, what each agent added since they last looked (kept in this
 // browser only, never sent to the host), which agents are quiet, the tab title and icon, and a notification when the
 // page is not visible.
+import type { ZodType } from "zod";
 import { useEffect, useRef, useState } from "react";
 import type { HostState, HumanRequest, OpenChoice, StoredEntry, TrajectoryInfo } from "./api.ts";
 import { below, indexOf, originOf, quiet, topOf } from "./facts.ts";
+import { decodePreference, nullableNumberMap, numberMap, stringList } from "./preferences.ts";
 import { viewTitle } from "./marks.tsx";
 
 export type Need = {
@@ -70,7 +72,7 @@ export function needsOf(state: HostState, choices: OpenChoice[]): Need[] {
 
 const SEEN = "apple-pi-seen";
 const READ = "apple-pi-read";
-const stored = (key: string): Record<string, number> => JSON.parse(localStorage.getItem(key) ?? "{}");
+const stored = (key: string): Record<string, number> => decodePreference(localStorage.getItem(key), numberMap, {});
 let seen = stored(SEEN);
 let read = stored(READ);
 
@@ -121,16 +123,17 @@ export function useSeen() {
 // stored with its last entry then, or null when the human took it back.
 const PINS = "apple-pi-pins";
 const DONE = "apple-pi-done";
-const local = <T>(key: string, fallback: T): T => JSON.parse(localStorage.getItem(key) ?? "null") ?? fallback;
+const local = <T>(key: string, schema: ZodType<T>, fallback: T): T =>
+  decodePreference(localStorage.getItem(key), schema, fallback);
 const save = (key: string, value: unknown) => (
   localStorage.setItem(key, JSON.stringify(value)),
   dispatchEvent(new Event(key))
 );
 
-function useLocal<T>(key: string, fallback: T) {
-  const [value, setValue] = useState(() => local(key, fallback));
+function useLocal<T>(key: string, schema: ZodType<T>, fallback: T) {
+  const [value, setValue] = useState(() => local(key, schema, fallback));
   useEffect(() => {
-    const update = () => setValue(local(key, fallback));
+    const update = () => setValue(local(key, schema, fallback));
     addEventListener(key, update);
     addEventListener("storage", update);
     return () => {
@@ -142,11 +145,11 @@ function useLocal<T>(key: string, fallback: T) {
 }
 
 export function togglePin(name: string) {
-  const pins = local<string[]>(PINS, []);
+  const pins = local(PINS, stringList, []);
   save(PINS, pins.includes(name) ? pins.filter((pin) => pin !== name) : [...pins, name]);
 }
 
-export const usePins = () => new Set(useLocal<string[]>(PINS, []));
+export const usePins = () => new Set(useLocal(PINS, stringList, []));
 
 // Done takes the agent and every agent under it off the floor and the rail, read and unpinned.
 export function markDone(state: HostState, name: string) {
@@ -154,12 +157,15 @@ export function markDone(state: HostState, name: string) {
   for (const t of all) if (t.last_seq !== null) markSeen(t, t.last_seq, t.written);
   save(
     PINS,
-    local<string[]>(PINS, []).filter((pin) => !all.some((t) => t.name === pin)),
+    local(PINS, stringList, []).filter((pin) => !all.some((t) => t.name === pin)),
   );
-  save(DONE, { ...local(DONE, {}), ...Object.fromEntries(all.map((t) => [t.name, t.last_seq ?? -1])) });
+  save(DONE, {
+    ...local(DONE, nullableNumberMap, {}),
+    ...Object.fromEntries(all.map((t) => [t.name, t.last_seq ?? -1])),
+  });
 }
 
-export const notDone = (name: string) => save(DONE, { ...local(DONE, {}), [name]: null });
+export const notDone = (name: string) => save(DONE, { ...local(DONE, nullableNumberMap, {}), [name]: null });
 
 // When the human last opened the workspace before this tab; a reload is the same visit.
 const VISIT = "apple-pi-visit";
@@ -178,7 +184,7 @@ export type Tiers = { quiet: Set<string>; unseen: Map<string, number>; done: Set
 export function useTiers(state: HostState | undefined): Tiers | null {
   const { read } = useSeen();
   const pins = usePins();
-  const marked = useLocal<Record<string, number | null>>(DONE, {});
+  const marked = useLocal(DONE, nullableNumberMap, {});
   const held = useRef<{ at: string; quiet: Set<string> } | null>(null);
   if (!state) return null;
   const { unseen, now } = attentionCounts(state, read);

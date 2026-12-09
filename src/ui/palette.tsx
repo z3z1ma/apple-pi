@@ -12,6 +12,7 @@ import { openPlace, openView, Workspace } from "./instruments.tsx";
 import { roster } from "./rail.tsx";
 import { Kbd, KEYS } from "./keys.tsx";
 import { toggleEven } from "./layout.tsx";
+import { decodePreference, numberMap } from "./preferences.ts";
 import { go, paths, setParam, type Place } from "./route.ts";
 import { isDark, openCheckpoint, toggleTheme, When } from "./shell.tsx";
 import type { ChosenEntry } from "./trajectory.tsx";
@@ -70,7 +71,7 @@ function focusComposer() {
 }
 
 const RECENT = "apple-pi-recent";
-const recent = (): Record<string, number> => JSON.parse(localStorage.getItem(RECENT) ?? "{}");
+const recent = (): Record<string, number> => decodePreference(localStorage.getItem(RECENT), numberMap, {});
 
 // Opens a popover form of the page, anchored to the control that normally opens it.
 function openForm(id: string) {

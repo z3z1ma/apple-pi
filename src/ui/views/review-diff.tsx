@@ -9,6 +9,7 @@ import {
 } from "react";
 import * as api from "../api.ts";
 import type { StoredEntry, TaskFile } from "../api.ts";
+import { decodePreference, stringList } from "../preferences.ts";
 import { KEYS } from "../keys.tsx";
 import { entryLine } from "../record-facts.ts";
 import { keyTitle } from "./common.tsx";
@@ -538,7 +539,7 @@ function useViewed(key: string | null) {
     (listener) => (viewedListeners.add(listener), () => void viewedListeners.delete(listener)),
     () => (key && localStorage.getItem(key)) || "[]",
   );
-  const viewed = useMemo(() => new Set<string>(JSON.parse(raw)), [raw]);
+  const viewed = useMemo(() => new Set(decodePreference(raw, stringList, [])), [raw]);
   const toggle = (path: string) => {
     if (!key) return;
     localStorage.setItem(

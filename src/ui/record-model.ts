@@ -1,20 +1,25 @@
 // Record data and its indexed reading model, independent of presentation and scrolling.
+import { z } from "zod";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import * as api from "./api.ts";
 import type { CommandRecord, HostState, Inference, ScriptCall, StackEdit, StoredEntry, TrajectoryInfo } from "./api.ts";
 import { useSeen } from "./attention.ts";
+import { booleanMap, decodePreference, readingPlace } from "./preferences.ts";
 import { itemsOf, turnsOf, setupEntry, streamingText, type Item, type Turn, type Edit } from "./record-facts.ts";
 
 const PLACES = "apple-pi-reading";
 const FOLDS = "apple-pi-folds";
 export type Place = { seq: number; offset: number; follow: boolean };
-const stored = <T>(key: string): Record<string, T> => JSON.parse(sessionStorage.getItem(key) ?? "{}");
-const store = <T>(key: string, name: string, value: T) =>
-  sessionStorage.setItem(key, JSON.stringify({ ...stored<T>(key), [name]: value }));
+const places = z.record(z.string(), readingPlace);
+const folded = z.record(z.string(), booleanMap);
+const stored = <T>(key: string, schema: z.ZodType<Record<string, T>>): Record<string, T> =>
+  decodePreference(sessionStorage.getItem(key), schema, {});
+const store = <T>(key: string, schema: z.ZodType<Record<string, T>>, name: string, value: T) =>
+  sessionStorage.setItem(key, JSON.stringify({ ...stored(key, schema), [name]: value }));
 
-export const savedPlace = (name: string) => stored<Place>(PLACES)[name];
-export const savePlace = (name: string, value: Place) => store(PLACES, name, value);
+export const savedPlace = (name: string) => stored(PLACES, places)[name];
+export const savePlace = (name: string, value: Place) => store(PLACES, places, name, value);
 
 // Keeps an array's identity, and each element's, while the values are the same, so drawn items are not redrawn.
 function keep<T>(previous: T[], next: T[]): T[] {
@@ -180,9 +185,9 @@ export function useRecordFolds(
   info: TrajectoryInfo | undefined,
   partial: AgentSessionEvent | null,
 ) {
-  const [folds, setFolds] = useState<Record<string, boolean>>(() => stored<Record<string, boolean>>(FOLDS)[name] ?? {});
+  const [folds, setFolds] = useState<Record<string, boolean>>(() => stored(FOLDS, folded)[name] ?? {});
   const openedAt = useRef<number | null>(null);
-  useEffect(() => store(FOLDS, name, folds), [folds]);
+  useEffect(() => store(FOLDS, folded, name, folds), [folds]);
 
   if (openedAt.current === null && turns.length) openedAt.current = turns.at(-1)!.key;
   const newFrom = firstUnread(items, since);
