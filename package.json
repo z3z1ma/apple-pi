@@ -15,11 +15,12 @@
     "dist/ui/",
     "dist/runtime/",
     "scripts/build-runtime.mjs",
-    "scripts/prepare-package.mjs"
+    "scripts/prepare-package.mjs",
+    "scripts/build-ui.mjs"
   ],
   "type": "module",
   "scripts": {
-    "build": "rm -rf dist/ui/chunks dist/ui/frame-drawing && esbuild src/ui/main.tsx --bundle --format=esm --splitting --jsx=automatic --outdir=dist/ui --entry-names=app --chunk-names=chunks/[name]-[hash] --loader:.woff2=file --loader:.woff=file --asset-names=fonts/[name]-[hash] --public-path=/ --minify --sourcemap --define:process.env.NODE_ENV='\"production\"' --log-level=warning && esbuild src/ui/views/frame.tsx --bundle --jsx=automatic --outfile=dist/ui/frame.js --minify --define:process.env.NODE_ENV='\"production\"' --log-level=warning && esbuild src/ui/drawing/*.ts --bundle --format=iife --global-name=applePiLibrary --outdir=dist/ui/frame-drawing --minify --define:process.env.NODE_ENV='\"production\"' --log-level=warning",
+    "build": "node scripts/build-ui.mjs",
     "start": "npm run build && node src/main.ts",
     "demo": "npm run build && node test/demo.ts",
     "long": "npm run build && node test/long-workspace.ts",
