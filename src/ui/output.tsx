@@ -13,39 +13,24 @@ export const lineOf = (node: Node | null) =>
 // How a run of output ended, printed as a mark at the end of its rail; a run still going is marked as running.
 export type End = { ok: boolean; label: string; running?: boolean };
 
-// Output on a hairline rail with numbered lines. Lines are picked with the mouse or, with the output focused, with
-// the arrow keys. Output taller than its place folds to whole lines at its end (or its head), with the count of the
-// rest printed on the rail; it expands in place. Lines are numbered from start, so a code block counts the lines of
-// the message that holds it.
-export function Output({
-  value,
-  kind = "",
-  entry,
-  selecting,
-  end,
-  head = false,
-  start = 1,
-  label,
-}: {
+type OutputProps = {
   value: string;
   kind?: "stdout" | "stderr" | "";
-  entry?: string;
-  selecting?: Selecting;
-  end?: End;
+  entry?: string | undefined;
+  selecting?: Selecting | undefined;
+  end?: End | undefined;
   head?: boolean;
   start?: number;
-  label?: string;
-}) {
+  label?: string | undefined;
+};
+
+function useOutputLayout(value: string, head: boolean) {
   const [open, setOpen] = useState(false);
   const [wrap, setWrap] = useState(true);
   const [long, setLong] = useState(false);
   const [fits, setFits] = useState<number | null>(null);
   const frame = useRef<HTMLPreElement>(null);
   const lines = useMemo(() => value.replace(/\n$/, "").split("\n"), [value]);
-  const picked =
-    selecting?.selection && selecting.selection.entry === entry && selecting.selection.stream === kind
-      ? selecting.selection
-      : null;
   useLayoutEffect(() => setFits(null), [value, open, wrap]);
   useLayoutEffect(() => {
     if (fits !== null || open) return;
@@ -62,14 +47,9 @@ export function Output({
     setFits(Math.max(1, count - 1));
   }, [fits, open]);
   const measuring = fits === null && !open;
-  const hidden = open || measuring ? 0 : lines.length - fits!;
+  const hidden = open || fits === null ? 0 : lines.length - fits;
   const first = head ? 0 : hidden;
   const shown = lines.slice(first, first + lines.length - hidden);
-  // A picked line is always drawn: picking one in the folded part opens the output.
-  useLayoutEffect(() => {
-    if (picked && !measuring && (picked.from - start < first || picked.to - start >= first + shown.length))
-      setOpen(true);
-  }, [picked, measuring]);
   useLayoutEffect(() => {
     if (measuring) return;
     const pre = frame.current!;
@@ -80,6 +60,28 @@ export function Output({
     );
   }, [measuring, wrap, shown.length, value]);
 
+  return { open, setOpen, wrap, setWrap, long, frame, lines, shown, first, hidden, measuring };
+}
+
+function cursorFor(picked: LineSelection | null, step: number, first: number, count: number) {
+  if (picked) return step > 0 ? picked.to : picked.from;
+  return step > 0 ? first - 1 : first + count;
+}
+
+function useLinePicking(
+  layout: ReturnType<typeof useOutputLayout>,
+  { entry, selecting, kind = "", start = 1 }: OutputProps,
+) {
+  const { frame, measuring, first, shown, lines, setOpen } = layout;
+  const picked =
+    selecting?.selection && selecting.selection.entry === entry && selecting.selection.stream === kind
+      ? selecting.selection
+      : null;
+  const visible = (line: number) => line - start >= first && line - start < first + shown.length;
+  // A picked line is always drawn: picking one in the folded part opens the output.
+  useLayoutEffect(() => {
+    if (picked && !measuring && (!visible(picked.from) || !visible(picked.to))) setOpen(true);
+  }, [picked, measuring]);
   function pick(from: number, to: number) {
     if (entry && selecting) selecting.select({ entry, stream: kind, from: Math.min(from, to), to: Math.max(from, to) });
   }
@@ -96,21 +98,116 @@ export function Output({
     event.preventDefault();
     event.stopPropagation();
     const step = event.key === "ArrowDown" ? 1 : -1;
-    const cursor = picked
-      ? picked.to === picked.from || step > 0
-        ? picked.to
-        : picked.from
-      : step > 0
-        ? start + first - 1
-        : start + first + shown.length;
+    const cursor = cursorFor(picked, step, start + first, shown.length);
     const next = Math.min(start + lines.length - 1, Math.max(start, cursor + step));
     const anchor = picked && event.shiftKey ? (cursor === picked.to ? picked.from : picked.to) : next;
-    if (next - start < first || next - start >= first + shown.length) setOpen(true);
+    if (!visible(next)) setOpen(true);
     pick(anchor, next);
     requestAnimationFrame(() =>
       frame.current?.querySelector(`[data-n="${next}"]`)?.scrollIntoView({ block: "nearest" }),
     );
   }
+  return { picked, onMouseUp, onKeyDown };
+}
+
+function StreamLabel({ kind, label }: { kind: string; label: string | undefined }) {
+  return (kind || label) && <span className="stream-label">{label ?? kind}</span>;
+}
+
+function OutputEnd({ end }: { end: End | undefined }) {
+  return end && <span className={`out-end${end.running ? " run" : end.ok ? " ok" : " bad"}`}>{end.label}</span>;
+}
+
+function OutputTools({
+  long,
+  wrap,
+  setWrap,
+  value,
+}: {
+  long: boolean;
+  wrap: boolean;
+  setWrap: (wrap: boolean) => void;
+  value: string;
+}) {
+  return (
+    <span className="out-tools">
+      {(long || !wrap) && (
+        <button type="button" aria-pressed={wrap} onClick={() => setWrap(!wrap)}>
+          Wrap
+        </button>
+      )}
+      <Copy value={value} />
+    </span>
+  );
+}
+
+function outputClass(kind: string, measuring: boolean, wrap: boolean) {
+  return `${kind === "stderr" ? "err-lines" : ""}${measuring ? " measure" : ""}${wrap ? "" : " nowrap"}`;
+}
+
+function outputLabel(entry: string | undefined, label: string | undefined, kind: string, total: number) {
+  return entry ? `${label || kind || "output"}, ${total} lines` : undefined;
+}
+
+function OutputLines({
+  frame,
+  kind,
+  measuring,
+  wrap,
+  entry,
+  label,
+  total,
+  onMouseUp,
+  onKeyDown,
+  shown,
+  start,
+  first,
+  picked,
+}: {
+  frame: React.RefObject<HTMLPreElement | null>;
+  kind: string;
+  measuring: boolean;
+  wrap: boolean;
+  entry: string | undefined;
+  label: string | undefined;
+  total: number;
+  shown: string[];
+  start: number;
+  first: number;
+} & ReturnType<typeof useLinePicking>) {
+  return (
+    <pre
+      ref={frame}
+      className={outputClass(kind, measuring, wrap)}
+      tabIndex={entry ? 0 : undefined}
+      data-entry={entry}
+      data-stream={kind}
+      aria-label={outputLabel(entry, label, kind, total)}
+      onMouseUp={entry ? onMouseUp : undefined}
+      onKeyDown={entry ? onKeyDown : undefined}
+    >
+      {shown.map((line, i) => {
+        const n = start + first + i;
+        return (
+          <span key={n} className={`ln${picked && n >= picked.from && n <= picked.to ? " picked" : ""}`} data-n={n}>
+            {line}
+            {"\n"}
+          </span>
+        );
+      })}
+    </pre>
+  );
+}
+
+// Output on a hairline rail with numbered lines. Lines are picked with the mouse or, with the output focused, with
+// the arrow keys. Output taller than its place folds to whole lines at its end (or its head), with the count of the
+// rest printed on the rail; it expands in place. Lines are numbered from start, so a code block counts the lines of
+// the message that holds it.
+export function Output(props: OutputProps) {
+  const { value, kind = "", entry, end, head = false, start = 1, label } = props;
+  const layout = useOutputLayout(value, head);
+  const { open, setOpen, wrap, setWrap, long, frame, lines, shown, first, hidden, measuring } = layout;
+  const { picked, onMouseUp, onKeyDown } = useLinePicking(layout, props);
   const fold = (where: string) => (
     <button className="out-fold" onClick={() => setOpen(true)}>
       {hidden} {where} {hidden === 1 ? "line" : "lines"} · {bytes(new Blob([value]).size)}
@@ -119,43 +216,33 @@ export function Output({
 
   return (
     <div className={`output ${kind}`}>
-      {(kind || label) && <span className="stream-label">{label ?? kind}</span>}
-      <span className="out-tools">
-        {(long || !wrap) && (
-          <button type="button" aria-pressed={wrap} onClick={() => setWrap(!wrap)}>
-            Wrap
-          </button>
-        )}
-        <Copy value={value} />
-      </span>
+      <StreamLabel kind={kind} label={label} />
+      <OutputTools {...{ long, wrap, setWrap, value }} />
       {hidden > 0 && !head && fold("earlier")}
-      <pre
-        ref={frame}
-        className={`${kind === "stderr" ? "err-lines" : ""}${measuring ? " measure" : ""}${wrap ? "" : " nowrap"}`}
-        tabIndex={entry ? 0 : undefined}
-        data-entry={entry}
-        data-stream={kind}
-        aria-label={entry ? `${label || kind || "output"}, ${lines.length} lines` : undefined}
-        onMouseUp={entry ? onMouseUp : undefined}
-        onKeyDown={entry ? onKeyDown : undefined}
-      >
-        {shown.map((line, i) => {
-          const n = start + first + i;
-          return (
-            <span key={n} className={`ln${picked && n >= picked.from && n <= picked.to ? " picked" : ""}`} data-n={n}>
-              {line}
-              {"\n"}
-            </span>
-          );
-        })}
-      </pre>
+      <OutputLines
+        {...{
+          frame,
+          kind,
+          measuring,
+          wrap,
+          entry,
+          label,
+          total: lines.length,
+          onMouseUp,
+          onKeyDown,
+          shown,
+          start,
+          first,
+          picked,
+        }}
+      />
       {hidden > 0 && head && fold("more")}
       {open && (
         <button className="out-fold" onClick={() => setOpen(false)}>
           fold
         </button>
       )}
-      {end && <span className={`out-end${end.running ? " run" : end.ok ? " ok" : " bad"}`}>{end.label}</span>}
+      <OutputEnd end={end} />
     </div>
   );
 }

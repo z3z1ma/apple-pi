@@ -1,5 +1,6 @@
-import type { StoredEntry } from "./api.ts";
-import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import type { CommandRecord, Inference, StackEdit, StoredEntry } from "./api.ts";
+import type { End } from "./output.tsx";
+import type { AgentSessionEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
 
 export const text = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value, null, 2));
 export const blocksText = (content: unknown) =>
@@ -24,7 +25,7 @@ export const FEW = 3;
 // A sent message ends with the exact references the human attached, one per line under "References:".
 export function splitRefs(text: string) {
   const block = /(?:^|\n\n)References:\n((?:- \S+(?:\n|$))+)$/.exec(text);
-  if (!block) return { words: text, refs: [] as string[] };
+  if (!block?.[1]) return { words: text, refs: [] as string[] };
   return {
     words: text.slice(0, block.index).trimEnd(),
     refs: block[1]
@@ -34,7 +35,8 @@ export function splitRefs(text: string) {
   };
 }
 
-type Item = { entries: StoredEntry[] };
+// One item of the record: an entry, and for a tool call the entries holding its results.
+export type Item = { entries: [StoredEntry, ...StoredEntry[]] };
 export const assistantOf = (item: Item) => {
   const { entry } = item.entries[0];
   return entry.type === "message" && (entry.message as any).role === "assistant" ? (entry.message as any) : null;
@@ -64,7 +66,7 @@ export const headText = (item: Item) => {
 
 // An entry as the record prints it on one line: its words, then what it ran or called.
 export function entryLine(stored: StoredEntry) {
-  const item = { entries: [stored] };
+  const item: Item = { entries: [stored] };
   const message = assistantOf(item);
   const calls = callsOf(message).map((call) =>
     call.name === "bash" ? `Ran ${call.arguments?.command ?? ""}` : `Called ${call.name}`,
@@ -75,3 +77,166 @@ export function entryLine(stored: StoredEntry) {
     .replace(/\s+/g, " ")
     .trim();
 }
+
+// A duration as a reader says it: 41s, 3m 12s, 2h 5m.
+export const lasted = (ms: number) => {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return s < 60
+    ? `${s}s`
+    : s < 3600
+      ? `${Math.floor(s / 60)}m ${s % 60}s`
+      : `${Math.floor(s / 3600)}h ${Math.floor(s / 60) % 60}m`;
+};
+
+export const VERB: Record<CommandRecord["state"], string> = {
+  queued: "Queued",
+  running: "Running",
+  exited: "Ran",
+  timed_out: "Timed out",
+  failed: "Could not start",
+  cancelled: "Cancelled",
+  interrupted: "Interrupted",
+};
+
+export function endOf(record?: CommandRecord): End | undefined {
+  if (!record || record.state === "queued" || record.state === "running") return undefined;
+  if (record.state === "exited") return { ok: record.exit_code === 0, label: `exit ${record.exit_code}` };
+  return { ok: false, label: (VERB[record.state] ?? record.state).toLowerCase() };
+}
+
+function ownerOf(stored: StoredEntry, last: Item | undefined, owner: Map<string, Item>) {
+  const message = stored.entry.type === "message" ? (stored.entry.message as any) : null;
+  if (message?.role === "toolResult") return owner.get(message.toolCallId);
+  const previous = last?.entries[0].entry;
+  if (stored.source === "note" && previous?.type === "message" && (previous.message as any).stopReason === "aborted")
+    return last;
+  return undefined;
+}
+
+export function itemsOf(entries: StoredEntry[]) {
+  const items: Item[] = [];
+  const owner = new Map<string, Item>();
+  for (const stored of entries) {
+    const item = ownerOf(stored, items.at(-1), owner);
+    if (item) {
+      item.entries.push(stored);
+      continue;
+    }
+    const next: Item = { entries: [stored] };
+    items.push(next);
+    for (const call of callsOf(assistantOf(next))) owner.set(call.id, next);
+  }
+  return items;
+}
+
+function messageKind(message: any, records: CommandRecord[]) {
+  if (message.role === "toolResult") return "result";
+  if (message.role === "user") return "you";
+  if (message.stopReason === "aborted" && !message.content?.length) return "stop";
+  const calls = callsOf(message);
+  const first = calls[0];
+  const record = first && records.find((r) => r.call_id === first.id);
+  if (record) return `${first.name} · load ${record.load}`;
+  return calls.length ? calls.map((c) => c.name).join(" · ") : "prose";
+}
+
+export function kindOf(item: Item, records: CommandRecord[]): string {
+  const { entry, source } = item.entries[0];
+  if (entry.type === "custom_message")
+    return source === "note" ? "host" : source === "watcher" ? "watcher" : source === "peer" ? "peer" : "message";
+  if (entry.type !== "message") return entry.type.replaceAll("_", " ");
+  return messageKind(entry.message, records);
+}
+
+const wakes = (item: Item) => {
+  const { entry, source } = item.entries[0];
+  return (
+    (entry.type === "custom_message" && (source === "human" || source === "peer" || source === "watcher")) ||
+    (entry.type === "message" && (entry.message as any).role === "user")
+  );
+};
+export const fromHuman = (item: Item) =>
+  item.entries[0].source === "human" ||
+  (item.entries[0].entry.type === "message" && (item.entries[0].entry.message as any).role === "user");
+export const asksHuman = (item: Item) =>
+  callsOf(assistantOf(item)).some((call) => call.name === "send" && call.arguments?.request === "human");
+// A call made without words, whose item holds nothing but the call and its results.
+const quiet = (item: Item) => {
+  const message = assistantOf(item);
+  return (
+    callsOf(message).length > 0 && !wordsOf(message) && item.entries.slice(1).every((e) => e.entry.type === "message")
+  );
+};
+// A turn: a message that woke the agent and everything it did until it settled. Items before the first such
+// message form a turn without a head.
+export type Turn = { key: number; head: Item | null; items: Item[] };
+
+export function turnsOf(items: Item[]) {
+  const turns: Turn[] = [];
+  let settled = true;
+  for (const item of items) {
+    if (!turns.length || (settled && wakes(item)))
+      turns.push({ key: item.entries[0].seq, head: wakes(item) ? item : null, items: [] });
+    turns.at(-1)!.items.push(item);
+    const message = assistantOf(item);
+    if (message) settled = callsOf(message).length === 0;
+  }
+  return turns;
+}
+
+// The agent's last words in a turn: its final message when that message makes no call.
+export const finalOf = (turn: Turn) => {
+  const last = turn.items.at(-1)!;
+  return last !== turn.head && assistantOf(last) && !callsOf(assistantOf(last)).length ? last : null;
+};
+
+export type Part = { item: Item } | { group: Item[] };
+
+export function partsOf(items: Item[]) {
+  const parts: Part[] = [];
+  for (const item of items) {
+    const last = parts.at(-1);
+    if (quiet(item) && last && "group" in last) last.group.push(item);
+    else if (quiet(item) && last && "item" in last && quiet(last.item))
+      parts[parts.length - 1] = { group: [last.item, item] };
+    else parts.push({ item });
+  }
+  return parts;
+}
+
+// What a run of items did, from host facts: its calls, which failed or still run, how long it took.
+function callStatus(item: Item, id: string, record: CommandRecord | undefined) {
+  const result = item.entries.find((e) => (e.entry as any).message?.toolCallId === id);
+  if (record?.state === "running" || record?.state === "queued" || !result) return "running";
+  if ((result.entry as any).message.isError || endOf(record)?.ok === false) return "failed";
+  return "ok";
+}
+
+export function factsOf(items: Item[], records: Map<string, CommandRecord>, now: number) {
+  let calls = 0;
+  let bash = 0;
+  const failed = new Set<Item>();
+  const running = new Set<Item>();
+  const said: string[] = [];
+  for (const item of items) {
+    for (const call of callsOf(assistantOf(item))) {
+      calls++;
+      if (call.name === "bash") bash++;
+      said.push(call.name === "bash" ? String(call.arguments?.command ?? "") : call.name);
+      const status = callStatus(item, call.id, records.get(call.id));
+      if (status === "running") running.add(item);
+      else if (status === "failed") failed.add(item);
+    }
+  }
+  const from = Date.parse(items[0]!.entries[0].entry.timestamp);
+  const to = running.size ? now : Date.parse(items.at(-1)!.entries.at(-1)!.entry.timestamp);
+  return { calls, bash, failed: [...failed], running: [...running], said, took: lasted(to - from) };
+}
+
+export type Edit = { version: StackEdit; before?: Inference | undefined; after?: Inference | undefined };
+
+// The notes Pi writes before an agent's first message: its model, thinking level, system prompt and tools.
+export const setupEntry = (entry: SessionEntry) =>
+  entry.type === "model_change" ||
+  entry.type === "thinking_level_change" ||
+  (entry.type === "message" && (entry.message as any).role === "system");

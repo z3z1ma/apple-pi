@@ -6,6 +6,8 @@
 import {
   useContext,
   useEffect,
+  useMemo,
+  memo,
   useRef,
   useState,
   type FormEvent,
@@ -37,15 +39,15 @@ type Tick = {
   lane: string | null;
   at: number;
   kind: "wait" | "fail" | "fork" | "checkpoint" | "edit" | "said" | "host";
-  open?: boolean;
-  until?: number;
-  from?: string;
-  ref?: Ref;
+  open?: boolean | undefined;
+  until?: number | undefined;
+  from?: string | undefined;
+  ref?: Ref | undefined;
   label: string;
   fact: string;
 };
 type Edge = { kind: "fork" | "start"; from: string; to: string; at: number; end: number };
-type Hit = { lane: string; at: number; ref?: Ref; tick?: Tick; fact: string };
+type Hit = { lane: string; at: number; ref?: Ref | undefined; tick?: Tick; fact: string };
 type Gap = { from: number; to: number };
 
 const HUMAN = "human";
@@ -60,7 +62,7 @@ function firstFrom(list: Entry[], t: number) {
   let [lo, hi] = [0, list.length];
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
-    if (list[mid].at < t) lo = mid + 1;
+    if (list[mid]!.at < t) lo = mid + 1;
     else hi = mid;
   }
   return lo;
@@ -105,17 +107,19 @@ function model(read: Read) {
   for (const t of read.agents) {
     const up = t.parent_id ?? t.started_by;
     const key = up && ids.has(up) ? up : null;
-    kids.set(key, [...(kids.get(key) ?? []), t]);
+    const children = kids.get(key);
+    if (children) children.push(t);
+    else kids.set(key, [t]);
   }
   const lanes: { key: string; t?: Read["agents"][number]; depth: number }[] = [];
   const walk = (parent: string | null, depth: number) =>
     kids.get(parent)?.forEach((t) => (lanes.push({ key: t.name, t, depth }), walk(t.id, depth + 1)));
   walk(null, 0);
-  lanes.push({ key: HUMAN, t: undefined, depth: 0 });
+  lanes.push({ key: HUMAN, depth: 0 });
   // Idle: no work or command running and no recorded fact. The last gap reaches the present.
-  const busy = [
-    ...spans.filter((s) => s.kind === "work" || s.kind === "command").map((s) => [s.from, s.to]),
-    ...[...read.entries, ...ticks].map((e) => [e.at, e.at]),
+  const busy: [number, number][] = [
+    ...spans.filter((s) => s.kind === "work" || s.kind === "command").map((s): [number, number] => [s.from, s.to]),
+    ...[...read.entries, ...ticks].map((e): [number, number] => [e.at, e.at]),
   ].sort((a, b) => a[0] - b[0]);
   const gaps: Gap[] = [];
   let reach = read.from;
@@ -144,6 +148,18 @@ const entryFact = ({ lane, entry: e }: Ref) => `${lane} #${e.seq} · ${clock(iso
 // The x of a time on an axis of worked time over [from, to] in a given width. The longest idle stretch becomes a break
 // of the given width while drawing it to scale would take more room than that; then the next longest, and so on. Each
 // stretch of work between them ends with room for the least width work is drawn with.
+// The pieces are monotone in both time and pixels. At a shared boundary the
+// caller chooses which piece owns it (a break starts after the work endpoint).
+function lastMatching<T>(list: T[], predicate: (item: T) => boolean): T | undefined {
+  let lo = 0,
+    hi = list.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (predicate(list[mid]!)) lo = mid + 1;
+    else hi = mid;
+  }
+  return list[lo - 1];
+}
 function scale(from: number, to: number, gaps: Gap[], width: number, room: (label: string) => number, least: number) {
   const inside = gaps
     .map((g) => ({ from: Math.max(g.from, from), to: Math.min(g.to, to) }))
@@ -165,7 +181,7 @@ function scale(from: number, to: number, gaps: Gap[], width: number, room: (labe
     ? bounds.flatMap((t, i) =>
         i % 2
           ? []
-          : [{ from: t, to: bounds[i + 1], pad: bounds[i + 1] > t || (i > 0 && i < bounds.length - 2) ? least : 0 }],
+          : [{ from: t, to: bounds[i + 1]!, pad: bounds[i + 1]! > t || (i > 0 && i < bounds.length - 2) ? least : 0 }],
       )
     : [{ from, to, pad: 0 }];
   const k = (rest - stretches.reduce((sum, s) => sum + s.pad, 0)) / live;
@@ -182,11 +198,11 @@ function scale(from: number, to: number, gaps: Gap[], width: number, room: (labe
     }
   });
   const x = (t: number) => {
-    const p = pieces.findLast((p) => p.from < t || (p.from === t && !p.idle)) ?? pieces[0];
+    const p = lastMatching(pieces, (p) => p.from < t || (p.from === t && !p.idle)) ?? pieces[0]!;
     return p.idle ? p.x + ((t - p.from) / (p.to - p.from)) * p.w : p.x + (t - p.from) * k;
   };
   const time = (q: number) => {
-    const p = pieces.findLast((p) => p.x <= q) ?? pieces[0];
+    const p = lastMatching(pieces, (p) => p.x <= q) ?? pieces[0]!;
     return p.idle ? p.from + ((q - p.x) / p.w) * (p.to - p.from) : Math.min(p.to, p.from + (q - p.x) / k);
   };
   return { x, time, breaks, k };
@@ -194,7 +210,7 @@ function scale(from: number, to: number, gaps: Gap[], width: number, room: (labe
 
 const parseRange = (value: string | null) => {
   const [a, b] = (value ?? "").split("-").map(Number);
-  return a < b ? { from: a, to: b } : null;
+  return a !== undefined && b !== undefined && a < b ? { from: a, to: b } : null;
 };
 const rangeOf = (a: number, b: number) => `${Math.round(Math.min(a, b))}-${Math.round(Math.max(a, b))}`;
 // A wheel moves the range in place: no history entry per step.
@@ -208,30 +224,28 @@ function replaceRange(value: string) {
 type Props = {
   state: HostState;
   full?: boolean;
-  names?: string[];
-  focus?: string | null;
-  entry?: string | null;
-  here?: boolean;
+  names?: string[] | undefined;
+  focus?: string | null | undefined;
+  entry?: string | null | undefined;
+  here?: boolean | undefined;
   onPick?: (ref: Ref) => void;
 };
 
-function Time({ state, full, names, focus = null, entry = null, here, onPick }: Props) {
-  const live = useContext(Live);
+type Size = { w: number; h: number; s1: number; s2: number; s3: number; s4: number; s6: number };
+type Range = NonNullable<ReturnType<typeof parseRange>>;
+type Model = ReturnType<typeof model>;
+
+function scoreGutter(size: Size, full: boolean) {
+  return full ? (size.w < 560 ? size.s6 : size.s6 * 5) : 0;
+}
+function strongLane(full: boolean, focus: Props["focus"], key: string) {
+  return full || !focus || key === focus || key === HUMAN;
+}
+function useScoreData(state: HostState, full: boolean, range: Range | null) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0, s1: 4, s2: 8, s3: 12, s4: 16, s6: 32 });
-  const [hit, setHit] = useState<(Hit & { keys?: boolean }) | null>(null);
-  const [cross, setCross] = useState<number | null>(null);
-  const [cursor, setCursor] = useState(-1);
-  const [brush, setBrush] = useState<[number, number] | null>(null);
-  const drag = useRef<{ x: number; to: number; moved: boolean } | null>(null);
-  // A click's coordinates are whole pixels; the press keeps the fractional position the hover resolved from.
-  const pressed = useRef<Hit | null>(null);
-  const tip = useRef<HTMLParagraphElement>(null);
-  // The span is the one asked for, else the time since the human last looked, else the whole history.
-  const params = new URLSearchParams(location.search);
-  const range = parseRange(params.get("range"));
-  const span = full && range ? range : { from: lastVisit ? Date.parse(lastVisit) : undefined, to: undefined };
-  const width = Math.max(1, size.w - (full ? (size.w < 560 ? size.s6 : size.s6 * 5) : 0));
+  const span = full && range ? range : lastVisit ? { from: Date.parse(lastVisit) } : {};
+  const width = Math.max(1, size.w - scoreGutter(size, full));
   const [read, setRead] = useState<Read | null>(null);
   const moved = moves(state);
   useEffect(() => {
@@ -242,8 +256,9 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
       () => {},
     );
     return () => void (current = false);
-  }, [span.from, span.to, width, size.s2, moved]);
-  const m = read && model(read);
+  }, [span.from, "to" in span ? span.to : undefined, width, size.s2, moved]);
+  const m = useMemo(() => read && model(read), [read]);
+  const live = useContext(Live);
   // The present edge moves only while something works, and only as often as it moves a pixel.
   const [now, setNow] = useState(Date.now());
   const every = useRef(1000);
@@ -279,25 +294,43 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
     return () => observer.disconnect();
   }, []);
 
-  if (!read || !m) return <div className={full ? "time-full" : "time-plot"} ref={box} />;
-  const { s1, s2, s3, s4, s6 } = size;
-  const wall = full && params.get("clock") === "wall";
-  const present = live ? Math.max(now, m.last) : m.last;
-  const own = m.own;
-  const end = (t: number) => Math.min(t, present);
+  return { box, size, m, now, live, every };
+}
 
-  // A score for a set of agents keeps a lane for each of them and the human's.
+function filterLanes(m: Model, names?: string[]) {
   const keep = names && new Set([...names, HUMAN]);
-  const lanes = m.lanes.filter((l) => !keep || keep.has(l.key));
   const kept = (lane: string | null) => !keep || lane === null || keep.has(lane);
-  const spans = m.spans.filter((s) => kept(s.lane));
-  const ticks = m.ticks.filter((t) => (t.lane === HUMAN ? kept(t.ref?.lane ?? null) : kept(t.lane)));
-
+  return {
+    kept,
+    lanes: m.lanes.filter((l) => kept(l.key)),
+    spans: m.spans.filter((s) => kept(s.lane)),
+    ticks: m.ticks.filter((t) => kept(t.lane === HUMAN ? (t.ref?.lane ?? null) : t.lane)),
+  };
+}
+function scoreBounds(m: Model, present: number, full: boolean, range: Range | null, wall: boolean) {
   const worked = present - m.start - m.gaps.reduce((sum, g) => sum + Math.max(0, Math.min(g.to, present) - g.from), 0);
   const step = STEPS.find((s) => s * 4 >= (wall ? present - m.start : worked)) ?? STEPS.at(-1)!;
   const from = full && range ? range.from : m.start;
   const to = full && range ? range.to : full ? round(present + 1, step) : present;
-  const gutter = full ? (size.w < 560 ? s6 : s6 * 5) : 0;
+  return { from, to };
+}
+function scoreGeometry(
+  m: Model,
+  size: Size,
+  present: number,
+  full: boolean,
+  range: Range | null,
+  wall: boolean,
+  names?: string[],
+) {
+  const { s1, s3, s6 } = size;
+  const end = (t: number) => Math.min(t, present);
+
+  // A score for a set of agents keeps a lane for each of them and the human's.
+  const { kept, lanes, spans, ticks } = filterLanes(m, names);
+
+  const { from, to } = scoreBounds(m, present, full, range, wall);
+  const gutter = scoreGutter(size, full);
   const plot = Math.max(1, size.w - gutter);
   const axisH = s6 - s1;
   const n = lanes.length;
@@ -308,45 +341,105 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
   const yLane = (key: string) => (height + (full ? axisH : 0)) / 2 + (index.get(key)! - (n - 1) / 2) * pitch;
   const axis = scale(from, to, wall ? [] : m.gaps, plot, (label) => label.length * CHAR + 2 * s3, s1 / 2);
   const x = axis.x;
-  every.current = Math.max(1000, 1 / axis.k);
   const top = full ? axisH - s1 : 0;
   const shown = ticks.filter((t) => (full ? true : ON_SCORE.has(t.kind) && (t.kind !== "wait" || t.open)));
   const marks = shown.filter((t) => t.ref || t.kind === "checkpoint");
-  const selected = entry && focus ? own.get(focus)?.find((e) => e.id === entry) : undefined;
-  const strong = (key: string) => full || !focus || key === focus || key === HUMAN;
-  const touches = (e: Edge, lane: string | undefined) => lane !== undefined && (e.from === lane || e.to === lane);
-
-  // One resolver for hover, click and keys: the nearest mark on the nearest lane, else that lane's nearest entry.
-  function pick(px: number, py: number): Hit | null {
-    const lane = lanes.reduce((best, l) =>
-      Math.abs(yLane(l.key) - py) < Math.abs(yLane(best.key) - py) ? l : best,
-    ).key;
-    const tick = shown
-      .filter((t) => (t.lane === null || t.lane === lane) && Math.abs(x(t.at) - px) <= s2)
-      .sort(
-        (p, q) => Math.abs(x(p.at) - px) - Math.abs(x(q.at) - px) || Number(p.lane === null) - Number(q.lane === null),
-      )[0];
-    if (tick) return { lane, at: tick.at, ref: tick.ref, tick, fact: tick.fact };
-    if (px > x(present) + s2) return null;
-    let near: Ref | undefined;
-    for (const [name, list] of own) {
-      if (name !== lane || !list.length || !kept(name)) continue;
-      const i = firstFrom(list, axis.time(px));
-      for (const e of [list[i - 1], list[i]])
-        if (e && (!near || Math.abs(x(e.at) - px) < Math.abs(x(near.entry.at) - px))) near = { lane: name, entry: e };
-    }
-    return near ? { lane, at: near.entry.at, ref: near, fact: entryFact(near) } : null;
+  const byLane = new Map<string, Span[]>();
+  for (const span of spans) {
+    const list = byLane.get(span.lane);
+    if (list) list.push(span);
+    else byLane.set(span.lane, [span]);
   }
+  return {
+    kept,
+    lanes,
+    spans,
+    ticks,
+    byLane,
+    present,
+    end,
+    from,
+    to,
+    gutter,
+    plot,
+    axisH,
+    height,
+    index,
+    yLane,
+    axis,
+    x,
+    top,
+    shown,
+    marks,
+    size,
+    full,
+  };
+}
+type Geometry = ReturnType<typeof scoreGeometry>;
+
+function nearestEntry(list: Entry[], t: number, x: Geometry["x"], px: number) {
+  const i = firstFrom(list, t);
+  const before = list[i - 1],
+    after = list[i];
+  if (!before) return after;
+  if (!after) return before;
+  return Math.abs(x(before.at) - px) <= Math.abs(x(after.at) - px) ? before : after;
+}
+function pickAt(m: Model, g: Geometry, px: number, py: number): Hit | null {
+  const {
+    lanes,
+    yLane,
+    shown,
+    x,
+    axis,
+    present,
+    size: { s2 },
+  } = g;
+  const lane = lanes.reduce((best, l) => (Math.abs(yLane(l.key) - py) < Math.abs(yLane(best.key) - py) ? l : best)).key;
+  const tick = shown
+    .filter((t) => (t.lane === null || t.lane === lane) && Math.abs(x(t.at) - px) <= s2)
+    .sort(
+      (p, q) => Math.abs(x(p.at) - px) - Math.abs(x(q.at) - px) || Number(p.lane === null) - Number(q.lane === null),
+    )[0];
+  if (tick) return { lane, at: tick.at, ref: tick.ref, tick, fact: tick.fact };
+  if (px > x(present) + s2) return null;
+  const near = nearestEntry(m.own.get(lane) ?? [], axis.time(px), x, px);
+  if (!near) return null;
+  const ref = { lane, entry: near };
+  return { lane, at: near.at, ref, fact: entryFact(ref) };
+}
+function useScoreControls(m: Model, g: Geometry, box: React.RefObject<HTMLDivElement | null>, onPick: Props["onPick"]) {
+  const {
+    full,
+    gutter,
+    plot,
+    axis,
+    x,
+    from,
+    to,
+    lanes,
+    marks,
+    size: { s1 },
+  } = g;
+  const [hit, setHit] = useState<(Hit & { keys?: boolean }) | null>(null);
+  const [cross, setCross] = useState<number | null>(null);
+  const [cursor, setCursor] = useState(-1);
+  const [brush, setBrush] = useState<[number, number] | null>(null);
+  const drag = useRef<{ x: number; to: number; moved: boolean } | null>(null);
+  // A click's coordinates are whole pixels; the press keeps the fractional position the hover resolved from.
+  const pressed = useRef<Hit | null>(null);
+  const tip = useRef<HTMLParagraphElement>(null);
+  const pick = (px: number, py: number) => pickAt(m, g, px, py);
   const local = (event: { clientX: number; clientY: number }) => {
     const r = box.current!.getBoundingClientRect();
-    return [event.clientX - r.left - gutter, event.clientY - r.top];
+    return [event.clientX - r.left - gutter, event.clientY - r.top] as const;
   };
   function open(h: Hit | null) {
     if (!h?.ref) return;
     if (onPick) onPick(h.ref);
     else go(paths.trajectory(h.ref.lane, h.ref.entry.id));
   }
-  const toHit = (t: Tick): Hit => ({ lane: t.lane ?? lanes[0].key, at: t.at, ref: t.ref, tick: t, fact: t.fact });
+  const toHit = (t: Tick): Hit => ({ lane: t.lane ?? lanes[0]!.key, at: t.at, ref: t.ref, tick: t, fact: t.fact });
   function onKey(event: KeyboardEvent) {
     const move = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
     if (move && marks.length) {
@@ -354,8 +447,8 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
       const next =
         cursor < 0 ? (move > 0 ? 0 : marks.length - 1) : Math.min(marks.length - 1, Math.max(0, cursor + move));
       setCursor(next);
-      setHit({ ...toHit(marks[next]), keys: true });
-      setCross(x(marks[next].at));
+      setHit({ ...toHit(marks[next]!), keys: true });
+      setCross(x(marks[next]!.at));
     } else if (event.key === "Enter" && hit) open(hit);
     else if (event.key === "Escape") {
       setHit(null);
@@ -369,7 +462,7 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
       event.preventDefault();
       const around = axis.time(px);
       const f = Math.exp(event.deltaY * 0.01);
-      if ((to - from) * f > STEPS[0]) replaceRange(rangeOf(around - (around - from) * f, around + (to - around) * f));
+      if ((to - from) * f > STEPS[0]!) replaceRange(rangeOf(around - (around - from) * f, around + (to - around) * f));
     } else if (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
       const shift = event.shiftKey ? event.deltaY : event.deltaX;
       replaceRange(rangeOf(axis.time(shift), axis.time(plot + shift)));
@@ -399,45 +492,100 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
     setTimeout(() => drag.current === d && (drag.current = null));
   }
 
-  const hovered = hit && !hit.keys ? (hit.ref?.lane ?? hit.lane) : undefined;
-  const few = m.edges.length <= lanes.length;
-  const edges = m.edges.filter((e) => kept(e.from) && kept(e.to) && ((full && few) || touches(e, hovered)));
-  const labels = (() => {
-    if (!full) return [];
-    const play = selected && shown.find((t) => t.ref?.entry.id === selected.id);
-    const taken = new Map<string, [number, number][]>();
-    const place = (lane: string, at: number, text: string, kind: string, fit = Infinity) => {
-      const chars = Math.min(text.length, Math.floor(fit / CHAR));
-      if (chars < Math.min(text.length, 3)) return [];
-      const label = chars < text.length ? `${text.slice(0, chars - 1)}…` : text;
-      const w = label.length * CHAR;
-      const lx = Math.max(0, Math.min(x(at), plot - w));
-      const row = taken.get(lane) ?? [];
-      if (row.some(([l, r]) => lx < r + s2 && lx + w > l - s2)) return [];
-      taken.set(lane, [...row, [lx, lx + w]]);
-      return [{ lane, x: lx, text: label, kind }];
-    };
-    const marked = [
+  function onPointerDown(event: PointerEvent) {
+    const [px, py] = local(event);
+    pressed.current = pick(px, py);
+    if (event.button !== 0) return;
+    drag.current = { x: px, to: 0, moved: false };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+  function onPointerLeave(event: PointerEvent) {
+    setCross(null);
+    if (!tip.current?.contains(event.relatedTarget as Node)) setHit(null);
+  }
+  return {
+    hit,
+    cross,
+    brush,
+    tip,
+    setHit,
+    onKey,
+    onWheel,
+    onPointerMove,
+    onPointerUp,
+    onPointerDown,
+    onPointerLeave,
+    onClick: () => !drag.current?.moved && open(pressed.current),
+  };
+}
+type Controls = ReturnType<typeof useScoreControls>;
+function placeLabels(g: Geometry, selected: Entry | undefined, hit: Controls["hit"]) {
+  const {
+    full,
+    shown,
+    x,
+    plot,
+    spans,
+    end,
+    size: { s2 },
+  } = g;
+  if (!full) return [];
+  const play = selected && shown.find((t) => t.ref?.entry.id === selected.id);
+  const taken = new Map<string, [number, number][]>();
+  const place = (lane: string, at: number, text: string, kind: string, fit = Infinity) => {
+    const chars = Math.min(text.length, Math.floor(fit / CHAR));
+    if (chars < Math.min(text.length, 3)) return [];
+    const label = chars < text.length ? `${text.slice(0, chars - 1)}…` : text;
+    const w = label.length * CHAR;
+    const lx = Math.max(0, Math.min(x(at), plot - w));
+    const row = taken.get(lane) ?? [];
+    if (row.some(([l, r]) => lx < r + s2 && lx + w > l - s2)) return [];
+    row.push([lx, lx + w]);
+    taken.set(lane, row);
+    return [{ lane, x: lx, text: label, kind }];
+  };
+  const marked = [
+    ...new Set([
       play,
       hit?.tick,
       ...shown.filter((t) => t.kind === "fail" || t.kind === "edit" || (t.kind === "wait" && t.open)),
-    ].filter((t, i, list): t is Tick => Boolean(t && t.lane && list.indexOf(t) === i));
-    return [
-      ...marked.flatMap((t) => place(t.lane!, t.at, t.label, t.kind)),
-      ...spans
-        .filter((s) => s.kind === "command")
-        .flatMap((s) => place(s.lane, s.from, s.words, "span", x(end(s.to)) - x(s.from))),
-    ];
-  })();
-
+    ]),
+  ].filter((t): t is Tick => Boolean(t && t.lane));
+  return [
+    ...marked.flatMap((t) => place(t.lane!, t.at, t.label, t.kind)),
+    ...spans
+      .filter((s) => s.kind === "command")
+      .flatMap((s) => place(s.lane, s.from, s.words, "span", x(end(s.to)) - x(s.from))),
+  ];
+}
+const LanePaths = memo(function LanePaths({
+  g,
+  state,
+  focus,
+}: {
+  g: Geometry;
+  state: HostState;
+  focus: Props["focus"];
+}) {
+  const {
+    full,
+    lanes,
+    byLane,
+    shown,
+    x,
+    yLane,
+    end,
+    size: { s1, s2 },
+  } = g;
+  const strong = (key: string) => strongLane(full, focus, key);
   // A lane's work as one path: the spans in its hue, joined where they touch.
   function workPath(key: string, kinds: Span["kind"][]) {
     const ly = yLane(key);
-    const runs = spans
-      .filter((s) => s.lane === key && kinds.includes(s.kind))
-      .map((s) => [x(s.from), Math.max(x(end(s.to)), x(s.from) + s1 / 2)])
+    const runs = (byLane.get(key) ?? [])
+      .filter((s) => kinds.includes(s.kind))
+      .map((s): [number, number] => [x(s.from), Math.max(x(end(s.to)), x(s.from) + s1 / 2)])
       .sort((a, b) => a[0] - b[0]);
-    const joined: number[][] = [];
+    const joined: [number, number][] = [];
     for (const r of runs) {
       const prev = joined.at(-1);
       if (prev && r[0] <= prev[1] + 1) prev[1] = Math.max(prev[1], r[1]);
@@ -446,9 +594,9 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
     return joined.map(([a, b]) => `M${a} ${ly}H${b}`).join("");
   }
 
-  const lane = (key: string, t?: Read["agents"][number]) => {
+  return lanes.map(({ key, t }) => {
     const ly = yLane(key);
-    const waits = shown.filter((w) => w.kind === "wait" && key === HUMAN);
+    const waits = key === HUMAN ? shown.filter((w) => w.kind === "wait") : [];
     return (
       <g
         key={key}
@@ -459,8 +607,8 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
         <path className="t-work" d={workPath(key, full ? ["work"] : ["work", "command", "private"])} />
         {full && <path className="t-command" d={workPath(key, ["command", "private"])} />}
         {full &&
-          spans
-            .filter((s) => s.lane === key && s.kind === "background")
+          (byLane.get(key) ?? [])
+            .filter((s) => s.kind === "background")
             .map((s, j) => (
               <line key={j} className="t-background" x1={x(s.from)} x2={x(end(s.to))} y1={ly + s2} y2={ly + s2} />
             ))}
@@ -476,8 +624,103 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
         ))}
       </g>
     );
-  };
+  });
+});
+function ForkMark({
+  g,
+  t,
+  tx,
+  ly,
+  cls,
+  state,
+}: {
+  g: Geometry;
+  t: Tick;
+  tx: number;
+  ly: number;
+  cls: string;
+  state: HostState;
+}) {
+  const {
+    full,
+    index,
+    yLane,
+    size: { s1, s2 },
+  } = g;
 
+  if (full) return null;
+  const py = index.has(t.from!) ? yLane(t.from!) : ly;
+  const d =
+    py === ly ? `M${tx} ${ly}q${s1} 0 ${s2} ${-s1}` : `M${tx} ${py}C${tx + s1} ${py} ${tx + s1} ${ly} ${tx + s2} ${ly}`;
+  return (
+    <path className={cls} style={agentStyle(state, t.lane!)} d={d} data-kind={t.kind} data-entry={t.ref?.entry.id} />
+  );
+}
+const TickMarks = memo(function TickMarks({
+  g,
+  state,
+  focus,
+}: {
+  g: Geometry;
+  state: HostState;
+  focus: Props["focus"];
+}) {
+  const {
+    shown,
+    x,
+    end,
+    top,
+    height,
+    yLane,
+    size: { s1, s2, s3 },
+  } = g;
+  const strong = (key: string) => strongLane(g.full, focus, key);
+  return shown.map((t, i) => {
+    const tx = Math.round(x(end(t.at)));
+    const cls = tickClass(t, strong);
+    if (t.lane === null)
+      return t.kind === "checkpoint" ? (
+        <rect key={i} className={cls} x={tx - 1} y={top} width={2} height={s2} data-kind={t.kind} />
+      ) : (
+        <line key={i} className={cls} x1={tx + 0.5} x2={tx + 0.5} y1={top} y2={height} />
+      );
+    const ly = yLane(t.lane);
+    if (t.kind === "fork") return <ForkMark key={i} g={g} t={t} tx={tx} ly={ly} cls={cls} state={state} />;
+    if (t.kind === "said")
+      return <circle key={i} className={cls} cx={tx} cy={ly} r={s1 / 2 + 0.5} data-kind={t.kind} />;
+    if (t.kind === "edit")
+      return (
+        <rect
+          key={i}
+          className={cls}
+          x={tx - s1 / 2}
+          y={ly - s1 / 2}
+          width={s1}
+          height={s1}
+          data-kind={t.kind}
+          data-entry={t.ref?.entry.id}
+        />
+      );
+    return (
+      <rect
+        key={i}
+        className={cls}
+        x={tx - 1}
+        y={ly - s3 / 2}
+        width={2}
+        height={s3}
+        data-kind={t.kind}
+        data-entry={t.ref?.entry.id}
+      />
+    );
+  });
+});
+function tickClass(t: Tick, strong: (key: string) => boolean) {
+  return `t-mark t-${t.kind}${t.open ? " t-open" : ""}${t.lane && !strong(t.lane) ? " t-dim" : ""}`;
+}
+const AxisLines = memo(function AxisLines({ g }: { g: Geometry }) {
+  const { axis, top, height, full, axisH, size, from, to, plot, x, lanes, yLane } = g;
+  const { s3, s6 } = size;
   const breaks = axis.breaks.map((b) => (
     <g key={b.from} className="t-break" data-idle={b.to - b.from}>
       <line x1={b.x + 0.5} x2={b.x + 0.5} y1={top} y2={height} />
@@ -493,39 +736,16 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
     const every = STEPS.find((s) => s * axis.k >= 8 * CHAR + s3) ?? STEPS.at(-1)!;
     const stretches = [from, ...axis.breaks.flatMap((b) => [b.from, b.to]), to];
     for (let i = 0; i < stretches.length; i += 2)
-      for (let t = round(stretches[i], every); t <= stretches[i + 1]; t += every) grid.push(t);
+      for (let t = round(stretches[i]!, every); t <= stretches[i + 1]!; t += every) grid.push(t);
   }
-  const seconds = grid.length > 1 && grid[1] - grid[0] < 60000;
+  const seconds = grid.length > 1 && grid[1]! - grid[0]! < 60000;
   const stretchEnd = (t: number) => {
     const b = axis.breaks.find((b) => b.from >= t);
     return b ? b.x : plot;
   };
 
-  const svg = (
-    <svg
-      className="time-svg"
-      width={plot}
-      height={height}
-      tabIndex={0}
-      role="group"
-      aria-label={full ? "Lanes" : "The score"}
-      onKeyDown={onKey}
-      onBlur={() => setHit(null)}
-      onWheel={onWheel}
-      onPointerDown={(event) => {
-        pressed.current = pick(...(local(event) as [number, number]));
-        if (event.button !== 0) return;
-        drag.current = { x: local(event)[0], to: 0, moved: false };
-        event.currentTarget.setPointerCapture(event.pointerId);
-      }}
-      onPointerMove={onPointerMove}
-      onPointerLeave={(event) => {
-        setCross(null);
-        if (!tip.current?.contains(event.relatedTarget as Node)) setHit(null);
-      }}
-      onPointerUp={onPointerUp}
-      onClick={() => !drag.current?.moved && open(pressed.current)}
-    >
+  return (
+    <>
       {grid.map((t) => (
         <g key={t} className="t-grid">
           <line x1={x(t) + 0.5} x2={x(t) + 0.5} y1={top} y2={height} />
@@ -553,16 +773,39 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
               ),
           )}
       {breaks}
-      {!full && here && range && (
-        <rect
-          className="t-range"
-          x={x(range.from)}
-          y={0.5}
-          width={Math.max(1, x(range.to) - x(range.from))}
-          height={size.h - 1}
-        />
-      )}
-      {lanes.map((l) => lane(l.key, l.t))}
+    </>
+  );
+});
+function EdgePaths({
+  g,
+  m,
+  state,
+  hit,
+  selected,
+  focus,
+}: {
+  g: Geometry;
+  m: Model;
+  state: HostState;
+  hit: Controls["hit"];
+  selected?: Entry | undefined;
+  focus: Props["focus"];
+}) {
+  const {
+    full,
+    kept,
+    lanes,
+    x,
+    end,
+    yLane,
+    size: { s3 },
+  } = g;
+  const touches = (e: Edge, lane: string | undefined) => lane !== undefined && (e.from === lane || e.to === lane);
+  const hovered = hit && !hit.keys ? (hit.ref?.lane ?? hit.lane) : undefined;
+  const few = m.edges.length <= lanes.length;
+  const edges = m.edges.filter((e) => kept(e.from) && kept(e.to) && ((full && few) || touches(e, hovered)));
+  return (
+    <>
       {edges.map((e, i) => {
         const [x0, x1, y0, y1] = [x(e.at), x(end(e.end)), yLane(e.from), yLane(e.to)];
         const bend = Math.max(s3, Math.abs(x1 - x0) / 2);
@@ -577,67 +820,72 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
           />
         );
       })}
-      {shown.map((t, i) => {
-        const tx = Math.round(x(end(t.at)));
-        const cls = `t-mark t-${t.kind}${t.open ? " t-open" : ""}${t.lane && !strong(t.lane) ? " t-dim" : ""}`;
-        if (t.lane === null)
-          return t.kind === "checkpoint" ? (
-            <rect key={i} className={cls} x={tx - 1} y={top} width={2} height={s2} data-kind={t.kind} />
-          ) : (
-            <line key={i} className={cls} x1={tx + 0.5} x2={tx + 0.5} y1={top} y2={height} />
-          );
-        const ly = yLane(t.lane);
-        if (t.kind === "fork") {
-          if (full) return null;
-          const py = index.has(t.from!) ? yLane(t.from!) : ly;
-          const d =
-            py === ly
-              ? `M${tx} ${ly}q${s1} 0 ${s2} ${-s1}`
-              : `M${tx} ${py}C${tx + s1} ${py} ${tx + s1} ${ly} ${tx + s2} ${ly}`;
-          return (
-            <path
-              key={i}
-              className={cls}
-              style={agentStyle(state, t.lane)}
-              d={d}
-              data-kind={t.kind}
-              data-entry={t.ref?.entry.id}
-            />
-          );
-        }
-        if (t.kind === "said")
-          return <circle key={i} className={cls} cx={tx} cy={ly} r={s1 / 2 + 0.5} data-kind={t.kind} />;
-        if (t.kind === "edit")
-          return (
-            <rect
-              key={i}
-              className={cls}
-              x={tx - s1 / 2}
-              y={ly - s1 / 2}
-              width={s1}
-              height={s1}
-              data-kind={t.kind}
-              data-entry={t.ref?.entry.id}
-            />
-          );
-        return (
-          <rect
-            key={i}
-            className={cls}
-            x={tx - 1}
-            y={ly - s3 / 2}
-            width={2}
-            height={s3}
-            data-kind={t.kind}
-            data-entry={t.ref?.entry.id}
-          />
-        );
-      })}
+    </>
+  );
+}
+function ScorePlot({ g, m, state, controls, focus, selected, range, here, live }: PlotProps) {
+  const {
+    full,
+    plot,
+    height,
+    x,
+    size,
+    yLane,
+    size: { s2 },
+  } = g;
+  const { hit, onKey, onWheel, setHit } = controls;
+  const labels = placeLabels(g, selected, hit);
+  const brushRange = !full && here ? range : null;
+  return (
+    <svg
+      className="time-svg"
+      width={plot}
+      height={height}
+      tabIndex={0}
+      role="group"
+      aria-label={full ? "Lanes" : "The score"}
+      onKeyDown={onKey}
+      onBlur={() => setHit(null)}
+      onWheel={onWheel}
+      onPointerDown={controls.onPointerDown}
+      onPointerMove={controls.onPointerMove}
+      onPointerLeave={controls.onPointerLeave}
+      onPointerUp={controls.onPointerUp}
+      onClick={controls.onClick}
+    >
+      <AxisLines g={g} />
+      {brushRange && (
+        <rect
+          className="t-range"
+          x={x(brushRange.from)}
+          y={0.5}
+          width={Math.max(1, x(brushRange.to) - x(brushRange.from))}
+          height={size.h - 1}
+        />
+      )}
+      <LanePaths g={g} state={state} focus={focus} />
+      <EdgePaths g={g} m={m} state={state} hit={hit} selected={selected} focus={focus} />
+      <TickMarks g={g} state={state} focus={focus} />
       {labels.map((l, i) => (
         <text key={i} className={`t-label t-label-${l.kind}`} x={l.x} y={yLane(l.lane) - s2}>
           {l.text}
         </text>
       ))}
+      <PlotOverlays {...{ g, m, selected, controls, live }} />
+    </svg>
+  );
+}
+function PlotOverlays({
+  g,
+  m,
+  selected,
+  controls,
+  live,
+}: Pick<PlotProps, "g" | "m" | "selected" | "controls" | "live">) {
+  const { cross, brush } = controls;
+  const { x, top, height, plot, present } = g;
+  return (
+    <>
       {selected && <line className="t-play" x1={x(selected.at)} x2={x(selected.at)} y1={top} y2={height} />}
       {cross !== null && cross >= 0 && cross <= plot && (
         <line className="t-cross" x1={Math.round(cross) + 0.5} x2={Math.round(cross) + 0.5} y1={top} y2={height} />
@@ -658,116 +906,231 @@ function Time({ state, full, names, focus = null, entry = null, here, onPick }: 
         y1={top}
         y2={height}
       />
-    </svg>
-  );
-  const at = cross !== null && cross >= 0 && cross <= plot ? axis.time(cross) : null;
-  const foot = at !== null && (
-    <span className="time-cross" style={{ left: gutter + cross!, top: height }}>
-      <When at={iso(at)} />
-    </span>
-  );
-  // What each agent was doing under the crosshair, in words; the human's lane says who waits.
-  const doing =
-    at === null
-      ? []
-      : [
-          ...new Map(
-            spans
-              .filter((s) => s.kind !== "private" && s.from <= at && at <= end(s.to))
-              .sort((a, b) => Number(a.kind === "work") - Number(b.kind === "work"))
-              .reverse()
-              .map((s) => [s.lane, s.words]),
-          ),
-          ...ticks
-            .filter((t) => t.kind === "wait" && t.at <= at && at <= end(t.until!))
-            .map((t) => [HUMAN, t.label] as [string, string]),
-        ];
-  const tipped = hit && (
-    <p
-      ref={tip}
-      className="time-tip"
-      role="status"
-      data-entry={hit.ref?.entry.id}
-      data-agent={hit.ref?.lane}
-      onPointerLeave={() => setHit(null)}
-      style={{
-        left: Math.max(0, Math.min(gutter + x(end(hit.at)) - s3, size.w - 360)),
-        top: (full ? (hit.ref ? yLane(hit.ref.lane) : yLane(hit.lane)) + s3 : size.h) + s2 + (full ? 0 : s4),
-      }}
-    >
-      <span>{hit.fact}</span>
-      {doing.length > 0 && (
-        <span className="t-doing">
-          {doing.map(([who, words]) => (
-            <span key={who + words} className="t-doing-row">
-              {who === HUMAN ? <span className="t-you" /> : <Mark state={state} name={who} size="xs" />}
-              <span>{who === HUMAN ? "you" : who}</span>
-              <span className="t-doing-words">{words}</span>
-            </span>
-          ))}
-        </span>
-      )}
-      {hit.keys && (
-        <span className="t-keys">
-          <KeyHint of={KEYS.score.marks} />
-          <KeyHint of={onPick ? { ...KEYS.score.open, does: "sets the playhead" } : KEYS.score.open} />
-          <KeyHint of={KEYS.score.clear} />
-        </span>
-      )}
-    </p>
-  );
-
-  if (!full)
-    return (
-      <>
-        <div className="time-plot" ref={box}>
-          {svg}
-          {foot}
-          {tipped}
-        </div>
-      </>
-    );
-  return (
-    <>
-      <div className="time-full" ref={box}>
-        <div className="time-names" style={{ width: gutter, paddingTop: axisH }}>
-          {lanes.map(({ key, t, depth }) => (
-            <div
-              key={key}
-              className="time-name"
-              data-top={depth === 0 || undefined}
-              style={{ height: s6 }}
-              title={t ? key : "you"}
-            >
-              {t ? <Mark state={state} name={key} size="xs" /> : <span className="t-you" />}
-              {gutter > s6 && (
-                <span style={{ paddingLeft: depth * s2 }}>{t ? (t.parent_id ? `⑂ ${key}` : key) : "you"}</span>
-              )}
-            </div>
-          ))}
-        </div>
-        {svg}
-        {foot}
-        {tipped}
-      </div>
-      <p className="fact-line time-foot">
-        <span>
-          {clock(iso(from))} – {clock(iso(to))}
-        </span>
-        {!live && <b>last fact {clock(iso(m.last))}</b>}
-        <button className="btn small" aria-pressed={wall} onClick={() => setParam("clock", wall ? null : "wall")}>
-          Wall clock
-        </button>
-        {range && (
-          <button className="btn small" onClick={() => setParam("range", null)}>
-            Fit the session
-          </button>
-        )}
-      </p>
     </>
   );
 }
-
+function activityAt({ spans, ticks, end }: Geometry, at: number | null) {
+  // What each agent was doing under the crosshair, in words; the human's lane says who waits.
+  return at === null
+    ? []
+    : [
+        ...new Map(
+          spans
+            .filter((s) => s.kind !== "private" && s.from <= at && at <= end(s.to))
+            .sort((a, b) => Number(a.kind === "work") - Number(b.kind === "work"))
+            .reverse()
+            .map((s) => [s.lane, s.words]),
+        ),
+        ...ticks
+          .filter((t) => t.kind === "wait" && t.at <= at && at <= end(t.until!))
+          .map((t) => [HUMAN, t.label] as [string, string]),
+      ];
+}
+function ActivityRows({ doing, state }: { doing: ReturnType<typeof activityAt>; state: HostState }) {
+  return (
+    doing.length > 0 && (
+      <span className="t-doing">
+        {doing.map(([who, words]) => (
+          <span key={who + words} className="t-doing-row">
+            {who === HUMAN ? <span className="t-you" /> : <Mark state={state} name={who} size="xs" />}
+            <span>{who === HUMAN ? "you" : who}</span>
+            <span className="t-doing-words">{words}</span>
+          </span>
+        ))}
+      </span>
+    )
+  );
+}
+function crossTime(g: Geometry, cross: number | null) {
+  return cross !== null && cross >= 0 && cross <= g.plot ? g.axis.time(cross) : null;
+}
+function ScoreTip({ g, controls, state, onPick }: PlotProps & { onPick: Props["onPick"] }) {
+  const { hit, tip, setHit, cross } = controls;
+  const {
+    end,
+    full,
+    size,
+    gutter,
+    x,
+    yLane,
+    size: { s2, s3, s4 },
+  } = g;
+  const at = crossTime(g, cross);
+  const doing = activityAt(g, at);
+  return (
+    hit && (
+      <p
+        ref={tip}
+        className="time-tip"
+        role="status"
+        data-entry={hit.ref?.entry.id}
+        data-agent={hit.ref?.lane}
+        onPointerLeave={() => setHit(null)}
+        style={{
+          left: Math.max(0, Math.min(gutter + x(end(hit.at)) - s3, size.w - 360)),
+          top: (full ? (hit.ref ? yLane(hit.ref.lane) : yLane(hit.lane)) + s3 : size.h) + s2 + (full ? 0 : s4),
+        }}
+      >
+        <span>{hit.fact}</span>
+        <ActivityRows doing={doing} state={state} />
+        {hit.keys && (
+          <span className="t-keys">
+            <KeyHint of={KEYS.score.marks} />
+            <KeyHint of={onPick ? { ...KEYS.score.open, does: "sets the playhead" } : KEYS.score.open} />
+            <KeyHint of={KEYS.score.clear} />
+          </span>
+        )}
+      </p>
+    )
+  );
+}
+const LaneNames = memo(function LaneNames({ g, state }: { g: Geometry; state: HostState }) {
+  const {
+    gutter,
+    axisH,
+    lanes,
+    size: { s2, s6 },
+  } = g;
+  return (
+    <div className="time-names" style={{ width: gutter, paddingTop: axisH }}>
+      {lanes.map(({ key, t, depth }) => (
+        <div
+          key={key}
+          className="time-name"
+          data-top={depth === 0 || undefined}
+          style={{ height: s6 }}
+          title={t ? key : "you"}
+        >
+          {t ? <Mark state={state} name={key} size="xs" /> : <span className="t-you" />}
+          {gutter > s6 && (
+            <span style={{ paddingLeft: depth * s2 }}>{t ? (t.parent_id ? `⑂ ${key}` : key) : "you"}</span>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+});
+function ScoreFooter({
+  g,
+  m,
+  wall,
+  live,
+  range,
+}: {
+  g: Geometry;
+  m: Model;
+  wall: boolean;
+  live: boolean;
+  range: Range | null;
+}) {
+  const { from, to } = g;
+  return (
+    <p className="fact-line time-foot">
+      <span>
+        {clock(iso(from))} – {clock(iso(to))}
+      </span>
+      {!live && <b>last fact {clock(iso(m.last))}</b>}
+      <button className="btn small" aria-pressed={wall} onClick={() => setParam("clock", wall ? null : "wall")}>
+        Wall clock
+      </button>
+      {range && (
+        <button className="btn small" onClick={() => setParam("range", null)}>
+          Fit the session
+        </button>
+      )}
+    </p>
+  );
+}
+type PlotProps = {
+  g: Geometry;
+  m: Model;
+  state: HostState;
+  controls: Controls;
+  focus: Props["focus"];
+  selected?: Entry | undefined;
+  range: Range | null;
+  here?: boolean | undefined;
+  live: boolean;
+};
+function ScoreContents({
+  g,
+  m,
+  state,
+  box,
+  range,
+  here,
+  live,
+  focus,
+  entry,
+  onPick,
+}: Props & {
+  g: Geometry;
+  m: Model;
+  range: Range | null;
+  live: boolean;
+  box: React.RefObject<HTMLDivElement | null>;
+}) {
+  const controls = useScoreControls(m, g, box, onPick);
+  const { cross } = controls;
+  const { axis, plot, gutter, height } = g;
+  const selected = entry && focus ? m.own.get(focus)?.find((e) => e.id === entry) : undefined;
+  const props = { g, m, state, controls, focus, selected, range, here, live };
+  return (
+    <>
+      {g.full && <LaneNames g={g} state={state} />}
+      <ScorePlot {...props} />
+      {cross !== null && cross >= 0 && cross <= plot && (
+        <span className="time-cross" style={{ left: gutter + cross!, top: height }}>
+          <When at={iso(axis.time(cross))} />
+        </span>
+      )}
+      <ScoreTip {...props} onPick={onPick} />
+    </>
+  );
+}
+function useScoreGeometry(
+  m: Model | null,
+  size: Size,
+  live: boolean,
+  now: number,
+  full: boolean,
+  range: Range | null,
+  wall: boolean,
+  names?: string[],
+) {
+  const present = m ? (live ? Math.max(now, m.last) : m.last) : 0;
+  const from = range?.from,
+    to = range?.to;
+  const nameKey = names?.join(",");
+  const g = useMemo(
+    () => m && scoreGeometry(m, size, present, full, range, wall, names),
+    [m, size, present, full, from, to, wall, nameKey],
+  );
+  return g;
+}
+function Time(props: Props) {
+  const { state, full = false, names } = props;
+  const params = new URLSearchParams(location.search);
+  const range = parseRange(params.get("range"));
+  const wall = full && params.get("clock") === "wall";
+  const { box, size, m, now, live, every } = useScoreData(state, full, range);
+  const g = useScoreGeometry(m, size, live, now, full, range, wall, names);
+  if (!g || !m)
+    return (
+      <>
+        <div className={full ? "time-full" : "time-plot"} ref={box} />
+      </>
+    );
+  every.current = Math.max(1000, 1 / g.axis.k);
+  return (
+    <>
+      <div className={full ? "time-full" : "time-plot"} ref={box}>
+        <ScoreContents {...props} g={g} m={m} box={box} range={range} live={live} />
+      </div>
+      {full && <ScoreFooter g={g} m={m} wall={wall} live={live} range={range} />}
+    </>
+  );
+}
 // The strip under the top bar on every view; on a record its own lane is at full strength. Given names, it is a score
 // of those agents and the human, for a place inside a view: no opener, the same marks, hover, click and drag.
 export function Score({
@@ -778,10 +1141,10 @@ export function Score({
   here = false,
 }: {
   state: HostState;
-  names?: string[];
-  focus?: string | null;
-  entry?: string | null;
-  here?: boolean;
+  names?: string[] | undefined;
+  focus?: string | null | undefined;
+  entry?: string | null | undefined;
+  here?: boolean | undefined;
 }) {
   return (
     <nav className="score" aria-label="Time" data-names={names ? "" : undefined}>
@@ -790,8 +1153,66 @@ export function Score({
   );
 }
 
+function ForkShares({
+  entry,
+  chosen,
+  edited,
+  saw,
+  context,
+}: {
+  entry: Entry;
+  chosen: StoredEntry;
+  edited?: StackEdit | undefined;
+  saw?: Inference | undefined;
+  context: ReturnType<typeof contextOf> | undefined;
+}) {
+  const { lane } = entry;
+  return (
+    <dl className="time-shares">
+      <dt>from</dt>
+      <dd>
+        {lane} #{entry.seq} · {entry.id}
+      </dd>
+      <dt>shares</dt>
+      <dd>entries #0–#{entry.seq}</dd>
+      <dt>stack</dt>
+      <dd>
+        version {chosen.stack_version_id}
+        {edited
+          ? ` (${edited.origin})${edited.base_seq >= 0 ? `, which stands for the stack through #${edited.base_seq}` : ""}`
+          : ""}
+        , then the entries through #{entry.seq}
+      </dd>
+      {saw && context && (
+        <>
+          <dt>context</dt>
+          <dd>
+            ≈ {tokens(context.used)} tokens at inference {saw.id}, the host's estimate
+          </dd>
+        </>
+      )}
+      <dt>not shared</dt>
+      <dd>shells, running commands, watchers and terminals</dd>
+    </dl>
+  );
+}
+
 // The selected entry and what the human can do from it: fork there, open what the model saw, compare a stack edit.
+function CompareStack({ edited }: { edited: StackEdit }) {
+  const { before, after } = edited;
+  return (
+    <button
+      className="btn small"
+      disabled={!before || !after}
+      title={after ? "" : "No inference has sent the edited stack yet"}
+      onClick={() => setParam("panel", `compare:${before}:${after}`)}
+    >
+      Compare stack · inference {before ?? "?"} → {after ?? "?"}
+    </button>
+  );
+}
 function Playhead({ state, lane, entry: chosen }: { state: HostState; lane: string; entry: StoredEntry }) {
+  const info = state.trajectories.find((t) => t.name === lane);
   const form = useRef<HTMLDivElement>(null);
   const [models, loadModels] = useModels();
   const live = useContext(Live);
@@ -804,7 +1225,6 @@ function Playhead({ state, lane, entry: chosen }: { state: HostState; lane: stri
   const entry = { lane, seq: chosen.seq, id: chosen.entry.id, at: Date.parse(chosen.entry.timestamp) };
   const saw = inferences.findLast((i) => Date.parse(i.created_at) <= entry.at);
   const edited = edits.find((v) => v.id === chosen.stack_version_id);
-  const [before, after] = [edited?.before, edited?.after];
   const context = saw && contextOf(saw.readings);
 
   async function fork(event: FormEvent<HTMLFormElement>) {
@@ -840,16 +1260,7 @@ function Playhead({ state, lane, entry: chosen }: { state: HostState; lane: stri
             Context · inference {saw.id}
           </button>
         )}
-        {edited && (
-          <button
-            className="btn small"
-            disabled={!before || !after}
-            title={after ? "" : "No inference has sent the edited stack yet"}
-            onClick={() => setParam("panel", `compare:${before}:${after}`)}
-          >
-            Compare stack · inference {before ?? "?"} → {after ?? "?"}
-          </button>
-        )}
+        {edited && <CompareStack edited={edited} />}
         <button className="btn small" onClick={() => go(paths.trajectory(lane, entry.id))}>
           Read in the record
         </button>
@@ -857,38 +1268,13 @@ function Playhead({ state, lane, entry: chosen }: { state: HostState; lane: stri
       <div popover="auto" id="timeline-fork" ref={form} onToggle={(e) => e.newState === "open" && loadModels()}>
         <form className="form fork" onSubmit={fork}>
           <span className="label">Fork from this exact entry</span>
-          <dl className="time-shares">
-            <dt>from</dt>
-            <dd>
-              {lane} #{entry.seq} · {entry.id}
-            </dd>
-            <dt>shares</dt>
-            <dd>entries #0–#{entry.seq}</dd>
-            <dt>stack</dt>
-            <dd>
-              version {chosen.stack_version_id}
-              {edited
-                ? ` (${edited.origin})${edited.base_seq >= 0 ? `, which stands for the stack through #${edited.base_seq}` : ""}`
-                : ""}
-              , then the entries through #{entry.seq}
-            </dd>
-            {saw && context && (
-              <>
-                <dt>context</dt>
-                <dd>
-                  ≈ {tokens(context.used)} tokens at inference {saw.id}, the host's estimate
-                </dd>
-              </>
-            )}
-            <dt>not shared</dt>
-            <dd>shells, running commands, watchers and terminals</dd>
-          </dl>
+          <ForkShares entry={entry} chosen={chosen} edited={edited} saw={saw} context={context} />
           <p className="fact-line">
             The fork gets the history through #{entry.seq} and shares the working directory as it is now.
           </p>
           <input name="name" placeholder="Name of the fork" required />
           <input name="message" className="words" placeholder="First message (optional)" />
-          <ModelFields info={state.trajectories.find((t) => t.name === lane)} fallback={state.model} models={models} />
+          <ModelFields {...(info ? { info } : {})} fallback={state.model} models={models} />
           <div className="row">
             <button className="btn primary">Create the fork</button>
           </div>

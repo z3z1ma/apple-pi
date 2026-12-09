@@ -33,28 +33,32 @@ type Parsed =
   | { kind: "observation"; id: number }
   | { kind: "other" };
 
-function parse(value: string): Parsed {
+function parseEntry(value: string): Parsed | null {
   const entry = /^entry:(.+)\/([^/#]+)(?:#(?:(?:(stdout|stderr):)?L(\d+)-L(\d+)|view=(\d+)))?$/.exec(value);
-  if (entry)
-    return {
-      kind: "entry",
-      trajectory: entry[1],
-      id: entry[2],
-      stream: entry[3] ?? "",
-      lines: entry[4] ? [Number(entry[4]), Number(entry[5])] : null,
-      view: entry[6] ?? null,
-    };
+  if (!entry) return null;
+  const [, trajectory, id, stream = "", from, to, view = null] = entry;
+  if (trajectory === undefined || id === undefined) return null;
+  return { kind: "entry", trajectory, id, stream, lines: from ? [Number(from), Number(to)] : null, view };
+}
+
+function parseFile(value: string): Parsed | null {
   const file = /^file:([^@#]+)(?:@([^#]+))?(?:#(.*))?$/.exec(value);
-  if (file) {
-    const lines = /^L(\d+)-L(\d+)$/.exec(file[3] ?? "");
-    return {
-      kind: "file",
-      path: file[1],
-      revision: file[2] ?? null,
-      lines: lines ? [Number(lines[1]), Number(lines[2])] : null,
-      fragment: lines ? null : (file[3] ?? null),
-    };
-  }
+  if (!file) return null;
+  const [, path, revision = null, fragment = null] = file;
+  if (path === undefined) return null;
+  const lines = /^L(\d+)-L(\d+)$/.exec(fragment ?? "");
+  return {
+    kind: "file",
+    path,
+    revision,
+    lines: lines ? [Number(lines[1]), Number(lines[2])] : null,
+    fragment: lines ? null : fragment,
+  };
+}
+
+function parse(value: string): Parsed {
+  const location = parseEntry(value) ?? parseFile(value);
+  if (location) return location;
   if (value.startsWith("observation:")) return { kind: "observation", id: Number(value.slice(12)) };
   if (value.startsWith("message:")) return { kind: "message", id: Number(value.slice(8)) };
   return { kind: "other" };
@@ -87,13 +91,23 @@ function useSeq(parsed: Parsed) {
   return seq;
 }
 
+function entryLabel(parsed: Extract<Parsed, { kind: "entry" }>, seq: number | null) {
+  const name = `${parsed.trajectory} ${seq === null ? "entry" : `#${seq}`}`;
+  if (parsed.lines) return `${name} · ${parsed.stream || "lines"} ${span(parsed.lines)}`;
+  return parsed.view ? `${name} · view ${parsed.view}` : name;
+}
+
+function fileLabel(parsed: Extract<Parsed, { kind: "file" }>) {
+  const name = parsed.path.split("/").pop() ?? "";
+  if (parsed.lines) return `${name} · lines ${span(parsed.lines)}`;
+  return parsed.fragment ? `${name} · ${parsed.fragment.replace("=", " ")}` : name;
+}
+
 function label(parsed: Parsed, seq: number | null, value: string) {
-  if (parsed.kind === "entry")
-    return `${parsed.trajectory} ${seq === null ? "entry" : `#${seq}`}${parsed.lines ? ` · ${parsed.stream || "lines"} ${span(parsed.lines)}` : parsed.view ? ` · view ${parsed.view}` : ""}`;
+  if (parsed.kind === "entry") return entryLabel(parsed, seq);
   const view = viewOf(parsed);
   if (view) return `view ${view.split("/").pop()}`;
-  if (parsed.kind === "file")
-    return `${parsed.path.split("/").pop()}${parsed.lines ? ` · lines ${span(parsed.lines)}` : parsed.fragment ? ` · ${parsed.fragment.replace("=", " ")}` : ""}`;
+  if (parsed.kind === "file") return fileLabel(parsed);
   if (parsed.kind === "message" || parsed.kind === "observation") return `${parsed.kind} ${parsed.id}`;
   return value;
 }
@@ -105,21 +119,30 @@ const textOf = (content: unknown): string =>
       ? content.map((b: any) => (b.type === "text" ? b.text : "")).join("\n")
       : "";
 
+type PreviewResult = { lines: string[]; from: number } | { error: string };
+
+function cut(text: string, lines: [number, number] | null): PreviewResult {
+  const all = text.replace(/\n$/, "").split("\n");
+  return lines ? { lines: all.slice(lines[0] - 1, lines[1]), from: lines[0] } : { lines: all, from: 1 };
+}
+
+function entryMessage(entries: api.StoredEntry[], id: string) {
+  return (entries.find?.((e) => e.entry.id === id)?.entry as any)?.message;
+}
+
+async function entryPreview(parsed: Extract<Parsed, { kind: "entry" }>): Promise<PreviewResult> {
+  const owner = await ownerOf(parsed.trajectory, parsed.id);
+  if (!owner || owner.error) return { error: owner?.error ?? "No such entry." };
+  const entries = await once(`entries:${owner.trajectory}:${owner.seq}`, () => api.entries(owner.trajectory));
+  const message = entryMessage(entries, parsed.id);
+  if (!message) return { error: "This entry has no message." };
+  const text = parsed.stream ? (message.details?.[parsed.stream] ?? "") : textOf(message.content);
+  return cut(text, parsed.lines);
+}
+
 // The lines a reference points to, or the head of its target.
-async function previewOf(parsed: Parsed): Promise<{ lines: string[]; from: number } | { error: string }> {
-  const cut = (text: string, lines: [number, number] | null) => {
-    const all = text.replace(/\n$/, "").split("\n");
-    return lines ? { lines: all.slice(lines[0] - 1, lines[1]), from: lines[0] } : { lines: all, from: 1 };
-  };
-  if (parsed.kind === "entry") {
-    const owner = await ownerOf(parsed.trajectory, parsed.id);
-    if (!owner || owner.error) return { error: owner?.error ?? "No such entry." };
-    const entries = await once(`entries:${owner.trajectory}:${owner.seq}`, () => api.entries(owner.trajectory));
-    const message = (entries.find?.((e: api.StoredEntry) => e.entry.id === parsed.id)?.entry as any)?.message;
-    if (!message) return { error: "This entry has no message." };
-    const text = parsed.stream ? (message.details?.[parsed.stream] ?? "") : textOf(message.content);
-    return cut(text, parsed.lines);
-  }
+async function previewOf(parsed: Parsed): Promise<PreviewResult> {
+  if (parsed.kind === "entry") return entryPreview(parsed);
   if (parsed.kind === "file") {
     const file = await once(`file:${parsed.path}`, () => api.taskFile(parsed.path));
     return file.ok ? cut(file.text, parsed.lines) : { error: file.text };
@@ -280,27 +303,64 @@ const Written = createContext<Source | null>(null);
 // language the host draws is drawn once its fence closes.
 function Code({ node, children }: { node?: any; children: ReactNode }) {
   const source = useContext(Written);
-  const code = (Array.isArray(children) ? children[0] : children) as any;
-  const value = String(code?.props?.children ?? "");
-  const language = /language-(\S+)/.exec(code?.props?.className ?? "")?.[1];
+  const { value, language } = codeContent(children);
   const fence = node?.position?.start.line;
-  const lines = slice(useContext(Raw), node).trimEnd().split("\n");
-  const closed =
+  const closed = fenceClosed(slice(useContext(Raw), node));
+  const output = <CodeOutput {...{ value, language, source, fence }} />;
+  return renderFence(language, value, closed, output, fence);
+}
+
+function codeContent(children: ReactNode) {
+  const code = (Array.isArray(children) ? children[0] : children) as any;
+  return {
+    value: String(code?.props?.children ?? ""),
+    language: /language-(\S+)/.exec(code?.props?.className ?? "")?.[1],
+  };
+}
+
+function fenceClosed(text: string) {
+  const lines = text.trimEnd().split("\n");
+  const opening = /^\s*(`{3,}|~{3,}|\${2,})/.exec(lines[0] ?? "")?.[1];
+  return (
     lines.length > 1 &&
     lines
       .at(-1)!
       .trim()
-      .startsWith(/^\s*(`{3,}|~{3,}|\${2,})/.exec(lines[0])?.[1] ?? "\n");
-  const output = (
+      .startsWith(opening ?? "\n")
+  );
+}
+
+function CodeOutput({
+  value,
+  language,
+  source,
+  fence,
+}: {
+  value: string;
+  language: string | undefined;
+  source: Source | null;
+  fence: number | undefined;
+}) {
+  const picked = source && fence ? source : null;
+  return (
     <Output
       value={value}
       label={language}
       head
-      entry={source && fence ? source.entry : undefined}
-      selecting={source && fence ? source.selecting : undefined}
-      start={source && fence ? source.line + fence : 1}
+      entry={picked?.entry}
+      selecting={picked?.selecting}
+      start={picked && fence ? picked.line + fence : 1}
     />
   );
+}
+
+function renderFence(
+  language: string | undefined,
+  value: string,
+  closed: boolean,
+  output: ReactNode,
+  fence: number | undefined,
+) {
   if (language === "mermaid") return <Diagram source={value} closed={closed} fallback={output} />;
   if (language === "vega-lite") return <Plot spec={value} closed={closed} fallback={output} />;
   if (language === "math") return <MathBlock source={value} closed={closed} fallback={output} />;
@@ -322,7 +382,7 @@ function ViewBlock({
   source: string;
   closed: boolean;
   fallback: ReactNode;
-  fence?: number;
+  fence?: number | undefined;
 }) {
   const InlineView = useContext(InlineRenderer);
   const said = useContext(Saying);

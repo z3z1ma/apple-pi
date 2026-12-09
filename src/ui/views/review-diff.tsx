@@ -61,14 +61,14 @@ type FilePatch = {
   full?: string[];
 };
 
-const unquote = (path: string) => path.split("\t")[0].replace(/^"|"$/g, "");
+const unquote = (path: string) => path.split("\t")[0]!.replace(/^"|"$/g, "");
 const tokens = (text: string) => text.match(/\w+|\s+|[^\w\s]/g) ?? [];
 
 function common(x: string[], y: string[]) {
   const table = Array.from({ length: x.length + 1 }, () => Array.from({ length: y.length + 1 }, () => 0));
   for (let i = x.length - 1; i >= 0; i--)
     for (let j = y.length - 1; j >= 0; j--)
-      table[i][j] = x[i] === y[j] ? table[i + 1][j + 1] + 1 : Math.max(table[i + 1][j], table[i][j + 1]);
+      table[i]![j] = x[i] === y[j] ? table[i + 1]![j + 1]! + 1 : Math.max(table[i + 1]![j]!, table[i]![j + 1]!);
   return table;
 }
 
@@ -76,7 +76,22 @@ function common(x: string[], y: string[]) {
 function similarity(a: string, b: string) {
   const x = a.match(/\w+/g) ?? [];
   const y = b.match(/\w+/g) ?? [];
-  return x.length + y.length ? (2 * common(x, y)[0][0]) / (x.length + y.length) : 0;
+  return x.length + y.length ? (2 * common(x, y)[0]![0]!) / (x.length + y.length) : 0;
+}
+
+// Trim the equal ends before constructing the edit table.
+function matchingEnds(x: string[], y: string[]) {
+  let head = 0;
+  while (head < x.length && head < y.length && x[head] === y[head]) head++;
+  let tail = 0;
+  while (tail < x.length - head && tail < y.length - head && x[x.length - 1 - tail] === y[y.length - 1 - tail]) tail++;
+  return { head, tail };
+}
+
+function editStep(x: string[], y: string[], table: number[][], i: number, j: number) {
+  if (i < x.length && j < y.length && x[i] === y[j]) return "same";
+  if (j >= y.length || (i < x.length && table[i + 1]![j]! >= table[i]![j + 1]!)) return "remove";
+  return "add";
 }
 
 // The words that differ between a removed line and the added line paired with it, by their longest common run of
@@ -84,10 +99,7 @@ function similarity(a: string, b: string) {
 function mark(a: Row, b: Row) {
   const x = tokens(a.text);
   const y = tokens(b.text);
-  let head = 0;
-  while (head < x.length && head < y.length && x[head] === y[head]) head++;
-  let tail = 0;
-  while (tail < x.length - head && tail < y.length - head && x[x.length - 1 - tail] === y[y.length - 1 - tail]) tail++;
+  const { head, tail } = matchingEnds(x, y);
   const xs = x.slice(head, x.length - tail);
   const ys = y.slice(head, y.length - tail);
   const table = common(xs, ys);
@@ -100,16 +112,17 @@ function mark(a: Row, b: Row) {
   let pb = pa;
   let matched = same;
   for (let i = 0, j = 0; i < xs.length || j < ys.length;) {
-    if (i < xs.length && j < ys.length && xs[i] === ys[j]) {
-      matched ||= !!xs[i].trim();
-      pa += xs[i++].length;
-      pb += ys[j++].length;
-    } else if (j >= ys.length || (i < xs.length && table[i + 1][j] >= table[i][j + 1])) {
-      add(ra, pa, xs[i].length);
-      pa += xs[i++].length;
+    const step = editStep(xs, ys, table, i, j);
+    if (step === "same") {
+      matched ||= !!xs[i]!.trim();
+      pa += xs[i++]!.length;
+      pb += ys[j++]!.length;
+    } else if (step === "remove") {
+      add(ra, pa, xs[i]!.length);
+      pa += xs[i++]!.length;
     } else {
-      add(rb, pb, ys[j].length);
-      pb += ys[j++].length;
+      add(rb, pb, ys[j]!.length);
+      pb += ys[j++]!.length;
     }
   }
   if (!matched) return;
@@ -117,22 +130,35 @@ function mark(a: Row, b: Row) {
   b.marks = rb;
 }
 
+function alignmentScores(alike: number[][], removed: number, added: number) {
+  const best = Array.from({ length: removed + 1 }, () => Array.from({ length: added + 1 }, () => 0));
+  for (let i = removed - 1; i >= 0; i--)
+    for (let j = added - 1; j >= 0; j--) {
+      const score = alike[i]![j]!;
+      best[i]![j] = Math.max(best[i + 1]![j]!, best[i]![j + 1]!, score ? score + best[i + 1]![j + 1]! : 0);
+    }
+  return best;
+}
+
 // Pairs a run of removed lines with the run of added lines after it, in order, so that the pairs are as alike as
 // they can be; a line alike to none stands alone.
 function align(removed: Row[], added: Row[]) {
   const alike = removed.map((a) => added.map((b) => similarity(a.text, b.text)));
-  const best = Array.from({ length: removed.length + 1 }, () => Array.from({ length: added.length + 1 }, () => 0));
-  for (let i = removed.length - 1; i >= 0; i--)
-    for (let j = added.length - 1; j >= 0; j--)
-      best[i][j] = Math.max(best[i + 1][j], best[i][j + 1], alike[i][j] ? alike[i][j] + best[i + 1][j + 1] : 0);
+  const best = alignmentScores(alike, removed.length, added.length);
   const out: [Row | null, Row | null][] = [];
   let i = 0;
   let j = 0;
   while (i < removed.length || j < added.length) {
-    if (i < removed.length && j < added.length && alike[i][j] && best[i][j] === alike[i][j] + best[i + 1][j + 1])
-      out.push([removed[i++], added[j++]]);
-    else if (i < removed.length && (j >= added.length || best[i][j] === best[i + 1][j])) out.push([removed[i++], null]);
-    else out.push([null, added[j++]]);
+    if (
+      i < removed.length &&
+      j < added.length &&
+      alike[i]![j]! &&
+      best[i]![j]! === alike[i]![j]! + best[i + 1]![j + 1]!
+    )
+      out.push([removed[i++]!, added[j++]!]);
+    else if (i < removed.length && (j >= added.length || best[i]![j]! === best[i + 1]![j]!))
+      out.push([removed[i++]!, null]);
+    else out.push([null, added[j++]!]);
   }
   return out;
 }
@@ -141,23 +167,40 @@ function align(removed: Row[], added: Row[]) {
 function pairs(rows: Row[]) {
   const out: [Row | null, Row | null][] = [];
   for (let i = 0; i < rows.length;) {
-    if (rows[i].kind === " ") {
-      out.push([rows[i], rows[i]]);
+    if (rows[i]!.kind === " ") {
+      out.push([rows[i]!, rows[i]!]);
       i++;
       continue;
     }
     const removed: Row[] = [];
     const added: Row[] = [];
-    while (rows[i]?.kind === "-") removed.push(rows[i++]);
-    while (rows[i]?.kind === "+") added.push(rows[i++]);
+    while (rows[i]?.kind === "-") removed.push(rows[i++]!);
+    while (rows[i]?.kind === "+") added.push(rows[i++]!);
     out.push(...align(removed, added));
   }
   return out;
 }
 
+function markHunk(h: Hunk) {
+  for (const [a, b] of pairs(h.rows)) if (a && b && a !== b) mark(a, b);
+}
+
 function marked(files: FilePatch[]) {
-  for (const f of files) for (const h of f.hunks) for (const [a, b] of pairs(h.rows)) if (a && b && a !== b) mark(a, b);
+  for (const f of files) for (const h of f.hunks) markHunk(h);
   return files;
+}
+
+function patchMetadata(file: FilePatch, line: string) {
+  if (line.startsWith("new file mode")) file.status = "added";
+  else if (line.startsWith("deleted file mode")) file.status = "deleted";
+  else if (line.startsWith("rename from ")) {
+    file.from = line.slice(12);
+    file.status = "renamed";
+  } else if (line.startsWith("rename to ")) file.path = line.slice(10);
+  else if (line.startsWith("similarity index ")) file.facts.push(`${line.slice(17)} similar`);
+  else if (line.startsWith("old mode ")) file.facts.push(`mode ${line.slice(9)}`);
+  else if (line.startsWith("new mode ")) file.facts.push(`→ ${line.slice(9)}`);
+  else if (line.startsWith("Binary files") || line === "GIT binary patch") file.binary = true;
 }
 
 function parsePatch(text: string): FilePatch[] {
@@ -177,30 +220,58 @@ function parsePatch(text: string): FilePatch[] {
     minus = false;
     end = 1;
   };
+  const takeAdded = (line: string, at: number) => {
+    hunk!.rows.push({ kind: "+", text: line.slice(1), old: null, new: n++, at });
+    right--;
+    file!.added++;
+  };
+  const takeRemoved = (line: string, at: number) => {
+    hunk!.rows.push({ kind: "-", text: line.slice(1), old: o++, new: null, at });
+    left--;
+    file!.removed++;
+  };
+  const activeHunk = () => hunk && file && (left > 0 || right > 0);
+  const hasContext = () => left > 0 && right > 0;
+  const readRow = (line: string, at: number) => {
+    if (!activeHunk()) return false;
+    const kind = line[0] ?? " ";
+    if (kind === "+" && right > 0) takeAdded(line, at);
+    else if (kind === "-" && left > 0) takeRemoved(line, at);
+    else if (kind === " " && hasContext()) {
+      hunk!.rows.push({ kind, text: line.slice(1), old: o++, new: n++, at });
+      left--;
+      right--;
+    } else {
+      if (kind !== "\\") left = right = 0;
+      return false;
+    }
+    return true;
+  };
+  const startHunk = (line: string, m: RegExpExecArray) => {
+    o = Number(m[1]);
+    n = Number(m[3]);
+    left = m[2] === undefined ? 1 : Number(m[2]);
+    right = m[4] === undefined ? 1 : Number(m[4]);
+    const first = left ? o : o + 1;
+    hunk = { head: line.slice(0, line.indexOf("@@", 2) + 2), section: m[5]!, gap: Math.max(0, first - end), rows: [] };
+    end = first + left;
+    file!.hunks.push(hunk);
+  };
+  const oldPath = (line: string) => {
+    if (!file || file.hunks.length || minus) start(unquote(line.slice(4)).replace(/^a\//, ""));
+    minus = true;
+    if (unquote(line.slice(4)) === "/dev/null") file!.status = "added";
+  };
   const lines = text.split("\n");
   if (lines.at(-1) === "") lines.pop();
   lines.forEach((raw, i) => {
     const line = raw.replace(/\r$/, "");
     const at = i + 1;
-    if (hunk && file && (left > 0 || right > 0)) {
-      const kind = line[0] ?? " ";
-      if (kind === "+" && right > 0)
-        return void (hunk.rows.push({ kind, text: line.slice(1), old: null, new: n++, at }), right--, file.added++);
-      if (kind === "-" && left > 0)
-        return void (hunk.rows.push({ kind, text: line.slice(1), old: o++, new: null, at }), left--, file.removed++);
-      if (kind === " " && left > 0 && right > 0)
-        return void (hunk.rows.push({ kind, text: line.slice(1), old: o++, new: n++, at }), left--, right--);
-      if (kind !== "\\") left = right = 0;
-    }
+    if (readRow(line, at)) return;
     if (line.startsWith("\\")) return;
     let m: RegExpExecArray | null;
-    if ((m = /^diff --git "?a\/(.+?)"? "?b\/(.+?)"?$/.exec(line))) return start(m[2]);
-    if (line.startsWith("--- ")) {
-      if (!file || file.hunks.length || minus) start(unquote(line.slice(4)).replace(/^a\//, ""));
-      minus = true;
-      if (unquote(line.slice(4)) === "/dev/null") file!.status = "added";
-      return;
-    }
+    if ((m = /^diff --git "?a\/(.+?)"? "?b\/(.+?)"?$/.exec(line))) return start(m[2]!);
+    if (line.startsWith("--- ")) return oldPath(line);
     if (!file) return;
     if (line.startsWith("+++ ")) {
       const path = unquote(line.slice(4));
@@ -209,26 +280,9 @@ function parsePatch(text: string): FilePatch[] {
       return;
     }
     if ((m = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)$/.exec(line))) {
-      o = Number(m[1]);
-      n = Number(m[3]);
-      left = m[2] === undefined ? 1 : Number(m[2]);
-      right = m[4] === undefined ? 1 : Number(m[4]);
-      const first = left ? o : o + 1;
-      hunk = { head: line.slice(0, line.indexOf("@@", 2) + 2), section: m[5], gap: Math.max(0, first - end), rows: [] };
-      end = first + left;
-      file.hunks.push(hunk);
-      return;
+      return startHunk(line, m);
     }
-    if (line.startsWith("new file mode")) file.status = "added";
-    else if (line.startsWith("deleted file mode")) file.status = "deleted";
-    else if (line.startsWith("rename from ")) {
-      file.from = line.slice(12);
-      file.status = "renamed";
-    } else if (line.startsWith("rename to ")) file.path = line.slice(10);
-    else if (line.startsWith("similarity index ")) file.facts.push(`${line.slice(17)} similar`);
-    else if (line.startsWith("old mode ")) file.facts.push(`mode ${line.slice(9)}`);
-    else if (line.startsWith("new mode ")) file.facts.push(`→ ${line.slice(9)}`);
-    else if (line.startsWith("Binary files") || line === "GIT binary patch") file.binary = true;
+    patchMetadata(file, line);
   });
   return marked(files);
 }
@@ -237,11 +291,8 @@ function parsePatch(text: string): FilePatch[] {
 const CONTEXT = 3;
 
 // Two texts as the rows of one file, by their longest common run of lines; each change removes before it adds.
-function compareLines(a: string[], b: string[]) {
-  let head = 0;
-  while (head < a.length && head < b.length && a[head] === b[head]) head++;
-  let tail = 0;
-  while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+function compareRows(a: string[], b: string[]) {
+  const { head, tail } = matchingEnds(a, b);
   const x = a.slice(head, a.length - tail);
   const y = b.slice(head, b.length - tail);
   const table = common(x, y);
@@ -258,15 +309,21 @@ function compareLines(a: string[], b: string[]) {
   };
   a.slice(0, head).forEach(same);
   for (let i = 0, j = 0; i < x.length || j < y.length;) {
-    if (i < x.length && j < y.length && x[i] === y[j]) {
+    const step = editStep(x, y, table, i, j);
+    if (step === "same") {
       flush();
-      same(x[i++]);
+      same(x[i++]!);
       j++;
-    } else if (j >= y.length || (i < x.length && table[i + 1][j] >= table[i][j + 1])) change.removed.push(x[i++]);
-    else change.added.push(y[j++]);
+    } else if (step === "remove") change.removed.push(x[i++]!);
+    else change.added.push(y[j++]!);
   }
   flush();
   a.slice(a.length - tail).forEach(same);
+  return rows;
+}
+
+function compareLines(a: string[], b: string[]) {
+  const rows = compareRows(a, b);
   const changed = rows.flatMap((r, i) => (r.kind === " " ? [] : [i]));
   const hunks: Hunk[] = [];
   let shownTo = -1;
@@ -281,8 +338,8 @@ function compareLines(a: string[], b: string[]) {
     const olds = h.rows.flatMap((r) => (r.old === null ? [] : [r.old]));
     const news = h.rows.flatMap((r) => (r.new === null ? [] : [r.new]));
     h.head = [
-      olds.length && `old ${lineLabel(olds[0], olds.at(-1)!)}`,
-      news.length && `new ${lineLabel(news[0], news.at(-1)!)}`,
+      olds.length && `old ${lineLabel(olds[0]!, olds.at(-1)!)}`,
+      news.length && `new ${lineLabel(news[0]!, news.at(-1)!)}`,
     ]
       .filter(Boolean)
       .join(" · ");
@@ -343,7 +400,7 @@ function patchModel(abs: string, file: TaskFile): Model {
         const f = span && files.find((f) => rowsOf(f).some((r) => r.at >= span[0] && r.at <= span[1]));
         if (!span || !f) return [];
         const rows = rowsOf(f).filter((r) => r.at >= span[0] && r.at <= span[1]);
-        const side: Side = rows[0].new !== null && rows.at(-1)!.new !== null ? "new" : "old";
+        const side: Side = rows[0]!.new !== null && rows.at(-1)!.new !== null ? "new" : "old";
         const lines = rows.flatMap((r) => (r[side] === null ? [] : [r[side]!]));
         return [
           {
@@ -352,7 +409,7 @@ function patchModel(abs: string, file: TaskFile): Model {
             file: f.path,
             side,
             to: lines.at(-1)!,
-            words: wordsOf(s.body, label(f, side, lines[0], lines.at(-1)!)),
+            words: wordsOf(s.body, label(f, side, lines[0]!, lines.at(-1)!)),
           },
         ];
       }),
@@ -377,7 +434,7 @@ function useText(spec: string): Text | { error: string } | undefined {
   const abs = within(dir, spec);
   const file = useLive(entry ? null : () => api.taskFile(abs), abs);
   const entries = useLive(
-    entry ? () => live.read.entries(entry[1]).catch((error: Error) => ({ error: error.message })) : null,
+    entry ? () => live.read.entries(entry[1]!).catch((error: Error) => ({ error: error.message })) : null,
     `entries:${entry?.[1]}`,
   );
   if (entry) {
@@ -390,10 +447,14 @@ function useText(spec: string): Text | { error: string } | undefined {
       hint: entryLine(found),
       prefix: `${spec}#`,
       lines: entryText(found).replace(/\n$/, "").split("\n"),
-      revision: entry[2],
+      revision: entry[2]!,
       prose: true,
     };
   }
+  return fileText(file, spec, abs);
+}
+
+function fileText(file: TaskFile | undefined, spec: string, abs: string): Text | { error: string } | undefined {
   if (!file) return;
   if (!file.ok) return { error: file.text };
   const name = spec.startsWith("/") ? fileName(spec) : spec;
@@ -454,7 +515,7 @@ function unchanged(f: FilePatch, full: string[]) {
   let delta = 0;
   let end = 0;
   const before = f.hunks.map((h) => {
-    const first = h.rows.find((r) => r.old !== null)?.old ?? h.rows[0].new! + delta;
+    const first = h.rows.find((r) => r.old !== null)?.old ?? h.rows[0]!.new! + delta;
     const lines = Array.from({ length: h.gap }, (_, i) => ({ old: first - h.gap + i, new: first - h.gap + i - delta }));
     delta += h.rows.filter((r) => r.kind === "-").length - h.rows.filter((r) => r.kind === "+").length;
     end = first + h.rows.filter((r) => r.old !== null).length - 1 - delta;
@@ -521,6 +582,19 @@ export function Diff(props: {
   return <Surface key={model.source} model={model} {...props} />;
 }
 
+function selection(model: Model, picked: Pick | null) {
+  const { files } = model;
+  const pickedFile = picked && files.find((f) => f.path === picked.file);
+  const [from, to] = picked ? spanOf(picked) : [0, 0];
+  const chosen = pickedFile
+    ? rowsOf(pickedFile).filter((r) => r[picked!.side] !== null && r[picked!.side]! >= from && r[picked!.side]! <= to)
+    : [];
+  const atFrom = Math.min(...chosen.map((r) => r.at));
+  const atTo = Math.max(...chosen.map((r) => r.at));
+  const place = pickedFile && chosen.length ? model.place(pickedFile, picked!.side, from, to) : null;
+  return { pickedFile, from, to, atFrom, atTo, place };
+}
+
 function Surface({
   model,
   file,
@@ -558,6 +632,7 @@ function Surface({
   }, [model.revision]);
   useFocus(dir, source, (c) => {
     const [target, side] = c.scope.split("\n");
+    if (target === undefined) return;
     if (file && file !== target) setFile(target);
     setClosed((s) => new Set([...s].filter((p) => p !== target)));
     setPicked({ file: target, side: side as Side, anchor: c.from, head: c.to });
@@ -567,15 +642,8 @@ function Surface({
   });
 
   const shown = files.some((f) => f.path === file) ? files.filter((f) => f.path === file) : files;
-  const pickedFile = picked && files.find((f) => f.path === picked.file);
-  const [from, to] = picked ? spanOf(picked) : [0, 0];
-  const chosen = pickedFile
-    ? rowsOf(pickedFile).filter((r) => r[picked!.side] !== null && r[picked!.side]! >= from && r[picked!.side]! <= to)
-    : [];
-  const atFrom = Math.min(...chosen.map((r) => r.at));
-  const atTo = Math.max(...chosen.map((r) => r.at));
-  const place = pickedFile && chosen.length ? model.place(pickedFile, picked!.side, from, to) : null;
-  const totals = files.reduce((t, f) => [t[0] + f.added, t[1] + f.removed], [0, 0]);
+  const { pickedFile, from, to, atFrom, atTo, place } = selection(model, picked);
+  const totals = files.reduce<[number, number]>((t, f) => [t[0] + f.added, t[1] + f.removed], [0, 0]);
   const mine = drafts.filter((c) => c.source === source);
   const recorded = model.find(sent);
 
@@ -585,8 +653,11 @@ function Surface({
     setClosed((s) => new Set([...s].filter((p) => p !== next.file)));
     reveal(root.current, "[data-head]");
   };
-  const pickRow = (f: FilePatch, r: Row, side: Side = sideOf(r)) =>
+  const pickRow = (f: FilePatch, r: Row | undefined) => {
+    if (!r) return;
+    const side = sideOf(r);
     go({ file: f.path, side, anchor: r[side]!, head: r[side]! });
+  };
   const click = (f: FilePatch, side: Side, line: number, extend: boolean) => {
     if (extend && picked?.file === f.path && picked.side === side) setPicked({ ...picked, head: line });
     else
@@ -696,6 +767,10 @@ function Surface({
     return rowsOf(f).every((r) => r.new === null || lines[r.new - 1] === r.text) ? lines : null;
   };
   const replies = annotations.filter((a) => a.re);
+  const editingAt = (f: FilePatch, side: Side, line: number, comments: typeof mine) => {
+    const here = picked?.file === f.path && picked.side === side && to === line;
+    return writing && (writing.id ? comments.some((c) => c.id === writing.id) && writing : here && writing);
+  };
   const hang = (f: FilePatch, side: Side, line: number | null, placed: Set<Note>) => {
     if (line === null) return null;
     const notes = annotations.filter(
@@ -703,8 +778,7 @@ function Surface({
     );
     notes.forEach((note) => placed.add(note));
     const comments = mine.filter((c) => c.scope === `${f.path}\n${side}` && c.to === line);
-    const here = picked?.file === f.path && picked.side === side && to === line;
-    const editing = writing && (writing.id ? comments.some((c) => c.id === writing.id) && writing : here && writing);
+    const editing = editingAt(f, side, line, comments);
     return (
       <Hanging
         notes={notes}
@@ -747,7 +821,7 @@ function Surface({
   const code = (f: FilePatch, r: Row | null) => <code className="d-code">{r && <Segs segs={lang(f, r)} />}</code>;
 
   const plain = (f: FilePatch, full: string[], line: { old: number; new: number }) => {
-    const r: Row = { kind: " ", text: full[line.new - 1], old: line.old, new: line.new, at: 0 };
+    const r: Row = { kind: " ", text: full[line.new - 1]!, old: line.old, new: line.new, at: 0 };
     const cell = (n: number) => <span className="d-ln">{n}</span>;
     return sideBySide ? (
       <div key={line.new} className="d-pair">
@@ -801,7 +875,7 @@ function Surface({
     const full = fullOf(f);
     const around = full ? unchanged(f, full) : null;
     const shownGap = (hi: number) =>
-      full && opened.has(`${f.path}\n${hi}`) ? gap(f, full, String(hi), around!.before[hi], f.hunks[hi].gap) : null;
+      full && opened.has(`${f.path}\n${hi}`) ? gap(f, full, String(hi), around!.before[hi]!, f.hunks[hi]!.gap) : null;
     const rows = f.hunks.map((h, hi) => (
       <div key={hi} className="d-hunk">
         {shownGap(hi)}
@@ -864,6 +938,110 @@ function Surface({
     );
   };
 
+  const fileHeader = (f: FilePatch, open: boolean, isViewed: boolean) => (
+    <header className="d-file-head">
+      <button
+        className="d-toggle"
+        aria-expanded={open}
+        aria-label={`${open ? "Fold" : "Open"} ${f.path}`}
+        onClick={() =>
+          setClosed((s) => (s.has(f.path) ? new Set([...s].filter((p) => p !== f.path)) : new Set([...s, f.path])))
+        }
+      />
+      {f.status === "compared" && (
+        <>
+          <PathName path={f.from!} />
+          <span className="d-status">→</span>
+        </>
+      )}
+      <PathName path={f.path} />
+      {f.status !== "modified" && f.status !== "compared" && (
+        <span className="d-status">{f.status === "renamed" ? `renamed from ${f.from}` : STATUS[f.status]}</span>
+      )}
+      {f.binary && <span className="d-status">binary</span>}
+      {f.facts.length > 0 && <span className="d-status">{f.facts.join(" ")}</span>}
+      <span className="d-counts">
+        <Counts
+          drafts={mine.filter((c) => c.scope.startsWith(`${f.path}\n`)).length}
+          sent={recorded.filter((s) => s.file === f.path).length}
+        />
+        <span className="d-add">+{f.added}</span> <span className="d-del">−{f.removed}</span>
+      </span>
+      {model.viewed && (
+        <label className="d-viewed">
+          <input
+            type="checkbox"
+            checked={isViewed}
+            onChange={() => {
+              toggleViewed(f.path);
+              setClosed((s) => (isViewed ? new Set([...s].filter((p) => p !== f.path)) : new Set([...s, f.path])));
+            }}
+          />
+          viewed
+        </label>
+      )}
+    </header>
+  );
+  const fileBody = (f: FilePatch) => (
+    <div className="d-body">
+      {f.binary ? (
+        <p className="rv-empty">Binary</p>
+      ) : !f.hunks.length ? (
+        f.status !== "compared" && (
+          <p className="rv-empty">{f.status === "renamed" ? "Contents unchanged." : "No line changes."}</p>
+        )
+      ) : (
+        <div className="d-scroll">{body(f)}</div>
+      )}
+    </div>
+  );
+  const layoutTools = () => (
+    <span className="rv-tools">
+      {wide && (
+        <span className="rv-switch" role="radiogroup" aria-label="Layout" title={keyTitle(KEYS.view.split)}>
+          <button role="radio" aria-checked={!split} onClick={() => setSplit(false)}>
+            Unified
+          </button>
+          <button role="radio" aria-checked={split} onClick={() => setSplit(true)}>
+            Split
+          </button>
+        </span>
+      )}
+      <button
+        className="rv-toggle"
+        role="switch"
+        aria-checked={wrap || sideBySide}
+        disabled={sideBySide}
+        title={keyTitle(KEYS.view.wrap)}
+        onClick={() => setWrap(!wrap)}
+      >
+        wrap
+      </button>
+    </span>
+  );
+  const caption = () => (
+    <figcaption ref={bar} className="rv-bar">
+      <span className="rv-src" title={model.hint}>
+        {model.title}
+      </span>
+      <span className="rv-fact">
+        {model.viewed ? `${files.length} ${files.length === 1 ? "file" : "files"} ` : ""}
+        <span className="d-add">+{totals[0]}</span> <span className="d-del">−{totals[1]}</span>
+        {model.viewed && viewed.size > 0 && ` · ${files.filter((f) => viewed.has(f.path)).length} viewed`}
+      </span>
+      {place && <PickActions label={place.label} onComment={comment} onAttach={attachPick} />}
+      {layoutTools()}
+    </figcaption>
+  );
+  const emptyState = () => (
+    <>
+      {!files.length && <p className="rv-empty">No changes.</p>}
+      {model.files.length === 1 && !model.files[0]!.hunks.length && model.files[0]!.status === "compared" && (
+        <p className="rv-empty">No difference.</p>
+      )}
+    </>
+  );
+
   return (
     <figure
       ref={root}
@@ -873,107 +1051,15 @@ function Surface({
       onKeyDown={onOwnKey}
       aria-label={`Changes in ${model.title}`}
     >
-      <figcaption ref={bar} className="rv-bar">
-        <span className="rv-src" title={model.hint}>
-          {model.title}
-        </span>
-        <span className="rv-fact">
-          {model.viewed ? `${files.length} ${files.length === 1 ? "file" : "files"} ` : ""}
-          <span className="d-add">+{totals[0]}</span> <span className="d-del">−{totals[1]}</span>
-          {model.viewed && viewed.size > 0 && ` · ${files.filter((f) => viewed.has(f.path)).length} viewed`}
-        </span>
-        {place && <PickActions label={place.label} onComment={comment} onAttach={attachPick} />}
-        <span className="rv-tools">
-          {wide && (
-            <span className="rv-switch" role="radiogroup" aria-label="Layout" title={keyTitle(KEYS.view.split)}>
-              <button role="radio" aria-checked={!split} onClick={() => setSplit(false)}>
-                Unified
-              </button>
-              <button role="radio" aria-checked={split} onClick={() => setSplit(true)}>
-                Split
-              </button>
-            </span>
-          )}
-          <button
-            className="rv-toggle"
-            role="switch"
-            aria-checked={wrap || sideBySide}
-            disabled={sideBySide}
-            title={keyTitle(KEYS.view.wrap)}
-            onClick={() => setWrap(!wrap)}
-          >
-            wrap
-          </button>
-        </span>
-      </figcaption>
-      {!files.length && <p className="rv-empty">No changes.</p>}
-      {model.files.length === 1 && !model.files[0].hunks.length && model.files[0].status === "compared" && (
-        <p className="rv-empty">No difference.</p>
-      )}
+      {caption()}
+      {emptyState()}
       {shown.map((f) => {
         const open = !closed.has(f.path);
         const isViewed = viewed.has(f.path);
         return (
           <section key={f.path} className="d-file" data-file={f.path} data-viewed={isViewed || undefined}>
-            <header className="d-file-head">
-              <button
-                className="d-toggle"
-                aria-expanded={open}
-                aria-label={`${open ? "Fold" : "Open"} ${f.path}`}
-                onClick={() =>
-                  setClosed((s) =>
-                    s.has(f.path) ? new Set([...s].filter((p) => p !== f.path)) : new Set([...s, f.path]),
-                  )
-                }
-              />
-              {f.status === "compared" && (
-                <>
-                  <PathName path={f.from!} />
-                  <span className="d-status">→</span>
-                </>
-              )}
-              <PathName path={f.path} />
-              {f.status !== "modified" && f.status !== "compared" && (
-                <span className="d-status">{f.status === "renamed" ? `renamed from ${f.from}` : STATUS[f.status]}</span>
-              )}
-              {f.binary && <span className="d-status">binary</span>}
-              {f.facts.length > 0 && <span className="d-status">{f.facts.join(" ")}</span>}
-              <span className="d-counts">
-                <Counts
-                  drafts={mine.filter((c) => c.scope.startsWith(`${f.path}\n`)).length}
-                  sent={recorded.filter((s) => s.file === f.path).length}
-                />
-                <span className="d-add">+{f.added}</span> <span className="d-del">−{f.removed}</span>
-              </span>
-              {model.viewed && (
-                <label className="d-viewed">
-                  <input
-                    type="checkbox"
-                    checked={isViewed}
-                    onChange={() => {
-                      toggleViewed(f.path);
-                      setClosed((s) =>
-                        isViewed ? new Set([...s].filter((p) => p !== f.path)) : new Set([...s, f.path]),
-                      );
-                    }}
-                  />
-                  viewed
-                </label>
-              )}
-            </header>
-            {open && (
-              <div className="d-body">
-                {f.binary ? (
-                  <p className="rv-empty">Binary</p>
-                ) : !f.hunks.length ? (
-                  f.status !== "compared" && (
-                    <p className="rv-empty">{f.status === "renamed" ? "Contents unchanged." : "No line changes."}</p>
-                  )
-                ) : (
-                  <div className="d-scroll">{body(f)}</div>
-                )}
-              </div>
-            )}
+            {fileHeader(f, open, isViewed)}
+            {open && fileBody(f)}
           </section>
         );
       })}
@@ -992,7 +1078,7 @@ type Listed = {
   path: string;
   added?: number;
   removed?: number;
-  status?: string;
+  status?: string | undefined;
   drafts?: number;
   sent?: number;
   viewed?: boolean;
