@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { parseSync, Visitor } from "oxc-parser";
 import { type Page } from "playwright-core";
 import { parseSync, Visitor, type Expression } from "oxc-parser";
 import {
@@ -563,37 +562,29 @@ function checkPaletteBindings() {
   const text = source("palette.tsx");
   const parsed = parseSync("palette.tsx", text);
   assert.deepEqual(parsed.errors, []);
+  const bindings: Expression[] = [];
   new Visitor({
     ObjectExpression(node) {
+      // Palette lines have a group; KeyboardEvent options also use a key but do not print one.
+      if (!node.properties.some((p) => p.type === "Property" && p.key.type === "Identifier" && p.key.name === "group"))
+        return;
       for (const property of node.properties) {
-        if (property.type !== "Property" || property.shorthand) continue;
-        if (property.key.type !== "Identifier" || property.key.name !== "key") continue;
-        const value = property.value;
-        assert.ok(fromKeys(value), `a palette line's key comes from KEYS: ${text.slice(value.start, value.end)}`);
+        if (property.type !== "Property") continue;
+        const key = property.key;
+        if ((key.type === "Identifier" && key.name === "key") || (key.type === "Literal" && key.value === "key"))
+          bindings.push(property.value);
       }
     },
   }).visit(parsed.program);
+  assert.ok(bindings.length > 0, "palette lines declare runtime key bindings");
+  for (const value of bindings)
+    assert.ok(fromKeys(value), `a palette line's key comes from KEYS: ${text.slice(value.start, value.end)}`);
 }
 
 test("every key the chrome prints comes from KEYS", () => {
   for (const file of chrome)
     assert.equal(printsKeysItself(source(file)), 0, `${file} prints a key without Kbd or KeyHint`);
-  const paletteSource = source("palette.tsx");
-  const parsed = parseSync("palette.tsx", paletteSource);
-  assert.deepEqual(parsed.errors, []);
-  const bindings: string[] = [];
-  new Visitor({
-    ObjectExpression: (node) => {
-      for (const property of node.properties) {
-        if (property.type !== "Property") continue;
-        const key = property.key;
-        if ((key.type === "Identifier" && key.name === "key") || (key.type === "Literal" && key.value === "key"))
-          bindings.push(paletteSource.slice(property.value.start, property.value.end));
-      }
-    },
-  }).visit(parsed.program);
-  assert.ok(bindings.length > 0, "palette lines declare runtime key bindings");
-  for (const value of bindings) assert.match(value, /KEYS\./, `a palette line's key comes from KEYS: ${value}`);
+  checkPaletteBindings();
 });
 
 test("every key the other places print comes from KEYS", () => {
