@@ -9,7 +9,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Inbox } from "./inbox.ts";
 import { readConfig, assertLocalBinding, type SourceName } from "./config.ts";
@@ -34,7 +34,7 @@ export function install(configPath: string, home: string, taskId: string) {
     "@TASK_ID@": taskId,
   };
   const view = JSON.parse(readFileSync(join(recipe, "activity.json"), "utf8"), (_k, v) =>
-    typeof v === "string" ? v.replace(/@(NODE|RECIPE|CONFIG|TASK_ID)@/g, (s) => tokens[s]) : v,
+    typeof v === "string" ? v.replace(/@(NODE|RECIPE|CONFIG|TASK_ID)@/g, (s) => tokens[s] ?? s) : v,
   );
   const files: [string, string, number][] = [
     ["instruments/activity.json", JSON.stringify(view, null, 2) + "\n", 0o600],
@@ -61,11 +61,11 @@ export function install(configPath: string, home: string, taskId: string) {
   }
   const stage = mkdtempSync(join(home, ".install-activity-"));
   try {
-    for (const [f, body, mode] of files) writeFileSync(join(stage, f.split("/")[1]), body, { mode });
+    for (const [f, body, mode] of files) writeFileSync(join(stage, basename(f)), body, { mode });
     for (const [f] of files) {
       const dest = join(home, f);
       mkdirSync(dirname(dest), { recursive: true, mode: 0o700 });
-      linkSync(join(stage, f.split("/")[1]), dest); // publish a finished file atomically; never overwrite
+      linkSync(join(stage, basename(f)), dest); // publish a finished file atomically; never overwrite
       console.log(dest);
     }
   } finally {
@@ -74,6 +74,8 @@ export function install(configPath: string, home: string, taskId: string) {
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   process.umask(0o077);
-  if (process.argv.length !== 5) throw Error("usage: install.ts /path/to/activity.json /actual/triage/home TASK_ID");
-  install(process.argv[2], process.argv[3], process.argv[4]);
+  const [configPath, home, taskId, ...extra] = process.argv.slice(2);
+  if (configPath === undefined || home === undefined || taskId === undefined || extra.length)
+    throw Error("usage: install.ts /path/to/activity.json /actual/triage/home TASK_ID");
+  install(configPath, home, taskId);
 }

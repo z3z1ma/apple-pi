@@ -19,7 +19,12 @@ export interface SlackActivityClient {
   enrich?(ref: SlackReference, signal: AbortSignal): Promise<Snapshot>;
   readFeed(request: { cursor: string | null; limit: number }, signal: AbortSignal): Promise<unknown>;
 }
-type Opened = { adapter: SourceAdapter; scope: unknown; adapterName: string; close?: () => Promise<void> };
+type Opened = {
+  adapter: SourceAdapter;
+  scope: unknown;
+  adapterName: string;
+  close?: (() => Promise<void>) | undefined;
+};
 // Only explicitly transient identity-read failures are retried. Local credential,
 // browser/profile and registration errors must not turn into an endless retry.
 async function setupIdentity(url: string, init: RequestInit, signal: AbortSignal, timeoutMs: number, code: string) {
@@ -28,21 +33,7 @@ async function setupIdentity(url: string, init: RequestInit, signal: AbortSignal
   try {
     const response = await fetch(url, { ...init, redirect: "error", signal: deadline });
     deadline.throwIfAborted();
-    if (!response.ok) {
-      void response.body?.cancel().catch(() => {});
-      const status = response.status;
-      const limited =
-        status === 429 ||
-        (status === 403 &&
-          (response.headers.has("retry-after") || response.headers.get("x-ratelimit-remaining") === "0"));
-      const retry = response.headers.get("retry-after");
-      const hint = retry !== null && /^\d{1,5}$/.test(retry) ? Number(retry) * 1000 : undefined;
-      throw new SourceError(
-        limited ? "rate_limited" : code,
-        !limited && status !== 408 && (status < 500 || status >= 600),
-        hint,
-      );
-    }
+    if (!response.ok) throw identityResponseError(response, code);
     const body = await boundedJson(response, deadline);
     deadline.throwIfAborted();
     if (Date.now() >= timeoutAt) throw new SourceError("timeout");
@@ -55,6 +46,23 @@ async function setupIdentity(url: string, init: RequestInit, signal: AbortSignal
     if (e instanceof TypeError) throw new SourceError(code);
     throw new SourceError("invalid_record", true);
   }
+}
+function identityRetryHint(retry: string | null) {
+  return retry !== null && /^\d{1,5}$/.test(retry) ? Number(retry) * 1000 : undefined;
+}
+function identityResponseError(response: Response, code: string) {
+  void response.body?.cancel().catch(() => {});
+  const status = response.status;
+  const limited =
+    status === 429 ||
+    (status === 403 && (response.headers.has("retry-after") || response.headers.get("x-ratelimit-remaining") === "0"));
+  const retry = response.headers.get("retry-after");
+  const hint = identityRetryHint(retry);
+  return new SourceError(
+    limited ? "rate_limited" : code,
+    !limited && status !== 408 && (status < 500 || status >= 600),
+    hint,
+  );
 }
 export function sources(
   src: any,
@@ -167,18 +175,49 @@ export function sources(
       const live = slackFeed ? undefined : await openSlackFeed(src, guard);
       const feed = slackFeed ?? live!.feed;
       // Find the message an activity row points at, wherever Slack nests it.
-      const pointer = (v: any): { channel?: string; ts?: string; thread?: string } => {
+      const pointer = (v: any): SlackPointer => {
         const out: any = {};
         const walk = (o: any) => {
           if (!o || typeof o !== "object") return;
-          out.channel ??= o.channel_id ?? (typeof o.channel === "string" ? o.channel : undefined);
-          out.ts ??= o.latest_ts ?? (typeof o.ts === "string" ? o.ts : undefined);
+          out.channel ??= o.channel_id ?? stringOrUndefined(o.channel);
+          out.ts ??= o.latest_ts ?? stringOrUndefined(o.ts);
           out.thread ??= o.thread_ts;
           for (const x of Object.values(o)) walk(x);
         };
         walk(v);
         return out;
       };
+      async function readRow(row: any, seen: Set<string>, window: ReadWindow, signal: AbortSignal) {
+        validateSlackRow(row, seen);
+        const at = slackTime(row);
+        if (at < window.scanFloor) return undefined;
+        const direct = slackDirect(row);
+        const occurredAt = new Date(at).toISOString();
+        // Slack's DM bundle can update latest_message without changing key, version or feed_ts.
+        const dm = row.item.bundle_info?.payload?.dm_entry?.latest_message;
+        const targetedDM = isTargetedDM(row, dm);
+        // feed_ts timestamps the bundle, not its latest message. Within the
+        // approved feed window, compare DM targets by identity, not wall time.
+        if (at < window.cutoff && !targetedDM) return undefined;
+        const p = targetedDM ? { channel: dm.channel, ts: dm.ts, thread: undefined } : pointer(row.item);
+        const revision = targetedDM
+          ? slackDMRevision(dmBase, src.sourceKey, row.key, row.version, dm.channel, dm.ts, occurredAt, direct)
+          : row.version;
+        // Only these three fields come from mutable lookups. Freeze them at first
+        // observation; all feed-native fields still go through Inbox's conflict check.
+        const snapshot = await slackSnapshot(existingSnapshot, src.sourceKey, row.key, revision, async () => {
+          return enrichSlackRow(row, p, feed, signal);
+        });
+        return normalize({
+          eventId: row.key,
+          revision,
+          conversationKey: slackConversationKey(p, row.key),
+          occurredAt,
+          kind: `slack.${row.item.type}`,
+          ...snapshot,
+          direct,
+        });
+      }
       const adapter: SourceAdapter = {
         async readPage(cursor, signal): Promise<Page> {
           const window = new ReadWindow(src.initialCutoff, cursor, "slack");
@@ -196,56 +235,8 @@ export function sources(
             window.observe(body.items, slackTime);
             window.pagination(body.nextCursor !== null, body.nextCursor);
             for (const row of body.items) {
-              if (
-                typeof row.key !== "string" ||
-                !row.key ||
-                typeof row.version !== "string" ||
-                !row.version ||
-                typeof row.item?.type !== "string"
-              )
-                throw new SourceError("invalid_record", true);
-              if (seen.has(row.key)) throw new SourceError("cursor_gap", true);
-              seen.add(row.key);
-              const at = slackTime(row);
-              if (at < window.scanFloor) continue;
-              const direct =
-                ["at_user", "dm", "at_user_group", "keyword", "thread_v2"].includes(row.item.type) &&
-                row.is_bot !== true;
-              const occurredAt = new Date(at).toISOString();
-              // Slack's DM bundle can update latest_message without changing key, version or feed_ts.
-              const dm = row.item.bundle_info?.payload?.dm_entry?.latest_message;
-              const targetedDM =
-                row.item.type === "dm" && typeof dm?.channel === "string" && typeof dm?.ts === "string";
-              // feed_ts timestamps the bundle, not its latest message. Within the
-              // approved feed window, compare DM targets by identity, not wall time.
-              if (at < window.cutoff && !targetedDM) continue;
-              const p = targetedDM ? { channel: dm.channel, ts: dm.ts, thread: undefined } : pointer(row.item);
-              const revision = targetedDM
-                ? slackDMRevision(dmBase, src.sourceKey, row.key, row.version, dm.channel, dm.ts, occurredAt, direct)
-                : row.version;
-              // Only these three fields come from mutable lookups. Freeze them at first
-              // observation; all feed-native fields still go through Inbox's conflict check.
-              const snapshot = await slackSnapshot(existingSnapshot, src.sourceKey, row.key, revision, async () => {
-                if (feed.enrich)
-                  return feed.enrich({ ...p, type: row.item.type, author: row.item.message?.author_user_id }, signal);
-                const title = typeof row.title === "string" ? row.title : String(row.item.type).replaceAll("_", " ");
-                return {
-                  title: title.slice(0, 1024),
-                  excerpt: typeof row.excerpt === "string" ? row.excerpt.slice(0, 8000) : "",
-                  ...(typeof row.actor === "string" ? { actor: row.actor } : {}),
-                };
-              });
-              items.push(
-                normalize({
-                  eventId: row.key,
-                  revision,
-                  conversationKey: p.channel ? `${p.channel}:${p.thread ?? p.ts}` : row.key,
-                  occurredAt,
-                  kind: `slack.${row.item.type}`,
-                  ...snapshot,
-                  direct,
-                }),
-              );
+              const item = await readRow(row, seen, window, signal);
+              if (item) items.push(item);
             }
             next = body.nextCursor;
             // Stop at the approved feed boundary or a validated end, never at the overlap alone.
@@ -268,9 +259,55 @@ export function sources(
   };
 }
 
+function slackDirect(row: any) {
+  return ["at_user", "dm", "at_user_group", "keyword", "thread_v2"].includes(row.item.type) && row.is_bot !== true;
+}
+function isTargetedDM(row: any, dm: any) {
+  return row.item.type === "dm" && typeof dm?.channel === "string" && typeof dm?.ts === "string";
+}
+type SlackPointer = { channel?: string; ts?: string; thread?: string | undefined };
+function slackConversationKey(p: SlackPointer, key: string) {
+  return p.channel ? `${p.channel}:${p.thread ?? p.ts}` : key;
+}
+function validateSlackRow(row: any, seen: Set<string>) {
+  if (
+    typeof row.key !== "string" ||
+    !row.key ||
+    typeof row.version !== "string" ||
+    !row.version ||
+    typeof row.item?.type !== "string"
+  )
+    throw new SourceError("invalid_record", true);
+  if (seen.has(row.key)) throw new SourceError("cursor_gap", true);
+  seen.add(row.key);
+}
+async function enrichSlackRow(
+  row: any,
+  p: SlackPointer,
+  feed: SlackActivityClient,
+  signal: AbortSignal,
+): Promise<Snapshot> {
+  if (feed.enrich)
+    return feed.enrich(
+      { ...p, type: row.item.type, author: row.item.message?.author_user_id } as SlackReference,
+      signal,
+    );
+  const title = typeof row.title === "string" ? row.title : String(row.item.type).replaceAll("_", " ");
+  return {
+    title: title.slice(0, 1024),
+    excerpt: typeof row.excerpt === "string" ? row.excerpt.slice(0, 8000) : "",
+    ...(typeof row.actor === "string" ? { actor: row.actor } : {}),
+  };
+}
 // Backwards-compatible identity for DM bundles: the first target keeps the native version.
 // A different valid latest-message ts in the same channel is a new observation, not a
 // rewrite of a reviewed message. Other differences are not licensed by this rule.
+function validDMTime(ts: string | undefined) {
+  return /^\d{1,13}\.\d{1,6}$/.test(ts ?? "");
+}
+function validDMTarget(version: string, channel: string, ts: string) {
+  return !version.startsWith("dm-target:") && /^[CDG][A-Z0-9]+$/.test(channel) && /^\d{1,13}\.\d{1,6}$/.test(ts);
+}
 export function slackDMRevision(
   lookup: import("node:sqlite").StatementSync,
   source: string,
@@ -281,15 +318,14 @@ export function slackDMRevision(
   at: string,
   direct: boolean,
 ) {
-  if (version.startsWith("dm-target:") || !/^[CDG][A-Z0-9]+$/.test(channel) || !/^\d{1,13}\.\d{1,6}$/.test(ts))
-    throw new SourceError("invalid_record", true);
+  if (!validDMTarget(version, channel, ts)) throw new SourceError("invalid_record", true);
   const base = lookup.get(source, event, version);
   if (!base || base.conversation_key === `${channel}:${ts}`) return version;
   const [oldChannel, oldTs, ...rest] = String(base.conversation_key).split(":");
   if (
     rest.length ||
     oldChannel !== channel ||
-    !/^\d{1,13}\.\d{1,6}$/.test(oldTs ?? "") ||
+    !validDMTime(oldTs) ||
     base.kind !== "slack.dm" ||
     base.occurred_at !== at ||
     base.direct !== Number(direct)
@@ -301,6 +337,10 @@ export function slackDMRevision(
       .update(JSON.stringify([version, channel, ts]))
       .digest("hex")
   );
+}
+
+function stringOrUndefined(v: unknown) {
+  return typeof v === "string" ? v : undefined;
 }
 
 type Snapshot = Pick<Observation, "title" | "excerpt" | "actor">;
@@ -324,6 +364,28 @@ export async function slackSnapshot(
 // after reaching the overlap boundary or a validated end. Legacy cursors were
 // opaque/end markers, not proof of coverage; retain the approved initial bound.
 const overlapMs = 5 * 60_000;
+function validWatermark(prior: number, initial: number, now: number) {
+  return Number.isFinite(prior) && prior >= initial && prior <= now;
+}
+function priorWatermark(cursor: string | null, provider: string, initial: number, now: number) {
+  if (cursor === null) return initial;
+  const decoded = decodeCursor(cursor);
+  if (decoded?.v === 3) {
+    const prior = Date.parse(decoded.watermark);
+    if (decoded.provider !== provider || !validWatermark(prior, initial, now))
+      throw new SourceError("cursor_gap", true);
+    return prior;
+  }
+  if (provider === "slack" && (decoded?.v !== 2 || decoded.cursor !== null)) throw new SourceError("cursor_gap", true);
+  return initial;
+}
+function decodeCursor(cursor: string) {
+  try {
+    return JSON.parse(cursor);
+  } catch {
+    return undefined; /* legacy Atlassian opaque cursor */
+  }
+}
 export class ReadWindow {
   readonly cutoff: number;
   readonly scanFloor: number;
@@ -337,21 +399,7 @@ export class ReadWindow {
     const initial = Date.parse(initialCutoff);
     if (!Number.isFinite(initial) || !Number.isFinite(now) || now < initial)
       throw new SourceError("invalid_clock", true);
-    let prior = initial;
-    if (cursor !== null) {
-      let decoded: any;
-      try {
-        decoded = JSON.parse(cursor);
-      } catch {
-        /* legacy Atlassian opaque cursor */
-      }
-      if (decoded?.v === 3) {
-        prior = Date.parse(decoded.watermark);
-        if (decoded.provider !== provider || !Number.isFinite(prior) || prior < initial || prior > now)
-          throw new SourceError("cursor_gap", true);
-      } else if (provider === "slack" && (decoded?.v !== 2 || decoded.cursor !== null))
-        throw new SourceError("cursor_gap", true);
-    }
+    const prior = priorWatermark(cursor, provider, initial, now);
     this.cutoff = Math.max(initial, prior - overlapMs);
     // Only feed_ts is ordered. Slack's older pages can still carry a changed DM
     // target, so stopping at the moving overlap would silently skip a revision.
@@ -419,6 +467,9 @@ export function durableHold(
   }
   return s.error_code ? Infinity : 0;
 }
+function retryHint(hint: unknown) {
+  return typeof hint === "number" && Number.isFinite(hint) && hint >= 0 ? hint : 0;
+}
 export function failure(e: unknown, consecutive: number, interval: number, now = Date.now()) {
   const error =
     e instanceof SourceError
@@ -426,11 +477,7 @@ export function failure(e: unknown, consecutive: number, interval: number, now =
       : new SourceError(e instanceof Error && e.name === "TimeoutError" ? "timeout" : "read_failed");
   const code = /^[a-z0-9_]{1,80}$/.test(error.code) ? error.code : "source_error";
   const hint = error.retryAfterMs;
-  const wait = Math.max(
-    interval,
-    Math.min(15 * 60000, interval * 2 ** Math.min(4, consecutive + 1)),
-    typeof hint === "number" && Number.isFinite(hint) && hint >= 0 ? hint : 0,
-  );
+  const wait = Math.max(interval, Math.min(15 * 60000, interval * 2 ** Math.min(4, consecutive + 1)), retryHint(hint));
   const next = now + wait;
   return {
     code,
@@ -487,114 +534,121 @@ export async function main(configPath: string, name: string, slackFeed?: SlackAc
       console.log(`activity: ${name} approval expired`);
     }
   };
-  try {
+  let woke = false;
+  let setupFailures = 0;
+  let s: ReturnType<Inbox["getSource"]>;
+  const wake = () => {
+    if (!woke) {
+      startupWake(inbox, src.sourceKey, name);
+      woke = true;
+    }
+  };
+  const wakeIfWaiting = (hold: number) => {
+    if (!woke && (hold > 0 || Date.now() >= until)) wake();
+  };
+  const approvalSignal = () => AbortSignal.timeout(Math.min(2_147_483_647, Math.max(0, until - Date.now())));
+  const pause = (ms: number) =>
+    sleep(Math.min(ms, Math.max(0, until - Date.now())), undefined, { signal: stop.signal }).catch(() => {});
+  const setupFailed = () => new SourceError(`setup_failed_${name}`, true);
+  async function setup() {
+    const setupSignal = AbortSignal.any([stop.signal, approvalSignal()]);
+    const candidate = await sources(src, guard, setupSignal, inbox, slackFeed)[name]!();
+    try {
+      guard();
+      s = inbox.registerSource({
+        sourceKey: src.sourceKey,
+        adapter: candidate.adapterName as any,
+        mode: "list",
+        policyVersion: src.policyVersion,
+        initialCutoff: src.initialCutoff,
+        scopeFingerprint: createHash("sha256").update(JSON.stringify(candidate.scope)).digest("hex"),
+      });
+      opened = candidate;
+      wake();
+    } catch {
+      await candidate.close?.().catch(() => {});
+      throw setupFailed();
+    }
+  }
+  async function poll() {
+    guard();
+    if (!opened) {
+      await setup();
+      if (durableHold(s) > 0) return false;
+    }
+    s = inbox.getSource(src.sourceKey)!;
+    const timeoutAt = Date.now() + src.timeoutMs;
+    const deadline = AbortSignal.any([stop.signal, AbortSignal.timeout(src.timeoutMs), approvalSignal()]);
+    const { inserted } = await readAndCommit(
+      inbox,
+      opened!.adapter,
+      src.sourceKey,
+      s.cursor_version,
+      s.cursor,
+      deadline,
+      guard,
+      timeoutAt,
+    );
+    if (inserted) console.log(`activity: ${inserted} new ${name} item(s)`);
+    return true;
+  }
+  async function setupBackoff(e: unknown) {
+    // The stored row might belong to a different provider scope. Keep setup
+    // backoff in memory only; do not create/update a row or emit a wake.
+    if (!(e instanceof SourceError) || e.permanent) throw setupFailed();
+    const f = failure(e, setupFailures++, config.intervalMs);
+    if (!f.retryAt) throw setupFailed();
+    await pause(Math.min(Math.max(0, Date.parse(f.retryAt) - Date.now()), 2_147_483_647));
+  }
+  async function handleFailure(e: unknown) {
+    if (stop.signal.aborted) return false;
+    if (Date.now() >= until) {
+      recordExpiry();
+      return false;
+    }
+    const current = inbox.getSource(src.sourceKey);
+    // If setup never registered this identity, no safe source row exists to update.
+    if (!opened) {
+      await setupBackoff(e);
+      return true;
+    }
+    if (!current) throw setupFailed();
+    const f = failure(
+      e instanceof Error && e.message === "source_config_changed" ? new SourceError("source_config_changed", true) : e,
+      current.consecutive_errors,
+      config.intervalMs,
+    );
+    inbox.recordHealth(src.sourceKey, s?.cursor_version ?? current.cursor_version, f.code, f.retryAt);
+    if (current.error_code !== f.code) console.log(`activity: ${name} collector failing (${f.code})`);
+    return !!f.retryAt;
+  }
+  async function run() {
     assertLocalBinding(inbox.getSource(src.sourceKey), name as SourceName, src);
-    let woke = false;
-    let setupFailures = 0;
     while (!stop.signal.aborted) {
-      let s = inbox.getSource(src.sourceKey);
+      s = inbox.getSource(src.sourceKey);
       assertLocalBinding(s, name as SourceName, src);
       const hold = durableHold(s);
-      if (!woke && (hold > 0 || Date.now() >= until)) {
-        startupWake(inbox, src.sourceKey, name);
-        woke = true;
-      }
+      wakeIfWaiting(hold);
       if (!Number.isFinite(until) || Date.now() >= until) {
         recordExpiry();
         break;
       }
       if (hold === Infinity) break;
       if (hold > 0) {
-        await sleep(Math.min(hold, Math.max(0, until - Date.now()), 2_147_483_647), undefined, {
-          signal: stop.signal,
-        }).catch(() => {});
+        await pause(Math.min(hold, 2_147_483_647));
         continue;
       }
       try {
-        guard();
-        if (!opened) {
-          const setupSignal = AbortSignal.any([
-            stop.signal,
-            AbortSignal.timeout(Math.min(2_147_483_647, Math.max(0, until - Date.now()))),
-          ]);
-          const candidate = await sources(src, guard, setupSignal, inbox, slackFeed)[name]();
-          try {
-            guard();
-            s = inbox.registerSource({
-              sourceKey: src.sourceKey,
-              adapter: candidate.adapterName as any,
-              mode: "list",
-              policyVersion: src.policyVersion,
-              initialCutoff: src.initialCutoff,
-              scopeFingerprint: createHash("sha256").update(JSON.stringify(candidate.scope)).digest("hex"),
-            });
-            opened = candidate;
-            if (!woke) {
-              startupWake(inbox, src.sourceKey, name);
-              woke = true;
-            }
-          } catch {
-            await candidate.close?.().catch(() => {});
-            throw new SourceError(`setup_failed_${name}`, true);
-          }
-          if (durableHold(s) > 0) continue;
-        }
-        s = inbox.getSource(src.sourceKey)!;
-        const timeoutAt = Date.now() + src.timeoutMs;
-        const deadline = AbortSignal.any([
-          stop.signal,
-          AbortSignal.timeout(src.timeoutMs),
-          AbortSignal.timeout(Math.min(2_147_483_647, Math.max(0, until - Date.now()))),
-        ]);
-        const { inserted } = await readAndCommit(
-          inbox,
-          opened.adapter,
-          src.sourceKey,
-          s.cursor_version,
-          s.cursor,
-          deadline,
-          guard,
-          timeoutAt,
-        );
-        if (inserted) console.log(`activity: ${inserted} new ${name} item(s)`);
+        if (!(await poll())) continue;
       } catch (e) {
-        if (stop.signal.aborted) break;
-        if (Date.now() >= until) {
-          recordExpiry();
-          break;
-        }
-        const current = inbox.getSource(src.sourceKey);
-        // If setup never registered this identity, no safe source row exists to update.
-        if (!opened) {
-          // The stored row might belong to a different provider scope. Keep setup
-          // backoff in memory only; do not create/update a row or emit a wake.
-          if (!(e instanceof SourceError) || e.permanent) throw new SourceError(`setup_failed_${name}`, true);
-          const f = failure(e, setupFailures++, config.intervalMs);
-          if (!f.retryAt) throw new SourceError(`setup_failed_${name}`, true);
-          await sleep(
-            Math.min(Math.max(0, Date.parse(f.retryAt) - Date.now()), Math.max(0, until - Date.now()), 2_147_483_647),
-            undefined,
-            { signal: stop.signal },
-          ).catch(() => {});
-          continue;
-        }
-        if (!current) throw new SourceError(`setup_failed_${name}`, true);
-        const f = failure(
-          e instanceof Error && e.message === "source_config_changed"
-            ? new SourceError("source_config_changed", true)
-            : e,
-          current.consecutive_errors,
-          config.intervalMs,
-        );
-        inbox.recordHealth(src.sourceKey, s?.cursor_version ?? current.cursor_version, f.code, f.retryAt);
-        if (current.error_code !== f.code) console.log(`activity: ${name} collector failing (${f.code})`);
-        if (!f.retryAt) break;
+        if (!(await handleFailure(e))) break;
         continue;
       }
-      await sleep(Math.min(config.intervalMs, Math.max(0, until - Date.now())), undefined, {
-        signal: stop.signal,
-      }).catch(() => {});
+      await pause(config.intervalMs);
     }
+  }
+  try {
+    await run();
   } finally {
     try {
       await opened?.close?.();
@@ -607,7 +661,7 @@ export async function main(configPath: string, name: string, slackFeed?: SlackAc
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    await main(process.argv[2], process.argv[3]);
+    await main(process.argv[2]!, process.argv[3]!);
   } catch (e) {
     console.error("activity:", e instanceof SourceError ? e.code : "collector_failed");
     process.exitCode = 1;

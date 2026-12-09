@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { normalize, SourceError, sourceAdapters, validText } from "./adapter.ts";
-import type { Mode, Page, SourceConfig } from "./adapter.ts";
+import type { Mode, Observation, Page, SourceConfig } from "./adapter.ts";
 
 export interface ItemKey {
   source_key: string;
@@ -156,34 +156,25 @@ export class Inbox {
         `INSERT INTO items(source_key,event_id,revision,conversation_key,occurred_at,received_at,kind,title,excerpt,actor,url,direct,eligible,policy_version) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       );
       for (const o of items) {
+        const payload = storedPayload(o);
         const old = get.get(key, o.eventId, o.revision) as unknown as Item | undefined;
         if (old) {
-          if (
-            old.conversation_key !== o.conversationKey ||
-            old.occurred_at !== o.occurredAt ||
-            old.kind !== o.kind ||
-            old.title !== o.title ||
-            old.excerpt !== o.excerpt ||
-            old.actor !== (o.actor ?? null) ||
-            old.url !== (o.url ?? null) ||
-            old.direct !== Number(o.direct)
-          )
-            throw new SourceError("revision_conflict", true);
+          assertSameRevision(old, payload);
           continue;
         }
         put.run(
           key,
           o.eventId,
           o.revision,
-          o.conversationKey,
-          o.occurredAt,
+          payload.conversation_key,
+          payload.occurred_at,
           now(),
-          o.kind,
-          o.title,
-          o.excerpt,
-          o.actor ?? null,
-          o.url ?? null,
-          Number(o.direct),
+          payload.kind,
+          payload.title,
+          payload.excerpt,
+          payload.actor,
+          payload.url,
+          payload.direct,
           0,
           s.policy_version,
         );
@@ -227,4 +218,26 @@ export class Inbox {
 function bounded(n: number) {
   if (!Number.isInteger(n) || n < 1 || n > 1000) throw new Error("invalid_limit");
   return n;
+}
+
+// One canonical conversion of the immutable provider payload to the v1 row format.
+// Identity, ingestion timestamp, and policy metadata are deliberately not payload fields.
+function storedPayload(o: Observation) {
+  return {
+    conversation_key: o.conversationKey,
+    occurred_at: o.occurredAt,
+    kind: o.kind,
+    title: o.title,
+    excerpt: o.excerpt,
+    actor: o.actor ?? null,
+    url: o.url ?? null,
+    direct: Number(o.direct),
+  };
+}
+
+type StoredPayload = ReturnType<typeof storedPayload>;
+function assertSameRevision(old: Item, payload: StoredPayload): void {
+  for (const key of Object.keys(payload) as (keyof StoredPayload)[]) {
+    if (old[key] !== payload[key]) throw new SourceError("revision_conflict", true);
+  }
 }

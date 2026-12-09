@@ -9,6 +9,20 @@ const record = (v: unknown): Record<string, unknown> => {
   return v as Record<string, unknown>;
 };
 
+function decodeFeed(raw: Record<string, unknown>) {
+  if (raw.ok !== true) {
+    if (["invalid_auth", "not_authed", "token_revoked"].includes(String(raw.error)))
+      throw new SourceError("unauthorized", true);
+    throw new SourceError("read_failed");
+  }
+  const meta = raw.response_metadata == null ? {} : record(raw.response_metadata);
+  if (meta.next_cursor != null && typeof meta.next_cursor !== "string") throw new SourceError("cursor_gap", true);
+  return {
+    items: raw.items,
+    nextCursor: typeof meta.next_cursor === "string" && meta.next_cursor ? meta.next_cursor : null,
+  };
+}
+
 /** Posts the signed-in Activity request. The fetch must already carry the browser session. */
 export class SlackActivityFeedClient implements SlackActivityClient {
   readonly #token: string;
@@ -55,16 +69,6 @@ export class SlackActivityFeedClient implements SlackActivityClient {
     if ([401, 403].includes(response.status)) throw new SourceError("unauthorized", true);
     if (!response.ok) throw new SourceError("read_failed");
     const raw = record(await boundedJson(response, signal));
-    if (raw.ok !== true) {
-      if (["invalid_auth", "not_authed", "token_revoked"].includes(String(raw.error)))
-        throw new SourceError("unauthorized", true);
-      throw new SourceError("read_failed");
-    }
-    const meta = raw.response_metadata == null ? {} : record(raw.response_metadata);
-    if (meta.next_cursor != null && typeof meta.next_cursor !== "string") throw new SourceError("cursor_gap", true);
-    return {
-      items: raw.items,
-      nextCursor: typeof meta.next_cursor === "string" && meta.next_cursor ? meta.next_cursor : null,
-    };
+    return decodeFeed(raw);
   }
 }

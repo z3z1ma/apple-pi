@@ -28,7 +28,7 @@ for (const [name, label] of [
   ["github", "GitHub"],
   ["slack", "Slack"],
   ["atlassian", "Jira + Confluence"],
-]) {
+] as const) {
   const key = sources?.[name]?.sourceKey;
   if (typeof key === "string") labels.set(key, label);
 }

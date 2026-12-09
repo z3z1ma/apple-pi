@@ -39,39 +39,42 @@ export class SourceError extends Error {
   }
   readonly code: string;
   readonly permanent: boolean;
-  readonly retryAfterMs?: number;
+  readonly retryAfterMs?: number | undefined;
 }
 export function validText(value: unknown, max: number, allowEmpty = false): value is string {
   return typeof value === "string" && (allowEmpty || value.length > 0) && value.length <= max && !value.includes("\0");
 }
+function recordText(value: unknown, max: number, allowEmpty = false): string {
+  if (!validText(value, max, allowEmpty)) throw new SourceError("invalid_record", true);
+  return value;
+}
+function optionalRecordText(value: unknown, max: number): string | undefined {
+  return value === undefined ? undefined : recordText(value, max);
+}
 export function normalize(value: unknown): Observation {
   if (!value || typeof value !== "object") throw new SourceError("invalid_record", true);
   const o = value as Record<string, unknown>;
-  if (
-    !validText(o.eventId, 512) ||
-    !validText(o.revision, 512) ||
-    !validText(o.conversationKey, 512) ||
-    !validText(o.occurredAt, 64) ||
-    !Number.isFinite(Date.parse(o.occurredAt)) ||
-    !validText(o.kind, 128) ||
-    !validText(o.title, 1024, true) ||
-    !validText(o.excerpt, 8192, true) ||
-    typeof o.direct !== "boolean" ||
-    (o.actor !== undefined && !validText(o.actor, 512)) ||
-    (o.url !== undefined && !validText(o.url, 2048))
-  ) {
-    throw new SourceError("invalid_record", true);
-  }
+  const eventId = recordText(o.eventId, 512);
+  const revision = recordText(o.revision, 512);
+  const conversationKey = recordText(o.conversationKey, 512);
+  const occurredAt = recordText(o.occurredAt, 64);
+  if (!Number.isFinite(Date.parse(occurredAt))) throw new SourceError("invalid_record", true);
+  const kind = recordText(o.kind, 128);
+  const title = recordText(o.title, 1024, true);
+  const excerpt = recordText(o.excerpt, 8192, true);
+  if (typeof o.direct !== "boolean") throw new SourceError("invalid_record", true);
+  const actor = optionalRecordText(o.actor, 512);
+  const url = optionalRecordText(o.url, 2048);
   return {
-    eventId: o.eventId,
-    revision: o.revision,
-    conversationKey: o.conversationKey,
-    occurredAt: o.occurredAt,
-    kind: o.kind,
-    title: o.title,
-    excerpt: o.excerpt,
+    eventId,
+    revision,
+    conversationKey,
+    occurredAt,
+    kind,
+    title,
+    excerpt,
     direct: o.direct,
-    ...(o.actor === undefined ? {} : { actor: o.actor }),
-    ...(o.url === undefined ? {} : { url: o.url }),
+    ...(actor === undefined ? {} : { actor }),
+    ...(url === undefined ? {} : { url }),
   };
 }

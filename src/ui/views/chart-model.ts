@@ -25,7 +25,7 @@ function usableRow(
   return { x, y, s, size: typeof size === "number" ? size : undefined };
 }
 
-export function model(
+function model(
   rows: Record<string, unknown>[],
   props: { x: string; y?: string | undefined; series?: string | undefined; size?: string | undefined },
   names: string[],
@@ -68,10 +68,7 @@ export function model(
 }
 
 // The series of the rows in order of first appearance: the series field's values, else the y field (or count).
-export function seriesOf(
-  rows: Record<string, unknown>[],
-  props: { series?: string | undefined; y?: string | undefined },
-) {
+function seriesOf(rows: Record<string, unknown>[], props: { series?: string | undefined; y?: string | undefined }) {
   if (!props.series) return [props.y ?? "count"];
   const names = new Set<string>();
   for (const row of rows) names.add(seriesName(row, props));

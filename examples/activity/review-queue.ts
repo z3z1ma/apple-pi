@@ -27,12 +27,12 @@ export class ReviewQueue {
   }: { limit?: number; sourceKey?: string; after?: number } = {}): Item[] {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000) throw new Error("invalid_limit");
     if (!Number.isSafeInteger(after) || after < 0) throw new Error("invalid_after");
-    if (sourceKey !== undefined && !validText(sourceKey, 512)) throw new Error("invalid_source");
+    const source = reviewSourceFilter(sourceKey);
     return this.inbox.db
       .prepare(`SELECT i.* FROM items i WHERE seq>? AND (? IS NULL OR i.source_key=?)
       AND NOT EXISTS(SELECT 1 FROM review_dispositions r WHERE r.source_key=i.source_key AND r.event_id=i.event_id AND r.revision=i.revision)
       ORDER BY seq LIMIT ?`)
-      .all(after, sourceKey ?? null, sourceKey ?? null, limit) as unknown as Item[];
+      .all(after, source, source, limit) as unknown as Item[];
   }
   getReview(key: ItemKey): ReviewRecord | undefined {
     return this.inbox.db
@@ -69,29 +69,46 @@ export class ReviewQueue {
   }
 }
 
+function reviewSourceFilter(sourceKey: string | undefined): string | null {
+  if (sourceKey === undefined) return null;
+  if (!validText(sourceKey, 512)) throw new Error("invalid_source");
+  return sourceKey;
+}
+
+function recordFromCommand(queue: ReviewQueue, raw: string | undefined): void {
+  // Missing input was also invalid before JSON parsing; use the canonical review error.
+  if (raw === undefined) throw new Error("invalid_review");
+  const input = JSON.parse(raw);
+  if (
+    !input ||
+    typeof input !== "object" ||
+    Object.keys(input).some((k) => !["source_key", "event_id", "revision", "disposition", "note"].includes(k))
+  )
+    throw new Error("invalid_review");
+  const { source_key, event_id, revision, disposition, note } = input;
+  console.log(
+    JSON.stringify({ inserted: queue.recordReview({ source_key, event_id, revision }, { disposition, note }) }),
+  );
+}
+
+function parseLimit(raw: string | undefined): number {
+  if (raw === undefined) return 100;
+  if (!/^\d+$/.test(raw)) throw new Error("invalid_limit");
+  return Number(raw);
+}
+
 function main() {
   const [path, command, raw, ...extra] = process.argv.slice(2);
-  if (!path || !isAbsolute(path) || !existsSync(path) || extra.length || !["list", "record"].includes(command))
+  if (!path || !isAbsolute(path) || !existsSync(path) || extra.length || (command !== "list" && command !== "record"))
     throw new Error("invalid_review_command");
   process.umask(0o077);
   const inbox = new Inbox(path);
   try {
     const queue = new ReviewQueue(inbox);
     if (command === "list") {
-      if (raw !== undefined && !/^\d+$/.test(raw)) throw new Error("invalid_limit");
-      console.log(JSON.stringify(queue.listUnreviewed({ limit: raw === undefined ? 100 : Number(raw) })));
+      console.log(JSON.stringify(queue.listUnreviewed({ limit: parseLimit(raw) })));
     } else {
-      const input = JSON.parse(raw);
-      if (
-        !input ||
-        typeof input !== "object" ||
-        Object.keys(input).some((k) => !["source_key", "event_id", "revision", "disposition", "note"].includes(k))
-      )
-        throw new Error("invalid_review");
-      const { source_key, event_id, revision, disposition, note } = input;
-      console.log(
-        JSON.stringify({ inserted: queue.recordReview({ source_key, event_id, revision }, { disposition, note }) }),
-      );
+      recordFromCommand(queue, raw);
     }
   } finally {
     inbox.close();

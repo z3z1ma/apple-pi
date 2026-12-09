@@ -49,18 +49,8 @@ export async function createSlackBrowserFetch(
     await page.waitForTimeout(4000);
     const call = async (input: RequestInfo | URL, init: RequestInit = {}) => {
       const url = input instanceof Request ? new URL(input.url) : new URL(String(input));
-      if (
-        url.origin !== "https://app.slack.com" ||
-        url.search ||
-        !["/api/activity.feed", "/api/conversations.replies", "/api/conversations.info", "/api/users.info"].includes(
-          url.pathname,
-        ) ||
-        init.method !== "POST"
-      )
-        throw new Error("browser_transport_url_refused");
-      const headers: Record<string, string> = {};
-      for (const [key, value] of new Headers(init.headers))
-        if (key.toLowerCase() !== "cookie" && key.toLowerCase() !== "authorization") headers[key] = value;
+      assertRequestAllowed(url, init);
+      const headers = requestHeaders(init.headers);
       const sameOrigin = `${url.pathname}${url.search}`;
       const result = await page.evaluate(
         async ({ href, method, headers, body }) => {
@@ -124,4 +114,23 @@ export async function openSlackBrowserTransport(session: SlackSession, profile: 
         args: ["--no-first-run"],
       }) as unknown as Promise<BrowserContext>,
   });
+}
+
+function assertRequestAllowed(url: URL, init: RequestInit): void {
+  if (
+    url.origin !== "https://app.slack.com" ||
+    url.search ||
+    !["/api/activity.feed", "/api/conversations.replies", "/api/conversations.info", "/api/users.info"].includes(
+      url.pathname,
+    ) ||
+    init.method !== "POST"
+  )
+    throw new Error("browser_transport_url_refused");
+}
+
+function requestHeaders(input: HeadersInit | undefined): Record<string, string> {
+  const headers: Record<string, string> = {};
+  for (const [key, value] of new Headers(input))
+    if (key.toLowerCase() !== "cookie" && key.toLowerCase() !== "authorization") headers[key] = value;
+  return headers;
 }

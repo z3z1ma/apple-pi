@@ -26,16 +26,71 @@ function validAtlassianAttentionConfig(c: AtlassianAttentionConfig): boolean {
     /^https:\/\/[a-z0-9.-]+$/.test(c.site) &&
     c.routingAri.startsWith("ari:cloud:") &&
     Number.isFinite(Date.parse(c.initialCutoff)) &&
+    validPageBounds(c) &&
+    validProduct(c.product)
+  );
+}
+
+function validPageBounds(c: AtlassianAttentionConfig): boolean {
+  return (
     Number.isInteger(c.pageSize) &&
     c.pageSize >= 1 &&
     c.pageSize <= 20 &&
     Number.isInteger(c.maxPages) &&
     c.maxPages >= 1 &&
-    c.maxPages <= 10 &&
-    (c.product === undefined || c.product === null || c.product === "jira" || c.product === "confluence")
+    c.maxPages <= 10
   );
 }
+function validProduct(product: AtlassianAttentionConfig["product"]): boolean {
+  return product === undefined || product === null || product === "jira" || product === "confluence";
+}
 
+function readNotification(value: unknown, seen: Set<string>) {
+  const group = record(value);
+  const head = record(group.headNotification);
+  const content = record(head.content);
+  const id = head.notificationId;
+  if (!validText(id, 2048) || !validText(head.timestamp, 64) || !Number.isFinite(Date.parse(String(head.timestamp))))
+    throw new SourceError("invalid_record", true);
+  if (seen.has(String(id))) throw new SourceError("cursor_gap", true);
+  seen.add(String(id));
+  const at = Date.parse(String(head.timestamp));
+  return { group, head, content, id, at };
+}
+function notificationKind(head: Record<string, unknown>, content: Record<string, unknown>): string {
+  const product = (Array.isArray(head.analyticsAttributes) ? head.analyticsAttributes : []).find(
+    (a: any) => a?.key === "registrationProduct",
+  )?.value;
+  return `${product === "confluence" ? "confluence" : "jira"}.notification.${typeof content.type === "string" ? content.type : "item"}`;
+}
+function toObservation({ group, head, content, id, at }: ReturnType<typeof readNotification>): Observation {
+  const kind = notificationKind(head, content);
+  const title = validText(content.entity && record(content.entity).title, 512, true)
+    ? String(record(content.entity).title)
+    : String(content.message ?? "Notification");
+  return normalize({
+    eventId: String(id),
+    revision: hash([head.timestamp, head.readState, content.type, content.message, title]),
+    conversationKey: validText(group.groupId, 512) ? String(group.groupId) : String(id),
+    occurredAt: new Date(at).toISOString(),
+    kind,
+    title: title.slice(0, 256),
+    excerpt: validText(content.message, 1024, true) ? String(content.message) : "",
+    direct: head.category === "direct",
+    url: validText(content.url, 2048) ? String(content.url) : undefined,
+  });
+}
+
+function readFeedNodes(raw: unknown, limit: number) {
+  const feed = record(record(record(record(raw).data).notifications).notificationFeed);
+  if (!Array.isArray(feed.nodes) || feed.nodes.length > limit) throw new SourceError("invalid_record", true);
+  return { nodes: feed.nodes, pageInfo: feed.pageInfo };
+}
+function readPageInfo(value: unknown) {
+  const info = record(value ?? {});
+  const next = typeof info.endCursor === "string" && info.endCursor ? info.endCursor : null;
+  return { next, more: info.hasNextPage === true };
+}
 /** The signed-in user's Atlassian notification bell. Atlassian decides relevance. */
 export class AtlassianAttentionAdapter implements SourceAdapter {
   readonly #cutoff: number;
@@ -59,50 +114,16 @@ export class AtlassianAttentionAdapter implements SourceAdapter {
     for (let page = 0; page < this.#max; page++) {
       signal.throwIfAborted();
       const raw = await this.#client.readFeed({ after, first: this.#limit, product: this.#product }, signal);
-      const feed = record(record(record(record(raw).data).notifications).notificationFeed);
-      if (!Array.isArray(feed.nodes) || feed.nodes.length > this.#limit) throw new SourceError("invalid_record", true);
+      const feed = readFeedNodes(raw, this.#limit);
       let oldest = Number.POSITIVE_INFINITY;
       for (const value of feed.nodes) {
-        const group = record(value);
-        const head = record(group.headNotification);
-        const content = record(head.content);
-        const id = head.notificationId;
-        if (
-          !validText(id, 2048) ||
-          !validText(head.timestamp, 64) ||
-          !Number.isFinite(Date.parse(String(head.timestamp)))
-        )
-          throw new SourceError("invalid_record", true);
-        if (seen.has(String(id))) throw new SourceError("cursor_gap", true);
-        seen.add(String(id));
-        const at = Date.parse(String(head.timestamp));
-        oldest = Math.min(oldest, at);
-        if (at < this.#cutoff) continue;
-        const product = (Array.isArray(head.analyticsAttributes) ? head.analyticsAttributes : []).find(
-          (a: any) => a?.key === "registrationProduct",
-        )?.value;
-        const kind = `${product === "confluence" ? "confluence" : "jira"}.notification.${typeof content.type === "string" ? content.type : "item"}`;
-        const title = validText(content.entity && record(content.entity).title, 512, true)
-          ? String(record(content.entity).title)
-          : String(content.message ?? "Notification");
-        items.push(
-          normalize({
-            eventId: String(id),
-            revision: hash([head.timestamp, head.readState, content.type, content.message, title]),
-            conversationKey: validText(group.groupId, 512) ? String(group.groupId) : String(id),
-            occurredAt: new Date(at).toISOString(),
-            kind,
-            title: title.slice(0, 256),
-            excerpt: validText(content.message, 1024, true) ? String(content.message) : "",
-            direct: head.category === "direct",
-            url: validText(content.url, 2048) ? String(content.url) : undefined,
-          }),
-        );
+        const notification = readNotification(value, seen);
+        oldest = Math.min(oldest, notification.at);
+        if (notification.at < this.#cutoff) continue;
+        items.push(toObservation(notification));
       }
-      const info = record(feed.pageInfo ?? {});
-      const next = typeof info.endCursor === "string" && info.endCursor ? info.endCursor : null;
-      if (info.hasNextPage !== true || !next || oldest < this.#cutoff)
-        return { items, nextCursor: next ?? "", more: false };
+      const { next, more } = readPageInfo(feed.pageInfo);
+      if (!more || !next || oldest < this.#cutoff) return { items, nextCursor: next ?? "", more: false };
       after = next;
     }
     throw new SourceError("cursor_gap", true);

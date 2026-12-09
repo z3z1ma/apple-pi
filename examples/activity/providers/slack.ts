@@ -19,33 +19,54 @@ type Api = (
   params: Record<string, string>,
   signal: AbortSignal,
 ) => Promise<any>;
+function conversationName(meta: any, channel: string): string {
+  return meta.ok && meta.channel
+    ? meta.channel.is_im
+      ? "DM"
+      : meta.channel.is_mpim
+        ? "group DM"
+        : `#${meta.channel.name}`
+    : channel;
+}
+function displayName(user: any): string | undefined {
+  return user?.profile?.display_name || user?.real_name || user?.name;
+}
+async function authorName(api: Api, author: string | undefined, signal: AbortSignal): Promise<string | undefined> {
+  if (author && /^[UW][A-Z0-9]+$/.test(author)) {
+    const r = await api("users.info", { user: author }, signal);
+    if (r.ok) author = displayName(r.user) || author;
+  }
+  return author;
+}
+function findMessage(r: any, ts: string) {
+  return r.ok && Array.isArray(r.messages) ? r.messages.find((m: any) => m.ts === ts) : undefined;
+}
+async function readMessage(
+  api: Api,
+  { channel, ts, thread, author }: Omit<SlackReference, "type">,
+  signal: AbortSignal,
+) {
+  let where = "",
+    text = "";
+  if (channel && ts && /^[CDG][A-Z0-9]+$/.test(channel) && /^\d{1,13}\.\d{1,6}$/.test(ts)) {
+    const meta = await api("conversations.info", { channel }, signal);
+    where = conversationName(meta, channel);
+    const r = await api(
+      "conversations.replies",
+      { channel, ts: thread ?? ts, latest: ts, inclusive: "true", limit: "1" },
+      signal,
+    );
+    const message = findMessage(r, ts);
+    text = typeof message?.text === "string" ? message.text : "";
+    author = message?.user ?? author;
+  }
+  return { where, text, author };
+}
 export function messageDetails(api: Api) {
-  return async ({ channel, ts, thread, author, type }: SlackReference, signal: AbortSignal): Promise<Details> => {
-    let where = "",
-      text = "";
-    if (channel && ts && /^[CDG][A-Z0-9]+$/.test(channel) && /^\d{1,13}\.\d{1,6}$/.test(ts)) {
-      const meta = await api("conversations.info", { channel }, signal);
-      where =
-        meta.ok && meta.channel
-          ? meta.channel.is_im
-            ? "DM"
-            : meta.channel.is_mpim
-              ? "group DM"
-              : `#${meta.channel.name}`
-          : channel;
-      const r = await api(
-        "conversations.replies",
-        { channel, ts: thread ?? ts, latest: ts, inclusive: "true", limit: "1" },
-        signal,
-      );
-      const message = r.ok && Array.isArray(r.messages) ? r.messages.find((m: any) => m.ts === ts) : undefined;
-      text = typeof message?.text === "string" ? message.text : "";
-      author = message?.user ?? author;
-    }
-    if (author && /^[UW][A-Z0-9]+$/.test(author)) {
-      const r = await api("users.info", { user: author }, signal);
-      if (r.ok) author = r.user?.profile?.display_name || r.user?.real_name || r.user?.name || author;
-    }
+  return async (reference: SlackReference, signal: AbortSignal): Promise<Details> => {
+    const { where, text, author: resolvedAuthor } = await readMessage(api, reference, signal);
+    const author = await authorName(api, resolvedAuthor, signal);
+    const { type } = reference;
     return {
       title: `${type.replaceAll("_", " ")}${where ? ` in ${where}` : ""}${author ? ` from ${author}` : ""}`.slice(
         0,

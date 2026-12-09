@@ -26,6 +26,19 @@ export function readConfig(configPath: string) {
   } catch {
     return invalid();
   }
+  validateRoot(c);
+  const keys = new Set<string>();
+  for (const [name, s] of Object.entries(c.sources)) {
+    if (!sourceNames.includes(name as SourceName) || !record(s)) return invalid();
+    validateSource(s, keys);
+    validatePaging(s, name);
+    keys.add(s.sourceKey);
+    validateProvider(s, name);
+  }
+  return c as { inbox: string; intervalMs: number; retentionDays: 30; sources: Partial<Record<SourceName, any>> };
+}
+
+function validateRoot(c: any) {
   if (
     !record(c) ||
     !path(c.inbox) ||
@@ -33,42 +46,52 @@ export function readConfig(configPath: string) {
     !integer(c.intervalMs, 2_147_483_647) ||
     !record(c.sources)
   )
-    return invalid();
-  const keys = new Set<string>();
-  for (const [name, s] of Object.entries(c.sources)) {
-    if (
-      !sourceNames.includes(name as SourceName) ||
-      !record(s) ||
-      !validText(s.sourceKey, 512) ||
-      keys.has(s.sourceKey) ||
-      !validText(s.policyVersion, 128) ||
-      !timestamp(s.initialCutoff) ||
-      !timestamp(s.approvedUntil) ||
-      Date.parse(s.initialCutoff) >= Date.parse(s.approvedUntil) ||
-      !integer(s.timeoutMs, 2_147_483_647) ||
-      !integer(s.pageSize, name === "atlassian" ? 20 : name === "slack" ? 50 : 100) ||
-      !integer(s.maxPages, 10)
-    )
-      return invalid();
-    keys.add(s.sourceKey);
-    if (
-      name === "github" &&
-      (typeof s.account !== "string" ||
+    invalid();
+}
+function validateSource(s: Record<string, any>, keys: Set<string>) {
+  if (
+    !validText(s.sourceKey, 512) ||
+    keys.has(s.sourceKey) ||
+    !validText(s.policyVersion, 128) ||
+    !timestamp(s.initialCutoff) ||
+    !timestamp(s.approvedUntil) ||
+    Date.parse(s.initialCutoff) >= Date.parse(s.approvedUntil)
+  )
+    invalid();
+}
+function validatePaging(s: Record<string, any>, name: string) {
+  if (
+    !integer(s.timeoutMs, 2_147_483_647) ||
+    !integer(s.pageSize, name === "atlassian" ? 20 : name === "slack" ? 50 : 100) ||
+    !integer(s.maxPages, 10)
+  )
+    invalid();
+}
+function validateProvider(s: Record<string, any>, name: string) {
+  switch (name) {
+    case "github":
+      if (
+        typeof s.account !== "string" ||
         !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(s.account) ||
-        (s.gh !== undefined && !path(s.gh)))
-    )
-      return invalid();
-    if (
-      name === "slack" &&
-      (!path(s.sessionPath) ||
-        !path(s.browserProfilePath) ||
-        (s.workspace !== undefined && (typeof s.workspace !== "string" || !/^[TE][A-Z0-9]{2,63}$/.test(s.workspace))))
-    )
-      return invalid();
-    if (name === "atlassian" && (typeof s.site !== "string" || !/^https:\/\/[a-z0-9-]+\.atlassian\.net$/.test(s.site)))
-      return invalid();
+        (s.gh !== undefined && !path(s.gh))
+      )
+        invalid();
+      break;
+    case "slack":
+      validateSlack(s);
+      break;
+    case "atlassian":
+      if (typeof s.site !== "string" || !/^https:\/\/[a-z0-9-]+\.atlassian\.net$/.test(s.site)) invalid();
+      break;
   }
-  return c as { inbox: string; intervalMs: number; retentionDays: 30; sources: Partial<Record<SourceName, any>> };
+}
+function validateSlack(s: Record<string, any>) {
+  if (
+    !path(s.sessionPath) ||
+    !path(s.browserProfilePath) ||
+    (s.workspace !== undefined && (typeof s.workspace !== "string" || !/^[TE][A-Z0-9]{2,63}$/.test(s.workspace)))
+  )
+    invalid();
 }
 
 // A locally matched row is safe to inspect for pending reviews. Provider scope is
