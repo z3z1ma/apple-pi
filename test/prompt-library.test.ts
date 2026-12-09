@@ -10,7 +10,9 @@ test("prompt discovery uses direct Markdown children in all four scopes, retains
   const workspace = tempDir("apple-pi-workspace-");
   const stateDir = tempDir("apple-pi-state-");
   const core = listPrompts(workspace, stateDir, home);
-  assert.equal(core.length, 26);
+  assert.equal(core.length, 28);
+  assert.ok(core.some((entry) => entry.name === "architecture-convergence"));
+  assert.ok(core.some((entry) => entry.name === "agent-proof"));
   assert.ok(core.every((entry) => entry.source === "core" && entry.description));
   for (const entry of core) {
     const prompt = getPrompt(workspace, entry.id, stateDir, home);
@@ -82,7 +84,7 @@ test("prompt API is an explicit authenticated human read, with no ambient or aut
       fetch(`${server.url}api/prompts${path}`, { headers: { authorization: `Bearer ${token}` } });
     assert.equal((await fetch(`${server.url}api/prompts`)).status, 401);
     const list = await (await get("")).json();
-    assert.equal((list as ReturnType<typeof listPrompts>).filter((entry) => entry.source === "core").length, 26);
+    assert.equal((list as ReturnType<typeof listPrompts>).filter((entry) => entry.source === "core").length, 28);
     const coreEntry = await get(`/${encodeURIComponent("core:review.md")}`);
     assert.equal(coreEntry.status, 200);
     assert.match(((await coreEntry.json()) as { text: string }).text, /Return findings in severity order/);

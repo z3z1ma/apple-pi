@@ -79,7 +79,7 @@ try {
     const catalog = await request("/api/prompts", { headers });
     assert.equal(catalog.status, 200);
     const prompts = await catalog.json();
-    assert.ok(prompts.length >= 26 && prompts.every((prompt) => prompt.source === "core"));
+    assert.ok(prompts.length >= 28 && prompts.every((prompt) => prompt.source === "core"));
     const grill = prompts.find((prompt) => prompt.name === "grill");
     assert.ok(grill, "bundled grill prompt");
     const prompt = await request(`/api/prompts/${encodeURIComponent(grill.id)}`, { headers });

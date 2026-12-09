@@ -1,0 +1,19 @@
+---
+description: Audit an entire codebase for ways to prevent agent mistakes and prioritize enforceable reliability improvements.
+---
+Study the codebase to determine how to make it harder for agents to introduce mistakes and easier for them to discover mistakes quickly. This is a read-only audit and roadmap, not an implementation request. Establish the actual architecture, supported behavior, critical invariants and development workflow first. For a large system, delegate distinct audit surfaces to fresh agents and reconcile their evidence. Do not assume that a missing tool or an existing test is evidence of a problem or a guarantee of correctness.
+
+Investigate:
+
+1. **Architecture:** ambiguous module boundaries and responsibilities, weak types, duplicate or obsolete implementations that look canonical, hidden state ownership and contracts that callers must reconstruct.
+2. **Static analysis:** type-level constraints, dependency and layering rules, precise lint or AST checks for recurring mechanical mistakes. Check existing enforcement and exceptions before proposing additional tooling.
+3. **Testing:** distinguish behavioral coverage from implementation-coupled or tautological assertions. Identify meaningful gaps and consider integration, property-based, differential and mutation tests with independent oracles.
+4. **Formal verification:** locate critical state transitions, concurrency rules, consistency properties and mathematical invariants. Assess explicit contracts, TLA+/Apalache, Alloy, Lean or Z3 where appropriate; use primary sources to compare fit, assumptions and verification cost. Prefer a small tractable model over verifying incidental implementation detail.
+5. **Runtime correctness:** explicit invariants, assertions, deterministic simulation, defensive access checks, failure detection, recovery and observability. Identify where production assumptions are currently unobserved, and what would establish that a check gives a useful signal.
+6. **Feedback loops:** CI and local checks, environment isolation, build reproducibility, test duration, flaky failures, error quality and time from mistake to diagnosis. Measure where possible; favor fast, focused checks alongside broader gates.
+7. **Agent instructions:** inspect rules, prompts and guidance. Move mechanically checkable requirements into executable constraints; retain genuine judgment in concise instructions. For judgment that matters, propose representative evaluation cases, independent scoring criteria and a way to compare model or prompt variants against observed outcomes.
+8. **Historical failures:** inspect available bug reports, regressions, commits, task records and failed implementations. Reconstruct the cause, identify which proposed check would have detected or prevented it, and distinguish counterfactual confidence from actual evidence. Review security-sensitive areas defensively, focusing on prevention and remediation.
+
+For every recommendation, cite exact files, records or other primary evidence; explain the failure mode and consequences; recommend a concrete technique or tool; estimate effort, ongoing cost and dependencies; state what it would catch and what it would miss; and define an observable verification criterion. Distinguish existing defects, plausible risks and speculative improvements. Avoid recommending blanket coverage targets or new tools just because they exist.
+
+Finish with a prioritized implementation roadmap ordered by expected reliability improvement, feedback speed and token efficiency relative to engineering and maintenance effort. Identify quick wins, foundational changes and later investments, with dependencies and a proposed way to measure whether each actually reduces errors. Present the evidence and roadmap for human review. Do not modify code, configuration, tests, rules or CI before approval; save audit findings in the owning task directory or agreed report location only.
