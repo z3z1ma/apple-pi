@@ -673,14 +673,15 @@ button.proc:active {
 .rail > .keys {
   flex: none;
   margin: 0;
-  height: calc(var(--s6) + var(--s2));
-  padding: 0 calc(var(--s6) + var(--s4)) 0 var(--s3);
+  min-height: calc(var(--s6) + var(--s2));
+  padding: var(--s2) calc(var(--s6) + var(--s4)) var(--s2) var(--s3);
   border-top: 1px solid var(--line);
   background: var(--bg-2);
   font: 400 var(--mono-s)/1 var(--f-mono);
   color: var(--fg-3);
   display: flex;
-  gap: var(--s3);
+  flex-wrap: wrap;
+  gap: var(--s1);
   align-items: center;
   overflow: hidden;
 }
@@ -688,7 +689,8 @@ button.proc:active {
   margin-left: auto;
   white-space: nowrap;
 }
-.archive-open {
+.archive-open,
+.retired-open {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -699,7 +701,8 @@ button.proc:active {
   font: 400 var(--mono-s)/1 var(--f-mono);
   color: var(--fg-2);
 }
-.archive-open:hover {
+.archive-open:hover,
+.retired-open:hover {
   background: var(--bg-3);
   color: var(--fg);
 }
@@ -789,4 +792,23 @@ button.proc:active {
 .lost .proc,
 .lost .proc .c {
   color: var(--fg-3);
+}
+
+.row-menu button:has(small) {
+  height: auto;
+  min-height: 36px;
+  padding-block: var(--s2);
+}
+.row-menu button small {
+  display: block;
+  max-width: 230px;
+  margin-top: var(--s1);
+  color: var(--fg-3);
+  font-size: var(--sans-s);
+  line-height: 1.35;
+  white-space: normal;
+}
+.row-menu button[aria-disabled="true"] {
+  color: var(--fg-3);
+  cursor: not-allowed;
 }

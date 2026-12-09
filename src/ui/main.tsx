@@ -177,18 +177,20 @@ function renderTrajectory({
   retired,
   record,
   state,
+  needs,
   partials,
   entry,
   panel,
   setChosen,
   handle,
-}: Omit<PlaceViewProps, "place" | "needs" | "task" | "instrument">) {
+}: Omit<PlaceViewProps, "place" | "task" | "instrument">) {
   return (
     <TrajectoryView
       key={retired ? `retired:${retired.id}` : current}
       name={retired ? record!.name : current}
       {...(retired ? { retired } : {})}
       {...(state ? { state } : {})}
+      needs={needs}
       partial={partials[current] ?? null}
       highlight={entry}
       panel={panel}
@@ -236,7 +238,7 @@ function renderPlace({
     return <TerminalView key={place.id} id={place.id} onClose={() => go(paths.floor)} onQuote={quoteTerminal} />;
   if (place.view === "task") return renderTask(state, task, place.id, instrument);
   if (place.view === "trajectory")
-    return renderTrajectory({ current, retired, record, state, partials, entry, panel, setChosen, handle });
+    return renderTrajectory({ current, retired, record, state, needs, partials, entry, panel, setChosen, handle });
   return state ? renderSharedPlace(place, state, needs, partials) : null;
 }
 
@@ -507,6 +509,7 @@ function renderApp({
                   open={palette}
                   onClose={() => setPalette(false)}
                   waiting={needs.length}
+                  needs={needs}
                 />
                 <Layout {...stateProps(state)} place={place} needs={needs} panel={Boolean(panel)} />
                 <KeySheet />

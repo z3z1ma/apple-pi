@@ -5,7 +5,21 @@
 import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import * as api from "./api.ts";
 import type { HostState, TrajectoryInfo } from "./api.ts";
-import { markDone, markSeen, notDone, togglePin, usePins, useTiers, type Need, type Tiers } from "./attention.ts";
+import {
+  archiveAgent,
+  choicesOf,
+  isArchived as archived,
+  markSeen,
+  notDone,
+  togglePin,
+  usePins,
+  useTiers,
+  type Need,
+  type Tiers,
+} from "./attention.ts";
+import { manualArchiveBlockReasons } from "./archive-policy.ts";
+import { retireAgent, retireBlockReason } from "./agent-retire.tsx";
+import { AgentLibrary } from "./agent-library.tsx";
 import { booleanMap, decodePreference } from "./preferences.ts";
 import { activity, dollars, elapsed, indexOf, Live, needOf, originOf, topOf, useNow } from "./facts.ts";
 import { startAgent } from "./composer.tsx";
@@ -111,6 +125,8 @@ function AgentRow({
   pinned,
   under,
   archived = false,
+  needs,
+  archiveReason,
 }: {
   state: HostState;
   t: TrajectoryInfo;
@@ -120,10 +136,11 @@ function AgentRow({
   pinned: boolean;
   under?: string | undefined;
   archived?: boolean;
+  needs: Need[];
+  archiveReason: string | undefined;
 }) {
   const now = useNow();
   const doing = activity(state, t, now);
-  const menu = `more-${t.id}`;
   return (
     <div className="agent-row" style={{ marginLeft: depth * 16 }} data-depth={depth} data-pinned={pinned}>
       <button
@@ -155,6 +172,39 @@ function AgentRow({
           <Unread count={fresh} />
         </span>
       </button>
+      <AgentRowMenu
+        state={state}
+        t={t}
+        pinned={pinned}
+        archived={archived}
+        needs={needs}
+        archiveReason={archiveReason}
+      />
+    </div>
+  );
+}
+
+function AgentRowMenu({
+  state,
+  t,
+  pinned,
+  archived,
+  needs,
+  archiveReason,
+}: {
+  state: HostState;
+  t: TrajectoryInfo;
+  pinned: boolean;
+  archived: boolean;
+  needs: Need[];
+  archiveReason: string | undefined;
+}) {
+  const menu = `more-${t.id}`;
+  const close = () => document.getElementById(menu)?.hidePopover();
+  const live = useContext(Live);
+  const retirementReason = !live ? "The host is disconnected." : retireBlockReason(state, t);
+  return (
+    <>
       <button className="row-more" popoverTarget={menu} aria-label={`More for ${t.name}`}>
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <path d="M3.5 8h.01M8 8h.01M12.5 8h.01" />
@@ -165,16 +215,34 @@ function AgentRow({
           {pinned ? "Unpin" : "Pin"} <Kbd of={KEYS.floor.pin} />
         </button>
         {archived ? (
-          <button role="menuitem" onClick={() => (notDone(t.name), document.getElementById(menu)?.hidePopover())}>
-            Restore
+          <button role="menuitem" onClick={() => (notDone(t.id), close())}>
+            <span>
+              Restore <small>Show in workspace again</small>
+            </span>
           </button>
         ) : (
-          <button role="menuitem" onClick={() => markDone(state, t.name)}>
-            Archive <Kbd of={KEYS.floor.done} />
+          <button
+            role="menuitem"
+            aria-disabled={Boolean(archiveReason)}
+            onClick={() => (close(), archiveAgent(state, t.name, needs))}
+          >
+            <span>
+              Archive <small>{archiveReason ?? "Hide agent and eligible descendants · reversible"}</small>
+            </span>{" "}
+            <Kbd of={KEYS.floor.done} />
           </button>
         )}
+        <button
+          role="menuitem"
+          aria-disabled={Boolean(retirementReason)}
+          onClick={() => (close(), retirementReason ? api.showRefusal(retirementReason) : void retireAgent(state, t))}
+        >
+          <span>
+            Retire <small>{retirementReason ?? "End permanently · keep record"}</small>
+          </span>
+        </button>
       </div>
-    </div>
+    </>
   );
 }
 
@@ -313,6 +381,7 @@ function agentTree(
   setOpen: (id: string, open: boolean) => void,
 ) {
   const { byName, kids: tree } = indexOf(state);
+  const archiveReasons = manualArchiveBlockReasons(state, new Set(), choicesOf(needs));
   const shown = state.trajectories.filter((t) => !tiers.done.has(t.name));
   const current = place.view === "trajectory" ? byName.get(place.name) : undefined;
   const kids = (name: string) => (tree.get(name) ?? []).filter((t) => !tiers.done.has(t.name));
@@ -353,6 +422,8 @@ function agentTree(
         current={t === current}
         pinned={pins.has(t.name)}
         archived={archived(tiers, t)}
+        needs={needs}
+        archiveReason={archiveReasons.get(t.name)}
       />,
     ];
     if (!sub.length) return out;
@@ -380,7 +451,7 @@ function agentTree(
 
   const treeRows = () =>
     shown.filter((t) => !byName.has(originOf(t) ?? "") || tiers.done.has(originOf(t)!)).flatMap((t) => node(t, 0));
-  return { current, below, isOpen, fresh, treeRows };
+  return { current, below, isOpen, fresh, treeRows, archiveReasons };
 }
 
 // The switching keys walk the agents as they are shown; the fold keys fold or open the current agent's subtree.
@@ -428,6 +499,7 @@ function useAgentKeys(
   isOpen: (t: TrajectoryInfo) => boolean,
   setOpen: (id: string, open: boolean) => void,
   askFilter: () => void,
+  needs: Need[],
 ) {
   useEffect(() => {
     function modifiedKey(event: KeyboardEvent) {
@@ -450,7 +522,11 @@ function useAgentKeys(
           if (!name) break;
           event.preventDefault();
           if (event.key === "p") togglePin(name);
-          else markDone(state, name);
+          else {
+            const t = state.trajectories.find((t) => t.name === name);
+            if (t && archived(tiers, t)) notDone(t.id);
+            else archiveAgent(state, name, needs);
+          }
           break;
         }
         case "u":
@@ -486,9 +562,17 @@ function Agents({
   const [folds, setOpen] = useFolds();
   const pins = usePins();
   const field = useRef<HTMLInputElement>(null);
-  const { current, below, isOpen, fresh, treeRows } = agentTree(state, place, needs, tiers, pins, folds, setOpen);
+  const { current, below, isOpen, fresh, treeRows, archiveReasons } = agentTree(
+    state,
+    place,
+    needs,
+    tiers,
+    pins,
+    folds,
+    setOpen,
+  );
 
-  useAgentKeys(state, place, tiers, current, below, isOpen, setOpen, () => field.current?.focus());
+  useAgentKeys(state, place, tiers, current, below, isOpen, setOpen, () => field.current?.focus(), needs);
 
   const words = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const found = words.length ? roster(state).filter(({ t }) => matches(state, tiers, t, words)) : [];
@@ -505,6 +589,8 @@ function Agents({
             pinned={pins.has(t.name)}
             under={topOf(state, t)?.name}
             archived={archived(tiers, t)}
+            needs={needs}
+            archiveReason={archiveReasons.get(t.name)}
           />
         ))
       : treeRows();
@@ -535,76 +621,6 @@ function Agents({
         {rows.slice(0, drawn)}
         {drawn < rows.length && <p ref={marker} />}
         {words.length > 0 && found.length === 0 && <p className="empty">No match</p>}
-      </div>
-    </>
-  );
-}
-
-// An automatically archived agent may temporarily appear in the tree while its record is open.
-const archived = (tiers: Tiers, t: TrajectoryInfo) => tiers.done.has(t.name) || tiers.autoArchived.has(t.name);
-
-// Search all archived agents, newest activity first, independently of the roster's filter.
-function ArchiveList({ state, tiers }: { state: HostState; tiers: Tiers }) {
-  const [open, setOpen] = useState(false);
-  const [filter, setFilter] = useState("");
-  const field = useRef<HTMLInputElement>(null);
-  const archive = state.trajectories.filter((t) => archived(tiers, t));
-  const words = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const found = archive
-    .filter((t) => matches(state, tiers, t, words))
-    .sort((a, b) => (b.last_entry_at ?? b.created_at).localeCompare(a.last_entry_at ?? a.created_at));
-  const { marker, drawn } = useGrowing<HTMLParagraphElement>(open ? found.length : 0);
-  return (
-    <>
-      <button className="archive-open" popoverTarget="archive-list">
-        Archive <span className="count">{archive.length}</span>
-      </button>
-      <div
-        popover="auto"
-        id="archive-list"
-        className="archive-list"
-        role="region"
-        aria-label="Archived agents"
-        onToggle={(event) => setOpen(event.newState === "open")}
-      >
-        <label className="archive-filter">
-          <input
-            ref={field}
-            type="search"
-            autoFocus
-            aria-label="Search archive"
-            placeholder="Search archive"
-            value={filter}
-            onChange={(event) => setFilter(event.target.value)}
-          />
-        </label>
-        <p className="archive-count" role="status">
-          {found.length} of {archive.length} archived
-        </p>
-        {open &&
-          found.slice(0, drawn).map((t) => (
-            <div key={t.name} className="archive-item">
-              <button
-                className="chip"
-                data-agent={t.name}
-                onClick={() => go(paths.trajectory(t.name))}
-                title={t.purpose ?? t.name}
-              >
-                <Mark state={state} name={t.name} size="xs" />
-                <span>{t.name}</span>
-              </button>
-              <When at={t.last_entry_at ?? t.created_at} />
-              <button
-                className="link"
-                aria-label={`Restore ${t.name}`}
-                onClick={() => (field.current?.focus(), notDone(t.name))}
-              >
-                Restore
-              </button>
-            </div>
-          ))}
-        {open && drawn < found.length && <p ref={marker} />}
-        {found.length === 0 && <p className="empty">{archive.length ? "No match" : "No archived agents"}</p>}
       </div>
     </>
   );
@@ -806,7 +822,7 @@ export function Rail({ state, place, needs }: { state?: HostState | undefined; p
         {state && <Machine state={state} place={place} />}
       </div>
       <div className="keys">
-        {state && tiers && <ArchiveList state={state} tiers={tiers} />}
+        {state && tiers && <AgentLibrary state={state} tiers={tiers} />}
         {state && (
           <button className="settings-open" onClick={openSettings}>
             Settings

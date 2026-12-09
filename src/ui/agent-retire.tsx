@@ -1,0 +1,134 @@
+import { useContext, useState } from "react";
+import * as api from "./api.ts";
+import type { HostState, TrajectoryInfo } from "./api.ts";
+import { ask } from "./controls.tsx";
+import { Live } from "./facts.ts";
+import { go, paths } from "./route.ts";
+
+const starterIndexes = new WeakMap<HostState, Map<string | null, TrajectoryInfo[]>>();
+function startedBy(state: HostState) {
+  const cached = starterIndexes.get(state);
+  if (cached) return cached;
+  const index = new Map<string | null, TrajectoryInfo[]>();
+  for (const t of state.trajectories) {
+    const children = index.get(t.started_by);
+    if (children) children.push(t);
+    else index.set(t.started_by, [t]);
+  }
+  starterIndexes.set(state, index);
+  return index;
+}
+
+// Retirement follows started_by, not merely the selected agent or its visible children.
+function reachOf(state: HostState, info: TrajectoryInfo) {
+  const reach = [info];
+  const index = startedBy(state);
+  for (const agent of reach) reach.push(...(index.get(agent.name) ?? []));
+  return reach;
+}
+
+function unrest(state: HostState, agent: TrajectoryInfo) {
+  if (agent.state === "running") return "running";
+  const command = state.commands.find((c) => c.trajectory === agent.name);
+  if (command) return `command ${command.id} ${command.state}`;
+  const terminal = state.terminals.find(
+    (t) => t.opened_by === agent.name || t.controller === agent.name || t.returns_to?.name === agent.name,
+  );
+  if (terminal) return `terminal ${terminal.id} live`;
+  if (!agent.held && agent.pending) return "a waking message pending";
+  return null;
+}
+
+// Mirror the visible parts of the host's at-rest check; the host remains authoritative.
+export function retireBlockReason(state: HostState, info: TrajectoryInfo): string | null {
+  const busy = reachOf(state, info).flatMap((agent) => {
+    const why = unrest(state, agent);
+    return why ? [`${agent.name} (${why})`] : [];
+  });
+  return busy.length ? `Cannot retire until every agent is at rest: ${busy.join(", ")}.` : null;
+}
+
+export async function retireAgent(state: HostState, info: TrajectoryInfo): Promise<boolean> {
+  const reason = retireBlockReason(state, info);
+  if (reason) {
+    api.showRefusal(reason);
+    return false;
+  }
+  const reach = reachOf(state, info);
+  const count = reach.length;
+  if (
+    !(await ask(
+      count === 1 ? `Retire ${info.name}?` : `Retire ${count} agents?`,
+      [
+        count === 1
+          ? `${info.name} will never run again.`
+          : `${info.name} and the ${count - 1} it started directly or indirectly will never run again (${reach
+              .slice(1)
+              .map((t) => t.name)
+              .join(", ")}).`,
+        count === 1
+          ? `Its name becomes available for reuse and its private agent directory (including agent-owned views and files) is deleted.`
+          : "Their names become available for reuse and their private agent directories (including agent-owned views and files) are deleted.",
+        `${count === 1 ? "Its transcript remains" : "Their transcripts remain"} searchable and readable. This cannot be undone; unlike Archive, retirement is permanent.`,
+      ],
+      "Retire",
+    ))
+  )
+    return false;
+  try {
+    if (
+      !(await api.retire(
+        info.name,
+        reach.map((t) => t.id),
+      ))
+    )
+      return false;
+  } catch (error) {
+    api.showRefusal(
+      `Could not confirm retirement; check the current record before retrying. ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return false;
+  }
+  go(paths.trajectory(info.id));
+  return true;
+}
+
+export function RetireAction({
+  state,
+  info,
+  className = "btn",
+  onRetired,
+}: {
+  state: HostState;
+  info: TrajectoryInfo;
+  className?: string;
+  onRetired?: () => void;
+}) {
+  const live = useContext(Live);
+  const [working, setWorking] = useState(false);
+  const reason = !live ? "The host is disconnected." : retireBlockReason(state, info);
+  const count = reachOf(state, info).length;
+  const description = reason ?? "Permanently retire; keep the searchable transcript.";
+  return (
+    <button
+      type="button"
+      className={className}
+      aria-disabled={Boolean(reason) || working}
+      aria-busy={working}
+      title={description}
+      data-tip={description}
+      onClick={async () => {
+        if (working) return;
+        if (reason) return api.showRefusal(reason);
+        setWorking(true);
+        try {
+          if (await retireAgent(state, info)) onRetired?.();
+        } finally {
+          setWorking(false);
+        }
+      }}
+    >
+      Retire{count > 1 ? ` ${count} agents` : ""}
+    </button>
+  );
+}

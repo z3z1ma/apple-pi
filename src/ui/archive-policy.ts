@@ -19,10 +19,10 @@ export function archiveCandidates(
   choices: readonly OpenChoice[],
   now: number,
 ) {
-  const protectedNames = archiveProtections(state, pins, choices);
+  const protectedNames = archiveProtections(state, pins, choices, "auto");
   const eligible = new Set<string>();
   for (const t of state.trajectories) {
-    if (protectedNames.has(t.name) || marked[t.name] === null || !autoSettled(t)) continue;
+    if (protectedNames.has(t.name) || marked[t.id] === null || !autoSettled(t)) continue;
     if (oldEnough(t, unseen.get(t.name) ?? 0, now)) eligible.add(t.name);
   }
   return eligible;
@@ -32,33 +32,73 @@ function autoSettled(t: TrajectoryInfo) {
   return !t.interrupted && t.inference?.stop_reason !== "error";
 }
 
-const live = (t: TrajectoryInfo) => t.state !== "idle" || t.pending > 0 || t.held;
+type ArchiveMode = "auto" | "manual";
 
-function archiveProtections(state: HostState, pins: ReadonlySet<string>, choices: readonly OpenChoice[]) {
-  const protectedNames = new Set<string | null>(pins);
-  for (const t of state.trajectories) if (live(t)) protectedNames.add(t.name);
-  for (const r of state.requests) protectedNames.add(r.sender);
-  for (const c of state.commands) protectedNames.add(c.trajectory);
-  for (const t of state.terminals) {
-    protectedNames.add(t.opened_by);
-    protectedNames.add(t.controller);
-    protectedNames.add(t.returns_to?.name ?? null);
-  }
-  for (const c of choices) for (const name of choiceOwners(state, c)) protectedNames.add(name);
-  return protectedNames;
+function activityBlockReason(t: TrajectoryInfo, mode: ArchiveMode): string | undefined {
+  if (t.state !== "idle") return "Agent is still running.";
+  if (t.pending > 0 && (mode === "auto" || !t.held)) return "Agent has queued messages.";
+  if (mode === "auto" && t.held) return "Agent is held.";
+  return undefined;
 }
 
-// Explicit archive can dismiss a failed or interrupted agent, but cannot hide live work or an unanswered choice.
+function archiveProtections(
+  state: HostState,
+  pins: ReadonlySet<string>,
+  choices: readonly OpenChoice[],
+  mode: ArchiveMode,
+) {
+  const reasons = new Map<string, string>();
+  for (const name of pins) reasons.set(name, "Unpin this agent before archiving.");
+  for (const t of state.trajectories) {
+    const reason = activityBlockReason(t, mode);
+    if (reason) reasons.set(t.name, reason);
+  }
+  addResourceProtections(state, reasons);
+  for (const c of choices) {
+    for (const name of choiceOwners(state, c)) reasons.set(name, "Agent has an unanswered choice.");
+  }
+  return reasons;
+}
+
+function addResourceProtections(state: HostState, reasons: Map<string, string>) {
+  for (const r of state.requests) if (r.sender !== null) reasons.set(r.sender, "Agent has an unanswered request.");
+  for (const c of state.commands) reasons.set(c.trajectory, "Agent has a live or queued command.");
+  for (const t of state.terminals) {
+    for (const name of [t.opened_by, t.controller, t.returns_to?.name]) {
+      if (name != null) reasons.set(name, "Agent has an open terminal.");
+    }
+  }
+}
+
+// Explicit archive can dismiss a failed, interrupted, or held idle agent, even with
+// queued messages on hold. It does not change execution or hide live resources or unanswered questions.
+export function manualArchiveBlockReasons(
+  state: HostState,
+  pins: ReadonlySet<string>,
+  choices: readonly OpenChoice[],
+): ReadonlyMap<string, string> {
+  return archiveProtections(state, pins, choices, "manual");
+}
+
+export function manualArchiveBlockReason(
+  state: HostState,
+  t: TrajectoryInfo,
+  pins: ReadonlySet<string>,
+  choices: readonly OpenChoice[],
+): string | undefined {
+  return manualArchiveBlockReasons(state, pins, choices).get(t.name);
+}
+
 export function markedDone(
   state: HostState,
   pins: ReadonlySet<string>,
   marked: Readonly<Record<string, number | null>>,
   choices: readonly OpenChoice[],
 ) {
-  const protectedNames = archiveProtections(state, pins, choices);
+  const protectedNames = manualArchiveBlockReasons(state, pins, choices);
   const done = new Set<string>();
   for (const t of state.trajectories) {
-    const mark = marked[t.name];
+    const mark = marked[t.id];
     if (!protectedNames.has(t.name) && typeof mark === "number" && (t.last_seq ?? -1) <= mark) done.add(t.name);
   }
   return done;

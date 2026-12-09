@@ -62,6 +62,8 @@ let refuse = (message: string) => alert(message);
 let signedOut = () => {};
 
 // The workspace shows host refusals in one place and a lost identity as its own screen; it installs both here.
+export const showRefusal = (message: string) => refuse(message);
+
 export function onRefusal(handler: (message: string) => void) {
   refuse = handler;
 }
@@ -476,7 +478,8 @@ const stopping = (name: string | null, request: Promise<unknown>) => (
   request
 );
 export const stopTrajectory = (name: string) => stopping(name, post("/api/ops/stop", { names: [name] }));
-export const retire = (name: string) => post<Result>("/api/ops/retire", { names: [name] });
+export const retire = (name: string, expected_ids: string[]) =>
+  post<Result>("/api/ops/retire", { names: [name], expected_ids });
 export type AgentRecord = NonNullable<ReturnType<Store["record"]>>;
 export const agentRecord = (key: string) => get<AgentRecord>(`/api/trajectories/${enc(key)}`);
 export const setModel = (name: string, choice: { model: string; effort: string }) =>

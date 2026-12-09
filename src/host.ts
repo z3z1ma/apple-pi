@@ -1207,8 +1207,12 @@ export async function createHost({
 
   // Retires the named agents with every agent they started, as a whole or not at all: each must be at rest. Each other
   // agent that started one of them, or waits on one for a response, gets one fact without being woken.
-  async function retire(actor: Trajectory | null, names: string[]) {
+  async function retire(actor: Trajectory | null, names: string[], expectedIds?: string[]) {
     const { lineage, what } = lineageOf(store, actor, names, { verb: "retire", done: "retired" });
+    const ids = new Set(lineage.map((t) => t.id));
+    // A confirmation is for these immutable identities, not later holders of their names or new descendants.
+    if (expectedIds && (new Set(expectedIds).size !== ids.size || expectedIds.some((id) => !ids.has(id))))
+      throw new Error("The agents to retire changed; nothing was retired. Review and confirm again.");
     const busy = lineage.flatMap((t) => {
       const why = unrest(t);
       return why ? [`${t.name} (${why})`] : [];
@@ -1217,7 +1221,6 @@ export async function createHost({
       throw new Error(
         `${busy.length > 1 ? `${busy.length} agents` : "1 agent"} in reach ${busy.length > 1 ? "are" : "is"} not at rest: ${fewOf(busy)}; nothing was retired.`,
       );
-    const ids = new Set(lineage.map((t) => t.id));
     const { requests: orphaned } = store.transaction(() => {
       const ended = store.retire([...ids]);
       tasks.retired(ended.left);
@@ -1285,9 +1288,12 @@ export async function createHost({
     defineOperation({
       name: "retire",
       description:
-        "Retire the named agents and every agent they started directly or indirectly, if all of them are at rest: none runs again, their names are free, their directories are removed and their records stay. An agent retires only agents it started directly or indirectly.",
-      parameters: Type.Object({ names: Type.Array(Type.String()) }),
-      run: async (caller, { names }) => ({ text: await retire(caller.trajectory, names) }),
+        "Retire the named agents and every agent they started directly or indirectly, if all of them are at rest: none runs again, their names are free, their directories are removed and their records stay. An agent retires only agents it started directly or indirectly. If expected_ids is provided, retire only if it equals the set of immutable ids in reach.",
+      parameters: Type.Object({
+        names: Type.Array(Type.String()),
+        expected_ids: Type.Optional(Type.Array(Type.String())),
+      }),
+      run: async (caller, { names, expected_ids }) => ({ text: await retire(caller.trajectory, names, expected_ids) }),
     }),
   ];
 

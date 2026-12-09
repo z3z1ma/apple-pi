@@ -106,7 +106,7 @@ test("an agent stops and retires agents it started, and is refused for itself, a
       await fetch(`${server.url}api/ops`, { headers: { authorization: `Bearer ${await humanToken(server)}` } })
     ).text();
     assert.match(help, /^stop \{names: string\[\]\}\n {2}Stop the named agents/m);
-    assert.match(help, /^retire \{names: string\[\]\}\n {2}Retire the named agents/m);
+    assert.match(help, /^retire \{names: string\[\], expected_ids\?: string\[\]\}\n {2}Retire the named agents/m);
 
     for (const [name, fact] of [
       ["Kit", "Kit is you"],
@@ -377,7 +377,7 @@ test("a checkpoint taken before a retire restores the agent", async () => {
   }
 });
 
-test("the human retires an agent from its record's facts, is asked once when it reaches more, and lands on the read-only record the palette also finds", async () => {
+test("the human retires an agent from its record's Manage agent menu, confirms the descendant reach, and lands on the read-only record the palette also finds", async () => {
   const { faux } = scriptedProvider({ Kit: [say("Kit's last words.")] });
   const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
   const server = await serve(host, 0, () => {});
@@ -391,7 +391,11 @@ test("the human retires an agent from its record's facts, is asked once when it 
     await page.goto(server.launch());
     await page.locator("nav.score").waitFor();
     await page.goto(`${server.url}agent/Kit`);
-    await page.getByRole("button", { name: "Retire 2 agents" }).click();
+    await page.getByRole("button", { name: "Manage agent" }).click();
+    await page
+      .locator(".manage-agent-menu")
+      .getByRole("button", { name: /^Retire/ })
+      .click();
     await page
       .locator("dialog.confirm", { hasText: "Kit and the 1 it started" })
       .getByRole("button", { name: "Retire" })
@@ -412,6 +416,191 @@ test("the human retires an agent from its record's facts, is asked once when it 
       .locator(".palette li", { hasText: /retired \d{4}-\d\d-\d\d/ })
       .first()
       .waitFor();
+  } finally {
+    await browser.close();
+    await server.close();
+    await host.stop();
+  }
+});
+
+test("single retirement confirms consequences, allows a held idle agent with a pending message, and preserves its record", async () => {
+  const { faux } = scriptedProvider({ Kit: [say("Keep this transcript.")] });
+  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  try {
+    await host.call(null, "start", { name: "Kit", message: "Hello." });
+    await settled(host);
+    await host.stopTrajectory("Kit");
+    await host.call("Mira", "send", { to: ["Kit"], message: "Pending while held." });
+    const kit = host.state().trajectories.find((t) => t.name === "Kit")!;
+    assert.equal(kit.state, "idle");
+    assert.equal(kit.held, true);
+    assert.equal(kit.pending, 1);
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(server.launch());
+    await page.locator("nav.score").waitFor();
+    await page.goto(`${server.url}agent/Kit`);
+    const manage = page.getByRole("button", { name: "Manage agent" });
+    const button = page.locator(".manage-agent-menu").getByRole("button", { name: /^Retire/ });
+    for (const verb of ["Cancel", "Retire"]) {
+      await manage.click();
+      await button.click();
+      const modal = page.locator("dialog.confirm", { hasText: "Retire Kit?" });
+      await modal.getByText(/will never run again/).waitFor();
+      await modal.getByText(/directory .* is deleted/).waitFor();
+      await modal.getByText(/transcript remains searchable and readable/).waitFor();
+      await modal.getByRole("button", { name: verb, exact: true }).click();
+      if (verb === "Cancel") assert.equal(host.store.trajectory("Kit")?.id, kit.id);
+    }
+    await page.waitForURL(`${server.url}agent/${kit.id}`);
+    await page.getByText("Keep this transcript.").waitFor();
+    assert.equal(host.store.trajectory("Kit"), undefined);
+  } finally {
+    await browser.close();
+    await server.close();
+    await host.stop();
+  }
+});
+
+test("retirement explains active descendant blockers and surfaces a host refusal if one starts while confirming", async () => {
+  const { faux } = scriptedProvider({ Rex: [call("monitor", { command: "sleep 30" }), say("Running.")] });
+  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  try {
+    seed(host, [
+      ["Kit", "Mira"],
+      ["Rex", "Kit"],
+    ]);
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(server.launch());
+    await page.locator("nav.score").waitFor();
+    await page.goto(`${server.url}agent/Kit`);
+    const manage = page.getByRole("button", { name: "Manage agent" });
+    const button = page.locator(".manage-agent-menu").getByRole("button", { name: /^Retire/ });
+    await manage.click();
+    await button.click();
+    await send(host, "Rex", "Run a command.");
+    await settled(host);
+    await page.locator("dialog.confirm").getByRole("button", { name: "Retire", exact: true }).click();
+    await page.locator(".refusal", { hasText: /Rex \(command .* running\); nothing was retired/ }).waitFor();
+    await manage.click();
+    await button.getByText(/Rex \(command .* running\)/).waitFor();
+    assert.equal(await button.getAttribute("aria-disabled"), "true");
+    assert.ok(host.store.trajectory("Kit"));
+    assert.ok(host.store.trajectory("Rex"));
+  } finally {
+    await browser.close();
+    await server.close();
+    await host.stop();
+  }
+});
+
+test("the record's Manage agent menu distinguishes reversible archive and restore from permanent retire", async () => {
+  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), scriptedProvider({}).faux);
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  try {
+    await host.call(null, "start", { name: "Kit", message: "" });
+    const kit = host.store.trajectory("Kit")!;
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await page.goto(server.launch());
+    await page.locator("nav.score").waitFor();
+    await page.goto(`${server.url}agent/Kit`);
+    const manage = page.getByRole("button", { name: "Manage agent" });
+    const menu = page.locator(".manage-agent-menu");
+    await manage.click();
+    await menu.getByRole("button", { name: /Archive Hide from workspace · reversible/ }).click();
+    assert.equal(host.store.trajectory("Kit")?.id, kit.id, "archive does not retire the agent");
+    await manage.click();
+    await menu.getByRole("button", { name: /Restore Show in workspace again/ }).click();
+    await manage.click();
+    await menu.getByRole("button", { name: /Archive Hide from workspace · reversible/ }).waitFor();
+    await menu.getByRole("button", { name: /Retire End permanently · keep searchable transcript/ }).waitFor();
+  } finally {
+    await browser.close();
+    await server.close();
+    await host.stop();
+  }
+});
+
+test("guarded retirement refuses stale confirmation for a replacement name or a changed descendant set", async () => {
+  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), scriptedProvider({}).faux);
+  try {
+    seed(host, [["Kit", "Mira"]]);
+    const initial = host.store.trajectory("Kit")!;
+    const guarded = (expected_ids: string[]) => host.call(null, "retire", { names: ["Kit"], expected_ids });
+    const changed = "The agents to retire changed; nothing was retired. Review and confirm again.";
+    await retire(host, "Kit");
+    seed(host, [["Kit", "Mira"]]);
+    const replacement = host.store.trajectory("Kit")!;
+    assert.notEqual(replacement.id, initial.id);
+    assert.equal(await refusal(guarded([initial.id])), changed);
+    assert.equal(host.store.trajectory("Kit")?.id, replacement.id);
+    seed(host, [["Rex", "Kit"]]);
+    const child = host.store.trajectory("Rex")!;
+    assert.equal(await refusal(guarded([replacement.id])), changed);
+    assert.ok(host.store.trajectory("Kit"));
+    assert.ok(host.store.trajectory("Rex"));
+    assert.match((await guarded([child.id, replacement.id])).text, /^Retired Kit/);
+    assert.equal(host.store.trajectory("Kit"), undefined);
+    assert.equal(host.store.trajectory("Rex"), undefined);
+  } finally {
+    await host.stop();
+  }
+});
+
+test("a retirement confirmation cannot silently include a descendant created while the modal is open", async () => {
+  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), scriptedProvider({}).faux);
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  try {
+    seed(host, [["Kit", "Mira"]]);
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(server.launch());
+    await page.locator("nav.score").waitFor();
+    await page.goto(`${server.url}agent/Kit`);
+    await page.getByRole("button", { name: "Manage agent" }).click();
+    await page
+      .locator(".manage-agent-menu")
+      .getByRole("button", { name: /^Retire/ })
+      .click();
+    const modal = page.locator("dialog.confirm", { hasText: "Retire Kit?" });
+    await modal.waitFor();
+    seed(host, [["Rex", "Kit"]]);
+    await modal.getByRole("button", { name: "Retire", exact: true }).click();
+    await page.locator(".refusal", { hasText: "The agents to retire changed; nothing was retired." }).waitFor();
+    assert.ok(host.store.trajectory("Kit"));
+    assert.ok(host.store.trajectory("Rex"));
+  } finally {
+    await browser.close();
+    await server.close();
+    await host.stop();
+  }
+});
+
+test("a lost retirement response tells the human to check the record before retrying", async () => {
+  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), scriptedProvider({}).faux);
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  try {
+    seed(host, [["Kit", "Mira"]]);
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(server.launch());
+    await page.locator("nav.score").waitFor();
+    await page.goto(`${server.url}agent/Kit`);
+    await page.route("**/api/ops/retire", (route) => route.abort());
+    await page.getByRole("button", { name: "Manage agent" }).click();
+    await page
+      .locator(".manage-agent-menu")
+      .getByRole("button", { name: /^Retire/ })
+      .click();
+    await page.locator("dialog.confirm").getByRole("button", { name: "Retire", exact: true }).click();
+    await page
+      .locator(".refusal", { hasText: "Could not confirm retirement; check the current record before retrying." })
+      .waitFor();
+    assert.ok(host.store.trajectory("Kit"));
   } finally {
     await browser.close();
     await server.close();

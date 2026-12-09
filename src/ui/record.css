@@ -1299,3 +1299,30 @@
     padding-top: var(--s1);
   }
 }
+
+.manage-agent-menu {
+  position-area: bottom span-left;
+  width: min(24rem, calc(100vw - var(--s5)));
+  padding: var(--s1);
+}
+.manage-agent-menu:popover-open {
+  display: grid;
+}
+.manage-agent-menu button {
+  display: grid;
+  gap: var(--s1);
+  padding: var(--s2);
+  text-align: left;
+  border: 0;
+  background: none;
+}
+.manage-agent-menu button:hover {
+  background: var(--bg-3);
+}
+.manage-agent-menu small {
+  color: var(--fg-2);
+}
+.manage-agent-menu button[aria-disabled="true"] {
+  color: var(--fg-2);
+  cursor: not-allowed;
+}

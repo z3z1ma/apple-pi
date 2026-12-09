@@ -105,3 +105,42 @@ test("an open floor archives aged delegated workers without navigation, and new 
     await server.close();
   }
 });
+
+test("manual archive hides a stopped agent with queued messages without retiring or resuming it", async () => {
+  const host = await startHost(
+    tempDir("rail-held-state-"),
+    tempDir("rail-held-work-"),
+    scriptedProvider({ Kit: [say("Ready.")] }).faux,
+  );
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  try {
+    await host.call(null, "start", { name: "Kit", message: "Check the preview" });
+    await settled(host);
+    await host.stopTrajectory("Kit");
+    await host.call("Mira", "send", { to: ["Kit"], message: "Pending while held." });
+    const original = host.state().trajectories.find((t) => t.name === "Kit")!;
+    assert.equal(original.held, true);
+    assert.equal(original.pending, 1);
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(server.launch());
+    const kit = page.locator('.agents [data-agent="Kit"]');
+    await kit.hover();
+    await page.getByRole("button", { name: "More for Kit" }).click();
+    const archive = page.getByRole("menuitem", { name: /Archive/ });
+    assert.equal(await archive.getAttribute("aria-disabled"), "false");
+    await archive.click();
+    await kit.waitFor({ state: "detached" });
+    await page.locator(".archive-open", { hasText: "Archive 1" }).click();
+    await page.getByRole("button", { name: "Restore Kit" }).click();
+    await kit.waitFor();
+    const restored = host.state().trajectories.find((t) => t.name === "Kit")!;
+    assert.equal(restored.id, original.id);
+    assert.equal(restored.held, true);
+    assert.equal(restored.pending, 1);
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});

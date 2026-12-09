@@ -165,7 +165,7 @@ test("a script launched by an agent's Bash acts as that agent through the same o
     assert.match(out("help"), /^POST \/api\/ops\/<operation> with the JSON parameters/);
     assert.match(
       out("help-retire"),
-      /^retire \{names: string\[\]\}\n {2}Retire the named agents/m,
+      /^retire \{names: string\[\], expected_ids\?: string\[\]\}\n {2}Retire the named agents/m,
       "a word finds operations that are not tools",
     );
   } finally {

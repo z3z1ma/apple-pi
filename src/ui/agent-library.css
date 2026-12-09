@@ -1,0 +1,50 @@
+.library-open {
+  display: inline-flex;
+  gap: 1px;
+  white-space: nowrap;
+}
+.agent-library.archive-list {
+  width: min(420px, calc(100vw - var(--s5)));
+}
+.library-tabs {
+  display: flex;
+  gap: var(--s1);
+  border-bottom: 1px solid var(--line);
+}
+.library-tabs button {
+  padding: var(--s2);
+  font: 500 var(--sans-s)/1 var(--f-sans);
+  color: var(--fg-2);
+  border-bottom: 2px solid transparent;
+}
+.library-tabs button[aria-pressed="true"] {
+  border-color: currentColor;
+  color: var(--fg);
+}
+.library-note {
+  margin: var(--s2) 0;
+  color: var(--fg-2);
+  font-size: var(--sans-s);
+}
+.agent-library .archive-item {
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  gap: 2px var(--s3);
+  border-bottom: 1px solid var(--line);
+  padding: var(--s1) 0;
+}
+.agent-library .retired-item {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.library-purpose {
+  grid-column: 1 / -1;
+  padding-left: var(--s2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 400 var(--sans-s)/1.4 var(--f-sans);
+}
+.library-pages {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s1);
+}

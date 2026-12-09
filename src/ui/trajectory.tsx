@@ -39,7 +39,18 @@ import {
   type StoredEntry,
   type TrajectoryInfo,
 } from "./api.ts";
-import { markSeen, openNeeds, writtenThrough } from "./attention.ts";
+import {
+  archiveAgent,
+  choicesOf,
+  isArchived,
+  markSeen,
+  notDone,
+  openNeeds,
+  useTiers,
+  writtenThrough,
+  type Need,
+} from "./attention.ts";
+import { manualArchiveBlockReason } from "./archive-policy.ts";
 import { activity, busy, contextOf, dollars, elapsed, focusOf, Live, origin, stops, tokens, useNow } from "./facts.ts";
 import {
   itemsOf,
@@ -72,7 +83,8 @@ import { FocusViews, Path, Workspace } from "./instruments.tsx";
 import { agentStyle, Mark } from "./marks.tsx";
 import { Kbd, KEYS, pickedLines, typing } from "./keys.tsx";
 import { go, paths, setParam, useRoute } from "./route.ts";
-import { ask, Copy, When } from "./shell.tsx";
+import { Copy, When } from "./shell.tsx";
+import { retireAgent, retireBlockReason } from "./agent-retire.tsx";
 import { RefChip, RefName, Words } from "./words.tsx";
 import { viewBlocks } from "../instruments/validate.ts";
 import "./record.css";
@@ -2002,28 +2014,6 @@ const placeAt = (log: HTMLElement, at: { seq: number; offset: number }) => {
   return true;
 };
 
-// What the agent is doing at the end of its record when it is not working, and the one thing to do about it.
-// Retires the agent with every agent it started; asks first when that is more than the one.
-function RetireButton({ state, info }: { state: HostState; info: TrajectoryInfo }) {
-  const reach = [info.name];
-  for (const name of reach) reach.push(...state.trajectories.filter((t) => t.started_by === name).map((t) => t.name));
-  async function retire() {
-    if (
-      reach.length > 1 &&
-      !(await ask(`Retire ${reach.length} agents?`, `${info.name} and the ${reach.length - 1} it started`, "Retire"))
-    )
-      return;
-    if (await api.retire(info.name)) go(paths.trajectory(info.id));
-  }
-  return (
-    <span>
-      <button className="link" onClick={retire}>
-        Retire{reach.length > 1 ? ` ${reach.length} agents` : ""}
-      </button>
-    </span>
-  );
-}
-
 function EndState({
   name,
   state,
@@ -2316,18 +2306,65 @@ function RecordFocus({
     </span>
   ) : null;
 }
+function ManageAgent({ state, info, needs }: { state: HostState; info: TrajectoryInfo; needs: Need[] }) {
+  const id = useId();
+  const live = useContext(Live);
+  const tiers = useTiers(state, needs);
+  const archived = tiers && isArchived(tiers, info);
+  const choices = choicesOf(needs);
+  const archiveReason = manualArchiveBlockReason(state, info, new Set(), choices);
+  const retireReason = !live ? "The host is disconnected." : retireBlockReason(state, info);
+  const close = () => document.getElementById(id)?.hidePopover();
+  return (
+    <>
+      <button
+        className="btn manage-agent"
+        popoverTarget={id}
+        data-tip="Archive, restore, or permanently retire this agent"
+      >
+        Manage agent
+      </button>
+      <div popover="auto" className="manage-agent-menu" id={id}>
+        {archived ? (
+          <button onClick={() => (close(), notDone(info.id))}>
+            Restore <small>Show in workspace again</small>
+          </button>
+        ) : (
+          <button
+            aria-disabled={Boolean(archiveReason)}
+            onClick={() => (close(), archiveAgent(state, info.name, needs))}
+          >
+            Archive <small>{archiveReason ?? "Hide from workspace · reversible"}</small>
+          </button>
+        )}
+        <button
+          aria-disabled={Boolean(retireReason)}
+          onClick={() => {
+            close();
+            if (retireReason) return api.showRefusal(retireReason);
+            void retireAgent(state, info);
+          }}
+        >
+          Retire <small>{retireReason ?? "End permanently · keep searchable transcript"}</small>
+        </button>
+      </div>
+    </>
+  );
+}
 function RecordHeader({
   state,
   info,
   name,
   retired,
   entryCount,
+  needs,
 }: {
   state: HostState | undefined;
   info: TrajectoryInfo | undefined;
   name: string;
   retired: Retired | undefined;
   entryCount: number;
+  needs: Need[];
 }) {
   const active = state && info;
   const live = useContext(Live);
@@ -2341,12 +2378,7 @@ function RecordHeader({
           <RecordOrigin state={state} info={info} retired={retired} />
           {active && <ActiveFacts state={state} info={info} name={name} entryCount={entryCount} />}
           <RecordFocus state={state} info={info} name={name} />
-          {active && (
-            <>
-              <FocusViews state={state} name={name} />
-              <RetireButton state={state} info={info} />
-            </>
-          )}
+          {active && <FocusViews state={state} name={name} />}
         </div>
       </div>
       {info && (
@@ -2359,6 +2391,7 @@ function RecordHeader({
           >
             Stop<span className="who"> {name}</span> <Kbd of={KEYS.anywhere.stop} />
           </button>
+          {active && <ManageAgent state={state} info={info} needs={needs} />}
           <button className="btn head-more" popoverTarget="record-facts" aria-label="Details">
             ⋯
           </button>
@@ -2419,6 +2452,7 @@ export function TrajectoryView({
   retired,
   state,
   partial,
+  needs,
   highlight,
   panel,
   onChoose,
@@ -2430,6 +2464,7 @@ export function TrajectoryView({
   retired?: { id: string; retired_at: string };
   state?: HostState | undefined;
   partial: AgentSessionEvent | null;
+  needs: Need[];
   highlight: string | null;
   panel: string | null;
   onChoose: (entry: ChosenEntry | null) => void;
@@ -3058,7 +3093,7 @@ export function TrajectoryView({
   }
   return (
     <section className="record-view" style={agentStyle(state, name, retired?.id)}>
-      <RecordHeader state={state} info={info} name={name} retired={retired} entryCount={entries.length} />
+      <RecordHeader state={state} info={info} name={name} retired={retired} entryCount={entries.length} needs={needs} />
       <TurnBar turns={turns} reading={reading} toTurn={toTurn} previousTurn={previousTurn} />
       {!retired && <ForkForm from={name} at={forkAt} info={info} fallback={state?.model} />}
       <SendForm from={name} reference={sendRef} state={state} />

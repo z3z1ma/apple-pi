@@ -3,10 +3,18 @@
 // page is not visible.
 import type { ZodType } from "zod";
 import { useContext, useEffect, useRef, useState } from "react";
+import { showRefusal } from "./api.ts";
 import type { HostState, HumanRequest, OpenChoice, StoredEntry, TrajectoryInfo } from "./api.ts";
 import { below, indexOf, Live, quiet, topOf } from "./facts.ts";
 import { decodePreference, nullableNumberMap, numberMap, stringList } from "./preferences.ts";
-import { archiveCandidates, heldCandidates, holdArchive, markedDone } from "./archive-policy.ts";
+import {
+  archiveCandidates,
+  heldCandidates,
+  holdArchive,
+  manualArchiveBlockReason,
+  manualArchiveBlockReasons,
+  markedDone,
+} from "./archive-policy.ts";
 import { viewTitle } from "./marks.tsx";
 
 export type Need = {
@@ -152,21 +160,42 @@ export function togglePin(name: string) {
 
 export const usePins = () => new Set(useLocal(PINS, stringList, []));
 
-// Done takes the agent and every agent under it off the floor and the rail, unpinned but without acknowledging unread entries.
-export function markDone(state: HostState, name: string) {
+// Explicit archive takes the eligible part of a subtree off the floor and rail without acknowledging unread entries.
+// A protected descendant stays visible; the caller reports why. Pins are removed only for agents actually archived.
+function markDone(state: HostState, name: string, choices: readonly OpenChoice[]) {
   const all = state.trajectories.filter((t) => t.name === name).flatMap((t) => [t, ...below(state, t.name)]);
+  const reasons = manualArchiveBlockReasons(state, new Set(), choices);
+  const blocked = all.flatMap((t) => {
+    const reason = reasons.get(t.name);
+    return reason ? [{ name: t.name, reason }] : [];
+  });
+  const eligible = all.filter((t) => !blocked.some((b) => b.name === t.name));
   save(
     PINS,
-    local(PINS, stringList, []).filter((pin) => !all.some((t) => t.name === pin)),
+    local(PINS, stringList, []).filter((pin) => !eligible.some((t) => t.name === pin)),
   );
   save(DONE, {
     ...local(DONE, nullableNumberMap, {}),
-    ...Object.fromEntries(all.map((t) => [t.name, t.last_seq ?? -1])),
+    ...Object.fromEntries(eligible.map((t) => [t.id, t.last_seq ?? -1])),
   });
+  return blocked;
+}
+
+export const choicesOf = (needs: Need[]) => needs.flatMap((need) => ("choice" in need ? [need.choice] : []));
+
+export function archiveAgent(state: HostState, name: string, needs: Need[]) {
+  const t = state.trajectories.find((t) => t.name === name);
+  if (!t) return;
+  const choices = choicesOf(needs);
+  const reason = manualArchiveBlockReason(state, t, new Set(), choices);
+  if (reason) return showRefusal(`Cannot archive ${name}: ${reason}`);
+  const blocked = markDone(state, name, choices);
+  if (blocked.length)
+    showRefusal(`Archived ${name}; kept visible: ${blocked.map((b) => `${b.name} (${b.reason})`).join(", ")}`);
 }
 
 // An explicit restore overrides automatic aging until the human archives the agent again.
-export const notDone = (name: string) => save(DONE, { ...local(DONE, nullableNumberMap, {}), [name]: null });
+export const notDone = (id: string) => save(DONE, { ...local(DONE, nullableNumberMap, {}), [id]: null });
 
 // When the human last opened the workspace before this tab; a reload is the same visit.
 const VISIT = "apple-pi-visit";
@@ -175,6 +204,8 @@ if (sessionStorage.getItem(VISIT) === null) {
   localStorage.setItem(VISIT, new Date().toISOString());
 }
 export const lastVisit = sessionStorage.getItem(VISIT) || null;
+
+export const isArchived = (tiers: Tiers, t: TrajectoryInfo) => tiers.done.has(t.name) || tiers.autoArchived.has(t.name);
 
 export type Tiers = { quiet: Set<string>; unseen: Map<string, number>; done: Set<string>; autoArchived: Set<string> };
 
@@ -204,6 +235,20 @@ export function useTiers(state: HostState | undefined, needs: Need[] = []): Tier
   const { read } = useSeen();
   const pins = usePins();
   const marked = useLocal(DONE, nullableNumberMap, {});
+  // Upgrade name-keyed preferences only when they still describe this exact record.
+  // A reused name must not inherit an old archive mark. New marks always use the immutable agent id.
+  useEffect(() => {
+    if (!state) return;
+    const existing = local(DONE, nullableNumberMap, {});
+    const legacy = state.trajectories.filter((t) => t.id !== t.name && Object.hasOwn(existing, t.name));
+    if (!legacy.length) return;
+    for (const t of legacy) {
+      const mark = existing[t.name];
+      if (!Object.hasOwn(existing, t.id) && (mark === null || mark === (t.last_seq ?? -1))) existing[t.id] = mark;
+      delete existing[t.name];
+    }
+    save(DONE, existing);
+  }, [state]);
   const clock = useArchiveClock();
   const held = useRef<{
     at: string;

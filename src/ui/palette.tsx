@@ -3,7 +3,7 @@
 import { Fragment, type KeyboardEvent as ReactKeyboardEvent, useContext, useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import type { HostState, Instrument } from "./api.ts";
-import { openNeeds } from "./attention.ts";
+import { isArchived, openNeeds, useTiers, type Need, type Tiers } from "./attention.ts";
 import { choosePrompt, startAgent, writeTo } from "./composer.tsx";
 import { listDrafts } from "./drafts.ts";
 import { activity, indexOf, stops, stopsAll, type Ring } from "./facts.ts";
@@ -386,6 +386,7 @@ function goLines(
   picked: ChosenEntry | null,
   stack: Stack,
   views: TaskView[],
+  tiers: Tiers | null,
 ): Line[] {
   const now = Date.now();
   const doing = (name: string) => activity(state!, indexOf(state!).byName.get(name)!, now);
@@ -418,7 +419,7 @@ function goLines(
         group: "Go" as const,
         label: t.name,
         sub: purpose,
-        hint: words,
+        hint: tiers && isArchived(tiers, t) ? `archived · ${words}` : words,
         mark: t.name,
         ring,
         needs,
@@ -875,6 +876,8 @@ function usePromptLines(open: boolean, mode: Mode, place: Place): Line[] {
   }));
 }
 
+const palettePlaceQuery = (open: boolean, mode: "go" | "search", path: string) => (open && mode === "go" ? path : "");
+
 export function Palette({
   state,
   place,
@@ -882,6 +885,7 @@ export function Palette({
   open,
   onClose,
   waiting,
+  needs = [],
 }: {
   state?: HostState;
   place: Place;
@@ -889,7 +893,9 @@ export function Palette({
   open: boolean;
   onClose: () => void;
   waiting: number;
+  needs?: Need[];
 }) {
+  const tiers = useTiers(state, needs);
   const dialog = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState("");
   const [mode, setMode] = useState<"go" | "search">("go");
@@ -918,13 +924,13 @@ export function Palette({
   const path = query.trim();
   const order = state ? roster(state).map(({ t }) => t) : [];
   const lines = [
-    ...goLines(state, order, path, waiting, picked, stack, views),
+    ...goLines(state, order, path, waiting, picked, stack, views, tiers),
     ...draftLines(open),
     ...prompts,
     ...doLines(state, order, current, picked, stack, path, open, workspace, () => setMode("search")),
   ];
   const search = useSearch(mode === "search" ? path : "", api.PAGE * pages);
-  const placeQuery = open && mode === "go" ? path : "";
+  const placeQuery = palettePlaceQuery(open, mode, path);
   lines.push(...useRetired(placeQuery), ...useEndedTerminals(placeQuery));
   const used = recent();
   const groups = [...new Set(search.hits.map((hit) => hit.agent ?? `Task ${hit.task}`))];
