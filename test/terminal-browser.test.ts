@@ -32,7 +32,7 @@ const textOf = (page: Page, selector: string) =>
     .locator(selector)
     .allInnerTexts()
     .then((texts) => texts.join("\n"));
-async function screenShows(page: Page, text: string, what: string) {
+async function screenShows(page: Page, text: string | RegExp, what: string) {
   await page
     .locator(".xterm-rows", { hasText: text })
     .waitFor()
@@ -49,6 +49,7 @@ async function selectScreen(page: Page) {
 }
 async function type(page: Page, text: string) {
   await page.locator(".xterm-box").click();
+  await page.locator(".xterm-helper-textarea").focus();
   await page.keyboard.type(text);
 }
 
@@ -127,8 +128,12 @@ test("a human shares a host PTY in the browser; what they do while they hold it 
     await page.locator(".terminal-view", { hasText: `host ${host.state().host.hostname}` }).waitFor();
     viewer = listen(`${server.url}api/terminals/${id}/stream?view=second-viewer`, token);
 
+    // Control is granted before the interactive shell necessarily reaches its first prompt.
+    await screenShows(page, /bash-\d+(?:\.\d+)*\$/, "the interactive shell to be ready");
     await type(page, "echo tick >> ticks.txt\n");
-    await until(() => existsSync(join(work, "ticks.txt")), "the typed command to run");
+    await until(() => existsSync(join(work, "ticks.txt")), "the typed command to run").catch(async (error) => {
+      throw new Error(`${error.message}\nscreen:\n${await screen(page)}`);
+    });
     const cols = await until(
       () => host.state().terminals[0]!.cols !== 80 && host.state().terminals[0]!.cols,
       "the view to size the PTY",
