@@ -218,7 +218,9 @@ test("the palette forks from the chosen entry and stops a trajectory by keyboard
     );
     await page.keyboard.press("Meta+k");
     await page.keyboard.type("stop mira");
-    await page.locator('dialog.palette li[aria-selected="true"]', { hasText: "Stop Mira" }).waitFor();
+    // Until the running command reaches the page, the selected line may instead be "Search every record for
+    // ‘stop mira’". Wait for the action itself, not a case-insensitive substring of the search line.
+    await page.locator('dialog.palette li[aria-selected="true"] .what', { hasText: /^Stop Mira$/ }).waitFor();
     await page.keyboard.press("Enter");
     await until(() => !host.state().commands.some((c) => c.trajectory === "Mira"), "Mira's command stopped");
   } finally {
