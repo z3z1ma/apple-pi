@@ -43,3 +43,11 @@ Update this page with reviewed findings, decisions, evidence paths, and complete
 - Focused integration verification: host 23/23; tasks/ambient 12/12; server/identity/proposals 16/16; chart/review 5/5 including 50k rows; consolidated views 48/48; instrument/source suite 50/50; record 2/2. Native and backend suites also passed in their scoped runs. Full integrated regression suite in progress.
 - Canonical palette key constraint now inspects executable AST properties, not type declarations. Existing Knip static-cycle and duplication gates remain enforced.
 - Main checkout untouched; all batches committed on isolated `architecture/quality-convergence` branch. Open ADRs remain pending product/contract decisions, not grounds for speculative migration.
+
+## Independent review and release verification
+
+- Independent runtime and UI reviews completed. Preserved legacy nullable native record projections and first-match score lookup semantics; added regression coverage for both.
+- Integrated runs reached 352/354, then 352/355, then 353/355 passing cases. The last run had one optional real-provider skip and a monitor readiness failure; the monitor test now waits for the actual partial stdout before stopping, and its targeted rerun passes. Earlier draft, palette and PTY failures were corrected with explicit readiness checks preserving original behavior and assertions.
+- Final source gate passes with zero debt, strict type errors, dead code, duplicate clones or runtime import cycles. Rust clippy/format and all eight native tests pass; ShellCheck passes. Existing low-severity dependency advisories remain documented in the quality policy.
+- Scale observations include 50,000 chart rows rendered in 317 ms with 50 SVG nodes; 69/82 microseconds per entry at 4,000/40,000 entries; approximately 1 MB resident memory growth during fifty bulk retirements. These are measured on the development machine, not universal performance guarantees.
+- Product-dependent ADRs remain pending. No breaking migrations were performed. The user requested integration into main after these checks.
