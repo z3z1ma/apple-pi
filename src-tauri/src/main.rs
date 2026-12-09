@@ -133,6 +133,32 @@ fn may_navigate(url: &Url, ready: Option<&Url>) -> bool {
     }
 }
 
+// Only hand web links from the running workspace to the external browser. Never
+// hand off the private workspace origin or let a popup create another webview.
+fn may_open_external(url: &Url, ready: Option<&Url>) -> bool {
+    ready.is_some_and(|host| url.origin() != host.origin())
+        && matches!(url.scheme(), "http" | "https")
+}
+
+#[cfg(target_os = "macos")]
+fn open_external(url: Url) {
+    thread::spawn(move || {
+        // Use the system opener, not PATH or a shell. Reap it off the UI thread.
+        let result = Command::new("/usr/bin/open")
+            .arg(url.as_str())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        if !result.is_ok_and(|status| status.success()) {
+            eprintln!("Apple Pi desktop: could not open link in the browser");
+        }
+    });
+}
+
+#[cfg(not(target_os = "macos"))]
+fn open_external(_url: Url) {}
+
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let cwd = if let Some(arg) = std::env::args_os().nth(1) {
         PathBuf::from(arg).canonicalize()?
@@ -151,12 +177,18 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let binary = app.path().resolve_external_bin("apple-pi")?;
     let destination = Arc::new(OnceLock::new());
     let allowed = Arc::clone(&destination);
+    let external = Arc::clone(&destination);
     let window = WebviewWindowBuilder::new(app, "workspace", WebviewUrl::App("index.html".into()))
         .title("Apple Pi")
         .inner_size(1280.0, 840.0)
         .incognito(true)
         .on_navigation(move |url| may_navigate(url, allowed.get()))
-        .on_new_window(|_, _| NewWindowResponse::Deny)
+        .on_new_window(move |url, _| {
+            if may_open_external(&url, external.get()) {
+                open_external(url);
+            }
+            NewWindowResponse::Deny
+        })
         .build()?;
     app.manage(Mutex::new(Lifecycle::default()));
     let handle = app.handle().clone();
@@ -259,6 +291,33 @@ mod tests {
         assert!(may_navigate(&host.join("tasks").unwrap(), Some(&host)));
         for other in ["http://127.0.0.1:4243/", "https://example.invalid/"] {
             assert!(!may_navigate(&Url::parse(other).unwrap(), Some(&host)));
+        }
+    }
+
+    #[test]
+    fn external_links_only_open_web_urls_outside_the_ready_origin() {
+        let host = Url::parse("http://127.0.0.1:4242/").unwrap();
+        for link in [
+            "https://example.invalid/path?x=1&y=2#section",
+            "http://example.invalid/",
+            "http://127.0.0.1:4243/",
+        ] {
+            let url = Url::parse(link).unwrap();
+            assert!(!may_open_external(&url, None));
+            assert!(may_open_external(&url, Some(&host)));
+            assert!(!may_navigate(&url, Some(&host)));
+        }
+        for link in [
+            "http://127.0.0.1:4242/#code=private",
+            "http://127.0.0.1:4242/tasks",
+            "file:///tmp/example",
+            "javascript:alert(1)",
+            "data:text/html,test",
+            "mailto:test@example.invalid",
+            "tauri://localhost/",
+            "about:blank",
+        ] {
+            assert!(!may_open_external(&Url::parse(link).unwrap(), Some(&host)));
         }
     }
 
