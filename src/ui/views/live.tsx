@@ -8,6 +8,7 @@ import {
   type HostState,
   type TaskInfo,
   type TaskMessage,
+  type StoredEntry,
   type TrajectoryInfo,
 } from "../api.ts";
 import { openNeeds } from "../attention.ts";
@@ -31,7 +32,7 @@ import {
   type Outcome,
 } from "../trajectory.tsx";
 import { Words } from "../words.tsx";
-import { useLive, useView } from "./host.tsx";
+import { useLive, useView, type Partials } from "./host.tsx";
 import type { Renderers } from "./registry.tsx";
 
 type Item = ReturnType<typeof itemsOf>[number];
@@ -117,9 +118,15 @@ function Readings({ state, t }: { state: HostState; t: TrajectoryInfo }) {
 const lineage = (state: HostState, t: TrajectoryInfo) =>
   t.parent ? `⑂ ${t.parent} #${t.parent_seq}` : origin(state, t);
 
-type Press = { press: (name: string) => void; selected?: string };
+type Press = { press: (name: string) => void; selected?: string | undefined };
 
-function Desk({ state, t, tail, press, selected }: { state: HostState; t: TrajectoryInfo; tail?: boolean } & Press) {
+function Desk({
+  state,
+  t,
+  tail,
+  press,
+  selected,
+}: { state: HostState; t: TrajectoryInfo; tail?: boolean | undefined } & Press) {
   const { live } = useView();
   const now = useNow();
   const doing = activity(state, t, now);
@@ -140,7 +147,7 @@ function Desk({ state, t, tail, press, selected }: { state: HostState; t: Trajec
       </button>
       {tail && (
         <div className="live-desk-b">
-          <Tail t={t} partial={live.partials[t.name]} running={doing.foreground?.state === "running"} />
+          <Tail t={t} partial={live.partials[t.name] ?? null} running={doing.foreground?.state === "running"} />
         </div>
       )}
       <p className="live-desk-f">
@@ -252,6 +259,25 @@ function ownerAt(state: HostState, name: string, seq: number) {
   return t?.name ?? name;
 }
 
+// Couple the record's items to their tool outcomes, preserving the record's grouping.
+function recordItems(entries: StoredEntry[]) {
+  const items = itemsOf(entries.filter(({ entry }) => !setupEntry(entry)));
+  const outcomes = new Map<string, Outcome>();
+  for (const item of items)
+    for (const stored of item.entries.slice(1))
+      if (stored.entry.type === "message") outcomes.set((stored.entry.message as any).toolCallId, outcomeOf(stored));
+  return { items, outcomes };
+}
+
+function recordVersion(
+  state: HostState | undefined,
+  t: TrajectoryInfo | undefined,
+  name: string,
+  partial: Partials[string] | undefined,
+) {
+  return `${t?.last_seq} ${Boolean(partial)} ${state?.commands.filter((c) => c.trajectory === name).map((c) => `${c.id}:${c.state}`)}`;
+}
+
 // Part of an agent's record, drawn by the record's own pieces; streaming text follows when the part reaches the end.
 function Excerpt({ name, choose }: { name: string; choose: (items: Item[]) => Item[] | string }) {
   const { live } = useView();
@@ -259,18 +285,14 @@ function Excerpt({ name, choose }: { name: string; choose: (items: Item[]) => It
   const t = state?.trajectories.find((x) => x.name === name);
   const known = Boolean(t);
   // The record changes only with this agent's own entries, commands and stream.
-  const version = `${t?.last_seq} ${Boolean(live.partials[name])} ${state?.commands.filter((c) => c.trajectory === name).map((c) => `${c.id}:${c.state}`)}`;
+  const version = recordVersion(state, t, name, live.partials[name]);
   const entries = useReadAt(known ? () => live.read.entries(name).catch(() => []) : null, name, version);
   const records = useReadAt(known ? () => live.read.commands(name).catch(() => []) : null, name, version);
   if (!state) return reading;
   if (!known) return <None>No agent named {name}.</None>;
   if (!entries) return reading;
-  const items = itemsOf(entries.filter(({ entry }) => !setupEntry(entry)));
-  const outcomes = new Map<string, Outcome>();
-  for (const item of items)
-    for (const stored of item.entries.slice(1))
-      if (stored.entry.type === "message") outcomes.set((stored.entry.message as any).toolCallId, outcomeOf(stored));
-  const ctx: Context = {
+  const { items, outcomes } = recordItems(entries);
+  const ctx: RecordContext = {
     name,
     state,
     records: records ?? [],
@@ -279,6 +301,21 @@ function Excerpt({ name, choose }: { name: string; choose: (items: Item[]) => It
     scripts: () => null,
     selecting: { selection: null, select() {} },
   };
+  return <RecordSlice ctx={ctx} items={items} choose={choose} />;
+}
+
+type RecordContext = Context & { state: HostState };
+
+function RecordSlice({
+  ctx,
+  items,
+  choose,
+}: {
+  ctx: RecordContext;
+  items: Item[];
+  choose: (items: Item[]) => Item[] | string;
+}) {
+  const { state, name } = ctx;
   const shown = choose(items);
   if (typeof shown === "string") return <None>{shown}</None>;
   const streaming = shown.at(-1) === items.at(-1) ? streamingText(ctx.partial) : "";
@@ -324,13 +361,15 @@ function Excerpt({ name, choose }: { name: string; choose: (items: Item[]) => It
   );
 }
 
+// Only a foreground running command can have its output in the agent's current partial.
+function commandOutput(c: Command, partial: Partials[string] | undefined) {
+  if (c.background || c.state !== "running" || partial?.type !== "tool_execution_update") return undefined;
+  return partial.partialResult?.details as BashDetails | undefined;
+}
+
 function CommandRow({ state, c, now }: { state: HostState; c: Command; now: number }) {
   const { live, open } = useView();
-  const partial = live.partials[c.trajectory];
-  const output =
-    !c.background && c.state === "running" && partial?.type === "tool_execution_update"
-      ? (partial.partialResult?.details as BashDetails | undefined)
-      : undefined;
+  const output = commandOutput(c, live.partials[c.trajectory]);
   async function press() {
     const found = await live.read.sql(
       `SELECT k.call_entry_id FROM commands c JOIN tool_calls k ON k.trajectory_id = c.trajectory_id AND k.call_id = c.call_id WHERE c.id = ${Number(c.id)}`,
@@ -424,12 +463,13 @@ const USAGE = `SELECT t.name, json_extract(e.entry, '$.timestamp') AS at, json_e
   FROM entries e JOIN trajectories t ON t.id = e.trajectory_id WHERE e.role = 'assistant' ORDER BY at`;
 
 type Sum = { input: number; cache: number; output: number; cost: number; responses: number };
-const add = (sum: Sum | undefined, row: Omit<Sum, "responses">): Sum => ({
-  input: (sum?.input ?? 0) + row.input,
-  cache: (sum?.cache ?? 0) + row.cache,
-  output: (sum?.output ?? 0) + row.output,
-  cost: (sum?.cost ?? 0) + row.cost,
-  responses: (sum?.responses ?? 0) + 1,
+const zero: Sum = { input: 0, cache: 0, output: 0, cost: 0, responses: 0 };
+const add = (sum: Sum = zero, row: Omit<Sum, "responses">): Sum => ({
+  input: sum.input + row.input,
+  cache: sum.cache + row.cache,
+  output: sum.output + row.output,
+  cost: sum.cost + row.cost,
+  responses: sum.responses + 1,
 });
 
 function SumRows({ label, sums, state }: { label: string; sums: Map<string, Sum>; state?: HostState }) {
@@ -474,7 +514,7 @@ function Over({
   rows: { name: string; at: number; value: number }[];
   measure: (n: number) => string;
 }) {
-  const start = rows[0].at;
+  const start = rows[0]!.at;
   const span = Math.max(1, rows.at(-1)!.at - start);
   const totals = new Map<string, number>();
   const lines = new Map<string, string[]>();
@@ -499,7 +539,7 @@ function Over({
             style={agentStyle(state, name)}
             points={[...points.slice(1), `100,${totals.get(name)}`]
               .map((p) => p.split(",").map(Number))
-              .map(([x, y]) => `${x},${40 - (y / top) * 38}`)
+              .map(([x, y]) => `${x},${40 - (y! / top) * 38}`)
               .join(" ")}
           />
         ))}
@@ -512,7 +552,7 @@ function Over({
   );
 }
 
-function UsageView({ names }: { names?: string[] }) {
+function UsageView({ names }: { names?: string[] | undefined }) {
   const { live } = useView();
   const state = live.state;
   const result = useReadAt(() => live.read.sql(USAGE), "usage", state && written(state));
@@ -608,12 +648,15 @@ function TaskCard({ state, task }: { state: HostState; task: TaskInfo }) {
       </ul>
       <p className="live-task-f">
         {asks.length > 0 && (
-          <button className="link asks-you" onClick={() => openNeeds(`request:${asks[0].id}`)}>
+          <button className="link asks-you" onClick={() => openNeeds(`request:${asks[0]!.id}`)}>
             {plural(asks.length, "request")} to you
           </button>
         )}
         {choose.length > 0 && (
-          <button className="link asks-you" onClick={() => openNeeds(`choice:${choose[0].path}@${choose[0].revision}`)}>
+          <button
+            className="link asks-you"
+            onClick={() => openNeeds(`choice:${choose[0]!.path}@${choose[0]!.revision}`)}
+          >
             {plural(choose.length, "choice")} open
           </button>
         )}
@@ -684,7 +727,10 @@ function Origin({ state, from: came, t }: { state: HostState; from: CameFrom; t:
 
 // Consecutive joins and leaves fold into one printed line; every other message keeps its row.
 const MEMBERSHIP = /^\S+ (joined|left)\.$/;
-function Folded({ state, notices }: { state: HostState; notices: TaskMessage[] }) {
+type MessageRun = [TaskMessage, ...TaskMessage[]];
+const membership = (m: TaskMessage) => m.kind === "notice" && MEMBERSHIP.test(m.body);
+
+function Folded({ state, notices }: { state: HostState; notices: MessageRun }) {
   const part = (word: string) => {
     const list = notices.filter((m) => m.body.endsWith(`${word}.`));
     return (
@@ -707,6 +753,84 @@ function Folded({ state, notices }: { state: HostState; notices: TaskMessage[] }
   );
 }
 
+function messageRuns(
+  messages: TaskMessage[],
+  props: { between?: string[] | undefined; from?: string | undefined; last?: number | undefined },
+) {
+  const set = props.between && new Set(props.between);
+  const kept = messages.filter(
+    (m) =>
+      (!props.from || m.sender === props.from) &&
+      (!set || (m.sender && set.has(m.sender) && m.audience.some((a) => a.name !== m.sender && set.has(a.name)))),
+  );
+  const shown = props.last ? kept.slice(-props.last) : kept;
+  const runs: MessageRun[] = [];
+  for (const m of shown) {
+    const notice = membership(m);
+    const run = runs.at(-1);
+    if (run && notice === membership(run[0])) run.push(m);
+    else runs.push([m]);
+  }
+  return runs;
+}
+
+type RosterRows = ReturnType<typeof roster>;
+type AgentSelector = { names?: string[] | "all" | undefined; startedBy?: string | undefined };
+function agentSelected(state: HostState, dir: string, props: AgentSelector) {
+  const named = among(state, dir, props.names ?? (props.startedBy ? [] : undefined));
+  return (t: TrajectoryInfo) => named(t.name) || (props.startedBy !== undefined && t.started_by === props.startedBy);
+}
+
+function usePlacement(props: { filter?: Standing | "all" | undefined; group?: string | undefined }, now: number) {
+  const filter = props.filter === "all" ? undefined : props.filter;
+  // Where an agent stands is fixed when the human arrives or changes the grouping or the filter, so a mark stays
+  // where it is while its ring and word change; a group's head counts the agents in that state now.
+  const placed = useRef({ key: "", at: new Map<string, Standing>() });
+  if (placed.current.key !== `${props.group} ${filter}`)
+    placed.current = { key: `${props.group} ${filter}`, at: new Map() };
+  const at = placed.current.at;
+  const placedAt = (state: HostState, t: TrajectoryInfo) =>
+    at.get(t.name) ?? at.set(t.name, standing(state, t, now)).get(t.name)!;
+  return { filter, placedAt };
+}
+
+function agentGroups(
+  state: HostState,
+  group: "state" | "origin" | "task" | undefined,
+  list: RosterRows,
+  mine: RosterRows,
+  placedAt: (t: TrajectoryInfo) => Standing,
+  now: number,
+) {
+  return group === "state"
+    ? (Object.keys(STANDINGS) as Standing[]).map((s) => ({
+        key: s,
+        title: STANDINGS[s][0],
+        list: list.filter(({ t }) => placedAt(t) === s),
+        members: mine.filter(({ t }) => standing(state, t, now) === s),
+      }))
+    : group === "origin"
+      ? [...new Set(list.map(({ t }) => (topOf(state, t) ?? t).name))].map((top) => ({
+          key: top,
+          title: (
+            <>
+              <Mark state={state} name={top} size="xs" />
+              {top}
+            </>
+          ),
+          list: list.filter(({ t }) => (topOf(state, t) ?? t).name === top),
+          members: list.filter(({ t }) => (topOf(state, t) ?? t).name === top),
+        }))
+      : group === "task"
+        ? [...new Set(list.map(({ t }) => focusOf(state, t.name)))].map((task) => ({
+            key: String(task?.id ?? "none"),
+            title: task ? `task ${task.id} · ${task.title}` : "on no task",
+            list: list.filter(({ t }) => focusOf(state, t.name) === task),
+            members: list.filter(({ t }) => focusOf(state, t.name) === task),
+          }))
+        : [{ key: "", title: "", list, members: list }];
+}
+
 export const live: Renderers<typeof schemas> = {
   Agent: ({ props }) => {
     const { live, open } = useView();
@@ -723,48 +847,13 @@ export const live: Renderers<typeof schemas> = {
     const [selected, select] = useBoundProp<string | undefined>(props.selected, bindings?.selected);
     const now = useNow();
     const state = live.state;
-    const filter = props.filter === "all" ? undefined : props.filter;
-    // Where an agent stands is fixed when the human arrives or changes the grouping or the filter, so a mark stays
-    // where it is while its ring and word change; a group's head counts the agents in that state now.
-    const placed = useRef({ key: "", at: new Map<string, Standing>() });
-    if (placed.current.key !== `${props.group} ${filter}`)
-      placed.current = { key: `${props.group} ${filter}`, at: new Map() };
+    const { filter, placedAt: place } = usePlacement(props, now);
     if (!state) return reading;
-    const at = placed.current.at;
-    const placedAt = (t: TrajectoryInfo) => at.get(t.name) ?? at.set(t.name, standing(state, t, now)).get(t.name)!;
-    const named = among(state, dir, props.names ?? (props.startedBy ? [] : undefined));
-    const mine = roster(state).filter(
-      ({ t }) => named(t.name) || (props.startedBy !== undefined && t.started_by === props.startedBy),
-    );
+    const placedAt = (t: TrajectoryInfo) => place(state, t);
+    const includes = agentSelected(state, dir, props);
+    const mine = roster(state).filter(({ t }) => includes(t));
     const list = mine.filter(({ t }) => !filter || placedAt(t) === filter);
-    const groups =
-      props.group === "state"
-        ? (Object.keys(STANDINGS) as Standing[]).map((s) => ({
-            key: s,
-            title: STANDINGS[s][0],
-            list: list.filter(({ t }) => placedAt(t) === s),
-            members: mine.filter(({ t }) => standing(state, t, now) === s),
-          }))
-        : props.group === "origin"
-          ? [...new Set(list.map(({ t }) => (topOf(state, t) ?? t).name))].map((top) => ({
-              key: top,
-              title: (
-                <>
-                  <Mark state={state} name={top} size="xs" />
-                  {top}
-                </>
-              ),
-              list: list.filter(({ t }) => (topOf(state, t) ?? t).name === top),
-              members: list.filter(({ t }) => (topOf(state, t) ?? t).name === top),
-            }))
-          : props.group === "task"
-            ? [...new Set(list.map(({ t }) => focusOf(state, t.name)))].map((task) => ({
-                key: String(task?.id ?? "none"),
-                title: task ? `task ${task.id} · ${task.title}` : "on no task",
-                list: list.filter(({ t }) => focusOf(state, t.name) === task),
-                members: list.filter(({ t }) => focusOf(state, t.name) === task),
-              }))
-            : [{ key: "", title: "", list, members: list }];
+    const groups = agentGroups(state, props.group, list, mine, placedAt, now);
     const press = bindings?.selected ? select : (name: string) => open(`agent:${name}`);
     const density = props.density ?? "rows";
     return (
@@ -815,7 +904,7 @@ export const live: Renderers<typeof schemas> = {
     const [, agent, id] = /^entry:([^/]+)\/(.+)$/.exec(props.ref)!;
     return (
       <Excerpt
-        name={agent}
+        name={agent!}
         choose={(items) => {
           const found = items.filter((item) => item.entries.some((e) => e.entry.id === id));
           return found.length ? found : `No entry ${id} in ${agent}'s record.`;
@@ -845,25 +934,12 @@ export const live: Renderers<typeof schemas> = {
     if (!state) return reading;
     if (!task) return <None>Not on a task.</None>;
     if (!messages) return reading;
-    const set = props.between && new Set(props.between);
-    const kept = messages.filter(
-      (m) =>
-        (!props.from || m.sender === props.from) &&
-        (!set || (m.sender && set.has(m.sender) && m.audience.some((a) => a.name !== m.sender && set.has(a.name)))),
-    );
-    const shown = props.last ? kept.slice(-props.last) : kept;
-    if (!shown.length) return <None>No messages yet.</None>;
-    const runs: TaskMessage[][] = [];
-    for (const m of shown) {
-      const notice = m.kind === "notice" && MEMBERSHIP.test(m.body);
-      const run = runs.at(-1);
-      if (run && notice === (run[0].kind === "notice" && MEMBERSHIP.test(run[0].body))) run.push(m);
-      else runs.push([m]);
-    }
+    const runs = messageRuns(messages, props);
+    if (!runs.length) return <None>No messages yet.</None>;
     return (
       <div className="live-thread">
         {runs.map((run) =>
-          run[0].kind === "notice" && MEMBERSHIP.test(run[0].body) ? (
+          membership(run[0]) ? (
             <Folded key={run[0].id} state={state} notices={run} />
           ) : (
             <Thread key={run[0].id} messages={run} state={state} />
@@ -953,10 +1029,7 @@ export const live: Renderers<typeof schemas> = {
     const { live, dir } = useView();
     const state = live.state;
     if (!state) return reading;
-    const named = among(state, dir, props.names ?? (props.startedBy ? [] : undefined));
-    const names = state.trajectories
-      .filter((t) => named(t.name) || (props.startedBy !== undefined && t.started_by === props.startedBy))
-      .map((t) => t.name);
+    const names = state.trajectories.filter(agentSelected(state, dir, props)).map((t) => t.name);
     return names.length ? <Score state={state} names={names} /> : <None>No agents.</None>;
   },
   Task: ({ props }) => {

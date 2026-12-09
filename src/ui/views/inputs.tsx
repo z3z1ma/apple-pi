@@ -42,7 +42,7 @@ function ChoiceTiles({
   onChoose,
 }: {
   question: string;
-  options: (Option & { preview?: string })[];
+  options: (Option & { preview?: string | undefined })[];
   dir: string;
   revision: string;
   bound: boolean;
@@ -150,7 +150,7 @@ function Field({
 }: {
   field: Registered;
   label: string;
-  required?: boolean;
+  required?: boolean | undefined;
   group?: boolean;
   children: ReactNode;
 }) {
@@ -196,14 +196,8 @@ function Field({
 
 const missing = (required: boolean | undefined, empty: boolean) => (required && empty ? "Required." : null);
 
-type TextProps = ViewProps<{
-  label: string;
-  value?: string;
-  placeholder?: string;
-  multiline?: boolean;
-  required?: boolean;
-  pattern?: { regex: string; message: string };
-}>;
+type InputProps<K extends keyof typeof schemas> = (typeof schemas)[K]["props"]["_zod"]["output"];
+type TextProps = ViewProps<InputProps<"TextInput">>;
 
 function TextField({ props, bindings }: TextProps) {
   const [value, setValue] = useHeld(props.value ?? "", bindings?.value);
@@ -242,12 +236,75 @@ function comboKey<T>(
     if (open) setActive((active + (e.key === "ArrowDown" ? 1 : -1) + matches.length) % Math.max(matches.length, 1));
     return true;
   }
-  if (e.key === "Enter" && open && matches[active]) {
+  const match = matches[active];
+  if (e.key === "Enter" && open && match) {
     e.preventDefault();
-    pick(matches[active]);
+    pick(match);
     return true;
   }
   return false;
+}
+
+type ComboOption = { id: string; label: string; detail?: string | null | undefined };
+
+function comboAria(field: Registered, open: boolean, active: number, matches: ComboOption[]) {
+  return {
+    role: "combobox" as const,
+    ...field.aria,
+    "aria-expanded": open,
+    "aria-controls": `${field.id}-list`,
+    "aria-autocomplete": "list" as const,
+    "aria-activedescendant": open && matches[active] ? `${field.id}-o${active}` : undefined,
+  };
+}
+
+function ComboList({
+  field,
+  label,
+  matches,
+  active,
+  picked,
+  multiple,
+  onPick,
+  onActive,
+  empty = "No match",
+}: {
+  field: Registered;
+  label: string;
+  matches: ComboOption[];
+  active: number;
+  picked?: string | undefined;
+  multiple?: boolean;
+  onPick: (option: ComboOption) => void;
+  onActive: (index: number) => void;
+  empty?: string;
+}) {
+  return (
+    <ul
+      className="combo-list"
+      role="listbox"
+      id={`${field.id}-list`}
+      aria-label={label}
+      aria-multiselectable={multiple}
+    >
+      {matches.map((o, i) => (
+        <li
+          key={o.id}
+          id={`${field.id}-o${i}`}
+          role="option"
+          aria-selected={i === active}
+          data-picked={o.id === picked || undefined}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => onPick(o)}
+          onPointerEnter={() => onActive(i)}
+        >
+          <span>{o.label}</span>
+          {o.detail && <span className="detail">{o.detail}</span>}
+        </li>
+      ))}
+      {!matches.length && <li className="combo-none">{empty}</li>}
+    </ul>
+  );
 }
 
 function Picker({
@@ -259,10 +316,10 @@ function Picker({
   onPick,
 }: {
   label: string;
-  options: { id: string; label: string; detail?: string | null }[];
-  value?: string;
-  placeholder?: string;
-  required?: boolean;
+  options: ComboOption[];
+  value?: string | undefined;
+  placeholder?: string | undefined;
+  required?: boolean | undefined;
   onPick: (id: string | undefined) => void;
 }) {
   const picked = options.find((o) => o.id === value);
@@ -292,12 +349,7 @@ function Picker({
       <div className="combo">
         <input
           type="text"
-          role="combobox"
-          {...field.aria}
-          aria-expanded={open}
-          aria-controls={`${field.id}-list`}
-          aria-autocomplete="list"
-          aria-activedescendant={open && matches[active] ? `${field.id}-o${active}` : undefined}
+          {...comboAria(field, open, active, matches)}
           value={text ?? picked?.label ?? ""}
           placeholder={placeholder}
           onChange={(e) => {
@@ -312,24 +364,15 @@ function Picker({
           onKeyDown={keys}
         />
         {open && (
-          <ul className="combo-list" role="listbox" id={`${field.id}-list`} aria-label={label}>
-            {matches.map((o, i) => (
-              <li
-                key={o.id}
-                id={`${field.id}-o${i}`}
-                role="option"
-                aria-selected={i === active}
-                data-picked={o.id === value || undefined}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => pick(o)}
-                onPointerEnter={() => setActive(i)}
-              >
-                <span>{o.label}</span>
-                {o.detail && <span className="detail">{o.detail}</span>}
-              </li>
-            ))}
-            {!matches.length && <li className="combo-none">No match</li>}
-          </ul>
+          <ComboList
+            field={field}
+            label={label}
+            matches={matches}
+            active={active}
+            picked={value}
+            onPick={pick}
+            onActive={setActive}
+          />
         )}
       </div>
     </Field>
@@ -397,21 +440,29 @@ function RankList({ props, bindings }: ViewProps<{ label: string; items: string[
   );
 }
 
-function FilePick({
-  props,
-  bindings,
-}: ViewProps<{ label: string; files: string[]; value?: string; required?: boolean }>) {
-  const { dir } = useView();
-  const [value, setValue] = useHeld(props.value, bindings?.value);
-  const file = useViewFile(within(dir, value ?? props.files[0]));
+// File fields carry the revision of the selected file, not its contents. The schema requires at least one file.
+function useFileField(
+  dir: string,
+  label: string,
+  files: string[],
+  value: string | undefined,
+  required: boolean | undefined,
+) {
+  const file = useViewFile(within(dir, value ?? files[0]!));
   const ref = value && file?.ok ? `file:${within(dir, value)}@${file.revision}` : null;
-  const field = useField(
-    props.label,
+  return useField(
+    label,
     value ? fileName(value) : null,
-    missing(props.required, !value) ?? (value && file && !file.ok ? file.text : null),
+    missing(required, !value) ?? (value && file && !file.ok ? file.text : null),
     false,
     ref,
   );
+}
+
+function FilePick({ props, bindings }: ViewProps<InputProps<"FilePick">>) {
+  const { dir } = useView();
+  const [value, setValue] = useHeld(props.value, bindings?.value);
+  const field = useFileField(dir, props.label, props.files, value, props.required);
   return (
     <Field field={field} label={props.label} required={props.required} group>
       <div className="file-pick">
@@ -435,6 +486,54 @@ function FilePick({
       </div>
     </Field>
   );
+}
+
+function FormFooter({
+  step,
+  steps,
+  last,
+  go,
+  submit,
+  refused,
+}: {
+  step: number;
+  steps: string[];
+  last: boolean;
+  go: (to: number) => void;
+  submit: string;
+  refused: number;
+}) {
+  return (
+    <div className="form-foot">
+      {step > 0 && (
+        <button type="button" className="btn" onClick={() => go(step - 1)}>
+          Back
+        </button>
+      )}
+      <button type="submit" className="btn primary">
+        {last ? submit : `Next: ${steps[step + 1]}`}
+      </button>
+      {refused > 0 && (
+        <span className="form-refused" role="status">
+          {refused === 1 ? "1 field refused" : `${refused} fields refused`}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function numberProblem(props: InputProps<"NumberInput">, value: number | null, unit: string) {
+  if (value === null) return missing(props.required, true);
+  if (props.min !== undefined && value < props.min) return `At least ${props.min}${unit}.`;
+  if (props.max !== undefined && value > props.max) return `At most ${props.max}${unit}.`;
+  return null;
+}
+
+function useDateRangeField(label: string, from: string, to: string, required: boolean | undefined) {
+  const both = from && to;
+  const problem =
+    both && to < from ? "Ends before it starts." : (from || to) && !both ? "Give both days." : missing(required, !from);
+  return useField(label, both ? `${from} to ${to}` : null, problem);
 }
 
 export const inputs: Renderers<typeof schemas> = {
@@ -545,21 +644,7 @@ export const inputs: Renderers<typeof schemas> = {
               </div>
             </FormStep.Provider>
           ))}
-          <div className="form-foot">
-            {step > 0 && (
-              <button type="button" className="btn" onClick={() => go(step - 1)}>
-                Back
-              </button>
-            )}
-            <button type="submit" className="btn primary">
-              {last ? props.submit : `Next: ${steps[step + 1]}`}
-            </button>
-            {refused > 0 && (
-              <span className="form-refused" role="status">
-                {refused === 1 ? "1 field refused" : `${refused} fields refused`}
-              </span>
-            )}
-          </div>
+          <FormFooter step={step} steps={steps} last={last} go={go} submit={props.submit} refused={refused} />
           {sent && (
             <p className="form-sent">
               <span className="rv-seal">sent · {sent.key}</span>
@@ -578,13 +663,7 @@ export const inputs: Renderers<typeof schemas> = {
   NumberInput: ({ props, bindings }) => {
     const [value, setValue] = useHeld(props.value ?? null, bindings?.value);
     const unit = props.unit ? ` ${props.unit}` : "";
-    const problem =
-      missing(props.required, value === null) ??
-      (value !== null && props.min !== undefined && value < props.min
-        ? `At least ${props.min}${unit}.`
-        : value !== null && props.max !== undefined && value > props.max
-          ? `At most ${props.max}${unit}.`
-          : null);
+    const problem = numberProblem(props, value, unit);
     const field = useField(props.label, value === null ? null : `${value}${unit}`, problem);
     return (
       <Field field={field} label={props.label} required={props.required}>
@@ -650,6 +729,7 @@ export const inputs: Renderers<typeof schemas> = {
       if (to === undefined || !props.items.length) return;
       e.preventDefault();
       const item = props.items[Math.min(Math.max(to, 0), props.items.length - 1)];
+      if (!item) return;
       select(item.id);
       document.getElementById(`${field.id}-${item.id}`)?.scrollIntoView({ block: "nearest" });
     };
@@ -690,6 +770,7 @@ export const inputs: Renderers<typeof schemas> = {
       if (!by) return;
       e.preventDefault();
       const next = props.options[(Math.max(at, 0) + by + props.options.length) % props.options.length];
+      if (!next) return;
       setValue(next.id);
       e.currentTarget.querySelector<HTMLElement>(`[data-id="${CSS.escape(next.id)}"]`)?.focus();
     };
@@ -757,12 +838,7 @@ export const inputs: Renderers<typeof schemas> = {
             ))}
             <input
               type="text"
-              role="combobox"
-              {...field.aria}
-              aria-expanded={open}
-              aria-controls={`${field.id}-list`}
-              aria-autocomplete="list"
-              aria-activedescendant={open && matches[active] ? `${field.id}-o${active}` : undefined}
+              {...comboAria(field, open, active, matches)}
               value={text}
               placeholder={picked.length ? undefined : props.placeholder}
               onChange={(e) => (setText(e.target.value), setOpen(true), setActive(0))}
@@ -772,31 +848,16 @@ export const inputs: Renderers<typeof schemas> = {
             />
           </div>
           {open && (
-            <ul
-              className="combo-list"
-              role="listbox"
-              id={`${field.id}-list`}
-              aria-label={props.label}
-              aria-multiselectable="true"
-            >
-              {matches.map((o, i) => (
-                <li
-                  key={o.id}
-                  id={`${field.id}-o${i}`}
-                  role="option"
-                  aria-selected={i === active}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => add(o.id)}
-                  onPointerEnter={() => setActive(i)}
-                >
-                  <span>{o.label}</span>
-                  {o.detail && <span className="detail">{o.detail}</span>}
-                </li>
-              ))}
-              {!matches.length && (
-                <li className="combo-none">{props.options.length === picked.length ? "All chosen" : "No match"}</li>
-              )}
-            </ul>
+            <ComboList
+              field={field}
+              label={props.label}
+              matches={matches}
+              active={active}
+              multiple
+              onPick={(o) => add(o.id)}
+              onActive={setActive}
+              empty={props.options.length === picked.length ? "All chosen" : "No match"}
+            />
           )}
         </div>
       </Field>
@@ -805,13 +866,7 @@ export const inputs: Renderers<typeof schemas> = {
   DateRange: ({ props, bindings }) => {
     const [value, setValue] = useHeld(props.value ?? null, bindings?.value);
     const [from, to] = [value?.from ?? "", value?.to ?? ""];
-    const problem =
-      from && to && to < from
-        ? "Ends before it starts."
-        : (from || to) && !(from && to)
-          ? "Give both days."
-          : missing(props.required, !from);
-    const field = useField(props.label, from && to ? `${from} to ${to}` : null, problem);
+    const field = useDateRangeField(props.label, from, to, props.required);
     const set = (next: { from: string; to: string }) => setValue(next.from || next.to ? next : null);
     return (
       <Field field={field} label={props.label} required={props.required} group>

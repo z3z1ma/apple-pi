@@ -229,7 +229,7 @@ export const review: Renderers<typeof schemas> = {
             </li>
           ))}
         </ul>
-        {pair.length === 2 && <Compare key={pair.join("\u0000")} before={pair[0]} after={pair[1]} layout="slider" />}
+        {pair.length === 2 && <Compare key={pair.join("\u0000")} before={pair[0]!} after={pair[1]!} layout="slider" />}
       </div>
     );
   },

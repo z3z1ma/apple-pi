@@ -49,22 +49,25 @@ window.fetch = (input: RequestInfo | URL, init: RequestInit = {}) =>
     );
   });
 
-addEventListener("message", ({ source, data }) => {
-  const w = source === parent && data ? waiting.get(data.id) : undefined;
-  if (!w) return;
-  if (data.type === "apple-pi:response" && data.error !== undefined)
-    return (waiting.delete(data.id), w.reject(new TypeError(data.error)));
-  if (data.type === "apple-pi:response" && data.stream)
+function response(
+  w: Waiting,
+  data: { id: string; error?: string; stream?: boolean; status: number; headers: HeadersInit; body: BodyInit },
+) {
+  if (data.error !== undefined) return (waiting.delete(data.id), w.reject(new TypeError(data.error)));
+  if (data.stream)
     return w.resolve(
       new Response(new ReadableStream<Uint8Array>({ start: (body) => void (w.body = body) }), {
         status: data.status,
         headers: data.headers,
       }),
     );
-  if (data.type === "apple-pi:response")
-    return (
-      waiting.delete(data.id), w.resolve(new Response(data.body, { status: data.status, headers: data.headers }))
-    );
+  return (waiting.delete(data.id), w.resolve(new Response(data.body, { status: data.status, headers: data.headers })));
+}
+
+addEventListener("message", ({ source, data }) => {
+  const w = source === parent && data ? waiting.get(data.id) : undefined;
+  if (!w) return;
+  if (data.type === "apple-pi:response") return response(w, data);
   if (data.type === "apple-pi:chunk") w.body?.enqueue(new Uint8Array(data.bytes));
   if (data.type === "apple-pi:end") {
     waiting.delete(data.id);

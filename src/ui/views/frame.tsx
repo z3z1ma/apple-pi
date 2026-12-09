@@ -89,7 +89,8 @@ function Part({
   const workspace = {
     open: page.open,
     pick: page.attach,
-    draft: ({ text, refs, to }: { text: string; refs?: string[]; to?: string[] }) => page.draft(text, { refs, to }),
+    draft: ({ text, refs, to }: { text: string; refs?: string[]; to?: string[] }) =>
+      page.draft(text, { ...(refs === undefined ? {} : { refs }), ...(to === undefined ? {} : { to }) }),
     // The host page ties the act to the page's revision and tells the page when the human commits it.
     propose: ({
       operation,
@@ -101,11 +102,14 @@ function Part({
       params: Record<string, unknown>;
       element?: string;
       event?: unknown;
-    }) => (page.propose(operation, params, { element, event }).catch(() => {}), undefined),
+    }) => (
+      page.propose(operation, params, { ...(element === undefined ? {} : { element }), event }).catch(() => {}),
+      undefined
+    ),
     withdraw: page.withdraw,
     acts,
     writeTo() {},
-    state: host,
+    ...(host === undefined ? {} : { state: host }),
     partials,
   };
   return (
@@ -120,8 +124,8 @@ function Part({
               recorded={null}
               finished={false}
               onRefused={setRefused}
-              events={events}
-              state={state}
+              {...(events === undefined ? {} : { events })}
+              {...(state === undefined ? {} : { state })}
             />
             {refused && <p className="fact-line page-refused">{refused}</p>}
           </Workspace.Provider>
@@ -129,6 +133,23 @@ function Part({
       </InlineRenderer.Provider>
     </Live.Provider>
   );
+}
+
+// Normalize a single component into a view and keep page callbacks outside its serialized JSON.
+function partView(key: string, spec: Record<string, unknown>) {
+  const whole = typeof spec === "object" && "elements" in spec;
+  if (whole && "data" in spec)
+    throw new TypeError(
+      "a view rendered by a page has no data sources: read with applePi.sql, file, files or run and pass the values in state or props",
+    );
+  if (whole) {
+    const state = spec.state as Record<string, unknown> | undefined;
+    return <Part text={JSON.stringify(spec)} {...(state === undefined ? {} : { state })} />;
+  }
+  const { on, ...element } = spec;
+  const events = on && typeof on === "object" ? (on as Record<string, (value: unknown) => void>) : undefined;
+  const text = JSON.stringify({ root: key, elements: { [key]: { props: {}, ...element } } });
+  return <Part text={text} {...(events === undefined ? {} : { events })} />;
 }
 
 const parts = new Map<Element, { root: Root; key: string }>();
@@ -145,17 +166,7 @@ function render(node: Element, spec: Record<string, unknown> | null) {
     part = { root: createRoot(node), key: `part${++made}` };
     parts.set(node, part);
   }
-  const whole = typeof spec === "object" && "elements" in spec;
-  if (whole && "data" in spec)
-    throw new TypeError(
-      "a view rendered by a page has no data sources: read with applePi.sql, file, files or run and pass the values in state or props",
-    );
-  const { on, ...element } = whole ? {} : spec;
-  const events = on && typeof on === "object" ? (on as Record<string, (value: unknown) => void>) : undefined;
-  const text = JSON.stringify(whole ? spec : { root: part.key, elements: { [part.key]: { props: {}, ...element } } });
-  part.root.render(
-    <Part text={text} events={events} state={whole ? (spec.state as Record<string, unknown>) : undefined} />,
-  );
+  part.root.render(partView(part.key, spec));
   return undefined;
 }
 

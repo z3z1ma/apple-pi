@@ -1,4 +1,4 @@
-import { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useId, useMemo, useRef, useState, type ContextType } from "react";
 import type { evidence as schemas } from "../../instruments/components/evidence.ts";
 import * as api from "../api.ts";
 import type { TaskFile } from "../api.ts";
@@ -48,6 +48,110 @@ export type FrameView = SourceView & { revision: string; owner: string | null; d
 const readable =
   /^\/api\/(state|events|timeline|choices\/open|file|path|mentions|watch|entries\/[^/]+|messages\/\d+|tasks\/\d+(\/messages|\/instruments)?|trajectories\/[^/]+(\/(entries|inferences|commands|script-calls))?)$/;
 const writable = ["/api/ops/introspect", "/api/views/errors"];
+
+type Tell = (message: unknown, transfer?: Transferable[]) => void;
+
+async function relayResponse(id: string | number, response: Response, tell: Tell) {
+  const headers = Object.fromEntries(
+    ["content-type", "x-revision"].flatMap((name) =>
+      response.headers.has(name) ? [[name, response.headers.get(name)!]] : [],
+    ),
+  );
+  if (!headers["content-type"]?.includes("ndjson")) {
+    const bytes = await response.arrayBuffer();
+    return tell({ type: "apple-pi:response", id, status: response.status, headers, body: bytes }, [bytes]);
+  }
+  tell({ type: "apple-pi:response", id, status: response.status, headers, stream: true });
+  const reader = response.body!.getReader();
+  for (let part = await reader.read(); !part.done; part = await reader.read())
+    tell({ type: "apple-pi:chunk", id, bytes: part.value }, [part.value.buffer]);
+  tell({ type: "apple-pi:end", id });
+}
+
+type FrameWorkspace = ContextType<typeof Workspace>;
+
+function draftFrame(data: Record<string, any>, view: FrameView, workspace: FrameWorkspace) {
+  if (typeof data.text !== "string") return;
+  const to = strings(data.to),
+    refs = strings(data.refs);
+  workspace.draft({
+    task: view.task ?? null,
+    path: view.path,
+    revision: view.revision,
+    text: data.text,
+    ...(to === undefined ? {} : { to }),
+    ...(refs === undefined ? {} : { refs }),
+  });
+}
+
+function handleNotice(data: Record<string, any>, view: FrameView, workspace: FrameWorkspace, using: boolean) {
+  if (data.type === "apple-pi:error" && typeof data.message === "string")
+    api.reportViewError({
+      ...(view.task === undefined ? {} : { task: view.task }),
+      path: view.path,
+      revision: view.revision,
+      message: data.message,
+    });
+  if (data.type === "apple-pi:withdraw" && workspace.acts.some((a) => a.id === data.act && a.path === view.path))
+    workspace.withdraw(data.act);
+  if (!using) return;
+  if (data.type === "apple-pi:draft") draftFrame(data, view, workspace);
+  if (data.type === "apple-pi:open" || data.type === "apple-pi:attach") navigateFrame(data, view, workspace);
+}
+
+function navigateFrame(data: Record<string, any>, view: FrameView, workspace: FrameWorkspace) {
+  if (typeof data.ref !== "string" || !reference.safeParse(data.ref).success) return;
+  const ref = absolute(data.ref, view.dir);
+  if (data.type === "apple-pi:open") workspace.open(ref, view.path);
+  else workspace.pick(ref);
+}
+
+function proposeFrame(
+  data: Record<string, any>,
+  id: string | number,
+  view: FrameView,
+  workspace: FrameWorkspace,
+  using: boolean,
+  tell: Tell,
+  waiting: Map<string, (string | number)[]>,
+) {
+  const act = !using
+    ? { error: "a page proposes while the human uses it" }
+    : typeof data.operation === "string"
+      ? proposal(data.operation, data.params ?? {})
+      : { error: "an act names its operation" };
+  if ("error" in act) return tell({ type: "apple-pi:value", id, error: act.error });
+  const made = workspace.propose({
+    task: view.task ?? null,
+    path: view.path,
+    revision: view.revision,
+    operation: data.operation,
+    params: act.params,
+    ...(typeof data.element === "string" ? { element: data.element } : {}),
+    event: data.event,
+    direct: view.direct,
+  });
+  if (!made) tell({ type: "apple-pi:value", id, error: "this page's composer takes no act from this view" });
+  else waiting.set(made, [...(waiting.get(made) ?? []), id]);
+}
+
+async function frameKit(library: unknown) {
+  if (typeof library === "string" && ["mermaid", "plot", "math"].includes(library))
+    return { js: await fetch(`/frame-drawing/${library}.js`).then((r) => r.text()) };
+  const [js, css] = await Promise.all([
+    fetch("/frame.js").then((r) => r.text()),
+    fetch("/frame.css").then((r) => r.text()),
+  ]);
+  return { js, css };
+}
+
+function queueSql(reads: Promise<void>, id: string | number, data: Record<string, any>, tell: Tell) {
+  if (typeof data.sql !== "string") return reads;
+  return reads
+    .then(() => api.introspect(data.sql, undefined, Array.isArray(data.params) ? data.params : []))
+    .catch((error: Error) => ({ error: error.message }))
+    .then((result) => tell({ type: "apple-pi:rows", id, ...result }));
+}
 
 export function HtmlFrame({ html, title, view }: { html: string; title: string; view?: FrameView }) {
   const frame = useRef<HTMLIFrameElement>(null);
@@ -117,7 +221,15 @@ export function HtmlFrame({ html, title, view }: { html: string; title: string; 
           key!,
           api.watchPath(at.path, at.deep, () => tell({ type: "apple-pi:changed" })),
         );
-      tell({ type: "apple-pi:value", id, ...(await api.readViewSource({ path: view.path, task: view.task, source })) });
+      tell({
+        type: "apple-pi:value",
+        id,
+        ...(await api.readViewSource({
+          path: view.path,
+          ...(view.task === undefined ? {} : { task: view.task }),
+          source,
+        })),
+      });
     };
     // A read of the host's components in the page, made with the human's token and answered with its status, two headers
     // and its bytes, or line by line for a stream. Errors are reported as the page's own; nothing else is written.
@@ -149,20 +261,7 @@ export function HtmlFrame({ html, title, view }: { html: string; title: string; 
               }
             : { signal: gone.signal },
         );
-        const headers = Object.fromEntries(
-          ["content-type", "x-revision"].flatMap((name) =>
-            response.headers.has(name) ? [[name, response.headers.get(name)!]] : [],
-          ),
-        );
-        if (!headers["content-type"]?.includes("ndjson")) {
-          const bytes = await response.arrayBuffer();
-          return tell({ type: "apple-pi:response", id, status: response.status, headers, body: bytes }, [bytes]);
-        }
-        tell({ type: "apple-pi:response", id, status: response.status, headers, stream: true });
-        const reader = response.body!.getReader();
-        for (let part = await reader.read(); !part.done; part = await reader.read())
-          tell({ type: "apple-pi:chunk", id, bytes: part.value }, [part.value.buffer]);
-        tell({ type: "apple-pi:end", id });
+        await relayResponse(id, response, tell);
       } catch (error) {
         tell({ type: "apple-pi:response", id, error: (error as Error).message });
       } finally {
@@ -172,73 +271,45 @@ export function HtmlFrame({ html, title, view }: { html: string; title: string; 
     const receive = async ({ source, data }: MessageEvent) => {
       if (source !== frame.current?.contentWindow || !data || typeof data !== "object") return;
       const { workspace, view } = latest.current;
-      const { type, id } = data;
-      const asked = typeof id === "string" || typeof id === "number";
-      const using = document.activeElement === frame.current;
-      const at = (ref: unknown) =>
-        typeof ref === "string" && reference.safeParse(ref).success && view ? absolute(ref, view.dir) : null;
-      if (type === "apple-pi:error" && typeof data.message === "string" && view)
-        api.reportViewError({ task: view.task, path: view.path, revision: view.revision, message: data.message });
       if (!view) return;
-      if (type === "apple-pi:draft" && using && typeof data.text === "string")
-        workspace.draft({
-          task: view.task ?? null,
-          to: strings(data.to),
-          path: view.path,
-          revision: view.revision,
-          text: data.text,
-          refs: strings(data.refs),
-        });
-      if (type === "apple-pi:open" && using && at(data.ref)) workspace.open(at(data.ref)!, view.path);
-      if (type === "apple-pi:attach" && using && at(data.ref)) workspace.pick(at(data.ref)!);
-      if (type === "apple-pi:withdraw" && workspace.acts.some((a) => a.id === data.act && a.path === view.path))
-        workspace.withdraw(data.act);
-      if (type === "apple-pi:abort") relays.get(id)?.abort();
-      if (!asked) return;
-      if (type === "apple-pi:propose") {
-        const act = !using
-          ? { error: "a page proposes while the human uses it" }
-          : typeof data.operation === "string"
-            ? proposal(data.operation, data.params ?? {})
-            : { error: "an act names its operation" };
-        if ("error" in act) return tell({ type: "apple-pi:value", id, error: act.error });
-        const element = typeof data.element === "string" ? data.element : undefined;
-        const made = workspace.propose({
-          task: view.task ?? null,
-          path: view.path,
-          revision: view.revision,
-          operation: data.operation,
-          params: act.params,
-          element,
-          event: data.event,
-          direct: view.direct,
-        });
-        if (!made)
-          return tell({ type: "apple-pi:value", id, error: "this page's composer takes no act from this view" });
-        waiting.current.set(made, [...(waiting.current.get(made) ?? []), id]);
+      const using = document.activeElement === frame.current;
+      const { type, id } = data;
+      if (type === "apple-pi:abort") return relays.get(id)?.abort();
+      handleNotice(data, view, workspace, using);
+      if (typeof id !== "string" && typeof id !== "number") return;
+      await answer(data, id, view, workspace, using);
+    };
+    const answer = async (
+      data: Record<string, any>,
+      id: string | number,
+      view: FrameView,
+      workspace: ContextType<typeof Workspace>,
+      using: boolean,
+    ) => {
+      switch (data.type) {
+        case "apple-pi:propose": {
+          proposeFrame(data, id, view, workspace, using, tell, waiting.current);
+          break;
+        }
+        case "apple-pi:state":
+          tell({ type: "apple-pi:value", id, value: workspace.state ?? null });
+          break;
+        case "apple-pi:acts":
+          tell({ type: "apple-pi:value", id, value: workspace.acts.filter((a) => a.path === view.path) });
+          break;
+        case "apple-pi:kit":
+          tell({ type: "apple-pi:value", id, value: await frameKit(data.library) });
+          break;
+        case "apple-pi:fetch":
+          relay(id, data.path, data.method, data.body);
+          break;
+        case "apple-pi:sql":
+          reads = queueSql(reads, id, data, tell);
+          break;
+        case "apple-pi:read":
+          readSource(id, data.source);
+          break;
       }
-      if (type === "apple-pi:state") tell({ type: "apple-pi:value", id, value: workspace.state ?? null });
-      if (type === "apple-pi:acts")
-        tell({ type: "apple-pi:value", id, value: workspace.acts.filter((a) => a.path === view.path) });
-      if (type === "apple-pi:kit" && ["mermaid", "plot", "math"].includes(data.library))
-        tell({
-          type: "apple-pi:value",
-          id,
-          value: { js: await fetch(`/frame-drawing/${data.library}.js`).then((r) => r.text()) },
-        });
-      else if (type === "apple-pi:kit") {
-        const [js, css] = await Promise.all(
-          ["/frame.js", "/frame.css"].map((file) => fetch(file).then((r) => r.text())),
-        );
-        tell({ type: "apple-pi:value", id, value: { js, css } });
-      }
-      if (type === "apple-pi:fetch") relay(id, data.path, data.method, data.body);
-      if (type === "apple-pi:sql" && typeof data.sql === "string")
-        reads = reads
-          .then(() => api.introspect(data.sql, undefined, Array.isArray(data.params) ? data.params : []))
-          .catch((error: Error) => ({ error: error.message }))
-          .then((result) => tell({ type: "apple-pi:rows", id, ...result }));
-      if (type === "apple-pi:read") readSource(id, data.source);
     };
     addEventListener("message", receive);
     return () => {
@@ -294,6 +365,11 @@ export const evidence: Renderers<typeof schemas> = {
     );
   },
   Code: ({ props }) => (
-    <Code path={props.path} annotations={props.annotations} filter={props.filter} follow={props.follow} />
+    <Code
+      path={props.path}
+      {...(props.annotations === undefined ? {} : { annotations: props.annotations })}
+      {...(props.filter === undefined ? {} : { filter: props.filter })}
+      {...(props.follow === undefined ? {} : { follow: props.follow })}
+    />
   ),
 };

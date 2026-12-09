@@ -4,7 +4,7 @@ import type { evidence as schemas } from "../../instruments/components/evidence.
 import type { Renderers } from "./registry.tsx";
 import { useWindow } from "./window.ts";
 
-type Look = { tone?: string; bold?: boolean; dim?: boolean };
+type Look = { tone?: string | undefined; bold?: boolean; dim?: boolean };
 type Run = Look & { text: string };
 
 const TONES: Record<number, string> = {
@@ -18,6 +18,26 @@ const TONES: Record<number, string> = {
   37: "full",
 };
 
+// SGR changes persist across lines; extended colour parameters are skipped as a unit.
+function sgr(look: Look, codes: number[]): Look {
+  for (let i = 0; i < codes.length; i++) {
+    const c = codes[i]!;
+    if (c === 0) look = {};
+    else if (c === 1) look = { ...look, bold: true };
+    else if (c === 2) look = { ...look, dim: true };
+    else if (c === 22) look = { ...look, bold: false, dim: false };
+    else if (c === 39) look = { ...look, tone: undefined };
+    else if (c === 38) i += codes[i + 1] === 5 ? 2 : 4;
+    else look = color(look, c);
+  }
+  return look;
+}
+
+function color(look: Look, code: number): Look {
+  const tone = TONES[code >= 90 ? code - 60 : code];
+  return tone ? { ...look, tone } : look;
+}
+
 function paint(lines: string[]): Run[][] {
   let look: Look = {};
   return lines.map((line) => {
@@ -30,16 +50,7 @@ function paint(lines: string[]): Run[][] {
       at = m.index + m[0].length;
       if (m[2] !== "m") continue;
       const codes = m[1] ? m[1].split(";").map(Number) : [0];
-      for (let i = 0; i < codes.length; i++) {
-        const c = codes[i];
-        if (c === 0) look = {};
-        else if (c === 1) look = { ...look, bold: true };
-        else if (c === 2) look = { ...look, dim: true };
-        else if (c === 22) look = { ...look, bold: false, dim: false };
-        else if (c === 39) look = { ...look, tone: undefined };
-        else if (c === 38) i += codes[i + 1] === 5 ? 2 : 4;
-        else if (TONES[c >= 90 ? c - 60 : c]) look = { ...look, tone: TONES[c >= 90 ? c - 60 : c] };
-      }
+      look = sgr(look, codes);
     }
     if (at < line.length) runs.push({ ...look, text: line.slice(at) });
     // Strip non-SGR terminal control sequences from displayed text.
@@ -123,7 +134,7 @@ export const log: Renderers<Pick<typeof schemas, "Log">> = {
               <li key={i} data-row="">
                 <span className="log-n">{i + 1}</span>
                 <span className="log-text">
-                  {painted[i].map((r, k) => (
+                  {painted[i]!.map((r, k) => (
                     <span key={k} data-tone={r.tone} data-bold={r.bold || undefined} data-dim={r.dim || undefined}>
                       {marked(r.text, words)}
                     </span>

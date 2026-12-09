@@ -30,7 +30,7 @@ const hhmm = (t: number) =>
   new Date(t).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const monthOf = (t: number) => `${new Date(t).getFullYear()}-${String(new Date(t).getMonth() + 1).padStart(2, "0")}`;
 const step = (month: string, by: number) => {
-  const [y, m] = month.split("-").map(Number);
+  const [y = NaN, m = NaN] = month.split("-").map(Number);
   return monthOf(new Date(y, m - 1 + by, 1).getTime());
 };
 
@@ -39,7 +39,7 @@ type Item = Calendar["items"][number];
 
 // Each week's items in lanes, so an item that spans days is one bar at one height.
 function weeks(month: string, items: Item[]) {
-  const [y, m] = month.split("-").map(Number);
+  const [y = NaN, m = NaN] = month.split("-").map(Number);
   const offset = (new Date(y, m - 1, 1).getDay() + 6) % 7;
   const spans = items.map((item) => {
     const from = dayOf(moment(item.start));
@@ -47,9 +47,11 @@ function weeks(month: string, items: Item[]) {
   });
   const out = [];
   for (let w = 0; w < 6; w++) {
-    const days = Array.from({ length: 7 }, (_, d) => new Date(y, m - 1, 1 - offset + w * 7 + d).getTime());
-    if (w > 3 && new Date(days[0]).getMonth() !== m - 1) break;
-    const [lo, hi] = [days[0], days[6]];
+    const date = (d: number) => new Date(y, m - 1, 1 - offset + w * 7 + d).getTime();
+    const days = [date(0), date(1), date(2), date(3), date(4), date(5), date(6)] as const;
+    const lo = days[0];
+    const hi = days[6];
+    if (w > 3 && new Date(lo).getMonth() !== m - 1) break;
     const here = spans.filter((s) => s.to >= lo && s.from <= hi).sort((a, b) => a.from - b.from || b.to - a.to);
     const lanes: number[] = [];
     const placed = here.map((s) => {
@@ -58,9 +60,72 @@ function weeks(month: string, items: Item[]) {
       lanes[lane] = s.to;
       return { ...s, lane };
     });
-    out.push({ days, placed, lanes: lanes.length });
+    out.push({ days, lo, hi, placed, lanes: lanes.length });
   }
   return out;
+}
+
+type FeedItem = (typeof schemas)["Feed"]["props"]["_zod"]["output"]["items"][number];
+function isNewFeedDay(item: FeedItem, previous: FeedItem | undefined) {
+  return !previous || dayOf(moment(item.at)) !== dayOf(moment(previous.at));
+}
+
+function CalendarBarLabel({ item, starts, day, to }: { item: Item; starts: boolean; day: number; to: number }) {
+  const timed = typeof item.start === "string" && item.start.includes("T");
+  return (
+    <>
+      {item.status && <i aria-hidden="true" />}
+      {timed && starts && <span className="cal-time">{hhmm(moment(item.start))}</span>}
+      <span className="cal-title">{item.title}</span>
+      {to > day && (
+        <span className="cal-until">
+          → {new Date(to).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+        </span>
+      )}
+    </>
+  );
+}
+
+// Only the first visible cell of a bar owns its width and keyboard stop. Continuations fill the remaining lanes.
+function barGeometry(p: { from: number; to: number }, day: number, column: number, last: number) {
+  const head = p.from === day || column === 0;
+  return {
+    "data-cont": head ? undefined : "",
+    "data-long": head && p.to > day && column < 6 ? "" : undefined,
+    style: head ? ({ "--span": Math.round((Math.min(p.to, last) - day) / DAY) + 1 } as CSSProperties) : undefined,
+    tabIndex: head ? 0 : -1,
+  };
+}
+
+function CalendarBar({
+  placed: p,
+  day,
+  column,
+  last,
+  selection,
+}: {
+  placed: { item: Item; from: number; to: number };
+  day: number;
+  column: number;
+  last: number;
+  selection: ReturnType<typeof useSelection>;
+}) {
+  return (
+    <button
+      type="button"
+      className="cal-item"
+      data-tone={p.item.status ? tone(p.item.status) : undefined}
+      data-from={p.from === day || undefined}
+      data-to={p.to === day || undefined}
+      aria-selected={selection.is(p.item)}
+      {...barGeometry(p, day, column, last)}
+      title={p.item.title}
+      onClick={() => selection.select(p.item)}
+      onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), selection.select(p.item, true))}
+    >
+      <CalendarBarLabel item={p.item} starts={p.from === day} day={day} to={p.to} />
+    </button>
+  );
 }
 
 export const dated: Renderers<Pick<typeof schemas, "Feed" | "Calendar" | "Tags">> = {
@@ -69,7 +134,7 @@ export const dated: Renderers<Pick<typeof schemas, "Feed" | "Calendar" | "Tags">
     const items = [...view.props.items].sort((a, b) => moment(b.at) - moment(a.at));
     const selection = useSelection(view, view.props.items);
     const lines = items.flatMap((item, i) =>
-      i === 0 || dayOf(moment(item.at)) !== dayOf(moment(items[i - 1].at)) ? [dayOf(moment(item.at)), item] : [item],
+      isNewFeedDay(item, items[i - 1]) ? [dayOf(moment(item.at)), item] : [item],
     );
     const drawn = useWindow<HTMLOListElement>(lines.length);
     if (!items.length) return <p className="empty">Nothing yet.</p>;
@@ -127,7 +192,7 @@ export const dated: Renderers<Pick<typeof schemas, "Feed" | "Calendar" | "Tags">
     const shown = month ?? first;
     const selection = useSelection(view, props.items);
     const today = dayOf(Date.now());
-    const [y, m] = shown.split("-").map(Number);
+    const [y = NaN, m = NaN] = shown.split("-").map(Number);
     const grid = useRef<HTMLDivElement>(null);
     const keys = (e: KeyboardEvent) => {
       if (e.key !== "PageUp" && e.key !== "PageDown") return;
@@ -177,8 +242,8 @@ export const dated: Renderers<Pick<typeof schemas, "Feed" | "Calendar" | "Tags">
               </span>
             ))}
           </div>
-          {weeks(shown, props.items).map(({ days, placed, lanes }) => (
-            <div key={days[0]} className="cal-week" role="row" style={{ "--lanes": lanes } as CSSProperties}>
+          {weeks(shown, props.items).map(({ days, lo, hi, placed, lanes }) => (
+            <div key={lo} className="cal-week" role="row" style={{ "--lanes": lanes } as CSSProperties}>
               {days.map((day, d) => {
                 const here = placed.filter((p) => p.from <= day && p.to >= day);
                 return (
@@ -197,39 +262,7 @@ export const dated: Renderers<Pick<typeof schemas, "Feed" | "Calendar" | "Tags">
                     {Array.from({ length: lanes }, (_, lane) => {
                       const p = here.find((p) => p.lane === lane);
                       if (!p) return <span key={lane} className="cal-gap" aria-hidden="true" />;
-                      const head = p.from === day || d === 0;
-                      const timed = typeof p.item.start === "string" && p.item.start.includes("T");
-                      return (
-                        <button
-                          key={lane}
-                          type="button"
-                          className="cal-item"
-                          data-tone={p.item.status ? tone(p.item.status) : undefined}
-                          data-from={p.from === day || undefined}
-                          data-to={p.to === day || undefined}
-                          aria-selected={selection.is(p.item)}
-                          data-cont={head ? undefined : ""}
-                          data-long={head && p.to > day && d < 6 ? "" : undefined}
-                          style={
-                            head
-                              ? ({ "--span": Math.round((Math.min(p.to, days[6]) - day) / DAY) + 1 } as CSSProperties)
-                              : undefined
-                          }
-                          tabIndex={head ? 0 : -1}
-                          title={p.item.title}
-                          onClick={() => selection.select(p.item)}
-                          onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), selection.select(p.item, true))}
-                        >
-                          {p.item.status && <i aria-hidden="true" />}
-                          {timed && p.from === day && <span className="cal-time">{hhmm(moment(p.item.start))}</span>}
-                          <span className="cal-title">{p.item.title}</span>
-                          {p.to > day && (
-                            <span className="cal-until">
-                              → {new Date(p.to).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
-                            </span>
-                          )}
-                        </button>
-                      );
+                      return <CalendarBar key={lane} placed={p} day={day} column={d} last={hi} selection={selection} />;
                     })}
                   </div>
                 );

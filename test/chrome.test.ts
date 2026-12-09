@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { parseSync, Visitor } from "oxc-parser";
 import { type Page } from "playwright-core";
+import { parseSync, Visitor, type Expression } from "oxc-parser";
 import {
   call,
   launchBrowser,
@@ -546,11 +548,52 @@ const others = readdirSync(join(import.meta.dirname, "../src/ui"), { recursive: 
   .filter((file) => file.endsWith(".tsx") && file !== "keys.tsx" && !chrome.includes(file));
 const source = (file: string) => readFileSync(join(import.meta.dirname, "../src/ui", file), "utf8");
 
+// Inspect runtime object properties, not type annotations or function parameters.
+// A conditional binding may be absent, but any binding it supplies must come from KEYS.
+function fromKeys(value: Expression): boolean {
+  if (value.type === "ConditionalExpression") return fromKeys(value.consequent) && fromKeys(value.alternate);
+  if (value.type === "Identifier") return value.name === "undefined";
+  if (value.type !== "MemberExpression") return false;
+  let root = value.object;
+  while (root.type === "MemberExpression") root = root.object;
+  return root.type === "Identifier" && root.name === "KEYS";
+}
+
+function checkPaletteBindings() {
+  const text = source("palette.tsx");
+  const parsed = parseSync("palette.tsx", text);
+  assert.deepEqual(parsed.errors, []);
+  new Visitor({
+    ObjectExpression(node) {
+      for (const property of node.properties) {
+        if (property.type !== "Property" || property.shorthand) continue;
+        if (property.key.type !== "Identifier" || property.key.name !== "key") continue;
+        const value = property.value;
+        assert.ok(fromKeys(value), `a palette line's key comes from KEYS: ${text.slice(value.start, value.end)}`);
+      }
+    },
+  }).visit(parsed.program);
+}
+
 test("every key the chrome prints comes from KEYS", () => {
   for (const file of chrome)
     assert.equal(printsKeysItself(source(file)), 0, `${file} prints a key without Kbd or KeyHint`);
-  for (const [, value] of source("palette.tsx").matchAll(/\bkey: ([^,}]+)/g))
-    assert.match(value!, /KEYS\./, `a palette line's key comes from KEYS: ${value}`);
+  const paletteSource = source("palette.tsx");
+  const parsed = parseSync("palette.tsx", paletteSource);
+  assert.deepEqual(parsed.errors, []);
+  const bindings: string[] = [];
+  new Visitor({
+    ObjectExpression: (node) => {
+      for (const property of node.properties) {
+        if (property.type !== "Property") continue;
+        const key = property.key;
+        if ((key.type === "Identifier" && key.name === "key") || (key.type === "Literal" && key.value === "key"))
+          bindings.push(paletteSource.slice(property.value.start, property.value.end));
+      }
+    },
+  }).visit(parsed.program);
+  assert.ok(bindings.length > 0, "palette lines declare runtime key bindings");
+  for (const value of bindings) assert.match(value, /KEYS\./, `a palette line's key comes from KEYS: ${value}`);
 });
 
 test("every key the other places print comes from KEYS", () => {

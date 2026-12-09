@@ -236,10 +236,10 @@ export function useData(spec: View, view: SourceView & { revision: string }, sta
     [key],
   );
   return useMemo(() => {
-    if (names.some((name) => !outcomes[name])) return undefined;
     const loaded: Loaded = { values: {}, errors: {}, stopped: [] };
     for (const name of names) {
       const outcome = outcomes[name];
+      if (!outcome) return undefined;
       loaded.values[name] = "value" in outcome ? outcome.value : null;
       if ("error" in outcome) loaded.errors[name] = outcome.error;
       if ("stopped" in outcome && !loaded.stopped.includes(outcome.stopped)) loaded.stopped.push(outcome.stopped);

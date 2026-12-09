@@ -38,7 +38,7 @@ function Frame({
   foot,
   sized,
 }: {
-  title?: string;
+  title?: string | undefined;
   label: string;
   empty: string | null;
   width: number;
@@ -90,7 +90,8 @@ function Frame({
               onPointerLeave={() => setAt(null)}
               onPointerUp={(e) => {
                 const i = local(e);
-                if (i !== null) press(items[i].datum);
+                const item = i === null ? undefined : items[i];
+                if (item) press(item.datum);
               }}
             >
               {children(at)}
@@ -108,7 +109,10 @@ const emptyText = (m: Model, props: PlotProps["props"]) =>
   m.given ? (props.y ? `No row has a number in “${props.y}”.` : `No row has “${props.x}”.`) : "No rows yet.";
 const other: Look = { "data-k": 1 };
 const total = (m: Model, x: number, shown: number[]) => shown.reduce((sum, s) => sum + (m.value(x, s) ?? 0), 0);
-const arc = (cx: number, cy: number, r: number, a: number) => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+const arc = (cx: number, cy: number, r: number, a: number): [number, number] => [
+  cx + r * Math.cos(a),
+  cy + r * Math.sin(a),
+];
 
 function Pie({ m, props, looks: look, keys, hidden, title, pressed, press }: PlotProps) {
   const [ref, width] = useWidth<HTMLDivElement>();
@@ -194,7 +198,7 @@ function Pie({ m, props, looks: look, keys, hidden, title, pressed, press }: Plo
           })}
           {hole > 0 && (
             <text className="donut-total" x={cx} y={cy} dy="0.32em" textAnchor="middle">
-              {short(at !== null ? drawn[at].v : sum, f)}
+              {short((at === null ? undefined : drawn[at]?.v) ?? sum, f)}
             </text>
           )}
         </>
@@ -203,10 +207,7 @@ function Pie({ m, props, looks: look, keys, hidden, title, pressed, press }: Plo
   );
 }
 
-function Radar({ m, props, looks: look, hidden, focus, domain, title, pressed, press }: PlotProps) {
-  const [ref, width] = useWidth<HTMLDivElement>();
-  const f = (props.format ?? "number") as Format;
-  const shown = m.names.map((_, i) => i).filter((i) => !hidden.has(i));
+function radarGeometry(m: Model, shown: number[], width: number, domain: PlotProps["domain"]) {
   const spokes = m.xs;
   let most = domain?.[1] ?? 0;
   if (!domain) for (const x of spokes) for (const s of shown) most = Math.max(most, m.value(x, s) ?? 0);
@@ -217,10 +218,19 @@ function Radar({ m, props, looks: look, hidden, focus, domain, title, pressed, p
   const [cx, cy] = [width / 2, height / 2];
   const angle = (i: number) => -Math.PI / 2 + (i / spokes.length) * Math.PI * 2;
   const point = (i: number, v: number) => arc(cx, cy, (Math.max(0, v) / rings.at(-1)!) * r, angle(i));
+  return { rings, r, height, cx, cy, angle, point };
+}
+
+function Radar({ m, props, looks: look, hidden, focus, domain, title, pressed, press }: PlotProps) {
+  const [ref, width] = useWidth<HTMLDivElement>();
+  const f = (props.format ?? "number") as Format;
+  const shown = m.names.map((_, i) => i).filter((i) => !hidden.has(i));
+  const spokes = m.xs;
+  const { rings, r, height, cx, cy, angle, point } = radarGeometry(m, shown, width, domain);
   const items: Item[] = spokes.map((x, i) => ({
     x: arc(cx, cy, r, angle(i))[0],
     head: String(m.raw(x)),
-    rows: shown.map((s) => ({ name: m.names[s], value: formatted(m.value(x, s), f), look: look[s] })),
+    rows: shown.map((s) => ({ name: m.names[s]!, value: formatted(m.value(x, s), f), look: look[s]! })),
     datum: { [keyOf(props.x)]: m.raw(x), [keyOf(props.y ?? "count")]: total(m, x, shown) },
   }));
   const hit = (x: number, y: number) => {
@@ -305,21 +315,21 @@ function Funnel({ m, props, looks: look, hidden, focus, title, pressed, press }:
   const most = Math.max(...values, 0) || 1;
   const names = stages.map((x) => String(m.raw(x)));
   const nameWidth = Math.min(width * 0.32, Math.max(...names.map((n) => n.length)) * CH + 12);
-  const figures = stages.map((_, i) => `${short(values[i], f)}  ${Math.round((values[i] / first) * 100)}%`);
+  const figures = stages.map((_, i) => `${short(values[i]!, f)}  ${Math.round((values[i]! / first) * 100)}%`);
   const figureWidth = Math.max(...figures.map((t) => t.length)) * CH + 12;
   const [left, plotWidth] = [nameWidth, Math.max(0, width - nameWidth - figureWidth)];
   const ROW = CELL + 8;
   const items: Item[] = stages.map((x, i) => ({
     x: left + plotWidth / 2,
-    head: names[i],
+    head: names[i]!,
     rows: [
-      ...shown.map((s) => ({ name: m.names[s], value: formatted(m.value(x, s), f), look: look[s] })),
+      ...shown.map((s) => ({ name: m.names[s]!, value: formatted(m.value(x, s), f), look: look[s]! })),
       ...(i
-        ? [{ name: "from the step before", value: `${((values[i] / (values[i - 1] || 1)) * 100).toFixed(1)}%` }]
+        ? [{ name: "from the step before", value: `${((values[i]! / (values[i - 1] || 1)) * 100).toFixed(1)}%` }]
         : []),
-      { name: `from ${names[0]}`, value: `${((values[i] / first) * 100).toFixed(1)}%` },
+      { name: `from ${names[0]}`, value: `${((values[i]! / first) * 100).toFixed(1)}%` },
     ],
-    datum: { [keyOf(props.x)]: m.raw(x), [keyOf(props.y ?? "count")]: values[i] },
+    datum: { [keyOf(props.x)]: m.raw(x), [keyOf(props.y ?? "count")]: values[i]! },
   }));
   const hit = (_: number, y: number) => (y >= 0 && y < stages.length * ROW ? Math.floor(y / ROW) : null);
   return (
@@ -336,7 +346,7 @@ function Funnel({ m, props, looks: look, hidden, focus, title, pressed, press }:
     >
       {(at) =>
         stages.map((x, i) => {
-          const w = (Math.max(0, values[i]) / most) * plotWidth;
+          const w = (Math.max(0, values[i]!) / most) * plotWidth;
           let from = left + (plotWidth - w) / 2;
           return (
             <g
@@ -347,12 +357,12 @@ function Funnel({ m, props, looks: look, hidden, focus, title, pressed, press }:
             >
               {at === i && <rect className="band" x={0} y={i * ROW} width={width} height={ROW} />}
               <text className="row-name" x={nameWidth - 12} y={i * ROW + ROW / 2} dy="0.32em" textAnchor="end">
-                {names[i].length * CH > nameWidth - 12
-                  ? `${names[i].slice(0, Math.max(1, Math.floor((nameWidth - 12) / CH) - 1))}…`
-                  : names[i]}
+                {names[i]!.length * CH > nameWidth - 12
+                  ? `${names[i]!.slice(0, Math.max(1, Math.floor((nameWidth - 12) / CH) - 1))}…`
+                  : names[i]!}
               </text>
               {shown.map((s) => {
-                const part = values[i] ? (Math.max(0, m.value(x, s) ?? 0) / values[i]) * w : 0;
+                const part = values[i]! ? (Math.max(0, m.value(x, s) ?? 0) / values[i]!) * w : 0;
                 const rect = (
                   <rect
                     key={s}
@@ -429,7 +439,7 @@ function Treemap({ m, props, looks: groupLooks, hidden, focus, title, pressed, p
     agentOf,
   );
   // Without groups, each tile takes its own hue, as a pie's slices do.
-  const lookOf = (t: { x: number; s: number }) => (props.series ? groupLooks[t.s] : tileLooks[m.xs.indexOf(t.x)]);
+  const lookOf = (t: { x: number; s: number }) => (props.series ? groupLooks[t.s]! : tileLooks[m.xs.indexOf(t.x)]!);
   const f = (props.format ?? "number") as Format;
   const shown = m.names.map((_, i) => i).filter((i) => !hidden.has(i));
   const height = Math.round(PLOT * 1.5);
@@ -452,7 +462,7 @@ function Treemap({ m, props, looks: groupLooks, hidden, focus, title, pressed, p
     ],
     datum: {
       [keyOf(props.x)]: m.raw(t.x),
-      ...(props.series ? { [keyOf(props.series)]: m.names[t.s] } : {}),
+      ...(props.series ? { [keyOf(props.series)]: m.names[t.s]! } : {}),
       [keyOf(props.y ?? "count")]: t.v,
     },
   }));
@@ -515,17 +525,17 @@ const isoDay = (t: number) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
-// Days in week columns, Monday on top; more weeks than fit at a readable size wrap into bands, one under another.
-function Calendar({ m, props, looks: look, hidden, title, pressed, press }: PlotProps) {
-  const [ref, width] = useWidth<HTMLDivElement>();
-  const f = (props.format ?? "number") as Format;
-  const shown = m.names.map((_, i) => i).filter((i) => !hidden.has(i));
+function calendarDays(m: Model, props: PlotProps["props"], shown: number[]) {
   if (m.kind !== "time" && m.xs.length)
     throw new Error(`x must be ISO dates or times for a calendar; “${props.x}” is not`);
   const days = new Map<number, number>();
   for (const x of m.xs) days.set(dayOf(x), (days.get(dayOf(x)) ?? 0) + total(m, x, shown));
+  return days;
+}
+
+function calendarGeometry(days: Map<number, number>, width: number) {
   const keys = [...days.keys()].sort((a, b) => a - b);
-  const start = keys.length ? dayOf(keys[0] - ((new Date(keys[0]).getDay() + 6) % 7) * DAY) : 0;
+  const start = keys.length ? dayOf(keys[0]! - ((new Date(keys[0]!).getDay() + 6) % 7) * DAY) : 0;
   const weeks = keys.length ? Math.floor(Math.round((keys.at(-1)! - start) / DAY) / 7) + 1 : 0;
   const gutter = 3 * CH + 8;
   const fit = Math.floor((width - gutter) / Math.max(1, weeks));
@@ -539,24 +549,6 @@ function Calendar({ m, props, looks: look, hidden, title, pressed, press }: Plot
     const week = Math.floor(Math.round((dayOf(t) - start) / DAY) / 7);
     const weekday = (new Date(t).getDay() + 6) % 7;
     return { x: gutter + (week % perBand) * cell, y: Math.floor(week / perBand) * bandHeight + 16 + weekday * cell };
-  };
-  const items: Item[] = keys.map((t) => ({
-    x: place(t).x + cell / 2,
-    head: new Date(t).toLocaleDateString(undefined, {
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    }),
-    rows: [{ name: shown.length === 1 ? m.names[shown[0]] : "total", value: formatted(days.get(t), f) }],
-    datum: { [keyOf(props.x)]: isoDay(t), [keyOf(props.y ?? "count")]: days.get(t)! },
-  }));
-  const hit = (x: number, y: number) => {
-    const i = keys.findIndex((t) => {
-      const p = place(t);
-      return x >= p.x && x < p.x + cell && y >= p.y && y < p.y + cell;
-    });
-    return i < 0 ? null : i;
   };
   const months: { x: number; y: number; text: string }[] = [];
   for (let w = 0; w < weeks; w++) {
@@ -576,7 +568,35 @@ function Calendar({ m, props, looks: look, hidden, title, pressed, press }: Plot
       });
     }
   }
-  const agent = shown.length === 1 && look[shown[0]]["data-agent"] !== undefined ? look[shown[0]] : null;
+  return { keys, weeks, start, cell, bands, bandHeight, most, place, months };
+}
+
+// Days in week columns, Monday on top; more weeks than fit at a readable size wrap into bands, one under another.
+function Calendar({ m, props, looks: look, hidden, title, pressed, press }: PlotProps) {
+  const [ref, width] = useWidth<HTMLDivElement>();
+  const f = (props.format ?? "number") as Format;
+  const shown = m.names.map((_, i) => i).filter((i) => !hidden.has(i));
+  const days = calendarDays(m, props, shown);
+  const { keys, weeks, start, cell, bands, bandHeight, most, place, months } = calendarGeometry(days, width);
+  const items: Item[] = keys.map((t) => ({
+    x: place(t).x + cell / 2,
+    head: new Date(t).toLocaleDateString(undefined, {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    }),
+    rows: [{ name: shown.length === 1 ? m.names[shown[0]!]! : "total", value: formatted(days.get(t), f) }],
+    datum: { [keyOf(props.x)]: isoDay(t), [keyOf(props.y ?? "count")]: days.get(t)! },
+  }));
+  const hit = (x: number, y: number) => {
+    const i = keys.findIndex((t) => {
+      const p = place(t);
+      return x >= p.x && x < p.x + cell && y >= p.y && y < p.y + cell;
+    });
+    return i < 0 ? null : i;
+  };
+  const agent = shown.length === 1 && look[shown[0]!]!["data-agent"] !== undefined ? look[shown[0]!]! : null;
   return (
     <Frame
       title={title}
@@ -647,27 +667,104 @@ function Calendar({ m, props, looks: look, hidden, title, pressed, press }: Plot
 
 export const parts = { pie: Pie, donut: Pie, radar: Radar, funnel: Funnel, treemap: Treemap, calendar: Calendar };
 
+const scaleShare = (low: number, high: number) => (v: number) =>
+  Math.min(1, Math.max(0, (v - low) / (high - low || 1)));
+
 type Components = Pick<typeof schemas, "Sparkline" | "Gauge" | "Flow">;
+
+function gaugeGeometry(share: (v: number) => number, targetValue: number | undefined) {
+  const [from, sweep] = [(Math.PI * 5) / 6, (Math.PI * 4) / 3];
+  const [cx, cy, r] = [84, 80, 72];
+  const to = (s: number, radius = r) => arc(cx, cy, radius, from + s * sweep);
+  const stroke = (s: number) => `M${to(0)}A${r},${r} 0 ${s * sweep > Math.PI ? 1 : 0} 1 ${to(s)}`;
+  const target =
+    targetValue !== undefined ? ([to(share(targetValue), r - 8), to(share(targetValue), r + 8)] as const) : null;
+  return { cx, cy, to, stroke, target };
+}
+
+type FlowProps = Parameters<Renderers<Components>["Flow"]>[0]["props"];
+
+function flowSelection(selected: FlowProps["selected"]) {
+  return selected && typeof selected === "object" ? (selected as Record<string, Value>) : null;
+}
+
+function flowGeometry(props: FlowProps, width: number, f: Format) {
+  const links: { from: string; to: string; v: number }[] = [];
+  for (const row of props.rows) {
+    const [from, to, v] = [field(row, props.from), field(row, props.to), props.value ? field(row, props.value) : 1];
+    if (from == null || to == null || typeof v !== "number" || v <= 0) continue;
+    const same = links.find((l) => l.from === String(from) && l.to === String(to));
+    if (same) same.v += v;
+    else links.push({ from: String(from), to: String(to), v });
+  }
+  const names = [...new Set(links.flatMap((l) => [l.from, l.to]))];
+  const column = new Map<string, number>();
+  const depth = (n: string, seen: string[]): number => {
+    if (seen.includes(n)) throw new Error(`a flow cannot loop: ${[...seen.slice(seen.indexOf(n)), n].join(" → ")}`);
+    if (!column.has(n))
+      column.set(n, Math.max(0, ...links.filter((l) => l.to === n).map((l) => depth(l.from, [...seen, n]) + 1)));
+    return column.get(n)!;
+  };
+  names.forEach((n) => depth(n, []));
+  const columns = Math.max(0, ...column.values()) + 1;
+  const through = (n: string) =>
+    Math.max(
+      links.filter((l) => l.to === n).reduce((a, l) => a + l.v, 0),
+      links.filter((l) => l.from === n).reduce((a, l) => a + l.v, 0),
+    );
+  const byColumn = Array.from({ length: columns }, (_, c) => names.filter((n) => column.get(n) === c));
+  const GAP = 12;
+  const tallest = Math.max(1, ...byColumn.map((c) => c.length));
+  const height = Math.max(PLOT, tallest * 36);
+  const k = Math.min(
+    ...byColumn.map((c) => (height - GAP * (c.length - 1)) / (c.reduce((a, n) => a + through(n), 0) || 1)),
+  );
+  const labelWidth = Math.max(...names.map((n) => (n.length + short(through(n), f).length + 1) * CH)) + 8;
+  const nodeX = (c: number) => (columns < 2 ? 0 : (c / (columns - 1)) * (width - 8));
+  const place = new Map<string, { x: number; y: number; h: number; out: number; in: number }>();
+  byColumn.forEach((c, ci) => {
+    const order = ci === 0 ? c : [...c].sort((a, b) => centre(a) - centre(b));
+    function centre(n: string) {
+      const ins = links.filter((l) => l.to === n && place.has(l.from));
+      return (
+        ins.reduce((a, l) => a + (place.get(l.from)!.y + place.get(l.from)!.h / 2) * l.v, 0) /
+        (ins.reduce((a, l) => a + l.v, 0) || 1)
+      );
+    }
+    let y = (height - order.reduce((a, n) => a + through(n) * k, 0) - GAP * (order.length - 1)) / 2;
+    for (const n of order) {
+      place.set(n, { x: nodeX(ci), y, h: Math.max(1, through(n) * k), out: 0, in: 0 });
+      y += through(n) * k + GAP;
+    }
+  });
+  const bands = links.map((l) => {
+    const [a, b] = [place.get(l.from)!, place.get(l.to)!];
+    const w = l.v * k;
+    const [y0, y1] = [a.y + a.out + w / 2, b.y + b.in + w / 2];
+    a.out += w;
+    b.in += w;
+    const [x0, x1] = [a.x + 8, b.x];
+    const mid = (x0 + x1) / 2;
+    return { ...l, w, d: `M${x0},${y0}C${mid},${y0} ${mid},${y1} ${x1},${y1}`, x: mid };
+  });
+  return { names, columns, column, height, labelWidth, place, bands, through };
+}
 
 export const partComponents: Renderers<Components> = {
   Sparkline: ({ props }) => (
     <Spark
       values={props.values.map((v) => (typeof v === "object" && v !== null ? v.value : v))}
-      format={props.format}
-      label={props.label}
+      {...(props.format === undefined ? {} : { format: props.format })}
+      {...(props.label === undefined ? {} : { label: props.label })}
     />
   ),
 
   Gauge: ({ props }) => {
     const f = props.format ?? "number";
     const [low, high] = [props.min ?? 0, props.max];
-    const share = (v: number) => Math.min(1, Math.max(0, (v - low) / (high - low || 1)));
-    const [from, sweep] = [(Math.PI * 5) / 6, (Math.PI * 4) / 3];
-    const [cx, cy, r] = [84, 80, 72];
-    const to = (s: number, radius = r) => arc(cx, cy, radius, from + s * sweep);
-    const stroke = (s: number) => `M${to(0)}A${r},${r} 0 ${s * sweep > Math.PI ? 1 : 0} 1 ${to(s)}`;
+    const share = scaleShare(low, high);
+    const { cx, cy, to, stroke, target } = gaugeGeometry(share, props.target);
     const value = props.value;
-    const target = props.target !== undefined ? [to(share(props.target), r - 8), to(share(props.target), r + 8)] : null;
     return (
       <figure
         className="view-gauge"
@@ -696,7 +793,7 @@ export const partComponents: Renderers<Components> = {
         </svg>
         <figcaption>
           <span className="label">{props.label}</span>
-          {props.target !== undefined && <span className="gauge-note">target {short(props.target, f)}</span>}
+          {target && <span className="gauge-note">target {short(props.target!, f)}</span>}
         </figcaption>
       </figure>
     );
@@ -708,68 +805,10 @@ export const partComponents: Renderers<Components> = {
     const agentOf = useAgents();
     const selection = useSelection(view, []);
     const f = props.format ?? "number";
-    const links: { from: string; to: string; v: number }[] = [];
-    for (const row of props.rows) {
-      const [from, to, v] = [field(row, props.from), field(row, props.to), props.value ? field(row, props.value) : 1];
-      if (from == null || to == null || typeof v !== "number" || v <= 0) continue;
-      const same = links.find((l) => l.from === String(from) && l.to === String(to));
-      if (same) same.v += v;
-      else links.push({ from: String(from), to: String(to), v });
-    }
-    const names = [...new Set(links.flatMap((l) => [l.from, l.to]))];
-    const column = new Map<string, number>();
-    const depth = (n: string, seen: string[]): number => {
-      if (seen.includes(n)) throw new Error(`a flow cannot loop: ${[...seen.slice(seen.indexOf(n)), n].join(" → ")}`);
-      if (!column.has(n))
-        column.set(n, Math.max(0, ...links.filter((l) => l.to === n).map((l) => depth(l.from, [...seen, n]) + 1)));
-      return column.get(n)!;
-    };
-    names.forEach((n) => depth(n, []));
-    const columns = Math.max(0, ...column.values()) + 1;
-    const through = (n: string) =>
-      Math.max(
-        links.filter((l) => l.to === n).reduce((a, l) => a + l.v, 0),
-        links.filter((l) => l.from === n).reduce((a, l) => a + l.v, 0),
-      );
-    const byColumn = Array.from({ length: columns }, (_, c) => names.filter((n) => column.get(n) === c));
-    const GAP = 12;
-    const tallest = Math.max(1, ...byColumn.map((c) => c.length));
-    const height = Math.max(PLOT, tallest * 36);
-    const k = Math.min(
-      ...byColumn.map((c) => (height - GAP * (c.length - 1)) / (c.reduce((a, n) => a + through(n), 0) || 1)),
-    );
-    const labelWidth = Math.max(...names.map((n) => (n.length + short(through(n), f).length + 1) * CH)) + 8;
-    const nodeX = (c: number) => (columns < 2 ? 0 : (c / (columns - 1)) * (width - 8));
+    const { names, columns, column, height, labelWidth, place, bands, through } = flowGeometry(props, width, f);
     const look = looks(names, agentOf);
-    const place = new Map<string, { x: number; y: number; h: number; out: number; in: number }>();
-    byColumn.forEach((c, ci) => {
-      const order = ci === 0 ? c : [...c].sort((a, b) => centre(a) - centre(b));
-      function centre(n: string) {
-        const ins = links.filter((l) => l.to === n && place.has(l.from));
-        return (
-          ins.reduce((a, l) => a + (place.get(l.from)!.y + place.get(l.from)!.h / 2) * l.v, 0) /
-          (ins.reduce((a, l) => a + l.v, 0) || 1)
-        );
-      }
-      let y = (height - order.reduce((a, n) => a + through(n) * k, 0) - GAP * (order.length - 1)) / 2;
-      for (const n of order) {
-        place.set(n, { x: nodeX(ci), y, h: Math.max(1, through(n) * k), out: 0, in: 0 });
-        y += through(n) * k + GAP;
-      }
-    });
-    const bands = links.map((l) => {
-      const [a, b] = [place.get(l.from)!, place.get(l.to)!];
-      const w = l.v * k;
-      const [y0, y1] = [a.y + a.out + w / 2, b.y + b.in + w / 2];
-      a.out += w;
-      b.in += w;
-      const [x0, x1] = [a.x + 8, b.x];
-      const mid = (x0 + x1) / 2;
-      return { ...l, w, d: `M${x0},${y0}C${mid},${y0} ${mid},${y1} ${x1},${y1}`, x: mid };
-    });
     const [at, setAt] = useState<number | null>(null);
-    const pressed =
-      props.selected && typeof props.selected === "object" ? (props.selected as Record<string, Value>) : null;
+    const pressed = flowSelection(props.selected);
     const datumOf = (b: (typeof bands)[number]) => ({
       [keyOf(props.from)]: b.from,
       [keyOf(props.to)]: b.to,
@@ -780,9 +819,11 @@ export const partComponents: Renderers<Components> = {
       if (step && bands.length) {
         e.preventDefault();
         setAt((n) => (n === null ? 0 : Math.min(bands.length - 1, Math.max(0, n + step))));
-      } else if ((e.key === "Enter" || e.key === " ") && at !== null) {
+      } else if (e.key === "Enter" || e.key === " ") {
+        const band = at === null ? undefined : bands[at];
+        if (!band) return;
         e.preventDefault();
-        selection.select(datumOf(bands[at]));
+        selection.select(datumOf(band));
       }
     };
     const reading = at !== null ? bands[at] : null;
@@ -862,7 +903,7 @@ export const partComponents: Renderers<Components> = {
                 {
                   name: keyOf(props.value ?? "count"),
                   value: formatted(reading.v, f),
-                  look: look[names.indexOf(reading.from)],
+                  look: look[names.indexOf(reading.from)]!,
                 },
               ]}
             />

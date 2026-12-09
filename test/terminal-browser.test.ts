@@ -118,7 +118,7 @@ test("a human shares a host PTY in the browser; what they do while they hold it 
     await page.getByRole("button", { name: "Open terminal" }).click();
     await control(page).getByText("You control this terminal").waitFor();
     await page.locator(".banner", { hasText: "Not recorded · not sent to agents · not shown in other tabs" }).waitFor();
-    id = host.state().terminals[0].id;
+    id = host.state().terminals[0]!.id;
     assert.equal(
       await page.locator("form.composer").count(),
       0,
@@ -130,11 +130,11 @@ test("a human shares a host PTY in the browser; what they do while they hold it 
     await type(page, "echo tick >> ticks.txt\n");
     await until(() => existsSync(join(work, "ticks.txt")), "the typed command to run");
     const cols = await until(
-      () => host.state().terminals[0].cols !== 80 && host.state().terminals[0].cols,
+      () => host.state().terminals[0]!.cols !== 80 && host.state().terminals[0]!.cols,
       "the view to size the PTY",
     );
     await page.setViewportSize({ width: 1300, height: 800 });
-    await until(() => host.state().terminals[0].cols > cols, "the resize to reach the PTY");
+    await until(() => host.state().terminals[0]!.cols > cols, "the resize to reach the PTY");
 
     await type(page, "sleep 100\n");
     await page.click("text=Send Ctrl-C");
@@ -165,7 +165,7 @@ test("a human shares a host PTY in the browser; what they do while they hold it 
     await takeControl(page);
     await control(page).getByText("You control this terminal").waitFor();
     assert.deepEqual(
-      [host.state().terminals[0].controller, host.state().terminals[0].private],
+      [host.state().terminals[0]!.controller, host.state().terminals[0]!.private],
       ["human", true],
       "the card's Take control gave the human a private hold on the host",
     );
@@ -214,7 +214,7 @@ test("a human shares a host PTY in the browser; what they do while they hold it 
     await send(host, "Mira", "Done.");
     await until(() => requests.Mira?.length === 6, "Mira to type after the hold");
     assert.ok(
-      !last(requests.Mira[5]).includes("you typed"),
+      !last(requests.Mira![5]!).includes("you typed"),
       "the agent's screen after hand-back starts from the hand-back",
     );
     await screenShows(page, "quoted-2", "the public command after the hold");

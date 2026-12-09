@@ -17,6 +17,8 @@ import { useHeld } from "./layout.tsx";
 import { dated } from "./dated.tsx";
 import { graph } from "./graph.tsx";
 import { useAgents, useView, type Act } from "./host.tsx";
+import type { z } from "zod";
+import type { Format } from "./common.tsx";
 import type { Renderers } from "./registry.tsx";
 import "./data.css";
 
@@ -48,19 +50,112 @@ function useFit(text: string) {
   return ref;
 }
 
-type Card = { id?: string | number; title: string; status: string; facts?: string | null; ref?: string | null };
-type Move = { card: string | number; title: string; from: string; to: string; ref?: string | null; act?: Act };
+type Card = z.infer<typeof schemas.Board.props>["items"][number];
+type Move = {
+  card: string | number;
+  title: string;
+  from: string;
+  to: string;
+  ref?: string | null | undefined;
+  act?: Act;
+};
 const cardKey = (card: Card) => card.id ?? card.title;
+
+function CardContent({ card, waiting }: { card: Card; waiting: Move | undefined }) {
+  const agent = useAgents()(card.title);
+  return (
+    <>
+      <span className="card-title" style={agent?.style}>
+        {agent?.mark}
+        {card.title}
+      </span>
+      {(card.facts || card.ref || waiting) && (
+        <span className="card-foot">
+          {waiting && <span className="card-moved">from {waiting.from}</span>}
+          {card.facts && <span className="item-facts">{card.facts}</span>}
+          {card.ref && <RefButton value={card.ref} />}
+        </span>
+      )}
+    </>
+  );
+}
+
+function Comparison({
+  compare,
+  value,
+  format,
+}: {
+  compare: { value: number; label: string } | undefined;
+  value: number | string | null;
+  format: Format;
+}) {
+  if (!compare || typeof value !== "number") return null;
+  const change = value - compare.value;
+  return (
+    <span className="stat-compare">
+      <b>
+        {change > 0 ? "▲" : change < 0 ? "▼" : "="}{" "}
+        {compare.value
+          ? `${Math.abs((change / compare.value) * 100).toFixed(1)}%`
+          : formatted(Math.abs(change), format)}
+      </b>{" "}
+      · {compare.label} {formatted(compare.value, format)}
+    </span>
+  );
+}
+
+type TreeItem = z.infer<typeof schemas.Tree.props>["items"][number];
+type TreeNode = { name: string; path: string; item?: TreeItem; children: Map<string, TreeNode> };
+function buildTree(items: TreeItem[]) {
+  const root: TreeNode = { name: "", path: "", children: new Map() };
+  for (const item of items) {
+    let node = root;
+    for (const part of item.path.split("/").filter(Boolean)) {
+      const path = node.path ? `${node.path}/${part}` : part;
+      if (!node.children.has(part)) node.children.set(part, { name: part, path, children: new Map() });
+      node = node.children.get(part)!;
+    }
+    node.item = item;
+  }
+  const compact = (node: TreeNode): TreeNode => {
+    const only = node.children.size === 1 ? [...node.children.values()][0] : undefined;
+    if (node !== root && !node.item && only && only.children.size)
+      return compact({ ...only, name: `${node.name}/${only.name}` });
+    return { ...node, children: new Map([...node.children].map(([key, child]) => [key, compact(child)])) };
+  };
+  return compact(root);
+}
+
+const leaves = (node: TreeNode): TreeItem[] =>
+  node.children.size ? [...node.children.values()].flatMap(leaves) : node.item ? [node.item] : [];
+function visibleTreeRows(tree: TreeNode, open: Set<string>) {
+  const rows: { node: TreeNode; depth: number }[] = [];
+  const walk = (node: TreeNode, depth: number) => {
+    for (const child of node.children.values()) {
+      rows.push({ node: child, depth });
+      if (child.children.size && open.has(child.path)) walk(child, depth + 1);
+    }
+  };
+  walk(tree, 0);
+  return rows;
+}
+
+function treeSummary(node: TreeNode, format: Format) {
+  if (!node.children.size) return { count: 0, text: formatted(node.item?.value, format) };
+  const under = leaves(node);
+  const sum = under.some((l) => typeof l.value === "number") ? under.reduce((s, l) => s + (l.value ?? 0), 0) : null;
+  return { count: under.length, text: sum === null ? "" : formatted(sum, format) };
+}
 
 export const display: Renderers<typeof schemas> = {
   ...graph,
   ...dated,
 
-  Status: ({ props }) => <StatusMark status={props.status} label={props.label} />,
+  Status: ({ props }) => (
+    <StatusMark status={props.status} {...(props.label === undefined ? {} : { label: props.label })} />
+  ),
 
   Stat: ({ props }) => {
-    const value = typeof props.value === "number" ? props.value : null;
-    const change = value !== null && props.compare ? value - props.compare.value : null;
     const f = props.format ?? "number";
     const trend = props.trend?.map((t) => (typeof t === "number" ? t : t.value));
     const fit = useFit(formatted(props.value, f));
@@ -71,17 +166,7 @@ export const display: Renderers<typeof schemas> = {
           <span className="stat-number">{formatted(props.value, f)}</span>
           {props.unit && <small>{props.unit}</small>}
         </span>
-        {props.compare && change !== null && (
-          <span className="stat-compare">
-            <b>
-              {change > 0 ? "▲" : change < 0 ? "▼" : "="}{" "}
-              {props.compare.value
-                ? `${Math.abs((change / props.compare.value) * 100).toFixed(1)}%`
-                : formatted(Math.abs(change), f)}
-            </b>{" "}
-            · {props.compare.label} {formatted(props.compare.value, f)}
-          </span>
-        )}
+        <Comparison compare={props.compare} value={props.value} format={f} />
         {trend && trend.length > 1 && <Trend values={trend} />}
       </div>
     );
@@ -147,48 +232,18 @@ export const display: Renderers<typeof schemas> = {
   },
 
   Tree: (view) => {
-    type Item = (typeof view.props.items)[number];
-    type Node = { name: string; path: string; item?: Item; children: Map<string, Node> };
-    const root: Node = { name: "", path: "", children: new Map() };
-    for (const item of view.props.items) {
-      let node = root;
-      for (const part of item.path.split("/").filter(Boolean)) {
-        const path = node.path ? `${node.path}/${part}` : part;
-        if (!node.children.has(part)) node.children.set(part, { name: part, path, children: new Map() });
-        node = node.children.get(part)!;
-      }
-      node.item = item;
-    }
-    const compact = (node: Node): Node => {
-      const only = node.children.size === 1 ? [...node.children.values()][0] : undefined;
-      if (node !== root && !node.item && only && only.children.size)
-        return compact({ ...only, name: `${node.name}/${only.name}` });
-      return { ...node, children: new Map([...node.children].map(([key, child]) => [key, compact(child)])) };
-    };
-    const tree = compact(root);
+    const tree = buildTree(view.props.items);
     const [open, setOpen] = useState(() => new Set([...tree.children.values()].map((n) => n.path)));
     const selection = useSelection(view, view.props.items);
     const toggle = (path: string, to = !open.has(path)) =>
       setOpen((now) => (to ? new Set(now).add(path) : new Set([...now].filter((p) => p !== path))));
-    const leaves = (node: Node): Item[] =>
-      node.children.size ? [...node.children.values()].flatMap(leaves) : node.item ? [node.item] : [];
-    const rows: { node: Node; depth: number }[] = [];
-    const walk = (node: Node, depth: number) => {
-      for (const child of node.children.values()) {
-        rows.push({ node: child, depth });
-        if (child.children.size && open.has(child.path)) walk(child, depth + 1);
-      }
-    };
-    walk(tree, 0);
+    const rows = visibleTreeRows(tree, open);
     const f = view.props.format ?? "number";
     return (
       <ul className="view-tree" role="tree" aria-label="tree">
         {rows.map(({ node, depth }) => {
           const folder = node.children.size > 0;
-          const under = folder ? leaves(node) : [];
-          const sum = under.some((l) => typeof l.value === "number")
-            ? under.reduce((s, l) => s + (l.value ?? 0), 0)
-            : null;
+          const { count, text } = treeSummary(node, f);
           const target = node.item ?? { path: node.path };
           const press = (now?: boolean) => {
             if (folder && !now) toggle(node.path);
@@ -211,11 +266,9 @@ export const display: Renderers<typeof schemas> = {
               }}
             >
               <span className="tree-name">{node.name}</span>
-              {folder && <span className="tree-count">{under.length}</span>}
+              {folder && <span className="tree-count">{count}</span>}
               {node.item?.status && <StatusMark status={node.item.status} />}
-              <span className="tree-value">
-                {folder ? (sum === null ? "" : formatted(sum, f)) : formatted(node.item?.value, f)}
-              </span>
+              <span className="tree-value">{text}</span>
               {node.item?.ref && <RefButton value={node.item.ref} />}
             </li>
           );
@@ -347,17 +400,7 @@ export const display: Renderers<typeof schemas> = {
                           rowKeys((now) => selection.select(card, now))(e);
                         }}
                       >
-                        <span className="card-title" style={agentOf(card.title)?.style}>
-                          {agentOf(card.title)?.mark}
-                          {card.title}
-                        </span>
-                        {(card.facts || card.ref || waiting) && (
-                          <span className="card-foot">
-                            {waiting && <span className="card-moved">from {moved.from}</span>}
-                            {card.facts && <span className="item-facts">{card.facts}</span>}
-                            {card.ref && <RefButton value={card.ref} />}
-                          </span>
-                        )}
+                        <CardContent card={card} waiting={waiting ? moved : undefined} />
                       </div>
                     );
                   })}

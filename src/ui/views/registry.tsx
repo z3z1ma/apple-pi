@@ -21,7 +21,7 @@ export type ViewProps<P> = {
   children?: ReactNode;
   emit: (event: string) => void;
   on: (event: string) => EventHandle;
-  bindings?: Record<string, string>;
+  bindings?: Record<string, string> | undefined;
   element: UIElement;
 };
 export type Renderers<F extends Record<string, ComponentDef>> = {

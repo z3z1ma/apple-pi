@@ -343,7 +343,15 @@ export function Code({
 
 type Found = { error: string } | StoredEntry[];
 
-export function CommandOutput({ agent, command, filter }: { agent: string; command: number; filter?: string }) {
+export function CommandOutput({
+  agent,
+  command,
+  filter,
+}: {
+  agent: string;
+  command: number;
+  filter?: string | undefined;
+}) {
   const { live } = useView();
   const entries = useLive<Found>(
     () => live.read.entries(agent).catch((error: Error) => ({ error: error.message })),

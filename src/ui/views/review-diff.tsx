@@ -554,12 +554,12 @@ function useViewed(key: string | null) {
 
 type Pick = { file: string; side: Side; anchor: number; head: number };
 const spanOf = (p: Pick) => [Math.min(p.anchor, p.head), Math.max(p.anchor, p.head)] as const;
-type Annotation = Note & { path?: string; side?: Side };
+type Annotation = Note & { path?: string | undefined; side?: Side | undefined };
 
 export function Diff(props: {
-  path?: string;
-  before?: string;
-  after?: string;
+  path?: string | undefined;
+  before?: string | undefined;
+  after?: string | undefined;
   file: string | null;
   setFile: (path: string) => void;
   annotations: Annotation[];
@@ -1076,8 +1076,8 @@ function Surface({
 
 type Listed = {
   path: string;
-  added?: number;
-  removed?: number;
+  added?: number | undefined;
+  removed?: number | undefined;
   status?: string | undefined;
   drafts?: number;
   sent?: number;

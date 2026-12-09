@@ -45,7 +45,7 @@ export function useWindow<E extends HTMLElement>(count: number) {
     const drawn = el?.querySelectorAll(":scope [data-row]");
     if (!drawn?.length) return;
     const height =
-      (drawn[drawn.length - 1].getBoundingClientRect().bottom - drawn[0].getBoundingClientRect().top) / drawn.length;
+      (drawn[drawn.length - 1]!.getBoundingClientRect().bottom - drawn[0]!.getBoundingClientRect().top) / drawn.length;
     if (height > 0 && Math.abs(height - row.current) > 0.5) {
       row.current = height;
       place();

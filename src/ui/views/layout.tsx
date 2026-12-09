@@ -137,13 +137,13 @@ export const layout: Renderers<typeof schemas> = {
       .flatMap((w, i) => [...(i ? [i === 1 && folded ? "var(--s5)" : "1px"] : []), `minmax(160px, ${w}fr)`])
       .slice(folded ? 1 : 0)
       .join(" ");
-    const share = (i: number) => Math.round((100 * weights[i]) / (weights[i] + weights[i + 1]));
+    const share = (i: number) => Math.round((100 * weights[i]!) / (weights[i]! + weights[i + 1]!));
     const resize = (i: number, by: number) => {
-      const [a, b] = [row.current!.children[2 * i], row.current!.children[2 * i + 2]].map(
-        (pane) => pane.getBoundingClientRect().width,
-      );
+      const panes = row.current!.children;
+      const a = panes[2 * i]!.getBoundingClientRect().width;
+      const b = panes[2 * i + 2]!.getBoundingClientRect().width;
       const left = Math.min(Math.max(a + by, 160), a + b - 160);
-      const pair = weights[i] + weights[i + 1];
+      const pair = weights[i]! + weights[i + 1]!;
       setSizes(
         weights.map((w, j) =>
           j === i ? (pair * left) / (a + b) : j === i + 1 ? (pair * (a + b - left)) / (a + b) : w,
@@ -207,7 +207,7 @@ export const layout: Renderers<typeof schemas> = {
     );
   },
   Tabs: ({ props, bindings, children }) => {
-    const [selected, select] = useHeld(props.selected ?? props.tabs[0], bindings?.selected);
+    const [selected, select] = useHeld(props.selected ?? props.tabs[0]!, bindings?.selected);
     const at = Math.max(0, props.tabs.indexOf(selected));
     const id = useId();
     const list = useRef<HTMLDivElement>(null);
@@ -216,7 +216,7 @@ export const layout: Renderers<typeof schemas> = {
       if (to === undefined) return;
       e.preventDefault();
       const next = (to + props.tabs.length) % props.tabs.length;
-      select(props.tabs[next]);
+      select(props.tabs[next]!);
       (list.current!.children[next] as HTMLElement).focus();
     };
     return (
@@ -288,7 +288,7 @@ export const layout: Renderers<typeof schemas> = {
   ),
   Divider: () => <hr className="view-divider" />,
   Heading: ({ props }) => {
-    const Tag = (["h2", "h3", "h4"] as const)[props.level - 1];
+    const Tag = ({ 1: "h2", 2: "h3", 3: "h4" } as const)[props.level];
     return <Tag className={`view-heading level-${props.level}`}>{props.text}</Tag>;
   },
   Text: ({ props }) => <p>{props.text}</p>,

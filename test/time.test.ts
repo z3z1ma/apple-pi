@@ -34,27 +34,27 @@ test("deadlines and clocks reach readings but never gate work", async () => {
   await assert.rejects(host.call(null, "create_task", { title: "bad", deadline: "tomorrow" }));
   await host.call(null, "create_task", { title: "work", deadline });
   await host.call(null, "set_deadline", { name: "Mira", deadline });
-  assert.equal(host.state().trajectories[0].state, "idle", "deadline does not wake");
+  assert.equal(host.state().trajectories[0]!.state, "idle", "deadline does not wake");
   await send(host, "Mira", "go");
   await settled(host);
   assert.match(
-    readings.Mira[0],
+    readings.Mira![0]!,
     /UTC now \d{4}-\d\d-\d\dT.*current run \d+s elapsed.*advisory trajectory deadline .*overdue/,
   );
-  assert.match(readings.Mira[1], /focused task 1:.*advisory task 1 deadline .*overdue/);
-  assert.match(readings.Kid[0], /advisory trajectory deadline .*overdue/);
-  assert.match(readings.Kid[0], /advisory ancestor Mira deadline .*overdue/);
+  assert.match(readings.Mira![1]!, /focused task 1:.*advisory task 1 deadline .*overdue/);
+  assert.match(readings.Kid![0]!, /advisory trajectory deadline .*overdue/);
+  assert.match(readings.Kid![0]!, /advisory ancestor Mira deadline .*overdue/);
   await assert.rejects(host.call("Kid", "set_deadline", { name: "Mira", deadline: null }));
   assert.equal(host.state().trajectories.find((t) => t.name === "Kid")?.deadline, deadline);
-  assert.equal(host.state().tasks[0].deadline, deadline);
+  assert.equal(host.state().tasks[0]!.deadline, deadline);
   await host.call(null, "set_deadline", { task: 1, deadline: null });
-  assert.equal(host.state().tasks[0].deadline, null);
-  assert.equal(rows(state, "SELECT count(*) FROM deadline_events")[0][0], 4);
+  assert.equal(host.state().tasks[0]!.deadline, null);
+  assert.equal(rows(state, "SELECT count(*) FROM deadline_events")[0]![0], 4);
   assert.equal(
     rows(
       state,
       "SELECT count(*) FROM deadline_events WHERE changed_by IS NOT NULL AND source_entry_id IS NOT NULL",
-    )[0][0],
+    )[0]![0],
     1,
   );
 });
@@ -69,7 +69,7 @@ test("task and trajectory deadline forms show, edit and clear targets without wa
   await host.call(null, "set_deadline", { name: "Mira", deadline: past });
   await send(host, "Mira", "go");
   await settled(host);
-  const count = readings.Mira.length;
+  const count = readings.Mira!.length;
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   try {
@@ -85,20 +85,20 @@ test("task and trajectory deadline forms show, edit and clear targets without wa
     await openTask(page, "Deadline work");
     await change(/^2000-01-01.*overdue/, future);
     await page.getByRole("button", { name: /^2099-01-01.*remaining/ }).waitFor();
-    assert.equal(host.state().tasks[0].deadline, future);
+    assert.equal(host.state().tasks[0]!.deadline, future);
     await change(/^2099-01-01.*remaining/, "");
     await page.getByRole("button", { name: "Set deadline", exact: true }).waitFor();
-    assert.equal(host.state().tasks[0].deadline, null);
+    assert.equal(host.state().tasks[0]!.deadline, null);
     await page.locator('nav button.trajectory[data-name="Mira"]').click();
     await change(/^2000-01-01.*overdue/, future);
     await page.getByRole("button", { name: /^2099-01-01.*remaining/ }).waitFor();
-    assert.equal(host.state().trajectories[0].deadline, future);
+    assert.equal(host.state().trajectories[0]!.deadline, future);
     await change(/^2099-01-01.*remaining/, "");
     await page.getByRole("button", { name: "Set deadline", exact: true }).waitFor();
-    assert.equal(host.state().trajectories[0].deadline, null);
-    assert.equal(host.state().trajectories[0].state, "idle");
-    assert.equal(readings.Mira.length, count);
-    assert.equal(rows(state, "SELECT count(*) FROM deadline_events")[0][0], 6);
+    assert.equal(host.state().trajectories[0]!.deadline, null);
+    assert.equal(host.state().trajectories[0]!.state, "idle");
+    assert.equal(readings.Mira!.length, count);
+    assert.equal(rows(state, "SELECT count(*) FROM deadline_events")[0]![0], 6);
   } finally {
     await browser.close();
     await host.stop();

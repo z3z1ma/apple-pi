@@ -55,6 +55,10 @@ export function formatted(value: unknown, format?: Format): string {
   if (typeof value === "boolean") return value ? "yes" : "no";
   if (format === "time") return Number.isNaN(when(value as string)) ? String(value) : clock(when(value as string));
   if (typeof value !== "number") return String(value);
+  return formattedNumber(value, format);
+}
+
+function formattedNumber(value: number, format?: Format) {
   if (format === "money") return dollars(value);
   if (format === "duration") return duration(value);
   if (format === "percent") return `${grouped.format(value * 100)}%`;
@@ -70,7 +74,7 @@ export function tone(status: string) {
   return s === "waiting" ? "waiting" : "plain";
 }
 
-export const StatusMark = ({ status, label }: { status: string; label?: string }) => {
+export const StatusMark = ({ status, label }: { status: string; label?: string | undefined }) => {
   const t = tone(status);
   return (
     <span className="state-word" data-tone={t}>
@@ -185,7 +189,9 @@ export function useWidth<E extends HTMLElement>() {
   const ref = useRef<E>(null);
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
-    const observer = new ResizeObserver(([entry]) => setWidth(Math.round(entry.contentRect.width)));
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setWidth(Math.round(entry.contentRect.width));
+    });
     observer.observe(ref.current!);
     return () => observer.disconnect();
   }, []);
@@ -221,7 +227,7 @@ export function timeTicks(low: number, high: number, count: number) {
   return { step, ticks: Array.from({ length: Math.round((last - first) / step) + 1 }, (_, i) => first + i * step) };
 }
 
-export const Title = ({ text, children }: { text?: string; children?: ReactNode }) =>
+export const Title = ({ text, children }: { text?: string | undefined; children?: ReactNode }) =>
   text || children ? (
     <figcaption className="chart-head">
       {text && <span className="chart-title">{text}</span>}

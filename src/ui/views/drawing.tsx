@@ -71,7 +71,7 @@ function useSeen(ref: RefObject<HTMLElement | null>) {
   const [seen, setSeen] = useState(false);
   useEffect(() => {
     if (seen) return;
-    const observer = new IntersectionObserver(([entry]) => entry.isIntersecting && setSeen(true), {
+    const observer = new IntersectionObserver(([entry]) => entry?.isIntersecting && setSeen(true), {
       rootMargin: "400px",
     });
     observer.observe(ref.current!);
@@ -96,7 +96,7 @@ function Drawn({
   drawing: string;
   draw: (width: number, look: Look, within: HTMLElement) => Promise<Made>;
   source: ReactNode;
-  closed?: boolean;
+  closed?: boolean | undefined;
   sized?: boolean;
 }) {
   const [outer, width] = useWidth<HTMLDivElement>();
@@ -140,7 +140,7 @@ function Drawn({
 const Source = ({ text }: { text: string }) => <pre className="drawing-source">{text}</pre>;
 const html = (markup: string) => Object.assign(document.createElement("div"), { innerHTML: markup });
 
-type Block = { source: string; closed?: boolean; fallback?: ReactNode };
+type Block = { source: string; closed?: boolean | undefined; fallback?: ReactNode };
 
 // A diagram keeps the size it was laid out at, so its words stay legible, and scrolls where the column is narrower.
 async function diagram(source: string, look: Look, within: HTMLElement) {
@@ -168,9 +168,9 @@ export function Plot({
   fallback,
 }: {
   spec: string | Record<string, unknown>;
-  data?: unknown[];
+  data?: unknown[] | undefined;
   pick?: ((datum: unknown) => void) | null;
-  closed?: boolean;
+  closed?: boolean | undefined;
   fallback?: ReactNode;
 }) {
   const picked = useRef(pick);
@@ -178,7 +178,7 @@ export function Plot({
   const text = typeof spec === "string" ? spec : JSON.stringify(spec, null, 2);
   const draw = async (width: number, look: Look) =>
     (await library("plot")).draw(typeof spec === "string" ? JSON.parse(spec) : spec, {
-      data,
+      ...(data === undefined ? {} : { data }),
       width,
       look,
       pick: (datum) => picked.current?.(datum),
