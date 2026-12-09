@@ -70,19 +70,20 @@ test("an edit records the entries it dropped, a fork's file holds only its own e
       .split("\n")
       .map((line) => JSON.parse(line).seq);
     assert.equal(file[0], grandkid.parent_seq! + 1, "the file starts after the cut");
-    assert.equal(host.entries("Grandkid")[0].seq, 0, "the transcript view holds the whole");
+    assert.equal(host.entries("Grandkid")[0]!.seq, 0, "the transcript view holds the whole");
 
     for (const name of ["Mira", "Kid", "Grandkid"]) {
       const kept = host.store.inferences(name).map((inference) => host.dispatched(inference.id)!.wire);
       assert.deepEqual(kept, wire[name], `${name}: each inference keeps the sha256 of the payload handed to the SDK`);
     }
     const [inference] = host.store.inferences("Mira");
+    assert.ok(inference);
     const response = await fetch(`${server.url}api/inferences/${inference.id}/stack`, {
       headers: { authorization: `Bearer ${await humanToken(server)}` },
     });
     assert.equal(response.headers.get("x-request-sha256"), host.dispatched(inference.id)!.recorded);
-    assert.equal(response.headers.get("x-wire-sha256"), wire.Mira[0]);
-    const [[responses, input]] = rows(stateDir, "SELECT responses, input_tokens FROM usage WHERE name = 'Mira'");
+    assert.equal(response.headers.get("x-wire-sha256"), wire.Mira![0]);
+    const [responses, input] = rows(stateDir, "SELECT responses, input_tokens FROM usage WHERE name = 'Mira'")[0]!;
     const sums =
       "SELECT count(*), coalesce(sum(json_extract(e.entry, '$.message.usage.input')), 0) FROM entries e JOIN trajectories t ON t.id = e.trajectory_id WHERE t.name = 'Mira' AND e.role = 'assistant'";
     assert.deepEqual([responses, input], rows(stateDir, sums)[0], "the running totals equal the sums over the entries");

@@ -90,11 +90,11 @@ test("the web view addresses live trajectories without disturbing them", async (
       .locator(".entry.script .tool-line", { hasText: "by a script" })
       .filter({ has: page.locator(".verb", { hasText: /^link$/ }) })
       .waitFor();
-    assert.equal(requests.Mira.length, 3, "Mira's run was not restarted by view switches");
-    assert.equal(requests.Sol.length, 2);
+    assert.equal(requests.Mira!.length, 3, "Mira's run was not restarted by view switches");
+    assert.equal(requests.Sol!.length, 2);
 
     await page.close();
-    scripts.Mira.push(say("Still here."));
+    scripts.Mira!.push(say("Still here."));
     await send(host, "Mira", "Are you there?");
     await settled(host);
     const reopened = await browser.newPage();
@@ -112,7 +112,7 @@ test("the web view addresses live trajectories without disturbing them", async (
     await reopened.click(".recorded button[data-agent=Ada]");
     await log(reopened).getByText("Hi from Ada.").waitFor();
 
-    scripts.Sol.push(call("bash", { command: "sleep 30" }));
+    scripts.Sol!.push(call("bash", { command: "sleep 30" }));
     await reopened.evaluate(() => (history.pushState(null, "", "/agent/Sol"), dispatchEvent(new Event("route"))));
     host.setBashBudget(0);
     await compose(reopened, "Run forever.");
@@ -218,11 +218,11 @@ test("a request to the human waits under Needs you until answered; the view is t
     await compose(page, "Yes, delete it.");
     await page.locator("nav .need").waitFor({ state: "detached" });
     await settled(host);
-    const request = rows(stateDir, "SELECT id FROM messages WHERE is_request")[0][0];
+    const request = rows(stateDir, "SELECT id FROM messages WHERE is_request")[0]![0];
     assert.deepEqual(rows(stateDir, "SELECT body FROM messages WHERE answers IS NOT NULL"), [["Yes, delete it."]]);
     assert.ok(request);
 
-    const inference = rows(stateDir, "SELECT max(id) FROM inferences")[0][0];
+    const inference = rows(stateDir, "SELECT max(id) FROM inferences")[0]![0];
     await page.goto(`${server.url}t/Mira?panel=stack:${inference}`);
     await page.locator(".record-view h1", { hasText: "Mira" }).waitFor();
     await page.locator(".panel .si").first().waitFor();

@@ -41,7 +41,8 @@ test("a fresh trajectory's first request declares exactly the fifteen tools and 
   await settled(host);
   await host.stop();
 
-  const [first] = requests.Mira;
+  const [first] = requests.Mira!;
+  assert.ok(first);
   assert.deepEqual(
     first.map((message) => message.role),
     ["system", "user"],
@@ -65,8 +66,9 @@ test("a fresh trajectory's first request declares exactly the fifteen tools and 
     );
 
   const { preamble } = system.sections;
+  assert.ok(preamble);
   assert.match(preamble, /A reply without a tool call ends your run\./);
-  const modelsFile = /(\S+) lists the models this host can use\./.exec(preamble)![1];
+  const modelsFile = /(\S+) lists the models this host can use\./.exec(preamble)![1]!;
   const models = readFileSync(modelsFile, "utf8");
   assert.match(models, /^model\tcontext_window\tinput_price\toutput_price\n/);
   assert.match(
@@ -107,7 +109,7 @@ test("a design artifact in a task directory starts nothing: no trajectory, infer
       ["Sol", "idle", 0],
     ],
   );
-  assert.equal(requests.Mira.length, 4);
+  assert.equal(requests.Mira!.length, 4);
   assert.equal(requests.Sol, undefined);
   assert.deepEqual(rows(stateDir, "SELECT count(*) FROM inferences"), [[4]]);
   assert.deepEqual(rows(stateDir, "SELECT id, status FROM tasks"), [[1, "draft"]]);
@@ -149,24 +151,24 @@ test("a quiet one-shot fork reports to its parent without waking it, settles, an
     () => trajectory("Mira").state === "idle" && requests.Reflect?.length === 1,
     "Mira to settle while Reflect runs",
   );
-  assert.equal(requests.Mira.length, 3);
-  const cutStack = requests.Mira[1];
+  assert.equal(requests.Mira!.length, 3);
+  const cutStack = requests.Mira![1]!;
   assert.deepEqual(
-    requests.Reflect[0].slice(0, cutStack.length),
+    requests.Reflect![0]!.slice(0, cutStack.length),
     cutStack,
     "the fork starts from the parent's stack at the exact entry",
   );
   assert.match(
-    textOf(requests.Reflect[0].at(-1)),
+    textOf(requests.Reflect![0]!.at(-1)),
     /^From: Mira · message \d+\n\nCould this change be simpler\? Tell me quietly\.$/,
   );
 
   writeFileSync(join(work, "go"), "");
-  await until(() => requests.Reflect.length === 3, "Reflect to record its result");
+  await until(() => requests.Reflect!.length === 3, "Reflect to record its result");
   // Reflect's send returned only after it woke any recipient, and Reflect requested again after that result.
   await settled(host);
-  assert.equal(requests.Mira.length, 3, "the parent was not woken");
-  assert.equal(requests.Reflect.length, 3, "the settled fork runs no inference");
+  assert.equal(requests.Mira!.length, 3, "the parent was not woken");
+  assert.equal(requests.Reflect!.length, 3, "the settled fork runs no inference");
   assert.deepEqual(
     host.state().trajectories.map((t) => [t.name, t.state, t.pending]),
     [
@@ -187,14 +189,14 @@ test("a quiet one-shot fork reports to its parent without waking it, settles, an
   await send(host, "Mira", "Did the reflection say anything?");
   await settled(host);
   assert.match(
-    textOf(requests.Mira[3].at(-2)),
+    textOf(requests.Mira![3]!.at(-2)),
     /^From: Reflect · message \d+\n\nNo simpler change: one call already\.$/,
   );
-  assert.equal(textOf(requests.Mira[3].at(-1)), "Did the reflection say anything?");
+  assert.equal(textOf(requests.Mira![3]!.at(-1)), "Did the reflection say anything?");
   await send(host, "Reflect", "Look again.");
   await settled(host);
-  const resumed = requests.Reflect[3] as Message[];
-  assert.deepEqual(resumed.slice(0, requests.Reflect[2].length), requests.Reflect[2]);
+  const resumed = requests.Reflect![3] as Message[];
+  assert.deepEqual(resumed.slice(0, requests.Reflect![2]!.length), requests.Reflect![2]);
   assert.equal(textOf(resumed.at(-1)), "Look again.");
   await host.stop();
 });
@@ -237,7 +239,7 @@ test("the system prompt and tool schemas the model receives are exactly the comm
   await send(host, "Mira", "hello");
   await settled(host);
   await host.stop();
-  const system = requests.Mira[0][0] as unknown as Message & {
+  const system = requests.Mira![0]![0] as unknown as Message & {
     sections: Record<string, string>;
     toolsAdded: { name: string; description: string; parameters: unknown }[];
   };

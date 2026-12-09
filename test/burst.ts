@@ -33,7 +33,7 @@ export async function burst() {
   const next =
     (name: string): Step =>
     (messages) => {
-      const start = lists[name].shift();
+      const start = lists[name]!.shift();
       return start
         ? call("start", { name: start, message: `Audit what the README says about ${start}.` })(messages)
         : say("Checked.")(messages);
@@ -61,7 +61,7 @@ export async function burst() {
   for (const name of ["claims-board", "audit-findings", "runtime-checks", "release-notes", "screenshot-diffs"])
     copyFileSync(join(import.meta.dirname, "fixtures", "places", "board.json"), join(views, `${name}.json`));
   const run = async () => {
-    lists.Mira = [...TEAM.Mira];
+    lists.Mira = [...TEAM.Mira!];
     await send(host, "Mira", "Now audit every section, with a team.");
     await settled(host);
   };

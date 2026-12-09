@@ -75,7 +75,7 @@ export async function backlog() {
   const scripts: Record<string, Step[]> = Object.fromEntries(
     AGENTS.map((name) => [name, [...onTasks(name, 1, 4), say("On it.")]]),
   );
-  scripts.Bea.splice(-1, 0, call("send", { task: 2, request: "human", message: "May I rotate the deploy token?" }));
+  scripts.Bea!.splice(-1, 0, call("send", { task: 2, request: "human", message: "May I rotate the deploy token?" }));
   const { faux } = scriptedProvider(scripts);
   const host = await startHost(stateDir, dir, faux);
   try {
@@ -92,7 +92,7 @@ export async function backlog() {
   async function grow() {
     await createTasks(host, 5, 400);
     for (const name of AGENTS) {
-      scripts[name].push(...onTasks(name, 5, 20), say("On those too."));
+      scripts[name]!.push(...onTasks(name, 5, 20), say("On those too."));
       await send(host, name, "Take the new tasks.");
     }
     await settled(host);
@@ -119,14 +119,14 @@ export async function backlog() {
         `ended-${k}`,
         hostId,
         `${dir}/fixtures/${k}`,
-        k % 3 ? ids[k % ids.length] : null,
+        k % 3 ? ids[k % ids.length]! : null,
         k % 7 ? 0 : 1,
         at(k),
         at(k + 1),
       );
     for (let k = 0; k < commands; k++)
       command.run(
-        ids[k % ids.length],
+        ids[k % ids.length]!,
         hostId,
         `call-${k}`,
         `npm test -- fixture-${k}`,
@@ -137,7 +137,7 @@ export async function backlog() {
       );
     db.exec("COMMIT");
     db.close();
-    scripts.Fay.push(say("Noted."));
+    scripts.Fay!.push(say("Noted."));
     await send(host, "Fay", "The history is in.");
     await settled(host);
   }

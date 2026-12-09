@@ -150,7 +150,7 @@ export async function crowd() {
     ["Uma", "Ada"],
     ["Xan", "Juno"],
     ["Wes", "Rex"],
-  ])
+  ] as const)
     await host.call(null, "fork", { name, from, entry: entryOf(from), message: "Take it from here and report back." });
   await until(
     () => host.state().commands.some((c) => c.trajectory === "Wes" && c.state === "running"),

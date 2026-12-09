@@ -84,7 +84,7 @@ test("Activity view is portable, read-only, literal and selection-isolated", () 
       "@CONFIG@": config,
       "@TASK_ID@": "42",
     };
-    const substitute = (str: string) => str.replace(/@(?:NODE|RECIPE|CONFIG|TASK_ID)@/g, (v) => replacements[v]);
+    const substitute = (str: string) => str.replace(/@(?:NODE|RECIPE|CONFIG|TASK_ID)@/g, (v) => replacements[v]!);
     view.data.feed.args = view.data.feed.args.map((arg: any) => (typeof arg === "string" ? substitute(arg) : arg));
     view.data.related.params = view.data.related.params.map(substitute);
     assert.equal(validateInstrument(JSON.stringify(view)).ok, true);

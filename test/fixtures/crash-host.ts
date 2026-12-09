@@ -5,6 +5,7 @@ import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import { scriptedProvider, send, startHost, until } from "../harness.ts";
 
 const [stateDir, work] = process.argv.slice(2);
+if (!stateDir || !work) throw new Error("Expected state and workspace directories");
 const command = `perl -e 'use POSIX; setsid(); exec @ARGV' sleep 31 & echo $! > ${work}/escaped.pid; echo $$ > ${work}/job.pid; echo run >> ${work}/runs.txt; sleep 30`;
 const watcher = `echo $$ > ${work}/bg-watcher.pid; sleep 33`;
 const { faux } = scriptedProvider({

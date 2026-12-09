@@ -87,7 +87,7 @@ test("a workspace dashboard lists commands from SQL, sorts them, shows the selec
     const entry = rows(
       stateDir,
       "SELECT e.id FROM commands c JOIN entries e ON e.trajectory_id = c.trajectory_id AND e.role = 'assistant', json_each(e.entry, '$.message.content') b WHERE json_extract(b.value, '$.id') = c.call_id AND c.command = 'echo mango'",
-    )[0][0];
+    )[0]![0];
     await row.click();
     await page.waitForURL(new RegExp(`Mira.*${entry}`), { timeout: 5000 });
   } finally {
@@ -278,8 +278,8 @@ test("a chart reads exact values, hides a series and binds a brushed range; a gr
     const touching = (a: (typeof texts)[number], b: (typeof texts)[number]) =>
       a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
     for (const label of labels)
-      for (const other of texts)
-        if (other !== label) assert.ok(!touching(label, other), `“${label.text}” does not cover “${other.text}”`);
+      for (const other of texts.filter((other) => other !== label))
+        assert.ok(!touching(label, other), `“${label.text}” does not cover “${other.text}”`);
     assert.equal(
       await canvas.locator("button.graph-node", { hasText: "report" }).getAttribute("title"),
       "Open task:1",
@@ -339,7 +339,7 @@ test("the human's table edits and board moves stay pending in the view and draft
   });
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
-  const messages = () => rows(stateDir, "SELECT count(*) FROM messages")[0][0];
+  const messages = () => rows(stateDir, "SELECT count(*) FROM messages")[0]![0];
   try {
     const page = await browser.newPage();
     await page.goto(server.launch());

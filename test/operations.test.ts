@@ -51,9 +51,9 @@ test("a script launched by an agent's Bash acts as that agent through the same o
     await until(() => rows(stateDir, "SELECT state FROM commands")[0]?.[0] === "exited", "the script to finish");
     await settled(host);
 
-    assert.equal(requests.Mira.length, 4, "the script's calls ran no inference for Mira; its exit woke her once");
+    assert.equal(requests.Mira!.length, 4, "the script's calls ran no inference for Mira; its exit woke her once");
     assert.match(
-      textOf(requests.Mira[3].at(-1)),
+      textOf(requests.Mira![3]!.at(-1)),
       /^Host: Process \d+ exited with code 22\./,
       "its last line fails on purpose",
     );
@@ -68,7 +68,7 @@ test("a script launched by an agent's Bash acts as that agent through the same o
       ],
     );
     assert.match(
-      textOf(requests.Sol[0].at(-1)),
+      textOf(requests.Sol![0]!.at(-1)),
       /^From: Mira · message \d+\n\nbuild finished$/,
       "the peer woke from the script's send",
     );
@@ -142,7 +142,7 @@ test("a script launched by an agent's Bash acts as that agent through the same o
       "one row per line",
     );
     assert.equal(out("legacy"), `{"columns":["value"],"rows":[\n[42]\n]}\n`);
-    const toolError = textOf(requests.Mira[2].at(-1));
+    const toolError = textOf(requests.Mira![2]!.at(-1));
     assert.equal(out("invalid"), `${toolError}\n`, "a refusal is plain text with an error status");
     assert.match(toolError, /message/);
     assert.equal(out("invalid-exit"), "22\n");
@@ -215,19 +215,19 @@ ${opCall("set_task_status")} '{"task":1,"status":"closed","outcome":"message:'$i
     await settled(host);
 
     assert.equal(
-      requests.Mira.length,
+      requests.Mira!.length,
       3,
       "the supervisor's owner ran no inference while it worked; its exit woke her once",
     );
-    assert.match(textOf(requests.Mira[2].at(-1)), /^Host: Process \d+ exited with code 0\./);
+    assert.match(textOf(requests.Mira![2]!.at(-1)), /^Host: Process \d+ exited with code 0\./);
     assert.match(
-      textOf(requests.Rev[0].at(-1)),
+      textOf(requests.Rev![0]!.at(-1)),
       /^From: Mira · message \d+\n\nReview review-me\.txt and reply to Mira quietly\.$/,
     );
     const reply = rows(
       stateDir,
       "SELECT m.id FROM messages m JOIN trajectories s ON s.id = m.sender_id WHERE s.name = 'Rev'",
-    )[0][0];
+    )[0]![0];
     assert.deepEqual(
       rows(
         stateDir,
@@ -305,7 +305,7 @@ test("built names follow the listed ones by syllable count; no syllable shares i
   assert.match(fit(twoEnd - 1, -1), /^([BDFGKLMNPRSTVZ][aeiou])([bdfgklmnprstvz][aeiou])[nlr]?$/);
   assert.match(fit(twoEnd, 1), /^([BDFGKLMNPRSTVZ][aeiou])([bdfgklmnprstvz][aeiou]){2}[nlr]?$/);
   const two = Array.from({ length: Number(builtCount(2)) }, (_, i) => nameAt(LISTED.length + i)).filter(
-    (name) => name !== null,
+    (name) => name !== null && name !== undefined,
   );
   assert.equal(new Set(two).size, two.length);
   for (const name of two) {
@@ -313,7 +313,7 @@ test("built names follow the listed ones by syllable count; no syllable shares i
     assert.ok(word[0] !== word[2] && word[1] !== word[3], name);
   }
   for (let i = 1; i < 100; i++)
-    assert.notEqual(two[i].slice(0, 2), two[i - 1].slice(0, 2), `${two[i - 1]} then ${two[i]}`);
+    assert.notEqual(two[i]!.slice(0, 2), two[i - 1]!.slice(0, 2), `${two[i - 1]} then ${two[i]}`);
 });
 
 test("an agent's purpose is the first line of the message that started it; the host's first agent's is the human's first message to it", async () => {
@@ -387,8 +387,8 @@ test("a lead starts five workers, waits on one monitor that polls introspect thr
     await send(host, "Mira", "Fan out to five workers and collect.");
     await until(() => requests.Mira?.length === 8, "the poll's exit to wake Mira");
     await settled(host);
-    assert.equal(requests.Mira.length, 8, "five starts, the poll, one wait and one collection");
-    const collected = requests.Mira[7].map(textOf);
+    assert.equal(requests.Mira!.length, 8, "five starts, the poll, one wait and one collection");
+    const collected = requests.Mira![7]!.map(textOf);
     assert.match(collected.at(-1)!, /^Host: Process \d+ exited with code 0\./);
     for (const name of names)
       assert.ok(
@@ -408,7 +408,7 @@ test("the call the prompt shows works as written in a bash command, and a bash c
   const shown = (messages: Message[]) => {
     const line = /`(curl [^`]+)`/.exec(
       (messages[0] as unknown as { sections: { preamble: string } }).sections.preamble,
-    )![1];
+    )![1]!;
     return {
       command: `${line.replace("<JSON parameters>", '{"from":"trajectory:Mira","relation":"tries","to":"concept:scripts"}').replace("<tool>", "link")} > ${join(work, "shown")}; ${env("bash")}`,
     };

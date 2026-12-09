@@ -93,6 +93,70 @@ export function Picture({ path, caption }: { path: string; caption?: string }) {
     setWriting(null);
     root.current?.focus();
   };
+  const renderBar = () => (
+    <figcaption className="rv-bar">
+      <span className="rv-src" title={file ? `${abs}\n${file.revision}` : abs}>
+        {caption && <span className="label">{caption}</span>} {fileName(path)}
+      </span>
+      {size && (
+        <span className="rv-fact">
+          {size[0]}×{size[1]} · {Math.round(scale * 100)}%
+        </span>
+      )}
+      {picked && <PickActions label={label(picked)} onComment={comment} onAttach={() => ref && attach(ref)} />}
+      <span className="rv-tools">
+        <span className="rv-switch" role="radiogroup" aria-label="Zoom" title={keyTitle(KEYS.view.zoom)}>
+          {ZOOMS.map((z) => (
+            <button key={z} role="radio" aria-checked={zoom === z} onClick={() => setZoom(z)}>
+              {z === "fit" ? "Fit" : `${z * 100}%`}
+            </button>
+          ))}
+        </span>
+      </span>
+    </figcaption>
+  );
+  const renderStage = () => (
+    <div ref={stage} className="rv-stage">
+      <div
+        ref={layer}
+        className="rv-layer"
+        style={size ? { width: size[0] * scale, height: size[1] * scale } : undefined}
+        onPointerDown={(e) => {
+          if (!size || e.button !== 0) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          const at = point(e);
+          setStart(at);
+          setPicked([...at, 0, 0]);
+          setWriting(null);
+        }}
+        onPointerMove={(e) => start && setPicked(drag(start, point(e)))}
+        onPointerUp={() => {
+          setStart(null);
+          if (picked && (!picked[2] || !picked[3])) setPicked(null);
+        }}
+      >
+        {file && (
+          <TaskImage key={file.revision} path={abs} onLoad={(img) => setSize([img.naturalWidth, img.naturalHeight])} />
+        )}
+        {recorded.map((s, i) => (
+          <span key={`s${i}`} className="rv-region sent" style={place(s.rect)}>
+            <i>m{s.id}</i>
+          </span>
+        ))}
+        {mine.map((c, i) => {
+          const r = rectOf(c.ref.slice(c.ref.indexOf("#") + 1));
+          return (
+            r && (
+              <span key={c.id} className="rv-region draft" style={place(r)}>
+                <i>{i + 1}</i>
+              </span>
+            )
+          );
+        })}
+        {picked && picked[2] > 0 && <span className="rv-region picked" style={place(picked)} />}
+      </div>
+    </div>
+  );
   return (
     <figure
       ref={root}
@@ -102,70 +166,8 @@ export function Picture({ path, caption }: { path: string; caption?: string }) {
       onKeyDown={onKey}
       aria-label={`${path}: drag to pick a region`}
     >
-      <figcaption className="rv-bar">
-        <span className="rv-src" title={file ? `${abs}\n${file.revision}` : abs}>
-          {caption && <span className="label">{caption}</span>} {fileName(path)}
-        </span>
-        {size && (
-          <span className="rv-fact">
-            {size[0]}×{size[1]} · {Math.round(scale * 100)}%
-          </span>
-        )}
-        {picked && <PickActions label={label(picked)} onComment={comment} onAttach={() => ref && attach(ref)} />}
-        <span className="rv-tools">
-          <span className="rv-switch" role="radiogroup" aria-label="Zoom" title={keyTitle(KEYS.view.zoom)}>
-            {ZOOMS.map((z) => (
-              <button key={z} role="radio" aria-checked={zoom === z} onClick={() => setZoom(z)}>
-                {z === "fit" ? "Fit" : `${z * 100}%`}
-              </button>
-            ))}
-          </span>
-        </span>
-      </figcaption>
-      <div ref={stage} className="rv-stage">
-        <div
-          ref={layer}
-          className="rv-layer"
-          style={size ? { width: size[0] * scale, height: size[1] * scale } : undefined}
-          onPointerDown={(e) => {
-            if (!size || e.button !== 0) return;
-            e.currentTarget.setPointerCapture(e.pointerId);
-            const at = point(e);
-            setStart(at);
-            setPicked([...at, 0, 0]);
-            setWriting(null);
-          }}
-          onPointerMove={(e) => start && setPicked(drag(start, point(e)))}
-          onPointerUp={() => {
-            setStart(null);
-            if (picked && (!picked[2] || !picked[3])) setPicked(null);
-          }}
-        >
-          {file && (
-            <TaskImage
-              key={file.revision}
-              path={abs}
-              onLoad={(img) => setSize([img.naturalWidth, img.naturalHeight])}
-            />
-          )}
-          {recorded.map((s, i) => (
-            <span key={`s${i}`} className="rv-region sent" style={place(s.rect)}>
-              <i>m{s.id}</i>
-            </span>
-          ))}
-          {mine.map((c, i) => {
-            const r = rectOf(c.ref.slice(c.ref.indexOf("#") + 1));
-            return (
-              r && (
-                <span key={c.id} className="rv-region draft" style={place(r)}>
-                  <i>{i + 1}</i>
-                </span>
-              )
-            );
-          })}
-          {picked && picked[2] > 0 && <span className="rv-region picked" style={place(picked)} />}
-        </div>
-      </div>
+      {renderBar()}
+      {renderStage()}
       <Hanging
         notes={[]}
         sent={recorded}

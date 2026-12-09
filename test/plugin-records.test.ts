@@ -91,7 +91,9 @@ test("link records harness-shaped attribution and canonical parsed references in
     assert.equal(result, "Recorded link:1.");
     const lines = readFileSync(linksPath(t.group), "utf8").trim().split("\n");
     assert.equal(lines.length, 1);
-    const link = JSON.parse(lines[0]) as NativeLink;
+    const line = lines[0];
+    assert.ok(line);
+    const link = JSON.parse(line) as NativeLink;
     assert.equal(link.author, "main");
     assert.equal(link.author_session_id, t.main.getSessionId());
     assert.equal(link.author_ref, `trajectory:main@session:${t.main.getSessionId()}`);
@@ -164,22 +166,16 @@ test("structured introspection passively projects native entries, delivered mess
   const t = fixture();
   try {
     const before = statSync(t.main.getSessionFile()!).mtimeMs;
+    const [kitEntry] = t.kit.getEntries();
+    const [mainEntry] = t.main.getEntries();
+    assert.ok(kitEntry && mainEntry);
     assert.deepEqual(
       t.query({ source: "entries", where: { trajectory: "Kit", role: "user" }, select: ["seq", "id", "text"] }).rows,
-      [[0, t.kit.getEntries()[0].id, "Review the parser."]],
+      [[0, kitEntry.id, "Review the parser."]],
     );
     assert.deepEqual(t.query({ source: "messages", where: { id: "mail-1" } }), {
       columns: ["id", "sender", "recipient", "body", "entry_id", "created_at"],
-      rows: [
-        [
-          "mail-1",
-          "Kit",
-          "main",
-          "From: Kit\nThe parser is ready.",
-          t.main.getEntries()[0].id,
-          t.main.getEntries()[0].timestamp,
-        ],
-      ],
+      rows: [["mail-1", "Kit", "main", "From: Kit\nThe parser is ready.", mainEntry.id, mainEntry.timestamp]],
     });
     assert.deepEqual(
       t.query({ source: "trajectories", select: ["name", "state", "started_by"], order_by: "name" }).rows,
@@ -325,6 +321,22 @@ test("task introspection is a passive scalar projection of the native task store
         ],
       },
     );
+  } finally {
+    t.done();
+  }
+});
+
+test("record projections reject missing fields and validate query columns before reading files", async () => {
+  const t = fixture();
+  try {
+    await t.execute("link", { from: "concept:a", relation: "cites", to: "task:1" });
+    const file = linksPath(t.group);
+    // Legacy provenance is normalized, but the original required link fields must be present.
+    writeFileSync(file, '{"id":1}\n', "utf8");
+    assert.deepEqual(t.query({ source: "links", select: ["id", "author_session_id"] }).rows, [[1, null]]);
+    assert.throws(() => t.query({ source: "links", select: ["relation"] }), /missing column relation/);
+    writeFileSync(file, "not-json\n", "utf8");
+    assert.throws(() => t.query({ source: "links", select: ["unknown"] }), /No column unknown/);
   } finally {
     t.done();
   }

@@ -228,7 +228,9 @@ test("direct task tools persist metadata, descriptions, focus, provenance and st
       .filter((r) => r.agent === "main")
       .slice(1)
       .map((r) => lastText(r.messages));
-    assert.match(allResults[3], /Created task 2/);
+    const created = allResults[3];
+    assert.ok(created);
+    assert.match(created, /Created task 2/);
     assert.ok(
       allResults.some((text) => text.includes("1\\tdraft\\tParse input markers") && text.includes("participants main")),
       "listing reads current state",
@@ -293,10 +295,10 @@ test("foreground and a peer share the same files and explicit participation iden
       dir: join(t.dir, ".apple-pi-peers", t.session.sessionManager.getSessionId()),
       members: new Map(),
     } as any;
+    const [task] = listTasks(group);
+    assert.ok(task);
     assert.deepEqual(
-      listTasks(group)[0]
-        .participants.filter((p) => !p.left_at)
-        .map((p) => p.name),
+      task.participants.filter((p) => !p.left_at).map((p) => p.name),
       ["main", "Ada"],
     );
     assert.equal(readTask(group, 1).description, "Find the cause.\n");
@@ -381,12 +383,19 @@ test("invalid direct mutations are explicit and leave existing descriptions and 
       results.slice(1).every((r) => r.isError),
       "every invalid operation is a tool error",
     );
-    assert.match(lastText([results[1]]), /title is one line/);
-    assert.match(lastText([results[2]]), /already exists; nothing was done/);
-    assert.match(lastText([results[3]]), /already has this title/);
-    assert.match(lastText([results[4]]), /Closing a task needs an outcome/);
-    assert.match(lastText([results[5]]), /not a participant/);
-    assert.match(lastText([results[6]]), /No task 99/);
+    const patterns = [
+      /title is one line/,
+      /already exists; nothing was done/,
+      /already has this title/,
+      /Closing a task needs an outcome/,
+      /not a participant/,
+      /No task 99/,
+    ];
+    for (const [index, pattern] of patterns.entries()) {
+      const response = results[index + 1];
+      assert.ok(response);
+      assert.match(lastText([response]), pattern);
+    }
     assert.equal(readFileSync(join(adopted, "task.md"), "utf8"), "keep this\n");
     const root = join(t.dir, ".apple-pi-peers", t.session.sessionManager.getSessionId(), "tasks");
     assert.equal(existsSync(join(root, "2")), false, "refused creation allocates no task");
@@ -444,7 +453,7 @@ test("a resumed group does not reassign old participation or focus when a peer n
     await execute("work_on", { task: 1 });
     const old = readTask(oldGroup, 1);
     assert.deepEqual(old.focused, ["Ada"]);
-    assert.equal(old.participants[0].session_id, "old-ada-session");
+    assert.equal(old.participants[0]?.session_id, "old-ada-session");
 
     // Native resume retains the foreground session ID and task directory, but a newly
     // admitted Ada has a fresh native session ID and must not inherit the old Ada's focus.

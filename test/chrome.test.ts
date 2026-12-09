@@ -550,7 +550,7 @@ test("every key the chrome prints comes from KEYS", () => {
   for (const file of chrome)
     assert.equal(printsKeysItself(source(file)), 0, `${file} prints a key without Kbd or KeyHint`);
   for (const [, value] of source("palette.tsx").matchAll(/\bkey: ([^,}]+)/g))
-    assert.match(value, /KEYS\./, `a palette line's key comes from KEYS: ${value}`);
+    assert.match(value!, /KEYS\./, `a palette line's key comes from KEYS: ${value}`);
 });
 
 test("every key the other places print comes from KEYS", () => {

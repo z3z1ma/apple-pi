@@ -13,7 +13,7 @@ test("an unterminated string ends at the input's end", () => {
 });
 
 test("an escape at the last byte does not read past the input", () => {
-  assert.equal(scan(bytes('"a\\')).tokens[0].end, 3);
+  assert.equal(scan(bytes('"a\\')).tokens[0]!.end, 3);
 });
 
 test("fixture 311: offsets after a multi-byte character count characters", () => {

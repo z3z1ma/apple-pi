@@ -41,8 +41,8 @@ test("Atlassian notification groups become observations and stop at the cutoff",
     maxPages: 2,
   }).readPage(null, AbortSignal.timeout(1000));
   assert.equal(page.items.length, 1);
-  assert.equal(page.items[0].kind, "jira.notification.mentioned");
-  assert.equal(page.items[0].direct, true);
+  assert.equal(page.items[0]!.kind, "jira.notification.mentioned");
+  assert.equal(page.items[0]!.direct, true);
 });
 
 test("gateway request is JSON even on a GET; a 415 is a hard hold, not a retry", async () => {

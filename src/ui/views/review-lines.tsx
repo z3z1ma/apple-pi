@@ -43,7 +43,10 @@ for (const [family, list] of Object.entries({
   markup: "html htm xml svg vue astro",
 }))
   for (const ext of list.split(" ")) families[ext] = family as keyof typeof grammars;
-const grammarOf = (path: string) => grammars[families[fileName(path).toLowerCase().split(".").pop()!]];
+const grammarOf = (path: string) => {
+  const family = families[fileName(path).toLowerCase().split(".").pop()!];
+  return family ? grammars[family] : undefined;
+};
 
 export function paint(text: string, path: string): Seg[][] {
   const lines: Seg[][] = [[]];
@@ -236,7 +239,7 @@ export const linesOf = (fragment: string) => {
 
 // The human's words for one comment in a sent review: the block that the draft headed with its label.
 export function wordsOf(body: string, label: string) {
-  const block = body.split("\n\n").find((b) => b.split("\n")[0].replace(/^\d+\. /, "") === label);
+  const block = body.split("\n\n").find((b) => b.split("\n")[0]!.replace(/^\d+\. /, "") === label);
   return block
     ? block
         .split("\n")
@@ -348,7 +351,11 @@ export function AgentNote({ note, where }: { note: Note; where?: string }) {
   return (
     <div className="rv-note" style={note.author ? agentStyle(state, note.author) : undefined}>
       <p className="rv-who">
-        {note.author ? <Mark state={state} name={note.author} size="xs" /> : <span className="rv-agent" />}
+        {note.author ? (
+          <Mark {...(state ? { state } : {})} name={note.author} size="xs" />
+        ) : (
+          <span className="rv-agent" />
+        )}
         <b>{note.author ?? "agent"}</b>
         {where && <span>{where}</span>}
       </p>

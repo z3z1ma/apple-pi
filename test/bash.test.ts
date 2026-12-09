@@ -62,15 +62,15 @@ test("monitors, host-wide admission, expectation fork points and readings at eve
   await send(host, "Mira", "Watch for the marker.");
   await settled(host);
   assert.equal(mira().length, 2);
-  const [[watcherId, watcherPgid]] = db("SELECT id, pgid FROM commands WHERE steer_lines = 1");
+  const [watcherId, watcherPgid] = db("SELECT id, pgid FROM commands WHERE steer_lines = 1")[0]!;
   assert.match(
-    textOf(mira()[1].at(-1)),
+    textOf(mira()[1]!.at(-1)),
     new RegExp(
       `^Process ${watcherPgid} runs\\. Its stdout goes to \\S+/commands/${watcherId}/stdout and its stderr to \\S+/commands/${watcherId}/stderr\\.$`,
     ),
   );
   writeFileSync(join(work, "err-go"), "");
-  const [[watcherStderr]] = db(`SELECT stderr_path FROM commands WHERE id = ${watcherId}`);
+  const [watcherStderr] = db(`SELECT stderr_path FROM commands WHERE id = ${watcherId}`)[0]!;
   assert.equal(
     watcherStderr,
     join(stateDir, "trajectories", host.store.trajectory("Mira")!.id, "commands", String(watcherId), "stderr"),
@@ -82,12 +82,12 @@ test("monitors, host-wide admission, expectation fork points and readings at eve
 
   writeFileSync(join(work, "marker"), "");
   await until(() => mira().length >= 3, "Mira to be woken by the stdout line");
-  assert.equal(textOf(mira()[2].at(-1)), `Host: Process ${watcherPgid} stdout: marker-ready`);
-  assert.equal(command(watcherId)[0], "running", "the line arrives before the watcher exits");
+  assert.equal(textOf(mira()[2]!.at(-1)), `Host: Process ${watcherPgid} stdout: marker-ready`);
+  assert.equal(command(watcherId)![0], "running", "the line arrives before the watcher exits");
   assert.equal(host.entries("Mira").findLast(({ entry }) => entry.type === "custom_message")?.source, "watcher");
   await settled(host);
   assert.deepEqual(
-    JSON.parse(textOf(mira()[3].at(-1))).rows,
+    JSON.parse(textOf(mira()[3]!.at(-1))).rows,
     [[watcherId, "running", watcherPgid, 1]],
     "the handle is visible to the agent in SQL",
   );
@@ -96,7 +96,7 @@ test("monitors, host-wide admission, expectation fork points and readings at eve
   // Cancelling the handle from the host kills the group, releases the reservation and wakes Mira with the exit note.
   host.cancelCommand(watcherId);
   await until(
-    () => host.state().bash.reserved === 0 && command(watcherId)[0] === "cancelled",
+    () => host.state().bash.reserved === 0 && command(watcherId)![0] === "cancelled",
     "the watcher to be cancelled",
   );
   await until(() => !alive(-watcherPgid), "the watcher's process group to die", 3000);
@@ -110,24 +110,27 @@ test("monitors, host-wide admission, expectation fork points and readings at eve
   );
   assert.doesNotMatch(exitNote, /marker-ready/, "a steered watcher's stdout is not repeated in its exit note");
   await until(() => mira().length === 5, "the exit note to wake Mira");
-  assert.equal(textOf(mira()[4].at(-1)), `Host: ${exitNote}`);
+  assert.equal(textOf(mira()[4]!.at(-1)), `Host: ${exitNote}`);
   await settled(host);
 
   // With a budget of 1, a second launch waits without inference; lowering the budget kills nothing.
   host.setBashBudget(1);
   await send(host, "Mira", "Run both.");
   await until(() => host.state().bash.queued === 1, "the second launch to queue");
-  const [[holdId, holdPgid], [queuedId]] = db("SELECT id, pgid FROM commands ORDER BY id DESC LIMIT 2").reverse();
-  assert.equal(command(queuedId)[0], "queued");
+  const [held, queued] = db("SELECT id, pgid FROM commands ORDER BY id DESC LIMIT 2").reverse();
+  assert.ok(held && queued);
+  const [holdId, holdPgid] = held,
+    [queuedId] = queued;
+  assert.equal(command(queuedId)![0], "queued");
   assert.deepEqual(db("SELECT bash_reserved, bash_total, bash_queued FROM hosts WHERE stopped_at IS NULL"), [
     [1, 1, 1],
   ]);
   assert.match(
-    readings.Mira[6],
+    readings.Mira![6]!,
     /\| bash 1\/1, 0 queued$/,
     "the reading at the inference that launched the second command",
   );
-  const facts = mira()[5]
+  const facts = mira()[5]!
     .map(textOf)
     .filter((text) => text.startsWith("Host: "));
   assert.deepEqual(
@@ -135,18 +138,18 @@ test("monitors, host-wide admission, expectation fork points and readings at eve
     [`Host: Process ${watcherPgid} stdout: marker-ready`, `Host: ${exitNote}`],
     "the exit note reaches Mira after the watcher's lines",
   );
-  assert.equal(textOf(mira()[5].at(-1)), "Run both.");
+  assert.equal(textOf(mira()[5]!.at(-1)), "Run both.");
   const inferencesWhileQueued = mira().length;
   host.setBashBudget(0.5);
-  assert.equal(command(holdId)[0], "running");
+  assert.equal(command(holdId)![0], "running");
   assert.ok(alive(-holdPgid), "admitted work keeps running after the budget falls");
   host.setBashBudget(1);
-  assert.equal(command(queuedId)[0], "queued", "still queued while the first holds the budget");
+  assert.equal(command(queuedId)![0], "queued", "still queued while the first holds the budget");
   assert.equal(mira().length, inferencesWhileQueued, "queued work runs no inference");
   writeFileSync(join(work, "release"), "");
   await settled(host);
-  assert.deepEqual(command(holdId).slice(0, 2), ["exited", 0]);
-  assert.deepEqual(command(queuedId).slice(0, 2), ["exited", 0]);
+  assert.deepEqual(command(holdId)!.slice(0, 2), ["exited", 0]);
+  assert.deepEqual(command(queuedId)!.slice(0, 2), ["exited", 0]);
   assert.equal(mira().length, inferencesWhileQueued + 1, "one inference for the admitted result, none while waiting");
   assert.match(
     textOf(
@@ -189,13 +192,13 @@ test("monitors, host-wide admission, expectation fork points and readings at eve
       );
   }
   assert.match(
-    JSON.stringify(resultEntry(expected[0][1]).entry),
+    JSON.stringify(resultEntry(expected[0]![1]).entry),
     /stdout:\\nout-line\\n\\n\\nstderr:\\nerr-line\\n\\n\\nCommand \d+ exited with code 3\./,
     "stdout and stderr stay distinct",
   );
-  await host.call(null, "fork", { name: "Probe", from: "Mira", entry: expected[0][5], message: "Why did it fail?" });
+  await host.call(null, "fork", { name: "Probe", from: "Mira", entry: expected[0]![5], message: "Why did it fail?" });
   await settled(host);
-  const probe = requests.Probe[0];
+  const probe = requests.Probe![0]!;
   assert.match(
     textOf(probe.findLast((message) => message.role === "toolResult")),
     /Command \d+ exited with code 3\. It was expected to succeed/,
@@ -203,7 +206,7 @@ test("monitors, host-wide admission, expectation fork points and readings at eve
   );
   assert.equal(
     probe.filter((message) => message.role === "assistant").length,
-    mira()[8].filter((message) => message.role === "assistant").length + 1,
+    mira()[8]!.filter((message) => message.role === "assistant").length + 1,
     "and nothing after it",
   );
   assert.equal(textOf(probe.at(-1)), "Why did it fail?");
@@ -218,9 +221,9 @@ test("monitors, host-wide admission, expectation fork points and readings at eve
     mira().every((stack) => !JSON.stringify(stack).includes("[host] inference")),
     "readings never enter the stack",
   );
-  assert.equal(readings.Mira.length, mira().length, "every request carries readings");
+  assert.equal(readings.Mira!.length, mira().length, "every request carries readings");
   assert.match(
-    readings.Mira.at(-1)!,
+    readings.Mira!.at(-1)!,
     /^\[host\] inference \d+ \| faux\/faux-1 \| context \d+ of 128000 tokens \| total in \d+ \(cached \d+, written \d+\) out \d+ \| \$0\.0000 \| UTC now \S+ \| \d+ min elapsed since \S+ \| current run \d+s elapsed \| bash 0\/1, 0 queued$/,
   );
   assert.deepEqual(
@@ -250,14 +253,17 @@ test("monitors, host-wide admission, expectation fork points and readings at eve
   assert.equal(Object.values(requests).flat().length, inferences, "host stop wakes no agent");
   assert.deepEqual(db("SELECT state FROM commands ORDER BY id DESC LIMIT 2"), [["cancelled"], ["cancelled"]]);
   assert.equal(existsSync(join(work, "never")), false, "the queued launch never ran");
-  const [[queuedLast], [watcherLast]] = db("SELECT id FROM commands ORDER BY id DESC LIMIT 2");
+  const [queuedRow, watcherRow] = db("SELECT id FROM commands ORDER BY id DESC LIMIT 2");
+  assert.ok(queuedRow && watcherRow);
+  const [queuedLast] = queuedRow,
+    [watcherLast] = watcherRow;
   assert.deepEqual(
     db(`SELECT count(*) FROM messages WHERE command_id IN (${watcherLast}, ${queuedLast})`),
     [[0]],
     "the stop reports them, not each command",
   );
   assert.match(
-    db("SELECT body FROM messages WHERE kind = 'interruption'")[0][0],
+    db("SELECT body FROM messages WHERE kind = 'interruption'")[0]![0],
     new RegExp(
       `stopped by a deliberate shutdown\\.\\nInterrupted or unknown prior work: command ${watcherLast} .*was running; not restored; command ${queuedLast} .*was queued; never started\\.$`,
     ),
@@ -295,14 +301,14 @@ test("start and fork name a model and effort; the human changes them for the nex
   await send(host, "Mira", "Default.");
   await settled(host);
   assert.deepEqual(
-    requests.Mira.slice(2).map((request) => request.map(textOf).slice(-2)),
+    requests.Mira!.slice(2).map((request) => request.map(textOf).slice(-2)),
     [
       ["Host: The human set model faux/thinker, effort low from the next inference.", "Again."],
       ["Host: The human set model faux/thinker, effort medium from the next inference.", "Default."],
     ],
   );
   assert.deepEqual(
-    readings.Mira.map((reading) => /^\[host\] inference \d+ \| (\S+) \|/.exec(reading)![1]),
+    readings.Mira!.map((reading) => /^\[host\] inference \d+ \| (\S+) \|/.exec(reading)![1]),
     ["faux/plain", "faux/plain", "faux/thinker", "faux/thinker"],
   );
 
@@ -318,10 +324,10 @@ test("start and fork name a model and effort; the human changes them for the nex
   await host.setModel("Bea", { model: "faux/plain" });
   await send(host, "Bea", "Now?");
   await settled(host);
-  assert.equal(requests.Bea.length, 1);
+  assert.equal(requests.Bea!.length, 1);
   await host.stop();
   assert.deepEqual(queryReadOnly(join(stateDir, "workspace.db"), "SELECT stop FROM hosts").rows, [["deliberate"]]);
-  assert.equal(requests.Ada.length, 2);
+  assert.equal(requests.Ada!.length, 2);
   const used = queryReadOnly(
     join(stateDir, "workspace.db"),
     "SELECT t.name, i.model, i.effort FROM inferences i JOIN trajectories t ON t.id = i.trajectory_id ORDER BY t.name, i.id",
@@ -373,15 +379,15 @@ test("an agent changes its own model and effort through model.json from the next
     ["faux/thinker", "medium"],
   ]);
   assert.equal(
-    textOf(requests.Mira[1].at(-1)),
+    textOf(requests.Mira![1]!.at(-1)),
     "Host: Adopted the model.json edit: model faux/thinker, effort high from the next inference.",
   );
   assert.match(
-    textOf(requests.Mira[2].at(-1)),
+    textOf(requests.Mira![2]!.at(-1)),
     /^Host: Rejected the model\.json edit: .*faux\/none.*\. Nothing changed; model\.json shows the current model and effort again\.$/,
   );
   assert.equal(
-    textOf(requests.Mira[3].at(-1)),
+    textOf(requests.Mira![3]!.at(-1)),
     "Host: Adopted the model.json edit: model faux/thinker, effort medium from the next inference.",
   );
   assert.deepEqual(JSON.parse(readFileSync(modelFile, "utf8")), { model: "faux/thinker", effort: null });
@@ -405,12 +411,12 @@ test("a long command's whole output is in its file while its result shows the en
     ],
   });
   const host = await startHost(stateDir, work, faux);
-  const result = () => textOf(requests.Mira.at(-1)!.findLast((message) => message.role === "toolResult"));
+  const result = () => textOf(requests.Mira!.at(-1)!.findLast((message) => message.role === "toolResult"));
 
   await send(host, "Mira", "Count.");
   await settled(host);
   const counted = result();
-  const [[stdoutPath]] = db("SELECT stdout_path FROM commands WHERE id = 1");
+  const [stdoutPath] = db("SELECT stdout_path FROM commands WHERE id = 1")[0]!;
   assert.equal(readFileSync(stdoutPath, "utf8"), Array.from({ length: 300000 }, (_, i) => `${i + 1}\n`).join(""));
   assert.match(
     counted,
@@ -423,7 +429,7 @@ test("a long command's whole output is in its file while its result shows the en
   assert.equal(result(), "stdout:\nearly\n\n\nCommand 2 exited with code 0.");
   writeFileSync(join(work, "go"), "");
   await until(() => existsSync(join(work, "after")), "the job to write after its command's result");
-  const [[jobStdout]] = db("SELECT stdout_path FROM commands WHERE id = 2");
+  const [jobStdout] = db("SELECT stdout_path FROM commands WHERE id = 2")[0]!;
   await until(() => read(jobStdout) === "early\nlate\n", "the job's late line in its command's stdout file");
 
   await send(host, "Mira", "Remove your working directory.");
@@ -500,10 +506,9 @@ test("kill <pid> from bash ends a monitor and everything in its process group, t
   const reached = (name: string, text: string) => requests[name]?.flat().some((message) => textOf(message) === text);
   try {
     await host.call(null, "start", { name: "Sol", message: "Start it." });
-    const [[quietPid]] = await until(
-      () => facts("Sol").length > 0 && db("SELECT pgid FROM commands"),
-      "the quiet monitor's end fact",
-    );
+    const [quietPid] = (
+      await until(() => facts("Sol").length > 0 && db("SELECT pgid FROM commands"), "the quiet monitor's end fact")
+    )[0]!;
     await settled(host);
     assert.deepEqual(
       facts("Sol").map(([kind, , body]) => [kind, body]),
@@ -512,14 +517,16 @@ test("kill <pid> from bash ends a monitor and everything in its process group, t
     );
 
     await send(host, "Mira", "Start it, then kill it.");
-    const [[sleeper, pid]] = await until(
-      () =>
-        facts("Mira").length > 0 &&
-        db(
-          `SELECT id, pgid FROM commands WHERE background = 1 AND trajectory_id = '${host.store.trajectory("Mira")!.id}'`,
-        ),
-      "the killed monitor's end fact",
-    );
+    const [sleeper, pid] = (
+      await until(
+        () =>
+          facts("Mira").length > 0 &&
+          db(
+            `SELECT id, pgid FROM commands WHERE background = 1 AND trajectory_id = '${host.store.trajectory("Mira")!.id}'`,
+          ),
+        "the killed monitor's end fact",
+      )
+    )[0]!;
     await settled(host);
     const subshell = Number(read(join(work, "subshell.pid")));
     assert.ok(subshell > 0);
@@ -531,7 +538,7 @@ test("kill <pid> from bash ends a monitor and everything in its process group, t
     host.setBashBudget(1);
     await host.call(null, "start", { name: "Ada", message: "Hold the budget." });
     await until(() => host.state().bash.queued === 1, "the second monitor to wait for room");
-    const [[waiting, state, waitingPid]] = db("SELECT id, state, pgid FROM commands ORDER BY id DESC LIMIT 1");
+    const [waiting, state, waitingPid] = db("SELECT id, state, pgid FROM commands ORDER BY id DESC LIMIT 1")[0]!;
     assert.deepEqual([state, waitingPid], ["queued", null]);
     assert.equal(results("Ada").length, 1, "its call has not returned");
     writeFileSync(join(work, "release"), "");
@@ -540,9 +547,9 @@ test("kill <pid> from bash ends a monitor and everything in its process group, t
       "the admitted monitor's line",
     );
     await settled(host);
-    const [[admittedPid, stdout, stderr]] = db(
+    const [admittedPid, stdout, stderr] = db(
       `SELECT pgid, stdout_path, stderr_path FROM commands WHERE id = ${waiting}`,
-    );
+    )[0]!;
     assert.equal(
       results("Ada")[1],
       `Process ${admittedPid} runs. Its stdout goes to ${stdout} and its stderr to ${stderr}.`,
@@ -557,7 +564,7 @@ test("a command the shell or its output files refuse, at launch or while it runs
   const stateDir = tempDir("apple-pi-state-");
   const db = (query: string) => queryReadOnly(join(stateDir, "workspace.db"), query).rows as unknown as any[][];
   const output = (id: number) =>
-    join(dirname(dirname(db("SELECT stdout_path FROM commands WHERE id = 1")[0][0])), String(id), "stdout");
+    join(dirname(dirname(db("SELECT stdout_path FROM commands WHERE id = 1")[0]![0])), String(id), "stdout");
   const { faux, requests } = scriptedProvider({
     Mira: [
       call("bash", { command: "echo a\u0000b" }),
@@ -574,11 +581,11 @@ test("a command the shell or its output files refuse, at launch or while it runs
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   await send(host, "Mira", "Run them.");
   await settled(host);
-  assert.match(textOf(requests.Mira[1].at(-1)), /^Command 1 could not start: .*null bytes/);
-  assert.match(textOf(requests.Mira[3].at(-1)), /^Command 3 could not start: EISDIR/);
-  assert.match(textOf(requests.Mira[5].at(-1)), /Command 5 failed writing its output: EPIPE: broken pipe, write\.$/);
+  assert.match(textOf(requests.Mira![1]!.at(-1)), /^Command 1 could not start: .*null bytes/);
+  assert.match(textOf(requests.Mira![3]!.at(-1)), /^Command 3 could not start: EISDIR/);
+  assert.match(textOf(requests.Mira![5]!.at(-1)), /Command 5 failed writing its output: EPIPE: broken pipe, write\.$/);
   assert.equal(
-    textOf(requests.Mira[6].at(-1)),
+    textOf(requests.Mira![6]!.at(-1)),
     "Command 6 was refused: its load 501 is more than the host's whole Bash budget of 500.",
   );
   assert.deepEqual(db("SELECT id, state FROM commands ORDER BY id"), [
@@ -646,6 +653,7 @@ test("work that leaves its process group ends with its trajectory's stop and its
       const all = ["mira", "sol", "human"].map(pids);
       return all.flat().every((pid) => pid > 0) && all;
     }, "every escaped process to record its pid");
+    assert.ok(mira && sol && human);
     started.push(...mira, ...sol, ...human);
     assert.ok(started.every(alive), "the processes outlived the commands that started them");
 
@@ -685,8 +693,9 @@ test("a burst of monitor output reaches its agent line by line without stalling 
     await send(host, "Mira", "Count.");
     await until(() => db("SELECT state FROM commands")[0]?.[0] === "exited", "the command to end");
     await settled(host);
-    const [[pid]] = db("SELECT pgid FROM commands");
-    const delivered = requests.Mira.at(-1)!
+    const [pid] = db("SELECT pgid FROM commands")[0]!;
+    const delivered = requests
+      .Mira!.at(-1)!
       .map(textOf)
       .filter((text) => text.startsWith(`Host: Process ${pid} stdout: `));
     assert.equal(delivered.length, 20000);
@@ -710,7 +719,7 @@ test("start and fork take a working directory relative to the caller's; a fork i
   try {
     await send(host, "Mira", "Start Kit in sub.");
     await settled(host);
-    assert.match(textOf(requests.Kit[1].at(-1)), /\/sub\n/);
+    assert.match(textOf(requests.Kit![1]!.at(-1)), /\/sub\n/);
     await assert.rejects(
       host.call(null, "start", { message: "", cwd: "missing" }),
       new RegExp(`^Error: ${join(work, "missing")} is not a directory; nothing was started\\.$`),
@@ -727,7 +736,7 @@ test("start and fork take a working directory relative to the caller's; a fork i
       ["Apart", work],
     ]);
     const forkFact = (name: string) =>
-      requests[name][0].map(textOf).find((text) => text.startsWith(`Host: You are ${name}, forked`));
+      requests[name]![0]!.map(textOf).find((text) => text.startsWith(`Host: You are ${name}, forked`));
     assert.match(
       forkFact("Probe")!,
       /Your working directory and its files are shared with Kit, as they are now, not as of that entry\.$/,

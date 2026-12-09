@@ -269,12 +269,6 @@
   "src/ui/views/frame.tsx:/render#1": {
     "complexity": 13
   },
-  "src/ui/views/graph.tsx:/Graph#1/useLayoutEffect[0]#1/measure#1/forEach[0]#1": {
-    "depths": [4]
-  },
-  "src/ui/views/graph.tsx:/layout#1": {
-    "complexity": 15
-  },
   "src/ui/views/inputs.tsx:/DateRange#1": {
     "complexity": 18
   },
@@ -329,18 +323,6 @@
   "src/ui/views/parts.tsx:/Radar#1": {
     "complexity": 12
   },
-  "src/ui/views/plot.tsx:/short#1": {
-    "complexity": 12
-  },
-  "src/ui/views/review-code.tsx:/CommandOutput#1": {
-    "complexity": 16
-  },
-  "src/ui/views/review-code.tsx:/Lines#1": {
-    "complexity": 21
-  },
-  "src/ui/views/review-code.tsx:/Lines#1/forEach[0]#1": {
-    "complexity": 13
-  },
   "src/ui/views/review-diff.tsx:/align#1": {
     "complexity": 13
   },
@@ -368,9 +350,6 @@
   "src/ui/views/review-diff.tsx:/useText#1": {
     "complexity": 11
   },
-  "src/ui/views/review-image.tsx:/Picture#1": {
-    "complexity": 18
-  },
   "src/ui/words.tsx:/Code#1": {
     "complexity": 25
   },
@@ -382,9 +361,6 @@
   },
   "src/ui/words.tsx:/previewOf#1": {
     "complexity": 19
-  },
-  "test/harness.ts:/scriptedProvider#1/route#1": {
-    "complexity": 18
   },
   "test/identity.test.ts:/test:only the human's token does human actions; a trajectory token reads and calls operations; no identity, a foreign origin or a foreign host is refused[1]#1": {
     "complexity": 14
@@ -407,28 +383,10 @@
   "test/long-workspace.ts:/longWorkspace#1/step#1": {
     "complexity": 42
   },
-  "test/plugin-context.test.ts:/test:a tool fork rebinds the accepted context and the child edits independently[1]#1/from[1]#1/anonymous#1": {
-    "complexity": 13
-  },
-  "test/plugin-peers.test.ts:/test:fork carries the accepted edited context, rebinds its session ID, and the child edits independently[1]#1/setup[0]#1": {
-    "complexity": 14
-  },
-  "test/plugin-peers.test.ts:/test:nested peers and peer-to-peer sends preserve provenance and attribution[1]#1/setup[0]#1": {
-    "complexity": 11
-  },
-  "test/plugin-readings.test.ts:/test:native readings prefix actual requests only, after editable context[1]#1": {
-    "complexity": 15
-  },
   "test/proposals.test.ts:/test:the composer holds one, three and twelve pending acts without leaving the page, at 1440 and 420, light and dark[1]#1/workspace[0]#1": {
     "depths": [4]
   },
   "test/scale.test.ts:/test:a busy rail: twenty-one agents four deep, five views and a terminal keep the navigation clear of the agents, cut long names before their counts and scroll to every row[1]#1": {
-    "depths": [4]
-  },
-  "test/timeline.test.ts:/test:the score is the Time view smaller: with a page open through a quiet hour and a burst of twenty-one agents, a lane for each agent that worked where it worked, the quiet folded[1]#1": {
-    "depths": [5, 4]
-  },
-  "test/views-data.test.ts:/test:a chart reads exact values, hides a series and binds a brushed range; a graph keeps its edge labels off every node and label[1]#1": {
     "depths": [4]
   }
 }

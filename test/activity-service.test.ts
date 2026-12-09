@@ -94,7 +94,7 @@ test("collector stdout wakes Triage after commit; restart replays unreviewed wor
     call("bash", { command: shell(process.execPath, join(recipe, "review-queue.ts"), inbox, command, arg) });
   const items = () => query("SELECT source_key,event_id,revision FROM items");
   const id = () => {
-    const { source_key, event_id, revision } = items()[0];
+    const { source_key, event_id, revision } = items()[0]!;
     return (
       "activity:" +
       createHash("sha256")
@@ -107,7 +107,7 @@ test("collector stdout wakes Triage after commit; restart replays unreviewed wor
   const route = call("send", (messages) => {
     const output = textOf(messages.at(-1));
     assert.match(output, /Meeting agenda/);
-    for (const key of Object.values(items()[0]))
+    for (const key of Object.values(items()[0]!))
       assert.ok(output.includes(String(key)), "review CLI listed the exact committed revision");
     return { id: id(), to: ["Coordinator"], message: routeText() };
   });
@@ -141,11 +141,11 @@ test("collector stdout wakes Triage after commit; restart replays unreviewed wor
     await settled(host);
     assert.deepEqual(routed(), [[id(), owner.id, routeText()]]);
     assert.equal(query("SELECT * FROM review_dispositions").length, 0);
-    assert.match(textOf(requests.Coordinator[0].at(-1)), /Consider local meeting agenda/);
+    assert.match(textOf(requests.Coordinator![0]!.at(-1)), /Consider local meeting agenda/);
 
     await host.stop();
     await server.close();
-    scripts.Triage.push(
+    scripts.Triage!.push(
       checkWake("unreviewed"),
       route,
       (messages) => {
@@ -161,11 +161,11 @@ test("collector stdout wakes Triage after commit; restart replays unreviewed wor
     server = await serve(host, 0, () => {});
     await until(() => query("SELECT * FROM review_dispositions").length === 1, "review acknowledgement");
     await settled(host);
-    const count = requests.Triage.length,
-      polls = Number(query("SELECT poll_count FROM sources")[0].poll_count);
-    await until(() => Number(query("SELECT poll_count FROM sources")[0].poll_count) >= polls + 3, "quiet polls");
-    assert.equal(requests.Triage.length, count, "no review or duplicate-poll wakes");
-    assert.equal(requests.Coordinator.length, 1);
+    const count = requests.Triage!.length,
+      polls = Number(query("SELECT poll_count FROM sources")[0]!.poll_count);
+    await until(() => Number(query("SELECT poll_count FROM sources")[0]!.poll_count) >= polls + 3, "quiet polls");
+    assert.equal(requests.Triage!.length, count, "no review or duplicate-poll wakes");
+    assert.equal(requests.Coordinator!.length, 1);
     assert.equal(items().length, 1);
     assert.ok(readFileSync(replayed, "utf8").length >= 2, "overlap returned the same provider revision more than once");
     assert.deepEqual(routed(), [[id(), owner.id, routeText()]]);

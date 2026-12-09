@@ -74,9 +74,9 @@ test("a call and its result are one item, and picked output lines travel as an e
     await page.keyboard.press("Shift+ArrowDown");
     await bash.locator(".entry-actions .sel", { hasText: "stdout L2–L3" }).waitFor();
     await bash.locator(".entry-actions .pick").click();
-    const reference = `entry:Mira/${results[0].entry.id}#stdout:L2-L3`;
+    const reference = `entry:Mira/${results[0]!.entry.id}#stdout:L2-L3`;
     await page.locator(`.composer .refs-row button.ref[data-ref="${reference}"]`).waitFor();
-    scripts.Mira.push(say("Seen."));
+    scripts.Mira!.push(say("Seen."));
     await page.fill("form.composer textarea", "Why these two?");
     await page.click("form.composer button.send");
     await until(
@@ -150,17 +150,17 @@ test("the tab title counts what needs the human, one key walks it oldest first, 
     await sheet.locator(".receipt", { hasText: /recorded\s*message \d+ · answers request \d+/ }).waitFor();
     await sheet.locator(".question", { hasText: "Second question?" }).waitFor();
     await page.waitForFunction(() => document.title === "(1) Apple Pi");
-    const [request] = rows(stateDir, "SELECT id FROM messages WHERE is_request AND body = 'First question?'")[0];
+    const [request] = rows(stateDir, "SELECT id FROM messages WHERE is_request AND body = 'First question?'")[0]!;
     assert.deepEqual(
       rows(stateDir, "SELECT sender_id, task_id, body FROM messages WHERE answers IS NOT NULL"),
       [[null, null, "Answered."]],
       "the sheet records the human's answer as the composer does",
     );
-    assert.equal(rows(stateDir, "SELECT answers FROM messages WHERE answers IS NOT NULL")[0][0], request);
+    assert.equal(rows(stateDir, "SELECT answers FROM messages WHERE answers IS NOT NULL")[0]![0], request);
     await page.keyboard.press("Escape");
     await row(page, "Sol").click();
 
-    scripts.Mira.push(say("More from Mira."), say("And more."));
+    scripts.Mira!.push(say("More from Mira."), say("And more."));
     await send(host, "Mira", "Go on.");
     await settled(host);
     await row(page, "Mira").locator(".unread", { hasText: "new" }).waitFor();

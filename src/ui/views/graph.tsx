@@ -8,10 +8,9 @@ import type { Renderers } from "./registry.tsx";
 
 type Props = (typeof schemas)["Graph"]["props"]["_zod"]["output"];
 // An edge that closes a cycle is laid out upside down, from its target down to its source, with its arrow at its start.
-type Edge = { from: string; to: string; label?: string | null; chain: string[]; back: boolean };
+type Edge = { from: string; to: string; label: string | null | undefined; chain: string[]; back: boolean };
 
-function layout({ nodes, edges }: Props) {
-  const ids = nodes.map((n) => String(n.id));
+function predecessors(ids: string[], edges: Props["edges"]) {
   const known = new Set(ids);
   for (const e of edges)
     for (const end of [e.from, e.to])
@@ -33,6 +32,13 @@ function layout({ nodes, edges }: Props) {
   };
   for (const id of [...ids.filter((id) => !into.get(id)!.length), ...ids]) if (!walked.has(id)) walk(id);
 
+  return { into, closing };
+}
+
+function layout({ nodes, edges }: Props) {
+  const ids = nodes.map((n) => String(n.id));
+  const { into, closing } = predecessors(ids, edges);
+
   // Longest path from a source.
   const layer = new Map<string, number>();
   const depth = (id: string): number => {
@@ -52,27 +58,32 @@ function layout({ nodes, edges }: Props) {
   ids.forEach(depth);
 
   const layers: string[][] = Array.from({ length: Math.max(0, ...layer.values()) + 1 }, () => []);
-  for (const id of ids) layers[layer.get(id)!].push(id);
+  for (const id of ids) layers[layer.get(id)!]!.push(id);
   const routed: Edge[] = edges.map((e, n) => {
     const back = layer.get(String(e.from))! > layer.get(String(e.to))!;
     const [from, to] = back ? [String(e.to), String(e.from)] : [String(e.from), String(e.to)];
     const chain = [from];
     for (let l = layer.get(from)! + 1; l < layer.get(to)!; l++) {
       const dummy = `\u0000${n}:${l}`;
-      layers[l].push(dummy);
+      layers[l]!.push(dummy);
       layer.set(dummy, l);
       chain.push(dummy);
     }
     chain.push(to);
     return { from, to, label: e.label, chain, back };
   });
+  orderLayers(layers, routed, layer);
+  return { layers, edges: routed, layer };
+}
+
+function orderLayers(layers: string[][], routed: Edge[], layer: Map<string, number>) {
   const near = new Map<string, { up: string[]; down: string[] }>();
   const link = (id: string) => near.get(id) ?? near.set(id, { up: [], down: [] }).get(id)!;
   for (const e of routed)
     for (let i = 1; i < e.chain.length; i++)
-      if (layer.get(e.chain[i])! === layer.get(e.chain[i - 1])! + 1) {
-        link(e.chain[i]).up.push(e.chain[i - 1]);
-        link(e.chain[i - 1]).down.push(e.chain[i]);
+      if (layer.get(e.chain[i]!)! === layer.get(e.chain[i - 1]!)! + 1) {
+        link(e.chain[i]!).up.push(e.chain[i - 1]!);
+        link(e.chain[i - 1]!).down.push(e.chain[i]!);
       }
   const sweep = (l: number, side: "up" | "down", other: string[]) => {
     const at = new Map(other.map((id, i) => [id, i]));
@@ -80,15 +91,13 @@ function layout({ nodes, edges }: Props) {
       const ns = link(id)[side].filter((n) => at.has(n));
       return ns.length ? ns.reduce((s, n) => s + at.get(n)!, 0) / ns.length : i;
     };
-    layers[l] = layers[l]
-      .map((id, i) => ({ id, k: key(id, i) }))
+    layers[l] = layers[l]!.map((id, i) => ({ id, k: key(id, i) }))
       .sort((a, b) => a.k - b.k)
       .map((x) => x.id);
   };
-  for (let l = 1; l < layers.length; l++) sweep(l, "up", layers[l - 1]);
-  for (let l = layers.length - 2; l >= 0; l--) sweep(l, "down", layers[l + 1]);
-  for (let l = 1; l < layers.length; l++) sweep(l, "up", layers[l - 1]);
-  return { layers, edges: routed, layer };
+  for (let l = 1; l < layers.length; l++) sweep(l, "up", layers[l - 1]!);
+  for (let l = layers.length - 2; l >= 0; l--) sweep(l, "down", layers[l + 1]!);
+  for (let l = 1; l < layers.length; l++) sweep(l, "up", layers[l - 1]!);
 }
 
 type Box = { x: number; width: number; top: number; bottom: number };
@@ -105,6 +114,29 @@ function crossing(xa: number, ya: number, xb: number, yb: number, y: number) {
   }
   const t = (lo + hi) / 2;
   return xa + (xb - xa) * (3 * t * t - 2 * t * t * t);
+}
+
+function placeLabel(
+  placed: { left: number; right: number; row: number }[],
+  labels: (Placed | null)[],
+  i: number,
+  a: { x: number; bottom: number },
+  b: { x: number },
+  yb: number,
+  w: number,
+  top: number,
+  lh: number,
+) {
+  for (let row = 0; ; row++) {
+    const y = top + 6 + row * (lh + 4) + lh / 2;
+    const x = crossing(a.x, a.bottom, b.x, yb, y);
+    const left = x - w / 2;
+    if (!placed.some((p) => p.row === row && left < p.right + 8 && left + w > p.left - 8)) {
+      placed.push({ left, right: left + w, row });
+      labels[i] = { left, top: y - lh / 2 };
+      return row;
+    }
+  }
 }
 
 const curve = (a: { x: number; y: number }, b: { x: number; y: number }) =>
@@ -166,7 +198,7 @@ export const graph: Renderers<Graphs> = {
           spread(
             id,
             "out",
-            edges.flatMap((e, i) => (e.from === id ? [{ key: String(i), x: boxes.get(e.chain[1])!.x }] : [])),
+            edges.flatMap((e, i) => (e.from === id ? [{ key: String(i), x: boxes.get(e.chain[1]!)!.x }] : [])),
           );
           spread(
             id,
@@ -180,11 +212,11 @@ export const graph: Renderers<Graphs> = {
             const x = i === 0 ? ports.get(`out${n}`)! : i === e.chain.length - 1 ? ports.get(`in${n}`)! : b.x;
             return { x, y: i === 0 ? b.bottom : b.top, through: { ...b, x } };
           });
-          let d = `M${points[0].x},${points[0].y}`;
+          let d = `M${points[0]!.x},${points[0]!.y}`;
           for (let i = 1; i < points.length; i++) {
-            const from = i === 1 ? points[0] : { x: points[i - 1].x, y: points[i - 1].through.bottom };
+            const from = i === 1 ? points[0]! : { x: points[i - 1]!.x, y: points[i - 1]!.through.bottom };
             if (i > 1) d += ` L${from.x},${from.y}`;
-            d += ` ${curve(from, points[i])}`;
+            d += ` ${curve(from, points[i]!)}`;
           }
           return d;
         });
@@ -194,28 +226,19 @@ export const graph: Renderers<Graphs> = {
         gapEls.forEach((gap, g) => {
           const mine = edges
             .map((e, i) => ({ e, i }))
-            .filter(({ e }) => e.label && layer.get(e.from) === g && layer.get(e.chain[1]) === g + 1);
+            .filter(({ e }) => e.label && layer.get(e.from) === g && layer.get(e.chain[1]!) === g + 1);
           let rows = 1;
           for (;;) {
             const height = rows * (lh + 4) + 12;
             const placed: { left: number; right: number; row: number }[] = [];
             let used = 1;
-            for (const { e, i } of mine.sort((a, b) => boxes.get(a.e.chain[1])!.x - boxes.get(b.e.chain[1])!.x)) {
+            for (const { e, i } of mine.sort((a, b) => boxes.get(a.e.chain[1]!)!.x - boxes.get(b.e.chain[1]!)!.x)) {
               const a = { x: ports.get(`out${i}`)!, bottom: boxes.get(e.from)!.bottom };
-              const b = { x: e.chain.length === 2 ? ports.get(`in${i}`)! : boxes.get(e.chain[1])!.x };
+              const b = { x: e.chain.length === 2 ? ports.get(`in${i}`)! : boxes.get(e.chain[1]!)!.x };
               const yb = gap.top + height;
               const w = widths.get(i) ?? 0;
-              for (let row = 0; ; row++) {
-                const y = gap.top + 6 + row * (lh + 4) + lh / 2;
-                const x = crossing(a.x, a.bottom, b.x, yb, y);
-                const left = x - w / 2;
-                if (!placed.some((p) => p.row === row && left < p.right + 8 && left + w > p.left - 8)) {
-                  placed.push({ left, right: left + w, row });
-                  labels[i] = { left, top: y - lh / 2 };
-                  used = Math.max(used, row + 1);
-                  break;
-                }
-              }
+              const row = placeLabel(placed, labels, i, a, b, yb, w, gap.top, lh);
+              used = Math.max(used, row + 1);
             }
             gaps[g] = mine.length ? height : 0;
             if (used <= rows) break;
@@ -256,8 +279,8 @@ export const graph: Renderers<Graphs> = {
                   key={i}
                   d={d}
                   className="graph-edge"
-                  data-active={hover !== null && (edges[i].from === hover || edges[i].to === hover) ? "" : undefined}
-                  {...{ [edges[i].back ? "markerStart" : "markerEnd"]: `url(#${CSS.escape(arrow)})` }}
+                  data-active={hover !== null && (edges[i]!.from === hover || edges[i]!.to === hover) ? "" : undefined}
+                  {...{ [edges[i]!.back ? "markerStart" : "markerEnd"]: `url(#${CSS.escape(arrow)})` }}
                 />
               ))}
             </svg>

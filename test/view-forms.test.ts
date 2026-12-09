@@ -297,6 +297,7 @@ test("a grid takes unequal columns and spans, and a narrow frame gives it one co
     const cells = page.locator(".instrument .canvas .grid-cell");
     await cells.nth(3).waitFor();
     const [a, b, c, d] = await Promise.all([0, 1, 2, 3].map(async (i) => (await cells.nth(i).boundingBox())!));
+    assert.ok(a && b && c && d);
     const grid = (await page.locator(".instrument .canvas .view-grid").boundingBox())!;
     assert.ok(
       Math.abs(a.width - (grid.width - 32) / 2) < 1,
@@ -323,7 +324,7 @@ test("a grid takes unequal columns and spans, and a narrow frame gives it one co
     await narrow.nth(3).waitFor();
     const boxes = await Promise.all([0, 1, 2, 3].map(async (i) => (await narrow.nth(i).boundingBox())!));
     assert.ok(
-      boxes.every((box) => Math.abs(box.x - boxes[0].x) < 1 && Math.abs(box.width - boxes[0].width) < 1),
+      boxes.every((box) => Math.abs(box.x - boxes[0]!.x) < 1 && Math.abs(box.width - boxes[0]!.width) < 1),
       "one column in a narrow frame",
     );
 

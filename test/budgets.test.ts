@@ -85,10 +85,10 @@ test("targets reach descendants' inference readings without refusing work", asyn
     host.state().trajectories.reduce((n, t) => n + host.store.usage(t.id).responses, 0),
   );
   assert.ok(grand.budgets.find((b) => b.name === "Mira")!.completed >= 5);
-  assert.match(readings.Grand[0], /advisory shared budget \(not reserved/);
-  assert.match(readings.Grand[0], /Kid subtree/);
-  assert.match(readings.Grand[0], /Mira subtree/);
-  assert.match(readings.Kid[1], /-\d+ left/);
+  assert.match(readings.Grand![0]!, /advisory shared budget \(not reserved/);
+  assert.match(readings.Grand![0]!, /Kid subtree/);
+  assert.match(readings.Grand![0]!, /Mira subtree/);
+  assert.match(readings.Kid![1]!, /-\d+ left/);
   assert.ok(host.entries("Grand").some((e) => JSON.stringify(e.entry).includes("grand done")));
   await assert.rejects(host.call(grand.name, "set_budget", { name: "Mira", budget: {} }), /Only the human/);
 });

@@ -83,7 +83,7 @@ test("a checkpoint carries whole task directories and records to an empty second
     () => solSawRequest() && host.state().trajectories.find((t) => t.name === "Sol")?.state === "idle",
     "Sol to settle",
   );
-  const solRequests = requests.Sol.length;
+  const solRequests = requests.Sol!.length;
   linkEntry = host
     .entries("Mira")
     .findLast(({ entry }) => entry.type === "message" && entry.message.role === "toolResult")!.entry.id;
@@ -238,7 +238,7 @@ test("a checkpoint carries whole task directories and records to an empty second
   // The first destination inference sees the host change before the pending message; nothing reruns.
   await send(host, "Mira", "after restore");
   await settled(host);
-  const first = requests.Mira.at(-1)!;
+  const first = requests.Mira!.at(-1)!;
   const tail = first.slice(first.findIndex((m) => m.role === "toolResult" && textOf(m).startsWith("Interrupted")));
   assert.equal(
     textOf(tail[0]),
@@ -278,17 +278,17 @@ test("a checkpoint carries whole task directories and records to an empty second
     "the pending message is delivered once",
   );
   assert.equal(beats(join(destTask, "heartbeat.db")), snapshotBeats, "the watcher was not restored");
-  assert.equal(requests.Sol.length, solRequests, "Sol was not woken");
+  assert.equal(requests.Sol!.length, solRequests, "Sol was not woken");
 
   // A historic fork cut on the destination has the same stack as the one cut on the source.
   await host.call(null, "fork", { name: "Probe2", from: "Mira", entry: linkEntry, message: "compare" });
   await settled(host);
-  const cut = requests.Probe[0].findIndex((m) => (m as any).sections?.preamble?.startsWith("You are Probe,"));
+  const cut = requests.Probe![0]!.findIndex((m) => (m as any).sections?.preamble?.startsWith("You are Probe,"));
   assert.ok(cut > 0);
-  assert.deepEqual(json(requests.Probe2[0].slice(0, cut - 1)), json(requests.Probe[0].slice(0, cut - 1)));
+  assert.deepEqual(json(requests.Probe2![0]!.slice(0, cut - 1)), json(requests.Probe![0]!.slice(0, cut - 1)));
   for (const name of ["Probe", "Probe2"]) {
     const fork = `Host: You are ${name}, forked from Mira at entry ${linkEntry}. The history before this note is Mira's through that entry; Mira continues independently. Your working directory and its files are shared with Mira, as they are now, not as of that entry.`;
-    assert.equal(textOf(requests[name][0][cut - 1]), fork, "each fork's first request states what it is");
+    assert.equal(textOf(requests[name]![0]![cut - 1]), fork, "each fork's first request states what it is");
   }
   await host.stop();
 });
@@ -348,15 +348,15 @@ test("after an unclean host stop the next host kills its running job, answers th
     );
     assert.equal(requests.Mira?.length ?? 0, 0, "starting the host runs no inference");
     assert.equal(
-      host.state().trajectories[0].interrupted,
+      host.state().trajectories[0]!.interrupted,
       true,
       "host state shows the interruption until it is reported",
     );
 
     await send(host, "Mira", "wake");
     await settled(host);
-    assert.equal(host.state().trajectories[0].interrupted, false, "the activation reported the interruption");
-    const woken = requests.Mira[0] as Message[];
+    assert.equal(host.state().trajectories[0]!.interrupted, false, "the activation reported the interruption");
+    const woken = requests.Mira![0] as Message[];
     assert.equal(
       textOf(woken.findLast((m) => m.role === "toolResult")),
       "Interrupted: this call did not finish on the host that ran it. Its outcome is unknown; it was not run again.",
@@ -382,16 +382,16 @@ test("after an unclean host stop the next host kills its running job, answers th
     await until(() => existsSync(join(work, "fg.pid")), "the foreground call");
     const watcher = pid(join(work, "watcher.pid"));
     const fg = pid(join(work, "fg.pid"));
-    const before = requests.Mira.length;
+    const before = requests.Mira!.length;
     await host.stop();
     await until(() => !alive(watcher) && !alive(fg), "owned processes to stop", 3000);
-    assert.equal(requests.Mira.length, before);
+    assert.equal(requests.Mira!.length, before);
 
     host = await startHost(stateDir, work, faux);
-    assert.equal(requests.Mira.length, before);
+    assert.equal(requests.Mira!.length, before);
     await send(host, "Mira", "hello again");
     await settled(host);
-    const next = requests.Mira.at(-1)!.map(textOf);
+    const next = requests.Mira!.at(-1)!.map(textOf);
     assert.ok(next.some((text) => /^Command \d+ was cancelled because the host stopped\.$/.test(text)));
     assert.ok(
       !next.some((text) => text.includes("stopped by a deliberate shutdown")),
@@ -434,7 +434,7 @@ test("an agent cut off in a call shows as interrupted after a crash and after a 
     ],
   });
   let host = await startHost(stateDir, work, faux);
-  const interrupted = () => host.state().trajectories[0].interrupted;
+  const interrupted = () => host.state().trajectories[0]!.interrupted;
   try {
     assert.equal(interrupted(), true, "after a crash");
     assert.deepEqual(rows(stateDir, "SELECT count(*) FROM messages WHERE kind = 'interruption'"), [[0]]);
@@ -470,6 +470,7 @@ test("a checkpoint waits for a task's SQLite writer to commit and snapshots the 
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   await host.call(null, "create_task", { title: "Keep a journal-mode database" });
   const [task] = host.state().tasks;
+  assert.ok(task);
   const writer = spawn(
     process.execPath,
     [
@@ -511,7 +512,7 @@ test("a human Stop's hold survives a host restart and a checkpoint restore; the 
     restoreCheckpoint(checkpointDir, destState, repo.dir);
     host = await startHost(destState, repo.dir, faux);
     assert.deepEqual(held(), [["Mira", true]], "after a restore");
-    const [[fact]] = rows(destState, "SELECT body FROM messages WHERE kind = 'interruption'");
+    const [fact] = rows(destState, "SELECT body FROM messages WHERE kind = 'interruption'")[0]!;
     assert.ok(
       fact.includes(
         `Repository revision: ${repo.head} with uncommitted changes at the checkpoint, ${repo.head} with uncommitted changes here (same commit; uncommitted changes are not in the checkpoint, so working files can differ).`,
@@ -521,7 +522,7 @@ test("a human Stop's hold survives a host restart and a checkpoint restore; the 
     await send(host, "Mira", "Go on.");
     await settled(host);
     assert.deepEqual(held(), [["Mira", false]]);
-    assert.equal(requests.Mira.length, 1);
+    assert.equal(requests.Mira!.length, 1);
   } finally {
     await host.stop();
   }

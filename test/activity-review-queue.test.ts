@@ -48,9 +48,10 @@ test("review queue covers preexisting and new revisions independently of active 
   inbox.close();
   inbox = new Inbox(path);
   assert.deepEqual(inbox.getSource("shadow"), sourceBefore);
-  const active = inbox.getConversation("legacy", "c")[0];
+  const active = inbox.getConversation("legacy", "c")[0]!;
   const queue = new ReviewQueue(inbox);
   const [passive, a] = queue.listUnreviewed();
+  assert.ok(passive);
   assert.equal(passive.eligible, 0);
   assert.deepEqual(a, active);
   assert.deepEqual(queue.listUnreviewed({ limit: 1 }), [passive]);
@@ -74,7 +75,7 @@ test("review queue covers preexisting and new revisions independently of active 
   inbox.commitPage("shadow", 1, page()); // replay exact revision
   assert.deepEqual(reopened.listUnreviewed(), []);
   inbox.commitPage("shadow", 2, page("2"));
-  const revised = reopened.listUnreviewed()[0];
+  const revised = reopened.listUnreviewed()[0]!;
   assert.equal(revised.revision, "2");
   assert.equal(revised.eligible, 0);
   assert.equal(reopened.recordReview(revised, { disposition: "ask", note: "Needs clarification" }), true);
@@ -91,7 +92,7 @@ test("review validation and explicit local CLI", (t) => {
   inbox.registerSource(config);
   inbox.commitPage("shadow", 0, page());
   const queue = new ReviewQueue(inbox),
-    item = queue.listUnreviewed()[0];
+    item = queue.listUnreviewed()[0]!;
   assert.throws(() => queue.recordReview(item, { ...pass, note: " " }), /invalid_review/);
   assert.throws(() => queue.recordReview(item, { ...pass, note: "a".repeat(8193) }), /invalid_review/);
   assert.throws(() => queue.recordReview(item, { ...pass, target_ref: "task:1" } as typeof pass), /invalid_review/);

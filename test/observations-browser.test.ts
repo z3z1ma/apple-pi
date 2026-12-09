@@ -39,6 +39,7 @@ test("the observation rail page reads older pages and opens exact record referen
     await page.waitForURL(/\/observations\/1$/);
     await list.getByText("First observation", { exact: true }).waitFor();
     assert.equal(await list.count(), 1);
+    assert.ok(row);
     const entry = list.locator(`[data-ref="entry:${row.author_id}/${row.source_entry_id}"]`);
     await entry.click();
     await page.waitForURL(/\/agent\/Mira\?entry=/);

@@ -32,10 +32,10 @@ test("an agent that ends its run without a word to the agent that started it is 
   await send(host, "Mira", "Get X.");
   await until(() => idle("Mira") && requests.Kit?.length === 1, "Mira to end its run while Kit works");
   go();
-  await until(() => requests.Mira.length === 3, "the fact to wake Mira");
+  await until(() => requests.Mira!.length === 3, "the fact to wake Mira");
   await settled(host);
-  assert.match(textOf(requests.Mira[2].at(-1)), reported("Kit", "X is 42\\."));
-  assert.deepEqual([requests.Mira.length, requests.Kit.length], [3, 2]);
+  assert.match(textOf(requests.Mira![2]!.at(-1)), reported("Kit", "X is 42\\."));
+  assert.deepEqual([requests.Mira!.length, requests.Kit!.length], [3, 2]);
   assert.equal(facts(stateDir).length, 1);
   assert.deepEqual(rows(stateDir, "SELECT count(*) FROM debts"), [[0]]);
 });
@@ -48,10 +48,10 @@ test("an agent that sends to the agent that woke it is not reported, and the rep
   await send(host, "Mira", "Get X.");
   await until(() => idle("Mira") && requests.Kit?.length === 1, "Mira to end its run while Kit works");
   go();
-  await until(() => requests.Mira.length === 3 && requests.Kit.length === 3, "Kit's message to wake Mira");
+  await until(() => requests.Mira!.length === 3 && requests.Kit!.length === 3, "Kit's message to wake Mira");
   await settled(host);
-  assert.match(textOf(requests.Mira[2].at(-1)), /^From: Kit · message \d+\n\nX is 42\.$/);
-  assert.deepEqual([requests.Mira.length, requests.Kit.length], [3, 3]);
+  assert.match(textOf(requests.Mira![2]!.at(-1)), /^From: Kit · message \d+\n\nX is 42\.$/);
+  assert.deepEqual([requests.Mira!.length, requests.Kit!.length], [3, 3]);
   assert.deepEqual(facts(stateDir), []);
   assert.deepEqual(rows(stateDir, "SELECT count(*) FROM debts"), [[0]]);
 });
@@ -68,16 +68,16 @@ test("an agent that waits on an agent it started is reported only once that agen
   }));
   await send(host, "Mira", "Get X.");
   await until(
-    () => idle("Mira") && idle("Kit") && requests.Kit.length === 2 && requests.Sol?.length === 1,
+    () => idle("Mira") && idle("Kit") && requests.Kit!.length === 2 && requests.Sol?.length === 1,
     "Mira and Kit to wait on Sol",
   );
   assert.deepEqual(facts(stateDir), []);
   go();
-  await until(() => requests.Mira.length === 3, "the fact about Kit to wake Mira");
+  await until(() => requests.Mira!.length === 3, "the fact about Kit to wake Mira");
   await settled(host);
-  assert.match(textOf(requests.Kit[2].at(-1)), reported("Sol", "X is 42\\."));
-  assert.match(textOf(requests.Mira[2].at(-1)), reported("Kit", "Sol finished; X is 42\\."));
-  assert.deepEqual([requests.Mira.length, requests.Kit.length, requests.Sol.length], [3, 3, 2]);
+  assert.match(textOf(requests.Kit![2]!.at(-1)), reported("Sol", "X is 42\\."));
+  assert.match(textOf(requests.Mira![2]!.at(-1)), reported("Kit", "Sol finished; X is 42\\."));
+  assert.deepEqual([requests.Mira!.length, requests.Kit!.length, requests.Sol!.length], [3, 3, 2]);
   assert.deepEqual(
     facts(stateDir).map(([name]) => name),
     ["Kit", "Mira"],
@@ -98,10 +98,10 @@ test("an agent woken by the fact about the agent it waited on that then sends to
   await send(host, "Mira", "Get X.");
   await until(() => idle("Mira") && idle("Kit") && requests.Sol?.length === 1, "Mira and Kit to wait on Sol");
   go();
-  await until(() => requests.Mira.length === 3 && requests.Kit.length === 4, "Kit's message to wake Mira");
+  await until(() => requests.Mira!.length === 3 && requests.Kit!.length === 4, "Kit's message to wake Mira");
   await settled(host);
-  assert.match(textOf(requests.Mira[2].at(-1)), /^From: Kit · message \d+\n\nX is 42\.$/);
-  assert.deepEqual([requests.Mira.length, requests.Kit.length, requests.Sol.length], [3, 4, 2]);
+  assert.match(textOf(requests.Mira![2]!.at(-1)), /^From: Kit · message \d+\n\nX is 42\.$/);
+  assert.deepEqual([requests.Mira!.length, requests.Kit!.length, requests.Sol!.length], [3, 4, 2]);
   assert.deepEqual(
     facts(stateDir).map(([name]) => name),
     ["Kit"],
@@ -121,10 +121,10 @@ test("an agent with a running monitor is reported only after the monitor ends an
   await until(() => idle("Mira") && idle("Kit") && requests.Kit?.length === 2, "Kit to wait on its monitor");
   assert.deepEqual(facts(stateDir), []);
   go();
-  await until(() => requests.Mira.length === 3, "the fact to wake Mira");
+  await until(() => requests.Mira!.length === 3, "the fact to wake Mira");
   await settled(host);
-  assert.match(textOf(requests.Mira[2].at(-1)), reported("Kit", "go appeared\\."));
-  assert.deepEqual([requests.Mira.length, requests.Kit.length], [3, 3]);
+  assert.match(textOf(requests.Mira![2]!.at(-1)), reported("Kit", "go appeared\\."));
+  assert.deepEqual([requests.Mira!.length, requests.Kit!.length], [3, 3]);
 });
 
 test("a run the human woke, a quiet message and an answer to the agent's own request open no debt", async () => {
@@ -148,14 +148,14 @@ test("a run the human woke, a quiet message and an answer to the agent's own req
   await settled(host);
   await send(host, "Kit", "Ask Mira what X is.");
   await until(
-    () => idle("Kit") && requests.Kit.length === 3 && requests.Mira.length === 3,
+    () => idle("Kit") && requests.Kit!.length === 3 && requests.Mira!.length === 3,
     "Kit to wait on its request",
   );
   go();
-  await until(() => requests.Kit.length === 4, "Mira's answer to wake Kit");
+  await until(() => requests.Kit!.length === 4, "Mira's answer to wake Kit");
   await settled(host);
-  assert.match(textOf(requests.Kit[3].at(-1)), /^From: Mira · message \d+ · answers request \d+\n\n42$/);
-  assert.deepEqual([requests.Mira.length, requests.Kit.length], [5, 4]);
+  assert.match(textOf(requests.Kit![3]!.at(-1)), /^From: Mira · message \d+ · answers request \d+\n\n42$/);
+  assert.deepEqual([requests.Mira!.length, requests.Kit!.length], [5, 4]);
   assert.deepEqual(facts(stateDir), []);
   assert.deepEqual(rows(stateDir, "SELECT count(*) FROM debts"), [[0]]);
 });
@@ -173,10 +173,10 @@ test("two waking messages before the agent ends its run give one fact", async ()
   await send(host, "Mira", "Get X and Y.");
   await until(() => idle("Mira") && requests.Kit?.length === 1, "Mira to end its run while Kit works");
   go();
-  await until(() => requests.Mira.length === 4, "the fact to wake Mira");
+  await until(() => requests.Mira!.length === 4, "the fact to wake Mira");
   await settled(host);
-  assert.match(textOf(requests.Mira[3].at(-1)), reported("Kit", "X is 42, Y is 7\\."));
-  assert.deepEqual([requests.Mira.length, requests.Kit.length], [4, 2]);
+  assert.match(textOf(requests.Mira![3]!.at(-1)), reported("Kit", "X is 42, Y is 7\\."));
+  assert.deepEqual([requests.Mira!.length, requests.Kit!.length], [4, 2]);
   assert.equal(facts(stateDir).length, 1);
 });
 
@@ -191,12 +191,12 @@ test("an agent the human stopped gets the fact only when the human writes to it 
   await host.stopTrajectory("Mira");
   go();
   await until(() => facts(stateDir).length === 1 && idle("Kit"), "the fact about Kit");
-  assert.equal(requests.Mira.length, 2, "a held agent is not woken");
+  assert.equal(requests.Mira!.length, 2, "a held agent is not woken");
   assert.equal(host.state().trajectories.find((t) => t.name === "Mira")!.pending, 1);
   await send(host, "Mira", "Go on.");
   await settled(host);
-  assert.match(textOf(requests.Mira[2].at(-2)), reported("Kit", "X is 42\\."));
-  assert.equal(requests.Mira.length, 3);
+  assert.match(textOf(requests.Mira![2]!.at(-2)), reported("Kit", "X is 42\\."));
+  assert.equal(requests.Mira!.length, 3);
 
   const retired = await scene((work) => ({
     Mira: [call("send", { to: ["Kit"], message: "Find X." }), say("Asked Kit.")],
@@ -207,7 +207,7 @@ test("an agent the human stopped gets the fact only when the human writes to it 
   await until(() => retired.idle("Mira") && retired.requests.Kit?.length === 1, "Mira to end its run while Kit works");
   await retired.host.call(null, "retire", { names: ["Mira"] });
   retired.go();
-  await until(() => retired.requests.Kit.length === 2 && retired.idle("Kit"), "Kit to end its run");
+  await until(() => retired.requests.Kit!.length === 2 && retired.idle("Kit"), "Kit to end its run");
   await settled(retired.host);
   assert.deepEqual(facts(retired.stateDir), []);
   assert.deepEqual(rows(retired.stateDir, "SELECT count(*) FROM debts"), [[0]]);
@@ -247,6 +247,6 @@ test("a debt survives a host restart; an agent whose run the restart cut is not 
   await send(host, "Kit", "Continue.");
   await until(() => requests.Mira?.length === 1, "the fact to wake Mira");
   await settled(host);
-  assert.match(textOf(requests.Mira[0].at(-1)), reported("Kit", "X is 42\\."));
-  assert.deepEqual([requests.Mira.length, requests.Kit.length], [1, 1]);
+  assert.match(textOf(requests.Mira![0]!.at(-1)), reported("Kit", "X is 42\\."));
+  assert.deepEqual([requests.Mira!.length, requests.Kit!.length], [1, 1]);
 });

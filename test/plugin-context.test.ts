@@ -92,12 +92,17 @@ test("native editable context adopts a closed prefix and preserves tool tail, re
     ]);
     await session.prompt("INITIAL_PROMPT");
     assert.equal(requests.length, 3);
-    assert.match(text(requests[1]), /ORIGINAL_NOISE/);
-    assert.equal(requests[2][1].role, "user");
-    assert.equal(requests[2][1].content, "EDITED_PREFIX");
-    assert.doesNotMatch(text(requests[2]), /ORIGINAL_NOISE|INITIAL_PROMPT/);
+    const [, second, third] = requests;
+    assert.ok(second);
+    assert.ok(third);
+    const edited = third[1];
+    assert.ok(edited);
+    assert.match(text(second), /ORIGINAL_NOISE/);
+    assert.equal(edited.role, "user");
+    assert.equal(edited.content, "EDITED_PREFIX");
+    assert.doesNotMatch(text(third), /ORIGINAL_NOISE|INITIAL_PROMPT/);
     assert.deepEqual(
-      requests[2].map((m) => m.role),
+      third.map((m) => m.role),
       ["system", "user", "assistant", "toolResult"],
     );
     assert.match(readFileSync(file, "utf8"), /ORIGINAL_NOISE/);
@@ -404,6 +409,27 @@ test("a tool fork rebinds the accepted context and the child edits independently
     draft.messages = [draft.messages[0], { role: "user", content: replacement, timestamp: 1 }];
     return `printf %s '${JSON.stringify(draft).replaceAll("'", "'\\''")}' > '${path}'`;
   };
+  function parentResponse(prior: number) {
+    if (prior === 1)
+      return fauxAssistantMessage(fauxToolCall("bash", { command: edit(parentPath, "EDITED_PARENT_PREFIX") }), {
+        stopReason: "toolUse",
+      });
+    if (prior === 2)
+      return fauxAssistantMessage(fauxToolCall("fork", { name: "Child", message: "CHILD_FIRST" }), {
+        stopReason: "toolUse",
+      });
+    return fauxAssistantMessage("PARENT_DONE");
+  }
+  function childResponse(prior: number, system: ReturnType<typeof getCurrentSystemMessage>) {
+    if (prior === 1) {
+      childPath = /Your working context is (.+?context\.json)\./.exec(system?.sections?.preamble ?? "")?.[1];
+      assert.ok(childPath, "the child receives its own context path");
+      return fauxAssistantMessage(fauxToolCall("bash", { command: edit(childPath, "CHILD_EDITED") }), {
+        stopReason: "toolUse",
+      });
+    }
+    return fauxAssistantMessage("CHILD_DONE");
+  }
   faux.setResponses(
     Array.from({ length: 20 }, () => (context: Context) => {
       const messages = context.messages as Message[];
@@ -411,25 +437,8 @@ test("a tool fork rebinds the accepted context and the child edits independently
       const agent = /Your name is (\w+)\./.exec(JSON.stringify(system?.sections ?? ""))?.[1] ?? "main";
       requests.push({ agent, messages: structuredClone(messages) });
       const prior = requests.filter((request) => request.agent === agent).length;
-      if (agent === "main") {
-        if (prior === 1)
-          return fauxAssistantMessage(fauxToolCall("bash", { command: edit(parentPath, "EDITED_PARENT_PREFIX") }), {
-            stopReason: "toolUse",
-          });
-        if (prior === 2)
-          return fauxAssistantMessage(fauxToolCall("fork", { name: "Child", message: "CHILD_FIRST" }), {
-            stopReason: "toolUse",
-          });
-        return fauxAssistantMessage("PARENT_DONE");
-      }
-      if (prior === 1) {
-        childPath = /Your working context is (.+?context\.json)\./.exec(system?.sections?.preamble ?? "")?.[1];
-        assert.ok(childPath, "the child receives its own context path");
-        return fauxAssistantMessage(fauxToolCall("bash", { command: edit(childPath, "CHILD_EDITED") }), {
-          stopReason: "toolUse",
-        });
-      }
-      return fauxAssistantMessage("CHILD_DONE");
+      if (agent === "main") return parentResponse(prior);
+      return childResponse(prior, system);
     }),
   );
   const resourceLoader = new DefaultResourceLoader({
@@ -481,7 +490,9 @@ test("a tool fork rebinds the accepted context and the child edits independently
       /observed since load input 0, output 0/,
       "copied usage is inherited, not new spend",
     );
-    const childSecond = requests.filter((request) => request.agent === "Child")[1].messages;
+    const secondChildRequest = requests.filter((request) => request.agent === "Child")[1];
+    assert.ok(secondChildRequest);
+    const childSecond = secondChildRequest.messages;
     assert.match(text(childSecond), /CHILD_EDITED/);
     assert.doesNotMatch(text(childSecond), /ORIGINAL_PARENT|CHILD_FIRST/);
     const childId = JSON.parse(readFileSync(childPath, "utf8")).sessionId;

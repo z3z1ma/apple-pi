@@ -198,7 +198,9 @@ test("a real SDK ask_human call awaits Pi's native UI and returns the human's an
     });
     await session.prompt("Ask me.");
     assert.equal(session.getLastAssistantText(), "Answer received.");
-    const last = requests[1].at(-1);
+    const secondRequest = requests[1];
+    assert.ok(secondRequest);
+    const last = secondRequest.at(-1);
     assert.equal(last?.role, "toolResult");
     assert.match(JSON.stringify(last), /Human answer:\\nblue/);
   } finally {
@@ -325,6 +327,7 @@ test("ap-review inspects task descriptions and native records in a bounded widge
     assert.match(widgets.at(-1)!.join("\n"), /Focused: main/);
 
     await review.handler("links", ctx);
+    assert.ok(choices[0]);
     assert.match(choices[0], /link:1 · main · human approves task:1/);
     assert.match(widgets.at(-1)!.join("\n"), /note: Looks good/);
 
@@ -382,6 +385,8 @@ test("ap-review refuses noninteractive and closed sessions without querying or o
     }),
   );
   assert.equal(dialogs, 0);
+  assert.ok(notices[0]);
+  assert.ok(notices[1]);
   assert.match(notices[0], /interactive TUI or RPC/);
   assert.match(notices[1], /No live Apple Pi group/);
 });

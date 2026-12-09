@@ -188,10 +188,10 @@ test("an HTML page reaches nothing outside its frame: not the host page, cookies
     );
 
     const composer = (await page.locator(".composer textarea").boundingBox())!;
-    const hit = await page.evaluate(
-      ([x, y]) => document.elementFromPoint(x, y)?.closest("form")?.className ?? "",
-      [composer.x + 5, composer.y + 5],
-    );
+    const hit = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("form")?.className ?? "", [
+      composer.x + 5,
+      composer.y + 5,
+    ] as [number, number]);
     assert.match(hit, /composer/, "a fixed cover in the page stays inside the frame");
   }));
 
@@ -226,6 +226,7 @@ test("the workbench an agent wrote mounts a host Diff and Table, reads a SQL sou
 
 test("the page reference states facts", () => {
   const html = viewReference("/state")["reference/views/html.md"];
+  assert.ok(html);
   for (const member of [
     "sql",
     "file",

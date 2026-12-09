@@ -96,7 +96,7 @@ test("an explicitly configured HTTPS proxy origin preserves local origin checks 
         const req = request(url, options, (res) => {
           const chunks: Buffer[] = [];
           res.on("data", (chunk) => chunks.push(chunk));
-          res.on("end", () => resolve(new Response(Buffer.concat(chunks), { status: res.statusCode })));
+          res.on("end", () => resolve(new Response(Buffer.concat(chunks), { status: res.statusCode ?? 200 })));
         });
         req.on("error", reject);
         req.end(options.body);

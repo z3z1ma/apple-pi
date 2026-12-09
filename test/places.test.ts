@@ -45,7 +45,7 @@ test("a view in an agent's own directory is a place of the workspace: listed, op
   const { faux, requests } = scriptedProvider({
     Mira: [
       call("bash", (messages) => {
-        views = join(contextPath(messages), "..", "instruments");
+        views = join(contextPath(messages)!, "..", "instruments");
         return {
           command: [
             `mkdir -p ${views} && cp ${fixtures}/board.json ${fixtures}/review-queue.json ${views}/`,
@@ -73,7 +73,7 @@ test("a view in an agent's own directory is a place of the workspace: listed, op
     await settled(host);
     const listed = await until(() => host.state().views.length === 5 && host.state().views, "Mira's views");
     assert.deepEqual(
-      listed.map((v) => [v.agent, v.path]).sort(([, a], [, b]) => a.localeCompare(b)),
+      listed.map((v): [typeof v.agent, string] => [v.agent, v.path]).sort(([, a], [, b]) => a.localeCompare(b)),
       ["ask.html", "board.json", "broken.json", "notes.json", "review-queue.json"].map((name) => [
         "Mira",
         join(views, name),
@@ -202,7 +202,7 @@ test("a view in an agent's own directory is a place of the workspace: listed, op
       const seen = (requests.Mira ?? []).at(-1)?.map(textOf).join("\n") ?? "";
       return (
         seen.includes("failed on the human's page") &&
-        requests.Mira.some((r) => r.map(textOf).join("\n").includes("Chose Accept for Ship the board"))
+        (requests.Mira ?? []).some((r) => r.map(textOf).join("\n").includes("Chose Accept for Ship the board"))
       );
     }, "Mira reads the choice and the failure");
 
@@ -240,9 +240,9 @@ test("the host finds views in agents' directories with one watch: 2,000 agents, 
     for (const id of ids) writeFileSync(join(root, id, "context.json"), "[{}]");
     await new Promise((resolve) => setTimeout(resolve, 500));
     assert.equal(changes, 0, "a change outside instruments/ is not a view change");
-    mkdirSync(join(root, ids[1999], "instruments"));
+    mkdirSync(join(root, ids[1999]!, "instruments"));
     writeFileSync(
-      join(root, ids[1999], "instruments", "queue.json"),
+      join(root, ids[1999]!, "instruments", "queue.json"),
       readFileSync(join(fixtures, "review-queue.json")),
     );
     await until(() => found.list().length === 6, "the new view");
@@ -296,7 +296,7 @@ test("the workspace's views show when they last changed, newest first; a pinned 
       ages.map(([name]) => name),
       ["Today", "This Week", "Old"],
     );
-    assert.match(ages[0][1]!, /^\d+s$/);
+    assert.match(ages[0]![1]!, /^\d+s$/);
     assert.deepEqual(
       ages.slice(1).map(([, at]) => at),
       [date(3), date(30)],

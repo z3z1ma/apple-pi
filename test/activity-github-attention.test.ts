@@ -25,7 +25,8 @@ const fixture = (id: string, type = "Issue", reason = "mention", unread = true) 
   unread,
   reason,
 });
-const json = (v: unknown, headers?: HeadersInit) => new Response(JSON.stringify(v), { headers });
+const json = (v: unknown, headers?: HeadersInit) =>
+  new Response(JSON.stringify(v), headers === undefined ? {} : { headers });
 test("personal endpoint only; subscribed and direct relevance; exclude read and nonordinary alerts; atomic page drain", async () => {
   const seen: URL[] = [];
   const client = new GitHubAttentionRestClient({ authorization: "Bearer synthetic" }, async (input, init) => {

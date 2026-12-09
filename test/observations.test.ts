@@ -65,9 +65,11 @@ test("observations are append-only attributed context, linked references, and no
         ["3", "about", "trajectory:Kit", null, null],
       ],
     );
-    assert.equal(host.store.observations(undefined, 1)[0].body, body);
-    assert.equal(host.store.observations(undefined, 1)[0].focused_task_id, 1);
-    assert.ok(host.store.observations(undefined, 1)[0].model);
+    const observation = host.store.observations(undefined, 1)[0];
+    assert.ok(observation);
+    assert.equal(observation.body, body);
+    assert.equal(observation.focused_task_id, 1);
+    assert.ok(observation.model);
     assert.deepEqual(
       host.store.observations(3).map((o) => o.id),
       [2, 1],

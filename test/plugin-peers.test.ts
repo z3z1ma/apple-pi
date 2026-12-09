@@ -151,8 +151,8 @@ test("start runs a fresh peer concurrently; its send wakes the settled foregroun
     await until(() => t.session.isIdle, "the foreground to settle");
     const ada = t.requests.filter((r) => r.agent === "Ada");
     assert.ok(ada.length >= 1);
-    assert.ok(!JSON.stringify(ada[0].messages).includes("Begin."), "a fresh peer inherits no conversation");
-    assert.match(JSON.stringify(ada[0].messages.at(-1)), /From: main\\nCount the files\./);
+    assert.ok(!JSON.stringify(ada[0]!.messages).includes("Begin."), "a fresh peer inherits no conversation");
+    assert.match(JSON.stringify(ada[0]!.messages.at(-1)), /From: main\\nCount the files\./);
     const woke = t.requests.find(
       (r) => r.agent === "main" && JSON.stringify(r.messages.at(-1)).includes("There are 3 files"),
     )!;
@@ -254,12 +254,12 @@ test("unknown recipients and sends to yourself are refused; a peer created witho
   });
   try {
     await t.session.prompt("Begin.");
-    const second = t.requests.filter((r) => r.agent === "main")[1].messages;
+    const second = t.requests.filter((r) => r.agent === "main")[1]!.messages;
     const results = second.filter((m) => m.role === "toolResult");
     assert.equal(results.length, 3);
-    assert.ok(results[0].isError && JSON.stringify(results[0].content).includes("No agent Nobody"));
-    assert.ok(results[1].isError && JSON.stringify(results[1].content).includes("cannot send to yourself"));
-    assert.match(JSON.stringify(results[2].content), /Created Di; it is idle/);
+    assert.ok(results[0]!.isError && JSON.stringify(results[0]!.content).includes("No agent Nobody"));
+    assert.ok(results[1]!.isError && JSON.stringify(results[1]!.content).includes("cannot send to yourself"));
+    assert.match(JSON.stringify(results[2]!.content), /Created Di; it is idle/);
     assert.equal(t.requests.filter((r) => r.agent === "Di").length, 0, "a peer created without a message does not run");
   } finally {
     await t.done();
@@ -294,7 +294,7 @@ test("native envelope IDs acknowledge exactly once, and simultaneous busy sends 
     );
     await until(() => t.requests.filter((r) => r.agent === "Cy").length >= 3, "Cy to settle both runs");
     await new Promise((r) => setTimeout(r, 20));
-    const file = peerFiles(t)[0];
+    const file = peerFiles(t)[0]!;
     const delivered = deliveries(file).filter((e) => String(e.content).includes("From: main"));
     assert.deepEqual(
       delivered.map((e) => String(e.content).split("\n")[1]),
@@ -324,23 +324,27 @@ test("native envelope IDs acknowledge exactly once, and simultaneous busy sends 
 test("nested peers and peer-to-peer sends preserve provenance and attribution", async () => {
   const t = await setup((agent, c) => {
     const last = lastText(c);
-    if (agent === "main" && last.includes("Begin"))
-      return fauxAssistantMessage(fauxToolCall("start", { name: "Ada", message: "Start your helper." }), {
-        stopReason: "toolUse",
-      });
-    if (agent === "Ada" && last.includes("Start your helper"))
-      return fauxAssistantMessage(fauxToolCall("start", { name: "Bo", message: "Report to Ada." }), {
-        stopReason: "toolUse",
-      });
+    if (agent === "main") {
+      if (last.includes("Begin"))
+        return fauxAssistantMessage(fauxToolCall("start", { name: "Ada", message: "Start your helper." }), {
+          stopReason: "toolUse",
+        });
+      if (last.includes("Ada and Bo finished")) return fauxAssistantMessage("All done.");
+    }
+    if (agent === "Ada") {
+      if (last.includes("Start your helper"))
+        return fauxAssistantMessage(fauxToolCall("start", { name: "Bo", message: "Report to Ada." }), {
+          stopReason: "toolUse",
+        });
+      if (last.includes("Bo finished"))
+        return fauxAssistantMessage(fauxToolCall("send", { to: ["main"], message: "Ada and Bo finished." }), {
+          stopReason: "toolUse",
+        });
+    }
     if (agent === "Bo" && last.includes("Report to Ada"))
       return fauxAssistantMessage(fauxToolCall("send", { to: ["Ada"], message: "Bo finished." }), {
         stopReason: "toolUse",
       });
-    if (agent === "Ada" && last.includes("Bo finished"))
-      return fauxAssistantMessage(fauxToolCall("send", { to: ["main"], message: "Ada and Bo finished." }), {
-        stopReason: "toolUse",
-      });
-    if (agent === "main" && last.includes("Ada and Bo finished")) return fauxAssistantMessage("All done.");
     return fauxAssistantMessage("ok");
   });
   try {
@@ -379,12 +383,12 @@ test("parallel duplicate names are admitted once and unsupported options are ref
   });
   try {
     await t.session.prompt("Begin.");
-    const results = t.requests.filter((r) => r.agent === "main")[1].messages.filter((m) => m.role === "toolResult");
+    const results = t.requests.filter((r) => r.agent === "main")[1]!.messages.filter((m) => m.role === "toolResult");
     assert.equal(results.length, 3);
     assert.equal(results.filter((r) => !r.isError && JSON.stringify(r.content).includes("Created Same")).length, 1);
     assert.ok(results.some((r) => r.isError && JSON.stringify(r.content).includes("name Same is taken")));
-    assert.ok(results[2].isError, "an unsupported quiet option is not silently ignored");
-    assert.match(JSON.stringify(results[2].content), /additional|quiet|unsupported/i);
+    assert.ok(results[2]!.isError, "an unsupported quiet option is not silently ignored");
+    assert.match(JSON.stringify(results[2]!.content), /additional|quiet|unsupported/i);
     await t.command("ap-peers");
     assert.equal(
       t.notices
@@ -430,7 +434,7 @@ test("human commands list, accept attributed mail, stop a busy peer, and refuse 
     await t.command("ap-peers");
     assert.match(t.notices.at(-1)!, /Ed\tstopped/);
     assert.equal(
-      deliveries(peerFiles(t)[0]).some((e) => String(e.content).includes("Human follow-up")),
+      deliveries(peerFiles(t)[0]!).some((e) => String(e.content).includes("Human follow-up")),
       false,
     );
   } finally {
@@ -535,7 +539,7 @@ test("shutdown aborts busy peers, reports unacknowledged mail, and prevents dela
     await new Promise((r) => setTimeout(r, 50));
     assert.equal(t.requests.length, count);
     assert.equal(
-      deliveries(peerFiles(t)[0]).some((e) => String(e.content).includes("do not run")),
+      deliveries(peerFiles(t)[0]!).some((e) => String(e.content).includes("do not run")),
       false,
     );
   } finally {
@@ -546,19 +550,23 @@ test("shutdown aborts busy peers, reports unacknowledged mail, and prevents dela
 test("fork carries the accepted edited context, rebinds its session ID, and the child edits independently", async () => {
   const t = await setup((agent, c) => {
     const last = lastText(c);
-    if (agent === "main" && last.includes("Remember raw noise"))
-      return fauxAssistantMessage(fauxToolCall("bash", { command: "echo saffron" }), { stopReason: "toolUse" });
-    if (agent === "main" && last.includes("saffron") && !last.includes("Forked")) return fauxAssistantMessage("Ready.");
-    if (agent === "main" && last.includes("Fork now"))
-      return fauxAssistantMessage(fauxToolCall("fork", { name: "Bo", message: "Say the edited word." }), {
-        stopReason: "toolUse",
-      });
-    if (agent === "main" && last.includes("Tell Bo"))
-      return fauxAssistantMessage(fauxToolCall("send", { to: ["Bo"], message: "What now?" }), {
-        stopReason: "toolUse",
-      });
-    if (agent === "Bo" && last.includes("Say the edited word")) return fauxAssistantMessage("The word is saffron.");
-    if (agent === "Bo" && last.includes("What now")) return fauxAssistantMessage("Cobalt.");
+    if (agent === "main") {
+      if (last.includes("Remember raw noise"))
+        return fauxAssistantMessage(fauxToolCall("bash", { command: "echo saffron" }), { stopReason: "toolUse" });
+      if (last.includes("saffron") && !last.includes("Forked")) return fauxAssistantMessage("Ready.");
+      if (last.includes("Fork now"))
+        return fauxAssistantMessage(fauxToolCall("fork", { name: "Bo", message: "Say the edited word." }), {
+          stopReason: "toolUse",
+        });
+      if (last.includes("Tell Bo"))
+        return fauxAssistantMessage(fauxToolCall("send", { to: ["Bo"], message: "What now?" }), {
+          stopReason: "toolUse",
+        });
+    }
+    if (agent === "Bo") {
+      if (last.includes("Say the edited word")) return fauxAssistantMessage("The word is saffron.");
+      if (last.includes("What now")) return fauxAssistantMessage("Cobalt.");
+    }
     return fauxAssistantMessage("ok");
   });
   try {
@@ -593,7 +601,7 @@ test("fork carries the accepted edited context, rebinds its session ID, and the 
     );
     assert.deepEqual(copiedCalls, [], "the fork call is not copied (its tool declaration remains available)");
 
-    const childFile = peerFiles(t)[0];
+    const childFile = peerFiles(t)[0]!;
     const childEntries = jsonl(childFile);
     const childId = childEntries[0].id;
     assert.notEqual(childId, parentId);

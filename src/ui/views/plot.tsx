@@ -23,7 +23,7 @@ export type Model = {
   xs: number[];
   value: (x: number, s: number) => number | undefined;
   raw: (x: number) => Value;
-  points: { x: number; y: number; s: number; size?: number }[];
+  points: { x: number; y: number; s: number; size?: number | undefined }[];
   given: number;
 };
 
@@ -41,7 +41,7 @@ export type PlotProps = {
   title?: string;
   pressed: Record<string, Value> | null;
   press: (datum: Record<string, Value>) => void;
-  range?: { value: unknown; path?: string };
+  range?: { value: unknown; path?: string | undefined };
 };
 
 // The datum a mark stands for, under the names of its fields.
@@ -53,7 +53,7 @@ export const datum = (
   y: number | undefined,
 ): Record<string, Value> => ({
   [keyOf(props.x)]: m.raw(x),
-  ...(props.series && s !== null ? { [keyOf(props.series)]: m.names[s] } : {}),
+  ...(props.series && s !== null ? { [keyOf(props.series)]: m.names[s]! } : {}),
   [keyOf(props.y ?? "count")]: y ?? null,
 });
 
@@ -87,17 +87,20 @@ const compactNumber = new Intl.NumberFormat("en-US", { notation: "compact", maxi
 export function short(value: number, format: Format = "number"): string {
   if (format === "duration" || format === "time") return formatted(value, format);
   if (format === "percent") return `${+(value * 100).toFixed(Math.abs(value) < 0.1 && value !== 0 ? 1 : 0)}%`;
-  if (Math.abs(value) < 10_000)
-    return format === "money"
-      ? Number.isInteger(value)
-        ? `$${value.toLocaleString("en-US")}`
-        : formatted(value, "money")
-      : formatted(value, "number");
+  if (Math.abs(value) < 10_000) return fullNumber(value, format);
   const text = compactNumber.format(value);
   return format === "money" ? (value < 0 ? `-$${text.slice(1)}` : `$${text}`) : text;
 }
 
-export type Reading = { name: string; value: string; look?: Look; mark?: ReactNode };
+function fullNumber(value: number, format: Format) {
+  return format === "money"
+    ? Number.isInteger(value)
+      ? `$${value.toLocaleString("en-US")}`
+      : formatted(value, "money")
+    : formatted(value, "number");
+}
+
+export type Reading = { name: string; value: string; look?: Look | undefined; mark?: ReactNode };
 
 export function Readout({ x, width, head, rows }: { x: number; width: number; head: string; rows: Reading[] }) {
   const side: CSSProperties = x > width / 2 ? { right: width - x + 12 } : { left: x + 12 };

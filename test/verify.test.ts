@@ -59,7 +59,7 @@ async function verifyThroughHost(calls: JsonObject[]) {
     120_000,
   );
   await host.stop();
-  return requests.Mira.slice(1).map((request) => {
+  return requests.Mira!.slice(1).map((request) => {
     const result = request.at(-1) as ToolResultMessage;
     assert.equal(result.role, "toolResult");
     return { isError: result.isError, text: textOf(result), json: () => JSON.parse(textOf(result)) };
@@ -74,6 +74,7 @@ test("verify through the host: TLC", { skip: missing.tlc }, async () => {
     { path: "Counter.tla", engine: { tlc: { length: 5 } } },
     { path: "Counter.tla", engine: { tlc: {}, apalache: { length: 5 } } },
   ]);
+  assert.ok(pass && violation && timeout && foreign && two);
 
   const ok = pass.json();
   assert.match(ok.version, /^2\.\d+/);
@@ -108,6 +109,7 @@ test("verify through the host: Apalache", { skip: missing.apalache }, async () =
     { path: "Counter.tla", engine: { apalache: { length: 4, theorems: ["Bounded"] } } },
     { path: "Counter.tla", engine: { apalache: { cinit: "CInit", length: 4, invariant: "IndInv" } } },
   ]);
+  assert.ok(pass && violation && inductive && notInductive && timeout && foreign && both);
 
   const ok = pass.json();
   assert.match(ok.version, /^0\.\d+/);
@@ -156,6 +158,7 @@ test("verify through the host: Alloy", { skip: missing.alloy }, async () => {
     { path: "closure.als", engine: { alloy: {} }, timeoutSeconds: 5 },
     { path: "list.als", engine: { alloy: { simulate: { traces: 1, depth: 1 } } } },
   ]);
+  assert.ok(commands && timeout && foreign);
 
   const result = commands.json();
   assert.match(result.version, /^6\.\d+/);
@@ -180,6 +183,7 @@ test("verify through the host: Lean", { skip: missing.lean }, async () => {
     { path: "proofs.lean", engine: { lean: { theorems: ["holey"] } } },
     { path: "proofs.lean", engine: { lean: { theorems: ["holey"], command: "holey" } } },
   ]);
+  assert.ok(clean && axiom && sorry && foreign);
 
   const ok = clean.json();
   assert.match(ok.version, /^Lean \(version 4\./);
@@ -203,6 +207,7 @@ test("verify names the engine it could not find", async () => {
   process.env.ALLOY_JAR = join(engines, "absent.jar");
   try {
     const [absent] = await verifyThroughHost([{ path: "list.als", engine: { alloy: {} } }]);
+    assert.ok(absent);
     assert.equal(absent.isError, true);
     assert.match(absent.text, /Alloy is not available: ALLOY_JAR points to .*absent\.jar, which does not exist\./);
   } finally {
@@ -222,7 +227,7 @@ test("a host stop during a verify call kills the engine and wakes no one", { ski
   const engines = await until(() => descendants(/tla2tools/).length > 0 && descendants(/tla2tools/), "TLC to run");
   await host.stop();
   await until(() => engines.every((pid) => !alive(pid)), "the engine to die", 3000);
-  assert.equal(requests.Mira.length, 1);
+  assert.equal(requests.Mira!.length, 1);
 });
 
 test(
@@ -317,7 +322,7 @@ test("a verify call by a script ends its engine and releases its budget when the
     await send(host, "Mira", "Verify from a script.");
     engine = await until(() => Number(existsSync(enginePid) && readFileSync(enginePid, "utf8")), "the engine to start");
     assert.equal(host.state().bash.reserved, 1);
-    const [[pgid]] = rows(stateDir, "SELECT pgid FROM commands");
+    const [pgid] = rows(stateDir, "SELECT pgid FROM commands")[0]!;
     process.kill(-Number(pgid), "SIGKILL");
     await until(
       () => !alive(engine) && host.state().bash.reserved === 0,
@@ -348,16 +353,16 @@ test("a verify call waits for the host Bash budget without inference, as a Bash 
   await send(host, "Mira", "Verify.");
   await until(() => host.state().bash.queued === 1, "the verify call to queue");
   assert.equal(
-    requests.Mira.length,
+    requests.Mira!.length,
     1,
     "no result and no inference while it waits; the result below is the next request",
   );
   host.setBashBudget(500);
   await until(
-    () => requests.Mira.length === 2 && host.state().trajectories.every((t) => t.state === "idle"),
+    () => requests.Mira!.length === 2 && host.state().trajectories.every((t) => t.state === "idle"),
     "the verify result",
   );
-  assert.match(textOf(requests.Mira[1].at(-1)), /Missing\.tla/);
+  assert.match(textOf(requests.Mira![1]!.at(-1)), /Missing\.tla/);
   assert.deepEqual(host.state().bash, { reserved: 0, total: 500, queued: 0 });
   await host.stop();
 });

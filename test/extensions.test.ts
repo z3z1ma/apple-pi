@@ -43,7 +43,7 @@ test("an executable in operations/ is an operation: an agent and the human call 
       say("Made."),
     ],
   });
-  const adaRequests = () => requests.Ada.map((messages) => textOf(messages.at(-1)));
+  const adaRequests = () => requests.Ada!.map((messages) => textOf(messages.at(-1)));
   const host = await startHost(stateDir, work, faux);
   const server = await serve(host, 0, () => {});
   try {
@@ -64,14 +64,14 @@ test("an executable in operations/ is an operation: an agent and the human call 
     await settled(host);
     const result = adaRequests().at(-1)!;
     assert.match(result, /^stdout:\ncaller=Ada input=\{"file":"a.ts"\}\nRecorded link:\d+\./);
-    const revision = rows(stateDir, "SELECT revision FROM extension_files")[0][0];
+    const revision = rows(stateDir, "SELECT revision FROM extension_files")[0]![0];
     const record = () =>
       rows(
         stateDir,
         "SELECT coalesce(t.name, 'human'), o.name, k.call_id, s.arguments, s.is_error, k.exit_code FROM script_calls s JOIN commands k ON k.id = s.command_id JOIN trajectories o ON o.id = k.trajectory_id LEFT JOIN trajectories t ON t.id = s.trajectory_id ORDER BY s.id",
       );
     assert.deepEqual(record(), [["Ada", "Mira", `file:${path}@${revision}`, '{"file":"a.ts"}', 0, 0]]);
-    assert.match(rows(stateDir, "SELECT result FROM script_calls WHERE command_id IS NOT NULL")[0][0], /^caller=Ada/);
+    assert.match(rows(stateDir, "SELECT result FROM script_calls WHERE command_id IS NOT NULL")[0]![0], /^caller=Ada/);
     assert.deepEqual(
       rows(stateDir, "SELECT a.name FROM links l JOIN trajectories a ON a.id = l.author_id").flat(),
       ["Mira"],
@@ -81,16 +81,16 @@ test("an executable in operations/ is an operation: an agent and the human call 
     // The human calls it through the ops route.
     const human = await host.call(null, "request-review", {});
     assert.match(human.text, /^caller=human/);
-    assert.equal(record()[1][0], "human");
+    assert.equal(record()[1]![0], "human");
 
     // A rewritten file is a new revision in the next call's record; a non-zero exit is the caller's error.
     writeFileSync(path, script("echo broken >&2; exit 3"));
-    await until(() => rows(stateDir, "SELECT revision FROM extension_files")[0][0] !== revision, "the new revision");
+    await until(() => rows(stateDir, "SELECT revision FROM extension_files")[0]![0] !== revision, "the new revision");
     await assert.rejects(host.call("Ada", "request-review", {}), {
       message: "request-review exited with code 3: broken",
     });
-    assert.notEqual(record()[2][2], record()[0][2]);
-    assert.equal(record()[2][4], 1);
+    assert.notEqual(record()[2]![2], record()[0]![2]);
+    assert.equal(record()[2]![4], 1);
 
     // The operations list counts them and finds them by a word.
     assert.match(host.madeHelp(""), /^\n1 operation was made by agents/);
@@ -155,7 +155,7 @@ test("an executable in services/ runs as its owner while the host runs: its line
     (requests.Mira ?? []).filter((messages) => /stdout: changed/.test(textOf(messages.at(-1)))).length;
   let host = await startHost(stateDir, work, faux);
   let server = await serve(host, 0, () => {});
-  const mira = host.state().trajectories[0];
+  const mira = host.state().trajectories[0]!;
   const dir = join(stateDir, "trajectories", mira.id);
   const path = join(dir, "services", "approvals");
   const running = () => host.state().commands.some((c) => c.command === path && c.state === "running");
@@ -227,7 +227,7 @@ test("an executable in services/ runs as its owner while the host runs: its line
 
     await host.stopTrajectory(mira.name);
     await until(() => !running(), "Stop ends it");
-    assert.equal(rows(stateDir, "SELECT state FROM extensions WHERE kind = 'service'")[0][0], "stopped");
+    assert.equal(rows(stateDir, "SELECT state FROM extensions WHERE kind = 'service'")[0]![0], "stopped");
     await host.call(null, "send", { to: [mira.name], message: "Go on." });
     await until(running, "it runs again once its owner may act");
     await settled(host);
@@ -260,7 +260,7 @@ test("a service removed during startup does not report a stale failure", async (
   const host = await startHost(stateDir, work, faux);
   const server = await serve(host, 0, () => {});
   try {
-    const owner = host.state().trajectories[0];
+    const owner = host.state().trajectories[0]!;
     const services = join(stateDir, "trajectories", owner.id, "services");
     mkdirSync(services, { recursive: true });
     const path = join(services, "removed");
@@ -297,7 +297,7 @@ test("a small composition made only of files: an operation records a request, a 
   const server = await serve(host, 0, () => {});
   const browser = await launchBrowser();
   try {
-    const owner = host.state().trajectories[0].name;
+    const owner = host.state().trajectories[0]!.name;
     await host.call(owner, "create_task", { title: "Factory", path: dir });
     await host.call(owner, "work_on", { task: 1 });
     cpSync(join(import.meta.dirname, "fixtures", "factory"), dir, { recursive: true });
@@ -317,7 +317,7 @@ test("a small composition made only of files: an operation records a request, a 
     assert.match(await line.innerText(), new RegExp(`^${owner}\\s*request-review`));
     await page.locator("form.composer button.send").click();
     await until(
-      () => rows(stateDir, "SELECT count(*) FROM links WHERE relation = 'proposed-by'")[0][0] === 1,
+      () => rows(stateDir, "SELECT count(*) FROM links WHERE relation = 'proposed-by'")[0]![0] === 1,
       "the proposed-by link",
     );
     assert.deepEqual(rows(stateDir, "SELECT from_ref, note FROM links WHERE relation = 'needs-review'"), [
@@ -356,7 +356,7 @@ test("the shared home outlives its author: an agent moves an operation, a servic
   const late = join(shared, "services", "late");
   const running = (path: string) => host.state().commands.some((c) => c.command === path && c.state === "running");
   try {
-    const mira = host.state().trajectories[0];
+    const mira = host.state().trajectories[0]!;
     dir = join(stateDir, "trajectories", mira.id);
     await host.call(null, "start", { name: "Ada", message: "" });
     for (const folder of ["operations", "services", "instruments"]) mkdirSync(join(dir, folder));
@@ -398,7 +398,7 @@ test("the shared home outlives its author: an agent moves an operation, a servic
     );
     await assert.rejects(host.call(null, "cull", {}), /you did not start Ada; nothing was retired/);
     assert.equal(
-      rows(stateDir, "SELECT count(*) FROM messages WHERE kind = 'watcher' AND sender_id = 'workspace'")[0][0],
+      rows(stateDir, "SELECT count(*) FROM messages WHERE kind = 'watcher' AND sender_id = 'workspace'")[0]![0],
       0,
     );
     const board = join(shared, "instruments", "board.json");
@@ -407,7 +407,7 @@ test("the shared home outlives its author: an agent moves an operation, a servic
       { value: [1] },
     );
     assert.equal(
-      rows(stateDir, `SELECT trajectory_id FROM commands WHERE call_id LIKE 'view:${board}#%'`)[0][0],
+      rows(stateDir, `SELECT trajectory_id FROM commands WHERE call_id LIKE 'view:${board}#%'`)[0]![0],
       "workspace",
     );
 

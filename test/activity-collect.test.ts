@@ -141,7 +141,7 @@ test("Slack replay freezes only enrichment; native conflicts still roll back, re
     assert.equal(i.commitPage("s", 1, await page("1")).inserted, 0);
     assert.equal(calls, 1);
     const conflict = await page("1");
-    conflict.items[0].direct = false;
+    conflict.items[0]!.direct = false;
     assert.throws(() => i.commitPage("s", 2, conflict), { code: "revision_conflict" });
     assert.equal(i.getSource("s")?.cursor_version, 2);
     assert.equal(i.commitPage("s", 2, await page("2")).inserted, 1);
@@ -234,8 +234,8 @@ test("injected Slack feed reads the head, freezes enrichment and dedupes revisio
         return { items: [row], nextCursor: null };
       },
     };
-    await assert.rejects(sources(src, () => {}, signal, inbox).slack(), { code: "invalid_config" });
-    const { adapter } = await sources(src, () => {}, signal, inbox, feed).slack();
+    await assert.rejects(sources(src, () => {}, signal, inbox).slack!(), { code: "invalid_config" });
+    const { adapter } = await sources(src, () => {}, signal, inbox, feed).slack!();
     inbox.registerSource({
       sourceKey: "s",
       scopeFingerprint: "fixture",
@@ -312,7 +312,7 @@ test("a changed DM target on a later, older Slack page survives the feed-time ov
       },
     };
     const signal = new AbortController().signal;
-    const { adapter } = await sources(src, () => {}, signal, inbox, feed).slack();
+    const { adapter } = await sources(src, () => {}, signal, inbox, feed).slack!();
     inbox.registerSource({
       sourceKey: "s",
       scopeFingerprint: "test",

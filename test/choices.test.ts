@@ -167,7 +167,7 @@ test("a queue records one attributed choice per item, Needs you lists it once wi
       [null, 1, "Chose Hold for Clamp the slice (option hold, item c2)"],
     ]);
     assert.match(
-      host.store.mentions(`file:${view}@`).messages[1].body,
+      host.store.mentions(`file:${view}@`).messages[1]!.body,
       new RegExp(`file:${view}@${revision}#option=hold&item=c2$`),
     );
     // The choice itself is the human's link to the option's exact reference.

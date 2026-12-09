@@ -65,9 +65,9 @@ test("a name matches without regard to case or a leading @, results print the st
     // A model's tool call is forgiven the same way: a single name for a list, a task id as text, an enum in other case.
     await send(host, "Mira", "Tell Kit and mark the task ready.");
     await settled(host);
-    assert.match(textOf(requests.Mira[1].at(-1)), /^Accepted message \d+ for Kit \(wakes\)\.$/);
-    assert.equal(textOf(requests.Mira[2].at(-1)), "Task 1 is ready.");
-    assert.match(textOf(requests.Kit.at(-1)!.at(-1)), /^From: Mira · message \d+\n\nfrom a model$/);
+    assert.match(textOf(requests.Mira![1]!.at(-1)), /^Accepted message \d+ for Kit \(wakes\)\.$/);
+    assert.equal(textOf(requests.Mira![2]!.at(-1)), "Task 1 is ready.");
+    assert.match(textOf(requests.Kit!.at(-1)!.at(-1)), /^From: Mira · message \d+\n\nfrom a model$/);
   } finally {
     await host.stop();
   }
@@ -124,8 +124,8 @@ test("a fork runs on its source's current model and effort unless the fork names
         ["Ada", "faux/a", "low"],
       ],
     );
-    assert.match(readings.Bo[0], / \| faux\/b \| /);
-    assert.match(readings.Ada[0], / \| faux\/a \| /);
+    assert.match(readings.Bo![0]!, / \| faux\/b \| /);
+    assert.match(readings.Ada![0]!, / \| faux\/a \| /);
   } finally {
     await host.stop();
   }

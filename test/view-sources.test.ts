@@ -76,7 +76,7 @@ test("a folder of Markdown reviews joined with the workspace's tasks in SQL is g
       7,
       "the Summary section, lines 6 to 12, is marked",
     );
-    assert.equal(rows(stateDir, "SELECT count(*) FROM commands")[0][0], 0, "reading files runs no command");
+    assert.equal(rows(stateDir, "SELECT count(*) FROM commands")[0]![0], 0, "reading files runs no command");
   } finally {
     await browser.close();
     await host.stop();
@@ -89,7 +89,7 @@ test("a run source shows a command's output as its owner, runs again for a pick 
   const work = tempDir("apple-pi-work-");
   const dir = join(work, "task");
   const host = await startHost(stateDir, work, scriptedProvider({}).faux);
-  const owner = host.state().trajectories[0].name;
+  const owner = host.state().trajectories[0]!.name;
   await host.call(owner, "create_task", { title: "Runs", path: dir });
   await host.call(owner, "work_on", { task: 1 });
   await host.call(null, "create_task", { title: "Unowned", path: join(work, "human") });
@@ -147,7 +147,7 @@ test("a run source shows a command's output as its owner, runs again for a pick 
     await openTask(page, "Runs");
     await page.locator(".instruments button", { hasText: "runs" }).click();
     const canvas = page.locator(".instrument .authored .canvas");
-    const id = host.state().trajectories[0].id;
+    const id = host.state().trajectories[0]!.id;
     await canvas.getByText(new RegExp(`^arg a runs \\d+ as ${id}$`)).waitFor();
     await page.locator(".instrument .view-error", { hasText: /^data source fail: exited with code 2: \d+$/ }).waitFor();
 
@@ -157,14 +157,14 @@ test("a run source shows a command's output as its owner, runs again for a pick 
     const after = runs();
     await until(() => runs() >= after + 2, "two runs on every", 5000);
     assert.equal(existsSync(join(dir, "overlaps")), false, "one run at a time");
-    const [[out, args]] = viewRows().filter(([key]) => (key as string).endsWith("#out"));
+    const [out, args] = viewRows().filter(([key]) => (key as string).endsWith("#out"))[0]!;
     assert.equal(out, `view:${join(dir, "instruments", "runs.json")}#out`);
     assert.equal(args, '["b"]', "the row holds the latest run's arguments");
     assert.equal(viewRows().length, 2, `one stored run per source after ${runs()} runs`);
     const reports = rows(
       stateDir,
       "SELECT count(*) FROM messages WHERE kind = 'note' AND body LIKE '%failed on the human''s page: data source fail:%'",
-    )[0][0];
+    )[0]![0];
     assert.equal(reports, 1, "a failing source is reported once per revision, though its stderr changed every run");
 
     await page.close();
@@ -188,7 +188,7 @@ test("a run source shows a command's output as its owner, runs again for a pick 
       rows(
         stateDir,
         "SELECT count(*) FROM messages WHERE kind = 'note' AND body LIKE '%failed on the human''s page%'",
-      )[0][0];
+      )[0]![0];
     const before = notes();
     await host.stopTrajectory(owner);
     await slowPage.locator(".instrument .canvas.reading", { hasText: new RegExp(`^${owner} is stopped$`) }).waitFor();
@@ -221,7 +221,7 @@ test("an HTML page reads a file, the files of a glob and a command's output with
   const work = tempDir("apple-pi-work-");
   const dir = join(work, "task");
   const host = await startHost(stateDir, work, scriptedProvider({}).faux);
-  await host.call(host.state().trajectories[0].name, "create_task", { title: "Page", path: dir });
+  await host.call(host.state().trajectories[0]!.name, "create_task", { title: "Page", path: dir });
   mkdirSync(join(dir, "instruments", "data"), { recursive: true });
   mkdirSync(join(dir, "reviews"));
   writeFileSync(join(dir, "instruments", "data", "a.csv"), 'name,note\nparser,"eof, again"\n');
@@ -275,7 +275,7 @@ test("the changes example is a log of the working directory's repository that th
   git("add", ".");
   git("commit", "-qm", "Add b");
   const host = await startHost(stateDir, work, scriptedProvider({}).faux);
-  await host.call(host.state().trajectories[0].name, "create_task", { title: "Changes" });
+  await host.call(host.state().trajectories[0]!.name, "create_task", { title: "Changes" });
   const dir = host.state().tasks.find((t) => t.title === "Changes")!.dir;
   mkdirSync(join(dir, "instruments"), { recursive: true });
   copyFileSync(fixture("changes.json"), join(dir, "instruments", "changes.json"));
@@ -316,7 +316,7 @@ test("a run on every second for a minute evaluates no other source and fires no 
   const work = tempDir("apple-pi-work-");
   const dir = join(work, "task");
   const host = await startHost(stateDir, work, scriptedProvider({}).faux);
-  await host.call(host.state().trajectories[0].name, "create_task", { title: "Ticks", path: dir });
+  await host.call(host.state().trajectories[0]!.name, "create_task", { title: "Ticks", path: dir });
   mkdirSync(join(dir, "instruments"), { recursive: true });
   mkdirSync(join(dir, "data"));
   writeFileSync(join(dir, "data", "a.json"), "[1, 2]");
@@ -348,7 +348,7 @@ test("a run on every second for a minute evaluates no other source and fires no 
     const pages = [
       await viewPage(browser, server, "Ticks", "ticks"),
       await viewPage(browser, server, "Ticks", "ticks"),
-    ];
+    ] as const;
     const loop = await viewPage(browser, server, "Ticks", "loop");
     const shown = (page: Page) =>
       page
@@ -356,6 +356,7 @@ test("a run on every second for a minute evaluates no other source and fires no 
         .getByText(/^r \d+ d \d+ n \d+$/)
         .innerText();
     const [first, second] = await Promise.all(pages.map(shown));
+    assert.ok(first !== undefined && second !== undefined);
     assert.equal(first, second, "two pages show one evaluation");
     assert.equal(readFileSync(join(dir, "once.log"), "utf8"), "run\n", "two pages ran the command once");
 
@@ -390,7 +391,7 @@ test("a change of one file in a folder of 2,000 reaches the page having read tha
   const work = tempDir("apple-pi-work-");
   const dir = join(work, "task");
   const host = await startHost(stateDir, work, scriptedProvider({}).faux);
-  await host.call(host.state().trajectories[0].name, "create_task", { title: "Notes", path: dir });
+  await host.call(host.state().trajectories[0]!.name, "create_task", { title: "Notes", path: dir });
   mkdirSync(join(dir, "instruments"), { recursive: true });
   mkdirSync(join(dir, "notes"));
   const note = (i: number, status: string) =>
@@ -425,7 +426,7 @@ test("a change of one file in a folder of 2,000 reaches the page having read tha
       [0, 1],
       [0, 0],
       [0, 1],
-    ]) {
+    ] as const) {
       const written = Date.now();
       note(i, done ? "done" : "open");
       await canvas.getByText(`${done} of 2000 done`).waitFor();
@@ -445,7 +446,7 @@ test("a streamed test run reaches the page as each line is printed, with pass an
   const work = tempDir("apple-pi-work-");
   const dir = join(work, "task");
   const host = await startHost(stateDir, work, scriptedProvider({}).faux);
-  await host.call(host.state().trajectories[0].name, "create_task", { title: "Live", path: dir });
+  await host.call(host.state().trajectories[0]!.name, "create_task", { title: "Live", path: dir });
   mkdirSync(join(dir, "instruments"), { recursive: true });
   copyFileSync(fixture("tests-live.json"), join(dir, "instruments", "tests.json"));
   writeFileSync(
@@ -463,7 +464,7 @@ test("a streamed test run reaches the page as each line is printed, with pass an
     await stat("passed").filter({ hasText: /^2$/ }).waitFor();
     await until(() => descendants(/sleep 3600/).length > 0, "the command still running");
     assert.equal(
-      rows(stateDir, "SELECT count(*) FROM commands WHERE call_id LIKE 'view:%'")[0][0],
+      rows(stateDir, "SELECT count(*) FROM commands WHERE call_id LIKE 'view:%'")[0]![0],
       1,
       "one stored row",
     );

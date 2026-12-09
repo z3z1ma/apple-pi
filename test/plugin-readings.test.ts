@@ -21,6 +21,52 @@ import applePi from "../extensions/apple-pi.ts";
 
 const prefix = "Host readings at this inference (not a request):";
 
+function assertRequestReadings(requests: Message[][]) {
+  for (const [index, messages] of requests.entries()) {
+    const content = messages.at(-1)?.content;
+    assert.ok(Array.isArray(content));
+    const first = content[0];
+    assert.ok(first?.type === "text" && first.text.startsWith(prefix));
+    assert.match(
+      first.text,
+      new RegExp(`inference ${index + 1} \\(request-hook attempt\\), completed inferences ${index};`),
+    );
+    assert.match(first.text, /projected tokens estimate \d+\/\d+/);
+    assert.ok(JSON.stringify(messages).split(prefix).length === 2, "readings appear just once per request");
+  }
+}
+
+function assertObservedUsage(second: Message[]) {
+  assert.match(JSON.stringify(second), /example/);
+  const last = second.at(-1);
+  assert.ok(last);
+  const content = last.content;
+  assert.ok(Array.isArray(content));
+  const reading = content[0];
+  assert.ok(reading?.type === "text");
+  const secondText = reading.text;
+  const usage = /observed since load input (\d+), output (\d+), cache read (\d+), cache write (\d+)/.exec(secondText);
+  assert.ok(
+    usage && usage.slice(1).some((value) => Number(value) > 0),
+    "observed usage is included after the first response",
+  );
+}
+
+function assertEditableContext(first: Message[], sessionManager: SessionManager) {
+  assert.match(JSON.stringify(first), /You are an agent in a local Apple Pi session/);
+  const system = getCurrentSystemMessage(first);
+  assert.ok(system?.role === "system");
+  assert.match(
+    system.sections?.preamble ?? "",
+    /Tasks give substantial, persistent, or collaborative work a durable home/,
+  );
+  assert.match(system.sections?.preamble ?? "", /Look for opportunities to work concurrently/);
+  const path = /Your working context is (.+?context\.json)\./.exec(system.sections?.preamble ?? "")?.[1];
+  assert.ok(path, "the preamble names the editable stack");
+  assert.ok(!readFileSync(path, "utf8").includes(prefix));
+  assert.ok(!readFileSync(sessionManager.getSessionFile()!, "utf8").includes(prefix));
+}
+
 test("native readings prefix actual requests only, after editable context", async () => {
   const dir = mkdtempSync(join(tmpdir(), "apple-pi-readings-"));
   const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, cacheWarming: "off" });
@@ -72,40 +118,12 @@ test("native readings prefix actual requests only, after editable context", asyn
     assert.deepEqual(errors, []);
     assert.equal(requests.length, 2);
     const [first, second] = requests;
+    assert.ok(first && second);
     assert.equal(first.at(-1)?.role, "user");
     assert.equal(second.at(-1)?.role, "toolResult");
-    for (const [index, messages] of requests.entries()) {
-      const content = messages.at(-1)?.content;
-      assert.ok(Array.isArray(content));
-      assert.ok(content[0].type === "text" && content[0].text.startsWith(prefix));
-      assert.match(
-        content[0].text,
-        new RegExp(`inference ${index + 1} \\(request-hook attempt\\), completed inferences ${index};`),
-      );
-      assert.match(content[0].text, /projected tokens estimate \d+\/\d+/);
-      assert.ok(JSON.stringify(messages).split(prefix).length === 2, "readings appear just once per request");
-    }
-    assert.match(JSON.stringify(first), /You are an agent in a local Apple Pi session/);
-    const system = getCurrentSystemMessage(first);
-    assert.ok(system?.role === "system");
-    assert.match(
-      system.sections?.preamble ?? "",
-      /Tasks give substantial, persistent, or collaborative work a durable home/,
-    );
-    assert.match(system.sections?.preamble ?? "", /Look for opportunities to work concurrently/);
-    const path = /Your working context is (.+?context\.json)\./.exec(system.sections?.preamble ?? "")?.[1];
-    assert.ok(path, "the preamble names the editable stack");
-    assert.ok(!readFileSync(path, "utf8").includes(prefix));
-    assert.ok(!readFileSync(sessionManager.getSessionFile()!, "utf8").includes(prefix));
-    assert.match(JSON.stringify(second), /example/);
-    const last = second.at(-1);
-    assert.ok(last);
-    const secondText = (last.content as { type: string; text: string }[])[0].text;
-    const usage = /observed since load input (\d+), output (\d+), cache read (\d+), cache write (\d+)/.exec(secondText);
-    assert.ok(
-      usage && usage.slice(1).some((value) => Number(value) > 0),
-      "observed usage is included after the first response",
-    );
+    assertRequestReadings(requests);
+    assertEditableContext(first, sessionManager);
+    assertObservedUsage(second);
   } finally {
     session.dispose();
     rmSync(dir, { recursive: true, force: true });
@@ -183,8 +201,10 @@ test("readings exclude inherited fork history and include tool and standalone us
     sessionManager.appendUsage("test", "faux", "faux-1", usage(5, 2, 0.3));
     await session.prompt("Report readings.");
     const content = request.at(-1)?.content;
-    assert.ok(Array.isArray(content) && content[0].type === "text");
-    const reading = content[0].text;
+    assert.ok(Array.isArray(content));
+    const first = content[0];
+    assert.ok(first?.type === "text");
+    const reading = first.text;
     assert.match(reading, /inference 1 \(request-hook attempt\), completed inferences 1;/);
     assert.match(reading, /observed since load input 19, output 8, cache read 0, cache write 0, cost \$1\.7000/);
     assert.doesNotMatch(reading, /input 219|cost \$5\.7000/);

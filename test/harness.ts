@@ -37,11 +37,27 @@ export const say =
 // The agent learns where its stack lives only from the session fact in its latest system prompt.
 export function contextPath(messages: Message[]) {
   const preamble = (messages as any[]).findLast((message) => message.sections?.preamble).sections.preamble as string;
-  return /Your working stack is stored in (\S+context\.json)\./.exec(preamble)![1];
+  return /Your working stack is stored in (\S+context\.json)\./.exec(preamble)![1]!;
 }
 
 export const rows = (stateDir: string, query: string) =>
   queryReadOnly(join(stateDir, "workspace.db"), query).rows as unknown as any[][];
+
+function trajectoryName(messages: Message[]) {
+  const preamble = (messages as { sections?: Record<string, string> }[]).findLast(
+    (message) => message.sections?.preamble,
+  )?.sections?.preamble;
+  return /^You are (\S+),/.exec(preamble ?? "")?.[1] ?? "unknown";
+}
+
+// Remove just the transient host readings from the cloned stack, preserving exact message contents otherwise.
+function takeReading(messages: Message[]): string | undefined {
+  const content = messages.at(-1)?.content;
+  const reading = Array.isArray(content) ? content[0] : undefined;
+  if (reading?.type !== "text" || !reading.text.startsWith("[host] inference ")) return undefined;
+  (content as unknown[]).shift();
+  return reading.text;
+}
 
 // One faux provider serves every trajectory; each request is routed to the script of the
 // trajectory named in its latest system prompt, and every request the provider received is kept.
@@ -56,19 +72,12 @@ export function scriptedProvider(scripts: Record<string, Step[]>, options?: Regi
   const wire: Record<string, string[]> = {};
   const route: FauxResponseFactory = async (context, stream, _state, model) => {
     faux.appendResponses([route]);
-    const preamble = (context.messages as { sections?: Record<string, string> }[]).findLast(
-      (message) => message.sections?.preamble,
-    )?.sections?.preamble;
-    const name = /^You are (\S+),/.exec(preamble ?? "")?.[1] ?? "unknown";
+    const name = trajectoryName(context.messages);
     (wire[name] ??= []).push(createHash("sha256").update(JSON.stringify(context)).digest("hex"));
     await stream?.onPayload?.(context, model);
     const messages = structuredClone(context.messages);
-    const content = messages.at(-1)?.content;
-    const reading = Array.isArray(content) ? content[0] : undefined;
-    if (reading?.type === "text" && reading.text.startsWith("[host] inference ")) {
-      (readings[name] ??= []).push(reading.text);
-      (content as unknown[]).shift();
-    }
+    const reading = takeReading(messages);
+    if (reading !== undefined) (readings[name] ??= []).push(reading);
     (requests[name] ??= []).push(messages);
     const step = scripts[name]?.shift();
     if (!step) throw new Error(`No scripted response left for ${name}`);
@@ -192,7 +201,7 @@ export function descendants(pattern: RegExp) {
     for (const row of rows) if (tree.has(row.ppid) && !tree.has(row.pid)) grew = !!tree.add(row.pid);
   }
   return rows
-    .filter((row) => tree.has(row.pid) && row.pid !== process.pid && pattern.test(row.command))
+    .filter((row) => tree.has(row.pid) && row.pid !== process.pid && pattern.test(row.command!))
     .map((row) => row.pid);
 }
 

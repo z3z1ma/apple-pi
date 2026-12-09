@@ -48,7 +48,7 @@ async function workspace(scripts: Record<string, Step[]>) {
   await send(host, "Mira", "Go.");
   for (const name of ["Kai", "Sol"]) await host.call(null, "start", { name, message: "" });
   await host.call(null, "create_task", { title: "Plan" });
-  const task = host.store.tasks()[0];
+  const task = host.store.tasks()[0]!;
   await settled(host);
   const views = {
     front: write(own("Mira"), "hn-front-page.json", page("Front page")),

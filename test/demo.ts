@@ -193,7 +193,7 @@ const scripts: Record<string, Step[]> = {
       "bash",
       (messages) => ({ command: `node trim.cjs ${contextPath(messages)}` }),
     ),
-    say(long[0]),
+    say(long[0]!),
   ],
   Kit: [
     act("A Python prompt for poking at the scanner by hand.", "terminal", {
@@ -203,7 +203,7 @@ const scripts: Record<string, Step[]> = {
       title: "Review the scanner fix against fixture 204",
     }),
     act("Ready for the human's review.", "set_task_status", (messages) => ({
-      task: Number(/Created task (\d+)/.exec(lastResult(messages))![1]),
+      task: Number(/Created task (\d+)/.exec(lastResult(messages))![1]!),
       status: "ready",
     })),
     act("A review queue of every ready task, in my own directory.", "bash", ownView("review-queue.json")),
@@ -266,7 +266,7 @@ const scripts: Record<string, Step[]> = {
       input: "echo 'deploy-cli login --host staging'; read -r -s -p 'deploy token: ' token; echo; echo signed in\n",
     }),
     act("The CLI wants a token. That step is yours, not mine.", "send", (messages) => {
-      terminal = /Terminal (\S+) on host/.exec(lastResult(messages))![1];
+      terminal = /Terminal (\S+) on host/.exec(lastResult(messages))![1]!;
       return {
         request: "human",
         message: `Take terminal ${terminal} and enter the staging token at the 'deploy token:' prompt, then give it back.`,
@@ -322,9 +322,9 @@ let next = 1;
 let seeded = false;
 setInterval(() => {
   if (stopping) return;
-  if (scripts.Mira.length === 0) {
+  if (scripts.Mira!.length === 0) {
     seeded = true;
-    scripts.Mira.push(say(long[next++ % long.length]));
+    scripts.Mira!.push(say(long[next++ % long.length]!));
   }
   const mira = state().trajectories.find((t) => t.name === "Mira")!;
   if (seeded && mira.state === "idle" && mira.pending === 0) void send(host, "Mira", "Go on.");
