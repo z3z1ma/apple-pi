@@ -10,7 +10,8 @@ const note = {
   text: z.string().min(1),
   author: z.string().min(1).optional(),
 };
-const placed = (n: { line?: number; re?: string }) => n.line !== undefined || n.re !== undefined;
+const placed = (n: { line?: number | undefined; re?: string | undefined }) =>
+  n.line !== undefined || n.re !== undefined;
 const where = "give line, or re";
 export const lineNote = z.strictObject(note).refine(placed, where);
 const diffNote = z

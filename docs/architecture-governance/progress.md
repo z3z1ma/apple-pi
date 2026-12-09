@@ -28,3 +28,9 @@ Update this page with reviewed findings, decisions, evidence paths, and complete
 - Extracted score projection into a cohesive module, indexed delivery and lane lookups, removed repeated per-audience preparation and repeated scans. No schema or derived SQL changes.
 - Runtime command orchestration and formal verification now separate argument construction, execution, interpretation and cleanup. Native peer admission uses canonical FIFO claiming, shared model/auth acquisition, and safe usage/record projections.
 - Scoped strict and complexity diagnostics are zero. Store-focused tests pass apart from two identity cases requiring the not-yet-built application assets; native extension targeted suites pass. Command scaling remains near constant across 100,000 records (2.29 ms vs 2.49 ms in one run, 2.70 vs 2.90 ms in another).
+
+## Batch 4: instrument lifecycle and workspace composition
+
+- Canonical source subscriptions and schema-derived source variants replace duplicated resolution paths. Markdown section boundaries are computed in linear time across six heading levels rather than repeated suffix searches; CSV transitions and source validation have distinct responsibilities.
+- Workspace composer separates audience resolution, mention rows, action/send and keyboard behavior while retaining one interaction state owner. Evidence and terminal rendering separate selection, loading, stream lifecycle and presentation; terminal record requests coalesce and screen reads occur at most once per frame.
+- Scoped strict, lint and complexity checks pass. All 17 instrument validation tests and two backend instrument cases passed; browser verification pending integrated build.

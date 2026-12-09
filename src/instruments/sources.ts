@@ -33,8 +33,14 @@ type Shown = {
 type Node = { outcome?: Outcome; text: string; holders: Set<(outcome: Outcome) => void>; close: () => void };
 const graphs = new WeakMap<Host, Map<string, Node>>();
 
+function sourceOf(view: Shown, name: string): Source {
+  const source = view.spec.data?.[name];
+  if (!source) throw new Error(`no source ${JSON.stringify(name)}`);
+  return source;
+}
+
 const keyOf = (view: Shown, name: string): string => {
-  const source = view.spec.data![name];
+  const source = sourceOf(view, name);
   return JSON.stringify([
     view.home.real,
     view.home.task?.id,
@@ -80,8 +86,8 @@ function serially(signal: AbortSignal, work: () => Promise<void>) {
 // and when a source it reads from gives a new value; a file or files source when a file changes in its folder or under
 // its glob's; a run when it starts and every `every` seconds; a streamed run as each line arrives.
 function evaluated(view: Shown, name: string): Node {
-  const { host, home } = view;
-  const source = bind(view.spec.data![name], view.state) as Source;
+  const { host } = view;
+  const source = bind(sourceOf(view, name), view.state) as Source;
   const controller = new AbortController();
   const ends: (() => void)[] = [];
   const node: Node = {
@@ -109,63 +115,101 @@ function evaluated(view: Shown, name: string): Node {
       () => {},
     );
 
-  if ("sql" in source) {
-    const from = source.from ?? [];
-    const inputs: Record<string, Outcome> = {};
-    const evaluate = evaluating(async () => {
-      for (const input of from) {
-        const outcome = inputs[input];
-        if (!outcome) return null;
-        if (!("value" in outcome)) return "error" in outcome ? { error: `${input}: ${outcome.error}` } : outcome;
-      }
-      const tables = Object.fromEntries(from.map((input) => [input, (inputs[input] as { value: unknown }).value]));
-      return { value: await query(host, source.sql, source.params ?? [], tables, controller.signal) };
-    });
-    for (const input of from) ends.push(hold(view, input, (outcome) => ((inputs[input] = outcome), evaluate())));
-    ends.push(host.onChanges(evaluate));
-    if (!from.length) evaluate();
-  } else if ("file" in source) {
-    const evaluate = evaluating(async () => ({
-      value: await readFileValue(host, pathIn(home.dir, source.file), source.as),
-    }));
-    evaluate();
-    if (typeof source.file === "string" && source.file)
-      watching({ path: dirname(pathIn(home.dir, source.file)), deep: false }, evaluate);
-  } else if ("files" in source) {
-    let known: FileRows = new Map();
-    const evaluate = evaluating(async () => {
-      known = await readFiles(host, pathIn(home.dir, source.files), source.as, known);
-      return { value: [...known.values()].map((file) => file.row) };
-    });
-    evaluate();
-    if (typeof source.files === "string" && source.files) {
-      const { base, deep } = globBase(pathIn(home.dir, source.files));
-      watching({ path: base, deep }, evaluate);
-    }
-  } else {
-    const command = {
-      home,
-      key: `view:${view.path}#${name}`,
-      command: source.run,
-      args: (source.args ?? []).map(argument),
-    };
-    if (source.stream)
-      streamView(
-        host,
-        { ...command, as: source.as === "jsonl" ? "jsonl" : "lines", last: source.last },
-        tell,
-        controller.signal,
-      );
-    else {
-      const evaluate = evaluating(() => runView(host, { ...command, as: source.as }, controller.signal));
-      evaluate();
-      if (source.every) {
-        const timer = setInterval(evaluate, source.every * 1000);
-        ends.push(() => clearInterval(timer));
-      }
-    }
-  }
+  const context = { view, name, ends, signal: controller.signal, tell, evaluating, watching };
+  if ("sql" in source) sqlSource(context, source);
+  else if ("file" in source) fileSource(context, source);
+  else if ("files" in source) filesSource(context, source);
+  else commandSource(context, source);
   return node;
+}
+
+type Evaluation = {
+  view: Shown;
+  name: string;
+  ends: (() => void)[];
+  signal: AbortSignal;
+  tell: (outcome: Outcome) => void;
+  evaluating: (read: () => Promise<Outcome | null>) => () => Promise<void>;
+  watching: (at: { path: string; deep: boolean }, evaluate: () => void) => Promise<unknown>;
+};
+
+function sqlSource({ view, ends, signal, evaluating }: Evaluation, source: Extract<Source, { sql: string }>) {
+  const from = source.from ?? [];
+  const inputs = new Map<string, Outcome>();
+  const evaluate = evaluating(async () => {
+    const tables: Record<string, unknown> = Object.create(null);
+    for (const input of from) {
+      const outcome = inputs.get(input);
+      if (!outcome) return null;
+      if (!("value" in outcome)) return "error" in outcome ? { error: `${input}: ${outcome.error}` } : outcome;
+      tables[input] = outcome.value;
+    }
+    return { value: await query(view.host, source.sql, source.params ?? [], tables, signal) };
+  });
+  for (const input of from) ends.push(hold(view, input, (outcome) => (inputs.set(input, outcome), evaluate())));
+  ends.push(view.host.onChanges(evaluate));
+  if (!from.length) evaluate();
+}
+
+function fileSource(
+  { view: { host, home }, evaluating, watching }: Evaluation,
+  source: Extract<Source, { file: unknown }>,
+) {
+  const evaluate = evaluating(async () => ({
+    value: await readFileValue(host, pathIn(home.dir, source.file), source.as),
+  }));
+  evaluate();
+  if (typeof source.file === "string" && source.file)
+    watching({ path: dirname(pathIn(home.dir, source.file)), deep: false }, evaluate);
+}
+
+function filesSource(
+  { view: { host, home }, evaluating, watching }: Evaluation,
+  source: Extract<Source, { files: unknown }>,
+) {
+  let known: FileRows = new Map();
+  const evaluate = evaluating(async () => {
+    known = await readFiles(host, pathIn(home.dir, source.files), source.as, known);
+    return { value: [...known.values()].map((file) => file.row) };
+  });
+  evaluate();
+  if (typeof source.files === "string" && source.files) {
+    const { base, deep } = globBase(pathIn(home.dir, source.files));
+    watching({ path: base, deep }, evaluate);
+  }
+}
+
+function commandSource(
+  { view: { host, home, path }, name, ends, signal, tell, evaluating }: Evaluation,
+  source: Extract<Source, { run: string }>,
+) {
+  const command = {
+    home,
+    key: `view:${path}#${name}`,
+    command: source.run,
+    args: (source.args ?? []).map(argument),
+  };
+  if (source.stream) {
+    streamView(
+      host,
+      {
+        ...command,
+        as: source.as === "jsonl" ? "jsonl" : "lines",
+        ...(source.last === undefined ? {} : { last: source.last }),
+      },
+      tell,
+      signal,
+    );
+    return;
+  }
+  const evaluate = evaluating(() =>
+    runView(host, { ...command, ...(source.as === undefined ? {} : { as: source.as }) }, signal),
+  );
+  evaluate();
+  if (source.every) {
+    const timer = setInterval(evaluate, source.every * 1000);
+    ends.push(() => clearInterval(timer));
+  }
 }
 
 // The sources of each view a page shows, as {path, task?, revision, state} with state the values of the pointers its

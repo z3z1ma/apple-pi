@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
@@ -34,23 +34,41 @@ export function terminalFacts(t: TerminalInfo) {
   ].join(" · ");
 }
 
+// The actor is the new holder except on release, where the note names its successor.
+function nextHolder(e: TerminalEvent): string | null | undefined {
+  switch (e.event) {
+    case "opened":
+    case "took control":
+      return e.actor;
+    case "released control":
+      return e.note?.startsWith("to ") ? e.note.slice(3) : null;
+    default:
+      return undefined;
+  }
+}
+
 // Who held control from when to when, from the host's terminal events.
 function controlSpans(events: TerminalEvent[]) {
   const spans: Span[] = [];
+  let open: Span | undefined;
+  let since: string | undefined;
+  let lastTake: string | undefined;
   for (const e of events) {
-    const open = spans.at(-1);
-    let who: string | null = e.actor;
-    if (e.event === "released control") who = e.note?.startsWith("to ") ? e.note.slice(3) : null;
-    else if (!["opened", "took control", "ended"].includes(e.event)) continue;
-    // The same holder again goes on the span it already has.
-    if (open && open.who === who && e.event !== "ended") continue;
-    if (open && !open.to) open.to = e.created_at;
-    if (e.event !== "ended") spans.push({ who, from: e.created_at, to: null });
+    const who = nextHolder(e);
+    if (e.event === "ended") {
+      if (open) open.to = e.created_at;
+      open = undefined;
+    }
+    if (who === undefined) continue;
+    since = e.created_at;
+    if (e.event === "took control") lastTake = e.created_at;
+    if (open?.who === who) continue;
+    if (open) open.to = e.created_at;
+    open = { who, from: e.created_at, to: null };
+    spans.push(open);
   }
-  return spans;
+  return { spans, since, lastTake };
 }
-
-const lastOf = (events: TerminalEvent[], name: string) => events.findLast((e) => e.event === name);
 
 // A color from the token sheet, resolved inside the terminal's box, which is always dark.
 function token(box: HTMLElement, name: string) {
@@ -79,7 +97,7 @@ const theme = (box: HTMLElement) => ({
 });
 
 // What a view that does not control sees while the human holds the terminal; the same words in every such view.
-function PrivateCover({ since }: { since?: string }) {
+function PrivateCover({ since }: { since: string | undefined }) {
   return (
     <p className="private-cover">
       <i className="hatched" aria-hidden="true" />
@@ -99,7 +117,10 @@ export function usePublicScreen(id: string) {
   });
   useEffect(() => {
     const term = new Terminal({ allowProposedApi: true });
+    let frame: number | undefined;
+    const abort = new AbortController();
     const read = () => {
+      frame = undefined;
       const buffer = term.buffer.active;
       const lines = Array.from(
         { length: term.rows },
@@ -107,170 +128,366 @@ export function usePublicScreen(id: string) {
       );
       setScreen({ lines, cols: term.cols, rows: term.rows });
     };
-    const abort = new AbortController();
+    // Many output chunks may arrive within one display frame; read the grid once.
+    const scheduleRead = () => {
+      if (!abort.signal.aborted) frame ??= requestAnimationFrame(read);
+    };
     api.watchTerminal(
       id,
       otherView,
       (event) => {
+        if (abort.signal.aborted) return;
         if (event.type === "state") {
           term.resize(event.terminal.cols, event.terminal.rows);
-          read();
+          scheduleRead();
         } else if (event.type === "reset") {
           term.reset();
-          term.write(event.screen, read);
-        } else if (event.type === "data") term.write(event.data, read);
+          term.write(event.screen, scheduleRead);
+        } else if (event.type === "data") term.write(event.data, scheduleRead);
       },
       abort.signal,
     );
     return () => {
       abort.abort();
+      if (frame !== undefined) cancelAnimationFrame(frame);
       term.dispose();
     };
   }, [id]);
   return screen;
 }
 
-export function TerminalView({
-  id,
-  onClose,
-  onQuote,
-}: {
-  id: string;
-  onClose: () => void;
-  onQuote: (to: string | null, text: string) => void;
-}) {
-  const live = useContext(Live);
+// Serialize record requests; bursts of stream state changes need only the latest record,
+// and an older response must never overwrite a newer one or update an unmounted view.
+function recordReader(id: string, signal: AbortSignal, publish: (record: TerminalRecord) => void) {
+  let pending: Promise<void> | undefined;
+  let dirty = false;
+  let latest: TerminalRecord | undefined;
+  async function drain() {
+    while (dirty && !signal.aborted) {
+      dirty = false;
+      const record = await api.terminalRecord(id).catch(() => undefined);
+      if (record && !signal.aborted) {
+        latest = record;
+        publish(record);
+      }
+    }
+  }
+  function refresh() {
+    dirty = true;
+    return (pending ??= drain().finally(() => {
+      pending = undefined;
+    }));
+  }
+  return { refresh, ended: () => Boolean(latest?.terminal.ended_at) };
+}
+
+function useTerminal(id: string) {
   const box = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<StateEvent>();
   const [record, setRecord] = useState<TerminalRecord>();
   const [streamEnded, setStreamEnded] = useState(false);
-  const [lastFact, setLastFact] = useState<string>();
+  const lastFact = useRef<string>(undefined);
   const [stale, setStale] = useState(false);
   const [selection, setSelection] = useState("");
-  const you = useRef(false);
-  const term = useRef<Terminal>(null);
-  const fit = useRef<FitAddon>(null);
-  const fontSize = useRef(0);
-
-  const refresh = () => api.terminalRecord(id).then(setRecord, () => {});
-
-  // The screen is always drawn at the PTY's size, scaled down to fit this view and never reflowed. Only the view in
-  // control sizes the PTY: when it gains control and when its window changes size.
-  const layout = (sizePty: boolean) => {
-    const terminal = term.current;
-    if (!terminal || !fit.current) return;
-    terminal.options.fontSize = fontSize.current;
-    const fits = fit.current.proposeDimensions();
-    if (!fits) return;
-    if (sizePty && you.current) {
-      terminal.resize(fits.cols, fits.rows);
-      act(id, "resize", { cols: fits.cols, rows: fits.rows });
-    } else
-      terminal.options.fontSize = fontSize.current * Math.min(1, fits.cols / terminal.cols, fits.rows / terminal.rows);
-  };
-  const resizeWindow = () => layout(true);
 
   useEffect(() => {
-    let disposed = false;
     const abort = new AbortController();
+    const reader = recordReader(id, abort.signal, setRecord);
+    let terminal: Terminal | undefined;
+    let you = false;
+    let gone = false;
+    const fit = new FitAddon();
+    const { fontFamily, fontSize } = face();
+
+    // Only the controlling view sizes the PTY. Other views scale its exact grid to fit.
+    const layout = (sizePty: boolean) => {
+      if (!terminal) return;
+      terminal.options.fontSize = fontSize;
+      const fits = fit.proposeDimensions();
+      if (!fits) return;
+      if (sizePty && you) {
+        terminal.resize(fits.cols, fits.rows);
+        act(id, "resize", { cols: fits.cols, rows: fits.rows });
+      } else {
+        terminal.options.fontSize = fontSize * Math.min(1, fits.cols / terminal.cols, fits.rows / terminal.rows);
+      }
+    };
+    const resizeWindow = () => layout(true);
     const resized = new ResizeObserver(() => layout(false));
-    const retheme = () => term.current && box.current && (term.current.options.theme = theme(box.current));
+    const retheme = () => terminal && box.current && (terminal.options.theme = theme(box.current));
     const themed = new MutationObserver(retheme);
     const scheme = matchMedia("(prefers-color-scheme: dark)");
     addEventListener("resize", resizeWindow);
     themed.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     scheme.addEventListener("change", retheme);
-    refresh();
-    (async () => {
-      const { fontFamily, fontSize: size } = face();
-      fontSize.current = size;
-      await document.fonts.load(`${size}px ${fontFamily}`);
-      if (disposed) return;
-      const el = box.current!;
-      const terminal = new Terminal({ fontFamily, fontSize: size, theme: theme(el) });
-      const fitAddon = new FitAddon();
-      terminal.loadAddon(fitAddon);
-      terminal.open(el);
-      term.current = terminal;
-      fit.current = fitAddon;
-      terminal.onData((data) => you.current && act(id, "input", { data }));
-      terminal.onSelectionChange(() => setSelection(terminal.getSelection()));
-      resized.observe(el);
-      let gone = false;
-      // The stream reconnects while the host may come back, as the host's own stream does.
-      for (;;) {
-        await api.watchTerminal(
-          id,
-          view,
-          (event) => {
-            setLastFact(new Date().toISOString());
-            if (event.type === "data") terminal.write(event.data);
-            else if (event.type === "reset") {
-              terminal.reset();
-              terminal.write(event.screen);
-            } else if (event.type === "gone") {
-              gone = true;
-              terminal.options.disableStdin = true;
-              terminal.options.cursorBlink = false;
-              refresh();
-            } else {
-              setStreamEnded(false);
-              terminal.options.disableStdin = false;
-              const gained = event.you && !you.current;
-              if (you.current && !event.you && event.terminal.controller === "human") setStale(true);
-              if (event.you) setStale(false);
-              you.current = event.you;
-              setState(event);
-              refresh();
-              terminal.resize(event.terminal.cols, event.terminal.rows);
-              layout(gained);
-              if (gained) terminal.focus();
-            }
-          },
-          abort.signal,
-        );
-        if (abort.signal.aborted || gone) break;
-        terminal.options.disableStdin = true;
+    reader.refresh();
+
+    function receiveState(event: StateEvent, term: Terminal) {
+      setStreamEnded(false);
+      term.options.disableStdin = false;
+      const gained = event.you && !you;
+      if (you && !event.you && event.terminal.controller === "human") setStale(true);
+      if (event.you) setStale(false);
+      if (you !== event.you) {
+        term.clearSelection();
+        setSelection("");
+      }
+      you = event.you;
+      setState(event);
+      reader.refresh();
+      term.resize(event.terminal.cols, event.terminal.rows);
+      layout(gained);
+      if (gained) term.focus();
+    }
+
+    function receive(event: ViewerEvent, term: Terminal) {
+      if (abort.signal.aborted) return;
+      // Byte-stream traffic is drawn by xterm, not React. The time is only displayed on loss.
+      lastFact.current = new Date().toISOString();
+      switch (event.type) {
+        case "data":
+          term.write(event.data);
+          break;
+        case "reset":
+          term.clearSelection();
+          setSelection("");
+          term.reset();
+          term.write(event.screen);
+          break;
+        case "gone":
+          gone = true;
+          term.options.disableStdin = true;
+          term.options.cursorBlink = false;
+          reader.refresh();
+          break;
+        case "state":
+          receiveState(event, term);
+          break;
+      }
+    }
+
+    async function watch(term: Terminal) {
+      while (!abort.signal.aborted && !gone) {
+        await api.watchTerminal(id, view, (event) => receive(event, term), abort.signal);
+        if (abort.signal.aborted || gone) return;
+        term.options.disableStdin = true;
         setStreamEnded(true);
-        const after = await api.terminalRecord(id).catch(() => null);
-        if (after) setRecord(after);
-        if (after?.terminal.ended_at || abort.signal.aborted) break;
+        await reader.refresh();
+        if (reader.ended()) return;
         await new Promise((resolve) => setTimeout(resolve, 1000));
       }
-    })();
+    }
+
+    async function open() {
+      await document.fonts.load(`${fontSize}px ${fontFamily}`);
+      if (abort.signal.aborted || !box.current) return;
+      const el = box.current;
+      terminal = new Terminal({ fontFamily, fontSize, theme: theme(el) });
+      terminal.loadAddon(fit);
+      terminal.open(el);
+      terminal.onData((data) => you && act(id, "input", { data }));
+      terminal.onSelectionChange(() => setSelection(terminal?.getSelection() ?? ""));
+      resized.observe(el);
+      await watch(terminal);
+    }
+    open();
     return () => {
-      disposed = true;
+      abort.abort();
       resized.disconnect();
       themed.disconnect();
       scheme.removeEventListener("change", retheme);
       removeEventListener("resize", resizeWindow);
-      abort.abort();
-      term.current?.dispose();
+      terminal?.dispose();
     };
   }, [id]);
+  return { box, state, record, streamEnded, lastFact: lastFact.current, stale, selection };
+}
 
+type TerminalSession = ReturnType<typeof useTerminal>;
+
+function controllerOf(t: TerminalInfo | undefined, row: TerminalRecord["terminal"] | undefined) {
+  return t?.controller ?? row?.controller ?? null;
+}
+
+// One presentation model owns interpretation of live versus persisted terminal facts.
+function terminalStatus({ state, record, streamEnded }: TerminalSession, live: boolean) {
   const t = state?.terminal;
   const row = record?.terminal;
-  const events = record?.events ?? [];
   const ended = Boolean(row?.ended_at);
   const lost = !ended && (!live || streamEnded);
   const active = Boolean(t) && !ended && !lost;
-  const short = id.slice(0, 8);
-  const controller = t?.controller ?? row?.controller ?? null;
-  const agentController = controller && controller !== "human" ? controller : null;
-  const agent = agentController ?? t?.returns_to?.name ?? (row && row.opened_by !== "human" ? row.opened_by : null);
-  const controlSince = events.findLast((e) =>
-    ["opened", "took control", "released control"].includes(e.event),
-  )?.created_at;
   const mine = Boolean(state?.you);
-  const spans = controlSpans(events);
-  const returnsTo = t?.returns_to?.name ?? null;
+  return { t, row, ended, lost, active, mine, controller: controllerOf(t, row), controlling: active && mine };
+}
+type Status = ReturnType<typeof terminalStatus>;
 
+function quoteRecipient({ t, row, controller }: Status) {
+  if (controller && controller !== "human") return controller;
+  return t?.returns_to?.name ?? (row && row.opened_by !== "human" ? row.opened_by : null);
+}
+
+function ControlStrip({ status, lastFact }: { status: Status; lastFact: string | undefined }) {
+  const { lost, ended, t, row, mine, controller } = status;
+  if (lost) return <span className="control lost">Host lost · last fact {lastFact ? clock(lastFact) : "none"}</span>;
+  if (ended)
+    return (
+      <span className="control ended">
+        Ended · {row!.state} at {clock(row!.ended_at!)}
+      </span>
+    );
+  if (!t) return <span className="control">Connecting</span>;
+  if (mine) return <span className="control you">You control this terminal</span>;
+  return (
+    <span className="control">
+      {controller === "human"
+        ? "You control it in another tab"
+        : controller
+          ? `${controller} controls`
+          : "Nobody controls"}
+    </span>
+  );
+}
+
+function LifeFact({ status }: { status: Status }) {
+  const { ended, lost, row, t } = status;
+  if (ended)
+    return <span className={`exit${row!.exit_code === 0 ? "" : " bad"}`}>exit {row!.exit_code ?? "unknown"}</span>;
+  if (lost) return <span className="status">last known</span>;
+  return t && <span className="live-fact">live</span>;
+}
+
+function TerminalFactsLine({ status }: { status: Status }) {
+  const { t, row, ended } = status;
+  const opened = row ?? t;
+  if (!opened) return null;
+  return (
+    <p className="fact-line">
+      <span>host {t?.host ?? row!.hostname}</span>
+      <Path value={t?.cwd ?? row!.cwd} />
+      <span>
+        opened by <b>{opened.opened_by}</b>
+        {row && ` at ${clock(row.created_at)}`}
+      </span>
+      {t && !ended && (
+        <>
+          <span>
+            foreground <b>{t.foreground}</b>
+          </span>
+          <span>load {t.load}</span>
+        </>
+      )}
+      <LifeFact status={status} />
+    </p>
+  );
+}
+
+function TerminalHeader({ id, status, onClose }: { id: string; status: Status; onClose: () => void }) {
+  const short = id.slice(0, 8);
   async function hangUp() {
     if (await ask(`Hang up terminal ${short}?`, "Its shell and every process in it are killed.", "Hang up"))
       act(id, "hangup");
   }
+  return (
+    <header className="viewhead">
+      <div className="titles">
+        <h1 title={id}>Terminal {short}</h1>
+        <TerminalFactsLine status={status} />
+      </div>
+      <div className="actions">
+        <button className="btn" onClick={onClose}>
+          Close
+        </button>
+        {status.active && (
+          <button className="btn stop" onClick={hangUp}>
+            Hang up
+          </button>
+        )}
+      </div>
+    </header>
+  );
+}
 
+function ControlHistory({ spans }: { spans: Span[] }) {
+  if (!spans.length) return null;
+  return (
+    <ol className="control-history" aria-label="Control history">
+      <li className="label">control</li>
+      {spans.map((span) => (
+        <li key={span.from} className={span.who === "human" ? "private" : span.who ? "" : "free"}>
+          <span className={`g${span.who === "human" ? " hatched" : ""}`} />
+          {span.who === "human" ? "you · not recorded" : (span.who ?? "nobody")} {clock(span.from)}–
+          {span.to ? clock(span.to) : "now"}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function TerminalBar({
+  id,
+  status,
+  since,
+  lastFact,
+}: {
+  id: string;
+  status: Status;
+  since: string | undefined;
+  lastFact: string | undefined;
+}) {
+  const { active, controller, t, controlling } = status;
+  const returnsTo = t?.returns_to?.name;
+  const releaseLabel = returnsTo ? `Give control back to ${returnsTo}` : "Give control back";
+  return (
+    <div className="term-bar">
+      <ControlStrip status={status} lastFact={lastFact} />
+      {active && since && controller && <span className="since">since {clock(since)}</span>}
+      {controlling && (
+        <button className={`btn small${returnsTo ? " primary" : ""}`} onClick={() => act(id, "release")}>
+          {releaseLabel}
+        </button>
+      )}
+      {t && (
+        <span className="size">
+          {t.cols}×{t.rows}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function TerminalNotices({
+  status,
+  stale,
+  lastTake,
+}: {
+  status: Status;
+  stale: boolean;
+  lastTake: string | undefined;
+}) {
+  const { active, mine, ended, t } = status;
+  if (mine) return <p className="banner">Not recorded · not sent to agents · not shown in other tabs</p>;
+  if (stale && active)
+    return <p className="banner">Control moved to another tab{lastTake && ` at ${clock(lastTake)}`}</p>;
+  if (ended && !t) return <p className="banner">No screen kept</p>;
+  return null;
+}
+
+type Quote = (to: string | null, text: string) => void;
+function TerminalActions({
+  id,
+  status,
+  selection,
+  onQuote,
+}: {
+  id: string;
+  status: Status;
+  selection: string;
+  onQuote: Quote;
+}) {
+  const canInterrupt = status.controlling;
+  const canQuote = Boolean(selection.trim()) && !status.t?.private;
+  if (!canInterrupt && !canQuote) return null;
+  const agent = quoteRecipient(status);
   function quote() {
     const lines = selection
       .trimEnd()
@@ -278,133 +495,48 @@ export function TerminalView({
       .map((line) => `> ${line}`);
     onQuote(agent, `${lines.join("\n")}\n(screen text from terminal ${id}; not a host record)\n\n`);
   }
-
-  let strip;
-  if (lost) strip = <span className="control lost">Host lost · last fact {lastFact ? clock(lastFact) : "none"}</span>;
-  else if (ended)
-    strip = (
-      <span className="control ended">
-        Ended · {row!.state} at {clock(row!.ended_at!)}
-      </span>
-    );
-  else if (!t) strip = <span className="control">Connecting</span>;
-  else if (mine) strip = <span className="control you">You control this terminal</span>;
-  else
-    strip = (
-      <span className="control">
-        {controller === "human"
-          ? "You control it in another tab"
-          : controller
-            ? `${controller} controls`
-            : "Nobody controls"}
-      </span>
-    );
-
   return (
-    <section className={`terminal-view${t?.private ? " private" : ""}${lost ? " gone" : ""}`}>
-      <header className="viewhead">
-        <div className="titles">
-          <h1 title={id}>Terminal {short}</h1>
-          {(t || row) && (
-            <p className="fact-line">
-              <span>host {t?.host ?? row!.hostname}</span>
-              <Path value={t?.cwd ?? row!.cwd} />
-              <span>
-                opened by <b>{row?.opened_by ?? t!.opened_by}</b>
-                {row && ` at ${clock(row.created_at)}`}
-              </span>
-              {t && !ended && (
-                <span>
-                  foreground <b>{t.foreground}</b>
-                </span>
-              )}
-              {t && !ended && <span>load {t.load}</span>}
-              {ended ? (
-                <span className={`exit${row!.exit_code === 0 ? "" : " bad"}`}>exit {row!.exit_code ?? "unknown"}</span>
-              ) : lost ? (
-                <span className="status">last known</span>
-              ) : (
-                t && <span className="live-fact">live</span>
-              )}
-            </p>
-          )}
-        </div>
-        <div className="actions">
-          <button className="btn" onClick={onClose}>
-            Close
-          </button>
-          {active && (
-            <button className="btn stop" onClick={hangUp}>
-              Hang up
-            </button>
-          )}
-        </div>
-      </header>
-
-      {events.length > 0 && (
-        <ol className="control-history" aria-label="Control history">
-          <li className="label">control</li>
-          {spans.map((span) => (
-            <li key={span.from} className={span.who === "human" ? "private" : span.who ? "" : "free"}>
-              <span className={`g${span.who === "human" ? " hatched" : ""}`} />
-              {span.who === "human" ? "you · not recorded" : (span.who ?? "nobody")} {clock(span.from)}–
-              {span.to ? clock(span.to) : "now"}
-            </li>
-          ))}
-        </ol>
+    <div className="terminal-actions">
+      {canInterrupt && (
+        <button className="btn" onClick={() => act(id, "input", { data: "\x03" })}>
+          Send Ctrl-C
+        </button>
       )}
+      {canQuote && (
+        <button className="btn quote" onClick={quote}>
+          Quote{agent ? ` to ${agent}` : ""}
+        </button>
+      )}
+    </div>
+  );
+}
 
+export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: () => void; onQuote: Quote }) {
+  const live = useContext(Live);
+  const session = useTerminal(id);
+  const status = terminalStatus(session, live);
+  const events = session.record?.events;
+  const history = useMemo(() => controlSpans(events ?? []), [events]);
+  return (
+    <section className={`terminal-view${status.t?.private ? " private" : ""}${status.lost ? " gone" : ""}`}>
+      <TerminalHeader id={id} status={status} onClose={onClose} />
+      <ControlHistory spans={history.spans} />
       <div className="term-body">
-        <div className={`term-wrap${mine ? " hatched" : ""}`}>
-          <div className="term-bar">
-            {strip}
-            {active && controlSince && (mine || controller) && (
-              <span className="since">since {clock(controlSince)}</span>
-            )}
-            {active && mine && (
-              <button className={`btn small${returnsTo ? " primary" : ""}`} onClick={() => act(id, "release")}>
-                {returnsTo ? `Give control back to ${returnsTo}` : "Give control back"}
-              </button>
-            )}
-            {t && (
-              <span className="size">
-                {t.cols}×{t.rows}
-              </span>
-            )}
-          </div>
+        <div className={`term-wrap${status.mine ? " hatched" : ""}`}>
+          <TerminalBar id={id} status={status} since={history.since} lastFact={session.lastFact} />
           <div className="screen">
-            <div className="xterm-box" ref={box} />
-            {active && !mine && (
+            <div className="xterm-box" ref={session.box} />
+            {status.active && !status.mine && (
               <div className="control-card">
-                {t!.private && <PrivateCover since={controlSince} />}
+                {status.t!.private && <PrivateCover since={history.since} />}
                 <button className="btn primary" onClick={() => act(id, "take")}>
                   Take control
                 </button>
               </div>
             )}
           </div>
-          {stale && active && !mine && (
-            <p className="banner">
-              Control moved to another tab
-              {lastOf(events, "took control") && ` at ${clock(lastOf(events, "took control")!.created_at)}`}
-            </p>
-          )}
-          {mine && <p className="banner">Not recorded · not sent to agents · not shown in other tabs</p>}
-          {ended && !t && <p className="banner">No screen kept</p>}
-          {((active && mine) || (selection.trim() && !t?.private)) && (
-            <div className="terminal-actions">
-              {active && mine && (
-                <button className="btn" onClick={() => act(id, "input", { data: "\x03" })}>
-                  Send Ctrl-C
-                </button>
-              )}
-              {selection.trim() && !t?.private && (
-                <button className="btn quote" onClick={quote}>
-                  Quote{agent ? ` to ${agent}` : ""}
-                </button>
-              )}
-            </div>
-          )}
+          <TerminalNotices status={status} stale={session.stale} lastTake={history.lastTake} />
+          <TerminalActions id={id} status={status} selection={session.selection} onQuote={onQuote} />
         </div>
       </div>
     </section>

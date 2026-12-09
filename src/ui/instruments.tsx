@@ -47,6 +47,11 @@ export { viewRef, Workspace, type Act, type Draft, type Proposal } from "./views
 
 const isHtml = (path: string) => /\.html$/i.test(path);
 
+// Optional values are absent from a host request when the view supplies none.
+function optional<K extends string, V>(key: K, value: V | undefined): Partial<Record<K, V>> {
+  return value === undefined ? {} : ({ [key]: value } as Record<K, V>);
+}
+
 function Fallback({
   path,
   revision,
@@ -58,7 +63,7 @@ function Fallback({
   revision: string;
   text: string;
   errors: string[];
-  report?: (message: string) => void;
+  report?: ((message: string) => void) | undefined;
 }) {
   useEffect(() => report?.(errors.join("; ")), [errors.join("\n")]);
   return (
@@ -106,6 +111,22 @@ type Asked = {
 const isChoice = (l: Mentions["links"][number]) =>
   l.relation === "chose" && l.author === null && l.from_ref === "human";
 
+function messageRefs(m: Mentions["messages"][number]): string[] {
+  return m.refs ? JSON.parse(m.refs) : [];
+}
+function tellingOfChoice(m: Mentions["messages"][number], telling: Set<string>) {
+  return m.author === null && telling.has(`message:${m.id}`);
+}
+function humanMessage(m: Mentions["messages"][number]) {
+  return m.kind === "message" && m.author === null;
+}
+function linkEvidence(l: Mentions["links"][number], fromCites: boolean) {
+  return [
+    fromCites ? l.to_ref : l.from_ref,
+    ...(l.source_entry_id && l.author ? [`entry:${l.author}/${l.source_entry_id}`] : []),
+  ];
+}
+
 function recordsOf(path: string, mentions: Mentions) {
   const prefix = `file:${path}@`;
   const cite = (text: string, exact?: string[]) => {
@@ -114,7 +135,7 @@ function recordsOf(path: string, mentions: Mentions) {
     if (at < 0 && !found) return null;
     const ref = found ?? text.slice(at).match(refPattern)?.[0];
     if (!ref) return null;
-    const [revision, selection = ""] = ref.slice(prefix.length).split("#");
+    const [revision = "", selection = ""] = ref.slice(prefix.length).split("#");
     const chosen = new URLSearchParams(selection.startsWith("option=") ? selection : "");
     return { ref, revision, option: chosen.get("option"), item: chosen.get("item") };
   };
@@ -125,10 +146,10 @@ function recordsOf(path: string, mentions: Mentions) {
   const telling = new Set(
     mentions.links.filter((l) => l.relation === "cites" && chosen.has(l.to_ref)).map((l) => l.from_ref),
   );
-  for (const m of mentions.messages) {
-    const c = cite(m.body, m.refs ? JSON.parse(m.refs) : []);
-    if (!c) continue;
-    if (m.author === null && telling.has(`message:${m.id}`)) continue;
+  function addMessage(m: Mentions["messages"][number]) {
+    const c = cite(m.body, messageRefs(m));
+    if (!c) return;
+    if (tellingOfChoice(m, telling)) return;
     if (m.responder) {
       asked.push({
         key: `r${m.id}`,
@@ -139,9 +160,9 @@ function recordsOf(path: string, mentions: Mentions) {
         answeredBy: m.answered_by,
         at: m.created_at,
       });
-      continue;
+      return;
     }
-    const human = m.kind === "message" && m.author === null;
+    const human = humanMessage(m);
     positions.push({
       key: `m${m.id}`,
       revision: c.revision,
@@ -157,13 +178,13 @@ function recordsOf(path: string, mentions: Mentions) {
       choice: false,
     });
   }
-  for (const l of mentions.links) {
+  function addLink(l: Mentions["links"][number]) {
     // A message's citation is the message itself, listed above.
-    if (l.relation === "cites" && l.from_kind === "message") continue;
+    if (l.relation === "cites" && l.from_kind === "message") return;
     const choice = isChoice(l);
     const fromCites = l.from_ref.startsWith(prefix);
     const c = cite(fromCites ? l.from_ref : l.to_ref.startsWith(prefix) ? l.to_ref : (l.note ?? ""));
-    if (!c) continue;
+    if (!c) return;
     positions.push({
       key: `l${l.id}`,
       revision: c.revision,
@@ -174,39 +195,36 @@ function recordsOf(path: string, mentions: Mentions) {
       relation: l.relation,
       at: l.created_at,
       text: l.note ?? "",
-      evidence: choice
-        ? []
-        : [
-            fromCites ? l.to_ref : l.from_ref,
-            ...(l.source_entry_id && l.author ? [`entry:${l.author}/${l.source_entry_id}`] : []),
-          ],
+      evidence: choice ? [] : linkEvidence(l, fromCites),
       choice,
     });
   }
+  mentions.messages.forEach(addMessage);
+  mentions.links.forEach(addLink);
   return { positions, asked };
 }
 
-function PositionRow({ p, state }: { p: Position; state?: HostState }) {
+function PositionWho({ p, state }: { p: Position; state?: HostState | undefined }) {
+  const attributed = p.author && p.author !== "host";
+  return p.choice ? (
+    <span className="seal">
+      ✓ You chose {p.option}
+      {p.item !== null && ` for ${p.item}`}
+    </span>
+  ) : (
+    <span className="attribution" style={attributed ? agentStyle(state, p.author!) : undefined}>
+      {attributed && <Mark state={state} name={p.author!} size="xs" />}
+      <b>{p.author ?? "you"}</b>
+      {(p.relation || p.option) && <span>{[p.relation, p.option && `on ${p.option}`].filter(Boolean).join(" ")}</span>}
+    </span>
+  );
+}
+
+function PositionRow({ p, state }: { p: Position; state?: HostState | undefined }) {
   return (
     <div className="position" data-author={p.author ?? "human"} data-choice={p.choice || undefined}>
       <div className="who">
-        {p.choice ? (
-          <span className="seal">
-            ✓ You chose {p.option}
-            {p.item !== null && ` for ${p.item}`}
-          </span>
-        ) : (
-          <span
-            className="attribution"
-            style={p.author && p.author !== "host" ? agentStyle(state, p.author) : undefined}
-          >
-            {p.author && p.author !== "host" && <Mark state={state} name={p.author} size="xs" />}
-            <b>{p.author ?? "you"}</b>
-            {(p.relation || p.option) && (
-              <span>{[p.relation, p.option && `on ${p.option}`].filter(Boolean).join(" ")}</span>
-            )}
-          </span>
-        )}
+        <PositionWho p={p} state={state} />
       </div>
       <div className="what">
         {p.text ? <Linked text={p.text} /> : p.choice && <p className="silence">No note.</p>}
@@ -226,7 +244,7 @@ function PositionRow({ p, state }: { p: Position; state?: HostState }) {
   );
 }
 
-function AskedRow({ a, state }: { a: Asked; state?: HostState }) {
+function AskedRow({ a, state }: { a: Asked; state?: HostState | undefined }) {
   return (
     <div className="position was-asked" data-author={a.responder} data-answered={a.answeredBy !== null || undefined}>
       <div className="who">
@@ -259,7 +277,7 @@ function Positions({
   revision: string;
   positions: Position[];
   asked: Asked[];
-  state?: HostState;
+  state?: HostState | undefined;
 }) {
   const revisions = [
     revision,
@@ -347,7 +365,7 @@ type Framing = {
   // The Needs You sheet asks each single choice above the view with its note; the host then draws only queues below.
   asked?: boolean;
   onRefused: (message: string) => void;
-  onChosen?: (result: api.Result | null) => void;
+  onChosen?: ((result: api.Result | null) => void) | undefined;
   // The human lets this revision act directly: its acts are done at once.
   direct?: boolean;
   // A component an HTML page mounts: the page's callback for each event of the root, with the value the event carried,
@@ -361,7 +379,7 @@ type Framing = {
 export function Framed(framing: Framing) {
   const { path, file, home, line } = framing;
   const report = (message: string) =>
-    api.reportViewError({ task: home.task?.id, path, revision: file.revision, message });
+    api.reportViewError({ ...optional("task", home.task?.id), path, revision: file.revision, message });
   const frame = (content: ReactNode) => (
     <>
       {line && (
@@ -398,7 +416,7 @@ type Choosing = {
   home: Home;
   finished: boolean;
   onRefused: (message: string) => void;
-  onChosen?: (result: api.Result | null) => void;
+  onChosen?: ((result: api.Result | null) => void) | undefined;
 };
 
 function Authored({
@@ -438,7 +456,7 @@ function Authored({
     Object.fromEntries(
       ["choose", "draft", "propose", "page", "open"].map((name) => [
         name,
-        (params: Record<string, unknown>) => latest.current[name](params),
+        (params: Record<string, unknown>) => latest.current[name]?.(params),
       ]),
     ),
   ).current;
@@ -454,7 +472,7 @@ function Authored({
   // json-render copies an element whose props it resolves; its bindings stay the same object.
   const keyOf = (element: UIElement) =>
     Object.keys(spec.elements).find(
-      (key) => spec.elements[key].on !== undefined && spec.elements[key].on === element.on,
+      (key) => spec.elements[key]!.on !== undefined && spec.elements[key]!.on === element.on,
     );
   const host: ViewHost = {
     dir: home.dir,
@@ -464,23 +482,23 @@ function Authored({
     draft: (text, refs) =>
       workspace.draft({
         task: home.task?.id ?? null,
-        to: spec.to ?? (!file.revision && home.agent ? [home.agent] : undefined),
+        ...optional("to", spec.to ?? (!file.revision && home.agent ? [home.agent] : undefined)),
         path,
         revision: file.revision,
         text,
-        refs,
-        source: file.revision ? undefined : file.text,
+        ...optional("refs", refs),
+        ...optional("source", file.revision ? undefined : file.text),
       }),
     open: (ref) => workspace.open(absolute(ref, home.dir), path),
     report,
     sent: messages,
-    live: { state: workspace.state, partials: workspace.partials, read: reads },
+    live: { ...optional("state", workspace.state), partials: workspace.partials, read: reads },
     actsOf: (element) => acts.filter((a) => a.element !== undefined && a.element === keyOf(element)),
     withdraw: workspace.withdraw,
     emitting,
   };
   const choosing: Choosing = { spec, path, revision: file.revision, home, finished, onRefused, onChosen };
-  const decisions = Object.keys(spec.elements).filter((key) => spec.elements[key].type === "Choice");
+  const decisions = Object.keys(spec.elements).filter((key) => spec.elements[key]!.type === "Choice");
   latest.current = {
     choose: async (params: Record<string, unknown>) => {
       const parsed = actions.choose.params.safeParse(params);
@@ -492,10 +510,10 @@ function Authored({
         );
       onRefused("");
       const result = await api.choose({
-        task: home.task?.id,
+        ...optional("task", home.task?.id),
         path,
         revision: file.revision,
-        note: parsed.data.note,
+        ...optional("note", parsed.data.note),
         option: clicked.current,
       });
       onChosen?.(result);
@@ -521,9 +539,9 @@ function Authored({
         revision: file.revision,
         operation: parsed.data.operation,
         params: act.params,
-        element: by ? keyOf(by.element) : undefined,
+        ...optional("element", by ? keyOf(by.element) : undefined),
         event: by?.event,
-        direct,
+        ...optional("direct", direct),
       });
     },
     page: ({ event }: Record<string, unknown>) => {
@@ -551,7 +569,7 @@ function Authored({
           <Pushed values={{ ...state, acts: shownActs(acts) }} />
           <Sourced
             spec={spec}
-            view={{ path, task: home.task?.id, dir: home.dir, revision: file.revision }}
+            view={{ path, ...optional("task", home.task?.id), dir: home.dir, revision: file.revision }}
             report={report}
             waiting={(words) => frame(<p className="canvas reading">{words}</p>)}
           >
@@ -570,10 +588,10 @@ function Authored({
                   </>,
                 )}
                 {decisions.map((key) =>
-                  spec.elements[key].props.items !== undefined ? (
+                  spec.elements[key]!.props.items !== undefined ? (
                     <Queue key={key} id={key} {...choosing} />
                   ) : asked ? (
-                    <OptionPreviews key={key} options={spec.elements[key].props.options as Option[]} dir={home.dir} />
+                    <OptionPreviews key={key} options={spec.elements[key]!.props.options as Option[]} dir={home.dir} />
                   ) : (
                     <DecisionKey.Provider key={key} value={key}>
                       <Renderer spec={{ ...spec, root: key }} registry={registry} />
@@ -635,6 +653,7 @@ function Pushed({ values }: { values: Record<string, unknown> }) {
 function withEvents(result: ReturnType<typeof validateInstrument>, named: string) {
   if (!result.ok || !named) return result;
   const root = result.spec.elements[result.spec.root];
+  if (!root) return result;
   const on = Object.fromEntries(named.split(" ").map((event) => [event, { action: "page", params: { event } }]));
   return {
     ...result,
@@ -687,7 +706,7 @@ function Sourced({
 // control whose select is not bound to choose records nothing.
 function useRecord({ spec, path, revision, home, onRefused }: Choosing, id: string) {
   const store = useStateStore();
-  const el = spec.elements[id];
+  const el = spec.elements[id]!;
   const binding = [el.on?.select ?? []].flat()[0];
   const bound = binding?.action === "choose";
   return {
@@ -698,12 +717,12 @@ function useRecord({ spec, path, revision, home, onRefused }: Choosing, id: stri
       const params = resolvePropValue(binding?.params ?? {}, { stateModel: store.getSnapshot() }) as { note?: unknown };
       onRefused("");
       return api.choose({
-        task: home.task?.id,
+        ...optional("task", home.task?.id),
         path,
         revision,
         option,
-        item,
-        note: typeof params.note === "string" ? params.note : undefined,
+        ...optional("item", item),
+        ...optional("note", typeof params.note === "string" ? params.note : undefined),
       });
     },
   };
@@ -713,22 +732,27 @@ const itemList = z.array(z.object({ id: z.string().min(1), label: z.string(), de
 type Answer = { option: string; link: number; at: string; revision: string };
 
 // A queue's items as the view holds them, and the latest choice the host recorded for each item in its home.
-function useQueue({ spec, path }: Choosing, id: string) {
-  const store = useStateStore();
-  const written = spec.elements[id].props.items as unknown;
-  const at = (written as { $state?: unknown }).$state;
-  const items = itemList.safeParse(typeof at === "string" ? store.get(at) : written);
-  const mentions = useLive(() => api.mentions(`file:${path}@`), `queue ${path}`);
+function queueAnswers(path: string, links: Mentions["links"]) {
   const answers = new Map<string, Answer>();
   const prefix = `file:${path}@`;
-  for (const l of mentions?.links ?? []) {
+  for (const l of links) {
     if (!isChoice(l) || !l.to_ref.startsWith(prefix)) continue;
-    const [revision, selection = ""] = l.to_ref.slice(prefix.length).split("#");
+    const [revision = "", selection = ""] = l.to_ref.slice(prefix.length).split("#");
     const chosen = new URLSearchParams(selection);
     const item = chosen.get("item");
     if (item !== null) answers.set(item, { option: chosen.get("option")!, link: l.id, at: l.created_at, revision });
   }
-  const options = (spec.elements[id].props.options as Option[]).map((o) => o.id);
+  return answers;
+}
+
+function useQueue({ spec, path }: Choosing, id: string) {
+  const store = useStateStore();
+  const written = spec.elements[id]!.props.items as unknown;
+  const at = (written as { $state?: unknown }).$state;
+  const items = itemList.safeParse(typeof at === "string" ? store.get(at) : written);
+  const mentions = useLive(() => api.mentions(`file:${path}@`), `queue ${path}`);
+  const answers = queueAnswers(path, mentions?.links ?? []);
+  const options = (spec.elements[id]!.props.options as Option[]).map((o) => o.id);
   const list = items.success ? items.data : [];
   const open = list.filter((i) => !options.includes(answers.get(i.id)?.option ?? ""));
   return { items, list, open, answers };
@@ -738,7 +762,7 @@ function useQueue({ spec, path }: Choosing, id: string) {
 // for an item is a solid ink block with the message that recorded it.
 function Queue(props: Choosing & { id: string }) {
   const { spec, id, finished, revision, onChosen } = props;
-  const { question, options } = spec.elements[id].props as { question: string; options: Option[] };
+  const { question, options } = spec.elements[id]!.props as { question: string; options: Option[] };
   const { bound, record } = useRecord(props, id);
   const { items, list, open, answers } = useQueue(props, id);
   const live = useContext(Live);
@@ -946,6 +970,16 @@ const unwatched = () => () => {};
 
 // A view an agent wrote in its words, the nth of its record: frozen, in a quiet frame in place. Without its record, as
 // while it streams, nothing in it records. The human's choices in it are read when it is drawn and after each choice.
+function inlineRecord(chosen: Awaited<ReturnType<typeof api.viewChoices>> | undefined) {
+  const last = chosen?.filter((c) => c.item === undefined).at(-1);
+  const recorded = last && {
+    option: last.option!,
+    seal: `✓ You chose ${last.option} · ${clock(last.created_at)} · l${last.id}`,
+    title: `Host record: link ${last.id}`,
+  };
+  return recorded;
+}
+
 export function InlineView({ text, said, n }: { text: string; said: Said | null; n: number }) {
   const live = useContext(Live);
   const [refused, setRefused] = useState("");
@@ -953,12 +987,7 @@ export function InlineView({ text, said, n }: { text: string; said: Said | null;
   const path = said ? `${said.ref}#view=${n}` : "";
   const asks = said !== null && /"Choice"/.test(text);
   const chosen = useLive(asks ? () => api.viewChoices(path) : null, path, String(chose), unwatched);
-  const last = chosen?.filter((c) => c.item === undefined).at(-1);
-  const recorded = last && {
-    option: last.option!,
-    seal: `✓ You chose ${last.option} · ${clock(last.created_at)} · l${last.id}`,
-    title: `Host record: link ${last.id}`,
-  };
+  const recorded = inlineRecord(chosen);
   return (
     <Live.Provider value={live && said !== null}>
       <div className="inline-view">
@@ -980,6 +1009,16 @@ export function InlineView({ text, said, n }: { text: string; said: Said | null;
 // A view as a page: the host's line (the task's tabs when it is the task's page), then the view to the bottom. The file
 // is read again only when the host lists a new revision; the records citing it, at every host change. On its task's
 // page Escape returns to where the human came from.
+function viewOwner(home: Home, state: HostState | undefined) {
+  const maker = home.agent ?? state?.trajectories.find((t) => t.id === home.task?.created_by)?.name;
+  const owner = maker && (
+    <span className="place-owner" data-agent={maker} tabIndex={0} aria-label={maker}>
+      <Mark state={state} name={maker} size="sm" />
+    </span>
+  );
+  return { maker, owner };
+}
+
 export function InstrumentView({
   path,
   revision,
@@ -991,7 +1030,7 @@ export function InstrumentView({
   path: string;
   revision: string;
   home: Home;
-  state?: HostState;
+  state?: HostState | undefined;
   finished: boolean;
   tabs?: ReactNode;
 }) {
@@ -1002,12 +1041,7 @@ export function InstrumentView({
   const [chose, setChose] = useState(false);
   const paged = tabs !== undefined;
   // The host line ends with the mark of the agent that owns the view, or that created its task.
-  const maker = home.agent ?? state?.trajectories.find((t) => t.id === home.task?.created_by)?.name;
-  const owner = maker && (
-    <span className="place-owner" data-agent={maker} tabIndex={0} aria-label={maker}>
-      <Mark state={state} name={maker} size="sm" />
-    </span>
-  );
+  const { maker, owner } = viewOwner(home, state);
   useEffect(() => {
     api.taskFile(path).then(setFile);
   }, [path, revision]);
@@ -1040,32 +1074,71 @@ export function InstrumentView({
   const control = file.ok && /propose/.test(file.text) && (
     <DirectControl to={`file:${path}@${file.revision}`} allowed={direct} />
   );
-  if (isHtml(path))
-    return (
-      <div className="view-page instrument whole">
-        <header className="view-line">
-          {tabs}
-          {control}
-          <ViewInfo path={path} revision={file.revision} home={home} options={[]}>
-            <Positions revision={file.revision} positions={positions} asked={asked} state={state} />
-          </ViewInfo>
-          {owner}
-        </header>
-        <div className="authored">
-          {file.ok ? (
-            <HtmlFrame
-              key={file.revision}
-              html={file.text}
-              title={viewTitle(path)}
-              view={{ path, task: home.task?.id, dir: home.dir, revision: file.revision, owner: maker ?? null, direct }}
-            />
-          ) : (
-            <Fallback path={path} revision={file.revision} text={file.text} errors={[file.text]} />
-          )}
-        </div>
-      </div>
-    );
+  const loaded = { path, file, home, state, tabs, control, owner, maker, direct, positions, asked };
+  if (isHtml(path)) return htmlInstrument(loaded);
+  return jsonInstrument({ ...loaded, mentions, finished, refused, chose, setRefused, setChose, writeTo });
+}
 
+type LoadedInstrument = {
+  path: string;
+  file: TaskFile;
+  home: Home;
+  state: HostState | undefined;
+  tabs: ReactNode;
+  control: ReactNode;
+  owner: ReactNode;
+  maker: string | undefined;
+  direct: boolean;
+  positions: Position[];
+  asked: Asked[];
+};
+function htmlInstrument({
+  path,
+  file,
+  home,
+  state,
+  tabs,
+  control,
+  owner,
+  maker,
+  direct,
+  positions,
+  asked,
+}: LoadedInstrument) {
+  return (
+    <div className="view-page instrument whole">
+      <header className="view-line">
+        {tabs}
+        {control}
+        <ViewInfo path={path} revision={file.revision} home={home} options={[]}>
+          <Positions revision={file.revision} positions={positions} asked={asked} state={state} />
+        </ViewInfo>
+        {owner}
+      </header>
+      <div className="authored">
+        {file.ok ? (
+          <HtmlFrame
+            key={file.revision}
+            html={file.text}
+            title={viewTitle(path)}
+            view={{
+              path,
+              ...optional("task", home.task?.id),
+              dir: home.dir,
+              revision: file.revision,
+              owner: maker ?? null,
+              direct,
+            }}
+          />
+        ) : (
+          <Fallback path={path} revision={file.revision} text={file.text} errors={[file.text]} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function viewRecords(positions: Position[], file: TaskFile) {
   const choices = positions.filter((p) => p.choice && p.item === null);
   const recorded = choices.filter((p) => p.revision === file.revision).at(-1);
   const sent = positions.filter((p) => p.author === null && !p.choice && p.revision === file.revision).at(-1);
@@ -1077,6 +1150,37 @@ export function InstrumentView({
     seal: `✓ You chose ${recorded.option} · revision ${short(recorded.revision)} · ${clock(recorded.at)} · ${recorded.key}`,
     title: `Host record: ${recorded.what}`,
   };
+  return { sent, earlier, options, seal };
+}
+
+function jsonInstrument({
+  path,
+  file,
+  home,
+  state,
+  tabs,
+  control,
+  owner,
+  direct,
+  positions,
+  asked,
+  mentions,
+  finished,
+  refused,
+  chose,
+  setRefused,
+  setChose,
+  writeTo,
+}: LoadedInstrument & {
+  mentions: Mentions;
+  finished: boolean;
+  refused: string;
+  chose: boolean;
+  setRefused: (text: string) => void;
+  setChose: (chosen: boolean) => void;
+  writeTo: (task: number) => void;
+}) {
+  const { sent, earlier, options, seal } = viewRecords(positions, file);
   const messages = mentions.messages
     .filter(
       (m) =>
@@ -1168,7 +1272,15 @@ export function AgentPlace({ state, agent, name }: { state: HostState; agent: st
 }
 
 // A view in the side panel, beside an agent's record: the same view as on its page, read again on each new revision.
-export function ViewBeside({ path, state, onClose }: { path: string; state?: HostState; onClose: () => void }) {
+export function ViewBeside({
+  path,
+  state,
+  onClose,
+}: {
+  path: string;
+  state?: HostState | undefined;
+  onClose: () => void;
+}) {
   const task = state?.tasks.find((t) => path.startsWith(`${t.dir}/instruments/`));
   const [list, setList] = useState<Instrument[]>([]);
   useEffect(() => {

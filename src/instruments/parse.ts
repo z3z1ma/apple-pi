@@ -42,24 +42,32 @@ function csv(text: string) {
     fields = [];
     start = line;
   };
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (quoted) {
-      if (c === '"' && text[i + 1] === '"') {
-        field += '"';
-        i++;
-      } else if (c === '"') quoted = false;
-      else {
-        field += c;
-        if (c === "\n") line++;
-      }
-    } else if (c === '"' && field === "") quoted = true;
+  const quotedCharacter = (c: string, next: string) => {
+    if (c === '"' && next === '"') {
+      field += '"';
+      return 2;
+    }
+    if (c === '"') quoted = false;
+    else {
+      field += c;
+      if (c === "\n") line++;
+    }
+    return 1;
+  };
+  const plainCharacter = (c: string, next: string) => {
+    if (c === '"' && field === "") quoted = true;
     else if (c === ",") endField();
-    else if (c === "\n" || (c === "\r" && text[i + 1] === "\n")) {
-      if (c === "\r") i++;
+    else if (c === "\n" || (c === "\r" && next === "\n")) {
       line++;
       endRecord();
+      return c === "\r" ? 2 : 1;
     } else field += c;
+    return 1;
+  };
+  for (let i = 0; i < text.length;) {
+    const c = text.charAt(i);
+    const next = text.charAt(i + 1);
+    i += quoted ? quotedCharacter(c, next) : plainCharacter(c, next);
   }
   if (quoted) throw lineError(start, "a quoted field is not closed");
   if (field !== "" || fields.length) endRecord();
@@ -75,38 +83,70 @@ function csv(text: string) {
 // A front matter value: a number, true or false, a quoted string, or else the text as written.
 function scalar(text: string): string | number | boolean {
   const quoted = /^"(.*)"$|^'(.*)'$/.exec(text);
-  if (quoted) return quoted[1] ?? quoted[2];
+  if (quoted) return quoted[1] ?? quoted[2] ?? "";
   if (text === "true" || text === "false") return text === "true";
   return text !== "" && Number.isFinite(Number(text)) ? Number(text) : text;
+}
+
+function frontValue(value: string) {
+  const flow = /^\[(.*)\]$/.exec(value)?.[1];
+  if (flow !== undefined) return flow.trim() ? flow.split(",").map((v) => scalar(v.trim())) : [];
+  return value ? scalar(value) : [];
 }
 
 // Front matter: between a first line "---" and the next "---", lines "key: value", "key: [a, b]", or "key:" followed
 // by "  - item" lines; blank lines and "# comment" lines are skipped. Anything else is an error that names its line.
 function frontMatter(lines: string[]) {
-  const meta: Record<string, unknown> = {};
-  if (lines[0] !== "---") return { meta, end: 0 };
+  if (lines[0] !== "---") return { meta: {}, end: 0 };
   const close = lines.indexOf("---", 1);
   if (close < 0) throw lineError(1, 'front matter opened with "---" is not closed by a line "---"');
+  return { meta: frontFields(lines.slice(1, close)), end: close + 1 };
+}
+
+function frontPair(line: string, number: number): [string, string] {
+  const pair = /^([\w.-]+):(?:\s+(.*?))?\s*$/.exec(line);
+  if (!pair)
+    throw lineError(number, `${JSON.stringify(line)} is not "key: value", "key: [a, b]" or "- item" under "key:"`);
+  return [pair[1] ?? "", pair[2] ?? ""];
+}
+
+function frontFields(lines: string[]) {
+  const meta: Record<string, unknown> = {};
   let list: unknown[] | null = null;
-  for (let i = 1; i < close; i++) {
-    const line = lines[i];
+  for (const [i, line] of lines.entries()) {
     if (!line.trim() || /^\s*#/.test(line)) continue;
     const item = /^\s+-\s+(.*?)\s*$/.exec(line);
     if (item && list) {
-      list.push(scalar(item[1]));
+      list.push(scalar(item[1] ?? ""));
       continue;
     }
-    const pair = /^([\w.-]+):(?:\s+(.*?))?\s*$/.exec(line);
-    if (!pair)
-      throw lineError(i + 1, `${JSON.stringify(line)} is not "key: value", "key: [a, b]" or "- item" under "key:"`);
-    const [, key, value = ""] = pair;
-    list = null;
-    const flow = /^\[(.*)\]$/.exec(value);
-    if (flow) meta[key] = flow[1].trim() ? flow[1].split(",").map((v) => scalar(v.trim())) : [];
-    else if (value) meta[key] = scalar(value);
-    else meta[key] = list = [];
+    const [key, value] = frontPair(line, i + 2);
+    list = value ? null : [];
+    meta[key] = list ?? frontValue(value);
   }
-  return { meta, end: close + 1 };
+  return meta;
+}
+
+type Heading = { level: number; heading: string; line: number };
+
+function nextFence(fence: string, line: string): string {
+  const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+  if (!marker) return fence;
+  if (!fence) return marker;
+  return marker[0] === fence[0] && marker.length >= fence.length ? "" : fence;
+}
+
+function markdownHeadings(lines: string[], bodyStart: number): Heading[] {
+  const headings: Heading[] = [];
+  let fence = "";
+  for (const [i, line] of lines.entries()) {
+    if (i < bodyStart) continue;
+    fence = nextFence(fence, line);
+    if (fence) continue;
+    const heading = /^ {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/.exec(line);
+    if (heading) headings.push({ level: (heading[1] ?? "").length, heading: heading[2] ?? "", line: i + 1 });
+  }
+  return headings;
 }
 
 // Markdown as front matter fields, the body after them, and each ATX heading (outside fenced code) as a section: its
@@ -114,19 +154,18 @@ function frontMatter(lines: string[]) {
 // at its end left out), and its text below the heading.
 function markdown(lines: string[]) {
   const { meta, end: bodyStart } = frontMatter(lines);
-  const headings: { level: number; heading: string; line: number }[] = [];
-  let fence = "";
-  for (let i = bodyStart; i < lines.length; i++) {
-    const marker = /^ {0,3}(`{3,}|~{3,})/.exec(lines[i])?.[1];
-    if (marker && (!fence || (marker[0] === fence[0] && marker.length >= fence.length))) fence = fence ? "" : marker;
-    const heading = !fence && /^ {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/.exec(lines[i]);
-    if (heading) headings.push({ level: heading[1].length, heading: heading[2], line: i + 1 });
-  }
-  const sections = headings.map((h, n) => {
-    let end = (headings.slice(n + 1).find((next) => next.level <= h.level)?.line ?? lines.length + 1) - 1;
-    while (end > h.line && !lines[end - 1].trim()) end--;
-    return { ...h, end, text: lines.slice(h.line, end).join("\n").trim() };
-  });
+  const headings = markdownHeadings(lines, bodyStart);
+  // Each heading level has at most one nearest later heading. Looking backwards finds section ends in linear time.
+  const next = Array<number>(6).fill(lines.length + 1);
+  const sections = headings
+    .toReversed()
+    .map((h) => {
+      let end = Math.min(...next.slice(0, h.level)) - 1;
+      next[h.level - 1] = h.line;
+      while (end > h.line && !lines[end - 1]?.trim()) end--;
+      return { ...h, end, text: lines.slice(h.line, end).join("\n").trim() };
+    })
+    .reverse();
   return { meta, body: lines.slice(bodyStart).join("\n"), sections };
 }
 

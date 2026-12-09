@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { TSchema } from "typebox";
 import { Value } from "typebox/value";
 import { resolveElementProps, validateSpec, VisibilityConditionStrictSchema, type Spec } from "@json-render/core";
-import { actions, componentNames, definition, families, type ActionName } from "./catalog.ts";
+import { actions, componentNames, definition, families, type ActionName, type ComponentDef } from "./catalog.ts";
 import { formats } from "./parse.ts";
 import { parameters } from "../parameters.ts";
 
@@ -49,7 +49,7 @@ const source = z.custom<Source>().superRefine((value, context) => {
     value && typeof value === "object" ? (Object.keys(kinds) as (keyof typeof kinds)[]).filter((k) => k in value) : [];
   if (kind.length !== 1)
     return void context.addIssue({ code: "custom", message: 'a source has one of "sql", "file", "files" or "run"' });
-  for (const issue of kinds[kind[0]].safeParse(value).error?.issues ?? [])
+  for (const issue of kinds[kind[0]!].safeParse(value).error?.issues ?? [])
     context.addIssue({ code: "custom", message: issue.message, path: issue.path });
 });
 
@@ -103,22 +103,24 @@ function scan(value: unknown, at: Path, live: boolean, found: Found) {
   if (!value || typeof value !== "object") return;
   const dollar = Object.keys(value).filter((k) => k.startsWith("$"));
   if (dollar.length === 0) return Object.entries(value).forEach(([k, v]) => scan(v, [...at, k], live, found));
-  const rule = dollar.length === 1 ? expressions[dollar[0]] : undefined;
+  const rule = dollar.length === 1 ? expressions[dollar[0]!] : undefined;
   if (!rule?.safeParse(value).success)
     return void found.errors.push(`${at.join("/")}: unsupported expression ${JSON.stringify(value)}`);
-  const expression = value as Record<string, unknown>;
+  recordExpression(value as Record<string, unknown>, at, live, found);
+}
+
+function expressionUnknown(expression: Record<string, unknown>, live: boolean) {
+  if ("$item" in expression || "$index" in expression || "$template" in expression) return true;
+  const state = expression.$state ?? expression.$bindState;
+  return typeof state === "string" && (live || isData(state) || isActs(state));
+}
+
+function recordExpression(expression: Record<string, unknown>, at: Path, live: boolean, found: Found) {
   if ("$item" in expression) found.items.push(at);
   if ("$item" in expression || "$index" in expression) found.scoped = true;
-  const state = expression.$state ?? expression.$bindState;
   if (typeof expression.$bindState === "string" && isActs(expression.$bindState))
     found.errors.push(`${at.join("/")}: /acts is the host's; read it with $state`);
-  if (
-    "$item" in expression ||
-    "$index" in expression ||
-    "$template" in expression ||
-    (typeof state === "string" && (live || isData(state) || isActs(state)))
-  )
-    found.unknown.push(at);
+  if (expressionUnknown(expression, live)) found.unknown.push(at);
 }
 
 // A proposal's parameters, checked against the operation's own schema with the host's coercion. A value known only while
@@ -146,23 +148,21 @@ function proposalErrors({ operation, params = {} }: Record<string, unknown>, at:
   for (const [key, value] of Object.entries(given)) {
     const field = fields[key];
     if (!field) continue;
-    const template = (value as { $template?: unknown })?.$template;
-    if (expressive(value)) {
-      if (
-        typeof template === "string" &&
-        /integer|number/.test(String((field as { type?: unknown }).type)) &&
-        !/^\$\{[^}]+\}$/.test(template)
-      )
-        errors.push(`${at}/params/${key}: a number; a $template here is one \${…}`);
-      continue;
-    }
-    errors.push(
-      ...[...Value.Errors(field, Value.Convert(field, value))].map(
-        (e) => `${at}/params/${key}${e.instancePath}: ${e.message}`,
-      ),
-    );
+    errors.push(...fieldErrors(field, value, `${at}/params/${key}`));
   }
   return errors;
+}
+
+function fieldErrors(field: TSchema, value: unknown, at: string): string[] {
+  const template = (value as { $template?: unknown })?.$template;
+  if (expressive(value)) {
+    return typeof template === "string" &&
+      /integer|number/.test(String((field as { type?: unknown }).type)) &&
+      !/^\$\{[^}]+\}$/.test(template)
+      ? [`${at}: a number; a $template here is one \${…}`]
+      : [];
+  }
+  return [...Value.Errors(field, Value.Convert(field, value))].map((e) => `${at}${e.instancePath}: ${e.message}`);
 }
 
 // An act as a view proposes it while it runs: its parameters with the host's coercion, so a $template that reads as one
@@ -204,7 +204,7 @@ function issues(schema: z.ZodType, value: unknown, unknown: Path[], at: string) 
 // The sources a sql source reads with from: each one declared, and none that leads back to the source itself.
 function inputErrors(data: Record<string, Source>): string[] {
   const inputs = (name: string) =>
-    ("from" in data[name] ? (data[name].from ?? []) : []).filter((input) => input in data);
+    ("from" in data[name]! ? (data[name]!.from ?? []) : []).filter((input) => input in data);
   const back = (from: string, to: string, seen: Set<string>): string[] | null => {
     for (const input of inputs(from)) {
       if (input === to) return [input];
@@ -216,7 +216,7 @@ function inputErrors(data: Record<string, Source>): string[] {
     return null;
   };
   return Object.keys(data).flatMap((name) => {
-    const unknown = ("from" in data[name] ? (data[name].from ?? []) : [])
+    const unknown = ("from" in data[name]! ? (data[name]!.from ?? []) : [])
       .filter((input) => !(input in data))
       .map((input) => `data/${name}/from: no source ${JSON.stringify(input)}`);
     const cycle = back(name, name, new Set());
@@ -250,7 +250,7 @@ function cycleErrors(spec: Spec): string[] {
   visit(spec.root);
   while (path.length) {
     const step = path.at(-1)!;
-    if (step.next < step.children.length) visit(step.children[step.next++]);
+    if (step.next < step.children.length) visit(step.children[step.next++]!);
     else onPath.delete(path.pop()!.key);
   }
   return errors;
@@ -261,7 +261,7 @@ const runs = (data: Record<string, Source>, name: string, seen = new Set<string>
   !seen.has(name) &&
   !!data[name] &&
   ("run" in data[name] ||
-    ("from" in data[name] && (data[name].from ?? []).some((input) => runs(data, input, seen.add(name)))));
+    ("from" in data[name] && (data[name]!.from ?? []).some((input) => runs(data, input, seen.add(name)))));
 
 export type Option = { id: string; label: string };
 export type View = Spec & { data?: Record<string, Source>; to?: string[] };
@@ -315,8 +315,8 @@ export function viewBlocks(text: string): { line: number; text: string }[] {
     const fence = /^\s*(`{3,}|~{3,})\s*(\S*)/.exec(row);
     if (!open) {
       if (fence)
-        open = { fence: fence[1], view: fence[2] === "view" && fence[1][0] === "`", line: index + 1, body: [] };
-    } else if (fence && fence[1][0] === open.fence[0] && fence[1].length >= open.fence.length && !fence[2]) {
+        open = { fence: fence[1]!, view: fence[2] === "view" && fence[1]![0] === "`", line: index + 1, body: [] };
+    } else if (fence && fence[1]![0] === open.fence[0] && fence[1]!.length >= open.fence.length && !fence[2]) {
       if (open.view) blocks.push({ line: open.line, text: open.body.join("\n") });
       open = null;
     } else open.body.push(row);
@@ -333,7 +333,10 @@ function check(text: string, inline: boolean): Validated {
   }
   const shape = envelope.safeParse(input);
   if (!shape.success) return { ok: false, errors: shape.error.issues.map((i) => `${i.path.join("/")}: ${i.message}`) };
-  const spec = input as View;
+  return checkSpec(input as View, shape.data.elements, inline);
+}
+
+function checkSpec(spec: View, elements: Record<string, Element>, inline: boolean): Validated {
   const stateModel = spec.state ?? {};
   const sources = Object.fromEntries(Object.keys(spec.data ?? {}).map((name) => [name, []]));
   const errors = [
@@ -344,6 +347,17 @@ function check(text: string, inline: boolean): Validated {
     ...inputErrors(spec.data ?? {}),
     ...(inline ? inlineErrors(spec) : []),
   ];
+  const repeated = repeatedElements(spec);
+  for (const [key, el] of Object.entries(elements)) errors.push(...elementErrors(key, el, spec, stateModel, repeated));
+  if (!errors.length) {
+    const ids = choiceOptions(spec).map((o) => o.id);
+    for (const id of new Set(ids.filter((id, i) => ids.indexOf(id) !== i)))
+      errors.push(`option "${id}" appears more than once`);
+  }
+  return errors.length ? { ok: false, errors } : { ok: true, spec: deepFreeze(spec) };
+}
+
+function repeatedElements(spec: Spec) {
   const repeated = new Set<string>();
   const below = Object.values(spec.elements).flatMap((el) => (el.repeat ? (el.children ?? []) : []));
   for (let key = below.pop(); key !== undefined; key = below.pop()) {
@@ -352,64 +366,90 @@ function check(text: string, inline: boolean): Validated {
       below.push(...(spec.elements[key]?.children ?? []));
     }
   }
-  for (const [key, el] of Object.entries(shape.data.elements)) {
-    const def = definition(el.type);
-    if (!def.children && (el.children?.length || el.repeat)) errors.push(`${key}: ${el.type} takes no children`);
-    const props = found();
-    scan(el.props, [], false, props);
+  return repeated;
+}
+
+type Element = z.infer<typeof envelope>["elements"][string];
+type Binding = z.infer<typeof binding>;
+
+function choiceErrors(key: string, el: Element, data: View["data"]): string[] {
+  const errors: string[] = [];
+  if (expressive(el.props.options))
+    errors.push(`${key}/props/options: written literally; the host records their labels`);
+  const items = expressive(el.props.items) ? (el.props.items as { $state?: unknown }).$state : null;
+  if (items === null) return errors;
+  const source = typeof items === "string" && /^\/data\/[^/]+/.test(items) ? items.split("/")[2] : undefined;
+  if (!source || !data?.[source])
     errors.push(
-      ...props.errors.map((e) => `${key}/props/${e}`),
-      ...issues(def.props, resolveElementProps(el.props, { stateModel }), props.unknown, `${key}/props`),
+      `${key}/props/items: written in the view or {"$state": "/data/<source>"} of a declared source; the host reads them itself`,
     );
-    if (el.type === "Choice" && expressive(el.props.options))
-      errors.push(`${key}/props/options: written literally; the host records their labels`);
-    const items =
-      el.type === "Choice" && expressive(el.props.items) ? (el.props.items as { $state?: unknown }).$state : null;
-    if (
-      items !== null &&
-      !(typeof items === "string" && /^\/data\/[^/]+/.test(items) && spec.data?.[items.split("/")[2]])
-    )
-      errors.push(
-        `${key}/props/items: written in the view or {"$state": "/data/<source>"} of a declared source; the host reads them itself`,
-      );
-    else if (items !== null && runs(spec.data!, items.split("/")[2]))
-      errors.push(
-        `${key}/props/items: read from a run source, which the host does not run to check a choice; use a sql, file or files source`,
-      );
-    for (const [event, b] of Object.entries(el.on ?? {})) {
-      const at = `${key}/on/${event}`;
-      if (!def.events?.includes(event)) errors.push(`${at}: ${el.type} has no event "${event}"`);
-      if (b.action === "choose" && el.type !== "Choice")
-        errors.push(`${at}: choose is bound only to a Choice's select`);
-      const params = found();
-      scan(b.params ?? {}, [], true, params);
-      props.scoped ||= params.scoped;
-      errors.push(
-        ...params.errors.map((e) => `${at}/params/${e}`),
-        ...issues(
-          actions[b.action].params,
-          resolveElementProps(b.params ?? {}, { stateModel }),
-          params.unknown,
-          `${at}/params`,
-        ),
-      );
-      if (!b.action.endsWith("State") && params.items.length)
-        errors.push(
-          `${at}/params: $item here gives the item's state path; pass a value with {"$template": "\${field}"}`,
-        );
-      if (b.action.endsWith("State") && typeof b.params?.statePath === "string" && isActs(b.params.statePath))
-        errors.push(`${at}/params/statePath: /acts is the host's; read it with $state`);
-      if (b.action === "propose") errors.push(...proposalErrors(b.params ?? {}, `${at}/params`));
-    }
-    if (props.scoped && !repeated.has(key))
-      errors.push(`${key}: $item and $index work only below an element with repeat`);
-  }
-  if (!errors.length) {
-    const ids = choiceOptions(spec).map((o) => o.id);
-    for (const id of new Set(ids.filter((id, i) => ids.indexOf(id) !== i)))
-      errors.push(`option "${id}" appears more than once`);
-  }
-  return errors.length ? { ok: false, errors } : { ok: true, spec: deepFreeze(spec) };
+  else if (runs(data, source))
+    errors.push(
+      `${key}/props/items: read from a run source, which the host does not run to check a choice; use a sql, file or files source`,
+    );
+  return errors;
+}
+
+function bindingErrors(
+  at: string,
+  event: string,
+  b: Binding,
+  type: string,
+  def: ComponentDef,
+  stateModel: Record<string, unknown>,
+  props: Found,
+) {
+  const errors: string[] = [];
+  if (!def.events?.includes(event)) errors.push(`${at}: ${type} has no event "${event}"`);
+  if (b.action === "choose" && type !== "Choice") errors.push(`${at}: choose is bound only to a Choice's select`);
+  const params = found();
+  scan(b.params ?? {}, [], true, params);
+  props.scoped ||= params.scoped;
+  errors.push(
+    ...params.errors.map((e) => `${at}/params/${e}`),
+    ...issues(
+      actions[b.action].params,
+      resolveElementProps(b.params ?? {}, { stateModel }),
+      params.unknown,
+      `${at}/params`,
+    ),
+    ...actionErrors(at, b, params),
+  );
+  return errors;
+}
+
+function actionErrors(at: string, b: Binding, params: Found): string[] {
+  const errors: string[] = [];
+  if (!b.action.endsWith("State") && params.items.length)
+    errors.push(`${at}/params: $item here gives the item's state path; pass a value with {"$template": "\${field}"}`);
+  if (b.action.endsWith("State") && typeof b.params?.statePath === "string" && isActs(b.params.statePath))
+    errors.push(`${at}/params/statePath: /acts is the host's; read it with $state`);
+  if (b.action === "propose") errors.push(...proposalErrors(b.params ?? {}, `${at}/params`));
+  return errors;
+}
+
+function elementErrors(
+  key: string,
+  el: Element,
+  spec: View,
+  stateModel: Record<string, unknown>,
+  repeated: Set<string>,
+) {
+  const errors: string[] = [];
+  const def = definition(el.type);
+  if (!def.children && (el.children?.length || el.repeat)) errors.push(`${key}: ${el.type} takes no children`);
+  const props = found();
+  scan(el.props, [], false, props);
+  errors.push(
+    ...props.errors.map((e) => `${key}/props/${e}`),
+    ...issues(def.props, resolveElementProps(el.props, { stateModel }), props.unknown, `${key}/props`),
+    ...(el.type === "Choice" ? choiceErrors(key, el, spec.data) : []),
+  );
+  for (const [event, b] of Object.entries(el.on ?? {}))
+    errors.push(...bindingErrors(`${key}/on/${event}`, event, b, el.type, def, stateModel, props));
+  if (props.scoped && !repeated.has(key))
+    errors.push(`${key}: $item and $index work only below an element with repeat`);
+  return errors;
 }
 
 // json-render fills in \${…} only inside {"$template": "..."}; in any other string of props or action params it is

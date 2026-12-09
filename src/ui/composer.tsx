@@ -40,7 +40,7 @@ type Fresh = { name: string; model: string; effort: string };
 // A proposed act waiting for the human, with the host's refusal when a commit refused it.
 type Act = Proposal & { id: string; refused?: string };
 // An act the host was asked to do on this page: running, or what it answered.
-type Done = { act: Act; status: ViewAct["status"]; ref?: string; refused?: string };
+type Done = { act: Act; status: ViewAct["status"]; ref?: string | undefined; refused?: string | undefined };
 // A link that lets a view act directly, or takes that back, is made only by the human's own control on the view's page.
 const grants = (act: Proposal) =>
   act.operation === "link" && /^(allows|revokes)-acts$/.test(String(act.params.relation));
@@ -87,7 +87,7 @@ const isRef = (value: string) => value.match(refPattern)?.[0] === value;
 // The `@` word that ends at the caret, if any.
 function tokenAt(text: string, caret: number) {
   const match = /(^|\s)@([^\s@]*)$/.exec(text.slice(0, caret));
-  return match ? { start: caret - match[2].length - 1, query: match[2] } : null;
+  return match?.[2] !== undefined ? { start: caret - match[2].length - 1, query: match[2] } : null;
 }
 
 // Where the caret is drawn, measured on a copy of the field's text.
@@ -142,8 +142,12 @@ function linkedRef(text: string) {
   const agent = /^\/(?:agent|t)\/([^/]+)$/.exec(url.pathname)?.[1];
   const entry = url.searchParams.get("entry");
   if (!agent || !entry) return null;
-  const line = /^(?:(stdout|stderr):)?(\d+)$/.exec(url.searchParams.get("line") ?? "");
-  return `entry:${decodeURIComponent(agent)}/${entry}${line ? `#${line[1] ? `${line[1]}:` : ""}L${line[2]}-L${line[2]}` : ""}`;
+  return `entry:${decodeURIComponent(agent)}/${entry}${lineSuffix(url.searchParams.get("line"))}`;
+}
+
+function lineSuffix(value: string | null) {
+  const line = /^(?:(stdout|stderr):)?(\d+)$/.exec(value ?? "");
+  return line ? `#${line[1] ? `${line[1]}:` : ""}L${line[2]}-L${line[2]}` : "";
 }
 
 // The first line of the message that started an agent, which the host records beside its name.
@@ -185,7 +189,7 @@ const phrases: Record<string, [string[], (p: Record<string, unknown>) => ReactNo
 // An act as the host will call it, printed from its operation and its parameters only: every parameter is shown.
 // An operation an agent made is printed with its owner, as the host found it.
 // A view by its name; one written in a message with its author's mark.
-function ViewName({ draft, state }: { draft: Draft; state?: HostState }) {
+function ViewName({ draft, state }: { draft: Draft; state?: HostState | undefined }) {
   const author = /^(entry|message):/.test(draft.path) ? (authorOf(draft.path) ?? draft.to?.[0]) : undefined;
   return (
     <>
@@ -199,7 +203,7 @@ function ViewName({ draft, state }: { draft: Draft; state?: HostState }) {
   );
 }
 
-function ActLine({ act, state }: { act: Proposal; state?: HostState }) {
+function ActLine({ act, state }: { act: Proposal; state?: HostState | undefined }) {
   const [named, phrase] = phrases[act.operation] ?? [[], () => null];
   const rest = Object.entries(act.params).filter(([key]) => !named.includes(key));
   const owner = state?.extensions.find(
@@ -223,7 +227,7 @@ function ActLine({ act, state }: { act: Proposal; state?: HostState }) {
 }
 
 // The host's acceptance of a send, as one printed line: the message, then who gets it and when.
-function Recorded({ text, state }: { text: string; state?: HostState }) {
+function Recorded({ text, state }: { text: string; state?: HostState | undefined }) {
   const started = /^Started (\S+)/.exec(text)?.[1];
   if (started)
     return (
@@ -237,7 +241,7 @@ function Recorded({ text, state }: { text: string; state?: HostState }) {
     );
   const id = /message (\d+)/.exec(text)?.[1];
   const audience = [...text.matchAll(/(\S+) \((wakes|at next turn)\)/g)].map(([, name, when]) =>
-    when === "wakes" ? `wakes ${name} now` : gets(name),
+    when === "wakes" ? `wakes ${name} now` : gets(name!),
   );
   if (/the human/.test(text)) audience.push("reaches you");
   return (
@@ -269,18 +273,8 @@ export function startAgent() {
   go(paths.floor);
 }
 
-export function Composer({
-  state,
-  to,
-  context,
-  answering,
-  onAnswered,
-  input,
-  handle,
-  live,
-  onActs,
-}: {
-  state?: HostState;
+type ComposerProps = {
+  state?: HostState | undefined;
   to: Addressee | null;
   context: string;
   answering: HumanRequest | null;
@@ -289,7 +283,9 @@ export function Composer({
   handle: RefObject<ComposerHandle | null>;
   live: boolean;
   onActs: (acts: ViewAct[]) => void;
-}) {
+};
+
+export function Composer({ state, to, context, answering, onAnswered, input, handle, live, onActs }: ComposerProps) {
   const [message, setMessage] = useState<Message>(() => ({ ...EMPTY, ...read(DRAFT + context, EMPTY) }));
   const [shownFor, setShownFor] = useState(context);
   const [placed, setPlaced] = useState<Placed | null>(null);
@@ -333,34 +329,16 @@ export function Composer({
   });
 
   const update = (change: Partial<Message>) => setMessage((m) => ({ ...m, ...change }));
-  const base = message.fresh ? null : to;
-  const task = base?.kind === "task" ? base.id : message.task;
-  const taskInfo = state?.tasks.find(
-    (t) => t.id === (task ?? (base?.kind === "trajectory" && state ? focusOf(state, base.name)?.id : undefined)),
-  );
-  // On a task's page a message reaches those on the task or, when nobody is on it, the agent that created it, unless the
-  // human keeps it as a quiet record.
-  const broadcast = message.broadcast ?? Boolean(base?.kind === "task" && taskInfo?.participants.length);
-  const creator =
-    base?.kind === "task" && message.broadcast === null && !broadcast
-      ? state?.trajectories.find((t) => t.id === taskInfo?.created_by)?.name
-      : undefined;
-  // A draft from a view that names its recipients goes to them instead of the page's addressee.
-  const agents = [
-    ...new Set([
-      ...(placed?.to ?? [...(base?.kind === "trajectory" ? [base.name] : []), ...(creator ? [creator] : [])]),
-      ...message.to,
-    ]),
-  ];
-  const reached = [...new Set([...agents, ...(broadcast ? (taskInfo?.participants.map((p) => p.name) ?? []) : [])])];
-  const addressed = Boolean(message.fresh || agents.length || task !== null);
+  const { base, task, taskInfo, broadcast, agents, reached, addressed } = addressingOf(message, to, state, placed);
   const token = tokenAt(message.text, caret);
-  const open = Boolean(live && token && token.start !== closedAt);
-  const query = token?.query.toLowerCase() ?? "";
-  const roots = [...new Set([taskInfo?.dir, state?.cwd].filter((dir): dir is string => Boolean(dir)))];
-  const folder = query.includes("/") ? query.slice(0, query.lastIndexOf("/") + 1) : "";
-  const leaf = query.slice(folder.length);
-  const entriesOf = agents[0] ?? null;
+  const { open, query, roots, folder, leaf, entriesOf } = mentionContext(
+    live,
+    token,
+    closedAt,
+    taskInfo,
+    state,
+    agents,
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -408,85 +386,30 @@ export function Composer({
     setMessage((m) => ({ ...m, ...change, refs: [...new Set([...m.refs, ...refs])] }));
   }
 
-  const has = (value: string) => value.toLowerCase().includes(query);
   const written = read<string[]>(WRITTEN, []);
-  const rank = (name: string) => {
-    const at = written.indexOf(name);
-    if (at >= 0) return at;
-    if (taskInfo?.participants.some((p) => p.name === name)) return written.length;
-    return tiers?.quiet.has(name) ? written.length + 2 : written.length + 1;
-  };
-  const rows: Row[] = [];
-  if (open && state) {
-    rows.push(
-      ...state.trajectories
-        .filter((t) => has(t.name) || has(purposeOf(t)))
-        .sort(
-          (a, b) => Number(agents.includes(a.name)) - Number(agents.includes(b.name)) || rank(a.name) - rank(b.name),
-        )
-        .map((t) => ({
-          key: `agent:${t.name}`,
-          group: "Agents",
-          label: t.name,
-          purpose: purposeOf(t),
-          hint: agents.includes(t.name) ? "added" : activity(state, t, Date.now()).words,
-          mark: t.name,
-          pick: () => pickAgent(t.name),
-        })),
-    );
-    const fresh = (name: string) => ({
-      key: "new",
-      group: "A new agent",
-      label: name ? `A new agent named ${name}` : "A new agent",
-      lead: "+",
-      pick: () => pickFresh(name),
-    });
-    if (!message.fresh && has("a new agent")) rows.push(fresh(""));
-    if (base?.kind !== "task")
-      rows.push(
-        ...state.tasks
-          .filter((t) => t.id !== message.task && (has(`task ${t.id}`) || has(t.title)))
-          .map((t) => ({
-            key: `task:${t.id}`,
-            group: "Tasks",
-            label: t.title,
-            hint: `task ${t.id} · ${t.status}`,
-            lead: "T",
-            pick: () => update({ text: replaceToken(""), task: t.id }),
-          })),
-      );
-    for (const root of roots)
-      for (const item of listed[`${root}/${token!.query.slice(0, token!.query.lastIndexOf("/") + 1)}`] ?? [])
-        if (item.name.toLowerCase().startsWith(leaf) && (leaf.startsWith(".") || !item.name.startsWith("."))) {
-          const relative = `${token!.query.slice(0, token!.query.lastIndexOf("/") + 1)}${item.name}`;
-          const where = root === state.cwd ? "working directory" : `task ${taskInfo?.id}`;
-          rows.push({
-            key: `file:${root}/${relative}`,
-            group: "Files",
-            label: item.dir ? `${relative}/` : relative,
-            hint: where,
-            lead: item.dir ? "/" : "·",
-            pick: item.dir
-              ? () => update({ text: replaceToken(`@${relative}/`) })
-              : () => void pickFile(`${root}/${relative}`),
-          });
-        }
-    if (entries && entries.name === entriesOf)
-      for (const e of [...entries.list].reverse()) {
-        const text = entryText(e);
-        if (!text || !(/^#?\d+$/.test(query) ? String(e.seq).startsWith(query.replace("#", "")) : has(text))) continue;
-        rows.push({
-          key: `entry:${e.entry.id}`,
-          group: `Entries of ${entries.name}`,
-          label: text,
-          lead: `#${e.seq}`,
-          pick: () => addRefs([`entry:${entries.name}/${e.entry.id}`], { text: replaceToken("") }),
-        });
-      }
-    const named = token!.query;
-    if (!message.fresh && !has("a new agent") && isName(named) && !state.trajectories.some((t) => t.name === named))
-      rows.push(fresh(named));
-  }
+  const rows = mentionRows({
+    query,
+    written,
+    taskInfo,
+    tiers,
+    open,
+    state,
+    agents,
+    message,
+    base,
+    roots,
+    listed,
+    token,
+    leaf,
+    entries,
+    entriesOf,
+    update,
+    replaceToken,
+    pickFile,
+    addRefs,
+    pickAgent,
+    pickFresh,
+  });
   const at = Math.min(active, rows.length - 1);
 
   useEffect(() => setActive(0), [query, open]);
@@ -616,11 +539,16 @@ export function Composer({
   }
 
   const viewActs: ViewAct[] = [
-    ...done.map(({ act, status, ref, refused }) => ({ ...act, status, record: ref, refusal: refused })),
+    ...done.map(({ act, status, ref, refused }) => ({
+      ...act,
+      status,
+      ...(ref !== undefined && { record: ref }),
+      ...(refused !== undefined && { refusal: refused }),
+    })),
     ...message.acts.map(({ refused, ...act }) => ({
       ...act,
       status: refused ? ("refused" as const) : ("pending" as const),
-      refusal: refused,
+      ...(refused !== undefined && { refusal: refused }),
     })),
   ];
   const told = JSON.stringify(viewActs);
@@ -629,8 +557,8 @@ export function Composer({
   // Commits the pending acts, then sends the words, if any, with the records the acts made; words wait while an act is refused.
   async function send() {
     const words = message.text.trim();
-    const saying = Boolean(words || message.refs.length || message.fresh);
-    if (!live || (!message.acts.length && (!addressed || !saying))) return;
+    const saying = hasWords(message);
+    if (!canSend(live, message.acts.length, addressed, saying)) return;
     const form = input.current!.form!;
     if (message.acts.length) setRecorded(null);
     const committed = message.acts.length ? await busy(form, commit(message.acts)) : { left: [], refs: [] };
@@ -638,26 +566,31 @@ export function Composer({
     const refs = [...new Set([...message.refs, ...committed.refs])];
     const body = refs.length ? `${words}\n\nReferences:\n${refs.map((ref) => `- ${ref}`).join("\n")}` : words;
     const sent = { ...message, acts: [] };
-    if (message.fresh) {
-      const { model, effort } = message.fresh;
-      const name = message.fresh.name.trim();
-      const result = await busy(
-        form,
-        operation("start", {
-          message: body,
-          ...(name && { name }),
-          ...(model && { model }),
-          ...(effort && { effort }),
-        }),
-      );
-      if (!result) return;
-      if (agents.length || task !== null)
-        await operation("send", { message: body, to: agents, ...(task !== null && { task, broadcast }) });
-      remember(sent, [`agent:${result.name}`]);
-      setMessage((m) => ({ ...EMPTY, acts: m.acts }));
-      setRecorded(`Started ${result.name}`);
-      return;
-    }
+    if (message.fresh) return sendFresh(message.fresh, form, body, sent);
+    return sendExisting(form, body, sent);
+  }
+
+  async function sendFresh(fresh: Fresh, form: HTMLFormElement, body: string, sent: Message) {
+    const { model, effort } = fresh;
+    const name = fresh.name.trim();
+    const result = await busy(
+      form,
+      operation("start", {
+        message: body,
+        ...(name && { name }),
+        ...(model && { model }),
+        ...(effort && { effort }),
+      }),
+    );
+    if (!result) return;
+    if (agents.length || task !== null)
+      await operation("send", { message: body, to: agents, ...(task !== null && { task, broadcast }) });
+    remember(sent, [`agent:${result.name}`]);
+    setMessage((m) => ({ ...EMPTY, acts: m.acts }));
+    setRecorded(`Started ${result.name}`);
+  }
+
+  async function sendExisting(form: HTMLFormElement, body: string, sent: Message) {
     const answers = answering ? { answers: answering.id } : {};
     const result = await busy(
       form,
@@ -686,42 +619,51 @@ export function Composer({
 
   function onKey(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.nativeEvent.isComposing) return;
-    if (open && rows.length) {
+    if (mentionKey(event)) return;
+    if (recallKey(event)) return;
+    if (event.key === "Enter" && (!event.shiftKey || event.metaKey || event.ctrlKey)) {
+      event.preventDefault();
+      send();
+    } else if (event.key === "Escape") event.currentTarget.blur();
+  }
+
+  function mentionKey(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (!open) return false;
+    if (rows.length) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
         setActive((at + (event.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length);
-        return;
+        return true;
       }
       if (event.key === "Enter" || event.key === "Tab") {
         event.preventDefault();
-        rows[at].pick();
-        return;
+        rows[at]?.pick();
+        return true;
       }
     }
-    if (open && event.key === "Escape") {
+    if (event.key === "Escape") {
       event.preventDefault();
       setClosedAt(token!.start);
-      return;
+      return true;
     }
+    return false;
+  }
+  function recallKey(event: KeyboardEvent<HTMLTextAreaElement>) {
     const sent = read<Message[]>(SENT + shownFor, []);
-    if (
-      event.key === "ArrowUp" &&
-      !event.shiftKey &&
-      (message.text === "" || (recall !== null && message.text === sent[recall]?.text)) &&
-      sent.length
-    ) {
+    const wasRecalled = matchesRecall(recall, message, sent);
+    if (event.key === "ArrowUp" && !event.shiftKey && (message.text === "" || wasRecalled) && sent.length) {
       const next = recall === null ? sent.length - 1 : Math.max(0, recall - 1);
       event.preventDefault();
       setRecall(next);
       setMessage({ ...EMPTY, ...sent[next], acts: message.acts });
-      caretNext.current = sent[next].text.length;
-    } else if (event.key === "Escape" && recall !== null && message.text === sent[recall]?.text) {
+      caretNext.current = sent[next]!.text.length;
+      return true;
+    } else if (event.key === "Escape" && wasRecalled) {
       setRecall(null);
       setMessage({ ...EMPTY, acts: message.acts });
-    } else if (event.key === "Enter" && (!event.shiftKey || event.metaKey || event.ctrlKey)) {
-      event.preventDefault();
-      send();
-    } else if (event.key === "Escape") event.currentTarget.blur();
+      return true;
+    }
+    return false;
   }
 
   function onPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
@@ -738,56 +680,170 @@ export function Composer({
     setMessage((m) => ({ ...m, text, to: m.to.filter((name) => mention(name).test(text)) }));
   }
 
-  const t = reached.length === 1 ? state?.trajectories.find((x) => x.name === reached[0]) : undefined;
+  const t = soleRecipient(state, reached);
   // The chips say whom it reaches and where it is filed, so the control names only who gets it.
-  const sendLabel = message.fresh
-    ? `Start ${[message.fresh.name || "a new agent", ...agents].join(" + ")}`
-    : reached.length
-      ? `Send to ${reached.join(" + ")}`
-      : task !== null
-        ? "Record"
-        : "Send";
+  function sendLabelOf() {
+    return message.fresh
+      ? `Start ${[message.fresh.name || "a new agent", ...agents].join(" + ")}`
+      : reached.length
+        ? `Send to ${reached.join(" + ")}`
+        : task !== null
+          ? "Record"
+          : "Send";
+  }
+  const sendLabel = sendLabelOf();
   const acts = message.acts.length;
-  const saying = Boolean(message.text.trim() || message.refs.length || message.fresh) && addressed;
-  const label = acts && !saying ? `Do ${acts}` : acts ? `Do ${acts} · ${sendLabel}` : sendLabel;
-  const folded = Boolean(placed && !editing);
-  const why = live ? "" : "The host does not answer";
-  const addressing = (!acts || saying) && Boolean(reached.length || task !== null || message.fresh);
-  const shownDone = allDone ? done : done.slice(-FEW);
+  const saying = hasWords(message) && addressed;
+  const label = makeSendLabel(acts, saying, sendLabel);
+  const folded = isFolded(placed, editing);
+  const why = inactiveReason(live);
+  const addressing = isAddressing(acts, saying, reached, task, message.fresh);
+  const shownDone = shownRecords(done, allDone);
 
-  return (
-    <>
-      {done.length > 0 && (
-        <ol className="acts-done" role="status" data-all={allDone || undefined}>
-          {done.length > FEW && (
-            <li>
+  function renderCompleted() {
+    return (
+      <>
+        {done.length > 0 && (
+          <ol className="acts-done" role="status" data-all={allDone || undefined}>
+            {done.length > FEW && (
+              <li>
+                <button
+                  type="button"
+                  className="link acts-more"
+                  aria-expanded={allDone}
+                  onClick={() => setAllDone(!allDone)}
+                >
+                  {allDone ? "fewer" : `${done.length - FEW} more`}
+                </button>
+              </li>
+            )}
+            {shownDone.map(({ act, status, ref, refused }) => (
+              <li key={act.id} className="recorded" data-status={status}>
+                <span className="label">{status}</span>
+                <ActLine act={act} state={state} />
+                {ref && <RefChip value={ref} />}
+                {refused && <span className="act-refused">{refused}</span>}
+              </li>
+            ))}
+          </ol>
+        )}
+      </>
+    );
+  }
+  function renderTaskChip() {
+    return (
+      <>
+        {task !== null && (
+          <span className="picked task-chip">
+            <span className="addr">task {task}</span>
+            <select
+              name="delivery"
+              aria-label="Delivery"
+              value={broadcast ? "broadcast" : "quiet"}
+              onChange={(e) => update({ broadcast: e.target.value === "broadcast" })}
+            >
+              <option value="quiet">quiet record</option>
+              <option value="broadcast">broadcast to those on it</option>
+            </select>
+            {message.task === task && base?.kind !== "task" && (
               <button
                 type="button"
-                className="link acts-more"
-                aria-expanded={allDone}
-                onClick={() => setAllDone(!allDone)}
+                className="remove"
+                aria-label={`Do not file on task ${task}`}
+                onClick={() => update({ task: null })}
               >
-                {allDone ? "fewer" : `${done.length - FEW} more`}
+                ×
               </button>
-            </li>
-          )}
-          {shownDone.map(({ act, status, ref, refused }) => (
-            <li key={act.id} className="recorded" data-status={status}>
-              <span className="label">{status}</span>
-              <ActLine act={act} state={state} />
-              {ref && <RefChip value={ref} />}
-              {refused && <span className="act-refused">{refused}</span>}
-            </li>
-          ))}
-        </ol>
-      )}
-      {recorded && <Recorded text={recorded} state={state} />}
-      <form
-        className="composer"
-        onSubmit={(event) => (event.preventDefault(), send())}
-        style={t ? agentStyle(state, t.name) : undefined}
-        aria-disabled={!live}
-      >
+            )}
+          </span>
+        )}
+      </>
+    );
+  }
+  function renderFreshChip() {
+    return (
+      <>
+        {message.fresh && (
+          <span className="picked starts">
+            <button
+              type="button"
+              className="addr"
+              popoverTarget="new-agent"
+              aria-label="Name, model and effort of the new agent"
+            >
+              <span className="plus">+</span>
+              {message.fresh.name || "new agent"}
+              <span className="model" title={message.fresh.model || state?.model}>
+                {(message.fresh.model || state?.model)?.split("/").pop()}
+                {message.fresh.effort && ` · ${message.fresh.effort}`}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="remove"
+              aria-label="Do not start a new agent"
+              onClick={() => update({ fresh: null })}
+            >
+              ×
+            </button>
+            <div
+              popover="auto"
+              id="new-agent"
+              className="new-agent"
+              onToggle={(e) => e.newState === "open" && api.models().then(setModels, () => setModels([]))}
+            >
+              <div className="form">
+                <span className="label">The new agent</span>
+                <label>
+                  Name{" "}
+                  <input
+                    name="name"
+                    value={message.fresh.name}
+                    placeholder="the host picks one"
+                    autoComplete="off"
+                    spellCheck={false}
+                    onChange={(e) => update({ fresh: { ...message.fresh!, name: e.target.value } })}
+                  />
+                </label>
+                <label>
+                  Model
+                  <input
+                    name="model"
+                    list="new-agent-models"
+                    value={message.fresh.model}
+                    placeholder={`${state?.model} (host default)`}
+                    autoComplete="off"
+                    onChange={(e) => update({ fresh: { ...message.fresh!, model: e.target.value } })}
+                  />
+                </label>
+                <datalist id="new-agent-models">
+                  {models.map((m) => (
+                    <option key={m.model} value={m.model} />
+                  ))}
+                </datalist>
+                <label>
+                  Effort
+                  <select
+                    name="effort"
+                    value={message.fresh.effort}
+                    onChange={(e) => update({ fresh: { ...message.fresh!, effort: e.target.value } })}
+                  >
+                    <option value="">default</option>
+                    {EFFORTS.map((e) => (
+                      <option key={e}>{e}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            </div>
+          </span>
+        )}
+      </>
+    );
+  }
+  function renderRecipients() {
+    return (
+      <>
         <div className="to" hidden={!addressing}>
           <span className="label">To</span>
           {reached.map((name) => (
@@ -802,7 +858,7 @@ export function Composer({
                   className="remove"
                   aria-label={`Do not send to ${name}`}
                   onClick={() => (
-                    setPlaced((p) => p && { ...p, to: p.to?.filter((n) => n !== name) }),
+                    setPlaced((p) => (p && p.to ? { ...p, to: p.to.filter((n) => n !== name) } : p)),
                     update({
                       to: message.to.filter((n) => n !== name),
                       text: message.text.replace(mention(name), "$1"),
@@ -814,106 +870,15 @@ export function Composer({
               )}
             </span>
           ))}
-          {task !== null && (
-            <span className="picked task-chip">
-              <span className="addr">task {task}</span>
-              <select
-                name="delivery"
-                aria-label="Delivery"
-                value={broadcast ? "broadcast" : "quiet"}
-                onChange={(e) => update({ broadcast: e.target.value === "broadcast" })}
-              >
-                <option value="quiet">quiet record</option>
-                <option value="broadcast">broadcast to those on it</option>
-              </select>
-              {message.task === task && base?.kind !== "task" && (
-                <button
-                  type="button"
-                  className="remove"
-                  aria-label={`Do not file on task ${task}`}
-                  onClick={() => update({ task: null })}
-                >
-                  ×
-                </button>
-              )}
-            </span>
-          )}
-          {message.fresh && (
-            <span className="picked starts">
-              <button
-                type="button"
-                className="addr"
-                popoverTarget="new-agent"
-                aria-label="Name, model and effort of the new agent"
-              >
-                <span className="plus">+</span>
-                {message.fresh.name || "new agent"}
-                <span className="model" title={message.fresh.model || state?.model}>
-                  {(message.fresh.model || state?.model)?.split("/").pop()}
-                  {message.fresh.effort && ` · ${message.fresh.effort}`}
-                </span>
-              </button>
-              <button
-                type="button"
-                className="remove"
-                aria-label="Do not start a new agent"
-                onClick={() => update({ fresh: null })}
-              >
-                ×
-              </button>
-              <div
-                popover="auto"
-                id="new-agent"
-                className="new-agent"
-                onToggle={(e) => e.newState === "open" && api.models().then(setModels, () => setModels([]))}
-              >
-                <div className="form">
-                  <span className="label">The new agent</span>
-                  <label>
-                    Name{" "}
-                    <input
-                      name="name"
-                      value={message.fresh.name}
-                      placeholder="the host picks one"
-                      autoComplete="off"
-                      spellCheck={false}
-                      onChange={(e) => update({ fresh: { ...message.fresh!, name: e.target.value } })}
-                    />
-                  </label>
-                  <label>
-                    Model
-                    <input
-                      name="model"
-                      list="new-agent-models"
-                      value={message.fresh.model}
-                      placeholder={`${state?.model} (host default)`}
-                      autoComplete="off"
-                      onChange={(e) => update({ fresh: { ...message.fresh!, model: e.target.value } })}
-                    />
-                  </label>
-                  <datalist id="new-agent-models">
-                    {models.map((m) => (
-                      <option key={m.model} value={m.model} />
-                    ))}
-                  </datalist>
-                  <label>
-                    Effort
-                    <select
-                      name="effort"
-                      value={message.fresh.effort}
-                      onChange={(e) => update({ fresh: { ...message.fresh!, effort: e.target.value } })}
-                    >
-                      <option value="">default</option>
-                      {EFFORTS.map((e) => (
-                        <option key={e}>{e}</option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-              </div>
-            </span>
-          )}
+          {renderTaskChip()}
+          {renderFreshChip()}
         </div>
+      </>
+    );
+  }
+  function renderAnswer() {
+    return (
+      <>
         {answering && (
           <div className="answering">
             <span className="seal">answers request {answering.id}</span>
@@ -923,6 +888,12 @@ export function Composer({
             </button>
           </div>
         )}
+      </>
+    );
+  }
+  function renderPendingActs() {
+    return (
+      <>
         {acts > 0 && (
           <ol className="acts" aria-label="Pending acts">
             {message.acts.map((act, i) => (
@@ -941,6 +912,12 @@ export function Composer({
             ))}
           </ol>
         )}
+      </>
+    );
+  }
+  function renderReferences() {
+    return (
+      <>
         {message.refs.length > 0 && (
           <div className="refs-row">
             <span className="label">References</span>
@@ -962,6 +939,12 @@ export function Composer({
             </button>
           </div>
         )}
+      </>
+    );
+  }
+  function renderDrafts() {
+    return (
+      <>
         {offered ? (
           <div className="drafting" title={reference(offered)}>
             <span className="from">
@@ -993,6 +976,36 @@ export function Composer({
             </div>
           )
         )}
+      </>
+    );
+  }
+  function placeholder() {
+    return !live
+      ? why
+      : message.fresh
+        ? "First message"
+        : base?.kind === "trajectory" && !message.to.length
+          ? `Write to ${base.name}`
+          : base?.kind === "task"
+            ? `Write on task ${base.id}`
+            : addressed
+              ? "Write"
+              : "Write to @…";
+  }
+  function renderSendButton() {
+    return (
+      <button
+        className={`btn send${reached.length || message.fresh || acts ? " primary" : ""}`}
+        disabled={!live || (!addressed && !acts)}
+        title={why || label}
+      >
+        <span>{label}</span>
+      </button>
+    );
+  }
+  function renderWriting() {
+    return (
+      <>
         <div className="write">
           <textarea
             ref={input}
@@ -1006,19 +1019,7 @@ export function Composer({
             aria-controls="mention-list"
             aria-activedescendant={open && rows.length ? `mention-${at}` : undefined}
             aria-autocomplete="list"
-            placeholder={
-              !live
-                ? why
-                : message.fresh
-                  ? "First message"
-                  : base?.kind === "trajectory" && !message.to.length
-                    ? `Write to ${base.name}`
-                    : base?.kind === "task"
-                      ? `Write on task ${base.id}`
-                      : addressed
-                        ? "Write"
-                        : "Write to @…"
-            }
+            placeholder={placeholder()}
             onChange={(e) => edit(e.target.value, e.target.selectionStart)}
             onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
             onKeyDown={onKey}
@@ -1026,57 +1027,333 @@ export function Composer({
             onBlur={() => setClosedAt(token?.start ?? -1)}
             onFocus={() => (setClosedAt(-1), setEditing(true))}
           />
-          <button
-            className={`btn send${reached.length || message.fresh || acts ? " primary" : ""}`}
-            disabled={!live || (!addressed && !acts)}
-            title={why || label}
-          >
-            <span>{label}</span>
-          </button>
+          {renderSendButton()}
         </div>
-      </form>
-      <div
-        ref={list}
-        popover="manual"
-        id="mention-list"
-        className="mentions"
-        role="listbox"
-        aria-label="Mention"
-        onPointerDown={(e) => e.preventDefault()}
-      >
-        <ul>
-          {rows.map((row, i) => (
-            <Fragment key={row.key}>
-              {row.group !== rows[i - 1]?.group && (
-                <li className="label group-h" role="presentation">
-                  {row.group}
+      </>
+    );
+  }
+  function renderMentions() {
+    return (
+      <>
+        <div
+          ref={list}
+          popover="manual"
+          id="mention-list"
+          className="mentions"
+          role="listbox"
+          aria-label="Mention"
+          onPointerDown={(e) => e.preventDefault()}
+        >
+          <ul>
+            {rows.map((row, i) => (
+              <Fragment key={row.key}>
+                {row.group !== rows[i - 1]?.group && (
+                  <li className="label group-h" role="presentation">
+                    {row.group}
+                  </li>
+                )}
+                <li
+                  id={`mention-${i}`}
+                  role="option"
+                  data-group={row.group}
+                  data-agent={row.mark}
+                  aria-selected={i === at}
+                  onPointerEnter={() => setActive(i)}
+                  onClick={row.pick}
+                >
+                  <span className="lead">{row.mark ? <Mark state={state} name={row.mark} size="xs" /> : row.lead}</span>
+                  <span className="what">
+                    {row.label}
+                    {row.purpose && <span className="purpose">{row.purpose}</span>}
+                  </span>
+                  {row.hint && <span className="hint">{row.hint}</span>}
                 </li>
-              )}
-              <li
-                id={`mention-${i}`}
-                role="option"
-                data-group={row.group}
-                data-agent={row.mark}
-                aria-selected={i === at}
-                onPointerEnter={() => setActive(i)}
-                onClick={row.pick}
-              >
-                <span className="lead">{row.mark ? <Mark state={state} name={row.mark} size="xs" /> : row.lead}</span>
-                <span className="what">
-                  {row.label}
-                  {row.purpose && <span className="purpose">{row.purpose}</span>}
-                </span>
-                {row.hint && <span className="hint">{row.hint}</span>}
-              </li>
-            </Fragment>
-          ))}
-        </ul>
-        <p className="mention-keys">
-          <KeyHint of={KEYS.composer.choose} />
-          <KeyHint of={KEYS.composer.pick} />
-          <KeyHint of={KEYS.composer.close} />
-        </p>
-      </div>
+              </Fragment>
+            ))}
+          </ul>
+          <p className="mention-keys">
+            <KeyHint of={KEYS.composer.choose} />
+            <KeyHint of={KEYS.composer.pick} />
+            <KeyHint of={KEYS.composer.close} />
+          </p>
+        </div>
+      </>
+    );
+  }
+  return (
+    <>
+      {renderCompleted()}
+      {recorded && <Recorded text={recorded} state={state} />}
+      <form
+        className="composer"
+        onSubmit={(event) => (event.preventDefault(), send())}
+        style={t ? agentStyle(state, t.name) : undefined}
+        aria-disabled={!live}
+      >
+        {renderRecipients()}
+        {renderAnswer()}
+        {renderPendingActs()}
+        {renderReferences()}
+        {renderDrafts()}
+        {renderWriting()}
+      </form>
+      {renderMentions()}
     </>
   );
+}
+
+function addressingOf(message: Message, to: Addressee | null, state: HostState | undefined, placed: Placed | null) {
+  const base = message.fresh ? null : to;
+  const task = base?.kind === "task" ? base.id : message.task;
+  const taskInfo = addressedTask(state, base, task);
+  const { broadcast, agents } = recipientsOf(message, base, state, taskInfo, placed);
+  const reached = [...new Set([...agents, ...(broadcast ? (taskInfo?.participants.map((p) => p.name) ?? []) : [])])];
+  const addressed = Boolean(message.fresh || agents.length || task !== null);
+  return { base, task, taskInfo, broadcast, agents, reached, addressed };
+}
+
+function appendFileRows({
+  rows,
+  roots,
+  listed,
+  token,
+  leaf,
+  state,
+  taskInfo,
+  update,
+  replaceToken,
+  pickFile,
+}: RowInputs & {
+  rows: Row[];
+  state: HostState;
+  token: NonNullable<ReturnType<typeof tokenAt>>;
+}) {
+  for (const root of roots)
+    for (const item of listed[`${root}/${token.query.slice(0, token.query.lastIndexOf("/") + 1)}`] ?? [])
+      if (matchesFile(item.name, leaf)) {
+        const relative = `${token.query.slice(0, token.query.lastIndexOf("/") + 1)}${item.name}`;
+        const where = root === state.cwd ? "working directory" : `task ${taskInfo?.id}`;
+        rows.push({
+          key: `file:${root}/${relative}`,
+          group: "Files",
+          label: item.dir ? `${relative}/` : relative,
+          hint: where,
+          lead: item.dir ? "/" : "·",
+          pick: item.dir
+            ? () => update({ text: replaceToken(`@${relative}/`) })
+            : () => void pickFile(`${root}/${relative}`),
+        });
+      }
+}
+
+type RowInputs = {
+  query: string;
+  written: string[];
+  taskInfo: ReturnType<typeof addressingOf>["taskInfo"];
+  tiers: ReturnType<typeof useTiers>;
+  open: boolean;
+  state: HostState | undefined;
+  agents: string[];
+  message: Message;
+  base: Addressee | null;
+  roots: string[];
+  listed: Record<string, { name: string; dir: boolean }[]>;
+  token: ReturnType<typeof tokenAt>;
+  leaf: string;
+  entries: { name: string; list: StoredEntry[] } | null;
+  entriesOf: string | null;
+  update: (change: Partial<Message>) => void;
+  replaceToken: (insert: string) => string;
+  pickFile: (path: string) => Promise<void>;
+  addRefs: (refs: string[], change?: Partial<Message>) => void;
+  pickAgent: (name: string) => void;
+  pickFresh: (name: string) => void;
+};
+function mentionRows(options: RowInputs) {
+  const {
+    query,
+    written,
+    taskInfo,
+    tiers,
+    open,
+    state,
+    agents,
+    message,
+    base,
+    token,
+    update,
+    replaceToken,
+    pickAgent,
+    pickFresh,
+  } = options;
+  const has = (value: string) => value.toLowerCase().includes(query);
+  const rank = (name: string) => {
+    const at = written.indexOf(name);
+    if (at >= 0) return at;
+    if (taskInfo?.participants.some((p) => p.name === name)) return written.length;
+    return tiers?.quiet.has(name) ? written.length + 2 : written.length + 1;
+  };
+  const rows: Row[] = [];
+  if (open && state) {
+    rows.push(
+      ...state.trajectories
+        .filter((t) => has(t.name) || has(purposeOf(t)))
+        .sort(
+          (a, b) => Number(agents.includes(a.name)) - Number(agents.includes(b.name)) || rank(a.name) - rank(b.name),
+        )
+        .map((t) => ({
+          key: `agent:${t.name}`,
+          group: "Agents",
+          label: t.name,
+          purpose: purposeOf(t),
+          hint: agents.includes(t.name) ? "added" : activity(state, t, Date.now()).words,
+          mark: t.name,
+          pick: () => pickAgent(t.name),
+        })),
+    );
+    const fresh = (name: string) => ({
+      key: "new",
+      group: "A new agent",
+      label: name ? `A new agent named ${name}` : "A new agent",
+      lead: "+",
+      pick: () => pickFresh(name),
+    });
+    if (!message.fresh && has("a new agent")) rows.push(fresh(""));
+    if (base?.kind !== "task")
+      rows.push(
+        ...state.tasks
+          .filter((t) => t.id !== message.task && (has(`task ${t.id}`) || has(t.title)))
+          .map((t) => ({
+            key: `task:${t.id}`,
+            group: "Tasks",
+            label: t.title,
+            hint: `task ${t.id} · ${t.status}`,
+            lead: "T",
+            pick: () => update({ text: replaceToken(""), task: t.id }),
+          })),
+      );
+    appendFileRows({ ...options, rows, state, token: token! });
+    appendEntryRows({ ...options, rows, has });
+    const named = token!.query;
+    if (!message.fresh && !has("a new agent") && unusedName(named, state)) rows.push(fresh(named));
+  }
+  return rows;
+}
+
+function makeSendLabel(acts: number, saying: boolean, sendLabel: string) {
+  return acts && !saying ? `Do ${acts}` : acts ? `Do ${acts} · ${sendLabel}` : sendLabel;
+}
+function hasWords(message: Message) {
+  return Boolean(message.text.trim() || message.refs.length || message.fresh);
+}
+function isAddressing(acts: number, saying: boolean, reached: string[], task: number | null, fresh: Fresh | null) {
+  return (!acts || saying) && Boolean(reached.length || task !== null || fresh);
+}
+function soleRecipient(state: HostState | undefined, reached: string[]) {
+  return reached.length === 1 ? state?.trajectories.find((x) => x.name === reached[0]) : undefined;
+}
+function isFolded(placed: Placed | null, editing: boolean) {
+  return Boolean(placed && !editing);
+}
+function inactiveReason(live: boolean) {
+  return live ? "" : "The host does not answer";
+}
+function shownRecords(done: Done[], allDone: boolean) {
+  return allDone ? done : done.slice(-FEW);
+}
+
+function mentionContext(
+  live: boolean,
+  token: ReturnType<typeof tokenAt>,
+  closedAt: number,
+  taskInfo: ReturnType<typeof addressingOf>["taskInfo"],
+  state: HostState | undefined,
+  agents: string[],
+) {
+  const open = Boolean(live && token && token.start !== closedAt);
+  const query = token?.query.toLowerCase() ?? "";
+  const roots = [...new Set([taskInfo?.dir, state?.cwd].filter((dir): dir is string => Boolean(dir)))];
+  const folder = query.slice(0, query.lastIndexOf("/") + 1);
+  const leaf = query.slice(folder.length);
+  const entriesOf = agents[0] ?? null;
+  return { open, query, roots, folder, leaf, entriesOf };
+}
+
+function canSend(live: boolean, acts: number, addressed: boolean, saying: boolean) {
+  return live && Boolean(acts || (addressed && saying));
+}
+
+function addressedTask(state: HostState | undefined, base: Addressee | null, task: number | null) {
+  return state?.tasks.find(
+    (t) => t.id === (task ?? (base?.kind === "trajectory" && state ? focusOf(state, base.name)?.id : undefined)),
+  );
+}
+function recipientsOf(
+  message: Message,
+  base: Addressee | null,
+  state: HostState | undefined,
+  taskInfo: ReturnType<typeof addressedTask>,
+  placed: Placed | null,
+) {
+  // On a task's page a message reaches those on the task or, when nobody is on it, the agent that created it, unless the
+  // human keeps it as a quiet record.
+  const broadcast = message.broadcast ?? Boolean(base?.kind === "task" && taskInfo?.participants.length);
+  const creator = taskCreator(base, message, broadcast, state, taskInfo);
+  // A draft from a view that names its recipients goes to them instead of the page's addressee.
+  const agents = [
+    ...new Set([
+      ...(placed?.to ?? [...(base?.kind === "trajectory" ? [base.name] : []), ...(creator ? [creator] : [])]),
+      ...message.to,
+    ]),
+  ];
+  return { broadcast, agents };
+}
+
+function taskCreator(
+  base: Addressee | null,
+  message: Message,
+  broadcast: boolean,
+  state: HostState | undefined,
+  taskInfo: ReturnType<typeof addressedTask>,
+) {
+  const creator =
+    base?.kind === "task" && message.broadcast === null && !broadcast
+      ? state?.trajectories.find((t) => t.id === taskInfo?.created_by)?.name
+      : undefined;
+  return creator;
+}
+
+function appendEntryRows({
+  entries,
+  entriesOf,
+  query,
+  addRefs,
+  replaceToken,
+  rows,
+  has,
+}: RowInputs & { rows: Row[]; has: (s: string) => boolean }) {
+  if (entries && entries.name === entriesOf)
+    for (const e of [...entries.list].reverse()) {
+      const text = entryText(e);
+      if (!text || !(/^#?\d+$/.test(query) ? String(e.seq).startsWith(query.replace("#", "")) : has(text))) continue;
+      rows.push({
+        key: `entry:${e.entry.id}`,
+        group: `Entries of ${entries.name}`,
+        label: text,
+        lead: `#${e.seq}`,
+        pick: () => addRefs([`entry:${entries.name}/${e.entry.id}`], { text: replaceToken("") }),
+      });
+    }
+}
+
+function unusedName(named: string, state: HostState) {
+  return isName(named) && !state.trajectories.some((t) => t.name === named);
+}
+
+function matchesFile(name: string, leaf: string) {
+  return name.toLowerCase().startsWith(leaf) && (leaf.startsWith(".") || !name.startsWith("."));
+}
+
+function matchesRecall(recall: number | null, message: Message, sent: Message[]) {
+  return recall !== null && message.text === sent[recall]?.text;
 }

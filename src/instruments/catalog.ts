@@ -53,7 +53,7 @@ export const components = {
 };
 export type ComponentName = keyof typeof components;
 export const componentNames = Object.keys(components) as [ComponentName, ...ComponentName[]];
-export const definition = (type: string): ComponentDef => (components as Record<string, ComponentDef>)[type];
+export const definition = (type: string): ComponentDef => (components as Record<string, ComponentDef>)[type]!;
 
 const pointer = z.string().startsWith("/");
 export const reference = z

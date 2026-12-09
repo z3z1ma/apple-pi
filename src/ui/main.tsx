@@ -30,7 +30,7 @@ import "./panel.css";
 import "./sheet.css";
 import { InlineRenderer, ViewRegistry } from "./render-context.ts";
 import { registry } from "./views/registry.tsx";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { createRoot } from "react-dom/client";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import * as api from "./api.ts";
@@ -47,7 +47,7 @@ import { Palette } from "./palette.tsx";
 import { Panel } from "./panel.tsx";
 import { Rail } from "./rail.tsx";
 import { NeedsSheet } from "./sheet.tsx";
-import { go, paths, setParam, useRoute } from "./route.ts";
+import { go, paths, setParam, useRoute, type Place } from "./route.ts";
 import { applyTheme, HostBar, LostBanner, Refusal, SignedOut, StopReceipt, type Stopped } from "./shell.tsx";
 import { TasksPage, TaskView } from "./tasks.tsx";
 import { TerminalView } from "./terminal.tsx";
@@ -94,25 +94,237 @@ addEventListener(
   true,
 );
 
-function App() {
+// from is where the reference was written: a view's path, or the record that holds it.
+async function openReference(place: Place, setRefusal: (message: string) => void, ref: string, from?: string) {
+  const view = namesView(ref) ? await api.viewNamed(ref, from).catch((error: Error) => error) : null;
+  if (view instanceof Error && /^view:/i.test(ref)) return setRefusal(view.message);
+  if (view && !(view instanceof Error)) {
+    if (view.agent !== null) return openPlace(view.agent, view.path);
+    return place.view === "trajectory" ? setParam("panel", `view:${view.path}`) : go(paths.task(view.task!, view.path));
+  }
+  return openNonView(ref, setRefusal);
+}
+
+async function openNonView(ref: string, setRefusal: (message: string) => void) {
+  if (/^observation:\d+$/.test(ref)) return go(paths.observations(Number(ref.slice(12))));
+  if (/^(file|message):/.test(ref)) return setParam("panel", ref);
+  if (ref.startsWith("task:")) return go(paths.task(Number(ref.slice("task:".length))));
+  if (ref.startsWith("agent:")) return go(paths.trajectory(ref.slice("agent:".length)));
+  const address = ref.slice("entry:".length).replace(/#.*$/, "");
+  const owner = await api.entryOwner(address).catch(() => null);
+  if (!owner) return setRefusal(`Cannot open ${ref}: no such entry.`);
+  go(paths.trajectory(owner.retired_at ? owner.id : owner.trajectory, address.slice(address.lastIndexOf("/") + 1)));
+}
+
+function paletteKey(event: KeyboardEvent) {
+  return (
+    (event.metaKey || event.ctrlKey) &&
+    event.key === "k" &&
+    !(event.target instanceof HTMLElement && event.target.closest(".xterm"))
+  );
+}
+function needsKey(event: KeyboardEvent, waiting: number) {
+  return event.key === "n" && !event.metaKey && !event.ctrlKey && !event.altKey && waiting;
+}
+function useShortcuts(
+  current: string,
+  connected: boolean,
+  waiting: number,
+  composer: RefObject<HTMLTextAreaElement | null>,
+  setPalette: React.Dispatch<React.SetStateAction<boolean>>,
+) {
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (paletteKey(event)) {
+        event.preventDefault();
+        setPalette((open) => !open);
+        return;
+      }
+      // Text fields and the terminal receive every key, so no shortcut can take one from typing.
+      if (typing(event.target)) return;
+      if (event.altKey && event.code === "Period") {
+        event.preventDefault();
+        if (current && connected) api.stopTrajectory(current);
+      } else if (event.key === "/") {
+        event.preventDefault();
+        composer.current?.focus();
+      } else if (needsKey(event, waiting)) {
+        event.preventDefault();
+        openNeeds();
+      }
+    }
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  });
+}
+
+type PlaceViewProps = {
+  place: Place;
+  state: HostState | undefined;
+  needs: ReturnType<typeof needsOf>;
+  task: HostState["tasks"][number] | undefined;
+  instrument: string | null;
+  current: string;
+  retired: { id: string; retired_at: string } | undefined;
+  record: api.AgentRecord | null;
+  partials: Record<string, AgentSessionEvent | null>;
+  entry: string | null;
+  panel: string | null;
+  setChosen: (chosen: ChosenEntry | null) => void;
+  handle: RefObject<ComposerHandle | null>;
+};
+function parentTitleProps(state: HostState | undefined, task: HostState["tasks"][number]) {
+  const parentTitle = state?.tasks.find((t) => t.id === task.parent_id)?.title;
+  return parentTitle === undefined ? {} : { parentTitle };
+}
+function renderTask(state: HostState | undefined, task: PlaceViewProps["task"], id: number, instrument: string | null) {
+  return task ? (
+    <TaskView
+      key={task.id}
+      task={task}
+      {...(state === undefined ? {} : { version: state })}
+      {...parentTitleProps(state, task)}
+      instrument={instrument}
+    />
+  ) : (
+    state && <p className="empty">No task {id}.</p>
+  );
+}
+function renderTrajectory({
+  current,
+  retired,
+  record,
+  state,
+  partials,
+  entry,
+  panel,
+  setChosen,
+  handle,
+}: Omit<PlaceViewProps, "place" | "needs" | "task" | "instrument">) {
+  return (
+    <TrajectoryView
+      key={current}
+      name={retired ? record!.name : current}
+      {...(retired ? { retired } : {})}
+      {...(state ? { state } : {})}
+      partial={partials[current] ?? null}
+      highlight={entry}
+      panel={panel}
+      onChoose={setChosen}
+      onWrite={(text) => handle.current?.insert(text)}
+      onQuote={(words, reference) => handle.current?.quote(words, reference)}
+    />
+  );
+}
+function renderSharedPlace(
+  place: Place,
+  state: HostState,
+  needs: PlaceViewProps["needs"],
+  partials: PlaceViewProps["partials"],
+) {
+  if (place.view === "timeline") return <TimelineView state={state} />;
+  if (place.view === "tasks") return <TasksPage state={state} needs={needs} />;
+  if (place.view === "place") return <AgentPlace state={state} agent={place.agent} name={place.name} />;
+  return <Floor state={state} partials={partials} needs={needs} />;
+}
+
+function renderPlace({
+  place,
+  state,
+  needs,
+  task,
+  instrument,
+  current,
+  retired,
+  record,
+  partials,
+  entry,
+  panel,
+  setChosen,
+  handle,
+}: PlaceViewProps) {
+  function quoteTerminal(to: string | null, text: string) {
+    go(to ? paths.trajectory(to) : paths.floor);
+    requestAnimationFrame(() => handle.current?.insert(text));
+  }
+
+  if (place.view === "observations")
+    return <Observations key={place.id ?? "all"} {...(place.id === undefined ? {} : { id: place.id })} />;
+  if (place.view === "terminal")
+    return <TerminalView key={place.id} id={place.id} onClose={() => go(paths.floor)} onQuote={quoteTerminal} />;
+  if (place.view === "task") return renderTask(state, task, place.id, instrument);
+  if (place.view === "trajectory")
+    return renderTrajectory({ current, retired, record, state, partials, entry, panel, setChosen, handle });
+  return state ? renderSharedPlace(place, state, needs, partials) : null;
+}
+
+function addressee(
+  place: Place,
+  state: HostState | undefined,
+  current: string,
+  task: PlaceViewProps["task"],
+  retired: PlaceViewProps["retired"],
+) {
+  // An agent's own view is its owner's place: the composer there writes to the owner; the shared home has none.
+  const owner =
+    place.view === "place" ? (state?.trajectories.some((t) => t.name === place.agent) ? place.agent : null) : current;
+  const to: Addressee | null = task
+    ? { kind: "task", id: task.id, title: task.title }
+    : retired
+      ? null
+      : owner
+        ? { kind: "trajectory", name: owner }
+        : place.view !== "place" && state?.trajectories.length === 1
+          ? { kind: "trajectory", name: state.trajectories[0]!.name }
+          : null;
+
+  return { owner, to };
+}
+
+function useHost() {
   const [signedIn, setSignedIn] = useState<boolean>();
   const [state, setState] = useState<HostState>();
   const [connected, setConnected] = useState(false);
   const [lastEvent, setLastEvent] = useState("");
   const [partials, setPartials] = useState<Record<string, AgentSessionEvent | null>>({});
   const [choices, setChoices] = useState<OpenChoice[]>([]);
-  const [answering, setAnswering] = useState<HumanRequest | null>(null);
-  const [refusal, setRefusal] = useState("");
-  const [chosen, setChosen] = useState<ChosenEntry | null>(null);
-  const [palette, setPalette] = useState(false);
-  const [stopped, setStopped] = useState<Stopped | null>(null);
-  const [acts, setActs] = useState<Act[]>([]);
-  const stateRef = useRef(state);
-  stateRef.current = state;
-  const composer = useRef<HTMLTextAreaElement>(null);
-  const handle = useRef<ComposerHandle>(null);
-  const { place, panel, entry, instrument } = useRoute();
-  const current = place.view === "trajectory" ? place.name : "";
+  useEffect(() => {
+    const signIn = () => void api.signIn().then(setSignedIn);
+    signIn();
+    addEventListener("hashchange", signIn);
+    return () => removeEventListener("hashchange", signIn);
+  }, []);
+
+  useEffect(() => {
+    if (!signedIn) return;
+    const abort = new AbortController();
+    api.watchHost(
+      (event) => {
+        setLastEvent(new Date().toISOString());
+        if (event.type === "state") setState(event.state);
+        else if (event.type === "entry") setPartials((p) => ({ ...p, [event.trajectory]: null }));
+        else setPartials((p) => ({ ...p, [event.trajectory]: event.event }));
+      },
+      (live) => {
+        setConnected(live);
+      },
+      abort.signal,
+    );
+    return () => abort.abort();
+  }, [signedIn]);
+
+  useEffect(() => {
+    if (state && connected) api.openChoices().then(setChoices, () => {});
+  }, [state, connected]);
+
+  return { signedIn, state, connected, lastEvent, partials, choices, setSignedIn };
+}
+
+function stateProps(state: HostState | undefined) {
+  return state ? { state } : {};
+}
+
+function useRetired(current: string, state: HostState | undefined) {
   // A record the address names that no agent in the state holds: a retired agent's, by its id.
   const [record, setRecord] = useState<api.AgentRecord | null>(null);
   const unheld = Boolean(current && state && !state.trajectories.some((t) => t.name === current));
@@ -126,16 +338,224 @@ function App() {
   }, [current, unheld]);
   const retired =
     record?.id === current && record.retired_at ? { id: record.id, retired_at: record.retired_at } : undefined;
-  const liveRef = useRef(false);
+  return { record, retired };
+}
+
+type AppRenderProps = {
+  connected: boolean;
+  workspace: React.ContextType<typeof Workspace>;
+  lost: boolean;
+  state: HostState | undefined;
+  lastEvent: string;
+  needs: PlaceViewProps["needs"];
+  setPalette: (open: boolean) => void;
+  stopped: Stopped | null;
+  current: string;
+  entry: string | null;
+  place: Place;
+  panel: string | null;
+  view: React.ReactNode;
+  refusal: string;
+  setRefusal: (message: string) => void;
+  to: Addressee | null;
+  task: PlaceViewProps["task"];
+  owner: string | null;
+  open: HumanRequest | null;
+  setAnswering: (request: HumanRequest | null) => void;
+  composer: RefObject<HTMLTextAreaElement | null>;
+  handle: RefObject<ComposerHandle | null>;
+  setActs: (acts: Act[]) => void;
+  answer: (request: HumanRequest, here?: boolean) => void;
+  chosen: ChosenEntry | null;
+  palette: boolean;
+};
+function renderStatus(
+  stopped: Stopped | null,
+  state: HostState | undefined,
+  current: string,
+  entry: string | null,
+  place: Place,
+) {
+  return (
+    <>
+      {" "}
+      {stopped && <StopReceipt stopped={stopped} />}
+      {state && <Score state={state} focus={current || null} entry={entry} here={place.view === "timeline"} />}
+    </>
+  );
+}
+function renderMain({
+  state,
+  lost,
+  lastEvent,
+  view,
+  refusal,
+  setRefusal,
+  place,
+  to,
+  task,
+  owner,
+  open,
+  setAnswering,
+  composer,
+  handle,
+  connected,
+  setActs,
+}: Pick<
+  AppRenderProps,
+  | "state"
+  | "lost"
+  | "lastEvent"
+  | "view"
+  | "refusal"
+  | "setRefusal"
+  | "place"
+  | "to"
+  | "task"
+  | "owner"
+  | "open"
+  | "setAnswering"
+  | "composer"
+  | "handle"
+  | "connected"
+  | "setActs"
+>) {
+  return (
+    <main className="main" id="main" tabIndex={-1}>
+      {lost && <LostBanner state={state!} lastEvent={lastEvent} />}
+      <div className="view">{view}</div>
+      {refusal && <Refusal message={refusal} onDismiss={() => setRefusal("")} />}
+      {place.view !== "terminal" && state && (
+        <Composer
+          state={state}
+          to={to}
+          context={task ? `task:${task.id}` : owner ? `agent:${owner}` : "floor"}
+          answering={open}
+          onAnswered={() => setAnswering(null)}
+          input={composer}
+          handle={handle}
+          live={connected}
+          onActs={setActs}
+        />
+      )}
+    </main>
+  );
+}
+function renderApp({
+  connected,
+  workspace,
+  lost,
+  state,
+  lastEvent,
+  needs,
+  setPalette,
+  stopped,
+  current,
+  entry,
+  place,
+  panel,
+  view,
+  refusal,
+  setRefusal,
+  to,
+  task,
+  owner,
+  open,
+  setAnswering,
+  composer,
+  handle,
+  setActs,
+  answer,
+  chosen,
+  palette,
+}: AppRenderProps) {
+  return (
+    <Live.Provider value={connected}>
+      <InlineRenderer.Provider value={InlineView}>
+        <ViewRegistry.Provider value={registry}>
+          <Workspace.Provider value={workspace}>
+            <div className={`app${lost ? " lost" : ""}`}>
+              <a
+                className="skip btn"
+                href="#main"
+                onClick={(e) => (e.preventDefault(), document.getElementById("main")?.focus())}
+              >
+                Skip to the main view
+              </a>
+              <HostBar
+                {...stateProps(state)}
+                connected={connected}
+                lastEvent={lastEvent}
+                waiting={needs.length}
+                onPalette={() => setPalette(true)}
+              />
+              {renderStatus(stopped, state, current, entry, place)}
+              <div className={`body${panel ? " with-panel" : ""}`}>
+                <div id="drawer" className="drawer" popover="auto">
+                  <Rail {...stateProps(state)} place={place} needs={needs} />
+                </div>
+                {renderMain({
+                  state,
+                  lost,
+                  lastEvent,
+                  view,
+                  refusal,
+                  setRefusal,
+                  place,
+                  to,
+                  task,
+                  owner,
+                  open,
+                  setAnswering,
+                  composer,
+                  handle,
+                  connected,
+                  setActs,
+                })}
+                {panel && <Panel panel={panel} place={place} {...stateProps(state)} />}
+                {state && <NeedsSheet state={state} needs={needs} onCompose={answer} />}
+                <Palette
+                  {...stateProps(state)}
+                  place={place}
+                  chosen={chosen}
+                  open={palette}
+                  onClose={() => setPalette(false)}
+                  waiting={needs.length}
+                />
+                <Layout {...stateProps(state)} place={place} needs={needs} panel={Boolean(panel)} />
+                <KeySheet />
+                <AgentCard {...stateProps(state)} />
+              </div>
+            </div>
+          </Workspace.Provider>
+        </ViewRegistry.Provider>
+      </InlineRenderer.Provider>
+    </Live.Provider>
+  );
+}
+
+function placeContext(place: Place, state: HostState | undefined, answering: HumanRequest | null) {
+  const task = place.view === "task" ? state?.tasks.find((t) => t.id === place.id) : undefined;
+  const open = answering && state?.requests.some((r) => r.id === answering.id) ? answering : null;
+  return { task, open };
+}
+function App() {
+  const { signedIn, state, connected, lastEvent, partials, choices, setSignedIn } = useHost();
+  const [answering, setAnswering] = useState<HumanRequest | null>(null);
+  const [refusal, setRefusal] = useState("");
+  const [chosen, setChosen] = useState<ChosenEntry | null>(null);
+  const [palette, setPalette] = useState(false);
+  const [stopped, setStopped] = useState<Stopped | null>(null);
+  const [acts, setActs] = useState<Act[]>([]);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const handle = useRef<ComposerHandle>(null);
+  const { place, panel, entry, instrument } = useRoute();
+  const current = place.view === "trajectory" ? place.name : "";
+  const { record, retired } = useRetired(current, state);
   api.onRefusal(setRefusal);
   api.onSignedOut(() => setSignedIn(false));
-
-  useEffect(() => {
-    const signIn = () => void api.signIn().then(setSignedIn);
-    signIn();
-    addEventListener("hashchange", signIn);
-    return () => removeEventListener("hashchange", signIn);
-  }, []);
 
   // At narrow widths the rail is a drawer, and going anywhere closes it.
   useEffect(() => {
@@ -159,32 +579,8 @@ function App() {
     return () => removeEventListener("stop", onStop);
   }, []);
 
-  useEffect(() => {
-    if (!signedIn) return;
-    const abort = new AbortController();
-    api.watchHost(
-      (event) => {
-        setLastEvent(new Date().toISOString());
-        if (event.type === "state") setState(event.state);
-        else if (event.type === "entry") setPartials((p) => ({ ...p, [event.trajectory]: null }));
-        else setPartials((p) => ({ ...p, [event.trajectory]: event.event }));
-      },
-      (live) => {
-        liveRef.current = live;
-        setConnected(live);
-      },
-      abort.signal,
-    );
-    return () => abort.abort();
-  }, [signedIn]);
-
-  useEffect(() => {
-    if (state && connected) api.openChoices().then(setChoices, () => {});
-  }, [state, connected]);
-
   const lost = Boolean(state) && !connected;
-  const task = place.view === "task" ? state?.tasks.find((t) => t.id === place.id) : undefined;
-  const open = answering && state?.requests.some((r) => r.id === answering.id) ? answering : null;
+  const { task, open } = placeContext(place, state, answering);
 
   function answer(request: HumanRequest, here = false) {
     setAnswering(request);
@@ -193,25 +589,7 @@ function App() {
     requestAnimationFrame(() => composer.current?.focus());
   }
 
-  // from is where the reference was written: a view's path, or the record that holds it.
-  async function openRef(ref: string, from?: string) {
-    const view = namesView(ref) ? await api.viewNamed(ref, from).catch((error: Error) => error) : null;
-    if (view instanceof Error && /^view:/i.test(ref)) return setRefusal(view.message);
-    if (view && !(view instanceof Error)) {
-      if (view.agent !== null) return openPlace(view.agent, view.path);
-      return place.view === "trajectory"
-        ? setParam("panel", `view:${view.path}`)
-        : go(paths.task(view.task!, view.path));
-    }
-    if (/^observation:\d+$/.test(ref)) return go(paths.observations(Number(ref.slice(12))));
-    if (/^(file|message):/.test(ref)) return setParam("panel", ref);
-    if (ref.startsWith("task:")) return go(paths.task(Number(ref.slice("task:".length))));
-    if (ref.startsWith("agent:")) return go(paths.trajectory(ref.slice("agent:".length)));
-    const address = ref.slice("entry:".length).replace(/#.*$/, "");
-    const owner = await api.entryOwner(address).catch(() => null);
-    if (!owner) return setRefusal(`Cannot open ${ref}: no such entry.`);
-    go(paths.trajectory(owner.retired_at ? owner.id : owner.trajectory, address.slice(address.lastIndexOf("/") + 1)));
-  }
+  const openRef = (ref: string, from?: string) => openReference(place, setRefusal, ref, from);
   function writeTo(task: number) {
     if (place.view !== "task" || place.id !== task) go(paths.task(task));
     requestAnimationFrame(() => handle.current?.toParticipants(task));
@@ -224,7 +602,7 @@ function App() {
     withdraw: (id: string) => handle.current?.withdraw(id),
     acts,
     writeTo,
-    state,
+    ...(state ? { state } : {}),
     partials,
   };
 
@@ -232,154 +610,55 @@ function App() {
   useTabSignals(needs.length);
   useNotifications(needs, Boolean(state));
 
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      if (
-        (event.metaKey || event.ctrlKey) &&
-        event.key === "k" &&
-        !(event.target instanceof HTMLElement && event.target.closest(".xterm"))
-      ) {
-        event.preventDefault();
-        setPalette((open) => !open);
-        return;
-      }
-      // Text fields and the terminal receive every key, so no shortcut can take one from typing.
-      if (typing(event.target)) return;
-      if (event.altKey && event.code === "Period") {
-        event.preventDefault();
-        if (current && connected) api.stopTrajectory(current);
-      } else if (event.key === "/") {
-        event.preventDefault();
-        composer.current?.focus();
-      } else if (event.key === "n" && !event.metaKey && !event.ctrlKey && !event.altKey && needs.length) {
-        event.preventDefault();
-        openNeeds();
-      }
-    }
-    addEventListener("keydown", onKey);
-    return () => removeEventListener("keydown", onKey);
-  });
+  useShortcuts(current, connected, needs.length, composer, setPalette);
 
   if (signedIn === false) return <SignedOut />;
 
-  // An agent's own view is its owner's place: the composer there writes to the owner; the shared home has none.
-  const owner =
-    place.view === "place" ? (state?.trajectories.some((t) => t.name === place.agent) ? place.agent : null) : current;
-  const to: Addressee | null = task
-    ? { kind: "task", id: task.id, title: task.title }
-    : retired
-      ? null
-      : owner
-        ? { kind: "trajectory", name: owner }
-        : place.view !== "place" && state?.trajectories.length === 1
-          ? { kind: "trajectory", name: state.trajectories[0].name }
-          : null;
+  const { owner, to } = addressee(place, state, current, task, retired);
+  const view = renderPlace({
+    place,
+    state,
+    needs,
+    task,
+    instrument,
+    current,
+    retired,
+    record,
+    partials,
+    entry,
+    panel,
+    setChosen,
+    handle,
+  });
 
-  let view = null;
-  function quoteTerminal(to: string | null, text: string) {
-    go(to ? paths.trajectory(to) : paths.floor);
-    requestAnimationFrame(() => handle.current?.insert(text));
-  }
-
-  if (place.view === "timeline") view = state && <TimelineView state={state} />;
-  else if (place.view === "observations") view = <Observations key={place.id ?? "all"} id={place.id} />;
-  else if (place.view === "tasks") view = state && <TasksPage state={state} needs={needs} />;
-  else if (place.view === "terminal")
-    view = <TerminalView key={place.id} id={place.id} onClose={() => go(paths.floor)} onQuote={quoteTerminal} />;
-  else if (place.view === "place") view = state && <AgentPlace state={state} agent={place.agent} name={place.name} />;
-  else if (place.view === "task")
-    view = task ? (
-      <TaskView
-        key={task.id}
-        task={task}
-        version={state}
-        parentTitle={state?.tasks.find((t) => t.id === task.parent_id)?.title}
-        instrument={instrument}
-      />
-    ) : (
-      state && <p className="empty">No task {place.id}.</p>
-    );
-  else if (place.view === "trajectory")
-    view = (
-      <TrajectoryView
-        key={current}
-        name={retired ? record!.name : current}
-        retired={retired}
-        state={state}
-        partial={partials[current] ?? null}
-        highlight={entry}
-        panel={panel}
-        onChoose={setChosen}
-        onWrite={(text) => handle.current?.insert(text)}
-        onQuote={(words, reference) => handle.current?.quote(words, reference)}
-      />
-    );
-  else if (state) view = <Floor state={state} partials={partials} needs={needs} />;
-
-  return (
-    <Live.Provider value={connected}>
-      <InlineRenderer.Provider value={InlineView}>
-        <ViewRegistry.Provider value={registry}>
-          <Workspace.Provider value={workspace}>
-            <div className={`app${lost ? " lost" : ""}`}>
-              <a
-                className="skip btn"
-                href="#main"
-                onClick={(e) => (e.preventDefault(), document.getElementById("main")?.focus())}
-              >
-                Skip to the main view
-              </a>
-              <HostBar
-                state={state}
-                connected={connected}
-                lastEvent={lastEvent}
-                waiting={needs.length}
-                onPalette={() => setPalette(true)}
-              />
-              {stopped && <StopReceipt stopped={stopped} />}
-              {state && <Score state={state} focus={current || null} entry={entry} here={place.view === "timeline"} />}
-              <div className={`body${panel ? " with-panel" : ""}`}>
-                <div id="drawer" className="drawer" popover="auto">
-                  <Rail state={state} place={place} needs={needs} />
-                </div>
-                <main className="main" id="main" tabIndex={-1}>
-                  {lost && <LostBanner state={state!} lastEvent={lastEvent} />}
-                  <div className="view">{view}</div>
-                  {refusal && <Refusal message={refusal} onDismiss={() => setRefusal("")} />}
-                  {place.view !== "terminal" && state && (
-                    <Composer
-                      state={state}
-                      to={to}
-                      context={task ? `task:${task.id}` : owner ? `agent:${owner}` : "floor"}
-                      answering={open}
-                      onAnswered={() => setAnswering(null)}
-                      input={composer}
-                      handle={handle}
-                      live={connected}
-                      onActs={setActs}
-                    />
-                  )}
-                </main>
-                {panel && <Panel panel={panel} place={place} state={state} />}
-                {state && <NeedsSheet state={state} needs={needs} onCompose={answer} />}
-                <Palette
-                  state={state}
-                  place={place}
-                  chosen={chosen}
-                  open={palette}
-                  onClose={() => setPalette(false)}
-                  waiting={needs.length}
-                />
-                <Layout state={state} place={place} needs={needs} panel={Boolean(panel)} />
-                <KeySheet />
-                <AgentCard state={state} />
-              </div>
-            </div>
-          </Workspace.Provider>
-        </ViewRegistry.Provider>
-      </InlineRenderer.Provider>
-    </Live.Provider>
-  );
+  return renderApp({
+    connected,
+    workspace,
+    lost,
+    state,
+    lastEvent,
+    needs,
+    setPalette,
+    stopped,
+    current,
+    entry,
+    place,
+    panel,
+    view,
+    refusal,
+    setRefusal,
+    to,
+    task,
+    owner,
+    open,
+    setAnswering,
+    composer,
+    handle,
+    setActs,
+    answer,
+    chosen,
+    palette,
+  });
 }
 
 createRoot(document.getElementById("root")!).render(<App />);

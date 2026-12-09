@@ -16,25 +16,27 @@ type Schema = {
 };
 
 // A schema as a compact signature, such as { label: string, value: string | number | null }.
+function arraySignature(items: Schema): string {
+  const element = signature(items);
+  return (items.anyOf || items.oneOf || Array.isArray(items.type) ? `(${element})` : element) + "[]";
+}
+
 function signature(s: Schema): string {
   const union = s.anyOf ?? s.oneOf;
   if (union) return union.map(signature).join(" | ");
   if (s.const !== undefined) return JSON.stringify(s.const);
   if (s.enum) return s.enum.map((v) => JSON.stringify(v)).join(" | ");
   if (Array.isArray(s.type)) return s.type.join(" | ");
-  if (s.type === "array")
-    return (
-      (s.items!.anyOf || s.items!.oneOf || Array.isArray(s.items!.type)
-        ? `(${signature(s.items!)})`
-        : signature(s.items!)) + "[]"
-    );
-  if (s.type === "object") {
-    const fields = Object.entries(s.properties ?? {}).map(
-      ([key, value]) => `${key}${s.required?.includes(key) ? "" : "?"}: ${signature(value)}`,
-    );
-    return fields.length ? `{ ${fields.join(", ")} }` : "{}";
-  }
+  if (s.type === "array") return arraySignature(s.items ?? {});
+  if (s.type === "object") return objectSignature(s);
   return s.type ?? "any";
+}
+
+function objectSignature(s: Schema): string {
+  const fields = Object.entries(s.properties ?? {}).map(
+    ([key, value]) => `${key}${s.required?.includes(key) ? "" : "?"}: ${signature(value)}`,
+  );
+  return fields.length ? `{ ${fields.join(", ")} }` : "{}";
 }
 
 const shape = (schema: z.ZodType) => signature(z.toJSONSchema(schema, { unrepresentable: "any" }) as Schema);

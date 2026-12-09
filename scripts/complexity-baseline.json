@@ -102,46 +102,6 @@
   "src/host.ts:/createHost#1/startTrajectory#1": {
     "complexity": 13
   },
-  "src/instruments/files.ts:/choose#1": {
-    "complexity": 23
-  },
-  "src/instruments/files.ts:/openChoices#1": {
-    "complexity": 22
-  },
-  "src/instruments/files.ts:/readViewSource#1": {
-    "complexity": 11
-  },
-  "src/instruments/files.ts:/recordText#1": {
-    "complexity": 12
-  },
-  "src/instruments/files.ts:/reportViewError#1": {
-    "complexity": 12
-  },
-  "src/instruments/files.ts:/viewNamed#1": {
-    "complexity": 11
-  },
-  "src/instruments/parse.ts:/csv#1": {
-    "complexity": 18,
-    "depths": [4]
-  },
-  "src/instruments/parse.ts:/frontMatter#1": {
-    "complexity": 13
-  },
-  "src/instruments/reference.ts:/signature#1": {
-    "complexity": 14
-  },
-  "src/instruments/sources.ts:/evaluated#1": {
-    "complexity": 15
-  },
-  "src/instruments/validate.ts:/check#1": {
-    "complexity": 50
-  },
-  "src/instruments/validate.ts:/proposalErrors#1": {
-    "complexity": 15
-  },
-  "src/instruments/validate.ts:/scan#1": {
-    "complexity": 21
-  },
   "src/pty.ts:/createTerminals#1/agentCall#1": {
     "complexity": 18
   },
@@ -154,75 +114,11 @@
   "src/shell.ts:/runCommand#1": {
     "complexity": 13
   },
-  "src/ui/composer.tsx:/Composer#1": {
-    "complexity": 124,
-    "depths": [4, 4]
-  },
-  "src/ui/composer.tsx:/Composer#1/onKey#1": {
-    "complexity": 28
-  },
-  "src/ui/composer.tsx:/Composer#1/send#1": {
-    "complexity": 25
-  },
-  "src/ui/composer.tsx:/linkedRef#1": {
-    "complexity": 13
-  },
-  "src/ui/evidence.tsx:/EntryEvidence#1": {
-    "complexity": 20
-  },
-  "src/ui/evidence.tsx:/FileEvidence#1": {
-    "complexity": 24
-  },
-  "src/ui/evidence.tsx:/MessageEvidence#1": {
-    "complexity": 13
-  },
-  "src/ui/instruments.tsx:/InlineView#1": {
-    "complexity": 11
-  },
-  "src/ui/instruments.tsx:/InstrumentView#1": {
-    "complexity": 27
-  },
-  "src/ui/instruments.tsx:/PositionRow#1": {
-    "complexity": 17
-  },
-  "src/ui/instruments.tsx:/recordsOf#1": {
-    "complexity": 25
-  },
-  "src/ui/main.tsx:/App#1": {
-    "complexity": 55
-  },
-  "src/ui/main.tsx:/App#1/openRef#1": {
-    "complexity": 14
-  },
-  "src/ui/main.tsx:/App#1/useEffect[0]#8/onKey#1": {
-    "complexity": 18
-  },
   "src/ui/output.tsx:/Output#1": {
     "complexity": 34
   },
   "src/ui/output.tsx:/Output#1/onKeyDown#1": {
     "complexity": 15
-  },
-  "src/ui/panel.tsx:/align#1": {
-    "complexity": 13
-  },
-  "src/ui/panel.tsx:/ComparePanel#1": {
-    "complexity": 19
-  },
-  "src/ui/panel.tsx:/ComparePanel#1/map[0]#4": {
-    "complexity": 13
-  },
-  "src/ui/panel.tsx:/Panel#1": {
-    "complexity": 11
-  },
-  "src/ui/panel.tsx:/StackPanel#1": {
-    "complexity": 11
-  },
-  "src/ui/terminal.tsx:/controlSpans#1": {
-    "complexity": 12
-  },
-  "src/ui/terminal.tsx:/TerminalView#1": {
-    "complexity": 88
   },
   "src/ui/timeline.tsx:/Playhead#1": {
     "complexity": 14
