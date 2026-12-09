@@ -339,16 +339,19 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     [
       "GET",
       /^\/api\/watch$/,
-      async ({ request, response, url }) => {
+      async ({ response, url }) => {
         // One event, naming the path as asked, per change in a directory a page's view reads, for as long as the page asks.
         const paths = [
           ...url.searchParams.getAll("flat").map((path) => ({ path, deep: false })),
           ...url.searchParams.getAll("deep").map((path) => ({ path, deep: true })),
         ];
-        const close = await watchPaths(host, paths, (path) => writeEvent(response)({ path }));
-        if (request.destroyed) return close();
+        const close = await watchPaths(host, paths, (path) => {
+          if (response.headersSent && !response.destroyed) writeEvent(response)({ path });
+        });
+        if (response.destroyed) return close();
+        response.on("close", close);
         openEvents(response);
-        request.on("close", close);
+        response.flushHeaders();
       },
     ],
     [

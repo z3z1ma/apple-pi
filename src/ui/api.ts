@@ -120,19 +120,47 @@ async function post<T>(path: string, body: unknown = {}): Promise<T | null> {
 // Calls the stream's handler with each event until the stream ends; rejects when it cannot open or is aborted.
 async function stream<T>(path: string, onEvent: (event: T) => void, signal: AbortSignal) {
   const response = await request(path, { signal });
-  if (!response.ok) throw new Error(`The host answered ${response.status}.`);
-  return readEvents(response, onEvent);
+  return readEvents(response, onEvent, signal);
 }
 
-async function readEvents<T>(response: Response, onEvent: (event: T) => void) {
+async function readEvents<T>(response: Response, onEvent: (event: T) => void, signal: AbortSignal) {
+  if (!response.ok) throw new Error(`The host answered ${response.status}.`);
   const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+  const cancel = () => void reader.cancel().catch(() => {});
+  signal.addEventListener("abort", cancel, { once: true });
   let buffer = "";
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) return;
-    const lines = (buffer + value).split("\n");
-    buffer = lines.pop()!;
-    for (const line of lines) onEvent(JSON.parse(line));
+  try {
+    while (!signal.aborted) {
+      const { value, done } = await reader.read();
+      if (done) return;
+      const lines = (buffer + value).split("\n");
+      buffer = lines.pop()!;
+      lines.forEach((line) => {
+        if (!signal.aborted) onEvent(JSON.parse(line));
+      });
+    }
+  } finally {
+    signal.removeEventListener("abort", cancel);
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
+// Only subscriptions retry: a lost connection or clean EOF starts a fresh subscription after a short delay.
+// Aborting the subscription also cancels that delay; a refused identity ends the loop.
+async function subscribe(signal: AbortSignal, connect: () => Promise<void>) {
+  while (!signal.aborted && token) {
+    await connect().catch(() => {});
+    if (signal.aborted || !token) return;
+    await new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", done);
+        resolve();
+      };
+      const timer = setTimeout(done, 1000);
+      signal.addEventListener("abort", done, { once: true });
+    });
   }
 }
 
@@ -153,7 +181,7 @@ export async function watchHost(
   onLive: (live: boolean) => void,
   signal: AbortSignal,
 ) {
-  while (!signal.aborted && token) {
+  await subscribe(signal, async () => {
     let state: HostState;
     const receive = (received: HostStreamEvent) => {
       const event: HostEvent =
@@ -163,10 +191,12 @@ export async function watchHost(
       onEvent(event);
       hostListeners.forEach((listener) => listener(event));
     };
-    await stream("/api/events", receive, signal).catch(() => {});
-    onLive(false);
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-  }
+    try {
+      await stream("/api/events", receive, signal);
+    } finally {
+      onLive(false);
+    }
+  });
 }
 
 export const watchTerminal = (id: string, view: string, onEvent: (event: ViewerEvent) => void, signal: AbortSignal) =>
@@ -185,9 +215,23 @@ function watchAgain() {
     watching?.abort();
     watching = watched.size ? new AbortController() : undefined;
     if (!watching) return;
-    const changed = ({ path }: { path: string }) =>
-      watched.forEach((w) => w.path === path && w.listeners.forEach((listener) => listener()));
-    stream(`/api/watch?${[...watched.keys()].join("&")}`, changed, watching.signal).catch(() => {});
+    const signal = watching.signal;
+    const paths = [...watched.keys()];
+    const notify = (path?: string) => {
+      const listeners = new Set<() => void>();
+      for (const key of paths) {
+        const w = watched.get(key);
+        if (w && (path === undefined || path === w.path)) w.listeners.forEach((listener) => listeners.add(listener));
+      }
+      listeners.forEach((listener) => listener());
+    };
+    void subscribe(signal, async () => {
+      const response = await request(`/api/watch?${paths.join("&")}`, { signal });
+      // No change events are retained during a disconnect (or while the set is replaced). Read again once
+      // the server has installed the watches so the next notification cannot leave an unseen gap.
+      if (response.ok && !signal.aborted) notify();
+      await readEvents<{ path: string }>(response, ({ path }) => notify(path), signal);
+    });
   });
 }
 export function watchPath(path: string, deep: boolean, listener: () => void) {
@@ -196,9 +240,10 @@ export function watchPath(path: string, deep: boolean, listener: () => void) {
     watched.set(key, { path, listeners: new Set() });
     watchAgain();
   }
-  watched.get(key)!.listeners.add(listener);
+  const w = watched.get(key)!;
+  w.listeners.add(listener);
   return () => {
-    const w = watched.get(key)!;
+    if (watched.get(key) !== w) return;
     w.listeners.delete(listener);
     if (!w.listeners.size) {
       watched.delete(key);
@@ -214,45 +259,84 @@ type SourceEvent = SourceOutcome & { view: string; name: string };
 // The views the page shows, each as {path, task?, revision, state}, read by the host over one stream for the whole page.
 // When the set changes the page opens a new stream and closes the old one once the new one is open, so the host goes on
 // with each source both share instead of reading it again. Returns the unsubscribe.
-const shown = new Map<string, Set<(event: SourceEvent) => void>>();
+const shown = new Map<
+  string,
+  {
+    listeners: Set<(event: SourceEvent) => void>;
+    outcomes: Map<string, { event: SourceEvent; text: string }>;
+  }
+>();
 let showing: AbortController | undefined;
+let active: AbortController | undefined;
 let reshow = false;
 function showAgain() {
   if (reshow) return;
   reshow = true;
   queueMicrotask(() => {
     reshow = false;
-    const previous = showing;
+    // Keep the established stream's sources held, but stop a superseded attempt to open its replacement.
+    if (showing !== active) showing?.abort();
     showing = shown.size ? new AbortController() : undefined;
-    if (!showing) return previous?.abort();
-    const body = JSON.stringify({ views: [...shown.keys()] });
-    request("/api/views/data", {
-      method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json" },
-      body,
-      signal: showing.signal,
-    })
-      .then((response) => {
-        previous?.abort();
-        if (response.ok)
-          return readEvents<SourceEvent>(response, (event) =>
-            shown.get(event.view)?.forEach((listener) => listener(event)),
-          );
-        return undefined;
-      })
-      .catch(() => previous?.abort());
+    if (!showing) {
+      active?.abort();
+      active = undefined;
+      return;
+    }
+    const current = showing;
+    const held = new Map(shown);
+    const body = JSON.stringify({ views: [...held.keys()] });
+    void subscribe(current.signal, async () => {
+      try {
+        const response = await request("/api/views/data", {
+          method: "POST",
+          headers: { "content-type": "application/json", accept: "application/json" },
+          body,
+          signal: current.signal,
+        });
+        if (showing === current && response.ok && !current.signal.aborted) {
+          if (active !== current) active?.abort();
+          active = current;
+        }
+        await readEvents<SourceEvent>(
+          response,
+          (event) => {
+            if (active !== current) return;
+            const view = held.get(event.view);
+            if (!view || shown.get(event.view) !== view) return;
+            const text = JSON.stringify(event);
+            if (view.outcomes.get(event.name)?.text === text) return;
+            view.outcomes.set(event.name, { event, text });
+            view.listeners.forEach((listener) => listener(event));
+          },
+          current.signal,
+        );
+      } finally {
+        if (active === current) active = undefined;
+        // A failed replacement leaves the established stream serving its still-held views. The old stream
+        // must not reconnect once it ends, and an identity refusal closes it as well.
+        if (showing !== current) current.abort();
+        if (!token) {
+          active?.abort();
+          active = undefined;
+        }
+      }
+    });
   });
 }
 export function showView(view: string, listener: (event: SourceEvent) => void) {
   if (!shown.has(view)) {
-    shown.set(view, new Set());
+    shown.set(view, { listeners: new Set(), outcomes: new Map() });
     showAgain();
   }
-  shown.get(view)!.add(listener);
+  const held = shown.get(view)!;
+  if (!held.listeners.has(listener)) {
+    held.listeners.add(listener);
+    held.outcomes.forEach(({ event }) => listener(event));
+  }
   return () => {
-    const listeners = shown.get(view)!;
-    listeners.delete(listener);
-    if (!listeners.size) {
+    if (shown.get(view) !== held) return;
+    held.listeners.delete(listener);
+    if (!held.listeners.size) {
       shown.delete(view);
       showAgain();
     }
