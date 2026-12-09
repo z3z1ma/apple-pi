@@ -169,15 +169,6 @@ export function restoreCheckpoint(checkpointDir: string, stateDir: string, cwd: 
   const store = openStore(join(stateDir, "workspace.db"));
   try {
     const source = store.checkpointSource(checkpoint);
-    const revision = revisionOf(cwd);
-    const dirty = uncommittedChanges(cwd);
-    const changes = (changed: boolean | null) => (changed ? " with uncommitted changes" : "");
-    const comparison =
-      source.revision !== revision
-        ? "different"
-        : source.dirty || dirty
-          ? "same commit; uncommitted changes are not in the checkpoint, so working files can differ"
-          : "same";
     const unresolved = resolved.map(
       (d) =>
         `task ${d.task} ${d.path} -> ${d.target} (${d.reason} at the checkpoint; ${d.resolves_here ? "resolves" : "does not resolve"} here)`,
@@ -186,7 +177,7 @@ export function restoreCheckpoint(checkpointDir: string, stateDir: string, cwd: 
       `Host change: restored from checkpoint ${source.id}, taken ${source.created_at} on host ${source.hostname} (host id ${source.host_id}, state directory ${source.state_dir}).`,
       `Now on host ${hostname()}, state directory ${stateDir}.`,
       `Working directory: ${cwd} (verified to exist); at the checkpoint it was ${source.cwd}.`,
-      `Repository revision: ${source.revision ?? "not a Git checkout"}${changes(source.dirty === 1)} at the checkpoint, ${revision ?? "not a Git checkout"}${changes(dirty)} here (${comparison}).`,
+      repositoryFact(source, cwd),
       `Task directories: ${tasks.map((task) => `task ${task.id} at ${task.dir} (${readdirSync(task.dir).length} entries), was ${task.source}`).join("; ") || "none"}.`,
       `Unresolved dependencies: ${unresolved.join("; ") || "none"}.`,
     ];
@@ -199,6 +190,19 @@ export function restoreCheckpoint(checkpointDir: string, stateDir: string, cwd: 
     store.close();
   }
   return { checkpoint, tasks, dependencies: resolved };
+}
+
+function repositoryFact(source: { revision: string | null; dirty: number | null }, cwd: string) {
+  const revision = revisionOf(cwd);
+  const dirty = uncommittedChanges(cwd);
+  const changes = (changed: boolean | null) => (changed ? " with uncommitted changes" : "");
+  const comparison =
+    source.revision !== revision
+      ? "different"
+      : source.dirty || dirty
+        ? "same commit; uncommitted changes are not in the checkpoint, so working files can differ"
+        : "same";
+  return `Repository revision: ${source.revision ?? "not a Git checkout"}${changes(source.dirty === 1)} at the checkpoint, ${revision ?? "not a Git checkout"}${changes(dirty)} here (${comparison}).`;
 }
 
 // Each dependency with whether its link resolves in the task's current directory.

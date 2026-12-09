@@ -29,7 +29,7 @@ export function stateChanges(before: HostState, after: HostState): StateChanges 
         set: value.filter((item) => was.get(item.id) !== JSON.stringify(item)),
         removed: old.flatMap((item) => (ids.has(item.id) ? [] : [item.id])),
       };
-      if (merge(old, change).some((item, i) => item.id !== value[i].id)) change.order = value.map((item) => item.id);
+      if (merge(old, change).some((item, i) => item.id !== value[i]?.id)) change.order = value.map((item) => item.id);
       if (change.set.length || change.removed.length || change.order) changes.lists[key] = change;
     } else if (JSON.stringify(old) !== JSON.stringify(value)) Object.assign(changes.fields, { [key]: value });
   }

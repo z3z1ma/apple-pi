@@ -21,14 +21,29 @@ export function reference(
   if (ref.toLowerCase() === "human")
     return { ref: "human", kind: "human", key: "human", agent: null, revision: null, fragment: null };
   const [, scheme, body] = /^([a-z][\w+.-]*):(.+)$/i.exec(ref) ?? [];
-  if (!scheme)
+  if (!scheme || !body)
     throw new Error(`${ref} is not a reference: <kind>:<id>, such as task:3, file:/abs/path or jira:PI-7, or human.`);
   const kind = scheme.toLowerCase();
   const [rest, fragment = null] = splitAt(body, body.indexOf("#"));
+  const [key, revision] = revisionOf(rest);
+  if (kind !== "trajectory" && kind !== "entry") return { ref, kind, key, agent: null, revision, fragment };
+  return agentReference(kind, key, revision, fragment, agentNamed);
+}
+
+function revisionOf(rest: string): [string, string | null] {
   // An @ followed by a path, as in node_modules/@scope/name, or in a URL, does not start a revision.
   const at = rest.startsWith("//") ? -1 : rest.lastIndexOf("@");
   const [key, revision = null] = at > 0 && !rest.includes("/", at) ? splitAt(rest, at) : [rest];
-  if (kind !== "trajectory" && kind !== "entry") return { ref, kind, key, agent: null, revision, fragment };
+  return [key, revision];
+}
+
+function agentReference(
+  kind: string,
+  key: string,
+  revision: string | null,
+  fragment: string | null,
+  agentNamed: (name: string, entry?: string) => { id: string; name: string },
+): Reference {
   const [name, entry] = splitAt(key, key.indexOf("/"));
   const agent = agentNamed(name, kind === "entry" ? entry : undefined);
   const stored = `${kind}:${name === agent.id ? agent.id : agent.name}${entry === undefined ? "" : `/${entry}`}${revision === null ? "" : `@${revision}`}${fragment === null ? "" : `#${fragment}`}`;

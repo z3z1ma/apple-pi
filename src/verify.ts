@@ -141,32 +141,47 @@ const TLC_VIOLATIONS: Record<number, string> = {
   14: "assert",
 };
 
-async function runTlc(run: Runner, file: string, options: Static<typeof tlc>, timeoutSeconds?: number) {
-  const jar = requireEnv("TLA2TOOLS_JAR", "TLC");
-  const metadir = mkdtempSync(join(tmpdir(), "tlc-"));
-  const config = options.config ?? file.replace(/\.tla$/, ".cfg");
-  const args = ["-XX:+UseParallelGC", "-cp", jar, "tlc2.TLC", "-metadir", metadir, "-config", config];
-  if (options.checkDeadlock === false) args.push("-deadlock");
-  if (options.workers) args.push("-workers", String(options.workers));
-  if (options.simulate)
-    args.push("-simulate", `num=${options.simulate.traces}`, "-depth", String(options.simulate.depth));
-  args.push(file);
-  const { code, output, timedOut } = await run("java", args).finally(() =>
-    rmSync(metadir, { recursive: true, force: true }),
-  );
-
+function tlcStatistics(output: string, simulate: boolean) {
   const stats = /(\d+) states generated, (\d+) distinct states found, (\d+) states left on queue/.exec(output);
-  const facts = {
+  return {
+    states: stats ? { generated: Number(stats[1]), distinct: Number(stats[2]), leftOnQueue: Number(stats[3]) } : null,
+    simulatedStatesChecked: simulate ? Number(/(\d+) states checked/.exec(output)?.[1]) : undefined,
+    depth: Number(/The depth of the complete state graph search is (\d+)/.exec(output)?.[1]) || null,
+  };
+}
+
+function tlcFacts(output: string, config: string, options: Static<typeof tlc>) {
+  return {
     version: /^TLC2 Version (.+)$/m.exec(output)?.[1] ?? null,
     mode: options.simulate ? "random simulation" : "exhaustive breadth-first search",
     exhaustive: !options.simulate,
     config: { path: config, text: existsSync(config) ? readFileSync(config, "utf8") : null },
     simulate: options.simulate,
     checkDeadlock: options.checkDeadlock ?? "as configured",
-    states: stats ? { generated: Number(stats[1]), distinct: Number(stats[2]), leftOnQueue: Number(stats[3]) } : null,
-    simulatedStatesChecked: options.simulate ? Number(/(\d+) states checked/.exec(output)?.[1]) : undefined,
-    depth: Number(/The depth of the complete state graph search is (\d+)/.exec(output)?.[1]) || null,
+    ...tlcStatistics(output, Boolean(options.simulate)),
   };
+}
+
+function tlcArgs(jar: string, metadir: string, config: string, file: string, options: Static<typeof tlc>) {
+  const args = ["-XX:+UseParallelGC", "-cp", jar, "tlc2.TLC", "-metadir", metadir, "-config", config];
+  if (options.checkDeadlock === false) args.push("-deadlock");
+  if (options.workers) args.push("-workers", String(options.workers));
+  if (options.simulate)
+    args.push("-simulate", `num=${options.simulate.traces}`, "-depth", String(options.simulate.depth));
+  args.push(file);
+  return args;
+}
+
+async function runTlc(run: Runner, file: string, options: Static<typeof tlc>, timeoutSeconds?: number) {
+  const jar = requireEnv("TLA2TOOLS_JAR", "TLC");
+  const metadir = mkdtempSync(join(tmpdir(), "tlc-"));
+  const config = options.config ?? file.replace(/\.tla$/, ".cfg");
+  const args = tlcArgs(jar, metadir, config, file, options);
+  const { code, output, timedOut } = await run("java", args).finally(() =>
+    rmSync(metadir, { recursive: true, force: true }),
+  );
+
+  const facts = tlcFacts(output, config, options);
   if (timedOut) return { ...facts, ...timeoutResult(timeoutSeconds, output) };
   if (code === 0) {
     const meaning = options.simulate
@@ -193,16 +208,29 @@ async function runTlc(run: Runner, file: string, options: Static<typeof tlc>, ti
   };
 }
 
-async function runApalache(run: Runner, file: string, options: Static<typeof apalache>, timeoutSeconds?: number) {
-  const check = async (init: string | undefined, inv: string[] | undefined, length: number, extra: string[]) => {
+function apalacheArgs(
+  runDir: string,
+  file: string,
+  options: Static<typeof apalache>,
+  init: string | undefined,
+  inv: string[] | undefined,
+  length: number,
+  extra: string[],
+) {
+  const args = ["check", `--out-dir=${join(runDir, "out")}`, `--run-dir=${runDir}`, `--length=${length}`, ...extra];
+  if (options.config) args.push(`--config=${options.config}`);
+  if (options.cinit) args.push(`--cinit=${options.cinit}`);
+  if (options.next) args.push(`--next=${options.next}`);
+  if (init) args.push(`--init=${init}`);
+  if (inv?.length) args.push(`--inv=${inv.join(",")}`);
+  args.push(file);
+  return args;
+}
+
+function apalacheChecker(run: Runner, file: string, options: Static<typeof apalache>) {
+  return async (init: string | undefined, inv: string[] | undefined, length: number, extra: string[]) => {
     const runDir = mkdtempSync(join(tmpdir(), "apalache-"));
-    const args = ["check", `--out-dir=${join(runDir, "out")}`, `--run-dir=${runDir}`, `--length=${length}`, ...extra];
-    if (options.config) args.push(`--config=${options.config}`);
-    if (options.cinit) args.push(`--cinit=${options.cinit}`);
-    if (options.next) args.push(`--next=${options.next}`);
-    if (init) args.push(`--init=${init}`);
-    if (inv?.length) args.push(`--inv=${inv.join(",")}`);
-    args.push(file);
+    const args = apalacheArgs(runDir, file, options, init, inv, length, extra);
     try {
       const { output, timedOut } = await run("apalache-mc", args);
       const tracePath = join(runDir, "violation.itf.json");
@@ -217,45 +245,73 @@ async function runApalache(run: Runner, file: string, options: Static<typeof apa
       rmSync(runDir, { recursive: true, force: true });
     }
   };
+}
 
-  const { length, invariant, init } = options;
+async function runApalache(run: Runner, file: string, options: Static<typeof apalache>, timeoutSeconds?: number) {
+  const check = apalacheChecker(run, file, options);
+
+  const { length, invariant } = options;
   if ((length === undefined) === (invariant === undefined))
     throw new Error("Apalache needs either length, for a bounded check, or invariant, for an inductive check.");
-  if (length !== undefined) {
-    const extra = [
-      ...(options.temporal ? [`--temporal=${options.temporal.join(",")}`] : []),
-      ...(options.checkDeadlock === false ? ["--no-deadlock"] : []),
-    ];
-    const { version, outcome, trace, timedOut, output } = await check(init, options.inv, length, extra);
-    const facts = {
-      version,
-      mode: "bounded",
-      length,
-      init: init ?? "Init",
-      inv: options.inv ?? [],
-      temporal: options.temporal ?? [],
-      checkDeadlock: options.checkDeadlock !== false,
+  if (length !== undefined) return runBoundedApalache(check, options, length, timeoutSeconds);
+  return runInductiveApalache(check, options, invariant!, timeoutSeconds);
+}
+
+async function runBoundedApalache(
+  check: ReturnType<typeof apalacheChecker>,
+  options: Static<typeof apalache>,
+  length: number,
+  timeoutSeconds?: number,
+) {
+  const { init } = options;
+  const extra = [
+    ...(options.temporal ? [`--temporal=${options.temporal.join(",")}`] : []),
+    ...(options.checkDeadlock === false ? ["--no-deadlock"] : []),
+  ];
+  const result = await check(init, options.inv, length, extra);
+  const facts = {
+    version: result.version,
+    mode: "bounded",
+    length,
+    init: init ?? "Init",
+    inv: options.inv ?? [],
+    temporal: options.temporal ?? [],
+    checkDeadlock: options.checkDeadlock !== false,
+  };
+  return { ...facts, ...boundedApalacheVerdict(result, length, timeoutSeconds) };
+}
+
+function boundedApalacheVerdict(
+  { outcome, trace, timedOut, output }: Awaited<ReturnType<ReturnType<typeof apalacheChecker>>>,
+  length: number,
+  timeoutSeconds?: number,
+) {
+  if (timedOut) return timeoutResult(timeoutSeconds, output);
+  if (outcome === "NoError")
+    return {
+      verdict: "no_violation_up_to_length",
+      meaning: `No execution of at most ${length} steps from the initial states violates the checked properties; longer executions were not explored.`,
     };
-    if (timedOut) return { ...facts, ...timeoutResult(timeoutSeconds, output) };
-    if (outcome === "NoError")
-      return {
-        ...facts,
-        verdict: "no_violation_up_to_length",
-        meaning: `No execution of at most ${length} steps from the initial states violates the checked properties; longer executions were not explored.`,
-      };
-    if (outcome === "Error" || outcome === "Deadlock")
-      return {
-        ...facts,
-        verdict: outcome === "Error" ? "violation" : "deadlock",
-        meaning: `Apalache found an execution of at most ${length} steps that ends in a ${outcome === "Error" ? "property violation" : "deadlock"}.`,
-        trace,
-      };
-    return { ...facts, ...errorResult(output) };
-  }
+  if (outcome === "Error" || outcome === "Deadlock")
+    return {
+      verdict: outcome === "Error" ? "violation" : "deadlock",
+      meaning: `Apalache found an execution of at most ${length} steps that ends in a ${outcome === "Error" ? "property violation" : "deadlock"}.`,
+      trace,
+    };
+  return errorResult(output);
+}
+
+async function runInductiveApalache(
+  check: ReturnType<typeof apalacheChecker>,
+  options: Static<typeof apalache>,
+  invariant: string,
+  timeoutSeconds?: number,
+) {
+  const { init } = options;
 
   const steps = [
-    { claim: `${init ?? "Init"} implies ${invariant}`, init, inv: [invariant!], length: 0 },
-    { claim: `${invariant} is preserved by every step`, init: invariant, inv: [invariant!], length: 1 },
+    { claim: `${init ?? "Init"} implies ${invariant}`, init, inv: [invariant], length: 0 },
+    { claim: `${invariant} is preserved by every step`, init: invariant, inv: [invariant], length: 1 },
     ...(options.inv ?? []).map((inv) => ({
       claim: `${invariant} implies ${inv}`,
       init: invariant,
@@ -368,7 +424,7 @@ async function runLean(run: Runner, file: string, options: Static<typeof lean>, 
   const axioms: Record<string, string[]> = {};
   for (const m of messages) {
     const match = /^'(.+)' (?:does not depend on any axioms|depends on axioms: \[(.*)\])$/.exec(m.data);
-    if (match) axioms[match[1]] = match[2] ? match[2].split(", ") : [];
+    if (match?.[1] !== undefined) axioms[match[1]] = match[2] ? match[2].split(", ") : [];
   }
   const extraAxioms = [...new Set(Object.values(axioms).flat())].filter(
     (axiom) => !STANDARD_AXIOMS.includes(axiom) && axiom !== "sorryAx",
@@ -410,10 +466,8 @@ export const verify = {
   parameters,
   run: async (cwd: string, { path, engine, timeoutSeconds }: Params, env: NodeJS.ProcessEnv, signal?: AbortSignal) => {
     const file = resolve(cwd, path);
-    const config = (options: { config?: string }) => ({
-      ...options,
-      config: options.config && resolve(cwd, options.config),
-    });
+    const config = <T extends { config?: string }>(options: T): T =>
+      options.config ? { ...options, config: resolve(cwd, options.config) } : options;
     if (!existsSync(file)) throw new Error(`${path} does not exist.`);
     // An engine's own temporary files, such as those apalache-mc's launcher leaves, go in a directory removed after the call.
     const scratch = mkdtempSync(join(tmpdir(), "verify-"));

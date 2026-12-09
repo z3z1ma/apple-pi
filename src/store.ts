@@ -1,3 +1,4 @@
+import { readScore } from "./score.ts";
 import type { AmbientSnapshot } from "./ambient.ts";
 import { createHash } from "node:crypto";
 import { constants, copyFileSync } from "node:fs";
@@ -702,12 +703,12 @@ export function nearestOf(word: string, candidates: string[]) {
     for (let i = 1; i <= a.length; i++) {
       const next = [i];
       for (let j = 1; j <= b.length; j++)
-        next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        next[j] = Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
       row = next;
     }
     let prefix = 0;
     while (prefix < a.length && a[prefix] === b[prefix]) prefix++;
-    return { candidate, distance: row[b.length], prefix };
+    return { candidate, distance: row[b.length]!, prefix };
   };
   const near = candidates
     .map(rank)
@@ -770,16 +771,13 @@ function rebuildDerived(db: DatabaseSync) {
 // A state directory this host cannot use, with a message for the operator.
 export class Refusal extends Error {}
 
-// Gives the schema to an empty database and refuses one that holds another schema, without changing it.
-function openDatabase(path: string) {
-  const db = new DatabaseSync(path);
-  const empty = !db.prepare("SELECT 1 FROM sqlite_schema").get();
-  if (!empty && db.prepare("PRAGMA user_version").get()!.user_version === beforeMessageRefs) {
+function migrateDatabase(db: DatabaseSync) {
+  if (db.prepare("PRAGMA user_version").get()!.user_version === beforeMessageRefs) {
     db.exec(
       `BEGIN; ALTER TABLE messages ADD COLUMN refs TEXT; ALTER TABLE script_calls ADD COLUMN result_json TEXT; PRAGMA user_version = ${beforeBudgets}; COMMIT;`,
     );
   }
-  if (!empty && db.prepare("PRAGMA user_version").get()!.user_version === beforeBudgets) {
+  if (db.prepare("PRAGMA user_version").get()!.user_version === beforeBudgets) {
     db.exec(`BEGIN; CREATE TABLE IF NOT EXISTS budgets (
   trajectory_id TEXT PRIMARY KEY REFERENCES trajectories(id),
   usd REAL CHECK (usd >= 0),
@@ -793,10 +791,17 @@ function openDatabase(path: string) {
 );
  PRAGMA user_version = ${beforeObservationsAndDeadlines}; COMMIT;`);
   }
-  if (!empty && db.prepare("PRAGMA user_version").get()!.user_version === beforeObservationsAndDeadlines) {
+  if (db.prepare("PRAGMA user_version").get()!.user_version === beforeObservationsAndDeadlines) {
     // All additions are CREATE IF NOT EXISTS; the journal/foreign-key pragmas stay outside the transaction.
     db.exec(`BEGIN; ${schema.slice(schema.indexOf("CREATE TABLE"))} PRAGMA user_version = ${schemaId}; COMMIT;`);
   }
+}
+
+// Gives the schema to an empty database and refuses one that holds another schema, without changing it.
+function openDatabase(path: string) {
+  const db = new DatabaseSync(path);
+  const empty = !db.prepare("SELECT 1 FROM sqlite_schema").get();
+  if (!empty) migrateDatabase(db);
   if (!empty && db.prepare("PRAGMA user_version").get()!.user_version !== schemaId) {
     db.close();
     throw new Refusal(
@@ -854,9 +859,9 @@ export function openStore(path: string) {
         id,
         target.usd ?? null,
         target.responses ?? null,
-        baseline.usd,
-        baseline.responses,
-        baseline.unknown,
+        baseline.usd!,
+        baseline.responses!,
+        baseline.unknown!,
         now(),
       );
     });
@@ -977,6 +982,113 @@ export function openStore(path: string) {
     );
   }
 
+  function recordEntryUsage(trajectoryId: string, seq: number, entry: SessionEntry) {
+    if (entry.type === "message" && entry.message.role === "assistant") {
+      // Historical persisted messages may omit usage fields despite the current SDK type.
+      const {
+        input = null,
+        output = null,
+        cacheRead = null,
+        cacheWrite = null,
+        cost,
+      } = (entry.message.usage ?? {}) as Partial<typeof entry.message.usage>;
+      const usage = [input, output, cacheRead, cacheWrite, cost?.total ?? null];
+      db.prepare("INSERT INTO entry_usage VALUES (?, ?, ?, ?, ?, ?, ?)").run(trajectoryId, seq, ...usage);
+      db.prepare(
+        `UPDATE usage_totals SET responses = responses + 1, input_tokens = input_tokens + coalesce(?, 0), output_tokens = output_tokens + coalesce(?, 0),
+               cache_read_tokens = cache_read_tokens + coalesce(?, 0), cache_write_tokens = cache_write_tokens + coalesce(?, 0), cost = cost + coalesce(?, 0) WHERE trajectory_id = ?`,
+      ).run(...usage, trajectoryId);
+    }
+  }
+
+  function attachEntry(trajectoryId: string, entry: SessionEntry) {
+    const messageId =
+      entry.type === "custom_message" ? (entry.details as { messageId?: number } | undefined)?.messageId : undefined;
+    if (messageId !== undefined)
+      db.prepare("UPDATE deliveries SET entry_id = ? WHERE message_id = ? AND trajectory_id = ?").run(
+        entry.id,
+        messageId,
+        trajectoryId,
+      );
+    // The entry holding a command's result: the tool result of a foreground call, the exit note of a background one.
+    const resultOf =
+      entry.type === "message" && entry.message.role === "toolResult"
+        ? db
+            .prepare("SELECT id FROM commands WHERE trajectory_id = ? AND call_id = ? AND background = 0")
+            .get(trajectoryId, entry.message.toolCallId)
+        : messageId !== undefined
+          ? db.prepare("SELECT command_id AS id FROM messages WHERE id = ? AND kind = 'note'").get(messageId)
+          : undefined;
+    if (resultOf?.id != null)
+      db.prepare("UPDATE commands SET fork_entry_id = ? WHERE id = ? AND mismatch = 1 AND fork_entry_id IS NULL").run(
+        entry.id,
+        resultOf.id as number,
+      );
+  }
+
+  type NewTrajectory = Pick<Trajectory, "id" | "name" | "started_by" | "cwd"> &
+    Partial<Pick<Trajectory, "parent_id" | "parent_seq" | "model" | "effort" | "held" | "held_by" | "name_index">>;
+
+  function insertTrajectory(trajectory: NewTrajectory) {
+    db.prepare(
+      "INSERT INTO trajectories (id, name, started_by, cwd, created_at, parent_id, parent_seq, model, effort, held, held_by, name_index) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    ).run(
+      trajectory.id,
+      trajectory.name,
+      trajectory.started_by,
+      trajectory.cwd,
+      now(),
+      trajectory.parent_id ?? null,
+      trajectory.parent_seq ?? null,
+      trajectory.model ?? null,
+      trajectory.effort ?? null,
+      trajectory.held ?? 0,
+      trajectory.held_by ?? null,
+      trajectory.name_index ?? null,
+    );
+  }
+
+  type NewMessage = Omit<MessageRow, "id" | "created_at">;
+
+  function deliverMessage(id: number, message: NewMessage, audience: Audience[]) {
+    // A retired agent and the workspace are written to by nothing.
+    const insert = db.prepare(
+      "INSERT OR IGNORE INTO deliveries (message_id, trajectory_id, reason, wake) SELECT ?, id, ?, ? FROM trajectories WHERE id = ? AND retired_at IS NULL AND id != 'workspace'",
+    );
+    for (const { trajectory_id, reason, wake } of audience) insert.run(id, reason, wake ? 1 : 0, trajectory_id);
+    if (message.kind !== "message") return;
+    const purpose = message.body.trimStart().split("\n")[0]!;
+    const setPurpose = db.prepare(
+      "UPDATE trajectories SET purpose = ? WHERE id = ? AND purpose IS NULL AND started_by IS ?",
+    );
+    for (const { trajectory_id } of audience) setPurpose.run(purpose, trajectory_id, message.sender_id);
+  }
+
+  function settleMessageDebts(message: NewMessage, audience: Audience[]) {
+    // An agent's message pays its debts to its audience. A waking one opens each recipient's debt to it, unless it
+    // answers a request or, other than a request, pays that recipient's debt.
+    if (message.kind !== "message" || !message.sender_id || message.sender_id === WORKSPACE) return;
+    const payDebt = db.prepare("DELETE FROM debts WHERE debtor_id = ? AND creditor_id = ?");
+    const openDebt = db.prepare(
+      "INSERT OR IGNORE INTO debts SELECT id, ? FROM trajectories WHERE id = ? AND retired_at IS NULL AND id != 'workspace'",
+    );
+    for (const { trajectory_id, wake } of audience) {
+      const paid = payDebt.run(message.sender_id, trajectory_id).changes;
+      if (wake && message.answers === null && (!paid || message.is_request) && trajectory_id !== message.sender_id)
+        openDebt.run(message.sender_id, trajectory_id);
+    }
+  }
+
+  function endMessageHolds(message: NewMessage, audience: Audience[]) {
+    // The human, or the agent whose Stop holds it, writing to a trajectory or answering its request ends its hold.
+    if (message.kind !== "message") return;
+    const release = db.prepare(
+      "UPDATE trajectories SET held = 0, held_by = NULL WHERE id = ?1 AND (?2 IS NULL OR held_by = ?2)",
+    );
+    for (const { trajectory_id, reason } of audience)
+      if (reason !== "participant" && reason !== "closer") release.run(trajectory_id, message.sender_id);
+  }
+
   // Accepts one message with its audience and a link from it, by its sender, to each reference it cites. A send ID
   // that was already accepted returns the original message and records nothing.
   function acceptMessage(
@@ -1008,30 +1120,8 @@ export function openStore(path: string) {
             message.refs ?? null,
           ).lastInsertRowid,
       );
-      // A retired agent and the workspace are written to by nothing.
-      const insert = db.prepare(
-        "INSERT OR IGNORE INTO deliveries (message_id, trajectory_id, reason, wake) SELECT ?, id, ?, ? FROM trajectories WHERE id = ? AND retired_at IS NULL AND id != 'workspace'",
-      );
-      for (const { trajectory_id, reason, wake } of audience) insert.run(id, reason, wake ? 1 : 0, trajectory_id);
-      if (message.kind === "message")
-        for (const { trajectory_id } of audience)
-          db.prepare("UPDATE trajectories SET purpose = ? WHERE id = ? AND purpose IS NULL AND started_by IS ?").run(
-            message.body.trimStart().split("\n")[0],
-            trajectory_id,
-            message.sender_id,
-          );
-      // An agent's message pays its debts to its audience. A waking one opens each recipient's debt to it, unless it
-      // answers a request or, other than a request, pays that recipient's debt.
-      if (message.kind === "message" && message.sender_id && message.sender_id !== WORKSPACE)
-        for (const { trajectory_id, wake } of audience) {
-          const paid = db
-            .prepare("DELETE FROM debts WHERE debtor_id = ? AND creditor_id = ?")
-            .run(message.sender_id, trajectory_id).changes;
-          if (wake && message.answers === null && (!paid || message.is_request) && trajectory_id !== message.sender_id)
-            db.prepare(
-              "INSERT OR IGNORE INTO debts SELECT id, ? FROM trajectories WHERE id = ? AND retired_at IS NULL AND id != 'workspace'",
-            ).run(message.sender_id, trajectory_id);
-        }
+      deliverMessage(id, message, audience);
+      settleMessageDebts(message, audience);
       const from = {
         ref: `message:${id}`,
         kind: "message",
@@ -1050,13 +1140,7 @@ export function openStore(path: string) {
           source_entry_id: null,
           script_call_id: null,
         });
-      // The human, or the agent whose Stop holds it, writing to a trajectory or answering its request ends its hold.
-      if (message.kind === "message")
-        for (const { trajectory_id, reason } of audience)
-          if (reason !== "participant" && reason !== "closer")
-            db.prepare(
-              "UPDATE trajectories SET held = 0, held_by = NULL WHERE id = ?1 AND (?2 IS NULL OR held_by = ?2)",
-            ).run(trajectory_id, message.sender_id);
+      endMessageHolds(message, audience);
       return { id, accepted: true };
     });
   }
@@ -1149,28 +1233,12 @@ export function openStore(path: string) {
 
     // Creates the trajectory with its first stack version: empty for a fresh start, the cut's stack for a fork.
     addTrajectory(
-      trajectory: Pick<Trajectory, "id" | "name" | "started_by" | "cwd"> &
-        Partial<Pick<Trajectory, "parent_id" | "parent_seq" | "model" | "effort" | "held" | "held_by" | "name_index">>,
+      trajectory: NewTrajectory,
       stack: Pick<StackVersion, "base_seq" | "messages" | "origin" | "note">,
       budget?: BudgetTarget,
     ) {
       transaction(() => {
-        db.prepare(
-          "INSERT INTO trajectories (id, name, started_by, cwd, created_at, parent_id, parent_seq, model, effort, held, held_by, name_index) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        ).run(
-          trajectory.id,
-          trajectory.name,
-          trajectory.started_by,
-          trajectory.cwd,
-          now(),
-          trajectory.parent_id ?? null,
-          trajectory.parent_seq ?? null,
-          trajectory.model ?? null,
-          trajectory.effort ?? null,
-          trajectory.held ?? 0,
-          trajectory.held_by ?? null,
-          trajectory.name_index ?? null,
-        );
+        insertTrajectory(trajectory);
         addStackVersion({ trajectory_id: trajectory.id, ...stack });
         db.prepare(
           "INSERT INTO lineage SELECT ?1, ?1, NULL UNION ALL SELECT ?1, ancestor_id, min(coalesce(through_seq, ?3), ?3) FROM lineage WHERE trajectory_id = ?2",
@@ -1300,45 +1368,8 @@ export function openStore(path: string) {
         ).run(trajectoryId, seq, entry.id, entry.parentId, entry.type, role, source, JSON.stringify(entry), version.id);
         db.prepare("INSERT INTO entry_times VALUES (?, ?, ?, ?)").run(trajectoryId, seq, entry.timestamp, role);
         db.prepare(searchable("e.trajectory_id = ? AND e.seq = ?")).run(trajectoryId, seq);
-        if (entry.type === "message" && entry.message.role === "assistant") {
-          // Historical persisted messages may omit usage fields despite the current SDK type.
-          const {
-            input = null,
-            output = null,
-            cacheRead = null,
-            cacheWrite = null,
-            cost,
-          } = (entry.message.usage ?? {}) as Partial<typeof entry.message.usage>;
-          const usage = [input, output, cacheRead, cacheWrite, cost?.total ?? null];
-          db.prepare("INSERT INTO entry_usage VALUES (?, ?, ?, ?, ?, ?, ?)").run(trajectoryId, seq, ...usage);
-          db.prepare(
-            `UPDATE usage_totals SET responses = responses + 1, input_tokens = input_tokens + coalesce(?, 0), output_tokens = output_tokens + coalesce(?, 0),
-               cache_read_tokens = cache_read_tokens + coalesce(?, 0), cache_write_tokens = cache_write_tokens + coalesce(?, 0), cost = cost + coalesce(?, 0) WHERE trajectory_id = ?`,
-          ).run(...usage, trajectoryId);
-        }
-        const messageId =
-          entry.type === "custom_message"
-            ? (entry.details as { messageId?: number } | undefined)?.messageId
-            : undefined;
-        if (messageId !== undefined)
-          db.prepare("UPDATE deliveries SET entry_id = ? WHERE message_id = ? AND trajectory_id = ?").run(
-            entry.id,
-            messageId,
-            trajectoryId,
-          );
-        // The entry holding a command's result: the tool result of a foreground call, the exit note of a background one.
-        const resultOf =
-          entry.type === "message" && entry.message.role === "toolResult"
-            ? db
-                .prepare("SELECT id FROM commands WHERE trajectory_id = ? AND call_id = ? AND background = 0")
-                .get(trajectoryId, entry.message.toolCallId)
-            : messageId !== undefined
-              ? db.prepare("SELECT command_id AS id FROM messages WHERE id = ? AND kind = 'note'").get(messageId)
-              : undefined;
-        if (resultOf?.id != null)
-          db.prepare(
-            "UPDATE commands SET fork_entry_id = ? WHERE id = ? AND mismatch = 1 AND fork_entry_id IS NULL",
-          ).run(entry.id, resultOf.id as number);
+        recordEntryUsage(trajectoryId, seq, entry);
+        attachEntry(trajectoryId, entry);
         return { seq, source, entry, stack_version_id: version.id };
       });
     },
@@ -2414,298 +2445,12 @@ export function openStore(path: string) {
       return versions.map((v) => {
         const after = first.get(v.id);
         const at = after ?? sent.findLastIndex((i) => i.created_at < v.created_at) + 1;
-        return { ...v, before: at > 0 ? sent[at - 1].id : null, after: after === undefined ? null : sent[after].id };
+        return { ...v, before: at > 0 ? sent[at - 1]!.id : null, after: after === undefined ? null : sent[after]!.id };
       });
     },
 
-    // The score of [from, to], reduced to what a strip `buckets` wide can draw: each agent's work as runs no finer than
-    // one bucket, its first entry in each bucket to point at, and its marks merged when they fall in one bucket of
-    // `pitch` buckets. Times are ms; an open span ends at Infinity.
     score(span: { from?: number; to?: number }, buckets: number, pitch: number) {
-      const all = (query: string, ...params: (string | number)[]) => db.prepare(query).all(...params) as any[];
-      const bounds = db.prepare("SELECT min(at) AS first, max(at) AS last FROM entry_times").get() as {
-        first: string | null;
-        last: string | null;
-      };
-      const ms = (iso: string | null) => (iso === null ? Infinity : Date.parse(iso));
-      const first = Math.min(ms(bounds.first), Date.now());
-      const last = bounds.last === null ? first : ms(bounds.last);
-      const from = span.from ?? first;
-      const to = Math.max(span.to ?? Date.now(), from + 1);
-      const [lo, hi] = [new Date(from).toISOString(), new Date(to).toISOString()];
-      const size = (to - from) / Math.max(1, buckets);
-      const bucket = (t: number) => Math.floor((Math.max(t, from) - from) / size);
-      const agents = all(
-        "SELECT id, name, parent_id, started_by, created_at FROM trajectories WHERE id != 'workspace' ORDER BY created_at",
-      ) as { id: string; name: string; parent_id: string | null; started_by: string | null; created_at: string }[];
-      const name = new Map(agents.map((t) => [t.id, t.name]));
-      const who = (id: string | null) => (id ? name.get(id)! : "you");
-      const clock = (iso: string) => new Date(iso).toISOString().slice(11, 19);
-      const lanes = new Set<string>();
-
-      const entries = all(
-        `SELECT x.trajectory_id, x.seq, x.at, e.id FROM (SELECT trajectory_id, min(seq) AS seq, min(at) AS at FROM entry_times WHERE at BETWEEN ? AND ?
-           GROUP BY trajectory_id, CAST((julianday(at) - julianday(?)) * 86400000 / ? AS INTEGER)) x JOIN entries e ON e.trajectory_id = x.trajectory_id AND e.seq = x.seq ORDER BY x.at`,
-        lo,
-        hi,
-        lo,
-        size,
-      ).map((row) => ({
-        lane: name.get(row.trajectory_id)!,
-        seq: row.seq as number,
-        id: row.id as string,
-        at: ms(row.at),
-      }));
-      const own = new Map<string, typeof entries>();
-      for (const e of entries) {
-        own.set(e.lane, [...(own.get(e.lane) ?? []), e]);
-        lanes.add(e.lane);
-      }
-      const nearest = (lane: string, t: number) => {
-        const list = own.get(lane) ?? [];
-        let [low, high] = [0, list.length];
-        while (low < high) {
-          const mid = (low + high) >> 1;
-          if (list[mid].at < t) low = mid + 1;
-          else high = mid;
-        }
-        return [list[low - 1], list[low]].filter(Boolean).sort((a, b) => Math.abs(a.at - t) - Math.abs(b.at - t))[0];
-      };
-
-      type Run = {
-        lane: string;
-        kind: "work" | "command" | "background" | "private";
-        from: number;
-        to: number;
-        words: string;
-        count: number;
-      };
-      const runs: Run[] = [];
-      const lastRun = new Map<string, Run>();
-      const run = (r: Omit<Run, "count">) => {
-        lanes.add(r.lane);
-        const before = lastRun.get(`${r.lane} ${r.kind}`);
-        if (before && bucket(r.from) <= bucket(before.to) + 1) {
-          before.to = Math.max(before.to, r.to);
-          before.count++;
-        } else {
-          runs.push({ ...r, count: 1 });
-          lastRun.set(`${r.lane} ${r.kind}`, runs.at(-1)!);
-        }
-      };
-      type Mark = {
-        lane: string | null;
-        kind: string;
-        at: number;
-        open?: boolean;
-        until?: number;
-        from?: string;
-        entry?: (typeof entries)[number];
-        label: string;
-        fact: string;
-        count: number;
-      };
-      const marks = new Map<string, Mark>();
-      const mark = (m: Omit<Mark, "count">) => {
-        if (m.lane) lanes.add(m.lane);
-        const key = `${m.lane} ${m.kind} ${Boolean(m.open)} ${Math.floor(bucket(m.at) / pitch)}`;
-        const same = marks.get(key);
-        if (same) same.count++;
-        else marks.set(key, { ...m, count: 1 });
-      };
-
-      const inferences = all(
-        `SELECT i.id, i.trajectory_id, i.created_at, i.stop_reason, i.error, i.model,
-           (SELECT min(x.at) FROM entry_times x WHERE x.trajectory_id = i.trajectory_id AND x.role = 'assistant' AND x.at >= i.created_at) AS ended_at
-         FROM inferences i WHERE i.created_at <= ? AND (i.created_at >= ? OR i.stop_reason IS NULL) ORDER BY i.created_at`,
-        hi,
-        lo,
-      );
-      for (const i of inferences) {
-        const lane = name.get(i.trajectory_id)!;
-        if (i.stop_reason === null || i.ended_at)
-          run({
-            lane,
-            kind: "work",
-            from: ms(i.created_at),
-            to: i.stop_reason === null ? Infinity : ms(i.ended_at),
-            words: "inferring",
-          });
-        if (i.stop_reason === "error")
-          mark({
-            lane,
-            kind: "fail",
-            at: ms(i.created_at),
-            entry: nearest(lane, ms(i.created_at)),
-            label: "inference failed",
-            fact: `inference ${i.id} · ${lane} · ${clock(i.created_at)} · ${String(i.model).split("/").pop()} · failed: ${i.error}`,
-          });
-      }
-      const commands = all(
-        `SELECT id, trajectory_id, command, background, expect, state, exit_code, mismatch, queued_at, started_at, ended_at FROM commands
-         WHERE queued_at <= ? AND (ended_at IS NULL OR ended_at >= ?) ORDER BY queued_at`,
-        hi,
-        lo,
-      );
-      for (const c of commands) {
-        const lane = name.get(c.trajectory_id)!;
-        const end = ms(c.ended_at);
-        const line = String(c.command).split("\n")[0];
-        run({
-          lane,
-          kind: c.background ? "background" : "command",
-          from: ms(c.queued_at),
-          to: end,
-          words: c.background ? `monitor · ${line}` : line,
-        });
-        const outcome = c.exit_code !== null ? `exit ${c.exit_code}` : String(c.state).replace("_", " ");
-        if (["failed", "timed_out"].includes(c.state) || (c.exit_code && c.mismatch !== 0))
-          mark({
-            lane,
-            kind: "fail",
-            at: end,
-            entry: nearest(lane, end),
-            label: outcome,
-            fact: `command ${c.id} · ${lane} · ${clock(c.queued_at)} · ${line} · ${outcome}${c.expect ? ` · expected ${c.expect}` : ""}`,
-          });
-      }
-      for (const s of all(
-        "SELECT id, trajectory_id, name, created_at FROM script_calls WHERE is_error AND trajectory_id IS NOT NULL AND created_at BETWEEN ? AND ?",
-        lo,
-        hi,
-      )) {
-        const lane = name.get(s.trajectory_id)!;
-        mark({
-          lane,
-          kind: "fail",
-          at: ms(s.created_at),
-          entry: nearest(lane, ms(s.created_at)),
-          label: `agent ${s.name} failed`,
-          fact: `script call ${s.id} · ${lane} · ${s.name} · ${clock(s.created_at)} · failed`,
-        });
-      }
-      for (const v of all(
-        "SELECT id, trajectory_id, base_seq, origin, note, created_at FROM stack_versions WHERE origin IN ('edit', 'rollback') AND created_at BETWEEN ? AND ?",
-        lo,
-        hi,
-      )) {
-        const lane = name.get(v.trajectory_id)!;
-        mark({
-          lane,
-          kind: "edit",
-          at: ms(v.created_at),
-          entry: nearest(lane, ms(v.created_at)),
-          label: v.origin,
-          fact: `stack version ${v.id} · ${v.origin} · ${lane} · ${clock(v.created_at)} · stands for the stack through #${v.base_seq}${v.note ? ` · ${v.note}` : ""}`,
-        });
-      }
-      const messages = all(
-        `SELECT m.id, m.sender_id, m.task_id, m.is_request, m.responder_id, m.created_at, substr(m.body, 1, instr(m.body || char(10), char(10)) - 1) AS line,
-           (SELECT min(a.created_at) FROM messages a WHERE a.answers = m.id) AS answered_at,
-           (SELECT d.entry_id FROM deliveries d WHERE d.message_id = m.id AND d.entry_id IS NOT NULL LIMIT 1) AS entry_id,
-           (SELECT d.trajectory_id FROM deliveries d WHERE d.message_id = m.id AND d.entry_id IS NOT NULL LIMIT 1) AS to_id
-         FROM messages m WHERE m.kind = 'message' AND (m.sender_id IS NULL OR (m.is_request AND m.responder_id IS NULL)) AND m.created_at <= ?
-           AND (m.created_at >= ? OR (m.is_request AND m.responder_id IS NULL AND NOT EXISTS (SELECT 1 FROM messages a WHERE a.answers = m.id AND a.created_at < ?)))`,
-        hi,
-        lo,
-        lo,
-      );
-      for (const m of messages) {
-        const t = ms(m.created_at);
-        const fact = `${m.is_request ? "request" : "message"} ${m.id} · ${who(m.sender_id)}${m.is_request ? " asks you" : ` → ${m.to_id ? name.get(m.to_id) : m.task_id !== null ? `task ${m.task_id}` : "nobody"}`} · ${clock(m.created_at)} · “${m.line}”`;
-        if (m.sender_id === null) {
-          const lane = m.to_id ? name.get(m.to_id)! : null;
-          const entry = lane
-            ? (entries.find((e) => e.lane === lane && e.id === m.entry_id) ?? nearest(lane, t))
-            : undefined;
-          mark({ lane: "human", kind: "said", at: t, entry, label: "you wrote", fact });
-        } else {
-          const lane = name.get(m.sender_id)!;
-          mark({
-            lane,
-            kind: "wait",
-            at: t,
-            open: !m.answered_at,
-            until: m.answered_at ? ms(m.answered_at) : Infinity,
-            entry: nearest(lane, t),
-            label: m.answered_at ? `${lane} asked you` : `${lane} asks you`,
-            fact: `${fact} · ${m.answered_at ? `answered ${clock(m.answered_at)}` : "open"}`,
-          });
-        }
-      }
-      // A human's hold of a terminal is private: drawn as an unrecorded run on the human's lane.
-      const holds = all(
-        `SELECT e.created_at, (SELECT min(n.created_at) FROM terminal_events n WHERE n.terminal_id = e.terminal_id AND n.id > e.id AND n.event IN ('released control', 'ended')) AS next_at
-         FROM terminal_events e WHERE e.actor IS NULL AND e.event IN ('opened', 'took control') AND e.created_at <= ? ORDER BY e.id`,
-        hi,
-      ).filter((s) => ms(s.next_at) >= from);
-      for (const s of holds)
-        run({ lane: "human", kind: "private", from: ms(s.created_at), to: ms(s.next_at), words: "terminal" });
-      const edges: { kind: "fork" | "start"; from: string; to: string; at: number }[] = [];
-      for (const t of agents.filter(
-        (t) => (t.parent_id || t.started_by) && ms(t.created_at) >= from && ms(t.created_at) <= to,
-      )) {
-        const up = name.get((t.parent_id ?? t.started_by)!)!;
-        edges.push({ kind: t.parent_id ? "fork" : "start", from: up, to: t.name, at: ms(t.created_at) });
-        if (t.parent_id)
-          mark({
-            lane: t.name,
-            kind: "fork",
-            at: ms(t.created_at),
-            from: up,
-            entry: nearest(t.name, ms(t.created_at)),
-            label: `fork of ${up}`,
-            fact: `fork · ${t.name} forked from ${up} by ${who(t.started_by)} · ${clock(t.created_at)}`,
-          });
-      }
-      for (const c of all("SELECT id, dir, created_at FROM checkpoints WHERE created_at BETWEEN ? AND ?", lo, hi))
-        mark({
-          lane: null,
-          kind: "checkpoint",
-          at: ms(c.created_at),
-          label: "checkpoint",
-          fact: `checkpoint ${c.id} · ${clock(c.created_at)} · ${c.dir}`,
-        });
-      for (const h of all(
-        "SELECT hostname, pid, started_at, stopped_at, stop FROM hosts WHERE started_at BETWEEN ? AND ? OR stopped_at BETWEEN ? AND ?",
-        lo,
-        hi,
-        lo,
-        hi,
-      )) {
-        if (ms(h.started_at) >= from)
-          mark({
-            lane: null,
-            kind: "host",
-            at: ms(h.started_at),
-            label: "host started",
-            fact: `host ${h.hostname} pid ${h.pid} started · ${clock(h.started_at)}`,
-          });
-        if (h.stop && h.stop !== "crash" && h.stopped_at && ms(h.stopped_at) <= to)
-          mark({
-            lane: null,
-            kind: "host",
-            at: ms(h.stopped_at),
-            label: h.stop === "checkpoint" ? "restored" : "host stopped",
-            fact: `host ${h.hostname} pid ${h.pid} stopped · ${clock(h.stopped_at)}`,
-          });
-      }
-
-      const working =
-        inferences.some((i) => i.stop_reason === null) ||
-        commands.some((c) => !c.background && (c.state === "running" || c.state === "queued"));
-      return {
-        from,
-        to,
-        first,
-        last,
-        working,
-        agents: agents.filter((t) => lanes.has(t.name)),
-        runs,
-        marks: [...marks.values()].sort((a, b) => a.at - b.at),
-        entries,
-        edges,
-      };
+      return readScore(db, span, buckets, pitch);
     },
 
     // Every timed record of the workspace, each trajectory's own entries only, for drawing them on one time axis.

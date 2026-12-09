@@ -17,7 +17,7 @@ export function createAdmission(total: number, changed: (reading: AdmissionReadi
   });
 
   function admitWaiting() {
-    while (queue.length && reading().reserved + queue[0].load <= total) queue.shift()!.admit();
+    while (queue[0] && reading().reserved + queue[0].load <= total) queue.shift()!.admit();
     changed(reading());
   }
 

@@ -65,12 +65,13 @@ const keyNames = () =>
 if (!(await modelRuntime.checkAuth(provider))) unusable(`${keyNames()} is not set`);
 
 useInstalledEngines();
+const effort = EFFORTS.find((effort) => effort === piSettings.defaultThinkingLevel);
 const host = await createHost({
   stateDir,
   cwd,
   model,
   modelRuntime,
-  effort: EFFORTS.find((effort) => effort === piSettings.defaultThinkingLevel),
+  ...(effort === undefined ? {} : { effort }),
 }).catch(refuse);
 const server = await serve(host, port, () => shutdown());
 

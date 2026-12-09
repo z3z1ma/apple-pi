@@ -41,32 +41,51 @@ const isObject = (value: unknown): value is Record<string, any> =>
 function blockError(block: unknown, allowed: string[]) {
   if (!isObject(block) || !allowed.includes(block.type))
     return `content blocks must have a type among ${allowed.join(", ")}`;
-  if (block.type === "text" && typeof block.text !== "string") return "a text block needs a string text";
-  if (block.type === "thinking" && typeof block.thinking !== "string")
-    return "a thinking block needs a string thinking";
-  if (block.type === "image" && (typeof block.data !== "string" || typeof block.mimeType !== "string"))
+  switch (block.type) {
+    case "text":
+      return typeof block.text !== "string" ? "a text block needs a string text" : undefined;
+    case "thinking":
+      return typeof block.thinking !== "string" ? "a thinking block needs a string thinking" : undefined;
+    case "image":
+      return imageError(block);
+    case "toolCall":
+      return toolCallError(block);
+    default:
+      return undefined;
+  }
+}
+
+function imageError(block: Record<string, any>) {
+  if (typeof block.data !== "string" || typeof block.mimeType !== "string")
     return "an image block needs string data and mimeType";
-  if (
-    block.type === "toolCall" &&
-    (typeof block.id !== "string" || typeof block.name !== "string" || !isObject(block.arguments))
-  )
+  return undefined;
+}
+
+function toolCallError(block: Record<string, any>) {
+  if (typeof block.id !== "string" || typeof block.name !== "string" || !isObject(block.arguments))
     return "a toolCall block needs a string id and name and an arguments object";
   return undefined;
 }
 
-function messageError(message: unknown, callIds: Set<string>) {
-  if (!isObject(message) || !(message.role in blockTypes))
-    return `role must be one of ${Object.keys(blockTypes).join(", ")}`;
-  const { role, content } = message;
+function contentError(role: string, content: unknown, allowed: string[], callIds: Set<string>) {
   if (typeof content === "string") {
     if (role === "assistant" || role === "toolResult") return `${role} content must be an array of blocks`;
   } else if (Array.isArray(content)) {
     for (const block of content) {
-      const error = blockError(block, blockTypes[role]);
+      const error = blockError(block, allowed);
       if (error) return error;
       if (block.type === "toolCall") callIds.add(block.id);
     }
   } else return "content must be a string or an array of blocks";
+  return undefined;
+}
+
+function messageError(message: unknown, callIds: Set<string>) {
+  const allowed = isObject(message) && Object.hasOwn(blockTypes, message.role) ? blockTypes[message.role] : undefined;
+  if (!allowed || !isObject(message)) return `role must be one of ${Object.keys(blockTypes).join(", ")}`;
+  const { role, content } = message;
+  const error = contentError(role, content, allowed, callIds);
+  if (error) return error;
   if (role === "toolResult" && !callIds.has(message.toolCallId))
     return "a toolResult must answer a toolCall earlier in the stack";
   return undefined;

@@ -101,18 +101,21 @@ function record(group: Group, id: number): TaskRecord {
     throw Error(`Task ${id} metadata is unreadable: ${error instanceof Error ? error.message : String(error)}`);
   }
   const task = value as TaskRecord;
-  if (
-    !task ||
-    task.version !== 1 ||
-    task.id !== id ||
-    typeof task.title !== "string" ||
-    typeof task.dir !== "string" ||
-    !["draft", "ready", "closed"].includes(task.status) ||
-    !Array.isArray(task.participants) ||
-    !Array.isArray(task.status_history)
-  )
-    throw Error(`Task ${id} metadata is invalid: ${file}`);
+  if (!validTask(task, id)) throw Error(`Task ${id} metadata is invalid: ${file}`);
   return task;
+}
+
+function validTask(task: TaskRecord, id: number): boolean {
+  return (
+    !!task &&
+    task.version === 1 &&
+    task.id === id &&
+    typeof task.title === "string" &&
+    typeof task.dir === "string" &&
+    ["draft", "ready", "closed"].includes(task.status) &&
+    Array.isArray(task.participants) &&
+    Array.isArray(task.status_history)
+  );
 }
 
 function focused(group: Group): TaskFocus[] {
@@ -222,9 +225,9 @@ function nextId(group: Group): number {
 }
 
 interface CreateOptions {
-  body?: string;
-  path?: string;
-  parent?: number;
+  body?: string | undefined;
+  path?: string | undefined;
+  parent?: number | undefined;
   sourceEntryId?: string | null;
 }
 interface Actor {
@@ -232,20 +235,23 @@ interface Actor {
   sessionId: string;
 }
 const HUMAN: Actor = { name: "human", sessionId: "human" };
-function createTask(group: Group, actor: Actor, title: string, options: CreateOptions): TaskDetails {
-  title = checkedTitle(title);
-  if (options.parent !== undefined) record(group, options.parent);
-  const id = nextId(group);
-  const dir = options.path === undefined ? join(tasksRoot(group), String(id)) : resolve(group.cwd, options.path);
+function initializeTaskDirectory(group: Group, id: number, dir: string, body: string | undefined): void {
   const file = join(dir, "task.md");
-  if (options.body !== undefined && existsSync(file)) throw Error(`${file} already exists; nothing was done.`);
+  if (body !== undefined && existsSync(file)) throw Error(`${file} already exists; nothing was done.`);
   const metadataDir = join(tasksRoot(group), String(id));
   mkdirSync(tasksRoot(group), { recursive: true, mode: 0o700 });
   // Reserving the numeric directory before any await makes ID allocation atomic in this process.
   mkdirSync(metadataDir, { recursive: false, mode: 0o700 });
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  if (options.body !== undefined || !existsSync(file))
-    writeFileSync(file, options.body ?? "", { mode: 0o600, flag: "wx" });
+  if (body !== undefined || !existsSync(file)) writeFileSync(file, body ?? "", { mode: 0o600, flag: "wx" });
+}
+
+function createTask(group: Group, actor: Actor, title: string, options: CreateOptions): TaskDetails {
+  title = checkedTitle(title);
+  if (options.parent !== undefined) record(group, options.parent);
+  const id = nextId(group);
+  const dir = options.path === undefined ? join(tasksRoot(group), String(id)) : resolve(group.cwd, options.path);
+  initializeTaskDirectory(group, id, dir, options.body);
   const timestamp = now();
   const task: TaskRecord = {
     version: 1,
@@ -371,6 +377,17 @@ function full(group: Group, task: TaskDetails): string {
   return `${summary(group, task)}\n\n${task.description === null ? `Description file is missing: ${task.file}` : task.description || "(empty description)"}`;
 }
 
+function taskSessionId(
+  group: Group,
+  member: Group["members"] extends Map<string, infer M> ? M : never,
+): string | undefined {
+  return member.session
+    ? member.session.sessionManager.getSessionId()
+    : member.origin === null
+      ? group.sessionId
+      : undefined;
+}
+
 function need(pi: ExtensionAPI, current: TaskCurrent, ctx: ExtensionContext): { group: Group; actor: Actor } {
   const problem = profileProblem(pi, ctx);
   if (problem) throw Error(problem);
@@ -379,11 +396,7 @@ function need(pi: ExtensionAPI, current: TaskCurrent, ctx: ExtensionContext): { 
   const member = me.group.members.get(me.name.toLowerCase());
   if (member?.stopped || member?.stopping) throw Error(`${me.name} is stopped and cannot manage tasks.`);
   if (!member) throw Error(`${me.name} is not a member of this peer group.`);
-  const sessionId = member.session
-    ? member.session.sessionManager.getSessionId()
-    : member.origin === null
-      ? me.group.sessionId
-      : undefined;
+  const sessionId = taskSessionId(me.group, member);
   if (!sessionId) throw Error(`${me.name} has no native session identity for task participation.`);
   return { group: me.group, actor: { name: me.name, sessionId } };
 }
@@ -566,7 +579,7 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
       try {
         const match = /^([1-9][0-9]*)\s+([\s\S]+)$/.exec(args.trim());
         if (!match) throw Error("Usage: /ap-task-title <id> <title>.");
-        const task = setTitle(group, Number(match[1]), match[2]);
+        const task = setTitle(group, Number(match[1]), match[2]!);
         ctx.ui.notify(`Task ${task.id} is titled ${task.title}.`, "info");
       } catch (error) {
         commandError(ctx, error);

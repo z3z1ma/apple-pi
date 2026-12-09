@@ -19,7 +19,7 @@ const ENDS = BigInt(FINALS.length);
 export const builtCount = (syllables: number) => FIRST * ENDS * NEXT ** BigInt(syllables - 1);
 
 // The digit-th letter of letters other than the one at skip.
-const other = (letters: string, digit: number, skip: number) => letters[digit < skip ? digit : digit + 1];
+const other = (letters: string, digit: number, skip: number) => letters.charAt(digit < skip ? digit : digit + 1);
 
 // The built word at an index below builtCount(syllables): the first syllable is its lowest digit, so neighbouring indexes
 // begin differently.
@@ -31,13 +31,13 @@ function builtWord(index: bigint, syllables: number) {
   };
   const first = digit(FIRST);
   let [c, v] = [Math.floor(first / VOWELS.length), first % VOWELS.length];
-  const end = FINALS[digit(ENDS)];
-  let word = CONSONANTS[c] + VOWELS[v];
+  const end = FINALS[digit(ENDS)]!; // digit(ENDS) is in the range of FINALS.
+  let word = CONSONANTS.charAt(c) + VOWELS.charAt(v);
   for (let i = 1; i < syllables; i++) {
     const next = digit(NEXT);
     const [nc, nv] = [Math.floor(next / (VOWELS.length - 1)), next % (VOWELS.length - 1)];
     [c, v] = [CONSONANTS.indexOf(other(CONSONANTS, nc, c)), VOWELS.indexOf(other(VOWELS, nv, v))];
-    word += CONSONANTS[c] + VOWELS[v];
+    word += CONSONANTS.charAt(c) + VOWELS.charAt(v);
   }
   return word + end;
 }
@@ -79,7 +79,7 @@ export function nameAt(position: number) {
   const count = builtCount(syllables);
   const word = builtWord(((rest + 1n) * stride(count)) % count, syllables);
   if (listed.has(word) || UNFIT.has(word) || onPath(word)) return null;
-  return word[0].toUpperCase() + word.slice(1);
+  return word.charAt(0).toUpperCase() + word.slice(1);
 }
 
 const positions = new Map(LISTED.map((name, i) => [name.toLowerCase(), i]));

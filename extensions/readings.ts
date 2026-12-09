@@ -1,9 +1,43 @@
-import { estimateTokens, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import {
+  estimateTokens,
+  type ContextWithSystemEvent,
+  type ExtensionAPI,
+  type ExtensionContext,
+  type SessionEntry,
+} from "@earendil-works/pi-coding-agent";
 import type { Usage } from "@earendil-works/pi-ai";
 import { contextPath } from "./context.ts";
 import { profileProblem } from "./profile.ts";
 
 const STATUS = "apple-pi.readings";
+
+function entryUsage(entry: SessionEntry): Usage | undefined {
+  if (entry.type === "message") {
+    // Tools may report their own model spend; native session totals include it too.
+    const message = entry.message;
+    return message.role === "assistant" || message.role === "toolResult" ? message.usage : undefined;
+  }
+  if (entry.type === "usage" || entry.type === "compaction" || entry.type === "branch_summary") return entry.usage;
+  return undefined;
+}
+
+function prefixReading(source: ContextWithSystemEvent["messages"], reading: string) {
+  // Do not invent a new human turn or modify assistant reasoning/signatures.
+  // A request without a suitable final carrier gets status only.
+  const i = source.findLastIndex((message) => message.role !== "system");
+  const carrier = source[i];
+  if (carrier?.role !== "user" && carrier?.role !== "toolResult" && carrier?.role !== "custom") return;
+  const messages = [...source];
+  const content = carrier.content;
+  messages[i] = {
+    ...carrier,
+    content: [
+      { type: "text", text: reading },
+      ...(typeof content === "string" ? [{ type: "text" as const, text: content }] : content),
+    ],
+  };
+  return { messages };
+}
 
 /** Install after the editable-context hook. The returned prefix is never a stack revision. */
 export function installReadings(pi: ExtensionAPI): void {
@@ -22,15 +56,8 @@ export function installReadings(pi: ExtensionAPI): void {
       inferences = 0;
     for (const entry of ctx.sessionManager.getEntries()) {
       if (inherited.has(entry.id)) continue;
-      let usage: Usage | undefined;
-      if (entry.type === "message" && entry.message.role === "assistant") {
-        usage = entry.message.usage;
-        inferences++;
-      } else if (entry.type === "message" && entry.message.role === "toolResult") {
-        // Tools may report their own model spend; native session totals include it too.
-        usage = entry.message.usage;
-      } else if (entry.type === "usage" || entry.type === "compaction" || entry.type === "branch_summary")
-        usage = entry.usage;
+      const usage = entryUsage(entry);
+      if (entry.type === "message" && entry.message.role === "assistant") inferences++;
       if (!usage) continue;
       input += usage.input;
       output += usage.output;
@@ -41,7 +68,7 @@ export function installReadings(pi: ExtensionAPI): void {
     return { input, output, cacheRead, cacheWrite, cost, inferences };
   }
 
-  function status(ctx: ExtensionContext) {
+  function status(ctx: ExtensionContext, observedCost?: number) {
     if (!ctx.hasUI) return;
     if (profileProblem(pi, ctx)) {
       ctx.ui.setStatus(STATUS, undefined);
@@ -50,7 +77,7 @@ export function installReadings(pi: ExtensionAPI): void {
     const tokens = projection === undefined ? "pending" : `${projection}/${projectionWindow ?? "?"}`;
     ctx.ui.setStatus(
       STATUS,
-      `Apple Pi · last projection estimate ${tokens} · ${requests} request hooks · $${observed(ctx).cost.toFixed(4)} since load`,
+      `Apple Pi · last projection estimate ${tokens} · ${requests} request hooks · $${(observedCost ?? observed(ctx).cost).toFixed(4)} since load`,
     );
   }
 
@@ -86,24 +113,9 @@ export function installReadings(pi: ExtensionAPI): void {
     projectionWindow = ctx.model?.contextWindow;
     const { input, output, cacheRead, cacheWrite, cost, inferences } = observed(ctx);
     const reading = `Host readings at this inference (not a request): inference ${requests} (request-hook attempt), completed inferences ${inferences}; ${ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : "unknown model"}; effort ${ctx.thinkingLevel ?? pi.getThinkingLevel()}; projected tokens estimate ${projection}/${ctx.model?.contextWindow ?? "unknown"} (before readings); observed since load input ${input}, output ${output}, cache read ${cacheRead}, cache write ${cacheWrite}, cost $${cost.toFixed(4)} (reported or estimated); ${((performance.now() - started) / 1000).toFixed(1)}s elapsed this run.\n\n`;
-    status(ctx);
+    status(ctx, cost);
 
-    // Do not invent a new human turn or modify assistant reasoning/signatures.
-    // A request without a suitable final carrier gets status only.
-    const messages = [...event.messages];
-    let i = messages.length - 1;
-    while (i >= 0 && messages[i].role === "system") i--;
-    const carrier = messages[i];
-    if (carrier?.role !== "user" && carrier?.role !== "toolResult" && carrier?.role !== "custom") return;
-    const content = carrier.content;
-    messages[i] = {
-      ...carrier,
-      content: [
-        { type: "text", text: reading },
-        ...(typeof content === "string" ? [{ type: "text" as const, text: content }] : content),
-      ],
-    };
-    return { messages };
+    return prefixReading(event.messages, reading);
   });
 
   pi.on("agent_settled", (_event, ctx) => status(ctx));

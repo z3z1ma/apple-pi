@@ -145,6 +145,14 @@ function accept(group: Group, to: Member, from: string, body: string) {
   return envelope.id;
 }
 
+/** Claim the queued FIFO batch before calling either native delivery API. */
+function claimBatch(group: Group, member: Member): Envelope[] {
+  if (group.closed || member.stopped || member.stopping || !member.idle()) return [];
+  const batch = member.mailbox.filter((e) => e.delivery === "queued");
+  for (const e of batch) e.delivery = "sending";
+  return batch;
+}
+
 function peerMember(group: Group, name: string, origin: string, session: AgentSession): Member {
   const member: Member = {
     name,
@@ -156,12 +164,10 @@ function peerMember(group: Group, name: string, origin: string, session: AgentSe
     stopping: false,
     idle: () => session.isIdle && !session.isStreaming,
     pump() {
-      if (group.closed || member.stopped || member.stopping || !member.idle()) return;
-      const batch = member.mailbox.filter((e) => e.delivery === "queued");
+      const batch = claimBatch(group, member);
       if (!batch.length) return;
-      // Mark before calling the SDK. All but the last append without a turn; the last starts
-      // exactly one run. The mailbox entries remain until their IDs appear in native history.
-      for (const e of batch) e.delivery = "sending";
+      // All but the last append without a turn; the last starts exactly one run.
+      // The mailbox entries remain until their IDs appear in native history.
       batch.forEach((e, i) => {
         session.sendCustomMessage(customMessage(e), { triggerTurn: i === batch.length - 1 }).catch((error) => {
           // A rejection is ambiguous until the native record has been checked. Never retry it
@@ -223,17 +229,15 @@ async function runtimeFor(group: Group) {
   return group.runtime;
 }
 
-async function spawn(
-  group: Group,
-  ctx: ExtensionContext,
-  name: string,
-  origin: string,
-  sessionManager: SessionManager,
-): Promise<Member> {
+function requireOpen(group: Group) {
   if (group.closed) throw Error("The peer group is closed.");
+}
+
+async function peerModel(group: Group, ctx: ExtensionContext) {
+  requireOpen(group);
   if (!ctx.model) throw Error("No current model to give the new agent.");
   const runtime = await runtimeFor(group);
-  if (group.closed) throw Error("The peer group is closed.");
+  requireOpen(group);
   const model = runtime.getModel(ctx.model.provider, ctx.model.id) as Model<any> | undefined;
   if (!model)
     throw Error(
@@ -241,7 +245,19 @@ async function spawn(
     );
   if (!runtime.getRegisteredNativeProvider(model.provider) && !(await runtime.checkAuth(model.provider)))
     throw Error(`No credentials for ${model.provider} are configured for peers.`);
-  if (group.closed) throw Error("The peer group is closed.");
+  requireOpen(group);
+  return { runtime, model };
+}
+
+async function spawn(
+  group: Group,
+  ctx: ExtensionContext,
+  name: string,
+  origin: string,
+  sessionManager: SessionManager,
+): Promise<Member> {
+  const { runtime, model } = await peerModel(group, ctx);
+  requireOpen(group);
   const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, cacheWarming: "off" });
   const agentDir = group.options.agentDir ?? getAgentDir();
   const resourceLoader = new DefaultResourceLoader({
@@ -255,26 +271,26 @@ async function spawn(
     extensionFactories: [applePiFor(group, name)],
   });
   await resourceLoader.reload();
-  if (group.closed) throw Error("The peer group is closed.");
+  requireOpen(group);
   const { session } = await createAgentSession({
     cwd: group.cwd,
     agentDir,
     model,
-    thinkingLevel: ctx.thinkingLevel,
+    ...(ctx.thinkingLevel === undefined ? {} : { thinkingLevel: ctx.thinkingLevel }),
     modelRuntime: runtime,
     resourceLoader,
     settingsManager,
     sessionManager,
   });
   try {
-    if (group.closed) throw Error("The peer group is closed.");
+    requireOpen(group);
     await session.bindExtensions({
       mode: "rpc",
       onError: (error) => {
         if (!group.closed) group.notifyHuman(`Host: ${name} extension error: ${error.error}`);
       },
     });
-    if (group.closed) throw Error("The peer group is closed.");
+    requireOpen(group);
     const member = peerMember(group, name, origin, session);
     group.members.set(key(name), member);
     group.changed();
@@ -598,6 +614,17 @@ export function installForeground(
     }
     status();
   };
+  const deliverForeground = (g: Group, fg: Member, batch: Envelope[]) => {
+    try {
+      batch.forEach((e, i) => pi.sendMessage(customMessage(e), { triggerTurn: i === batch.length - 1 }));
+    } catch (error) {
+      if (fgCtx) reconcileForeground(g, fgCtx);
+      for (const e of batch) if (e.delivery === "sending" && fg.mailbox.includes(e)) e.delivery = "failed";
+      g.notifyHuman(
+        `Host: foreground message delivery failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  };
   pi.on("session_start", (_event, ctx) => {
     fgCtx = ctx;
     if (profileProblem(pi, ctx)) return;
@@ -618,19 +645,9 @@ export function installForeground(
         }
       }, // a stale ctx is not live
       pump() {
-        if (g.closed || fg.stopped || fg.stopping || !fg.idle()) return;
-        const batch = fg.mailbox.filter((e) => e.delivery === "queued");
+        const batch = claimBatch(g, fg);
         if (!batch.length) return;
-        for (const e of batch) e.delivery = "sending";
-        try {
-          batch.forEach((e, i) => pi.sendMessage(customMessage(e), { triggerTurn: i === batch.length - 1 }));
-        } catch (error) {
-          if (fgCtx) reconcileForeground(g, fgCtx);
-          for (const e of batch) if (e.delivery === "sending" && fg.mailbox.includes(e)) e.delivery = "failed";
-          g.notifyHuman(
-            `Host: foreground message delivery failed: ${error instanceof Error ? error.message : String(error)}`,
-          );
-        }
+        deliverForeground(g, fg, batch);
         const ctx = fgCtx;
         const ids = new Set(batch.map((e) => e.id));
         if (ctx) {

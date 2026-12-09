@@ -105,6 +105,61 @@ function streamSection(name: string, tail: StreamTail, path: string) {
   return [`${name}:\n${shown.content}${note}`];
 }
 
+async function withAdmission(
+  admission: Admission,
+  load: number,
+  signal: AbortSignal,
+  execute: () => Promise<void>,
+): Promise<RunEnd | undefined> {
+  const { total } = admission.reading();
+  if (total > 0 && load > total)
+    return {
+      state: "failed",
+      exitCode: null,
+      error: `was refused: its load ${load} is more than the host's whole Bash budget of ${total}`,
+    };
+  try {
+    const release = await admission.reserve(load, signal);
+    try {
+      await execute();
+    } finally {
+      release();
+    }
+  } catch (error) {
+    if ((error as Error).message !== "aborted") throw error;
+  }
+  return undefined;
+}
+
+function commandStatus(name: string, end: RunEnd, timeout: number | undefined, signal: AbortSignal) {
+  switch (end.state) {
+    case "exited":
+      return `${name} exited with code ${end.exitCode}.`;
+    case "timed_out":
+      return `${name} timed out after ${timeout} seconds and was killed.`;
+    case "failed":
+      return `${name} ${end.error}.`;
+    case "cancelled":
+      return `${name} was cancelled ${signal.reason}.`;
+  }
+}
+
+function expectationMismatch(end: RunEnd, expect: Launch["expect"]) {
+  return end.state === "exited" && expect ? (end.exitCode === 0) !== (expect === "success") : null;
+}
+
+function reportMonitor(params: Launch, pid: number | undefined, signal: AbortSignal) {
+  return params.background && pid !== undefined && (!signal.aborted || signal.reason === HUMAN_CANCEL);
+}
+
+function expectationText(id: number, expect: Launch["expect"], mismatch: boolean | null) {
+  if (mismatch === null) return "";
+  const prediction = ` It was expected to ${expect === "success" ? "succeed" : "fail"}`;
+  return mismatch
+    ? `${prediction}: the entry holding this result is recorded as a fork point (commands.fork_entry_id of command ${id}).`
+    : `${prediction}.`;
+}
+
 export function createCommands({
   store,
   hostId,
@@ -164,75 +219,49 @@ export function createCommands({
     };
 
     let end: RunEnd = { state: "cancelled", exitCode: null };
-    const load = params.load ?? DEFAULT_LOAD;
-    const { total } = admission.reading();
-    if (total > 0 && load > total)
-      end = {
-        state: "failed",
-        exitCode: null,
-        error: `was refused: its load ${load} is more than the host's whole Bash budget of ${total}`,
-      };
-    else
-      try {
-        const release = await admission.reserve(load, signal);
-        try {
-          store.startCommand(id);
-          changed();
-          end = await runCommand(params.command, {
-            cwd: params.cwd ?? trajectory.cwd,
-            args: params.args,
-            input: params.input,
-            env: { ...env(trajectory.name), ...params.env, [TRAJECTORY_MARKER]: trajectory.id },
-            stdoutPath: paths.stdout,
-            stderrPath: paths.stderr,
-            signal,
-            timeout: params.timeout,
-            onStart: (pgid) => {
-              pid = pgid;
-              store.setCommandPgid(id, pgid);
-              hooks.onStart?.(pgid);
-            },
-            onStdout: (text) => {
-              stdout.add(text);
-              if (params.steer_lines) {
-                const lines = (partialLine + text).split("\n");
-                partialLine = lines.pop()!;
-                for (; partialLine.length >= DEFAULT_MAX_BYTES; partialLine = partialLine.slice(DEFAULT_MAX_BYTES))
-                  lines.push(partialLine.slice(0, DEFAULT_MAX_BYTES));
-                steer(lines);
-              }
-              hooks.onOutput?.(stdout, stderr);
-            },
-            onStderr: (text) => {
-              stderr.add(text);
-              hooks.onOutput?.(stdout, stderr);
-            },
-          });
-          if (partialLine) steer([partialLine]);
-          if (params.background && pid !== undefined) killGroup(pid);
-        } finally {
-          release();
-        }
-      } catch (error) {
-        if ((error as Error).message !== "aborted") throw error;
-      }
-    const mismatch =
-      end.state === "exited" && params.expect ? (end.exitCode === 0) !== (params.expect === "success") : null;
+    async function execute() {
+      store.startCommand(id);
+      changed();
+      end = await runCommand(params.command, {
+        cwd: params.cwd ?? trajectory.cwd,
+        ...(params.args === undefined ? {} : { args: params.args }),
+        ...(params.input === undefined ? {} : { input: params.input }),
+        env: { ...env(trajectory.name), ...params.env, [TRAJECTORY_MARKER]: trajectory.id },
+        stdoutPath: paths.stdout,
+        stderrPath: paths.stderr,
+        signal,
+        ...(params.timeout === undefined ? {} : { timeout: params.timeout }),
+        onStart: (pgid) => {
+          pid = pgid;
+          store.setCommandPgid(id, pgid);
+          hooks.onStart?.(pgid);
+        },
+        onStdout: (text) => {
+          stdout.add(text);
+          if (params.steer_lines) {
+            const lines = (partialLine + text).split("\n");
+            partialLine = lines.pop()!;
+            for (; partialLine.length >= DEFAULT_MAX_BYTES; partialLine = partialLine.slice(DEFAULT_MAX_BYTES))
+              lines.push(partialLine.slice(0, DEFAULT_MAX_BYTES));
+            steer(lines);
+          }
+          hooks.onOutput?.(stdout, stderr);
+        },
+        onStderr: (text) => {
+          stderr.add(text);
+          hooks.onOutput?.(stdout, stderr);
+        },
+      });
+      if (partialLine) steer([partialLine]);
+      if (params.background && pid !== undefined) killGroup(pid);
+    }
+
+    const refused = await withAdmission(admission, params.load ?? DEFAULT_LOAD, signal, execute);
+    if (refused) end = refused;
+    const mismatch = expectationMismatch(end, params.expect);
     const name = params.background && pid !== undefined ? `Process ${pid}` : `Command ${id}`;
-    const status =
-      end.state === "exited"
-        ? `${name} exited with code ${end.exitCode}.`
-        : end.state === "timed_out"
-          ? `${name} timed out after ${params.timeout} seconds and was killed.`
-          : end.state === "failed"
-            ? `${name} ${end.error}.`
-            : `${name} was cancelled ${signal.reason}.`;
-    const expectation =
-      mismatch === null
-        ? ""
-        : mismatch
-          ? ` It was expected to ${params.expect === "success" ? "succeed" : "fail"}: the entry holding this result is recorded as a fork point (commands.fork_entry_id of command ${id}).`
-          : ` It was expected to ${params.expect === "success" ? "succeed" : "fail"}.`;
+    const status = commandStatus(name, end, params.timeout, signal);
+    const expectation = expectationText(id, params.expect, mismatch);
     const output = [
       ...(params.steer_lines ? [] : streamSection("stdout", stdout, paths.stdout)),
       ...streamSection("stderr", stderr, paths.stderr),
@@ -240,7 +269,7 @@ export function createCommands({
     const text = [...output, status + expectation].join("\n\n");
     // A monitor that ran reports its end to its trajectory as a waking fact, after its stdout lines, unless a stop
     // ended it: the stop's own fact names it. One that never ran ends its call with the result.
-    const report = params.background && pid !== undefined && (!signal.aborted || signal.reason === HUMAN_CANCEL);
+    const report = reportMonitor(params, pid, signal);
     store.transaction(() => {
       store.endCommand(id, end.state, end.exitCode, mismatch);
       if (report)
@@ -426,7 +455,13 @@ export function createCommands({
     run: { callId: string; command: string; cwd: string; input?: string; env?: Record<string, string>; steer: boolean },
     signal: AbortSignal,
   ) {
-    const launched = { command: run.command, cwd: run.cwd, input: run.input, env: run.env, steer_lines: run.steer };
+    const launched = {
+      command: run.command,
+      cwd: run.cwd,
+      ...(run.input === undefined ? {} : { input: run.input }),
+      ...(run.env === undefined ? {} : { env: run.env }),
+      steer_lines: run.steer,
+    };
     const { id, ...paths } = add(trajectory, run.callId, launched);
     const { controller, ran } = launch(trajectory, id, paths, launched);
     signal.addEventListener("abort", () => controller.abort(signal.reason), { once: true });

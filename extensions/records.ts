@@ -190,15 +190,30 @@ export function nativeReference(written: string, group: Group): NativeReference 
   if (ref.toLowerCase() === "human")
     return { ref: "human", kind: "human", key: "human", agent: null, session_id: null, revision: null, fragment: null };
   const [, scheme, body] = /^([a-z][\w+.-]*):(.+)$/i.exec(ref) ?? [];
-  if (!scheme)
+  if (!scheme || !body)
     throw Error(`${ref} is not a reference: <kind>:<id>, such as task:3, file:/abs/path or jira:PI-7, or human.`);
   const kind = scheme.toLowerCase();
+  const { referenceKey, revision, fragment } = referenceParts(body);
+  if (kind !== "trajectory" && kind !== "entry")
+    return { ref, kind, key: referenceKey, agent: null, session_id: null, revision, fragment };
+  return memberReference(group, kind, referenceKey, revision, fragment);
+}
+
+function referenceParts(body: string) {
   const [rest, fragment = null] = splitAt(body, body.indexOf("#"));
   // An @ followed by a path (node_modules/@scope/name), or in a URL, is not a revision.
   const at = rest.startsWith("//") ? -1 : rest.lastIndexOf("@");
   const [referenceKey, revision = null] = at > 0 && !rest.includes("/", at) ? splitAt(rest, at) : [rest];
-  if (kind !== "trajectory" && kind !== "entry")
-    return { ref, kind, key: referenceKey, agent: null, session_id: null, revision, fragment };
+  return { referenceKey, revision, fragment };
+}
+
+function memberReference(
+  group: Group,
+  kind: string,
+  referenceKey: string,
+  revision: string | null,
+  fragment: string | null,
+): NativeReference {
   const [name, entry] = splitAt(referenceKey, referenceKey.indexOf("/"));
   const member = group.members.get(key(name));
   if (!member) throw Error(`No agent ${name} in this group; the reference was not recorded.`);
@@ -275,21 +290,29 @@ function nativeFile(member: Member): { sessionId: string; entries: SessionEntry[
       `Cannot introspect ${member.name}'s native session: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
+  return parseNativeFile(member.sessionFile, source, sessionId);
+}
+
+function parseNativeFile(
+  file: string,
+  source: string,
+  sessionId: string,
+): { sessionId: string; entries: SessionEntry[] } {
   const lines = source.split("\n");
   if (lines.at(-1) !== "") lines.pop();
   let session = sessionId;
   const entries: SessionEntry[] = [];
   for (const [index, line] of lines.entries()) {
     if (!line) continue;
-    let record: any;
+    let record: { type?: unknown; id?: unknown } | null;
     try {
       record = JSON.parse(line);
     } catch {
-      throw Error(`Cannot introspect ${member.sessionFile}: malformed JSON at line ${index + 1}.`);
+      throw Error(`Cannot introspect ${file}: malformed JSON at line ${index + 1}.`);
     }
-    if (record?.type === "session" && typeof record.id === "string") session = record.id;
-    else if (record && typeof record.type === "string" && typeof record.id === "string")
-      entries.push(record as SessionEntry);
+    if (!record || typeof record.type !== "string" || typeof record.id !== "string") continue;
+    if (record.type === "session") session = record.id;
+    else entries.push(record as SessionEntry);
   }
   return { sessionId: session, entries };
 }
@@ -381,7 +404,7 @@ function schemaRows(): Row[] {
   );
 }
 
-function compare(a: Scalar, b: Scalar): number {
+function compare(a: Scalar | undefined, b: Scalar | undefined): number {
   if (a === b) return 0;
   if (a === null) return -1;
   if (b === null) return 1;
@@ -389,20 +412,24 @@ function compare(a: Scalar, b: Scalar): number {
   return String(a).localeCompare(String(b));
 }
 
-export function queryRecords(group: Group, query: NativeQuery): { columns: string[]; rows: Scalar[][] } {
-  const source = query.source === "peers" ? "trajectories" : query.source;
-  const all =
-    source === "trajectories"
-      ? trajectoryRows(group)
-      : source === "entries"
-        ? entryRows(group)
-        : source === "messages"
-          ? messageRows(group)
-          : source === "links"
-            ? (readLinks(group) as unknown as Row[])
-            : source === "tasks"
-              ? taskRows(group)
-              : schemaRows();
+function rowsForSource(group: Group, source: Exclude<Source, "peers">): Row[] {
+  switch (source) {
+    case "trajectories":
+      return trajectoryRows(group);
+    case "entries":
+      return entryRows(group);
+    case "messages":
+      return messageRows(group);
+    case "links":
+      return readLinks(group) as unknown as Row[];
+    case "tasks":
+      return taskRows(group);
+    case "schema":
+      return schemaRows();
+  }
+}
+
+function queryColumns(source: Exclude<Source, "peers">, query: NativeQuery): string[] {
   const available = Object.keys(SCHEMA[source]);
   for (const column of [
     ...Object.keys(query.where ?? {}),
@@ -411,18 +438,29 @@ export function queryRecords(group: Group, query: NativeQuery): { columns: strin
   ]) {
     if (!available.includes(column)) throw Error(`No column ${column} in ${source}. Columns: ${available.join(", ")}.`);
   }
-  const filtered = all.filter((row) =>
-    Object.entries(query.where ?? {}).every(([column, value]) => row[column] === value),
-  );
+  return query.select ?? available;
+}
+
+function projectColumn(row: Row, source: Exclude<Source, "peers">, column: string): Scalar {
+  const value = row[column];
+  if (value === undefined) throw Error(`Invalid ${source} record: missing column ${column}.`);
+  return value;
+}
+
+export function queryRecords(group: Group, query: NativeQuery): { columns: string[]; rows: Scalar[][] } {
+  const source = query.source === "peers" ? "trajectories" : query.source;
+  const columns = queryColumns(source, query);
+  const where = Object.entries(query.where ?? {});
+  const all = rowsForSource(group, source);
+  const filtered = all.filter((row) => where.every(([column, value]) => row[column] === value));
   if (query.order_by) {
     const column = query.order_by;
     const direction = query.descending ? -1 : 1;
     filtered.sort((a, b) => direction * compare(a[column], b[column]));
   }
-  const columns = query.select ?? available;
   const rows = filtered
     .slice(query.offset ?? 0, (query.offset ?? 0) + (query.limit ?? 100))
-    .map((row) => columns.map((column) => row[column]));
+    .map((row) => columns.map((column) => projectColumn(row, source, column)));
   return { columns, rows };
 }
 

@@ -37,32 +37,35 @@ function reviewLabel(source: RecordSource, columns: string[], row: Scalar[], ind
   const value = Object.fromEntries(columns.map((column, i) => [column, row[i]]));
   const summary =
     source === "entries"
-      ? `${value.trajectory} · ${value.seq} · ${value.type}${value.role ? `/${value.role}` : ""} · ${oneLine(value.text, 60)}`
+      ? `${value["trajectory"]} · ${value["seq"]} · ${value["type"]}${value["role"] ? `/${value["role"]}` : ""} · ${oneLine(value["text"], 60)}`
       : source === "messages"
-        ? `${value.sender} → ${value.recipient} · ${oneLine(value.body, 70)}`
+        ? `${value["sender"]} → ${value["recipient"]} · ${oneLine(value["body"], 70)}`
         : source === "links"
-          ? `link:${value.id} · ${value.author} · ${oneLine(value.from_ref, 35)} ${value.relation} ${oneLine(value.to_ref, 35)}`
+          ? `link:${value["id"]} · ${value["author"]} · ${oneLine(value["from_ref"], 35)} ${value["relation"]} ${oneLine(value["to_ref"], 35)}`
           : source === "peers"
-            ? `${value.name} · ${value.state} · ${oneLine(value.session_file, 70)}`
-            : `${value.source} · ${value.column} · ${value.type}`;
+            ? `${value["name"]} · ${value["state"]} · ${oneLine(value["session_file"], 70)}`
+            : `${value["source"]} · ${value["column"]} · ${value["type"]}`;
   return `${index + 1}. ${summary}`;
 }
 
 function reviewDetails(source: RecordSource, columns: string[], row: Scalar[]): string[] {
   const value = Object.fromEntries(columns.map((column, i) => [column, row[i]]));
-  if (source === "entries" && typeof value.entry === "string") {
+  if (source === "entries" && typeof value["entry"] === "string") {
     try {
-      return [`Entry ${value.trajectory}/${value.id}`, ...JSON.stringify(JSON.parse(value.entry), null, 2).split("\n")];
+      return [
+        `Entry ${value["trajectory"]}/${value["id"]}`,
+        ...JSON.stringify(JSON.parse(value["entry"]), null, 2).split("\n"),
+      ];
     } catch {
       /* the generic column view below retains the malformed source text */
     }
   }
   if (source === "messages")
     return [
-      `Message ${value.id} · ${value.sender} → ${value.recipient} · ${value.created_at}`,
-      `Native entry: ${value.entry_id}`,
+      `Message ${value["id"]} · ${value["sender"]} → ${value["recipient"]} · ${value["created_at"]}`,
+      `Native entry: ${value["entry_id"]}`,
       "",
-      String(value.body ?? ""),
+      String(value["body"] ?? ""),
     ];
   return Object.entries(value).map(
     ([column, cell]) => `${column}: ${typeof cell === "string" ? cell : JSON.stringify(cell)}`,
@@ -114,6 +117,56 @@ async function reviewTasks(ctx: ExtensionCommandContext, group: Group, id?: numb
       ...(task.description ?? "").split("\n"),
     ]);
   })();
+}
+
+function invalidReviewArgs(word: string, idText: string | undefined, args: string): boolean {
+  return !!(
+    (word && !REVIEW_SOURCES.includes(word as ReviewSource)) ||
+    (idText !== undefined && word !== "tasks") ||
+    args.trim().split(/\s+/).length > 2
+  );
+}
+async function chooseReviewSource(ctx: ExtensionCommandContext): Promise<ReviewSource | undefined> {
+  const selected = await ctx.ui.select(
+    "Review native Apple Pi tasks and records",
+    REVIEW_SOURCES.map((name) => name.charAt(0).toUpperCase() + name.slice(1)),
+  );
+  return selected?.toLowerCase() as ReviewSource | undefined;
+}
+async function reviewSource(
+  ctx: ExtensionCommandContext,
+  group: Group,
+  word: string,
+  idText: string | undefined,
+): Promise<void> {
+  const source = word ? (word as ReviewSource) : await chooseReviewSource(ctx);
+  if (source === undefined) return;
+  if (source === "tasks") {
+    const id = idText === undefined ? undefined : Number(idText);
+    if (id !== undefined && (!Number.isSafeInteger(id) || id < 1))
+      return ctx.ui.notify("Task ID must be a positive integer.", "warning");
+    await reviewTasks(ctx, group, id);
+    return;
+  }
+  await reviewRecords(ctx, group, source);
+}
+async function reviewRecords(ctx: ExtensionCommandContext, group: Group, source: RecordSource): Promise<void> {
+  const result = queryRecords(group, reviewQuery(source));
+  if (!result.rows.length) return ctx.ui.notify(`No ${source} records in this group.`, "info");
+  if (source === "schema") {
+    showReview(
+      ctx,
+      "schema",
+      result.rows.map((row) => `${row[0]}.${row[1]}: ${row[2]}`),
+    );
+    return;
+  }
+  const options = result.rows.map((row, index) => reviewLabel(source, result.columns, row, index));
+  const selected = await ctx.ui.select(`Inspect ${source} (${result.rows.length} shown)`, options);
+  if (selected === undefined) return;
+  const row = result.rows[options.indexOf(selected)];
+  if (!row) return;
+  showReview(ctx, source, reviewDetails(source, result.columns, row));
 }
 
 /**
@@ -169,49 +222,14 @@ export function installHuman(pi: ExtensionAPI, current: Current): void {
         ctx.ui.setWidget(WIDGET, undefined);
         return;
       }
-      if (
-        (word && !REVIEW_SOURCES.includes(word as ReviewSource)) ||
-        (idText !== undefined && word !== "tasks") ||
-        args.trim().split(/\s+/).length > 2
-      ) {
+      if (invalidReviewArgs(word, idText, args)) {
         return ctx.ui.notify(
           `Usage: /ap-review [${REVIEW_SOURCES.join("|")}|clear] (tasks optionally followed by an ID)`,
           "warning",
         );
       }
       try {
-        let source = word as ReviewSource;
-        if (!source) {
-          const selected = await ctx.ui.select(
-            "Review native Apple Pi tasks and records",
-            REVIEW_SOURCES.map((name) => name[0].toUpperCase() + name.slice(1)),
-          );
-          if (selected === undefined) return;
-          source = selected.toLowerCase() as ReviewSource;
-        }
-        if (source === "tasks") {
-          const id = idText === undefined ? undefined : Number(idText);
-          if (id !== undefined && (!Number.isSafeInteger(id) || id < 1))
-            return ctx.ui.notify("Task ID must be a positive integer.", "warning");
-          await reviewTasks(ctx, me.group, id);
-          return;
-        }
-        const result = queryRecords(me.group, reviewQuery(source));
-        if (!result.rows.length) return ctx.ui.notify(`No ${source} records in this group.`, "info");
-        if (source === "schema") {
-          showReview(
-            ctx,
-            "schema",
-            result.rows.map((row) => `${row[0]}.${row[1]}: ${row[2]}`),
-          );
-          return;
-        }
-        const options = result.rows.map((row, index) => reviewLabel(source, result.columns, row, index));
-        const selected = await ctx.ui.select(`Inspect ${source} (${result.rows.length} shown)`, options);
-        if (selected === undefined) return;
-        const index = options.indexOf(selected);
-        if (index < 0) return;
-        showReview(ctx, source, reviewDetails(source, result.columns, result.rows[index]));
+        await reviewSource(ctx, me.group, word, idText);
       } catch (error) {
         ctx.ui.notify(`Review failed: ${error instanceof Error ? error.message : String(error)}`, "warning");
       }

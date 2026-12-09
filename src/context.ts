@@ -82,6 +82,7 @@ export function createContexts({
 
   function stackAt(trajectoryId: string, seq: number) {
     const [entry] = store.entries(trajectoryId, seq - 1, seq);
+    if (!entry) throw new Error(`No entry at sequence ${seq} for trajectory ${trajectoryId}`);
     return stackFrom(store.stackVersion(entry.stack_version_id), trajectoryId, seq).stack;
   }
 

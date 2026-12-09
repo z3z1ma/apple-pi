@@ -22,3 +22,9 @@ Update this page with reviewed findings, decisions, evidence paths, and complete
 - Removed complexity debt from attention, cards, activity facts, keys, marks, observations, routing, tasks, sheets, floor, rail and palette.
 - Shared creation-order indexes replace repeated roster scans; task preorder/depth and attention membership use linear traversals and sets; transcript parts are memoized across streaming updates; seating ranks computed once per arrival.
 - Scoped strict TypeScript, complexity, type-aware lint and formatting passed. Integrated browser verification is pending the other concurrent UI migrations.
+
+## Batch 3: persistence, runtime and native extension contracts
+
+- Extracted score projection into a cohesive module, indexed delivery and lane lookups, removed repeated per-audience preparation and repeated scans. No schema or derived SQL changes.
+- Runtime command orchestration and formal verification now separate argument construction, execution, interpretation and cleanup. Native peer admission uses canonical FIFO claiming, shared model/auth acquisition, and safe usage/record projections.
+- Scoped strict and complexity diagnostics are zero. Store-focused tests pass apart from two identity cases requiring the not-yet-built application assets; native extension targeted suites pass. Command scaling remains near constant across 100,000 records (2.29 ms vs 2.49 ms in one run, 2.70 vs 2.90 ms in another).

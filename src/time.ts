@@ -7,7 +7,12 @@ export function normalizeDeadline(value: string | null): string | null {
     throw new Error(
       "Deadline must be an ISO 8601 date/time with timezone (e.g. 2026-12-08T21:30:00Z), or null to clear it.",
     );
-  const [, y, m, d, h, min, sec] = match.map(Number);
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  const d = Number(match[3]);
+  const h = Number(match[4]);
+  const min = Number(match[5]);
+  const sec = Number(match[6]);
   const year = new Date(0);
   year.setUTCFullYear(y, m - 1, d);
   if (

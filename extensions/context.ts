@@ -120,133 +120,156 @@ function jsonValue(v: unknown, depth = 0): boolean {
 function usage(v: unknown): boolean {
   return (
     object(v) &&
-    [v.input, v.output, v.cacheRead, v.cacheWrite, v.totalTokens].every(finite) &&
-    object(v.cost) &&
-    [v.cost.input, v.cost.output, v.cost.cacheRead, v.cost.cacheWrite, v.cost.total].every(finite)
+    [v["input"], v["output"], v["cacheRead"], v["cacheWrite"], v["totalTokens"]].every(finite) &&
+    object(v["cost"]) &&
+    [
+      v["cost"]["input"],
+      v["cost"]["output"],
+      v["cost"]["cacheRead"],
+      v["cost"]["cacheWrite"],
+      v["cost"]["total"],
+    ].every(finite)
   );
 }
 function signed(message: Record<string, unknown>): boolean {
   return (
-    message.role === "assistant" &&
-    (message.responseId !== undefined ||
-      (Array.isArray(message.content) &&
-        message.content.some(
+    message["role"] === "assistant" &&
+    (message["responseId"] !== undefined ||
+      (Array.isArray(message["content"]) &&
+        message["content"].some(
           (block) =>
-            object(block) && (block.type === "thinking" || Object.keys(block).some((key) => /signature/i.test(key))),
+            object(block) && (block["type"] === "thinking" || Object.keys(block).some((key) => /signature/i.test(key))),
         )))
   );
+}
+type MessageRecord = Record<string, unknown>;
+interface ValidationState {
+  pending: Map<string, string>;
+  ids: Set<string>;
+  original: Message[] | undefined;
+  ctx: ExtensionContext | undefined;
+}
+function validateSystem(m: MessageRecord, i: number, original: Message[] | undefined): void {
+  requireThat(
+    i === 0 && (typeof m["content"] === "string" || Array.isArray(m["content"])),
+    "Only the native leading system message is allowed",
+  );
+  if (original) requireThat(same(m, original[0]), "The native system message and tool declarations are read-only");
+}
+function validateAssistant(m: MessageRecord, original: Message[] | undefined): void {
+  requireThat(
+    [m["api"], m["provider"], m["model"]].every((x) => typeof x === "string" && x.length > 0) &&
+      usage(m["usage"]) &&
+      ["stop", "toolUse", "length", "error", "aborted"].includes(String(m["stopReason"])),
+    "Invalid finalized assistant metadata",
+  );
+  if (signed(m) && original)
+    requireThat(
+      original.some((old) => same(old, m)),
+      "Signed assistant content must be kept unchanged or removed entirely",
+    );
+}
+function validateToolResult(m: MessageRecord, pending: Map<string, string>): void {
+  requireThat(
+    typeof m["toolCallId"] === "string" &&
+      typeof m["toolName"] === "string" &&
+      pending.get(m["toolCallId"]) === m["toolName"] &&
+      typeof m["isError"] === "boolean",
+    "Orphan, duplicate or mismatched tool result",
+  );
+  pending.delete(m["toolCallId"]);
+}
+function validateText(block: MessageRecord, m: MessageRecord, original: Message[] | undefined): void {
+  requireThat(
+    typeof block["text"] === "string" &&
+      (block["textSignature"] === undefined || typeof block["textSignature"] === "string"),
+    "Invalid text content",
+  );
+  if (block["textSignature"] !== undefined && original)
+    requireThat(
+      original.some((old) => same(old, m)),
+      "Signed text cannot be changed or fabricated",
+    );
+}
+function validateImage(block: MessageRecord, m: MessageRecord, ctx: ExtensionContext | undefined): void {
+  requireThat(
+    m["role"] !== "assistant" &&
+      typeof block["data"] === "string" &&
+      typeof block["mimeType"] === "string" &&
+      ["image/png", "image/jpeg", "image/gif", "image/webp"].includes(block["mimeType"]),
+    "Invalid image content",
+  );
+  requireThat(
+    block["data"].length > 0 &&
+      block["data"].length % 4 === 0 &&
+      Buffer.from(block["data"], "base64").toString("base64") === block["data"],
+    "Invalid base64 image data",
+  );
+  if (ctx?.model) requireThat(ctx.model.input.includes("image"), "Current model does not accept images");
+}
+function validateThinking(block: MessageRecord, m: MessageRecord): void {
+  requireThat(
+    m["role"] === "assistant" &&
+      typeof block["thinking"] === "string" &&
+      (block["thinkingSignature"] === undefined || typeof block["thinkingSignature"] === "string"),
+    "Invalid thinking content",
+  );
+}
+function validateToolCall(block: MessageRecord, m: MessageRecord, { pending, ids, original }: ValidationState): void {
+  requireThat(
+    m["role"] === "assistant" &&
+      typeof block["id"] === "string" &&
+      block["id"] &&
+      typeof block["name"] === "string" &&
+      block["name"] &&
+      object(block["arguments"]) &&
+      jsonValue(block["arguments"]),
+    "Invalid tool call",
+  );
+  requireThat(!ids.has(block["id"]), "Duplicate tool call ID");
+  ids.add(block["id"]);
+  pending.set(block["id"], block["name"]);
+  // Historical calls are evidence, not a way to manufacture execution.
+  if (original)
+    requireThat(
+      original.some((old) => old.role === "assistant" && old.content.some((b) => same(b, block))),
+      "Historical tool calls cannot be fabricated or rewritten",
+    );
+}
+function validateBlock(block: unknown, m: MessageRecord, state: ValidationState): void {
+  requireThat(object(block), "Invalid content block");
+  switch (block["type"]) {
+    case "text":
+      return validateText(block, m, state.original);
+    case "image":
+      return validateImage(block, m, state.ctx);
+    case "thinking":
+      return validateThinking(block, m);
+    case "toolCall":
+      return validateToolCall(block, m, state);
+    default:
+      throw Error("Unsupported message content block");
+  }
+}
+function validateMessage(m: unknown, i: number, state: ValidationState): void {
+  requireThat(object(m) && finite(m["timestamp"]), `Invalid message at index ${i}`);
+  if (m["role"] === "system") return validateSystem(m, i, state.original);
+  requireThat(["user", "assistant", "toolResult"].includes(String(m["role"])), `Invalid role at index ${i}`);
+  requireThat(m["role"] === "toolResult" || state.pending.size === 0, "Tool batch is missing one or more results");
+  if (m["role"] === "user" && typeof m["content"] === "string") return;
+  requireThat(Array.isArray(m["content"]), `Invalid content at index ${i}`);
+  if (m["role"] === "assistant") validateAssistant(m, state.original);
+  if (m["role"] === "toolResult") validateToolResult(m, state.pending);
+  for (const block of m["content"]) validateBlock(block, m, state);
 }
 function validate(messages: unknown, ctx?: ExtensionContext, original?: Message[]): asserts messages is Message[] {
   requireThat(
     Array.isArray(messages) && messages.length > 0 && messages[0]?.role === "system",
     "Context requires a leading system message",
   );
-  const pending = new Map<string, string>();
-  const ids = new Set<string>();
-  for (const [i, m] of messages.entries()) {
-    requireThat(object(m) && finite(m.timestamp), `Invalid message at index ${i}`);
-    if (m.role === "system") {
-      requireThat(
-        i === 0 && (typeof m.content === "string" || Array.isArray(m.content)),
-        "Only the native leading system message is allowed",
-      );
-      if (original) requireThat(same(m, original[0]), "The native system message and tool declarations are read-only");
-      continue;
-    }
-    requireThat(["user", "assistant", "toolResult"].includes(String(m.role)), `Invalid role at index ${i}`);
-    requireThat(m.role === "toolResult" || pending.size === 0, "Tool batch is missing one or more results");
-    if (m.role === "user" && typeof m.content === "string") continue;
-    requireThat(Array.isArray(m.content), `Invalid content at index ${i}`);
-    if (m.role === "assistant") {
-      requireThat(
-        [m.api, m.provider, m.model].every((x) => typeof x === "string" && x.length > 0) &&
-          usage(m.usage) &&
-          ["stop", "toolUse", "length", "error", "aborted"].includes(String(m.stopReason)),
-        "Invalid finalized assistant metadata",
-      );
-      if (signed(m) && original)
-        requireThat(
-          original.some((old) => same(old, m)),
-          "Signed assistant content must be kept unchanged or removed entirely",
-        );
-    }
-    if (m.role === "toolResult") {
-      requireThat(
-        typeof m.toolCallId === "string" &&
-          typeof m.toolName === "string" &&
-          pending.get(m.toolCallId) === m.toolName &&
-          typeof m.isError === "boolean",
-        "Orphan, duplicate or mismatched tool result",
-      );
-      pending.delete(m.toolCallId);
-    }
-    for (const block of m.content) {
-      requireThat(object(block), "Invalid content block");
-      switch (block.type) {
-        case "text":
-          requireThat(
-            typeof block.text === "string" &&
-              (block.textSignature === undefined || typeof block.textSignature === "string"),
-            "Invalid text content",
-          );
-          if (block.textSignature !== undefined && original)
-            requireThat(
-              original.some((old) => same(old, m)),
-              "Signed text cannot be changed or fabricated",
-            );
-          break;
-        case "image": {
-          requireThat(
-            m.role !== "assistant" &&
-              typeof block.data === "string" &&
-              typeof block.mimeType === "string" &&
-              ["image/png", "image/jpeg", "image/gif", "image/webp"].includes(block.mimeType),
-            "Invalid image content",
-          );
-          requireThat(
-            block.data.length > 0 &&
-              block.data.length % 4 === 0 &&
-              Buffer.from(block.data, "base64").toString("base64") === block.data,
-            "Invalid base64 image data",
-          );
-          if (ctx?.model) requireThat(ctx.model.input.includes("image"), "Current model does not accept images");
-          break;
-        }
-        case "thinking":
-          requireThat(
-            m.role === "assistant" &&
-              typeof block.thinking === "string" &&
-              (block.thinkingSignature === undefined || typeof block.thinkingSignature === "string"),
-            "Invalid thinking content",
-          );
-          break;
-        case "toolCall":
-          requireThat(
-            m.role === "assistant" &&
-              typeof block.id === "string" &&
-              block.id &&
-              typeof block.name === "string" &&
-              block.name &&
-              object(block.arguments) &&
-              jsonValue(block.arguments),
-            "Invalid tool call",
-          );
-          requireThat(!ids.has(block.id), "Duplicate tool call ID");
-          ids.add(block.id);
-          pending.set(block.id, block.name);
-          // Historical calls are evidence, not a way to manufacture execution.
-          if (original)
-            requireThat(
-              original.some((old) => old.role === "assistant" && old.content.some((b) => same(b, block))),
-              "Historical tool calls cannot be fabricated or rewritten",
-            );
-          break;
-        default:
-          throw Error("Unsupported message content block");
-      }
-    }
-  }
-  requireThat(pending.size === 0, "Tool batch is missing one or more results");
+  const state: ValidationState = { pending: new Map(), ids: new Set(), ctx, original };
+  for (const [i, m] of messages.entries()) validateMessage(m, i, state);
+  requireThat(state.pending.size === 0, "Tool batch is missing one or more results");
   if (ctx?.model) {
     const tokens = messages.reduce((n, m) => n + estimateTokens(m), 0);
     requireThat(
@@ -307,6 +330,62 @@ function snapshot(ctx: ExtensionContext, messages: Message[], revision: string |
   };
 }
 
+interface Projection {
+  id: string | null;
+  messages: Message[];
+  adopted: boolean;
+}
+function editedCandidate(
+  ctx: ExtensionContext,
+  path: string,
+  published: Published,
+  projection: Projection,
+  branch: SessionEntry[],
+  system: SystemMessage | undefined,
+): Message[] | undefined {
+  const candidateText = readCandidate(path);
+  if (candidateText === published.text) return;
+  const candidate = JSON.parse(candidateText) as Snapshot;
+  const base = published.snapshot;
+  requireThat(
+    object(candidate) &&
+      candidate.version === 1 &&
+      candidate.sessionId === base.sessionId &&
+      candidate.baseLeafId === base.baseLeafId &&
+      candidate.baseRevisionId === base.baseRevisionId &&
+      base.baseRevisionId === projection.id,
+    "Stale or invalid context revision envelope",
+  );
+  validate(candidate.messages, undefined, base.messages);
+  if (same(candidate.messages, base.messages)) return;
+  const edited = normalized([...candidate.messages, ...tail(ctx, branch, base.baseLeafId)], system);
+  validate(edited, ctx, projection.messages);
+  return edited;
+}
+function providerRejected(ctx: ExtensionContext, id: string | null): boolean {
+  return !!ctx.sessionManager
+    .getBranch()
+    .findLast(
+      (e) =>
+        e.type === "custom" &&
+        e.customType === NOTICE &&
+        object(e.data) &&
+        e.data["kind"] === "provider-error" &&
+        e.data["revision"] === id,
+    );
+}
+function deterministicProviderFailure(
+  message: Extract<Message, { role: "assistant" }>,
+  ctx: ExtensionContext,
+): boolean {
+  return (
+    isContextOverflow(message, ctx.model?.contextWindow) ||
+    (message.stopReason === "error" &&
+      /invalid[_ ]request|invalid[_ ]context|unsupported message|invalid image|invalid tool|malformed message/i.test(
+        message.errorMessage ?? "",
+      ))
+  );
+}
 /** A branch-anchored editable projection; Pi remains the sole conversation owner. */
 export function installContext(pi: ExtensionAPI): void {
   let published: Published | undefined;
@@ -373,6 +452,70 @@ export function installContext(pi: ExtensionAPI): void {
       notify(ctx, String(error), "error");
     }
   });
+  function adopt(
+    ctx: ExtensionContext,
+    path: string,
+    published: Published,
+    projection: Projection,
+    branch: SessionEntry[],
+    system: SystemMessage | undefined,
+  ) {
+    try {
+      const edited = editedCandidate(ctx, path, published, projection, branch, system);
+      if (!edited) return;
+      projection.id = commit(ctx, published.snapshot, edited);
+      projection.messages = edited;
+      projection.adopted = true;
+      attemptedRevision = projection.id;
+      record(ctx, `Adopted context edit (${projection.id}).`, "accepted", projection.id);
+    } catch (error) {
+      // A persistence failure after append is not a validation rejection;
+      // never serve a different revision than the branch says was accepted.
+      requireThat(
+        latestRevision(ctx.sessionManager.getBranch(), ctx.sessionManager.getSessionId())?.id ===
+          (projection.id ?? undefined),
+        "Context commit failed after native append; reload required",
+      );
+      record(
+        ctx,
+        `Rejected context edit: ${error instanceof Error ? error.message : String(error)}`,
+        "rejected",
+        projection.id ?? undefined,
+      );
+    }
+  }
+  function finishProjection(ctx: ExtensionContext, path: string, { id, messages, adopted }: Projection): Message[] {
+    requireThat(
+      !providerRejected(ctx, id) || adopted,
+      "Provider rejected this revision; repair context.json before another request",
+    );
+    // Keep a well-formed oversized projection repairable out of band. The
+    // candidate still must fit before it can be adopted or sent.
+    validate(messages);
+    if (!id) id = commit(ctx, snapshot(ctx, messages, null), messages);
+    published = publish(path, snapshot(ctx, messages, id));
+    validate(messages, ctx);
+    return messages;
+  }
+  function projectRequest(
+    ctx: ExtensionContext,
+    path: string,
+    nativeMessages: Parameters<typeof convertToLlm>[0],
+  ): Message[] {
+    const branch = ctx.sessionManager.getBranch();
+    const native = convertToLlm(nativeMessages);
+    const system = getCurrentSystemMessage(native);
+    const revision = latestRevision(branch, ctx.sessionManager.getSessionId());
+    const projection: Projection = {
+      id: revision?.id ?? null,
+      messages: revision
+        ? normalized([...revision.data.messages, ...tail(ctx, branch, revision.id)], system)
+        : normalized(native),
+      adopted: false,
+    };
+    if (published) adopt(ctx, path, published, projection, branch, system);
+    return finishProjection(ctx, path, projection);
+  }
   pi.on("context_with_system", (event, ctx) => {
     const problem = profileProblem(pi, ctx);
     if (problem && !activeSession) return;
@@ -384,73 +527,7 @@ export function installContext(pi: ExtensionAPI): void {
       requireThat(!problem, problem ?? "");
       if (activeSession !== ctx.sessionManager.getSessionId()) reset(ctx);
       const path = contextPath(ctx);
-      const branch = ctx.sessionManager.getBranch();
-      const native = convertToLlm(event.messages);
-      const system = getCurrentSystemMessage(native);
-      const revision = latestRevision(branch, ctx.sessionManager.getSessionId());
-      let id = revision?.id ?? null;
-      let messages = revision
-        ? normalized([...revision.data.messages, ...tail(ctx, branch, revision.id)], system)
-        : normalized(native);
-      let adopted = false;
-      if (published) {
-        try {
-          const candidateText = readCandidate(path);
-          if (candidateText !== published.text) {
-            const candidate = JSON.parse(candidateText) as Snapshot;
-            const base = published.snapshot;
-            requireThat(
-              object(candidate) &&
-                candidate.version === 1 &&
-                candidate.sessionId === base.sessionId &&
-                candidate.baseLeafId === base.baseLeafId &&
-                candidate.baseRevisionId === base.baseRevisionId &&
-                base.baseRevisionId === id,
-              "Stale or invalid context revision envelope",
-            );
-            validate(candidate.messages, undefined, base.messages);
-            if (!same(candidate.messages, base.messages)) {
-              const edited = normalized([...candidate.messages, ...tail(ctx, branch, base.baseLeafId)], system);
-              validate(edited, ctx, messages);
-              id = commit(ctx, base, edited);
-              messages = edited;
-              adopted = true;
-              attemptedRevision = id;
-              record(ctx, `Adopted context edit (${id}).`, "accepted", id);
-            }
-          }
-        } catch (error) {
-          // A persistence failure after append is not a validation rejection;
-          // never serve a different revision than the branch says was accepted.
-          requireThat(
-            latestRevision(ctx.sessionManager.getBranch(), ctx.sessionManager.getSessionId())?.id === (id ?? undefined),
-            "Context commit failed after native append; reload required",
-          );
-          record(
-            ctx,
-            `Rejected context edit: ${error instanceof Error ? error.message : String(error)}`,
-            "rejected",
-            id ?? undefined,
-          );
-        }
-      }
-      const blocked = ctx.sessionManager
-        .getBranch()
-        .findLast(
-          (e) =>
-            e.type === "custom" &&
-            e.customType === NOTICE &&
-            object(e.data) &&
-            e.data.kind === "provider-error" &&
-            e.data.revision === id,
-        );
-      requireThat(!blocked || adopted, "Provider rejected this revision; repair context.json before another request");
-      // Keep a well-formed oversized projection repairable out of band. The
-      // candidate still must fit before it can be adopted or sent.
-      validate(messages);
-      if (!id) id = commit(ctx, snapshot(ctx, messages, null), messages);
-      published = publish(path, snapshot(ctx, messages, id));
-      validate(messages, ctx);
+      const messages = projectRequest(ctx, path, event.messages);
       lastProblem = undefined;
       return { messages };
     } catch (error) {
@@ -469,13 +546,7 @@ export function installContext(pi: ExtensionAPI): void {
     if (message.stopReason === "aborted") return;
     // Only deterministic context/protocol failures require repair. Quota, auth,
     // network and generic service errors are not evidence against the edit.
-    if (
-      isContextOverflow(message, ctx.model?.contextWindow) ||
-      (message.stopReason === "error" &&
-        /invalid[_ ]request|invalid[_ ]context|unsupported message|invalid image|invalid tool|malformed message/i.test(
-          message.errorMessage ?? "",
-        ))
-    ) {
+    if (deterministicProviderFailure(message, ctx)) {
       record(
         ctx,
         "Provider refused the edited context; repair context.json before the next request. No tool work will be replayed.",
