@@ -3,7 +3,7 @@ import { useEffect, type ReactNode } from "react";
 import type { z } from "zod";
 import type { UIElement } from "@json-render/core";
 import type { ComponentRegistry, ComponentRenderProps, EventHandle } from "@json-render/react";
-import { components, definition, type ComponentDef } from "../../instruments/catalog.ts";
+import { components, definition, families, type ComponentDef } from "../../instruments/catalog.ts";
 import { charts } from "./chart.tsx";
 import { data } from "./data.tsx";
 import { display } from "./display.tsx";
@@ -28,17 +28,21 @@ export type Renderers<F extends Record<string, ComponentDef>> = {
   [K in keyof F]: (view: ViewProps<z.infer<F[K]["props"]>>) => ReactNode;
 };
 
-const renderers: Renderers<typeof components> = {
-  ...layout,
-  ...data,
-  ...display,
-  ...charts,
-  ...drawing,
-  ...evidence,
-  ...review,
-  ...inputs,
-  ...live,
+const rendererFamilies = { layout, data, display, charts, drawing, evidence, review, inputs, live } satisfies {
+  [F in keyof typeof families]: Renderers<(typeof families)[F]>;
 };
+
+// Family declarations give prop-type and missing-key checks at compile time. Also check exact membership
+// at startup, because spread entries can hide extra or duplicate names from TypeScript.
+for (const family of Object.keys(families) as (keyof typeof families)[]) {
+  const expected = Object.keys(families[family]);
+  const actual = Object.keys(rendererFamilies[family]);
+  if (actual.length !== expected.length || actual.some((name) => !expected.includes(name)))
+    throw new Error(`Instrument renderers do not match ${family} schemas`);
+}
+const renderers = Object.fromEntries(
+  Object.values(rendererFamilies).flatMap((family) => Object.entries(family)),
+) as Renderers<typeof components>;
 
 function ViewError({ type, text }: { type: string; text: string }) {
   const { report } = useView();

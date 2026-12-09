@@ -1,3 +1,4 @@
+import { actions } from "../../instruments/catalog.ts";
 import { Component, createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { getByPath, type StateModel, type UIElement } from "@json-render/core";
 import { globBase } from "../../instruments/parse.ts";
@@ -268,15 +269,9 @@ export function useTheme(): "light" | "dark" {
   return dark ? "dark" : "light";
 }
 
-const verbs: Record<string, string> = {
-  choose: "records your choice",
-  draft: "drafts a message for you to send",
-  propose: "proposes an act for you to commit",
-  open: "opens",
-  setState: "changes this view",
-  pushState: "changes this view",
-  removeState: "changes this view",
-};
+const verbs: Record<string, string> = Object.fromEntries(
+  Object.entries(actions).map(([name, { verb }]) => [name, verb]),
+);
 
 // What an event of an element does, in the host's words, printed beside the control the agent drew.
 export function does(element: { on?: Record<string, unknown> }, event: string) {

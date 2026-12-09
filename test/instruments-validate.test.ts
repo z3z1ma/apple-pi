@@ -209,3 +209,51 @@ test("the checker warns where ${…} sits in a plain string, which renders as wr
     /Only \$template fills in \$\{…\}; any other string is shown as written/,
   );
 });
+
+test("every component validates its own example, event names, strict props and child policy", () => {
+  for (const [type, def] of Object.entries(components as Record<string, ComponentDef>)) {
+    const element = { ...def.example, children: [] };
+    const state = { state: { choice: null, note: "" } };
+    assert.equal(def.example.type, type, "example must exercise its own component");
+    const check = (changes: Record<string, unknown>) => view({ x: { ...element, ...changes } }, state);
+    rejects(check({ props: { ...(def.example.props as object), unexpectedProp: 1 } }), /Unrecognized/);
+    rejects(check({ on: { unexpectedEvent: { action: "draft", params: { text: "hello" } } } }), /has no event/);
+    for (const event of def.events ?? []) {
+      const result = validateInstrument(check({ on: { [event]: { action: "draft", params: { text: "hello" } } } }));
+      assert.equal(result.ok, true, `${type}.${event}: ${JSON.stringify(result)}`);
+    }
+    const children = view(
+      { x: { ...element, children: ["child"] }, child: { type: "Text", props: { text: "hello" } } },
+      state,
+    );
+    assert.equal(validateInstrument(children).ok, !!def.children, `${type} child policy`);
+  }
+});
+
+test("every action has one accepted parameter example and rejects an extra parameter", () => {
+  const examples = {
+    choose: {},
+    draft: { text: "hello" },
+    propose: { operation: "link", params: { from: "human", relation: "likes", to: "task:1" } },
+    open: { ref: "task:1" },
+    setState: { statePath: "/value", value: 1 },
+    pushState: { statePath: "/items", value: 2 },
+    removeState: { statePath: "/items", index: 0 },
+  } satisfies Record<keyof typeof actions, Record<string, unknown>>;
+  for (const [action, params] of Object.entries(examples)) {
+    const check = (params: Record<string, unknown>) =>
+      view({
+        x:
+          action === "choose"
+            ? {
+                type: "Choice",
+                props: { question: "Pick", options: [{ id: "A", label: "A" }] },
+                on: { select: { action, params } },
+              }
+            : { type: "Button", props: { label: "Go" }, on: { press: { action, params } } },
+      });
+    const result = validateInstrument(check(params));
+    assert.equal(result.ok, true, `${action}: ${JSON.stringify(result)}`);
+    rejects(check({ ...params, unexpectedParam: 0 }), /Unrecognized/);
+  }
+});

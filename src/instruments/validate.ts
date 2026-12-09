@@ -2,7 +2,15 @@ import { z } from "zod";
 import type { TSchema } from "typebox";
 import { Value } from "typebox/value";
 import { resolveElementProps, validateSpec, VisibilityConditionStrictSchema, type Spec } from "@json-render/core";
-import { actions, componentNames, definition, families, type ActionName, type ComponentDef } from "./catalog.ts";
+import {
+  actionDefinition,
+  actions,
+  componentNames,
+  definition,
+  families,
+  type ActionName,
+  type ComponentDef,
+} from "./catalog.ts";
 import { formats } from "./parse.ts";
 import { parameters } from "../parameters.ts";
 
@@ -401,7 +409,9 @@ function bindingErrors(
 ) {
   const errors: string[] = [];
   if (!def.events?.includes(event)) errors.push(`${at}: ${type} has no event "${event}"`);
-  if (b.action === "choose" && type !== "Choice") errors.push(`${at}: choose is bound only to a Choice's select`);
+  const only = actionDefinition(b.action).only;
+  if (only && (type !== only.component || event !== only.event))
+    errors.push(`${at}: ${b.action} is bound only to a ${only.component}'s ${only.event}`);
   const params = found();
   scan(b.params ?? {}, [], true, params);
   props.scoped ||= params.scoped;
@@ -420,9 +430,9 @@ function bindingErrors(
 
 function actionErrors(at: string, b: Binding, params: Found): string[] {
   const errors: string[] = [];
-  if (!b.action.endsWith("State") && params.items.length)
+  if (actions[b.action].execution !== "state" && params.items.length)
     errors.push(`${at}/params: $item here gives the item's state path; pass a value with {"$template": "\${field}"}`);
-  if (b.action.endsWith("State") && typeof b.params?.statePath === "string" && isActs(b.params.statePath))
+  if (actions[b.action].execution === "state" && typeof b.params?.statePath === "string" && isActs(b.params.statePath))
     errors.push(`${at}/params/statePath: /acts is the host's; read it with $state`);
   if (b.action === "propose") errors.push(...proposalErrors(b.params ?? {}, `${at}/params`));
   return errors;

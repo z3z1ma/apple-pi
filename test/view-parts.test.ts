@@ -220,3 +220,37 @@ test("a multi-select adds by typing, a calendar pages by month, and a gallery co
   await canvas.getByRole("button", { name: "after" }).click();
   assert.equal(await canvas.locator(".gallery-tile", { hasText: "after" }).getAttribute("aria-selected"), "true");
 });
+
+test("catalog state actions run through the renderer and change only their view's state", async () => {
+  const button = (label: string, action: string, params: Record<string, unknown>) => ({
+    type: "Button",
+    props: { label },
+    on: { press: { action, params } },
+  });
+  const { show } = await open({
+    "state-actions.json": {
+      root: "page",
+      state: { items: [{ label: "first" }], value: "before" },
+      elements: {
+        page: { type: "Stack", props: {}, children: ["value", "items", "set", "append", "remove"] },
+        value: { type: "Text", props: { text: { $state: "/value" } } },
+        items: { type: "Stack", props: {}, repeat: { statePath: "/items" }, children: ["item"] },
+        item: { type: "Text", props: { text: { $item: "label" } } },
+        set: button("Change", "setState", { statePath: "/value", value: "after" }),
+        append: button("Append", "pushState", { statePath: "/items", value: { label: "second" } }),
+        remove: button("Remove first", "removeState", { statePath: "/items", index: 0 }),
+      },
+    },
+  });
+  const canvas = await show("state-actions");
+  await canvas.getByText("before", { exact: true }).waitFor();
+  await canvas.getByText("first", { exact: true }).waitFor();
+  await canvas.getByRole("button", { name: "Change" }).click();
+  await canvas.getByText("after", { exact: true }).waitFor();
+  await canvas.getByRole("button", { name: "Append" }).click();
+  await canvas.getByText("second", { exact: true }).waitFor();
+  await canvas.getByRole("button", { name: "Remove first" }).click();
+  await canvas.getByText("first", { exact: true }).waitFor({ state: "detached" });
+  await canvas.getByText("second", { exact: true }).waitFor();
+  assert.deepEqual(await canvas.locator(".view-error").allInnerTexts(), []);
+});

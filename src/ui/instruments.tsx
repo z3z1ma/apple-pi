@@ -2,7 +2,7 @@ import { useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode
 import { JSONUIProvider, Renderer, useStateStore } from "@json-render/react";
 import { resolvePropValue, type Spec, type UIElement } from "@json-render/core";
 import { z } from "zod";
-import { actions, reference } from "../instruments/catalog.ts";
+import { actions, hostActionNames, reference, type HostActionName } from "../instruments/catalog.ts";
 import {
   choiceOptions,
   proposal,
@@ -451,10 +451,10 @@ function Authored({
   const callbacks = useRef(events);
   callbacks.current = events;
   // json-render keeps the handlers it was first given; these call the latest render's.
-  const latest = useRef<Record<string, (params: Record<string, unknown>) => unknown>>({});
+  const latest = useRef<Partial<Record<HostActionName | "page", (params: Record<string, unknown>) => unknown>>>({});
   const handlers = useRef(
     Object.fromEntries(
-      ["choose", "draft", "propose", "page", "open"].map((name) => [
+      [...hostActionNames, "page" as const].map((name) => [
         name,
         (params: Record<string, unknown>) => latest.current[name]?.(params),
       ]),
@@ -557,7 +557,7 @@ function Authored({
           `The view asked to open ${JSON.stringify(params.ref)}, which is not a reference; nothing was opened.`,
         );
     },
-  };
+  } satisfies Record<HostActionName | "page", (params: Record<string, unknown>) => unknown>;
   return (
     <ViewContext.Provider value={host}>
       <Loaded.Provider value={{ revision: file.revision, clicked, notes: notesOf(spec), recorded, finished, sent }}>

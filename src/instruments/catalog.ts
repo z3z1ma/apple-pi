@@ -40,17 +40,17 @@ export type ComponentDef = {
 };
 
 export const families = { layout, data, display, charts, drawing, evidence, review, inputs, live };
-export const components = {
-  ...layout,
-  ...data,
-  ...display,
-  ...charts,
-  ...drawing,
-  ...evidence,
-  ...review,
-  ...inputs,
-  ...live,
-};
+type Family = (typeof families)[keyof typeof families];
+type FamilyKey<F> = F extends unknown ? keyof F : never;
+type FamilyComponent<F, K> = F extends Record<K & string, unknown> ? F[K & string] : never;
+type Components = { [K in FamilyKey<Family>]: FamilyComponent<Family, K> };
+
+// The family list is the sole enumeration of schema families. Reject duplicate names rather than silently
+// overwriting a definition when two families grow a component with the same name.
+const entries = Object.values(families).flatMap((family) => Object.entries(family));
+if (new Set(entries.map(([name]) => name)).size !== entries.length)
+  throw new Error("Duplicate instrument component name");
+export const components = Object.fromEntries(entries) as Components;
 export type ComponentName = keyof typeof components;
 export const componentNames = Object.keys(components) as [ComponentName, ...ComponentName[]];
 export const definition = (type: string): ComponentDef => (components as Record<string, ComponentDef>)[type]!;
@@ -68,18 +68,33 @@ export const proposable = Object.keys(parameters) as [keyof typeof parameters, .
 // The name of an operation an agent made: its file name without suffix.
 export const madeName = /^[a-z0-9-]+$/;
 
+type ActionDef = {
+  params: z.ZodObject;
+  description: string;
+  verb: string;
+  execution: "host" | "state";
+  only?: { component: ComponentName; event: string };
+};
+
 export const actions = {
   choose: {
+    execution: "host",
+    verb: "records your choice",
+    only: { component: "Choice", event: "select" },
     params: z.strictObject({ option: z.string().min(1).optional(), note: z.string().optional() }),
     description:
       "(Choice select only) records the option the human pressed in the host's control as a link human chose <option reference>, with a task message from the human: `Chose <label> (option <id>): file:<view path>@sha256:<hex>#option=<id>`, in a queue `Chose <label> for <item label> (option <id>, item <item id>): file:…#option=<id>&item=<item id, URI-encoded>`, then the note. An option param, if given, must name the pressed option. Participants get it at their next inference without being woken; it starts no work.",
   },
   draft: {
+    execution: "host",
+    verb: "drafts a message for you to send",
     params: z.strictObject({ text: z.string().min(1) }),
     description:
       "offers text to the human's composer on this task with a reference to this view's revision. Only the human sends it; it never replaces what they typed.",
   },
   propose: {
+    execution: "host",
+    verb: "proposes an act for you to commit",
     params: z.strictObject({
       operation: z.union([
         z.enum(proposable),
@@ -97,18 +112,36 @@ export const actions = {
       "puts one call of a host operation, or of an operation an agent made, by the human in their composer, printed by the host from operation and params. On commit the host calls it as the human and links the record it made proposed-by this view's revision. A commit's acts run in order, not atomically: a refused one stays with the host's refusal. The checker checks params against the operation's parameters, as GET /api/ops lists them; a $template where a number goes is one ${…}.",
   },
   open: {
+    execution: "host",
+    verb: "opens",
     params: z.strictObject({ ref: reference }),
     description:
       "asks the host to show entry:<agent>/<id>[#stdout:L2-L3], file:<path>[@sha256:<hex>][#L1-L5] (relative to the task directory or absolute), task:<id>, agent:<name> or view:<name>, a view of yours, of the task or of the workspace.",
   },
-  setState: { params: z.strictObject({ statePath: pointer, value: z.unknown() }), description: "sets view state." },
+  setState: {
+    execution: "state",
+    verb: "changes this view",
+    params: z.strictObject({ statePath: pointer, value: z.unknown() }),
+    description: "sets view state.",
+  },
   pushState: {
+    execution: "state",
+    verb: "changes this view",
     params: z.strictObject({ statePath: pointer, value: z.unknown(), clearStatePath: pointer.optional() }),
     description: "appends to an array in view state.",
   },
   removeState: {
+    execution: "state",
+    verb: "changes this view",
     params: z.strictObject({ statePath: pointer, index: z.number().int() }),
     description: "removes an item from an array in view state.",
   },
-};
+} satisfies Record<string, ActionDef>;
 export type ActionName = keyof typeof actions;
+export type HostActionName = {
+  [K in ActionName]: (typeof actions)[K]["execution"] extends "host" ? K : never;
+}[ActionName];
+export const hostActionNames = (Object.keys(actions) as ActionName[]).filter(
+  (name): name is HostActionName => actions[name].execution === "host",
+);
+export const actionDefinition = (name: ActionName): ActionDef => actions[name];
