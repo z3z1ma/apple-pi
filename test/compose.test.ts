@@ -54,7 +54,13 @@ test("a fresh trajectory's first request declares exactly the fifteen tools and 
   assert.deepEqual(Object.keys(system.sections), ["preamble", "cwd"]);
   assert.deepEqual(system.toolsAdded.map((tool) => tool.name).sort(), TOOLS);
   const texts = [
-    ...Object.values(system.sections),
+    ...Object.values(system.sections).map((text) =>
+      // Context stewardship is an intentional exception to the non-prescriptive surface.
+      text.replace(
+        "Periodically consider whether editing context.json would improve focus or efficiency, particularly at natural breaks in your work, even well below the context window limit.",
+        "",
+      ),
+    ),
     ...system.toolsAdded.flatMap((tool) => [tool.description, ...descriptions(tool.parameters)]),
   ];
   assert.ok(texts.length > TOOLS.length);
