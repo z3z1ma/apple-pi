@@ -18,7 +18,9 @@
     "skipLibCheck": true,
     "jsx": "react-jsx",
     "lib": ["esnext", "dom"],
-    "types": ["node"]
+    "types": ["node"],
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true
   },
-  "include": ["src", "test", "extensions"]
+  "include": ["src", "test", "extensions", "examples"]
 }

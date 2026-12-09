@@ -53,7 +53,12 @@ function random() {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
 const int = (low: number, high: number) => low + Math.floor(random() * (high - low + 1));
-const pick = <T>(items: readonly T[]) => items[Math.floor(random() * items.length)];
+const pickMaybe = <T>(items: readonly T[]) => items[Math.floor(random() * items.length)];
+function pick<T>(items: readonly T[]): T {
+  const item = pickMaybe(items);
+  if (item === undefined) throw new Error("Cannot pick from an empty collection");
+  return item;
+}
 const chance = (p: number) => random() < p;
 const hex = (bytes: number) => randomBytes(bytes).toString("hex");
 
@@ -159,7 +164,7 @@ const PURPOSES = [
   (a: Area) => `Find out why ${a.noun} fails on ${a.fixture} and split the work.`,
   (a: Area) => `Review ${a.file} before Friday's release; flag anything that changes behaviour.`,
   (a: Area) =>
-    `${a.noun[4].toUpperCase()}${a.noun.slice(5)} is slow again. Measure it against last week's numbers and tell me where the time goes.`,
+    `${a.noun.charAt(4).toUpperCase()}${a.noun.slice(5)} is slow again. Measure it against last week's numbers and tell me where the time goes.`,
   (a: Area) => `Make ${a.test} pass on main without skipping anything.`,
   (a: Area) =>
     `Draft the migration plan for ${a.noun}. Keep the old path working until the switch.\n\nConstraints: no downtime, and the rollback must be one command.`,
@@ -418,9 +423,9 @@ export async function longWorkspace(stateDir: string) {
   const store: Store = history.store;
   const hostId = history.state().host.id;
   const hostname = history.state().host.hostname;
-  await send(history, "Mira", PURPOSES[0](AREAS[0]));
+  await send(history, "Mira", PURPOSES[0]!(AREAS[0]!));
   await until(
-    () => history.state().trajectories[0].state === "idle" && history.state().trajectories[0].last_text,
+    () => history.state().trajectories[0]!.state === "idle" && history.state().trajectories[0]!.last_text,
     "Mira's first reply",
   );
   await until(() => history.sessions().length === 0, "Mira's session to be given back");
@@ -441,18 +446,20 @@ export async function longWorkspace(stateDir: string) {
   // The events of the history, earliest first.
   const queue: { at: number; n: number; act: () => void }[] = [];
   let order = 0;
+  type Event = { at: number; n: number; act: () => void };
+  const before = (a: Event, b: Event) => a.at < b.at || (a.at === b.at && a.n < b.n);
   function schedule(at: number, act: () => void) {
     const item = { at, n: order++, act };
     let i = queue.push(item) - 1;
     while (i > 0) {
       const parent = (i - 1) >> 1;
-      if (queue[parent].at < at || (queue[parent].at === at && queue[parent].n < item.n)) break;
-      [queue[i], queue[parent]] = [queue[parent], queue[i]];
+      if (before(queue[parent]!, item)) break;
+      [queue[i], queue[parent]] = [queue[parent]!, queue[i]!];
       i = parent;
     }
   }
   function next() {
-    const top = queue[0];
+    const top = queue[0]!;
     const last = queue.pop()!;
     if (queue.length) {
       queue[0] = last;
@@ -460,12 +467,10 @@ export async function longWorkspace(stateDir: string) {
         const l = 2 * i + 1;
         const r = l + 1;
         let m = i;
-        if (l < queue.length && (queue[l].at < queue[m].at || (queue[l].at === queue[m].at && queue[l].n < queue[m].n)))
-          m = l;
-        if (r < queue.length && (queue[r].at < queue[m].at || (queue[r].at === queue[m].at && queue[r].n < queue[m].n)))
-          m = r;
+        if (l < queue.length && before(queue[l]!, queue[m]!)) m = l;
+        if (r < queue.length && before(queue[r]!, queue[m]!)) m = r;
         if (m === i) break;
-        [queue[i], queue[m]] = [queue[m], queue[i]];
+        [queue[i], queue[m]] = [queue[m]!, queue[i]!];
         i = m;
       }
     }
@@ -509,6 +514,58 @@ export async function longWorkspace(stateDir: string) {
   }
 
   // A message, with the audience tasks.send gives it.
+  function taskAudience(task: number | undefined, actor: Agent | null, broadcast: boolean, quiet: boolean): Audience[] {
+    if (task === undefined || !broadcast) return [];
+    return store
+      .participants(task)
+      .filter((p) => p.id !== actor?.id)
+      .map((p) => ({ trajectory_id: p.id, reason: "participant", wake: !quiet }));
+  }
+  function messageAudience(
+    actor: Agent | null,
+    to: Agent[],
+    task: number | undefined,
+    broadcast: boolean,
+    quiet: boolean,
+    request: Agent | "human" | undefined,
+    sender: string | null | undefined,
+  ) {
+    const audience: Audience[] = [];
+    if (request && request !== "human") audience.push({ trajectory_id: request.id, reason: "responder", wake: !quiet });
+    if (sender) audience.push({ trajectory_id: sender, reason: "to", wake: !quiet });
+    for (const t of to) audience.push({ trajectory_id: t.id, reason: "to", wake: !quiet });
+    audience.push(...taskAudience(task, actor, broadcast, quiet));
+    return audience.filter((a, i) => audience.findIndex((b) => b.trajectory_id === a.trajectory_id) === i);
+  }
+  function wakeRecipients(actor: Agent | null, recipients: Audience[]) {
+    for (const r of recipients) {
+      const target = byId.get(r.trajectory_id)!;
+      if (actor === null && r.reason !== "participant") target.held = false;
+      if (r.wake) wake(target);
+    }
+  }
+  function messageRow(
+    actor: Agent | null,
+    body: string,
+    task: number | undefined,
+    request: Agent | "human" | undefined,
+    answers: number | undefined,
+  ) {
+    return {
+      send_id: null,
+      sender_id: actor?.id ?? null,
+      task_id: task ?? null,
+      kind: "message" as const,
+      body,
+      is_request: request !== undefined,
+      responder_id: request && request !== "human" ? request.id : null,
+      answers: answers ?? null,
+    };
+  }
+  function replyTarget(answers: number | undefined, to: Agent[], task: number | undefined) {
+    const answered = answers === undefined ? undefined : store.message(answers);
+    return answered && !to.length && task === undefined ? answered : undefined;
+  }
   function message(
     actor: Agent | null,
     body: string,
@@ -528,35 +585,11 @@ export async function longWorkspace(stateDir: string) {
       answers?: number;
     } = {},
   ) {
-    const answered = answers === undefined ? undefined : store.message(answers);
-    const reply = answered && !to.length && task === undefined ? answered : undefined;
+    const reply = replyTarget(answers, to, task);
     if (reply?.task_id != null) task = reply.task_id;
-    const audience: Audience[] = [];
-    if (request && request !== "human") audience.push({ trajectory_id: request.id, reason: "responder", wake: !quiet });
-    if (reply?.sender_id) audience.push({ trajectory_id: reply.sender_id, reason: "to", wake: !quiet });
-    for (const t of to) audience.push({ trajectory_id: t.id, reason: "to", wake: !quiet });
-    if (task !== undefined && broadcast)
-      for (const p of store.participants(task))
-        if (p.id !== actor?.id) audience.push({ trajectory_id: p.id, reason: "participant", wake: !quiet });
-    const recipients = audience.filter((a, i) => audience.findIndex((b) => b.trajectory_id === a.trajectory_id) === i);
-    const { id } = store.acceptMessage(
-      {
-        send_id: null,
-        sender_id: actor?.id ?? null,
-        task_id: task ?? null,
-        kind: "message",
-        body,
-        is_request: request !== undefined,
-        responder_id: request && request !== "human" ? request.id : null,
-        answers: answers ?? null,
-      },
-      recipients,
-    );
-    for (const r of recipients) {
-      const target = byId.get(r.trajectory_id)!;
-      if (actor === null && r.reason !== "participant") target.held = false;
-      if (r.wake) wake(target);
-    }
+    const recipients = messageAudience(actor, to, task, broadcast, quiet, request, reply?.sender_id);
+    const { id } = store.acceptMessage(messageRow(actor, body, task, request, answers), recipients);
+    wakeRecipients(actor, recipients);
     return { id, recipients };
   }
 
@@ -612,10 +645,10 @@ export async function longWorkspace(stateDir: string) {
   ): Agent {
     const model =
       kind === "long"
-        ? pick([MODELS[1], MODELS[1], MODELS[1], MODELS[4]])
+        ? pick([MODELS[1]!, MODELS[1]!, MODELS[1]!, MODELS[4]!])
         : chance(0.3)
-          ? MODELS[0]
-          : pick([MODELS[1], MODELS[1], MODELS[2], MODELS[3], MODELS[4]]);
+          ? MODELS[0]!
+          : pick([MODELS[1]!, MODELS[1]!, MODELS[2]!, MODELS[3]!, MODELS[4]!]);
     const a: Agent = {
       ...row,
       kind,
@@ -780,7 +813,7 @@ export async function longWorkspace(stateDir: string) {
   // An agent keeps its stack in bounds by editing context.json; the host adopts the edit as a new stack version.
   function trim(a: Agent) {
     let from = a.stack.length - 16;
-    while (from > 0 && a.stack[from].role !== "user") from--;
+    while (from > 0 && a.stack[from]!.role !== "user") from--;
     if (from <= 1) return;
     const kept = [
       ...a.stack.filter((m) => (m.role as string) === "system").slice(-1),
@@ -851,7 +884,7 @@ export async function longWorkspace(stateDir: string) {
     exec: () => Generator<number, { text: string; details: unknown; isError?: boolean } | null>,
   ): Generator<number, boolean> {
     const thinking =
-      a.model === MODELS[1] && chance(0.3) ? [{ type: "thinking", thinking: `${pick(ACTIONS)} ${pick(SAID)}` }] : [];
+      a.model === MODELS[1]! && chance(0.3) ? [{ type: "thinking", thinking: `${pick(ACTIONS)} ${pick(SAID)}` }] : [];
     const id = inference(a);
     yield int(2, a.kind === "long" ? 60 : 25) * SEC;
     record(
@@ -960,7 +993,7 @@ export async function longWorkspace(stateDir: string) {
       const body = pick(HELPER_JOBS)(a.area);
       const c = toolCall("start", { message: body, ...(named ? { name: named } : {}) });
       yield* act(a, i === 0 ? "Splitting the work." : null, c, function* () {
-        const started = start(a, body, "helper", named && distinct(named));
+        const started = start(a, body, "helper", named ? distinct(named) : undefined);
         if (chance(0.01)) started.fate = "fail";
         yield 0;
         return { text: `Started ${started.name}.`, details: { text: `Started ${started.name}.`, name: started.name } };
@@ -1057,7 +1090,7 @@ export async function longWorkspace(stateDir: string) {
       };
       writeFileSync(join(dir, name), JSON.stringify(spec, null, 2));
     } else {
-      name = VIEW_FIXTURES[views % VIEW_FIXTURES.length];
+      name = VIEW_FIXTURES[views % VIEW_FIXTURES.length]!;
       cpSync(join(import.meta.dirname, "fixtures", "views", name), join(dir, name));
       if (name === "workbench.json")
         cpSync(join(import.meta.dirname, "fixtures", "views", "data"), join(dir, "data"), { recursive: true });
@@ -1176,7 +1209,7 @@ export async function longWorkspace(stateDir: string) {
         from: reference(from, (name) => store.requireTrajectory(name)),
         relation,
         to: reference(to, (name) => store.requireTrajectory(name)),
-        note: pick(SAID).split("\n")[0],
+        note: pick(SAID).split("\n")[0]!,
         author_id: a.id,
         source_entry_id: a.safe?.id ?? null,
         script_call_id: null,
@@ -1198,22 +1231,30 @@ export async function longWorkspace(stateDir: string) {
           ? int(5, 14)
           : int(4, 10);
 
-  function* step(a: Agent, i: number) {
-    const roll = random();
-    const deep = a.depth < 5 && room();
-    if (a.kind !== "helper" && i === 0 && a.runs === 1 && deep)
-      return yield* startHelpers(a, a.kind === "long" ? int(3, 8) : int(2, 6));
-    if (a.kind === "helper" && a.runs === 1 && i === 0 && deep && chance([0, 0.45, 0.3, 0.15, 0.08][a.depth] ?? 0))
-      return yield* startHelpers(a, int(1, 5));
-    if (a.kind !== "helper" && a.task === null && chance(0.1)) return yield* createTask(a, a.starter?.task ?? null);
-    if (a.kind === "helper" && a.task === null && chance(0.004)) return yield* createTask(a, a.starter?.task ?? null);
-    if (a.task !== null && chance(0.12)) return yield* setStatus(a, a.task, chance(0.2) ? "ready" : "closed");
-    if (chance(a.kind === "long" ? 0.02 : 0.008)) return yield* terminal(a);
-    if (a.kind !== "helper" && chance(0.006)) return yield* sendTo(a, [], pick(REQUESTS), { request: "human" });
+  function helperStep(a: Agent, i: number, deep: boolean) {
+    if (i !== 0 || a.runs !== 1 || !deep) return undefined;
+    if (a.kind !== "helper") return startHelpers(a, a.kind === "long" ? int(3, 8) : int(2, 6));
+    if (chance([0, 0.45, 0.3, 0.15, 0.08][a.depth] ?? 0)) return startHelpers(a, int(1, 5));
+    return undefined;
+  }
+
+  function taskStep(a: Agent) {
+    if (a.task === null && chance(a.kind === "helper" ? 0.004 : 0.1)) return createTask(a, a.starter?.task ?? null);
+    if (a.task !== null && chance(0.12)) return setStatus(a, a.task, chance(0.2) ? "ready" : "closed");
+    return undefined;
+  }
+
+  function interactionStep(a: Agent) {
+    if (chance(a.kind === "long" ? 0.02 : 0.008)) return terminal(a);
+    if (a.kind !== "helper" && chance(0.006)) return sendTo(a, [], pick(REQUESTS), { request: "human" });
+    return undefined;
+  }
+
+  function forkStep(a: Agent) {
     if (a.depth < 4 && room() && chance(0.008)) {
       const name = `${a.name}-${pick(["b", "fork", "retry", "alt", "2"])}${hex(1)}`;
       const at = a.safe!.id;
-      return yield* act(
+      return act(
         a,
         "Forking myself to try the other approach.",
         toolCall("fork", {
@@ -1230,15 +1271,70 @@ export async function longWorkspace(stateDir: string) {
         },
       );
     }
-    if (roll < 0.4) return yield* bash(a);
-    if (roll < 0.64 && a.starter) return yield* sendTo(a, [a.starter], pick(SAID), { quiet: chance(0.7) });
+    return undefined;
+  }
+
+  function ordinaryStep(a: Agent, roll: number) {
+    if (roll < 0.4) return bash(a);
+    if (roll < 0.64 && a.starter) return sendTo(a, [a.starter], pick(SAID), { quiet: chance(0.7) });
     if (roll < 0.78 && a.children.length)
-      return yield* sendTo(a, [pick(a.children)], pick(HELPER_JOBS)(a.area), { quiet: chance(0.5) });
+      return sendTo(a, [pick(a.children)], pick(HELPER_JOBS)(a.area), { quiet: chance(0.5) });
     if (roll < 0.84 && a.task !== null)
-      return yield* sendTo(a, [], pick(SAID), { task: a.task, broadcast: true, quiet: true });
-    if (roll < 0.85) return yield* link(a);
-    if (roll < 0.87) return yield* sql(a);
-    return yield* bash(a);
+      return sendTo(a, [], pick(SAID), { task: a.task, broadcast: true, quiet: true });
+    if (roll < 0.85) return link(a);
+    if (roll < 0.87) return sql(a);
+    return bash(a);
+  }
+
+  function* step(a: Agent, i: number) {
+    const roll = random();
+    const deep = a.depth < 5 && room();
+    const selected =
+      helperStep(a, i, deep) ?? taskStep(a) ?? interactionStep(a) ?? forkStep(a) ?? ordinaryStep(a, roll);
+    return yield* selected;
+  }
+
+  function* runSteps(a: Agent, steps: number) {
+    for (let i = 0; ; i++) {
+      takeDeliveries(a);
+      if (a.held) break;
+      if (a.stackBytes > 20_000) trim(a);
+      if (a.fate === "cut" && END - clock() < 25 * MIN) {
+        yield* bash(a, true);
+        a.running = false;
+        return false;
+      }
+      if (i >= steps || (a.name === "Mira" && a.synced > 4990)) break;
+      yield* step(a, i);
+    }
+    return true;
+  }
+
+  function failRun(a: Agent, id: number) {
+    const error = pick([
+      "529 overloaded_error: Overloaded",
+      "400 invalid_request_error: prompt is too long: 213412 tokens > 200000 maximum",
+      "fetch failed: ECONNRESET",
+    ]);
+    record(a, a.manager.appendMessage(assistant(a, [], "error", { errorMessage: error })));
+    store.setInferenceOutcome(id, "error", error);
+    if (a.starter)
+      fact(a.starter, `${a.name}'s inference ${id} failed with this provider error: ${error}`, { wake: true });
+    a.failed = true;
+    a.fate = null;
+    a.running = false;
+  }
+
+  function* reportCompletion(a: Agent) {
+    if (a.kind === "helper" && a.starter && a.runs === 1) {
+      if (a.task !== null && chance(0.95)) {
+        a.running = true;
+        yield* setStatus(a, a.task, "closed");
+        a.running = false;
+      }
+      for (let i = int(3, 9); i > 1; i--) message(a, pick(SAID), { to: [a.starter], quiet: true });
+      message(a, pick(SAID), { to: [a.starter] });
+    }
   }
 
   function* run(a: Agent): Generator<number, void> {
@@ -1248,18 +1344,7 @@ export async function longWorkspace(stateDir: string) {
     const byHuman =
       a.runs === 1 || store.pendingDeliveries(a.id).some((d) => d.kind === "message" && d.sender === null);
     const steps = stepsOf(a, byHuman);
-    for (let i = 0; ; i++) {
-      takeDeliveries(a);
-      if (a.held) break;
-      if (a.stackBytes > 20_000) trim(a);
-      if (a.fate === "cut" && END - clock() < 25 * MIN) {
-        yield* bash(a, true);
-        a.running = false;
-        return;
-      }
-      if (i >= steps || (a.name === "Mira" && a.synced > 4990)) break;
-      yield* step(a, i);
-    }
+    if (!(yield* runSteps(a, steps))) return;
     if (a.held) {
       a.running = false;
       return;
@@ -1269,18 +1354,7 @@ export async function longWorkspace(stateDir: string) {
     const id = inference(a);
     yield int(2, 30) * SEC;
     if (a.fate === "fail") {
-      const error = pick([
-        "529 overloaded_error: Overloaded",
-        "400 invalid_request_error: prompt is too long: 213412 tokens > 200000 maximum",
-        "fetch failed: ECONNRESET",
-      ]);
-      record(a, a.manager.appendMessage(assistant(a, [], "error", { errorMessage: error })));
-      store.setInferenceOutcome(id, "error", error);
-      if (a.starter)
-        fact(a.starter, `${a.name}'s inference ${id} failed with this provider error: ${error}`, { wake: true });
-      a.failed = true;
-      a.fate = null;
-      a.running = false;
+      failRun(a, id);
       return;
     }
     record(
@@ -1293,15 +1367,7 @@ export async function longWorkspace(stateDir: string) {
     markSafe(a);
     if (a.fate === "ask") a.fate = null;
     a.running = false;
-    if (a.kind === "helper" && a.starter && a.runs === 1) {
-      if (a.task !== null && chance(0.95)) {
-        a.running = true;
-        yield* setStatus(a, a.task, "closed");
-        a.running = false;
-      }
-      for (let i = int(3, 9); i > 1; i--) message(a, pick(SAID), { to: [a.starter], quiet: true });
-      message(a, pick(SAID), { to: [a.starter] });
-    }
+    yield* reportCompletion(a);
     if (store.pendingDeliveries(a.id).some((d) => d.wake)) wake(a);
   }
 
@@ -1312,7 +1378,7 @@ export async function longWorkspace(stateDir: string) {
     "long",
     null,
     0,
-    AREAS[0],
+    AREAS[0]!,
     SessionManager.inMemory(work, { id: miraRow.id }, [
       header(miraRow.id),
       ...history.entries("Mira").map(({ entry }) => entry),
@@ -1323,41 +1389,45 @@ export async function longWorkspace(stateDir: string) {
   mira.createdAt = Date.parse(miraRow.created_at);
   const human: { at: number; act: () => void }[] = [];
   const longs = [mira];
-  for (let i = 0; i < 9; i++)
-    human.push({
-      at: atDesk(START + int(0, 3 * DAY)),
-      act: () => longs.push(start(null, PURPOSES[int(0, 5)](AREAS[i % AREAS.length]), "long")),
-    });
-  const asks = [27, 20, 13, 9, 6, 3, 2, 1, 5 / 24, 2 / 24, 40 / 1440, 10 / 1440].map(
-    (days) => END - days * DAY - 30 * MIN,
-  );
-  for (let day = 0; day < 28; day++) {
-    const base = START + day * DAY;
-    const count = isWorkday(base) ? int(3, 7) : chance(0.3) ? 1 : 0;
-    for (let i = 0; i < count; i++)
+  function scheduleStarts() {
+    for (let i = 0; i < 9; i++)
       human.push({
-        at: atDesk(base + int(0, DAY)),
-        act: () => void start(null, pick(PURPOSES)(pick(AREAS)), "project"),
+        at: atDesk(START + int(0, 3 * DAY)),
+        act: () => longs.push(start(null, PURPOSES[int(0, 5)]!(AREAS[i % AREAS.length]!), "long")),
+      });
+    const asks = [27, 20, 13, 9, 6, 3, 2, 1, 5 / 24, 2 / 24, 40 / 1440, 10 / 1440].map(
+      (days) => END - days * DAY - 30 * MIN,
+    );
+    for (let day = 0; day < 28; day++) {
+      const base = START + day * DAY;
+      const count = isWorkday(base) ? int(3, 7) : chance(0.3) ? 1 : 0;
+      for (let i = 0; i < count; i++)
+        human.push({
+          at: atDesk(base + int(0, DAY)),
+          act: () => void start(null, pick(PURPOSES)(pick(AREAS)), "project"),
+        });
+    }
+    for (let i = 0; i < 8; i++)
+      human.push({ at: END - int(5, 58) * MIN, act: () => void start(null, pick(PURPOSES)(pick(AREAS)), "project") });
+    for (const when of asks)
+      human.push({
+        at: when,
+        act: () => {
+          const a = start(null, pick(PURPOSES)(pick(AREAS)), "project");
+          a.fate = "ask";
+        },
+      });
+    for (let i = 0; i < 5; i++)
+      human.push({
+        at: END - int(30, 50) * MIN,
+        act: () => {
+          const a = start(null, `${pick(PURPOSES)(pick(AREAS))}`, "project");
+          a.fate = "cut";
+        },
       });
   }
-  for (let i = 0; i < 8; i++)
-    human.push({ at: END - int(5, 58) * MIN, act: () => void start(null, pick(PURPOSES)(pick(AREAS)), "project") });
-  for (const when of asks)
-    human.push({
-      at: when,
-      act: () => {
-        const a = start(null, pick(PURPOSES)(pick(AREAS)), "project");
-        a.fate = "ask";
-      },
-    });
-  for (let i = 0; i < 5; i++)
-    human.push({
-      at: END - int(30, 50) * MIN,
-      act: () => {
-        const a = start(null, `${pick(PURPOSES)(pick(AREAS))}`, "project");
-        a.fate = "cut";
-      },
-    });
+  scheduleStarts();
+
   // Follow-ups: the long-lived agents every working day (Mira most), recent projects through the day, and a busy last hour.
   const refsOf = (a: Agent) =>
     chance(0.2) && a.safe
@@ -1365,99 +1435,108 @@ export async function longWorkspace(stateDir: string) {
       : "";
   const writeTo = (a: Agent | undefined) =>
     a && !a.failed && message(null, `${pick(HUMAN_SAYS)}${refsOf(a)}`, { to: [a] });
-  for (let day = 0; day < 28; day++) {
-    const base = START + day * DAY;
-    if (!isWorkday(base)) continue;
-    for (let k = 0; k < 10; k++)
-      for (let i = 0; i < (k === 0 ? 6 : int(2, 5)); i++)
-        human.push({ at: atDesk(base + int(0, DAY)), act: () => writeTo(longs[k]) });
+  function scheduleFollowUps() {
+    for (let day = 0; day < 28; day++) {
+      const base = START + day * DAY;
+      if (!isWorkday(base)) continue;
+      for (let k = 0; k < 10; k++)
+        for (let i = 0; i < (k === 0 ? 6 : int(2, 5)); i++)
+          human.push({ at: atDesk(base + int(0, DAY)), act: () => writeTo(longs[k]) });
+    }
+    for (let t = atDesk(START + 3 * HOUR); t < END; t = atDesk(t + int(20, 120) * MIN))
+      human.push({
+        at: t,
+        act: () =>
+          writeTo(pickMaybe(agents.filter((x) => x.kind === "project" && clock() - x.createdAt < 2 * DAY && !x.held))),
+      });
+    for (let i = 0; i < 40; i++)
+      human.push({
+        at: END - int(1, 59) * MIN,
+        act: () =>
+          writeTo(pickMaybe(agents.filter((x) => x.kind !== "helper" && !x.held && x.fate !== "cut").slice(-30))),
+      });
   }
-  for (let t = atDesk(START + 3 * HOUR); t < END; t = atDesk(t + int(20, 120) * MIN))
-    human.push({
-      at: t,
-      act: () =>
-        writeTo(pick(agents.filter((x) => x.kind === "project" && clock() - x.createdAt < 2 * DAY && !x.held))),
-    });
-  for (let i = 0; i < 40; i++)
-    human.push({
-      at: END - int(1, 59) * MIN,
-      act: () => writeTo(pick(agents.filter((x) => x.kind !== "helper" && !x.held && x.fate !== "cut").slice(-30))),
-    });
-  // Forks the human makes from an entry in the interface.
-  for (let i = 0; i < 15; i++)
-    human.push({
-      at: atDesk(START + int(1, 27) * DAY),
-      act: () => {
-        const from = pick(agents.filter((x) => x.safe && !x.running && x.kind !== "helper"));
-        if (from)
-          fork(
-            null,
-            from,
-            `${from.name}-${pick(["take2", "alt", "b", "retry"])}${hex(1)}`,
-            "Take it from here, but try the smaller fix.",
-          );
-      },
-    });
-  // Fan-outs as wide as forty, from long-lived agents.
-  for (const [day, prefix, count] of [
-    [3, "shard", 40],
-    [8, "fx", 24],
-    [12, "scan", 32],
-    [16, "w", 18],
-    [20, "bench", 40],
-    [24, "eu", 12],
-    [27.97, "probe", 30],
-  ] as const)
-    human.push({
-      at: day > 27 ? END - 40 * MIN : atDesk(START + day * DAY),
-      act: () => {
-        const a = pick(longs.filter((x) => !x.held && !x.running)) ?? longs[0];
-        if (a.running) return;
-        a.running = true;
-        drive(
-          (function* () {
-            if (!a.setup) setup(a);
-            takeDeliveries(a);
-            yield* fanOut(a, prefix, count);
-            const id = inference(a);
-            yield 5 * SEC;
-            record(
-              a,
-              a.manager.appendMessage(
-                assistant(
-                  a,
-                  [{ type: "text", text: `${count} shards are running; I'll merge their reports.` }],
-                  "stop",
-                ),
-              ),
+  scheduleFollowUps();
+
+  function scheduleHumanActions() {
+    // Forks the human makes from an entry in the interface.
+    for (let i = 0; i < 15; i++)
+      human.push({
+        at: atDesk(START + int(1, 27) * DAY),
+        act: () => {
+          const from = pickMaybe(agents.filter((x) => x.safe && !x.running && x.kind !== "helper"));
+          if (from)
+            fork(
+              null,
+              from,
+              `${from.name}-${pick(["take2", "alt", "b", "retry"])}${hex(1)}`,
+              "Take it from here, but try the smaller fix.",
             );
-            store.setInferenceOutcome(id, "stop", null);
-            markSafe(a);
-            a.running = false;
-          })(),
-        );
-      },
-    });
-  // Three Stops by the human, each of an agent with what it started.
-  for (const day of [8, 17, 26])
-    human.push({
-      at: atDesk(START + day * DAY),
-      act: () => {
-        const a = pick(agents.filter((x) => x.kind === "project" && !x.running && x.children.length > 2));
-        if (!a) return;
-        const lineage = [a];
-        for (const x of lineage) lineage.push(...x.children.filter((c) => !c.running));
-        store.hold(lineage.map((x) => x.id));
-        for (const x of lineage) x.held = true;
-        const started = lineage.slice(1).map((x) => x.name);
-        const list =
-          started.length > 1 ? `${started.slice(0, -1).join(", ")} and ${started.at(-1)}` : (started[0] ?? "");
-        store.addFact(
-          lineage.map((x) => x.id),
-          `The human stopped ${started.length ? `${a.name} and the agents it started directly or indirectly (${list})` : a.name}.`,
-        );
-      },
-    });
+        },
+      });
+    // Fan-outs as wide as forty, from long-lived agents.
+    for (const [day, prefix, count] of [
+      [3, "shard", 40],
+      [8, "fx", 24],
+      [12, "scan", 32],
+      [16, "w", 18],
+      [20, "bench", 40],
+      [24, "eu", 12],
+      [27.97, "probe", 30],
+    ] as const)
+      human.push({
+        at: day > 27 ? END - 40 * MIN : atDesk(START + day * DAY),
+        act: () => {
+          const a = pickMaybe(longs.filter((x) => !x.held && !x.running)) ?? longs[0]!;
+          if (a.running) return;
+          a.running = true;
+          drive(
+            (function* () {
+              if (!a.setup) setup(a);
+              takeDeliveries(a);
+              yield* fanOut(a, prefix, count);
+              const id = inference(a);
+              yield 5 * SEC;
+              record(
+                a,
+                a.manager.appendMessage(
+                  assistant(
+                    a,
+                    [{ type: "text", text: `${count} shards are running; I'll merge their reports.` }],
+                    "stop",
+                  ),
+                ),
+              );
+              store.setInferenceOutcome(id, "stop", null);
+              markSafe(a);
+              a.running = false;
+            })(),
+          );
+        },
+      });
+    // Three Stops by the human, each of an agent with what it started.
+    for (const day of [8, 17, 26])
+      human.push({
+        at: atDesk(START + day * DAY),
+        act: () => {
+          const a = pickMaybe(agents.filter((x) => x.kind === "project" && !x.running && x.children.length > 2));
+          if (!a) return;
+          const lineage = [a];
+          for (const x of lineage) lineage.push(...x.children.filter((c) => !c.running));
+          store.hold(lineage.map((x) => x.id));
+          for (const x of lineage) x.held = true;
+          const started = lineage.slice(1).map((x) => x.name);
+          const list =
+            started.length > 1 ? `${started.slice(0, -1).join(", ")} and ${started.at(-1)}` : (started[0] ?? "");
+          store.addFact(
+            lineage.map((x) => x.id),
+            `The human stopped ${started.length ? `${a.name} and the agents it started directly or indirectly (${list})` : a.name}.`,
+          );
+        },
+      });
+  }
+  scheduleHumanActions();
+
   for (const h of human) schedule(h.at, h.act);
   // Checkpoints: written from the top bar about twice a working day.
   const checkpoints: number[] = [];
@@ -1469,50 +1548,60 @@ export async function longWorkspace(stateDir: string) {
   const simulated = performance.now();
   let events = 0;
   const BATCH = 5000;
-  while (queue.length) {
-    store.transaction(() => {
-      for (let i = 0; i < BATCH && queue.length; i++) {
-        const event = next();
-        if (event.at > END + 10 * MIN) continue;
-        setClock(event.at);
-        event.act();
-        events++;
-      }
-    });
+  function simulate() {
+    while (queue.length) {
+      store.transaction(() => {
+        for (let i = 0; i < BATCH && queue.length; i++) {
+          const event = next();
+          if (event.at > END + 10 * MIN) continue;
+          setClock(event.at);
+          event.act();
+          events++;
+        }
+      });
+    }
   }
+  simulate();
   timings.simulate = performance.now() - simulated;
 
   const db = new DatabaseSync(join(stateDir, "workspace.db"));
-  for (const at of checkpoints.filter((t) => t < END)) {
-    const d = new RealDate(at);
-    const two = (n: number) => String(n).padStart(2, "0");
-    const dir = `${stateDir.replace(/\/+[^/]*\/*$/, "")}/checkpoints/${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
-    db.prepare(
-      "INSERT INTO checkpoints (id, host_id, dir, cwd, revision, dirty, dependencies, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-    ).run(randomUUID(), hostId, dir, work, hex(20), chance(0.4) ? 1 : 0, "[]", iso(at));
+  function writeCheckpoints() {
+    for (const at of checkpoints.filter((t) => t < END)) {
+      const d = new RealDate(at);
+      const two = (n: number) => String(n).padStart(2, "0");
+      const dir = `${stateDir.replace(/\/+[^/]*\/*$/, "")}/checkpoints/${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
+      db.prepare(
+        "INSERT INTO checkpoints (id, host_id, dir, cwd, revision, dirty, dependencies, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      ).run(randomUUID(), hostId, dir, work, hex(20), chance(0.4) ? 1 : 0, "[]", iso(at));
+    }
   }
+  writeCheckpoints();
   db.close();
 
   // What the human had read when they left on Friday evening, and what they read in the last hour.
   const seen: Record<string, number> = {};
   const read: Record<string, number> = {};
-  for (const a of agents) {
-    const entries = a.manager.getEntries();
-    let last = -1;
-    entries.forEach((entry, seq) => Date.parse(entry.timestamp) <= CUTOFF && (last = seq));
-    if (last < 0) continue;
-    seen[a.id] = last;
-    // As the host counts a trajectory's written entries.
-    read[a.id] = entries
-      .slice(0, last + 1)
-      .filter(
-        (e) =>
-          !(e.type === "custom_message" && e.customType === "human") &&
-          e.type !== "model_change" &&
-          e.type !== "thinking_level_change" &&
-          !(e.type === "message" && (e.message.role as string) === "system"),
-      ).length;
+  function markRead() {
+    for (const a of agents) {
+      const entries = a.manager.getEntries();
+      let last = -1;
+      entries.forEach((entry, seq) => Date.parse(entry.timestamp) <= CUTOFF && (last = seq));
+      if (last < 0) continue;
+      seen[a.id] = last;
+      // As the host counts a trajectory's written entries.
+      read[a.id] = entries
+        .slice(0, last + 1)
+        .filter(
+          (e) =>
+            !(e.type === "custom_message" && e.customType === "human") &&
+            e.type !== "model_change" &&
+            e.type !== "thinking_level_change" &&
+            !(e.type === "message" && (e.message.role as string) === "system"),
+        ).length;
+    }
   }
+  markRead();
+
   const asked = new Set(store.humanRequests().map((r) => r.sender));
   const fit = agents
     .filter(
@@ -1624,7 +1713,7 @@ export async function longWorkspace(stateDir: string) {
     for (const name of streamers) {
       const t = host.state().trajectories.find((x) => x.name === name)!;
       if (t.state === "idle" && t.pending === 0) {
-        scripts[name].push(say(long(8)));
+        scripts[name]!.push(say(long(8)));
         void ask(name, "Go on.").catch(() => {});
       }
     }
@@ -1633,8 +1722,8 @@ export async function longWorkspace(stateDir: string) {
   let beat = 0;
   const pulseTimer = setInterval(() => {
     if (!pulse.length) return;
-    const from = pulse[beat % pulse.length];
-    const to = pulse[(beat + 1) % pulse.length];
+    const from = pulse[beat % pulse.length]!;
+    const to = pulse[(beat + 1) % pulse.length]!;
     beat++;
     if (beat % 40 === 0) {
       const { name } = (() => {
@@ -1647,7 +1736,7 @@ export async function longWorkspace(stateDir: string) {
       void host.call(from, "start", { message: pick(HELPER_JOBS)(pick(AREAS)) }).catch(() => {});
       return;
     }
-    scripts[to].push(say(pick(SAID)));
+    scripts[to]!.push(say(pick(SAID)));
     void host.call(from, "send", { to: [to], message: pick(SAID) }).catch(() => {});
   }, 3000);
   timings.present = performance.now() - live;

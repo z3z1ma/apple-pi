@@ -34,3 +34,12 @@ Update this page with reviewed findings, decisions, evidence paths, and complete
 - Canonical source subscriptions and schema-derived source variants replace duplicated resolution paths. Markdown section boundaries are computed in linear time across six heading levels rather than repeated suffix searches; CSV transitions and source validation have distinct responsibilities.
 - Workspace composer separates audience resolution, mention rows, action/send and keyboard behavior while retaining one interaction state owner. Evidence and terminal rendering separate selection, loading, stream lifecycle and presentation; terminal record requests coalesce and screen reads occur at most once per frame.
 - Scoped strict, lint and complexity checks pass. All 17 instrument validation tests and two backend instrument cases passed; browser verification pending integrated build.
+
+## Convergence checkpoint
+
+- All 234 original complexity baseline entries eliminated; independent whole-tree report is `{}` at the unchanged limits (complexity 10, depth 3).
+- `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes` enabled across source, tests, extensions and examples: zero compiler diagnostics versus 1,994 at migration start.
+- Remaining batches separated host startup/lineage, service lifecycle and HTTP primitives; chart model/axis/layout, record state and rendering, and activity provider/collection rules. Replaced implementations migrated rather than retained in parallel. Long-workspace test simulation now separates event selection, audience/payload/replies, steps, history and execution while retaining ordering and seeded randomness.
+- Focused integration verification: host 23/23; tasks/ambient 12/12; server/identity/proposals 16/16; chart/review 5/5 including 50k rows; consolidated views 48/48; instrument/source suite 50/50; record 2/2. Native and backend suites also passed in their scoped runs. Full integrated regression suite in progress.
+- Canonical palette key constraint now inspects executable AST properties, not type declarations. Existing Knip static-cycle and duplication gates remain enforced.
+- Main checkout untouched; all batches committed on isolated `architecture/quality-convergence` branch. Open ADRs remain pending product/contract decisions, not grounds for speculative migration.

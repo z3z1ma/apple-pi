@@ -1,17 +1,1 @@
-{
-  "test/long-workspace.ts:/longWorkspace#1": {
-    "complexity": 33
-  },
-  "test/long-workspace.ts:/longWorkspace#1/message#1": {
-    "complexity": 31
-  },
-  "test/long-workspace.ts:/longWorkspace#1/next#1": {
-    "complexity": 12
-  },
-  "test/long-workspace.ts:/longWorkspace#1/run#1": {
-    "complexity": 24
-  },
-  "test/long-workspace.ts:/longWorkspace#1/step#1": {
-    "complexity": 42
-  }
-}
+{}
