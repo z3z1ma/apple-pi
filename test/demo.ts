@@ -278,7 +278,10 @@ const scripts: Record<string, Step[]> = {
   ],
 };
 
-const { faux } = scriptedProvider(scripts, { tokensPerSecond: 3, tokenSize: { min: 1, max: 1 } });
+const { faux } = scriptedProvider(scripts, {
+  tokensPerSecond: process.argv.includes("--capture") ? 12 : 3,
+  tokenSize: { min: 1, max: 1 },
+});
 const host = await startHost(stateDir, work, faux);
 // Mira's setup also writes a board of every task into her own directory, beside her stack: a place of the workspace.
 const miraViews = join(

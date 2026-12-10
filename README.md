@@ -2,94 +2,85 @@
 
 **What does the minimum low-level operating system for reasoning look like?**
 
-Apple Pi is an experiment in answering that question. It is a local agent harness and shared human workspace inspired by [Freehand](https://arxiv.org/abs/2612.02442), [the Bitter Lesson](http://www.incompleteideas.net/IncIdeas/BitterLesson.html) and the Unix philosophy.
+Apple Pi is an experiment in that direction. Give intelligent agents the means to operate a computer, create independent peers, communicate, manage their own attention and organize their work. Leave the methods to them. Give the human a workspace in which that work is visible, inspectable and interruptible.
 
-Instead of prescribing how agents should plan, reason, collaborate or remember, it gives them a small set of composable primitives, durable identities, and access to a real computer. They decide how to use them. The human works in the same environment, able to inspect evidence, participate in decisions, redirect agents and stop work.
+The result is a local, persistent environment for reasoning, not a framework for a particular way of reasoning.
 
 [Get started](#get-started) · [Try the demo](#scripted-demo-no-credentials) · [Documentation](#documentation)
 
-![The Apple Pi workspace: independent agents, live tool output, requests and an activity score](docs/screenshots/agent-workspace.webp)
+![Apple Pi's browser workspace, showing independent agents and the work they are doing](docs/screenshots/agent-workspace.webp)
 
-*The live workspace. Six scripted agents, each with its own history, work and address.*
+*The workspace brings independent agents, their activity and the work that needs human attention into one place. Product screenshots throughout this README are from the current UI running the credential-free scripted demo.*
 
-## Philosophy
+## 01 — Find the right primitives
 
-### More intelligence, less scaffolding
+![A shell gives access to general computation; common reasoning primitives make many different forms of work easy to express](docs/figures/primitives.svg)
 
-[The Bitter Lesson](http://www.incompleteideas.net/IncIdeas/BitterLesson.html) argues that general methods which leverage computation have historically won over methods that encode our own understanding of a problem. What would it mean to apply that lesson to agent harnesses themselves?
+Three ideas motivate Apple Pi:
 
-A harness which makes planning, reflection, delegation and context management decisions on behalf of a model encodes a theory of how that model should think. As models become more capable, those decisions may become constraints rather than assistance. [Freehand](https://arxiv.org/abs/2612.02442) explores the alternative: give the model a shell, control of its own context, and a simple loop; let it figure out how to work.
-
-Apple Pi shares that premise. Its ambition is to extend it beyond the individual agent to the organization of work itself.
-
-### Why more than Bash?
-
-Given Bash, a capable agent can build almost any system it needs. It can invent mailboxes, process supervisors, event queues, shared locks and its own representation of a task. Nothing prevents sophisticated patterns of collaboration from emerging from that one tool.
-
-But universality is not the same as a good interface. Unix made an enormous space of programs easier to build by giving them a small vocabulary of processes, files, pipes and other composable mechanisms. The useful abstraction is not necessarily the lowest one possible; it is the one that makes a wide range of higher-level systems easy to express.
-
-Apple Pi makes a similar bet about reasoning. Independent agents, messages, durable records, event waits and shared state earn their place in the core because many very different ways of working need them. Agents can compose them without repeatedly rebuilding the machinery underneath.
-
-The goal is not the fewest possible tools, nor a tool for every conceivable workflow. It is the smallest useful vocabulary for independent and collective reasoning.
-
-### Mechanism, not policy
-
-Apple Pi owns execution, records, resource admission and the boundaries of the workspace. It does not appoint a planner, select a team structure, force reviews or dictate how agents reach agreement.
-
-A planning pipeline, a group of independent researchers, a long-lived reactive inbox or a single agent with a shell are all programs one could construct on the same substrate. None is the architecture of Apple Pi itself.
-
-![Prescribed workflows contrasted with agents that compose their own relationships using common primitives](docs/figures/organization.svg)
-
-The wager is that the structures we need tomorrow will be different from those we imagine today. Build mechanisms that can express them, rather than baking today's favorite arrangements into the runtime.
-
-## The reasoning loop
-
-At its heart, Apple Pi is one host process running independent model sessions. Before an inference, it assembles the agent's working context. The model responds, the host executes its tool calls and records the results, and the loop continues until the agent settles or elects to wait. A waking event can start another run. No inference is needed while an agent is idle.
-
-![The reasoning loop, with editable working context distinct from the durable record](docs/figures/reasoning-loop.svg)
-
-The system prompt follows Freehand's: a minimal loop, the agent's approach is its own to manage, and its aim is to do what is asked efficiently and accurately. The host does not silently compact the working context. The agent may edit its own `context.json`, summarize a long investigation, remove irrelevant output or change model and effort. The durable history remains intact.
-
-**Memory and attention are different things.** An agent deciding not to carry a past observation into its next inference need not erase the observation from history. Humans and peers can inspect the historical record, reconstruct the stack supplied at an inference, or fork an independent trajectory at an earlier point in the reasoning. Forking the reasoning does not roll back files or external effects.
-
-See [the Freehand design notes](docs/research/freehand.md) and [context lifecycle](docs/context-lifecycle.md).
-
-## Primitives for collective reasoning
-
-An agent is a named, addressable participant, not a function call. The same agent can work, settle, receive a message and resume later. Agents can create other agents, cooperate with peers, and organize around durable tasks without a fixed chain of command.
-
-| Mechanism | Example primitives |
+| | The lesson |
 |---|---|
-| Execute | `bash`, `monitor`, interactive terminals |
+| [The Bitter Lesson](http://www.incompleteideas.net/IncIdeas/BitterLesson.html) | Bet on methods that scale with intelligence and computation, not on our ability to anticipate the right solution. |
+| [Freehand](https://arxiv.org/abs/2612.02442) | Apply that lesson to the harness itself. A model with a shell and control of its context can discover how to do the work. |
+| [Unix](https://www.bell-labs.com/usr/dmr/www/hist.html) | A small vocabulary of well-chosen, composable primitives can make a vast space of possible programs easier to express. |
+
+**Why more than Bash?** A capable model with Bash can implement a mailbox, a process supervisor, a shared lock, an event queue or a task system. Any of these can emerge from general computation. But having to build them anew is rarely what the agent is trying to accomplish. Processes, files and pipes made Unix valuable not because the computation was otherwise impossible, but because they made useful compositions natural.
+
+Apple Pi applies that distinction to reasoning. Its bet is that there is a small, broadly useful vocabulary of operations for independent and collective intelligence. The goal is not to minimize tool count at all costs, and not to encode every useful workflow. The goal is to find the right level of abstraction.
+
+## 02 — Give reasoning a process model
+
+![The model's working context and reasoning loop, separate from the durable history that can be inspected and forked](docs/figures/reasoning-loop.svg)
+
+An agent is a named, addressable participant, not a function call. One host runs independent model sessions; each session uses a simple request–response loop. The agent decides what tool to call, when to settle and when to wait for another event. Waiting requires no model inference.
+
+In particular, **history and attention are different things.** The host retains the historical record. The agent controls its working context (`context.json`), including what to summarize, trim or carry forward. There is no mandatory compaction or reflection step. Humans and agents can reconstruct the context at an earlier inference or fork an independent line of reasoning from it. Forking a conversation does not rewind the filesystem or undo external effects.
+
+![An agent’s record with a failed shell command, its output, an independent fork and the controls to inspect context](docs/screenshots/agent-record.webp)
+
+*The record lets you navigate from what an agent said to what actually ran, inspect its context, or branch off an independent investigation.*
+
+The architecture is intentionally ordinary: one owning host, independent model sessions, a SQLite record, workspace files, and a shell. The browser is a projection of the host’s state; local scripts use the same host operations through HTTP. The host is responsible for durable identity, execution, admission, records and event delivery. The model is responsible for the reasoning. See [context lifecycle](docs/context-lifecycle.md) and the [Freehand design notes](docs/research/freehand.md).
+
+## 03 — Let organization emerge
+
+![Independent agents build a pattern of collaboration from actions, messages and event waits instead of following a fixed orchestration graph](docs/figures/organization.svg)
+
+Imagine a design problem. One agent examines the constraints, asks a peer to check an alternative, continues its own work, and waits for an independent measurement before making a recommendation. A different problem might need no peer at all. A third might need a long-lived observer that wakes in response to new evidence.
+
+These are not three modes of Apple Pi. They are different compositions of the same mechanisms:
+
+| Mechanism | Primitives |
+|---|---|
+| Run work | `bash`, `monitor`, interactive terminals |
 | Create independent reasoning | `spawn`, `fork` |
-| Communicate | `send`, requests, answers and exact references |
-| Suspend and resume | `select`, `yield`, `exit`, run outcomes |
-| Organize lasting work | Task directories, participants, task lifecycle |
-| Synchronize | Versioned state, atomic transactions, advisory locks |
-| Inspect and verify | Read-only SQL, observations, links, formal checkers |
-| Manage attention | Editable context, checkpoints, explicit wakes |
+| Communicate | `send`, requests, answers, exact references |
+| Wait and resume | `select`, `yield`, `exit`, run outcomes |
+| Organize lasting work | Tasks, directories, participants, lifecycle |
+| Synchronize | Versioned state, transactions, advisory locks |
+| Inspect and verify | SQL, observations, links, formal checkers |
 
-The primitives are useful independently and in composition. A peer can run an experiment, another can inspect the evidence, both can work concurrently, and either can wait for the other's result without spending tokens polling. A script can call the host's operations, and an agent can create services that wake it when meaningful events occur. Reusable workflows can live in ordinary prompts, scripts or workspace files rather than become mandatory parts of the harness.
+There is no mandatory coordinator, planner, reviewer or consensus system. Agents can construct any of those when useful. They can write ordinary scripts that invoke host operations and create services that wake them when meaningful events occur. A reusable pattern can live in a prompt or a program, not in the host's control flow.
 
-![An Apple Pi timeline aligning agent activity, forks, requests and command results](docs/screenshots/timeline.webp)
+![The Apple Pi timeline showing streams of agent activity, communication and execution](docs/screenshots/timeline.webp)
 
-*The timeline reveals the organization that actually emerged: independent streams of reasoning, delegation, communication and execution. The host records what happened, not what a workflow expected to happen.*
+*The timeline is the resulting execution history, not a predeclared workflow graph. It lets the human see how work actually unfolded.*
 
-See [process substrate](docs/process-substrate.md) for worked examples and [the operation schemas](docs/reference-schemas.md) for the precise interface.
+See [process substrate](docs/process-substrate.md) for compositions and [operation schemas](docs/reference-schemas.md) for the vocabulary itself.
 
-## A workspace the work can shape
+## 04 — Let the work shape the workspace
 
-The same philosophy applies to the human interface. A fixed dashboard decides in advance how every problem should be presented. Apple Pi instead lets agents build task-specific instruments alongside their other artifacts: visual comparisons, charts, experiments, decision surfaces or live views of evidence.
+![Agents turn evidence into task-specific instruments; humans inspect and return precise feedback through host mechanisms](docs/figures/workspace.svg)
 
-![Shared artifacts and recorded evidence projected into task-specific views and human feedback](docs/figures/workspace.svg)
+A predefined dashboard makes the same assumption as a predefined orchestration graph: that we know in advance what form the work will take. Instead, agents can create visual instruments alongside their other artifacts. A comparison of two designs, a chart of measurements, an interactive experiment: each can be expressed as its own view.
 
-A view is a projection of the work, not a new source of truth. The host can still distinguish an agent's claim, a tool's recorded result, a human choice and an authorized operation. The human can point at exact evidence and send it back alongside a question; the agent can inspect or revise its work in response. The host's own controls remain available independently of generated views.
+![An agent-made instrument displaying design measurements and side-by-side alternatives](docs/screenshots/task-evidence.webp)
 
-![A task-specific design instrument showing measurements, a decision and side-by-side previews](docs/screenshots/task-evidence.webp)
+*A task-specific instrument. The view is authored by an agent, rather than being a dedicated product feature for this type of decision.*
 
-*An agent-made design instrument, not a hardcoded Apple Pi dashboard. All three workspace screenshots come from the credential-free scripted demo.*
+A view is a projection, not a new source of truth. A tool result, an agent's interpretation, a human choice and an authorized action remain different records. The human can point to precise evidence and ask a question, redirect an agent or take control of a terminal. The host's controls, including Stop, do not belong to the generated interface.
 
-There is no single required way to collaborate. A sentence, a shared terminal, a code diff or an interactive visualization might be the best interface for a particular moment. The aim is a workspace whose inhabitants can shape it as the work demands, without sacrificing the human's ability to see or intervene.
+The ambition is not to remove the human from the loop, or to make the human manually manage every loop. It is to create an environment in which agents and humans can determine together how best to work, with a shared record of what happened.
 
 See [view workflows](docs/view-workflows.md), [composable workspace](docs/composable-workspace.md) and the [Activity Factory example](examples/activity/README.md).
 

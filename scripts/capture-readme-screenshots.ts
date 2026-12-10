@@ -15,7 +15,7 @@ let demo: ChildProcessWithoutNullStreams | undefined;
 
 async function startDemo() {
   execFileSync("npm", ["run", "build"], { cwd: root, stdio: "inherit" });
-  const child = spawn(process.execPath, ["test/demo.ts"], { cwd: root, stdio: ["pipe", "pipe", "pipe"] });
+  const child = spawn(process.execPath, ["test/demo.ts", "--capture"], { cwd: root, stdio: ["pipe", "pipe", "pipe"] });
   demo = child;
   let url: string | undefined;
   let ready = false;
@@ -64,7 +64,10 @@ try {
   });
   await page.addStyleTag({
     content:
-      "*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }",
+      // Hide the capture machine’s hostname without changing the actual workspace.
+      `*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }
+       .hostbar .host-plate > .hn { color: transparent; position: relative; width: 90px; }
+       .hostbar .host-plate > .hn::after { content: "demo-host"; color: var(--fg); position: absolute; inset: 0; display: grid; place-items: center; }`,
   });
 
   const route = async (path: string) => {
@@ -90,9 +93,10 @@ try {
 
   await page.locator(".floor").waitFor({ timeout: 120_000 });
   await page.locator('nav button.trajectory[data-name="Rex"]').waitFor();
-  await page.waitForTimeout(1500);
+  await page.waitForTimeout(4500);
   await capture("agent-workspace");
 
+  await page.setViewportSize({ width: 1600, height: 1100 });
   await route("/task/1");
   await page.locator(".task-view h1", { hasText: "Choose a board layout" }).waitFor();
   await page.locator(".task-view .instruments button", { hasText: /^Design$/ }).click();
@@ -101,11 +105,21 @@ try {
   await page.waitForTimeout(1000);
   await capture("task-evidence");
 
+  await page.setViewportSize({ width: 1600, height: 1000 });
   await route("/timeline");
   await page.locator(".time-full").waitFor();
   await page.waitForTimeout(1200);
+  await page.locator(".time-full .t-mark.t-fail[data-entry]").first().click();
+  await page.locator(".time-play[data-entry]").waitFor();
+  await page.mouse.move(10, 10);
   // Keep the full-height layout so the rail does not collapse, then crop the timeline's empty lower area.
-  await capture("timeline", 720);
+  await capture("timeline", 620);
+
+  await page.getByRole("button", { name: "Read in the record" }).click();
+  await page.locator(".record-view").waitFor();
+  await page.locator(".chat-mode select").selectOption("tools");
+  await page.waitForTimeout(1200);
+  await capture("agent-record");
 } finally {
   await browser.close();
   demo?.kill("SIGTERM");

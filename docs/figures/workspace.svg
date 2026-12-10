@@ -1,40 +1,44 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" width="640" height="400" role="img" aria-labelledby="title desc">
-  <title id="title">A workspace that the work can shape</title>
-  <desc id="desc">An agent writes a view suited to the task using references to actual artifacts and recorded events. The human uses that view to inspect and choose evidence, then sends feedback or commits an action via host-controlled mechanisms. The view can change without changing the record.</desc>
-  <defs>
-    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M1 1L9 5 1 9" fill="none" stroke="#555" stroke-width="1.4"/></marker>
-    <style>
-      text {font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;fill:#151515}
-      .mono {font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:17px;fill:#5b5b5b}
-      .label {font-size:23px;font-weight:600}
-      .note {font-size:19px;fill:#555}
-      .line {stroke:#555;stroke-width:1.5;fill:none;marker-end:url(#arrow)}
-      .rule {stroke:#bbb;stroke-width:1;fill:none}
-    </style>
-  </defs>
-  <rect x="1" y="1" width="638" height="398" fill="#fff" stroke="#d5d5d5"/>
-  <text class="mono" x="24" y="31">03 / THE WORKSPACE</text>
-  <rect x="24" y="69" width="14" height="14" fill="#4866bd"/>
-  <text class="label" x="48" y="82">Agent</text>
-  <circle cx="525" cy="76" r="7.5" fill="#151515"/>
-  <text class="label" x="541" y="82">Human</text>
-  <path class="line" d="M102 96V152H174"/>
-  <text class="note" x="48" y="135">writes</text>
-  <path class="line" d="M466 152H556V96"/>
-  <text class="note" x="498" y="135">reads</text>
-  <path class="line" d="M511 76H126"/>
-  <text class="note" x="340" y="65" text-anchor="middle">feedback + references</text>
-  <!-- Task-specific view sketch, explicitly a projection. -->
-  <rect x="174" y="126" width="292" height="142" fill="#fff" stroke="#888"/>
-  <rect x="174" y="126" width="292" height="37" fill="#f7f7f7" stroke="#888"/>
-  <text class="label" x="190" y="151">Task-specific view</text>
-  <rect x="436" y="139" width="12" height="12" fill="#4866bd"/>
-  <path class="rule" d="M196 242H287M196 182V242M318 193H442M318 215H442M318 237H442"/>
-  <g fill="#777"><rect x="207" y="217" width="15" height="25"/><rect x="235" y="199" width="15" height="43"/><rect x="263" y="183" width="15" height="59"/></g>
-  <g fill="#c5c5c5"><rect x="318" y="183" width="62" height="6"/><rect x="318" y="205" width="45" height="6"/><rect x="318" y="227" width="89" height="6"/></g>
-  <path class="line" d="M320 322V268"/>
-  <text class="note" x="338" y="302">exact references</text>
-  <rect x="24" y="322" width="592" height="54" fill="#f7f7f7" stroke="#bcbcbc"/>
-  <text class="label" x="40" y="347">Retained evidence</text>
-  <text class="mono" x="40" y="366">artifact revisions · messages · host events</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 456" width="820" height="456" role="img" aria-labelledby="title desc">
+<title id="title">Interfaces made by the work</title><desc id="desc">An agent constructs an illustrative comparison instrument from measurements and artifact references. The human reads it and can reply with an exact reference. Host controls for redirecting or stopping agents remain independent of that instrument.</desc>
+<defs><marker id="arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" refX="7" refY="4" orient="auto-start-reverse"><path d="M1 1L7 4 1 7" fill="none" stroke="#192e3b" stroke-width="1.3"/></marker><marker id="greenArrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" refX="7" refY="4" orient="auto-start-reverse"><path d="M1 1L7 4 1 7" fill="none" stroke="#076d68" stroke-width="1.3"/></marker></defs>
+<style>text {font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; fill:#192e3b} .headline {font-size:30px;font-weight:650;letter-spacing:-.6px} .label {font-size:19px;font-weight:600} .body {font-size:17px} .sub {font-size:15px;fill:#4b6372} .code {font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;font-size:16px;font-weight:600} .kicker {font-family: 'SFMono-Regular', Consolas, monospace;font-size:15px;letter-spacing:1px;fill:#4b6372}</style>
+<rect x="0.5" y="0.5" width="819" height="455" rx="12" fill="#f7f6f1" stroke="#c8d0cd"/>
+<path d="M28 51H792" stroke="#a4b0b3"/>
+<text x="28" y="34" text-anchor="start" class="kicker">04 / THE SHARED WORKSPACE</text>
+<text x="28" y="88" text-anchor="start" class="headline">An interface for the question at hand.</text>
+<circle cx="65" cy="146" r="14" fill="#2754a8"/>
+<text x="91" y="152" text-anchor="start" class="label">Agent</text>
+<circle cx="665" cy="146" r="14" fill="#ab4a27"/>
+<text x="692" y="152" text-anchor="start" class="label">Human</text>
+<path d="M648 146H166" fill="none" stroke="#192e3b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="286" y="129" width="253" height="27" rx="0" fill="#f7f6f1" stroke="none"/>
+<text x="412" y="148" text-anchor="middle" class="body">feedback + exact references</text>
+<path d="M65 161v69h127" fill="none" stroke="#192e3b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<text x="88" y="216" text-anchor="start" class="sub">builds</text>
+<path d="M628 230h37v-69" fill="none" stroke="#192e3b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<text x="683" y="216" text-anchor="start" class="sub">uses</text>
+<rect x="192" y="177" width="436" height="149" rx="7" fill="#ffffff" stroke="#192e3b"/>
+<rect x="193" y="178" width="434" height="33" rx="6" fill="#e1e8f4" stroke="none"/>
+<text x="208" y="199" text-anchor="start" class="label">Which layout should we choose?</text>
+<text x="611" y="198" text-anchor="end" class="sub">EXAMPLE</text>
+<text x="208" y="238" text-anchor="start" class="code">A</text>
+<text x="208" y="273" text-anchor="start" class="code">B</text>
+<rect x="233" y="223" width="133" height="19" rx="2" fill="#c7d3e9" stroke="none"/>
+<rect x="233" y="258" width="165" height="19" rx="2" fill="#076d68" stroke="none"/>
+<text x="378" y="238" text-anchor="start" class="body">74</text>
+<text x="410" y="273" text-anchor="start" class="body">92</text>
+<text x="233" y="300" text-anchor="start" class="sub">Measured score</text>
+<path d="M450 222V305" fill="none" stroke="#a4b0b3" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="467" y="222" width="143" height="36" rx="4" fill="#e0eeea" stroke="none"/>
+<text x="478" y="245" text-anchor="start" class="label" style="fill:#076d68">Prefer B</text>
+<text x="467" y="279" text-anchor="start" class="sub">Inspect evidence ↗</text>
+<text x="467" y="299" text-anchor="start" class="sub">Reply with refs ↗</text>
+<path d="M410 360V326" fill="none" stroke="#076d68" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#greenArrow)"/>
+<text x="426" y="347" text-anchor="start" class="sub">projects</text>
+<rect x="28" y="360" width="764" height="36" rx="4" fill="#e3e6df" stroke="none"/>
+<text x="44" y="384" text-anchor="start" class="label">Recorded evidence</text>
+<text x="270" y="384" text-anchor="start" class="body">artifact revisions  ·  tool results  ·  messages</text>
+<rect x="28" y="406" width="764" height="31" rx="5" fill="#192e3b" stroke="none"/>
+<text x="44" y="427" text-anchor="start" class="label" style="fill:#f7f6f1">Host controls</text>
+<text x="270" y="427" text-anchor="start" class="body" style="fill:#f7f6f1">inspect  ·  redirect  ·  stop</text>
 </svg>
