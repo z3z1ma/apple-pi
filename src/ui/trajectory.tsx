@@ -1,3 +1,5 @@
+import { ElicitationHistory } from "./elicitation.tsx";
+import { ConsultationHistory } from "./consultation.tsx";
 import { RecordFind, findScope, revealHit } from "./record-find.tsx";
 import { hitLine, type RecordHit } from "./record-find-model.ts";
 import { AnnotationButton } from "./annotations.tsx";
@@ -2142,6 +2144,44 @@ function FailedEndState({ info, onWrite }: { info: TrajectoryInfo; onWrite: (tex
   );
 }
 
+function AgentDecisionHistory({
+  state,
+  info,
+  retired,
+}: {
+  state: HostState | undefined;
+  info: TrajectoryInfo | undefined;
+  retired: Retired | undefined;
+}) {
+  const id = retired?.id ?? info?.id;
+  return (
+    <>
+      <ElicitationHistory
+        records={state?.elicitations?.filter((e) => id !== undefined && e.requesterId === id) ?? []}
+      />
+      <ConsultationHistory
+        consultations={state?.consultations?.filter((c) => id !== undefined && c.requesterId === id) ?? []}
+      />
+    </>
+  );
+}
+
+function AskedEndState({ name, ask }: { name: string; ask: NonNullable<ReturnType<typeof activity>["ask"]> }) {
+  return (
+    <div className="end-state needs" role="status">
+      <p className="end-fact">
+        <i className="ask" aria-hidden="true" />
+        {name} asked you · {ask.kind} {ask.id} · <When at={ask.at} />
+      </p>
+      <p>
+        <button className="btn primary" onClick={() => openNeeds(`${ask.kind}:${ask.id}`)}>
+          Answer
+        </button>
+      </p>
+    </div>
+  );
+}
+
 function EndState({
   name,
   state,
@@ -2160,20 +2200,7 @@ function EndState({
   if (!info) return <p className="end-state">No agent named {name}.</p>;
   if (info.state === "running") return null;
   const doing = activity(state, info, now);
-  if (doing.request)
-    return (
-      <div className="end-state needs" role="status">
-        <p className="end-fact">
-          <i className="ask" aria-hidden="true" />
-          {name} asked you · request {doing.request.id} · <When at={doing.request.created_at} />
-        </p>
-        <p>
-          <button className="btn primary" onClick={() => openNeeds(`request:${doing.request!.id}`)}>
-            Answer
-          </button>
-        </p>
-      </div>
-    );
+  if (doing.ask) return <AskedEndState name={name} ask={doing.ask} />;
   if (info.interrupted)
     return (
       <div className="end-state" role="status">
@@ -3518,6 +3545,7 @@ export function TrajectoryView({
         )}
         {full ? turns.map((turn, index) => drawTurn(turn, index)) : drawConversation()}
         {!turns.length && streaming && <Streaming state={state} name={name} text={streaming} />}
+        <AgentDecisionHistory state={state} info={info} retired={retired} />
         {!retired && (
           <EndState name={name} state={state} info={info} empty={entries.length === 0 && !partial} onWrite={onWrite} />
         )}

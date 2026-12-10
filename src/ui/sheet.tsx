@@ -10,6 +10,8 @@ import { AgentView, agentHome, Linked, refPattern, RefChip, taskHome, Workspace 
 import { Kbd, KEYS, typing } from "./keys.tsx";
 import { agentStyle, Mark, viewTitle } from "./marks.tsx";
 import { When } from "./shell.tsx";
+import { ElicitationForm } from "./elicitation.tsx";
+import { ConsultationDecision, ConsultationEvidence } from "./consultation.tsx";
 import "./sheet.css";
 
 function arrival(state: HostState, name: string) {
@@ -280,8 +282,37 @@ function Evidence({ refs }: { refs: string[] }) {
   );
 }
 
+function Elicit({
+  state,
+  need,
+  onDone,
+}: {
+  state: HostState;
+  need: Extract<Need, { elicitation: unknown }>;
+  onDone: (receipt: string) => void;
+}) {
+  const consultation = state.consultations?.find((c) => c.elicitationId === need.elicitation.id);
+  return (
+    <ElicitationForm
+      elicitation={need.elicitation}
+      onDone={onDone}
+      evidence={consultation && <ConsultationEvidence consultation={consultation} />}
+    />
+  );
+}
+
 function plainKey(event: KeyboardEvent) {
   return !event.metaKey && !event.ctrlKey && !event.altKey && !typing(event.target);
+}
+
+function needDetail(need: Need) {
+  return "elicitation" in need || "consultation" in need ? need.detail : need.detail.split(" · ").slice(1).join(" · ");
+}
+
+function StructuredNeed({ state, need, onDone }: { state: HostState; need: Need; onDone: (receipt: string) => void }) {
+  if ("elicitation" in need) return <Elicit state={state} need={need} onDone={onDone} />;
+  if ("consultation" in need) return <ConsultationDecision consultation={need.consultation} onDone={onDone} />;
+  return null;
 }
 
 function NeedAuthor({ state, need }: { state: HostState; need: Need }) {
@@ -302,7 +333,7 @@ function NeedAuthor({ state, need }: { state: HostState; need: Need }) {
             {need.who ?? `task ${need.task}`}
           </b>
           <When at={need.at} />
-          <span>{need.detail.split(" · ").slice(1).join(" · ")}</span>
+          <span>{needDetail(need)}</span>
         </>
       )}
     </p>
@@ -341,13 +372,14 @@ export function NeedsSheet({
       setReceipt("");
       setOpen(true);
       if (!dialog.current!.open) dialog.current!.showModal();
-      requestAnimationFrame(() =>
-        dialog
-          .current!.querySelector<HTMLElement>(
-            ".item textarea, .item .send, .item fieldset button, .sheet-h .btn:last-child",
-          )
-          ?.focus(),
-      );
+      requestAnimationFrame(() => {
+        const page = dialog.current!;
+        const target =
+          page.querySelector<HTMLElement>(
+            ".item .elicit-field :is(input, textarea, select, button):not(:disabled), .item textarea, .item .send, .item fieldset button",
+          ) ?? page.querySelector<HTMLElement>(".sheet-h .btn:last-child");
+        target?.focus();
+      });
     };
     addEventListener("needs", open);
     return () => removeEventListener("needs", open);
@@ -418,6 +450,7 @@ export function NeedsSheet({
               )}
               {"choice" in need && <Choose state={state} need={need} onDone={done} />}
               {"services" in need && <Services need={need} onDone={done} />}
+              <StructuredNeed state={state} need={need} onDone={done} />
               <div className="refusals" />
             </article>
           ) : (

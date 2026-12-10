@@ -2,6 +2,8 @@
 // it describes the existing JSON shape, not persistence queries or live host objects. SDK entries and partial
 // events retain their SDK types because they cross this boundary unchanged.
 import type { AgentSessionEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { Elicitation } from "./core/elicitation.ts";
+import type { Consultation } from "./core/consultation.ts";
 import type { BudgetReading } from "./budgets.ts";
 
 export interface AdmissionReading {
@@ -183,6 +185,8 @@ export interface HostState {
   model: string;
   trajectories: TrajectoryInfo[];
   requests: HumanRequest[];
+  elicitations?: Elicitation[];
+  consultations?: Consultation[];
   attention: AttentionEvent[];
   bash: AdmissionReading;
   commands: Command[];

@@ -1,0 +1,108 @@
+.elicit-description {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--fg-2);
+}
+.elicit-fields,
+.elicit-field,
+.elicit-options {
+  display: grid;
+  gap: var(--s3);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.elicit-fields {
+  gap: var(--s5);
+}
+.elicit-field {
+  border-top: 1px solid var(--line);
+  padding-top: var(--s3);
+}
+.elicit-field legend {
+  font-weight: 600;
+  padding-right: var(--s3);
+}
+.elicit-field small,
+.elicit-help {
+  color: var(--fg-3);
+  font-size: var(--sans-s);
+  font-weight: 400;
+  white-space: pre-wrap;
+}
+.elicit-field :is(textarea, input[type="number"], select) {
+  width: 100%;
+  border: 1px solid var(--line-2);
+  padding: var(--s2);
+  color: var(--fg);
+  background: var(--bg);
+  font: inherit;
+}
+.elicit-field textarea {
+  resize: vertical;
+}
+.elicit-option,
+.elicit-ranking li {
+  display: flex;
+  gap: var(--s3);
+  align-items: baseline;
+  border: 1px solid var(--line);
+  padding: var(--s3);
+  overflow-wrap: anywhere;
+}
+.elicit-option input {
+  flex: none;
+  accent-color: var(--fg);
+}
+.elicit-option small,
+.elicit-ranking small {
+  display: block;
+}
+.elicit-ranking {
+  margin: 0;
+  padding-left: var(--s5);
+}
+.elicit-ranking li {
+  margin-bottom: var(--s1);
+}
+.elicit-ranking li span {
+  flex: 1;
+}
+.elicit-ranking li button {
+  flex: none;
+}
+
+.elicitation-history,
+.elicit-recorded-fields {
+  display: grid;
+  gap: var(--s3);
+  min-width: 0;
+}
+.elicitation-history {
+  border: 1px solid var(--line);
+  padding: var(--s4);
+}
+.elicit-record {
+  border: 1px solid var(--line);
+  padding: var(--s3);
+}
+.elicit-record summary {
+  cursor: pointer;
+}
+.elicit-record summary span {
+  color: var(--fg-3);
+  font: 400 var(--mono-s)/1.5 var(--f-mono);
+}
+.elicit-record > :not(summary) {
+  margin-top: var(--s3);
+}
+.elicit-recorded-fields dt {
+  color: var(--fg-2);
+  font-weight: 600;
+}
+.elicit-recorded-fields dd {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+}

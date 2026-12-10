@@ -1,0 +1,79 @@
+.consult-evidence,
+.consult-round,
+.task-consultations {
+  display: grid;
+  min-width: 0;
+  gap: var(--s3);
+}
+.task-consultations {
+  padding: var(--s4);
+  border: 1px solid var(--line);
+}
+.consult-card {
+  padding: var(--s3);
+  border: 1px solid var(--line);
+}
+.consult-card > summary {
+  cursor: pointer;
+}
+.consult-card > summary span,
+.consult-phase {
+  color: var(--fg-3);
+  font: 400 var(--mono-s)/1.5 var(--f-mono);
+}
+.consult-card > :not(summary) {
+  margin-top: var(--s3);
+}
+.consult-round {
+  padding-top: var(--s3);
+  border-top: 1px solid var(--line);
+}
+.consult-response {
+  display: grid;
+  gap: var(--s2);
+  padding: var(--s3);
+  border-left: 2px solid var(--line-2);
+  background: var(--bg-2);
+}
+.consult-response p,
+.consult-round pre,
+.consult-description {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.consult-response h4,
+.consult-recommendation {
+  font-weight: 600;
+}
+.consult-dissent {
+  color: var(--attn);
+}
+.consult-actions {
+  display: flex;
+  gap: var(--s2);
+  flex-wrap: wrap;
+}
+
+.consult-votes {
+  display: grid;
+  gap: var(--s3);
+  padding: var(--s3);
+  border: 1px solid var(--line);
+}
+.consult-votes h4,
+.consult-voted-fields dt {
+  font-weight: 600;
+}
+.consult-voted-fields {
+  display: grid;
+  gap: var(--s1);
+}
+.consult-voted-fields dd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.consult-response small {
+  color: var(--fg-3);
+  font-weight: 400;
+}

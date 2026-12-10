@@ -1,6 +1,8 @@
 // How the page reaches the human: what waits for them, what each agent added since they last looked (kept in this
 // browser only, never sent to the host), which agents are quiet, the tab title and icon, and a notification when the
 // page is not visible.
+import type { Elicitation } from "../core/elicitation.ts";
+import type { Consultation } from "../core/consultation.ts";
 import type { ZodType } from "zod";
 import { useContext, useEffect, useRef, useState } from "react";
 import { operation, showRefusal } from "./api.ts";
@@ -20,14 +22,20 @@ import { offerUndo } from "./presentation-undo.tsx";
 
 export type Need = {
   key: string;
-  kind: "Answer" | "Choose" | "Start";
+  kind: "Answer" | "Choose" | "Start" | "Decide";
   at: string;
   who: string | null;
   task: number | null;
   what: string;
   detail: string;
   act: () => void;
-} & ({ request: HumanRequest } | { choice: OpenChoice } | { services: string[] });
+} & (
+  | { request: HumanRequest }
+  | { choice: OpenChoice }
+  | { services: string[] }
+  | { elicitation: Elicitation }
+  | { consultation: Consultation }
+);
 
 // The Needs You sheet opens at the item with this key, or at the oldest.
 export const openNeeds = (key?: string) => dispatchEvent(new CustomEvent("needs", { detail: key }));
@@ -50,6 +58,30 @@ export function needsOf(state: HostState, choices: OpenChoice[]): Need[] {
       detail: `${r.sender ?? "you"}${under(r.sender)} · request ${r.id}${r.task_id !== null ? ` · task ${r.task_id}` : ""}`,
       request: r,
     })),
+    ...(state.elicitations ?? [])
+      .filter((e) => e.status === "pending")
+      .map((e) => ({
+        key: `elicitation:${e.id}`,
+        kind: "Answer" as const,
+        at: e.createdAt,
+        who: e.requester,
+        task: e.task,
+        what: e.spec.title,
+        detail: `elicitation ${e.id}${e.task !== null ? ` · task ${e.task}` : ""}`,
+        elicitation: e,
+      })),
+    ...(state.consultations ?? [])
+      .filter((c) => c.phase === "awaiting_decision" && c.elicitationId === null)
+      .map((c) => ({
+        key: `consultation:${c.id}`,
+        kind: "Decide" as const,
+        at: c.createdAt,
+        who: c.requester,
+        task: c.task,
+        what: c.title,
+        detail: `consultation ${c.id} · task ${c.task}`,
+        consultation: c,
+      })),
     ...choices.map((c) => ({
       key: `choice:${c.path}@${c.revision}`,
       kind: "Choose" as const,

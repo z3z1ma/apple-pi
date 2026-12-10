@@ -420,8 +420,10 @@ function Desk({
             <span className="state pieces">
               <b className={activityClass(t, doing)}>{doing.word}</b>
               {!doing.failed && doing.detail.split(" · ").map((fact, i) => fact && <span key={i}>{fact}</span>)}
-              {t.state === "running" && doing.request && (
-                <span className="attn-fact">asked you · request {doing.request.id}</span>
+              {t.state === "running" && doing.ask && (
+                <span className="attn-fact">
+                  asked you · {doing.ask.kind} {doing.ask.id}
+                </span>
               )}
             </span>
           </span>

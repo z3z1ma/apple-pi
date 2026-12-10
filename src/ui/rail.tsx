@@ -73,8 +73,15 @@ function NeedsYou({ state, needs }: { state: HostState; needs: Need[] }) {
         {needs.map((need, i) => (
           <button key={need.key} className="need" data-kind={need.kind} onClick={need.act} title={need.what}>
             {need.who ? <Mark state={state} name={need.who} size="xs" needs /> : <i className="need-dot" />}
-            <span className="who">{need.who ?? ("choice" in need ? viewName(need.choice.path) : "")}</span>
-            <span className="kind">{twice.has(need.who) ? need.what : need.kind.toLowerCase()}</span>
+            <span className="who">
+              {need.who ??
+                ("choice" in need ? viewName(need.choice.path) : need.task !== null ? `task ${need.task}` : "")}
+            </span>
+            <span className="kind">
+              {twice.has(need.who) || "elicitation" in need || "consultation" in need
+                ? need.what
+                : need.kind.toLowerCase()}
+            </span>
             <When at={need.at} />
             {i === 0 && <Kbd of={KEYS.anywhere.needs} />}
           </button>

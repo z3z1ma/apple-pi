@@ -62,25 +62,48 @@ export type Ring = "inferring" | "waiting" | "settled" | null;
 // What a trajectory is doing, in host facts: one short word, the words that follow it, the ring around its mark and
 // whether it waits for the human. Every place that names a trajectory's state takes its word from here.
 export function activity(state: HostState, t: TrajectoryInfo, now: number) {
-  const { requests, commandsOf } = indexOf(state);
+  const { requests, commandsOf, elicitations, decisions } = indexOf(state);
   const request = requests.get(t.name);
+  const elicitation = elicitations.find((e) => e.requesterId === t.id);
+  const decision = decisions.find((c) => c.requesterId === t.id);
   const commands = commandsOf.get(t.name) ?? [];
   const foreground = commands.find((c) => !c.background);
   const watcher = commands.find((c) => c.background && c.steer_lines && c.state === "running");
   const background = commands.find((c) => c.background && c.state === "running");
   const inference = t.inference?.stop_reason === null ? t.inference : null;
   const failed = t.state !== "running" && t.inference?.stop_reason === "error";
-  const details = { request, foreground, watcher, background, inference, failed };
+  const ask = asked(request, elicitation, decision);
+  const details = { request, ask, foreground, watcher, background, inference, failed };
   const { word, detail, ring } =
     t.state === "running" ? runningActivity(state, details, now) : settledActivity(t, details, now);
   const words = `${word}${detail ? ` · ${detail}` : ""}`;
-  return { word, detail, words, ring, needs: Boolean(request), ...details, failed: failed || runFailed(t) };
+  return {
+    word,
+    detail,
+    words,
+    ring,
+    needs: Boolean(ask),
+    ...details,
+    failed: failed || runFailed(t),
+  };
+}
+
+function asked(
+  request: HostState["requests"][number] | undefined,
+  elicitation: NonNullable<HostState["elicitations"]>[number] | undefined,
+  decision: NonNullable<HostState["consultations"]>[number] | undefined,
+) {
+  if (request) return { kind: "request", id: request.id, at: request.created_at };
+  if (elicitation) return { kind: "elicitation", id: elicitation.id, at: elicitation.createdAt };
+  if (decision) return { kind: "consultation", id: decision.id, at: decision.createdAt };
+  return undefined;
 }
 
 const runFailed = (t: TrajectoryInfo) => t.state === "idle" && t.last_completion?.outcome === "failure";
 
 type ActivityDetails = {
   request: HostState["requests"][number] | undefined;
+  ask: ReturnType<typeof asked>;
   foreground: HostState["commands"][number] | undefined;
   watcher: HostState["commands"][number] | undefined;
   background: HostState["commands"][number] | undefined;
@@ -115,8 +138,8 @@ function completedActivity(t: TrajectoryInfo, now: number) {
   ];
   return status(word, `run ${completion.runId} · ${when(completion.completedAt, now)}`, "settled");
 }
-function settledActivity(t: TrajectoryInfo, { request, watcher, background, failed }: ActivityDetails, now: number) {
-  if (request) return status("waits for you", `request ${request.id}`);
+function settledActivity(t: TrajectoryInfo, { ask, watcher, background, failed }: ActivityDetails, now: number) {
+  if (ask) return status("waits for you", `${ask.kind} ${ask.id}`);
   if (t.select_wait) return status("awaiting events", selectWaitText(t.select_wait), "waiting");
   if (watcher) return status("waits for a line", `stdout of process ${watcher.pgid}`, "waiting");
   if (t.interrupted) return status("interrupted", "cut off by a host restart", "settled");
@@ -174,6 +197,8 @@ function buildIndex(state: HostState) {
     roster,
     order: new Map(roster.map(({ t }, i) => [t.name, i])),
     requests,
+    elicitations: (state.elicitations ?? []).filter((e) => e.status === "pending"),
+    decisions: (state.consultations ?? []).filter((c) => c.phase === "awaiting_decision" && c.elicitationId === null),
     commandsOf,
   };
 }

@@ -65,8 +65,18 @@ function archiveProtections(
   return reasons;
 }
 
+function addDecisionProtections(state: HostState, reasons: Map<string, string>) {
+  for (const e of state.elicitations ?? [])
+    if (e.status === "pending" && e.requester !== null)
+      reasons.set(e.requester, "Agent has an unanswered elicitation.");
+  for (const c of state.consultations ?? [])
+    if (c.phase === "awaiting_decision" && c.requester !== null)
+      reasons.set(c.requester, "Agent has an undecided consultation.");
+}
+
 function addResourceProtections(state: HostState, reasons: Map<string, string>) {
   for (const r of state.requests) if (r.sender !== null) reasons.set(r.sender, "Agent has an unanswered request.");
+  addDecisionProtections(state, reasons);
   for (const c of state.commands) reasons.set(c.trajectory, "Agent has a live or queued command.");
   for (const t of state.terminals) {
     for (const name of [t.opened_by, t.controller, t.returns_to?.name]) {
