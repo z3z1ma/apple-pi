@@ -142,7 +142,10 @@ wait_targets AS (
   UNION ALL
   SELECT trajectory_id,path,kind,'reference',json_extract(predicate,'$.to'),predicate FROM waits WHERE kind='link'
   UNION ALL
-  SELECT trajectory_id,path,kind,'human','human',predicate FROM waits WHERE kind='human_answer'
+  SELECT trajectory_id,path,kind,kind,json_extract(predicate,'$.id'),predicate FROM waits
+    WHERE kind IN ('elicitation','consultation')
+  UNION ALL
+  SELECT trajectory_id,path,kind,'human','human',predicate FROM waits WHERE kind IN ('human_answer','elicitation')
 )
 SELECT 'trajectory' AS source_kind, trajectory_id AS source_key, target_kind, cast(target_key AS TEXT) AS target_key,
   kind AS relation, 'select' AS origin, path AS record_key

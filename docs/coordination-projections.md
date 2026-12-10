@@ -93,7 +93,7 @@ by its `(kind,key)` pair; keys are text. Edge `origin` distinguishes these
 sources:
 
 - `select`: each specifically named target in each leaf (trajectory, command,
-  task, message, human, resource, file, or exact written reference). The source
+  task, message, human, elicitation, consultation, resource, file, or exact written reference). The source
   is the waiting trajectory; `record_key` is the corresponding wait node path.
   A leaf can have multiple targets, or none (e.g. unrestricted message or timer).
 - `task`: a child-to-parent structural edge with relation `parent`.

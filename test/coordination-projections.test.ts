@@ -202,6 +202,22 @@ test("record predicates retain exact reference filters, scalar command targets a
   );
 });
 
+test("structured decision waits expose their exact records and human dependency", (t) => {
+  const { db, query } = fixture(t);
+  const events = [{ elicitation: { id: 17 } }, { consultation: { id: 31 } }];
+  db.prepare("INSERT INTO select_waits VALUES ('a','all',?,NULL,'2026-01-01')").run(JSON.stringify(events));
+  assert.deepEqual(
+    query(
+      "SELECT relation,target_kind,target_key FROM dependency_edges WHERE source_key='a' AND origin='select' ORDER BY record_key,target_kind",
+    ),
+    [
+      ["elicitation", "elicitation", "17"],
+      ["elicitation", "human", "human"],
+      ["consultation", "consultation", "31"],
+    ],
+  );
+});
+
 test("attentiveness baselines and task cooldown/rotation persist across startup", (t) => {
   const { db, query } = fixture(t);
   const path = db.location()!;
