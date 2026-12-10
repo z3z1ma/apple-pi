@@ -1,4 +1,11 @@
+import { migrateClaims } from "./claims.ts";
+import { coordinationProjectionsSchema } from "./coordination-projections.ts";
+import { taskWorkspaceSchema } from "./task-namespace.ts";
+import { createTaskAccounting, taskAccountingSchema } from "./task-accounting.ts";
+import { taskExecutionSchema, taskExecutionStore } from "./task-execution.ts";
 import { createCoordinationDiagnostics, diagnosticsSchema } from "./diagnostics.ts";
+import { taskCompletionSchema, taskCompletionStore } from "./task-completions.ts";
+import type { ExplicitTaskOutcome } from "./core/task-outcome.ts";
 import { selectSchema, selectStore } from "./select.ts";
 import { taskCoordinationSchema, taskCoordinationStore } from "./task-coordination.ts";
 import { bareName } from "./core/trajectory-name.ts";
@@ -544,7 +551,7 @@ CREATE TABLE IF NOT EXISTS terminal_events (
   note TEXT,
   created_at TEXT NOT NULL
 );
-${taskCoordinationSchema}${selectSchema}${diagnosticsSchema}`;
+${taskWorkspaceSchema}${taskCoordinationSchema}${selectSchema}${diagnosticsSchema}${taskAccountingSchema}${taskExecutionSchema}${taskCompletionSchema}${coordinationProjectionsSchema}`;
 
 // What is rebuilt from the record (rebuildDerived): a change here rebuilds it and never refuses a database.
 const derived = `
@@ -711,6 +718,7 @@ const beforeObservationsAndDeadlines = -496260161;
 const beforeRetainedReadings = 915295238;
 const beforeTaskCoordination = -1683831077;
 const beforeRunCompletions = -1069975186;
+const beforeTaskSubstrate = -1501401728;
 const derivedId = createHash("sha256").update(derived).digest().readInt32BE(0);
 
 // Indexes the searchable text of the entries the condition selects: the leaves a human reads as someone's words, a
@@ -764,6 +772,7 @@ function migrateDatabase(db: DatabaseSync, version: number) {
       beforeRetainedReadings,
       beforeTaskCoordination,
       beforeRunCompletions,
+      beforeTaskSubstrate,
     ].includes(version)
   )
     return;
@@ -771,7 +780,8 @@ function migrateDatabase(db: DatabaseSync, version: number) {
   try {
     if (version === beforeMessageRefs)
       db.exec("ALTER TABLE messages ADD COLUMN refs TEXT; ALTER TABLE script_calls ADD COLUMN result_json TEXT;");
-    // All other changes are additive CREATE IF NOT EXISTS statements. Use the canonical definitions, with
+    migrateClaims(db);
+    // Remaining changes are additive CREATE IF NOT EXISTS statements. Use the canonical definitions, with
     // the journal/foreign-key pragmas outside the transaction.
     db.exec(`${schema.slice(schema.indexOf("CREATE TABLE"))} PRAGMA user_version = ${schemaId}; COMMIT;`);
   } catch (error) {
@@ -831,6 +841,7 @@ export function openStore(path: string) {
 
   const coordination = taskCoordinationStore(db, transaction);
   const diagnostics = createCoordinationDiagnostics(db);
+  const accounting = createTaskAccounting(db);
 
   // Attach a scope with a baseline of recorded usage. Adjustments keep that baseline (even if disabled).
   function setBudget(id: string, target: BudgetTarget) {
@@ -1135,12 +1146,16 @@ export function openStore(path: string) {
     });
   }
 
+  const taskCompletion = taskCompletionStore(db);
   return {
     path,
+    ...taskCompletion,
     ...coordination,
     coordination: diagnostics,
+    accounting,
     runCompletions: diagnostics.runCompletions,
     ...selectStore(db),
+    taskExecution: taskExecutionStore(db),
 
     transaction,
 
@@ -1230,9 +1245,11 @@ export function openStore(path: string) {
       trajectory: NewTrajectory,
       stack: Pick<StackVersion, "base_seq" | "messages" | "origin" | "note">,
       budget?: BudgetTarget,
+      task?: number,
     ) {
       transaction(() => {
         insertTrajectory(trajectory);
+        accounting.captureSpawn(trajectory.id, trajectory.started_by ?? null, task);
         addStackVersion({ trajectory_id: trajectory.id, ...stack });
         db.prepare(
           "INSERT INTO lineage SELECT ?1, ?1, NULL UNION ALL SELECT ?1, ancestor_id, min(coalesce(through_seq, ?3), ?3) FROM lineage WHERE trajectory_id = ?2",
@@ -1363,6 +1380,7 @@ export function openStore(path: string) {
         db.prepare("INSERT INTO entry_times VALUES (?, ?, ?, ?)").run(trajectoryId, seq, entry.timestamp, role);
         db.prepare(searchable("e.trajectory_id = ? AND e.seq = ?")).run(trajectoryId, seq);
         recordEntryUsage(trajectoryId, seq, entry);
+        if (role === "assistant") accounting.captureEntry(trajectoryId, seq);
         attachEntry(trajectoryId, entry);
         return { seq, source, entry, stack_version_id: version.id };
       });
@@ -1401,6 +1419,7 @@ export function openStore(path: string) {
             now(),
           );
         const id = Number(result.lastInsertRowid);
+        accounting.captureInference(inference.trajectory_id, id);
         if (inference.retainReadings) db.prepare("INSERT INTO retained_readings VALUES (?)").run(id);
         if (inference.ambient)
           db.prepare("INSERT INTO ambient_contexts (inference_id, snapshot) VALUES (?, ?)").run(
@@ -1537,6 +1556,7 @@ export function openStore(path: string) {
         parent_id: number | null;
         created_by: string | null;
         source_entry_id?: string | null;
+        workspace?: string | null;
       },
       defaultRoot: string,
     ) {
@@ -1551,8 +1571,17 @@ export function openStore(path: string) {
         );
         const dir = task.dir ?? join(defaultRoot, String(id));
         db.prepare("UPDATE tasks SET dir = ? WHERE id = ?").run(dir, id);
+        if (task.workspace !== undefined && task.workspace !== null)
+          db.prepare("INSERT INTO task_workspaces (task_id, path) VALUES (?, ?)").run(id, task.workspace);
         return { id, dir };
       });
+    },
+
+    configuredTaskWorkspace(taskId: number): string | null {
+      return (
+        (db.prepare("SELECT path FROM task_workspaces WHERE task_id = ?").get(taskId)?.path as string | undefined) ??
+        null
+      );
     },
 
     task(id: number) {
@@ -1627,12 +1656,20 @@ export function openStore(path: string) {
       });
     },
 
-    setTaskStatus: (taskId: number, status: TaskStatus, outcome: string | null, changedBy: string | null) =>
+    setTaskStatus: (
+      taskId: number,
+      status: TaskStatus,
+      outcome: string | null,
+      changedBy: string | null,
+      completion?: ExplicitTaskOutcome,
+      result?: unknown,
+    ) =>
       transaction(() => {
         db.prepare("UPDATE tasks SET status = ? WHERE id = ?").run(status, taskId);
-        db.prepare(
-          "INSERT INTO task_status (task_id, status, outcome, changed_by, created_at) VALUES (?, ?, ?, ?, ?)",
-        ).run(taskId, status, outcome, changedBy, now());
+        const transition = db
+          .prepare("INSERT INTO task_status (task_id, status, outcome, changed_by, created_at) VALUES (?, ?, ?, ?, ?)")
+          .run(taskId, status, outcome, changedBy, now());
+        if (status === "closed") taskCompletion.recordTaskCompletion(transition.lastInsertRowid, completion, result);
       }),
 
     // The task's requests that have no disposition.
@@ -2127,10 +2164,13 @@ export function openStore(path: string) {
 
     // Terminal actors are given and read as trajectory names, or "human".
     addTerminal(terminal: { id: string; host_id: string; cwd: string; opened_by: string }) {
-      const opener = actorId(terminal.opened_by);
-      db.prepare(
-        "INSERT INTO terminals (id, host_id, cwd, opened_by, controlled, controller, state, created_at) VALUES (?, ?, ?, ?, 1, ?, 'live', ?)",
-      ).run(terminal.id, terminal.host_id, terminal.cwd, opener, opener, now());
+      return transaction(() => {
+        const opener = actorId(terminal.opened_by);
+        db.prepare(
+          "INSERT INTO terminals (id, host_id, cwd, opened_by, controlled, controller, state, created_at) VALUES (?, ?, ?, ?, 1, ?, 'live', ?)",
+        ).run(terminal.id, terminal.host_id, terminal.cwd, opener, opener, now());
+        accounting.captureTerminal(opener, terminal.id);
+      });
     },
 
     // controller: a trajectory name, "human", or null for nobody.
@@ -2217,6 +2257,8 @@ export function openStore(path: string) {
       dir: string;
     }) {
       return transaction(() => {
+        const limit = accounting.commandLimit(command.trajectory_id, command.call_id);
+        if (limit) throw new Error(limit);
         const id = Number(
           db
             .prepare(
@@ -2235,6 +2277,7 @@ export function openStore(path: string) {
               now(),
             ).lastInsertRowid,
         );
+        accounting.captureCommand(command.trajectory_id, id, command.call_id);
         const paths = outputPaths(command.dir, id);
         db.prepare("UPDATE commands SET stdout_path = ?, stderr_path = ? WHERE id = ?").run(
           paths.stdout,

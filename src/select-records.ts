@@ -1,0 +1,154 @@
+import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
+import { isAbsolute } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import { Type, type Static } from "typebox";
+import { taskStateScope } from "./task-state.ts";
+import type { Store } from "./store.ts";
+
+const strict = { additionalProperties: false };
+const cursor = Type.Optional(Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }));
+const text = Type.Optional(Type.String());
+const taskState = Type.Object(
+  {
+    task: Type.Integer(),
+    key: text,
+    prefix: text,
+    after: cursor,
+    value: Type.Optional(Type.Unknown()),
+    absent: Type.Optional(Type.Boolean()),
+  },
+  strict,
+);
+const observation = Type.Object({ after: cursor, subject: text, task: Type.Optional(Type.Integer()) }, strict);
+const link = Type.Object({ after: cursor, from: text, relation: text, to: text }, strict);
+const humanAnswer = Type.Object({ request: Type.Integer(), after: cursor }, strict);
+const artifactRevision = Type.Object({ path: Type.String(), after: cursor, revision: text }, strict);
+export const recordLeaves = [
+  Type.Object({ task_state: taskState }, strict),
+  Type.Object({ observation }, strict),
+  Type.Object({ link }, strict),
+  Type.Object({ human_answer: humanAnswer }, strict),
+  Type.Object({ artifact_revision: artifactRevision }, strict),
+] as const;
+export type RecordLeaf = Static<(typeof recordLeaves)[number]>;
+
+export function isRecordLeaf(event: object): event is RecordLeaf {
+  return (
+    "task_state" in event ||
+    "observation" in event ||
+    "link" in event ||
+    "human_answer" in event ||
+    "artifact_revision" in event
+  );
+}
+function valueMatches(filter: Static<typeof taskState>, value: SQLOutputValue) {
+  if (value === null) return !Object.hasOwn(filter, "value") && filter.absent !== false;
+  return (
+    !filter.absent && (!Object.hasOwn(filter, "value") || isDeepStrictEqual(JSON.parse(String(value)), filter.value))
+  );
+}
+
+export function recordSelectStore(db: DatabaseSync) {
+  return {
+    selectTaskValue: (task: number, key: string) =>
+      db.prepare("SELECT value,revision FROM task_state WHERE task_id=? AND key=?").get(task, key),
+    selectTaskStateEvent(filter: Static<typeof taskState>) {
+      const { clause, params } = taskStateScope(filter.key, filter.prefix);
+      const rows = db
+        .prepare(
+          `SELECT key,value,id AS revision FROM task_state_events WHERE task_id=? AND id>? AND ${clause} ORDER BY id`,
+        )
+        .iterate(filter.task, filter.after ?? 0, ...params);
+      for (const row of rows) if (valueMatches(filter, row.value!)) return row;
+      return undefined;
+    },
+    selectObservation({ after = 0, subject, task }: Static<typeof observation>) {
+      return db
+        .prepare(
+          `SELECT id,subject,focused_task_id FROM observations WHERE id>? AND (? IS NULL OR subject=?) AND (? IS NULL OR focused_task_id=?) ORDER BY id LIMIT 1`,
+        )
+        .get(after, subject ?? null, subject ?? null, task ?? null, task ?? null);
+    },
+    selectLink({ after = 0, from, relation, to }: Static<typeof link>) {
+      return db
+        .prepare(
+          `SELECT id,from_ref,relation,to_ref FROM links WHERE id>? AND (? IS NULL OR from_ref=?) AND (? IS NULL OR relation=?) AND (? IS NULL OR to_ref=?) ORDER BY id LIMIT 1`,
+        )
+        .get(after, from ?? null, from ?? null, relation ?? null, relation ?? null, to ?? null, to ?? null);
+    },
+    selectHumanRequest: (id: number) =>
+      db
+        .prepare("SELECT id FROM messages WHERE id=? AND kind='message' AND is_request=1 AND responder_id IS NULL")
+        .get(id),
+    selectHumanAnswer({ request, after = 0 }: Static<typeof humanAnswer>) {
+      return db
+        .prepare(
+          "SELECT id,answers AS request FROM messages WHERE id>? AND answers=? AND sender_id IS NULL AND kind='message' ORDER BY id LIMIT 1",
+        )
+        .get(after, request);
+    },
+    selectArtifactRevision({ path, after = 0, revision }: Static<typeof artifactRevision>) {
+      return db
+        .prepare(`SELECT id, revision FROM (
+        SELECT id,from_revision AS revision,0 AS side FROM links WHERE id>? AND from_kind='file' AND from_key=? AND from_revision IS NOT NULL
+        UNION ALL
+        SELECT id,to_revision,1 FROM links WHERE id>? AND to_kind='file' AND to_key=? AND to_revision IS NOT NULL
+      ) WHERE (? IS NULL OR revision=?) ORDER BY id,side LIMIT 1`)
+        .get(after, path, after, path, revision ?? null, revision ?? null);
+    },
+  };
+}
+function validateStateLeaf(store: Store, filter: Static<typeof taskState>) {
+  const { task, key, prefix, after, absent } = filter;
+  store.task(task);
+  if (absent && Object.hasOwn(filter, "value")) throw new Error("Use absent or value, not both.");
+  if (key !== undefined && prefix !== undefined) throw new Error("Use key or prefix, not both.");
+  if (after === undefined && key === undefined)
+    throw new Error("A level task_state wait needs a key; use after for a prefix or whole-task change.");
+  if ([key, prefix].some((s) => s !== undefined && (!s.trim() || s.length > 200)))
+    throw new Error("State key or prefix needs 1–200 characters.");
+}
+export function validateRecordLeaf(store: Store, event: RecordLeaf) {
+  if ("task_state" in event) validateStateLeaf(store, event.task_state);
+  if ("observation" in event && event.observation.task !== undefined) store.task(event.observation.task);
+  if ("human_answer" in event && !store.selectHumanRequest(event.human_answer.request))
+    throw new Error("No such request to the human.");
+  if ("artifact_revision" in event && !isAbsolute(event.artifact_revision.path))
+    throw new Error("Artifact revision path must be absolute.");
+}
+function matchTaskState(store: Store, filter: Static<typeof taskState>) {
+  const { task, key, after, absent } = filter;
+  if (after !== undefined) {
+    const row = store.selectTaskStateEvent(filter);
+    if (!row) return undefined;
+    return {
+      task_state: {
+        task,
+        key: row.key,
+        revision: row.revision,
+        ...(row.value === null ? { absent: true } : { value: JSON.parse(String(row.value)) as unknown }),
+      },
+    };
+  }
+  const row = store.selectTaskValue(task, key!);
+  if (absent) return row ? undefined : { task_state: { task, key, absent: true } };
+  if (!row || !valueMatches(filter, row.value!)) return undefined;
+  return { task_state: { task, key, revision: row.revision, value: JSON.parse(String(row.value)) as unknown } };
+}
+export function matchRecordLeaf(store: Store, event: RecordLeaf) {
+  if ("task_state" in event) return matchTaskState(store, event.task_state);
+  if ("observation" in event) {
+    const row = store.selectObservation(event.observation);
+    return row ? { observation: row } : undefined;
+  }
+  if ("link" in event) {
+    const row = store.selectLink(event.link);
+    return row ? { link: row } : undefined;
+  }
+  if ("human_answer" in event) {
+    const row = store.selectHumanAnswer(event.human_answer);
+    return row ? { human_answer: row } : undefined;
+  }
+  const row = store.selectArtifactRevision(event.artifact_revision);
+  return row ? { artifact_revision: { path: event.artifact_revision.path, ...row } } : undefined;
+}

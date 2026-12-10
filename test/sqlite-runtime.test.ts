@@ -49,22 +49,24 @@ test("SQLite supports authorizer installation, denial and removal", () => {
 // The fixtures contain record and derived DDL from the actual historical commits, not a
 // current database with a different version number. The intermediate supported ID has
 // the oldest shape plus the two nullable attachment columns, before budgets existed.
-const versions = [-784036270, -726817921, -496260161, 915295238, -1683831077, -1069975186];
+const versions = [-784036270, -726817921, -496260161, 915295238, -1683831077, -1069975186, -1501401728];
 
-const budgetVersions = [-496260161, 915295238, -1683831077, -1069975186];
+const budgetVersions = [-496260161, 915295238, -1683831077, -1069975186, -1501401728];
 
 function legacyDatabase(path: string, version: number) {
   const db = new DatabaseSync(path);
   const fixture =
-    version === -1069975186
-      ? "before-run-completions"
-      : version === -1683831077
-        ? "before-task-coordination"
-        : version === 915295238
-          ? "before-retained-readings"
-          : version === -496260161
-            ? "before-observations-and-deadlines"
-            : "before-message-refs";
+    version === -1501401728
+      ? "before-task-substrate"
+      : version === -1069975186
+        ? "before-run-completions"
+        : version === -1683831077
+          ? "before-task-coordination"
+          : version === 915295238
+            ? "before-retained-readings"
+            : version === -496260161
+              ? "before-observations-and-deadlines"
+              : "before-message-refs";
   db.exec(readFileSync(join(import.meta.dirname, "fixtures", "schema", `${fixture}.sql`), "utf8"));
   if (version === -726817921) {
     db.exec(`ALTER TABLE messages ADD COLUMN refs TEXT; ALTER TABLE script_calls ADD COLUMN result_json TEXT;
@@ -84,6 +86,12 @@ function legacyDatabase(path: string, version: number) {
     INSERT INTO usage_totals VALUES ('a',1,5,2,0,0,0.1);
     INSERT INTO entry_times VALUES ('a',0,'2026-01-01','assistant');
     INSERT INTO entry_text(rowid,text) SELECT rowid,'historical witness' FROM entries;`);
+  db.exec(`INSERT INTO task_status(id,task_id,status,outcome,changed_by,created_at) VALUES
+    (1,1,'closed','legacy close','a','2026-01-02'), (2,1,'draft',NULL,'a','2026-01-03');`);
+  if ([-1069975186, -1501401728].includes(version))
+    db.exec(`INSERT INTO claims(id,resource,task_id,owner_id,acquired_at) VALUES (1,'legacy-active',1,'a','2026-01-01');
+      INSERT INTO claims(id,resource,task_id,owner_id,acquired_at,released_at,released_by,release_reason)
+        VALUES (2,'legacy-released',1,'a','2026-01-01','2026-01-02','a','explicit');`);
   if (version !== -784036270)
     db.exec(`UPDATE messages SET refs='["task:1"]'; UPDATE script_calls SET result_json='{"id":1}';`);
   if (budgetVersions.includes(version))
@@ -103,12 +111,24 @@ function assertUpgraded(path: string, version: number) {
     assert.equal(store.ambientContext(1), undefined);
     assert.equal(store.inferenceRequest(1)?.readings, "old transient reading");
     assert.deepEqual(store.retainedReadings(store.stackVersion(1), 0), []);
+    assert.deepEqual(store.taskCompletions(1), [
+      {
+        id: "1",
+        task: 1,
+        outcome: "unspecified",
+        result: null,
+        detail: "legacy close",
+        changedBy: "a",
+        completedAt: "2026-01-02",
+      },
+    ]);
+    assert.equal(store.taskCursor(1), "1");
   } finally {
     store.close();
   }
   const reader = openReader(path);
   try {
-    assert.deepEqual(reader.query("PRAGMA user_version").rows, [[-1501401728]]);
+    assert.deepEqual(reader.query("PRAGMA user_version").rows, [[314032386]]);
     assert.deepEqual(reader.query("SELECT schema_id FROM derived").rows, [[-1799657385]]);
     assert.deepEqual(reader.query("PRAGMA integrity_check").rows, [["ok"]]);
     assert.deepEqual(reader.query("PRAGMA foreign_key_check").rows, []);
@@ -118,7 +138,24 @@ function assertUpgraded(path: string, version: number) {
     assert.deepEqual(reader.query("SELECT responses FROM budgets").rows, budgetVersions.includes(version) ? [[3]] : []);
     assert.deepEqual(reader.query("SELECT count(*) FROM observations").rows, [[0]]);
     assert.deepEqual(reader.query("SELECT count(*) FROM task_state").rows, [[0]]);
-    assert.deepEqual(reader.query("SELECT count(*) FROM active_claims").rows, [[0]]);
+    const hadClaims = [-1069975186, -1501401728].includes(version);
+    assert.deepEqual(
+      reader.query("SELECT resource, mode, expires_at FROM active_claims").rows,
+      hadClaims ? [["legacy-active", "exclusive", null]] : [],
+    );
+    assert.deepEqual(
+      reader.query("SELECT resource, mode, release_reason FROM claims ORDER BY id").rows,
+      hadClaims
+        ? [
+            ["legacy-active", "exclusive", null],
+            ["legacy-released", "exclusive", "explicit"],
+          ]
+        : [],
+    );
+    assert.deepEqual(reader.query("SELECT count(*) FROM run_task_owners").rows, [[0]]);
+    assert.deepEqual(reader.query("SELECT count(*) FROM process_status").rows, [[1]]);
+    assert.deepEqual(reader.query("SELECT count(*) FROM task_overview").rows, [[1]]);
+    assert.deepEqual(reader.query("SELECT count(*) FROM dependency_edges").rows, [[hadClaims ? 2 : 0]]);
     assert.deepEqual(reader.query("SELECT count(*) FROM select_waits").rows, [[0]]);
     assert.deepEqual(reader.query("SELECT count(*) FROM run_completions").rows, [[0]]);
     assert.deepEqual(reader.query("SELECT count(*) FROM deadlines").rows, [[0]]);

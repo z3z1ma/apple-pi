@@ -17,9 +17,12 @@ import {
   type SessionEntry,
 } from "@earendil-works/pi-coding-agent";
 import { profileProblem } from "./profile.ts";
-import { releaseClaims } from "./tasks.ts";
+import { releaseClaims, readTask, taskWorkspace } from "./tasks.ts";
+import { admissionAllowed, prospectiveTask, observedRunUsage } from "./task-execution.ts";
 import {
+  activeRun,
   beginRun,
+  recordRunUsage,
   completionHistory,
   FINISH_OUTCOME,
   interruptRuns,
@@ -53,7 +56,10 @@ interface Member {
   name: string;
   origin: string | null;
   session?: AgentSession;
+  defaultTask?: number | null;
+  cancelRun?(runId: string): void;
   sessionFile: string;
+  cwd?: string;
   recent?: string;
   /** Accepted, but not yet acknowledged by a native custom_message record. */
   mailbox: Envelope[];
@@ -174,6 +180,10 @@ function accept(group: Group, to: Member, from: string, body: string, quiet = fa
 function claimBatch(group: Group, member: Member): Envelope[] {
   if (group.closed || member.stopped || member.stopping || !member.idle()) return [];
   const batch = member.mailbox.filter((e) => e.delivery === "queued");
+  // Leave waking records queued without starting a run while their prospective task is blocked.
+  const id = member.session?.sessionManager.getSessionId() ?? group.sessionId;
+  if (batch.some((e) => !e.quiet) && !admissionAllowed(group, prospectiveTask(group, id, member.defaultTask)))
+    return [];
   for (const e of batch) e.delivery = "sending";
   return batch;
 }
@@ -182,11 +192,23 @@ function batchWakes(batch: Envelope[], index: number): boolean {
   return index === batch.length - 1 && batch.some((e) => !e.quiet);
 }
 
-function peerMember(group: Group, name: string, origin: string, session: AgentSession): Member {
+function peerMember(
+  group: Group,
+  name: string,
+  origin: string,
+  session: AgentSession,
+  defaultTask: number | null,
+): Member {
   const member: Member = {
     name,
     origin,
     session,
+    defaultTask,
+    cwd: session.sessionManager.getCwd(),
+    cancelRun(runId) {
+      if (activeRun(group, session.sessionManager.getSessionId())?.runId === runId)
+        void session.abort().catch((error) => group.notifyHuman(`Host: ${name} cancel failed: ${String(error)}`));
+    },
     sessionFile: session.sessionManager.getSessionFile() ?? "(in memory)",
     mailbox: [],
     stopped: false,
@@ -284,13 +306,15 @@ async function spawn(
   name: string,
   origin: string,
   sessionManager: SessionManager,
+  defaultTask: number | null,
+  cwd: string,
 ): Promise<Member> {
   const { runtime, model } = await peerModel(group, ctx);
   requireOpen(group);
   const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, cacheWarming: "off" });
   const agentDir = group.options.agentDir ?? getAgentDir();
   const resourceLoader = new DefaultResourceLoader({
-    cwd: group.cwd,
+    cwd,
     agentDir,
     settingsManager,
     noExtensions: true,
@@ -302,7 +326,7 @@ async function spawn(
   await resourceLoader.reload();
   requireOpen(group);
   const { session } = await createAgentSession({
-    cwd: group.cwd,
+    cwd,
     agentDir,
     model,
     ...(ctx.thinkingLevel === undefined ? {} : { thinkingLevel: ctx.thinkingLevel }),
@@ -320,7 +344,7 @@ async function spawn(
       },
     });
     requireOpen(group);
-    const member = peerMember(group, name, origin, session);
+    const member = peerMember(group, name, origin, session, defaultTask);
     group.members.set(key(name), member);
     group.changed();
     return member;
@@ -360,7 +384,7 @@ function forkBranch(ctx: ExtensionContext, toolCallId: string): SessionEntry[] {
   return branch.slice(0, index);
 }
 
-function writeFork(group: Group, ctx: ExtensionContext, entries: SessionEntry[]) {
+function writeFork(group: Group, ctx: ExtensionContext, entries: SessionEntry[], cwd: string) {
   const id = randomUUID();
   const file = join(group.dir, `${new Date().toISOString().replace(/[:.]/g, "-")}_${id}.jsonl`);
   const header = {
@@ -368,7 +392,7 @@ function writeFork(group: Group, ctx: ExtensionContext, entries: SessionEntry[])
     version: 3,
     id,
     timestamp: new Date().toISOString(),
-    cwd: group.cwd,
+    cwd,
     parentSession: ctx.sessionManager.getSessionFile(),
   };
   // Keep native IDs and ancestry intact. Accepted context revisions belong to the new session;
@@ -380,7 +404,7 @@ function writeFork(group: Group, ctx: ExtensionContext, entries: SessionEntry[])
   );
   mkdirSync(group.dir, { recursive: true, mode: 0o700 });
   writeFileSync(file, [header, ...copied].map((e) => JSON.stringify(e)).join("\n") + "\n", { flag: "wx", mode: 0o600 });
-  return SessionManager.open(file, group.dir, group.cwd);
+  return SessionManager.open(file, group.dir, cwd);
 }
 
 function newGroup(ctx: ExtensionContext, options: PeerOptions): Group {
@@ -546,13 +570,21 @@ function installPeerTools(pi: ExtensionAPI, current: () => { group: Group; name:
   };
   let active: ReturnType<typeof beginRun> | undefined;
   let activeGroup: Group | undefined;
+  let inheritedRunEntries = new Set<string>();
   let intent: CompletionDetails | undefined;
   let finalOutcome: "completed" | "error" | "aborted" | undefined;
   pi.on("agent_start", (_event, ctx) => {
     const me = current();
     if (!me || me.group.closed || profileProblem(pi, ctx) || active) return;
     activeGroup = me.group;
-    active = beginRun(me.group, me.name, ctx.sessionManager.getSessionId());
+    inheritedRunEntries = new Set(ctx.sessionManager.getEntries().map((entry) => entry.id));
+    const member = find(me.group, me.name);
+    const sessionId = ctx.sessionManager.getSessionId();
+    const taskId = prospectiveTask(me.group, sessionId, member?.defaultTask);
+    active = beginRun(me.group, me.name, sessionId, taskId);
+    // Recheck once the native SDK starts the admitted run; a pause/cancel may have raced admission.
+    // Direct foreground human prompts are intentionally not gated, so the operator can recover.
+    if (member?.session && !admissionAllowed(me.group, taskId)) ctx.abort();
     intent = undefined;
     finalOutcome = undefined;
   });
@@ -564,7 +596,15 @@ function installPeerTools(pi: ExtensionAPI, current: () => { group: Group; name:
   pi.on("agent_before_settle", (event) => {
     finalOutcome = event.outcome;
   });
-  pi.on("agent_settled", (event) => {
+  pi.on("tool_call", (_event, ctx) => {
+    if (activeGroup && active)
+      recordRunUsage(activeGroup, active, observedRunUsage(ctx.sessionManager.getEntries(), inheritedRunEntries));
+  });
+  pi.on("turn_end", (_event, ctx) => {
+    if (activeGroup && active)
+      recordRunUsage(activeGroup, active, observedRunUsage(ctx.sessionManager.getEntries(), inheritedRunEntries));
+  });
+  pi.on("agent_settled", (event, ctx) => {
     if (!activeGroup || !active) return;
     const details: CompletionDetails =
       event.aborted || finalOutcome === "aborted"
@@ -576,26 +616,44 @@ function installPeerTools(pi: ExtensionAPI, current: () => { group: Group; name:
     const run = active;
     active = undefined;
     activeGroup = undefined;
+    recordRunUsage(group, run, observedRunUsage(ctx.sessionManager.getEntries(), inheritedRunEntries));
     settleRun(group, run, details);
   });
   pi.on("before_agent_start", (event, ctx) => {
     const me = current();
     if (!me || profileProblem(pi, ctx)) return;
-    event.systemPromptOptions.customPrompt = `Your name is ${me.name}.\n${event.systemPromptOptions.customPrompt ?? ""}\nOne agent does one thing at a time; you are not limited to one. Look for opportunities to work concurrently, explore independently, or benefit from a second perspective. Start or fork other agents when doing so would improve the work or shorten the time to completion. Coordinate with them using send (quiet by default; set wake:true when a new run is needed), select (wait without polling), and finish (send a final handoff and settle). A message from another agent begins "From: <name>". They share your working directory.`;
+    event.systemPromptOptions.customPrompt = `Your name is ${me.name}.\n${event.systemPromptOptions.customPrompt ?? ""}\nOne agent does one thing at a time; you are not limited to one. Look for opportunities to work concurrently, explore independently, or benefit from a second perspective. Start or fork other agents when doing so would improve the work or shorten the time to completion. Coordinate with them using send (quiet by default; set wake:true when a new run is needed), select (wait without polling), and finish (send a final handoff and settle). A message from another agent begins "From: <name>". They share your filesystem; their working directory may differ. A task namespace changes cwd, not isolation or access controls.`;
   });
+  function assignedLaunch(group: Group, ctx: ExtensionContext, task?: number, namespace = false) {
+    if (namespace && task === undefined) throw Error("namespace:true requires an explicit task.");
+    if (task !== undefined) readTask(group, task);
+    const owner =
+      task ?? prospectiveTask(group, ctx.sessionManager.getSessionId(), find(group, current()!.name)?.defaultTask);
+    if (!admissionAllowed(group, owner)) throw Error(`Task ${owner} is not admitting new peer runs.`);
+    return { owner, cwd: namespace ? taskWorkspace(group, task!) : ctx.cwd };
+  }
   for (const operation of ["spawn", "start"])
     pi.registerTool({
       name: operation,
       label: "Start agent",
       description:
-        "Start a fresh agent: an independent Pi session with no conversation, whose first message is `message` from you. It runs concurrently and can message you or anyone in the group.",
-      parameters: Type.Object({ name: Type.Optional(Type.String()), message: Type.Optional(Type.String()) }, OBJECT),
-      async execute(_id, { name, message }, _signal, _update, ctx) {
+        "Start a fresh agent: an independent Pi session with no conversation, whose first message is `message` from you. It runs concurrently and can message you or anyone in the group. Optional task assigns its initial run owner; namespace:true with task starts in its workspace cwd (not a sandbox).",
+      parameters: Type.Object(
+        {
+          name: Type.Optional(Type.String()),
+          message: Type.Optional(Type.String()),
+          task: Type.Optional(Type.Integer({ minimum: 1 })),
+          namespace: Type.Optional(Type.Boolean()),
+        },
+        OBJECT,
+      ),
+      async execute(_id, { name, message, task, namespace }, _signal, _update, ctx) {
         const { group, name: me } = need(ctx);
         const peer = freshName(group, name);
+        const { owner, cwd } = assignedLaunch(group, ctx, task, namespace);
         mkdirSync(group.dir, { recursive: true, mode: 0o700 });
         const member = await admit(group, peer, () =>
-          spawn(group, ctx, peer, me, SessionManager.create(group.cwd, group.dir)),
+          spawn(group, ctx, peer, me, SessionManager.create(cwd, group.dir), owner, cwd),
         );
         if (message) accept(group, member, me, message);
         return text(message ? `Started ${peer}.` : `Created ${peer}; it is idle until a message reaches it.`);
@@ -605,13 +663,24 @@ function installPeerTools(pi: ExtensionAPI, current: () => { group: Group; name:
     name: "fork",
     label: "Fork agent",
     description:
-      "Fork yourself: a new agent with your history and working context through your last complete tool batch (this call and its siblings are not copied), then `message` from you. It runs concurrently.",
-    parameters: Type.Object({ name: Type.Optional(Type.String()), message: Type.Optional(Type.String()) }, OBJECT),
-    async execute(toolCallId, { name, message }, _signal, _update, ctx) {
+      "Fork yourself: a new agent with your history and working context through your last complete tool batch (this call and its siblings are not copied), then `message` from you. It runs concurrently. Optional task assigns its initial run owner; namespace:true with task starts in its workspace cwd (not a sandbox).",
+    parameters: Type.Object(
+      {
+        name: Type.Optional(Type.String()),
+        message: Type.Optional(Type.String()),
+        task: Type.Optional(Type.Integer({ minimum: 1 })),
+        namespace: Type.Optional(Type.Boolean()),
+      },
+      OBJECT,
+    ),
+    async execute(toolCallId, { name, message, task, namespace }, _signal, _update, ctx) {
       const { group, name: me } = need(ctx);
       const peer = freshName(group, name);
+      const { owner, cwd } = assignedLaunch(group, ctx, task, namespace);
       const entries = forkBranch(ctx, toolCallId);
-      const member = await admit(group, peer, () => spawn(group, ctx, peer, me, writeFork(group, ctx, entries)));
+      const member = await admit(group, peer, () =>
+        spawn(group, ctx, peer, me, writeFork(group, ctx, entries, cwd), owner, cwd),
+      );
       if (message) accept(group, member, me, message);
       return text(`Forked ${peer} from ${me} through entry ${entries.at(-1)?.id ?? "(start)"}.`);
     },
@@ -717,7 +786,7 @@ function installPeerTools(pi: ExtensionAPI, current: () => { group: Group; name:
     name: "select",
     label: "Wait for events",
     description:
-      "Wait within this live native session for any/all matching queued peer messages, peer idle states, task status/state, claim-release, agent_completion ({agent,outcome?,runId? or after?}), or timeout_ms leaves. Nest nonempty {any:[...]} and {all:[...]} arbitrarily up to 32 levels; root timeout_ms is a separate deadline. No polling or inference until completion. Message matches consume mail into this tool result. Escape/stop aborts; waits are not restart-durable.",
+      "Wait within this live native session for any/all matching queued peer messages, peer idle states, task_status, task_state (key or prefix with after cursor), task_execution, task_budget, task_completion, claim_release, claim_available, agent_completion ({agent,outcome?,runId? or after?}), or timeout_ms leaves. Nest nonempty {any:[...]} and {all:[...]} arbitrarily up to 32 levels; root timeout_ms is a separate deadline. No polling or inference until completion. Message matches consume mail into this tool result. Escape/stop aborts; waits are not restart-durable.",
     parameters: SELECT_PARAMETERS,
     async execute(_id, params, signal, _update, ctx) {
       const { group, name } = need(ctx);
@@ -839,6 +908,10 @@ export function installForeground(
     const fg: Member = {
       name: NAME_FG,
       origin: null,
+      cwd: ctx.cwd,
+      cancelRun(runId) {
+        if (fgCtx && activeRun(g, g.sessionId)?.runId === runId) fgCtx.abort();
+      },
       sessionFile: ctx.sessionManager.getSessionFile()!,
       mailbox: [],
       stopped: false,
@@ -867,6 +940,9 @@ export function installForeground(
       },
     };
     g.members.set(key(NAME_FG), fg);
+  });
+  pi.on("agent_start", (_event, ctx) => {
+    if (group?.sessionId === ctx.sessionManager.getSessionId()) fgCtx = ctx;
   });
   pi.on("message_end", (event, ctx) => {
     const g = group;

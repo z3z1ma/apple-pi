@@ -3,6 +3,7 @@ import { installContext } from "./context.ts";
 import { installForeground, installPeerTools, setInstaller, type PeerOptions } from "./peers.ts";
 import { installReadings } from "./readings.ts";
 import { profileProblem } from "./profile.ts";
+import { installTaskExecution } from "./task-execution.ts";
 import { installTasks } from "./tasks.ts";
 import { installRecords } from "./records.ts";
 import { installHuman } from "./human.ts";
@@ -15,6 +16,7 @@ const install: Parameters<typeof setInstaller>[0] = (pi, current) => {
   installReadings(pi, current);
   installPeerTools(pi, current);
   installTasks(pi, current);
+  installTaskExecution(pi, current);
   installRecords(pi, current);
   installHuman(pi, current);
   installVerify(pi, current);

@@ -367,6 +367,11 @@ export function viewNamed(host: Host, ref: string, from?: string | null) {
 // The task's latest status change and current coordination records.
 export const taskSummary = (host: Host, taskId: number) => ({
   status: host.store.latestStatus(taskId),
+  completion: host.store.taskCompletions(taskId)[0] ?? null,
+  execution: host.store.taskExecution.status(taskId),
+  usage: host.store.accounting.taskUsage(taskId),
+  budgets: host.store.accounting.taskBudgetReadings(taskId),
+  workspace: host.store.configuredTaskWorkspace(taskId) ?? join(host.store.task(taskId).dir, "workspace"),
   state: host.store.readTaskState(taskId),
   claims: host.store.taskClaims(taskId),
 });

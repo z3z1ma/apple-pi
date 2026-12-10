@@ -13,18 +13,25 @@ export interface CompletionDetails {
   message?: string | undefined;
   refs?: string[] | undefined;
 }
-interface Run {
+export interface Run {
   runId: string;
   agent: string;
   sessionId: string;
   startedAt: string;
+  taskId?: number | null;
 }
 export interface Completion extends Run, CompletionDetails {
   completedAt: string;
 }
+export interface RunUsage {
+  responses: number;
+  usd: number;
+  missingCost: number;
+}
 interface JournalEntry {
   run: Run;
   completion?: Completion;
+  usage?: RunUsage;
 }
 interface Journal {
   cursor: string;
@@ -60,7 +67,11 @@ function readJournal(group: Group): Journal {
 function finishRun(group: Group, run: Run, details: CompletionDetails) {
   const journal = readJournal(group);
   if (journal.entries.get(run.runId)?.completion) return;
-  const entry = { run, completion: { ...run, ...details, completedAt: new Date().toISOString() } };
+  const entry = {
+    ...journal.entries.get(run.runId),
+    run,
+    completion: { ...run, ...details, completedAt: new Date().toISOString() },
+  };
   append(group, entry);
   journal.entries.set(run.runId, entry);
   group.changed();
@@ -71,12 +82,13 @@ export function recoverRuns(group: Group) {
     if (!entry.completion) finishRun(group, entry.run, { outcome: "interrupted" });
   }
 }
-export function beginRun(group: Group, agent: string, sessionId: string) {
+export function beginRun(group: Group, agent: string, sessionId: string, taskId: number | null = null) {
   const journal = readJournal(group);
   const run = {
     runId: (BigInt(journal.cursor) + 1n).toString(),
     agent,
     sessionId,
+    taskId,
     startedAt: new Date().toISOString(),
   };
   const entry = { run };
@@ -118,4 +130,24 @@ export function matchCompletion(
       (!criteria.runId || run.runId === criteria.runId) &&
       (criteria.after === undefined || BigInt(run.runId) > BigInt(criteria.after)),
   );
+}
+
+/** Passive durable run ownership and cumulative observed usage snapshots. */
+export function taskRuns(group: Group, task: number) {
+  return [...readJournal(group).entries.values()].filter(({ run }) => run.taskId === task);
+}
+export function activeRun(group: Group, sessionId: string): Run | undefined {
+  return [...readJournal(group).entries.values()].find(
+    ({ run, completion }) => run.sessionId === sessionId && !completion,
+  )?.run;
+}
+export function recordRunUsage(group: Group, run: Run, usage: RunUsage) {
+  const journal = readJournal(group);
+  const before = journal.entries.get(run.runId);
+  if (!before || before.completion) return;
+  if (JSON.stringify(before.usage) === JSON.stringify(usage)) return;
+  const entry = { ...before, usage };
+  append(group, entry);
+  journal.entries.set(run.runId, entry);
+  group.changed();
 }

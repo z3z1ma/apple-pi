@@ -467,6 +467,16 @@ export function createCommands({
     return owned.map(([id]) => id);
   }
 
+  // Task cancellation uses immutable command IDs, not the trajectory's other work.
+  async function cancelIds(ids: number[], reason: string) {
+    const selected = ids.flatMap((id) => {
+      const command = active.get(id);
+      return command ? [command] : [];
+    });
+    for (const command of selected) command.controller.abort(reason);
+    await Promise.allSettled(selected.map((command) => command.ran));
+  }
+
   const owns = (trajectoryId: string) => [...active.values()].some((command) => command.trajectoryId === trajectoryId);
 
   // A view's command: run as the trajectory like its own Bash, in cwd with args as $1, $2…, on the one commands row of its
@@ -530,5 +540,5 @@ export function createCommands({
     return { id, ...paths, ran };
   }
 
-  return { tools, cancel, cancelOwned, owns, view, script };
+  return { tools, cancel, cancelIds, cancelOwned, owns, view, script };
 }

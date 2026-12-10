@@ -40,14 +40,23 @@ Available predicates:
 | `command_exit: {id, state?, exit_code?, success?}` | The command reached a terminal state matching all supplied filters; `success:true` means exited with code 0, `false` any other terminal outcome |
 | `command_event: id` | An undelivered watcher event for that command |
 | `task_state: {task, key, value?, absent?}` | Current shared state exists, equals the specified value, or is absent |
+| `task_state: {task, key?, prefix?, after, value?, absent?}` | Earliest matching state revision strictly after cursor (including deletion); omit key/prefix to watch whole task |
+| `observation: {after?, subject?, task?}` | An observation after its ID cursor with exact subject and/or focused task |
+| `link: {after?, from?, relation?, to?}` | A link after its ID cursor matching exact recorded reference strings and relation |
+| `human_answer: {request, after?}` | A human response to that request's message ID, even if addressed to another agent or previously delivered |
+| `artifact_revision: {path, after?, revision?}` | A link after its ID cursor whose source or destination is `file:<absolute path>@<revision>` |
 | `task_status: {task, status}` | Task is draft, ready, or closed |
+| `task_completion: {task, outcome?, completionId?, after?}` | A recorded task closure with optional exact outcome, ID or later-than cursor |
+| `task_execution: {task, state}` | Exact owned work is idle/running, or the admission mode is paused/cancelled |
+| `task_budget: {task, dimension, threshold?}` | Recorded subtree usage meets a fraction of the configured advisory USD/response target |
 | `claim_release: resource` | No active advisory claim for that exact resource |
+| `claim_available: {resource or resources, task?, mode?}` | All requested exact names could be acquired by this waiter without conflicting holdings; no reservation |
 | `agent_idle: name` | That named process is currently idle |
 | `agent_completion: {agent, outcome?, runId?, after?}` | A completed run matches the supplied outcome and exact ID or later-than cursor |
 | `timeout_ms: N` | N milliseconds elapsed since the wait was armed |
 | `any: [...]` / `all: [...]` | At least one / every child expression is currently true |
 
-Predicates are evaluated against durable state, not a model. Human mail interrupts a wait. An unmatched peer message is queued even when marked waking. The next run receives the matching branch evidence and pending deliveries. Timeouts are absolute once armed, surviving a host restart; external processes themselves do not survive restart. These are level-triggered predicates: they may already be satisfied when armed; an `all` group must be true together, not merely have had each predicate true at some unrelated time. `agent_idle` is not proof of successful task completion. Inspect outcomes, results and exact evidence.
+Predicates are evaluated against durable state, not a model. Human mail interrupts a wait, subject to task admission controls. An unmatched peer message is queued even when marked waking. The next run receives the matching branch evidence and pending deliveries. Timeouts are absolute once armed, surviving a host restart; external processes themselves do not survive restart. These are level-triggered predicates: they may already be satisfied when armed; an `all` group must be true together, not merely have had each predicate true at some unrelated time. `agent_idle` is not proof of successful task completion. Inspect outcomes, results and exact evidence.
 
 ## Process completion records
 
@@ -81,7 +90,29 @@ If an external job remains running, do not print the same state periodically as 
 
 Task state is arbitrary JSON under a task and key, with an append-only history, attribution and current revision. Read `task_state {task}`, read one key with `{task,key}`, write `{task,key,value}` or remove with `{task,key,remove:true}`. Optional `expected` is the previous revision (or `null` for absent state); a mismatch does not apply the update. Typical keys are `objective`, `owner`, `blocker`, `next`, `milestone`, `decision`, and `evidence`. They are conventions, not required workflow phases.
 
-`claim {resource,task?}` acquires an exact global advisory resource name atomically or returns the current holder. Claim before beginning a contended implementation slice. An owner can release its own claim with `{resource,release:true}`; the human can clear an abandoned one. Claims survive idle periods and host restarts and are released on retirement. They are not permissions, operating-system locks, or automatic enforcement of arbitrary external actions. Use precise resource names; separate actual writes, read-only verification, and reservation of a shared execution environment.
+Use slash-delimited hierarchical keys. `{task,prefix:"jobs"}` lists `jobs` and its descendants such as `jobs/parser`, not `jobs2`. Read all or a filtered subtree using `snapshot:true` to obtain `{cursor,states}` from one transaction. The cursor is the workspace-wide state-event ID (0 before any events); unrelated task revisions can advance it. `at:<cursor>` reconstructs the state at that event cutoff. Use cursors returned by snapshots for committed historical snapshots; arbitrary revision IDs from inside a multi-key transaction are event-replay cutoffs and may not represent a committed snapshot.
+
+For correlated changes or atomic compare-and-set of several keys, use a single transaction:
+
+```json
+{
+  "task": 27,
+  "transaction": [
+    {"key": "jobs/parse", "expected": 12, "value": "done"},
+    {"key": "jobs/verify", "expected": null, "value": "queued"},
+    {"key": "jobs/obsolete", "remove": true},
+    {"key": "jobs/owner", "expected": 8}
+  ]
+}
+```
+
+All preconditions compare against the original state; no mutations are published unless every comparison passes. Each key may occur once. The last entry is a compare-only guard; omitting `expected` makes a mutation unconditional. A mismatch yields `applied:false`, `conflicts` (keys), and `records` (current state per requested key). A success yields the post-transaction records. JSON null is a real value; deletion is distinct. Byte-identical writes and deletion of absent state produce no new revision.
+
+After reading a snapshot, select `{ "task_state": { "task": 27, "prefix": "jobs", "after": 12 } }` (substitute the snapshot cursor). Unlike a current-value predicate, the revision watch finds durable history even if a matching value was later replaced, or a key was removed and recreated. It returns the actual matching key and revision. Use that revision as the next `after` to replay successive events; a deletion is returned with `absent:true`, not a null JSON value. With `after`, omitting value and absent matches any change, `absent:true` matches deletion, and `absent:false` matches a present value. Independent history predicates remain true once their matching event exists, so nested `all` may combine past records with current-state requirements.
+
+Observation, link, human-answer and artifact-revision predicates likewise match durable records, with numeric exclusive `after` cursors in their respective tables (0 if omitted). Read the appropriate maximum ID before initiating new work when only new evidence matters. They do not consume records. Artifact revisions are explicitly published references, not filesystem notifications: for example, link `task:27` via `produced` to `file:/absolute/report.txt@sha256:<digest>`. This matches a waiter on that path and optional revision. The host does not hash or monitor arbitrary files on behalf of the predicate; the assertion identifies the revision the author recorded, not proof of current file bytes.
+
+`claim {resource,task?}` acquires an exact global advisory resource name exclusively or returns the current holder. Use `resources: [...]` instead of `resource` to request up to 100 distinct names in one atomic all-or-none acquisition. The optional `mode:"shared"` permits simultaneous shared holders; an exclusive request conflicts with every other holder. Claim before beginning a contended implementation slice. An owner can release its own claim with `{resource,release:true}`; the human can clear an abandoned one. Claims survive idle periods and host restarts and are released on retirement. They are not permissions, operating-system locks, or automatic enforcement of arbitrary external actions. Use precise resource names; separate actual writes, read-only verification, and reservation of a shared execution environment.
 
 ### Example: coordinating writes to a shared module
 
@@ -91,22 +122,54 @@ Before editing, attempt to acquire a precisely named resource:
 { "resource": "file:src/parser.ts", "task": 27 }
 ```
 
-The operation returns `acquired: true` and the claim record if the resource was unowned or was already held by the same actor for the same task. On contention it returns `acquired: false` and the existing claim, including its owner and optional task. The caller can work on a different resource or wait:
+The operation returns `acquired: true`, `claims` (all requested holdings), and the legacy single `claim` record if all resources are compatible. On contention it returns `acquired: false`, an empty `claims` array, and `blockers` (all conflicting holdings with owner, task, mode and deadline). A repeated acquisition by the same actor for the same task and mode is idempotent; changing task or mode requires release and reacquisition. The caller can work on a different resource or wait:
 
 ```json
 { "any": [{ "claim_release": "file:src/parser.ts" }], "timeout_ms": 60000 }
 ```
 
-A release event means the resource is free at the time of selection, not that the waiter owns it. Attempt the acquisition again; another waiter may win. No automatic queue or fairness guarantee is implied. Once work and any necessary validation are complete, release it:
+A release event means the resource is free at the time of selection, not that the waiter owns it. Attempt the acquisition again; another waiter may win. A `claim_available` predicate can instead test compatibility for a shared or multi-resource request, including the waiter's own matching holdings. No automatic queue or fairness guarantee is implied. Pending `select_waits` records expose the wait expression and `active_claims` exposes current holders; a potential cycle of waits is diagnostic, not proof of deadlock (nested alternatives, timeouts and human intervention may resolve it). Once work and any necessary validation are complete, release it:
 
 ```json
 { "resource": "file:src/parser.ts", "release": true }
 ```
 
-Claims are workspace-global, even if associated with different tasks. The resource is an exact case-sensitive string; a claim for a directory does not automatically cover files underneath it, and aliases for the same file do not conflict. Agree on canonical names. A task closing, an agent yielding, or a host stopping does not implicitly release a browser claim. This lets an owner retain responsibility across reasoning runs; it also means forgotten claims need explicit release or retirement. The human can clear an abandoned claim. The task page displays task-associated claims, and `introspect` can inspect `active_claims` and the historical `claims` table.
+Claims are workspace-global, even if associated with different tasks. The resource is an exact case-sensitive string; a claim for a directory does not automatically cover files underneath it, and aliases for the same file do not conflict. Agree on canonical names. A task closing, an agent yielding, or a host stopping does not implicitly release a browser claim. This lets an owner retain responsibility across reasoning runs; it also means forgotten claims need explicit release or retirement. The human can clear an abandoned claim. A multi-resource release drops the caller's holdings on the specified names; the human releases all holders on those names. A holder can transfer one resource using `{resource,transfer_to:"peer-name"}` (or `"human"`). This records the old holding as transferred and creates the new holding in the same transaction, preserving task, mode and expiry. Transfer is refused if the target already holds that name.
+
+Optional `lease_ms` sets an absolute expiry deadline on newly acquired holdings; repeating a matching claim does not renew a lease. Held claims cease to conflict at their deadline, and the host records expiration at that deadline and checks waiters even without incoming mail, including on restart. A lease is advisory, not fencing: an overdue owner may still be acting. Do not treat a lease as protection against external concurrent writes.
+
+The task page displays task-associated claims, and `introspect` can inspect `active_claims` and the historical `claims` table.
 
 ## Context and measurement
 
 Use `context_checkpoint {memory, commitments?, reset?}` at a natural break. Record unresolved obligations, authoritative decisions, evidence references and enough context for the next assignment. The full transcript is unaffected. `reset:false` saves a version without trimming.
 
 Use `diagnostics` to identify wake-only activity and accumulated usage. Metrics are evidence for investigation, not a productivity score: a no-tool response may be a useful decision, and a tool call may be redundant. Evaluate the substrate on comparable workloads, using independent outcomes and verified artifacts alongside recorded cost and latency.
+
+## Task outcomes and resource accounting
+
+A task's lifecycle (`draft`, `ready`, `closed`) is distinct from its execution mode and its result. A close can carry an explicit `completion` of `success`, `failure`, or `cancelled` plus an optional structured JSON `result` and descriptive `outcome`. Legacy closes without an explicit classification are `unspecified`, never inferred successes. Reopening preserves the immutable completion record; a subsequent close creates a new one.
+
+```json
+{
+  "task": 28,
+  "status": "closed",
+  "completion": "success",
+  "outcome": "All regression checks passed.",
+  "result": { "passed": 31 }
+}
+```
+
+Use `task_completions({task})` for a completion history and cursor, and `select` with `task_completion: {task, outcome?, after?, completionId?}` to wait for a particular outcome or completion. `after` and `completionId` are decimal-string cursors and are mutually exclusive. Capture the history cursor before assigning work when you mean a new completion, not an earlier one.
+
+Each new browser run captures its task owner at admission. Membership and focus are separate, so joining another task in the middle of a run does not move the bookkeeping or execution controls for that run. An explicit `spawn` or `fork` `task` sets an initial owner until explicit focus supersedes it. An unassigned run is not retrospectively charged to a task. Historical runs without captured ownership remain unknown. Model usage, commands and terminal openings are attributed to their owning run. Read `task_usage({task})` for totals directly owned by that task and totals for its entire descendant task tree; spending with missing cost values is identified separately.
+
+The human can use the task page’s budget form or `set_budget({task,budget})` to replace the task's budget configuration, or a creator can set its initial budget in `create_task`. Dollar and response targets remain advisory; `max_concurrent_runs` blocks further run admissions at the cap and `max_active_commands` rejects new queued/running command launches at the cap. All limits include descendants and all enclosing task envelopes apply. Lowering a limit does not preempt existing work. Work not attributed to a task (including transferable terminals and view infrastructure for command limits) is not subject to those limits. See [task accounting](task-accounting.md) for more detail and [task execution workspaces](task-workspaces.md) for opt-in working-directory selection.
+
+`select` with `task_budget: {task,dimension,threshold?}` waits for cumulative subtree usage to reach a fraction of that task's configured `usd` or `responses` target (`threshold` defaults to `1`). This observes a level, not a reservation or hard stop; absent targets cannot match. A cost total may undercount spend where the provider does not record a price.
+
+See [task execution controls](task-execution.md) for exact group pause, cancellation, resume and restart behavior.
+
+## Inspection without waking anyone
+
+Use the stable read-only [coordination projections](coordination-projections.md) through `introspect` to inspect process status, task overview, ownership, nested wait expressions, dependency edges and exact claim conflicts. They are projections of recorded facts, not new scheduler authority.

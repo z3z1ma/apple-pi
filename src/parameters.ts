@@ -1,6 +1,7 @@
 // The parameters of the operations a view can propose, one schema each: the host's operations take them and the view
 // checker reads them, in the page as well as on the command line, so this module imports nothing of the host.
 import { Type } from "typebox";
+import { explicitTaskOutcome } from "./core/task-outcome.ts";
 
 export const EFFORTS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 
@@ -13,11 +14,24 @@ const model = {
   ),
 };
 
-export const budgetTarget = Type.Object(
+const budgetTarget = Type.Object(
   { usd: Type.Optional(Type.Number({ minimum: 0 })), responses: Type.Optional(Type.Integer({ minimum: 0 })) },
   {
     description:
       "Optional advisory subtree targets from creation; not reserved or enforced. Descendants share all enclosing targets.",
+  },
+);
+
+export const taskBudgetTarget = Type.Object(
+  {
+    usd: Type.Optional(Type.Number({ minimum: 0 })),
+    responses: Type.Optional(Type.Integer({ minimum: 0 })),
+    max_concurrent_runs: Type.Optional(Type.Integer({ minimum: 0 })),
+    max_active_commands: Type.Optional(Type.Integer({ minimum: 0 })),
+  },
+  {
+    description:
+      "USD and responses are advisory lifetime subtree targets. Concurrent run and outstanding command caps are enforced.",
   },
 );
 
@@ -27,8 +41,17 @@ const spawn = Type.Object({
   message: Type.String(),
   ...model,
   budget: Type.Optional(budgetTarget),
+  task: Type.Optional(
+    Type.Integer({ minimum: 1, description: "Assign the initial task owner; independent of membership." }),
+  ),
   deadline: Type.Optional(deadline),
   cwd: Type.Optional(Type.String({ description: "Working directory; default yours." })),
+  namespace: Type.Optional(
+    Type.Boolean({
+      description:
+        "Use the explicit task’s workspace as cwd; cannot be combined with cwd. Shared filesystem, not a sandbox.",
+    }),
+  ),
 });
 export const parameters = {
   spawn,
@@ -40,11 +63,20 @@ export const parameters = {
     message: Type.String(),
     ...model,
     budget: Type.Optional(budgetTarget),
+    task: Type.Optional(
+      Type.Integer({ minimum: 1, description: "Assign the initial task owner; independent of membership." }),
+    ),
     deadline: Type.Optional(deadline),
     model: Type.Optional(
       Type.String({ description: "provider/id, or a unique ending of it; default: from's model and effort." }),
     ),
     cwd: Type.Optional(Type.String({ description: "Working directory; default from's." })),
+    namespace: Type.Optional(
+      Type.Boolean({
+        description:
+          "Use the explicit task’s workspace as cwd; cannot be combined with cwd. Shared filesystem, not a sandbox.",
+      }),
+    ),
   }),
   send: Type.Object({
     message: Type.String(),
@@ -80,6 +112,13 @@ export const parameters = {
     title: Type.String(),
     body: Type.Optional(Type.String()),
     path: Type.Optional(Type.String()),
+    workspace: Type.Optional(
+      Type.String({
+        description:
+          "Optional task execution directory, relative to the caller cwd; defaults to task directory/workspace.",
+      }),
+    ),
+    budget: Type.Optional(taskBudgetTarget),
     parent: Type.Optional(Type.Integer()),
     deadline: Type.Optional(deadline),
   }),
@@ -88,5 +127,7 @@ export const parameters = {
     task: Type.Integer(),
     status: Type.Enum(["draft", "ready", "closed"]),
     outcome: Type.Optional(Type.String()),
+    completion: Type.Optional(explicitTaskOutcome),
+    result: Type.Optional(Type.Unknown()),
   }),
 };

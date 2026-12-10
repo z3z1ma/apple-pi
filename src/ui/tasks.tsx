@@ -1,3 +1,5 @@
+import { TaskBudgetForm } from "./budget.tsx";
+import { ask } from "./controls.tsx";
 import { DeadlineForm } from "./deadline.tsx";
 import { namesView } from "../instruments/validate.ts";
 import {
@@ -129,7 +131,11 @@ function Messages({
 function statusFact(summary: TaskSummary | undefined) {
   const s = summary?.status;
   if (!s) return null;
-  return `${s.status === "closed" ? "closed" : `set ${s.status}`} by ${s.changed_by ?? "you"} at ${clock(s.created_at)}${s.outcome ? `: ${s.outcome}` : ""}`;
+  const result = summary?.completion?.outcome;
+  const classified = result && result !== "unspecified" ? ` (${result})` : "";
+  const status = s.status === "closed" ? `closed${classified}` : `set ${s.status}`;
+  const detail = s.outcome ? `: ${s.outcome}` : "";
+  return `${status} by ${s.changed_by ?? "you"} at ${clock(s.created_at)}${detail}`;
 }
 
 const STATUSES = ["draft", "ready", "closed"];
@@ -139,7 +145,14 @@ function StatusControl({ task }: { task: TaskInfo }) {
   const live = useContext(Live);
   const [closing, setClosing] = useState(false);
   const [outcome, setOutcome] = useState("Closed by the human");
-  const set = (status: string, outcome?: string) => operation("set_task_status", { task: task.id, status, outcome });
+  const [completion, setCompletion] = useState<"unspecified" | "success" | "failure" | "cancelled">("unspecified");
+  const set = (status: string, outcome?: string) =>
+    operation("set_task_status", {
+      task: task.id,
+      status,
+      outcome,
+      ...(status === "closed" && completion !== "unspecified" ? { completion } : {}),
+    });
   if (closing)
     return (
       <form
@@ -149,6 +162,16 @@ function StatusControl({ task }: { task: TaskInfo }) {
           if (await set("closed", outcome.trim())) setClosing(false);
         }}
       >
+        <select
+          aria-label="Completion outcome"
+          value={completion}
+          onChange={(e) => setCompletion(e.target.value as typeof completion)}
+        >
+          <option value="unspecified">Unspecified outcome</option>
+          <option value="success">Success</option>
+          <option value="failure">Failure</option>
+          <option value="cancelled">Cancelled</option>
+        </select>
         <input
           name="outcome"
           aria-label="Outcome"
@@ -356,10 +379,17 @@ export function TaskView({
 }
 
 function Coordination({ summary }: { summary: TaskSummary | undefined }) {
-  if (!summary || (!summary.state.length && !summary.claims.length)) return null;
+  if (!summary) return null;
   return (
     <details className="task-coordination" open>
       <summary>Coordination</summary>
+      <TaskExecution summary={summary} />
+      {summary.completion && (
+        <p>
+          Latest completion: <b>{summary.completion.outcome}</b> · {clock(summary.completion.completedAt)}
+          {summary.completion.result != null && <code> {JSON.stringify(summary.completion.result)}</code>}
+        </p>
+      )}
       {!!summary.state.length && (
         <dl>
           {summary.state.map((row) => (
@@ -378,12 +408,84 @@ function Coordination({ summary }: { summary: TaskSummary | undefined }) {
         <ul>
           {summary.claims.map((claim) => (
             <li key={claim.id}>
-              <code>{claim.resource}</code> · claimed by {claim.owner}
+              <code>{claim.resource}</code> · {claim.mode} · claimed by {claim.owner}
+              {claim.expires_at && ` · expires ${clock(claim.expires_at)}`}
             </li>
           ))}
         </ul>
       )}
     </details>
+  );
+}
+
+function TaskExecution({ summary }: { summary: TaskSummary }) {
+  const live = useContext(Live);
+  const { execution, usage, budgets } = summary;
+  const [busy, setBusy] = useState(false);
+  async function control(action: "pause" | "resume" | "cancel") {
+    if (
+      action === "cancel" &&
+      !(await ask(
+        "Cancel task execution?",
+        "Stop exact task-owned runs and commands and block new admissions. The task, membership and pending mail are preserved.",
+        "Cancel execution",
+      ))
+    )
+      return;
+    setBusy(true);
+    try {
+      await operation("task_execution", { task: execution.task, action });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <p>
+        Execution: <b>{execution.mode}</b> · {execution.runs.length} active runs · {execution.commands.length} active
+        commands
+      </p>
+      <div className="actions">
+        <button
+          className="btn small"
+          disabled={!live || busy || execution.mode !== "enabled"}
+          onClick={() => void control("pause")}
+        >
+          Pause admission
+        </button>
+        <button
+          className="btn small"
+          disabled={!live || busy || execution.mode === "enabled"}
+          onClick={() => void control("resume")}
+        >
+          Resume
+        </button>
+        <button
+          className="btn small"
+          disabled={!live || busy || execution.mode === "cancelled"}
+          onClick={() => void control("cancel")}
+        >
+          Cancel execution
+        </button>
+      </div>
+      <p>
+        Recorded usage: ${usage.direct.usd.toFixed(4)} direct · ${usage.subtree.usd.toFixed(4)} subtree ·{" "}
+        {usage.subtree.responses} subtree responses
+        {usage.subtree.unknown_cost ? ` (${usage.subtree.unknown_cost} without recorded cost)` : ""}
+      </p>
+      {budgets.map((b) => (
+        <p key={b.task_id}>
+          Budget · task {b.task_id}: {b.usd !== null && ` $${b.spent.toFixed(4)}/$${b.usd.toFixed(4)}`}
+          {b.responses !== null && ` · ${b.completed}/${b.responses} responses`}
+          {b.max_concurrent_runs !== null && ` · ${b.active_runs}/${b.max_concurrent_runs} runs`}
+          {b.max_active_commands !== null && ` · ${b.active_commands}/${b.max_active_commands} commands`}
+        </p>
+      ))}
+      <TaskBudgetForm summary={summary} />
+      <p>
+        Execution workspace: <Path value={summary.workspace} />
+      </p>
+    </>
   );
 }
 

@@ -1,8 +1,19 @@
 import type { DatabaseSync } from "node:sqlite";
-import { isDeepStrictEqual } from "node:util";
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
+import { claimRequestSchema, normalizeClaimRequest, type ClaimRequest } from "./core/claim-request.ts";
+import { claimBlockers } from "./claims.ts";
+import { taskCompletionFilter, type TaskCompletionFilter } from "./core/task-outcome.ts";
+import { findTaskCompletion } from "./task-completions.ts";
 import type { Delivery, Store } from "./store.ts";
+import {
+  isRecordLeaf,
+  matchRecordLeaf,
+  recordLeaves,
+  recordSelectStore,
+  validateRecordLeaf,
+} from "./select-records.ts";
+import { matchesTaskExecution } from "./task-execution.ts";
 
 const strict = { additionalProperties: false };
 const terminalState = Type.Union([
@@ -47,20 +58,7 @@ const leaves = [
     strict,
   ),
   Type.Object({ command_event: Type.Integer() }, strict),
-  Type.Object(
-    {
-      task_state: Type.Object(
-        {
-          task: Type.Integer(),
-          key: Type.String(),
-          value: Type.Optional(Type.Unknown()),
-          absent: Type.Optional(Type.Boolean()),
-        },
-        strict,
-      ),
-    },
-    strict,
-  ),
+  ...recordLeaves,
   Type.Object(
     {
       task_status: Type.Object(
@@ -73,7 +71,39 @@ const leaves = [
     },
     strict,
   ),
+  Type.Object({ task_completion: taskCompletionFilter }, strict),
+  Type.Object(
+    {
+      task_budget: Type.Object(
+        {
+          task: Type.Integer(),
+          dimension: Type.Union([Type.Literal("usd"), Type.Literal("responses")]),
+          threshold: Type.Optional(Type.Number({ minimum: 0 })),
+        },
+        strict,
+      ),
+    },
+    strict,
+  ),
+  Type.Object(
+    {
+      task_execution: Type.Object(
+        {
+          task: Type.Integer(),
+          state: Type.Union([
+            Type.Literal("idle"),
+            Type.Literal("running"),
+            Type.Literal("paused"),
+            Type.Literal("cancelled"),
+          ]),
+        },
+        strict,
+      ),
+    },
+    strict,
+  ),
   Type.Object({ claim_release: Type.String() }, strict),
+  Type.Object({ claim_available: claimRequestSchema }, strict),
   Type.Object({ agent_idle: Type.String() }, strict),
   Type.Object(
     {
@@ -164,30 +194,51 @@ export function selectStore(db: DatabaseSync) {
         .map((r) => String(r.trajectory_id)),
     selectWaits: () => db.prepare("SELECT * FROM select_waits ORDER BY armed_at").all() as unknown as Wait[],
     selectCommand: (id: number) => db.prepare("SELECT id,state,exit_code FROM commands WHERE id=?").get(id),
-    selectTaskValue: (task: number, key: string) =>
-      db.prepare("SELECT value FROM task_state WHERE task_id=? AND key=?").get(task, key),
+    ...recordSelectStore(db),
     terminalCreditors: (id: string) =>
       db
         .prepare("SELECT creditor_id FROM debts WHERE debtor_id=? ORDER BY creditor_id")
         .all(id)
         .map((r) => String(r.creditor_id)),
+    selectClaimBlockers: (request: ClaimRequest, actor: string, now: number) =>
+      claimBlockers(db, request, actor, new Date(now).toISOString()),
     selectClaimHeld: (resource: string) =>
       Boolean(db.prepare("SELECT 1 FROM active_claims WHERE resource=?").get(resource)),
     selectMessageSource: (id: number) => db.prepare("SELECT sender_id FROM messages WHERE id=?").get(id)?.sender_id,
   };
 }
 
-function validateSelectReferences(store: Store, event: Leaf) {
+function validateTaskCompletion(store: Store, { task, after, completionId }: TaskCompletionFilter) {
+  store.task(task);
+  if (after !== undefined && completionId !== undefined) throw new Error("Use completionId or after, not both.");
+}
+
+function validateSelectCommand(store: Store, event: Leaf) {
   const command =
     "command_exit" in event ? event.command_exit : "command_event" in event ? event.command_event : undefined;
   const id = typeof command === "object" ? command.id : command;
   if (id !== undefined && !store.selectCommand(id)) throw new Error(`No command ${id}.`);
+}
+
+function validateSelectTask(store: Store, event: Leaf) {
   if ("task_status" in event) store.task(event.task_status.task);
-  if ("task_state" in event) {
-    store.task(event.task_state.task);
-    if (event.task_state.absent && Object.hasOwn(event.task_state, "value"))
-      throw new Error("Use absent or value, not both.");
+  if ("task_budget" in event) {
+    store.task(event.task_budget.task);
+    if (event.task_budget.threshold !== undefined && !Number.isFinite(event.task_budget.threshold))
+      throw new Error("Budget threshold must be finite.");
   }
+  if ("task_execution" in event) store.task(event.task_execution.task);
+  if ("task_completion" in event) validateTaskCompletion(store, event.task_completion);
+}
+
+function validateSelectReferences(store: Store, event: Leaf) {
+  if ("claim_available" in event) {
+    const request = normalizeClaimRequest(event.claim_available);
+    if (request.task !== null) store.task(request.task);
+  }
+  validateSelectCommand(store, event);
+  validateSelectTask(store, event);
+  if (isRecordLeaf(event)) validateRecordLeaf(store, event);
 }
 
 function normalizeCompletion(store: Store, event: Extract<Leaf, { agent_completion: unknown }>): Leaf {
@@ -255,16 +306,6 @@ function matchMessage(store: Store, event: Extract<Event, { message: unknown }>,
   return m ? { message: m.id } : undefined;
 }
 
-function matchTaskState(store: Store, event: Extract<Event, { task_state: unknown }>) {
-  const { task, key, value, absent } = event.task_state;
-  const row = store.selectTaskValue(task, key);
-  if (absent) return row ? undefined : { task_state: { task, key, absent: true } };
-  if (!row) return undefined;
-  const actual: unknown = JSON.parse(String(row.value));
-  if (Object.hasOwn(event.task_state, "value") && !isDeepStrictEqual(actual, value)) return undefined;
-  return { task_state: { task, key, value: actual } };
-}
-
 function terminalCommand(store: Store, id: number) {
   const command = store.selectCommand(id);
   return command && command.state !== "queued" && command.state !== "running" ? command : undefined;
@@ -302,20 +343,52 @@ function matchMailOrCommand(store: Store, event: MailOrCommand, messages: Delive
   return m ? { command_event: m.id } : undefined;
 }
 
-function matchSharedState(store: Store, event: Exclude<Leaf, MailOrCommand | { timeout_ms: number }>) {
-  if ("task_state" in event) return matchTaskState(store, event);
-  if ("task_status" in event)
-    return store.task(event.task_status.task).status === event.task_status.status ? event : undefined;
+type SharedLeaf = Exclude<Leaf, MailOrCommand | { timeout_ms: number }>;
+type AgentOrClaim = Extract<
+  SharedLeaf,
+  { agent_idle: unknown } | { agent_completion: unknown } | { claim_release: unknown } | { claim_available: unknown }
+>;
+
+function isAgentOrClaim(event: SharedLeaf): event is AgentOrClaim {
+  return "agent_idle" in event || "agent_completion" in event || "claim_release" in event || "claim_available" in event;
+}
+
+function matchAgentOrClaim(store: Store, actor: string, now: number, event: AgentOrClaim) {
+  if ("claim_available" in event)
+    return store.selectClaimBlockers(normalizeClaimRequest(event.claim_available), actor, now).length === 0
+      ? event
+      : undefined;
   if ("claim_release" in event) return !store.selectClaimHeld(event.claim_release) ? event : undefined;
   if ("agent_completion" in event) return matchCompletion(store, event);
   const agent = store.trajectoryById(event.agent_idle);
   return agent?.state === "idle" ? { agent_idle: agent.name } : undefined;
 }
 
+function matchTaskOrRecord(store: Store, event: Exclude<SharedLeaf, AgentOrClaim>) {
+  if ("task_budget" in event) {
+    const { task, dimension, threshold } = event.task_budget;
+    return store.accounting.budgetReached(task, dimension, threshold) ? event : undefined;
+  }
+  if ("task_execution" in event)
+    return matchesTaskExecution(store, event.task_execution.task, event.task_execution.state) ? event : undefined;
+  if (isRecordLeaf(event)) return matchRecordLeaf(store, event);
+  if ("task_completion" in event) {
+    const record = findTaskCompletion(store.taskCompletions(event.task_completion.task), event.task_completion);
+    return record ? { task_completion: record } : undefined;
+  }
+  return store.task(event.task_status.task).status === event.task_status.status ? event : undefined;
+}
+
+function matchSharedState(store: Store, actor: string, now: number, event: SharedLeaf) {
+  return isAgentOrClaim(event) ? matchAgentOrClaim(store, actor, now, event) : matchTaskOrRecord(store, event);
+}
+
 interface MatchContext {
   store: Store;
   messages: Delivery[];
   elapsed: number;
+  actor: string;
+  now: number;
 }
 
 function matchEvent(context: MatchContext, event: Event): unknown {
@@ -325,7 +398,7 @@ function matchEvent(context: MatchContext, event: Event): unknown {
   if ("timeout_ms" in event) return elapsed >= event.timeout_ms ? event : undefined;
   return "message" in event || "command_exit" in event || "command_event" in event
     ? matchMailOrCommand(store, event, messages)
-    : matchSharedState(store, event);
+    : matchSharedState(store, context.actor, context.now, event);
 }
 
 function matchGroup(context: MatchContext, mode: Wait["mode"], events: Event[]): unknown {
@@ -344,7 +417,7 @@ function selectReason(store: Store, wait: Wait, now = Date.now()) {
   const messages = store.pendingDeliveries(wait.trajectory_id);
   const human = messages.find((m) => m.kind === "message" && m.sender === null);
   if (human) return { human_interrupt: human.id };
-  const context = { store, messages, elapsed: now - Date.parse(wait.armed_at) };
+  const context = { store, messages, elapsed: now - Date.parse(wait.armed_at), actor: wait.trajectory_id, now };
   const match = matchGroup(context, wait.mode, JSON.parse(wait.events) as Event[]);
   if (match !== undefined) return match;
   if (wait.deadline_ms !== null && now >= wait.deadline_ms) return { timeout: true };

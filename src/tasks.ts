@@ -1,3 +1,6 @@
+import { validateTaskBudget } from "./task-accounting.ts";
+import { configuredWorkspace } from "./task-namespace.ts";
+import type { ExplicitTaskOutcome } from "./core/task-outcome.ts";
 import { coordinationOperations } from "./task-coordination-operations.ts";
 import { routeMessage, type SendOptions } from "./message-routing.ts";
 import { lineCount, prepareTaskDirectory, readDescription } from "./task-description.ts";
@@ -154,6 +157,7 @@ export function createTasks({
     return [
       `Task ${task.id} “${task.title}” · ${task.status} · ${task.dir}`,
       [...description, error].filter(Boolean).join(" · "),
+      `Execution workspace (opt-in): ${store.configuredTaskWorkspace(taskId) ?? join(task.dir, "workspace")}`,
       `On it: ${members.join(", ")}`,
       ...coordinationFacts(taskId),
       store.taskDeadline(taskId) && `Advisory deadline: ${deadlineText(store.taskDeadline(taskId)!, Date.now())}`,
@@ -187,15 +191,30 @@ export function createTasks({
     {
       body,
       path,
+      workspace,
       parent,
       entryId = null,
-    }: { body?: string | undefined; path?: string | undefined; parent?: number | undefined; entryId?: string | null },
+    }: {
+      body?: string | undefined;
+      path?: string | undefined;
+      workspace?: string | undefined;
+      parent?: number | undefined;
+      entryId?: string | null;
+    },
   ) {
     title = checkedTitle(title);
     if (parent !== undefined) store.task(parent);
+    const workspacePath = configuredWorkspace(cwd, workspace);
     const dir = prepareTaskDirectory(cwd, path, body);
     const task = store.addTask(
-      { title, dir, parent_id: parent ?? null, created_by: actor?.id ?? null, source_entry_id: entryId },
+      {
+        title,
+        dir,
+        parent_id: parent ?? null,
+        created_by: actor?.id ?? null,
+        source_entry_id: entryId,
+        workspace: workspacePath,
+      },
       tasksRoot,
     );
     const file = join(task.dir, "task.md");
@@ -233,13 +252,33 @@ export function createTasks({
     notice(taskId, actor, `${actor.name} left.`);
   }
 
-  function setTaskStatus(actor: Actor, taskId: number, status: TaskStatus, outcome?: string) {
+  function validateCompletion(
+    status: TaskStatus,
+    outcome?: string,
+    completion?: ExplicitTaskOutcome,
+    result?: unknown,
+  ) {
+    if (status === "closed" && !completion && !outcome?.trim())
+      throw new Error("Closing a task needs an outcome or reference.");
+    if (status !== "closed" && (completion !== undefined || result !== undefined))
+      throw new Error("Completion and result require closed status.");
+  }
+
+  function setTaskStatus(
+    actor: Actor,
+    taskId: number,
+    status: TaskStatus,
+    outcome?: string,
+    completion?: ExplicitTaskOutcome,
+    result?: unknown,
+  ) {
     const task = store.task(taskId);
     if (task.status === status) throw new Error(`Task ${taskId} is already ${status}.`);
-    if (status === "closed" && !outcome?.trim()) throw new Error("Closing a task needs an outcome or reference.");
-    store.setTaskStatus(taskId, status, outcome ?? null, actor?.id ?? null);
+    validateCompletion(status, outcome, completion, result);
+    store.setTaskStatus(taskId, status, outcome ?? null, actor?.id ?? null, completion, result);
     refresh(taskId);
-    const { id } = notice(taskId, actor, outcome ? `Status ${status}: ${outcome}` : `Status ${status}.`);
+    const summary = [completion, outcome].filter(Boolean).join(": ");
+    const { id } = notice(taskId, actor, summary ? `Status ${status}: ${summary}` : `Status ${status}.`);
     return { notice: id };
   }
 
@@ -376,16 +415,22 @@ export function createTasks({
     defineOperation({
       name: "create_task",
       description:
-        "Create a task with a one-line `title`. The task is its directory, at `path` or under the workspace state directory. task.md there is its full description, Markdown as long and detailed as the work needs: `body` writes it; a task.md already at `path` is kept. The task's other files live beside it. It starts as draft, with no participants. `parent` makes it part of another task.",
+        "Create a task with a one-line `title`. The task is its directory, at `path` or under the workspace state directory. task.md there is its full description, Markdown as long and detailed as the work needs: `body` writes it; a task.md already at `path` is kept. The task's other files live beside it. It starts as draft, with no participants. `parent` makes it part of another task. `workspace` optionally configures the directory for opt-in namespaced execution (default: task directory/workspace).",
       parameters: parameters.create_task,
-      run: (caller, { title, body, path, parent, deadline }) => {
+      run: (caller, { title, body, path, workspace, parent, deadline, budget }) => {
         const target = deadline === undefined ? null : normalizeDeadline(deadline);
+        if (budget !== undefined) validateTaskBudget(budget);
         const { id, dir, file, text } = createTask(caller.trajectory, title, caller.cwd, {
           body,
           path,
+          workspace,
           parent,
           entryId: caller.position().entryId,
         });
+        if (budget !== undefined) {
+          store.accounting.setTaskBudget(id, budget);
+          changed();
+        }
         if (target) {
           const { entryId, callId } = caller.position();
           store.setDeadline({ task: id }, target, caller.trajectory?.id ?? null, entryId, callId);
@@ -395,6 +440,7 @@ export function createTasks({
           text: `Created task ${id}. Its directory is ${dir}; its description is ${file} (${text ? plural(lineCount(text), "line") : "empty"}).`,
           id,
           dir,
+          workspace: store.configuredTaskWorkspace(id) ?? join(dir, "workspace"),
           ref: `task:${id}`,
         };
       },
@@ -447,12 +493,23 @@ export function createTasks({
       },
     }),
     defineOperation({
+      name: "task_completions",
+      description:
+        "Read immutable task closure records, newest first, and a completion cursor (0 if never closed). Legacy closures have unspecified outcome. Reopening preserves prior records. Does not wake anyone.",
+      parameters: Type.Object({ task: Type.Integer() }),
+      run: (_caller, { task }) => {
+        store.task(task);
+        const history = { task, cursor: store.taskCursor(task), completions: store.taskCompletions(task) };
+        return { text: JSON.stringify(history), ...history };
+      },
+    }),
+    defineOperation({
       name: "set_task_status",
       description:
-        "Set a task to draft, ready or closed. Closing needs an `outcome` and returns the task's unanswered requests and its tasks that are not closed; draft or ready reopens a closed task. Participants get a notice at their next inference.",
+        "Set a task to draft, ready or closed. Closing needs legacy `outcome` text or explicit `completion` (success/failure/cancelled), may include a structured `result`, and returns the task's unanswered requests and its tasks that are not closed; draft or ready reopens a closed task. Participants get a notice at their next inference.",
       parameters: parameters.set_task_status,
-      run: (caller, { task, status, outcome }) => {
-        const { notice } = setTaskStatus(caller.trajectory, task, status, outcome || undefined);
+      run: (caller, { task, status, outcome, completion, result }) => {
+        const { notice } = setTaskStatus(caller.trajectory, task, status, outcome || undefined, completion, result);
         const ref = `message:${notice}`;
         if (status !== "closed") return { text: `Task ${task} is ${status}.`, ref };
         const open = store
@@ -466,6 +523,7 @@ export function createTasks({
         return {
           text: `Task ${task} is closed. Requests without disposition: ${open || "none"}.${children.length ? ` Tasks in it not closed: ${children.join(", ")}.` : ""}`,
           ref,
+          completion: store.taskCompletions(task)[0],
         };
       },
     }),

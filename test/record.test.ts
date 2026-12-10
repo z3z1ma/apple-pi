@@ -69,6 +69,7 @@ fs.writeFileSync(f, JSON.stringify(s.map((m) => m.role === "toolResult" && JSON.
     assert.equal(await end.innerText(), "Waiting for a message", "the idle line says what is absent, nothing more");
     await page.goto(`${origin}/agent/Ada`);
     await end.locator(".end-fact", { hasText: "Ada asked you" }).waitFor();
+    await log.getByText("Should I keep the old fixture paths?").waitFor();
     assert.equal(
       await log.getByText("Should I keep the old fixture paths?").count(),
       1,

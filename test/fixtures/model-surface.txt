@@ -139,6 +139,11 @@ Spawn a fresh reasoning process whose first message is `message` from you. It ru
       },
       "description": "Optional advisory subtree targets from creation; not reserved or enforced. Descendants share all enclosing targets."
     },
+    "task": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Assign the initial task owner; independent of membership."
+    },
     "deadline": {
       "type": "string",
       "description": "Advisory absolute ISO 8601 deadline with timezone; not enforced."
@@ -146,6 +151,10 @@ Spawn a fresh reasoning process whose first message is `message` from you. It ru
     "cwd": {
       "type": "string",
       "description": "Working directory; default yours."
+    },
+    "namespace": {
+      "type": "boolean",
+      "description": "Use the explicit task’s workspace as cwd; cannot be combined with cwd. Shared filesystem, not a sandbox."
     }
   }
 }
@@ -194,6 +203,11 @@ Compatibility alias for spawn; prefer spawn.
       },
       "description": "Optional advisory subtree targets from creation; not reserved or enforced. Descendants share all enclosing targets."
     },
+    "task": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Assign the initial task owner; independent of membership."
+    },
     "deadline": {
       "type": "string",
       "description": "Advisory absolute ISO 8601 deadline with timezone; not enforced."
@@ -201,6 +215,10 @@ Compatibility alias for spawn; prefer spawn.
     "cwd": {
       "type": "string",
       "description": "Working directory; default yours."
+    },
+    "namespace": {
+      "type": "boolean",
+      "description": "Use the explicit task’s workspace as cwd; cannot be combined with cwd. Shared filesystem, not a sandbox."
     }
   }
 }
@@ -258,6 +276,11 @@ Create a named trajectory that shares the history and working stack of trajector
       },
       "description": "Optional advisory subtree targets from creation; not reserved or enforced. Descendants share all enclosing targets."
     },
+    "task": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Assign the initial task owner; independent of membership."
+    },
     "deadline": {
       "type": "string",
       "description": "Advisory absolute ISO 8601 deadline with timezone; not enforced."
@@ -265,12 +288,16 @@ Create a named trajectory that shares the history and working stack of trajector
     "cwd": {
       "type": "string",
       "description": "Working directory; default from's."
+    },
+    "namespace": {
+      "type": "boolean",
+      "description": "Use the explicit task’s workspace as cwd; cannot be combined with cwd. Shared filesystem, not a sandbox."
     }
   }
 }
 
 # tool task_state
-Read or change lightweight task-local JSON state, independent of task.md and task status. Omit key to list; key alone reads. Supply value to write (including JSON null), or remove:true to delete. For an atomic compare-and-set, expected is the current revision number, or null if the key must be absent. Returns applied:false if the comparison fails, with the current record. Keys and values are queryable through task_state (value is JSON text); task_state_events keeps revision history. Changes wake no one directly.
+Read or change lightweight task-local JSON state. Omit key to list; prefix lists a slash-delimited subtree including its exact key. Supply value (including JSON null) to write, remove:true to delete. expected is the current revision number or null for absence. transaction is an atomic array of unique-key writes/removals or expected-only guards: all comparisons must pass before any write. snapshot:true (or at:<cursor>) returns a consistent states array and global event cursor; use cursor with select task_state.after to watch historical changes, including deletions. Query task_state and task_state_events for records. Changes only wake matching select waits.
 {
   "type": "object",
   "required": [
@@ -281,6 +308,9 @@ Read or change lightweight task-local JSON state, independent of task.md and tas
       "type": "integer"
     },
     "key": {
+      "type": "string"
+    },
+    "prefix": {
       "type": "string"
     },
     "value": {},
@@ -296,26 +326,88 @@ Read or change lightweight task-local JSON state, independent of task.md and tas
           "type": "null"
         }
       ]
+    },
+    "snapshot": {
+      "type": "boolean"
+    },
+    "at": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "transaction": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "key"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "value": {},
+          "remove": {
+            "type": "boolean"
+          },
+          "expected": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "minItems": 1,
+      "maxItems": 128
     }
   }
 }
 
 # tool claim
-Atomically take an advisory claim on an exact resource string, shared across the workspace; optionally associate it with a task. Only one owner at a time. Returns acquired:false and the active claim on contention. Repeated acquisition by the same owner with the same task is idempotent. With release:true (omit task), release your claim; only the human can override another owner. Claims survive idle runs, host restarts and task changes; retirement releases that trajectory's claims. They do not enforce access to resources. Query active_claims for held claims and claims for their history.
+Atomically acquire advisory claims on exact workspace-global resource names (resource or resources). Exclusive by default; shared permits other shared owners. On contention none are acquired; blockers lists conflicting holdings. Repeated same-owner/task/mode acquisition is idempotent and does not renew or convert holdings. Optional lease_ms expires at a durable deadline. release:true releases your matching claims (human clears all); transfer_to moves one holding to an active trajectory or human, retaining mode, task and deadline. Claims survive idle runs and restarts, and retirement releases them. Use select claim_available to wait for compatible acquisition (not a reservation); claim_release waits for a completely free resource. Query active_claims and claims history.
 {
   "type": "object",
-  "required": [
-    "resource"
-  ],
   "properties": {
     "resource": {
       "type": "string"
     },
+    "resources": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "maxItems": 100
+    },
     "task": {
       "type": "integer"
     },
+    "mode": {
+      "anyOf": [
+        {
+          "type": "string",
+          "const": "exclusive"
+        },
+        {
+          "type": "string",
+          "const": "shared"
+        }
+      ]
+    },
     "release": {
       "type": "boolean"
+    },
+    "lease_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647
+    },
+    "transfer_to": {
+      "type": "string"
     }
   }
 }
@@ -420,7 +512,7 @@ Record an attributed, directed assertion `from` one reference `relation` `to` an
 }
 
 # tool create_task
-Create a task with a one-line `title`. The task is its directory, at `path` or under the workspace state directory. task.md there is its full description, Markdown as long and detailed as the work needs: `body` writes it; a task.md already at `path` is kept. The task's other files live beside it. It starts as draft, with no participants. `parent` makes it part of another task.
+Create a task with a one-line `title`. The task is its directory, at `path` or under the workspace state directory. task.md there is its full description, Markdown as long and detailed as the work needs: `body` writes it; a task.md already at `path` is kept. The task's other files live beside it. It starts as draft, with no participants. `parent` makes it part of another task. `workspace` optionally configures the directory for opt-in namespaced execution (default: task directory/workspace).
 {
   "type": "object",
   "required": [
@@ -435,6 +527,32 @@ Create a task with a one-line `title`. The task is its directory, at `path` or u
     },
     "path": {
       "type": "string"
+    },
+    "workspace": {
+      "type": "string",
+      "description": "Optional task execution directory, relative to the caller cwd; defaults to task directory/workspace."
+    },
+    "budget": {
+      "type": "object",
+      "properties": {
+        "usd": {
+          "type": "number",
+          "minimum": 0
+        },
+        "responses": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_concurrent_runs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_active_commands": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "description": "USD and responses are advisory lifetime subtree targets. Concurrent run and outstanding command caps are enforced."
     },
     "parent": {
       "type": "integer"
@@ -514,8 +632,22 @@ End your participation in a task. Its status does not change. Participants get a
   }
 }
 
+# tool task_completions
+Read immutable task closure records, newest first, and a completion cursor (0 if never closed). Legacy closures have unspecified outcome. Reopening preserves prior records. Does not wake anyone.
+{
+  "type": "object",
+  "required": [
+    "task"
+  ],
+  "properties": {
+    "task": {
+      "type": "integer"
+    }
+  }
+}
+
 # tool set_task_status
-Set a task to draft, ready or closed. Closing needs an `outcome` and returns the task's unanswered requests and its tasks that are not closed; draft or ready reopens a closed task. Participants get a notice at their next inference.
+Set a task to draft, ready or closed. Closing needs legacy `outcome` text or explicit `completion` (success/failure/cancelled), may include a structured `result`, and returns the task's unanswered requests and its tasks that are not closed; draft or ready reopens a closed task. Participants get a notice at their next inference.
 {
   "type": "object",
   "required": [
@@ -535,6 +667,48 @@ Set a task to draft, ready or closed. Closing needs an `outcome` and returns the
     },
     "outcome": {
       "type": "string"
+    },
+    "completion": {
+      "enum": [
+        "success",
+        "failure",
+        "cancelled"
+      ]
+    },
+    "result": {}
+  }
+}
+
+# tool task_execution
+Read task execution status, pause admission (existing work drains), cancel active owned runs and commands and block admissions, or resume pending work. Only the human or task creator may mutate. Controls apply to exact run ownership, never membership, lineage or child tasks. Task status and pending messages are unchanged. A caller cannot cancel its own active execution. Wait with select task_execution (idle, running, paused, cancelled).
+{
+  "type": "object",
+  "required": [
+    "task"
+  ],
+  "properties": {
+    "task": {
+      "type": "integer"
+    },
+    "action": {
+      "anyOf": [
+        {
+          "type": "string",
+          "const": "status"
+        },
+        {
+          "type": "string",
+          "const": "pause"
+        },
+        {
+          "type": "string",
+          "const": "resume"
+        },
+        {
+          "type": "string",
+          "const": "cancel"
+        }
+      ]
     }
   }
 }
@@ -574,6 +748,20 @@ Read coordination metrics: recorded idle wake runs, peer and watcher no-tool run
   }
 }
 
+# tool task_usage
+Read direct and hierarchical recorded task resource usage and configured budget envelopes. Owners are fixed at run dispatch, not current members. USD and responses are advisory; concurrent runs and outstanding command caps bound new admissions.
+{
+  "type": "object",
+  "required": [
+    "task"
+  ],
+  "properties": {
+    "task": {
+      "type": "integer"
+    }
+  }
+}
+
 # tool completions
 Read a trajectory's structured run completions, newest first, and its latest run cursor (including an active run). Defaults to your own trajectory. This does not wake anyone.
 {
@@ -586,7 +774,7 @@ Read a trajectory's structured run completions, newest first, and its latest run
 }
 
 # tool select
-End this run and wait durably for nested any/all groups of events. Root timeout_ms races the expression; a nested {timeout_ms:N} is an ordinary elapsed-time predicate. Message matches pending mail, including quiet mail; human mail interrupts every wait. command_exit supports state/exit_code/success filters. agent_completion supports outcome, exact runId or after cursor (read completions before sending new work). command_event, task_state, task_status, claim_release and agent_idle are also available. Each leaf or group must have exactly one event key. Use as your only tool call in this assistant turn.
+End this run and wait durably for nested any/all groups of events. Root timeout_ms races the expression; a nested {timeout_ms:N} is an ordinary elapsed-time predicate. Message matches pending mail, including quiet mail; human mail interrupts every wait. command_exit supports state/exit_code/success filters. agent_completion supports outcome, exact runId or after cursor (read completions before sending new work). task_completion filters task outcomes by exact completionId or after cursor (read task_completions). task_execution waits for exact owned work to become idle/running or its admission mode to become paused/cancelled. task_budget matches a task’s own configured advisory USD/response target at threshold fraction (default 1), measured over its subtree. command_event, task_state (revision watches via after cursor), observation, link, human_answer, artifact_revision (recorded file links), task_status, claim_release, claim_available and agent_idle are also available. Each leaf or group must have exactly one event key. Use as your only tool call in this assistant turn.
 {
   "type": "object",
   "properties": {
@@ -704,8 +892,7 @@ End this run and wait durably for nested any/all groups of events. Root timeout_
               "task_state": {
                 "type": "object",
                 "required": [
-                  "task",
-                  "key"
+                  "task"
                 ],
                 "properties": {
                   "task": {
@@ -714,9 +901,127 @@ End this run and wait durably for nested any/all groups of events. Root timeout_
                   "key": {
                     "type": "string"
                   },
+                  "prefix": {
+                    "type": "string"
+                  },
+                  "after": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
                   "value": {},
                   "absent": {
                     "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "observation"
+            ],
+            "properties": {
+              "observation": {
+                "type": "object",
+                "properties": {
+                  "after": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "subject": {
+                    "type": "string"
+                  },
+                  "task": {
+                    "type": "integer"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "link"
+            ],
+            "properties": {
+              "link": {
+                "type": "object",
+                "properties": {
+                  "after": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "from": {
+                    "type": "string"
+                  },
+                  "relation": {
+                    "type": "string"
+                  },
+                  "to": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "human_answer"
+            ],
+            "properties": {
+              "human_answer": {
+                "type": "object",
+                "required": [
+                  "request"
+                ],
+                "properties": {
+                  "request": {
+                    "type": "integer"
+                  },
+                  "after": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "artifact_revision"
+            ],
+            "properties": {
+              "artifact_revision": {
+                "type": "object",
+                "required": [
+                  "path"
+                ],
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  },
+                  "after": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "revision": {
+                    "type": "string"
                   }
                 },
                 "additionalProperties": false
@@ -765,11 +1070,176 @@ End this run and wait durably for nested any/all groups of events. Root timeout_
           {
             "type": "object",
             "required": [
+              "task_completion"
+            ],
+            "properties": {
+              "task_completion": {
+                "type": "object",
+                "required": [
+                  "task"
+                ],
+                "properties": {
+                  "task": {
+                    "type": "integer"
+                  },
+                  "outcome": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "success",
+                          "failure",
+                          "cancelled"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "const": "unspecified"
+                      }
+                    ]
+                  },
+                  "after": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$"
+                  },
+                  "completionId": {
+                    "type": "string",
+                    "pattern": "^[1-9][0-9]*$"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "task_budget"
+            ],
+            "properties": {
+              "task_budget": {
+                "type": "object",
+                "required": [
+                  "task",
+                  "dimension"
+                ],
+                "properties": {
+                  "task": {
+                    "type": "integer"
+                  },
+                  "dimension": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "const": "usd"
+                      },
+                      {
+                        "type": "string",
+                        "const": "responses"
+                      }
+                    ]
+                  },
+                  "threshold": {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "task_execution"
+            ],
+            "properties": {
+              "task_execution": {
+                "type": "object",
+                "required": [
+                  "task",
+                  "state"
+                ],
+                "properties": {
+                  "task": {
+                    "type": "integer"
+                  },
+                  "state": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "const": "idle"
+                      },
+                      {
+                        "type": "string",
+                        "const": "running"
+                      },
+                      {
+                        "type": "string",
+                        "const": "paused"
+                      },
+                      {
+                        "type": "string",
+                        "const": "cancelled"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
               "claim_release"
             ],
             "properties": {
               "claim_release": {
                 "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "claim_available"
+            ],
+            "properties": {
+              "claim_available": {
+                "type": "object",
+                "properties": {
+                  "resource": {
+                    "type": "string"
+                  },
+                  "resources": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "maxItems": 100
+                  },
+                  "task": {
+                    "type": "integer"
+                  },
+                  "mode": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "const": "exclusive"
+                      },
+                      {
+                        "type": "string",
+                        "const": "shared"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
               }
             },
             "additionalProperties": false
@@ -1008,8 +1478,7 @@ End this run and wait durably for nested any/all groups of events. Root timeout_
               "task_state": {
                 "type": "object",
                 "required": [
-                  "task",
-                  "key"
+                  "task"
                 ],
                 "properties": {
                   "task": {
@@ -1018,9 +1487,127 @@ End this run and wait durably for nested any/all groups of events. Root timeout_
                   "key": {
                     "type": "string"
                   },
+                  "prefix": {
+                    "type": "string"
+                  },
+                  "after": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
                   "value": {},
                   "absent": {
                     "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "observation"
+            ],
+            "properties": {
+              "observation": {
+                "type": "object",
+                "properties": {
+                  "after": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "subject": {
+                    "type": "string"
+                  },
+                  "task": {
+                    "type": "integer"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "link"
+            ],
+            "properties": {
+              "link": {
+                "type": "object",
+                "properties": {
+                  "after": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "from": {
+                    "type": "string"
+                  },
+                  "relation": {
+                    "type": "string"
+                  },
+                  "to": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "human_answer"
+            ],
+            "properties": {
+              "human_answer": {
+                "type": "object",
+                "required": [
+                  "request"
+                ],
+                "properties": {
+                  "request": {
+                    "type": "integer"
+                  },
+                  "after": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "artifact_revision"
+            ],
+            "properties": {
+              "artifact_revision": {
+                "type": "object",
+                "required": [
+                  "path"
+                ],
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  },
+                  "after": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "revision": {
+                    "type": "string"
                   }
                 },
                 "additionalProperties": false
@@ -1069,11 +1656,176 @@ End this run and wait durably for nested any/all groups of events. Root timeout_
           {
             "type": "object",
             "required": [
+              "task_completion"
+            ],
+            "properties": {
+              "task_completion": {
+                "type": "object",
+                "required": [
+                  "task"
+                ],
+                "properties": {
+                  "task": {
+                    "type": "integer"
+                  },
+                  "outcome": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "success",
+                          "failure",
+                          "cancelled"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "const": "unspecified"
+                      }
+                    ]
+                  },
+                  "after": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$"
+                  },
+                  "completionId": {
+                    "type": "string",
+                    "pattern": "^[1-9][0-9]*$"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "task_budget"
+            ],
+            "properties": {
+              "task_budget": {
+                "type": "object",
+                "required": [
+                  "task",
+                  "dimension"
+                ],
+                "properties": {
+                  "task": {
+                    "type": "integer"
+                  },
+                  "dimension": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "const": "usd"
+                      },
+                      {
+                        "type": "string",
+                        "const": "responses"
+                      }
+                    ]
+                  },
+                  "threshold": {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "task_execution"
+            ],
+            "properties": {
+              "task_execution": {
+                "type": "object",
+                "required": [
+                  "task",
+                  "state"
+                ],
+                "properties": {
+                  "task": {
+                    "type": "integer"
+                  },
+                  "state": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "const": "idle"
+                      },
+                      {
+                        "type": "string",
+                        "const": "running"
+                      },
+                      {
+                        "type": "string",
+                        "const": "paused"
+                      },
+                      {
+                        "type": "string",
+                        "const": "cancelled"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
               "claim_release"
             ],
             "properties": {
               "claim_release": {
                 "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "claim_available"
+            ],
+            "properties": {
+              "claim_available": {
+                "type": "object",
+                "properties": {
+                  "resource": {
+                    "type": "string"
+                  },
+                  "resources": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "maxItems": 100
+                  },
+                  "task": {
+                    "type": "integer"
+                  },
+                  "mode": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "const": "exclusive"
+                      },
+                      {
+                        "type": "string",
+                        "const": "shared"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
               }
             },
             "additionalProperties": false
@@ -1425,4 +2177,4 @@ Check a file with one formal engine. Returns JSON with the engine's version, the
 }
 
 # tokens
-7106
+9637

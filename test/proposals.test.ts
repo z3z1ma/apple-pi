@@ -429,7 +429,7 @@ test("the checker reads a proposal's parameters against the host's own operation
     ["b/on/press/params/params/task: a number; a $template here is one ${…}"],
   );
   assert.deepEqual(errors({ operation: "set_task_status", params: { taks: 2, status: "redy" } }), [
-    "b/on/press/params/params/taks: set_task_status takes task, status, outcome",
+    "b/on/press/params/params/taks: set_task_status takes task, status, outcome, completion, result",
     "b/on/press/params/params: set_task_status needs task",
     "b/on/press/params/params/status: must be equal to one of the allowed values",
   ]);
@@ -448,6 +448,9 @@ test("the checker reads a proposal's parameters against the host's own operation
     "yield",
     "diagnostics",
     "completions",
+    "task_completions",
+    "task_execution",
+    "task_usage",
     "claim",
     "Deploy",
   ])
@@ -467,6 +470,9 @@ test("the checker reads a proposal's parameters against the host's own operation
     "context_checkpoint",
     "diagnostics",
     "completions",
+    "task_completions",
+    "task_execution",
+    "task_usage",
     "task_state",
     "claim",
   ])
@@ -494,6 +500,9 @@ test("the checker reads a proposal's parameters against the host's own operation
       "context_checkpoint",
       "diagnostics",
       "completions",
+      "task_completions",
+      "task_execution",
+      "task_usage",
       "task_state",
       "claim",
     ];

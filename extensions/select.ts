@@ -2,8 +2,20 @@ import { isDeepStrictEqual } from "node:util";
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
 import type { Group } from "./peers.ts";
+import { budgetReached, matchesTaskExecution } from "./task-execution.ts";
+import { taskCompletionFilter, type TaskCompletion } from "../src/core/task-outcome.ts";
 import { matchCompletion, RUN_OUTCOME, type Completion } from "./completions.ts";
-import { inspectClaim, readTask, readTaskState } from "./tasks.ts";
+import {
+  claimBlockers,
+  claimResources,
+  listClaims,
+  CLAIM_REQUEST,
+  readTask,
+  readTaskState,
+  listTaskStateEvents,
+  stateKeyMatches,
+  matchTaskCompletion,
+} from "./tasks.ts";
 
 const OBJECT = { additionalProperties: false } as const;
 const TIMEOUT = Type.Integer({ minimum: 0, maximum: 2147483647 });
@@ -15,7 +27,9 @@ const LEAF = Type.Union([
       task_state: Type.Object(
         {
           task: Type.Integer({ minimum: 1 }),
-          key: Type.String(),
+          key: Type.Optional(Type.String()),
+          prefix: Type.Optional(Type.String()),
+          after: Type.Optional(Type.Integer({ minimum: 0 })),
           value: Type.Optional(Type.Unknown()),
           absent: Type.Optional(Type.Boolean()),
         },
@@ -36,7 +50,44 @@ const LEAF = Type.Union([
     },
     OBJECT,
   ),
+  Type.Object(
+    {
+      task_completion: taskCompletionFilter,
+    },
+    OBJECT,
+  ),
+  Type.Object(
+    {
+      task_budget: Type.Object(
+        {
+          task: Type.Integer({ minimum: 1 }),
+          dimension: Type.Union([Type.Literal("usd"), Type.Literal("responses")]),
+          threshold: Type.Optional(Type.Number({ minimum: 0 })),
+        },
+        OBJECT,
+      ),
+    },
+    OBJECT,
+  ),
+  Type.Object(
+    {
+      task_execution: Type.Object(
+        {
+          task: Type.Integer({ minimum: 1 }),
+          state: Type.Union([
+            Type.Literal("idle"),
+            Type.Literal("running"),
+            Type.Literal("paused"),
+            Type.Literal("cancelled"),
+          ]),
+        },
+        OBJECT,
+      ),
+    },
+    OBJECT,
+  ),
   Type.Object({ claim_release: Type.String() }, OBJECT),
+  Type.Object({ claim_available: CLAIM_REQUEST }, OBJECT),
   Type.Object({ timeout_ms: TIMEOUT }, OBJECT),
   Type.Object(
     {
@@ -76,12 +127,19 @@ export const SELECT_PARAMETERS = Type.Unsafe<Parameters>(
   ),
 );
 function validateLeaf(event: Leaf) {
+  if ("claim_available" in event) claimResources(event.claim_available);
   if (
     "agent_completion" in event &&
     event.agent_completion.after !== undefined &&
     event.agent_completion.runId !== undefined
   )
     throw Error("Specify runId or after, not both.");
+  if (
+    "task_completion" in event &&
+    event.task_completion.after !== undefined &&
+    event.task_completion.completionId !== undefined
+  )
+    throw Error("Specify completionId or after, not both.");
 }
 function validateEvents(events: WaitEvent[]) {
   let count = 0;
@@ -97,7 +155,13 @@ function validateEvents(events: WaitEvent[]) {
 }
 type Member = Group["members"] extends Map<string, infer T> ? T : never;
 type Envelope = Member["mailbox"][number];
-type Evidence = Leaf | { agent_completion: Completion } | { any: IndexedEvidence[] } | { all: IndexedEvidence[] };
+type Evidence =
+  | { task_state: { task: number; key: string; revision: number; value?: unknown; absent?: true } }
+  | Leaf
+  | { task_completion: TaskCompletion }
+  | { agent_completion: Completion }
+  | { any: IndexedEvidence[] }
+  | { all: IndexedEvidence[] };
 interface IndexedEvidence {
   index: number;
   event: Evidence;
@@ -122,13 +186,51 @@ function peerIdle(group: Group, name: string) {
   if (!peer) throw Error(`Unknown agent ${name}.`);
   return !peer.stopped && !peer.stopping && peer.idle();
 }
-function stateMatches(group: Group, event: Extract<WaitEvent, { task_state: unknown }>) {
-  const { task, key, value, absent } = event.task_state;
-  if (absent && "value" in event.task_state) throw Error("task_state cannot use both value and absent.");
-  const state = readTaskState(group, task, key);
-  return absent
-    ? state === null
-    : state !== null && (!("value" in event.task_state) || isDeepStrictEqual(state.value, value));
+type StateFilter = Extract<WaitEvent, { task_state: unknown }>["task_state"];
+function validateStateFilter(filter: StateFilter): void {
+  const { key, prefix, after, absent } = filter;
+  if (absent && Object.hasOwn(filter, "value")) throw Error("task_state cannot use both value and absent.");
+  if (key !== undefined && prefix !== undefined) throw Error("Use key or prefix, not both.");
+  if ([key, prefix].some((s) => s !== undefined && (!s.trim() || s.length > 200)))
+    throw Error("State key or prefix needs 1–200 characters.");
+  if (after === undefined && key === undefined)
+    throw Error("A level task_state wait needs a key; use after for prefix or whole-task changes.");
+}
+function stateValueMatches(filter: StateFilter, value: unknown, removed: boolean): boolean {
+  const hasValue = Object.hasOwn(filter, "value");
+  return removed
+    ? !hasValue && filter.absent !== false
+    : !filter.absent && (!hasValue || isDeepStrictEqual(value, filter.value));
+}
+function historicalStateMatch(group: Group, filter: StateFilter, after: number): Match | undefined {
+  if (!Number.isSafeInteger(after) || after < 0) throw Error("Invalid task_state cursor.");
+  const match = listTaskStateEvents(group, filter.task).find(
+    (entry) =>
+      entry.revision > after &&
+      stateKeyMatches(entry.key, filter) &&
+      stateValueMatches(filter, entry.value, entry.removed),
+  );
+  if (!match) return;
+  return {
+    event: {
+      task_state: {
+        task: filter.task,
+        key: match.key,
+        revision: match.revision,
+        ...(match.removed ? { absent: true as const } : { value: match.value }),
+      },
+    },
+  };
+}
+function stateMatches(group: Group, event: Extract<WaitEvent, { task_state: unknown }>): Match | undefined {
+  const filter = event.task_state;
+  const { task, key, after, absent } = filter;
+  validateStateFilter(filter);
+  if (after !== undefined) return historicalStateMatch(group, filter, after);
+  const state = readTaskState(group, task, key!);
+  if (absent) return state === null ? { event: { task_state: { task, key: key!, absent: true } } } : undefined;
+  if (!state || !stateValueMatches(filter, state.value, false)) return;
+  return { event: { task_state: { task, key: state.key, revision: state.revision, value: state.value } } };
 }
 interface Evaluation {
   group: Group;
@@ -158,17 +260,56 @@ function matchLeaf(ctx: Evaluation, event: Leaf): Match | undefined {
     return completion ? { event: { agent_completion: completion } } : undefined;
   }
   if ("message" in event) return matchingMail(member, event);
+  if ("claim_available" in event || "claim_release" in event) return matchClaim(ctx, event);
   return matchState(group, event);
 }
 function matchState(
   group: Group,
-  event: Exclude<Leaf, { timeout_ms: number } | { agent_completion: unknown } | { message: unknown }>,
+  event: Exclude<
+    Leaf,
+    | { timeout_ms: number }
+    | { agent_completion: unknown }
+    | { message: unknown }
+    | { claim_available: unknown }
+    | { claim_release: string }
+  >,
 ): Match | undefined {
+  if ("task_completion" in event) {
+    const completion = matchTaskCompletion(group, event.task_completion);
+    return completion ? { event: { task_completion: completion } } : undefined;
+  }
   if ("agent_idle" in event) return peerIdle(group, event.agent_idle) ? { event } : undefined;
-  if ("task_state" in event) return stateMatches(group, event) ? { event } : undefined;
+  if ("task_state" in event) return stateMatches(group, event);
+  if ("task_budget" in event || "task_execution" in event) return matchExecution(group, event);
   if ("task_status" in event)
     return readTask(group, event.task_status.task).status === event.task_status.status ? { event } : undefined;
-  return inspectClaim(group, event.claim_release) === null ? { event } : undefined;
+  return undefined;
+}
+function matchExecution(
+  group: Group,
+  event: Extract<Leaf, { task_budget: unknown } | { task_execution: unknown }>,
+): Match | undefined {
+  if ("task_budget" in event)
+    return budgetReached(group, event.task_budget.task, event.task_budget.dimension, event.task_budget.threshold)
+      ? { event }
+      : undefined;
+  return matchesTaskExecution(group, event.task_execution.task, event.task_execution.state) ? { event } : undefined;
+}
+function matchClaim(
+  ctx: Evaluation,
+  event: Extract<Leaf, { claim_available: unknown } | { claim_release: string }>,
+): Match | undefined {
+  const blockers =
+    "claim_available" in event
+      ? claimBlockers(ctx.group, event.claim_available, ctx.member)
+      : listClaims(ctx.group).filter((claim) => claim.resource === event.claim_release);
+  if (!blockers.length) return { event };
+  // A lease deadline is an independent wake source, even with no peer activity.
+  for (const blocker of blockers) {
+    if (blocker.expires_at)
+      ctx.next = Math.min(ctx.next, ctx.elapsed + Math.max(0, Date.parse(blocker.expires_at) - Date.now()));
+  }
+  return undefined;
 }
 function selectedEvents(ctx: Evaluation, events: WaitEvent[], all: boolean) {
   const matched = events.flatMap((event, index) => {

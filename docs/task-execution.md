@@ -1,0 +1,93 @@
+# Task execution controls
+
+A task is a durable coordination record. Its membership, focus, run ownership and
+logical status are separate facts:
+
+- `work_on` and `leave_task` change participants and focus; they do not rewrite
+  the owner of an already-admitted run.
+- An agent can be assigned when spawned or forked with `task`, even without
+  becoming a participant. Without an explicit assignment, the starter's
+  prospective owner is inherited. The agent's later explicit focus supersedes
+  this default permanently. A current open focus is the prospective owner of
+  its next run; a closed or left focus is not. A run without an owner is
+  ordinary workspace work.
+- On admission, the host snapshots the prospective owner into
+  `run_task_owners`. Its run-launched Bash commands and monitors retain that
+  owner even if the model finishes, leaves, or changes focus. A later run can
+  belong to another task.
+- Status `draft`, `ready`, or `closed`, and the task completion outcome, are
+  independent of execution control. Cancelling execution does not complete or
+  close a task. Closing a task does not cancel active owned work; future runs
+  do not acquire that closed task as their owner.
+
+## Control operation
+
+Inspect using `task_execution({task: 7})`, or explicitly set
+`action: "status"`. The result includes `mode` (`enabled`, `paused`, or
+`cancelled`), `idle`, and the exact active `runs` (immutable run and trajectory
+IDs) and `commands` (command and trajectory IDs). An absent mode record is
+`enabled`. `idle` means no active owned run or queued/running owned command,
+not that every task message is delivered or that the task is complete.
+
+The human or this task's creator may change its execution:
+
+| Action | Effect |
+| --- | --- |
+| `pause` | Stop admitting new task-owned runs. Already-admitted runs and commands drain normally, including commands they launch before settling. |
+| `cancel` | Block new admissions and abort the exact active task-owned runs and queued/running commands. Wait for their termination before returning. |
+| `resume` | Enable task-owned admissions and reconsider pending wakes. Does not recreate cancelled runs or commands. |
+
+The latest durable event in `task_execution_events` defines the mode; repeated
+setting of the same mode is idempotent. Pending wake mail and armed selectors
+remain queued; a pause or cancellation does not discard them, remove members,
+change focus, hold an agent, or retire it. An agent whose prospective owner
+changes can undertake unrelated work without resuming the previous task.
+Human mail does not override a task admission gate: resume or change ownership
+first. The existing trajectory-level Stop/hold control remains independent.
+
+Control is **exactly scoped** to the specified task, not its children or an
+agent's descendants. Parent budgets may constrain child admission; cancelling a
+parent does not cancel the child. A command from an earlier run of this task is
+cancelled even when its agent is now working elsewhere; a command owned by that
+other task is not. A task creator cannot cancel its own active execution from
+inside it: this would await itself. Instead finish/yield and arrange external
+cancellation, or ask the human.
+
+The host persists a `task_execution_deferred` marker for pending wakes or
+selectors deferred by mode or concurrency limits. It reconsiders deferred work
+on relevant state changes and after host restart. `resume` permits admission;
+it does not bypass trajectory holds or hierarchical concurrent-run limits, and
+it does not promise queue fairness. Already-started interrupted work is not
+automatically replayed as a fresh run. If a parent budget has no available run
+slot, use `select` rather than holding an active slot while waiting on a child.
+
+## Wait for execution, not membership
+
+Use the existing durable host wait:
+
+```json
+{"all":[{"task_execution":{"task":7,"state":"cancelled"}},
+        {"task_execution":{"task":7,"state":"idle"}}],"timeout_ms":60000}
+```
+
+The `task_execution` leaf is a level predicate. `idle` and `running` refer to
+active owned runs and queued/running commands; `paused` and `cancelled` refer
+to mode, so the latter can be true before work has settled. Combine mode and
+idle if both matter. `select` ends the current model run, so a wait owned by the
+same task does not consume its run slot. It still cannot resume while its
+prospective owner is gated. Use `task_completion` to wait for a declared
+logical result rather than inferring one from idleness.
+
+## Scope and limitations
+
+The browser host controls model runs and Bash command handles it owns; the
+underlying abort is the same cooperative session mechanism used by Stop.
+Commands are cancelled through their process handles/groups, not by killing
+all processes attributable to a trajectory. User-transferable terminals,
+extension services and operation scripts, view sources, and arbitrary detached processes
+are outside this group cancellation contract. Historical rows predating run
+ownership are not retroactively assigned. There is no OS sandbox or external
+system transaction implied by task execution controls. Cancelling a run cannot
+undo effects already performed. The native Pi edition has its own native-tool
+implementation and narrower cancellation scope; see
+[Native plugin capabilities](plugin-capabilities.md).

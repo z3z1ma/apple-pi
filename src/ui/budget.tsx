@@ -214,3 +214,82 @@ export function BudgetForm({ info }: { info: TrajectoryInfo }) {
     </>
   );
 }
+
+// Task budgets include enforceable admission limits, unlike per-trajectory advisory targets.
+const taskDimensions = [
+  ["usd", "USD target"],
+  ["responses", "Response target"],
+  ["max_concurrent_runs", "Concurrent run cap"],
+  ["max_active_commands", "Outstanding command cap"],
+] as const;
+
+export function TaskBudgetForm({ summary }: { summary: import("./api.ts").TaskSummary }) {
+  const id = useId();
+  const ref = useRef<HTMLDivElement>(null);
+  const live = useContext(Live);
+  const task = summary.execution.task;
+  const own = summary.budgets.find((b) => b.task_id === task);
+  const [revision, setRevision] = useState(0);
+  const [saving, setSaving] = useState(false);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!live || saving) return;
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const budget = Object.fromEntries(
+      taskDimensions.flatMap(([key]) => {
+        const value = data.get(key);
+        return typeof value === "string" && value !== "" ? [[key, Number(value)]] : [];
+      }),
+    );
+    setSaving(true);
+    try {
+      if (await busy(form, operation("set_budget", { task, budget }))) ref.current?.hidePopover();
+    } finally {
+      setSaving(false);
+    }
+  }
+  const initial = taskDimensions.map(([key]) => own?.[key] ?? "");
+  return (
+    <>
+      <button className="btn small" popoverTarget={id} disabled={!live}>
+        Set task budget
+      </button>
+      <div
+        popover="auto"
+        id={id}
+        className="budget-picker"
+        ref={ref}
+        onBeforeToggle={(event) => {
+          if (event.newState === "open") setRevision((n) => n + 1);
+        }}
+      >
+        <form className="form" key={`${task}:${initial.join(":")}:${revision}`} onSubmit={submit}>
+          <h2>Task subtree budget</h2>
+          <p className="label">
+            Dollar and response targets are advisory. Concurrency caps are enforced; leave a field blank to remove that
+            constraint.
+          </p>
+          {taskDimensions.map(([key, label], i) => (
+            <label key={key}>
+              {label}
+              <input
+                name={key}
+                type="number"
+                min={0}
+                step={key === "usd" ? "any" : 1}
+                max={maximum(key === "usd" ? "usd" : "responses")}
+                defaultValue={initial[i]}
+              />
+            </label>
+          ))}
+          <div className="row">
+            <button className="btn primary" disabled={!live || saving}>
+              Save task budget
+            </button>
+          </div>
+        </form>
+      </div>
+    </>
+  );
+}

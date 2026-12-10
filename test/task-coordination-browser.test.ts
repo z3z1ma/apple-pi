@@ -41,7 +41,19 @@ test("the task page displays live state and claims without waking the owner", as
     await host.call(null, "claim", { resource: "file:report", release: true });
     await coordination.getByText("file:report", { exact: true }).waitFor({ state: "hidden" });
     await host.call(null, "task_state", { task: 1, key: "phase", remove: true });
-    await coordination.waitFor({ state: "hidden" });
+    await coordination.getByText('"review"', { exact: true }).waitFor({ state: "hidden" });
+    await coordination.getByText("Execution workspace:", { exact: false }).waitFor();
+    await coordination.getByRole("button", { name: "Pause admission" }).click();
+    await coordination.getByText("paused", { exact: true }).waitFor();
+    await coordination.getByRole("button", { name: "Resume", exact: true }).click();
+    await coordination.getByText("enabled", { exact: true }).waitFor();
+    await coordination.getByRole("button", { name: "Set task budget" }).click();
+    await page.getByLabel("Concurrent run cap").fill("2");
+    await page.getByLabel("USD target").fill("1.5");
+    await page.getByRole("button", { name: "Save task budget" }).click();
+    await coordination.getByText("Budget · task 1:", { exact: false }).waitFor();
+    assert.match(await coordination.innerText(), /0\/2 runs/);
+    assert.match(await coordination.innerText(), /\$0\.0000\/\$1\.5000/);
     assert.equal(requests.Mira!.length, 3);
   } finally {
     await browser.close();

@@ -4,7 +4,9 @@ import { join } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { Group } from "./peers.ts";
-import { listClaims, listTasks, listTaskStates } from "./tasks.ts";
+import { listClaims, listTaskCompletions, listTasks, listTaskStates, listTaskStateEvents } from "./tasks.ts";
+import { taskRuns } from "./completions.ts";
+import { taskExecution } from "./task-execution.ts";
 import { profileProblem } from "./profile.ts";
 
 /** The native counterpart of a harness reference. Agent identity is the group's canonical name. */
@@ -56,7 +58,11 @@ type Source =
   | "messages"
   | "links"
   | "tasks"
+  | "task_completions"
   | "task_state"
+  | "task_state_events"
+  | "task_runs"
+  | "task_execution"
   | "claims"
   | "schema";
 export interface NativeQuery {
@@ -91,7 +97,11 @@ const SOURCES = [
   "messages",
   "links",
   "tasks",
+  "task_completions",
   "task_state",
+  "task_state_events",
+  "task_runs",
+  "task_execution",
   "claims",
   "schema",
 ] as const;
@@ -180,6 +190,7 @@ const SCHEMA: Record<Exclude<Source, "peers">, Record<string, string>> = {
     id: "number",
     title: "string",
     dir: "string",
+    workspace: "string",
     parent_id: "number|null",
     status: "string",
     created_by: "string",
@@ -192,6 +203,15 @@ const SCHEMA: Record<Exclude<Source, "peers">, Record<string, string>> = {
     participants: "json",
     status_history: "json",
   },
+  task_completions: {
+    id: "string",
+    task: "number",
+    outcome: "string",
+    result: "json",
+    detail: "string|null",
+    changedBy: "string|null",
+    completedAt: "string",
+  },
   task_state: {
     task_id: "number",
     key: "string",
@@ -201,6 +221,39 @@ const SCHEMA: Record<Exclude<Source, "peers">, Record<string, string>> = {
     updated_session_id: "string",
     updated_at: "string",
   },
+  task_state_events: {
+    task_id: "number",
+    key: "string",
+    value: "json|null",
+    revision: "number",
+    updated_by: "string",
+    updated_session_id: "string",
+    updated_at: "string",
+    removed: "boolean",
+  },
+  task_runs: {
+    task: "number",
+    runId: "string",
+    agent: "string",
+    sessionId: "string",
+    startedAt: "string",
+    completedAt: "string|null",
+    outcome: "string|null",
+    usage: "json|null",
+  },
+  task_execution: {
+    task: "number",
+    mode: "string",
+    state: "string",
+    idle: "boolean",
+    budget: "json",
+    active: "json",
+    runs: "number",
+    usage: "json",
+    directUsage: "json",
+    remaining: "json",
+    scope: "string",
+  },
   claims: {
     id: "string",
     resource: "string",
@@ -208,6 +261,8 @@ const SCHEMA: Record<Exclude<Source, "peers">, Record<string, string>> = {
     owner_id: "string",
     owner: "string",
     acquired_at: "string",
+    mode: "string",
+    expires_at: "string|null",
   },
   schema: { source: "string", column: "string", type: "string" },
 };
@@ -342,7 +397,7 @@ function trajectoryRows(group: Group): Row[] {
     name: member.name,
     state: member.stopped ? "stopped" : member.stopping ? "stopping" : member.idle() ? "idle" : "running",
     started_by: member.origin,
-    cwd: group.cwd,
+    cwd: member.cwd ?? group.cwd,
     session_id: memberSessionId(group, member),
     session_file: member.sessionFile,
     pending: member.mailbox.length,
@@ -419,6 +474,7 @@ function taskRows(group: Group): Row[] {
     id: task.id,
     title: task.title,
     dir: task.dir,
+    workspace: task.workspace ?? join(task.dir, "workspace"),
     parent_id: task.parent_id,
     status: task.status,
     created_by: task.created_by,
@@ -447,27 +503,63 @@ function compare(a: Scalar | undefined, b: Scalar | undefined): number {
   return String(a).localeCompare(String(b));
 }
 
+const ROWS: Record<Exclude<Source, "peers">, (group: Group) => Row[]> = {
+  trajectories: trajectoryRows,
+  entries: entryRows,
+  messages: messageRows,
+  links: (group) => readLinks(group) as unknown as Row[],
+  tasks: taskRows,
+  task_completions: (group) =>
+    listTaskCompletions(group).map((completion) => ({
+      ...completion,
+      result: JSON.stringify(completion.result),
+    })),
+  task_state: (group) =>
+    listTasks(group).flatMap((task) =>
+      listTaskStates(group, task.id).map((state) => ({ ...state, value: JSON.stringify(state.value) })),
+    ),
+  task_state_events: (group) =>
+    listTasks(group).flatMap((task) =>
+      listTaskStateEvents(group, task.id).map((event) => ({
+        ...event,
+        value: event.removed ? null : JSON.stringify(event.value),
+      })),
+    ),
+  task_runs: (group) => executionRows(group, "task_runs"),
+  task_execution: (group) => executionRows(group, "task_execution"),
+  claims: (group) => listClaims(group) as unknown as Row[],
+  schema: schemaRows,
+};
+
 function rowsForSource(group: Group, source: Exclude<Source, "peers">): Row[] {
-  switch (source) {
-    case "trajectories":
-      return trajectoryRows(group);
-    case "entries":
-      return entryRows(group);
-    case "messages":
-      return messageRows(group);
-    case "links":
-      return readLinks(group) as unknown as Row[];
-    case "tasks":
-      return taskRows(group);
-    case "task_state":
-      return listTasks(group).flatMap((task) =>
-        listTaskStates(group, task.id).map((state) => ({ ...state, value: JSON.stringify(state.value) })),
-      );
-    case "claims":
-      return listClaims(group) as unknown as Row[];
-    case "schema":
-      return schemaRows();
-  }
+  return ROWS[source](group);
+}
+
+function executionRows(group: Group, source: "task_runs" | "task_execution"): Row[] {
+  if (source === "task_runs")
+    return listTasks(group).flatMap((task) =>
+      taskRuns(group, task.id).map(({ run, completion, usage }) => ({
+        task: task.id,
+        runId: run.runId,
+        agent: run.agent,
+        sessionId: run.sessionId,
+        startedAt: run.startedAt,
+        completedAt: completion?.completedAt ?? null,
+        outcome: completion?.outcome ?? null,
+        usage: usage ? JSON.stringify(usage) : null,
+      })),
+    );
+  return listTasks(group).map(({ id }) => {
+    const { budget, active, usage, directUsage, remaining, ...execution } = taskExecution(group, id);
+    return {
+      ...execution,
+      budget: JSON.stringify(budget),
+      active: JSON.stringify(active),
+      usage: JSON.stringify(usage),
+      directUsage: JSON.stringify(directUsage),
+      remaining: JSON.stringify(remaining),
+    };
+  });
 }
 
 function queryColumns(source: Exclude<Source, "peers">, query: NativeQuery): string[] {
@@ -576,7 +668,7 @@ export function installRecords(pi: ExtensionAPI, current: () => { group: Group; 
     name: "introspect",
     label: "Inspect native records",
     description:
-      "Read group-local native records with a structured, read-only query; no SQL or code is evaluated. `source` is trajectories (alias peers), entries, messages, links, tasks, task_state, claims, or schema. Optional `where` is an object of exact column values; `select` chooses columns; `order_by`/`descending`, `offset` and `limit` (default 100, maximum 1000) shape the result. Entries and delivered messages come from native session JSONL; links are passive attributed assertions. Returns {columns,rows}.",
+      "Read group-local native records with a structured, read-only query; no SQL or code is evaluated. `source` is trajectories (alias peers), entries, messages, links, tasks, task_completions, task_state, task_state_events, task_runs, task_execution, claims, or schema. Optional `where` is an object of exact column values; `select` chooses columns; `order_by`/`descending`, `offset` and `limit` (default 100, maximum 1000) shape the result. Entries and delivered messages come from native session JSONL; links are passive attributed assertions. Returns {columns,rows}.",
     parameters: Type.Object(
       {
         source: Type.Enum([...SOURCES]),

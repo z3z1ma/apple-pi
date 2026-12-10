@@ -1,3 +1,5 @@
+import { taskBudgetText } from "./task-accounting.ts";
+import { taskWorkspace } from "./task-namespace.ts";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from "node:fs";
 import { join, resolve, sep } from "node:path";
@@ -34,7 +36,7 @@ import { defineOperation, toTool, validate, type Caller, type Operation } from "
 import { LISTED, listedPosition, nameAt } from "./names.ts";
 import { deadlineText, normalizeDeadline } from "./time.ts";
 import { budgetText, type BudgetTarget } from "./budgets.ts";
-import { budgetTarget, parameters } from "./parameters.ts";
+import { taskBudgetTarget, parameters } from "./parameters.ts";
 import { createTerminals } from "./pty.ts";
 import { createReader } from "./reader.ts";
 import { endMarked, HOST_MARKER, TRAJECTORY_MARKER } from "./shell.ts";
@@ -55,6 +57,7 @@ import {
   nextSelectDeadline,
 } from "./select.ts";
 import type { CompletionInput } from "./diagnostics.ts";
+import { taskExecutionOperation } from "./task-execution.ts";
 import type { AttentionEvent, HostEvent, HostState } from "./browser-contract.ts";
 
 interface HostOptions {
@@ -78,6 +81,7 @@ interface Live {
   // The run's latest response, when it was a provider error.
   failure?: undefined | { inference: number; error: string; tokens: number; contextWindow: number; overflow: boolean };
   stopping?: undefined | Promise<{ running: boolean; ended: number[] }>;
+  stoppingTask?: boolean;
   stops: number;
   runStarted?: number;
   finalReply?: boolean;
@@ -606,6 +610,8 @@ export async function createHost({
     const usage = store.usage(trajectory.id);
     const bash = admission.reading();
     const scopes = store.budgetReadings(trajectory.id, inFlight);
+    const owner = live.runId ? store.accounting.owner(live.runId) : null;
+    const taskScopes = owner === null ? [] : store.accounting.taskBudgetReadings(owner);
     const elapsed = Math.round((now - Date.parse(trajectory.created_at)) / 60000);
     return [
       `[host] inference ${usage.responses + 1}`,
@@ -627,6 +633,12 @@ export async function createHost({
         .map((t) => `advisory ancestor ${t.name} deadline ${deadlineText(t.deadline, now)}`),
       ...taskDeadlines.map((t) => `advisory task ${t.id} deadline ${deadlineText(t.deadline, now)}`),
       `bash ${bash.reserved}/${bash.total}, ${bash.queued} queued`,
+      ...(owner === null ? [] : [`run owner task ${owner} (fixed until run ends)`]),
+      ...(taskScopes.length
+        ? [
+            `task subtree limits (USD/responses advisory; concurrent runs/commands capped): ${taskScopes.map(taskBudgetText).join(" | ")}`,
+          ]
+        : []),
       ...(scopes.length
         ? [`advisory shared budget (not reserved; provider-reported cost): ${scopes.map(budgetText).join(" | ")}`]
         : []),
@@ -670,7 +682,9 @@ export async function createHost({
     description:
       "Spawn a fresh reasoning process whose first message is `message` from you. It runs concurrently. Delegate only an independently useful result.",
     parameters: parameters.spawn,
-    run: async (caller, { name, message, model, effort, budget, deadline, cwd: dir }) => {
+    run: async (caller, { name, message, model, effort, budget, deadline, task, namespace, cwd: dir }) => {
+      store.accounting.assignment(task, caller.trajectory?.id ?? null);
+      dir = taskWorkspace(store, task, dir, namespace);
       name = await startTrajectory(
         name,
         message || undefined,
@@ -680,6 +694,7 @@ export async function createHost({
         budget,
         deadline,
         caller.position(),
+        task,
       );
       return {
         text: message ? `Started ${name}.` : `Created ${name}; it is idle until a message reaches it.`,
@@ -696,7 +711,12 @@ export async function createHost({
       description:
         "Create a named trajectory that shares the history and working stack of trajectory `from` through its `entry` (an entries.id), then receives `message` from you. It runs concurrently.",
       parameters: parameters.fork,
-      run: async (caller, { name, from, entry, message, model, effort, budget, deadline, cwd: dir }) => {
+      run: async (
+        caller,
+        { name, from, entry, message, model, effort, budget, deadline, task, namespace, cwd: dir },
+      ) => {
+        store.accounting.assignment(task, caller.trajectory?.id ?? null);
+        dir = taskWorkspace(store, task, dir, namespace);
         const fork = await forkTrajectory(
           name,
           from,
@@ -708,6 +728,7 @@ export async function createHost({
           budget,
           deadline,
           caller.position(),
+          task,
         );
         return {
           text: `Forked ${fork.name} from ${fork.from} at entry ${fork.entry}.`,
@@ -716,6 +737,7 @@ export async function createHost({
       },
     }),
     ...tasks.operations,
+    taskExecutionOperation(store, { cancel: cancelTaskWork, resume: resumeTaskWork, changed: emitState }),
     defineOperation({
       name: "context_checkpoint",
       description:
@@ -754,6 +776,16 @@ export async function createHost({
       },
     }),
     defineOperation({
+      name: "task_usage",
+      description:
+        "Read direct and hierarchical recorded task resource usage and configured budget envelopes. Owners are fixed at run dispatch, not current members. USD and responses are advisory; concurrent runs and outstanding command caps bound new admissions.",
+      parameters: Type.Object({ task: Type.Integer() }),
+      run: (_caller, { task }) => {
+        const result = { ...store.accounting.taskUsage(task), budgets: store.accounting.taskBudgetReadings(task) };
+        return { text: JSON.stringify(result, null, 2), ...result };
+      },
+    }),
+    defineOperation({
       name: "completions",
       description:
         "Read a trajectory's structured run completions, newest first, and its latest run cursor (including an active run). Defaults to your own trajectory. This does not wake anyone.",
@@ -769,7 +801,7 @@ export async function createHost({
     defineOperation({
       name: "select",
       description:
-        "End this run and wait durably for nested any/all groups of events. Root timeout_ms races the expression; a nested {timeout_ms:N} is an ordinary elapsed-time predicate. Message matches pending mail, including quiet mail; human mail interrupts every wait. command_exit supports state/exit_code/success filters. agent_completion supports outcome, exact runId or after cursor (read completions before sending new work). command_event, task_state, task_status, claim_release and agent_idle are also available. Each leaf or group must have exactly one event key. Use as your only tool call in this assistant turn.",
+        "End this run and wait durably for nested any/all groups of events. Root timeout_ms races the expression; a nested {timeout_ms:N} is an ordinary elapsed-time predicate. Message matches pending mail, including quiet mail; human mail interrupts every wait. command_exit supports state/exit_code/success filters. agent_completion supports outcome, exact runId or after cursor (read completions before sending new work). task_completion filters task outcomes by exact completionId or after cursor (read task_completions). task_execution waits for exact owned work to become idle/running or its admission mode to become paused/cancelled. task_budget matches a task’s own configured advisory USD/response target at threshold fraction (default 1), measured over its subtree. command_event, task_state (revision watches via after cursor), observation, link, human_answer, artifact_revision (recorded file links), task_status, claim_release, claim_available and agent_idle are also available. Each leaf or group must have exactly one event key. Use as your only tool call in this assistant turn.",
       parameters: selectParameters,
       run: async (caller, input) => {
         const live = await terminalCaller(caller);
@@ -1091,16 +1123,18 @@ export async function createHost({
   // one of them wakes it. An idle trajectory starts a turn when a message wakes it; quiet ones wait for it.
   async function startTurn(live: Live) {
     const { id } = live.trajectory;
-    const { state, held, retired_at } = store.trajectoryById(id)!;
-    if (closed || live.stopping || state === "running" || held || retired_at || !canWake(id)) return;
-    store.setTrajectoryState(id, "running");
-    const runId = coordination.start(
-      id,
-      store
-        .pendingDeliveries(id)
-        .filter((m) => m.wake)
-        .map((m) => m.id),
-    );
+    if (closed || live.stopping || !eligibleRun(store.trajectoryById(id)!) || !canWake(id)) return;
+    const runId = store.transaction(() => {
+      store.taskExecution.clearDeferred(id);
+      store.setTrajectoryState(id, "running");
+      return coordination.start(
+        id,
+        store
+          .pendingDeliveries(id)
+          .filter((m) => m.wake)
+          .map((m) => m.id),
+      );
+    });
     live.runId = runId;
     live.completion = undefined;
     live.replyText = undefined;
@@ -1131,6 +1165,19 @@ export async function createHost({
     }
   }
 
+  function taskExecutionBlocked(id: string) {
+    const task = store.accounting.prospectiveOwner(id);
+    const blocked =
+      task !== null && (store.taskExecution.mode(task) !== "enabled" || store.accounting.runLimit(task) !== null);
+    if (blocked && (store.selectWait(id) || store.pendingDeliveries(id).some((m) => m.wake)))
+      store.taskExecution.defer(id);
+    return blocked;
+  }
+
+  function eligibleRun(t: Trajectory) {
+    return !t.retired_at && !t.held && t.state === "idle" && !taskExecutionBlocked(t.id);
+  }
+
   function canWake(id: string) {
     return store.selectWait(id)
       ? resolveSelect(store, id)
@@ -1140,9 +1187,24 @@ export async function createHost({
   async function deliver(trajectory: Trajectory) {
     if (closed || trajectory.id === WORKSPACE) return;
     const current = store.trajectoryById(trajectory.id)!;
-    if (current.retired_at || current.held || current.state === "running" || !canWake(current.id)) return;
+    if (!eligibleRun(current)) return;
+    if (!canWake(current.id)) {
+      store.taskExecution.clearDeferred(current.id);
+      return;
+    }
     await startTurn(await activate(trajectory));
     emitState();
+  }
+
+  // Deferred wakes survive restart. A run settling, a task changing focus/status or a new budget
+  // can make work admissible; reconsider just the deferred trajectories on coalesced state changes.
+  function checkDeferredRuns() {
+    if (closed) return;
+    for (const id of store.taskExecution.deferred()) {
+      const t = store.trajectoryById(id);
+      if (!t || t.retired_at) store.taskExecution.clearDeferred(id);
+      else if (eligibleRun(t)) void deliver(t).catch(() => {});
+    }
   }
 
   let waitTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1150,11 +1212,12 @@ export async function createHost({
   function checkSelects() {
     clearTimeout(waitTimer);
     if (closed) return;
-    let deadline = Infinity;
     const now = Date.now();
+    if (store.expireClaims(now)) emitState();
+    let deadline = store.nextClaimExpiry();
     for (const wait of store.selectWaits()) {
       const trajectory = store.trajectoryById(wait.trajectory_id);
-      if (!trajectory || trajectory.retired_at || trajectory.held || trajectory.state === "running") continue;
+      if (!trajectory || !eligibleRun(trajectory)) continue;
       if (resolveSelect(store, trajectory.id, now)) {
         void deliver(trajectory).catch(() => {});
       } else deadline = Math.min(deadline, nextSelectDeadline(wait, now));
@@ -1280,6 +1343,7 @@ export async function createHost({
     budget?: BudgetTarget,
     deadline?: string,
     position?: ReturnType<Caller["position"]>,
+    task?: number,
   ) {
     const target = deadline === undefined ? null : normalizeDeadline(deadline);
     const given = name === undefined ? freeName() : newName(name);
@@ -1296,6 +1360,7 @@ export async function createHost({
       },
       { base_seq: -1, messages: [], origin: "start", note: null },
       budget,
+      task,
     );
     setInitialDeadline(name, target, startedBy, position);
     added(name);
@@ -1314,6 +1379,7 @@ export async function createHost({
     budget?: BudgetTarget,
     deadline?: string,
     position?: ReturnType<Caller["position"]>,
+    task?: number,
   ) {
     const target = deadline === undefined ? null : normalizeDeadline(deadline);
     const given = newName(name);
@@ -1344,6 +1410,7 @@ export async function createHost({
         note: `forked from ${from} at entry ${entryId}`,
       },
       budget,
+      task,
     );
     setInitialDeadline(name, target, forkedBy, position);
     const fork = added(name);
@@ -1383,9 +1450,14 @@ export async function createHost({
 
   // Ends the run and the trajectory's commands, each command's result ending "Command <id> was cancelled <reason>", and
   // returns whether it was running and the commands it ended. A stop while one is in progress shares it and reports nothing.
-  async function stopLive(live: Live, reason: string) {
+  async function stopLive(live: Live, reason: string): Promise<{ running: boolean; ended: number[] }> {
     live.stops++;
-    if (live.stopping) return (await live.stopping, { running: false, ended: [] });
+    if (live.stopping) {
+      const taskOnly = live.stoppingTask;
+      await live.stopping;
+      // A concurrent trajectory Stop still owns all of its commands, not just those from the cancelled task.
+      return taskOnly ? stopLive(live, reason) : { running: false, ended: [] };
+    }
     live.stopping = (async () => {
       const running = store.trajectoryById(live.trajectory.id)!.state === "running";
       const [ended] = await Promise.all([commands.cancelOwned(live.trajectory.id, reason), live.session.abort()]);
@@ -1393,6 +1465,53 @@ export async function createHost({
       return { running, ended };
     })().finally(() => (live.stopping = undefined));
     return live.stopping;
+  }
+
+  // Stop only this exact run. A focus change during the run does not transfer its ownership; a new run
+  // dispatched before the asynchronous lookup completed must never be aborted by the old cancellation.
+  async function cancelTaskRun(runId: string, trajectoryId: string) {
+    const live = await liveOf(trajectoryId);
+    if (!live || live.runId !== runId) return;
+    if (live.stopping) {
+      await live.stopping;
+      return;
+    }
+    live.stops++;
+    live.stoppingTask = true;
+    live.stopping = (async () => {
+      await live.session.abort();
+      sync(live);
+      endUnsettledTurn(live, runId, { outcome: "cancelled", detail: "Task execution cancelled." });
+      return { running: true, ended: [] };
+    })().finally(() => {
+      live.stopping = undefined;
+      live.stoppingTask = false;
+    });
+    await live.stopping;
+    // If its prospective owner changed during this run, unrelated pending work may proceed.
+    if (!closed) void deliver(live.trajectory).catch(() => {});
+  }
+
+  async function cancelTaskWork(task: number) {
+    const { runs, commands: owned } = store.taskExecution.status(task);
+    const reason = `because task ${task} execution was cancelled`;
+    await Promise.all([
+      ...runs.map(({ runId, trajectoryId }) => cancelTaskRun(runId, trajectoryId)),
+      commands.cancelIds(
+        owned.map(({ id }) => id),
+        reason,
+      ),
+    ]);
+    // A command may have been launched at the inference boundary while the run was being aborted.
+    await commands.cancelIds(
+      store.taskExecution.activeCommands(task).map(({ id }) => id),
+      reason,
+    );
+  }
+
+  function resumeTaskWork(task: number) {
+    for (const t of store.trajectories())
+      if (store.accounting.prospectiveOwner(t.id) === task) void deliver(t).catch(() => {});
   }
 
   // Holds the trajectories for the stopper (null: the human) and ends their runs, commands and marked processes. Unless
@@ -1521,12 +1640,24 @@ export async function createHost({
     defineOperation({
       name: "set_budget",
       description:
-        "Set a trajectory's advisory subtree budget (human only after creation). Empty target removes constraints; baseline is retained. Targets do not block work.",
-      parameters: Type.Object({ name: Type.String(), budget: budgetTarget }),
-      run: (caller, { name, budget }) => {
+        "Set a trajectory or task subtree budget (human only after creation). USD/responses advisory; task concurrent runs and outstanding commands capped. Empty target removes constraints; usage is retained.",
+      parameters: Type.Object({
+        name: Type.Optional(Type.String()),
+        task: Type.Optional(Type.Integer()),
+        budget: taskBudgetTarget,
+      }),
+      run: (caller, { name, task, budget }) => {
         if (caller.trajectory)
           throw new Error("Only the human may adjust a budget after creation; start/fork accept optional targets.");
-        const scope = store.requireTrajectory(name);
+        if ((task === undefined) === (name === undefined)) throw new Error("Name exactly one task or trajectory.");
+        if (task !== undefined) {
+          store.accounting.setTaskBudget(task, budget);
+          emitState();
+          return { text: `Set budget for task ${task}.` };
+        }
+        if (budget.max_concurrent_runs !== undefined || budget.max_active_commands !== undefined)
+          throw new Error("Concurrent run and command caps are task-only limits.");
+        const scope = store.requireTrajectory(name!);
         store.setBudget(scope.id, budget);
         store.addFact(
           scope.id,
@@ -1623,10 +1754,12 @@ export async function createHost({
     watchers.add(made.reconcile);
     watchers.add(reportBrokenDebts);
     watchers.add(checkSelects);
+    watchers.add(checkDeferredRuns);
     // Schedule recovery after host construction, including direct (non-HTTP) embedding.
     setImmediate(() => {
       if (closed) return;
       checkSelects();
+      checkDeferredRuns();
       for (const id of store.pendingSelectResumes()) {
         const t = store.trajectoryById(id);
         if (t) void deliver(t).catch(() => {});

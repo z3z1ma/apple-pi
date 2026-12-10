@@ -1,10 +1,26 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { Group } from "./peers.ts";
 import { profileProblem } from "./profile.ts";
+import {
+  explicitTaskOutcome,
+  type ExplicitTaskOutcome,
+  type TaskOutcome,
+  type TaskCompletion,
+} from "../src/core/task-outcome.ts";
+export type { TaskCompletion } from "../src/core/task-outcome.ts";
 
 /** Native, file-backed tasks shared by every member of one live peer group. */
 type TaskStatus = "draft" | "ready" | "closed";
@@ -21,12 +37,15 @@ interface TaskStatusChange {
   changed_by: string;
   changed_session_id: string;
   changed_at: string;
+  completion?: { id: string; outcome: TaskOutcome; result: unknown };
 }
 export interface TaskRecord {
   version: 1;
   id: number;
   title: string;
   dir: string;
+  /** Launch cwd convention only; not an access boundary. */
+  workspace: string | null;
   parent_id: number | null;
   status: TaskStatus;
   created_by: string;
@@ -45,6 +64,8 @@ interface TaskFocus {
   task: number;
 }
 export interface TaskDetails extends TaskRecord {
+  /** Effective cwd convention, including the default when unset in metadata. */
+  workspace: string;
   file: string;
   /** null means task.md was removed after creation. */
   description: string | null;
@@ -68,10 +89,14 @@ export interface TaskState {
   updated_session_id: string;
   updated_at: string;
 }
+export interface TaskStateEvent extends TaskState {
+  removed: boolean;
+}
 interface StateFile {
   version: 1;
   revision: number;
   states: TaskState[];
+  events: TaskStateEvent[];
 }
 export interface Claim {
   id: string;
@@ -80,6 +105,8 @@ export interface Claim {
   owner_id: string;
   owner: string;
   acquired_at: string;
+  mode: ClaimMode;
+  expires_at: string | null;
 }
 
 const OBJECT = { additionalProperties: false } as const;
@@ -131,10 +158,18 @@ function claimFile(group: Group): string {
   return join(tasksRoot(group), "claims.json");
 }
 function stateData(group: Group): StateFile {
-  const data: StateFile = readOptionalFile(stateFile(group), { version: 1, revision: 0, states: [] });
+  const data: StateFile = readOptionalFile(stateFile(group), { version: 1, revision: 0, states: [], events: [] });
   if (data.version !== 1 || !Number.isSafeInteger(data.revision) || data.revision < 0 || !Array.isArray(data.states))
     throw Error(`Invalid task state: ${stateFile(group)}`);
+  // Older files retain only the current projection. Preserve known revisions, but
+  // never invent history for deleted or superseded keys.
+  data.events ??= data.states.map((state) => ({ ...state, removed: false })).sort((a, b) => a.revision - b.revision);
+  if (!Array.isArray(data.events)) throw Error(`Invalid task state history: ${stateFile(group)}`);
   return data;
+}
+export function listTaskStateEvents(group: Group, id: number): TaskStateEvent[] {
+  record(group, id);
+  return stateData(group).events.filter((event) => event.task_id === id);
 }
 export function listTaskStates(group: Group, id: number): TaskState[] {
   record(group, id);
@@ -147,11 +182,18 @@ function checkedKey(key: string): string {
   if (typeof key !== "string" || !key.trim()) throw Error("A nonempty key or resource is required.");
   return key;
 }
-interface StateOptions {
-  key?: string | undefined;
+interface StateMutation {
+  key: string;
   value?: unknown;
   remove?: boolean | undefined;
   expected?: number | null | undefined;
+}
+interface StateOptions extends Omit<StateMutation, "key"> {
+  key?: string | undefined;
+  prefix?: string | undefined;
+  snapshot?: boolean | undefined;
+  at?: number | undefined;
+  transaction?: StateMutation[] | undefined;
 }
 function jsonValue(value: unknown): value is JSONValue {
   if (value === null || typeof value === "boolean" || typeof value === "string") return true;
@@ -161,85 +203,202 @@ function jsonValue(value: unknown): value is JSONValue {
   const prototype = Object.getPrototypeOf(value);
   return (prototype === null || prototype === Object.prototype) && Object.values(value).every(jsonValue);
 }
-function stateMutation(options: StateOptions): boolean {
-  const { key, value, remove, expected } = options;
-  const write = value !== undefined || remove === true;
-  if (remove && value !== undefined) throw Error("Specify value or remove, not both.");
-  if ((write || expected !== undefined) && key === undefined) throw Error("State mutations need a key.");
-  if (expected !== undefined && !write) throw Error("Expected revision applies only to state mutations.");
-  return write;
+export function stateKeyMatches(
+  key: string,
+  filter: { key?: string | undefined; prefix?: string | undefined },
+): boolean {
+  return (
+    (filter.key === undefined || key === filter.key) &&
+    (filter.prefix === undefined || key === filter.prefix || key.startsWith(filter.prefix + "/"))
+  );
 }
-function checkExpected(expected: StateOptions["expected"]): void {
+function checkExpected(expected: StateMutation["expected"]): void {
   if (expected !== undefined && expected !== null && (!Number.isSafeInteger(expected) || expected < 1))
     throw Error("Expected revision must be a positive integer or null (absent).");
 }
-function taskState(group: Group, actor: Actor, id: number, options: StateOptions) {
-  const write = stateMutation(options);
+function checkStateKey(key: string): void {
+  checkedKey(key);
+  if (key.length > 200) throw Error("State key needs 1–200 characters.");
+}
+function isWrite(options: Omit<StateMutation, "key">): boolean {
+  return options.value !== undefined || options.remove === true;
+}
+function checkMutation(options: StateMutation, guardAllowed: boolean): void {
+  checkStateKey(options.key);
   checkExpected(options.expected);
+  if (options.remove && options.value !== undefined) throw Error("Specify value or remove, not both.");
+  if (!isWrite(options) && (!guardAllowed || options.expected === undefined))
+    throw Error("State mutation needs a value or removal (or an expected revision in a transaction).");
+  if (
+    options.value !== undefined &&
+    (!jsonValue(options.value) || Buffer.byteLength(JSON.stringify(options.value)) > 16384)
+  )
+    throw Error("Task state needs a JSON value no larger than 16 KiB.");
+}
+function checkTransaction(items: StateMutation[]): void {
+  if (!items.length || items.length > 128) throw Error("State transaction needs 1–128 entries.");
+  const keys = new Set<string>();
+  for (const item of items) {
+    checkMutation(item, true);
+    if (keys.has(item.key)) throw Error(`Duplicate state transaction key: ${item.key}`);
+    keys.add(item.key);
+  }
+}
+function transactionOptions(options: StateOptions): StateMutation[] {
+  const { transaction, key, prefix, snapshot, at, expected } = options;
+  if (
+    key !== undefined ||
+    prefix !== undefined ||
+    snapshot ||
+    at !== undefined ||
+    isWrite(options) ||
+    expected !== undefined
+  )
+    throw Error("State transaction cannot be combined with other state options.");
+  checkTransaction(transaction!);
+  return transaction!;
+}
+function checkStateScope(key?: string, prefix?: string): void {
+  if (key !== undefined) checkStateKey(key);
+  if (prefix !== undefined) checkStateKey(prefix);
+  if (key !== undefined && prefix !== undefined) throw Error("Specify key or prefix, not both.");
+}
+function singleMutation(options: StateOptions): StateMutation | null {
+  const { key, prefix, snapshot, at, expected } = options;
+  checkStateScope(key, prefix);
+  if (!isWrite(options)) {
+    if (expected !== undefined) throw Error("Expected revision applies only to state mutations.");
+    return null;
+  }
+  if (key === undefined || prefix !== undefined || snapshot || at !== undefined)
+    throw Error("State mutations need a key and cannot use read options.");
+  const mutation = { ...options, key };
+  checkMutation(mutation, false);
+  return mutation;
+}
+function taskState(group: Group, actor: Actor, id: number, options: StateOptions) {
   record(group, id);
   const data = stateData(group);
-  const states = data.states.filter((state) => state.task_id === id);
-  if (options.key === undefined) return { states };
-  const key = checkedKey(options.key);
-  const current = states.find((state) => state.key === key) ?? null;
-  if (!write) return { current };
-  return applyState(group, data, actor, id, key, options, current);
+  if (options.transaction !== undefined) return applyTransaction(group, data, actor, id, transactionOptions(options));
+  const mutation = singleMutation(options);
+  if (!mutation) return readState(data, id, options);
+  const result = applyTransaction(group, data, actor, id, [mutation]);
+  return { applied: result.applied, current: result.records[0]!.current };
 }
-function applyState(
-  group: Group,
-  data: StateFile,
-  actor: Actor,
-  id: number,
-  key: string,
-  options: StateOptions,
-  current: TaskState | null,
-) {
-  if (options.expected !== undefined && (current?.revision ?? null) !== options.expected)
-    return { applied: false, current };
-  if (options.remove && !current) return { applied: true, current: null };
-  return { applied: true, current: writeState(group, data, actor, id, key, options) };
+function projectionAt(data: StateFile, id: number, cursor: number): TaskState[] {
+  const states = new Map<string, TaskState>();
+  for (const { removed, ...event } of data.events) {
+    if (event.task_id !== id || event.revision > cursor) continue;
+    if (removed) states.delete(event.key);
+    else states.set(event.key, event);
+  }
+  return [...states.values()];
+}
+function stateCursor(data: StateFile, at: number | undefined): number {
+  const cursor = at ?? data.revision;
+  if (!Number.isSafeInteger(cursor) || cursor < 0 || cursor > data.revision)
+    throw Error("State cursor must be an existing nonnegative revision or zero.");
+  return cursor;
+}
+function readState(data: StateFile, id: number, options: StateOptions) {
+  const { snapshot, at, key } = options;
+  const cursor = stateCursor(data, at);
+  const states = (at === undefined ? data.states.filter((s) => s.task_id === id) : projectionAt(data, id, cursor))
+    .filter((s) => stateKeyMatches(s.key, options))
+    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  if (snapshot || at !== undefined) return { cursor, states };
+  if (key !== undefined) return { current: states[0] ?? null };
+  return { states };
+}
+function applyTransaction(group: Group, data: StateFile, actor: Actor, id: number, items: StateMutation[]) {
+  const current = (key: string) => data.states.find((s) => s.task_id === id && s.key === key) ?? null;
+  const conflicts = items
+    .filter((item) => item.expected !== undefined && item.expected !== (current(item.key)?.revision ?? null))
+    .map((item) => item.key);
+  if (!conflicts.length) {
+    const before = data.revision;
+    const timestamp = now();
+    for (const item of items) if (isWrite(item)) writeState(data, actor, id, item, current(item.key), timestamp);
+    if (before !== data.revision) {
+      atomicWrite(stateFile(group), data);
+      group.changed?.();
+    }
+  }
+  return {
+    applied: conflicts.length === 0,
+    conflicts,
+    records: items.map(({ key }) => ({ key, current: current(key) })),
+  };
 }
 function writeState(
-  group: Group,
   data: StateFile,
   actor: Actor,
   id: number,
-  key: string,
-  options: StateOptions,
-): TaskState | null {
-  if (!options.remove && !jsonValue(options.value)) throw Error("Task state needs a JSON value.");
+  options: StateMutation,
+  current: TaskState | null,
+  timestamp: string,
+): void {
+  if (options.remove ? !current : current && JSON.stringify(current.value) === JSON.stringify(options.value)) return;
   const revision = data.revision + 1;
   if (!Number.isSafeInteger(revision)) throw Error("Task state revision exhausted.");
-  const next: TaskState | null = options.remove
-    ? null
-    : {
-        task_id: id,
-        key,
-        value: options.value as JSONValue,
-        revision,
-        updated_by: actor.name,
-        updated_session_id: actor.sessionId,
-        updated_at: now(),
-      };
+  const next: TaskState = {
+    task_id: id,
+    key: options.key,
+    value: options.remove ? null : (options.value as JSONValue),
+    revision,
+    updated_by: actor.name,
+    updated_session_id: actor.sessionId,
+    updated_at: timestamp,
+  };
   data.revision = revision;
-  data.states = data.states.filter((state) => state.task_id !== id || state.key !== key);
-  if (next) data.states.push(next);
-  atomicWrite(stateFile(group), data);
-  group.changed?.();
-  return next;
+  data.states = data.states.filter((state) => state.task_id !== id || state.key !== options.key);
+  if (!options.remove) data.states.push(next);
+  data.events.push({ ...next, removed: options.remove === true });
+}
+type ClaimMode = "exclusive" | "shared";
+interface ClaimRequest {
+  resource?: string | undefined;
+  resources?: string[] | undefined;
+  task?: number | undefined;
+  mode?: ClaimMode | undefined;
+}
+interface ClaimOptions extends ClaimRequest {
+  lease_ms?: number | undefined;
+  release?: boolean | undefined;
+  transfer_to?: string | undefined;
+}
+const CLAIM_REQUEST_FIELDS = {
+  resource: Type.Optional(Type.String()),
+  resources: Type.Optional(Type.Array(Type.String(), { minItems: 1, maxItems: 100 })),
+  task: Type.Optional(ID),
+  mode: Type.Optional(Type.Union([Type.Literal("exclusive"), Type.Literal("shared")])),
+};
+export const CLAIM_REQUEST = Type.Object(CLAIM_REQUEST_FIELDS, OBJECT);
+export function claimResources(request: ClaimRequest): string[] {
+  const { resource, resources } = request;
+  if ((resource === undefined) === (resources === undefined)) throw Error("Specify resource or resources, not both.");
+  const names = resources ?? [resource!];
+  if (!names.length || names.length > 100 || names.some((r) => !r.trim() || r.length > 2048))
+    throw Error("Provide 1–100 resources, each with 1–2048 characters.");
+  if (new Set(names).size !== names.length) throw Error("Duplicate resources.");
+  return names;
 }
 function rawClaims(group: Group): Claim[] {
   const data = readOptionalFile(claimFile(group), { version: 1, claims: [] as Claim[] });
   if (data.version !== 1 || !Array.isArray(data.claims)) throw Error(`Invalid task claims: ${claimFile(group)}`);
-  return data.claims;
+  // Older files omitted both fields and held only exclusive, indefinite claims.
+  return data.claims.map((claim) => ({
+    ...claim,
+    mode: claim.mode ?? "exclusive",
+    expires_at: claim.expires_at ?? null,
+  }));
 }
 /** Claim ownership is native session identity; disconnected generations cannot hold a live claim. */
 export function listClaims(group: Group): Claim[] {
   const live = currentSessionIds(group);
-  return rawClaims(group).filter((claim) => live.has(claim.owner_id));
-}
-export function inspectClaim(group: Group, resource: string): Claim | null {
-  return listClaims(group).find((claim) => claim.resource === resource) ?? null;
+  live.add(HUMAN.sessionId);
+  const at = now();
+  return rawClaims(group).filter((claim) => live.has(claim.owner_id) && (!claim.expires_at || claim.expires_at > at));
 }
 function saveClaims(group: Group, claims: Claim[]): void {
   atomicWrite(claimFile(group), { version: 1, claims });
@@ -250,32 +409,106 @@ export function releaseClaims(group: Group, sessionId: string): void {
   const remaining = claims.filter((claim) => claim.owner_id !== sessionId);
   if (claims.length !== remaining.length) saveClaims(group, remaining);
 }
-/** Check and mutate with no async boundary: all peers in a live Group share one JS event loop. */
-function claimResource(group: Group, actor: Actor, resource: string, task?: number, release = false) {
-  checkedKey(resource);
-  if (task !== undefined) record(group, task);
-  const claims = listClaims(group);
-  const claim = claims.find((candidate) => candidate.resource === resource) ?? null;
-  if (release) {
-    if (!claim || (actor.sessionId !== HUMAN.sessionId && claim.owner_id !== actor.sessionId))
-      return { released: false, claim };
+function blocksClaim(claim: Claim, request: ClaimRequest, ownerId: string) {
+  const mode = request.mode ?? "exclusive";
+  return claim.owner_id === ownerId
+    ? claim.task_id !== (request.task ?? null) || claim.mode !== mode
+    : claim.mode === "exclusive" || mode === "exclusive";
+}
+function matchingClaims(group: Group, request: ClaimRequest) {
+  const resources = claimResources(request);
+  if (request.task !== undefined) record(group, request.task);
+  return listClaims(group).filter((claim) => resources.includes(claim.resource));
+}
+export function claimBlockers(
+  group: Group,
+  request: ClaimRequest,
+  member: Group["members"] extends Map<string, infer M> ? M : never,
+): Claim[] {
+  const ownerId = taskSessionId(group, member);
+  if (!ownerId) throw Error("No native session identity.");
+  return matchingClaims(group, request).filter((claim) => blocksClaim(claim, request, ownerId));
+}
+function acquireClaimSet(group: Group, actor: Actor, options: ClaimOptions, claims: Claim[]) {
+  const names = claimResources(options);
+  const blockers = claims.filter(
+    (claim) => names.includes(claim.resource) && blocksClaim(claim, options, actor.sessionId),
+  );
+  if (blockers.length) return { acquired: false, claims: [], blockers, claim: blockers[0] };
+  const time = Date.now();
+  const acquired = names.map(
+    (resource): Claim =>
+      claims.find((c) => c.resource === resource && c.owner_id === actor.sessionId) ?? {
+        id: randomUUID(),
+        resource,
+        task_id: options.task ?? null,
+        owner_id: actor.sessionId,
+        owner: actor.name,
+        mode: options.mode ?? "exclusive",
+        acquired_at: new Date(time).toISOString(),
+        expires_at: options.lease_ms === undefined ? null : new Date(time + options.lease_ms).toISOString(),
+      },
+  );
+  const added = acquired.filter((claim) => !claims.includes(claim));
+  if (added.length) saveClaims(group, [...claims, ...added]);
+  return { acquired: true, claims: acquired, blockers: [], claim: acquired[0] };
+}
+function releaseClaimSet(group: Group, actor: Actor, options: ClaimOptions, claims: Claim[]) {
+  const names = claimResources(options);
+  const held = claims.filter((claim) => names.includes(claim.resource));
+  const mine = held.filter((claim) => actor.sessionId === HUMAN.sessionId || actor.sessionId === claim.owner_id);
+  const blockers = held.filter((claim) => !mine.includes(claim));
+  if (mine.length)
     saveClaims(
       group,
-      claims.filter((candidate) => candidate !== claim),
+      claims.filter((claim) => !mine.includes(claim)),
     );
-    return { released: true, claim: null };
-  }
-  if (claim) return { acquired: claim.owner_id === actor.sessionId, claim };
-  const next: Claim = {
-    id: randomUUID(),
-    resource,
-    task_id: task ?? null,
-    owner_id: actor.sessionId,
-    owner: actor.name,
-    acquired_at: now(),
-  };
-  saveClaims(group, [...claims, next]);
-  return { acquired: true, claim: next };
+  return { released: mine.length > 0, claims: mine, blockers, claim: mine[0] ?? blockers[0] ?? null };
+}
+function transferTarget(group: Group, name: string): Actor {
+  if (name.toLowerCase() === "human") return HUMAN;
+  const member = group.members.get(name.replace(/^@/, "").toLowerCase());
+  if (!member || member.stopped || member.stopping) throw Error(`No active peer ${name}.`);
+  const sessionId = taskSessionId(group, member);
+  if (!sessionId) throw Error(`No native session identity for ${name}.`);
+  return { name: member.name, sessionId };
+}
+function transferClaim(group: Group, actor: Actor, resource: string, targetName: string, claims: Claim[]) {
+  const target = transferTarget(group, targetName);
+  const held = claims.filter((claim) => claim.resource === resource);
+  const before = held.find((claim) => claim.owner_id === actor.sessionId);
+  if (!before || held.some((claim) => claim.owner_id === target.sessionId))
+    return { transferred: false, claim: before ?? null };
+  const next = { ...before, id: randomUUID(), owner: target.name, owner_id: target.sessionId, acquired_at: now() };
+  saveClaims(group, [...claims.filter((claim) => claim !== before), next]);
+  return { transferred: true, claim: next };
+}
+function validateAcquisitionOptions({ lease_ms, mode }: ClaimOptions) {
+  if (lease_ms !== undefined && (!Number.isSafeInteger(lease_ms) || lease_ms < 1 || lease_ms > 2147483647))
+    throw Error("lease_ms must be 1–2147483647 milliseconds.");
+  if (mode !== undefined && mode !== "exclusive" && mode !== "shared") throw Error("Invalid claim mode.");
+}
+function checkClaimOptions(options: ClaimOptions) {
+  const names = claimResources(options);
+  const { release, transfer_to } = options;
+  validateAcquisitionOptions(options);
+  if (release && transfer_to !== undefined) throw Error("Specify release or transfer_to, not both.");
+  if (
+    (release || transfer_to !== undefined) &&
+    (options.lease_ms !== undefined || options.mode !== undefined || options.task !== undefined)
+  )
+    throw Error("Acquisition options cannot be used for release or transfer.");
+  if (transfer_to !== undefined && names.length !== 1) throw Error("Transfer requires one resource.");
+  return names;
+}
+/** Check and mutate with no async boundary: all peers in a live Group share one JS event loop. */
+function claimResource(group: Group, actor: Actor, options: ClaimOptions) {
+  const names = checkClaimOptions(options);
+  if (options.task !== undefined) record(group, options.task);
+  const claims = listClaims(group);
+  if (options.release) return releaseClaimSet(group, actor, options, claims);
+  if (options.transfer_to !== undefined) return transferClaim(group, actor, names[0]!, options.transfer_to, claims);
+  return acquireClaimSet(group, actor, options, claims);
 }
 
 function record(group: Group, id: number): TaskRecord {
@@ -290,7 +523,24 @@ function record(group: Group, id: number): TaskRecord {
   }
   const task = value as TaskRecord;
   if (!validTask(task, id)) throw Error(`Task ${id} metadata is invalid: ${file}`);
-  return task;
+  return { ...task, workspace: task.workspace ?? null };
+}
+
+/** Resolve and lazily create the opt-in task launch cwd. */
+export function taskWorkspace(group: Group, id: number): string {
+  const task = record(group, id);
+  if (task.workspace !== null) {
+    if (!statSync(task.workspace, { throwIfNoEntry: false })?.isDirectory())
+      throw Error(`Task ${id} workspace is not an existing directory: ${task.workspace}`);
+    return task.workspace;
+  }
+  const workspace = join(task.dir, "workspace");
+  mkdirSync(workspace, { recursive: true, mode: 0o700 });
+  return workspace;
+}
+
+function validWorkspace(workspace: unknown): boolean {
+  return workspace == null || (typeof workspace === "string" && workspace.length > 0);
 }
 
 function validTask(task: TaskRecord, id: number): boolean {
@@ -300,6 +550,7 @@ function validTask(task: TaskRecord, id: number): boolean {
     task.id === id &&
     typeof task.title === "string" &&
     typeof task.dir === "string" &&
+    validWorkspace(task.workspace) &&
     ["draft", "ready", "closed"].includes(task.status) &&
     Array.isArray(task.participants) &&
     Array.isArray(task.status_history)
@@ -336,6 +587,11 @@ function focused(group: Group): TaskFocus[] {
   }
 }
 
+/** Durable focus is keyed by native session identity, never the reusable display name. */
+export function focusedTask(group: Group, sessionId: string): number | null {
+  return focused(group).find((entry) => entry.session_id === sessionId)?.task ?? null;
+}
+
 function saveFocus(group: Group, focus: TaskFocus[]): void {
   atomicWrite(focusFile(group), { version: 1, focus });
 }
@@ -369,6 +625,47 @@ export function listTasks(group: Group): TaskRecord[] {
     .sort((a, b) => a.id - b.id);
 }
 
+/** Old task files contain closed transitions but no IDs. Assign their immutable prefix
+ * a deterministic sequence, then persist IDs on each new close atomically with lifecycle. */
+export function listTaskCompletions(group: Group): TaskCompletion[] {
+  const closed = listTasks(group).flatMap((task) =>
+    task.status_history.filter((change) => change.status === "closed").map((change) => ({ task: task.id, change })),
+  );
+  const legacy = closed
+    .filter(({ change }) => !change.completion)
+    .sort((a, b) => a.change.changed_at.localeCompare(b.change.changed_at) || a.task - b.task);
+  const legacyIds = new Map(legacy.map(({ change }, index) => [change, String(index + 1)]));
+  return closed
+    .map(({ task, change }) => ({
+      id: change.completion?.id ?? legacyIds.get(change)!,
+      task,
+      outcome: change.completion?.outcome ?? ("unspecified" as const),
+      result: change.completion?.result ?? null,
+      detail: change.outcome,
+      changedBy: change.changed_session_id === HUMAN.sessionId ? null : change.changed_session_id,
+      completedAt: change.changed_at,
+    }))
+    .sort((a, b) => (BigInt(a.id) > BigInt(b.id) ? -1 : BigInt(a.id) < BigInt(b.id) ? 1 : 0));
+}
+export function readTaskCompletions(group: Group, id: number) {
+  record(group, id);
+  const completions = listTaskCompletions(group).filter((completion) => completion.task === id);
+  return { task: id, cursor: completions[0]?.id ?? "0", completions };
+}
+export function matchTaskCompletion(
+  group: Group,
+  criteria: { task: number; outcome?: TaskOutcome; after?: string; completionId?: string },
+) {
+  if (criteria.after !== undefined && criteria.completionId !== undefined)
+    throw Error("Specify completionId or after, not both.");
+  return readTaskCompletions(group, criteria.task).completions.find(
+    (completion) =>
+      (criteria.outcome === undefined || criteria.outcome === completion.outcome) &&
+      (criteria.completionId === undefined || criteria.completionId === completion.id) &&
+      (criteria.after === undefined || BigInt(completion.id) > BigInt(criteria.after)),
+  );
+}
+
 /** Read metadata and the current task.md without needing an ExtensionContext. */
 export function readTask(group: Group, id: number): TaskDetails {
   const task = record(group, id);
@@ -384,6 +681,7 @@ export function readTask(group: Group, id: number): TaskDetails {
   const live = currentSessionIds(group);
   return {
     ...task,
+    workspace: task.workspace ?? join(task.dir, "workspace"),
     file,
     description,
     current_participants: task.participants.filter((p) => !p.left_at && live.has(p.session_id)),
@@ -416,6 +714,8 @@ function nextId(group: Group): number {
 interface CreateOptions {
   body?: string | undefined;
   path?: string | undefined;
+  workspace?: string | undefined;
+  cwd?: string | undefined;
   parent?: number | undefined;
   sourceEntryId?: string | null;
 }
@@ -435,11 +735,19 @@ function initializeTaskDirectory(group: Group, id: number, dir: string, body: st
   if (body !== undefined || !existsSync(file)) writeFileSync(file, body ?? "", { mode: 0o600, flag: "wx" });
 }
 
+function configuredWorkspace(group: Group, options: CreateOptions): string | null {
+  if (options.workspace === undefined) return null;
+  if (!options.workspace.trim() || options.workspace.includes("\0"))
+    throw Error("Task workspace path must be nonempty and contain no NUL characters.");
+  return resolve(options.cwd ?? group.cwd, options.workspace);
+}
+
 function createTask(group: Group, actor: Actor, title: string, options: CreateOptions): TaskDetails {
   title = checkedTitle(title);
   if (options.parent !== undefined) record(group, options.parent);
   const id = nextId(group);
   const dir = options.path === undefined ? join(tasksRoot(group), String(id)) : resolve(group.cwd, options.path);
+  const workspace = configuredWorkspace(group, options);
   initializeTaskDirectory(group, id, dir, options.body);
   const timestamp = now();
   const task: TaskRecord = {
@@ -447,13 +755,14 @@ function createTask(group: Group, actor: Actor, title: string, options: CreateOp
     id,
     title,
     dir,
+    workspace,
     parent_id: options.parent ?? null,
     status: "draft",
     created_by: actor.name,
     created_session_id: actor.sessionId,
     created_at: timestamp,
     source_entry_id: options.sourceEntryId ?? null,
-    source_task_id: focused(group).find((f) => f.session_id === actor.sessionId)?.task ?? null,
+    source_task_id: focusedTask(group, actor.sessionId),
     outcome: null,
     updated_at: timestamp,
     participants: [],
@@ -511,18 +820,42 @@ function setTitle(group: Group, id: number, title: string): TaskDetails {
   return readTask(group, id);
 }
 
-function setStatus(group: Group, actor: Actor, id: number, status: TaskStatus, outcome?: string): TaskDetails {
+interface StatusOptions {
+  outcome?: string | undefined;
+  completion?: ExplicitTaskOutcome | undefined;
+  result?: unknown;
+}
+function closedChange(group: Group, options: StatusOptions): NonNullable<TaskStatusChange["completion"]> {
+  if (!options.completion && !options.outcome?.trim())
+    throw Error("Closing a task needs an outcome, reference or explicit completion.");
+  if (options.result !== undefined && !jsonValue(options.result))
+    throw Error("Task completion result needs a JSON value.");
+  const last = listTaskCompletions(group)[0];
+  return {
+    id: (BigInt(last?.id ?? "0") + 1n).toString(),
+    outcome: options.completion ?? "unspecified",
+    result: options.result ?? null,
+  };
+}
+function statusCompletion(group: Group, status: TaskStatus, options: StatusOptions) {
+  if (status === "closed") return closedChange(group, options);
+  if (options.completion !== undefined || options.result !== undefined)
+    throw Error("completion and result are valid only when closing a task.");
+  return undefined;
+}
+function setStatus(group: Group, actor: Actor, id: number, status: TaskStatus, options: StatusOptions): TaskDetails {
   const task = record(group, id);
   if (task.status === status) throw Error(`Task ${id} is already ${status}.`);
-  if (status === "closed" && !outcome?.trim()) throw Error("Closing a task needs an outcome or reference.");
+  const completion = statusCompletion(group, status, options);
   task.status = status;
-  task.outcome = status === "closed" ? outcome!.trim() : null;
+  task.outcome = status === "closed" ? options.outcome?.trim() || null : null;
   task.status_history.push({
     status,
     outcome: task.outcome,
     changed_by: actor.name,
     changed_session_id: actor.sessionId,
     changed_at: now(),
+    ...(completion ? { completion } : {}),
   });
   save(group, task);
   group.changed?.();
@@ -534,6 +867,11 @@ function currentParticipants(group: Group, task: TaskRecord): TaskParticipation[
   return task.participants.filter((p) => !p.left_at && live.has(p.session_id));
 }
 
+function completionSummary(task: TaskDetails) {
+  if (task.status !== "closed") return "";
+  const completion = task.status_history.at(-1)?.completion;
+  return `Completion: ${completion?.outcome ?? "unspecified"}${completion ? ` (id ${completion.id})` : ""}`;
+}
 function summary(group: Group, task: TaskDetails): string {
   const active = currentParticipants(group, task).map(
     (p) => `${p.name}${task.focused.some((n) => sameName(n, p.name)) ? " (focused)" : ""}`,
@@ -542,8 +880,10 @@ function summary(group: Group, task: TaskDetails): string {
     `Task ${task.id} “${task.title}” · ${task.status} · ${task.dir}`,
     `${task.file}: ${task.description === null ? "no file" : task.description ? `${lineCount(task.description)} line${lineCount(task.description) === 1 ? "" : "s"}` : "empty"}`,
     `On it: ${active.join(", ") || "nobody"}`,
+    `Execution workspace (opt-in): ${task.workspace}`,
     task.parent_id !== null && `Part of task ${task.parent_id}`,
     task.outcome && `Outcome: ${task.outcome}`,
+    completionSummary(task),
   ]
     .filter(Boolean)
     .join("\n");
@@ -609,6 +949,25 @@ function commandGroup(pi: ExtensionAPI, current: TaskCurrent, ctx: ExtensionComm
   return me.group;
 }
 
+function humanStatusOptions(rest: string | undefined): StatusOptions {
+  const explicit = /^--(success|failure|cancelled)(?:\s+([\s\S]+))?$/.exec(rest?.trim() ?? "");
+  return explicit ? { completion: explicit[1] as ExplicitTaskOutcome, outcome: explicit[2] } : { outcome: rest };
+}
+async function confirmClose(group: Group, id: number, options: StatusOptions, ctx: ExtensionCommandContext) {
+  const task = readTask(group, id);
+  if (!options.completion && !options.outcome?.trim()) throw Error("Closing a task needs an outcome or reference.");
+  const detail = options.outcome?.trim() ?? "(no summary)";
+  if (
+    await ctx.ui.confirm(
+      "Close Apple Pi task?",
+      `Task ${id} “${task.title}”\nCompletion: ${options.completion ?? "unspecified"}\nOutcome: ${detail}`,
+    )
+  )
+    return true;
+  ctx.ui.notify(`Task ${id} was not closed; nothing changed.`, "info");
+  return false;
+}
+
 function commandError(ctx: ExtensionCommandContext, error: unknown): void {
   ctx.ui.notify(error instanceof Error ? error.message : String(error), "warning");
 }
@@ -619,27 +978,30 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
     name: "create_task",
     label: "Create task",
     description:
-      "Create a shared task with a one-line title and a directory. task.md is its full Markdown description; body writes it, while an existing task.md at path is kept. It starts as draft with no participants. parent makes it part of another task. Creation starts no agent.",
+      "Create a shared task with a one-line title and a directory. task.md is its full Markdown description; body writes it, while an existing task.md at path is kept. It starts as draft with no participants. parent makes it part of another task. workspace sets the cwd for opt-in namespaced peer launches (default task dir/workspace); it is not a sandbox. Creation starts no agent.",
     parameters: Type.Object(
       {
         title: Type.String(),
         body: Type.Optional(Type.String()),
         path: Type.Optional(Type.String()),
+        workspace: Type.Optional(Type.String()),
         parent: Type.Optional(ID),
       },
       OBJECT,
     ),
-    async execute(_id, { title, body, path, parent }, _signal, _update, ctx) {
+    async execute(_id, { title, body, path, workspace, parent }, _signal, _update, ctx) {
       const { group, actor } = need(pi, current, ctx);
       const task = createTask(group, actor, title, {
         body,
         path,
+        workspace,
+        cwd: ctx.cwd,
         parent,
         sourceEntryId: ctx.sessionManager.getLeafId(),
       });
       const lines = task.description ? lineCount(task.description) : 0;
       return text(
-        `Created task ${task.id}. Its directory is ${task.dir}; its description is ${task.file} (${task.description ? `${lines} line${lines === 1 ? "" : "s"}` : "empty"}).`,
+        `Created task ${task.id}. Its directory is ${task.dir}; its description is ${task.file} (${task.description ? `${lines} line${lines === 1 ? "" : "s"}` : "empty"}). Execution workspace (opt-in): ${task.workspace}.`,
         { task },
       );
     },
@@ -687,23 +1049,48 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
     name: "set_task_status",
     label: "Set task status",
     description:
-      "Set a shared task to draft, ready or closed. Closing needs an outcome or reference; draft or ready reopens it. The result names non-closed child tasks. No agent is started or woken.",
-    parameters: Type.Object({ task: ID, status: STATUS, outcome: Type.Optional(Type.String()) }, OBJECT),
-    async execute(_id, { task: id, status, outcome }, _signal, _update, ctx) {
+      "Set a shared task to draft, ready or closed. Closing needs legacy outcome summary/reference or an explicit completion (success, failure, cancelled), with optional JSON result. Legacy closes are unspecified, not success. Draft/ready reopens without erasing completion history. The result names non-closed child tasks; no agent is started.",
+    parameters: Type.Object(
+      {
+        task: ID,
+        status: STATUS,
+        outcome: Type.Optional(Type.String()),
+        completion: Type.Optional(explicitTaskOutcome),
+        result: Type.Optional(Type.Unknown()),
+      },
+      OBJECT,
+    ),
+    async execute(_id, { task: id, status, ...options }, _signal, _update, ctx) {
       const { group, actor } = need(pi, current, ctx);
-      const task = setStatus(group, actor, id, status, outcome);
+      const task = setStatus(group, actor, id, status, options);
       const children = listTasks(group)
         .filter((child) => child.parent_id === id && child.status !== "closed")
         .map((child) => `${child.id} (${child.status})`);
       const suffix = status === "closed" ? ` Tasks in it not closed: ${children.join(", ") || "none"}.` : "";
-      return text(`Task ${id} is ${status}.${suffix}`, { task, openChildren: children });
+      const completion = status === "closed" ? readTaskCompletions(group, id).completions[0] : undefined;
+      return text(
+        `Task ${id} is ${status}.${suffix}${completion ? ` Completion: ${completion.outcome} (id ${completion.id}).` : ""}`,
+        { task, openChildren: children, ...(completion ? { completion } : {}) },
+      );
+    },
+  });
+  pi.registerTool({
+    name: "task_completions",
+    label: "Read task completions",
+    description:
+      "Passively read immutable completion history for a task, newest first, with a decimal-string cursor. Use this cursor as after in task_completion select to exclude prior closures, even after reopening.",
+    parameters: Type.Object({ task: ID }, OBJECT),
+    async execute(_id, { task }, _signal, _update, ctx) {
+      const { group } = need(pi, current, ctx);
+      const result = readTaskCompletions(group, task);
+      return text(JSON.stringify(result), result);
     },
   });
   pi.registerTool({
     name: "task_state",
     label: "Task state",
     description:
-      "List or read task-local JSON state, or write value / remove:true. Optional expected revision (null means absent) makes a write conditional and atomic; a failed compare changes nothing. State has no built-in workflow meaning.",
+      "Read or write task-local JSON state. Omit key to list; prefix matches the key and slash-delimited descendants. snapshot:true returns a cursor with the records; at reads a historical snapshot. Write value or remove:true with optional expected revision (null means absent). transaction atomically compares all entries first and then applies all writes, or none; expected-only entries act as guards. State has no built-in workflow meaning.",
     parameters: Type.Object(
       {
         task: ID,
@@ -711,6 +1098,23 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
         value: Type.Optional(Type.Unknown()),
         remove: Type.Optional(Type.Boolean()),
         expected: Type.Optional(Type.Union([ID, Type.Null()])),
+        prefix: Type.Optional(Type.String()),
+        snapshot: Type.Optional(Type.Boolean()),
+        at: Type.Optional(Type.Integer({ minimum: 0 })),
+        transaction: Type.Optional(
+          Type.Array(
+            Type.Object(
+              {
+                key: Type.String(),
+                value: Type.Optional(Type.Unknown()),
+                remove: Type.Optional(Type.Boolean()),
+                expected: Type.Optional(Type.Union([ID, Type.Null()])),
+              },
+              OBJECT,
+            ),
+            { minItems: 1, maxItems: 128 },
+          ),
+        ),
       },
       OBJECT,
     ),
@@ -724,14 +1128,19 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
     name: "claim",
     label: "Claim resource",
     description:
-      "Acquire an exact group-wide resource name exclusively, optionally associating it with a task. Returns the current holder on contention; release:true releases your claim. Advisory only; no execution starts, and no OS access is enforced.",
+      "Atomically acquire exact group-wide resource names in exclusive (default) or shared mode, with optional task and lease_ms. Use resource or resources. Existing matching holdings are idempotent. release:true releases your own matching holdings; transfer_to names the recipient of a single holding. Advisory only; no OS enforcement.",
     parameters: Type.Object(
-      { resource: Type.String(), task: Type.Optional(ID), release: Type.Optional(Type.Boolean()) },
+      {
+        ...CLAIM_REQUEST_FIELDS,
+        lease_ms: Type.Optional(Type.Integer({ minimum: 1, maximum: 2147483647 })),
+        release: Type.Optional(Type.Boolean()),
+        transfer_to: Type.Optional(Type.String()),
+      },
       OBJECT,
     ),
-    async execute(_id, { resource, task, release }, _signal, _update, ctx) {
+    async execute(_id, options, _signal, _update, ctx) {
       const { group, actor } = need(pi, current, ctx);
-      const result = claimResource(group, actor, resource, task, release);
+      const result = claimResource(group, actor, options);
       return text(JSON.stringify(result), result);
     },
   });
@@ -791,12 +1200,14 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
       if (!group) return;
       try {
         const resource = checkedKey(args.trim());
-        const claim = inspectClaim(group, resource);
-        if (!claim) throw Error(`No active claim for ${resource}.`);
-        const confirmed = await ctx.ui.confirm("Release Apple Pi claim?", JSON.stringify(claim));
+        const held = listClaims(group).filter((claim) => claim.resource === resource);
+        if (!held.length) throw Error(`No active claim for ${resource}.`);
+        const confirmed = await ctx.ui.confirm("Release Apple Pi claims?", JSON.stringify(held));
         if (!confirmed) return;
-        if (inspectClaim(group, resource)?.id !== claim.id) throw Error("Claim changed; nothing was released.");
-        ctx.ui.notify(JSON.stringify(claimResource(group, HUMAN, resource, undefined, true)), "info");
+        const current = listClaims(group).filter((claim) => claim.resource === resource);
+        if (current.length !== held.length || current.some((claim, index) => claim.id !== held[index]?.id))
+          throw Error("Claim changed; nothing was released.");
+        ctx.ui.notify(JSON.stringify(claimResource(group, HUMAN, { resource, release: true })), "info");
       } catch (error) {
         commandError(ctx, error);
       }
@@ -857,29 +1268,26 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
     },
   });
   pi.registerCommand("ap-task-status", {
-    description: "Set task status: /ap-task-status <id> <draft|ready|closed> [outcome]",
+    description:
+      "Set task status: /ap-task-status <id> <draft|ready|closed> [--success|--failure|--cancelled] [summary]",
     handler: async (args, ctx) => {
       const group = commandGroup(pi, current, ctx);
       if (!group) return;
       try {
         const match = /^([1-9][0-9]*)\s+(draft|ready|closed)(?:\s+([\s\S]+))?$/.exec(args.trim());
         if (!match)
-          throw Error("Usage: /ap-task-status <id> <draft|ready|closed> [outcome]. Closing needs an outcome.");
+          throw Error(
+            "Usage: /ap-task-status <id> <draft|ready|closed> [--success|--failure|--cancelled] [summary]. Closing needs an outcome.",
+          );
         const id = Number(match[1]);
         const status = match[2] as TaskStatus;
-        const outcome = match[3];
-        if (status === "closed") {
-          const task = readTask(group, id);
-          if (!outcome?.trim()) throw Error("Closing a task needs an outcome or reference.");
-          if (
-            !(await ctx.ui.confirm("Close Apple Pi task?", `Task ${id} “${task.title}”\nOutcome: ${outcome.trim()}`))
-          ) {
-            ctx.ui.notify(`Task ${id} was not closed; nothing changed.`, "info");
-            return;
-          }
-        }
-        const task = setStatus(group, HUMAN, id, status, outcome);
-        ctx.ui.notify(`Task ${id} is ${task.status}.${task.outcome ? ` Outcome: ${task.outcome}` : ""}`, "info");
+        const options = humanStatusOptions(match[3]);
+        if (status === "closed" && !(await confirmClose(group, id, options, ctx))) return;
+        const task = setStatus(group, HUMAN, id, status, options);
+        ctx.ui.notify(
+          `Task ${id} is ${task.status}.${task.outcome ? ` Outcome: ${task.outcome}` : ""} ${completionSummary(task)}`.trim(),
+          "info",
+        );
       } catch (error) {
         commandError(ctx, error);
       }

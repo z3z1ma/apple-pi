@@ -1,3 +1,4 @@
+import { createTaskAccounting, prospectiveTaskOwner } from "./task-accounting.ts";
 import type { DatabaseSync } from "node:sqlite";
 import type { RunOutcome } from "./browser-contract.ts";
 
@@ -126,13 +127,26 @@ export function createCoordinationDiagnostics(db: DatabaseSync) {
         end(String(row.id), { outcome: "interrupted", detail: "Host ended before run settled." });
     },
     start(hostId: string, trajectoryId: string, wakeIds: number[]): string {
-      return String(
-        db
-          .prepare(`INSERT INTO coordination_runs (host_id, trajectory_id, start_seq, wake_ids, started_at)
-        VALUES (?, ?, ?, ?, ?)`)
-          .run(hostId, trajectoryId, lastSeq(trajectoryId), JSON.stringify(wakeIds), new Date().toISOString())
-          .lastInsertRowid,
-      );
+      const own = !db.isTransaction;
+      if (own) db.exec("BEGIN IMMEDIATE");
+      try {
+        const taskId = prospectiveTaskOwner(db, trajectoryId);
+        const limit = createTaskAccounting(db).runLimit(taskId);
+        if (limit) throw new Error(limit);
+        const runId = String(
+          db
+            .prepare(`INSERT INTO coordination_runs (host_id, trajectory_id, start_seq, wake_ids, started_at)
+          VALUES (?, ?, ?, ?, ?)`)
+            .run(hostId, trajectoryId, lastSeq(trajectoryId), JSON.stringify(wakeIds), new Date().toISOString())
+            .lastInsertRowid,
+        );
+        db.prepare("INSERT INTO run_task_owners VALUES (?, ?)").run(runId, taskId);
+        if (own) db.exec("COMMIT");
+        return runId;
+      } catch (error) {
+        if (own) db.exec("ROLLBACK");
+        throw error;
+      }
     },
     end,
     completed(trajectoryId: string, inferenceCreatedAt: string): boolean {

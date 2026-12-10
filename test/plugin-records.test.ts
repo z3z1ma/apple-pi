@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -18,7 +18,9 @@ import {
   type NativeLink,
   type NativeQuery,
 } from "../extensions/records.ts";
+import { beginRun, recordRunUsage, settleRun } from "../extensions/completions.ts";
 import type { Group } from "../extensions/peers.ts";
+import { installTasks, taskWorkspace } from "../extensions/tasks.ts";
 
 function fixture() {
   const dir = mkdtempSync(join(tmpdir(), "apple-pi-records-"));
@@ -62,11 +64,13 @@ function fixture() {
   const tools = new Map<string, ToolDefinition>();
   const pi = {
     getSettings: () => ({ compaction: { enabled: false }, cacheWarming: "off" }),
+    registerCommand() {},
     registerTool: (tool: ToolDefinition) => {
       tools.set(tool.name, tool);
     },
   } as unknown as ExtensionAPI;
   installRecords(pi, () => ({ group, name: "main" }));
+  installTasks(pi, () => ({ group, name: "main" }));
   const ctx = { mode: "rpc", sessionManager: main } as unknown as ExtensionContext;
   const execute = async (name: string, params: unknown) => {
     const tool = tools.get(name);
@@ -338,6 +342,120 @@ test("record projections reject missing fields and validate query columns before
     assert.throws(() => t.query({ source: "links", select: ["relation"] }), /missing column relation/);
     writeFileSync(file, "not-json\n", "utf8");
     assert.throws(() => t.query({ source: "links", select: ["unknown"] }), /No column unknown/);
+  } finally {
+    t.done();
+  }
+});
+
+test("native introspection projects immutable task completions, including legacy closures", async () => {
+  const t = fixture();
+  try {
+    await t.execute("create_task", { title: "Complete repeatedly" });
+    await t.execute("set_task_status", { task: 1, status: "closed", outcome: "Old detail" });
+    const first = t.query({ source: "task_completions", where: { task: 1 } });
+    assert.equal(first.rows.length, 1);
+    assert.equal(first.rows[0]?.[first.columns.indexOf("outcome")], "unspecified");
+    await t.execute("set_task_status", { task: 1, status: "ready" });
+    assert.deepEqual(t.query({ source: "task_completions", where: { task: 1 } }), first);
+    await t.execute("set_task_status", {
+      task: 1,
+      status: "closed",
+      outcome: "New detail",
+      completion: "success",
+      result: { files: 2 },
+    });
+    const q = t.query({
+      source: "task_completions",
+      where: { task: 1 },
+      select: ["outcome", "result", "detail", "changedBy"],
+    });
+    assert.deepEqual(q.rows, [
+      ["success", '{"files":2}', "New detail", t.main.getSessionId()],
+      ["unspecified", "null", "Old detail", t.main.getSessionId()],
+    ]);
+    assert.deepEqual(t.query({ source: "task_completions", where: { outcome: "failure" } }).rows, []);
+    assert.deepEqual(t.query({ source: "schema", where: { source: "task_completions", column: "result" } }).rows, [
+      ["task_completions", "result", "json"],
+    ]);
+  } finally {
+    t.done();
+  }
+});
+
+test("native task workspaces are opt-in cwd conventions, with explicit directory checks", async () => {
+  const t = fixture();
+  try {
+    await t.execute("create_task", { title: "Default workspace" });
+    const defaultWorkspace = join(t.group.dir, "tasks", "1", "workspace");
+    assert.equal(existsSync(defaultWorkspace), false, "creating task does not create launch cwd");
+    assert.equal(taskWorkspace(t.group, 1), defaultWorkspace);
+    assert.ok(statSync(defaultWorkspace).isDirectory());
+    await t.execute("create_task", { title: "Custom workspace", workspace: "custom" });
+    const custom = join(t.dir, "custom");
+    assert.throws(() => taskWorkspace(t.group, 2), /not an existing directory/);
+    assert.equal(existsSync(custom), false, "explicit cwd is not auto-created");
+    mkdirSync(custom);
+    assert.equal(taskWorkspace(t.group, 2), custom);
+    assert.deepEqual(t.query({ source: "tasks", select: ["id", "workspace"], order_by: "id" }).rows, [
+      [1, defaultWorkspace],
+      [2, custom],
+    ]);
+    // Legacy records retain their effective default without a migration write.
+    const record = join(t.group.dir, "tasks", "1", "task.json");
+    const old = JSON.parse(readFileSync(record, "utf8"));
+    delete old.workspace;
+    writeFileSync(record, JSON.stringify(old));
+    assert.equal(taskWorkspace(t.group, 1), defaultWorkspace);
+    assert.equal(JSON.parse(readFileSync(record, "utf8")).workspace, undefined);
+  } finally {
+    t.done();
+  }
+});
+
+test("native introspection exposes state events and claim mode without mutating stores", async () => {
+  const t = fixture();
+  try {
+    await t.execute("create_task", { title: "Records" });
+    await t.execute("task_state", { task: 1, key: "a", value: null });
+    await t.execute("task_state", { task: 1, key: "a", remove: true });
+    await t.execute("claim", { resource: "build", task: 1, mode: "shared" });
+    const stateFile = join(t.group.dir, "tasks", "state.json");
+    const claimFile = join(t.group.dir, "tasks", "claims.json");
+    const before = [stateFile, claimFile].map((path) => readFileSync(path, "utf8"));
+    assert.deepEqual(
+      t.query({ source: "task_state_events", select: ["key", "value", "removed"], order_by: "revision" }).rows,
+      [
+        ["a", "null", false],
+        ["a", null, true],
+      ],
+    );
+    assert.deepEqual(t.query({ source: "claims", select: ["resource", "mode", "expires_at"] }).rows, [
+      ["build", "shared", null],
+    ]);
+    assert.deepEqual(
+      [stateFile, claimFile].map((path) => readFileSync(path, "utf8")),
+      before,
+    );
+  } finally {
+    t.done();
+  }
+});
+
+test("native introspection projects task-owned runs and observed cumulative usage", async () => {
+  const t = fixture();
+  try {
+    await t.execute("create_task", { title: "Owned run" });
+    const owned = beginRun(t.group, "Kit", t.kit.getSessionId(), 1);
+    const unrelated = beginRun(t.group, "main", t.main.getSessionId());
+    recordRunUsage(t.group, owned, { responses: 2, usd: 0.12, missingCost: 0 });
+    settleRun(t.group, owned, { outcome: "success" });
+    recordRunUsage(t.group, unrelated, { responses: 9, usd: 1, missingCost: 0 });
+    assert.deepEqual(t.query({ source: "task_runs", select: ["task", "runId", "agent", "outcome"] }).rows, [
+      [1, owned.runId, "Kit", "success"],
+    ]);
+    assert.deepEqual(t.query({ source: "task_execution", select: ["task", "state", "runs", "usage"] }).rows, [
+      [1, "idle", 1, JSON.stringify({ usd: 0.12, responses: 2, missingCost: 0 })],
+    ]);
   } finally {
     t.done();
   }

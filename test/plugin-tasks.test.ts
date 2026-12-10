@@ -22,6 +22,13 @@ import {
   type ExtensionFactory,
 } from "@earendil-works/pi-coding-agent";
 import { installForeground, installPeerTools, setInstaller, type Group } from "../extensions/peers.ts";
+import {
+  installTaskExecution,
+  taskExecution,
+  budgetReached,
+  matchesTaskExecution,
+} from "../extensions/task-execution.ts";
+import { taskRuns } from "../extensions/completions.ts";
 import { installTasks, listTasks, readTask, readTaskState, tasksRoot } from "../extensions/tasks.ts";
 
 const who = (c: Context) =>
@@ -65,11 +72,13 @@ async function setup(route: (agent: string, count: number, c: Context) => Return
     const current = installForeground(pi, { modelRuntime, agentDir: dir });
     installPeerTools(pi, current);
     installTasks(pi, current);
+    installTaskExecution(pi, current);
   };
   // Peer sessions get the identical task tools and the same Group through their own current closure.
   setInstaller((pi, current) => {
     installPeerTools(pi, current);
     installTasks(pi, current);
+    installTaskExecution(pi, current);
   });
   const resourceLoader = new DefaultResourceLoader({
     cwd: dir,
@@ -98,6 +107,9 @@ async function setup(route: (agent: string, count: number, c: Context) => Return
     "read_task",
     "task_state",
     "claim",
+    "select",
+    "task_execution",
+    "task_budget",
   ];
   const { session } = await createAgentSession({
     cwd: dir,
@@ -550,6 +562,171 @@ test("native task state CAS and resource claims serialize competing peers, and h
     assert.deepEqual(resources(), ["owned-Ada", "owned-Bo"]);
     await t.command("ap-stop", "Ada");
     assert.deepEqual(resources(), ["owned-Bo"], "stopping a peer releases its claims");
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.done();
+  }
+});
+
+test("native claim sets, shared holders, lease wake and transfer preserve advisory semantics", async () => {
+  const main = [
+    call("claim", { resources: ["alpha", "beta"], mode: "shared" }),
+    call("start", { name: "Ada", message: "Check claims." }),
+    say("started"),
+    call("claim", { resource: "alpha", release: true }),
+    say("released"),
+  ];
+  const ada = [
+    call("claim", { resource: "alpha", mode: "shared" }),
+    call("claim", { resources: ["gamma", "beta"] }),
+    call("claim", { resource: "gamma", lease_ms: 200 }),
+    call("select", { any: [{ claim_available: { resource: "gamma", mode: "shared" } }], timeout_ms: 3000 }),
+    call("claim", { resource: "gamma", mode: "shared" }),
+    call("claim", { resource: "gamma", transfer_to: "main" }),
+    call("select", { any: [{ claim_release: "gamma" }], timeout_ms: 0 }),
+    call("claim", { resource: "alpha", transfer_to: "main" }),
+    call("claim", { resource: "delta", mode: "shared", lease_ms: 15000 }),
+    call("claim", { resource: "delta", mode: "shared", lease_ms: 30000 }),
+    call("claim", { resource: "delta", transfer_to: "human" }),
+    say("done"),
+  ];
+  const t = await setup((agent, count) => (agent === "main" ? main : ada)[count - 1] ?? say("done"));
+  const file = join(t.dir, ".apple-pi-peers", t.session.sessionManager.getSessionId(), "tasks", "claims.json");
+  const claims = () =>
+    JSON.parse(readFileSync(file, "utf8")).claims as { resource: string; owner: string; mode: string }[];
+  const adaResult = (step: number) =>
+    JSON.stringify(t.requests.filter((r) => r.agent === "Ada")[step]?.messages.at(-1));
+  try {
+    await t.session.prompt("Begin.");
+    await until(() => t.requests.filter((r) => r.agent === "Ada").length >= 12, "claim lease wake");
+    assert.match(adaResult(1), /"acquired":true/);
+    assert.match(adaResult(2), /"acquired":false/);
+    assert.match(adaResult(3), /"acquired":true/); // Blocked atomic set did not reserve gamma.
+    assert.match(adaResult(4), /"reason":"events"/);
+    assert.match(adaResult(5), /"acquired":true/);
+    assert.match(adaResult(6), /"transferred":true/);
+    assert.match(adaResult(7), /"reason":"timeout"/);
+    assert.match(adaResult(8), /"transferred":false/); // Target already owns alpha.
+    assert.match(adaResult(9), /"acquired":true/);
+    assert.match(adaResult(10), /"acquired":true/);
+    assert.match(adaResult(11), /"transferred":true/);
+    const deadline = (step: number) => /"expires_at":"([^"]+)"/.exec(adaResult(step))?.[1];
+    assert.ok(deadline(9));
+    assert.equal(deadline(10), deadline(9), "idempotent acquisition does not renew");
+    assert.equal(deadline(11), deadline(9), "transfer retains deadline");
+    assert.equal(claims().find((c) => c.resource === "delta")?.owner, "human");
+    assert.equal(claims().find((c) => c.resource === "delta")?.mode, "shared");
+    assert.deepEqual(
+      claims()
+        .filter((c) => c.resource === "alpha")
+        .map((c) => c.owner)
+        .sort(),
+      ["Ada", "main"],
+    );
+    assert.equal(claims().find((c) => c.resource === "gamma")?.owner, "main");
+    await t.session.prompt("Release your holding.");
+    assert.deepEqual(
+      claims()
+        .filter((c) => c.resource === "alpha")
+        .map((c) => c.owner),
+      ["Ada"],
+    );
+    t.setConfirm(true);
+    await t.command("ap-claim-release", "alpha");
+    assert.equal(
+      claims().some((c) => c.resource === "alpha"),
+      false,
+    );
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.done();
+  }
+});
+
+function persistedGroup(t: Awaited<ReturnType<typeof setup>>): Group {
+  return { dir: join(t.dir, ".apple-pi-peers", t.session.sessionManager.getSessionId()), members: new Map() } as Group;
+}
+
+test("native task ownership is fixed per run, namespace sets cwd, and paused admissions await resume", async () => {
+  const t = await setup((agent, count) => {
+    if (agent === "main") {
+      const steps = [
+        call("create_task", { title: "Owned work" }),
+        call("create_task", { title: "Follow-on", parent: 1 }),
+        call("start", { name: "Ada", task: 1, namespace: true }),
+        call("fork", { name: "Bo", task: 1, namespace: true }),
+        call("task_execution", { task: 1, action: "pause" }),
+        call("send", { to: ["Ada", "Bo"], message: "Now work", wake: true }),
+      ];
+      return steps[count - 1] ?? say("admissions deferred");
+    }
+    if (count === 1) return call("bash", { command: "pwd" });
+    if (agent === "Ada" && count === 2) return call("work_on", { task: 2 });
+    return say("Done");
+  });
+  try {
+    await t.session.prompt("Create and pause work.");
+    assert.deepEqual(
+      t.requests.filter((r) => r.agent !== "main"),
+      [],
+    );
+    assert.equal(taskExecution(persistedGroup(t), 1).mode, "paused");
+    await t.command("ap-task-budget", '1 {"responses": 1}');
+    assert.equal(budgetReached(persistedGroup(t), 1, "responses"), false);
+    await t.command("ap-task-execution", "1 resume");
+    await until(
+      () => taskRuns(persistedGroup(t), 1).filter((r) => r.completion).length === 2,
+      "both owned runs settle",
+    );
+    const first = taskRuns(persistedGroup(t), 1);
+    assert.deepEqual(first.map((r) => r.run.agent).sort(), ["Ada", "Bo"]);
+    assert.deepEqual(
+      first.map((r) => r.usage?.responses ?? -1).sort((a, b) => a - b),
+      [2, 3],
+    );
+    const workspace = join(persistedGroup(t).dir, "tasks", "1", "workspace");
+    for (const name of ["Ada", "Bo"]) {
+      const pwd = t.requests.filter((r) => r.agent === name)[1]!;
+      assert.match(lastText(pwd.messages), new RegExp(workspace));
+    }
+    await t.command("ap-send", "Ada More work");
+    await until(() => taskRuns(persistedGroup(t), 2).some((r) => r.completion), "new focus owns next run");
+    const reading = taskExecution(persistedGroup(t), 1);
+    assert.equal(reading.directUsage.responses, 5);
+    assert.equal(reading.usage.responses, 6);
+    assert.equal(reading.remaining.responses, -5);
+    assert.equal(budgetReached(persistedGroup(t), 1, "responses"), true);
+    assert.equal(matchesTaskExecution(persistedGroup(t), 1, "idle"), true);
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.done();
+  }
+});
+
+test("native cancellation aborts exact owned runs, leaves paused/cancelled admission controlled separately from task status", async () => {
+  const t = await setup((agent, count) => {
+    if (agent === "main") {
+      if (count === 1) return call("create_task", { title: "Cancel me" });
+      if (count === 2) return call("start", { name: "Ada", task: 1, message: "Wait" });
+      return say("ready");
+    }
+    if (count === 1) return call("select", { timeout_ms: 60000 });
+    return say("resumed");
+  });
+  try {
+    await t.session.prompt("Prepare cancellation.");
+    await until(() => taskExecution(persistedGroup(t), 1).active.length === 1, "task run admitted");
+    await t.command("ap-task-execution", "1 pause");
+    assert.equal(matchesTaskExecution(persistedGroup(t), 1, "running"), true);
+    assert.equal(matchesTaskExecution(persistedGroup(t), 1, "paused"), true);
+    await t.command("ap-task-execution", "1 cancel");
+    await until(
+      () => taskRuns(persistedGroup(t), 1).some((r) => r.completion?.outcome === "cancelled"),
+      "exact run cancelled",
+    );
+    assert.equal(readTask(persistedGroup(t), 1).status, "draft");
+    assert.equal(matchesTaskExecution(persistedGroup(t), 1, "cancelled"), true);
+    assert.equal(matchesTaskExecution(persistedGroup(t), 1, "idle"), true);
     assert.deepEqual(t.errors, []);
   } finally {
     await t.done();

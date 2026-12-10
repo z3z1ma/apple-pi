@@ -150,14 +150,17 @@ The system prompt follows the preamble of the Freehand harness ([docs/research/f
 | `set_task_title` | Set a task's one-line title. |
 | `work_on` | Join a task and make it the caller's focus. |
 | `leave_task` | End participation in a task. |
-| `set_task_status` | Set a task to draft, ready or closed (closed needs an outcome). |
-| `task_state`, `claim` | Read or update versioned shared task state; atomically claim and release work resources. |
+| `set_task_status` | Set a task to draft, ready or closed (explicit outcome and optional structured result). |
+| `task_completions` | Read immutable task outcomes and result history. |
+| `task_execution` | Inspect exact task-owned work, pause admission, cancel or resume. |
+| `task_usage` | Read task and descendant usage and budget envelopes. |
+| `task_state`, `claim` | Atomic versioned state transactions and snapshots; shared/exclusive advisory claims, sets and leases. |
 | `context_checkpoint` | Save durable memory and commitments; optionally reset older working context. |
 | `diagnostics` | Examine recorded coordination and usage metrics. |
 | `introspect` | One read-only SQLite query over the workspace's records; `params` bind its `?` placeholders. |
 | `verify` | Check a file with TLC, Apalache, Alloy or Lean. |
 
-The definitions are in `src/host.ts`, `src/bash.ts`, `src/tasks.ts` and `src/verify.ts`. See [the process substrate](docs/process-substrate.md) for event waiting and coordination examples.
+The definitions are in `src/host.ts`, `src/bash.ts`, `src/tasks.ts` and `src/verify.ts`. See [the process substrate](docs/process-substrate.md) for event waiting and coordination examples, [coordination projections](docs/coordination-projections.md) for stable SQL views, and [task workspaces](docs/task-workspaces.md) for optional cwd selection.
 
 ## Prompt library
 
