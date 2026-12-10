@@ -8,6 +8,7 @@ import { openPlace, Workspace } from "./instruments.tsx";
 import { PinGlyph, viewTitle } from "./marks.tsx";
 import { fullTime, When } from "./shell.tsx";
 import { paths, useRoute } from "./route.ts";
+import { useFileMenu } from "./file-menu.tsx";
 import "./places.css";
 
 type Place = HostState["views"][number];
@@ -17,6 +18,7 @@ const pin = (v: Place) =>
   api.operation("link", { from: "human", relation: v.pinned ? "unpinned" : "pinned", to: `file:${v.path}` });
 
 export function PlacesNav() {
+  const menu = useFileMenu();
   const all = useContext(Workspace).state?.views ?? [];
   const views = all.filter((v) => !v.pinned);
   const { place } = useRoute();
@@ -46,6 +48,18 @@ export function PlacesNav() {
       className="place-row"
       data-old={(!v.pinned && Date.now() - Date.parse(v.changed) > WEEK) || undefined}
       style={hidden ? { visibility: "hidden" } : undefined}
+      onContextMenu={(event) =>
+        menu.view(
+          event,
+          v.path,
+          v.revision,
+          () => {
+            document.getElementById("places-more")?.hidePopover();
+            openPlace(v.agent, v.path);
+          },
+          [{ label: v.pinned ? "Unpin" : "Pin", run: () => void pin(v) }],
+        )
+      }
     >
       <a
         className="place"
@@ -98,6 +112,7 @@ export function PlacesNav() {
           </div>
         </>
       )}
+      {menu.layer}
     </nav>
   );
 }

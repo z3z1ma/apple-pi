@@ -1,5 +1,6 @@
 import { TaskBudgetForm } from "./budget.tsx";
 import { ask } from "./controls.tsx";
+import { clearMenuPoint, showMenu } from "./context-menu.ts";
 import { DeadlineForm } from "./deadline.tsx";
 import { namesView } from "../instruments/validate.ts";
 import {
@@ -19,6 +20,7 @@ import {
   clock,
   instruments,
   operation,
+  showRefusal,
   PAGE,
   taskFile,
   taskFiles,
@@ -44,6 +46,7 @@ import { go, paths, setParam } from "./route.ts";
 import { Copy, When } from "./shell.tsx";
 import { RefChip, Words } from "./words.tsx";
 import { SentAttachments } from "./record-attachments.tsx";
+import { useFileMenu } from "./file-menu.tsx";
 import "./tasks.css";
 
 function audience(message: TaskMessage) {
@@ -142,53 +145,59 @@ function statusFact(summary: TaskSummary | undefined) {
 
 const STATUSES = ["draft", "ready", "closed"];
 
+type Completion = "unspecified" | "success" | "failure" | "cancelled";
+const setTaskStatus = (task: TaskInfo, status: string, outcome?: string, completion: Completion = "unspecified") =>
+  operation("task_status", {
+    task: task.id,
+    status,
+    outcome,
+    ...(status === "closed" && completion !== "unspecified" ? { completion } : {}),
+  });
+
+function CloseTaskForm({ task, done, cancel }: { task: TaskInfo; done: () => void; cancel: () => void }) {
+  const live = useContext(Live);
+  const [outcome, setOutcome] = useState("Closed by the human");
+  const [completion, setCompletion] = useState<Completion>("unspecified");
+  return (
+    <form
+      className="actions status-form"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        if (await setTaskStatus(task, "closed", outcome.trim(), completion)) done();
+      }}
+    >
+      <select
+        aria-label="Completion outcome"
+        value={completion}
+        onChange={(e) => setCompletion(e.target.value as typeof completion)}
+      >
+        <option value="unspecified">Unspecified outcome</option>
+        <option value="success">Success</option>
+        <option value="failure">Failure</option>
+        <option value="cancelled">Cancelled</option>
+      </select>
+      <input
+        name="outcome"
+        aria-label="Outcome"
+        value={outcome}
+        onChange={(e) => setOutcome(e.target.value)}
+        autoFocus
+      />
+      <button className="btn primary" disabled={!live || !outcome.trim()}>
+        Close
+      </button>
+      <button type="button" className="link" onClick={cancel}>
+        Keep {task.status}
+      </button>
+    </form>
+  );
+}
+
 // One control sets the task's state. Closing asks for the outcome, filled with the obvious one.
 function StatusControl({ task }: { task: TaskInfo }) {
   const live = useContext(Live);
   const [closing, setClosing] = useState(false);
-  const [outcome, setOutcome] = useState("Closed by the human");
-  const [completion, setCompletion] = useState<"unspecified" | "success" | "failure" | "cancelled">("unspecified");
-  const set = (status: string, outcome?: string) =>
-    operation("task_status", {
-      task: task.id,
-      status,
-      outcome,
-      ...(status === "closed" && completion !== "unspecified" ? { completion } : {}),
-    });
-  if (closing)
-    return (
-      <form
-        className="actions status-form"
-        onSubmit={async (event) => {
-          event.preventDefault();
-          if (await set("closed", outcome.trim())) setClosing(false);
-        }}
-      >
-        <select
-          aria-label="Completion outcome"
-          value={completion}
-          onChange={(e) => setCompletion(e.target.value as typeof completion)}
-        >
-          <option value="unspecified">Unspecified outcome</option>
-          <option value="success">Success</option>
-          <option value="failure">Failure</option>
-          <option value="cancelled">Cancelled</option>
-        </select>
-        <input
-          name="outcome"
-          aria-label="Outcome"
-          value={outcome}
-          onChange={(e) => setOutcome(e.target.value)}
-          autoFocus
-        />
-        <button className="btn primary" disabled={!live || !outcome.trim()}>
-          Close
-        </button>
-        <button type="button" className="link" onClick={() => setClosing(false)}>
-          Keep {task.status}
-        </button>
-      </form>
-    );
+  if (closing) return <CloseTaskForm task={task} done={() => setClosing(false)} cancel={() => setClosing(false)} />;
   return (
     <form className="actions status-form" onSubmit={(event) => event.preventDefault()}>
       <select
@@ -196,7 +205,7 @@ function StatusControl({ task }: { task: TaskInfo }) {
         aria-label="State"
         value={task.status}
         disabled={!live}
-        onChange={(e) => (e.target.value === "closed" ? setClosing(true) : set(e.target.value))}
+        onChange={(e) => (e.target.value === "closed" ? setClosing(true) : setTaskStatus(task, e.target.value))}
       >
         {STATUSES.map((s) => (
           <option key={s}>{s}</option>
@@ -553,6 +562,7 @@ const loose = (text: string) => text.replace(/\s+/g, "").toLowerCase();
 
 // One level of the task's directory at a time, folders first, read when opened and again when it changes.
 function Files({ task, at }: { task: TaskInfo; at: string }) {
+  const menu = useFileMenu();
   const { open } = useContext(Workspace);
   const [pages, setPages] = useState(1);
   const [level, setLevel] = useState<TaskFiles | { error: string }>();
@@ -582,7 +592,14 @@ function Files({ task, at }: { task: TaskInfo; at: string }) {
           {level.entries.map((entry) => {
             const path = `${at}/${entry.name}`;
             return (
-              <div key={entry.name} className="file-row" data-dir={entry.dir || undefined}>
+              <div
+                key={entry.name}
+                className="file-row"
+                data-dir={entry.dir || undefined}
+                onContextMenu={(event) =>
+                  menu.file(event, path, () => (entry.dir ? into(path) : open(`file:${path}`)), entry.dir)
+                }
+              >
                 <button className="name" onClick={() => (entry.dir ? into(path) : open(`file:${path}`))}>
                   {entry.name}
                   {entry.dir && "/"}
@@ -600,6 +617,7 @@ function Files({ task, at }: { task: TaskInfo; at: string }) {
           )}
         </div>
       )}
+      {menu.layer}
     </div>
   );
 }
@@ -740,6 +758,7 @@ function Tabs({
   messages: number;
   onOpen: (path: string | null) => void;
 }) {
+  const menu = useFileMenu();
   const [line, over] = useFit(list.length, current);
   const id = `tabs-${useId()}`;
   const at = list.findIndex((view) => view.path === current);
@@ -757,6 +776,7 @@ function Tabs({
       role="tab"
       aria-current={view.path === current}
       onClick={() => onOpen(view.path)}
+      onContextMenu={(event) => menu.view(event, view.path, view.revision, () => onOpen(view.path))}
     >
       {viewTitle(view.path)}
     </button>
@@ -783,6 +803,14 @@ function Tabs({
                 key={view.path}
                 role="menuitem"
                 onClick={() => (document.getElementById(id)?.hidePopover(), onOpen(view.path))}
+                onContextMenu={(event) =>
+                  menu.view(
+                    event,
+                    view.path,
+                    view.revision,
+                    () => (document.getElementById(id)?.hidePopover(), onOpen(view.path)),
+                  )
+                }
               >
                 {viewTitle(view.path)}
               </button>
@@ -790,6 +818,7 @@ function Tabs({
           </div>
         </>
       )}
+      {menu.layer}
     </div>
   );
 }
@@ -876,6 +905,69 @@ function matches(task: TaskInfo, group: string, views: Instrument[], words: stri
   return words.every((word) => parts.some((part) => part.startsWith(word)));
 }
 
+function TaskCloseDialog({ task, close }: { task: TaskInfo; close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => dialog.current?.showModal(), []);
+  const dismiss = () => dialog.current?.close();
+  return (
+    <dialog className="confirm task-close-dialog" ref={dialog} onClose={close}>
+      <h2>Close {task.title}?</h2>
+      <CloseTaskForm task={task} done={dismiss} cancel={dismiss} />
+    </dialog>
+  );
+}
+
+function TaskContextMenu({ task, id, openTask }: { task: TaskInfo; id: string; openTask: (files?: boolean) => void }) {
+  const live = useContext(Live);
+  const [closing, setClosing] = useState(false);
+  const close = () => document.getElementById(id)?.hidePopover();
+  const copy = (value: string) => {
+    close();
+    void navigator.clipboard.writeText(value).catch((error: Error) => showRefusal(error.message));
+  };
+  return (
+    <>
+      <div
+        popover="auto"
+        id={id}
+        className="row-menu task-context-menu"
+        role="menu"
+        aria-label={`Actions for task ${task.id}`}
+        onToggle={(event) => event.newState === "closed" && clearMenuPoint(event.currentTarget)}
+      >
+        <button role="menuitem" onClick={() => (close(), openTask())}>
+          Open task
+        </button>
+        <button role="menuitem" onClick={() => (close(), openTask(true))}>
+          Open files
+        </button>
+        <button role="menuitem" onClick={() => copy(`task:${task.id}`)}>
+          Copy reference
+        </button>
+        <button role="menuitem" onClick={() => copy(new URL(paths.task(task.id), location.href).href)}>
+          Copy link
+        </button>
+        {task.status !== "ready" && (
+          <button role="menuitem" disabled={!live} onClick={() => (close(), void setTaskStatus(task, "ready"))}>
+            Set ready
+          </button>
+        )}
+        {task.status !== "draft" && (
+          <button role="menuitem" disabled={!live} onClick={() => (close(), void setTaskStatus(task, "draft"))}>
+            Set draft
+          </button>
+        )}
+        {task.status !== "closed" && (
+          <button role="menuitem" disabled={!live} onClick={() => (close(), setClosing(true))}>
+            Close task…
+          </button>
+        )}
+      </div>
+      {closing && <TaskCloseDialog task={task} close={() => setClosing(false)} />}
+    </>
+  );
+}
+
 function TaskLine({
   state,
   task,
@@ -893,6 +985,13 @@ function TaskLine({
   selected: boolean;
   onSelect: () => void;
 }) {
+  const viewMenu = useFileMenu();
+  const menuId = useId();
+  const openTask = (files = false) => {
+    onSelect();
+    listAt = location.pathname + location.search;
+    go(`${paths.task(task.id)}${files ? `?files=${encodeURIComponent(task.dir)}` : ""}`);
+  };
   return (
     <div
       className="task-line"
@@ -900,16 +999,16 @@ function TaskLine({
       data-status={task.status}
       aria-current={selected}
       style={{ paddingLeft: `calc(6px + ${depth} * var(--s4))` }}
+      onContextMenu={(event) => {
+        if (event.defaultPrevented || (event.target as HTMLElement).closest(".view-link, [popover], dialog")) return;
+        const menu = document.getElementById(menuId);
+        const button = event.currentTarget.querySelector<HTMLElement>(".t");
+        if (!menu || !button) return;
+        event.preventDefault();
+        showMenu(menu, button, { x: event.clientX, y: event.clientY });
+      }}
     >
-      <button
-        className="t"
-        onFocus={onSelect}
-        onClick={() => {
-          onSelect();
-          listAt = location.pathname + location.search;
-          go(paths.task(task.id));
-        }}
-      >
+      <button className="t" onFocus={onSelect} onClick={() => openTask()}>
         {task.title}
       </button>
       <Fits className="task-views">
@@ -919,11 +1018,15 @@ function TaskLine({
             data-fit
             className="view-link"
             onClick={() => (onSelect(), openView(task.id, view.path))}
+            onContextMenu={(event) =>
+              viewMenu.view(event, view.path, view.revision, () => (onSelect(), openView(task.id, view.path)))
+            }
           >
             {viewTitle(view.path)}
           </button>
         ))}
       </Fits>
+      {viewMenu.layer}
       {waits ? <i className="need-dot" /> : <span />}
       <Fits className="on">
         {task.participants.map((p) => (
@@ -933,6 +1036,7 @@ function TaskLine({
         ))}
       </Fits>
       <When at={movedAt(state, task)} />
+      <TaskContextMenu task={task} id={menuId} openTask={openTask} />
     </div>
   );
 }

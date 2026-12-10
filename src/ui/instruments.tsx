@@ -39,6 +39,8 @@ import { ViewRegistry, type Said } from "./render-context.ts";
 import { Path } from "./path.tsx";
 export { Path } from "./path.tsx";
 import { RefChip, refPattern, Words as Linked } from "./words.tsx";
+import { useFileMenu } from "./file-menu.tsx";
+import { clearMenuPoint, showMenu } from "./context-menu.ts";
 import "./instruments.css";
 
 export { Linked, RefChip, refPattern };
@@ -851,10 +853,24 @@ function ViewInfo({
         popoverTarget={id}
         aria-label={`About ${viewTitle(path)}`}
         title="About this view"
+        onContextMenu={(event) => {
+          const menu = document.getElementById(id);
+          if (!menu) return;
+          event.preventDefault();
+          event.stopPropagation();
+          showMenu(menu, event.currentTarget, { x: event.clientX, y: event.clientY });
+        }}
       >
         i
       </button>
-      <div popover="auto" id={id} className="view-info-layer">
+      <div
+        popover="auto"
+        id={id}
+        className="view-info-layer"
+        onToggle={(event) => {
+          if (event.newState === "closed") clearMenuPoint(event.currentTarget);
+        }}
+      >
         <dl className="view-facts-host">
           <div>
             <dt className="label">made by</dt>{" "}
@@ -1246,6 +1262,7 @@ function jsonInstrument({
 
 // A view in an agent's own directory as a page of the workspace: its name, then the view to the bottom.
 export function AgentPlace({ state, agent, name }: { state: HostState; agent: string; name: string }) {
+  const menu = useFileMenu();
   const view = state.views.find((v) => v.agent === agent && paths.place(agent, v.path) === paths.place(agent, name));
   if (!view)
     return (
@@ -1253,7 +1270,17 @@ export function AgentPlace({ state, agent, name }: { state: HostState; agent: st
         No view {name} of {agent}
       </p>
     );
-  const title = <h1 className="place-name">{viewTitle(view.path)}</h1>;
+  const title = (
+    <>
+      <h1
+        className="place-name"
+        onContextMenu={(event) => menu.view(event, view.path, view.revision, () => openPlace(agent, view.path))}
+      >
+        {viewTitle(view.path)}
+      </h1>
+      {menu.layer}
+    </>
+  );
   // A view of the shared home belongs to no agent.
   const home = state.trajectories.some((t) => t.name === agent)
     ? agentHome(agent, view.path)
@@ -1281,6 +1308,7 @@ export function ViewBeside({
   state?: HostState | undefined;
   onClose: () => void;
 }) {
+  const menu = useFileMenu();
   const task = state?.tasks.find((t) => path.startsWith(`${t.dir}/instruments/`));
   const [list, setList] = useState<Instrument[]>([]);
   useEffect(() => {
@@ -1292,7 +1320,13 @@ export function ViewBeside({
       <header className="panel-h">
         <span className="panel-what">
           {task ? (
-            <button className="link" onClick={() => openView(task.id, path)}>
+            <button
+              className="link"
+              onClick={() => openView(task.id, path)}
+              onContextMenu={(event) =>
+                listed && menu.view(event, path, listed.revision, () => openView(task.id, path))
+              }
+            >
               <b>{viewTitle(path)}</b>
             </button>
           ) : (
@@ -1300,6 +1334,7 @@ export function ViewBeside({
           )}
           {task && <span className="label">{task.title}</span>}
         </span>
+        {menu.layer}
         <button className="close" aria-label="Close the side panel" onClick={onClose}>
           ✕
         </button>
@@ -1324,6 +1359,7 @@ export function ViewBeside({
 
 // The views of an agent's focus task: a name opens the view beside its record.
 export function FocusViews({ state, name }: { state: HostState; name: string }) {
+  const menu = useFileMenu();
   const task = focusOf(state, name);
   const [list, setList] = useState<Instrument[]>([]);
   useEffect(() => {
@@ -1335,10 +1371,16 @@ export function FocusViews({ state, name }: { state: HostState; name: string }) 
     <span>
       views{" "}
       {list.map((i) => (
-        <button key={i.path} className="link focus-view" onClick={() => setParam("panel", `view:${i.path}`)}>
+        <button
+          key={i.path}
+          className="link focus-view"
+          onClick={() => setParam("panel", `view:${i.path}`)}
+          onContextMenu={(event) => menu.view(event, i.path, i.revision, () => setParam("panel", `view:${i.path}`))}
+        >
           {viewTitle(i.path)}
         </button>
       ))}
+      {menu.layer}
     </span>
   );
 }

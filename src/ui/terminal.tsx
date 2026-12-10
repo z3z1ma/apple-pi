@@ -381,12 +381,13 @@ function TerminalFactsLine({ status }: { status: Status }) {
   );
 }
 
+export async function hangUpTerminal(id: string) {
+  if (await ask(`Hang up terminal ${id.slice(0, 8)}?`, "Its shell and every process in it are killed.", "Hang up"))
+    act(id, "hangup");
+}
+
 function TerminalHeader({ id, status, onClose }: { id: string; status: Status; onClose: () => void }) {
   const short = id.slice(0, 8);
-  async function hangUp() {
-    if (await ask(`Hang up terminal ${short}?`, "Its shell and every process in it are killed.", "Hang up"))
-      act(id, "hangup");
-  }
   return (
     <header className="viewhead">
       <div className="titles">
@@ -398,7 +399,7 @@ function TerminalHeader({ id, status, onClose }: { id: string; status: Status; o
           Close
         </button>
         {status.active && (
-          <button className="btn stop" onClick={hangUp}>
+          <button className="btn stop" onClick={() => hangUpTerminal(id)}>
             Hang up
           </button>
         )}

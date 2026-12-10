@@ -513,7 +513,7 @@ function renderApp({
                 />
                 <Layout {...stateProps(state)} place={place} needs={needs} panel={Boolean(panel)} />
                 <KeySheet />
-                <AgentCard {...stateProps(state)} />
+                <AgentCard {...stateProps(state)} needs={needs} />
               </div>
             </div>
           </Workspace.Provider>

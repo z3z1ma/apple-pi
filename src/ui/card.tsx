@@ -1,13 +1,117 @@
 import { budgetText } from "../budgets.ts";
 // One card for any agent the chrome names: rest the pointer or focus on an element with data-agent="<name>" and the
 // card shows what the host knows about that agent, with the two things one does next.
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal, flushSync } from "react-dom";
+import * as api from "./api.ts";
 import type { HostState } from "./api.ts";
-import { activity, contextOf, dollars, focusOf, origin, tokens, useNow } from "./facts.ts";
+import { activity, contextOf, dollars, focusOf, Live, origin, stops, tokens, useNow } from "./facts.ts";
 import { writeTo } from "./composer.tsx";
 import { Mark } from "./marks.tsx";
 import { go, paths } from "./route.ts";
+import { AgentMenuItems, retryAgent } from "./agent-menu.tsx";
+import { choicesOf, isArchived, openNeeds, usePins, useTiers, type Need } from "./attention.ts";
+import { manualArchiveBlockReason } from "./archive-policy.ts";
+import { clearMenuPoint, showMenu } from "./context-menu.ts";
+
+function contextAgentSource(element: Element, card: HTMLElement | null) {
+  return card?.contains(element) ? card : element.closest<HTMLElement>("[data-agent], .desk, .lane");
+}
+
+function agentContextTarget(event: MouseEvent, card: HTMLElement | null) {
+  if (event.defaultPrevented || !(event.target instanceof Element)) return null;
+  const element = event.target;
+  if (element.closest(".row-menu, input, textarea, [contenteditable=true]")) return null;
+  if (document.getSelection()?.toString()) return null;
+  const source = contextAgentSource(element, card);
+  if (!source) return null;
+  const name = source.dataset.agent ?? source.dataset.name;
+  return name ? { name, source } : null;
+}
+
+function AgentContextMenu({
+  state,
+  needs,
+  card,
+}: {
+  state?: HostState | undefined;
+  needs: Need[];
+  card: React.RefObject<HTMLDivElement | null>;
+}) {
+  const menu = useRef<HTMLDivElement>(null);
+  const [target, setTarget] = useState<{ name: string; parent: HTMLElement } | null>(null);
+  const pins = usePins();
+  const tiers = useTiers(state, needs);
+  const live = useContext(Live);
+  useEffect(() => {
+    function onContextMenu(event: MouseEvent) {
+      const target = agentContextTarget(event, card.current);
+      if (!target || !state?.trajectories.some((t) => t.name === target.name)) return;
+      event.preventDefault();
+      const { name, source } = target;
+      const parent = source.closest<HTMLElement>("dialog, [popover]:popover-open") ?? document.body;
+      flushSync(() => setTarget({ name, parent }));
+      showMenu(menu.current!, source, { x: event.clientX, y: event.clientY });
+    }
+    document.addEventListener("contextmenu", onContextMenu);
+    return () => document.removeEventListener("contextmenu", onContextMenu);
+  }, [state, card]);
+  const t = state?.trajectories.find((t) => t.name === target?.name);
+  if (!target || !t || !state || !tiers) return null;
+  const close = () => {
+    menu.current?.hidePopover();
+    if (target.parent === card.current && card.current?.matches(":popover-open")) card.current.hidePopover();
+  };
+  const ask = needs.find((need) => need.who === t.name);
+  const failed = activity(state, t, 0).failed;
+  return createPortal(
+    <div
+      ref={menu}
+      popover="auto"
+      className="row-menu agent-context-menu"
+      role="menu"
+      aria-label={`Actions for ${t.name}`}
+      onToggle={(event) => {
+        if (event.newState === "closed") clearMenuPoint(event.currentTarget);
+      }}
+    >
+      <button role="menuitem" onClick={() => (close(), go(paths.trajectory(t.name)))}>
+        Record
+      </button>
+      <button role="menuitem" onClick={() => (close(), writeTo(t.name))}>
+        Write to {t.name}
+      </button>
+      {ask && (
+        <button role="menuitem" disabled={!live} onClick={() => (close(), openNeeds(ask.key))}>
+          Answer
+        </button>
+      )}
+      {failed && (
+        <button role="menuitem" disabled={!live} onClick={() => (close(), retryAgent(t.name))}>
+          Retry
+        </button>
+      )}
+      <button
+        role="menuitem"
+        disabled={!live}
+        aria-description={stops(state, t.name)}
+        onClick={() => (close(), api.stopTrajectory(t.name))}
+      >
+        Stop
+      </button>
+      <AgentMenuItems
+        state={state}
+        t={t}
+        pinned={pins.has(t.name)}
+        archived={isArchived(tiers, t)}
+        needs={needs}
+        archiveReason={manualArchiveBlockReason(state, t, new Set(), choicesOf(needs))}
+        close={close}
+      />
+    </div>,
+    target.parent,
+  );
+}
 
 const REST = 450;
 const LEAVE = 200;
@@ -76,7 +180,7 @@ function Body({ state, name, onDone }: { state: HostState; name: string; onDone:
   );
 }
 
-export function AgentCard({ state }: { state?: HostState | undefined }) {
+export function AgentCard({ state, needs }: { state?: HostState | undefined; needs: Need[] }) {
   const card = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState<{ name: string; anchor: HTMLElement } | null>(null);
   const name = shown?.name;
@@ -107,7 +211,8 @@ export function AgentCard({ state }: { state?: HostState | undefined }) {
     }
     function onOver(event: Event) {
       const target = event.target as HTMLElement;
-      if (card.current!.contains(target)) return clearTimeout(timer);
+      if (card.current!.contains(target) || document.querySelector(".agent-context-menu:popover-open"))
+        return clearTimeout(timer);
       const named = target.closest<HTMLElement>("[data-agent]");
       if (named && (event.type === "pointerover" || named.matches(":focus-visible"))) show(named);
       else if (anchor || timer) hide();
@@ -129,16 +234,22 @@ export function AgentCard({ state }: { state?: HostState | undefined }) {
     if (!card.current!.matches(":popover-open")) (card.current as any).showPopover({ source: shown.anchor });
   }, [shown]);
   // Inside a modal sheet the card lives in the sheet, or the sheet would make it inert.
-  return createPortal(
-    <div
-      ref={card}
-      popover="manual"
-      className="agent-card"
-      role="dialog"
-      aria-label={name ? `${name}, agent` : "Agent"}
-    >
-      {state && name && <Body state={state} name={name} onDone={() => card.current!.hidePopover()} />}
-    </div>,
-    shown?.anchor.closest("dialog") ?? document.body,
+  return (
+    <>
+      {createPortal(
+        <div
+          ref={card}
+          data-name={name}
+          popover="manual"
+          className="agent-card"
+          role="dialog"
+          aria-label={name ? `${name}, agent` : "Agent"}
+        >
+          {state && name && <Body state={state} name={name} onDone={() => card.current!.hidePopover()} />}
+        </div>,
+        shown?.anchor.closest("dialog") ?? document.body,
+      )}
+      <AgentContextMenu state={state} needs={needs} card={card} />
+    </>
   );
 }

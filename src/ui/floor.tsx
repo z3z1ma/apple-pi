@@ -25,6 +25,7 @@ import {
 import { Path } from "./instruments.tsx";
 import { Kbd, KEYS, typing } from "./keys.tsx";
 import { agentStyle, HumanMark, Mark, PinGlyph } from "./marks.tsx";
+import { retryAgent } from "./agent-menu.tsx";
 import { Pin, roster, Unread } from "./rail.tsx";
 import { When } from "./shell.tsx";
 import { attachmentSummary, blocksText, deliveredWords, FEW, streamingText } from "./record-facts.ts";
@@ -324,8 +325,6 @@ function Conversation({
   );
 }
 
-const retry = (name: string) => api.operation("send", { message: "Please try again.", to: [name] });
-
 // What waits on the desk: the question it asks with the host's one control to answer, a failure with Retry,
 // messages queued for it, its terminal.
 function Now({ state, t, needs }: { state: HostState; t: TrajectoryInfo; needs: Need[] }) {
@@ -359,7 +358,7 @@ function Now({ state, t, needs }: { state: HostState; t: TrajectoryInfo; needs: 
         <div className="desk-fail">
           <i className="fail-mark" />
           <p className="fail-fact">{doing.detail}</p>
-          <button className="btn small" disabled={!reachable} onClick={() => retry(t.name)}>
+          <button className="btn small" disabled={!reachable} onClick={() => retryAgent(t.name)}>
             Retry
           </button>
         </div>
@@ -531,7 +530,7 @@ function LaneActions({ t, ask, failed }: { t: TrajectoryInfo; ask: Need | undefi
         </button>
       )}
       {failed && !ask && (
-        <button className="btn small" disabled={!reachable} onClick={() => retry(t.name)}>
+        <button className="btn small" disabled={!reachable} onClick={() => retryAgent(t.name)}>
           Retry
         </button>
       )}

@@ -419,7 +419,7 @@ export function Panel({ panel, place, state }: { panel: string; place: Place; st
     if (inside) record()?.focus({ preventScroll: true });
   };
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === "Escape" && !event.defaultPrevented) close();
+    if (event.key === "Escape" && !event.defaultPrevented && !document.querySelector("[popover]:popover-open")) close();
   };
   const content = renderPanelContent(panel, state, name, inferences, close);
   return (

@@ -19,7 +19,7 @@ import {
   type Tiers,
 } from "./attention.ts";
 import { manualArchiveBlockReasons } from "./archive-policy.ts";
-import { retireAgent, retireBlockReason } from "./agent-retire.tsx";
+import { AgentMenuItems } from "./agent-menu.tsx";
 import { AgentLibrary } from "./agent-library.tsx";
 import { booleanMap, decodePreference } from "./preferences.ts";
 import { activity, dollars, elapsed, indexOf, Live, needOf, originOf, topOf, useNow } from "./facts.ts";
@@ -31,7 +31,7 @@ import { PlacesNav } from "./places.tsx";
 import { When } from "./shell.tsx";
 import { openSettings } from "./settings.tsx";
 import { go, paths, type Place } from "./route.ts";
-import { openTerminal, terminalFacts } from "./terminal.tsx";
+import { hangUpTerminal, openTerminal, terminalFacts } from "./terminal.tsx";
 import { useGrowing } from "./windowing.ts";
 import "./rail.css";
 
@@ -215,8 +215,6 @@ function AgentRowMenu({
 }) {
   const menu = `more-${t.id}`;
   const close = () => document.getElementById(menu)?.hidePopover();
-  const live = useContext(Live);
-  const retirementReason = !live ? "The host is disconnected." : retireBlockReason(state, t);
   return (
     <>
       <button className="row-more" popoverTarget={menu} aria-label={`More for ${t.name}`}>
@@ -233,36 +231,15 @@ function AgentRowMenu({
           if (event.newState === "closed") clearMenuPoint(event.currentTarget);
         }}
       >
-        <button role="menuitem" onClick={() => (togglePin(t.name), document.getElementById(menu)?.hidePopover())}>
-          {pinned ? "Unpin" : "Pin"} <Kbd of={KEYS.floor.pin} />
-        </button>
-        {archived ? (
-          <button role="menuitem" onClick={() => (notDone(t.id), close())}>
-            <span>
-              Restore <small>Show in workspace again</small>
-            </span>
-          </button>
-        ) : (
-          <button
-            role="menuitem"
-            aria-disabled={Boolean(archiveReason)}
-            onClick={() => (close(), archiveAgent(state, t.name, needs))}
-          >
-            <span>
-              Archive <small>{archiveReason ?? "Hide agent and eligible descendants · reversible"}</small>
-            </span>{" "}
-            <Kbd of={KEYS.floor.done} />
-          </button>
-        )}
-        <button
-          role="menuitem"
-          aria-disabled={Boolean(retirementReason)}
-          onClick={() => (close(), retirementReason ? api.showRefusal(retirementReason) : void retireAgent(state, t))}
-        >
-          <span>
-            Retire <small>{retirementReason ?? "End permanently · keep record"}</small>
-          </span>
-        </button>
+        <AgentMenuItems
+          state={state}
+          t={t}
+          pinned={pinned}
+          archived={archived}
+          needs={needs}
+          archiveReason={archiveReason}
+          close={close}
+        />
       </div>
     </>
   );
@@ -648,30 +625,99 @@ function Agents({
   );
 }
 
-function CommandRow({ c, now, lost }: { c: HostState["commands"][number]; now: number; lost: boolean }) {
+function ProcessMenu({
+  menu,
+  label,
+  children,
+}: {
+  menu: React.RefObject<HTMLDivElement | null>;
+  label: string;
+  children: ReactNode;
+}) {
   return (
-    <div className="proc command" data-state={c.state}>
-      <span className={`g ${c.state === "queued" ? "queue" : c.steer_lines ? "watch" : "run"}`} />
-      <code className="c">{c.command}</code>
-      <span className="x">load {c.load}</span>
-      <span className="m">
-        {c.state === "queued" ? (
-          <>
-            queued <When at={c.queued_at} />
-          </>
-        ) : (
-          `${c.background ? "monitor" : c.steer_lines ? "watcher" : "running"} · ${elapsed(c.started_at ?? c.queued_at, now)}`
-        )}
-      </span>
-      <button
-        className="btn small cancel"
-        disabled={lost}
-        aria-label={`Cancel command ${c.id}`}
-        onClick={() => api.cancelCommand(c.id)}
-      >
-        Cancel
-      </button>
+    <div
+      ref={menu}
+      popover="auto"
+      className="row-menu process-menu"
+      role="menu"
+      aria-label={label}
+      onToggle={(event) => {
+        if (event.newState === "closed") clearMenuPoint(event.currentTarget);
+      }}
+    >
+      {children}
     </div>
+  );
+}
+
+function CommandRow({ c, now, lost }: { c: HostState["commands"][number]; now: number; lost: boolean }) {
+  const menu = useRef<HTMLDivElement>(null);
+  const cancel = () => api.cancelCommand(c.id);
+  return (
+    <>
+      <div
+        className="proc command"
+        data-state={c.state}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          showMenu(menu.current!, event.currentTarget, { x: event.clientX, y: event.clientY });
+        }}
+      >
+        <span className={`g ${c.state === "queued" ? "queue" : c.steer_lines ? "watch" : "run"}`} />
+        <code className="c">{c.command}</code>
+        <span className="x">load {c.load}</span>
+        <span className="m">
+          {c.state === "queued" ? (
+            <>
+              queued <When at={c.queued_at} />
+            </>
+          ) : (
+            `${c.background ? "monitor" : c.steer_lines ? "watcher" : "running"} · ${elapsed(c.started_at ?? c.queued_at, now)}`
+          )}
+        </span>
+        <button className="btn small cancel" disabled={lost} aria-label={`Cancel command ${c.id}`} onClick={cancel}>
+          Cancel
+        </button>
+      </div>
+      <ProcessMenu menu={menu} label={`Actions for command ${c.id}`}>
+        <button role="menuitem" disabled={lost} onClick={() => (menu.current!.hidePopover(), cancel())}>
+          Cancel command
+        </button>
+      </ProcessMenu>
+    </>
+  );
+}
+
+function TerminalRow({ t, place, lost }: { t: HostState["terminals"][number]; place: Place; lost: boolean }) {
+  const menu = useRef<HTMLDivElement>(null);
+  const open = () => go(paths.terminal(t.id));
+  return (
+    <>
+      <button
+        className="proc terminal"
+        aria-current={place.view === "terminal" && place.id === t.id}
+        onClick={open}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          showMenu(menu.current!, event.currentTarget, { x: event.clientX, y: event.clientY });
+        }}
+      >
+        <span className={`g pty${t.private ? " private" : ""}`} />
+        <code className="c">{t.foreground}</code>
+        <span className="x">
+          {t.cols}×{t.rows}
+        </span>
+        <span className="m">{terminalFacts(t)}</span>
+      </button>
+      <ProcessMenu menu={menu} label={`Actions for terminal ${t.id.slice(0, 8)}`}>
+        <button role="menuitem" onClick={() => (menu.current!.hidePopover(), open())}>
+          Open terminal
+        </button>
+        <button role="menuitem" disabled={lost} onClick={() => (menu.current!.hidePopover(), hangUpTerminal(t.id))}>
+          Hang up
+        </button>
+      </ProcessMenu>
+    </>
   );
 }
 
@@ -732,22 +778,7 @@ function Machine({ state, place }: { state: HostState; place: Place }) {
               <span className="n">{counts}</span>
             </button>
             {shown && commands.map((c) => <CommandRow key={c.id} c={c} now={now} lost={lost} />)}
-            {shown &&
-              terminals.map((t) => (
-                <button
-                  key={t.id}
-                  className="proc terminal"
-                  aria-current={place.view === "terminal" && place.id === t.id}
-                  onClick={() => go(paths.terminal(t.id))}
-                >
-                  <span className={`g pty${t.private ? " private" : ""}`} />
-                  <code className="c">{t.foreground}</code>
-                  <span className="x">
-                    {t.cols}×{t.rows}
-                  </span>
-                  <span className="m">{terminalFacts(t)}</span>
-                </button>
-              ))}
+            {shown && terminals.map((t) => <TerminalRow key={t.id} t={t} place={place} lost={lost} />)}
           </div>
         );
       })}
