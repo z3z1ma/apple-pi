@@ -96,6 +96,8 @@ An instrument is a way of looking at the work, not a replacement for the work or
 
 The human is not just an observer, nor a manager who must approve each step. Sometimes they work alongside agents, settle a question, provide expertise only they possess, or take over a terminal. Sometimes they leave a collection of agents to finish the work on their own. The environment should support all of these relationships without establishing a mandatory one.
 
+For decisions that need explicit human input, agents can raise a structured [elicitation](docs/elicitation.md) in **Needs you**. An agent can also consult the other participants of its task before asking: independent recommendations, peer critique, and minority dissent are presented alongside the choices rather than hidden behind a majority vote. The human makes the decision; consultation is advice, not an approval gate.
+
 The ambition is to build an environment in which both humans and intelligent agents can discover how to work together. The infrastructure is stable; the methods and forms of work are free to evolve. See [view workflows](docs/view-workflows.md), [composable workspace](docs/composable-workspace.md) and the [Activity Factory example](examples/activity/README.md).
 
 ## Get started

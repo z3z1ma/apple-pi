@@ -34,6 +34,10 @@ Discovery is not permission. The model-only operations `checkpoint`, `select`, `
 - Agent script calls are recorded in `script_calls` except their `introspect` calls. Human built-in calls are not recorded there; custom operation calls, including by a human, are recorded. Validation errors after call creation are recorded, too.
 - `introspect` accepts read-only SQLite `query` and optional positional `params` (array of strings, numbers or null). JSON HTTP results include complete `{text, columns, rows}` without model-facing truncation; model/plain trajectory text may spill the full result to a file. Integers outside JSON's safe range use `{"integer":"<decimal>"}`, blobs `{"blob":"<base64>"}`, and infinities `{"real":"Infinity"}` or `{"real":"-Infinity"}`. See [coordination projections](coordination-projections.md) for supported diagnostic queries.
 
+## Structured questions and deliberation
+
+Use [elicitation and consultation](elicitation.md) for typed human answers, independent task-participant recommendations and recorded disagreement. These are host records, not agent-authored view state. Human authority is separate from model advice.
+
 ## Message attachments
 
 The composer uploads attachments to the workspace record. `send` and `spawn` accept an optional `attachments` list of uploaded IDs (up to 8 files, 10 MiB each and 20 MiB total). These IDs refer to immutable bytes rather than an arbitrary filesystem path. Image attachments are delivered as image content for capable models; other attachments are materialized as local files. For an attachment already in the record, its original bytes remain available by authenticated `GET /api/attachments/<id>`, including after restoring a checkpoint. `GET /api/attachments/<id>/meta` returns its ID, filename, MIME type and size. Upload itself is a human-only composer action.
