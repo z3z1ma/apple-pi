@@ -115,6 +115,7 @@ import { go, paths, setParam, useRoute } from "./route.ts";
 import { ask } from "./controls.tsx";
 import { clearMenuPoint, showMenu, type MenuPoint } from "./context-menu.ts";
 import { Copy, Glyph, When } from "./shell.tsx";
+import { InferenceRim } from "./inference-rim.tsx";
 import { retireAgent, retireBlockReason } from "./agent-retire.tsx";
 import { RefChip, RefName, Words } from "./words.tsx";
 import { viewBlocks } from "../instruments/validate.ts";
@@ -3691,7 +3692,9 @@ export function TrajectoryView({
       {!retired && <ForkForm from={name} at={forkAt} info={info} fallback={state?.model} />}
       <SendForm from={name} reference={sendRef} state={state} />
       <div className="log-frame">
-        <Glyph className="chat-watermark" />
+        <Glyph className="chat-watermark">
+          <InferenceRim info={info} />
+        </Glyph>
         <div
           className={logClass(away)}
           ref={logRef}

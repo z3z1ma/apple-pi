@@ -116,11 +116,181 @@
   margin: auto;
   width: min(15rem, 38%, 45vh);
   height: auto;
+  max-height: 72%;
   aspect-ratio: 1;
   color: var(--fg);
   opacity: 0.045;
   pointer-events: none;
   user-select: none;
+  overflow: visible;
+}
+/* Little rim scenes are decorative and run only while the displayed agent infers. */
+.rim-orbit {
+  transform-box: view-box;
+  transform-origin: center;
+  animation: rim-orbit 18s linear infinite;
+}
+.chat-rim[data-scene="sail"] .rim-orbit {
+  animation-duration: 24s;
+}
+.rim-pellet {
+  transform-box: view-box;
+  transform-origin: center;
+  animation: rim-pellet 1.8s linear infinite;
+}
+.rim-pellet:nth-child(2) {
+  animation-delay: -0.6s;
+}
+.rim-pellet:nth-child(3) {
+  animation-delay: -1.2s;
+}
+.rim-chomp-open,
+.rim-chomp-closed {
+  animation: rim-pose 0.46s steps(1) infinite;
+}
+.rim-chomp-closed {
+  animation-delay: -0.23s;
+}
+.rim-boat {
+  animation: rim-bob 1.8s ease-in-out infinite;
+}
+.rim-wake {
+  animation: rim-wake 1.8s ease-in-out infinite;
+}
+.chat-rim[data-scene="satellite"] .rim-orbit {
+  animation-duration: 22s;
+}
+.chat-rim[data-scene="train"] .rim-orbit {
+  animation-duration: 16s;
+}
+.chat-rim[data-scene="pong"] .rim-orbit {
+  animation-duration: 32s;
+}
+.chat-rim[data-scene="plane"] .rim-orbit {
+  animation-duration: 15s;
+}
+.chat-rim[data-scene="snake"] .rim-orbit {
+  animation-duration: 20s;
+}
+.rim-signal {
+  animation: rim-signal 1.8s ease-out infinite;
+}
+.rim-signal-far {
+  animation-delay: -0.3s;
+}
+.rim-smoke {
+  animation: rim-smoke 1.8s ease-out infinite;
+}
+.rim-smoke-later {
+  animation-delay: -0.9s;
+}
+.rim-pong-ball {
+  transform-box: view-box;
+  transform-origin: center;
+  animation: rim-pong 1.35s linear infinite alternate;
+}
+.rim-plane-trail {
+  stroke-dasharray: 0.5 0.55;
+  animation: rim-trail 0.55s linear infinite;
+}
+.rim-snake-food {
+  animation-duration: 2.8s;
+}
+.rim-snake-tail {
+  animation: rim-grow-first 8.4s steps(1) infinite;
+}
+.rim-snake-tail:nth-last-of-type(-n + 2) {
+  animation-name: rim-grow-second;
+}
+@keyframes rim-signal {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+}
+@keyframes rim-smoke {
+  from {
+    opacity: 1;
+  }
+  to {
+    transform: translate(-2px, -1.15px);
+    opacity: 0;
+  }
+}
+@keyframes rim-pong {
+  from {
+    transform: rotate(-31deg);
+  }
+  to {
+    transform: rotate(31deg);
+  }
+}
+@keyframes rim-trail {
+  to {
+    stroke-dashoffset: 1.05;
+  }
+}
+@keyframes rim-grow-first {
+  0% {
+    opacity: 0;
+  }
+  33.333%,
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes rim-grow-second {
+  0% {
+    opacity: 0;
+  }
+  66.666%,
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes rim-orbit {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@keyframes rim-pellet {
+  from {
+    transform: rotate(42deg);
+  }
+  75% {
+    opacity: 1;
+  }
+  to {
+    transform: rotate(5deg);
+    opacity: 0;
+  }
+}
+@keyframes rim-pose {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes rim-bob {
+  50% {
+    transform: translateY(-0.25px);
+  }
+}
+@keyframes rim-wake {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-rim {
+    display: none;
+  }
 }
 .log-frame > .log {
   position: relative;

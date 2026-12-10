@@ -1,6 +1,6 @@
 // Host chrome: the top bar, confirmations, the lost-connection banner and the signed-out screen. Nothing an agent
 // wrote is drawn here, so these stay usable whatever a view shows.
-import { useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import * as api from "./api.ts";
 import { openNeeds } from "./attention.ts";
@@ -466,11 +466,12 @@ export function HostBar({
   );
 }
 
-export function Glyph({ className = "brand-glyph" }: { className?: string }) {
+export function Glyph({ className = "brand-glyph", children }: { className?: string; children?: ReactNode }) {
   return (
     <svg className={className} viewBox="0 0 20 20" aria-hidden="true">
       <circle cx="10" cy="10" r="8.75" fill="none" stroke="currentColor" strokeWidth="1.5" />
       <path d="M6 7h8M8 7v7M12 7v7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="square" />
+      {children}
     </svg>
   );
 }
