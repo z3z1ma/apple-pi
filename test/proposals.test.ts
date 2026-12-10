@@ -437,7 +437,19 @@ test("the checker reads a proposal's parameters against the host's own operation
     errors({ operation: "link", params: { from: "human", relation: "approves", to: "task:3", notes: "x" } }),
     ["b/on/press/params/params/notes: link takes from, relation, to, note"],
   );
-  for (const operation of ["introspect", "workspace_sql", "work_on", "set_budget", "set_deadline", "Deploy"])
+  for (const operation of [
+    "introspect",
+    "workspace_sql",
+    "work_on",
+    "set_budget",
+    "set_deadline",
+    "select",
+    "finish",
+    "yield",
+    "diagnostics",
+    "claim",
+    "Deploy",
+  ])
     assert.match(
       errors({ operation, params: {} }).join(),
       /b\/on\/press\/params\/operation: a host operation a view proposes, or an operation an agent made/,

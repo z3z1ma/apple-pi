@@ -65,6 +65,25 @@ export const reference = z
 // dedicated host controls. In particular a view's durable allows-acts grant must not permit budget adjustments.
 // bash is a tool, not an operation.
 export const proposable = Object.keys(parameters) as [keyof typeof parameters, ...(keyof typeof parameters)[]];
+// Reserved host operations cannot be treated as extension-defined names by either proposal path.
+export const nonProposable = new Set([
+  "introspect",
+  "workspace_sql",
+  "verify",
+  "work_on",
+  "leave_task",
+  "stop",
+  "retire",
+  "set_budget",
+  "set_deadline",
+  "select",
+  "yield",
+  "finish",
+  "context_checkpoint",
+  "diagnostics",
+  "task_state",
+  "claim",
+]);
 // The name of an operation an agent made: its file name without suffix.
 export const madeName = /^[a-z0-9-]+$/;
 
@@ -104,7 +123,10 @@ export const actions = {
             madeName,
             "a host operation a view proposes, or an operation an agent made: lower-case letters, digits and hyphens",
           )
-          .refine((name) => name !== "introspect", "a host operation a view proposes, or an operation an agent made"),
+          .refine(
+            (name) => !nonProposable.has(name),
+            "a host operation a view proposes, or an operation an agent made",
+          ),
       ]),
       params: z.record(z.string(), z.unknown()).optional(),
     }),

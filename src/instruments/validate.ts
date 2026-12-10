@@ -8,6 +8,7 @@ import {
   componentNames,
   definition,
   families,
+  nonProposable,
   type ActionName,
   type ComponentDef,
 } from "./catalog.ts";
@@ -179,13 +180,7 @@ export function proposal(
   operation: string,
   params: Record<string, unknown>,
 ): { params: Record<string, unknown> } | { error: string } {
-  if (
-    operation === "introspect" ||
-    operation === "workspace_sql" ||
-    operation === "set_budget" ||
-    operation === "set_deadline"
-  )
-    return { error: `A view does not propose ${operation}.` };
+  if (nonProposable.has(operation)) return { error: `A view does not propose ${operation}.` };
   // An operation an agent made takes any JSON; the host checks the name when the human commits.
   if (!Object.hasOwn(parameters, operation)) return { params };
   const errors = proposalErrors({ operation, params }, operation);
