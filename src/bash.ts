@@ -41,6 +41,12 @@ const bashParameters = Type.Object(
 const monitorParameters = Type.Object(
   {
     command: Type.String(),
+    wake: Type.Optional(
+      Type.Enum(["exit", "event", "lines"], {
+        description:
+          'Default exit: wake only on completion. Event: also wake on complete stdout JSON lines with a nonempty string "event" field (at most 50KB each). Lines: also wake on every stdout line.',
+      }),
+    ),
     timeout,
     load: load(
       `Units of the host's Bash budget it holds while it runs; default ${DEFAULT_LOAD}. It waits for room at no cost to you.`,
@@ -61,6 +67,7 @@ export type TerminalParams = Static<typeof terminalParameters>;
 type Launch = Static<typeof bashParameters> & {
   background?: boolean;
   steer_lines?: boolean;
+  wake?: Static<typeof monitorParameters>["wake"];
   cwd?: string;
   args?: string[];
   input?: string;
@@ -95,6 +102,46 @@ function streamTail() {
 
 type StreamTail = ReturnType<typeof streamTail>;
 
+function structuredEvent(line: string) {
+  if (Buffer.byteLength(line) > DEFAULT_MAX_BYTES) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(line);
+    if (
+      parsed &&
+      typeof parsed === "object" &&
+      "event" in parsed &&
+      typeof parsed.event === "string" &&
+      parsed.event.trim()
+    ) {
+      return JSON.stringify(parsed);
+    }
+  } catch {
+    // Raw logs need not be valid JSON and are retained independently.
+  }
+  return undefined;
+}
+
+// Each event must be a complete newline-terminated JSON object. Discard oversized lines as a whole, not
+// just their prefix: a valid JSON suffix inside a log line must not be mistaken for an event.
+function eventReader(emit: (lines: string[]) => void) {
+  let partial = "";
+  let oversized = false;
+  return (chunk: string) => {
+    const pieces = chunk.split("\n");
+    const events: string[] = [];
+    for (const [i, piece] of pieces.entries()) {
+      if (partial.length + piece.length > DEFAULT_MAX_BYTES) oversized = true;
+      if (!oversized) partial += piece;
+      if (i === pieces.length - 1) break;
+      const event = oversized ? undefined : structuredEvent(partial);
+      if (event !== undefined) events.push(event);
+      partial = "";
+      oversized = false;
+    }
+    emit(events);
+  };
+}
+
 function streamSection(name: string, tail: StreamTail, path: string) {
   if (!tail.text) return [];
   const shown = truncateTail(tail.text);
@@ -103,6 +150,21 @@ function streamSection(name: string, tail: StreamTail, path: string) {
       ? `\n[showing the last ${shown.outputLines} of ${tail.lines} lines; the full ${name} is in ${path}]`
       : "";
   return [`${name}:\n${shown.content}${note}`];
+}
+
+function commandOutput(
+  params: Launch,
+  pid: number | undefined,
+  paths: { stdout: string; stderr: string },
+  stdout: StreamTail,
+  stderr: StreamTail,
+) {
+  return params.background && pid !== undefined && !params.steer_lines
+    ? [`Stdout: ${paths.stdout}\nStderr: ${paths.stderr}`]
+    : [
+        ...(params.steer_lines ? [] : streamSection("stdout", stdout, paths.stdout)),
+        ...streamSection("stderr", stderr, paths.stderr),
+      ];
 }
 
 async function withAdmission(
@@ -216,7 +278,9 @@ export function createCommands({
           );
       });
       deliver(trajectory).catch(() => {});
+      changed();
     };
+    const readEvents = params.wake === "event" ? eventReader(steer) : undefined;
 
     let end: RunEnd = { state: "cancelled", exitCode: null };
     async function execute() {
@@ -245,6 +309,7 @@ export function createCommands({
               lines.push(partialLine.slice(0, DEFAULT_MAX_BYTES));
             steer(lines);
           }
+          readEvents?.(text);
           hooks.onOutput?.(stdout, stderr);
         },
         onStderr: (text) => {
@@ -262,12 +327,9 @@ export function createCommands({
     const name = params.background && pid !== undefined ? `Process ${pid}` : `Command ${id}`;
     const status = commandStatus(name, end, params.timeout, signal);
     const expectation = expectationText(id, params.expect, mismatch);
-    const output = [
-      ...(params.steer_lines ? [] : streamSection("stdout", stdout, paths.stdout)),
-      ...streamSection("stderr", stderr, paths.stderr),
-    ];
+    const output = commandOutput(params, pid, paths, stdout, stderr);
     const text = [...output, status + expectation].join("\n\n");
-    // A monitor that ran reports its end to its trajectory as a waking fact, after its stdout lines, unless a stop
+    // A monitor that ran reports its end to its trajectory as a waking fact, after its notifications, unless a stop
     // ended it: the stop's own fact names it. One that never ran ends its call with the result.
     const report = reportMonitor(params, pid, signal);
     store.transaction(() => {
@@ -349,11 +411,11 @@ export function createCommands({
       name: "monitor",
       label: "monitor",
       description:
-        'Start a command with bash -c in your working directory, stdin closed, and return with its process ID as soon as it runs. Each line it prints to stdout reaches you at your next inference as "Host: Process <pid> stdout: <line>" and wakes you if idle; so does its end, with its exit code and stderr. Output you redirect does not wake you. `kill <pid>` ends it. Its row in the commands table has the pid as pgid.',
+        "Start a command with bash -c in your working directory, stdin closed, and return with its process ID when it starts. By default only its end wakes you, with its exit status and log paths. With wake:event, complete stdout JSON lines with an event name also reach you and wake you; with wake:lines every stdout line does, as a Host: Process <pid> stdout: <line> fact. Both raw streams always go to files. `kill <pid>` ends it. Its commands row is identified by command ID (also in its log paths); pgid is the pid.",
       parameters: monitorParameters,
       prepareArguments: (args) => coerce(monitorParameters, args),
       execute: async (callId, params, signal) => {
-        const launched = { ...params, background: true, steer_lines: true };
+        const launched = { ...params, background: true, steer_lines: params.wake === "lines" };
         const { id, ...paths } = add(trajectory, callId, launched);
         const started = Promise.withResolvers<number>();
         const { controller, ran } = launch(trajectory, id, paths, launched, { onStart: started.resolve });
@@ -368,7 +430,7 @@ export function createCommands({
         }
         ran.catch(() => {});
         return result(
-          `Process ${pid} runs. Its stdout goes to ${paths.stdout} and its stderr to ${paths.stderr}.`,
+          `Process ${pid} runs. Its stdout goes to ${paths.stdout} and its stderr to ${paths.stderr}.${params.wake === "lines" ? "" : ` Command ${id}; wake:${params.wake ?? "exit"}.`}`,
           details,
         );
       },
@@ -449,7 +511,7 @@ export function createCommands({
   }
 
   // A program an agent made, run as its owner like the owner's own Bash, with the Bash budget's default load: an
-  // operation's call, its input on stdin, or a service, whose stdout lines reach the owner as a monitor's do. Its record is a commands row; Stop ends it like the owner's other commands.
+  // operation's call, its input on stdin, or a service, whose stdout lines reach the owner in legacy line-steering mode. Its record is a commands row; Stop ends it like the owner's other commands.
   function script(
     trajectory: Trajectory,
     run: { callId: string; command: string; cwd: string; input?: string; env?: Record<string, string>; steer: boolean },

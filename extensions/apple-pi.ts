@@ -12,7 +12,7 @@ import { installVerify } from "./verify.ts";
 // (request-only, applied after context), then the peer tools and identity.
 const install: Parameters<typeof setInstaller>[0] = (pi, current) => {
   installContext(pi);
-  installReadings(pi);
+  installReadings(pi, current);
   installPeerTools(pi, current);
   installTasks(pi, current);
   installRecords(pi, current);

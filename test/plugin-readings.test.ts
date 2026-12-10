@@ -213,3 +213,92 @@ test("readings exclude inherited fork history and include tool and standalone us
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("diagnostics distinguish recorded quiet messages, peer wakes and no-tool candidates without waking peers", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "apple-pi-diagnostics-"));
+  const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, cacheWarming: "off" });
+  const faux = fauxProvider();
+  const modelRuntime = await ModelRuntime.create({
+    authPath: join(dir, "auth.json"),
+    modelsPath: null,
+    refreshOnCreate: false,
+  });
+  modelRuntime.registerNativeProvider(faux.provider);
+  const sessionManager = SessionManager.create(dir, dir);
+  const resourceLoader = new DefaultResourceLoader({
+    cwd: dir,
+    agentDir: dir,
+    settingsManager,
+    noExtensions: true,
+    noSkills: true,
+    noContextFiles: true,
+    noPromptTemplates: true,
+    noThemes: true,
+    extensionFactories: [applePi],
+  });
+  await resourceLoader.reload();
+  const { session } = await createAgentSession({
+    cwd: dir,
+    agentDir: dir,
+    model: faux.getModel(),
+    modelRuntime,
+    resourceLoader,
+    settingsManager,
+    sessionManager,
+    tools: ["diagnostics", "create_task"],
+  });
+  const errors: unknown[] = [];
+  const deliveries = (id: string, quiet: boolean) => ({
+    customType: "apple-pi.message",
+    content: `From: Peer\n${id}`,
+    display: true,
+    details: { from: "Peer", id, quiet },
+  });
+  try {
+    await session.bindExtensions({ mode: "rpc", onError: (error) => errors.push(error) });
+    let requests = 0;
+    faux.setResponses([
+      () => {
+        requests++;
+        return fauxAssistantMessage("acknowledged");
+      },
+    ]);
+    await session.sendCustomMessage(deliveries("quiet", true), { triggerTurn: false });
+    assert.equal(requests, 0);
+    await session.sendCustomMessage(deliveries("wake", false), { triggerTurn: true });
+    assert.equal(requests, 1);
+    faux.setResponses([
+      () =>
+        fauxAssistantMessage(fauxToolCall("create_task", { title: "Diagnostic milestone" }), { stopReason: "toolUse" }),
+      () => fauxAssistantMessage("made task"),
+    ]);
+    await session.sendCustomMessage(deliveries("wake-with-tool", false), { triggerTurn: true });
+    let reading: Record<string, unknown> | undefined;
+    faux.setResponses([
+      () => fauxAssistantMessage(fauxToolCall("diagnostics", {}), { stopReason: "toolUse" }),
+      (ctx) => {
+        const message = ctx.messages.at(-1);
+        assert.equal(message?.role, "toolResult");
+        const block = message.content.findLast((block) => block.type === "text");
+        assert.ok(block?.type === "text");
+        reading = JSON.parse(block.text);
+        return fauxAssistantMessage("reviewed");
+      },
+    ]);
+    await session.prompt("Inspect performance diagnostics");
+    assert.equal(reading?.peerWakeRuns, 2);
+    assert.equal(reading?.peerWakeNoToolRuns, 1);
+    assert.equal(reading?.settledRuns, 2);
+    assert.equal(reading?.sessionId, sessionManager.getSessionId());
+    assert.equal(typeof reading?.acceptedContextRevision, "string");
+    assert.match(JSON.stringify(reading?.taskMilestones), /Diagnostic milestone/);
+    assert.deepEqual(errors, []);
+    const records = sessionManager
+      .getBranch()
+      .filter((entry) => entry.type === "custom" && entry.customType === "apple-pi.diagnostic.run.v1");
+    assert.equal(records.length, 3);
+  } finally {
+    session.dispose();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

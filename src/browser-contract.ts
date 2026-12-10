@@ -80,6 +80,7 @@ export interface TrajectoryInfo {
   deadline: string | null;
   interrupted: boolean;
   held: boolean;
+  select_wait?: { mode: "any" | "all"; conditions: number; deadline_ms: number | null } | null;
 }
 
 export type TaskSummaryRow = Task & {

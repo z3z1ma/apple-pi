@@ -221,6 +221,7 @@ const scripts: Record<string, Step[]> = {
       message: `One column keeps the filters reachable at every width, and the e2e run checks the cards the same way at each. I endorse A: ${designRef()}#option=A`,
     })),
     act("Building the board. I wake when the marker appears.", "monitor", {
+      wake: "lines",
       command: "until [ -f build/ready.marker ]; do sleep 2; done; echo 'build/ready.marker appeared'",
       load: 0.5,
     }),

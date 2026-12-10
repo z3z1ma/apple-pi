@@ -43,7 +43,7 @@ test("an agent that ends its run without a word to the agent that started it is 
 test("an agent that sends to the agent that woke it is not reported, and the reply opens no debt back", async () => {
   const { stateDir, requests, host, idle, go } = await scene((work) => ({
     Mira: [call("start", { name: "Kit", message: "Find X." }), say("Started."), say("Got it.")],
-    Kit: [waitFor(work), call("send", { to: ["Mira"], message: "X is 42." }), say("Sent.")],
+    Kit: [waitFor(work), call("send", { to: ["Mira"], wake: true, message: "X is 42." }), say("Sent.")],
   }));
   await send(host, "Mira", "Get X.");
   await until(() => idle("Mira") && requests.Kit?.length === 1, "Mira to end its run while Kit works");
@@ -90,7 +90,7 @@ test("an agent woken by the fact about the agent it waited on that then sends to
     Kit: [
       call("start", { name: "Sol", message: "Compute X." }),
       say("Waiting for Sol."),
-      call("send", { to: ["Mira"], message: "X is 42." }),
+      call("send", { to: ["Mira"], wake: true, message: "X is 42." }),
       say("Sent."),
     ],
     Sol: [waitFor(work), say("X is 42.")],
@@ -164,7 +164,7 @@ test("two waking messages before the agent ends its run give one fact", async ()
   const { stateDir, requests, host, idle, go } = await scene((work) => ({
     Mira: [
       call("start", { name: "Kit", message: "Find X." }),
-      call("send", { to: ["Kit"], message: "Find Y too." }),
+      call("send", { to: ["Kit"], wake: true, message: "Find Y too." }),
       say("Started."),
       say("Read Kit's reply."),
     ],
@@ -182,7 +182,7 @@ test("two waking messages before the agent ends its run give one fact", async ()
 
 test("an agent the human stopped gets the fact only when the human writes to it again; a retired one gets none", async () => {
   const { stateDir, requests, host, idle, go } = await scene((work) => ({
-    Mira: [call("send", { to: ["Kit"], message: "Find X." }), say("Asked Kit."), say("Resumed.")],
+    Mira: [call("send", { to: ["Kit"], wake: true, message: "Find X." }), say("Asked Kit."), say("Resumed.")],
     Kit: [waitFor(work), say("X is 42.")],
   }));
   await host.call(null, "start", { name: "Kit", message: "" });
@@ -199,7 +199,7 @@ test("an agent the human stopped gets the fact only when the human writes to it 
   assert.equal(requests.Mira!.length, 3);
 
   const retired = await scene((work) => ({
-    Mira: [call("send", { to: ["Kit"], message: "Find X." }), say("Asked Kit.")],
+    Mira: [call("send", { to: ["Kit"], wake: true, message: "Find X." }), say("Asked Kit.")],
     Kit: [waitFor(work), say("X is 42.")],
   }));
   await retired.host.call(null, "start", { name: "Kit", message: "" });

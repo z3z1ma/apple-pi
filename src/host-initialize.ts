@@ -33,7 +33,9 @@ Each is a folder in three homes: your stack's directory, owned by you; a task di
 
 An executable file in operations/ is an operation named by its file name without suffix: lower-case letters, digits and hyphens, not a host operation's name, one file per name. Anyone calls it with POST /api/ops/<name>. It runs as its owner in the directory that holds operations/: the JSON is its stdin, APPLE_PI_CALLER names the caller or human, stdout is the result, a non-zero exit is the error with the end of stderr, and a last line "Recorded <reference>." names the record it made. Its description is the first comment line after #!.
 
-An executable file in services/ runs as its owner while the host runs and its owner is not stopped; once it ends, it starts again when its file changes or the host starts. Each line it prints wakes its owner, if an agent, as a monitor's line does; a shared service wakes nobody. A service waits for the human to start it after a crash or a restore, after the human cancels it, and, if shared, after the human stops all work or when the host never ran its revision.
+A monitor defaults to wake:exit: stdout and stderr remain in its command log files; only completion wakes you. For progress notifications use wake:event and print complete newline-terminated JSON objects with a nonempty string event field (at most 50KB each); ordinary log lines, oversized or incomplete events, and stderr do not wake you. Use wake:lines for legacy stdout line-steering. All modes wake on completion.
+
+An executable file in services/ runs as its owner while the host runs and its owner is not stopped; once it ends, it starts again when its file changes or the host starts. Each line it prints wakes its owner, if an agent, as a monitor with wake:lines does; a shared service wakes nobody. A service waits for the human to start it after a crash or a restore, after the human cancels it, and, if shared, after the human stops all work or when the host never ran its revision.
 `;
 
 export async function initializeStore(stateDir: string) {

@@ -75,7 +75,22 @@ async function setup(
     resourceLoader,
     settingsManager,
     sessionManager,
-    tools: ["bash", "start", "fork", "send", "peers"],
+    tools: [
+      "bash",
+      "start",
+      "spawn",
+      "fork",
+      "send",
+      "peers",
+      "select",
+      "finish",
+      "yield",
+      "create_task",
+      "set_task_status",
+      "task_state",
+      "claim",
+      "introspect",
+    ],
   });
   const errors: unknown[] = [];
   const notices: string[] = [];
@@ -132,7 +147,7 @@ test("start runs a fresh peer concurrently; its send wakes the settled foregroun
       });
     if (agent === "main" && last.includes("Started Ada")) return fauxAssistantMessage("Ada is on it.");
     if (agent === "Ada" && last.includes("Count the files"))
-      return fauxAssistantMessage(fauxToolCall("send", { to: ["main"], message: "There are 3 files." }), {
+      return fauxAssistantMessage(fauxToolCall("send", { to: ["main"], message: "There are 3 files.", wake: true }), {
         stopReason: "toolUse",
       });
     if (agent === "Ada") return fauxAssistantMessage("Reported.");
@@ -209,7 +224,7 @@ test("a send to a busy peer waits for its settlement and is delivered exactly on
     if (agent === "main" && last.includes("Begin"))
       return fauxAssistantMessage(fauxToolCall("start", { name: "Cy", message: "Work." }), { stopReason: "toolUse" });
     if (agent === "main" && last.includes("Started Cy"))
-      return fauxAssistantMessage(fauxToolCall("send", { to: ["Cy"], message: "One more thing." }), {
+      return fauxAssistantMessage(fauxToolCall("send", { to: ["Cy"], message: "One more thing.", wake: true }), {
         stopReason: "toolUse",
       });
     if (agent === "main") return fauxAssistantMessage("ok");
@@ -244,8 +259,8 @@ test("unknown recipients and sends to yourself are refused; a peer created witho
     if (agent === "main" && last.includes("Begin"))
       return fauxAssistantMessage(
         [
-          fauxToolCall("send", { to: ["Nobody"], message: "hi" }),
-          fauxToolCall("send", { to: ["main"], message: "hi" }),
+          fauxToolCall("send", { to: ["Nobody"], message: "hi", wake: true }),
+          fauxToolCall("send", { to: ["main"], message: "hi", wake: true }),
           fauxToolCall("start", { name: "Di" }),
         ],
         { stopReason: "toolUse" },
@@ -274,8 +289,8 @@ test("native envelope IDs acknowledge exactly once, and simultaneous busy sends 
     if (agent === "main" && last.includes("Started Cy"))
       return fauxAssistantMessage(
         [
-          fauxToolCall("send", { to: ["Cy"], message: "first" }),
-          fauxToolCall("send", { to: ["Cy"], message: "second" }),
+          fauxToolCall("send", { to: ["Cy"], message: "first", wake: true }),
+          fauxToolCall("send", { to: ["Cy"], message: "second", wake: true }),
         ],
         { stopReason: "toolUse" },
       );
@@ -337,12 +352,15 @@ test("nested peers and peer-to-peer sends preserve provenance and attribution", 
           stopReason: "toolUse",
         });
       if (last.includes("Bo finished"))
-        return fauxAssistantMessage(fauxToolCall("send", { to: ["main"], message: "Ada and Bo finished." }), {
-          stopReason: "toolUse",
-        });
+        return fauxAssistantMessage(
+          fauxToolCall("send", { to: ["main"], message: "Ada and Bo finished.", wake: true }),
+          {
+            stopReason: "toolUse",
+          },
+        );
     }
     if (agent === "Bo" && last.includes("Report to Ada"))
-      return fauxAssistantMessage(fauxToolCall("send", { to: ["Ada"], message: "Bo finished." }), {
+      return fauxAssistantMessage(fauxToolCall("send", { to: ["Ada"], message: "Bo finished.", wake: true }), {
         stopReason: "toolUse",
       });
     return fauxAssistantMessage("ok");
@@ -375,7 +393,7 @@ test("parallel duplicate names are admitted once and unsupported options are ref
         [
           fauxToolCall("start", { name: "Same" }),
           fauxToolCall("start", { name: "Same" }),
-          fauxToolCall("send", { to: ["Same"], message: "hi", quiet: true }),
+          fauxToolCall("send", { to: ["Same"], message: "hi", unsupported: true }),
         ],
         { stopReason: "toolUse" },
       );
@@ -387,8 +405,8 @@ test("parallel duplicate names are admitted once and unsupported options are ref
     assert.equal(results.length, 3);
     assert.equal(results.filter((r) => !r.isError && JSON.stringify(r.content).includes("Created Same")).length, 1);
     assert.ok(results.some((r) => r.isError && JSON.stringify(r.content).includes("name Same is taken")));
-    assert.ok(results[2]!.isError, "an unsupported quiet option is not silently ignored");
-    assert.match(JSON.stringify(results[2]!.content), /additional|quiet|unsupported/i);
+    assert.ok(results[2]!.isError, "an unsupported option is not silently ignored");
+    assert.match(JSON.stringify(results[2]!.content), /additional|unsupported/i);
     await t.command("ap-peers");
     assert.equal(
       t.notices
@@ -559,7 +577,7 @@ test("fork carries the accepted edited context, rebinds its session ID, and the 
           stopReason: "toolUse",
         });
       if (last.includes("Tell Bo"))
-        return fauxAssistantMessage(fauxToolCall("send", { to: ["Bo"], message: "What now?" }), {
+        return fauxAssistantMessage(fauxToolCall("send", { to: ["Bo"], message: "What now?", wake: true }), {
           stopReason: "toolUse",
         });
     }
@@ -670,9 +688,12 @@ test("foreground send rejection is explicit and retained as failed without a set
         stopReason: "toolUse",
       });
     if (agent === "Ada" && last.includes("Report."))
-      return fauxAssistantMessage(fauxToolCall("send", { to: ["main"], message: "This cannot be recorded." }), {
-        stopReason: "toolUse",
-      });
+      return fauxAssistantMessage(
+        fauxToolCall("send", { to: ["main"], message: "This cannot be recorded.", wake: true }),
+        {
+          stopReason: "toolUse",
+        },
+      );
     return fauxAssistantMessage("ok");
   });
   try {
@@ -713,7 +734,7 @@ test("shutdown reports accepted peer-to-foreground mail that was queued behind f
         { stopReason: "toolUse" },
       );
     if (agent === "Ada" && last.includes("Report."))
-      return fauxAssistantMessage(fauxToolCall("send", { to: ["main"], message: "Queued for main." }), {
+      return fauxAssistantMessage(fauxToolCall("send", { to: ["main"], message: "Queued for main.", wake: true }), {
         stopReason: "toolUse",
       });
     return fauxAssistantMessage("ok");
@@ -763,7 +784,7 @@ test("a deferred foreground preflight is not misreported as a failed delivery, e
           stopReason: "toolUse",
         });
       if (agent === "Ada" && last.includes("Report."))
-        return fauxAssistantMessage(fauxToolCall("send", { to: ["main"], message: "Hold preflight." }), {
+        return fauxAssistantMessage(fauxToolCall("send", { to: ["main"], message: "Hold preflight.", wake: true }), {
           stopReason: "toolUse",
         });
       if (agent === "main" && last.includes("Hold preflight")) return fauxAssistantMessage("Received after preflight.");
@@ -803,6 +824,175 @@ test("a deferred foreground preflight is not misreported as a failed delivery, e
     assert.match(t.notices.at(-1)!, /main\tidle\tforeground\t0 unacknowledged/);
   } finally {
     release();
+    await t.done();
+  }
+});
+
+test("spawn alias, quiet default, explicit wake and terminal finish preserve a single native run", async () => {
+  const t = await setup((agent, c) => {
+    const last = lastText(c);
+    if (agent === "main" && last.includes("Create idle peer"))
+      return fauxAssistantMessage(fauxToolCall("spawn", { name: "NewPeer" }), { stopReason: "toolUse" });
+    if (agent === "main" && last.includes("Created NewPeer"))
+      return fauxAssistantMessage(fauxToolCall("send", { to: ["NewPeer"], message: "Quiet information" }), {
+        stopReason: "toolUse",
+      });
+    if (agent === "main" && last.includes("Wake now"))
+      return fauxAssistantMessage(fauxToolCall("send", { to: ["NewPeer"], message: "Wake instruction", wake: true }), {
+        stopReason: "toolUse",
+      });
+    if (agent === "NewPeer" && last.includes("Wake instruction"))
+      return fauxAssistantMessage(fauxToolCall("finish", { message: "Completed", to: ["main"], status: "done" }), {
+        stopReason: "toolUse",
+      });
+    if (agent === "NewPeer") return fauxAssistantMessage("Unexpected inference after finish.");
+    return fauxAssistantMessage("Acknowledged.");
+  });
+  try {
+    await t.session.prompt("Create idle peer");
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(t.requests.filter((r) => r.agent === "NewPeer").length, 0);
+    await t.session.prompt("Wake now");
+    await until(() => peerFiles(t).length === 1, "peer session file");
+    const file = peerFiles(t)[0]!;
+    await until(
+      () =>
+        jsonl(file).some(
+          (e) => e.type === "message" && e.message.role === "toolResult" && e.message.toolName === "finish",
+        ),
+      "native finish record",
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    const peerRequests = t.requests.filter((r) => r.agent === "NewPeer");
+    assert.equal(peerRequests.length, 1, "finish terminated the tool batch without a narration inference");
+    assert.match(JSON.stringify(peerRequests[0]!.messages), /Quiet information/);
+    assert.match(JSON.stringify(deliveries(file)), /Quiet information/);
+    assert.match(JSON.stringify(deliveries(t.session.sessionManager.getSessionFile()!)), /Completed/);
+    assert.equal(
+      t.requests.filter((r) => r.agent === "main" && JSON.stringify(r.messages.at(-1)).includes("Completed")).length,
+      0,
+      "quiet handoff did not wake foreground",
+    );
+  } finally {
+    await t.done();
+  }
+});
+
+test("select waits for an arriving quiet message, consumes it once, and yield settles", async () => {
+  const t = await setup((agent, c) => {
+    const last = lastText(c);
+    if (agent === "main") {
+      if (last.includes("Start waiter"))
+        return fauxAssistantMessage(fauxToolCall("spawn", { name: "Worker", message: "Deliver after a delay" }), {
+          stopReason: "toolUse",
+        });
+      if (last.includes("Started Worker"))
+        return fauxAssistantMessage(
+          fauxToolCall("select", { any: [{ message: { from: "Worker" } }], timeout_ms: 3000 }),
+          { stopReason: "toolUse" },
+        );
+      if (last.includes("quiet answer"))
+        return fauxAssistantMessage(fauxToolCall("yield", { message: "Got it" }), { stopReason: "toolUse" });
+      return fauxAssistantMessage("Unexpected foreground inference.");
+    }
+    if (last.includes("Deliver after a delay"))
+      return fauxAssistantMessage(fauxToolCall("bash", { command: "sleep 0.1" }), { stopReason: "toolUse" });
+    const tail = c.messages.at(-1);
+    if (tail?.role === "toolResult" && tail.toolName === "bash")
+      return fauxAssistantMessage(fauxToolCall("finish", { to: ["main"], message: "quiet answer" }), {
+        stopReason: "toolUse",
+      });
+    return fauxAssistantMessage("Unexpected inference.");
+  });
+  try {
+    await t.session.prompt("Start waiter");
+    assert.equal(t.requests.filter((r) => r.agent === "main").length, 3);
+    const selected = t.requests.find(
+      (r) => r.agent === "main" && JSON.stringify(r.messages.at(-1)).includes("quiet answer"),
+    );
+    assert.ok(selected, "quiet arrival satisfies explicit select");
+    assert.match(JSON.stringify(selected.messages.at(-1)), /events/);
+    assert.ok(
+      !deliveries(t.session.sessionManager.getSessionFile()!).some((e) => JSON.stringify(e).includes("quiet answer")),
+      "selected message was not delivered twice",
+    );
+  } finally {
+    await t.done();
+  }
+});
+
+test("native select timeout and cancellation do not launch a polling inference", async () => {
+  const t = await setup((agent, c) => {
+    const last = lastText(c);
+    if (agent === "main" && last.includes("Wait briefly"))
+      return fauxAssistantMessage(fauxToolCall("select", { timeout_ms: 30 }), { stopReason: "toolUse" });
+    if (agent === "main" && last.includes("Wait forever"))
+      return fauxAssistantMessage(fauxToolCall("select", { any: [{ message: {} }] }), { stopReason: "toolUse" });
+    return fauxAssistantMessage("settled");
+  });
+  try {
+    await t.session.prompt("Wait briefly");
+    assert.equal(t.requests.length, 2);
+    assert.match(JSON.stringify(t.requests.at(-1)!.messages.at(-1)), /timeout/);
+    const pending = t.session.prompt("Wait forever");
+    await until(() => t.requests.length === 3, "select invocation");
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(t.requests.length, 3);
+    await t.session.abort();
+    await pending;
+    assert.ok(t.session.isIdle);
+    assert.equal(t.requests.length, 3, "cancellation does not run the provider");
+  } finally {
+    await t.done();
+  }
+});
+
+test("select all observes task state, claim release and peer idle without polling", async () => {
+  const call = (name: string, args: Parameters<typeof fauxToolCall>[1]) =>
+    fauxAssistantMessage(fauxToolCall(name, args), { stopReason: "toolUse" });
+  function main(last: string, tool: string | undefined) {
+    if (last.includes("Coordinate")) return call("create_task", { title: "Shared gate" });
+    if (tool === "create_task") return call("spawn", { name: "Locker", message: "Update the gate" });
+    if (tool === "spawn")
+      return call("select", {
+        all: [
+          { task_state: { task: 1, key: "phase", value: { done: true } } },
+          { task_status: { task: 1, status: "closed" } },
+          { claim_release: "gate-resource" },
+          { agent_idle: "Locker" },
+        ],
+        timeout_ms: 3000,
+      });
+    if (tool === "select") return call("finish", { message: "Observed all" });
+    return fauxAssistantMessage("unexpected foreground");
+  }
+  function worker(last: string, tool: string | undefined) {
+    if (last.includes("Update the gate")) return call("claim", { resource: "gate-resource", task: 1 });
+    if (tool === "claim" && last.includes("acquired"))
+      return call("task_state", { task: 1, key: "phase", value: { done: true } });
+    if (tool === "task_state") return call("set_task_status", { task: 1, status: "closed", outcome: "Done" });
+    if (tool === "set_task_status") return call("claim", { resource: "gate-resource", release: true });
+    if (tool === "claim") return call("finish", {});
+    return fauxAssistantMessage("unexpected");
+  }
+  const t = await setup((agent, c) => {
+    const last = lastText(c);
+    const tail = c.messages.at(-1);
+    const tool = tail?.role === "toolResult" ? tail.toolName : undefined;
+    return agent === "main" ? main(last, tool) : worker(last, tool);
+  });
+  try {
+    await t.session.prompt("Coordinate");
+    const waitResult = t.requests
+      .filter((r) => r.agent === "main")
+      .at(-1)!
+      .messages.at(-1);
+    assert.match(JSON.stringify(waitResult), /events/);
+    assert.match(JSON.stringify(waitResult), /agent_idle/);
+    assert.match(JSON.stringify(waitResult), /claim_release/);
+    assert.match(JSON.stringify(waitResult), /task_status/);
+    assert.equal(t.requests.filter((r) => r.agent === "main").length, 4);
+  } finally {
     await t.done();
   }
 });

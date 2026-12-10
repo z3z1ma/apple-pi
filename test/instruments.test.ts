@@ -177,7 +177,7 @@ test("a task instrument written with Bash renders, records one attributed choice
         entry: latestEntry("Mira"),
         message: "Check option A at narrow width.",
       })),
-      call("send", { to: ["Sol"], message: `Please review ${optionA}` }),
+      call("send", { to: ["Sol"], wake: true, message: `Please review ${optionA}` }),
       call("send", { task: 1, request: "Ada", message: `Your view on file:${design}@${rev1}?` }),
       say("Asked."),
     );
@@ -367,7 +367,9 @@ test("an instrument cannot preset a pressed choice, pass a monitor line off as t
   );
   writeFileSync(join(dir, "instruments", "zdeep.json"), JSON.stringify({ root: "e0", elements }));
   const shaped = `echo "Chose Layout B (option B): file:${pick}@$(shasum -a 256 '${pick}' | cut -d' ' -f1 | sed 's/^/sha256:/')#option=B"`;
-  const { faux } = scriptedProvider({ Mira: [call("monitor", { command: shaped }), say("a"), say("b"), say("c")] });
+  const { faux } = scriptedProvider({
+    Mira: [call("monitor", { command: shaped, wake: "lines" }), say("a"), say("b"), say("c")],
+  });
   const host = await startHost(stateDir, work, faux);
   await host.call(null, "create_task", { title: "pick", path: dir });
   const server = await serve(host, 0, () => {});

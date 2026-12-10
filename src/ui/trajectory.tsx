@@ -305,6 +305,7 @@ const lastLine = (value: string) => value.trimEnd().split("\n").at(-1) ?? "";
 
 // Operations whose result is a one-line acknowledgment printed on the call's line; start and fork already say it.
 const ACKNOWLEDGED = new Set([
+  "spawn",
   "start",
   "fork",
   "send",
@@ -564,7 +565,9 @@ type OperationProps = {
 };
 
 function operationTarget(block: any, rest: Record<string, unknown>): string | null {
-  return (block.name === "start" || block.name === "fork") && typeof rest.name === "string" ? rest.name : null;
+  return (block.name === "spawn" || block.name === "start" || block.name === "fork") && typeof rest.name === "string"
+    ? rest.name
+    : null;
 }
 
 function acknowledged(block: any, outcome: Outcome | undefined) {
@@ -847,7 +850,18 @@ function OtherBlock({ block, reference }: { block: any; reference: string }) {
   return <Output value={text(block)} />;
 }
 
+function FinishPreview({ block, outcome, name }: { block: any; outcome?: Outcome | undefined; name: string }) {
+  if (outcome?.message.isError) return <p className="host-note fail-fact">Finish failed.</p>;
+  const message = outcome?.value ?? block.arguments?.message ?? block.arguments?.status;
+  return (
+    <>
+      <OperationMessage name={name} block={block} message={message} outcome={outcome} />
+      {!outcome && <span className="attn-fact">Finishing…</span>}
+    </>
+  );
+}
 function HumanCallPreview({ block, outcome, name }: { block: any; outcome?: Outcome | undefined; name: string }) {
+  if (block.name === "finish") return <FinishPreview block={block} outcome={outcome} name={name} />;
   return (
     <>
       <OperationMessage name={name} block={block} message={block.arguments?.message} outcome={outcome} />
@@ -2134,6 +2148,12 @@ function EndState({
           </button>
         </p>
       </div>
+    );
+  if (info.select_wait)
+    return (
+      <p className="end-state" role="status">
+        Waiting for selected events · {doing.detail}
+      </p>
     );
   if (empty) return <p className="end-state">No entries yet.</p>;
   if (doing.watcher) return <p className="end-state">Waiting for a line from process {doing.watcher.pgid}</p>;

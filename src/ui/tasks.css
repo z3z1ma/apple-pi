@@ -528,3 +528,22 @@
     max-width: calc(var(--s5) * 2);
   }
 }
+
+.task-coordination {
+  padding: var(--s3) 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.task-coordination > summary {
+  color: var(--fg-2);
+  cursor: pointer;
+}
+.task-coordination dt {
+  font-weight: 500;
+}
+.task-coordination dd {
+  margin: 0 0 var(--s2);
+}
+.task-coordination small {
+  color: var(--fg-3);
+}

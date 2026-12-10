@@ -1,0 +1,137 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { call, rows, say, scriptedProvider, send, startHost, tempDir, until } from "./harness.ts";
+
+const idle = (host: Awaited<ReturnType<typeof startHost>>, name: string) =>
+  host.state().trajectories.find((t) => t.name === name)?.state === "idle";
+const waitCount = (state: string) => rows(state, "SELECT count(*) FROM select_waits")[0]?.[0];
+const resumes = (state: string) =>
+  rows(state, "SELECT body FROM messages WHERE body LIKE 'Select resumed:%' ORDER BY id").map(([body]) => String(body));
+
+test("select suppresses unrelated wake mail, matches quiet mail, and finish ends without another request", async () => {
+  const state = tempDir("select-state-");
+  const { faux, requests } = scriptedProvider({
+    Mira: [call("select", { any: [{ message: { from: "Kit" } }] }), call("finish", { message: "Done" })],
+    Kit: [],
+    Sol: [],
+  });
+  const host = await startHost(state, tempDir("select-work-"), faux);
+  await host.call(null, "spawn", { name: "Kit", message: "" });
+  await host.call(null, "spawn", { name: "Sol", message: "" });
+  await send(host, "Mira", "Wait for Kit");
+  await until(() => waitCount(state) === 1 && idle(host, "Mira"), "durable wait");
+  assert.equal(requests.Mira!.length, 1);
+  await host.call("Sol", "send", { to: ["Mira"], message: "unrelated", wake: true });
+  assert.equal(waitCount(state), 1);
+  assert.equal(requests.Mira!.length, 1);
+  await host.call("Kit", "send", { to: ["Mira"], message: "quiet matching", quiet: true });
+  await until(
+    () => waitCount(state) === 0 && requests.Mira!.length === 2 && idle(host, "Mira"),
+    "matched quiet mail and finish",
+  );
+  assert.match(resumes(state)[0]!, /"any"/);
+  assert.match(JSON.stringify(requests.Mira![1]), /quiet matching/);
+  assert.match(JSON.stringify(requests.Mira![1]), /unrelated/);
+});
+
+test("all predicates combine durable task state, claims, and a matching message; human interrupts another wait", async () => {
+  const state = tempDir("select-state-");
+  const { faux, requests } = scriptedProvider({
+    Mira: [
+      call("select", {
+        all: [
+          { task_state: { task: 1, key: "ready", value: { b: 2, a: 1 } } },
+          { claim_release: "resource" },
+          { task_status: { task: 1, status: "ready" } },
+          { message: { from: "Kit" } },
+        ],
+      }),
+      call("select", { all: [{ message: { from: "Kit", task: 1 } }] }),
+      call("yield", { message: "Interrupted" }),
+    ],
+    Kit: [],
+  });
+  const host = await startHost(state, tempDir("select-work-"), faux);
+  await host.call(null, "create_task", { title: "Test" });
+  await host.call(null, "spawn", { name: "Kit", message: "" });
+  await host.call("Kit", "claim", { resource: "resource" });
+  await send(host, "Mira", "Wait");
+  await until(() => waitCount(state) === 1 && idle(host, "Mira"), "all wait");
+  await host.call("Kit", "send", { to: ["Mira"], message: "matching", quiet: true });
+  await host.call("Kit", "task_state", { task: 1, key: "ready", value: { a: 1, b: 2 } });
+  assert.equal(requests.Mira!.length, 1);
+  await host.call("Kit", "claim", { resource: "resource", release: true });
+  assert.equal(requests.Mira!.length, 1);
+  await host.call(null, "set_task_status", { task: 1, status: "ready" });
+  await until(
+    () => requests.Mira!.length === 2 && waitCount(state) === 1 && idle(host, "Mira"),
+    "all matched and second wait",
+  );
+  assert.match(resumes(state)[0]!, /"all"/);
+  await send(host, "Mira", "Interrupt now");
+  await until(() => requests.Mira?.length === 3 && waitCount(state) === 0 && idle(host, "Mira"), "human interrupt");
+  assert.match(resumes(state)[1]!, /human_interrupt/);
+});
+
+test("a timeout remains armed across host shutdown and resumes exactly once after restart", async () => {
+  const state = tempDir("select-state-");
+  const work = tempDir("select-work-");
+  const first = scriptedProvider({ Mira: [call("select", { timeout_ms: 500 })] });
+  const host = await startHost(state, work, first.faux);
+  await send(host, "Mira", "Wait");
+  await until(() => waitCount(state) === 1 && idle(host, "Mira"), "timeout arm");
+  assert.equal(first.requests.Mira!.length, 1);
+  await host.stop();
+  assert.equal(waitCount(state), 1);
+  const second = scriptedProvider({ Mira: [say("Resumed")] });
+  const restarted = await startHost(state, work, second.faux);
+  await until(() => second.requests.Mira?.length === 1 && idle(restarted, "Mira"), "resume after restart");
+  assert.equal(waitCount(state), 0);
+  assert.equal(resumes(state).length, 1);
+  assert.match(resumes(state)[0]!, /timeout/);
+});
+
+test("command exit resumes a waiting model and stop cancels a later wait", async () => {
+  const state = tempDir("select-state-");
+  const { faux, requests } = scriptedProvider({
+    Mira: [
+      call("monitor", { command: "sleep 0.15" }),
+      call("select", { any: [{ command_exit: 1 }] }),
+      call("select", { timeout_ms: 300 }),
+      say("Human restarted me"),
+    ],
+  });
+  const host = await startHost(state, tempDir("select-work-"), faux);
+  await send(host, "Mira", "Monitor");
+  await until(
+    () => requests.Mira?.length === 3 && waitCount(state) === 1 && idle(host, "Mira"),
+    "command exit and new timeout wait",
+  );
+  assert.match(resumes(state)[0]!, /command_exit/);
+  await host.stopTrajectory("Mira");
+  assert.equal(waitCount(state), 0);
+  await new Promise((r) => setTimeout(r, 350));
+  assert.equal(requests.Mira!.length, 3);
+  await send(host, "Mira", "Restart");
+  await until(() => requests.Mira!.length === 4 && idle(host, "Mira"), "human restarts held agent");
+  assert.equal(resumes(state).length, 1);
+});
+
+test("finish without explicit recipients discharges legacy assignment debt exactly once", async () => {
+  const state = tempDir("select-state-");
+  const { faux, requests } = scriptedProvider({
+    Mira: [call("spawn", { name: "Kit", message: "Do the work" }), call("yield", {}), say("Saw the result")],
+    Kit: [
+      call("monitor", { command: "sleep 0.15" }),
+      call("select", { any: [{ command_exit: 1 }] }),
+      call("finish", { message: "Result 42" }),
+    ],
+  });
+  const host = await startHost(state, tempDir("select-work-"), faux);
+  await send(host, "Mira", "Delegate");
+  await until(() => requests.Mira?.length === 3 && idle(host, "Mira") && idle(host, "Kit"), "legacy debt fallback");
+  assert.equal(requests.Kit!.length, 3);
+  assert.match(JSON.stringify(requests.Mira![2]), /Result 42/);
+  assert.deepEqual(rows(state, "SELECT count(*) FROM debts"), [[0]]);
+  assert.deepEqual(rows(state, "SELECT count(*) FROM messages WHERE body LIKE 'Kit finished its run:%'"), [[1]]);
+});

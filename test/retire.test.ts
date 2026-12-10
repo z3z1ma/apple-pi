@@ -131,7 +131,7 @@ test("an agent stops and retires agents it started, and is refused for itself, a
       await refusal(host.call("Rex", "send", { to: ["Kit"], message: "hi" })),
       "Kit stopped Rex, and Rex stays stopped until Kit or the human writes to it; nothing was done.",
     );
-    await host.call("Sol", "send", { to: ["Rex"], message: "Go." });
+    await host.call("Sol", "send", { to: ["Rex"], wake: true, message: "Go." });
     assert.deepEqual(
       host
         .state()
@@ -141,7 +141,7 @@ test("an agent stops and retires agents it started, and is refused for itself, a
       ["Ada", "Rex"],
       "a stranger's message does not release Kit's hold",
     );
-    await host.call("Kit", "send", { to: ["Rex"], message: "Go on." });
+    await host.call("Kit", "send", { to: ["Rex"], wake: true, message: "Go on." });
     await settled(host);
     assert.deepEqual(
       host
@@ -432,7 +432,7 @@ test("single retirement confirms consequences, allows a held idle agent with a p
     await host.call(null, "start", { name: "Kit", message: "Hello." });
     await settled(host);
     await host.stopTrajectory("Kit");
-    await host.call("Mira", "send", { to: ["Kit"], message: "Pending while held." });
+    await host.call("Mira", "send", { to: ["Kit"], wake: true, message: "Pending while held." });
     const kit = host.state().trajectories.find((t) => t.name === "Kit")!;
     assert.equal(kit.state, "idle");
     assert.equal(kit.held, true);

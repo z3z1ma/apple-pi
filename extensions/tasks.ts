@@ -57,6 +57,31 @@ export interface TaskDetails extends TaskRecord {
 }
 export type TaskCurrent = () => { group: Group; name: string } | undefined;
 
+/** Native state is separate from lifecycle metadata and task.md. */
+type JSONValue = null | boolean | number | string | JSONValue[] | { [key: string]: JSONValue };
+export interface TaskState {
+  task_id: number;
+  key: string;
+  value: JSONValue;
+  revision: number;
+  updated_by: string;
+  updated_session_id: string;
+  updated_at: string;
+}
+interface StateFile {
+  version: 1;
+  revision: number;
+  states: TaskState[];
+}
+export interface Claim {
+  id: string;
+  resource: string;
+  task_id: number | null;
+  owner_id: string;
+  owner: string;
+  acquired_at: string;
+}
+
 const OBJECT = { additionalProperties: false } as const;
 const ID = Type.Integer({ minimum: 1 });
 const STATUS = Type.Union([Type.Literal("draft"), Type.Literal("ready"), Type.Literal("closed")]);
@@ -88,6 +113,169 @@ function atomicWrite(file: string, value: unknown): void {
       /* already renamed */
     }
   }
+}
+
+function readOptionalFile<T>(file: string, fallback: T): T {
+  try {
+    return JSON.parse(readFileSync(file, "utf8")) as T;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return fallback;
+    throw error;
+  }
+}
+
+function stateFile(group: Group): string {
+  return join(tasksRoot(group), "state.json");
+}
+function claimFile(group: Group): string {
+  return join(tasksRoot(group), "claims.json");
+}
+function stateData(group: Group): StateFile {
+  const data: StateFile = readOptionalFile(stateFile(group), { version: 1, revision: 0, states: [] });
+  if (data.version !== 1 || !Number.isSafeInteger(data.revision) || data.revision < 0 || !Array.isArray(data.states))
+    throw Error(`Invalid task state: ${stateFile(group)}`);
+  return data;
+}
+export function listTaskStates(group: Group, id: number): TaskState[] {
+  record(group, id);
+  return stateData(group).states.filter((state) => state.task_id === id);
+}
+export function readTaskState(group: Group, id: number, key: string): TaskState | null {
+  return listTaskStates(group, id).find((state) => state.key === key) ?? null;
+}
+function checkedKey(key: string): string {
+  if (typeof key !== "string" || !key.trim()) throw Error("A nonempty key or resource is required.");
+  return key;
+}
+interface StateOptions {
+  key?: string | undefined;
+  value?: unknown;
+  remove?: boolean | undefined;
+  expected?: number | null | undefined;
+}
+function jsonValue(value: unknown): value is JSONValue {
+  if (value === null || typeof value === "boolean" || typeof value === "string") return true;
+  if (typeof value === "number") return Number.isFinite(value);
+  if (Array.isArray(value)) return value.every(jsonValue);
+  if (typeof value !== "object") return false;
+  const prototype = Object.getPrototypeOf(value);
+  return (prototype === null || prototype === Object.prototype) && Object.values(value).every(jsonValue);
+}
+function stateMutation(options: StateOptions): boolean {
+  const { key, value, remove, expected } = options;
+  const write = value !== undefined || remove === true;
+  if (remove && value !== undefined) throw Error("Specify value or remove, not both.");
+  if ((write || expected !== undefined) && key === undefined) throw Error("State mutations need a key.");
+  if (expected !== undefined && !write) throw Error("Expected revision applies only to state mutations.");
+  return write;
+}
+function checkExpected(expected: StateOptions["expected"]): void {
+  if (expected !== undefined && expected !== null && (!Number.isSafeInteger(expected) || expected < 1))
+    throw Error("Expected revision must be a positive integer or null (absent).");
+}
+function taskState(group: Group, actor: Actor, id: number, options: StateOptions) {
+  const write = stateMutation(options);
+  checkExpected(options.expected);
+  record(group, id);
+  const data = stateData(group);
+  const states = data.states.filter((state) => state.task_id === id);
+  if (options.key === undefined) return { states };
+  const key = checkedKey(options.key);
+  const current = states.find((state) => state.key === key) ?? null;
+  if (!write) return { current };
+  return applyState(group, data, actor, id, key, options, current);
+}
+function applyState(
+  group: Group,
+  data: StateFile,
+  actor: Actor,
+  id: number,
+  key: string,
+  options: StateOptions,
+  current: TaskState | null,
+) {
+  if (options.expected !== undefined && (current?.revision ?? null) !== options.expected)
+    return { applied: false, current };
+  if (options.remove && !current) return { applied: true, current: null };
+  return { applied: true, current: writeState(group, data, actor, id, key, options) };
+}
+function writeState(
+  group: Group,
+  data: StateFile,
+  actor: Actor,
+  id: number,
+  key: string,
+  options: StateOptions,
+): TaskState | null {
+  if (!options.remove && !jsonValue(options.value)) throw Error("Task state needs a JSON value.");
+  const revision = data.revision + 1;
+  if (!Number.isSafeInteger(revision)) throw Error("Task state revision exhausted.");
+  const next: TaskState | null = options.remove
+    ? null
+    : {
+        task_id: id,
+        key,
+        value: options.value as JSONValue,
+        revision,
+        updated_by: actor.name,
+        updated_session_id: actor.sessionId,
+        updated_at: now(),
+      };
+  data.revision = revision;
+  data.states = data.states.filter((state) => state.task_id !== id || state.key !== key);
+  if (next) data.states.push(next);
+  atomicWrite(stateFile(group), data);
+  group.changed?.();
+  return next;
+}
+function rawClaims(group: Group): Claim[] {
+  const data = readOptionalFile(claimFile(group), { version: 1, claims: [] as Claim[] });
+  if (data.version !== 1 || !Array.isArray(data.claims)) throw Error(`Invalid task claims: ${claimFile(group)}`);
+  return data.claims;
+}
+/** Claim ownership is native session identity; disconnected generations cannot hold a live claim. */
+export function listClaims(group: Group): Claim[] {
+  const live = currentSessionIds(group);
+  return rawClaims(group).filter((claim) => live.has(claim.owner_id));
+}
+export function inspectClaim(group: Group, resource: string): Claim | null {
+  return listClaims(group).find((claim) => claim.resource === resource) ?? null;
+}
+function saveClaims(group: Group, claims: Claim[]): void {
+  atomicWrite(claimFile(group), { version: 1, claims });
+  group.changed?.();
+}
+export function releaseClaims(group: Group, sessionId: string): void {
+  const claims = rawClaims(group);
+  const remaining = claims.filter((claim) => claim.owner_id !== sessionId);
+  if (claims.length !== remaining.length) saveClaims(group, remaining);
+}
+/** Check and mutate with no async boundary: all peers in a live Group share one JS event loop. */
+function claimResource(group: Group, actor: Actor, resource: string, task?: number, release = false) {
+  checkedKey(resource);
+  if (task !== undefined) record(group, task);
+  const claims = listClaims(group);
+  const claim = claims.find((candidate) => candidate.resource === resource) ?? null;
+  if (release) {
+    if (!claim || (actor.sessionId !== HUMAN.sessionId && claim.owner_id !== actor.sessionId))
+      return { released: false, claim };
+    saveClaims(
+      group,
+      claims.filter((candidate) => candidate !== claim),
+    );
+    return { released: true, claim: null };
+  }
+  if (claim) return { acquired: claim.owner_id === actor.sessionId, claim };
+  const next: Claim = {
+    id: randomUUID(),
+    resource,
+    task_id: task ?? null,
+    owner_id: actor.sessionId,
+    owner: actor.name,
+    acquired_at: now(),
+  };
+  saveClaims(group, [...claims, next]);
+  return { acquired: true, claim: next };
 }
 
 function record(group: Group, id: number): TaskRecord {
@@ -155,6 +343,7 @@ function saveFocus(group: Group, focus: TaskFocus[]): void {
 function currentSessionIds(group: Group): Set<string> {
   const ids = new Set<string>();
   for (const member of group.members.values()) {
+    if (member.stopped) continue;
     try {
       if (member.session) ids.add(member.session.sessionManager.getSessionId());
       else if (member.origin === null) ids.add(group.sessionId);
@@ -336,6 +525,7 @@ function setStatus(group: Group, actor: Actor, id: number, status: TaskStatus, o
     changed_at: now(),
   });
   save(group, task);
+  group.changed?.();
   return readTask(group, id);
 }
 
@@ -510,6 +700,42 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
     },
   });
   pi.registerTool({
+    name: "task_state",
+    label: "Task state",
+    description:
+      "List or read task-local JSON state, or write value / remove:true. Optional expected revision (null means absent) makes a write conditional and atomic; a failed compare changes nothing. State has no built-in workflow meaning.",
+    parameters: Type.Object(
+      {
+        task: ID,
+        key: Type.Optional(Type.String()),
+        value: Type.Optional(Type.Unknown()),
+        remove: Type.Optional(Type.Boolean()),
+        expected: Type.Optional(Type.Union([ID, Type.Null()])),
+      },
+      OBJECT,
+    ),
+    async execute(_id, { task, ...options }, _signal, _update, ctx) {
+      const { group, actor } = need(pi, current, ctx);
+      const result = taskState(group, actor, task, options);
+      return text(JSON.stringify(result), result);
+    },
+  });
+  pi.registerTool({
+    name: "claim",
+    label: "Claim resource",
+    description:
+      "Acquire an exact group-wide resource name exclusively, optionally associating it with a task. Returns the current holder on contention; release:true releases your claim. Advisory only; no execution starts, and no OS access is enforced.",
+    parameters: Type.Object(
+      { resource: Type.String(), task: Type.Optional(ID), release: Type.Optional(Type.Boolean()) },
+      OBJECT,
+    ),
+    async execute(_id, { resource, task, release }, _signal, _update, ctx) {
+      const { group, actor } = need(pi, current, ctx);
+      const result = claimResource(group, actor, resource, task, release);
+      return text(JSON.stringify(result), result);
+    },
+  });
+  pi.registerTool({
     name: "tasks",
     label: "List tasks",
     description:
@@ -532,6 +758,50 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
     },
   });
 
+  pi.registerCommand("ap-task-state", {
+    description: "Read task-local JSON state: /ap-task-state <id>",
+    handler: async (args, ctx) => {
+      const group = commandGroup(pi, current, ctx);
+      if (!group) return;
+      try {
+        const match = /^([1-9][0-9]*)$/.exec(args.trim());
+        if (!match) throw Error("Usage: /ap-task-state <id>.");
+        ctx.ui.notify(JSON.stringify(listTaskStates(group, Number(match[1])), null, 2), "info");
+      } catch (error) {
+        commandError(ctx, error);
+      }
+    },
+  });
+  pi.registerCommand("ap-claims", {
+    description: "List current native advisory resource claims",
+    handler: async (_args, ctx) => {
+      const group = commandGroup(pi, current, ctx);
+      if (!group) return;
+      try {
+        ctx.ui.notify(JSON.stringify(listClaims(group), null, 2), "info");
+      } catch (error) {
+        commandError(ctx, error);
+      }
+    },
+  });
+  pi.registerCommand("ap-claim-release", {
+    description: "Clear a native advisory resource claim: /ap-claim-release <resource>",
+    handler: async (args, ctx) => {
+      const group = commandGroup(pi, current, ctx);
+      if (!group) return;
+      try {
+        const resource = checkedKey(args.trim());
+        const claim = inspectClaim(group, resource);
+        if (!claim) throw Error(`No active claim for ${resource}.`);
+        const confirmed = await ctx.ui.confirm("Release Apple Pi claim?", JSON.stringify(claim));
+        if (!confirmed) return;
+        if (inspectClaim(group, resource)?.id !== claim.id) throw Error("Claim changed; nothing was released.");
+        ctx.ui.notify(JSON.stringify(claimResource(group, HUMAN, resource, undefined, true)), "info");
+      } catch (error) {
+        commandError(ctx, error);
+      }
+    },
+  });
   pi.registerCommand("ap-tasks", {
     description: "List shared Apple Pi tasks",
     handler: async (_args, ctx) => {

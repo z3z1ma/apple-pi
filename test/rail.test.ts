@@ -118,7 +118,7 @@ test("manual archive hides a stopped agent with queued messages without retiring
     await host.call(null, "start", { name: "Kit", message: "Check the preview" });
     await settled(host);
     await host.stopTrajectory("Kit");
-    await host.call("Mira", "send", { to: ["Kit"], message: "Pending while held." });
+    await host.call("Mira", "send", { to: ["Kit"], wake: true, message: "Pending while held." });
     const original = host.state().trajectories.find((t) => t.name === "Kit")!;
     assert.equal(original.held, true);
     assert.equal(original.pending, 1);

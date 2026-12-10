@@ -17,6 +17,8 @@ import {
   type SessionEntry,
 } from "@earendil-works/pi-coding-agent";
 import { profileProblem } from "./profile.ts";
+import { releaseClaims } from "./tasks.ts";
+import { notifyWaiters, selectEvents, SELECT_PARAMETERS } from "./select.ts";
 
 /**
  * Peer agents: independent native SDK sessions in this process, one live group per foreground
@@ -35,6 +37,8 @@ interface Envelope {
   from: string;
   text: string;
   delivery: Delivery;
+  quiet: boolean;
+  refs?: string[];
 }
 interface Member {
   name: string;
@@ -100,10 +104,15 @@ function text(t: string) {
   return { content: [{ type: "text" as const, text: t }], details: undefined };
 }
 function deliverText(e: Envelope) {
-  return `From: ${e.from}\n${e.text}`;
+  return `From: ${e.from}\n${e.text}${e.refs?.length ? `\nReferences: ${e.refs.join(", ")}` : ""}`;
 }
 function customMessage(e: Envelope) {
-  return { customType: MESSAGE, content: deliverText(e), display: true, details: { id: e.id, from: e.from } };
+  return {
+    customType: MESSAGE,
+    content: deliverText(e),
+    display: true,
+    details: { id: e.id, from: e.from, quiet: e.quiet, refs: e.refs ?? [] },
+  };
 }
 function messageId(message: { role: string; customType?: string; details?: unknown }): string | undefined {
   if (
@@ -134,10 +143,17 @@ function reconcile(group: Group, member: Member, branch: SessionEntry[]) {
 }
 
 /** Accepts a message into a recipient's mailbox. Acceptance is not delivery, and delivery is not a reply. */
-function accept(group: Group, to: Member, from: string, body: string) {
+function accept(group: Group, to: Member, from: string, body: string, quiet = false, refs?: string[]) {
   if (group.closed) throw Error("The peer group is closed.");
   if (to.stopped || to.stopping) throw Error(`${to.name} is stopped and accepts no messages.`);
-  const envelope: Envelope = { id: randomUUID(), from, text: body, delivery: "queued" };
+  const envelope: Envelope = {
+    id: randomUUID(),
+    from,
+    text: body,
+    delivery: "queued",
+    quiet,
+    ...(refs ? { refs } : {}),
+  };
   to.recent = `${from}: ${body}`;
   to.mailbox.push(envelope);
   to.pump();
@@ -151,6 +167,10 @@ function claimBatch(group: Group, member: Member): Envelope[] {
   const batch = member.mailbox.filter((e) => e.delivery === "queued");
   for (const e of batch) e.delivery = "sending";
   return batch;
+}
+
+function batchWakes(batch: Envelope[], index: number): boolean {
+  return index === batch.length - 1 && batch.some((e) => !e.quiet);
 }
 
 function peerMember(group: Group, name: string, origin: string, session: AgentSession): Member {
@@ -169,7 +189,7 @@ function peerMember(group: Group, name: string, origin: string, session: AgentSe
       // All but the last append without a turn; the last starts exactly one run.
       // The mailbox entries remain until their IDs appear in native history.
       batch.forEach((e, i) => {
-        session.sendCustomMessage(customMessage(e), { triggerTurn: i === batch.length - 1 }).catch((error) => {
+        session.sendCustomMessage(customMessage(e), { triggerTurn: batchWakes(batch, i) }).catch((error) => {
           // A rejection is ambiguous until the native record has been checked. Never retry it
           // blindly: an already-recorded message may have run or may still be running.
           setImmediate(() => {
@@ -219,7 +239,7 @@ function report(group: Group, member: Member, problem: string) {
   const origin = member.origin ? find(group, member.origin) : undefined;
   if (origin && !origin.stopped && !origin.stopping && !group.closed) {
     origin.recent = `host: ${line}`;
-    origin.mailbox.push({ id: randomUUID(), from: "host", text: line, delivery: "queued" });
+    origin.mailbox.push({ id: randomUUID(), from: "host", text: line, delivery: "queued", quiet: false });
     origin.pump();
   }
 }
@@ -406,8 +426,14 @@ function stopMember(group: Group, member: Member): Promise<void> {
         `Host: ${member.name} had ${pending} accepted but unacknowledged message(s) at stop; they were not knowingly run.`,
       );
     if (problem) group.notifyHuman(`Host: ${member.name} ${problem}.`);
-    member.session?.dispose();
     member.stopped = true;
+    try {
+      const sessionId = member.session?.sessionManager.getSessionId() ?? group.sessionId;
+      releaseClaims(group, sessionId);
+    } catch (error) {
+      group.notifyHuman(`Host: could not release ${member.name} claims: ${String(error)}`);
+    }
+    member.session?.dispose();
     member.stopping = false;
     group.changed();
   })();
@@ -465,25 +491,26 @@ function installPeerTools(pi: ExtensionAPI, current: () => { group: Group; name:
   pi.on("before_agent_start", (event, ctx) => {
     const me = current();
     if (!me || profileProblem(pi, ctx)) return;
-    event.systemPromptOptions.customPrompt = `Your name is ${me.name}.\n${event.systemPromptOptions.customPrompt ?? ""}\nOne agent does one thing at a time; you are not limited to one. Look for opportunities to work concurrently, explore independently, or benefit from a second perspective. Start or fork other agents when doing so would improve the work or shorten the time to completion. Coordinate with them using send. A message from another agent begins "From: <name>". They share your working directory.`;
+    event.systemPromptOptions.customPrompt = `Your name is ${me.name}.\n${event.systemPromptOptions.customPrompt ?? ""}\nOne agent does one thing at a time; you are not limited to one. Look for opportunities to work concurrently, explore independently, or benefit from a second perspective. Start or fork other agents when doing so would improve the work or shorten the time to completion. Coordinate with them using send (quiet by default; set wake:true when a new run is needed), select (wait without polling), and finish (send a final handoff and settle). A message from another agent begins "From: <name>". They share your working directory.`;
   });
-  pi.registerTool({
-    name: "start",
-    label: "Start agent",
-    description:
-      "Start a fresh agent: an independent Pi session with no conversation, whose first message is `message` from you. It runs concurrently and can message you or anyone in the group.",
-    parameters: Type.Object({ name: Type.Optional(Type.String()), message: Type.Optional(Type.String()) }, OBJECT),
-    async execute(_id, { name, message }, _signal, _update, ctx) {
-      const { group, name: me } = need(ctx);
-      const peer = freshName(group, name);
-      mkdirSync(group.dir, { recursive: true, mode: 0o700 });
-      const member = await admit(group, peer, () =>
-        spawn(group, ctx, peer, me, SessionManager.create(group.cwd, group.dir)),
-      );
-      if (message) accept(group, member, me, message);
-      return text(message ? `Started ${peer}.` : `Created ${peer}; it is idle until a message reaches it.`);
-    },
-  });
+  for (const operation of ["spawn", "start"])
+    pi.registerTool({
+      name: operation,
+      label: "Start agent",
+      description:
+        "Start a fresh agent: an independent Pi session with no conversation, whose first message is `message` from you. It runs concurrently and can message you or anyone in the group.",
+      parameters: Type.Object({ name: Type.Optional(Type.String()), message: Type.Optional(Type.String()) }, OBJECT),
+      async execute(_id, { name, message }, _signal, _update, ctx) {
+        const { group, name: me } = need(ctx);
+        const peer = freshName(group, name);
+        mkdirSync(group.dir, { recursive: true, mode: 0o700 });
+        const member = await admit(group, peer, () =>
+          spawn(group, ctx, peer, me, SessionManager.create(group.cwd, group.dir)),
+        );
+        if (message) accept(group, member, me, message);
+        return text(message ? `Started ${peer}.` : `Created ${peer}; it is idle until a message reaches it.`);
+      },
+    });
   pi.registerTool({
     name: "fork",
     label: "Fork agent",
@@ -499,29 +526,104 @@ function installPeerTools(pi: ExtensionAPI, current: () => { group: Group; name:
       return text(`Forked ${peer} from ${me} through entry ${entries.at(-1)?.id ?? "(start)"}.`);
     },
   });
+  function recipients(group: Group, me: string, to: string[]) {
+    const targets = [
+      ...new Set(
+        to.map(
+          (n) =>
+            find(group, n) ??
+            (() => {
+              throw Error(`No agent ${n} in this group; nothing was sent.`);
+            })(),
+        ),
+      ),
+    ];
+    if (targets.some((t) => key(t.name) === key(me))) throw Error("You cannot send to yourself; nothing was sent.");
+    for (const t of targets) if (t.stopped || t.stopping) throw Error(`${t.name} is stopped; nothing was sent.`);
+    return targets;
+  }
   pi.registerTool({
     name: "send",
     label: "Send message",
     description:
-      "Send `message` to the agents named in `to`. Each gets it at its next turn and wakes if idle; a busy agent gets it when its current run settles. Acceptance is not a reply.",
-    parameters: Type.Object({ to: Type.Array(Type.String(), { minItems: 1 }), message: Type.String() }, OBJECT),
-    async execute(_id, { to, message }, _signal, _update, ctx) {
+      "Send message to native peers. Quiet by default: the message is recorded for their next run without starting one. Set wake:true or quiet:false to trigger a run when idle. A busy peer gets mail at settlement or through select. Acceptance is not a reply.",
+    parameters: Type.Object(
+      {
+        to: Type.Array(Type.String(), { minItems: 1 }),
+        message: Type.String(),
+        quiet: Type.Optional(Type.Boolean()),
+        wake: Type.Optional(Type.Boolean()),
+        refs: Type.Optional(Type.Array(Type.String())),
+      },
+      OBJECT,
+    ),
+    async execute(_id, { to, message, quiet, wake, refs }, _signal, _update, ctx) {
       const { group, name: me } = need(ctx);
-      const targets = to.map(
-        (n) =>
-          find(group, n) ??
-          (() => {
-            throw Error(`No agent ${n} in this group; nothing was sent.`);
-          })(),
-      );
-      if (targets.some((t) => key(t.name) === key(me))) throw Error("You cannot send to yourself; nothing was sent.");
-      for (const t of targets) if (t.stopped || t.stopping) throw Error(`${t.name} is stopped; nothing was sent.`);
-      const lines = targets.map((t) => {
-        const wakes = t.idle();
-        const id = accept(group, t, me, message);
-        return `${t.name} (${wakes ? "wakes" : "after its current run"}, ${id})`;
+      if (quiet !== undefined && wake !== undefined && quiet === wake)
+        throw Error("quiet and wake disagree; nothing was sent.");
+      const isQuiet = quiet ?? !(wake ?? false);
+      const lines = recipients(group, me, to).map((t) => {
+        const idle = t.idle();
+        const id = accept(group, t, me, message, isQuiet, refs);
+        return `${t.name} (${isQuiet ? "quiet" : idle ? "wakes" : "after its current run"}, ${id})`;
       });
       return text(`Accepted for ${lines.join(", ")}.`);
+    },
+  });
+  for (const operation of ["finish", "yield"])
+    pi.registerTool({
+      name: operation,
+      label: operation === "finish" ? "Finish and hand off" : "Yield run",
+      description:
+        operation === "finish"
+          ? "Send an optional quiet final handoff and end the current native run. Call alone; a mixed tool batch may continue. You remain available for a future waking message."
+          : "End the current native run. Call alone; a mixed tool batch may continue. You remain available for a future waking message.",
+      parameters: Type.Object(
+        {
+          message: Type.Optional(Type.String()),
+          ...(operation === "finish"
+            ? {
+                to: Type.Optional(Type.Array(Type.String(), { minItems: 1 })),
+                refs: Type.Optional(Type.Array(Type.String())),
+                status: Type.Optional(Type.String()),
+              }
+            : {}),
+        },
+        OBJECT,
+      ),
+      async execute(_id, params, _signal, _update, ctx) {
+        const { group, name: me } = need(ctx);
+        const { to, message, refs, status } = params as {
+          to?: string[];
+          message?: string;
+          refs?: string[];
+          status?: string;
+        };
+        if (to && !message) throw Error("A handoff to peers needs a message.");
+        const ids = to ? recipients(group, me, to).map((t) => accept(group, t, me, message!, true, refs)) : [];
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: `${operation === "finish" ? "Finished" : "Yielded"}${status ? ` (${status})` : ""}.${message ? ` ${message}` : ""}${ids.length ? ` Handoff IDs: ${ids.join(", ")}.` : ""}`,
+            },
+          ],
+          details: { message, to, refs, status, ids },
+          terminate: true,
+        };
+      },
+    });
+  pi.registerTool({
+    name: "select",
+    label: "Wait for events",
+    description:
+      "Wait within this live native session for any/all matching queued peer messages, peer idle states, task status/state or claim-release, optionally with timeout_ms. No polling or inference until completion. Message matches consume mail into this tool result. Escape/stop aborts; waits are not restart-durable.",
+    parameters: SELECT_PARAMETERS,
+    async execute(_id, params, signal, _update, ctx) {
+      const { group, name } = need(ctx);
+      const member = find(group, name)!;
+      const result = await selectEvents(group, member, params, signal);
+      return { ...text(JSON.stringify(result)), details: result };
     },
   });
   pi.registerTool({
@@ -616,7 +718,7 @@ export function installForeground(
   };
   const deliverForeground = (g: Group, fg: Member, batch: Envelope[]) => {
     try {
-      batch.forEach((e, i) => pi.sendMessage(customMessage(e), { triggerTurn: i === batch.length - 1 }));
+      batch.forEach((e, i) => pi.sendMessage(customMessage(e), { triggerTurn: batchWakes(batch, i) }));
     } catch (error) {
       if (fgCtx) reconcileForeground(g, fgCtx);
       for (const e of batch) if (e.delivery === "sending" && fg.mailbox.includes(e)) e.delivery = "failed";
@@ -629,7 +731,10 @@ export function installForeground(
     fgCtx = ctx;
     if (profileProblem(pi, ctx)) return;
     const g = (group = newGroup(ctx, options));
-    g.changed = status;
+    g.changed = () => {
+      status();
+      notifyWaiters(g);
+    };
     const fg: Member = {
       name: NAME_FG,
       origin: null,

@@ -22,7 +22,7 @@ import {
   type ExtensionFactory,
 } from "@earendil-works/pi-coding-agent";
 import { installForeground, installPeerTools, setInstaller, type Group } from "../extensions/peers.ts";
-import { installTasks, listTasks, readTask, tasksRoot } from "../extensions/tasks.ts";
+import { installTasks, listTasks, readTask, readTaskState, tasksRoot } from "../extensions/tasks.ts";
 
 const who = (c: Context) =>
   /Your name is (\w+)\./.exec(JSON.stringify(getCurrentSystemMessage(c.messages as Message[])?.sections ?? ""))?.[1] ??
@@ -96,6 +96,8 @@ async function setup(route: (agent: string, count: number, c: Context) => Return
     "set_task_status",
     "tasks",
     "read_task",
+    "task_state",
+    "claim",
   ];
   const { session } = await createAgentSession({
     cwd: dir,
@@ -486,5 +488,70 @@ test("a resumed group does not reassign old participation or focus when a peer n
     await assert.rejects(execute("tasks", {}), /compaction.enabled=false/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("native task state CAS and resource claims serialize competing peers, and human release is explicit", async () => {
+  const main = [
+    call("create_task", { title: "Shared state" }),
+    call("start", { name: "Ada", message: "Try to claim." }),
+    call("start", { name: "Bo", message: "Try to claim." }),
+    say("started"),
+    call("task_state", { task: 1, key: "winner", expected: null, value: "not a winner" }),
+    call("task_state", { task: 1, key: "winner", remove: true }),
+    call("task_state", { task: 1, key: "winner", expected: null, value: null }),
+    call("task_state", { task: 1, key: "winner", expected: 1, remove: true }),
+    call("claim", { resource: "build", release: true }),
+  ];
+  const t = await setup((agent, count) => {
+    if (agent === "main") return main[count - 1] ?? say("done");
+    if (count === 1) return call("task_state", { task: 1, key: "winner", expected: null, value: { agent } });
+    if (count === 2) return call("claim", { resource: "build", task: 1 });
+    if (count === 3) return call("claim", { resource: `owned-${agent}` });
+    return say("done");
+  });
+  const group = {
+    dir: join(t.dir, ".apple-pi-peers", t.session.sessionManager.getSessionId()),
+    members: new Map(),
+  } as unknown as Group;
+  try {
+    await t.session.prompt("Begin.");
+    await until(
+      () => ["Ada", "Bo"].every((n) => t.requests.filter((r) => r.agent === n).length >= 4),
+      "both peers to attempt claims",
+    );
+    const state = readTaskState(group, 1, "winner");
+    assert.ok(state);
+    assert.equal(state.revision, 1);
+    assert.ok(["Ada", "Bo"].includes(state.updated_by));
+    const states = ["Ada", "Bo"].map((n) => JSON.stringify(result(t.requests, n, 3)));
+    assert.equal(states.filter((r) => r.includes('"applied":true')).length, 1);
+    assert.equal(states.filter((r) => r.includes('"applied":false')).length, 1);
+    const claims = ["Ada", "Bo"].map((n) => JSON.stringify(result(t.requests, n, 2)));
+    assert.equal(claims.filter((r) => r.includes('"acquired":true')).length, 1);
+    assert.equal(claims.filter((r) => r.includes('"acquired":false')).length, 1);
+    const file = join(tasksRoot(group), "claims.json");
+    const before = readFileSync(file, "utf8");
+    assert.equal(JSON.parse(before).claims.length, 3);
+    await t.session.prompt("Try stale updates.");
+    const after = readTaskState(group, 1, "winner");
+    assert.equal(after?.value, null, "null is a stored value, not deletion");
+    assert.ok(after && after.revision > state.revision, "recreated key cannot repeat old revision");
+    assert.equal(readFileSync(file, "utf8"), before, "nonowner cannot release");
+    t.setConfirm(false);
+    await t.command("ap-claim-release", "build");
+    assert.equal(readFileSync(file, "utf8"), before);
+    t.setConfirm(true);
+    await t.command("ap-claim-release", "build");
+    const resources = () =>
+      JSON.parse(readFileSync(file, "utf8"))
+        .claims.map((c: { resource: string }) => c.resource)
+        .sort();
+    assert.deepEqual(resources(), ["owned-Ada", "owned-Bo"]);
+    await t.command("ap-stop", "Ada");
+    assert.deepEqual(resources(), ["owned-Bo"], "stopping a peer releases its claims");
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.done();
   }
 });

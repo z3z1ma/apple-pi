@@ -27,7 +27,7 @@ test("a script launched by an agent's Bash acts as that agent through the same o
     `until [ -f go ]; do sleep 0.05; done`,
     `${opCall("create_task")} '{"title":"Review the parser"}' > out/create_task`,
     `${opCall("start")} '{"name":"Sol","message":""}' > out/start`,
-    `${opCall("send")} '{"to":["Sol"],"message":"build finished"}' > out/send`,
+    `${opCall("send")} '{"to":["Sol"],"wake":true,"message":"build finished"}' > out/send`,
     `${opCall("link")} '{"from":"task:1","relation":"reviewed-by","to":"trajectory:Sol"}' > out/link`,
     `${opCall("introspect")} '{"query":"SELECT t.name, p.name AS started_by FROM trajectories t LEFT JOIN trajectories p ON p.id = t.started_by WHERE t.id != ? ORDER BY t.created_at","params":["workspace"]}' > out/introspect`,
     `${opCall("workspace_sql")} '{"query":"SELECT ? AS value","params":[42]}' > out/legacy`,
@@ -112,7 +112,7 @@ test("a script launched by an agent's Bash acts as that agent through the same o
       [
         ["Mira", "create_task", '{"title":"Review the parser"}', 0],
         ["Mira", "start", '{"name":"Sol","message":""}', 0],
-        ["Mira", "send", '{"to":["Sol"],"message":"build finished"}', 0],
+        ["Mira", "send", '{"to":["Sol"],"wake":true,"message":"build finished"}', 0],
         ["Mira", "link", '{"from":"task:1","relation":"reviewed-by","to":"trajectory:Sol"}', 0],
         ["Mira", "send", '{"to":["Sol"]}', 1],
       ],
@@ -155,7 +155,7 @@ test("a script launched by an agent's Bash acts as that agent through the same o
     // The list has every operation with its meaning and parameters.
     assert.match(
       out("help"),
-      /^send \{message: string, refs\?: string\[\], to\?: string\[\], .*\}\n {2}Record a message\./m,
+      /^send \{message: string, refs\?: string\[\], to\?: string\[\], .*\}\n {2}Record a message in recipients/m,
     );
     assert.match(
       out("help"),

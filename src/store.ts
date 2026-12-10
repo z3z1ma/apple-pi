@@ -1,3 +1,6 @@
+import { createCoordinationDiagnostics, diagnosticsSchema } from "./diagnostics.ts";
+import { selectSchema, selectStore } from "./select.ts";
+import { taskCoordinationSchema, taskCoordinationStore } from "./task-coordination.ts";
 import { bareName } from "./core/trajectory-name.ts";
 import { readScore } from "./score.ts";
 import type { AmbientSnapshot } from "./ambient.ts";
@@ -540,7 +543,7 @@ CREATE TABLE IF NOT EXISTS terminal_events (
   note TEXT,
   created_at TEXT NOT NULL
 );
-`;
+${taskCoordinationSchema}${selectSchema}${diagnosticsSchema}`;
 
 // What is rebuilt from the record (rebuildDerived): a change here rebuilds it and never refuses a database.
 const derived = `
@@ -705,6 +708,7 @@ const beforeMessageRefs = -784036270;
 const beforeBudgets = -726817921;
 const beforeObservationsAndDeadlines = -496260161;
 const beforeRetainedReadings = 915295238;
+const beforeTaskCoordination = -1683831077;
 const derivedId = createHash("sha256").update(derived).digest().readInt32BE(0);
 
 // Indexes the searchable text of the entries the condition selects: the leaves a human reads as someone's words, a
@@ -750,7 +754,15 @@ export class Refusal extends Error {}
 // Only these explicitly supported legacy schemas are eligible for the additive upgrade.
 // Revisit this list and the migration when changing the record schema; never infer compatibility from table names.
 function migrateDatabase(db: DatabaseSync, version: number) {
-  if (![beforeMessageRefs, beforeBudgets, beforeObservationsAndDeadlines, beforeRetainedReadings].includes(version))
+  if (
+    ![
+      beforeMessageRefs,
+      beforeBudgets,
+      beforeObservationsAndDeadlines,
+      beforeRetainedReadings,
+      beforeTaskCoordination,
+    ].includes(version)
+  )
     return;
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -813,6 +825,8 @@ export function openStore(path: string) {
       throw error;
     }
   }
+
+  const coordination = taskCoordinationStore(db, transaction);
 
   // Attach a scope with a baseline of recorded usage. Adjustments keep that baseline (even if disabled).
   function setBudget(id: string, target: BudgetTarget) {
@@ -1119,6 +1133,9 @@ export function openStore(path: string) {
 
   return {
     path,
+    ...coordination,
+    coordination: createCoordinationDiagnostics(db),
+    ...selectStore(db),
 
     transaction,
 
@@ -2304,6 +2321,8 @@ export function openStore(path: string) {
     retire: (ids: string[]) =>
       transaction(() => {
         const [at, retired] = [now(), JSON.stringify(ids)];
+        coordination.releaseRetiredClaims(ids, at);
+        db.prepare("DELETE FROM select_waits WHERE trajectory_id IN (SELECT value FROM json_each(?))").run(retired);
         db.prepare(
           "UPDATE trajectories SET retired_at = ?, state = 'idle' WHERE id IN (SELECT value FROM json_each(?))",
         ).run(at, retired);
@@ -2440,7 +2459,7 @@ export function openStore(path: string) {
           `SELECT t.id, t.name, t.parent_id, t.parent_seq, t.started_by, t.created_at, t.restored_from,
              (SELECT e.seq FROM entries e, json_each(e.entry, '$.message.content') b
               WHERE t.parent_id IS NULL AND e.trajectory_id = t.started_by AND e.role = 'assistant' AND json_extract(b.value, '$.type') = 'toolCall'
-                AND json_extract(b.value, '$.name') = 'start' AND json_extract(b.value, '$.arguments.name') = t.name) AS start_seq
+                AND json_extract(b.value, '$.name') IN ('spawn', 'start') AND json_extract(b.value, '$.arguments.name') = t.name) AS start_seq
            FROM trajectories t WHERE t.id != 'workspace' ORDER BY t.created_at`,
         ) as {
           id: string;

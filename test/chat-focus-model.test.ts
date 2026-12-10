@@ -306,3 +306,9 @@ test("monitor-driven human sends, failures and stops stay visible", () => {
     { kind: "item", item: items[4] },
   ]);
 });
+
+test("terminal finish is a visible result in a peer-woken turn", () => {
+  const items = [inbound(0, "peer"), call(1, "finish", { message: "Artifact ready." }, "Artifact ready.")];
+  assert.equal(humanFacing(items[1]!), true);
+  assert.equal(conversationTurns(turnsOf(items))[0]?.kind, "turn");
+});

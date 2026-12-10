@@ -1,3 +1,4 @@
+import { coordinationOperations } from "./task-coordination-operations.ts";
 import { routeMessage, type SendOptions } from "./message-routing.ts";
 import { lineCount, prepareTaskDirectory, readDescription } from "./task-description.ts";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -79,8 +80,7 @@ export function createTasks({
     if (result.accepted && message.sender_id && notifyHuman) attention(store.trajectoryById(message.sender_id)!.name);
     // A recipient that cannot be activated keeps the message pending; the others still get it.
     const unreached: string[] = [];
-    for (const { trajectory_id, wake } of audience) {
-      if (!wake) continue;
+    for (const { trajectory_id } of audience) {
       const trajectory = store.trajectoryById(trajectory_id)!;
       await deliver(trajectory).catch((error: Error) =>
         unreached.push(`${trajectory.name} could not be activated: ${error.message}`),
@@ -119,6 +119,15 @@ export function createTasks({
     return snapshot.error;
   }
 
+  function coordinationFacts(taskId: number) {
+    const states = store.readTaskState(taskId);
+    const claims = store.taskClaims(taskId);
+    return [
+      states.length > 0 && `State keys: ${fewOf(states.map((r) => r.key))}`,
+      claims.length > 0 && `Claims: ${fewOf(claims.map((r) => `${r.resource} (${r.owner})`))}`,
+    ];
+  }
+
   // The task's facts as a few lines of text, from its row brought up to date.
   function brief(taskId: number, actor: Trajectory) {
     const error = refresh(taskId);
@@ -146,6 +155,7 @@ export function createTasks({
       `Task ${task.id} “${task.title}” · ${task.status} · ${task.dir}`,
       [...description, error].filter(Boolean).join(" · "),
       `On it: ${members.join(", ")}`,
+      ...coordinationFacts(taskId),
       store.taskDeadline(taskId) && `Advisory deadline: ${deadlineText(store.taskDeadline(taskId)!, Date.now())}`,
       requests.length && `Requests without answer: ${fewOf(requests)}`,
       links.out + links.inbound && `Links: ${links.out} from it, ${links.inbound} to it`,
@@ -244,9 +254,9 @@ export function createTasks({
   // Returns the accepted message with its audience; human is true when the human is asked or answered.
   async function send(
     actor: Actor,
-    { message, refs = [], to = [], task, broadcast = false, quiet = false, request, answers, id }: SendOptions,
+    { message, refs = [], to = [], task, broadcast = false, quiet, wake, request, answers, id }: SendOptions,
   ) {
-    const address = routeMessage(store, actor, { to, task, broadcast, quiet, request, answers });
+    const address = routeMessage(store, actor, { to, task, broadcast, quiet, wake, request, answers });
     const { recipients, taskId, responderId, human, notifyHuman } = address;
     // Explicit references are validated as written, never guessed or silently discarded. Automatic citations are
     // still best-effort and deduplicated against the explicit ones by their parsed identity.
@@ -291,10 +301,11 @@ export function createTasks({
   }
 
   const operations = [
+    ...coordinationOperations(store, changed),
     defineOperation({
       name: "send",
       description:
-        'Record a message. Each trajectory in `to` gets it at its next inference and is woken if idle, unless `quiet`. Include "human" in `to` to notify the human unless `quiet`. `task` files it on a task; `broadcast` also delivers it to the task\'s participants. ' +
+        'Record a message in recipients’ mailboxes. Ordinary peer information is passive by default; use `wake:true` for an actionable handoff or urgent correction. `quiet:true` explicitly queues; `quiet:false` explicitly wakes. Requests, answers, and human-originated messages wake by default. Include "human" in `to` to notify the human unless explicitly quiet. `task` files it on a task; `broadcast` also delivers it to the task\'s participants. ' +
         '`request` names the one responder, a trajectory or "human", whose response it needs. `answers` marks the request with that message ID answered; only its responder can answer, and with no `to` or `task` the answer goes to the request\'s sender. ' +
         "`refs` attaches exact references alongside the text; they are recorded as citations and delivered to recipients. A repeated `id` records nothing new. The result names who gets it and who wakes.",
       parameters: parameters.send,

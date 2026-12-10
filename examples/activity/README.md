@@ -20,7 +20,7 @@ Triage may use Bash and scoped, read-only evidence to understand an item. Then i
 | Decision | Action |
 |---|---|
 | `pass` | Record why it needs no work. |
-| `consider` | `send` the exact revision and a concrete outcome to Coordinator. |
+| `consider` | `send` the exact revision and a concrete outcome to Coordinator with `wake: true`. |
 | `ask` | `send` a specific decision question with `request: "human"`. |
 
 For `consider` and `ask`, **send before recording**. Use `activity:` plus the SHA-256 of `JSON.stringify([source_key,event_id,revision])` as `send.id`. Retry uncertain delivery with that same ID. Record the message reference in the review note. This bridges a crash between two stores without a second queue; it is not a promise of exactly-once execution by a worker.

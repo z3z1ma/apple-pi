@@ -345,12 +345,45 @@ export function TaskView({
           ) : (
             <Messages messages={messages} state={state}>
               <Description dir={task.dir} title={task.title} />
+              <Coordination summary={summary} />
             </Messages>
           )}
           <Links task={task.id} state={state} />
         </div>
       </section>
     </Workspace.Provider>
+  );
+}
+
+function Coordination({ summary }: { summary: TaskSummary | undefined }) {
+  if (!summary || (!summary.state.length && !summary.claims.length)) return null;
+  return (
+    <details className="task-coordination" open>
+      <summary>Coordination</summary>
+      {!!summary.state.length && (
+        <dl>
+          {summary.state.map((row) => (
+            <div key={row.key}>
+              <dt>
+                {row.key} <small>r{row.revision}</small>
+              </dt>
+              <dd>
+                <code>{row.value}</code>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {!!summary.claims.length && (
+        <ul>
+          {summary.claims.map((claim) => (
+            <li key={claim.id}>
+              <code>{claim.resource}</code> · claimed by {claim.owner}
+            </li>
+          ))}
+        </ul>
+      )}
+    </details>
   );
 }
 

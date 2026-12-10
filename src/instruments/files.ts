@@ -364,8 +364,12 @@ export function viewNamed(host: Host, ref: string, from?: string | null) {
   throw new Error(`No view named ${written}; ${nearestOf(basename(written).replace(viewName, ""), names)}.`);
 }
 
-// The task's latest status change.
-export const taskSummary = (host: Host, taskId: number) => ({ status: host.store.latestStatus(taskId) });
+// The task's latest status change and current coordination records.
+export const taskSummary = (host: Host, taskId: number) => ({
+  status: host.store.latestStatus(taskId),
+  state: host.store.readTaskState(taskId),
+  claims: host.store.taskClaims(taskId),
+});
 
 // One level of a task's directory, folders first, the first count of them with size and modified time; nothing outside
 // the task's directory is read.

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { Type } from "typebox";
 import {
   constants,
   closeSync,
@@ -39,6 +40,7 @@ import { profileProblem } from "./profile.ts";
 
 const REVISION = "apple-pi.context.v1";
 const NOTICE = "apple-pi.context.notice.v1";
+const CHECKPOINT = "apple-pi.context.checkpoint.v1";
 const MAX_BYTES = 32 * 1024 * 1024;
 interface Snapshot {
   version: 1;
@@ -396,6 +398,72 @@ export function installContext(pi: ExtensionAPI): void {
   let activeSession: string | undefined;
   let attemptedRevision: string | undefined;
   let lastProblem: string | undefined;
+  type Checkpoint = { id: string; base: Published; memory: string; commitments: string[] };
+  let pendingCheckpoint: Checkpoint | undefined;
+  let checkpointTrial: { revision: string; previous: Message[]; checkpoint: string } | undefined;
+  function checkpointStatus(id: string, status: string, reason?: string) {
+    pi.appendEntry(CHECKPOINT, { id, status, ...(reason ? { reason } : {}) });
+  }
+  function checkpointBase(ctx: ExtensionContext): Published {
+    requireThat(
+      !pendingCheckpoint && published && activeSession === ctx.sessionManager.getSessionId(),
+      "A reset requires an active published context and no pending checkpoint",
+    );
+    requireThat(
+      !providerRejected(ctx, published.snapshot.baseRevisionId),
+      "Repair the provider-rejected context first",
+    );
+    requireThat(
+      readCandidate(contextPath(ctx)) === published.text,
+      "Resolve the pending context.json draft before checkpointing",
+    );
+    return published;
+  }
+  function checkpointProposal(ctx: ExtensionContext, reset: boolean): { base?: Published; resetProblem?: string } {
+    if (!reset) return {};
+    try {
+      return { base: checkpointBase(ctx) };
+    } catch (error) {
+      return { resetProblem: error instanceof Error ? error.message : String(error) };
+    }
+  }
+  pi.registerTool({
+    name: "context_checkpoint",
+    label: "Context checkpoint",
+    description:
+      "Persist your own memory and commitments in native history. By default propose replacing the already-published context prefix with this note at the next request, keeping the completed current tool batch and all newer messages. Set reset:false to record only. Never rewrites native history or executes historical tools.",
+    parameters: Type.Object(
+      {
+        memory: Type.String({ minLength: 1, maxLength: 100000 }),
+        commitments: Type.Optional(Type.Array(Type.String({ maxLength: 10000 }), { maxItems: 100 })),
+        reset: Type.Optional(Type.Boolean()),
+      },
+      { additionalProperties: false },
+    ),
+    async execute(_id, { memory, commitments = [], reset = true }, _signal, _update, ctx) {
+      const problem = profileProblem(pi, ctx);
+      requireThat(!problem, problem ?? "");
+      requireThat(memory.trim(), "Checkpoint memory must not be empty");
+      const id = randomUUID();
+      const { base, resetProblem } = checkpointProposal(ctx, reset);
+      pi.appendEntry(CHECKPOINT, {
+        id,
+        sessionId: ctx.sessionManager.getSessionId(),
+        memory,
+        commitments,
+        reset,
+        status: resetProblem ? "rejected" : base ? "pending" : "recorded",
+        reason: resetProblem,
+      });
+      if (base) pendingCheckpoint = { id, base, memory, commitments };
+      const detail = resetProblem
+        ? `reset rejected: ${resetProblem}`
+        : base
+          ? "reset proposed for next request boundary, subject to validation"
+          : "context unchanged";
+      return { content: [{ type: "text", text: `Checkpoint ${id} recorded; ${detail}.` }], details: undefined };
+    },
+  });
   const notify = (ctx: ExtensionContext, text: string, level: "info" | "warning" | "error" = "info") => {
     if (ctx.hasUI) ctx.ui.notify(`Apple Pi context: ${text}`, level);
   };
@@ -424,6 +492,8 @@ export function installContext(pi: ExtensionAPI): void {
     published = undefined;
     attemptedRevision = undefined;
     lastProblem = undefined;
+    pendingCheckpoint = undefined;
+    checkpointTrial = undefined;
     const path = contextPath(ctx);
     directory(path);
     try {
@@ -488,6 +558,47 @@ export function installContext(pi: ExtensionAPI): void {
       );
     }
   }
+  function applyCheckpoint(
+    ctx: ExtensionContext,
+    path: string,
+    branch: SessionEntry[],
+    projection: Projection,
+    system: SystemMessage | undefined,
+  ) {
+    const checkpoint = pendingCheckpoint;
+    if (!checkpoint) return;
+    pendingCheckpoint = undefined;
+    let edited: Message[];
+    try {
+      requireThat(
+        published === checkpoint.base &&
+          projection.id === checkpoint.base.snapshot.baseRevisionId &&
+          readCandidate(path) === checkpoint.base.text,
+        "Context changed while checkpoint was pending",
+      );
+      const note: Message = {
+        role: "user",
+        content: `Agent-authored context checkpoint (${checkpoint.id}):\n${checkpoint.memory}\nCommitments:\n${checkpoint.commitments.map((item) => `- ${item}`).join("\n")}`,
+        timestamp: Date.now(),
+      };
+      edited = normalized(
+        [checkpoint.base.snapshot.messages[0]!, note, ...tail(ctx, branch, checkpoint.base.snapshot.baseLeafId)],
+        system,
+      );
+      validateNativeContext(edited, ctx, projection.messages);
+    } catch (error) {
+      checkpointStatus(checkpoint.id, "rejected", String(error));
+      notify(ctx, `Checkpoint reset rejected: ${String(error)}`, "warning");
+      return;
+    }
+    const previous = projection.messages;
+    projection.id = commit(ctx, checkpoint.base.snapshot, edited);
+    projection.messages = edited;
+    projection.adopted = true;
+    checkpointTrial = { revision: projection.id, previous, checkpoint: checkpoint.id };
+    attemptedRevision = projection.id;
+    checkpointStatus(checkpoint.id, "applied");
+  }
   function finishProjection(ctx: ExtensionContext, path: string, { id, messages, adopted }: Projection): Message[] {
     requireThat(
       !providerRejected(ctx, id) || adopted,
@@ -517,7 +628,13 @@ export function installContext(pi: ExtensionAPI): void {
         : normalized(native),
       adopted: false,
     };
-    if (published) adopt(ctx, path, published, projection, branch, system);
+    applyCheckpoint(ctx, path, branch, projection, system);
+    if (published && !projection.adopted) adopt(ctx, path, published, projection, branch, system);
+    if (checkpointTrial && checkpointTrial.revision !== projection.id) {
+      checkpointStatus(checkpointTrial.checkpoint, "superseded");
+      checkpointTrial = undefined;
+    }
+    if (checkpointTrial) attemptedRevision = checkpointTrial.revision;
     return finishProjection(ctx, path, projection);
   }
   pi.on("context_with_system", (event, ctx) => {
@@ -544,10 +661,39 @@ export function installContext(pi: ExtensionAPI): void {
       return aborted();
     }
   });
+  function handleCheckpointOutcome(ctx: ExtensionContext, message: Extract<Message, { role: "assistant" }>): boolean {
+    const trial = checkpointTrial;
+    if (!trial || trial.revision !== attemptedRevision) return false;
+    if (deterministicProviderFailure(message, ctx)) {
+      try {
+        const branch = ctx.sessionManager.getBranch();
+        const messages = normalized([...trial.previous, ...tail(ctx, branch, trial.revision)]);
+        validateNativeContext(messages);
+        const id = commit(ctx, snapshot(ctx, messages, trial.revision), messages);
+        checkpointStatus(trial.checkpoint, "rolled-back");
+        published = publish(contextPath(ctx), snapshot(ctx, messages, id));
+        checkpointTrial = undefined;
+        attemptedRevision = undefined;
+        notify(
+          ctx,
+          "Provider refused the checkpoint reset; previous projection restored without replaying tools.",
+          "warning",
+        );
+        return true;
+      } catch (error) {
+        notify(ctx, `Checkpoint rollback failed: ${String(error)}`, "error");
+      }
+    } else if (message.stopReason !== "error") {
+      checkpointStatus(trial.checkpoint, "confirmed");
+      checkpointTrial = undefined;
+    }
+    return false;
+  }
   pi.on("turn_end", (event, ctx) => {
     if (profileProblem(pi, ctx) || !attemptedRevision || event.message.role !== "assistant") return;
     const message = event.message;
     if (message.stopReason === "aborted") return;
+    if (handleCheckpointOutcome(ctx, message)) return;
     // Only deterministic context/protocol failures require repair. Quota, auth,
     // network and generic service errors are not evidence against the edit.
     if (deterministicProviderFailure(message, ctx)) {
@@ -561,7 +707,12 @@ export function installContext(pi: ExtensionAPI): void {
     if (message.stopReason !== "error" || !isRetryableAssistantError(message)) attemptedRevision = undefined;
   });
   pi.on("agent_settled", (_event, ctx) => {
-    if (profileProblem(pi, ctx) || !published || lastProblem) return;
+    if (profileProblem(pi, ctx)) return;
+    if (pendingCheckpoint) {
+      checkpointStatus(pendingCheckpoint.id, "not-applied");
+      pendingCheckpoint = undefined;
+    }
+    if (!published || lastProblem) return;
     try {
       const path = contextPath(ctx);
       // Preserve a draft written after the preceding request, including drafts
@@ -604,5 +755,7 @@ export function installContext(pi: ExtensionAPI): void {
     published = undefined;
     activeSession = undefined;
     attemptedRevision = undefined;
+    pendingCheckpoint = undefined;
+    checkpointTrial = undefined;
   });
 }

@@ -7,7 +7,7 @@ test("a name matches without regard to case or a leading @, results print the st
   const stateDir = tempDir("apple-pi-state-");
   const { faux, requests } = scriptedProvider({
     Mira: [
-      call("send", { to: "kIT", message: "from a model" }),
+      call("send", { to: "kIT", wake: true, message: "from a model" }),
       call("set_task_status", { task: "1", status: " Ready " }),
       say("Done."),
     ],
@@ -149,7 +149,7 @@ test("with nine hundred agents a wrong name's refusal names the nearest few and 
     // The whole list was about 8,000 characters; three names and a count stay under 100.
     assert.ok(refusal.length < 100, refusal);
     await assert.rejects(host.call(null, "sned", {}), {
-      message: "No operation sned; nearest of 16: send, stop, start.",
+      message: /^No operation sned; nearest of \d+: send, stop, /,
     });
   } finally {
     await host.stop();

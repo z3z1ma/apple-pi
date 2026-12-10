@@ -443,7 +443,19 @@ test("the checker reads a proposal's parameters against the host's own operation
       /b\/on\/press\/params\/operation: a host operation a view proposes, or an operation an agent made/,
       operation,
     );
-  for (const operation of ["introspect", "workspace_sql", "set_budget", "set_deadline"])
+  for (const operation of [
+    "introspect",
+    "workspace_sql",
+    "set_budget",
+    "set_deadline",
+    "select",
+    "yield",
+    "finish",
+    "context_checkpoint",
+    "diagnostics",
+    "task_state",
+    "claim",
+  ])
     assert.deepEqual(proposal(operation, { query: "SELECT 1" }), { error: `A view does not propose ${operation}.` });
   assert.deepEqual(
     errors({ operation: "request-review", params: { of: "task:1" } }),
@@ -453,7 +465,23 @@ test("the checker reads a proposal's parameters against the host's own operation
 
   const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), scriptedProvider({}).faux);
   try {
-    const outside = ["introspect", "verify", "work_on", "leave_task", "stop", "retire", "set_budget", "set_deadline"];
+    const outside = [
+      "introspect",
+      "verify",
+      "work_on",
+      "leave_task",
+      "stop",
+      "retire",
+      "set_budget",
+      "set_deadline",
+      "select",
+      "yield",
+      "finish",
+      "context_checkpoint",
+      "diagnostics",
+      "task_state",
+      "claim",
+    ];
     const all = [...host.operations, ...host.controls];
     assert.deepEqual(
       all

@@ -360,7 +360,10 @@ test("the shared home outlives its author: an agent moves an operation, a servic
     dir = join(stateDir, "trajectories", mira.id);
     await host.call(null, "start", { name: "Ada", message: "" });
     for (const folder of ["operations", "services", "instruments"]) mkdirSync(join(dir, folder));
-    writeFileSync(join(dir, "operations", "notify"), script(`${opCall("send")} '{"to": ["Ada"], "message": "hello"}'`));
+    writeFileSync(
+      join(dir, "operations", "notify"),
+      script(`${opCall("send")} '{"to": ["Ada"], "wake": true, "message": "hello"}'`),
+    );
     writeFileSync(join(dir, "operations", "cull"), script(`${opCall("retire")} '{"names": ["Ada"]}' >&2`));
     writeFileSync(join(dir, "services", "ticker"), script("echo tick; exec sleep 1000"));
     writeFileSync(

@@ -105,7 +105,7 @@ test("the working stack is edited through context.json, history stays, forks cut
       bash(() => `echo run >> ${witness}/runs.txt; sleep 30`),
       say("restored"),
     ],
-    Sol: [call("send", () => ({ to: ["Mira"], message: "peer news" })), say("sent"), say("Mira read it.")],
+    Sol: [call("send", () => ({ to: ["Mira"], wake: true, message: "peer news" })), say("sent"), say("Mira read it.")],
     Before: [call("send", { to: ["Mira"], quiet: true, message: "before done" }), say("before done")],
     After: [call("send", { to: ["Mira"], quiet: true, message: "after done" }), say("after done"), say("woken")],
   };

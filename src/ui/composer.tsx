@@ -622,7 +622,7 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
     const name = fresh.name.trim();
     const result = await busy(
       form,
-      operation("start", {
+      operation("spawn", {
         message: body,
         ...(name && { name }),
         ...(model && { model }),

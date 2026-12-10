@@ -109,7 +109,7 @@ test("collector stdout wakes Triage after commit; restart replays unreviewed wor
     assert.match(output, /Meeting agenda/);
     for (const key of Object.values(items()[0]!))
       assert.ok(output.includes(String(key)), "review CLI listed the exact committed revision");
-    return { id: id(), to: ["Coordinator"], message: routeText() };
+    return { id: id(), to: ["Coordinator"], wake: true, message: routeText() };
   });
   const checkWake =
     (kind: string): Step =>

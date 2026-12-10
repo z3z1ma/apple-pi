@@ -70,7 +70,7 @@ test("a Stop names the monitors it ended, in one fact; a monitor that ends by it
       call("monitor", { command: "sleep 30" }),
       say("Running."),
       say("ok"),
-      call("monitor", { command: "sleep 30", timeout: 1 }),
+      call("monitor", { command: "sleep 30", timeout: 1, wake: "lines" }),
       say("Running."),
       say("Seen."),
     ],
@@ -104,7 +104,7 @@ test("a Stop names the monitors it ended, in one fact; a monitor that ends by it
 test("a Stop does not wake the agent it stopped: the cut-off line of its monitor waits quietly, and two Stops at once record one fact", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const { faux, requests } = scriptedProvider({
-    Mira: [call("monitor", { command: "printf partial; sleep 30" }), say("Running."), say("ok")],
+    Mira: [call("monitor", { command: "printf partial; sleep 30", wake: "lines" }), say("Running."), say("ok")],
   });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   try {
@@ -246,7 +246,7 @@ test("a Stop on a lead stops and holds the workers it started with their command
       sleeping,
       say("Seen."),
     ],
-    Kit: [sleeping, call("send", { to: ["Mira"], message: "Kit's result" }), say("Sent.")],
+    Kit: [sleeping, call("send", { to: ["Mira"], wake: true, message: "Kit's result" }), say("Sent.")],
     Rex: [sleeping],
   });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);

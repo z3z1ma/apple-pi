@@ -30,7 +30,7 @@ test("agent conversation stays human-first amid peer traffic; the full record an
     await settled(host);
     const peerTraffic = async (n: number, ...steps: Step[]) => {
       scripts.Mira!.push(...steps, say(`Internal acknowledgment ${n}.`));
-      await host.call(n % 2 ? "Sol" : "Ada", "send", { to: ["Mira"], message: `Internal handoff ${n}.` });
+      await host.call(n % 2 ? "Sol" : "Ada", "send", { to: ["Mira"], wake: true, message: `Internal handoff ${n}.` });
       await settled(host);
     };
     for (let n = 1; n <= 30; n++) await peerTraffic(n);
@@ -116,7 +116,7 @@ test("human steering and the relevant final reply stay visible in a peer-started
   const browser = await launchBrowser();
   try {
     await host.call(null, "start", { name: "Sol", message: "" });
-    await host.call("Sol", "send", { to: ["Mira"], message: "Peer-only preparation for publishing." });
+    await host.call("Sol", "send", { to: ["Mira"], wake: true, message: "Peer-only preparation for publishing." });
     await until(
       () => host.state().commands.some((command) => command.trajectory === "Mira" && command.state === "running"),
       "the peer-started run to wait",
@@ -160,7 +160,7 @@ test("a delegated worker without a human exchange still previews its latest sett
   try {
     await send(host, "Mira", "Delegate the review.");
     await settled(host);
-    await host.call("Mira", "send", { to: ["Sol"], message: "Peer request for final review." });
+    await host.call("Mira", "send", { to: ["Sol"], wake: true, message: "Peer request for final review." });
     await settled(host);
     const page = await browser.newPage();
     await page.goto(server.launch());
@@ -194,6 +194,7 @@ test("monitor bursts stay folded in conversation while alerts, failures and the 
   const scripts: Record<string, Step[]> = {
     Mira: [
       call("monitor", {
+        wake: "lines",
         command: `until [ -f burst ]; do sleep 0.05; done
 for n in 1 2 3; do printf 'sensor-pulse-%s\\n' "$n"; done
 for n in 4 5 6 7; do
@@ -276,7 +277,7 @@ exit 7`,
     await monitorRuns.waitFor();
     assert.match(await monitorRuns.innerText(), /2 monitor lines/);
     scripts.Mira!.push(say("Internal peer acknowledgment."));
-    await host.call("Sol", "send", { to: ["Mira"], message: "Internal sensor handoff." });
+    await host.call("Sol", "send", { to: ["Mira"], wake: true, message: "Internal sensor handoff." });
     await settled(host);
     await pulse(6, say("Internal sensor acknowledgment six."));
     const mixed = folds.filter({ hasText: "Background activity" }).filter({ hasText: "4 turns" });
@@ -342,7 +343,7 @@ test("conversation folds routine tools locally; Tools shows the calls and Full r
   const browser = await launchBrowser();
   try {
     await host.call(null, "start", { name: "Sol", message: "" });
-    await host.call("Sol", "send", { to: ["Mira"], message: "Internal-only handoff." });
+    await host.call("Sol", "send", { to: ["Mira"], wake: true, message: "Internal-only handoff." });
     await settled(host);
     await send(host, "Mira", "Check the report.");
     await settled(host);
@@ -477,5 +478,29 @@ test("a mixed assistant item keeps human words and messages in Conversation, wit
     await browser.close();
     await host.stop();
     await server.close();
+  }
+});
+
+test("terminal finish is shown as an agent response without opening tool details", async () => {
+  const { faux, requests } = scriptedProvider({
+    Mira: [call("finish", { message: "Verified artifact ready.", status: "success" })],
+  });
+  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  try {
+    await send(host, "Mira", "Please verify the artifact.");
+    await settled(host);
+    assert.equal(requests.Mira!.length, 1, "finish requires no following inference");
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    await page.goto(server.launch());
+    await page.locator('nav button.trajectory[data-name="Mira"]').click();
+    const log = page.locator(".log");
+    await log.getByText("Verified artifact ready.", { exact: true }).waitFor();
+    assert.equal(await log.locator(".tool-line[data-tool=finish]").count(), 0);
+    assert.equal(await page.getByRole("combobox", { name: "Record detail" }).inputValue(), "conversation");
+  } finally {
+    await browser.close();
+    await host.stop();
   }
 });

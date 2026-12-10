@@ -46,6 +46,7 @@ import { estimateStackTokens } from "./stack-validation.ts";
 import { lineageOf, notifyRetired, setTaskDeadline, setAgentDeadline } from "./host-lineage.ts";
 import { initializeStore, initializeModels, writeReferences } from "./host-initialize.ts";
 import { verify } from "./verify.ts";
+import { armSelect, resolveSelect, selectParameters, yieldParameters, finishParameters } from "./select.ts";
 import type { AttentionEvent, HostEvent, HostState } from "./browser-contract.ts";
 
 interface HostOptions {
@@ -72,6 +73,7 @@ interface Live {
   stops: number;
   runStarted?: number;
   finalReply?: boolean;
+  handoff?: "select" | "yield" | "finish" | undefined;
 }
 
 // The spec's suggested starting value for the host-wide Bash budget, not a measured safe capacity.
@@ -188,6 +190,10 @@ export async function createHost({
   // Every process this host starts carries its id, so stopping the host can find each one, however it detached.
   const hostEnv = { ...process.env, [HOST_MARKER]: identity.id };
   const reader = createReader(store.path, hostEnv);
+  const coordination = {
+    start: (id: string, wakeIds: number[]) => store.coordination.start(identity.id, id, wakeIds),
+    end: (id: string, aborted: boolean) => store.coordination.end(identity.id, id, aborted),
+  };
   let url = "";
   function scriptEnv(trajectory: string) {
     let token = [...tokens].find(([, name]) => name === trajectory)?.[0];
@@ -259,6 +265,7 @@ export async function createHost({
   // It had work open when an earlier host stopped: its interruption or host change fact has not reached it yet, or its
   // latest inference, made before this host started, did not finish its run and no human Stop ended that run.
   function interrupted({
+    id,
     inference,
     human_stop_at: stopped,
     pending_interruption,
@@ -267,6 +274,7 @@ export async function createHost({
       inference &&
       inference.created_at < identity.started_at &&
       [null, "toolUse", "aborted"].includes(inference.stop_reason) &&
+      !store.coordination.completed(id, inference.created_at) &&
       !(stopped && stopped >= inference.created_at);
     return Boolean(cut) || pending_interruption === 1;
   }
@@ -284,6 +292,14 @@ export async function createHost({
   function state(): HostState {
     const summaries = store.trajectorySummaries();
     const names = new Map(summaries.map((t) => [t.id, t.name]));
+    const waits = new Map(
+      store
+        .selectWaits()
+        .map((wait) => [
+          wait.trajectory_id,
+          { mode: wait.mode, conditions: JSON.parse(wait.events).length as number, deadline_ms: wait.deadline_ms },
+        ]),
+    );
     return {
       host: identity,
       cwd,
@@ -312,6 +328,7 @@ export async function createHost({
         deadline: store.trajectoryDeadline(trajectory.id),
         interrupted: interrupted(trajectory),
         held: trajectory.held === 1,
+        select_wait: waits.get(trajectory.id) ?? null,
       })),
       requests: store.humanRequests(),
       attention,
@@ -400,7 +417,10 @@ export async function createHost({
   function settleSession(live: Live, aborted: boolean) {
     inFlight.delete(live.trajectory.id);
     store.setTrajectoryState(live.trajectory.id, "idle");
-    if (!aborted && live.finalReply && store.wasAddressed(live.trajectory.id)) notify("reply", live.trajectory.name);
+    coordination.end(live.trajectory.id, aborted || live.failure !== undefined);
+    if (!aborted && (live.finalReply || live.handoff === "finish") && store.wasAddressed(live.trajectory.id))
+      notify("reply", live.trajectory.name);
+    live.handoff = undefined;
     live.finalReply = false;
     if (live.failure && !aborted) reportFailure(live.trajectory, live.failure);
     live.failure = undefined;
@@ -456,6 +476,7 @@ export async function createHost({
   function reportBrokenDebts() {
     if (closed) return;
     for (const { debtor_id, debtor, creditor_id } of store.brokenDebts()) {
+      if (store.selectWait(debtor_id)) continue;
       const reply = store.lastReply(debtor_id)!;
       const { content } = (JSON.parse(reply.entry) as { message: { content: { type: string; text?: string }[] } })
         .message;
@@ -594,29 +615,32 @@ export async function createHost({
     return [...own, ...operations.map((operation) => toTool(operation, caller))];
   }
 
+  const spawn = defineOperation({
+    name: "spawn",
+    description:
+      "Spawn a fresh reasoning process whose first message is `message` from you. It runs concurrently. Delegate only an independently useful result.",
+    parameters: parameters.spawn,
+    run: async (caller, { name, message, model, effort, budget, deadline, cwd: dir }) => {
+      name = await startTrajectory(
+        name,
+        message || undefined,
+        caller.trajectory,
+        { model, effort },
+        workingDirectory(caller.cwd, dir ?? caller.cwd),
+        budget,
+        deadline,
+        caller.position(),
+      );
+      return {
+        text: message ? `Started ${name}.` : `Created ${name}; it is idle until a message reaches it.`,
+        name,
+        ref: `trajectory:${name}`,
+      };
+    },
+  });
   const operations = [
-    defineOperation({
-      name: "start",
-      description: "Start a trajectory: a fresh agent whose first message is `message` from you. It runs concurrently.",
-      parameters: parameters.start,
-      run: async (caller, { name, message, model, effort, budget, deadline, cwd: dir }) => {
-        name = await startTrajectory(
-          name,
-          message || undefined,
-          caller.trajectory,
-          { model, effort },
-          workingDirectory(caller.cwd, dir ?? caller.cwd),
-          budget,
-          deadline,
-          caller.position(),
-        );
-        return {
-          text: message ? `Started ${name}.` : `Created ${name}; it is idle until a message reaches it.`,
-          name,
-          ref: `trajectory:${name}`,
-        };
-      },
-    }),
+    spawn,
+    { ...spawn, name: "start", description: "Compatibility alias for spawn; prefer spawn." },
     defineOperation({
       name: "fork",
       description:
@@ -642,6 +666,91 @@ export async function createHost({
       },
     }),
     ...tasks.operations,
+    defineOperation({
+      name: "context_checkpoint",
+      description:
+        "Save durable working memory and commitments as a context version. By default reset older context to this summary, keeping system prompt, current tool batch, transcript and later events. Use at milestones; reset false records without trimming.",
+      parameters: Type.Object({
+        memory: Type.String({ minLength: 1 }),
+        commitments: Type.Optional(Type.Array(Type.String())),
+        reset: Type.Optional(Type.Boolean()),
+      }),
+      run: (caller, { memory, commitments = [], reset = true }) => {
+        const position = caller.position();
+        if (!caller.trajectory || position.callId !== null || position.entryId === null)
+          throw new Error("context_checkpoint must be called by the trajectory's model, not a script.");
+        const trajectory = caller.trajectory;
+        const chosen = store.trajectoryById(trajectory.id)!.model;
+        reconcile(trajectory, "found before context checkpoint");
+        const version = contexts.checkpoint(
+          trajectory,
+          { memory, commitments, reset },
+          (chosen ? resolveModel(chosen) : model).contextWindow,
+        );
+        return {
+          text: `Checkpoint saved as stack version ${version}${reset ? "; older context reset" : " without reset"}. Transcript and later events are preserved. Commitments: ${JSON.stringify(commitments)}`,
+          version,
+        };
+      },
+    }),
+    defineOperation({
+      name: "diagnostics",
+      description:
+        "Read coordination metrics: recorded idle wake runs, peer and watcher no-tool runs and cost, cumulative model usage, task status and state revisions. No-tool runs may be useful; wake causes may overlap.",
+      parameters: Type.Object({ trajectory: Type.Optional(Type.String()) }),
+      run: (_caller, { trajectory }) => {
+        const report = store.coordination.report(trajectory);
+        return { text: JSON.stringify(report), ...report };
+      },
+    }),
+    defineOperation({
+      name: "select",
+      description:
+        "End this run and wait durably for any/all specified events or timeout_ms (which races all conditions). Message matches pending mail, including quiet mail; human mail interrupts every wait. Command exit, command_event, task_state, task_status, claim_release and agent_idle are available. Use as your only tool call in this assistant turn.",
+      parameters: selectParameters,
+      run: async (caller, input) => {
+        const live = await terminalCaller(caller);
+        armSelect(store, live.trajectory.id, input);
+        live.handoff = "select";
+        return {
+          text: "Select armed. This run ends now; the next run starts when its predicate matches or the human interrupts.",
+        };
+      },
+    }),
+    defineOperation({
+      name: "yield",
+      description:
+        "End this run without another inference; wait for ordinary waking mail. Sole tool call in this turn.",
+      parameters: yieldParameters,
+      run: async (caller, { message }) => {
+        const live = await terminalCaller(caller);
+        live.handoff = "yield";
+        return { text: message || "Yielded." };
+      },
+    }),
+    defineOperation({
+      name: "finish",
+      description:
+        "Finish this run without another inference, optionally sending your result to named recipients. Does not retire you. Sole tool call in this turn.",
+      parameters: finishParameters,
+      run: async (caller, { message, to = [], refs = [], status }) => {
+        const live = await terminalCaller(caller);
+        const text = message ?? status ?? "Finished.";
+        if (to.length) await tasks.send(live.trajectory, { to, message: text, refs, wake: true });
+        // Explicit sends have already discharged their creditors. A terminal finish is the equivalent
+        // of a final reply for any remaining dependency; notify only those unpaid creditors.
+        const creditors = store.transaction(() => {
+          const creditors = store.terminalCreditors(live.trajectory.id);
+          for (const id of creditors) store.payDebt(live.trajectory.id, id);
+          if (creditors.length)
+            store.addFact(creditors, `${live.trajectory.name} finished its run:\n\n${text}`, { wake: true });
+          return creditors;
+        });
+        for (const id of creditors) void deliver(store.trajectoryById(id)!).catch(() => {});
+        live.handoff = "finish";
+        return { text, ...(status === undefined ? {} : { status }) };
+      },
+    }),
     defineOperation({
       name: "introspect",
       description: `Examine the workspace's recorded state with one read-only SQLite query (trajectories, messages, entries, inferences, tasks, commands and links, among others); params bind its ? placeholders in order. Returns column names and rows as JSON; a result over ${DEFAULT_MAX_LINES} lines or ${DEFAULT_MAX_BYTES / 1024}KB is cut and saved whole to a file named in the result. sqlite_schema and PRAGMA table_info show the schema.`,
@@ -681,6 +790,21 @@ export async function createHost({
       },
     }),
   ];
+
+  async function terminalCaller(caller: Caller): Promise<Live> {
+    if (!caller.trajectory || caller.position().callId !== null)
+      throw new Error("Terminal handoffs are only available to a running model, not scripts or human operations.");
+    const live = await liveOf(caller.trajectory.id);
+    if (!live || store.trajectoryById(caller.trajectory.id)?.state !== "running") throw new Error("No running model.");
+    const latest = live.manager.getEntries().findLast((e) => e.type === "message" && e.message.role === "assistant");
+    if (
+      latest?.type !== "message" ||
+      latest.message.role !== "assistant" ||
+      latest.message.content.filter((b) => b.type === "toolCall").length !== 1
+    )
+      throw new Error("A terminal handoff must be the only tool call in the assistant turn.");
+    return live;
+  }
 
   const human: Caller = { trajectory: null, cwd, position: () => ({ seq: -1, entryId: null, callId: null }) };
 
@@ -750,15 +874,15 @@ export async function createHost({
     const { context } = contexts.paths(trajectory);
     return [
       `You are ${trajectory.name}, a trajectory in an Apple Pi workspace on host ${identity.hostname}, shared with other trajectories and a human.`,
-      `You run inside a minimal host: one loop that sends your working stack to your model, runs the tools you call, and appends their results and the messages and host facts that reach you. Nothing else is decided for you. How you approach the work, how you use your context, whether you work alone or with other trajectories, and so on are all yours to manage. Your goal is to do what is asked efficiently and accurately. One trajectory does one thing at a time; you are not limited to one. Look for opportunities to work concurrently, explore independently, or benefit from a second perspective. Start or fork other trajectories when doing so would improve the work or shorten the time to completion. Coordinate with them using send. Tasks give substantial, persistent, or collaborative work a durable home. Join an existing task when working on it, or create one when the work would benefit from a shared place for its goals, artifacts, and evidence.`,
+      `You run inside a minimal host: one loop that sends your working stack to your model, runs the tools you call, and appends their results and the messages and host facts that reach you. Nothing else is decided for you. How you approach the work, how you use your context, whether you work alone or with other trajectories, and so on are all yours to manage. Your goal is to do what is asked efficiently and accurately. One trajectory does one thing at a time; you are not limited to one. Work directly unless another trajectory has an independent useful outcome to produce. Spawn or fork when concurrency or another perspective would improve the result. Coordinate using send. Protect one another’s attention: use wake:true only for actionable messages, make FYIs and progress quiet, use task state for milestones, and select relevant events rather than polling. Do not wake a peer simply to acknowledge a message. Tasks give substantial, persistent, or collaborative work a durable home. Join an existing task when working on it, or create one when the work would benefit from a shared place for its goals, artifacts, and evidence.`,
       `If you encounter a problem or discover something useful about your work or this environment, you may record it with observe. Observations are durable and attributed but wake no one.`,
       `Workspace context is read by the host at every inference from ${join(cwd, "AGENTS.md")} (human foundational rules; change only with human approval) and ${join(cwd, "INVARIANTS.md")} (collaborative invariants; agents may edit directly). Each is optional, at most 4096 UTF-8 bytes, and AGENTS.md takes precedence if they conflict. Keep them small and durable, not a log. Edits take effect at the next inference without waking anyone; they are shared ordinary files, not authenticated authorship.`,
-      `Your working stack is stored in ${context}. The host writes it at every inference and never shortens it. You can edit it to remove, shorten or reorganize anything; if the file changes, your version, followed by what happened since, is what gets sent next, and a host fact says whether the host adopted it. Periodically consider whether editing context.json would improve focus or efficiency, particularly at natural breaks in your work, even well below the context window limit. Weigh the cost of editing and invalidating the cache against the cumulative cost of carrying unnecessary context forward. To view an image, add it as {"type": "image", "data": "<base64>", "mimeType": "image/png"} to a user message in it; a model that takes images sees it at the next inference.`,
+      `Your working stack is stored in ${context}. The host writes it at every inference and never shortens it automatically. At a natural break, use context_checkpoint with concise memory, commitments, unresolved requests and evidence pointers; it records a durable version and optionally resets older context, not the transcript or workspace state. Use reset false to save a checkpoint without shortening. You can also edit it to remove, shorten or reorganize anything; if the file changes, your version, followed by what happened since, is what gets sent next, and a host fact says whether the host adopted it. Periodically consider whether editing context.json would improve focus or efficiency, particularly at natural breaks in your work, even well below the context window limit. Weigh the cost of editing and invalidating the cache against the cumulative cost of carrying unnecessary context forward. To view an image, add it as {"type": "image", "data": "<base64>", "mimeType": "image/png"} to a user message in it; a model that takes images sees it at the next inference.`,
       `transcript.jsonl beside it keeps every event${trajectory.parent_seq === null ? "" : ` from seq ${trajectory.parent_seq + 1} on, and the transcript view has them all`}, whatever you edit. model.json there holds your model and effort for later inferences, checked and reported the same way; ${modelsFile} lists the models this host can use.`,
       `Humans read your replies in your transcript; another trajectory receives only what you send it. Human messages are plain text, or begin "From: human" on a task or a request; other trajectories' begin "From: <name>"; host facts begin "Host:". Ask the human a question or for approval with \`send\` and \`request: "human"\`; it stays in front of them until answered.`,
-      `Scripts you write can call your own tools except bash, monitor and terminal: \`curl -H "Authorization: Bearer $APPLE_PI_TOKEN" -d '<JSON parameters>' $APPLE_PI_URL/api/ops/<tool>\`. You can also make views for humans (a file in instruments/, or a \`\`\`view block in a reply), operations anyone calls, and services that wake you: ${viewsFile} and ${hostFile} say how. Processes you start end when host ${identity.hostname} stops.`,
+      `Scripts you write can call your own tools except bash, monitor, terminal, context_checkpoint, select, yield and finish: \`curl -H "Authorization: Bearer $APPLE_PI_TOKEN" -d '<JSON parameters>' $APPLE_PI_URL/api/ops/<tool>\`. You can also make views for humans (a file in instruments/, or a \`\`\`view block in a reply), operations anyone calls, and services that wake you: ${viewsFile} and ${hostFile} say how. Processes you start end when host ${identity.hostname} stops.`,
       `Each request starts its last message with one host line: the inference number, your model, the context size and window, tokens and cost so far, current UTC time, trajectory and run elapsed time, advisory deadlines when set, and the host's Bash budget. Older readings remain historical snapshots in your editable stack; use the latest for current decisions.`,
-      `A reply without a tool call ends your run. Make one only when your goal, as you now understand it, is met, or when you wait for something that will wake you; until then, keep going. Before you end a run, send every trajectory that depends on your result what it needs to continue: it waits for your send, and your reply is not one. When you do end, say what you produced and where. You then wait, at no cost, until a waking message or host fact, such as a monitor's line or end, starts you again; to wait for one, end your run.`,
+      `Use select to wait for specific events or finish to end the run with an optional handoff. Only notify active dependents who need your result to continue; include what you produced, where it is, and any outstanding issue. Avoid duplicate final prose after an explicit handoff. A reply without a tool call also ends your run, using legacy wake behavior. Waiting consumes no inference.`,
     ].join("\n");
   }
 
@@ -825,6 +949,13 @@ export async function createHost({
       customTools,
     });
     live.session = session;
+    // The SDK's finishTurn boundary runs after all tool results are persisted, and can end a run without
+    // aborting it or making another provider request. No tool stays in flight while a wait is armed.
+    const finishTurn = session.agent.finishTurn;
+    session.agent.finishTurn = async (turn, signal) => {
+      const decision = await finishTurn?.(turn, signal);
+      return live.handoff ? { action: "end" } : (decision ?? undefined);
+    };
     if (providerExtension) await session.bindExtensions({ onError: (error) => console.error(error.error) });
     session.subscribe((event) => onSessionEvent(live, event));
     sync(live);
@@ -856,7 +987,7 @@ export async function createHost({
       commands.owns(id)
     )
       return;
-    if (store.pendingDeliveries(id).some((message) => message.wake)) return;
+    if (!store.selectWait(id) && store.pendingDeliveries(id).some((message) => message.wake)) return;
     if (terminals.list().some((terminal) => terminal.controller === name || terminal.returns_to?.name === name)) return;
     lives.delete(id);
     await disposeSession(live);
@@ -873,16 +1004,15 @@ export async function createHost({
   async function startTurn(live: Live) {
     const { id } = live.trajectory;
     const { state, held, retired_at } = store.trajectoryById(id)!;
-    if (
-      closed ||
-      live.stopping ||
-      state === "running" ||
-      held ||
-      retired_at ||
-      !store.pendingDeliveries(id).some((message) => message.wake)
-    )
-      return;
+    if (closed || live.stopping || state === "running" || held || retired_at || !canWake(id)) return;
     store.setTrajectoryState(id, "running");
+    coordination.start(
+      id,
+      store
+        .pendingDeliveries(id)
+        .filter((m) => m.wake)
+        .map((m) => m.id),
+    );
     live.runStarted = performance.now();
     live.finalReply = false;
     const stops = live.stops;
@@ -890,11 +1020,13 @@ export async function createHost({
       store.setTrajectoryState(id, "idle");
       live.manager.appendCustomEntry("host_error", { message: error.message });
       sync(live);
+      coordination.end(id, true);
       emitState();
     };
     try {
       await contexts.reconcileModel(live.trajectory, setModel);
       if (live.stops !== stops) {
+        coordination.end(id, true);
         store.setTrajectoryState(id, "idle");
         return emitState();
       }
@@ -913,10 +1045,35 @@ export async function createHost({
     }
   }
 
+  function canWake(id: string) {
+    return store.selectWait(id)
+      ? resolveSelect(store, id)
+      : store.pendingDeliveries(id).some((message) => message.wake);
+  }
+
   async function deliver(trajectory: Trajectory) {
-    if (closed || trajectory.id === WORKSPACE || store.trajectoryById(trajectory.id)!.retired_at) return;
+    if (closed || trajectory.id === WORKSPACE) return;
+    const current = store.trajectoryById(trajectory.id)!;
+    if (current.retired_at || current.held || current.state === "running" || !canWake(current.id)) return;
     await startTurn(await activate(trajectory));
     emitState();
+  }
+
+  let waitTimer: ReturnType<typeof setTimeout> | undefined;
+  // State changes are coalesced by emitState; timeouts get their own timer. No idle session or tool is needed.
+  function checkSelects() {
+    clearTimeout(waitTimer);
+    if (closed) return;
+    let deadline = Infinity;
+    for (const wait of store.selectWaits()) {
+      const trajectory = store.trajectoryById(wait.trajectory_id);
+      if (!trajectory || trajectory.retired_at || trajectory.held || trajectory.state === "running") continue;
+      if (resolveSelect(store, trajectory.id)) {
+        void deliver(trajectory).catch(() => {});
+      } else if (wait.deadline_ms !== null) deadline = Math.min(deadline, wait.deadline_ms);
+    }
+    if (deadline !== Infinity)
+      waitTimer = setTimeout(checkSelects, Math.max(0, Math.min(2_147_483_647, deadline - Date.now())));
   }
 
   function resolveModel(name: string) {
@@ -1055,7 +1212,7 @@ export async function createHost({
     );
     setInitialDeadline(name, target, startedBy, position);
     added(name);
-    if (message) await tasks.send(startedBy, { to: [name], message });
+    if (message) await tasks.send(startedBy, { to: [name], message, wake: true });
     return name;
   }
 
@@ -1111,7 +1268,7 @@ export async function createHost({
           : `Your working directory is ${fork.cwd}; ${from}'s is ${source.cwd}.`
       }`,
     );
-    if (message) await tasks.send(forkedBy, { to: [name], message });
+    if (message) await tasks.send(forkedBy, { to: [name], message, wake: true });
     return { name, from, entry: entryId };
   }
 
@@ -1155,6 +1312,7 @@ export async function createHost({
   // each was already held and nothing ran, records one fact to all of them: who stopped `what`, the commands it ended,
   // then `after`.
   async function halt(stopper: Trajectory | null, trajectories: Trajectory[], what: string, after = "") {
+    for (const t of trajectories) store.cancelSelect(t.id);
     const fresh = trajectories.some((t) => !store.trajectoryById(t.id)!.held);
     store.hold(
       trajectories.map((t) => t.id),
@@ -1207,7 +1365,11 @@ export async function createHost({
       .list()
       .find((x) => x.opened_by === t.name || x.controller === t.name || x.returns_to?.name === t.name);
     if (terminal) return `terminal ${terminal.id} live`;
-    if (!store.trajectoryById(t.id)!.held && store.pendingDeliveries(t.id).some((message) => message.wake))
+    if (
+      !store.selectWait(t.id) &&
+      !store.trajectoryById(t.id)!.held &&
+      store.pendingDeliveries(t.id).some((message) => message.wake)
+    )
       return "a waking message pending";
     return null;
   }
@@ -1229,6 +1391,7 @@ export async function createHost({
         `${busy.length > 1 ? `${busy.length} agents` : "1 agent"} in reach ${busy.length > 1 ? "are" : "is"} not at rest: ${fewOf(busy)}; nothing was retired.`,
       );
     const { requests: orphaned } = store.transaction(() => {
+      for (const id of ids) store.cancelSelect(id);
       const ended = store.retire([...ids]);
       tasks.retired(ended.left);
       return ended;
@@ -1326,6 +1489,7 @@ export async function createHost({
   function stop({ startupFailed = false }: { startupFailed?: boolean } = {}) {
     stopping ??= (async () => {
       closed = true;
+      clearTimeout(waitTimer);
       await made?.close();
       watchers.forEach((evaluate) => evaluate());
       reader.close();
@@ -1371,6 +1535,16 @@ export async function createHost({
     // A held owner's services start again once it may act; every burst of host changes checks.
     watchers.add(made.reconcile);
     watchers.add(reportBrokenDebts);
+    watchers.add(checkSelects);
+    // Schedule recovery after host construction, including direct (non-HTTP) embedding.
+    setImmediate(() => {
+      if (closed) return;
+      checkSelects();
+      for (const id of store.pendingSelectResumes()) {
+        const t = store.trajectoryById(id);
+        if (t) void deliver(t).catch(() => {});
+      }
+    });
   } catch (error) {
     await stop({ startupFailed: true });
     throw error;
@@ -1401,7 +1575,12 @@ export async function createHost({
         .all()
         .flatMap(({ folder, ...view }) => (folder === "instruments" ? [{ ...view, trajectory: WORKSPACE }] : [])),
     ],
-    serving: (at: string) => ((url = at), made!.serve()),
+    serving: (at: string) => {
+      url = at;
+      const result = made!.serve();
+      checkSelects();
+      return result;
+    },
     // The human starts or leaves the services that wait after a crash or a restore.
     answerServices: (start: boolean) => made!.answer(start),
     // What the operations list adds about operations agents made.

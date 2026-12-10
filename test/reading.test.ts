@@ -57,7 +57,7 @@ test("the record keeps the human's place, folds finished turns, and forks and qu
     }
     const fromMira = async (message: string, answer: string) => {
       scripts.Vera!.push(say(answer));
-      await host.call("Mira", "send", { to: ["Vera"], message });
+      await host.call("Mira", "send", { to: ["Vera"], wake: true, message });
     };
 
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });

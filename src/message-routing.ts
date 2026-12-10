@@ -8,6 +8,7 @@ export interface SendOptions {
   task?: number;
   broadcast?: boolean;
   quiet?: boolean;
+  wake?: boolean;
   request?: string;
   answers?: number;
   id?: string;
@@ -17,7 +18,8 @@ type Address = {
   to: string[];
   task: number | undefined;
   broadcast: boolean;
-  quiet: boolean;
+  quiet: boolean | undefined;
+  wake: boolean | undefined;
   request: string | undefined;
   answers: number | undefined;
 };
@@ -33,6 +35,12 @@ function replyTo(store: Store, actor: Trajectory | null, address: Address) {
   return !to.length && task === undefined ? answered : undefined;
 }
 
+function explicitWake(address: Address) {
+  if (address.wake !== undefined && address.quiet !== undefined && address.wake === address.quiet)
+    throw new Error("wake and quiet conflict; specify only one.");
+  return address.wake ?? (address.quiet === undefined ? undefined : !address.quiet);
+}
+
 function broadcastAudience(
   store: Store,
   task: number | undefined,
@@ -43,7 +51,7 @@ function broadcastAudience(
   return store
     .participants(task)
     .filter((p) => p.id !== actor?.id)
-    .map((p) => ({ trajectory_id: p.id, reason: "participant", wake: !address.quiet }));
+    .map((p) => ({ trajectory_id: p.id, reason: "participant", wake: explicitWake(address) ?? !actor }));
 }
 
 function closerAudience(
@@ -74,28 +82,38 @@ function resolveResponder(store: Store, request: string | undefined) {
   return { responderId: store.requireTrajectory(request).id, asksHuman: false };
 }
 
-function directAudience(store: Store, address: Address, reply: ReturnType<typeof replyTo>) {
-  const { request, to, quiet } = address;
+function directWake(actor: Trajectory | null, address: Address) {
+  return explicitWake(address) ?? (!actor || address.request !== undefined || address.answers !== undefined);
+}
+
+function addressesHuman(to: string[], asksHuman: boolean, reply: ReturnType<typeof replyTo>) {
+  return asksHuman || to.some((name) => isHumanName(bareName(name))) || (reply !== undefined && !reply.sender_id);
+}
+
+function directAudience(store: Store, actor: Trajectory | null, address: Address, reply: ReturnType<typeof replyTo>) {
+  const { request, to } = address;
+  const wake = directWake(actor, address);
   const { responderId, asksHuman } = resolveResponder(store, request);
   const audience: Audience[] = [];
-  if (responderId) audience.push({ trajectory_id: responderId, reason: "responder", wake: !quiet });
-  if (reply?.sender_id) audience.push({ trajectory_id: reply.sender_id, reason: "to", wake: !quiet });
+  if (responderId) audience.push({ trajectory_id: responderId, reason: "responder", wake });
+  if (reply?.sender_id) audience.push({ trajectory_id: reply.sender_id, reason: "to", wake });
   for (const name of to) {
     if (!isHumanName(bareName(name)))
-      audience.push({ trajectory_id: store.requireTrajectory(name).id, reason: "to", wake: !quiet });
+      audience.push({ trajectory_id: store.requireTrajectory(name).id, reason: "to", wake });
   }
   return {
     audience,
     responderId,
-    human: asksHuman || to.some((name) => isHumanName(bareName(name))) || (reply !== undefined && !reply.sender_id),
+    human: addressesHuman(to, asksHuman, reply),
   };
 }
 
 // Recipient order encodes precedence: explicit responder, reply sender, explicit addressees,
 // broadcast participants and finally the closer. Keep the first reason and wake preference.
 export function routeMessage(store: Store, actor: Trajectory | null, address: Address) {
+  explicitWake(address);
   const { reply, record } = resolveAddress(store, actor, address);
-  const { audience, responderId, human } = directAudience(store, address, reply);
+  const { audience, responderId, human } = directAudience(store, actor, address, reply);
   const all = audience.concat(
     broadcastAudience(store, record?.id, actor, address),
     closerAudience(store, actor, record, address.request),
@@ -109,6 +127,6 @@ export function routeMessage(store: Store, actor: Trajectory | null, address: Ad
     taskId: record?.id ?? null,
     responderId,
     human,
-    notifyHuman: human && !address.quiet,
+    notifyHuman: human && (explicitWake(address) ?? true),
   };
 }

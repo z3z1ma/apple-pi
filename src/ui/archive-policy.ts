@@ -36,6 +36,7 @@ type ArchiveMode = "auto" | "manual";
 
 function activityBlockReason(t: TrajectoryInfo, mode: ArchiveMode): string | undefined {
   if (t.state !== "idle") return "Agent is still running.";
+  if (t.select_wait) return "Agent is waiting on selected events.";
   if (t.pending > 0 && (mode === "auto" || !t.held)) return "Agent has queued messages.";
   if (mode === "auto" && t.held) return "Agent is held.";
   return undefined;

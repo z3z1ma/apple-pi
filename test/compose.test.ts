@@ -9,20 +9,28 @@ import { call, rows, say, scriptedProvider, send, settled, startHost, tempDir, t
 
 const TOOLS = [
   "bash",
+  "claim",
+  "context_checkpoint",
   "create_task",
+  "diagnostics",
+  "finish",
   "fork",
   "introspect",
   "leave_task",
   "link",
   "monitor",
   "observe",
+  "select",
   "send",
   "set_task_status",
   "set_task_title",
+  "spawn",
   "start",
+  "task_state",
   "terminal",
   "verify",
   "work_on",
+  "yield",
 ];
 
 // Every description string anywhere in a JSON schema.
@@ -33,7 +41,7 @@ const descriptions = (schema: unknown): string[] =>
         key === "description" && typeof value === "string" ? [value] : descriptions(value),
       );
 
-test("a fresh trajectory's first request declares exactly the fifteen tools and carries environment facts and operation meanings only", async () => {
+test("a fresh trajectory's first request declares the tool surface and concise coordination guidance", async () => {
   const stateDir = tempDir("apple-pi-state-");
   const { faux, requests } = scriptedProvider({ Mira: [say("ok")] });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
@@ -67,13 +75,15 @@ test("a fresh trajectory's first request declares exactly the fifteen tools and 
   for (const text of texts)
     assert.doesNotMatch(
       text,
-      /\b(you should|should|must|always|best practices?|recommend\w*|workflows?|roles?|prefer\w*|make sure|ensure|remember|important|consider|try to|helpful|assistant)\b/i,
+      /\b(you should|should|best practices?|recommend\w*|workflows?|roles?|make sure|ensure|remember|important|consider|try to|helpful)\b/i,
       text,
     );
 
   const { preamble } = system.sections;
   assert.ok(preamble);
-  assert.match(preamble, /A reply without a tool call ends your run\./);
+  assert.match(preamble, /A reply without a tool call also ends your run/);
+  assert.match(preamble, /use wake:true only for actionable messages/);
+  assert.match(preamble, /Use select to wait for specific events or finish to end the run/);
   const modelsFile = /(\S+) lists the models this host can use\./.exec(preamble)![1]!;
   const models = readFileSync(modelsFile, "utf8");
   assert.match(models, /^model\tcontext_window\tinput_price\toutput_price\n/);

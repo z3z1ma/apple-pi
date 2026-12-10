@@ -253,6 +253,43 @@ export function createContexts({
     materialize(trajectory);
   }
 
+  // A checkpoint is an ordinary versioned edit rather than a rewrite of transcript history. Retain the entire
+  // current assistant tool batch so even a result arriving after the checkpoint still has its call in the stack.
+  function checkpoint(
+    trajectory: Trajectory,
+    options: { memory: string; commitments: string[]; reset: boolean },
+    contextWindow: number,
+  ) {
+    const { stack: previous, through } = current(trajectory);
+    const entries = store.entries(trajectory.id);
+    const assistant = entries.findLastIndex(
+      ({ entry }) => entry.type === "message" && entry.message.role === "assistant",
+    );
+    if (assistant < 0) throw new Error("A checkpoint requires a current assistant tool call.");
+    const batch = entries.slice(assistant).flatMap(({ entry }) => entryMessages(entry));
+    const summary: Message = {
+      role: "user",
+      content: `Context checkpoint (your own retained working memory; refer to the transcript for evidence):\n${JSON.stringify(options, null, 2)}`,
+      timestamp: Date.now(),
+    };
+    const messages = options.reset ? [previous[0]!, summary, ...batch] : previous;
+    const error = stackError(messages, contextWindow);
+    if (error) throw new Error(`Checkpoint rejected: ${error}`);
+    const id = store.transaction(() => {
+      const id = store.addStackVersion({
+        trajectory_id: trajectory.id,
+        base_seq: through,
+        messages,
+        origin: "edit",
+        note: `context_checkpoint ${JSON.stringify(options)}`,
+      });
+      recordDropped(trajectory, previous, id, messages, through);
+      return id;
+    });
+    materialize(trajectory);
+    return id;
+  }
+
   // After the provider failed on an unproven edit, continues from the last known-good stack plus every
   // event since the edit, and wakes the trajectory with the fact.
   function rollback(trajectory: Trajectory, failedVersionId: number, error: string) {
@@ -319,6 +356,7 @@ export function createContexts({
     publish,
     reconcile,
     rollback,
+    checkpoint,
     writeModel,
     reconcileModel,
   };

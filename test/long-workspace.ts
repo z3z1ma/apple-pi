@@ -903,7 +903,11 @@ export async function longWorkspace(stateDir: string) {
     const shape = commandOf(a.area);
     const monitor = !cut && chance(0.06);
     const command = monitor ? `${shape.command} > run.log` : shape.command;
-    const c = toolCall(monitor ? "monitor" : "bash", { command, ...(chance(0.1) ? { load: int(2, 6) } : {}) });
+    const c = toolCall(monitor ? "monitor" : "bash", {
+      command,
+      ...(monitor ? { wake: "lines" } : {}),
+      ...(chance(0.1) ? { load: int(2, 6) } : {}),
+    });
     return yield* act(a, chance(0.5) ? pick(ACTIONS) : null, c, function* () {
       const { id, stdout, stderr } = store.addCommand({
         trajectory_id: a.id,

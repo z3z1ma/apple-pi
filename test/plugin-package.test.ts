@@ -9,7 +9,16 @@ import { test } from "node:test";
 
 const repo = resolve(import.meta.dirname, "..");
 const pi = join(repo, "node_modules/.bin/pi");
-const pluginCommands = ["apple-pi", "ap-peers", "ap-send", "ap-stop", "grill"];
+const pluginCommands = [
+  "apple-pi",
+  "ap-peers",
+  "ap-send",
+  "ap-stop",
+  "ap-task-state",
+  "ap-claims",
+  "ap-claim-release",
+  "grill",
+];
 type Command = { name: string; sourceInfo?: { origin?: string; source?: string } };
 
 async function until(check: () => boolean, what: string, ms = 30_000) {
@@ -228,6 +237,37 @@ test("the bundled CLI creates a peer on the same configured provider runtime", {
     const peer = requests.find((r) => JSON.stringify(r.messages).includes("Your name is CliPeer."));
     assert.ok(peer, "the independently created SDK peer reached the CLI-configured loopback provider");
     assert.equal(peer.model, "loopback-test");
+    const expectedTools = [
+      "start",
+      "spawn",
+      "fork",
+      "send",
+      "select",
+      "finish",
+      "yield",
+      "peers",
+      "create_task",
+      "set_task_title",
+      "work_on",
+      "leave_task",
+      "set_task_status",
+      "task_state",
+      "claim",
+      "tasks",
+      "read_task",
+      "link",
+      "introspect",
+      "verify",
+      "ask_human",
+      "context_checkpoint",
+      "diagnostics",
+    ];
+    for (const payload of [requests[0], peer]) {
+      const names = payload.tools.map((tool: { function: { name: string } }) => tool.function.name);
+      for (const name of expectedTools)
+        assert.ok(names.includes(name), `native provider tool inventory includes ${name}`);
+    }
+
     assert.ok(
       !JSON.stringify(peer.messages).includes("Begin CLI peer"),
       "a fresh peer inherits no foreground conversation",

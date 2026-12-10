@@ -77,7 +77,7 @@ function shape(schema: any): string {
   if (schema.enum) return schema.enum.map((value: unknown) => JSON.stringify(value)).join(" | ");
   if (schema.const !== undefined) return JSON.stringify(schema.const);
   if (schema.type === "array") return schema.items.anyOf ? `(${shape(schema.items)})[]` : `${shape(schema.items)}[]`;
-  if (schema.type !== "object") return schema.type;
+  if (schema.type !== "object") return schema.type ?? "JSON";
   const fields = Object.entries(schema.properties ?? {}).map(
     ([name, field]) => `${name}${schema.required?.includes(name) ? "" : "?"}: ${shape(field)}`,
   );

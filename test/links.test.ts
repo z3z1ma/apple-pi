@@ -140,7 +140,11 @@ test("a monitored loop that reads introspect through the HTTP API wakes its idle
   // The first count is the rows as they are; only a change is a reason to wake.
   const command = `while :; do n=$(${opCall("introspect")} '${JSON.stringify(sql)}' | grep '^\\['); if [ -z "$last" ]; then touch ${ready}; elif [ "$n" != "$last" ]; then echo "$n"; fi; last=$n; sleep 0.05; done`;
   const { faux, requests } = scriptedProvider({
-    Mira: [call("monitor", { command }), say("Watching for the approval."), say("Approved; starting the release.")],
+    Mira: [
+      call("monitor", { command, wake: "lines" }),
+      say("Watching for the approval."),
+      say("Approved; starting the release."),
+    ],
   });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   const server = await serve(host, 0, () => {});
@@ -233,7 +237,7 @@ test("explicit send refs preserve exact attachment text, atomically cite parsed 
   try {
     await host.call(null, "create_task", { title: "Handoff" });
     await host.call(null, "start", { name: "Kit", message: "" });
-    const result = await host.call("Mira", "send", { to: ["Kit"], message: body, refs, id: "handoff" });
+    const result = await host.call("Mira", "send", { to: ["Kit"], wake: true, message: body, refs, id: "handoff" });
     await settled(host);
     const id = Number(result.ref?.split(":")[1]);
     assert.deepEqual(rows(state, `SELECT body, refs FROM messages WHERE id=${id}`), [[body, JSON.stringify(refs)]]);

@@ -22,15 +22,17 @@ export const budgetTarget = Type.Object(
 );
 
 const deadline = Type.String({ description: "Advisory absolute ISO 8601 deadline with timezone; not enforced." });
+const spawn = Type.Object({
+  name: Type.Optional(Type.String()),
+  message: Type.String(),
+  ...model,
+  budget: Type.Optional(budgetTarget),
+  deadline: Type.Optional(deadline),
+  cwd: Type.Optional(Type.String({ description: "Working directory; default yours." })),
+});
 export const parameters = {
-  start: Type.Object({
-    name: Type.Optional(Type.String()),
-    message: Type.String(),
-    ...model,
-    budget: Type.Optional(budgetTarget),
-    deadline: Type.Optional(deadline),
-    cwd: Type.Optional(Type.String({ description: "Working directory; default yours." })),
-  }),
+  spawn,
+  start: spawn, // compatibility for existing views and scripts
   fork: Type.Object({
     name: Type.String(),
     from: Type.String(),
@@ -52,7 +54,13 @@ export const parameters = {
     to: Type.Optional(Type.Array(Type.String())),
     task: Type.Optional(Type.Integer()),
     broadcast: Type.Optional(Type.Boolean()),
-    quiet: Type.Optional(Type.Boolean()),
+    quiet: Type.Optional(Type.Boolean({ description: "Explicit compatibility override: true queues, false wakes." })),
+    wake: Type.Optional(
+      Type.Boolean({
+        description:
+          "Wake the recipient for an actionable handoff; ordinary peer messages default to passive delivery.",
+      }),
+    ),
     request: Type.Optional(Type.String()),
     answers: Type.Optional(Type.Integer()),
     id: Type.Optional(Type.String()),

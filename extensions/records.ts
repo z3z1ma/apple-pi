@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { Group } from "./peers.ts";
-import { listTasks } from "./tasks.ts";
+import { listClaims, listTasks, listTaskStates } from "./tasks.ts";
 import { profileProblem } from "./profile.ts";
 
 /** The native counterpart of a harness reference. Agent identity is the group's canonical name. */
@@ -49,7 +49,16 @@ export interface NativeLink {
 
 type Scalar = string | number | boolean | null;
 type Row = Record<string, Scalar>;
-type Source = "trajectories" | "peers" | "entries" | "messages" | "links" | "tasks" | "schema";
+type Source =
+  | "trajectories"
+  | "peers"
+  | "entries"
+  | "messages"
+  | "links"
+  | "tasks"
+  | "task_state"
+  | "claims"
+  | "schema";
 export interface NativeQuery {
   source: Source;
   select?: string[];
@@ -75,7 +84,17 @@ interface NativeEntryRow extends Row {
 }
 
 const OBJECT = { additionalProperties: false } as const;
-const SOURCES = ["trajectories", "peers", "entries", "messages", "links", "tasks", "schema"] as const;
+const SOURCES = [
+  "trajectories",
+  "peers",
+  "entries",
+  "messages",
+  "links",
+  "tasks",
+  "task_state",
+  "claims",
+  "schema",
+] as const;
 const LINK_COLUMNS = [
   "id",
   "from_ref",
@@ -172,6 +191,23 @@ const SCHEMA: Record<Exclude<Source, "peers">, Record<string, string>> = {
     updated_at: "string",
     participants: "json",
     status_history: "json",
+  },
+  task_state: {
+    task_id: "number",
+    key: "string",
+    value: "json",
+    revision: "number",
+    updated_by: "string",
+    updated_session_id: "string",
+    updated_at: "string",
+  },
+  claims: {
+    id: "string",
+    resource: "string",
+    task_id: "number|null",
+    owner_id: "string",
+    owner: "string",
+    acquired_at: "string",
   },
   schema: { source: "string", column: "string", type: "string" },
 };
@@ -343,9 +379,24 @@ function entryRows(group: Group): NativeEntryRow[] {
   return rows;
 }
 
+function selectedMessageRows(row: NativeEntryRow, entry: Extract<SessionEntry, { type: "message" }>): Row[] {
+  if (entry.message.role !== "toolResult" || entry.message.toolName !== "select") return [];
+  const details = entry.message.details as
+    | { messages?: { id: string; from: string; text: string; refs?: string[] }[] }
+    | undefined;
+  return (details?.messages ?? []).map((message) => ({
+    id: message.id,
+    sender: message.from,
+    recipient: row.trajectory,
+    body: `From: ${message.from}\n${message.text}${message.refs?.length ? `\nReferences: ${message.refs.join(", ")}` : ""}`,
+    entry_id: entry.id,
+    created_at: entry.timestamp,
+  }));
+}
 function messageRows(group: Group): Row[] {
   return entryRows(group).flatMap((row) => {
     const entry = JSON.parse(row.entry) as SessionEntry;
+    if (entry.type === "message") return selectedMessageRows(row, entry);
     if (entry.type !== "custom_message" || entry.customType !== "apple-pi.message") return [];
     const details =
       entry.details && typeof entry.details === "object" ? (entry.details as { id?: unknown; from?: unknown }) : {};
@@ -408,6 +459,12 @@ function rowsForSource(group: Group, source: Exclude<Source, "peers">): Row[] {
       return readLinks(group) as unknown as Row[];
     case "tasks":
       return taskRows(group);
+    case "task_state":
+      return listTasks(group).flatMap((task) =>
+        listTaskStates(group, task.id).map((state) => ({ ...state, value: JSON.stringify(state.value) })),
+      );
+    case "claims":
+      return listClaims(group) as unknown as Row[];
     case "schema":
       return schemaRows();
   }
@@ -519,7 +576,7 @@ export function installRecords(pi: ExtensionAPI, current: () => { group: Group; 
     name: "introspect",
     label: "Inspect native records",
     description:
-      "Read group-local native records with a structured, read-only query; no SQL or code is evaluated. `source` is trajectories (alias peers), entries, messages, links, tasks, or schema. Optional `where` is an object of exact column values; `select` chooses columns; `order_by`/`descending`, `offset` and `limit` (default 100, maximum 1000) shape the result. Entries and delivered messages come from native session JSONL; links are passive attributed assertions. Returns {columns,rows}.",
+      "Read group-local native records with a structured, read-only query; no SQL or code is evaluated. `source` is trajectories (alias peers), entries, messages, links, tasks, task_state, claims, or schema. Optional `where` is an object of exact column values; `select` chooses columns; `order_by`/`descending`, `offset` and `limit` (default 100, maximum 1000) shape the result. Entries and delivered messages come from native session JSONL; links are passive attributed assertions. Returns {columns,rows}.",
     parameters: Type.Object(
       {
         source: Type.Enum([...SOURCES]),

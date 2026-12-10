@@ -85,6 +85,12 @@ type ActivityDetails = {
   inference: TrajectoryInfo["inference"];
   failed: boolean;
 };
+const selectWaitText = (wait: NonNullable<TrajectoryInfo["select_wait"]>) => {
+  const condition = wait.conditions
+    ? `${wait.mode === "any" ? "any of" : "all"} ${wait.conditions} ${wait.conditions === 1 ? "condition" : "conditions"}`
+    : "timeout";
+  return wait.deadline_ms === null ? condition : `${condition} · until ${new Date(wait.deadline_ms).toISOString()}`;
+};
 const status = (word: string, detail = "", ring: Ring = null) => ({ word, detail, ring });
 function runningActivity(state: HostState, { foreground, inference }: ActivityDetails, now: number) {
   if (foreground?.state === "queued")
@@ -101,6 +107,7 @@ function runningActivity(state: HostState, { foreground, inference }: ActivityDe
 }
 function settledActivity(t: TrajectoryInfo, { request, watcher, background, failed }: ActivityDetails, now: number) {
   if (request) return status("waits for you", `request ${request.id}`);
+  if (t.select_wait) return status("awaiting events", selectWaitText(t.select_wait), "waiting");
   if (watcher) return status("waits for a line", `stdout of process ${watcher.pgid}`, "waiting");
   if (t.interrupted) return status("interrupted", "cut off by a host restart", "settled");
   if (failed && t.inference)
@@ -180,7 +187,7 @@ export function needOf(state: HostState, t: TrajectoryInfo) {
       ? 1
       : t.interrupted
         ? 2
-        : t.state === "running" || doing.watcher || doing.background
+        : t.state === "running" || t.select_wait || doing.watcher || doing.background
           ? 3
           : 4;
 }

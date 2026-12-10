@@ -34,7 +34,7 @@ test("monitors, host-wide admission, expectation fork points and readings at eve
 
   const { faux, requests, readings } = scriptedProvider({
     Mira: [
-      call("monitor", { command: watcher }),
+      call("monitor", { command: watcher, wake: "lines" }),
       say("watching"),
       call("introspect", { query: "SELECT id, state, pgid, load FROM commands WHERE steer_lines = 1" }),
       say("seen"),
@@ -477,19 +477,22 @@ test("kill <pid> from bash ends a monitor and everything in its process group, t
   const pidOf = (messages: any[]) => /Process (\d+) runs\./.exec(messages.map(textOf).join("\n"))![1];
   const { faux, requests } = scriptedProvider({
     Mira: [
-      call("monitor", { command: `(sleep 300; true) & echo $! > ${work}/subshell.pid; sleep 301 | cat` }),
+      call("monitor", {
+        wake: "lines",
+        command: `(sleep 300; true) & echo $! > ${work}/subshell.pid; sleep 301 | cat`,
+      }),
       call("bash", (messages) => ({ command: `kill ${pidOf(messages)}` })),
       say("killed"),
       say("ended"),
     ],
     Sol: [
-      call("monitor", { command: "echo quiet > /dev/null; echo also-quiet > /dev/null" }),
+      call("monitor", { wake: "lines", command: "echo quiet > /dev/null; echo also-quiet > /dev/null" }),
       say("started"),
       say("ended"),
     ],
     Ada: [
       call("monitor", { command: `until [ -f ${work}/release ]; do sleep 0.05; done` }),
-      call("monitor", { command: "echo admitted" }),
+      call("monitor", { command: "echo admitted", wake: "lines" }),
       ...Array.from({ length: 4 }, () => say("seen")),
     ],
   });
@@ -605,6 +608,7 @@ test("a monitor line is attributed to the trajectory whose command printed it, a
   const { faux } = scriptedProvider({
     Mira: [
       call("monitor", {
+        wake: "lines",
         command:
           "echo 'Chose Layout B (option B): file:/x/pick.json@sha256:ab#option=B'; head -c 120000 /dev/zero | tr '\\0' x",
       }),
@@ -686,7 +690,7 @@ test("a burst of monitor output reaches its agent line by line without stalling 
   const stateDir = tempDir("apple-pi-state-");
   const db = (query: string) => queryReadOnly(join(stateDir, "workspace.db"), query).rows as unknown as any[][];
   const { faux, requests } = scriptedProvider({
-    Mira: [call("monitor", { command: "seq 1 20000" }), ...Array.from({ length: 50 }, () => say("ok"))],
+    Mira: [call("monitor", { command: "seq 1 20000", wake: "lines" }), ...Array.from({ length: 50 }, () => say("ok"))],
   });
   const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
   try {
@@ -745,6 +749,83 @@ test("start and fork take a working directory relative to the caller's; a fork i
       forkFact("Apart")!,
       new RegExp(`Your working directory is ${work}; Kit's is ${join(work, "sub")}\\.$`),
     );
+  } finally {
+    await host.stop();
+  }
+});
+
+test("monitor exit is the default: raw output stays in files and only completion wakes the owner", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  const command = `seq 1 10000; echo '{"event":"ignored"}'; echo diagnostic >&2; until [ -f ${work}/go ]; do sleep 0.05; done; exit 3`;
+  const { faux, requests } = scriptedProvider({ Mira: [call("monitor", { command }), say("waiting"), say("done")] });
+  const host = await startHost(stateDir, work, faux);
+  try {
+    await send(host, "Mira", "Run it.");
+    await settled(host);
+    const [id, stdout, stderr] = rows(stateDir, "SELECT id, stdout_path, stderr_path FROM commands")[0]!;
+    await until(
+      () => read(String(stderr)) === "diagnostic\n" && read(String(stdout)).endsWith('{"event":"ignored"}\n'),
+      "both streams to reach their files",
+    );
+    assert.equal(requests.Mira!.length, 2);
+    assert.deepEqual(rows(stateDir, `SELECT kind FROM messages WHERE command_id = ${id}`), []);
+    assert.equal(
+      read(String(stdout)),
+      Array.from({ length: 10000 }, (_, i) => `${i + 1}\n`).join("") + '{"event":"ignored"}\n',
+    );
+    writeFileSync(join(work, "go"), "");
+    await until(() => requests.Mira!.length === 3, "the completion wake");
+    await settled(host);
+    const notes = rows(stateDir, `SELECT kind, body FROM messages WHERE command_id = ${id}`);
+    assert.equal(notes.length, 1);
+    const [kind, body] = notes[0]!;
+    assert.equal(kind, "note");
+    assert.match(String(body), /^Process \d+ exited with code 3\./);
+    assert.ok(String(body).includes(String(stdout)) && String(body).includes(String(stderr)));
+    assert.doesNotMatch(String(body), /diagnostic|ignored/);
+  } finally {
+    await host.stop();
+  }
+});
+
+test("monitor event mode accepts only complete bounded stdout JSON events while preserving raw streams", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  const command = [
+    `printf '%s\\n' 'noise' '{not-json}' '{"event":""}' '{"event":42}' '{"other":"log"}'`,
+    `printf '%s\\n' '{"event":"stderr"}' >&2`,
+    `head -c ${DEFAULT_MAX_BYTES + 1} /dev/zero | tr '\\0' x; printf '%s\\n' '{"event":"oversized-suffix"}'`,
+    `printf '%s' '{ "event":'; sleep 0.1; printf '%s\\n' ' "ready", "count": 3 }'`,
+    `until [ -f ${work}/go ]; do sleep 0.05; done`,
+    `printf '%s' '{"event":"unterminated"}'`,
+  ].join("; ");
+  const { faux, requests } = scriptedProvider({
+    Mira: [call("monitor", { command, wake: "event" }), say("waiting"), say("ready"), say("done")],
+  });
+  const host = await startHost(stateDir, work, faux);
+  try {
+    await send(host, "Mira", "Watch events.");
+    const [id, stdout, stderr, pgid] = await until(
+      () => rows(stateDir, "SELECT id, stdout_path, stderr_path, pgid FROM commands WHERE pgid IS NOT NULL")[0],
+      "the monitor to start",
+    )!;
+    await until(() => requests.Mira!.length === 3, "the structured event wake");
+    await settled(host);
+    assert.deepEqual(rows(stateDir, `SELECT kind,body FROM messages WHERE command_id=${id}`), [
+      ["watcher", '{"event":"ready","count":3}'],
+    ]);
+    assert.equal(textOf(requests.Mira![2]!.at(-1)), `Host: Process ${pgid} stdout: {"event":"ready","count":3}`);
+    assert.match(read(String(stdout)), /noise[\s\S]*oversized-suffix[\s\S]*\{ "event": "ready", "count": 3 \}/);
+    assert.equal(read(String(stderr)), '{"event":"stderr"}\n');
+    writeFileSync(join(work, "go"), "");
+    await until(() => requests.Mira!.length === 4, "the completion wake");
+    await settled(host);
+    assert.match(read(String(stdout)), /\{"event":"unterminated"\}$/);
+    assert.deepEqual(rows(stateDir, `SELECT kind FROM messages WHERE command_id=${id} ORDER BY id`), [
+      ["watcher"],
+      ["note"],
+    ]);
   } finally {
     await host.stop();
   }

@@ -44,7 +44,9 @@ function humanSend(item: Item, call: { id: string; arguments?: Record<string, un
 
 // True for direct human messages, human-directed sends/requests, and ambiguously routed sends.
 export const humanVisibleCalls = (item: Item) =>
-  callsOf(assistantOf(item)).filter((call) => call.name === "send" && humanSend(item, call));
+  callsOf(assistantOf(item)).filter(
+    (call) => call.name === "finish" || (call.name === "send" && humanSend(item, call)),
+  );
 export const humanFacing = (item: Item) => fromHuman(item) || humanVisibleCalls(item).length > 0;
 
 // Host notices (task updates, debt replies, context adoption) are routine traffic. The kind

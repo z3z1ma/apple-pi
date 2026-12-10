@@ -43,12 +43,12 @@ test("an agent-authored collector commits each source event once with its cursor
   const source = join(tempDir("apple-pi-feed-"), "source.jsonl");
   const taskDir = join(stateDir, "tasks", "1");
   const event = (id: string, rev = 1) => JSON.stringify({ id, rev, body: `event ${id}` }) + "\n";
-  const collect = { command: `node ${taskDir}/collect.mjs ${taskDir} ${source}` };
+  const collect = { wake: "lines", command: `node ${taskDir}/collect.mjs ${taskDir} ${source}` };
   const drain = call("bash", { command: `node ${taskDir}/collect.mjs ${taskDir} ${source} drain` });
 
   const { faux, requests } = scriptedProvider({
     Mira: [
-      call("monitor", { command: `cp ${COLLECTOR} ${taskDir}/collect.mjs && ${collect.command}` }),
+      call("monitor", { wake: "lines", command: `cp ${COLLECTOR} ${taskDir}/collect.mjs && ${collect.command}` }),
       say("Collector started."),
       drain,
       call("monitor", collect),

@@ -237,6 +237,7 @@ test("while the human holds a terminal, nothing typed or shown reaches the agent
       say("held"),
       pty(() => ({ id, input: `echo ${shown}-$((1 + 1))\n` })),
       call("monitor", () => ({
+        wake: "lines",
         command: `until [ -f ${work}/watch ]; do sleep 0.05; done; tail -n +1 -f ${file} | grep --line-buffered -o ${shown}-2`,
       })),
       say("watching"),

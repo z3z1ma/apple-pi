@@ -299,6 +299,7 @@ test("owned context visibly refuses native compaction and tree/fork navigation a
   const handlers = new Map<string, (event: never, ctx: ExtensionContext) => unknown>();
   const notices: string[] = [];
   const pi = {
+    registerTool: () => {},
     getSettings: () => ({ compaction: { enabled: false }, cacheWarming: "off" }),
     on: (event: string, handler: (event: never, ctx: ExtensionContext) => unknown) => {
       handlers.set(event, handler);
@@ -516,6 +517,159 @@ test("a tool fork rebinds the accepted context and the child edits independently
     assert.deepEqual(errors, []);
   } finally {
     await session.extensionRunner?.emit({ type: "session_shutdown", reason: "quit" } as never);
+    session.dispose();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("checkpoint records agent memory, resets only a closed prefix, and rolls back provider refusal", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "apple-pi-checkpoint-"));
+  const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, cacheWarming: "off" });
+  const faux = fauxProvider();
+  const runtime = await ModelRuntime.create({
+    authPath: join(dir, "auth.json"),
+    modelsPath: null,
+    refreshOnCreate: false,
+  });
+  runtime.registerNativeProvider(faux.provider);
+  const manager = SessionManager.create(dir, dir);
+  const resourceLoader = new DefaultResourceLoader({
+    cwd: dir,
+    agentDir: dir,
+    settingsManager,
+    noExtensions: true,
+    noSkills: true,
+    noContextFiles: true,
+    noPromptTemplates: true,
+    noThemes: true,
+    extensionFactories: [installContext],
+  });
+  await resourceLoader.reload();
+  const { session } = await createAgentSession({
+    cwd: dir,
+    agentDir: dir,
+    model: faux.getModel(),
+    modelRuntime: runtime,
+    resourceLoader,
+    settingsManager,
+    sessionManager: manager,
+    tools: ["bash", "context_checkpoint"],
+  });
+  const errors: unknown[] = [];
+  const requests: Message[][] = [];
+  const checkpoint = "apple-pi.context.checkpoint.v1";
+  try {
+    await session.bindExtensions({ mode: "rpc", onError: (error) => errors.push(error) });
+    faux.setResponses([
+      () =>
+        fauxAssistantMessage(fauxToolCall("context_checkpoint", { memory: "RECORD_ONLY", reset: false }), {
+          stopReason: "toolUse",
+        }),
+      (ctx) => {
+        requests.push(structuredClone(ctx.messages));
+        return fauxAssistantMessage(
+          fauxToolCall("context_checkpoint", { memory: "CHECKPOINT_SUMMARY", commitments: ["FINISH_REVIEW"] }),
+          { stopReason: "toolUse" },
+        );
+      },
+      (ctx) => {
+        requests.push(structuredClone(ctx.messages));
+        return fauxAssistantMessage("CHECKPOINT_DONE");
+      },
+    ]);
+    await session.prompt("ORIGINAL_LONG_CONTEXT");
+    assert.match(text(requests[0]!), /ORIGINAL_LONG_CONTEXT/);
+    assert.match(text(requests[1]!), /Agent-authored context checkpoint.*CHECKPOINT_SUMMARY.*FINISH_REVIEW/);
+    assert.doesNotMatch(text(requests[1]!), /ORIGINAL_LONG_CONTEXT|RECORD_ONLY/);
+    assert.deepEqual(
+      requests[1]!.map((m) => m.role),
+      ["system", "user", "assistant", "toolResult"],
+    );
+    // Refused reset must restore the previously accepted projection, not native
+    // canonical history, and must retain the closed checkpoint tool exchange.
+    faux.setResponses([
+      () =>
+        fauxAssistantMessage(fauxToolCall("context_checkpoint", { memory: "REFUSED_SUMMARY" }), {
+          stopReason: "toolUse",
+        }),
+      (ctx) => {
+        requests.push(structuredClone(ctx.messages));
+        return fauxAssistantMessage("", {
+          stopReason: "error",
+          errorMessage: "invalid_request_error: unsupported message",
+        });
+      },
+    ]);
+    await session.prompt("KEEP_THIS_BEFORE_REFUSAL");
+    assert.match(text(requests.at(-1)!), /Agent-authored context checkpoint.*REFUSED_SUMMARY/);
+    faux.setResponses([
+      (ctx) => {
+        requests.push(structuredClone(ctx.messages));
+        return fauxAssistantMessage("after rollback");
+      },
+    ]);
+    await session.prompt("AFTER_REFUSAL");
+    const restored = text(requests.at(-1)!);
+    assert.match(restored, /CHECKPOINT_SUMMARY.*KEEP_THIS_BEFORE_REFUSAL.*AFTER_REFUSAL/);
+    assert.doesNotMatch(
+      restored,
+      /Agent-authored context checkpoint \([^)]*\):\\nREFUSED_SUMMARY|ORIGINAL_LONG_CONTEXT/,
+    );
+    assert.ok(
+      manager
+        .getBranch()
+        .some(
+          (entry) =>
+            entry.type === "custom" &&
+            entry.customType === checkpoint &&
+            (entry.data as { status?: string }).status === "rolled-back",
+        ),
+    );
+    // A simultaneous ordinary context edit wins over a proposed reset, but
+    // the checkpoint note is still durable and explicitly marked rejected.
+    const path = join(dirname(manager.getSessionFile()!), ".apple-pi-context", manager.getSessionId(), "context.json");
+    faux.setResponses([
+      () => {
+        const draft = JSON.parse(readFileSync(path, "utf8"));
+        draft.messages = [draft.messages[0], { role: "user", content: "MANUAL_EDIT_WINS", timestamp: 1 }];
+        const command = `printf %s '${JSON.stringify(draft).replaceAll("'", "'\\''")}' > '${path}'`;
+        return fauxAssistantMessage(
+          [fauxToolCall("context_checkpoint", { memory: "CONCURRENT_NOTE" }), fauxToolCall("bash", { command })],
+          { stopReason: "toolUse" },
+        );
+      },
+      (ctx) => {
+        requests.push(structuredClone(ctx.messages));
+        return fauxAssistantMessage("manual edit retained");
+      },
+    ]);
+    await session.prompt("TEST_CONFLICT");
+    assert.match(text(requests.at(-1)!), /MANUAL_EDIT_WINS/);
+    assert.doesNotMatch(text(requests.at(-1)!), /Agent-authored context checkpoint \([^)]*\):\\nCONCURRENT_NOTE/);
+    const note = manager
+      .getBranch()
+      .find(
+        (entry) =>
+          entry.type === "custom" &&
+          entry.customType === checkpoint &&
+          (entry.data as { memory?: string }).memory === "CONCURRENT_NOTE",
+      );
+    assert.ok(note?.type === "custom");
+    const noteId = (note.data as { id: string }).id;
+    assert.ok(
+      manager
+        .getBranch()
+        .some(
+          (entry) =>
+            entry.type === "custom" &&
+            entry.customType === checkpoint &&
+            (entry.data as { id?: string; status?: string }).id === noteId &&
+            (entry.data as { status?: string }).status === "rejected",
+        ),
+    );
+    assert.match(readFileSync(manager.getSessionFile()!, "utf8"), /ORIGINAL_LONG_CONTEXT/);
+    assert.deepEqual(errors, []);
+  } finally {
     session.dispose();
     rmSync(dir, { recursive: true, force: true });
   }
