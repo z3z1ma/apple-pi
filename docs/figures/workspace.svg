@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" width="640" height="400" role="img" aria-labelledby="title desc">
+  <title id="title">A workspace that the work can shape</title>
+  <desc id="desc">An agent writes a view suited to the task using references to actual artifacts and recorded events. The human uses that view to inspect and choose evidence, then sends feedback or commits an action via host-controlled mechanisms. The view can change without changing the record.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M1 1L9 5 1 9" fill="none" stroke="#555" stroke-width="1.4"/></marker>
+    <style>
+      text {font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;fill:#151515}
+      .mono {font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:17px;fill:#5b5b5b}
+      .label {font-size:23px;font-weight:600}
+      .note {font-size:19px;fill:#555}
+      .line {stroke:#555;stroke-width:1.5;fill:none;marker-end:url(#arrow)}
+      .rule {stroke:#bbb;stroke-width:1;fill:none}
+    </style>
+  </defs>
+  <rect x="1" y="1" width="638" height="398" fill="#fff" stroke="#d5d5d5"/>
+  <text class="mono" x="24" y="31">03 / THE WORKSPACE</text>
+  <rect x="24" y="69" width="14" height="14" fill="#4866bd"/>
+  <text class="label" x="48" y="82">Agent</text>
+  <circle cx="525" cy="76" r="7.5" fill="#151515"/>
+  <text class="label" x="541" y="82">Human</text>
+  <path class="line" d="M102 96V152H174"/>
+  <text class="note" x="48" y="135">writes</text>
+  <path class="line" d="M466 152H556V96"/>
+  <text class="note" x="498" y="135">reads</text>
+  <path class="line" d="M511 76H126"/>
+  <text class="note" x="340" y="65" text-anchor="middle">feedback + references</text>
+  <!-- Task-specific view sketch, explicitly a projection. -->
+  <rect x="174" y="126" width="292" height="142" fill="#fff" stroke="#888"/>
+  <rect x="174" y="126" width="292" height="37" fill="#f7f7f7" stroke="#888"/>
+  <text class="label" x="190" y="151">Task-specific view</text>
+  <rect x="436" y="139" width="12" height="12" fill="#4866bd"/>
+  <path class="rule" d="M196 242H287M196 182V242M318 193H442M318 215H442M318 237H442"/>
+  <g fill="#777"><rect x="207" y="217" width="15" height="25"/><rect x="235" y="199" width="15" height="43"/><rect x="263" y="183" width="15" height="59"/></g>
+  <g fill="#c5c5c5"><rect x="318" y="183" width="62" height="6"/><rect x="318" y="205" width="45" height="6"/><rect x="318" y="227" width="89" height="6"/></g>
+  <path class="line" d="M320 322V268"/>
+  <text class="note" x="338" y="302">exact references</text>
+  <rect x="24" y="322" width="592" height="54" fill="#f7f7f7" stroke="#bcbcbc"/>
+  <text class="label" x="40" y="347">Retained evidence</text>
+  <text class="mono" x="40" y="366">artifact revisions · messages · host events</text>
+</svg>

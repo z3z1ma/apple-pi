@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 410" width="640" height="410" role="img" aria-labelledby="title desc">
+  <title id="title">A minimal reasoning loop</title>
+  <desc id="desc">The host sends an editable working stack to the model. The model chooses a tool; results return to context. The host also keeps a durable record of recorded events and context versions. The agent may edit context while preserving history.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M1 1L9 5 1 9" fill="none" stroke="#555" stroke-width="1.4"/></marker>
+    <style>
+      text {font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;fill:#151515}
+      .mono {font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:17px;fill:#5b5b5b}
+      .label {font-size:23px;font-weight:600}
+      .note {font-size:19px;fill:#555}
+      .line {stroke:#555;stroke-width:1.5;fill:none;marker-end:url(#arrow)}
+    </style>
+  </defs>
+  <rect x="1" y="1" width="638" height="408" fill="#fff" stroke="#d5d5d5"/>
+  <text class="mono" x="24" y="31">02 / ONE LOOP</text>
+  <!-- Model and context: the request is constructed from context, not history. -->
+  <rect x="24" y="64" width="224" height="118" fill="#f7f7f7" stroke="#bcbcbc"/>
+  <text class="label" x="40" y="93">Working context</text>
+  <text class="mono" x="40" y="119">context.json</text>
+  <text class="note" x="40" y="145">Edit, trim, summarize</text>
+  <text class="note" x="40" y="167">at will.</text>
+  <path class="line" d="M248 114H392"/>
+  <text class="mono" text-anchor="middle" x="320" y="101">request</text>
+  <rect x="392" y="64" width="224" height="118" fill="#fff" stroke="#bcbcbc"/>
+  <rect x="408" y="80" width="12" height="12" fill="#4866bd"/>
+  <text class="label" x="430" y="93">Model</text>
+  <text class="note" x="408" y="134">Reason and choose</text>
+  <text class="note" x="408" y="157">the next action.</text>
+  <!-- Return loop. -->
+  <path class="line" d="M504 182V230"/>
+  <text class="mono" x="520" y="211">call</text>
+  <rect x="392" y="230" width="224" height="72" fill="#fff" stroke="#bcbcbc"/>
+  <text class="label" x="408" y="258">Tools</text>
+  <text class="mono" x="408" y="282">bash · send · …</text>
+  <path class="line" d="M392 264H136V182"/>
+  <text class="mono" x="208" y="252">results</text>
+  <!-- Separate host record. -->
+  <path class="line" d="M320 264V320"/>
+  <circle cx="320" cy="264" r="2.5" fill="#555"/>
+  <text class="mono" x="24" y="305">HOST RETAINS THE RECORD</text>
+  <rect x="24" y="320" width="592" height="66" fill="#f7f7f7" stroke="#bcbcbc"/>
+  <text class="label" x="40" y="348">Durable history</text>
+  <text class="mono" x="40" y="371">events · context versions · inference records</text>
+</svg>

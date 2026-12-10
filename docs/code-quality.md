@@ -2,7 +2,7 @@
 
 The source quality gate is `npm run quality`. It is intended to run on a developer's machine without model credentials, a browser, or a native desktop build. Install the locked JavaScript tools with `npm ci` (Node 26 or newer). Run `npm run format` to apply formatting, then rerun the gate.
 
-For the full gate, including native tooling, dependency advisories and tests, run `npm run quality:all`. It requires ShellCheck, Rust with `rustfmt` and `clippy`, `cargo-audit`, Chrome, and the Tauri build prerequisites described in [desktop build instructions](desktop.md). Before the first native check, build the desktop sidecar using the desktop instructions (Tauri validates the presence of its target-specific external binary). The optional formal verification engines are described in the [README](../README.md).
+For the full gate, including native tooling, dependency advisories and tests, run `npm run quality:all`. It requires ShellCheck, Rust with `rustfmt` and `clippy`, `cargo-audit`, Chrome, and the Tauri build prerequisites described in [desktop build instructions](desktop.md). Before the first native check, build the desktop sidecar using the desktop instructions (Tauri validates the presence of its target-specific external binary). The optional formal verification engines are described in the [workspace guide](workspace-guide.md#state-and-compatibility).
 
 ## Tool choices
 

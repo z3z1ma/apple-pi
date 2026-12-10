@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 428" width="640" height="428" role="img" aria-labelledby="title desc">
+  <title id="title">Compose the organization rather than prescribe it</title>
+  <desc id="desc">A fixed workflow routes all jobs through the same stages. In contrast, with process, communication, state, and event primitives, agents can arrange themselves as different structures suitable to each task: a single agent, a collaborating pair, or a delegation tree.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M1 1L9 5 1 9" fill="none" stroke="#555" stroke-width="1.4"/></marker>
+    <style>
+      text {font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;fill:#151515}
+      .mono {font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:17px;fill:#5b5b5b}
+      .label {font-size:23px;font-weight:600}
+      .note {font-size:20px;fill:#555}
+      .line {stroke:#555;stroke-width:1.5;fill:none;marker-end:url(#arrow)}
+      .rule {stroke:#ccc;stroke-width:1}
+    </style>
+  </defs>
+  <rect x="1" y="1" width="638" height="426" fill="#fff" stroke="#d5d5d5"/>
+  <text class="mono" x="24" y="31">01 / ORGANIZATION</text>
+  <text class="label" x="24" y="70">Prescribed workflow</text>
+  <g fill="#f7f7f7" stroke="#bcbcbc">
+    <rect x="24" y="87" width="164" height="48"/>
+    <rect x="238" y="87" width="164" height="48"/>
+    <rect x="452" y="87" width="164" height="48"/>
+  </g>
+  <g class="note" text-anchor="middle">
+    <text x="106" y="118">Plan</text><text x="320" y="118">Execute</text><text x="534" y="118">Review</text>
+  </g>
+  <path class="line" d="M188 111H238M402 111H452"/>
+  <path class="rule" d="M24 159H616"/>
+  <text class="label" x="24" y="197">Possible arrangements on Apple Pi</text>
+  <g class="note" text-anchor="middle">
+    <text x="106" y="318">Solo</text><text x="320" y="318">Peers</text><text x="534" y="318">Delegation</text>
+  </g>
+  <path class="rule" d="M213 216V326M427 216V326"/>
+  <g>
+    <rect x="94" y="260" width="24" height="24" fill="#4866bd"/>
+    <rect x="260" y="260" width="24" height="24" fill="#4866bd"/>
+    <rect x="356" y="260" width="24" height="24" fill="#9457a3"/>
+    <path class="line" d="M284 266H356"/>
+    <path class="line" d="M356 278H284"/>
+    <rect x="522" y="216" width="24" height="24" fill="#4866bd"/>
+    <rect x="478" y="272" width="24" height="24" fill="#9457a3"/>
+    <rect x="566" y="272" width="24" height="24" fill="#277d8a"/>
+    <path class="line" d="M534 240V251H490V272M534 251H578V272"/>
+  </g>
+  <rect x="24" y="344" width="592" height="60" fill="#f7f7f7" stroke="#bcbcbc"/>
+  <text class="label" x="40" y="369">Same primitives</text>
+  <text class="mono" x="40" y="391">spawn · fork · send · state · lock · select</text>
+</svg>

@@ -1,34 +1,127 @@
 # Apple Pi V2
 
-Apple Pi is one host process that runs capable model agents on your machine.
-It gives each agent a small set of tools, a shell and a durable record, and no prescribed method. The agents invent their own way of working.
-It gives the human a web workspace. There you see what actually happened, write to any live agent, point at exact evidence, and stop the work.
-The host keeps its durable record in SQLite, with workspace files for artifacts and editable context.
-It is built on the Pi SDK (`@earendil-works/pi-*`) and runs locally.
+**What does the minimum low-level operating system for reasoning look like?**
 
-![Apple Pi web workspace showing live agents, their conversations, tool output, requests and an activity score](docs/screenshots/agent-workspace.webp)
+Apple Pi is an experiment in answering that question. It is a local agent harness and shared human workspace inspired by [Freehand](https://arxiv.org/abs/2612.02442), [the Bitter Lesson](http://www.incompleteideas.net/IncIdeas/BitterLesson.html) and the Unix philosophy.
 
-*The live agent floor: six scripted agents, tool output and requests, with the workspace rail and activity score.*
+Instead of prescribing how agents should plan, reason, collaborate or remember, it gives them a small set of composable primitives, durable identities, and access to a real computer. They decide how to use them. The human works in the same environment, able to inspect evidence, participate in decisions, redirect agents and stop work.
 
-## Run it
+[Get started](#get-started) · [Try the demo](#scripted-demo-no-credentials) · [Documentation](#documentation)
 
-### Choose your edition
+![The Apple Pi workspace: independent agents, live tool output, requests and an activity score](docs/screenshots/agent-workspace.webp)
 
-| If you want to… | Start here |
+*The live workspace. Six scripted agents, each with its own history, work and address.*
+
+## Philosophy
+
+### More intelligence, less scaffolding
+
+[The Bitter Lesson](http://www.incompleteideas.net/IncIdeas/BitterLesson.html) argues that general methods which leverage computation have historically won over methods that encode our own understanding of a problem. What would it mean to apply that lesson to agent harnesses themselves?
+
+A harness which makes planning, reflection, delegation and context management decisions on behalf of a model encodes a theory of how that model should think. As models become more capable, those decisions may become constraints rather than assistance. [Freehand](https://arxiv.org/abs/2612.02442) explores the alternative: give the model a shell, control of its own context, and a simple loop; let it figure out how to work.
+
+Apple Pi shares that premise. Its ambition is to extend it beyond the individual agent to the organization of work itself.
+
+### Why more than Bash?
+
+Given Bash, a capable agent can build almost any system it needs. It can invent mailboxes, process supervisors, event queues, shared locks and its own representation of a task. Nothing prevents sophisticated patterns of collaboration from emerging from that one tool.
+
+But universality is not the same as a good interface. Unix made an enormous space of programs easier to build by giving them a small vocabulary of processes, files, pipes and other composable mechanisms. The useful abstraction is not necessarily the lowest one possible; it is the one that makes a wide range of higher-level systems easy to express.
+
+Apple Pi makes a similar bet about reasoning. Independent agents, messages, durable records, event waits and shared state earn their place in the core because many very different ways of working need them. Agents can compose them without repeatedly rebuilding the machinery underneath.
+
+The goal is not the fewest possible tools, nor a tool for every conceivable workflow. It is the smallest useful vocabulary for independent and collective reasoning.
+
+### Mechanism, not policy
+
+Apple Pi owns execution, records, resource admission and the boundaries of the workspace. It does not appoint a planner, select a team structure, force reviews or dictate how agents reach agreement.
+
+A planning pipeline, a group of independent researchers, a long-lived reactive inbox or a single agent with a shell are all programs one could construct on the same substrate. None is the architecture of Apple Pi itself.
+
+![Prescribed workflows contrasted with agents that compose their own relationships using common primitives](docs/figures/organization.svg)
+
+The wager is that the structures we need tomorrow will be different from those we imagine today. Build mechanisms that can express them, rather than baking today's favorite arrangements into the runtime.
+
+## The reasoning loop
+
+At its heart, Apple Pi is one host process running independent model sessions. Before an inference, it assembles the agent's working context. The model responds, the host executes its tool calls and records the results, and the loop continues until the agent settles or elects to wait. A waking event can start another run. No inference is needed while an agent is idle.
+
+![The reasoning loop, with editable working context distinct from the durable record](docs/figures/reasoning-loop.svg)
+
+The system prompt follows Freehand's: a minimal loop, the agent's approach is its own to manage, and its aim is to do what is asked efficiently and accurately. The host does not silently compact the working context. The agent may edit its own `context.json`, summarize a long investigation, remove irrelevant output or change model and effort. The durable history remains intact.
+
+**Memory and attention are different things.** An agent deciding not to carry a past observation into its next inference need not erase the observation from history. Humans and peers can inspect the historical record, reconstruct the stack supplied at an inference, or fork an independent trajectory at an earlier point in the reasoning. Forking the reasoning does not roll back files or external effects.
+
+See [the Freehand design notes](docs/research/freehand.md) and [context lifecycle](docs/context-lifecycle.md).
+
+## Primitives for collective reasoning
+
+An agent is a named, addressable participant, not a function call. The same agent can work, settle, receive a message and resume later. Agents can create other agents, cooperate with peers, and organize around durable tasks without a fixed chain of command.
+
+| Mechanism | Example primitives |
 |---|---|
-| Explore the workspace without provider credentials | [Scripted browser demo](#scripted-demo-no-credentials) |
-| Work with agents in the browser | [Global CLI](#global-cli-bun-or-npm) (primary product) or [Source checkout](#source-checkout) |
-| Package the browser host differently | [Standalone executable and desktop](#standalone-executable-and-desktop) (experimental) |
-| Extend your existing Pi terminal session | [Native Pi extension](#native-pi-extension-experimental) (experimental, independent of the browser host) |
+| Execute | `bash`, `monitor`, interactive terminals |
+| Create independent reasoning | `spawn`, `fork` |
+| Communicate | `send`, requests, answers and exact references |
+| Suspend and resume | `select`, `yield`, `exit`, run outcomes |
+| Organize lasting work | Task directories, participants, task lifecycle |
+| Synchronize | Versioned state, atomic transactions, advisory locks |
+| Inspect and verify | Read-only SQL, observations, links, formal checkers |
+| Manage attention | Editable context, checkpoints, explicit wakes |
 
-For version-specific options and troubleshooting see the [CLI reference](docs/cli-reference.md). For what to learn next, use the [documentation map](#read-more).
+The primitives are useful independently and in composition. A peer can run an experiment, another can inspect the evidence, both can work concurrently, and either can wait for the other's result without spending tokens polling. A script can call the host's operations, and an agent can create services that wake it when meaningful events occur. Reusable workflows can live in ordinary prompts, scripts or workspace files rather than become mandatory parts of the harness.
 
-### Common prerequisites and trust
+![An Apple Pi timeline aligning agent activity, forks, requests and command results](docs/screenshots/timeline.webp)
 
-- Browser host: Node 26 or newer (tested on macOS with Node 26.7), Bash and a browser. Linux is intended but not verified; Windows is unsupported. Bun installation does not require you to use Bun as the host runtime.
-- For real model runs, configure a usable model and credentials in Pi or set the appropriate provider environment key. Apple Pi reads Pi’s configured default provider, model and thinking level; `APPLE_PI_MODEL` can override the configured model. See [configuration and authentication](docs/cli-reference.md) for model resolution, fallback and startup refusals. The scripted demo needs no provider credentials.
-- The native Pi extension instead requires Pi 1.8.0, a persistent session and the [profile settings below](#native-pi-extension-experimental).
-- **Trusted local code, not a sandbox.** Agents run as your OS user and can read and modify your files, use credentials and launch processes. Use a disposable workspace for exploration; changing directories does not isolate access. Real model runs and subscription overages can cost money. Stop cannot undo external effects. See [Trust and limits](#trust-and-limits).
+*The timeline reveals the organization that actually emerged: independent streams of reasoning, delegation, communication and execution. The host records what happened, not what a workflow expected to happen.*
+
+See [process substrate](docs/process-substrate.md) for worked examples and [the operation schemas](docs/reference-schemas.md) for the precise interface.
+
+## A workspace the work can shape
+
+The same philosophy applies to the human interface. A fixed dashboard decides in advance how every problem should be presented. Apple Pi instead lets agents build task-specific instruments alongside their other artifacts: visual comparisons, charts, experiments, decision surfaces or live views of evidence.
+
+![Shared artifacts and recorded evidence projected into task-specific views and human feedback](docs/figures/workspace.svg)
+
+A view is a projection of the work, not a new source of truth. The host can still distinguish an agent's claim, a tool's recorded result, a human choice and an authorized operation. The human can point at exact evidence and send it back alongside a question; the agent can inspect or revise its work in response. The host's own controls remain available independently of generated views.
+
+![A task-specific design instrument showing measurements, a decision and side-by-side previews](docs/screenshots/task-evidence.webp)
+
+*An agent-made design instrument, not a hardcoded Apple Pi dashboard. All three workspace screenshots come from the credential-free scripted demo.*
+
+There is no single required way to collaborate. A sentence, a shared terminal, a code diff or an interactive visualization might be the best interface for a particular moment. The aim is a workspace whose inhabitants can shape it as the work demands, without sacrificing the human's ability to see or intervene.
+
+See [view workflows](docs/view-workflows.md), [composable workspace](docs/composable-workspace.md) and the [Activity Factory example](examples/activity/README.md).
+
+## Get started
+
+The primary product is a local browser workspace built on the [Pi SDK](https://github.com/earendil-works/pi).
+
+**Prerequisites:** Node 26 or newer, Bash, a browser and, for real agents, a configured Pi model and credentials (or the appropriate provider environment key). Tested on macOS; Linux is intended but not verified, and Windows is unsupported.
+
+**Trust:** Apple Pi is not a sandbox. Agents run with your OS user's access to files, credentials, processes and networks. Use a disposable workspace for exploration; changing directories does not isolate access. Real model runs may cost money.
+
+### Global CLI (Bun or npm)
+
+With Node 26 available on PATH, choose one installer:
+
+```sh runnable
+bun install -g --trust github:z3z1ma/apple-pi
+```
+
+```sh runnable
+npm install -g --allow-scripts=apple-pi,esbuild,node-pty,protobufjs https://codeload.github.com/z3z1ma/apple-pi/tar.gz/main
+```
+
+Launch in a fresh workspace:
+
+```sh runnable
+work=$(mktemp -d)
+cd "$work"
+apple-pi
+```
+
+The host opens a sign-in link in your browser. Type `@` in the composer, select **A new agent**, and give it a real question or task. Try asking it to investigate something with independently checkable evidence; watch what it decides to do, and examine its record. See the [first assignment](docs/workspace-guide.md#your-first-assignment) for a guided exercise.
 
 ### Scripted demo (no credentials)
 
@@ -39,350 +132,34 @@ npm install
 npm run demo
 ```
 
-Open the printed sign-in URL in your browser. The demo uses synthetic model responses and isolated temporary state and work directories. Watch agents appear on the floor, then open the scripted task **Choose a board layout** from the task rail to see its description and participants. Open an agent record to follow its messages, commands and evidence. The demo seeds more activity over several minutes; you need not wait for `ready` to explore the first visible records. Press Enter in the demo terminal for a fresh sign-in link; Ctrl-C ends the demo. This verifies the local interface, not a real provider login or inference.
+Open the printed sign-in link. The demo uses scripted model responses and temporary state and work directories; it does not use paid inference. Open **Choose a board layout** from the task rail, explore its agent activity and views, or follow the timeline as work unfolds. Ctrl-C stops the demo.
 
-### Global CLI (Bun or npm)
+### Other ways to run
 
-Install from the Git repository with Node 26 available on PATH. Choose **one** installer:
-
-```sh runnable
-bun install -g --trust github:z3z1ma/apple-pi
-```
-
-Or with npm:
-
-```sh runnable
-npm install -g --allow-scripts=apple-pi,esbuild,node-pty,protobufjs https://codeload.github.com/z3z1ma/apple-pi/tar.gz/main
-```
-
-Then launch from a fresh workspace:
-
-```sh runnable
-apple-pi --version
-work=$(mktemp -d)
-cd "$work"
-apple-pi
-```
-
-The installed package defaults to Node. Bun >= 1.4.5 is an experimental backend, selected with `APPLE_PI_RUNTIME=bun apple-pi`. Install only reviewed packages and build dependencies; lifecycle scripts build the runtime and UI. See the [CLI reference](docs/cli-reference.md) for installation details and alternate startup options. Once launched, follow [Your first assignment](#your-first-assignment).
-
-### Standalone executable and desktop
-
-From a source checkout with dependencies installed, run `bun run build:native` with Bun >= 1.4.5 to produce `dist/native/apple-pi` (standalone, embedded UI). See [native CLI](docs/native-cli.md) for the smoke test. For macOS Tauri use `npm run build:desktop`; see [desktop build instructions](docs/desktop.md). Both are experimental: the native backend passes startup, active SQLite introspection and PTY tests, but Bun 1.4.5 fails a closed-WAL read-only database regression. No production release is implied.
-
-### Source checkout
-
-From the repository, install dependencies and build:
-
-```sh runnable
-npm install
-npm run build
-repo="$PWD"
-work=$(mktemp -d)
-cd "$work"
-node "$repo/src/main.ts"
-```
-
-Alternatively, `npm run start` builds and launches directly in the repository directory. The current directory is the default working directory for the agents. Use a disposable directory for the first assignment.
-
-The host prints its hostname, pid, state directory, model and URL, then opens a sign-in link in your browser. Press Enter in that terminal for another sign-in link. Ctrl-C stops the host and its supervised work. If startup refuses the model, credentials or existing state, see the [CLI reference](docs/cli-reference.md).
-
-### Your first assignment
-
-After launching the global CLI or source host with valid credentials:
-
-1. Open the sign-in link. You should see the workspace floor with the host identity in the top bar. The selected startup model appears in the host terminal.
-2. In the composer, type `@`, select **A new agent**, enter this prompt, then press **Start a new agent**: “Create a task called First result. Write a one-paragraph task description in task.md, join the task, and calculate 17 × 23 using a shell command. Record the result in a file inside the task directory, close the task with a summary, and tell me the result and where the file is.”
-3. Open the agent record from the floor. Look for the shell command, the final reply containing `391`, and the task record **First result** with its artifact and closed status. These are separate evidence: a final reply alone does not prove a file was written or a task closed. The agent chooses how to do the work; if it asks for clarification, open **Needs You** and respond.
-4. Use **Stop all** in the top bar to stop agents, then Ctrl-C in the host terminal to shut down. The record remains in the state directory for a later launch from the same workspace.
-
-This is a real model assignment, not a deterministic test. The scripted demo above is the credential-free alternative.
-
-### Claude subscription models
-
-The Node distribution includes [pi-claude-bridge](https://github.com/elidickinson/pi-claude-bridge) (0.13.2). Sign in using `claude auth login`, then restart Apple Pi. When the local Claude Code authentication check succeeds, `claude-bridge/*` models appear alongside the other providers. To start directly with Claude, set `APPLE_PI_MODEL=claude-bridge/claude-opus-5-5`. No separate Pi OAuth login is needed.
-
-The bridge uses Claude Code's existing authentication, and reads its configuration from `~/.pi/agent/claude-bridge.json`. Claude Code may retain session transcripts and run user-level hooks; these are outside Apple Pi's ordinary command record. Subscription usage is subject to plan limits and extra usage billing; the bridge's zero catalog prices are not a guarantee of zero charges. The compiled native and desktop distributions do not yet support this provider. Live inference and cache performance have not yet been validated.
-
-### State and compatibility
-
-By default `.apple-pi/` in the launch directory holds the durable record (`workspace.db`), agent files, task directories, the model catalog and generated reference files. One live host owns a state directory at a time. Known additive schema upgrades preserve records; unknown schemas are refused rather than inferred or downgraded. The [CLI reference](docs/cli-reference.md) covers environment settings, remote access, the state layout, migration authority and exact startup commands.
-
-Other commands:
-
-- `npm run demo`: the [scripted demo](#scripted-demo-no-credentials). To regenerate the README screenshots, run `node scripts/capture-readme-screenshots.ts` (requires Chrome and `cwebp`).
-- `npm test`: builds, then runs `node --test --test-timeout=300000 test/*.test.ts`. The browser tests need Google Chrome installed (Playwright uses the `chrome` channel). The `verify` tests skip each engine that is not installed.
-- `npm run check`: `tsc`, type check only.
-- `npm run quality`: source quality checks (types, lint, formatting, documentation and structural analysis). Run `npm run quality:all` for the complete gate. See [code quality](docs/code-quality.md) for tools and optional pre-commit installation.
-- `APPLE_PI_REAL_MODEL=provider/id[,provider/id...] node --test test/real.test.ts`: the opt-in test against real providers. It spends money on your keys. Each later model takes over the same agent, so stacks cross provider formats.
-- `scripts/install-engines.sh`: installs TLC, Apalache, Alloy and Lean into `.engines/` for `verify`. It needs Java 17 or later.
-
-## The ideas
-
-**One owning host.** One process owns the database, agent sessions, supervised processes and the web server. Agents run concurrently inside it.
-
-**A few terms.**
-
-| Term | Meaning |
-|---|---|
-| Agent (trajectory) | A named independent participant with a stable identity and history; it may run many times. |
-| Reasoning run | A sequence of inferences and tool calls from a wake to settlement or suspension. A later wake can start another run. |
-| Inference | One provider request and response. The workspace records what was supplied, measurements and the outcome. |
-| Command or terminal | OS work the host supervises, distinct from a reasoning run; background work may outlast the run that launched it. |
-| Workspace and cwd | The host's launch directory and an agent's command working directory, respectively; neither is a sandbox. |
-| Task | A durable coordination record and artifact directory, independent of an agent's current run. |
-| View | A visual presentation of evidence, either a file or a frozen inline block; not the host's own controls. |
-
-**Agents and their records.** The code calls an agent a *trajectory*. History is append-only; entries address stable agent IDs even when names are reused. Live agent names are unique without regard to case; references to names ignore case and a leading `@`. A settled agent may release its provider session; the host rebuilds it from the record when needed. A call interrupted by host restart is not automatically replayed. See [agent identity and owed words](docs/host-reference.md#agent-identity-and-owed-words) for naming and lifecycle details.
-
-**Every request is built from the record.** Before each inference the host materializes the working stack. The interface's “What the model saw” inspector reconstructs the recorded stack and injected context with revision/hash checks; it is not a saved provider wire request.
-
-**The working stack is a file the agent can edit.** `context.json` is the editable working context; the durable history stays intact. `transcript.jsonl` receives each new entry (a fork’s file starts after its cut); the `transcript` SQL view includes the full inherited history. The host validates edits before the next inference, reporting adoption or rejection as a host fact. If a provider rejects the edited stack, the host can roll back to the last known-good version. `model.json` controls model and effort at the next turn, while `models.tsv` lists available models. An agent's `checkpoint` tool records durable memory and optionally replaces older context; this is not a portable host backup. See [context lifecycle](docs/context-lifecycle.md) for file syntax, rejection and recovery.
-
-**Tiny workspace context.** In the host's launch directory (not each agent's `cwd` or the state directory), the optional `AGENTS.md` contains human-authored or human-approved foundational rules, and `INVARIANTS.md` contains collaborative, durable invariants agents can edit directly. The human layer takes precedence over the collaborative one. Each file has a strict 4 KiB (4096 UTF-8 byte) limit. Every inference reads both afresh; changes do not wake agents, and even an edited or forked `context.json` cannot remove these host-injected system sections. Missing files add nothing; oversized, invalid UTF-8, unreadable or non-regular files are excluded in full, with a rejection shown in the request (no truncation or fallback). Use atomic replacement when editing to avoid a partially written revision. These are ordinary shared files, not an authenticated author channel or a security boundary; agents need human approval to change `AGENTS.md`. The host records exactly the accepted bytes as text, byte counts and SHA-256 revisions, paths and rejection statuses in `ambient_contexts` (`inference_id`, `snapshot` JSON). The inference stack inspector includes the actual injected sections, even after later edits or deletion; the `inference_messages` SQL view is the underlying editable stack. Earlier records without a snapshot are unchanged. The files themselves are workspace files, not restored by the database checkpoint. Stable sections preserve the request prefix across unchanged observations; edits may invalidate provider caches.
-
-**Host facts.** Messages beginning `Host:` report events such as tool results, interruptions and context edit decisions. The host line at each inference shows model, tokens, cost, clocks and admission measurements. Earlier readings are historical snapshots, not current measurements. See [context lifecycle](docs/context-lifecycle.md) for durable readings and metrics. The `inference_readings` SQL view gives each inference’s model, effort, tokens, cost and duration; only the most recent host-supplied reading is authoritative for the current inference.
-
-**Forks.** `fork` makes a new named agent that shares another agent's history and stack through one exact entry. The working directory is shared as it is now, not as of that entry, unless the fork names its own `cwd`; `spawn` takes one too. A Bash call with `expect` that ends the other way records its entry as a fork point. To keep the same agent instead, choose **Rewind to here** from a complete message’s menu in its own conversation. The later context is discarded and the agent resumes; the historical record and workspace effects remain.
-
-**Messages, requests and wakes.** `send` records a message. Ordinary agent-to-agent messages queue passively for the recipient’s next inference. `wake: true` (or the legacy `quiet: false`) explicitly wakes an idle recipient; requests, answers and human-originated messages wake by default. `quiet: true` explicitly queues. `select` can wake on matching queued mail. A message can be a request with one responder, an agent or `"human"`; it stays open until that responder answers. Human messages arrive as plain text, or begin `From: human` on a task or a request; peer messages begin `From: <name>`.
-
-**Attentiveness.** A trajectory can opt into periodic idle wakes with `attentiveness`; the human can configure any trajectory. The browser host also notices sustained quiescence in ready, staffed tasks and can wake one eligible participant. These are factual reminders, not assignments or automatic task management. Explicit `select` waits, holds and admission controls take precedence. See [task quiescence](docs/task-execution.md#task-quiescence).
-
-**Owed words.** A waking assignment generally owes its sender a handoff. If an agent settles without sending one and has no known wake pending, the host can deliver its final reply to the waker. See [agent identity and owed words](docs/host-reference.md#agent-identity-and-owed-words) for exact fallback conditions; do not rely on a final reply as a verified outcome.
-
-**Run outcomes and waits.** `runs` reads history and a stable cursor. `select` waits on events, including filtered completion outcomes; an idle agent is not necessarily a successful agent. Capture a cursor before dispatching a new assignment to distinguish new results from older ones. See [process substrate](docs/process-substrate.md) for examples, state revisions and advisory claims, including a first delegated task and cursor-filtered handoff.
-
-**Links.** `link` records an attributed assertion between exact references.
-
-**Observations.** `observe` records a finding and optional subject/evidence without waking anyone or creating work. `send` carries communications and requests. `introspect` reads recorded facts; use the [coordination projections](docs/coordination-projections.md) for stable SQL views rather than depending on internal storage tables. References are citations, not access grants.
-
-**Tasks.** A task has a title, description in `task.md`, artifacts, status (draft, ready, blocked or closed), and participants. Membership and focus differ from execution ownership: the owner is fixed when a run is admitted, and its commands retain that owner even after the agent changes focus. Blocking records a reason and optional references without changing execution admission; closing records logical completion; pausing or cancelling controls exact task-owned execution and does not close it. See [task lifecycle and membership operations](docs/task-execution.md#task-lifecycle-and-membership-operations) for task mutations, [task execution controls](docs/task-execution.md) before coordinating cancellation, [task workspaces](docs/task-workspaces.md) for optional cwd selection, and [task accounting](docs/task-accounting.md) for direct/subtree usage and enforced admission limits.
-
-**Advisory budgets and deadlines.** Agent ancestry budgets (`usd`, `responses`) and absolute deadlines are planning targets, not invoice caps or timeouts. Task usage follows the admitted run owner, not agent ancestry; task concurrency limits can gate admission. See [task accounting](docs/task-accounting.md) and [host reference](docs/host-reference.md) for scope and controls.
-
-**Bash.** `bash` waits for a command; `monitor` starts it asynchronously and can wake on exit, structured events or lines. Commands run in process groups with full output on disk. Commands, terminals and verification share a host-wide load budget. See [host reference](docs/host-reference.md) for timeout, load, expectations, output and cancellation.
-
-**Terminals.** `terminal` opens or interacts with a host-owned PTY. Only one controller types at a time; while the human holds it, private input and output do not reach the agent or record. The agent can request a human handoff with `send`. See [host reference](docs/host-reference.md) for ownership and cancellation.
-
-**`verify`.** Checks a file with one formal engine: TLC, Apalache, Alloy or Lean. It returns the engine's version, options, verdict, its meaning and evidence as JSON. See the [shared verification reference](docs/host-reference.md#formal-verification-shared-with-the-pi-extension).
-
-**Checkpoints and restore.** The top bar's portable checkpoint captures the database and task directories, not an agent's memory checkpoint. The ordinary worktree is not included unless files are inside captured task directories. It does not carry credentials, live processes or terminals. Restore into an empty destination directory; see the [CLI reference](docs/cli-reference.md) for the exact command and compatibility rules.
-
-**Reference handoffs.** `send` can include an optional `refs` array of exact references, such as `file:/work/report.md@sha256:<hex>#L2-L9`, `entry:Kit/<id>`, or `jira:PROJ-1`. The message body and exact array are stored separately (`messages.body` and `messages.refs`), and the host records parsed `cites` links from the message. Recipients see the references alongside the body. A reference is a citation, not an automatic read or grant of access.
-
-**The host's HTTP API for scripts.** The host supplies `APPLE_PI_URL` and an attributed bearer token (`APPLE_PI_TOKEN`) to local agent scripts. `POST /api/ops/<operation>` calls an eligible operation, subject to caller-specific permission and lifecycle checks. Shell/terminal tools and `checkpoint`, `select`, `yield`, `exit` are model-only; some operations, such as `stop`, `retire`, `budget` and `deadline`, are HTTP-only, with `budget` human-only. Discovery at `GET /api/ops` is a text index, not a parameter schema or grant of permission. See [host reference](docs/host-reference.md) and the generated `<state>/reference/host.md` for exact envelopes, supported callers, discovery, errors and custom operations/services. Script operations and documented projections are integration interfaces; browser UI transport and internal SQLite tables are implementation details.
-
-**Stop.** Stop on an agent aborts its inference, cancels its commands and kills every process that carries its marker, for that agent and every agent it started or forked, in turn. Stop all does this for every agent; its fact names the terminals that are still live. An agent can stop agents it started, directly or indirectly, with the `stop` operation through the HTTP API; the human's Stop is the same operation. A stopped agent stays stopped (`held` in the host state, `held_by` its stopper) until its stopper or the human writes to it or answers its request: messages, facts and command ends wait for its next run, and calls made with its token are refused. The hold survives a restart and a restore. Stopping the host also ends terminals and every process it started.
-
-**Archive or retire?** Archive hides an agent from the working set in this browser without changing its execution or address. Restore from Archive in the rail footer, or write to it to bring it back. Retired agents cannot resume; their read-only records are found under Retired in the same footer or by searching the command palette. Both actions are in the agent menu, regardless of who started or addressed it.
-
-**Retire.** Permanently retire idle agents and their descendants; the host refuses the operation if the selected set is still active. Their database records remain, their names become reusable and their owned directories are removed. See [host reference](docs/host-reference.md) for authority, preconditions and effects.
-
-## The agent surface
-
-The system prompt follows the preamble of the Freehand harness ([docs/research/freehand.md](docs/research/freehand.md)): the agent's name and host; the host is a minimal loop and nothing else is decided for the agent; its aim is to do what is asked efficiently and accurately; its stack is a file it can edit, which the host never shortens, and good context management keeps it focused; where its transcript and model files are; how messages and host facts look; the `curl` call that reaches the host's HTTP API and where views, operations and services are described; the host line on each request; and that a reply without a tool call ends the run, which a waking message or host fact starts again. The core tool families are:
-
-| Tool | What it does |
-|---|---|
-| `bash` | Run a command and wait for its end: `timeout`, `load`, `expect`. |
-| `monitor` | Start asynchronous shell work, default wake on exit; opt into structured events or lines. |
-| `terminal` | Open, type into or read a host-owned PTY. |
-| `spawn` | Start a fresh agent with a first message from the caller (`start` is a compatibility alias). |
-| `fork` | Start an agent that shares another agent's history through one entry. |
-| `send` | Queue peer mail; request, answer or explicitly wake for actionable handoffs. Include `"human"` in `to` to draw the human’s attention unless quiet. |
-| `select` | Suspend until recursively composed any/all conditions, filtered outcomes or a timeout; human messages interrupt. |
-| `yield`, `exit` | End the run without another model response; record suspension or declared outcome and optional JSON result. |
-| `runs` | Read stable run IDs, outcomes and result history without waking a process. |
-| `link` | Record an attributed assertion between two references. |
-| `observe` | Record a durable attributed observation, optionally about a subject and citing evidence; wakes no one. |
-| `task_create` | Create a task: a title and one directory, whose `task.md` is its full description. |
-| `task_rename` | Set a task's one-line title. |
-| `task_join` | Join a task and make it the caller's focus. |
-| `task_leave` | End participation in a task. |
-| `task_status` | Set a task to draft, ready, blocked (reason and optional references) or closed (explicit outcome and optional structured result). |
-| `task_results` | Read immutable task outcomes and result history. |
-| `task_control` | Inspect exact task-owned work, pause admission, cancel or resume. |
-| `attentiveness` | Set or disable a persistent trajectory idle-wake interval. |
-| `task_usage` | Read task and descendant usage and budget envelopes. |
-| `state`, `lock` | Atomic versioned state transactions and snapshots; shared/exclusive advisory claims, sets and leases. |
-| `checkpoint` | Save durable memory and commitments; optionally reset older working context. |
-| `stats` | Examine recorded coordination and usage metrics. |
-| `introspect` | One read-only SQLite query over the workspace's records; `params` bind its `?` placeholders. |
-| `verify` | Check a file with TLC, Apalache, Alloy or Lean. |
-
-Former tool names are compatibility aliases, not additional model tools. Historical records and existing SQL names are unchanged. See [tool vocabulary](docs/tool-vocabulary.md) for the complete mapping.
-
-The host-supplied model declarations are authoritative for parameters and defaults; consult the [operation schemas](docs/reference-schemas.md) for the current browser and native schema inventories. See [host reference](docs/host-reference.md) for operation availability and script integration. See [the process substrate](docs/process-substrate.md) for event waiting and coordination examples, [coordination projections](docs/coordination-projections.md) for stable SQL views, and [task workspaces](docs/task-workspaces.md) for optional cwd selection.
-
-## Prompt library
-
-Prompts are reusable instructions you deliberately choose to send, not skills selected automatically by the model. They are ordinary Markdown files, discovered in the bundled library, Pi's two conventional prompt directories and Apple Pi's host state directory:
-
-- Core: shipped with Apple Pi, available in every workspace without setup.
-
-- Personal: `~/.pi/agent/prompts/*.md`.
-- Workspace: `.pi/prompts/*.md` in the host's launch directory.
-- State: `<state dir>/prompts/*.md`, normally `.apple-pi/prompts/*.md` (uses the actual `APPLE_PI_STATE_DIR` when configured).
-
-Type `/` in the composer or find a prompt in the `⌘K` palette to insert its body into the editable draft. Add your question, change the instructions, select the recipient or attach evidence, then send as usual. Selecting a prompt alone never starts an agent or sends a message. The host records the resulting message just like any other message; prompts are not loaded into the system prompt or automatically read by agents.
-
-To create a prompt, write a Markdown file in your personal, workspace or state directory. Direct `.md` children are discovered on demand; the filename provides the command name, and optional YAML front matter supplies a `description` for discovery. Prompts with the same name in different scopes are listed separately. For example, `grill.md`:
-
-```markdown
----
-description: Stress-test a design through a decision-tree interview.
----
-Interview me about the design. Ask questions whose prerequisites
-are settled, recommend an answer for each, and investigate facts
-yourself. Do not implement the design until we agree on it.
-```
-
-Apple Pi inserts the literal body, not a parameterized template. Add arguments in ordinary language. Agents can read these files with Bash and compose messages from them too; there is no additional model tool. Review unfamiliar prompts before sending them, just as you would review any instructions copied from elsewhere.
-
-The [core library](src/prompts/) shipped with Apple Pi contains reusable Apple Pi workflows for design, review, research, independent reasoning, verification and reflection. Several are inspired by [Matt Pocock’s skills library](https://github.com/mattpocock/skills/tree/9169c92c5e536f285f006f878095963b4afc675e/skills), including test-first vertical slices, deep module design, decision frontiers, and writing for agents; they are standalone prompts adapted to Apple Pi’s primitives. Copy the ones you want to customize into your personal or workspace directory, or ask an agent to distill a successful session into a new prompt. The core library is also exposed as prompt templates when Apple Pi is installed as a Pi package. Core prompts are versioned with Apple Pi; additional prompts live in the filesystem, not the host database or checkpoint. Manage and version those as ordinary source material. State prompts are ignored by Git by default and are not copied by checkpoint or restore; back them up separately and copy them into the destination state directory after restoring.
-
-## Agent-made views
-
-![A task design view showing measurements, decision evidence and side-by-side layout previews](docs/screenshots/task-evidence.webp)
-
-*A task’s Design view combines measured evidence, a decision and side-by-side layout previews.*
-
-An agent shows the human a view with a JSON or HTML file in an `instruments/` folder belonging to a task, agent or shared workspace, or with a fenced `view` block in a reply or message. File views are revisioned; inline views are frozen snapshots. JSON views use host components and may draw live data; HTML pages use a sandboxed frame and the `applePi` kit. The generated `<state>/reference/views.md` is the version-specific authority for components, examples and props.
-
-Start with the [view workflows](docs/view-workflows.md) for a minimal view and service, checker invocation, paths and lifecycle. Then explore the advanced [Activity Factory recipe](examples/activity/README.md) or [install it in a workspace](docs/activity-factory/install-in-workspace.md): a collector under `Triage/services/` commits a notification, wakes its owner, and hands useful work to Coordinator; a view shows what happened.
-
-Trust:
-
-- Host chrome stays outside the view frame; the info control identifies a view's author, file and revision.
-- **Displaying a file view can execute owner-authorized host commands.** JSON `run` sources and HTML `applePi.run` requests can launch ordinary host commands while a view is shown. The HTML iframe sandbox is not a sandbox for those commands. Only open views from trusted authors.
-- Human-authorized operation proposals are different from owner-authorized data-source commands: by default the human reviews and commits proposals in the composer. **Act directly** permits proposals from one file revision to execute immediately as the human; a rewrite requires renewed permission. A view button alone does not grant human authority. Choices record immediately but do not themselves wake agents or start work.
-- View errors can be reported to their authors; see [view workflows](docs/view-workflows.md) for failure and notification behavior.
-
-## The workspace
-
-![Apple Pi timeline with agent lanes, runs, commands, forks, failures and requests](docs/screenshots/timeline.webp)
-
-*The timeline aligns agent activity and evidence in one record. All three screenshots are from the credential-free scripted demo.*
-
-- **Top bar.** Host identity and state, the Bash meter (the human can change the budget), spend, checkpoint, theme, the count waiting for the human, and **Stop all**. The host's own controls are host chrome and keep working when a view breaks.
-- **The score.** A strip under the top bar: a lane for each agent that worked and one for the human. When the lanes would be too dense, each top-level agent's lane carries its whole team. Ticks mark waits, failures, forks and checkpoints. `/timeline` is the full view.
-- **Needs You.** Requests to the human, open choices and services that wait to start, oldest first. `n` opens the sheet with the evidence and the host's control to answer, choose, or start or leave the services.
-- **The rail.** Agents as a tree by origin, each under the agent that started or forked it. A subtree that is all quiet folds to one line. Navigation lists the floor, Time, tasks and workspace views above the agents; commands and terminals are in Machine below them.
-- **Settings.** Open Settings at the bottom of the rail or from the palette. Choose and preview a notification sound (or mute it), enable desktop notifications, or choose Light, Dark or System appearance. Sounds play for final replies from agents you have messaged and non-quiet messages explicitly sent to you. Browser audio needs an initial click or key press; settings are saved in your browser.
-- **The floor and the bench.** `/` shows active agents as desks, or as rows when they do not fit (`v` toggles). Initial placement is by need, then roster order. In desk view, quiet agents not kept on the floor by a pin or recent activity sit on the bench under it.
-- **An agent's record.** `/agent/<name>`: one column of entries. Tool calls are past-tense lines with output on a rail. Each open turn has one readings line summarizing its inferences; an inference's mark expands its own readings. From an entry you can fork, rewind to a complete conversation message, attach it, send it, or open what the model saw.
-- **The composer.** One field. `@` addresses agents, tasks, files or a new agent; writing to a new agent starts it. Picked lines and entries travel as exact references. Paste images directly, drop files on the composer, or use **Add attachments**. Images appear in the message and are passed to image-capable models; other files are available to agents as local files. Attachments survive with the draft until sent or removed (up to eight files, 10 MiB each and 20 MiB total). Sent attachments remain downloadable from the record.
-- **The side panel.** What the model saw at an inference, a comparison of a stack edit, cited evidence (a file with marked lines, an image, an entry), the messages between agents, or a view beside the record.
-- **Task pages.** `/task/<id>`: title, status, the description `task.md`, the task's files one folder at a time, links to and from it, participants, messages and the task's views as tabs.
-- **Terminals.** `/terminal/<id>`: watch, take control (private while you hold it) and give it back, resize, interrupt, hang up.
-- **The palette.** `⌘K` (Ctrl K) goes anywhere or does anything; Tab searches every record. `?` lists every key; each place prints its own key hints.
+- [Source checkout](docs/workspace-guide.md#source-checkout), [model configuration and authentication](docs/cli-reference.md), including [Claude subscription models](docs/workspace-guide.md#claude-subscription-models).
+- Experimental [standalone executable](docs/native-cli.md) and [desktop build](docs/desktop.md).
+- Experimental [native Pi extension](docs/workspace-guide.md#native-pi-extension-experimental): a lighter, independent expression of the same philosophy inside Pi's terminal UI. Its capabilities and lifecycle differ from the browser host.
 
 ## Trust and limits
 
-- Agents run as the same OS user as the host, with no sandbox. Bash can do whatever you can do.
-- An agent can read the database file, `~/.pi/agent/auth.json`, other agents' files and task directories. `ps eww` shows other processes' environments, including other agents' tokens. Attribution of script calls is a record, not a security boundary.
-- Stop reaches processes that carry the host's environment markers, even after `setsid` or a double fork. It does not reach a process that clears its environment, a process started by another service (launchd, cron, a Docker daemon, a remote machine), or an effect already outside the machine. Stop on an agent does not hang up a terminal it opened; stopping the host does.
-- Sign-in uses a single-use launch code in the URL fragment, exchanged for a bearer token kept in the tab's `sessionStorage`. Valid tokens live only in the host process's memory, so a host restart signs every view out; press Enter in the host's terminal for a new link. The server listens on 127.0.0.1 and accepts its own origin or the explicitly configured HTTPS proxy origin. See [CLI reference](docs/cli-reference.md).
-- Known additive schema upgrades preserve records; a build refuses unknown record schemas.
-- Platforms: the tests run on macOS. Linux is intended (`xdg-open`, `ps`), but no Linux run is recorded. Windows is not supported (process groups, `ps`, `bash`).
-- Real spend is on your keys. The interface shows recorded usage and cost per agent and in total.
+Apple Pi is built for trusted local work, not isolation from potentially hostile agents. Stop interrupts model work and reaches supervised and host-marked processes, but cannot undo effects or guarantee termination of work delegated to external services or processes outside its control. Displaying an agent-made file view can run owner-authorized host commands; open only views from trusted authors.
 
-## Repository map
+The browser host keeps its durable record in SQLite (`.apple-pi/workspace.db` by default), with workspace files for context, transcripts and artifacts. Its observations and measurements are separate from the words of agents and humans. The record survives a restart, but live commands are not resurrected. A portable checkpoint captures the database and task directories, not your entire machine or credentials.
 
-| Path | What it is |
+See the [complete trust and limits](docs/workspace-guide.md#trust-and-limits) and [CLI reference](docs/cli-reference.md) for the details of local operation, state, authentication, restoration and process supervision.
+
+## Documentation
+
+| Subject | Guide |
 |---|---|
-| `src/main.ts` | Entry point: environment, model check, `restore`, start, sign-in links. |
-| `src/host.ts` | The owning host: agents, the system prompt, tools, request assembly, Stop. |
-| `src/store.ts` | The SQLite schema and every read and write of the record. |
-| `src/context.ts` | `context.json`, `model.json`, `transcript.jsonl`: write, adopt, reject, roll back; rebuild what an inference sent. |
-| `src/stack.ts` | Stack checks and unanswered-call detection. |
-| `src/bash.ts` | The `bash`, `monitor` and `terminal` tools: commands, line steering, expectations. |
-| `src/shell.ts` | Process groups, environment markers and `endMarked`. |
-| `src/admission.ts` | The host-wide load budget. |
-| `src/pty.ts` | Host-owned terminals, control handoff and the private hold. |
-| `src/tasks.ts` | `send`, `link` and the task operations. |
-| `src/operations.ts` | One operation definition for tools, scripts and the human. |
-| `src/verify.ts` | The `verify` tool and its engines. |
-| `src/checkpoint.ts` | Checkpoint capture, restore and crash recovery. |
-| `src/server.ts` | HTTP routes, identity and event streams. |
-| `src/extensions.ts` | Agent-made operations and services in the web host. |
-| `extensions/` | The native Pi extension: peers, editable context, tasks, records, human interaction and verification. |
-| `src/instruments/` | The view library: catalog, components, validation, generated reference, checker, examples. |
-| `src/ui/` | The web workspace (React); `src/ui/views/` renders agent-made views. |
-| `test/` | `node:test` suites, the shared `harness.ts`, `demo.ts` and fixtures. |
-| `scripts/install-engines.sh` | Installs the `verify` engines into `.engines/`. |
-| `docs/` | Operator guides, reference, design and research (below). |
+| Installation, first assignment, workspace and tools | [Workspace guide](docs/workspace-guide.md) |
+| Configuration, authentication and state | [CLI reference](docs/cli-reference.md) |
+| Agents, events and coordination | [Process substrate](docs/process-substrate.md), [task execution](docs/task-execution.md) |
+| Context and historical evidence | [Context lifecycle](docs/context-lifecycle.md), [coordination projections](docs/coordination-projections.md) |
+| Operations, scripting and services | [Host reference](docs/host-reference.md), [operation schemas](docs/reference-schemas.md) |
+| Agent-made interfaces | [View workflows](docs/view-workflows.md), [Activity Factory](examples/activity/README.md) |
+| Native Pi extension | [Native reference](docs/native-reference.md), [capability map](docs/plugin-capabilities.md) |
+| Development | [Repository map](docs/workspace-guide.md#repository-map), [code quality](docs/code-quality.md), [architecture map](docs/architecture-governance/map.md) |
+| Design and intellectual background | [Freehand notes](docs/research/freehand.md), [design rules](docs/design.md), [historical design rationale](docs/composable-workspace.md) |
 
-## Read more
-
-Use the current implementation and runtime-generated schemas to settle exact behavior; the pages below explain their respective interfaces. Historical specs and research are context, not competing operating instructions.
-
-### Current guides and reference
-
-| Goal | Read |
-|---|---|
-| Install, configure, restore, diagnose startup | [CLI reference](docs/cli-reference.md); [standalone CLI](docs/native-cli.md), [desktop](docs/desktop.md) for experimental delivery modes |
-| Delegate, wait for a new result, hand off evidence | [Process substrate](docs/process-substrate.md) (browser); [native reference](docs/native-reference.md) and [native capabilities](docs/plugin-capabilities.md) (Pi extension) |
-| Close, pause, cancel or resume work | [Task execution](docs/task-execution.md) |
-| Measure spend or select a task working directory | [Task accounting](docs/task-accounting.md), [task workspaces](docs/task-workspaces.md) |
-| Edit, checkpoint and inspect context | [Context lifecycle](docs/context-lifecycle.md) |
-| Read evidence and structured SQL | [Coordination projections](docs/coordination-projections.md) (browser); native structured queries in the [native reference](docs/native-reference.md) |
-| Write local scripts, discover operation names and aliases | [Host reference](docs/host-reference.md), [operation schemas](docs/reference-schemas.md), [tool vocabulary](docs/tool-vocabulary.md); generated `<state>/reference/host.md` |
-| Create a view or automate a service | [View workflows](docs/view-workflows.md), generated `<state>/reference/views.md`, [Activity Factory](docs/activity-factory/install-in-workspace.md) |
-| Develop or review Apple Pi | [Code quality](docs/code-quality.md), [architecture map](docs/architecture-governance/map.md), [architecture decisions](docs/architecture-governance/decisions.md), [design rules](docs/design.md) |
-
-### Historical context
-
-- [Composable workspace](docs/composable-workspace.md): rationale for agent-made views and terminals.
-- [Original V2 specification](docs/spec.md), [planning record](docs/task.md) and [handoff](docs/handoff.md): dated development contracts and scope, not current references.
-- [Pi SDK notes](docs/pi-sdk-notes.md): observations on Pi SDK 1.8.0; some host examples are historical.
-- [JSON render research](docs/json-render.md) and [validation experiment](docs/json-render-validation.md): historical experiments behind the view engine.
-- [Native specification](docs/plugin-spec.md) and [verification plan](docs/plugin-plan.md): native foundation and historical implementation evidence.
-- [Retrospective](docs/retrospective.md): an empty retrospective template.
-
-## Native Pi extension (experimental)
-
-The browser harness is the primary Apple Pi product. This repository also exposes a native Pi package: a lighter expression of the same approach to independent agents, shared tasks, editable working context and composable records. It uses Pi’s own transcript, tools, model providers and terminal UI. It needs no running Apple Pi host, SQLite database or web server.
-
-Use Pi 1.8.0 on Node 26, install this repository's normal dependencies, and load it with `pi -e /absolute/path/to/apple-pi` (or `pi install /absolute/path/to/apple-pi` for a persistent installation). Pi may warn about the root package's standalone SDK dependencies; the native Pi plugin remains a separate entry point from the global web-host CLI.
-
-In the Pi profile's settings, explicitly set `"compaction": {"enabled": false}` and `"cacheWarming": "off"`. Use a persistent session and avoid other extensions that alter request context. `/apple-pi` reports whether the profile requirements are met. The extension does not change your settings. Native Pi session history remains the authoritative record. The web harness and its startup commands remain separate.
-
-Native peers are independent Pi sessions in the same process. Native Pi history is authoritative; tasks, peer records and editable context are separate files. Peers stop with the foreground session on quit, reload or session switch, and are not reactivated on resume. The native edition has its own wait and message semantics, distinct from the browser host. See [native reference](docs/native-reference.md) for commands, profile recovery, session lifecycle and removal; see [capability map](docs/plugin-capabilities.md) for supported behavior and differences.
-
-### Shared workspace tools
-
-The extension advertises 26 additional tools alongside Pi’s own built-ins (former names remain hidden compatibility aliases):
-
-| Tool | Purpose |
-|---|---|
-| `spawn`, `fork` | Create an independent peer or fork your accepted conversation and working context. |
-| `send`, `peers` | Exchange attributed messages and inspect live peers. |
-| `select` | Wait for nested event conditions and outcome-filtered run completions. |
-| `exit`, `yield` | Settle the current run with declared outcome or suspension. |
-| `runs` | Inspect durable run history and group cursor. |
-| `task_create`, `task_rename` | Create a shared task with a directory and Markdown `task.md` description; retitle it. |
-| `task_join`, `task_leave`, `task_status` | Explicit participation, focus and draft/ready/blocked/closed lifecycle. |
-| `tasks`, `read_task` | Inspect task metadata and descriptions. |
-| `task_results`, `task_control`, `task_budget` | Inspect task outcomes, control native task admission and inspect advisory budgets. |
-| `state`, `lock` | Coordinate using versioned state and advisory resource claims. |
-| `checkpoint`, `stats` | Record durable context memory and inspect live measurements. |
-| `link` | Attribute an assertion between references. |
-| `introspect` | Read structured native records, including tasks, entries, delivered messages and links. |
-| `verify` | Run a local formal verification engine (TLC, Apalache, Alloy or Lean). |
-| `ask_human` | Ask an explicit question using native Pi input or selection (foreground only). |
-
-Task metadata and attributed links are ordinary files; native `introspect` accepts structured queries, not SQL. Task status and participation are explicit; changing them does not itself start or wake an agent. See [native reference](docs/native-reference.md) for exact query format and task commands.
-
-### Try it
-
-With the profile configured, open a normal persistent Pi session in a local workspace (substitute the actual checkout path):
-
-```sh template
-pi -e /absolute/path/to/apple-pi
-```
-
-Run `/apple-pi` to check the profile before asking for work. For example, ask: “Create a shared task to review the README’s setup instructions. Record the scope in task.md, join the task, and ask a peer to independently check the prerequisites. Compare the findings, link the relevant documentation, and close the task with a summary.” The agents decide how to conduct the review. Success is a task record with findings and an independent peer run, plus a final summary. `/ap-peers` shows their live states and native record locations; `/ap-send Ada Please focus on Node versions` sends human-attributed input to a peer named Ada (use the actual name from the list). `/ap-stop all` stops background agents; use native Escape to interrupt the foreground.
-
-Native `select` waits in an open SDK run, not a durable browser-host continuation; native `runs` supplies a cursor for new outcomes. Native Pi does not offer the web host's process supervisor, PTYs, deferred requests, task-routed messages, browser instruments or custom services. The extension is trusted local coordination, not a sandbox. The [shared verification reference](docs/host-reference.md#formal-verification-shared-with-the-pi-extension) documents the native engine adapter too. For deterministic native testing, run `node --test test/plugin*.test.ts`; those suites use synthetic responses and isolated profiles, not paid model credentials. See [native reference](docs/native-reference.md) and [capability map](docs/plugin-capabilities.md) for details, and the [native specification](docs/plugin-spec.md) and [verification plan](docs/plugin-plan.md) for historical context.
+The full [documentation map](docs/workspace-guide.md#read-more) includes historical specifications and research. Current implementation and runtime-generated schemas settle exact behavior.
