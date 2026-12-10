@@ -54,7 +54,7 @@ test("agent conversation stays human-first amid peer traffic; the full record an
     await log.getByText("Should I publish the report?", { exact: true }).waitFor();
     await log.locator(".end-state", { hasText: "Mira asked you" }).waitFor();
     assert.doesNotMatch(await log.innerText(), /Internal handoff 1\.|Internal acknowledgment 1\./);
-    const summaries = log.locator("button.coordination-fold", { hasText: "Agent coordination" });
+    const summaries = log.locator("button.activity-fold", { hasText: "Agent coordination" });
     await summaries.first().waitFor();
     assert.ok((await summaries.count()) <= 4, "consecutive peer turns share a summary rather than a row per turn");
     const earlySummary = summaries.first();
@@ -125,10 +125,7 @@ test("human steering and the relevant final reply stay visible in a peer-started
     await page.goto(server.launch());
     await page.locator('nav button.trajectory[data-name="Mira"]').click();
     const log = page.locator(".log");
-    await log
-      .getByRole("button", { name: /Agent coordination/ })
-      .first()
-      .waitFor();
+    await log.locator("button.activity-fold").first().waitFor();
 
     await send(host, "Mira", "Do not publish until I approve.");
     await until(
@@ -140,7 +137,7 @@ test("human steering and the relevant final reply stay visible in a peer-started
     await log.getByText("Do not publish until I approve.", { exact: true }).waitFor();
     await log.getByText("I am keeping the draft unpublished.", { exact: true }).waitFor();
     assert.doesNotMatch(await log.innerText(), /Peer-only preparation/);
-    assert.equal((await log.locator("button.coordination-fold[aria-expanded=false]").count()) > 0, true);
+    assert.equal((await log.locator("button.activity-fold[aria-expanded=false]").count()) > 0, true);
   } finally {
     await browser.close();
     await host.stop();
@@ -166,7 +163,7 @@ test("a delegated worker without a human exchange still previews its latest sett
     await page.goto(server.launch());
     await page.locator('nav button.trajectory[data-name="Sol"]').click();
     const log = page.locator(".log");
-    const summary = log.locator(".coordination-fold");
+    const summary = log.locator("button.activity-fold");
     const result = log.getByText("The final review found no missing references.", { exact: true });
     await result.waitFor();
     assert.doesNotMatch(await log.innerText(), /Peer request|Internal draft review/);
@@ -205,6 +202,9 @@ until [ -f finish ]; do sleep 0.05; done
 exit 7`,
       }),
       call("bash", { command: "until [ -f proceed ]; do sleep 0.05; done" }),
+      call("bash", { command: "printf sensor-check-one" }),
+      call("send", { to: ["Sol"], quiet: true, message: "Internal sensor check complete." }),
+      call("bash", { command: "printf sensor-check-two" }),
       say("The sensor is being watched."),
     ],
     Sol: [],
@@ -232,6 +232,11 @@ exit 7`,
       () => host.state().trajectories.find((trajectory) => trajectory.name === "Mira")?.pending === 3,
       "the monitor burst to queue",
     );
+    await host.call("Sol", "send", { to: ["Mira"], wake: true, message: "Internal sensor check requested." });
+    await until(
+      () => host.state().trajectories.find((trajectory) => trajectory.name === "Mira")?.pending === 4,
+      "the peer message to queue in the same turn",
+    );
     writeFileSync(join(work, "proceed"), "");
     await settled(host);
 
@@ -243,17 +248,30 @@ exit 7`,
     await detail.locator("option:checked[value=conversation]").waitFor({ state: "attached" });
     await log.getByText("Keep watching the sensor.", { exact: true }).waitFor();
     await log.getByText("The sensor is being watched.", { exact: true }).waitFor();
-    const folds = log.locator("button.coordination-fold");
-    const burst = folds.filter({ hasText: "Monitor activity" }).filter({ hasText: "3 monitor lines" });
+    const folds = log.locator("button.activity-fold");
+    const burst = folds.filter({ has: page.getByText("Activity", { exact: true }) });
     await burst.waitFor();
+    assert.equal(await folds.count(), 1, "routine tools, peer messages and monitor lines share the gap");
+    assert.match(await burst.innerText(), /3 monitor lines/);
+    assert.match(await burst.innerText(), /2 messages/);
+    const checks = log.locator(".tool-line[data-tool=bash]", { hasText: "sensor-check-" });
+    const checkRequest = log.getByText("Internal sensor check requested.", { exact: true });
+    assert.equal(await checks.count(), 0);
+    assert.equal(await checkRequest.count(), 0);
     const firstPulse = log.locator(".host-note.watcher", { hasText: "sensor-pulse-1" });
     assert.equal(await firstPulse.count(), 0);
     await burst.click();
     await firstPulse.waitFor();
     await log.locator(".host-note.watcher", { hasText: "sensor-pulse-3" }).waitFor();
+    await checkRequest.waitFor();
+    await checks.filter({ hasText: "sensor-check-two" }).waitFor();
+    assert.equal(await checks.count(), 2);
+    await log.locator(".tool-call[data-tool=send]").waitFor();
     assert.equal(await detail.inputValue(), "conversation");
     await burst.click();
     await firstPulse.waitFor({ state: "hidden" });
+    await checkRequest.waitFor({ state: "hidden" });
+    await checks.first().waitFor({ state: "hidden" });
 
     // Subsequent stdout deliveries start independent runs while the page is open.
     const pulse = async (n: number, ...steps: Step[]) => {
@@ -369,6 +387,7 @@ test("conversation folds routine tools locally; Tools shows the calls and Full r
     await background.waitFor();
     const failure = log.getByRole("button", { name: /Tool activity.*1 failed/ });
     await failure.waitFor();
+    assert.equal(await log.locator("button.activity-fold").count(), 3, "visible messages separate the work gaps");
     await failure.click();
     await log.locator(".tool-line[data-tool=bash]", { hasText: "critical-output" }).waitFor();
     await failure.click();

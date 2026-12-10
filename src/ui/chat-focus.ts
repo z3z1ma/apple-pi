@@ -2,7 +2,17 @@
 import { canonicalOperationName } from "../core/operation-names.ts";
 import { bareName, isHumanName } from "../core/trajectory-name.ts";
 import type { CommandRecord, StoredEntry } from "./api.ts";
-import { assistantOf, blocksText, callsOf, endOf, fromHuman, type Item, type Turn } from "./record-facts.ts";
+import {
+  assistantOf,
+  blocksText,
+  callsOf,
+  endOf,
+  finalOf,
+  fromHuman,
+  wordsOf,
+  type Item,
+  type Turn,
+} from "./record-facts.ts";
 
 type Records = ReadonlyMap<string, CommandRecord>;
 export type ConversationTurnPart = { kind: "turn"; turn: Turn } | { kind: "coordination"; key: number; turns: Turn[] };
@@ -121,6 +131,53 @@ export function conversationItems(items: Item[], inBackground = false, records?:
     }
   }
   return parts;
+}
+
+// A conversation gap joins *all* adjacent hidden work, regardless of why it would have been
+// folded in Tools mode. Visible human-facing words (and critical non-tool signals) are the boundaries.
+type ActivityKind = "coordination" | "tools" | "mixed";
+export type ConversationGapPart =
+  | { kind: "item"; item: Item }
+  | { kind: "activity"; activity: ActivityKind; key: number; items: Item[] };
+
+export function visibleWork(item: Item, records: Records | undefined, concise: boolean) {
+  return (
+    humanFacing(item) ||
+    (concise && Boolean(wordsOf(assistantOf(item)))) ||
+    (conversationSignal(item, records) && (!concise || !callsOf(assistantOf(item)).length))
+  );
+}
+
+function gapKind(item: Item, inBackground: boolean, records?: Records): ActivityKind | null {
+  const coordinated = inBackground
+    ? !humanFacing(item) && !conversationSignal(item, records)
+    : coordinationItem(item, records);
+  return coordinated ? "coordination" : visibleWork(item, records, true) ? null : "tools";
+}
+
+export function conversationGaps(items: Item[], inBackground = false, records?: Records): ConversationGapPart[] {
+  const parts: ConversationGapPart[] = [];
+  for (const item of items) {
+    const activity = gapKind(item, inBackground, records);
+    if (activity === null) {
+      parts.push({ kind: "item", item });
+      continue;
+    }
+    const last = parts.at(-1);
+    if (last?.kind === "activity") {
+      last.items.push(item);
+      if (last.activity !== activity) last.activity = "mixed";
+    } else parts.push({ kind: "activity", activity, key: item.entries[0].seq, items: [item] });
+  }
+  return parts;
+}
+
+// Keep the triggering human message and final response outside the gaps. A peer-triggering
+// message can join the first gap instead of being its own disclosure when a human steers the turn.
+export function conversationTurnWork(turn: Turn) {
+  if (backgroundContext(turn)) return turn.items;
+  const final = finalOf(turn);
+  return turn.items.filter((item) => item !== final && (item !== turn.head || backgroundHead(item)));
 }
 
 export function conversationTurns(turns: Turn[], records?: Records): ConversationTurnPart[] {

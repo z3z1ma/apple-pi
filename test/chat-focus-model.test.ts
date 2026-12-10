@@ -3,6 +3,8 @@ import { test } from "node:test";
 import type { CommandRecord, StoredEntry } from "../src/ui/api.ts";
 import {
   conversationItems,
+  conversationGaps,
+  conversationTurnWork,
   conversationSignal,
   conversationTurns,
   coordinationItem,
@@ -134,6 +136,50 @@ test("human-origin turn keeps prose, mixed-call work and explicit human sends ar
     parts.flatMap((part) => (part.kind === "item" ? [part.item] : part.items)),
     items,
   );
+});
+
+test("a conversation gap merges alternating tool work and coordination until the next visible message", () => {
+  const human = inbound(0, "human");
+  const mixed = [
+    call(1, "bash", { command: "pwd" }),
+    inbound(2, "peer"),
+    call(3, "send", { to: ["Mira"] }),
+    call(4, "bash", { command: "ls" }),
+    inbound(5, "watcher"),
+    call(6, "bash", { command: "true" }),
+  ];
+  const progress = call(7, "send", { to: ["human"], message: "Progress" });
+  const failure = call(8, "bash", { command: "false" }, "failed", true);
+  const final = prose(10);
+  const turn = turnsOf([human, ...mixed, progress, failure, final])[0]!;
+  const work = conversationTurnWork(turn);
+  const parts = conversationGaps(work);
+  assert.deepEqual(parts, [
+    { kind: "activity", activity: "mixed", key: 1, items: mixed },
+    { kind: "item", item: progress },
+    { kind: "activity", activity: "tools", key: 8, items: [failure] },
+  ]);
+  assert.deepEqual(
+    parts.flatMap((part) => (part.kind === "activity" ? part.items : [part.item])),
+    work,
+  );
+  assert.equal(parts[0]?.kind === "activity" && parts[0].items[0], mixed[0]);
+});
+
+test("human steering and critical host notes delimit gaps without splitting them by work type", () => {
+  const peer = inbound(0, "peer");
+  const before = call(1, "bash", { command: "pwd" });
+  const human = inbound(2, "human");
+  const after = [call(3, "bash", { command: "ls" }), inbound(4, "peer")];
+  const stop = note(5, "interruption", "Resumed after the host restarted.");
+  const last = prose(6);
+  const turn = turnsOf([peer, before, human, ...after, stop, last])[0]!;
+  assert.deepEqual(conversationGaps(conversationTurnWork(turn)), [
+    { kind: "activity", activity: "mixed", key: 0, items: [peer, before] },
+    { kind: "item", item: human },
+    { kind: "activity", activity: "mixed", key: 3, items: after },
+    { kind: "item", item: stop },
+  ]);
 });
 
 test("a peer-started turn containing human traffic is not hidden as a peer-only turn", () => {

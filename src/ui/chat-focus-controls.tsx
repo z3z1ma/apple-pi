@@ -113,8 +113,15 @@ export function CoordinationFold({ items, turns, fallback, ...props }: Coordinat
   );
 }
 
-export function ToolActivityFold(props: ActivityFoldProps) {
-  return <ActivityFold kind="tool-activity" label="Tool activity" {...props} />;
+export function ToolActivityFold(props: ActivityFoldProps & { mixed?: boolean }) {
+  const { mixed, ...rest } = props;
+  return (
+    <ActivityFold
+      kind={mixed ? "mixed-activity" : "tool-activity"}
+      label={mixed ? "Activity" : "Tool activity"}
+      {...rest}
+    />
+  );
 }
 
 function ActivityFold({
@@ -128,7 +135,11 @@ function ActivityFold({
   children,
   records,
   now,
-}: ActivityFoldProps & { turns?: number | undefined; label: string; kind: "coordination" | "tool-activity" }) {
+}: ActivityFoldProps & {
+  turns?: number | undefined;
+  label: string;
+  kind: "coordination" | "tool-activity" | "mixed-activity";
+}) {
   if (!items.length) return null;
   const first = items[0]!.entries[0].seq;
   const last = items.reduce((seq, item) => Math.max(seq, item.entries.at(-1)!.seq), first);

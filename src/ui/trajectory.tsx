@@ -13,9 +13,12 @@ import { DeadlineForm } from "./deadline.tsx";
 import {
   conversationTurns,
   conversationItems,
+  conversationGaps,
+  conversationTurnWork,
+  visibleWork,
+  type ConversationGapPart,
   humanFacing,
   humanVisibleCalls,
-  conversationSignal,
   backgroundContext,
   backgroundHead,
   backgroundKind,
@@ -2194,13 +2197,6 @@ function arrivalsSince(items: Item[], away: number | null) {
   return arrivals;
 }
 // While reading above the tail, distinguish coordination from messages/work the conversation actually shows.
-function visibleWork(item: Item, records: Map<string, CommandRecord>, concise: boolean) {
-  return (
-    humanFacing(item) ||
-    (concise && Boolean(wordsOf(assistantOf(item)))) ||
-    (conversationSignal(item, records) && (!concise || !callsOf(assistantOf(item)).length))
-  );
-}
 function compactItems(
   part: ReturnType<typeof conversationTurns>[number],
   records: Map<string, CommandRecord>,
@@ -2209,14 +2205,14 @@ function compactItems(
   if (part.kind === "coordination") return part.turns.flatMap((turn) => turn.items);
   const { turn } = part;
   const background = backgroundContext(turn);
-  const final = finalOf(turn);
-  return conversationItems(turn.items, background, records).flatMap((piece) => {
-    if (piece.kind === "coordination") return piece.items;
-    const { item } = piece;
-    return detail === "conversation" && item !== turn.head && item !== final && !visibleWork(item, records, true)
-      ? [item]
-      : [];
-  });
+  if (detail === "conversation") {
+    return conversationGaps(conversationTurnWork(turn), background, records).flatMap((piece) =>
+      piece.kind === "activity" ? piece.items : [],
+    );
+  }
+  return conversationItems(turn.items, background, records).flatMap((piece) =>
+    piece.kind === "coordination" ? piece.items : [],
+  );
 }
 
 function arrivalSummary(
@@ -3238,37 +3234,54 @@ export function TrajectoryView({
       </CoordinationFold>
     );
   }
-  function drawToolActivity(items: Item[], active: boolean) {
-    const key = items[0]!.entries[0].seq;
+  function drawConversationActivity(
+    part: Extract<ConversationGapPart, { kind: "activity" }>,
+    turn: Turn,
+    background: boolean,
+    active: boolean,
+  ) {
+    const { key, items, activity } = part;
     const open = isOpen(`w${key}`, false);
-    return (
-      <ToolActivityFold
+    const props = {
+      items,
+      open,
+      working: active,
+      onToggle: () => toggleActivity("w", key, open),
+      records: byCall,
+      now,
+      children: open && (
+        <>
+          {items.map((item) => draw(item, item === turn.head ? (turnIndex.get(turn.key) ?? 0) + 1 : null))}
+          {background && active && streaming && <Streaming state={state} name={name} text={streaming} />}
+        </>
+      ),
+    };
+    return activity === "coordination" ? (
+      <CoordinationFold
         key={`w${key}`}
-        items={items}
-        open={open}
-        working={active}
-        onToggle={() => toggleActivity("w", key, open)}
-        records={byCall}
-        now={now}
-      >
-        {open && items.map((item) => draw(item))}
-      </ToolActivityFold>
+        fallback={turn.head?.entries[0].source === "watcher" ? "monitor" : "peer"}
+        {...props}
+      />
+    ) : (
+      <ToolActivityFold key={`w${key}`} mixed={activity === "mixed"} {...props} />
     );
   }
-  function drawFocusedWork(turn: Turn, list: Item[], open: boolean, background: boolean, active: boolean) {
+  function drawConversationWork(turn: Turn, background: boolean, active: boolean) {
+    return conversationGaps(conversationTurnWork(turn), background, byCall).map((part) =>
+      part.kind === "activity"
+        ? drawConversationActivity(part, turn, background, active && part.items.at(-1) === turn.items.at(-1))
+        : draw(part.item, part.item === turn.head ? (turnIndex.get(turn.key) ?? 0) + 1 : null, true),
+    );
+  }
+  function drawToolsWork(turn: Turn, list: Item[], open: boolean, background: boolean, active: boolean) {
     const pieces = conversationItems(list, background, byCall);
-    const concise = detail === "conversation";
     const nodes: ReactNode[] = [];
     let ordinary: Item[] = [];
     const flush = () => {
       if (!ordinary.length) return;
       const items = ordinary;
       ordinary = [];
-      nodes.push(
-        concise
-          ? drawToolActivity(items, active && items.at(-1) === turn.items.at(-1))
-          : drawWork(open, items, factsOf(items, byCall, now), (key) => isOpen(`g${key}`, turn.key >= opened)),
-      );
+      nodes.push(drawWork(open, items, factsOf(items, byCall, now), (key) => isOpen(`g${key}`, turn.key >= opened)));
     };
     for (const part of pieces) {
       if (part.kind === "coordination") {
@@ -3289,13 +3302,18 @@ export function TrajectoryView({
             turn.head?.entries[0].source === "watcher" ? "monitor" : "peer",
           ),
         );
-      } else if (visibleWork(part.item, byCall, concise)) {
+      } else if (visibleWork(part.item, byCall, false)) {
         flush();
-        nodes.push(draw(part.item, part.item === turn.head ? (turnIndex.get(turn.key) ?? 0) + 1 : null, concise));
+        nodes.push(draw(part.item, part.item === turn.head ? (turnIndex.get(turn.key) ?? 0) + 1 : null, false));
       } else ordinary.push(part.item);
     }
     flush();
     return nodes;
+  }
+  function drawFocusedWork(turn: Turn, list: Item[], open: boolean, background: boolean, active: boolean) {
+    return detail === "conversation"
+      ? drawConversationWork(turn, background, active)
+      : drawToolsWork(turn, list, open, background, active);
   }
   function drawBackgroundTurn(turn: Turn, index: number) {
     const inProgress = turn === lastTurn && working;
@@ -3308,7 +3326,8 @@ export function TrajectoryView({
   function drawTurnHead(turn: Turn, index: number, focused: boolean) {
     const head = turn.head;
     if (!head) return null;
-    if (focused && backgroundHead(head)) return drawCoordination(turn.key, [head], () => draw(head, index + 1), false);
+    if (focused && backgroundHead(head))
+      return detail === "conversation" ? null : drawCoordination(turn.key, [head], () => draw(head, index + 1), false);
     return draw(head, index + 1, focused && detail === "conversation");
   }
   function drawTurn(turn: Turn, index: number, expanded = false) {
