@@ -28,9 +28,9 @@ test("agent cards and machine processes reuse the existing actions in pointer me
   await desk.click({ button: "right" });
   const agentMenu = page.locator(".agent-context-menu:popover-open");
   await agentMenu.getByRole("menuitem", { name: "Write to Mira" }).waitFor();
-  await agentMenu.getByRole("menuitem", { name: /Pin/ }).click();
+  await agentMenu.getByRole("menuitem", { name: /Pin.*Keep visible in workspace/ }).click();
   await desk.click({ button: "right" });
-  await agentMenu.getByRole("menuitem", { name: /Unpin/ }).waitFor();
+  await agentMenu.getByRole("menuitem", { name: /Unpin.*Allow automatic archiving/ }).waitFor();
   await page.keyboard.press("Escape");
   await agentMenu.waitFor({ state: "hidden" });
   const rail = page.locator('nav button.trajectory[data-name="Mira"]');

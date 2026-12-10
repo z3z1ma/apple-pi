@@ -28,7 +28,10 @@ export function AgentMenuItems({
   return (
     <>
       <button role="menuitem" onClick={() => (togglePin(t.name), close())}>
-        {pinned ? "Unpin" : "Pin"} <Kbd of={KEYS.floor.pin} />
+        <span>
+          {pinned ? "Unpin" : "Pin"} <small>{pinned ? "Allow automatic archiving" : "Keep visible in workspace"}</small>
+        </span>{" "}
+        <Kbd of={KEYS.floor.pin} />
       </button>
       {archived ? (
         <button role="menuitem" onClick={() => (notDone(t.id), close())}>
