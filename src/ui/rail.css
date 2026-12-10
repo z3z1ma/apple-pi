@@ -9,7 +9,7 @@
 .agents {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 1px;
+  gap: 0;
 }
 .rail-scroll {
   overflow: auto;
@@ -33,8 +33,10 @@
   display: flex;
   align-items: center;
   gap: var(--s2);
-  margin: var(--s5) var(--s1) var(--s2);
-  min-height: 22px;
+  margin: var(--s4) 0 var(--s2);
+  padding: var(--s2) var(--s2) 0;
+  border-top: 1px solid var(--line-2);
+  min-height: var(--s6);
 }
 .rail-scroll > section:first-child .sec-h {
   margin-top: var(--s1);
@@ -67,7 +69,7 @@
   color: var(--fg);
 }
 
-/* needs you: one line per item, a saffron mark beside who asks; the full text is in the sheet */
+/* Needs You: identity and age above the request kind; the full text is in the sheet. */
 .needs {
   display: grid;
 }
@@ -75,17 +77,18 @@
 .need-list {
   display: grid;
   gap: 1px;
-  max-height: calc(3.5 * 31px);
+  max-height: calc(3.5 * 41px);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 .need {
   display: grid;
-  grid-template-columns: 16px auto minmax(0, 1fr) auto auto;
-  gap: var(--s2);
+  grid-template-columns: var(--s4) minmax(0, 1fr) auto auto;
+  grid-template-rows: auto auto;
+  column-gap: var(--s2);
   align-items: center;
-  height: 30px;
-  padding: 0 6px;
+  height: 40px;
+  padding: var(--s1) var(--s2);
   border: 1px solid transparent;
   background: none;
   text-align: left;
@@ -102,6 +105,9 @@
 .need:hover .mark {
   --ring: var(--bg-3);
 }
+.need > :is(.mark, .need-dot) {
+  grid-row: 1 / 3;
+}
 .need > .need-dot {
   justify-self: center;
   width: 6px;
@@ -110,28 +116,35 @@
   background: var(--attn-mark);
 }
 .need .who {
-  font: 500 var(--sans)/1 var(--f-sans);
+  grid-column: 2;
+  font: 600 var(--sans)/1.2 var(--f-sans);
   color: var(--fg);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .need .kind {
+  grid-column: 2 / -1;
+  grid-row: 2;
   color: var(--attn);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .need .when {
+  grid-column: 3;
+  grid-row: 1;
   color: var(--fg-3);
 }
 .need .kbd {
+  grid-column: 4;
+  grid-row: 1;
   height: 16px;
   min-width: 16px;
   border-bottom-width: 1px;
 }
 
-/* agents: every row keeps two lines, the state on one line cut at its end, so a longer state never moves the rows */
+/* Agents: identity, authored purpose and recorded state are distinct; each line is clipped rather than wrapped. */
 .row {
   display: grid;
   width: 100%;
@@ -149,32 +162,59 @@
   background: var(--line);
 }
 .row.trajectory {
-  grid-template-columns: 28px minmax(0, 1fr) auto;
-  gap: 0 var(--s3);
-  align-items: center;
+  grid-template-columns: var(--s5) minmax(0, 1fr) auto;
+  grid-template-rows: auto auto auto;
+  gap: 0 var(--s2);
+  align-items: start;
   width: auto;
   min-width: 0;
-  padding: 6px;
+  padding: var(--s1) var(--s2) var(--s2);
 }
 .row.trajectory .mark {
-  width: 28px;
-  height: 28px;
+  width: var(--s5);
+  height: var(--s5);
+  margin-top: var(--s1);
+  grid-row: 1 / 4;
 }
 .row.trajectory[data-depth]:not([data-depth="0"]) {
   grid-template-columns: 20px minmax(0, 1fr) auto;
   gap: 0 var(--s2);
-  padding: var(--s1) 6px;
+  padding: var(--s1) var(--s2) var(--s2);
 }
 .row.trajectory[data-depth]:not([data-depth="0"]) .mark {
   width: 20px;
   height: 20px;
 }
-.row .who {
-  display: grid;
-  min-width: 0;
+.row.trajectory .who,
+.row.trajectory .side {
+  display: contents;
+}
+.row.trajectory .nm {
+  grid-column: 2;
+  grid-row: 1;
+}
+.row.trajectory .purpose {
+  grid-column: 2 / -1;
+  grid-row: 2;
+}
+.row.trajectory .doing {
+  grid-column: 2;
+  grid-row: 3;
+}
+.row.trajectory .cost,
+.row.trajectory .unread {
+  grid-column: 3;
+  justify-self: end;
+  align-self: center;
+}
+.row.trajectory .cost {
+  grid-row: 1;
+}
+.row.trajectory .unread {
+  grid-row: 3;
 }
 .row .nm {
-  font: 500 var(--sans)/1.35 var(--f-sans);
+  font: 600 var(--sans)/1.35 var(--f-sans);
   display: flex;
   gap: var(--s2);
   align-items: baseline;
@@ -196,8 +236,9 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.row .nm .purpose {
+.row .purpose {
   min-width: 0;
+  white-space: nowrap;
   font: 400 var(--sans-s)/1.35 var(--f-sans);
   color: var(--fg-3);
   overflow: hidden;
@@ -211,14 +252,7 @@
   text-overflow: ellipsis;
   font-variant-numeric: tabular-nums;
 }
-/* the right column: spend on the name's line, what is new under it; spend leaves first when the row is narrow */
-.row .side {
-  display: grid;
-  justify-items: end;
-  align-content: center;
-  gap: var(--s1);
-  min-width: 0;
-}
+/* Spend aligns with the name and unread with the state, leaving the authored purpose the whole line. */
 .row .cost {
   font: 400 var(--mono-s)/1 var(--f-mono);
   color: var(--fg-3);
@@ -278,7 +312,7 @@
   border: 1px solid transparent;
   background: none;
   color: var(--fg-2);
-  opacity: 0;
+  opacity: 0.55;
 }
 .row-more svg {
   width: 16px;
@@ -298,7 +332,10 @@
 }
 .row-menu {
   width: auto;
-  min-width: calc(var(--s6) * 5);
+  min-width: min(calc(var(--s6) * 5), calc(100vw - 8px));
+  max-width: calc(100vw - 8px);
+  max-height: calc(100dvh - 8px);
+  overflow: auto;
   padding: var(--s1);
   position-area: bottom span-left;
 }
@@ -321,7 +358,17 @@
   background: var(--bg-3);
 }
 .row.trajectory[data-fresh="false"] .nm {
-  color: var(--fg-2);
+  font-weight: 500;
+}
+.agent-row:has(.row[aria-current="true"]) {
+  background: var(--select);
+}
+.agent-row:has(.row[aria-current="true"]) .row {
+  background: none;
+  box-shadow: var(--chosen);
+}
+.agent-row:has(.row[aria-current="true"]) .row-more {
+  opacity: 1;
 }
 .row.trajectory[data-fresh="false"] .doing {
   color: var(--fg-3);
@@ -358,11 +405,8 @@
   display: flex;
   align-items: center;
   gap: var(--s2);
-  padding-left: 40px;
+  padding-left: var(--s5);
   min-height: 22px;
-}
-.agent-row:not([data-depth="0"]) + .rollup {
-  padding-left: 34px;
 }
 .fold {
   display: flex;
@@ -458,30 +502,17 @@
   opacity: 0.78;
 }
 
-/* rows and lines that appear when a subtree opens fade in, and nothing slides */
-.row.trajectory,
-.quiet-line,
-.rollup {
-  transition: opacity var(--fade);
-}
-@starting-style {
-  .row.trajectory,
-  .quiet-line,
-  .rollup {
-    opacity: 0;
-  }
-}
-
 .filter,
 .archive-filter {
   position: relative;
   display: grid;
-  margin: 0 0 var(--s1);
+  margin: 0 0 var(--s2);
 }
 .filter input,
 .archive-filter input {
-  height: 28px;
-  padding: 0 30px 0 var(--s2);
+  height: var(--s6);
+  min-width: 0;
+  padding: 0 var(--s6) 0 var(--s2);
   border: 1px solid var(--line);
   border-radius: 0;
   background: var(--bg);
@@ -492,10 +523,24 @@
 .archive-filter input:hover {
   border-color: var(--line-2);
 }
+.filter input {
+  padding-left: var(--s6);
+}
+.filter svg {
+  position: absolute;
+  width: var(--s4);
+  height: var(--s4);
+  top: var(--s2);
+  left: var(--s2);
+  fill: none;
+  stroke: var(--fg-3);
+  stroke-width: 1.5;
+  pointer-events: none;
+}
 .filter .kbd {
   position: absolute;
-  right: 5px;
-  top: 5px;
+  right: var(--s2);
+  top: var(--s2);
   pointer-events: none;
 }
 
@@ -504,8 +549,8 @@
   display: flex;
   align-items: center;
   gap: var(--s3);
-  height: 30px;
-  padding: 0 var(--s3) 0 6px;
+  height: var(--s6);
+  padding: 0 var(--s2);
   font: 500 var(--sans)/1 var(--f-sans);
   color: var(--fg-2);
 }
@@ -831,7 +876,7 @@ button.proc:active {
 .side-nav-control {
   display: grid;
   place-items: center;
-  width: 30px;
+  width: var(--s6);
   flex: none;
   border: 1px solid transparent;
   background: none;

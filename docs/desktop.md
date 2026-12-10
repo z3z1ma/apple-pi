@@ -22,6 +22,10 @@ The child uses the selected directory as its working directory and retains the C
 
 Only `PATH` crosses back from that shell, not aliases, functions or credentials. Put tool paths in noninteractive login configuration, not solely in an interactive prompt hook. An unavailable shell, invalid result (including relative or empty path entries), or a lookup taking over three seconds leaves the launch environment unchanged. A terminal invocation of the executable above keeps the caller's `PATH`. Launch from a terminal if you need other shell-exported environment variables. Restart the app after changing your tool path.
 
+## Workspace zoom
+
+Use Command+Plus (or Command+Equals) and Command+Minus to zoom the entire workspace, including text and controls. Command+0 restores actual size. The same actions appear in the native View menu and use the webview’s page zoom, not a change to record content. In the browser-host version, use the browser’s normal zoom shortcuts.
+
 ## App icon
 
 The desktop icon uses the circled Pi glyph from the browser host bar (`src/ui/shell.tsx`) on a rounded tile in the UI’s dark palette. To regenerate the checked-in Tauri PNG and macOS ICNS after editing `src-tauri/icons/icon.svg`, run `sh src-tauri/icons/generate.sh` on macOS. This uses the system `sips` and `iconutil` tools.

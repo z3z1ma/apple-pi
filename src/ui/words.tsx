@@ -15,7 +15,7 @@ import "./words.css";
 
 // A reference ends at whitespace, a closing parenthesis or punctuation that ends a sentence.
 export const refPattern =
-  /(\b(?:entry|file):[^\s)]*[^\s).,;:!?]|\bmessage:\d+(?:#[^\s)]*[^\s).,;:!?])?|\b(?:message|observation):\d+)/g;
+  /(\b(?:entry|file):[^\s)]*[^\s).,;:!?]|\b(?:message|observation):\d+(?:[@#][^\s)]*[^\s).,;:!?])?)/g;
 
 const isRef = (value: string) => /^(entry|file|message|observation):/.test(value);
 
@@ -28,21 +28,32 @@ type Parsed =
       lines: [number, number] | null;
       view: string | null;
       image: string | null;
+      revision: string | null;
+      fragment: string | null;
     }
   | { kind: "file"; path: string; revision: string | null; lines: [number, number] | null; fragment: string | null }
-  | { kind: "message"; id: number; fragment: string | null }
-  | { kind: "observation"; id: number }
+  | { kind: "message" | "observation"; id: number; fragment: string | null; revision: string | null }
   | { kind: "other" };
 
+function entrySelection(fragment: string | null) {
+  const [, stream = "", from, to, view = null, image = null] =
+    /^(?:(?:(stdout|stderr):)?L(\d+)-L(\d+)|view=(\d+)|(image=\d+(?:&rect=\d+,\d+,\d+,\d+)?))$/.exec(fragment ?? "") ??
+    [];
+  return {
+    stream,
+    lines: from ? ([Number(from), Number(to)] as [number, number]) : null,
+    view,
+    image,
+    fragment: from || view || image ? null : fragment,
+  };
+}
+
 function parseEntry(value: string): Parsed | null {
-  const entry =
-    /^entry:(.+)\/([^/#]+)(?:#(?:(?:(stdout|stderr):)?L(\d+)-L(\d+)|view=(\d+)|(image=\d+(?:&rect=\d+,\d+,\d+,\d+)?)))?$/.exec(
-      value,
-    );
-  if (!entry) return null;
-  const [, trajectory, id, stream = "", from, to, view = null, image = null] = entry;
+  if (!value.startsWith("entry:") || value.length === 6) return null;
+  const { key, revision, fragment } = parseReference(value);
+  const [, trajectory, id] = /^(.+)\/([^/]+)$/.exec(key) ?? [];
   if (trajectory === undefined || id === undefined) return null;
-  return { kind: "entry", trajectory, id, stream, lines: from ? [Number(from), Number(to)] : null, view, image };
+  return { kind: "entry", trajectory, id, revision, ...entrySelection(fragment) };
 }
 
 function parseFile(value: string): Parsed | null {
@@ -61,10 +72,9 @@ function parseFile(value: string): Parsed | null {
 function parse(value: string): Parsed {
   const location = parseEntry(value) ?? parseFile(value);
   if (location) return location;
-  if (value.startsWith("observation:")) return { kind: "observation", id: Number(value.slice(12)) };
-  if (value.startsWith("message:")) {
-    const [id, fragment = null] = value.slice(8).split("#");
-    return { kind: "message", id: Number(id), fragment };
+  if (/^(message|observation):\d/.test(value)) {
+    const { kind, key, revision, fragment } = parseReference(value);
+    if (/^\d+$/.test(key)) return { kind: kind as "message" | "observation", id: Number(key), revision, fragment };
   }
   return { kind: "other" };
 }
@@ -88,40 +98,83 @@ const once = <T,>(key: string, read: () => Promise<T>): Promise<T & { error?: st
 const ownerOf = (trajectory: string, id: string) =>
   once(`owner:${trajectory}/${id}`, () => api.entryOwner(`${trajectory}/${id}`));
 
-function useSeq(parsed: Parsed) {
-  const [seq, setSeq] = useState<number | null>(null);
+// Use the resolving owner's name (including for immutable agent ids), without briefly showing
+// the previous target's entry number if a chip is reused.
+function useOwner(parsed: Parsed) {
+  const key = parsed.kind === "entry" ? `${parsed.trajectory}/${parsed.id}` : "";
+  const [resolved, setResolved] = useState<{ key: string; owner: Awaited<ReturnType<typeof ownerOf>> }>();
   useEffect(() => {
-    if (parsed.kind === "entry") ownerOf(parsed.trajectory, parsed.id).then((owner) => setSeq(owner?.seq ?? null));
-  }, [parsed.kind === "entry" ? `${parsed.trajectory}/${parsed.id}` : ""]);
-  return seq;
+    if (parsed.kind !== "entry") return;
+    let current = true;
+    ownerOf(parsed.trajectory, parsed.id).then((owner) => {
+      if (current) setResolved({ key, owner });
+    });
+    return () => {
+      current = false;
+    };
+  }, [key]);
+  return resolved?.key === key ? resolved?.owner : undefined;
 }
 
-function entryLabel(parsed: Extract<Parsed, { kind: "entry" }>, seq: number | null) {
-  const name = `${parsed.trajectory} ${seq === null ? "entry" : `#${seq}`}`;
+// Shorten in the middle, never at the end where file names, record ids and extensions live.
+function compact(value: string, limit: number) {
+  if (value.length <= limit) return value;
+  const head = Math.floor((limit - 1) / 3);
+  return `${value.slice(0, head)}…${value.slice(-(limit - head - 1))}`;
+}
+
+function pathTail(path: string) {
+  const parts = path.split("/").filter(Boolean);
+  return `${parts.length > 3 ? "…/" : path.startsWith("/") ? "/" : ""}${compact(parts.slice(-3).join("/"), 54)}`;
+}
+
+function revisionLabel(revision: string | null) {
+  return revision ? ` · @${compact(revision.replace(/^sha256:/, ""), 15)}` : "";
+}
+
+// The short face keeps the domain and destination; the original URL remains the href and title.
+export function externalLabel(value: string) {
+  try {
+    const url = new URL(value);
+    return `${url.host}${url.pathname === "/" ? "" : compact(url.pathname, 48)}${compact(url.search, 32)}${compact(url.hash, 24)}`;
+  } catch {
+    return value;
+  }
+}
+
+function entryLabel(
+  parsed: Extract<Parsed, { kind: "entry" }>,
+  owner: Awaited<ReturnType<typeof ownerOf>> | undefined,
+) {
+  const name =
+    (owner?.seq != null
+      ? `${owner.trajectory} #${owner.seq}`
+      : `${compact(parsed.trajectory, 20)} · entry ${compact(parsed.id, 14)}`) + revisionLabel(parsed.revision);
   if (parsed.lines) return `${name} · ${parsed.stream || "lines"} ${span(parsed.lines)}`;
   if (parsed.image) return `${name} · ${parsed.image.replace("=", " ")}`;
-  return parsed.view ? `${name} · view ${parsed.view}` : name;
+  if (parsed.view) return `${name} · view ${parsed.view}`;
+  return parsed.fragment ? `${name} · ${parsed.fragment}` : name;
 }
 
 function fileLabel(parsed: Extract<Parsed, { kind: "file" }>) {
-  const name = parsed.path.split("/").pop() ?? "";
+  const name = `${viewOf(parsed) ? "view " : ""}${pathTail(parsed.path)}${revisionLabel(parsed.revision)}`;
   if (parsed.lines) return `${name} · lines ${span(parsed.lines)}`;
   return parsed.fragment ? `${name} · ${parsed.fragment.replace("=", " ")}` : name;
 }
 
-function label(parsed: Parsed, seq: number | null, value: string) {
-  if (parsed.kind === "entry") return entryLabel(parsed, seq);
-  const view = viewOf(parsed);
-  if (view) return `view ${view.split("/").pop()}`;
+function recordLabel(parsed: Extract<Parsed, { kind: "message" | "observation" }>) {
+  const name = `${parsed.kind} ${parsed.id}${revisionLabel(parsed.revision)}`;
+  const attachment = parsed.kind === "message" && /^attachment=([^&]+)(?:&rect=(.*))?$/.exec(parsed.fragment ?? "");
+  if (attachment)
+    return `${name} · attachment ${compact(attachment[1]!, 15)}${attachment[2] ? ` · rect ${attachment[2]}` : ""}`;
+  return parsed.fragment ? `${name} · ${parsed.fragment}` : name;
+}
+
+function label(parsed: Parsed, owner: Awaited<ReturnType<typeof ownerOf>> | undefined, value: string) {
+  if (parsed.kind === "entry") return entryLabel(parsed, owner);
   if (parsed.kind === "file") return fileLabel(parsed);
-  if (parsed.kind === "message") {
-    const attachment = /^attachment=([^&]+)(?:&rect=(.*))?$/.exec(parsed.fragment ?? "");
-    return attachment
-      ? `message ${parsed.id} · attachment ${attachment[1]!.slice(0, 8)}${attachment[2] ? ` · rect ${attachment[2]}` : ""}`
-      : `message ${parsed.id}`;
-  }
-  if (parsed.kind === "observation") return `${parsed.kind} ${parsed.id}`;
-  return value;
+  if (parsed.kind === "message" || parsed.kind === "observation") return recordLabel(parsed);
+  return /^https?:\/\//i.test(value) ? externalLabel(value) : value;
 }
 
 const textOf = (content: unknown): string =>
@@ -197,14 +250,18 @@ function Preview({ parsed }: { parsed: Parsed }) {
 // A reference by what it points to, as plain text where a chip cannot go.
 export function RefName({ value }: { value: string }) {
   const parsed = parse(value);
-  return <span className="ref-name">{label(parsed, useSeq(parsed), value)}</span>;
+  return (
+    <span className="ref-name" title={value}>
+      {label(parsed, useOwner(parsed), value)}
+    </span>
+  );
 }
 
 export function RefChip({ value }: { value: string }) {
   const { open } = useContext(Workspace);
   const said = useContext(Saying);
   const parsed = parse(value);
-  const seq = useSeq(parsed);
+  const owner = useOwner(parsed);
   const [previewing, setPreviewing] = useState(false);
   const chip = useRef<HTMLButtonElement>(null);
   const layer = useRef<HTMLDivElement>(null);
@@ -213,14 +270,14 @@ export function RefChip({ value }: { value: string }) {
       (layer.current.showPopover as (options: { source: HTMLElement }) => void)({ source: chip.current! });
   }, [previewing]);
   const view = viewOf(parsed);
-  const show = () => parsed.kind !== "other" && !view && setPreviewing(true);
+  const show = () => setPreviewing(true);
   const hide = () => setPreviewing(false);
   return (
     <>
       <button
         type="button"
         ref={chip}
-        className="ref"
+        className="ref ref-chip"
         data-ref={value}
         title={value}
         onClick={() => open(view ? `view:${view}` : value, said?.ref)}
@@ -229,12 +286,12 @@ export function RefChip({ value }: { value: string }) {
         onFocus={show}
         onBlur={hide}
       >
-        {label(parsed, seq, value)}
+        {label(parsed, owner, value)}
       </button>
       {previewing && (
         <div ref={layer} popover="manual" className="ref-preview" role="tooltip">
           <p className="ref-target">{value}</p>
-          <Preview parsed={parsed} />
+          {parsed.kind !== "other" && !view && <Preview key={value} parsed={parsed} />}
         </div>
       )}
     </>

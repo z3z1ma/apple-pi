@@ -3,6 +3,8 @@
 #[cfg(target_os = "macos")]
 mod login_path;
 
+mod zoom;
+
 use std::{
     ffi::OsString,
     io::{BufRead, BufReader},
@@ -249,7 +251,10 @@ fn report_failure(error: &dyn std::fmt::Display) {
 }
 
 fn main() {
+    let zoom = zoom::Zoom::default();
     let result = tauri::Builder::default()
+        .menu(zoom::menu)
+        .on_menu_event(move |app, event| zoom.apply(app, event.id().as_ref()))
         .setup(|app| {
             // Tauri panics on setup errors, so report them and request a regular exit instead.
             if let Err(error) = setup(app) {

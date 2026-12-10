@@ -1,16 +1,15 @@
-.snooze-dialog form {
-  display: grid;
-  gap: var(--s4);
-  max-width: 28rem;
+.snooze-dialog {
+  width: min(440px, calc(100vw - var(--s5)));
 }
-
-.snooze-dialog label {
-  display: grid;
-  gap: var(--s2);
+.snooze-dialog input[type="datetime-local"] {
+  padding: 0 var(--s2);
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--line-2);
+  border-radius: 0;
+  background: var(--bg);
+  font: 400 var(--mono-l)/1 var(--f-mono);
 }
-
-.snooze-dialog footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--s2);
+.snooze-dialog .form p.fail-fact {
+  color: var(--fail);
 }

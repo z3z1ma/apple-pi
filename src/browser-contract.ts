@@ -19,6 +19,8 @@ export interface StoredEntry {
   stack_version_id: number;
 }
 
+export type EntryMention = { seq: number; id: string; label: string };
+
 export type TaskStatus = "draft" | "ready" | "blocked" | "closed";
 
 export interface Task {

@@ -3,12 +3,13 @@
 }
 #settings section {
   display: grid;
-  gap: var(--s2);
-  padding-block: var(--s3);
+  gap: var(--s3);
+  padding-block: var(--s3) 0;
   border-top: 1px solid var(--line);
 }
 #settings section .btn {
   justify-self: start;
+  min-height: var(--s6);
 }
 #settings .sound-toggle {
   grid-template-columns: auto minmax(0, 1fr);
@@ -18,4 +19,5 @@
 #settings .sound-toggle input {
   width: auto;
   accent-color: var(--ink);
+  margin: 0;
 }

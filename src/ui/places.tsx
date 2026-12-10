@@ -57,7 +57,13 @@ export function PlacesNav() {
             document.getElementById("places-more")?.hidePopover();
             openPlace(v.agent, v.path);
           },
-          [{ label: v.pinned ? "Unpin" : "Pin", run: () => void pin(v) }],
+          [
+            {
+              label: v.pinned ? "Unpin" : "Pin",
+              detail: v.pinned ? "Remove from pinned views" : "Keep in pinned views",
+              run: () => void pin(v),
+            },
+          ],
         )
       }
     >

@@ -6,7 +6,7 @@ import * as api from "./api.ts";
 import { openNeeds } from "./attention.ts";
 import type { Checkpoint, HostState } from "./api.ts";
 import { clock } from "./api.ts";
-import { busy, elapsed, stopsAll, useNow } from "./facts.ts";
+import { busy, dollars, elapsed, stopsAll, useNow } from "./facts.ts";
 import { KEYS, Kbd } from "./keys.tsx";
 import { Path } from "./path.tsx";
 import { ask, Copy } from "./controls.tsx";
@@ -239,11 +239,13 @@ function HostPlate({
   live,
   lastEvent,
   working,
+  spend,
 }: {
   state: HostState;
   live: boolean;
   lastEvent: string;
   working: boolean;
+  spend: number;
 }) {
   const now = useNow();
   const { host } = state;
@@ -296,6 +298,38 @@ function HostPlate({
             <Copy value={host.state_dir} />
           </dd>
         </dl>
+        <div className="host-tools">
+          <button className="btn mobile-meter" disabled={!live} popoverTarget="bash-budget">
+            <span>Bash</span>
+            <span>
+              {compact.format(state.bash.reserved)}/{compact.format(state.bash.total)} · {state.bash.queued} queued
+            </span>
+          </button>
+          <button
+            className="btn mobile-meter"
+            disabled={!live}
+            onClick={(event) => {
+              event.currentTarget.closest<HTMLElement>("#host-facts")?.hidePopover();
+              document.querySelector<HTMLButtonElement>(".hostbar .spend")?.click();
+            }}
+          >
+            <span>Usage history</span>
+            <span>{dollars(spend)}</span>
+          </button>
+          <button
+            className="btn"
+            disabled={!live}
+            onClick={(event) => {
+              event.currentTarget.closest<HTMLElement>("#host-facts")?.hidePopover();
+              openCheckpoint();
+            }}
+          >
+            Checkpoint…
+          </button>
+          <button className="btn" onClick={toggleTheme}>
+            Light or dark
+          </button>
+        </div>
         <div className="row">
           <button className="btn stop open-stop-host" disabled={!live} onClick={() => stopHost(state)}>
             Stop host…
@@ -385,7 +419,7 @@ export function HostBar({
         {place.view !== "floor" && <span className="back">Floor</span>}
       </a>
       {state ? (
-        <HostPlate state={state} live={connected} lastEvent={lastEvent} working={working} />
+        <HostPlate state={state} live={connected} lastEvent={lastEvent} working={working} spend={spend} />
       ) : (
         <span className="cell host-plate down">connecting</span>
       )}
@@ -432,9 +466,9 @@ export function HostBar({
   );
 }
 
-function Glyph() {
+export function Glyph({ className = "brand-glyph" }: { className?: string }) {
   return (
-    <svg className="brand-glyph" viewBox="0 0 20 20" aria-hidden="true">
+    <svg className={className} viewBox="0 0 20 20" aria-hidden="true">
       <circle cx="10" cy="10" r="8.75" fill="none" stroke="currentColor" strokeWidth="1.5" />
       <path d="M6 7h8M8 7v7M12 7v7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="square" />
     </svg>

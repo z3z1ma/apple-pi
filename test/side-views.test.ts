@@ -42,14 +42,14 @@ test("a side fork leaves the source open; side tabs keep their addresses through
     getSelection()!.addRange(range);
     dispatchEvent(new PointerEvent("pointerup"));
   });
-  await page.locator(".quote-tools:popover-open").getByRole("button", { name: "Ask a fork" }).click();
+  await page.locator(".quote-tools:popover-open").getByRole("button", { name: "Side-Thread" }).click();
   const fork = page.locator("#fork-form:popover-open");
   await fork.getByRole("textbox", { name: "Name of the new agent" }).fill("Sol");
   const message = fork.getByRole("textbox", { name: "First message" });
   const prompt = await message.inputValue();
   assert.match(prompt, /Selected passage \(entry:Mira\/.+\):\n> Source answer\./);
   await message.fill(`${prompt}What alternate approach would you take?`);
-  await fork.getByRole("button", { name: "Ask fork beside" }).click();
+  await fork.getByRole("button", { name: "Start Side-Thread" }).click();
   const side = page.locator(".panel");
   await side.locator(".side-entry", { hasText: "Fork answer." }).waitFor();
   await side.locator(".side-entry", { hasText: "What alternate approach would you take?" }).waitFor();
@@ -58,11 +58,62 @@ test("a side fork leaves the source open; side tabs keep their addresses through
   await send(host, "Sol", "Continue in the side view.");
   await side.locator(".side-entry", { hasText: "Updated side answer." }).waitFor();
 
+  const screenshotDir = process.env.APPLE_PI_PANEL_SCREENSHOTS;
+  if (screenshotDir) {
+    mkdirSync(screenshotDir, { recursive: true });
+    await page.screenshot({ path: join(screenshotDir, "panel-agent-light.png") });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.screenshot({ path: join(screenshotDir, "panel-agent-dark.png") });
+    await page.emulateMedia({ colorScheme: "light" });
+  }
   const add = side.getByRole("button", { name: "Add side view" });
   await add.click();
   await side.getByRole("textbox", { name: "File path or evidence reference" }).fill(file);
   await side.getByRole("button", { name: "Open reference" }).click();
   await side.locator(".file-view", { hasText: "Side file content" }).waitFor();
+  if (screenshotDir) {
+    await page.screenshot({ path: join(screenshotDir, "panel-file-light.png") });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.screenshot({ path: join(screenshotDir, "panel-file-dark.png") });
+    await page.emulateMedia({ colorScheme: "light" });
+  }
+  await add.click();
+  await side.getByRole("button", { name: /Board ·/ }).click();
+  await side.getByText("Side instrument content").waitFor();
+  assert.equal(
+    await page.locator("html[data-view-page]").count(),
+    0,
+    "a side instrument cannot alter the main composer",
+  );
+  if (screenshotDir) {
+    await page.screenshot({ path: join(screenshotDir, "panel-light.png") });
+  }
+  await page.emulateMedia({ colorScheme: "dark" });
+  await add.click();
+  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, "panel-browser-dark.png") });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const tabbar = side.locator(".side-tabbar");
+  const tablist = side.getByRole("tablist");
+  const selected = tablist.getByRole("tab", { selected: true });
+  assert.equal(await selected.textContent(), "Add view");
+  const selectedBounds = await selected.boundingBox();
+  const listBounds = await tablist.boundingBox();
+  assert.ok(
+    selectedBounds &&
+      listBounds &&
+      selectedBounds.x >= listBounds.x - 1 &&
+      selectedBounds.x + selectedBounds.width <= listBounds.x + listBounds.width + 1,
+  );
+  assert.ok(await tabbar.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  assert.ok(await side.locator(".side-browser").evaluate((el) => el.scrollWidth <= el.clientWidth));
+  assert.ok((await add.boundingBox())!.width >= 44);
+  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, "panel-mobile-dark.png") });
+  await selected.focus();
+  await selected.press("ArrowLeft");
+  await side.getByText("Side instrument content").waitFor();
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await page.emulateMedia({ colorScheme: "light" });
+  // The browser tab is transient and is removed when opening another view.
   await add.click();
   await side.getByRole("button", { name: /Board ·/ }).click();
   await side.getByText("Side instrument content").waitFor();

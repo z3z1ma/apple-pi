@@ -205,6 +205,7 @@ export function AttachmentButton({
         >
           <path d="M7 12.8 13.4 6.4a2.2 2.2 0 0 1 3.1 3.1l-7.7 7.7a4.1 4.1 0 0 1-5.8-5.8l8-8a1.9 1.9 0 0 1 2.7 0" />
         </svg>
+        <span className="composer-tool-label">Attach</span>
       </button>
     </>
   );

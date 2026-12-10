@@ -109,7 +109,6 @@ function AgentIdentity({ t, pinned, under }: { t: TrajectoryInfo; pinned: boolea
         </span>
       )}
       {under && !t.parent && <span className="from">under {under}</span>}
-      {t.purpose && <span className="purpose">{t.purpose}</span>}
     </span>
   );
 }
@@ -149,7 +148,7 @@ function AgentRow({
   return (
     <div
       className="agent-row"
-      style={{ marginLeft: depth * 16 }}
+      style={{ marginLeft: Math.min(depth, 3) * 12 }}
       data-depth={depth}
       data-pinned={pinned}
       onContextMenu={(event) => {
@@ -181,6 +180,11 @@ function AgentRow({
         <Mark state={state} name={t.name} size={depth ? "sm" : "md"} ring={doing.ring} needs={doing.needs} />
         <span className="who">
           <AgentIdentity t={t} pinned={pinned} under={under} />
+          {t.purpose && (
+            <span className="purpose" title={t.purpose}>
+              {t.purpose}
+            </span>
+          )}
           <span className={`doing${rowStatus(doing, t)}`}>
             {archived ? "archived · " : ""}
             {snoozed && "snoozed · "}
@@ -294,7 +298,7 @@ function RollUp({
 }) {
   const { working, quiet, idle, asks, unread, spend, summary } = rollupCounts(below, tiers, needs);
   return (
-    <div className="rollup" style={{ marginLeft: depth * 16 }} data-name={t.name}>
+    <div className="rollup" style={{ marginLeft: Math.min(depth, 3) * 12 }} data-name={t.name}>
       <button
         className="fold"
         aria-expanded={open}
@@ -332,7 +336,7 @@ function RollUp({
 function QuietLine({ state, agents, depth }: { state: HostState; agents: TrajectoryInfo[]; depth: number }) {
   const live = useContext(Live);
   return (
-    <p className="quiet-line" style={{ marginLeft: depth * 16 }}>
+    <p className="quiet-line" style={{ marginLeft: Math.min(depth, 3) * 12 }}>
       {agents.map((t) => (
         <button
           key={t.name}
@@ -614,10 +618,14 @@ function Agents({
   return (
     <>
       <label className="filter">
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <circle cx="6.5" cy="6.5" r="4" />
+          <path d="m9.5 9.5 4 4" />
+        </svg>
         <input
           ref={field}
           type="search"
-          placeholder="Filter"
+          placeholder="Filter agents"
           aria-label="Filter agents"
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
@@ -698,7 +706,9 @@ function CommandRow({ c, now, lost }: { c: HostState["commands"][number]; now: n
       </div>
       <ProcessMenu menu={menu} label={`Actions for command ${c.id}`}>
         <button role="menuitem" disabled={lost} onClick={() => (menu.current!.hidePopover(), cancel())}>
-          Cancel command
+          <span>
+            Cancel command <small>Stop the running or queued command</small>
+          </span>
         </button>
       </ProcessMenu>
     </>
@@ -728,13 +738,19 @@ function TerminalRow({ t, place, lost }: { t: HostState["terminals"][number]; pl
       </button>
       <ProcessMenu menu={menu} label={`Actions for terminal ${t.id.slice(0, 8)}`}>
         <button role="menuitem" onClick={() => (menu.current!.hidePopover(), open())}>
-          Open terminal
+          <span>
+            Open terminal <small>Switch to the terminal</small>
+          </span>
         </button>
         <button role="menuitem" onClick={() => (menu.current!.hidePopover(), openSide(`terminal:${t.id}`))}>
-          Open beside
+          <span>
+            Open beside <small>Keep the current page visible</small>
+          </span>
         </button>
         <button role="menuitem" disabled={lost} onClick={() => (menu.current!.hidePopover(), hangUpTerminal(t.id))}>
-          Hang up
+          <span>
+            Hang up <small>Close this terminal session</small>
+          </span>
         </button>
       </ProcessMenu>
     </>

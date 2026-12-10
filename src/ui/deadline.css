@@ -12,11 +12,15 @@
 }
 .deadline-presets {
   display: grid;
-  grid-template-columns: repeat(4, auto);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--s1);
 }
 .deadline-presets .btn {
   justify-content: center;
+  padding-inline: var(--s1);
+  white-space: normal;
+  height: auto;
+  min-height: var(--s6);
 }
 .deadline-calendar {
   border-block: 1px solid var(--line);
@@ -29,7 +33,7 @@
 .deadline-days {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 2px;
+  gap: var(--s1);
   text-align: center;
   font: 400 var(--mono)/1.4 var(--f-mono);
 }
@@ -38,9 +42,10 @@
   padding-block: var(--s1);
 }
 .deadline-days > button {
-  height: 30px;
+  min-height: var(--s6);
   border: 1px solid transparent;
   background: transparent;
+  padding: 0;
 }
 .deadline-days > button[data-adjacent="true"] {
   color: var(--fg-3);
@@ -66,4 +71,9 @@
   font-size: var(--mono-s);
   color: var(--fg-3);
   overflow-wrap: anywhere;
+}
+@media (max-width: 340px) {
+  .deadline-presets {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }

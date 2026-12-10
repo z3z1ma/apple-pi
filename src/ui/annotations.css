@@ -1,13 +1,25 @@
 .annotation-dialog {
-  max-width: min(36rem, 90vw);
-  width: 36rem;
-  padding: 1rem;
+  width: min(36rem, calc(100vw - var(--s5)));
+}
+.annotation-dialog[open] {
+  display: grid;
+  gap: var(--s3);
 }
 .annotation-dialog blockquote {
+  margin: 0;
+  padding-left: var(--s3);
+  border-left: 1px solid var(--line-2);
+  font: 400 var(--sans-l)/1.5 var(--f-sans);
   max-height: 12rem;
   overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.annotation-dialog .rv-editor-do {
+  justify-content: flex-end;
+}
+.annotation-dialog .rv-editor-do .btn {
+  min-height: var(--s6);
 }
 .annotation-ref {
   overflow-wrap: anywhere;
@@ -31,5 +43,5 @@
   flex-wrap: wrap;
 }
 .picture-dialog .annotation-image-stage img {
-  max-height: calc(var(--app-height, 100dvh) - 260px);
+  max-height: max(96px, calc(var(--app-height, 100dvh) - 260px));
 }

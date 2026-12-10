@@ -206,6 +206,7 @@ export function UsageInspector({ spend, lost }: { spend: number; lost: boolean }
           setOpen(true);
         }}
       >
+        <span className="k">Usage</span>
         <span className="v">{dollars(spend)}</span>
       </button>
       <dialog ref={dialog} className="usage-inspector" aria-labelledby="usage-title" onClose={() => setOpen(false)}>

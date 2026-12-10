@@ -17,6 +17,9 @@ function placeMenu(menu: HTMLElement, point: MenuPoint) {
 
 export function showMenu(menu: HTMLElement, source: HTMLElement, point?: MenuPoint) {
   if (point) {
+    // A secondary click may have selected a word before contextmenu fired.
+    // Pointer menus own this gesture, not the text-selection tools.
+    window.getSelection()?.removeAllRanges();
     menu.dataset.contextMenu = "true";
     // Measure at the viewport origin before positioning, so a right-edge click
     // does not squeeze the menu into the small space to its right.

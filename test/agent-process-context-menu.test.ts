@@ -38,7 +38,7 @@ test("agent cards and machine processes reuse the existing actions in pointer me
   const card = page.locator(".agent-card:popover-open");
   await card.waitFor();
   await card.locator(".card-h").click({ button: "right" });
-  await agentMenu.getByRole("menuitem", { name: "Record" }).click();
+  await agentMenu.getByRole("menuitem", { name: /^Record\b/ }).click();
   await page.waitForURL(/\/agent\/Mira/);
   const command = page.locator(".machine .proc.command", { hasText: "sleep 60" });
   await command.click({ button: "right" });

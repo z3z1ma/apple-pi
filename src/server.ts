@@ -32,6 +32,7 @@ import { serveStatic } from "./server-assets.ts";
 import { attachmentDisposition } from "./attachments.ts";
 import { isImageMimeType, MAX_ATTACHMENT_BYTES } from "./core/attachments.ts";
 import { readJson, send, refuse } from "./server-http.ts";
+import { mentionEntries } from "./mention-entries.ts";
 import { getPrompt, listPrompts } from "./prompt-library.ts";
 import { captureWorkspacePatch, changeSource, listWorkspaceChanges } from "./workspace-changes.ts";
 const requestAcceptsJson = (request: IncomingMessage) => request.headers.accept?.includes("application/json") ?? false;
@@ -192,6 +193,17 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       "GET",
       /^\/api\/trajectories\/([^/]+)$/,
       ({ params: [key] }) => host.store.record(key!) ?? refuse(404, `No agent ${key}.`),
+    ],
+    [
+      "GET",
+      /^\/api\/trajectories\/([^/]+)\/entry-mentions$/,
+      ({ params: [key], url, response }) =>
+        mentionEntries(
+          host.store,
+          host.store.record(key!)?.id ?? host.store.requireTrajectory(key!).id,
+          url.searchParams.get("q") ?? "",
+          () => response.destroyed,
+        ),
     ],
     [
       "GET",

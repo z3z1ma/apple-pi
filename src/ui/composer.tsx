@@ -15,7 +15,7 @@ import { canonicalOperationName } from "../core/operation-names.ts";
 import { isNameWord, isHumanName } from "../core/trajectory-name.ts";
 import { withReferences } from "../references.ts";
 import * as api from "./api.ts";
-import { operation, type HostState, type HumanRequest, type StoredEntry, type TrajectoryInfo } from "./api.ts";
+import { operation, type HostState, type HumanRequest, type TrajectoryInfo } from "./api.ts";
 import { useTiers } from "./attention.ts";
 import {
   EMPTY,
@@ -132,22 +132,6 @@ function caretPoint(area: HTMLTextAreaElement, at: number) {
   const point = { x: box.left + mark.offsetLeft - area.scrollLeft, y: box.top + mark.offsetTop - area.scrollTop };
   mirror.remove();
   return point;
-}
-
-// An entry as one printed line: its words, or what it ran.
-function entryText({ entry }: StoredEntry) {
-  const content = (entry as any).message?.content ?? (entry as any).content;
-  const call = (b: any) =>
-    b.name === "bash"
-      ? `Ran ${b.arguments?.command ?? ""}`
-      : [b.name, ...Object.values(b.arguments ?? {}).filter((v) => typeof v === "string")].join(" ");
-  const text =
-    typeof content === "string"
-      ? content
-      : Array.isArray(content)
-        ? content.map((b: any) => (b.type === "text" ? b.text : b.type === "toolCall" ? call(b) : "")).join(" ")
-        : "";
-  return text.replace(/\s+/g, " ").trim();
 }
 
 // A link to an entry, an output line, a file or a view of this interface, as the exact reference it shows.
@@ -326,7 +310,6 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
   const [closedAt, setClosedAt] = useState(-1);
   const [active, setActive] = useState(0);
   const [listed, setListed] = useState<Record<string, { name: string; dir: boolean }[]>>({});
-  const [entries, setEntries] = useState<{ name: string; list: StoredEntry[] } | null>(null);
   const [models, setModels] = useState<Awaited<ReturnType<typeof api.models>>>([]);
   const list = useRef<HTMLDivElement>(null);
   const caretNext = useRef<number | null>(null);
@@ -388,6 +371,8 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
   const promptOpen = pickerOpen(open, token, "prompt");
   const mentionOpen = pickerOpen(open, token, "mention");
   const prompts = usePrompts(promptOpen);
+  const entries = useMentionEntries(mentionOpen ? entriesOf : null, query);
+  const searchingEntries = awaitingEntries(mentionOpen, entriesOf, entries);
 
   // A response belongs to the exact draft and caret where it was requested.
   useLayoutEffect(() => {
@@ -409,13 +394,8 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
   }, [mentionOpen, folder, roots.join("\n")]);
 
   useEffect(() => {
-    if (mentionOpen && entriesOf && entries?.name !== entriesOf)
-      api.entries(entriesOf).then(
-        (list) => setEntries({ name: entriesOf, list }),
-        () => {},
-      );
     if (!mentionOpen) setListed({});
-  }, [mentionOpen, entriesOf]);
+  }, [mentionOpen]);
 
   function replaceToken(insert: string) {
     const text = message.text.slice(0, token!.start) + insert + message.text.slice(caret);
@@ -482,7 +462,7 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
       token,
       leaf,
       entries,
-      entriesOf,
+      searchingEntries,
       update,
       replaceToken,
       pickFile,
@@ -861,7 +841,7 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
     if (!open) return false;
     if (promptOpen && event.key === "Enter" && event.shiftKey) return false;
     if (chooseRow(event)) return true;
-    if (promptOpen && prompts === null && ["Enter", "Tab"].includes(event.key)) {
+    if (waitingForPicker(searchingEntries, promptOpen, prompts, event.key)) {
       event.preventDefault();
       return true;
     }
@@ -1086,6 +1066,7 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
         {fresh.additionalModels?.map((model, i) => (
           <div className="additional-model" key={i}>
             <input
+              placeholder={`Additional model ${i + 1}`}
               aria-label={`Additional model ${i + 1}`}
               list="new-agent-models"
               value={model}
@@ -1100,6 +1081,7 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
             />
             <button
               type="button"
+              className="btn model-remove"
               aria-label={`Remove model ${i + 1}`}
               onClick={() =>
                 update({
@@ -1166,7 +1148,7 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
               onToggle={(e) => e.newState === "open" && api.models().then(setModels, () => setModels([]))}
             >
               <div className="form">
-                <span className="label">The new agent</span>
+                <h2>New agent</h2>
                 <label>
                   Name{" "}
                   <input
@@ -1386,41 +1368,58 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
   }
   function renderWritingControls() {
     return (
-      <>
-        <button
-          type="button"
-          className="composer-attach stash-button"
-          disabled={!live || Boolean(stashBlocked())}
-          title="Park or restore prompt (Ctrl/⌘+S)"
-          aria-label={hasWords(message) ? "Park prompt" : "Prompt stash"}
-          onClick={stashAction}
-        >
-          ▤{stash.length > 0 && <sup>{stash.length}</sup>}
-        </button>
-        {renderSendButton()}
-        {(message.fresh || nextName()) && (
+      <div className="composer-toolbar">
+        <div className="composer-tools" aria-label="Draft tools">
+          <AttachmentButton
+            disabled={!live || attachments.uploading}
+            add={(files) => void attachments.add(files)}
+            input={input}
+          />
           <button
             type="button"
-            className="btn send-advance"
-            disabled={sendDisabled() || !saying}
-            title="Ctrl/⌘+Enter"
-            onClick={() => void send(true)}
+            className="composer-attach stash-button"
+            disabled={!live || Boolean(stashBlocked())}
+            title="Park or restore prompt (Ctrl/⌘+S)"
+            aria-label={hasWords(message) ? "Park prompt" : "Prompt stash"}
+            aria-expanded={stashOpen}
+            onClick={stashAction}
           >
-            {message.fresh ? "Start and continue" : "Send and next"}
+            <svg
+              viewBox="0 0 20 20"
+              width="20"
+              height="20"
+              aria-hidden="true"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+            >
+              <path d="M5 2.5h11v13H5zM2 6v12h11M8 6.5h5M8 9.5h5" />
+            </svg>
+            <span className="composer-tool-label">{hasWords(message) ? "Park" : "Stash"}</span>
+            {stash.length > 0 && <span className="stash-count">{stash.length}</span>}
           </button>
-        )}
-      </>
+        </div>
+        <div className="composer-send-actions">
+          {(message.fresh || nextName()) && (
+            <button
+              type="button"
+              className="btn send-advance"
+              disabled={sendDisabled() || !saying}
+              title="Ctrl/⌘+Enter"
+              onClick={() => void send(true)}
+            >
+              {message.fresh ? "Start and continue" : "Send and next"}
+            </button>
+          )}
+          {renderSendButton()}
+        </div>
+      </div>
     );
   }
   function renderWriting() {
     return (
       <>
         <div className="write">
-          <AttachmentButton
-            disabled={!live || attachments.uploading}
-            add={(files) => void attachments.add(files)}
-            input={input}
-          />
           <textarea
             ref={input}
             name="text"
@@ -1499,28 +1498,38 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
       <>
         {stashOpen && (
           <div className="prompt-stash" aria-label="Prompt stash">
-            {stash.length === 0 && <p>No parked prompts.</p>}
+            <header className="stash-head">
+              <h2>Prompt stash</h2>
+              <span className="count">{stash.length}</span>
+            </header>
+            {stash.length === 0 && <p className="empty">No parked prompts.</p>}
             {stash.map((record) => (
-              <div className="parked-prompt" key={record.id}>
-                <strong>{record.context}</strong>
-                <span title={record.message.text}>{record.message.text || "(references or attachments)"}</span>
-                <small>
-                  To:{" "}
-                  {[
-                    ...record.delivery.to,
-                    ...(record.delivery.task === null
-                      ? []
-                      : [`task ${record.delivery.task}${record.delivery.broadcast ? " broadcast" : " record"}`]),
-                    ...(record.message.fresh ? ["new agent"] : []),
-                  ].join(" + ") || "unaddressed"}
-                </small>
-                <button type="button" className="link" onClick={() => restoreParked(record, false)}>
-                  Restore as addressed
-                </button>
-                <button type="button" className="link" onClick={() => restoreParked(record, true)}>
-                  Restore here
-                </button>
-              </div>
+              <article className="parked-prompt" key={record.id}>
+                <div className="parked-content">
+                  <span className="parked-context">{record.context}</span>
+                  <p className="parked-preview" title={record.message.text}>
+                    {record.message.text || "(references or attachments)"}
+                  </p>
+                  <p className="parked-delivery">
+                    To:{" "}
+                    {[
+                      ...record.delivery.to,
+                      ...(record.delivery.task === null
+                        ? []
+                        : [`task ${record.delivery.task}${record.delivery.broadcast ? " broadcast" : " record"}`]),
+                      ...(record.message.fresh ? ["new agent"] : []),
+                    ].join(" + ") || "unaddressed"}
+                  </p>
+                </div>
+                <div className="parked-actions">
+                  <button type="button" className="btn small" onClick={() => restoreParked(record, false)}>
+                    Restore as addressed
+                  </button>
+                  <button type="button" className="link" onClick={() => restoreParked(record, true)}>
+                    Restore here
+                  </button>
+                </div>
+              </article>
             ))}
           </div>
         )}
@@ -1616,6 +1625,19 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
   );
 }
 
+function awaitingEntries(open: boolean, name: string | null, entries: ReturnType<typeof useMentionEntries>) {
+  return Boolean(open && name && !entries);
+}
+
+function waitingForPicker(
+  searchingEntries: boolean,
+  promptOpen: boolean,
+  prompts: ReturnType<typeof usePrompts>,
+  key: string,
+) {
+  return (searchingEntries || (promptOpen && prompts === null)) && ["Enter", "Tab"].includes(key);
+}
+
 function pickerOpen(open: boolean, token: ReturnType<typeof tokenAt>, kind: "mention" | "prompt") {
   return open && token?.kind === kind;
 }
@@ -1703,8 +1725,8 @@ type RowInputs = {
   listed: Record<string, { name: string; dir: boolean }[]>;
   token: ReturnType<typeof tokenAt>;
   leaf: string;
-  entries: { name: string; list: StoredEntry[] } | null;
-  entriesOf: string | null;
+  entries: ReturnType<typeof useMentionEntries>;
+  searchingEntries: boolean;
   update: (change: Partial<Message>) => void;
   replaceToken: (insert: string) => string;
   pickFile: (path: string) => Promise<void>;
@@ -1776,11 +1798,15 @@ function mentionRows(options: RowInputs) {
           })),
       );
     appendFileRows({ ...options, rows, state, token: token! });
-    appendEntryRows({ ...options, rows, has });
+    appendEntryRows({ ...options, rows });
     const named = token!.query;
-    if (!message.fresh && !has("a new agent") && unusedName(named, state)) rows.push(fresh(named));
+    if (canNameFresh(options, has("a new agent"), named, state)) rows.push(fresh(named));
   }
   return rows;
+}
+
+function canNameFresh(options: RowInputs, hasNewAgent: boolean, named: string, state: HostState) {
+  return !options.searchingEntries && !options.message.fresh && !hasNewAgent && unusedName(named, state);
 }
 
 function withoutPlacedRecipients(placed: Placed | null) {
@@ -1904,27 +1930,50 @@ function taskCreator(
   return creator;
 }
 
-function appendEntryRows({
-  entries,
-  entriesOf,
-  query,
-  addRefs,
-  replaceToken,
-  rows,
-  has,
-}: RowInputs & { rows: Row[]; has: (s: string) => boolean }) {
-  if (entries && entries.name === entriesOf)
-    for (const e of [...entries.list].reverse()) {
-      const text = entryText(e);
-      if (!text || !(/^#?\d+$/.test(query) ? String(e.seq).startsWith(query.replace("#", "")) : has(text))) continue;
+function appendEntryRows({ entries, addRefs, replaceToken, rows }: RowInputs & { rows: Row[] }) {
+  if (entries)
+    for (const e of entries.list)
       rows.push({
-        key: `entry:${e.entry.id}`,
+        key: `entry:${e.id}`,
         group: `Entries of ${entries.name}`,
-        label: text,
+        label: e.label,
         lead: `#${e.seq}`,
-        pick: () => addRefs([`entry:${entries.name}/${e.entry.id}`], { text: replaceToken("") }),
+        pick: () => addRefs([`entry:${entries.name}/${e.id}`], { text: replaceToken("") }),
       });
+}
+
+// Fetch only matching entry labels, rather than downloading and filtering the whole record on every key.
+function useMentionEntries(name: string | null, query: string) {
+  const [found, setFound] = useState<{
+    name: string;
+    query: string;
+    list: Awaited<ReturnType<typeof api.mentionEntries>>;
+  } | null>(null);
+  useEffect(() => {
+    if (!name) {
+      setFound(null);
+      return;
     }
+    const controller = new AbortController();
+    const timer = setTimeout(
+      () => {
+        api.mentionEntries(name, query, controller.signal).then(
+          (list) => {
+            if (!controller.signal.aborted) setFound({ name, query, list });
+          },
+          () => {
+            if (!controller.signal.aborted) setFound({ name, query, list: [] });
+          },
+        );
+      },
+      query ? 100 : 0,
+    );
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [name, query]);
+  return found?.name === name && found.query === query ? found : null;
 }
 
 function unusedName(named: string, state: HostState) {

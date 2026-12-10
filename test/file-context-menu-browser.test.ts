@@ -26,7 +26,11 @@ test("task files and views offer their existing open, copy and attach actions on
   await page.getByRole("tab", { name: "Files" }).click();
   const menu = page.locator(".file-menu:popover-open");
   await page.locator(".file-row", { hasText: "notes/" }).click({ button: "right" });
-  assert.deepEqual(await menu.getByRole("menuitem").allTextContents(), ["Open folder"]);
+  assert.equal(await menu.getByRole("menuitem").count(), 1);
+  assert.equal(
+    await menu.getByRole("menuitem", { name: "Open folder" }).locator("small").innerText(),
+    "Browse this folder",
+  );
   await menu.getByRole("menuitem", { name: "Open folder" }).click();
   const file = page.locator(".file-row", { hasText: "detail.txt" });
   await file.click({ button: "right" });

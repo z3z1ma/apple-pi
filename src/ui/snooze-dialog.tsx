@@ -34,7 +34,7 @@ export function SnoozeDialog({ state, needs }: { state: HostState | undefined; n
   }
   return (
     <dialog className="snooze-dialog" aria-label="Snooze until a time" ref={dialog}>
-      <form onSubmit={(event) => (event.preventDefault(), submit())}>
+      <form className="form" onSubmit={(event) => (event.preventDefault(), submit())}>
         <h2>Snooze {t?.name}</h2>
         <label>
           Until (local time){" "}
@@ -46,7 +46,7 @@ export function SnoozeDialog({ state, needs }: { state: HostState | undefined; n
             {error}
           </p>
         )}
-        <footer>
+        <footer className="row">
           <button type="button" className="btn" onClick={() => dialog.current?.close()}>
             Cancel
           </button>

@@ -114,7 +114,7 @@ import { Kbd, KEYS, pickedLines, typing } from "./keys.tsx";
 import { go, paths, setParam, useRoute } from "./route.ts";
 import { ask } from "./controls.tsx";
 import { clearMenuPoint, showMenu, type MenuPoint } from "./context-menu.ts";
-import { Copy, When } from "./shell.tsx";
+import { Copy, Glyph, When } from "./shell.tsx";
 import { retireAgent, retireBlockReason } from "./agent-retire.tsx";
 import { RefChip, RefName, Words } from "./words.tsx";
 import { viewBlocks } from "../instruments/validate.ts";
@@ -1447,13 +1447,13 @@ function forkFormKey(at: ForkPoint | null, info: TrajectoryInfo | undefined) {
 }
 
 function forkTitle(from: string, at: ForkPoint | null) {
-  if (at?.passage) return `Ask a fork about this selection · ${from} #${at.seq}`;
+  if (at?.passage) return `Side-Thread from this selection · ${from} #${at.seq}`;
   return at?.edit ? `Edit and fork ${from} from #${at.edit.seq}` : `Fork ${from} from #${at?.seq}`;
 }
 function ForkSubmit({ selected }: { selected: boolean }) {
   return selected ? (
     <button className="btn primary" value="beside">
-      Ask fork beside
+      Start Side-Thread
     </button>
   ) : (
     <>
@@ -1948,8 +1948,11 @@ function itemEvents({ act, item, chosen }: ItemProps, keys: Record<string, () =>
       !(event.target as HTMLElement).closest("button, a, summary, pre, input, textarea") &&
       getSelection()?.isCollapsed !== false &&
       act.choose(chosen ? null : item),
+    onPointerDown: (event: import("react").PointerEvent<HTMLElement>) => {
+      if (event.button === 2 && !typing(event.target)) event.preventDefault();
+    },
     onContextMenu: (event: import("react").MouseEvent<HTMLElement>) => {
-      if ((event.target as HTMLElement).closest("input, textarea, [contenteditable=true]")) return;
+      if (typing(event.target)) return;
       const button = event.currentTarget.querySelector<HTMLElement>(".entry-actions .more");
       if (!button) return;
       event.preventDefault();
@@ -2332,7 +2335,7 @@ function AskForkSelection({
   const first = item.entries[0];
   return (
     <button type="button" onClick={() => ask(item, { id: first.entry.id, seq: first.seq, passage: quote })}>
-      Ask a fork
+      Side-Thread
     </button>
   );
 }
@@ -2365,7 +2368,9 @@ function RewindMenuItem({
   return (
     point && (
       <button role="menuitem" disabled={!live || disabled} onClick={() => onRewind(point)}>
-        Rewind to here
+        <span>
+          Rewind to here <small>Restore context through this entry</small>
+        </span>
       </button>
     )
   );
@@ -2916,6 +2921,8 @@ export function TrajectoryView({
         latest.current.float("send-form", item);
       },
       more: (item, button, point) => {
+        getSelection()?.removeAllRanges();
+        setQuote(null);
         setMenu({ item, owner: latest.current.ownerAt(item.entries[0].seq) });
         document.querySelector(".more[aria-expanded]")?.removeAttribute("aria-expanded");
         button.setAttribute("aria-expanded", "true");
@@ -3183,12 +3190,15 @@ export function TrajectoryView({
     const clear = () => getSelection()?.isCollapsed && setQuote(null);
     const keyed = (event: globalThis.KeyboardEvent) => event.shiftKey && offer();
     const log = logRef.current!;
-    addEventListener("pointerup", offer);
+    const pointer = (event: PointerEvent) => {
+      if (event.button === 0 && !menuRef.current?.matches(":popover-open")) offer();
+    };
+    addEventListener("pointerup", pointer);
     addEventListener("keyup", keyed);
     document.addEventListener("selectionchange", clear);
     log.addEventListener("scroll", placeQuote);
     return () => {
-      removeEventListener("pointerup", offer);
+      removeEventListener("pointerup", pointer);
       removeEventListener("keyup", keyed);
       document.removeEventListener("selectionchange", clear);
       log.removeEventListener("scroll", placeQuote);
@@ -3598,7 +3608,10 @@ export function TrajectoryView({
                   : act.fork(menu.item, { id: menu.item.entries.at(-1)!.entry.id, seq: menu.item.entries.at(-1)!.seq })
               }
             >
-              {fromHuman(menu.item) ? "Edit and fork" : "Fork"}
+              <span>
+                {fromHuman(menu.item) ? "Edit and fork" : "Fork"}{" "}
+                <small>Start an independent agent from this point</small>
+              </span>
             </button>
             <RewindMenuItem
               point={point}
@@ -3606,10 +3619,14 @@ export function TrajectoryView({
               onRewind={(point) => (closeMenu(), void rewindTo(point))}
             />
             <button role="menuitem" className="narrow" onClick={() => (pick(menuReference), closeMenu())}>
-              Attach
+              <span>
+                Attach <small>Add this reference to the composer</small>
+              </span>
             </button>
             <button role="menuitem" disabled={!live} onClick={() => act.send(menu.item, menuReference)}>
-              Send to an agent
+              <span>
+                Send to an agent <small>Share this entry with another agent</small>
+              </span>
             </button>
             {exchange && (
               <button
@@ -3617,12 +3634,16 @@ export function TrajectoryView({
                 className="show-exchange"
                 onClick={() => (setParam("panel", exchange), closeMenu())}
               >
-                Show exchange
+                <span>
+                  Show exchange <small>Open the message exchange</small>
+                </span>
               </button>
             )}
             {menuCompare && (
               <button role="menuitem" onClick={() => (setParam("panel", menuCompare), closeMenu())}>
-                Compare stack
+                <span>
+                  Compare stack <small>Inspect the context changes</small>
+                </span>
               </button>
             )}
             <button
@@ -3630,16 +3651,22 @@ export function TrajectoryView({
               className="quote-entry"
               onClick={() => (quoteEntry(menu.item, menuReference), closeMenu())}
             >
-              Quote
+              <span>
+                Quote <small>Insert the entry text in your message</small>
+              </span>
             </button>
             <button
               role="menuitem"
               onClick={() => copy(linkOf(menu.owner, menuLines?.entry ?? menu.item.entries[0].entry.id, menuLines))}
             >
-              Copy link
+              <span>
+                Copy link <small>Copy a link to this entry</small>
+              </span>
             </button>
             <button role="menuitem" onClick={() => copy(markdownOf(menu.item, menu.owner))}>
-              Copy text
+              <span>
+                Copy text <small>Copy the entry as Markdown</small>
+              </span>
             </button>
           </>
         )}
@@ -3664,6 +3691,7 @@ export function TrajectoryView({
       {!retired && <ForkForm from={name} at={forkAt} info={info} fallback={state?.model} />}
       <SendForm from={name} reference={sendRef} state={state} />
       <div className="log-frame">
+        <Glyph className="chat-watermark" />
         <div
           className={logClass(away)}
           ref={logRef}

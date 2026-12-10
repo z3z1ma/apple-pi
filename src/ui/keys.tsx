@@ -22,6 +22,8 @@ export const KEYS = {
     focus: { keys: [["F6", "⇧F6"]], does: "cycle focus between rail, record, composer and side panel" },
     rail: { keys: [[`${mod}B`]], does: "fold or open the rail" },
     resize: { keys: [["←", "→"]], does: "resize a focused edge; double-click resets" },
+    zoom: { keys: [[`${mod}+`, `${mod}-`]], does: "zoom the workspace in or out" },
+    actualSize: { keys: [[`${mod}0`]], does: "reset workspace zoom" },
     help: { keys: [["?"]], does: "all keys" },
     close: { keys: [["Esc"]], does: "close the topmost layer, then picked lines, then the side panel" },
   },

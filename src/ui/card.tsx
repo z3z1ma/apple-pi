@@ -22,7 +22,6 @@ function agentContextTarget(event: MouseEvent, card: HTMLElement | null) {
   if (event.defaultPrevented || !(event.target instanceof Element)) return null;
   const element = event.target;
   if (element.closest(".row-menu, input, textarea, [contenteditable=true]")) return null;
-  if (document.getSelection()?.toString()) return null;
   const source = contextAgentSource(element, card);
   if (!source) return null;
   const name = source.dataset.agent ?? source.dataset.name;
@@ -76,19 +75,27 @@ function AgentContextMenu({
       }}
     >
       <button role="menuitem" onClick={() => (close(), go(paths.trajectory(t.name)))}>
-        Record
+        <span>
+          Record <small>Open the agent’s conversation</small>
+        </span>
       </button>
       <button role="menuitem" onClick={() => (close(), writeTo(t.name))}>
-        Write to {t.name}
+        <span>
+          Write to {t.name} <small>Compose a message</small>
+        </span>
       </button>
       {ask && (
         <button role="menuitem" disabled={!live} onClick={() => (close(), openNeeds(ask.key))}>
-          Answer
+          <span>
+            Answer <small>Open the pending request</small>
+          </span>
         </button>
       )}
       {failed && (
         <button role="menuitem" disabled={!live} onClick={() => (close(), retryAgent(t.name))}>
-          Retry
+          <span>
+            Retry <small>Ask the agent to try again</small>
+          </span>
         </button>
       )}
       <button
@@ -97,7 +104,9 @@ function AgentContextMenu({
         aria-description={stops(state, t.name)}
         onClick={() => (close(), api.stopTrajectory(t.name))}
       >
-        Stop
+        <span>
+          Stop <small>Interrupt the current run</small>
+        </span>
       </button>
       <AgentMenuItems
         state={state}

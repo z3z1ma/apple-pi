@@ -299,7 +299,10 @@ dialog[open] {
   width: 320px;
   position-area: bottom span-left;
   margin-top: var(--s1);
-  position-try-fallbacks: flip-block, flip-inline;
+  position-try-fallbacks:
+    flip-block,
+    flip-inline,
+    flip-block flip-inline;
 }
 /* Pointer-opened versions of the same anchored menus, clamped to the viewport. */
 [popover][data-context-menu] {
@@ -313,11 +316,12 @@ dialog[open] {
   overflow: auto;
 }
 dialog {
+  --dialog-pad: var(--s5);
   width: min(560px, calc(100vw - var(--s5)));
   max-width: none;
   max-height: calc(var(--app-height, 100dvh) - var(--s6));
   overflow-x: hidden;
-  padding: var(--s5);
+  padding: var(--dialog-pad);
 }
 dialog::backdrop {
   background: var(--scrim);
@@ -344,9 +348,9 @@ dialog::backdrop {
   margin-top: var(--s2);
 }
 dialog .form .row {
-  width: calc(100% + 2 * var(--s5));
-  margin: var(--s3) calc(-1 * var(--s5)) calc(-1 * var(--s5));
-  padding: var(--s3) var(--s5);
+  width: calc(100% + 2 * var(--dialog-pad));
+  margin: var(--s3) calc(-1 * var(--dialog-pad)) calc(-1 * var(--dialog-pad));
+  padding: var(--s3) var(--dialog-pad);
   border-top: 1px solid var(--line);
   background: var(--bg-2);
 }
@@ -391,6 +395,74 @@ dialog .form .row {
 }
 .btn.primary.stop:hover {
   background: color-mix(in srgb, var(--fail) 88%, var(--fg));
+}
+
+/* Floating forms use a more generous rhythm than the controls embedded in a page. Keep these
+   rules on the form surfaces, rather than changing the size of every .btn or .ref in the workspace. */
+:where(dialog, [popover]:not(#drawer, #new-agent)) > .form {
+  gap: var(--s3);
+}
+:where(dialog, [popover]:not(#drawer, #new-agent)) > .form h2 {
+  margin-bottom: var(--s1);
+}
+:where(dialog, [popover]:not(#drawer, #new-agent)) > .form label {
+  color: var(--fg-2);
+}
+:where(dialog, [popover]:not(#drawer, #new-agent))
+  > .form
+  :is(input:not([type]), input[type="text"], input[type="number"], input[type="datetime-local"], select) {
+  height: var(--s6);
+}
+:where(dialog, [popover]:not(#drawer, #new-agent)) > .form textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: calc(var(--s6) * 2);
+  padding: var(--s2);
+  resize: vertical;
+  border: 1px solid var(--line-2);
+  border-radius: 0;
+  background: var(--bg);
+  font: 400 var(--sans)/1.5 var(--f-sans);
+}
+:where(dialog, [popover]:not(#drawer, #new-agent)) > .form textarea:hover {
+  border-color: var(--fg-3);
+}
+:where(dialog, [popover]:not(#drawer, #new-agent)) > .form textarea:focus-visible {
+  outline-offset: 1px;
+}
+:where(dialog, [popover]:not(#drawer, #new-agent)) > .form .row .btn {
+  min-height: var(--s6);
+  height: auto;
+  padding-block: var(--s2);
+  white-space: normal;
+  text-align: center;
+  justify-content: center;
+}
+:where([popover]:not(#drawer, #new-agent)) > .form .row {
+  border-top: 1px solid var(--line);
+  padding-top: var(--s3);
+  margin-top: 0;
+}
+/* A menu can be opened beside a pointer or a trigger; it must stay usable on a short screen. */
+:where([popover]:not(#drawer, #new-agent, #mention-list, .quote-tools, .head-facts)) {
+  max-width: calc(100vw - var(--s2));
+  max-height: calc(var(--app-height, 100dvh) - var(--s2));
+  overscroll-behavior: contain;
+}
+:where(.entry-menu, .manage-agent-menu, .file-menu) button {
+  min-height: var(--s6);
+  white-space: normal;
+}
+:where(.entry-menu, .manage-agent-menu, .file-menu) button:focus-visible {
+  outline-offset: -2px;
+}
+.manage-agent-menu button + button {
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 480px) {
+  dialog {
+    --dialog-pad: var(--s4);
+  }
 }
 
 /* a fact printed before a click: what this control will do */

@@ -63,9 +63,6 @@
   color: var(--fg-2);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
-  box-shadow:
-    inset 0 -1px var(--bg),
-    inset 0 -2px var(--bg-2);
 }
 .hostbar .k {
   color: var(--fg-3);
@@ -75,7 +72,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--s2);
-  height: 28px;
+  height: 32px;
   padding: 0 var(--s2);
   border: 1px solid transparent;
   background: none;
@@ -133,7 +130,6 @@
   padding: 0;
   border-color: var(--line-2);
   background: var(--bg-2);
-  box-shadow: inset 0 1px var(--bg);
 }
 .hostbar .host-plate > * {
   display: inline-flex;
@@ -142,10 +138,10 @@
   padding: 0 var(--s2);
 }
 .hostbar .host-plate > * + * {
-  box-shadow: inset 1px 0 var(--line);
+  border-left: 1px solid var(--line);
 }
 .hostbar .host-plate {
-  flex: 0 0.001 auto;
+  flex: 0 1 auto;
   min-width: 0;
 }
 .hostbar .host-plate > * {
@@ -191,7 +187,7 @@
   }
 }
 .host-facts {
-  width: 360px;
+  width: min(360px, calc(100vw - var(--s4)));
 }
 .host-facts:popover-open {
   display: grid;
@@ -237,7 +233,8 @@
 .hostbar .do-anything {
   flex: 1 1 auto;
   max-width: var(--panel);
-  margin-inline: auto;
+  margin-inline: 0;
+  min-width: 40px;
   padding: 0 var(--s1) 0 var(--s2);
   border-color: var(--line-2);
   background: var(--bg-2);
@@ -250,17 +247,10 @@
   background: var(--bg-2);
 }
 .do-anything .hint {
-  flex: 1 0 auto;
-  width: 0;
-  align-self: stretch;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  flex: 1;
+  text-align: left;
+  min-width: 0;
   overflow: hidden;
-}
-.do-anything .hint::before {
-  content: "";
-  height: 100%;
 }
 .do-anything .kbd {
   flex: none;
@@ -276,7 +266,7 @@
 
 /* Needs You: a solid ink tile while anything waits; still and quiet otherwise */
 .hostbar .needs-tile {
-  min-width: 128px;
+  min-width: 132px;
   gap: 6px;
   padding: 0 var(--s1) 0 var(--s2);
   border-color: var(--line);
@@ -335,8 +325,8 @@
 .gauge {
   display: inline-flex;
   gap: 1px;
-  width: 79px;
-  height: 10px;
+  width: 100%;
+  height: var(--s1);
 }
 .gauge i {
   flex: 1;
@@ -366,11 +356,12 @@
   font-variant-numeric: tabular-nums;
 }
 .bash-meter .v {
-  min-width: 11ch;
+  min-width: 9ch;
+  text-align: right;
 }
 .bash-meter .queued {
   min-width: 9ch;
-  height: 18px;
+  height: 24px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -380,19 +371,48 @@
   font-size: var(--mono-s);
 }
 .bash-meter .queued.none {
-  visibility: hidden;
+  background: none;
+  border-color: transparent;
+  color: var(--fg-3);
 }
 .hostbar .spend {
-  padding-right: 0;
+  display: grid;
+  gap: var(--s1);
+  align-content: center;
+  justify-items: start;
+  min-width: 12ch;
+  border-color: var(--line);
+}
+.hostbar .bash-meter {
+  display: grid;
+  grid-template-columns: auto auto auto;
+  grid-template-rows: auto auto;
+  gap: var(--s1) var(--s2);
+  align-content: center;
+  border-color: var(--line);
+}
+.bash-meter .gauge {
+  grid-column: 1 / 3;
+  grid-row: 2;
+}
+.bash-meter .queued {
+  grid-column: 3;
+  grid-row: 1 / 3;
 }
 .hostbar .group.meters {
-  flex: 0 0.001 auto;
-  min-width: 0;
-  overflow: hidden;
+  margin-left: auto;
 }
 .spend .v {
-  min-width: 7ch;
-  text-align: right;
+  font-weight: 500;
+}
+.hostbar .acts .btn {
+  height: 32px;
+}
+.hostbar .stop-all .btn {
+  border-color: var(--line-2);
+}
+.host-tools {
+  display: none;
 }
 .theme {
   width: 28px;
@@ -930,7 +950,7 @@ dialog.key-sheet {
   gap: var(--s2);
 }
 
-@media (max-width: 1100px) {
+@media (max-width: 1240px) {
   .hostbar {
     gap: var(--s2);
   }
@@ -943,14 +963,49 @@ dialog.key-sheet {
   .hostbar .needs-tile {
     min-width: 0;
   }
-  .bash-meter > .k:first-child {
-    display: none;
+  .hostbar .group {
+    padding-left: var(--s2);
   }
 }
 @media (max-width: 1000px) {
-  .brand-name,
-  .bash-meter .gauge {
+  .brand-name {
     display: none;
+  }
+}
+@media (max-width: 1100px) {
+  .hostbar .open-checkpoint,
+  .hostbar .theme {
+    display: none;
+  }
+  .host-tools {
+    display: grid;
+    gap: var(--s1);
+    padding-top: var(--s2);
+    border-top: 1px solid var(--line);
+  }
+  .host-tools .btn {
+    min-height: 32px;
+    height: auto;
+    justify-content: space-between;
+    padding-block: var(--s2);
+  }
+  .host-tools .mobile-meter {
+    display: none;
+  }
+  .host-tools .btn > span + span {
+    font: 400 var(--mono-s)/1.4 var(--f-mono);
+  }
+}
+@media (max-width: 850px) {
+  /* Keep the budget popover and usage dialog mounted and renderable; only their bar triggers leave. */
+  .hostbar .group.meters {
+    display: contents;
+  }
+  .hostbar .group.meters > button {
+    display: none;
+  }
+  .host-tools .mobile-meter {
+    display: inline-flex;
   }
 }
 @media (max-width: 760px) {
@@ -984,20 +1039,16 @@ dialog.key-sheet {
     margin-left: var(--s1);
   }
   .hostbar .cell,
-  .hostbar .btn {
+  .hostbar .acts .btn {
     height: calc(var(--s6) + var(--s2));
   }
-  .hostbar .host-plate {
-    height: calc(var(--s6) + var(--s2));
-  }
+
   .hostbar .needs-tile,
   .hostbar .do-anything {
     min-width: calc(var(--s6) + var(--s2));
     justify-content: center;
   }
-  .hostbar .group.meters {
-    display: none;
-  }
+
   .brand:not(:has(.back)) {
     display: none;
   }
@@ -1026,12 +1077,7 @@ dialog.key-sheet {
   .brand:has(.back) .brand-glyph {
     display: none;
   }
-  .bash-meter .gauge,
-  .bash-meter .queued.none,
-  .hostbar .open-checkpoint,
-  .hostbar .theme {
-    display: none;
-  }
+
   .hostbar .group {
     padding-left: var(--s2);
   }
@@ -1060,18 +1106,17 @@ dialog.key-sheet {
   .hostbar .host-plate > .live-dot {
     width: calc(var(--s6) + var(--s2));
   }
-  .hostbar .group.meters {
-    padding-left: 0;
-    border-left: 0;
-  }
-  .hostbar .bash-meter,
   .needs-tile .w {
     display: none;
   }
   .hostbar .cell {
-    padding: 0 6px;
+    padding: 0 var(--s1);
+  }
+  .hostbar .host-plate {
+    padding: 0;
   }
   .hostbar .group.acts {
+    margin-left: auto;
     padding-left: var(--s1);
     border-left: 0;
   }
@@ -1082,4 +1127,13 @@ dialog.key-sheet {
 }
 .key-hint + .key-hint {
   margin-left: var(--s2);
+}
+
+@media (max-width: 360px) {
+  .brand:has(.back) .brand-glyph {
+    display: block;
+  }
+  .brand .back {
+    display: none;
+  }
 }

@@ -611,3 +611,8 @@
   align-items: stretch;
   gap: var(--s3);
 }
+
+/* Let a reference use the full sidebar width; attribution belongs on its own quiet line. */
+.link-row:has(> :is(.ref-chip, .external-ref)) > :is(.ref, .by) {
+  grid-column: 1 / -1;
+}

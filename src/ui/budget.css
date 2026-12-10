@@ -46,7 +46,7 @@
   padding-block: var(--s2);
 }
 .budget-dial label {
-  grid-template-columns: minmax(0, 1fr) 110px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 110px);
   align-items: center;
 }
 .budget-dial input[type="number"] {
@@ -129,6 +129,7 @@
 }
 .budget-dial-actions {
   justify-content: space-between;
+  flex-wrap: wrap;
 }
 .budget-unlimited {
   color: var(--fg-2);

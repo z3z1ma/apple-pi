@@ -34,7 +34,9 @@ export function AgentMenuItems({
   return (
     <>
       <button role="menuitem" onClick={() => (close(), openSide(`agent:${t.name}`))}>
-        Open beside
+        <span>
+          Open beside <small>View this agent alongside the current record</small>
+        </span>
       </button>
       <button role="menuitem" onClick={() => (togglePin(t.name), close())}>
         <span>
@@ -67,10 +69,14 @@ export function AgentMenuItems({
                 snooze(tomorrow.getTime());
               }}
             >
-              Snooze until tomorrow, 9 am
+              <span>
+                Snooze until tomorrow, 9 am <small>Skip attention overnight · work continues</small>
+              </span>
             </button>
             <button role="menuitem" disabled={blocked} onClick={() => (close(), openSnoozeAt(t))}>
-              Snooze until a time…
+              <span>
+                Snooze until a time… <small>Choose when to resume attention</small>
+              </span>
             </button>
           </>
         ))}

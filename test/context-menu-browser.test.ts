@@ -5,7 +5,9 @@ import type { Locator, Page } from "playwright-core";
 
 async function menuItems(menu: Locator) {
   await menu.waitFor();
-  return menu.getByRole("menuitem").allTextContents();
+  const items = menu.getByRole("menuitem");
+  for (const item of await items.all()) assert.ok((await item.locator("small").innerText()).trim());
+  return items.allTextContents();
 }
 
 async function closeMenu(page: Page, menu: Locator) {
@@ -65,6 +67,29 @@ test("right click opens the same conversation and agent rail menus as their More
   const ordinary = await menuItems(entryMenu);
   assert.ok(ordinary.some((item) => item.includes("Rewind to here")));
   const label = await entryMenu.locator(".label").innerText();
+  await closeMenu(page, entryMenu);
+  const prose = first.locator(".said p", { hasText: "First answer." });
+  const quoteMenu = page.locator(".quote-tools:popover-open");
+  // Clicking a word must not select it or open the text-selection toolbar.
+  await prose.click({ button: "right", position: { x: 10, y: 8 } });
+  await entryMenu.waitFor();
+  assert.equal(await page.evaluate(() => getSelection()?.toString()), "");
+  await quoteMenu.waitFor({ state: "hidden" });
+  await closeMenu(page, entryMenu);
+  // A deliberate selection still offers the Side-Thread toolbar. A subsequent
+  // secondary click replaces that toolbar with the entry menu.
+  await prose.evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(range);
+    dispatchEvent(new PointerEvent("pointerup", { button: 0 }));
+  });
+  await quoteMenu.getByRole("button", { name: "Side-Thread" }).waitFor();
+  await prose.click({ button: "right", position: { x: 10, y: 8 } });
+  await entryMenu.waitFor();
+  await quoteMenu.waitFor({ state: "hidden" });
+  assert.equal(await page.evaluate(() => getSelection()?.toString()), "");
   await closeMenu(page, entryMenu);
   await rightClick(page, first.locator(".bd"), entryMenu);
   assert.deepEqual(await menuItems(entryMenu), ordinary);

@@ -5,6 +5,11 @@ dialog.palette {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
+  max-height: calc(var(--app-height, 100dvh) * 0.88 - var(--s3));
+  grid-template-rows: auto minmax(0, 1fr);
+}
+dialog.palette:has(.palette-status) {
+  grid-template-rows: auto auto minmax(0, 1fr);
 }
 dialog.palette:not([open]) {
   display: none;
@@ -27,6 +32,7 @@ dialog.palette:not([open]) {
 }
 .palette-head .palette-field {
   flex: 1;
+  min-width: 0;
   height: 100%;
   padding: 0;
   border: 0;
@@ -40,13 +46,15 @@ dialog.palette:not([open]) {
   list-style: none;
   margin: 0;
   padding: var(--s1) var(--s2) var(--s2);
+  min-height: 0;
   max-height: min(calc(var(--app-height, 100dvh) * 0.6), 560px);
   overflow: auto;
   scroll-padding: var(--s6) 0 var(--s2);
+  overscroll-behavior: contain;
 }
 .palette-lines .group-h {
   position: sticky;
-  top: calc(-1 * var(--s1));
+  top: 0;
   z-index: 1;
   padding: var(--s3) var(--s2) var(--s2);
   background: var(--bg-float);
@@ -60,6 +68,9 @@ dialog.palette:not([open]) {
   border: 1px solid transparent;
   font: 500 var(--sans)/1.2 var(--f-sans);
   color: var(--fg);
+}
+.palette-lines [role="option"]:not([aria-selected="true"]):hover {
+  background: var(--bg-2);
 }
 .palette-lines [role="option"]:active {
   background: var(--bg-3);
@@ -180,9 +191,13 @@ dialog.palette:not([open]) {
 @media (max-width: 480px) {
   dialog.palette {
     margin-top: var(--s2);
+    max-height: calc(var(--app-height, 100dvh) - var(--s4));
   }
   .palette-lines .hint {
     display: none;
+  }
+  .palette-lines .what {
+    max-width: calc(100% - var(--s6));
   }
 }
 .palette-lines [role="option"]:has(.sub) {

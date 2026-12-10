@@ -46,7 +46,7 @@ import { Kbd, KEYS, typing } from "./keys.tsx";
 import { agentStyle, HumanMark, Mark, viewTitle } from "./marks.tsx";
 import { go, paths, setParam } from "./route.ts";
 import { Copy, When } from "./shell.tsx";
-import { RefChip, Words } from "./words.tsx";
+import { externalLabel, RefChip, Words } from "./words.tsx";
 import { SentAttachments } from "./record-attachments.tsx";
 import { useFileMenu } from "./file-menu.tsx";
 import "./tasks.css";
@@ -748,8 +748,8 @@ function LinkEnd({ value, state }: { value: string; state?: HostState | undefine
     );
   if (/^https?:\/\//i.test(value))
     return (
-      <a className="ref" href={value} title={value} target="_blank" rel="noopener noreferrer">
-        {value}
+      <a className="ref external-ref" href={value} title={value} target="_blank" rel="noopener noreferrer">
+        {externalLabel(value)}
       </a>
     );
   if (/^(entry|file|message|observation):/.test(value)) return <RefChip value={value} />;
@@ -1053,33 +1053,50 @@ function TaskContextMenu({ task, id, openTask }: { task: TaskInfo; id: string; o
         onToggle={(event) => event.newState === "closed" && clearMenuPoint(event.currentTarget)}
       >
         <button role="menuitem" onClick={() => (close(), openTask())}>
-          Open task
+          <span>
+            Open task <small>View the task and its activity</small>
+          </span>
         </button>
         <button role="menuitem" onClick={() => (close(), openTask(true))}>
-          Open files
+          <span>
+            Open files <small>Browse the task directory</small>
+          </span>
         </button>
         <button role="menuitem" onClick={() => copy(`task:${task.id}`)}>
-          Copy reference
+          <span>
+            Copy reference <small>Copy the task identifier</small>
+          </span>
         </button>
         <button role="menuitem" onClick={() => copy(new URL(paths.task(task.id), location.href).href)}>
-          Copy link
+          <span>
+            Copy link <small>Copy a link to the task</small>
+          </span>
         </button>
         {task.status !== "ready" && (
           <button role="menuitem" disabled={!live} onClick={() => (close(), void setTaskStatus(task, "ready"))}>
-            Set ready
+            <span>
+              Set ready <small>Mark the task available for work</small>
+            </span>
           </button>
         )}
         {task.status !== "draft" && (
           <button role="menuitem" disabled={!live} onClick={() => (close(), void setTaskStatus(task, "draft"))}>
-            Set draft
+            <span>
+              Set draft <small>Return the task to preparation</small>
+            </span>
           </button>
         )}
         <button role="menuitem" disabled={!live} onClick={() => (close(), setBlocking(true))}>
-          {task.status === "blocked" ? "Edit blocker…" : "Set blocked…"}
+          <span>
+            {task.status === "blocked" ? "Edit blocker…" : "Set blocked…"}{" "}
+            <small>Record what is preventing progress</small>
+          </span>
         </button>
         {task.status !== "closed" && (
           <button role="menuitem" disabled={!live} onClick={() => (close(), setClosing(true))}>
-            Close task…
+            <span>
+              Close task… <small>Record a completion outcome</small>
+            </span>
           </button>
         )}
       </div>

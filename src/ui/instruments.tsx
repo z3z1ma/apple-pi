@@ -1042,6 +1042,7 @@ export function InstrumentView({
   state,
   finished,
   tabs,
+  beside = false,
 }: {
   path: string;
   revision: string;
@@ -1049,13 +1050,14 @@ export function InstrumentView({
   state?: HostState | undefined;
   finished: boolean;
   tabs?: ReactNode;
+  beside?: boolean;
 }) {
   const { writeTo } = useContext(Workspace);
   const [file, setFile] = useState<TaskFile>();
   const [mentions, setMentions] = useState<Mentions>({ messages: [], links: [] });
   const [refused, setRefused] = useState("");
   const [chose, setChose] = useState(false);
-  const paged = tabs !== undefined;
+  const paged = tabs !== undefined && !beside;
   // The host line ends with the mark of the agent that owns the view, or that created its task.
   const { maker, owner } = viewOwner(home, state);
   useEffect(() => {
@@ -1261,7 +1263,17 @@ function jsonInstrument({
 }
 
 // A view in an agent's own directory as a page of the workspace: its name, then the view to the bottom.
-export function AgentPlace({ state, agent, name }: { state: HostState; agent: string; name: string }) {
+export function AgentPlace({
+  state,
+  agent,
+  name,
+  onClose,
+}: {
+  state: HostState;
+  agent: string;
+  name: string;
+  onClose?: () => void;
+}) {
   const menu = useFileMenu();
   const view = state.views.find((v) => v.agent === agent && paths.place(agent, v.path) === paths.place(agent, name));
   if (!view)
@@ -1279,6 +1291,11 @@ export function AgentPlace({ state, agent, name }: { state: HostState; agent: st
         {viewTitle(view.path)}
       </h1>
       {menu.layer}
+      {onClose && (
+        <button className="close" aria-label="Close the side panel" title="Close · Esc" onClick={onClose}>
+          ✕
+        </button>
+      )}
     </>
   );
   // A view of the shared home belongs to no agent.
@@ -1294,6 +1311,7 @@ export function AgentPlace({ state, agent, name }: { state: HostState; agent: st
       state={state}
       finished={false}
       tabs={title}
+      beside={Boolean(onClose)}
     />
   );
 }

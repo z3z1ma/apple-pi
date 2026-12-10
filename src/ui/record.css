@@ -110,6 +110,21 @@
   display: grid;
   grid-template-rows: minmax(0, 1fr);
 }
+.chat-watermark {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: min(15rem, 38%, 45vh);
+  height: auto;
+  aspect-ratio: 1;
+  color: var(--fg);
+  opacity: 0.045;
+  pointer-events: none;
+  user-select: none;
+}
+.log-frame > .log {
+  position: relative;
+}
 .doc {
   min-height: 0;
   overflow: auto;
@@ -1083,7 +1098,10 @@
 /* the entry's other actions, and the tools for selected text */
 .entry-menu {
   width: auto;
-  min-width: 220px;
+  min-width: min(260px, calc(100vw - 8px));
+  max-width: calc(100vw - 8px);
+  max-height: calc(100dvh - 8px);
+  overflow: auto;
   padding: var(--s1);
   position-area: bottom span-left;
 }
@@ -1097,13 +1115,19 @@
   display: flex;
   align-items: center;
   gap: var(--s2);
-  height: 28px;
-  padding: 0 var(--s2);
+  min-height: 36px;
+  padding: var(--s2);
   border: 0;
   background: none;
   text-align: left;
   color: var(--fg);
-  font: 500 var(--sans-s)/1 var(--f-sans);
+  font: 500 var(--sans-s)/1.35 var(--f-sans);
+}
+.entry-menu button small {
+  display: block;
+  margin-top: var(--s1);
+  color: var(--fg-3);
+  font: 400 var(--sans-s)/1.35 var(--f-sans);
 }
 .entry-menu button:hover,
 .entry-menu button:focus-visible {

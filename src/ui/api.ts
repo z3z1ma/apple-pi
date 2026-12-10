@@ -7,6 +7,7 @@ import type { BashDetails } from "../bash.ts";
 import { applyChanges } from "../changes.ts";
 import type { Host } from "../host.ts";
 import type {
+  EntryMention,
   HostEvent,
   HostState,
   HostStreamEvent,
@@ -104,8 +105,8 @@ export async function request(path: string, init: RequestInit = {}) {
   return response;
 }
 
-async function get<T>(path: string): Promise<T> {
-  const response = await request(path);
+async function get<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await request(path, init);
   if (!response.ok)
     throw new Error((await response.json().catch(() => ({}))).error ?? `The host answered ${response.status}.`);
   return response.json();
@@ -351,6 +352,8 @@ export function showView(view: string, listener: (event: SourceEvent) => void) {
 }
 
 export const entries = (name: string) => get<StoredEntry[]>(`/api/trajectories/${enc(name)}/entries`);
+export const mentionEntries = (name: string, query: string, signal: AbortSignal) =>
+  get<EntryMention[]>(`/api/trajectories/${enc(name)}/entry-mentions?q=${enc(query)}`, { signal });
 // A window of a record: the entries after a seq, or a page of them before a seq, around an entry or at the end.
 export const entriesWindow = (
   name: string,

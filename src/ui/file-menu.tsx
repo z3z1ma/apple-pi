@@ -4,7 +4,7 @@ import { clearMenuPoint, showMenu } from "./context-menu.ts";
 import { Workspace } from "./views/host.tsx";
 import { openSide } from "./route.ts";
 
-type Action = { label: string; run: () => void };
+type Action = { label: string; detail: string; run: () => void };
 
 // One menu per list, outside its measured rows. Each invocation captures the exact
 // row and its revision, rather than looking up the selected row when clicked.
@@ -22,8 +22,20 @@ export function useFileMenu() {
   };
   const file = (event: MouseEvent<HTMLElement>, path: string, open: () => void, dir: boolean) =>
     show(event, [
-      { label: dir ? "Open folder" : "Open file", run: open },
-      ...(dir ? [] : [{ label: "Copy reference", run: () => void navigator.clipboard.writeText(`file:${path}`) }]),
+      {
+        label: dir ? "Open folder" : "Open file",
+        detail: dir ? "Browse this folder" : "Inspect the file contents",
+        run: open,
+      },
+      ...(dir
+        ? []
+        : [
+            {
+              label: "Copy reference",
+              detail: "Copy the exact file reference",
+              run: () => void navigator.clipboard.writeText(`file:${path}`),
+            },
+          ]),
     ]);
   const view = (
     event: MouseEvent<HTMLElement>,
@@ -34,10 +46,14 @@ export function useFileMenu() {
   ) => {
     const ref = `file:${path}@${revision}`;
     show(event, [
-      { label: "Open view", run: open },
-      { label: "Open beside", run: () => openSide(`view:${path}`) },
-      { label: "Attach this revision", run: () => pick(ref) },
-      { label: "Copy reference", run: () => void navigator.clipboard.writeText(ref) },
+      { label: "Open view", detail: "Inspect this instrument", run: open },
+      { label: "Open beside", detail: "Keep the current page visible", run: () => openSide(`view:${path}`) },
+      { label: "Attach this revision", detail: "Add the exact revision to the composer", run: () => pick(ref) },
+      {
+        label: "Copy reference",
+        detail: "Copy the exact file reference",
+        run: () => void navigator.clipboard.writeText(ref),
+      },
       ...extra,
     ]);
   };
@@ -55,9 +71,17 @@ export function useFileMenu() {
           if (event.newState === "closed") clearMenuPoint(event.currentTarget);
         }}
       >
-        {items.map(({ label, run }) => (
-          <button key={label} role="menuitem" onClick={() => (menu.current?.hidePopover(), run())}>
-            {label}
+        {items.map(({ label, detail, run }) => (
+          <button
+            key={label}
+            role="menuitem"
+            aria-label={label}
+            aria-description={detail}
+            onClick={() => (menu.current?.hidePopover(), run())}
+          >
+            <span>
+              {label} <small>{detail}</small>
+            </span>
           </button>
         ))}
       </div>
