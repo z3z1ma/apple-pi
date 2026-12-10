@@ -42,7 +42,13 @@ function agent(name: string, age: number, extra: Partial<TrajectoryInfo> = {}): 
 }
 function state(trajectories: TrajectoryInfo[], extra: Partial<HostState> = {}): HostState {
   return {
-    host: { id: "host", hostname: "host", pid: 1, state_dir: "/", started_at: ago(10 * 24 * hour) },
+    host: {
+      id: "host",
+      hostname: "host",
+      pid: 1,
+      state_dir: "/",
+      started_at: ago(10 * 24 * hour),
+    },
     cwd: "/",
     model: "model",
     trajectories,
@@ -100,6 +106,27 @@ test("automatic archive protects pins, explicit restore, pending/running/interru
       agent("held", old, { held: true }),
       agent("held-queued", old, { held: true, pending: 3 }),
       agent("held-running", old, { held: true, state: "running" }),
+      agent("declared-failure", old, {
+        last_completion: {
+          runId: "1",
+          outcome: "failure",
+          completedAt: ago(old),
+        },
+      }),
+      agent("cancelled", old, {
+        last_completion: {
+          runId: "2",
+          outcome: "cancelled",
+          completedAt: ago(old),
+        },
+      }),
+      agent("declared-interrupted", old, {
+        last_completion: {
+          runId: "3",
+          outcome: "interrupted",
+          completedAt: ago(old),
+        },
+      }),
       agent("failure", old, {
         inference: {
           id: 1,
@@ -114,7 +141,16 @@ test("automatic archive protects pins, explicit restore, pending/running/interru
       }),
     ],
     {
-      requests: [{ id: 1, sender: "request", task_id: null, body: "?", refs: null, created_at: ago(old) }],
+      requests: [
+        {
+          id: 1,
+          sender: "request",
+          task_id: null,
+          body: "?",
+          refs: null,
+          created_at: ago(old),
+        },
+      ],
       commands: [
         {
           id: 1,
@@ -165,7 +201,17 @@ test("automatic archive protects pins, explicit restore, pending/running/interru
   const reasons = manualArchiveBlockReasons(s, pins, [choice]);
   for (const t of s.trajectories) {
     assert.equal(reasons.get(t.name), manualArchiveBlockReason(s, t, pins, [choice]));
-    const allowed = ["free", "interrupted", "held", "held-queued", "failure", "restored"].includes(t.name);
+    const allowed = [
+      "free",
+      "interrupted",
+      "held",
+      "held-queued",
+      "declared-failure",
+      "cancelled",
+      "declared-interrupted",
+      "failure",
+      "restored",
+    ].includes(t.name);
     assert.equal(manualArchiveBlockReason(s, t, pins, [choice]) === undefined, allowed, t.name);
   }
   const resourceNames = ["pin", "request", "command", "opener", "controller", "return", "choice"];
@@ -177,11 +223,11 @@ test("automatic archive protects pins, explicit restore, pending/running/interru
   const marks = Object.fromEntries(s.trajectories.map((t) => [t.name, t.last_seq]));
   assert.deepEqual(
     [...markedDone(s, pins, { ...marks, restored: null }, [choice])],
-    ["free", "interrupted", "held", "held-queued", "failure"],
+    ["free", "interrupted", "held", "held-queued", "declared-failure", "cancelled", "declared-interrupted", "failure"],
   );
   assert.deepEqual(
     [...markedDone(s, pins, { ...marks, restored: null, free: 3 }, [choice])],
-    ["interrupted", "held", "held-queued", "failure"],
+    ["interrupted", "held", "held-queued", "declared-failure", "cancelled", "declared-interrupted", "failure"],
   );
 });
 

@@ -245,6 +245,7 @@ test("the bundled CLI creates a peer on the same configured provider runtime", {
       "select",
       "finish",
       "yield",
+      "completions",
       "peers",
       "create_task",
       "set_task_title",

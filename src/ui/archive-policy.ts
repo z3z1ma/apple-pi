@@ -29,7 +29,11 @@ export function archiveCandidates(
 }
 
 function autoSettled(t: TrajectoryInfo) {
-  return !t.interrupted && t.inference?.stop_reason !== "error";
+  return (
+    !t.interrupted &&
+    t.inference?.stop_reason !== "error" &&
+    !["failure", "interrupted", "cancelled"].includes(t.last_completion?.outcome ?? "")
+  );
 }
 
 type ArchiveMode = "auto" | "manual";

@@ -56,6 +56,9 @@ interface HostIdentity {
   started_at: string;
 }
 
+export type RunOutcome = "success" | "failure" | "cancelled" | "suspended" | "interrupted";
+export type CompletionSummary = { runId: string; outcome: RunOutcome; completedAt: string };
+
 export interface TrajectoryInfo {
   id: string;
   name: string;
@@ -80,6 +83,7 @@ export interface TrajectoryInfo {
   deadline: string | null;
   interrupted: boolean;
   held: boolean;
+  last_completion?: CompletionSummary | null;
   select_wait?: { mode: "any" | "all"; conditions: number; deadline_ms: number | null } | null;
 }
 

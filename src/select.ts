@@ -1,49 +1,131 @@
 import type { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import { Type, type Static } from "typebox";
+import { Value } from "typebox/value";
 import type { Delivery, Store } from "./store.ts";
 
-const waitEvent = Type.Union([
-  Type.Object({
-    message: Type.Object({
-      from: Type.Optional(Type.String()),
-      task: Type.Optional(Type.Integer()),
-      answers: Type.Optional(Type.Integer()),
-    }),
-  }),
-  Type.Object({ command_exit: Type.Integer() }),
-  Type.Object({ command_event: Type.Integer() }),
-  Type.Object({
-    task_state: Type.Object({
-      task: Type.Integer(),
-      key: Type.String(),
-      value: Type.Optional(Type.Unknown()),
-      absent: Type.Optional(Type.Boolean()),
-    }),
-  }),
-  Type.Object({
-    task_status: Type.Object({
-      task: Type.Integer(),
-      status: Type.Union([Type.Literal("draft"), Type.Literal("ready"), Type.Literal("closed")]),
-    }),
-  }),
-  Type.Object({ claim_release: Type.String() }),
-  Type.Object({ agent_idle: Type.String() }),
+const strict = { additionalProperties: false };
+const terminalState = Type.Union([
+  Type.Literal("exited"),
+  Type.Literal("cancelled"),
+  Type.Literal("timed_out"),
+  Type.Literal("failed"),
+  Type.Literal("interrupted"),
 ]);
-export const selectParameters = Type.Object({
-  any: Type.Optional(Type.Array(waitEvent, { minItems: 1 })),
-  all: Type.Optional(Type.Array(waitEvent, { minItems: 1 })),
-  timeout_ms: Type.Optional(Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER })),
+const finishOutcome = Type.Union([Type.Literal("success"), Type.Literal("failure"), Type.Literal("cancelled")]);
+const completionOutcome = Type.Union([finishOutcome, Type.Literal("suspended"), Type.Literal("interrupted")]);
+const timeoutMs = Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER });
+const leaves = [
+  Type.Object(
+    {
+      message: Type.Object(
+        {
+          from: Type.Optional(Type.String()),
+          task: Type.Optional(Type.Integer()),
+          answers: Type.Optional(Type.Integer()),
+        },
+        strict,
+      ),
+    },
+    strict,
+  ),
+  Type.Object(
+    {
+      command_exit: Type.Union([
+        Type.Integer(),
+        Type.Object(
+          {
+            id: Type.Integer(),
+            state: Type.Optional(terminalState),
+            success: Type.Optional(Type.Boolean()),
+            exit_code: Type.Optional(Type.Union([Type.Integer(), Type.Null()])),
+          },
+          strict,
+        ),
+      ]),
+    },
+    strict,
+  ),
+  Type.Object({ command_event: Type.Integer() }, strict),
+  Type.Object(
+    {
+      task_state: Type.Object(
+        {
+          task: Type.Integer(),
+          key: Type.String(),
+          value: Type.Optional(Type.Unknown()),
+          absent: Type.Optional(Type.Boolean()),
+        },
+        strict,
+      ),
+    },
+    strict,
+  ),
+  Type.Object(
+    {
+      task_status: Type.Object(
+        {
+          task: Type.Integer(),
+          status: Type.Union([Type.Literal("draft"), Type.Literal("ready"), Type.Literal("closed")]),
+        },
+        strict,
+      ),
+    },
+    strict,
+  ),
+  Type.Object({ claim_release: Type.String() }, strict),
+  Type.Object({ agent_idle: Type.String() }, strict),
+  Type.Object(
+    {
+      agent_completion: Type.Object(
+        {
+          agent: Type.String(),
+          outcome: Type.Optional(completionOutcome),
+          runId: Type.Optional(Type.String({ pattern: "^[1-9][0-9]*$" })),
+          after: Type.Optional(Type.String({ pattern: "^(0|[1-9][0-9]*)$" })),
+        },
+        strict,
+      ),
+    },
+    strict,
+  ),
+  Type.Object({ timeout_ms: timeoutMs }, strict),
+] as const;
+type Leaf = Static<(typeof leaves)[number]>;
+type Event = Leaf | { any: Event[] } | { all: Event[] };
+// Some provider adapters strip JSON Schema $defs, so use portable shallow group schemas and validate each
+// nested event recursively before persisting. The same leaf schemas apply at every depth.
+const MAX_DEPTH = 32;
+const MAX_EVENTS = 1024;
+const groupItems = Type.Array(Type.Unknown(), {
+  minItems: 1,
+  maxItems: MAX_EVENTS,
+  description: "Select events, recursively using the same event grammar.",
 });
+const eventSchema = Type.Union([
+  ...leaves,
+  Type.Object({ any: groupItems }, strict),
+  Type.Object({ all: groupItems }, strict),
+]);
+const events = Type.Array(eventSchema, { minItems: 1, maxItems: MAX_EVENTS });
+export const selectParameters = Type.Object(
+  {
+    any: Type.Optional(events),
+    all: Type.Optional(events),
+    timeout_ms: Type.Optional(timeoutMs),
+  },
+  strict,
+);
 export const yieldParameters = Type.Object({ message: Type.Optional(Type.String()) });
 export const finishParameters = Type.Object({
   ...yieldParameters.properties,
   to: Type.Optional(Type.Array(Type.String())),
   refs: Type.Optional(Type.Array(Type.String())),
   status: Type.Optional(Type.String()),
+  outcome: Type.Optional(finishOutcome),
+  result: Type.Optional(Type.Unknown()),
 });
 
-type Event = Static<typeof waitEvent>;
 type SelectInput = Static<typeof selectParameters>;
 interface Wait {
   trajectory_id: string;
@@ -65,10 +147,10 @@ CREATE TABLE IF NOT EXISTS select_waits (
 
 export function selectStore(db: DatabaseSync) {
   return {
-    armSelect(id: string, mode: Wait["mode"], events: Event[], deadline: number | null) {
+    armSelect(id: string, mode: Wait["mode"], events: Event[], deadline: number | null, now: number) {
       db.prepare(
         `INSERT INTO select_waits VALUES (?, ?, ?, ?, ?) ON CONFLICT(trajectory_id) DO UPDATE SET mode=excluded.mode, events=excluded.events, deadline_ms=excluded.deadline_ms, armed_at=excluded.armed_at`,
-      ).run(id, mode, JSON.stringify(events), deadline, new Date().toISOString());
+      ).run(id, mode, JSON.stringify(events), deadline, new Date(now).toISOString());
     },
     cancelSelect: (id: string) => db.prepare("DELETE FROM select_waits WHERE trajectory_id=?").run(id),
     selectWait: (id: string) =>
@@ -95,10 +177,11 @@ export function selectStore(db: DatabaseSync) {
   };
 }
 
-function validateSelectReferences(store: Store, event: Event) {
+function validateSelectReferences(store: Store, event: Leaf) {
   const command =
     "command_exit" in event ? event.command_exit : "command_event" in event ? event.command_event : undefined;
-  if (command !== undefined && !store.selectCommand(command)) throw new Error(`No command ${command}.`);
+  const id = typeof command === "object" ? command.id : command;
+  if (id !== undefined && !store.selectCommand(id)) throw new Error(`No command ${id}.`);
   if ("task_status" in event) store.task(event.task_status.task);
   if ("task_state" in event) {
     store.task(event.task_state.task);
@@ -107,14 +190,42 @@ function validateSelectReferences(store: Store, event: Event) {
   }
 }
 
+function normalizeCompletion(store: Store, event: Extract<Leaf, { agent_completion: unknown }>): Leaf {
+  const { agent, runId, after } = event.agent_completion;
+  if (runId !== undefined && after !== undefined) throw new Error("Use runId or after, not both.");
+  return { agent_completion: { ...event.agent_completion, agent: store.requireTrajectory(agent).id } };
+}
+
 // Resolve names to immutable IDs before persisting the predicate, so a retired name cannot be captured by a new agent.
-function normalizeEvent(store: Store, event: Event): Event {
-  if (Object.keys(event).length !== 1) throw new Error("Each select event must name exactly one event type.");
+function normalizeLeaf(store: Store, event: Leaf, now: number): Leaf {
+  if ("timeout_ms" in event) selectDeadline(event.timeout_ms, now);
+  if ("agent_completion" in event) return normalizeCompletion(store, event);
   if ("message" in event && event.message.from && event.message.from !== "human")
     return { message: { ...event.message, from: store.requireTrajectory(event.message.from).id } };
   if ("agent_idle" in event) return { agent_idle: store.requireTrajectory(event.agent_idle).id };
   validateSelectReferences(store, event);
   return event;
+}
+
+interface NormalizeContext {
+  store: Store;
+  now: number;
+  count: number;
+}
+
+function normalizeGroup(context: NormalizeContext, children: unknown[], depth: number): Event[] {
+  if (!children.length) throw new Error("Select groups must not be empty.");
+  return children.map((child) => normalizeEvent(context, child, depth));
+}
+
+function normalizeEvent(context: NormalizeContext, event: unknown, depth: number): Event {
+  if (depth > MAX_DEPTH || ++context.count > MAX_EVENTS)
+    throw new Error(`Select allows at most ${MAX_DEPTH} levels and ${MAX_EVENTS} event nodes.`);
+  if (!Value.Check(eventSchema, event))
+    throw new Error("Invalid select event: expected exactly one supported event type and its fields.");
+  if ("any" in event) return { any: normalizeGroup(context, event.any, depth + 1) };
+  if ("all" in event) return { all: normalizeGroup(context, event.all, depth + 1) };
+  return normalizeLeaf(context.store, event, context.now);
 }
 
 function selectDeadline(timeout: number | undefined, now: number) {
@@ -127,8 +238,9 @@ function selectDeadline(timeout: number | undefined, now: number) {
 export function armSelect(store: Store, id: string, input: SelectInput, now = Date.now()) {
   if ((input.any && input.all) || (!input.any && !input.all && input.timeout_ms === undefined))
     throw new Error("Use exactly one of any/all, or timeout_ms alone.");
-  const events = (input.any ?? input.all ?? []).map((event) => normalizeEvent(store, event));
-  store.armSelect(id, input.all ? "all" : "any", events, selectDeadline(input.timeout_ms, now));
+  const group = input.any ?? input.all;
+  const events = group ? normalizeGroup({ store, now, count: 0 }, group, 1) : [];
+  store.armSelect(id, input.all ? "all" : "any", events, selectDeadline(input.timeout_ms, now), now);
 }
 
 function matchMessage(store: Store, event: Extract<Event, { message: unknown }>, messages: Delivery[]) {
@@ -153,12 +265,35 @@ function matchTaskState(store: Store, event: Extract<Event, { task_state: unknow
   return { task_state: { task, key, value: actual } };
 }
 
-function matchCommandExit(store: Store, id: number) {
+function terminalCommand(store: Store, id: number) {
   const command = store.selectCommand(id);
-  return command && command.state !== "queued" && command.state !== "running" ? { command_exit: command } : undefined;
+  return command && command.state !== "queued" && command.state !== "running" ? command : undefined;
 }
 
-type MailOrCommand = Extract<Event, { message: unknown } | { command_exit: unknown } | { command_event: unknown }>;
+function matchCommandExit(store: Store, filter: Extract<Leaf, { command_exit: unknown }>["command_exit"]) {
+  const { id, state, exit_code, success } = typeof filter === "number" ? { id: filter } : filter;
+  const command = terminalCommand(store, id);
+  if (!command) return undefined;
+  if (state !== undefined && command.state !== state) return undefined;
+  if (exit_code !== undefined && command.exit_code !== exit_code) return undefined;
+  if (success !== undefined && success !== (command.state === "exited" && command.exit_code === 0)) return undefined;
+  return { command_exit: command };
+}
+
+function matchCompletion(store: Store, event: Extract<Leaf, { agent_completion: unknown }>) {
+  const { agent, outcome, runId, after } = event.agent_completion;
+  const record = store
+    .runCompletions(agent)
+    .find(
+      (record) =>
+        (outcome === undefined || record.outcome === outcome) &&
+        (runId === undefined || record.id === runId) &&
+        (after === undefined || BigInt(record.id) > BigInt(after)),
+    );
+  return record ? { agent_completion: record } : undefined;
+}
+
+type MailOrCommand = Extract<Leaf, { message: unknown } | { command_exit: unknown } | { command_event: unknown }>;
 
 function matchMailOrCommand(store: Store, event: MailOrCommand, messages: Delivery[]) {
   if ("message" in event) return matchMessage(store, event, messages);
@@ -167,19 +302,40 @@ function matchMailOrCommand(store: Store, event: MailOrCommand, messages: Delive
   return m ? { command_event: m.id } : undefined;
 }
 
-function matchSharedState(store: Store, event: Exclude<Event, MailOrCommand>) {
+function matchSharedState(store: Store, event: Exclude<Leaf, MailOrCommand | { timeout_ms: number }>) {
   if ("task_state" in event) return matchTaskState(store, event);
   if ("task_status" in event)
     return store.task(event.task_status.task).status === event.task_status.status ? event : undefined;
   if ("claim_release" in event) return !store.selectClaimHeld(event.claim_release) ? event : undefined;
+  if ("agent_completion" in event) return matchCompletion(store, event);
   const agent = store.trajectoryById(event.agent_idle);
   return agent?.state === "idle" ? { agent_idle: agent.name } : undefined;
 }
 
-function matchEvent(store: Store, event: Event, messages: Delivery[]): unknown {
+interface MatchContext {
+  store: Store;
+  messages: Delivery[];
+  elapsed: number;
+}
+
+function matchEvent(context: MatchContext, event: Event): unknown {
+  const { store, messages, elapsed } = context;
+  if ("any" in event) return matchGroup(context, "any", event.any);
+  if ("all" in event) return matchGroup(context, "all", event.all);
+  if ("timeout_ms" in event) return elapsed >= event.timeout_ms ? event : undefined;
   return "message" in event || "command_exit" in event || "command_event" in event
     ? matchMailOrCommand(store, event, messages)
     : matchSharedState(store, event);
+}
+
+function matchGroup(context: MatchContext, mode: Wait["mode"], events: Event[]): unknown {
+  const matches = events.map((event, index) => {
+    const match = matchEvent(context, event);
+    return match === undefined ? undefined : { index, event: match };
+  });
+  if (matches.length && (mode === "all" ? matches.every(Boolean) : matches.some(Boolean)))
+    return { [mode]: matches.filter(Boolean) };
+  return undefined;
 }
 
 // Predicates are level-triggered against durable state. Message leaves match only undelivered messages, including quiet
@@ -188,21 +344,31 @@ function selectReason(store: Store, wait: Wait, now = Date.now()) {
   const messages = store.pendingDeliveries(wait.trajectory_id);
   const human = messages.find((m) => m.kind === "message" && m.sender === null);
   if (human) return { human_interrupt: human.id };
-  const matches = (JSON.parse(wait.events) as Event[]).map((event, index) => {
-    const match = matchEvent(store, event, messages);
-    return match === undefined ? undefined : { index, event: match };
-  });
-  if (matches.length && (wait.mode === "all" ? matches.every(Boolean) : matches.some(Boolean)))
-    return { [wait.mode]: matches.filter(Boolean) };
+  const context = { store, messages, elapsed: now - Date.parse(wait.armed_at) };
+  const match = matchGroup(context, wait.mode, JSON.parse(wait.events) as Event[]);
+  if (match !== undefined) return match;
   if (wait.deadline_ms !== null && now >= wait.deadline_ms) return { timeout: true };
   return undefined;
 }
 
-export function resolveSelect(store: Store, id: string): boolean {
+// The host schedules only the next not-yet-elapsed timer leaf (or root timeout). An elapsed leaf stays true until
+// resolution; scheduling it again would spin when it belongs to an all group with still-false siblings.
+export function nextSelectDeadline(wait: Wait, now = Date.now()) {
+  const armed = Date.parse(wait.armed_at);
+  function next(event: Event): number {
+    if ("any" in event) return Math.min(...event.any.map(next));
+    if ("all" in event) return Math.min(...event.all.map(next));
+    if ("timeout_ms" in event && armed + event.timeout_ms > now) return armed + event.timeout_ms;
+    return Infinity;
+  }
+  return Math.min(wait.deadline_ms ?? Infinity, ...(JSON.parse(wait.events) as Event[]).map(next));
+}
+
+export function resolveSelect(store: Store, id: string, now = Date.now()): boolean {
   return store.transaction(() => {
     const wait = store.selectWait(id);
     if (!wait) return false;
-    const reason = selectReason(store, wait);
+    const reason = selectReason(store, wait, now);
     if (reason === undefined) return false;
     store.cancelSelect(id);
     store.addFact(id, `Select resumed: ${JSON.stringify(reason)}`, { wake: true });

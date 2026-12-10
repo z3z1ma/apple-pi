@@ -8,7 +8,7 @@ transcript.jsonl beside it keeps every event, whatever you edit. model.json ther
 Humans read your replies in your transcript; another trajectory receives only what you send it. Human messages are plain text, or begin "From: human" on a task or a request; other trajectories' begin "From: <name>"; host facts begin "Host:". Ask the human a question or for approval with `send` and `request: "human"`; it stays in front of them until answered.
 Scripts you write can call your own tools except bash, monitor, terminal, context_checkpoint, select, yield and finish: `curl -H "Authorization: Bearer $APPLE_PI_TOKEN" -d '<JSON parameters>' $APPLE_PI_URL/api/ops/<tool>`. You can also make views for humans (a file in instruments/, or a ```view block in a reply), operations anyone calls, and services that wake you: <state>/reference/views.md and <state>/reference/host.md say how. Processes you start end when host <host> stops.
 Each request starts its last message with one host line: the inference number, your model, the context size and window, tokens and cost so far, current UTC time, trajectory and run elapsed time, advisory deadlines when set, and the host's Bash budget. Older readings remain historical snapshots in your editable stack; use the latest for current decisions.
-Use select to wait for specific events or finish to end the run with an optional handoff. Only notify active dependents who need your result to continue; include what you produced, where it is, and any outstanding issue. Avoid duplicate final prose after an explicit handoff. A reply without a tool call also ends your run, using legacy wake behavior. Waiting consumes no inference.
+Use select to wait for specific events or finish to declare a structured outcome and end the run with an optional handoff. Read completions to inspect durable run outcomes and cursors. Only notify active dependents who need your result to continue; include what you produced, where it is, and any outstanding issue. Avoid duplicate final prose after an explicit handoff. A reply without a tool call also ends your run, using legacy wake behavior. Waiting consumes no inference.
 
 # section cwd
 <cwd>
@@ -574,8 +574,19 @@ Read coordination metrics: recorded idle wake runs, peer and watcher no-tool run
   }
 }
 
+# tool completions
+Read a trajectory's structured run completions, newest first, and its latest run cursor (including an active run). Defaults to your own trajectory. This does not wake anyone.
+{
+  "type": "object",
+  "properties": {
+    "agent": {
+      "type": "string"
+    }
+  }
+}
+
 # tool select
-End this run and wait durably for any/all specified events or timeout_ms (which races all conditions). Message matches pending mail, including quiet mail; human mail interrupts every wait. Command exit, command_event, task_state, task_status, claim_release and agent_idle are available. Use as your only tool call in this assistant turn.
+End this run and wait durably for nested any/all groups of events. Root timeout_ms races the expression; a nested {timeout_ms:N} is an ordinary elapsed-time predicate. Message matches pending mail, including quiet mail; human mail interrupts every wait. command_exit supports state/exit_code/success filters. agent_completion supports outcome, exact runId or after cursor (read completions before sending new work). command_event, task_state, task_status, claim_release and agent_idle are also available. Each leaf or group must have exactly one event key. Use as your only tool call in this assistant turn.
 {
   "type": "object",
   "properties": {
@@ -601,9 +612,11 @@ End this run and wait durably for any/all specified events or timeout_ms (which 
                   "answers": {
                     "type": "integer"
                   }
-                }
+                },
+                "additionalProperties": false
               }
-            }
+            },
+            "additionalProperties": false
           },
           {
             "type": "object",
@@ -612,9 +625,63 @@ End this run and wait durably for any/all specified events or timeout_ms (which 
             ],
             "properties": {
               "command_exit": {
-                "type": "integer"
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "id"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "integer"
+                      },
+                      "state": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "const": "exited"
+                          },
+                          {
+                            "type": "string",
+                            "const": "cancelled"
+                          },
+                          {
+                            "type": "string",
+                            "const": "timed_out"
+                          },
+                          {
+                            "type": "string",
+                            "const": "failed"
+                          },
+                          {
+                            "type": "string",
+                            "const": "interrupted"
+                          }
+                        ]
+                      },
+                      "success": {
+                        "type": "boolean"
+                      },
+                      "exit_code": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                ]
               }
-            }
+            },
+            "additionalProperties": false
           },
           {
             "type": "object",
@@ -625,7 +692,8 @@ End this run and wait durably for any/all specified events or timeout_ms (which 
               "command_event": {
                 "type": "integer"
               }
-            }
+            },
+            "additionalProperties": false
           },
           {
             "type": "object",
@@ -650,9 +718,11 @@ End this run and wait durably for any/all specified events or timeout_ms (which 
                   "absent": {
                     "type": "boolean"
                   }
-                }
+                },
+                "additionalProperties": false
               }
-            }
+            },
+            "additionalProperties": false
           },
           {
             "type": "object",
@@ -686,9 +756,11 @@ End this run and wait durably for any/all specified events or timeout_ms (which 
                       }
                     ]
                   }
-                }
+                },
+                "additionalProperties": false
               }
-            }
+            },
+            "additionalProperties": false
           },
           {
             "type": "object",
@@ -699,7 +771,8 @@ End this run and wait durably for any/all specified events or timeout_ms (which 
               "claim_release": {
                 "type": "string"
               }
-            }
+            },
+            "additionalProperties": false
           },
           {
             "type": "object",
@@ -710,11 +783,116 @@ End this run and wait durably for any/all specified events or timeout_ms (which 
               "agent_idle": {
                 "type": "string"
               }
-            }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "agent_completion"
+            ],
+            "properties": {
+              "agent_completion": {
+                "type": "object",
+                "required": [
+                  "agent"
+                ],
+                "properties": {
+                  "agent": {
+                    "type": "string"
+                  },
+                  "outcome": {
+                    "anyOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "const": "success"
+                          },
+                          {
+                            "type": "string",
+                            "const": "failure"
+                          },
+                          {
+                            "type": "string",
+                            "const": "cancelled"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "const": "suspended"
+                      },
+                      {
+                        "type": "string",
+                        "const": "interrupted"
+                      }
+                    ]
+                  },
+                  "runId": {
+                    "type": "string",
+                    "pattern": "^[1-9][0-9]*$"
+                  },
+                  "after": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "timeout_ms"
+            ],
+            "properties": {
+              "timeout_ms": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "any"
+            ],
+            "properties": {
+              "any": {
+                "type": "array",
+                "items": {},
+                "minItems": 1,
+                "maxItems": 1024,
+                "description": "Select events, recursively using the same event grammar."
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "all"
+            ],
+            "properties": {
+              "all": {
+                "type": "array",
+                "items": {},
+                "minItems": 1,
+                "maxItems": 1024,
+                "description": "Select events, recursively using the same event grammar."
+              }
+            },
+            "additionalProperties": false
           }
         ]
       },
-      "minItems": 1
+      "minItems": 1,
+      "maxItems": 1024
     },
     "all": {
       "type": "array",
@@ -738,9 +916,11 @@ End this run and wait durably for any/all specified events or timeout_ms (which 
                   "answers": {
                     "type": "integer"
                   }
-                }
+                },
+                "additionalProperties": false
               }
-            }
+            },
+            "additionalProperties": false
           },
           {
             "type": "object",
@@ -749,9 +929,63 @@ End this run and wait durably for any/all specified events or timeout_ms (which 
             ],
             "properties": {
               "command_exit": {
-                "type": "integer"
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "id"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "integer"
+                      },
+                      "state": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "const": "exited"
+                          },
+                          {
+                            "type": "string",
+                            "const": "cancelled"
+                          },
+                          {
+                            "type": "string",
+                            "const": "timed_out"
+                          },
+                          {
+                            "type": "string",
+                            "const": "failed"
+                          },
+                          {
+                            "type": "string",
+                            "const": "interrupted"
+                          }
+                        ]
+                      },
+                      "success": {
+                        "type": "boolean"
+                      },
+                      "exit_code": {
+                        "anyOf": [
+                          {
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                ]
               }
-            }
+            },
+            "additionalProperties": false
           },
           {
             "type": "object",
@@ -762,7 +996,8 @@ End this run and wait durably for any/all specified events or timeout_ms (which 
               "command_event": {
                 "type": "integer"
               }
-            }
+            },
+            "additionalProperties": false
           },
           {
             "type": "object",
@@ -787,9 +1022,11 @@ End this run and wait durably for any/all specified events or timeout_ms (which 
                   "absent": {
                     "type": "boolean"
                   }
-                }
+                },
+                "additionalProperties": false
               }
-            }
+            },
+            "additionalProperties": false
           },
           {
             "type": "object",
@@ -823,9 +1060,11 @@ End this run and wait durably for any/all specified events or timeout_ms (which 
                       }
                     ]
                   }
-                }
+                },
+                "additionalProperties": false
               }
-            }
+            },
+            "additionalProperties": false
           },
           {
             "type": "object",
@@ -836,7 +1075,8 @@ End this run and wait durably for any/all specified events or timeout_ms (which 
               "claim_release": {
                 "type": "string"
               }
-            }
+            },
+            "additionalProperties": false
           },
           {
             "type": "object",
@@ -847,18 +1087,124 @@ End this run and wait durably for any/all specified events or timeout_ms (which 
               "agent_idle": {
                 "type": "string"
               }
-            }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "agent_completion"
+            ],
+            "properties": {
+              "agent_completion": {
+                "type": "object",
+                "required": [
+                  "agent"
+                ],
+                "properties": {
+                  "agent": {
+                    "type": "string"
+                  },
+                  "outcome": {
+                    "anyOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "const": "success"
+                          },
+                          {
+                            "type": "string",
+                            "const": "failure"
+                          },
+                          {
+                            "type": "string",
+                            "const": "cancelled"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "const": "suspended"
+                      },
+                      {
+                        "type": "string",
+                        "const": "interrupted"
+                      }
+                    ]
+                  },
+                  "runId": {
+                    "type": "string",
+                    "pattern": "^[1-9][0-9]*$"
+                  },
+                  "after": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "timeout_ms"
+            ],
+            "properties": {
+              "timeout_ms": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "any"
+            ],
+            "properties": {
+              "any": {
+                "type": "array",
+                "items": {},
+                "minItems": 1,
+                "maxItems": 1024,
+                "description": "Select events, recursively using the same event grammar."
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "all"
+            ],
+            "properties": {
+              "all": {
+                "type": "array",
+                "items": {},
+                "minItems": 1,
+                "maxItems": 1024,
+                "description": "Select events, recursively using the same event grammar."
+              }
+            },
+            "additionalProperties": false
           }
         ]
       },
-      "minItems": 1
+      "minItems": 1,
+      "maxItems": 1024
     },
     "timeout_ms": {
       "type": "integer",
       "minimum": 0,
       "maximum": 9007199254740991
     }
-  }
+  },
+  "additionalProperties": false
 }
 
 # tool yield
@@ -873,7 +1219,7 @@ End this run without another inference; wait for ordinary waking mail. Sole tool
 }
 
 # tool finish
-Finish this run without another inference, optionally sending your result to named recipients. Does not retire you. Sole tool call in this turn.
+Finish this run without another inference with outcome (default success) and optional JSON result, optionally sending a message to named recipients. Does not retire you. Sole tool call in this turn.
 {
   "type": "object",
   "properties": {
@@ -894,7 +1240,24 @@ Finish this run without another inference, optionally sending your result to nam
     },
     "status": {
       "type": "string"
-    }
+    },
+    "outcome": {
+      "anyOf": [
+        {
+          "type": "string",
+          "const": "success"
+        },
+        {
+          "type": "string",
+          "const": "failure"
+        },
+        {
+          "type": "string",
+          "const": "cancelled"
+        }
+      ]
+    },
+    "result": {}
   }
 }
 
@@ -1062,4 +1425,4 @@ Check a file with one formal engine. Returns JSON with the engine's version, the
 }
 
 # tokens
-5956
+7106

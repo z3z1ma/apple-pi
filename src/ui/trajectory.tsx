@@ -850,13 +850,23 @@ function OtherBlock({ block, reference }: { block: any; reference: string }) {
   return <Output value={text(block)} />;
 }
 
+function declaredFinish(args: Record<string, unknown>): string {
+  if (typeof args.outcome === "string") return args.outcome;
+  return args.status === "failure" || args.status === "cancelled" ? args.status : "success";
+}
 function FinishPreview({ block, outcome, name }: { block: any; outcome?: Outcome | undefined; name: string }) {
   if (outcome?.message.isError) return <p className="host-note fail-fact">Finish failed.</p>;
-  const message = outcome?.value ?? block.arguments?.message ?? block.arguments?.status;
+  const args = block.arguments ?? {};
+  const message = outcome?.value ?? args.message ?? args.status;
   return (
     <>
       <OperationMessage name={name} block={block} message={message} outcome={outcome} />
-      {!outcome && <span className="attn-fact">Finishing…</span>}
+      {outcome ? (
+        <span className="attn-fact">Declared outcome: {declaredFinish(args)}</span>
+      ) : (
+        <span className="attn-fact">Finishing…</span>
+      )}
+      {Object.hasOwn(args, "result") && <Output value={JSON.stringify(args.result, null, 2)} />}
     </>
   );
 }
@@ -2092,6 +2102,26 @@ const placeAt = (log: HTMLElement, at: { seq: number; offset: number }) => {
   return true;
 };
 
+function FailedEndState({ info, onWrite }: { info: TrajectoryInfo; onWrite: (text: string) => void }) {
+  const failure =
+    info.inference?.stop_reason === "error"
+      ? `Inference ${info.inference.id} failed`
+      : `Run ${info.last_completion?.runId} failed`;
+  return (
+    <div className="end-state" role="status">
+      <p className="end-fact">
+        <i className="fail-mark" aria-hidden="true" />
+        {failure}
+      </p>
+      <p>
+        <button className="btn" onClick={() => onWrite("Please try again.")}>
+          Retry
+        </button>
+      </p>
+    </div>
+  );
+}
+
 function EndState({
   name,
   state,
@@ -2135,20 +2165,7 @@ function EndState({
         </p>
       </div>
     );
-  if (doing.failed)
-    return (
-      <div className="end-state" role="status">
-        <p className="end-fact">
-          <i className="fail-mark" aria-hidden="true" />
-          Inference {info.inference!.id} failed
-        </p>
-        <p>
-          <button className="btn" onClick={() => onWrite("Please try again.")}>
-            Retry
-          </button>
-        </p>
-      </div>
-    );
+  if (doing.failed) return <FailedEndState info={info} onWrite={onWrite} />;
   if (info.select_wait)
     return (
       <p className="end-state" role="status">

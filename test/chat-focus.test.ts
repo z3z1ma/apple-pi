@@ -483,7 +483,7 @@ test("a mixed assistant item keeps human words and messages in Conversation, wit
 
 test("terminal finish is shown as an agent response without opening tool details", async () => {
   const { faux, requests } = scriptedProvider({
-    Mira: [call("finish", { message: "Verified artifact ready.", status: "success" })],
+    Mira: [call("finish", { message: "Verified artifact ready.", outcome: "success", result: { files: 2 } })],
   });
   const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), faux);
   const server = await serve(host, 0, () => {});
@@ -497,6 +497,12 @@ test("terminal finish is shown as an agent response without opening tool details
     await page.locator('nav button.trajectory[data-name="Mira"]').click();
     const log = page.locator(".log");
     await log.getByText("Verified artifact ready.", { exact: true }).waitFor();
+    await log.getByText("Declared outcome: success", { exact: true }).waitFor();
+    await log.getByText(/"files": 2/).waitFor();
+    await page
+      .locator('nav button.trajectory[data-name="Mira"] .doing')
+      .getByText(/finished · run /)
+      .waitFor();
     assert.equal(await log.locator(".tool-line[data-tool=finish]").count(), 0);
     assert.equal(await page.getByRole("combobox", { name: "Record detail" }).inputValue(), "conversation");
   } finally {

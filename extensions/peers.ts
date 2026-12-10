@@ -18,6 +18,15 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { profileProblem } from "./profile.ts";
 import { releaseClaims } from "./tasks.ts";
+import {
+  beginRun,
+  completionHistory,
+  FINISH_OUTCOME,
+  interruptRuns,
+  recoverRuns,
+  settleRun,
+  type CompletionDetails,
+} from "./completions.ts";
 import { notifyWaiters, selectEvents, SELECT_PARAMETERS } from "./select.ts";
 
 /**
@@ -429,6 +438,7 @@ function stopMember(group: Group, member: Member): Promise<void> {
     member.stopped = true;
     try {
       const sessionId = member.session?.sessionManager.getSessionId() ?? group.sessionId;
+      interruptRuns(group, sessionId);
       releaseClaims(group, sessionId);
     } catch (error) {
       group.notifyHuman(`Host: could not release ${member.name} claims: ${String(error)}`);
@@ -477,6 +487,52 @@ async function closeGroup(group: Group) {
   }
 }
 
+function assertSingleTerminal(ctx: ExtensionContext, toolId: string) {
+  // Pi terminates only if the complete tool batch agrees. Refuse ambiguous finish/yield.
+  const call = ctx.sessionManager
+    .getBranch()
+    .findLast(
+      (entry) =>
+        entry.type === "message" &&
+        entry.message.role === "assistant" &&
+        entry.message.content.some((block) => block.type === "toolCall" && block.id === toolId),
+    );
+  if (
+    call?.type === "message" &&
+    call.message.role === "assistant" &&
+    call.message.content.filter((block) => block.type === "toolCall").length !== 1
+  )
+    throw Error("Call finish or yield alone.");
+}
+function terminalOutcome(
+  operation: string,
+  outcome: CompletionDetails["outcome"] | undefined,
+  status: string | undefined,
+): CompletionDetails["outcome"] {
+  return operation === "yield"
+    ? "suspended"
+    : (outcome ?? (status === "failure" || status === "cancelled" ? status : "success"));
+}
+function terminalResult(
+  operation: string,
+  intent: CompletionDetails,
+  ids: string[],
+  to: string[] | undefined,
+  runId: string | undefined,
+) {
+  const { status, message } = intent;
+  return {
+    content: [
+      {
+        type: "text" as const,
+        text: `${operation === "finish" ? "Finished" : "Yielded"}${status ? ` (${status})` : ""}.${message ? ` ${message}` : ""}${ids.length ? ` Handoff IDs: ${ids.join(", ")}.` : ""}`,
+      },
+    ],
+    details: { ...intent, ids, to, runId },
+    terminate: true,
+  };
+}
+
 /** Tools and identity for one member of `group` (`name`), or for the foreground when group is undefined. */
 function installPeerTools(pi: ExtensionAPI, current: () => { group: Group; name: string } | undefined) {
   const need = (ctx: ExtensionContext) => {
@@ -488,6 +544,40 @@ function installPeerTools(pi: ExtensionAPI, current: () => { group: Group; name:
     if (member?.stopped || member?.stopping) throw Error(`${me.name} is stopped and cannot initiate peer operations.`);
     return me;
   };
+  let active: ReturnType<typeof beginRun> | undefined;
+  let activeGroup: Group | undefined;
+  let intent: CompletionDetails | undefined;
+  let finalOutcome: "completed" | "error" | "aborted" | undefined;
+  pi.on("agent_start", (_event, ctx) => {
+    const me = current();
+    if (!me || me.group.closed || profileProblem(pi, ctx) || active) return;
+    activeGroup = me.group;
+    active = beginRun(me.group, me.name, ctx.sessionManager.getSessionId());
+    intent = undefined;
+    finalOutcome = undefined;
+  });
+  // A queued native continuation may supersede a terminal tool result; only the final turn
+  // can declare this settled run successful.
+  pi.on("turn_start", () => {
+    intent = undefined;
+  });
+  pi.on("agent_before_settle", (event) => {
+    finalOutcome = event.outcome;
+  });
+  pi.on("agent_settled", (event) => {
+    if (!activeGroup || !active) return;
+    const details: CompletionDetails =
+      event.aborted || finalOutcome === "aborted"
+        ? { outcome: "cancelled" }
+        : finalOutcome === "error"
+          ? { outcome: "failure" }
+          : (intent ?? { outcome: "suspended" });
+    const group = activeGroup;
+    const run = active;
+    active = undefined;
+    activeGroup = undefined;
+    settleRun(group, run, details);
+  });
   pi.on("before_agent_start", (event, ctx) => {
     const me = current();
     if (!me || profileProblem(pi, ctx)) return;
@@ -576,8 +666,8 @@ function installPeerTools(pi: ExtensionAPI, current: () => { group: Group; name:
       label: operation === "finish" ? "Finish and hand off" : "Yield run",
       description:
         operation === "finish"
-          ? "Send an optional quiet final handoff and end the current native run. Call alone; a mixed tool batch may continue. You remain available for a future waking message."
-          : "End the current native run. Call alone; a mixed tool batch may continue. You remain available for a future waking message.",
+          ? "Record explicit outcome success (default), failure, or cancelled and optional JSON result; send an optional quiet final handoff and end the current native run. Call alone; a mixed tool batch is refused. You remain available for a future waking message."
+          : "End the current native run. Call alone; a mixed tool batch is refused. You remain available for a future waking message.",
       parameters: Type.Object(
         {
           message: Type.Optional(Type.String()),
@@ -586,38 +676,48 @@ function installPeerTools(pi: ExtensionAPI, current: () => { group: Group; name:
                 to: Type.Optional(Type.Array(Type.String(), { minItems: 1 })),
                 refs: Type.Optional(Type.Array(Type.String())),
                 status: Type.Optional(Type.String()),
+                outcome: Type.Optional(FINISH_OUTCOME),
+                result: Type.Optional(Type.Unknown()),
               }
             : {}),
         },
         OBJECT,
       ),
-      async execute(_id, params, _signal, _update, ctx) {
+      async execute(toolId, params, _signal, _update, ctx) {
         const { group, name: me } = need(ctx);
-        const { to, message, refs, status } = params as {
+        const { to, message, refs, status, outcome, result } = params as {
           to?: string[];
           message?: string;
           refs?: string[];
           status?: string;
+          outcome?: "success" | "failure" | "cancelled";
+          result?: unknown;
         };
+        assertSingleTerminal(ctx, toolId);
         if (to && !message) throw Error("A handoff to peers needs a message.");
         const ids = to ? recipients(group, me, to).map((t) => accept(group, t, me, message!, true, refs)) : [];
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: `${operation === "finish" ? "Finished" : "Yielded"}${status ? ` (${status})` : ""}.${message ? ` ${message}` : ""}${ids.length ? ` Handoff IDs: ${ids.join(", ")}.` : ""}`,
-            },
-          ],
-          details: { message, to, refs, status, ids },
-          terminate: true,
-        };
+        const selected = terminalOutcome(operation, outcome, status);
+        intent = { outcome: selected, status, message, refs, result };
+        return terminalResult(operation, intent, ids, to, active?.runId);
       },
     });
+  pi.registerTool({
+    name: "completions",
+    label: "Read run completions",
+    description:
+      "Passively read an agent's settled run history (own by default), newest first, and the current group-wide run ID cursor. Use cursor as after in agent_completion to exclude older runs.",
+    parameters: Type.Object({ agent: Type.Optional(Type.String()) }, OBJECT),
+    async execute(_id, { agent }, _signal, _update, ctx) {
+      const { group, name } = need(ctx);
+      const result = completionHistory(group, agent ?? name);
+      return { ...text(JSON.stringify(result)), details: result };
+    },
+  });
   pi.registerTool({
     name: "select",
     label: "Wait for events",
     description:
-      "Wait within this live native session for any/all matching queued peer messages, peer idle states, task status/state or claim-release, optionally with timeout_ms. No polling or inference until completion. Message matches consume mail into this tool result. Escape/stop aborts; waits are not restart-durable.",
+      "Wait within this live native session for any/all matching queued peer messages, peer idle states, task status/state, claim-release, agent_completion ({agent,outcome?,runId? or after?}), or timeout_ms leaves. Nest nonempty {any:[...]} and {all:[...]} arbitrarily up to 32 levels; root timeout_ms is a separate deadline. No polling or inference until completion. Message matches consume mail into this tool result. Escape/stop aborts; waits are not restart-durable.",
     parameters: SELECT_PARAMETERS,
     async execute(_id, params, signal, _update, ctx) {
       const { group, name } = need(ctx);
@@ -731,6 +831,7 @@ export function installForeground(
     fgCtx = ctx;
     if (profileProblem(pi, ctx)) return;
     const g = (group = newGroup(ctx, options));
+    recoverRuns(g);
     g.changed = () => {
       status();
       notifyWaiters(g);
@@ -788,7 +889,7 @@ export function installForeground(
         try {
           reconcileForeground(g, ctx);
           fg.pump();
-          status();
+          g.changed();
         } catch {
           /* session replaced or disposed */
         }

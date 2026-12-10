@@ -346,7 +346,7 @@ const STATES: Record<string, (state: HostState, tiers: Tiers, t: TrajectoryInfo)
   asks: (state, _, t) => activity(state, t, 0).needs,
   failed: (state, _, t) => activity(state, t, 0).failed,
   interrupted: (_, __, t) => t.interrupted,
-  settled: (state, _, t) => activity(state, t, 0).word === "settled",
+  settled: (state, _, t) => ["settled", "finished", "cancelled"].includes(activity(state, t, 0).word),
   quiet: (_, tiers, t) => tiers.quiet.has(t.name),
   done: (_, tiers, t) => archived(tiers, t),
   archived: (_, tiers, t) => archived(tiers, t),

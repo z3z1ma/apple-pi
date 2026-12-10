@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from "node:fs";
 import { join, resolve, sep } from "node:path";
-import { Type } from "typebox";
+import { Type, type Static } from "typebox";
 import {
   isContextOverflow,
   isRetryableAssistantError,
@@ -46,7 +46,15 @@ import { estimateStackTokens } from "./stack-validation.ts";
 import { lineageOf, notifyRetired, setTaskDeadline, setAgentDeadline } from "./host-lineage.ts";
 import { initializeStore, initializeModels, writeReferences } from "./host-initialize.ts";
 import { verify } from "./verify.ts";
-import { armSelect, resolveSelect, selectParameters, yieldParameters, finishParameters } from "./select.ts";
+import {
+  armSelect,
+  resolveSelect,
+  selectParameters,
+  yieldParameters,
+  finishParameters,
+  nextSelectDeadline,
+} from "./select.ts";
+import type { CompletionInput } from "./diagnostics.ts";
 import type { AttentionEvent, HostEvent, HostState } from "./browser-contract.ts";
 
 interface HostOptions {
@@ -73,6 +81,9 @@ interface Live {
   stops: number;
   runStarted?: number;
   finalReply?: boolean;
+  replyText?: string | undefined;
+  runId?: string | undefined;
+  completion?: CompletionInput | undefined;
   handoff?: "select" | "yield" | "finish" | undefined;
 }
 
@@ -90,6 +101,26 @@ function isFinalReply(message: AssistantMessage): boolean {
     (message.stopReason === "stop" || message.stopReason === "length") &&
     message.content.some((block) => block.type === "text" && Boolean(block.text.trim()))
   );
+}
+
+function replyText(message: AssistantMessage): string | undefined {
+  return isFinalReply(message)
+    ? message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n")
+    : undefined;
+}
+
+function finishData({ message, status, outcome, result, refs = [] }: Static<typeof finishParameters>) {
+  const text = message ?? status ?? outcome ?? "Finished.";
+  const chosen = outcome ?? (status === "failure" || status === "cancelled" ? status : "success");
+  const completion: CompletionInput = {
+    outcome: chosen,
+    result,
+    detail: text,
+    message: text,
+    ...(status === undefined ? {} : { status }),
+    refs,
+  };
+  return { text, completion };
 }
 
 // Answers calls that have no result, so the model neither reads Pi's generic "No result provided" nor reruns them.
@@ -134,6 +165,7 @@ export async function createHost({
   const { modelsFile, usable, models } = await initializeModels(stateDir, modelRuntime);
   const { viewsFile, hostFile } = writeReferences(stateDir);
   store.interruptForeignCommands(identity.id);
+  store.coordination.interruptForeign(identity.id);
 
   const listeners = new Set<(event: HostEvent) => void>();
   const emit = (event: HostEvent) => listeners.forEach((listener) => listener(event));
@@ -192,7 +224,8 @@ export async function createHost({
   const reader = createReader(store.path, hostEnv);
   const coordination = {
     start: (id: string, wakeIds: number[]) => store.coordination.start(identity.id, id, wakeIds),
-    end: (id: string, aborted: boolean) => store.coordination.end(identity.id, id, aborted),
+    end: (id: string, completion: CompletionInput, aborted?: boolean) =>
+      store.coordination.end(id, completion, aborted),
   };
   let url = "";
   function scriptEnv(trajectory: string) {
@@ -329,6 +362,7 @@ export async function createHost({
         interrupted: interrupted(trajectory),
         held: trajectory.held === 1,
         select_wait: waits.get(trajectory.id) ?? null,
+        last_completion: trajectory.last_completion,
       })),
       requests: store.humanRequests(),
       attention,
@@ -416,8 +450,23 @@ export async function createHost({
 
   function settleSession(live: Live, aborted: boolean) {
     inFlight.delete(live.trajectory.id);
-    store.setTrajectoryState(live.trajectory.id, "idle");
-    coordination.end(live.trajectory.id, aborted || live.failure !== undefined);
+    store.transaction(() => {
+      store.setTrajectoryState(live.trajectory.id, "idle");
+      if (live.runId) {
+        const completion: CompletionInput = aborted
+          ? { outcome: closed ? "interrupted" : "cancelled", detail: closed ? "Host stopped." : "Run aborted." }
+          : live.failure
+            ? { outcome: "failure", detail: live.failure.error }
+            : (live.completion ?? {
+                outcome: "suspended",
+                detail: live.replyText ?? null,
+                ...(live.replyText === undefined ? {} : { message: live.replyText }),
+              });
+        coordination.end(live.runId, completion, aborted || live.failure !== undefined);
+        live.runId = undefined;
+        live.completion = undefined;
+      }
+    });
     if (!aborted && (live.finalReply || live.handoff === "finish") && store.wasAddressed(live.trajectory.id))
       notify("reply", live.trajectory.name);
     live.handoff = undefined;
@@ -435,6 +484,7 @@ export async function createHost({
     if (event.type === "message_end" && event.message.role === "assistant" && live.inference) {
       const { stopReason, errorMessage } = event.message;
       live.finalReply = isFinalReply(event.message);
+      live.replyText = replyText(event.message);
       store.setInferenceOutcome(live.inference.id, stopReason, errorMessage ?? null);
       // Pi retries a rate limit, overload or server error itself; only a refusal of the request rolls back an edit.
       if (stopReason === "error" && !isRetryableAssistantError(event.message))
@@ -704,14 +754,28 @@ export async function createHost({
       },
     }),
     defineOperation({
+      name: "completions",
+      description:
+        "Read a trajectory's structured run completions, newest first, and its latest run cursor (including an active run). Defaults to your own trajectory. This does not wake anyone.",
+      parameters: Type.Object({ agent: Type.Optional(Type.String()) }),
+      run: (caller, { agent }) => {
+        const trajectory = agent === undefined ? caller.trajectory : store.requireTrajectory(agent);
+        if (!trajectory) throw new Error("Name an agent.");
+        const completions = store.runCompletions(trajectory.id);
+        const cursor = store.coordination.runCursor(trajectory.id);
+        return { text: JSON.stringify({ cursor, completions }), cursor, completions };
+      },
+    }),
+    defineOperation({
       name: "select",
       description:
-        "End this run and wait durably for any/all specified events or timeout_ms (which races all conditions). Message matches pending mail, including quiet mail; human mail interrupts every wait. Command exit, command_event, task_state, task_status, claim_release and agent_idle are available. Use as your only tool call in this assistant turn.",
+        "End this run and wait durably for nested any/all groups of events. Root timeout_ms races the expression; a nested {timeout_ms:N} is an ordinary elapsed-time predicate. Message matches pending mail, including quiet mail; human mail interrupts every wait. command_exit supports state/exit_code/success filters. agent_completion supports outcome, exact runId or after cursor (read completions before sending new work). command_event, task_state, task_status, claim_release and agent_idle are also available. Each leaf or group must have exactly one event key. Use as your only tool call in this assistant turn.",
       parameters: selectParameters,
       run: async (caller, input) => {
         const live = await terminalCaller(caller);
         armSelect(store, live.trajectory.id, input);
         live.handoff = "select";
+        live.completion = { outcome: "suspended", detail: "Select armed." };
         return {
           text: "Select armed. This run ends now; the next run starts when its predicate matches or the human interrupts.",
         };
@@ -725,30 +789,24 @@ export async function createHost({
       run: async (caller, { message }) => {
         const live = await terminalCaller(caller);
         live.handoff = "yield";
+        live.completion = { outcome: "suspended", ...(message === undefined ? {} : { message, detail: message }) };
         return { text: message || "Yielded." };
       },
     }),
     defineOperation({
       name: "finish",
       description:
-        "Finish this run without another inference, optionally sending your result to named recipients. Does not retire you. Sole tool call in this turn.",
+        "Finish this run without another inference with outcome (default success) and optional JSON result, optionally sending a message to named recipients. Does not retire you. Sole tool call in this turn.",
       parameters: finishParameters,
-      run: async (caller, { message, to = [], refs = [], status }) => {
+      run: async (caller, input) => {
+        const { to = [], refs = [], result, status } = input;
         const live = await terminalCaller(caller);
-        const text = message ?? status ?? "Finished.";
+        const { text, completion } = finishData(input);
         if (to.length) await tasks.send(live.trajectory, { to, message: text, refs, wake: true });
-        // Explicit sends have already discharged their creditors. A terminal finish is the equivalent
-        // of a final reply for any remaining dependency; notify only those unpaid creditors.
-        const creditors = store.transaction(() => {
-          const creditors = store.terminalCreditors(live.trajectory.id);
-          for (const id of creditors) store.payDebt(live.trajectory.id, id);
-          if (creditors.length)
-            store.addFact(creditors, `${live.trajectory.name} finished its run:\n\n${text}`, { wake: true });
-          return creditors;
-        });
-        for (const id of creditors) void deliver(store.trajectoryById(id)!).catch(() => {});
+        finishCreditors(live, text);
         live.handoff = "finish";
-        return { text, ...(status === undefined ? {} : { status }) };
+        live.completion = completion;
+        return { text, outcome: completion.outcome, result, status };
       },
     }),
     defineOperation({
@@ -790,6 +848,19 @@ export async function createHost({
       },
     }),
   ];
+
+  function finishCreditors(live: Live, text: string) {
+    // Explicit sends have already discharged their creditors. A terminal finish is the equivalent
+    // of a final reply for any remaining dependency; notify only those unpaid creditors.
+    const creditors = store.transaction(() => {
+      const creditors = store.terminalCreditors(live.trajectory.id);
+      for (const id of creditors) store.payDebt(live.trajectory.id, id);
+      if (creditors.length)
+        store.addFact(creditors, `${live.trajectory.name} finished its run:\n\n${text}`, { wake: true });
+      return creditors;
+    });
+    for (const id of creditors) void deliver(store.trajectoryById(id)!).catch(() => {});
+  }
 
   async function terminalCaller(caller: Caller): Promise<Live> {
     if (!caller.trajectory || caller.position().callId !== null)
@@ -882,7 +953,7 @@ export async function createHost({
       `Humans read your replies in your transcript; another trajectory receives only what you send it. Human messages are plain text, or begin "From: human" on a task or a request; other trajectories' begin "From: <name>"; host facts begin "Host:". Ask the human a question or for approval with \`send\` and \`request: "human"\`; it stays in front of them until answered.`,
       `Scripts you write can call your own tools except bash, monitor, terminal, context_checkpoint, select, yield and finish: \`curl -H "Authorization: Bearer $APPLE_PI_TOKEN" -d '<JSON parameters>' $APPLE_PI_URL/api/ops/<tool>\`. You can also make views for humans (a file in instruments/, or a \`\`\`view block in a reply), operations anyone calls, and services that wake you: ${viewsFile} and ${hostFile} say how. Processes you start end when host ${identity.hostname} stops.`,
       `Each request starts its last message with one host line: the inference number, your model, the context size and window, tokens and cost so far, current UTC time, trajectory and run elapsed time, advisory deadlines when set, and the host's Bash budget. Older readings remain historical snapshots in your editable stack; use the latest for current decisions.`,
-      `Use select to wait for specific events or finish to end the run with an optional handoff. Only notify active dependents who need your result to continue; include what you produced, where it is, and any outstanding issue. Avoid duplicate final prose after an explicit handoff. A reply without a tool call also ends your run, using legacy wake behavior. Waiting consumes no inference.`,
+      `Use select to wait for specific events or finish to declare a structured outcome and end the run with an optional handoff. Read completions to inspect durable run outcomes and cursors. Only notify active dependents who need your result to continue; include what you produced, where it is, and any outstanding issue. Avoid duplicate final prose after an explicit handoff. A reply without a tool call also ends your run, using legacy wake behavior. Waiting consumes no inference.`,
     ].join("\n");
   }
 
@@ -998,6 +1069,23 @@ export async function createHost({
   }
   const allLive = async () => (await Promise.all([...lives.keys()].map(liveOf))).filter((live) => live !== undefined);
 
+  function endUnsettledTurn(live: Live, runId: string, completion: CompletionInput) {
+    if (live.runId !== runId) return;
+    store.transaction(() => {
+      coordination.end(runId, completion);
+      store.setTrajectoryState(live.trajectory.id, "idle");
+    });
+    live.runId = undefined;
+    emitState();
+  }
+
+  function failTurn(live: Live, runId: string, error: Error) {
+    if (live.runId !== runId) return;
+    live.manager.appendCustomEntry("host_error", { message: error.message });
+    sync(live);
+    endUnsettledTurn(live, runId, { outcome: closed ? "interrupted" : "failure", detail: error.message });
+  }
+
   // A trajectory is running from the moment the host starts a turn until Pi reports the run settled. A running
   // trajectory takes every pending message at its next inference boundary and, once settled, starts again if
   // one of them wakes it. An idle trajectory starts a turn when a message wakes it; quiet ones wait for it.
@@ -1006,29 +1094,27 @@ export async function createHost({
     const { state, held, retired_at } = store.trajectoryById(id)!;
     if (closed || live.stopping || state === "running" || held || retired_at || !canWake(id)) return;
     store.setTrajectoryState(id, "running");
-    coordination.start(
+    const runId = coordination.start(
       id,
       store
         .pendingDeliveries(id)
         .filter((m) => m.wake)
         .map((m) => m.id),
     );
+    live.runId = runId;
+    live.completion = undefined;
+    live.replyText = undefined;
     live.runStarted = performance.now();
     live.finalReply = false;
     const stops = live.stops;
-    const failed = (error: Error) => {
-      store.setTrajectoryState(id, "idle");
-      live.manager.appendCustomEntry("host_error", { message: error.message });
-      sync(live);
-      coordination.end(id, true);
-      emitState();
-    };
+    const failed = (error: Error) => failTurn(live, runId, error);
     try {
       await contexts.reconcileModel(live.trajectory, setModel);
       if (live.stops !== stops) {
-        coordination.end(id, true);
-        store.setTrajectoryState(id, "idle");
-        return emitState();
+        return endUnsettledTurn(live, runId, {
+          outcome: closed ? "interrupted" : "cancelled",
+          detail: "Run stopped before inference.",
+        });
       }
       const messages = store.pendingDeliveries(id);
       const last = messages.pop()!;
@@ -1065,12 +1151,13 @@ export async function createHost({
     clearTimeout(waitTimer);
     if (closed) return;
     let deadline = Infinity;
+    const now = Date.now();
     for (const wait of store.selectWaits()) {
       const trajectory = store.trajectoryById(wait.trajectory_id);
       if (!trajectory || trajectory.retired_at || trajectory.held || trajectory.state === "running") continue;
-      if (resolveSelect(store, trajectory.id)) {
+      if (resolveSelect(store, trajectory.id, now)) {
         void deliver(trajectory).catch(() => {});
-      } else if (wait.deadline_ms !== null) deadline = Math.min(deadline, wait.deadline_ms);
+      } else deadline = Math.min(deadline, nextSelectDeadline(wait, now));
     }
     if (deadline !== Infinity)
       waitTimer = setTimeout(checkSelects, Math.max(0, Math.min(2_147_483_647, deadline - Date.now())));

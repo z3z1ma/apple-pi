@@ -135,3 +135,115 @@ test("finish without explicit recipients discharges legacy assignment debt exact
   assert.deepEqual(rows(state, "SELECT count(*) FROM debts"), [[0]]);
   assert.deepEqual(rows(state, "SELECT count(*) FROM messages WHERE body LIKE 'Kit finished its run:%'"), [[1]]);
 });
+
+test("nested groups include filtered terminal command evidence, skipping nonmatching siblings", async () => {
+  const state = tempDir("select-state-");
+  const { faux, requests } = scriptedProvider({
+    Mira: [
+      call("monitor", { command: "exit 7" }),
+      call("select", {
+        all: [
+          {
+            any: [
+              { command_exit: { id: 1, success: true } },
+              { command_exit: { id: 1, state: "exited", exit_code: 7, success: false } },
+            ],
+          },
+          { timeout_ms: 30 },
+        ],
+        timeout_ms: 3000,
+      }),
+      say("Matched"),
+    ],
+  });
+  const host = await startHost(state, tempDir("select-work-"), faux);
+  await send(host, "Mira", "Monitor");
+  await until(() => requests.Mira?.length === 3 && idle(host, "Mira"), "nested all satisfied");
+  assert.equal(waitCount(state), 0);
+  assert.deepEqual(JSON.parse(resumes(state)[0]!.slice("Select resumed: ".length)), {
+    all: [
+      { index: 0, event: { any: [{ index: 1, event: { command_exit: { id: 1, state: "exited", exit_code: 7 } } }] } },
+      { index: 1, event: { timeout_ms: 30 } },
+    ],
+  });
+});
+
+test("elapsed nested timer is durable across restart and waits for its all sibling", async () => {
+  const state = tempDir("select-state-");
+  const work = tempDir("select-work-");
+  const first = scriptedProvider({
+    Mira: [call("select", { any: [{ all: [{ timeout_ms: 100 }, { task_status: { task: 1, status: "ready" } }] }] })],
+  });
+  const host = await startHost(state, work, first.faux);
+  await host.call(null, "create_task", { title: "Test" });
+  await send(host, "Mira", "Wait");
+  await until(() => waitCount(state) === 1 && idle(host, "Mira"), "nested timer arm");
+  await host.stop();
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  const second = scriptedProvider({ Mira: [say("Resumed")] });
+  const restarted = await startHost(state, work, second.faux);
+  assert.equal(waitCount(state), 1);
+  await restarted.call(null, "set_task_status", { task: 1, status: "ready" });
+  await until(() => second.requests.Mira?.length === 1 && idle(restarted, "Mira"), "both nested conditions met");
+  assert.equal(waitCount(state), 0);
+  assert.equal(resumes(state).length, 1);
+  assert.match(resumes(state)[0]!, /"timeout_ms":100/);
+  assert.match(resumes(state)[0]!, /"task_status"/);
+});
+
+test("completion filter ignores stale success and newer failure, then returns explicit success", async () => {
+  const state = tempDir("select-state-");
+  let cursor = "0";
+  const { faux, requests } = scriptedProvider({
+    Kit: [
+      call("finish", { outcome: "success", result: { old: true } }),
+      call("finish", { outcome: "failure" }),
+      call("finish", { outcome: "success", result: { answer: 42 } }),
+    ],
+    Mira: [
+      call("select", () => ({ all: [{ agent_completion: { agent: "Kit", outcome: "success", after: cursor } }] })),
+      say("Matched"),
+    ],
+  });
+  const host = await startHost(state, tempDir("select-work-"), faux);
+  await host.call(null, "spawn", { name: "Kit", message: "First assignment" });
+  await until(() => requests.Kit?.length === 1 && idle(host, "Kit"), "old successful run");
+  cursor = String((await host.call(null, "completions", { agent: "Kit" })).cursor);
+  assert.notEqual(cursor, "0");
+  await send(host, "Mira", "Wait for new success");
+  await until(() => waitCount(state) === 1 && idle(host, "Mira"), "stale success ignored");
+  await send(host, "Kit", "Second assignment");
+  await until(() => requests.Kit?.length === 2 && idle(host, "Kit"), "failed run");
+  assert.equal(waitCount(state), 1);
+  assert.equal(requests.Mira!.length, 1);
+  await send(host, "Kit", "Third assignment");
+  await until(() => requests.Mira?.length === 2 && idle(host, "Mira"), "new successful run");
+  assert.match(resumes(state)[0]!, /"agent_completion"/);
+  assert.match(resumes(state)[0]!, /"answer":42/);
+  assert.equal(waitCount(state), 0);
+});
+
+test("malformed and oversized nested expressions fail before waiting", async () => {
+  const state = tempDir("select-state-");
+  type Deep = { timeout_ms: number } | { any: Deep[] };
+  let deep: Deep = { timeout_ms: 0 };
+  for (let index = 0; index < 33; index++) deep = { any: [deep] };
+  const invalid = [
+    { any: [{ all: [{ message: {}, claim_release: "x" }] }] },
+    { any: [{ all: [{ any: [] }] }] },
+    { any: [{ all: [{ command_exit: { id: "wrong" } }] }] },
+    { any: [{ all: [{ timeout_ms: -1 }] }] },
+    { any: [deep] },
+    { any: [{ all: Array.from({ length: 1024 }, () => ({ timeout_ms: 0 })) }] },
+  ];
+  const { faux, requests } = scriptedProvider({
+    Mira: [...invalid.map((input) => call("select", input)), say("Done")],
+  });
+  const host = await startHost(state, tempDir("select-work-"), faux);
+  await send(host, "Mira", "Validate nested expressions");
+  await until(() => requests.Mira?.length === invalid.length + 1 && idle(host, "Mira"), "validation errors returned");
+  assert.equal(waitCount(state), 0);
+  assert.equal(resumes(state).length, 0);
+  assert.match(JSON.stringify(requests.Mira![invalid.length]), /Invalid select event/);
+  assert.match(JSON.stringify(requests.Mira![invalid.length]), /Select allows at most 32 levels and 1024 event nodes/);
+});

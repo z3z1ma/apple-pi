@@ -10,6 +10,7 @@ import { call, rows, say, scriptedProvider, send, settled, startHost, tempDir, t
 const TOOLS = [
   "bash",
   "claim",
+  "completions",
   "context_checkpoint",
   "create_task",
   "diagnostics",
@@ -83,7 +84,10 @@ test("a fresh trajectory's first request declares the tool surface and concise c
   assert.ok(preamble);
   assert.match(preamble, /A reply without a tool call also ends your run/);
   assert.match(preamble, /use wake:true only for actionable messages/);
-  assert.match(preamble, /Use select to wait for specific events or finish to end the run/);
+  assert.match(
+    preamble,
+    /Use select to wait for specific events or finish to declare a structured outcome and end the run/,
+  );
   const modelsFile = /(\S+) lists the models this host can use\./.exec(preamble)![1]!;
   const models = readFileSync(modelsFile, "utf8");
   assert.match(models, /^model\tcontext_window\tinput_price\toutput_price\n/);
@@ -143,7 +147,9 @@ test("a quiet one-shot fork reports to its parent without waking it, settles, an
       .id;
   const { faux, requests } = scriptedProvider({
     Mira: [
-      call("bash", { command: `echo 'total = sum(values)' > ${work}/change.py` }),
+      call("bash", {
+        command: `echo 'total = sum(values)' > ${work}/change.py`,
+      }),
       call("fork", () => ({
         name: "Reflect",
         from: "Mira",
@@ -155,7 +161,11 @@ test("a quiet one-shot fork reports to its parent without waking it, settles, an
     ],
     Reflect: [
       call("bash", { command: `until [ -f ${work}/go ]; do sleep 0.05; done` }),
-      call("send", { to: ["Mira"], quiet: true, message: "No simpler change: one call already." }),
+      call("send", {
+        to: ["Mira"],
+        quiet: true,
+        message: "No simpler change: one call already.",
+      }),
       say("Recorded."),
       say("Resumed with my history."),
     ],

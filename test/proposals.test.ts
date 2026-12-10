@@ -447,6 +447,7 @@ test("the checker reads a proposal's parameters against the host's own operation
     "finish",
     "yield",
     "diagnostics",
+    "completions",
     "claim",
     "Deploy",
   ])
@@ -465,6 +466,7 @@ test("the checker reads a proposal's parameters against the host's own operation
     "finish",
     "context_checkpoint",
     "diagnostics",
+    "completions",
     "task_state",
     "claim",
   ])
@@ -491,6 +493,7 @@ test("the checker reads a proposal's parameters against the host's own operation
       "finish",
       "context_checkpoint",
       "diagnostics",
+      "completions",
       "task_state",
       "claim",
     ];

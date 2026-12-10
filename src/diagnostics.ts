@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import type { RunOutcome } from "./browser-contract.ts";
 
 // Run boundaries capture causality at dispatch rather than inferring it from message arrival times.
 // Waking deliveries may coalesce: a run records all the IDs that were eligible to wake it.
@@ -15,7 +16,41 @@ export const diagnosticsSchema = `
       aborted INTEGER CHECK (aborted IN (0, 1))
     );
     CREATE INDEX IF NOT EXISTS coordination_run_by_trajectory ON coordination_runs(trajectory_id, id);
+    CREATE TABLE IF NOT EXISTS run_completions (
+      run_id INTEGER PRIMARY KEY REFERENCES coordination_runs(id),
+      outcome TEXT NOT NULL CHECK (outcome IN ('success', 'failure', 'cancelled', 'suspended', 'interrupted')),
+      result TEXT NOT NULL CHECK (json_valid(result)),
+      detail TEXT,
+      metadata TEXT NOT NULL CHECK (json_valid(metadata))
+    );
 `;
+
+export type RunCompletion = {
+  id: string;
+  runId: string;
+  trajectoryId: string;
+  sessionId: string;
+  agent: string;
+  outcome: RunOutcome;
+  result: unknown;
+  detail: string | null;
+  atEntry: number | null;
+  startedAt: string;
+  endedAt: string;
+  completedAt: string;
+  status?: string;
+  message?: string;
+  refs?: string[];
+};
+
+export type CompletionInput = {
+  outcome: RunOutcome;
+  result?: unknown;
+  detail?: string | null;
+  status?: string;
+  message?: string;
+  refs?: string[];
+};
 
 export function createCoordinationDiagnostics(db: DatabaseSync) {
   const lastSeq = (id: string) =>
@@ -26,27 +61,80 @@ export function createCoordinationDiagnostics(db: DatabaseSync) {
         .get(id) as { seq: number }
     ).seq;
 
+  const record = db.prepare(
+    `INSERT INTO run_completions(run_id, outcome, result, detail, metadata) VALUES (?, ?, ?, ?, ?)`,
+  );
+  function end(
+    runId: string,
+    completion: CompletionInput,
+    aborted = !["success", "suspended"].includes(completion.outcome),
+  ) {
+    const own = !db.isTransaction;
+    if (own) db.exec("BEGIN IMMEDIATE");
+    try {
+      const row = db
+        .prepare("SELECT trajectory_id FROM coordination_runs WHERE id = ? AND ended_at IS NULL")
+        .get(runId);
+      if (row) {
+        db.prepare(`UPDATE coordination_runs SET end_seq = ?, ended_at = ?, aborted = ? WHERE id = ?`).run(
+          lastSeq(String(row.trajectory_id)),
+          new Date().toISOString(),
+          Number(aborted),
+          runId,
+        );
+        record.run(
+          runId,
+          completion.outcome,
+          JSON.stringify(completion.result ?? null),
+          completion.detail ?? null,
+          JSON.stringify({ status: completion.status, message: completion.message, refs: completion.refs }),
+        );
+      }
+      if (own) db.exec("COMMIT");
+    } catch (error) {
+      if (own) db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+  function runCompletions(trajectoryId: string, limit = -1): RunCompletion[] {
+    return db
+      .prepare(`SELECT cast(r.id AS TEXT) AS id, cast(r.id AS TEXT) AS runId, r.trajectory_id AS trajectoryId,
+      r.trajectory_id AS sessionId, t.name AS agent, c.outcome, c.result, c.detail, c.metadata, r.end_seq AS atEntry,
+      r.started_at AS startedAt, r.ended_at AS endedAt, r.ended_at AS completedAt
+      FROM run_completions c JOIN coordination_runs r ON r.id = c.run_id JOIN trajectories t ON t.id = r.trajectory_id
+      WHERE r.trajectory_id = ? ORDER BY r.id DESC LIMIT ?`)
+      .all(trajectoryId, limit)
+      .map(({ metadata, result, ...row }) => ({
+        ...(row as unknown as Omit<RunCompletion, "result">),
+        ...(JSON.parse(String(metadata)) as object),
+        result: JSON.parse(String(result)) as unknown,
+      }));
+  }
   return {
-    start(hostId: string, trajectoryId: string, wakeIds: number[]) {
-      db.prepare(`INSERT INTO coordination_runs (host_id, trajectory_id, start_seq, wake_ids, started_at)
-        VALUES (?, ?, ?, ?, ?)`).run(
-        hostId,
-        trajectoryId,
-        lastSeq(trajectoryId),
-        JSON.stringify(wakeIds),
-        new Date().toISOString(),
+    runCompletions,
+    runCursor(trajectoryId: string): string {
+      return String(
+        db
+          .prepare("SELECT cast(coalesce(max(id), 0) AS TEXT) AS cursor FROM coordination_runs WHERE trajectory_id = ?")
+          .get(trajectoryId)!.cursor,
       );
     },
-    end(hostId: string, trajectoryId: string, aborted: boolean) {
-      db.prepare(`UPDATE coordination_runs SET end_seq = ?, ended_at = ?, aborted = ?
-        WHERE id = (SELECT max(id) FROM coordination_runs WHERE host_id = ? AND trajectory_id = ? AND ended_at IS NULL)`).run(
-        lastSeq(trajectoryId),
-        new Date().toISOString(),
-        Number(aborted),
-        hostId,
-        trajectoryId,
+    interruptForeign(hostId: string) {
+      for (const row of db
+        .prepare("SELECT cast(id AS TEXT) AS id FROM coordination_runs WHERE host_id != ? AND ended_at IS NULL")
+        .all(hostId))
+        end(String(row.id), { outcome: "interrupted", detail: "Host ended before run settled." });
+    },
+    start(hostId: string, trajectoryId: string, wakeIds: number[]): string {
+      return String(
+        db
+          .prepare(`INSERT INTO coordination_runs (host_id, trajectory_id, start_seq, wake_ids, started_at)
+        VALUES (?, ?, ?, ?, ?)`)
+          .run(hostId, trajectoryId, lastSeq(trajectoryId), JSON.stringify(wakeIds), new Date().toISOString())
+          .lastInsertRowid,
       );
     },
+    end,
     completed(trajectoryId: string, inferenceCreatedAt: string): boolean {
       return Boolean(
         db

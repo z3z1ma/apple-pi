@@ -81,6 +81,7 @@ export const nonProposable = new Set([
   "finish",
   "context_checkpoint",
   "diagnostics",
+  "completions",
   "task_state",
   "claim",
 ]);

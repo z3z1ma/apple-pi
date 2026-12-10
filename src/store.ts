@@ -15,6 +15,7 @@ import type { Dependency } from "./checkpoint.ts";
 import type { Reference } from "./references.ts";
 import type {
   Command,
+  CompletionSummary,
   HumanRequest,
   Inference,
   Source,
@@ -709,6 +710,7 @@ const beforeBudgets = -726817921;
 const beforeObservationsAndDeadlines = -496260161;
 const beforeRetainedReadings = 915295238;
 const beforeTaskCoordination = -1683831077;
+const beforeRunCompletions = -1069975186;
 const derivedId = createHash("sha256").update(derived).digest().readInt32BE(0);
 
 // Indexes the searchable text of the entries the condition selects: the leaves a human reads as someone's words, a
@@ -761,6 +763,7 @@ function migrateDatabase(db: DatabaseSync, version: number) {
       beforeObservationsAndDeadlines,
       beforeRetainedReadings,
       beforeTaskCoordination,
+      beforeRunCompletions,
     ].includes(version)
   )
     return;
@@ -827,6 +830,7 @@ export function openStore(path: string) {
   }
 
   const coordination = taskCoordinationStore(db, transaction);
+  const diagnostics = createCoordinationDiagnostics(db);
 
   // Attach a scope with a baseline of recorded usage. Adjustments keep that baseline (even if disabled).
   function setBudget(id: string, target: BudgetTarget) {
@@ -1134,7 +1138,8 @@ export function openStore(path: string) {
   return {
     path,
     ...coordination,
-    coordination: createCoordinationDiagnostics(db),
+    coordination: diagnostics,
+    runCompletions: diagnostics.runCompletions,
     ...selectStore(db),
 
     transaction,
@@ -2061,6 +2066,9 @@ export function openStore(path: string) {
                 AND coalesce(e.role, '') != 'system') AS written,
                EXISTS (SELECT 1 FROM deliveries d JOIN messages m ON m.id = d.message_id WHERE d.trajectory_id = l.id AND m.sender_id IS NULL AND m.kind = 'message') AS addressed,
                (SELECT u.cost FROM usage_totals u WHERE u.trajectory_id = l.id) AS cost,
+               (SELECT json_object('runId', cast(r.id AS TEXT), 'outcome', c.outcome, 'completedAt', r.ended_at)
+                FROM coordination_runs r JOIN run_completions c ON c.run_id = r.id
+                WHERE r.trajectory_id = l.id ORDER BY r.id DESC LIMIT 1) AS last_completion,
                -- Read only where the latest inference did not end its run, the one case the human's last Stop decides.
                IIF(i.id IS NOT NULL AND (i.stop_reason IS NULL OR i.stop_reason IN ('toolUse', 'aborted')), (SELECT m.created_at FROM deliveries d JOIN messages m ON m.id = d.message_id
                 WHERE d.trajectory_id = l.id AND m.kind = 'note' AND m.sender_id IS NULL AND m.body LIKE 'The human stopped %' ORDER BY d.message_id DESC LIMIT 1), NULL) AS human_stop_at,
@@ -2073,6 +2081,7 @@ export function openStore(path: string) {
       ).map((row) => ({
         ...row,
         inference: row.inference === null ? null : (JSON.parse(row.inference) as Inference),
+        last_completion: row.last_completion === null ? null : (JSON.parse(row.last_completion) as CompletionSummary),
       })) as (Pick<
         Trajectory,
         "id" | "name" | "parent_seq" | "created_at" | "state" | "model" | "effort" | "cwd" | "held" | "purpose"
@@ -2089,6 +2098,7 @@ export function openStore(path: string) {
         cost: number;
         human_stop_at: string | null;
         pending_interruption: 0 | 1;
+        last_completion: CompletionSummary | null;
       })[],
 
     // Every task with its current participants, in one statement.

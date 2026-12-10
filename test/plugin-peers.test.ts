@@ -84,6 +84,7 @@ async function setup(
       "peers",
       "select",
       "finish",
+      "completions",
       "yield",
       "create_task",
       "set_task_status",
@@ -485,6 +486,8 @@ test("provider failure is visible to the human and attributed to the origin", as
       (r) => r.agent === "main" && lastText({ messages: r.messages } as Context).includes("deliberate peer failure"),
     )!;
     assert.match(JSON.stringify(request.messages.at(-1)), /From: host\\nHost: Flo/);
+    const journal = join(dirname(peerFiles(t)[0]!), "records", "runs.jsonl");
+    assert.equal(jsonl(journal).find((record) => record.completion?.agent === "Flo")?.completion.outcome, "failure");
   } finally {
     await t.done();
   }
@@ -942,6 +945,19 @@ test("native select timeout and cancellation do not launch a polling inference",
     await pending;
     assert.ok(t.session.isIdle);
     assert.equal(t.requests.length, 3, "cancellation does not run the provider");
+    const journal = join(
+      dirname(t.session.sessionManager.getSessionFile()!),
+      ".apple-pi-peers",
+      t.session.sessionManager.getSessionId(),
+      "records",
+      "runs.jsonl",
+    );
+    assert.deepEqual(
+      jsonl(journal)
+        .filter((record) => record.completion)
+        .map((record) => record.completion.outcome),
+      ["suspended", "cancelled"],
+    );
   } finally {
     await t.done();
   }
@@ -992,6 +1008,140 @@ test("select all observes task state, claim release and peer idle without pollin
     assert.match(JSON.stringify(waitResult), /claim_release/);
     assert.match(JSON.stringify(waitResult), /task_status/);
     assert.equal(t.requests.filter((r) => r.agent === "main").length, 4);
+  } finally {
+    await t.done();
+  }
+});
+
+test("nested select observes explicit settled outcomes and relative timer leaves, with stable cursors", async () => {
+  const call = (name: string, args: Parameters<typeof fauxToolCall>[1]) =>
+    fauxAssistantMessage(fauxToolCall(name, args), { stopReason: "toolUse" });
+  let firstRun: string;
+  function worker(c: Context) {
+    if (lastText(c).includes("First assignment")) return call("finish", { result: { count: 4 }, outcome: "success" });
+    return call("finish", { result: { why: "unavailable" }, outcome: "failure", status: "blocked" });
+  }
+  function onSelect(tail: Message | undefined) {
+    if (!firstRun) {
+      const evidence = (tail as any).details.matched;
+      assert.deepEqual(evidence[1], { index: 1, event: { timeout_ms: 15 } });
+      const completion = evidence[0].event.any[0].event.agent_completion;
+      assert.deepEqual(completion.result, { count: 4 });
+      assert.equal(completion.outcome, "success");
+      firstRun = completion.runId;
+      return call("send", { to: ["Worker"], message: "Second assignment", wake: true });
+    }
+    const evidence = (tail as any).details.matched;
+    assert.equal(evidence[0].index, 1, "old success does not satisfy after cursor");
+    assert.deepEqual(evidence[0].event.all[0].event.agent_completion.result, { why: "unavailable" });
+    return call("completions", { agent: "Worker" });
+  }
+  const t = await setup((agent, c) => {
+    if (agent === "Worker") return worker(c);
+    const tail = c.messages.at(-1);
+    const tool = tail?.role === "toolResult" ? tail.toolName : undefined;
+    if (lastText(c).includes("Begin nested")) return call("spawn", { name: "Worker", message: "First assignment" });
+    if (tool === "spawn")
+      return call("select", {
+        all: [
+          { any: [{ agent_completion: { agent: "Worker", outcome: "success" } }, { timeout_ms: 1000 }] },
+          { timeout_ms: 15 },
+        ],
+        timeout_ms: 2000,
+      });
+    if (tool === "send")
+      return call("select", {
+        any: [
+          { agent_completion: { agent: "Worker", outcome: "success", after: firstRun } },
+          { all: [{ agent_completion: { agent: "Worker", outcome: "failure", after: firstRun } }, { timeout_ms: 10 }] },
+        ],
+        timeout_ms: 2000,
+      });
+    if (tool === "select") return onSelect(tail);
+    if (tool === "completions") return call("yield", { message: "Observed records" });
+    return fauxAssistantMessage("unexpected");
+  });
+  try {
+    await t.session.prompt("Begin nested");
+    const history = t.requests
+      .filter((r) => r.agent === "main")
+      .at(-1)!
+      .messages.at(-1) as any;
+    assert.equal(history.toolName, "completions");
+    assert.equal(history.details.completions.length, 2);
+    assert.deepEqual(
+      history.details.completions.map((c: any) => c.outcome),
+      ["failure", "success"],
+    );
+    assert.equal(history.details.completions[1].runId, firstRun!);
+    assert.ok(BigInt(history.details.cursor) > BigInt(firstRun!));
+    const journal = join(dirname(peerFiles(t)[0]!), "records", "runs.jsonl");
+    const records = jsonl(journal).filter((record) => record.completion);
+    assert.deepEqual(
+      records.map((record) => record.completion.outcome),
+      ["success", "failure", "suspended"],
+    );
+    assert.equal(new Set(records.map((record) => record.completion.runId)).size, records.length);
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.done();
+  }
+});
+
+test("native nested select rejects malformed descendants rather than arming", async () => {
+  const t = await setup((_agent, c) => {
+    if (lastText(c).includes("Bad expression"))
+      return fauxAssistantMessage(
+        fauxToolCall("select", {
+          any: [{ all: [{ any: [] }] }],
+          timeout_ms: 1000,
+        }),
+        { stopReason: "toolUse" },
+      );
+    return fauxAssistantMessage("Done");
+  });
+  try {
+    await t.session.prompt("Bad expression");
+    const result = t.requests.at(-1)!.messages.at(-1);
+    assert.equal(result?.role, "toolResult");
+    assert.ok(result.isError);
+    assert.match(JSON.stringify(result.content), /Invalid select event/i);
+  } finally {
+    await t.done();
+  }
+});
+
+test("mixed terminal tool batch cannot publish false completion intent", async () => {
+  const t = await setup((_agent, c) => {
+    if (lastText(c).includes("Mixed batch"))
+      return fauxAssistantMessage(
+        [fauxToolCall("finish", { outcome: "success", result: "must not publish" }), fauxToolCall("peers", {})],
+        { stopReason: "toolUse" },
+      );
+    return fauxAssistantMessage("Still ran another response");
+  });
+  try {
+    await t.session.prompt("Mixed batch");
+    assert.equal(t.session.getLastAssistantText(), "Still ran another response");
+    const result = t.requests
+      .at(-1)!
+      .messages.find((entry) => entry.role === "toolResult" && entry.toolName === "finish");
+    assert.equal(result?.role, "toolResult");
+    assert.equal(result.isError, true);
+    assert.match(JSON.stringify(result.content), /Call finish or yield alone/);
+    const file = join(
+      dirname(t.session.sessionManager.getSessionFile()!),
+      ".apple-pi-peers",
+      t.session.sessionManager.getSessionId(),
+      "records",
+      "runs.jsonl",
+    );
+    assert.deepEqual(
+      jsonl(file)
+        .filter((entry) => entry.completion)
+        .map((entry) => entry.completion.outcome),
+      ["suspended"],
+    );
   } finally {
     await t.done();
   }

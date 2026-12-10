@@ -74,8 +74,10 @@ export function activity(state: HostState, t: TrajectoryInfo, now: number) {
   const { word, detail, ring } =
     t.state === "running" ? runningActivity(state, details, now) : settledActivity(t, details, now);
   const words = `${word}${detail ? ` · ${detail}` : ""}`;
-  return { word, detail, words, ring, needs: Boolean(request), ...details };
+  return { word, detail, words, ring, needs: Boolean(request), ...details, failed: failed || runFailed(t) };
 }
+
+const runFailed = (t: TrajectoryInfo) => t.state === "idle" && t.last_completion?.outcome === "failure";
 
 type ActivityDetails = {
   request: HostState["requests"][number] | undefined;
@@ -105,6 +107,14 @@ function runningActivity(state: HostState, { foreground, inference }: ActivityDe
     return status("inferring", `inference ${inference.id} · ${elapsed(inference.created_at, now)}`, "inferring");
   return status("running");
 }
+function completedActivity(t: TrajectoryInfo, now: number) {
+  const completion = t.last_completion;
+  if (!completion || completion.outcome === "suspended") return null;
+  const word = { success: "finished", failure: "failed", cancelled: "cancelled", interrupted: "interrupted" }[
+    completion.outcome
+  ];
+  return status(word, `run ${completion.runId} · ${when(completion.completedAt, now)}`, "settled");
+}
 function settledActivity(t: TrajectoryInfo, { request, watcher, background, failed }: ActivityDetails, now: number) {
   if (request) return status("waits for you", `request ${request.id}`);
   if (t.select_wait) return status("awaiting events", selectWaitText(t.select_wait), "waiting");
@@ -116,6 +126,9 @@ function settledActivity(t: TrajectoryInfo, { request, watcher, background, fail
       `inference ${t.inference.id}${t.inference.error ? ` · ${t.inference.error}` : ""}`,
       "settled",
     );
+  return completedActivity(t, now) ?? idleActivity(t, background, now);
+}
+function idleActivity(t: TrajectoryInfo, background: ActivityDetails["background"], now: number) {
   if (t.last_entry_at)
     return status(
       "settled",
@@ -175,7 +188,12 @@ export function below(state: HostState, name: string): TrajectoryInfo[] {
 // is active. An agent without entries is active: it waits for its first message.
 export function quiet(state: HostState, t: TrajectoryInfo, unseen: number) {
   const doing = activity(state, t, 0);
-  return (doing.word === "settled" || doing.word === "failed") && !doing.background && t.pending === 0 && unseen === 0;
+  return (
+    ["settled", "failed", "finished", "cancelled"].includes(doing.word) &&
+    !doing.background &&
+    t.pending === 0 &&
+    unseen === 0
+  );
 }
 
 // The floor's order of need: what asks the human, what failed, what was cut off, what works, then the rest.
@@ -185,7 +203,7 @@ export function needOf(state: HostState, t: TrajectoryInfo) {
     ? 0
     : doing.failed
       ? 1
-      : t.interrupted
+      : t.interrupted || t.last_completion?.outcome === "interrupted"
         ? 2
         : t.state === "running" || t.select_wait || doing.watcher || doing.background
           ? 3
