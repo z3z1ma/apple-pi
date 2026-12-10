@@ -132,6 +132,25 @@ export function PinGlyph({ on = false }: { on?: boolean }) {
   );
 }
 
+export function GitGlyph() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M5 4v8M5 8c5 0 6-1 6-4" />
+      <circle cx="5" cy="3" r="1.5" />
+      <circle cx="5" cy="13" r="1.5" />
+      <circle cx="11" cy="3" r="1.5" />
+    </svg>
+  );
+}
+
+export function SideViewsGlyph() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M2.5 2.5h11v11h-11zM9 2.5v11" />
+    </svg>
+  );
+}
+
 // A view's name: its file name without the suffix, in Title Case; for a view written in a message, its first heading or
 // question when its source is at hand, else its author when its reference names one.
 export const viewTitle = (path: string, source?: string | null) =>

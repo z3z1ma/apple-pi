@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import {
   changeSources,
   changeSourceLabel,
@@ -78,8 +78,8 @@ function PatchReading({ reading }: { reading: Reading<WorkspacePatch> }) {
   const ref = `file:${patch.path}@${patch.revision}`;
   return (
     <section className="workspace-patch" aria-label="Captured Git patch">
-      <p className="fact-line workspace-path">
-        {patch.file} · {changeSourceLabel[patch.source]} · captured snapshot <When at={patch.readAt} />
+      <p className="fact-line">
+        Captured snapshot · <When at={patch.readAt} />
       </p>
       <div className="workspace-change-actions">
         <button className="btn small" onClick={() => pick(ref)}>
@@ -110,11 +110,13 @@ function PatchReading({ reading }: { reading: Reading<WorkspacePatch> }) {
 function useChangeReadings() {
   const [source, setSource] = useState<ChangeSource>("unstaged");
   const [refresh, setRefresh] = useState(0);
+  const [filter, setFilter] = useState("");
   const [requested, setRequested] = useState<RevisionPair>();
   const [listing, setListing] = useState<Reading<WorkspaceChangesList>>(null);
   const [file, setFile] = useState<string | null>(null);
   const [patch, setPatch] = useState<Reading<WorkspacePatch>>(null);
   const reset = () => {
+    setFilter("");
     setListing(null);
     setFile(null);
     setPatch(null);
@@ -124,7 +126,10 @@ function useChangeReadings() {
     let current = true;
     workspaceChanges(source, requested).then(
       (value) => {
-        if (current) setListing({ value });
+        if (current) {
+          setListing({ value });
+          setFile((previous) => (value.files.some((item) => item.path === previous) ? previous : null));
+        }
       },
       (e: Error) => {
         if (current) setListing({ error: e.message });
@@ -134,9 +139,9 @@ function useChangeReadings() {
       current = false;
     };
   }, [source, refresh, requested]);
-  const pinned = listing && "value" in listing ? listing.value.revisions : undefined;
   useEffect(() => {
-    if (file === null) return;
+    if (file === null || !listing || !("value" in listing)) return;
+    const pinned = listing.value.revisions;
     let current = true;
     captureWorkspaceChange(source, file, pinned).then(
       (value) => {
@@ -149,16 +154,19 @@ function useChangeReadings() {
     return () => {
       current = false;
     };
-  }, [file, source, refresh, pinned]);
+  }, [file, source, listing]);
   return {
     source,
+    filter,
+    setFilter,
     selectSource: (next: ChangeSource) => {
       reset();
       setRequested(undefined);
       setSource(next);
     },
     refresh: () => {
-      reset();
+      setListing(null);
+      setPatch(null);
       setRefresh((n) => n + 1);
     },
     compare: (pair: RevisionPair) => {
@@ -217,50 +225,161 @@ function ResolvedRevisions({ pair }: { pair: RevisionPair }) {
   );
 }
 
-function ChangeList({
-  value,
-  file,
+function FileRow({
+  item,
+  selected,
   select,
-  patch,
+}: {
+  item: WorkspaceChangesList["files"][number];
+  selected: boolean;
+  select: (path: string) => void;
+}) {
+  const slash = item.path.lastIndexOf("/");
+  const folder = item.path.slice(0, slash + 1);
+  const name = item.path.slice(slash + 1);
+  const status = statusLabel[item.status] ?? item.status;
+  return (
+    <li>
+      <button
+        className="workspace-file"
+        aria-pressed={selected}
+        aria-label={`${status}: ${item.path}`}
+        onClick={() => select(item.path)}
+        title={item.path}
+      >
+        <span className="workspace-status" data-status={item.status} title={status}>
+          {item.status}
+        </span>
+        <span className="workspace-file-name">
+          <strong>{name}</strong>
+          {folder && <span>{folder}</span>}
+        </span>
+      </button>
+    </li>
+  );
+}
+
+function ChangeLayout({
+  value,
+  changes,
 }: {
   value: WorkspaceChangesList;
-  file: string | null;
-  select: (path: string) => void;
-  patch: Reading<WorkspacePatch>;
+  changes: ReturnType<typeof useChangeReadings>;
+}) {
+  const { file, filter, setFilter, select, patch } = changes;
+  const [browse, setBrowse] = useState(file === null);
+  const browseButton = useRef<HTMLButtonElement>(null);
+  const choose = (path: string) => {
+    select(path);
+    setBrowse(false);
+  };
+  // A selected row is hidden in a narrow pane. Keep keyboard focus on its compact picker instead of losing it.
+  useEffect(() => {
+    if (!browse && document.activeElement === document.body && browseButton.current?.offsetWidth)
+      browseButton.current.focus({ preventScroll: true });
+  }, [browse, file]);
+  const matching = value.files.filter((item) => item.path.toLowerCase().includes(filter.trim().toLowerCase()));
+  const index = matching.findIndex((item) => item.path === file);
+  const selected = value.files.find((item) => item.path === file);
+  return (
+    <div className="workspace-change-layout">
+      <div className="workspace-file-pane" data-browsing={browse || !selected}>
+        {selected && (
+          <button
+            ref={browseButton}
+            className="btn workspace-browse"
+            aria-expanded={browse}
+            onClick={() => setBrowse(!browse)}
+          >
+            <span>{browse ? "Hide changed paths" : "Browse changed paths"}</span>
+            <span className="label">
+              {matching.length} paths {browse ? "▴" : "▾"}
+            </span>
+          </button>
+        )}
+        <div className="workspace-file-picker">
+          <div className="workspace-filter">
+            <input
+              type="search"
+              aria-label="Filter changed paths"
+              placeholder="Filter paths…"
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+            />
+            <span className="label" aria-live="polite">
+              {matching.length} of {value.files.length}
+            </span>
+          </div>
+          <ul className="workspace-file-list" aria-label="Changed paths" role="list">
+            {matching.map((item) => (
+              <FileRow key={item.path} item={item} selected={file === item.path} select={choose} />
+            ))}
+          </ul>
+          {!matching.length && <p className="workspace-empty">No matching paths.</p>}
+        </div>
+      </div>
+      <div className="workspace-diff-pane">
+        {selected ? (
+          <>
+            <div className="workspace-diff-nav">
+              <span className="label">
+                {index < 0 ? "Outside filter" : `${index + 1} of ${matching.length}`} ·{" "}
+                {statusLabel[selected.status] ?? selected.status}
+              </span>
+              <button
+                className="btn small"
+                disabled={index <= 0}
+                onClick={() => choose(matching[index - 1]!.path)}
+                aria-label="Previous changed file"
+              >
+                ← Prev
+              </button>
+              <button
+                className="btn small"
+                disabled={index < 0 || index + 1 >= matching.length}
+                onClick={() => choose(matching[index + 1]!.path)}
+                aria-label="Next changed file"
+              >
+                Next →
+              </button>
+            </div>
+            <h3 className="workspace-patch-heading workspace-path">{selected.path}</h3>
+            <PatchReading reading={patch} />
+          </>
+        ) : (
+          <p className="workspace-empty">Select a changed file to inspect its diff.</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ChangeList({
+  value,
+  changes,
+}: {
+  value: WorkspaceChangesList;
+  changes: ReturnType<typeof useChangeReadings>;
 }) {
   return (
     <>
-      <p className="fact-line workspace-path">Repository: {value.root}</p>
       {value.revisions && <ResolvedRevisions pair={value.revisions} />}
       {value.truncated && (
         <p role="status">Only the first 1,000 paths are shown. Refresh after reducing the changes.</p>
       )}
       {!value.files.length ? (
-        <p className="fact-line">No changes in this comparison.</p>
+        <p className="workspace-empty">No changes in this comparison.</p>
       ) : (
-        <ul className="workspace-file-list" role="list" aria-label="Changed paths">
-          {value.files.map((item) => (
-            <li key={item.path}>
-              <button
-                className="workspace-file"
-                aria-pressed={file === item.path}
-                onClick={() => select(item.path)}
-                title={item.path}
-              >
-                <span
-                  className="label"
-                  aria-label={statusLabel[item.status] ?? item.status}
-                  title={statusLabel[item.status] ?? item.status}
-                >
-                  {item.status}
-                </span>
-                <span>{item.path}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        <ChangeLayout value={value} changes={changes} />
       )}
-      {file && <PatchReading reading={patch} />}
+      <details className="workspace-repository fact-line">
+        <summary>Repository and comparison details</summary>
+        <p className="workspace-path">{value.root}</p>
+        <p>
+          Shared Git changes, not attributed to an agent or task. Read-only comparisons. Renames appear as a deletion
+          and an addition.
+        </p>
+      </details>
     </>
   );
 }
@@ -295,25 +414,27 @@ function ComparisonControls({
   const { source } = changes;
   return (
     <>
-      <label className="workspace-source">
-        Git comparison
-        <select
-          value={source}
-          onChange={(event) => {
-            const next = event.target.value as ChangeSource;
-            changes.selectSource(next);
-          }}
-        >
+      <div className="workspace-comparison" role="group" aria-label="Git comparison">
+        <div className="workspace-sources">
           {changeSources.map((item) => (
-            <option key={item} value={item}>
-              {changeSourceLabel[item]}
-            </option>
+            <button
+              key={item}
+              className="btn"
+              aria-pressed={source === item}
+              title={changeSourceLabel[item]}
+              onClick={() => {
+                if (source !== item) changes.selectSource(item);
+              }}
+            >
+              {changeSourceLabel[item].split(" · ")[0]}
+            </button>
           ))}
-        </select>
-      </label>
+        </div>
+        <span className="fact-line">{changeSourceLabel[source]}</span>
+      </div>
       {source === "revisions" && <RevisionControls compare={changes.compare} />}
       <div className="workspace-change-actions">
-        {source !== "revisions" && (
+        {!changes.waitingForRevisions && (
           <button className="btn" onClick={changes.refresh}>
             Refresh changes
           </button>
@@ -339,10 +460,7 @@ export function WorkspaceChanges() {
   return (
     <ViewContext.Provider value={context}>
       <section className="panel-b workspace-changes" aria-label="Workspace Git changes">
-        <p className="fact-line">
-          Shared Git changes, not changes attributed to an agent or task. Read-only comparisons; no staging, rollback,
-          or worktree policy. Renames appear as a deletion and an addition.
-        </p>
+        <p className="fact-line">Shared workspace · read-only Git comparisons</p>
         <ComparisonControls changes={changes} value={value} />
         {!listing && !changes.waitingForRevisions && <p role="status">Reading Git changes…</p>}
         {listing && "error" in listing && (
@@ -350,8 +468,8 @@ export function WorkspaceChanges() {
             {listing.error}
           </p>
         )}
-        {value && <ChangeList value={value} file={changes.file} patch={changes.patch} select={changes.select} />}
         <ChangeReview dir={context.dir} task={task} />
+        {value && <ChangeList value={value} changes={changes} />}
       </section>
     </ViewContext.Provider>
   );

@@ -688,7 +688,8 @@
   color: var(--fg);
 }
 .panel-even svg,
-.strip-open svg {
+.strip-open svg,
+.strip-destination svg {
   width: 14px;
   height: 14px;
   fill: none;

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -174,4 +175,54 @@ test("a terminal can be opened beside a record and cannot mount two controlling 
   await page.getByRole("button", { name: "Reopen closed side view" }).click();
   await side.locator(".xterm-screen").waitFor();
   assert.ok(host.state().terminals.some((t) => t.id === terminal));
+});
+
+test("308 agents stay searchable and paged; Git is reachable without opening the launcher", async () => {
+  const host = await startHost(
+    tempDir("side-many-state-"),
+    tempDir("side-many-work-"),
+    scriptedProvider({ Mira: [say("Target record.")] }).faux,
+  );
+  for (let i = 0; i < 307; i++) {
+    host.store.addTrajectory(
+      { name: `Agent${String(i).padStart(3, "0")}`, id: randomUUID(), cwd: host.cwd, started_by: null },
+      { base_seq: -1, messages: [], origin: "start", note: null },
+    );
+  }
+  await send(host, "Mira", "Find this record.");
+  await settled(host);
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await page.goto(server.launch());
+  await page.getByRole("button", { name: "Side views", exact: true }).click();
+  const side = page.locator(".panel");
+  const launcher = side.locator(".side-browser");
+  const choices = launcher.locator(".side-browser-results .side-choice");
+  await launcher.getByRole("button", { name: "Agents 308" }).waitFor();
+  assert.equal(await choices.count(), 2, "only the recent agent preview is rendered");
+  const git = launcher.getByRole("button", { name: "Workspace changes Git →" });
+  const bounds = (await git.boundingBox())!;
+  assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= 900, "Git starts in the visible launcher area");
+  await launcher.getByRole("button", { name: "Show all agents" }).click();
+  await launcher.getByText("1–8 of 308", { exact: true }).waitFor();
+  assert.equal(await choices.count(), 8);
+  await launcher.getByRole("button", { name: "Next", exact: true }).click();
+  await launcher.getByText("9–16 of 308", { exact: true }).waitFor();
+  assert.equal(await choices.count(), 8);
+  const search = launcher.getByRole("textbox", { name: "Find a side view" });
+  await search.fill("agent306");
+  await launcher.getByText("1–1 of 1", { exact: true }).waitFor();
+  assert.equal(await choices.allTextContents().then((titles) => titles.join("")), "Agent306");
+  await search.fill("no such view");
+  await launcher.getByText("No matching views").waitFor();
+  await search.fill("Mira");
+  await launcher.getByRole("button", { name: "Mira", exact: true }).click();
+  await side.locator(".side-entry", { hasText: "Target record." }).waitFor();
+  await page.getByRole("button", { name: "Git changes", exact: true }).click();
+  await side.getByRole("region", { name: "Workspace Git changes" }).waitFor();
+  await page.getByRole("button", { name: "Fold the rail" }).click();
+  await page.locator(".rail-strip").getByRole("button", { name: "Side views", exact: true }).click();
+  await git.click();
+  await side.getByRole("region", { name: "Workspace Git changes" }).waitFor();
 });

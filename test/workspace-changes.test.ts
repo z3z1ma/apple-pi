@@ -153,7 +153,7 @@ test("the workspace inspector reviews a captured patch and attaches its exact li
   assert.deepEqual(captured.split("\n").slice(Number(place[3]) - 1, Number(place[4])), ["+working"]);
   assert.equal(host.store.taskMessages(1).length, 0, "a review draft has not sent anything");
   assert.ok((await page.locator(".composer textarea").inputValue()).includes("Consider keeping the old value."));
-  await inspector.getByRole("combobox", { name: "Git comparison" }).selectOption("staged");
+  await inspector.getByRole("button", { name: "Staged", exact: true }).click();
   await inspector
     .locator(".workspace-file-list")
     .getByRole("button", { name: /two sides.txt/ })
@@ -164,7 +164,7 @@ test("the workspace inspector reviews a captured patch and attaches its exact li
   git(cwd, "commit", "--quiet", "-m", "second");
   const base = git(cwd, "rev-parse", "HEAD~1").trim();
   const target = git(cwd, "rev-parse", "HEAD").trim();
-  await inspector.getByRole("combobox", { name: "Git comparison" }).selectOption("revisions");
+  await inspector.getByRole("button", { name: "Revisions", exact: true }).click();
   await inspector.getByRole("button", { name: "Compare revisions" }).click();
   await inspector.getByText(base, { exact: true }).waitFor();
   await inspector.getByText(target, { exact: true }).waitFor();
@@ -174,4 +174,47 @@ test("the workspace inspector reviews a captured patch and attaches its exact li
     .click();
   await diff.getByText("committed", { exact: true }).waitFor();
   await diff.getByText("staged", { exact: true }).waitFor();
+});
+
+test("workspace change browsing filters paths, steps through diffs, and refreshes the selected snapshot", async () => {
+  const { cwd } = repo();
+  mkdirSync(join(cwd, "notes"));
+  writeFileSync(join(cwd, "notes/first.txt"), "first note\n");
+  writeFileSync(join(cwd, "notes/second.txt"), "second note\n");
+  const host = await startHost(tempDir("apple-pi-state-"), cwd, scriptedProvider({}).faux);
+  await host.call(null, "create_task", { title: "Browse changes" });
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  const page = await browser.newPage({ viewport: { width: 1740, height: 1000 } });
+  await page.goto(server.launch());
+  await openTask(page, "Browse changes");
+  await page.goto(`${server.url}task/1?panel=changes%3A&tab=changes%3A`);
+  const inspector = page.getByRole("region", { name: "Workspace Git changes" });
+  await inspector.getByRole("button", { name: "Untracked", exact: true }).click();
+  const filter = inspector.getByRole("searchbox", { name: "Filter changed paths" });
+  await filter.fill("NOTES/");
+  const files = inspector.getByRole("list", { name: "Changed paths" });
+  assert.equal(await files.getByRole("button").count(), 2);
+  await files.getByRole("button", { name: /notes\/first.txt/ }).click();
+  const diff = inspector.getByRole("figure");
+  await diff.getByText("first note", { exact: true }).waitFor();
+  assert.equal(await files.isVisible(), false, "narrow panes collapse the picker to reveal the diff");
+  assert.ok(await inspector.getByRole("button", { name: "Previous changed file" }).isDisabled());
+  await inspector.getByRole("button", { name: "Next changed file" }).click();
+  await diff.getByText("second note", { exact: true }).waitFor();
+  assert.ok(await inspector.getByRole("button", { name: "Next changed file" }).isDisabled());
+  writeFileSync(join(cwd, "notes/second.txt"), "updated note\n");
+  await inspector.getByRole("button", { name: "Refresh changes" }).click();
+  await diff.getByText("updated note", { exact: true }).waitFor();
+  await inspector.getByRole("heading", { name: "notes/second.txt", exact: true }).waitFor();
+  await inspector.getByRole("button", { name: /Browse changed paths/ }).click();
+  assert.equal(await filter.inputValue(), "NOTES/");
+  assert.equal(await files.getByRole("button", { name: /notes\/second.txt/ }).getAttribute("aria-pressed"), "true");
+  await filter.fill("nothing matches");
+  await inspector.getByText("No matching paths.").waitFor();
+  assert.equal(
+    await diff.getByText("updated note", { exact: true }).count(),
+    1,
+    "filtering never silently changes the inspected patch",
+  );
 });

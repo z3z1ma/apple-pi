@@ -12,7 +12,7 @@ import {
 import { contextOf, tokens } from "./facts.ts";
 import { Evidence, PanelHead } from "./evidence.tsx";
 import { AgentPlace, ViewBeside } from "./instruments.tsx";
-import { Mark, viewTitle } from "./marks.tsx";
+import { GitGlyph, Mark, viewTitle } from "./marks.tsx";
 import { TerminalView } from "./terminal.tsx";
 import { WorkspaceChanges } from "./workspace-changes.tsx";
 import { closeSide, go, openSide, paths, recentlyClosedTabs, reopenSide, sideTabs, type Place } from "./route.ts";
@@ -558,72 +558,196 @@ function AgentBeside({ name, state, close }: { name: string; state: HostState | 
   );
 }
 
+type SideChoiceItem = { address: string; title: string; detail?: string };
+type SideGroup = { label: string; items: SideChoiceItem[] };
+const SIDE_PAGE_SIZE = 8;
+const SIDE_PREVIEW_SIZE = 2;
+
+function sideGroups(state: HostState | undefined): SideGroup[] {
+  const closed = recentlyClosedTabs().filter((tab) => !sideTabs().includes(tab));
+  return [
+    { label: "Recently closed", items: closed.map((address) => ({ address, title: tabLabel(address, state) })) },
+    {
+      label: "Agents",
+      items: [...(state?.trajectories ?? [])]
+        .sort(
+          (a, b) =>
+            Number(b.state === "running") - Number(a.state === "running") ||
+            (b.last_entry_at ?? b.created_at).localeCompare(a.last_entry_at ?? a.created_at),
+        )
+        .map((agent) => ({ address: `agent:${agent.name}`, title: agent.name, detail: agent.purpose ?? agent.state })),
+    },
+    {
+      label: "Terminals",
+      items:
+        state?.terminals.map((term) => ({
+          address: `terminal:${term.id}`,
+          title: `${term.foreground} · ${term.id.slice(0, 8)}`,
+        })) ?? [],
+    },
+    {
+      label: "Instruments",
+      items:
+        state?.views.map((view) => ({
+          address: `view:${view.path}`,
+          title: `${viewTitle(view.path)} · ${view.agent}`,
+        })) ?? [],
+    },
+  ];
+}
+
+function SideChoice({ item }: { item: SideChoiceItem }) {
+  return (
+    <button className="side-choice" onClick={() => openSide(item.address)} title={item.title}>
+      <span className="side-choice-title">{item.title}</span>
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M5 4l4 4-4 4" />
+      </svg>
+    </button>
+  );
+}
+
+function SidePreview({ group, show }: { group: SideGroup; show: () => void }) {
+  if (!group.items.length) return null;
+  return (
+    <section className="side-group" aria-label={group.label}>
+      <h3 className="label">
+        {group.label} <span className="count">{group.items.length}</span>
+        {group.items.length > SIDE_PREVIEW_SIZE && (
+          <button className="link" onClick={show} aria-label={`Show all ${group.label.toLowerCase()}`}>
+            Show all →
+          </button>
+        )}
+      </h3>
+      {group.items.slice(0, SIDE_PREVIEW_SIZE).map((item) => (
+        <SideChoice key={item.address} item={item} />
+      ))}
+    </section>
+  );
+}
+
+function SideResults({
+  groups,
+  category,
+  query,
+  page,
+  setPage,
+}: {
+  groups: SideGroup[];
+  category: string;
+  query: string;
+  page: number;
+  setPage: (page: number) => void;
+}) {
+  const matches = groups
+    .filter((group) => !category || group.label === category)
+    .flatMap((group) =>
+      group.items.filter((item) => `${item.title} ${item.detail ?? ""} ${item.address}`.toLowerCase().includes(query)),
+    )
+    .sort((a, b) => a.title.localeCompare(b.title) || a.address.localeCompare(b.address));
+  const pages = Math.max(1, Math.ceil(matches.length / SIDE_PAGE_SIZE));
+  const current = Math.min(page, pages - 1);
+  const start = current * SIDE_PAGE_SIZE;
+  return (
+    <section className="side-group" aria-label="Matching side views">
+      <div className="side-pagination">
+        <span role="status">
+          {matches.length
+            ? `${start + 1}–${Math.min(start + SIDE_PAGE_SIZE, matches.length)} of ${matches.length}`
+            : "No matching views"}
+        </span>
+        <button className="btn" disabled={current === 0} onClick={() => setPage(current - 1)}>
+          Previous
+        </button>
+        <button className="btn" disabled={current === pages - 1} onClick={() => setPage(current + 1)}>
+          Next
+        </button>
+      </div>
+      {matches.slice(start, start + SIDE_PAGE_SIZE).map((item) => (
+        <SideChoice key={item.address} item={item} />
+      ))}
+    </section>
+  );
+}
+
 function SideBrowser({ state, close }: { state: HostState | undefined; close: () => void }) {
   const [reference, setReference] = useState("");
-  const closed = recentlyClosedTabs().filter((tab) => !sideTabs().includes(tab));
-  const group = (label: string, items: { address: string; title: string }[]) =>
-    items.length > 0 && (
-      <section className="side-group" aria-label={label}>
-        <h3 className="label">
-          {label} <span className="count">{items.length}</span>
-        </h3>
-        {items.map(({ address, title }) => (
-          <button key={address} className="side-choice" onClick={() => openSide(address)}>
-            <span>{title}</span>
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M5 4l4 4-4 4" />
-            </svg>
-          </button>
-        ))}
-      </section>
-    );
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("");
+  const [page, setPage] = useState(0);
+  const groups = sideGroups(state);
+  const query = search.trim().toLowerCase();
+  const choose = (label: string) => {
+    setCategory(label);
+    setPage(0);
+  };
   return (
     <>
       <PanelHead what="Open beside" onClose={close} />
-      <div className="panel-b side-browser">
-        <form
-          className="form side-reference"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const value = reference.trim();
-            if (value)
-              openSide(/^(file|entry|message|view|stack|compare|exchange):/.test(value) ? value : `file:${value}`);
-          }}
-        >
-          <label htmlFor="side-reference">File path or evidence reference</label>
-          <div className="side-reference-row">
+      <div className="side-browser">
+        <div className="side-browser-controls">
+          <button className="side-choice side-workspace" onClick={() => openSide("changes:")}>
+            <GitGlyph />
+            <span>Workspace changes</span>
+            <span className="label">Git →</span>
+          </button>
+          <div className="form side-search">
+            <label htmlFor="side-search">Find a side view</label>
             <input
-              id="side-reference"
-              value={reference}
-              onChange={(event) => setReference(event.currentTarget.value)}
-              required
+              id="side-search"
+              placeholder="Search agents, terminals, instruments…"
+              value={search}
+              onChange={(event) => {
+                setSearch(event.currentTarget.value);
+                setPage(0);
+              }}
             />
-            <button className="btn primary">Open reference</button>
+            <div className="side-categories" aria-label="View category">
+              <button className="btn" aria-pressed={!category} onClick={() => choose("")}>
+                All
+              </button>
+              {groups
+                .filter((group) => group.items.length > 0 || group.label === category)
+                .map((group) => (
+                  <button
+                    key={group.label}
+                    className="btn"
+                    aria-pressed={category === group.label}
+                    onClick={() => choose(group.label)}
+                  >
+                    {group.label} <span className="count">{group.items.length}</span>
+                  </button>
+                ))}
+            </div>
           </div>
-        </form>
-        {group(
-          "Recently closed",
-          closed.map((address) => ({ address, title: tabLabel(address, state) })),
-        )}
-        {group(
-          "Agents",
-          state?.trajectories.map((agent) => ({ address: `agent:${agent.name}`, title: agent.name })) ?? [],
-        )}
-        {group(
-          "Terminals",
-          state?.terminals.map((term) => ({
-            address: `terminal:${term.id}`,
-            title: `${term.foreground} · ${term.id.slice(0, 8)}`,
-          })) ?? [],
-        )}
-        {group(
-          "Instruments",
-          state?.views.map((view) => ({
-            address: `view:${view.path}`,
-            title: `${viewTitle(view.path)} · ${view.agent}`,
-          })) ?? [],
-        )}
-        {group("Workspace", [{ address: "changes:", title: "Workspace changes" }])}
+          <form
+            className="form side-reference"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const value = reference.trim();
+              if (value)
+                openSide(/^(file|entry|message|view|stack|compare|exchange):/.test(value) ? value : `file:${value}`);
+            }}
+          >
+            <label htmlFor="side-reference">File path or evidence reference</label>
+            <div className="side-reference-row">
+              <input
+                id="side-reference"
+                value={reference}
+                onChange={(event) => setReference(event.currentTarget.value)}
+                required
+              />
+              <button className="btn primary">Open reference</button>
+            </div>
+          </form>
+        </div>
+        <div className="side-browser-results" key={`${category}:${query}`}>
+          {category || query ? (
+            <SideResults groups={groups} category={category} query={query} page={page} setPage={setPage} />
+          ) : (
+            groups.map((group) => <SidePreview key={group.label} group={group} show={() => choose(group.label)} />)
+          )}
+        </div>
       </div>
     </>
   );

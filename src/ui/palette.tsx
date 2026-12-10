@@ -382,6 +382,7 @@ function goLines(
       ? [{ id: "file", group: "Go" as const, label: `Open file ${path}`, run: () => setParam("panel", `file:${path}`) }]
       : []),
     { id: "floor", group: "Go", label: "Floor", run: () => go(paths.floor) },
+    { id: "git-changes", group: "Go", label: "Git changes", sub: "Workspace changes", run: () => openSide("changes:") },
     { id: "side-views", group: "Go", label: "Side views", run: () => openSide("browse:") },
     { id: "side-reopen", group: "Go", label: "Reopen closed side view", run: reopenSide },
     { id: "time", group: "Go", label: "Time", run: () => go(paths.timeline()) },

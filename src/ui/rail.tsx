@@ -27,7 +27,7 @@ import { startAgent } from "./composer.tsx";
 import { agentFileDrop } from "./rail-drop.ts";
 import { Path, viewName } from "./instruments.tsx";
 import { Kbd, KEYS, KeyHint, typing } from "./keys.tsx";
-import { HumanMark, Mark, PinGlyph } from "./marks.tsx";
+import { GitGlyph, HumanMark, Mark, PinGlyph, SideViewsGlyph } from "./marks.tsx";
 import { PlacesNav } from "./places.tsx";
 import { When } from "./shell.tsx";
 import { openSettings } from "./settings.tsx";
@@ -871,26 +871,20 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
         {asks && <i className="need-dot" />}
         {open.length > 0 && <span className="count">{open.length}</span>}
       </button>
+      <button className="row go" aria-current={place.view === "observations"} onClick={() => go(paths.observations())}>
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M3 2.5h10v11H3zM5.5 5.5h5M5.5 8h5M5.5 10.5h3" />
+        </svg>
+        Observations
+      </button>
+      <button className="row go" onClick={() => openSide("changes:")}>
+        <GitGlyph />
+        Git changes
+      </button>
       <div className="side-nav-row">
-        <button
-          className="row go"
-          aria-current={place.view === "observations"}
-          onClick={() => go(paths.observations())}
-        >
-          <svg viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M3 2.5h10v11H3zM5.5 5.5h5M5.5 8h5M5.5 10.5h3" />
-          </svg>
-          Observations
-        </button>
-        <button
-          className="side-nav-control"
-          aria-label="Side views"
-          title="Side views"
-          onClick={() => openSide("browse:")}
-        >
-          <svg viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M2.5 2.5h11v11h-11zM9 2.5v11" />
-          </svg>
+        <button className="row go" onClick={() => openSide("browse:")}>
+          <SideViewsGlyph />
+          Side views
         </button>
         {recentlyClosedTabs().some((tab) => !sideTabs().includes(tab)) && (
           <button
