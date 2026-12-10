@@ -52,7 +52,7 @@ export const live = {
   Requests: {
     props: z.strictObject({ names: who }),
     description:
-      "Open requests asked by or of the agents (else those on this view's task): who asks whom, since when, the question. A press opens it in Needs You, or the entry it was sent in.",
+      "Open requests and structured decisions asked by or of the agents (else those on this view's task): who asks whom, since when, the question. A press opens it in Needs You, or the entry it was sent in.",
     example: { type: "Requests", props: { names: "all" } },
   },
   Commands: {
@@ -75,7 +75,7 @@ export const live = {
   Task: {
     props: z.strictObject({ id: z.number().int().optional() }),
     description:
-      "A task live (else this view's task): title, status, who is on it, open requests and choices, its views.",
+      "A task live (else this view's task): title, status, who is on it, open requests, structured decisions and choices, its views.",
     example: { type: "Task", props: { id: 2 } },
   },
   Tasks: {

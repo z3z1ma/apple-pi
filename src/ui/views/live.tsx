@@ -11,7 +11,7 @@ import {
   type StoredEntry,
   type TrajectoryInfo,
 } from "../api.ts";
-import { openNeeds } from "../attention.ts";
+import { needsOf, openNeeds, type Need } from "../attention.ts";
 import { activity, contextOf, dollars, elapsed, focusOf, origin, tokens, topOf, useNow } from "../facts.ts";
 import { streamingText, Tail } from "../floor.tsx";
 import { agentStyle, HumanMark, Mark, viewTitle } from "../marks.tsx";
@@ -616,6 +616,47 @@ function UsageView({ names }: { names?: string[] | undefined }) {
   );
 }
 
+function structuredNeeds(state: HostState) {
+  return needsOf(state, []).filter((need) => "elicitation" in need || "consultation" in need);
+}
+
+function TaskDecisions({ state, task }: { state: HostState; task: number }) {
+  const needs = structuredNeeds(state).filter((need) => need.task === task);
+  if (!needs.length) return null;
+  return (
+    <button className="link asks-you" onClick={needs[0]!.act}>
+      {plural(needs.length, "decision")} to you
+    </button>
+  );
+}
+
+function StructuredRequestRow({ state, need }: { state: HostState; need: Need }) {
+  return (
+    <li>
+      <button className="live-request" data-to="human" title={need.what} onClick={need.act}>
+        <span className="who">
+          {need.who ? <Mark state={state} name={need.who} size="xs" /> : <HumanMark size="xs" />}
+          <b>{need.who ?? `task ${need.task}`}</b>
+          <span>asks</span>
+          <b className="attn-fact">you</b>
+          <span className="when">
+            <When at={need.at} /> · {need.detail}
+          </span>
+        </span>
+        <span className="line">{need.what}</span>
+      </button>
+    </li>
+  );
+}
+
+function namedDecisions(state: HostState, dir: string, names: string[] | "all" | undefined) {
+  const named = among(state, dir, names);
+  const task = taskOf(state, dir)?.id;
+  return structuredNeeds(state).filter(
+    (need) => names === "all" || (need.who !== null && named(need.who)) || (!names && task === need.task),
+  );
+}
+
 function TaskCard({ state, task }: { state: HostState; task: TaskInfo }) {
   const { live, open } = useView();
   const now = useNow();
@@ -652,6 +693,7 @@ function TaskCard({ state, task }: { state: HostState; task: TaskInfo }) {
             {plural(asks.length, "request")} to you
           </button>
         )}
+        <TaskDecisions state={state} task={task.id} />
         {choose.length > 0 && (
           <button
             className="link asks-you"
@@ -964,7 +1006,8 @@ export const live: Renderers<typeof schemas> = {
         at: String(at),
       }))
       .filter(({ from, to }) => (from !== null && named(from)) || (to !== null && named(to)));
-    if (!asked.length) return <None>No open requests.</None>;
+    const decisions = namedDecisions(state, dir, props.names);
+    if (!asked.length && !decisions.length) return <None>No open requests.</None>;
     // The entry in which the asker sent it; the record of whom it reached when the human asked.
     async function sent(id: number, from: string | null, to: string) {
       if (from === null) return open(`agent:${to}`);
@@ -978,6 +1021,9 @@ export const live: Renderers<typeof schemas> = {
     }
     return (
       <ul className="live-requests">
+        {decisions.map((need) => (
+          <StructuredRequestRow key={need.key} state={state} need={need} />
+        ))}
         {asked.map(({ id, from, to, body, at }) => (
           <li key={id}>
             <button

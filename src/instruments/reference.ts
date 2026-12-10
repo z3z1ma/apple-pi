@@ -153,7 +153,7 @@ An .html file in instruments/ is a live page in a frame with no network or stora
 - applePi.theme: "light" or "dark".
 - applePi.sql(query, params?): a promise of rows [{column: value}] from introspect, params bound to its ? placeholders; it rejects with the host's error.
 - applePi.file(path, as?), applePi.files(glob, as?), applePi.run(command, args?): promises of the file, files and run sources' values, with their rules; they reject with the source's error.
-- applePi.state(): a promise of the host state the interface draws: host, model, trajectories (each agent's name, state, purpose, cost and more), tasks (with participants), requests (what asks the human), commands, terminals, views. The human's picks in other views are not in it.
+- applePi.state(): a promise of the host state the interface draws: host, model, trajectories (each agent's name, state, purpose, cost and more), tasks (with participants), requests (prose that asks the human), elicitations (typed questions and their disposition), consultations (rounds of task-participant advice and human decisions), commands, terminals, views. The human's picks in other views are not in it.
 - applePi.acts(): a promise of this page's acts, as /acts in a JSON view, each with its id.
 - applePi.onChange(fn): fn runs at each host change, each change of a file a file or files read, each change of this page's acts and of the theme; read again then. Runs of fn do not overlap.
 - applePi.draft(text, {refs?, to?}): while the human uses the page, offers text to their composer with this page's revision and the references in refs, addressed to the agent names in to. Only the human sends it.

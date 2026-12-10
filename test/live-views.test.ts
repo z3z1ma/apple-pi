@@ -164,6 +164,34 @@ test("a lead's control room shows its fleet live from host facts, filters and se
     await page.keyboard.press("Escape");
     await page.locator("dialog.sheet[open]").waitFor({ state: "detached" });
 
+    // The live Requests widget also surfaces host-owned structured decisions, without a prose message.
+    scripts.Ada!.push(say("Decision received."));
+    const question = await host.call("Ada", "elicit", {
+      title: "Choose the scanner behavior",
+      fields: [
+        {
+          id: "behavior",
+          label: "EOF behavior",
+          kind: "choice",
+          options: [
+            { value: "accept", label: "Parse normally" },
+            { value: "reject", label: "Report an error" },
+          ],
+        },
+      ],
+    });
+    const questionId = (question.elicitation as { id: number }).id;
+    const structured = view.locator('.live-request[data-to="human"]', { hasText: "Choose the scanner behavior" });
+    await structured.click();
+    const sheet = page.locator("dialog.sheet[open]");
+    await sheet.getByText("Choose the scanner behavior", { exact: true }).waitFor();
+    await sheet.getByRole("radio", { name: "Parse normally" }).check();
+    await sheet.getByRole("button", { name: "Submit answer" }).click();
+    await until(() => host.store.elicitations.get(questionId).status === "answered" || undefined, "structured answer");
+    assert.deepEqual(host.store.elicitations.get(questionId).answer, { behavior: "accept" });
+    await page.keyboard.press("Escape");
+    await structured.waitFor({ state: "detached" });
+
     // Pressing an agent's desk opens its record.
     await view.locator(".live-desk[data-name=Mira] .live-desk-h").click();
     await until(() => new URL(page.url()).pathname === "/agent/Mira" || undefined, "Mira's record to open");
