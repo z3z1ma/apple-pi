@@ -4,6 +4,7 @@
 // the tree for the searchable archive at the foot.
 import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import * as api from "./api.ts";
+import { clearMenuPoint, showMenu } from "./context-menu.ts";
 import type { HostState, TrajectoryInfo } from "./api.ts";
 import {
   archiveAgent,
@@ -142,7 +143,20 @@ function AgentRow({
   const now = useNow();
   const doing = activity(state, t, now);
   return (
-    <div className="agent-row" style={{ marginLeft: depth * 16 }} data-depth={depth} data-pinned={pinned}>
+    <div
+      className="agent-row"
+      style={{ marginLeft: depth * 16 }}
+      data-depth={depth}
+      data-pinned={pinned}
+      onContextMenu={(event) => {
+        if ((event.target as HTMLElement).closest(".row-menu")) return;
+        const menu = event.currentTarget.querySelector<HTMLElement>(".row-menu");
+        const button = event.currentTarget.querySelector<HTMLElement>(".row-more");
+        if (!menu || !button) return;
+        event.preventDefault();
+        showMenu(menu, button, { x: event.clientX, y: event.clientY });
+      }}
+    >
       <button
         className="row trajectory"
         data-walk={t.name}
@@ -210,7 +224,15 @@ function AgentRowMenu({
           <path d="M3.5 8h.01M8 8h.01M12.5 8h.01" />
         </svg>
       </button>
-      <div popover="auto" id={menu} className="row-menu" role="menu">
+      <div
+        popover="auto"
+        id={menu}
+        className="row-menu"
+        role="menu"
+        onToggle={(event) => {
+          if (event.newState === "closed") clearMenuPoint(event.currentTarget);
+        }}
+      >
         <button role="menuitem" onClick={() => (togglePin(t.name), document.getElementById(menu)?.hidePopover())}>
           {pinned ? "Unpin" : "Pin"} <Kbd of={KEYS.floor.pin} />
         </button>

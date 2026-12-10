@@ -1,0 +1,28 @@
+// Reuse each existing auto popover for both its ordinary trigger and the pointer context menu.
+export type MenuPoint = { x: number; y: number };
+
+export function clearMenuPoint(menu: HTMLElement) {
+  delete menu.dataset.contextMenu;
+  menu.style.removeProperty("--menu-x");
+  menu.style.removeProperty("--menu-y");
+}
+
+function placeMenu(menu: HTMLElement, point: MenuPoint) {
+  const { width, height } = menu.getBoundingClientRect();
+  const x = Math.max(4, Math.min(point.x, window.innerWidth - width - 4));
+  const y = Math.max(4, Math.min(point.y, window.innerHeight - height - 4));
+  menu.style.setProperty("--menu-x", `${x}px`);
+  menu.style.setProperty("--menu-y", `${y}px`);
+}
+
+export function showMenu(menu: HTMLElement, source: HTMLElement, point?: MenuPoint) {
+  if (point) {
+    menu.dataset.contextMenu = "true";
+    // Measure at the viewport origin before positioning, so a right-edge click
+    // does not squeeze the menu into the small space to its right.
+    menu.style.setProperty("--menu-x", "4px");
+    menu.style.setProperty("--menu-y", "4px");
+  } else clearMenuPoint(menu);
+  if (!menu.matches(":popover-open")) (menu.showPopover as (options: { source: HTMLElement }) => void)({ source });
+  if (point) placeMenu(menu, point);
+}

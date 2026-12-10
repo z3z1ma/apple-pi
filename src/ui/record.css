@@ -1085,8 +1085,10 @@
   width: auto;
   min-width: 220px;
   padding: var(--s1);
-  display: grid;
   position-area: bottom span-left;
+}
+.entry-menu:popover-open {
+  display: grid;
 }
 .entry-menu .label {
   padding: var(--s2) var(--s2) 6px;

@@ -301,6 +301,17 @@ dialog[open] {
   margin-top: var(--s1);
   position-try-fallbacks: flip-block, flip-inline;
 }
+/* Pointer-opened versions of the same anchored menus, clamped to the viewport. */
+[popover][data-context-menu] {
+  position: fixed;
+  position-area: none;
+  position-try-fallbacks: none;
+  inset: var(--menu-y) auto auto var(--menu-x);
+  margin: 0;
+  max-width: calc(100vw - 8px);
+  max-height: calc(100dvh - 8px);
+  overflow: auto;
+}
 dialog {
   width: min(560px, calc(100vw - var(--s5)));
   max-width: none;

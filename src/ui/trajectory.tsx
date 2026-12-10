@@ -105,6 +105,7 @@ import { agentStyle, Mark } from "./marks.tsx";
 import { Kbd, KEYS, pickedLines, typing } from "./keys.tsx";
 import { go, paths, setParam, useRoute } from "./route.ts";
 import { ask } from "./controls.tsx";
+import { clearMenuPoint, showMenu, type MenuPoint } from "./context-menu.ts";
 import { Copy, When } from "./shell.tsx";
 import { retireAgent, retireBlockReason } from "./agent-retire.tsx";
 import { RefChip, RefName, Words } from "./words.tsx";
@@ -1669,7 +1670,7 @@ type Acts = {
   editFork: (item: Item) => void;
   attach: (reference: string) => void;
   send: (item: Item, reference: string) => void;
-  more: (item: Item, button: HTMLElement) => void;
+  more: (item: Item, button: HTMLElement, point?: MenuPoint) => void;
 };
 
 // The props an item is drawn from; an item is drawn again only when one of them changes.
@@ -1963,6 +1964,13 @@ function itemEvents({ act, item, chosen }: ItemProps, keys: Record<string, () =>
       !(event.target as HTMLElement).closest("button, a, summary, pre, input, textarea") &&
       getSelection()?.isCollapsed !== false &&
       act.choose(chosen ? null : item),
+    onContextMenu: (event: import("react").MouseEvent<HTMLElement>) => {
+      if ((event.target as HTMLElement).closest("input, textarea, [contenteditable=true]")) return;
+      const button = event.currentTarget.querySelector<HTMLElement>(".entry-actions .more");
+      if (!button) return;
+      event.preventDefault();
+      act.more(item, button, { x: event.clientX, y: event.clientY });
+    },
     onKeyDown: (event: import("react").KeyboardEvent<HTMLElement>) => {
       if (modifiedEntryKey(event)) return;
       if (event.key === "Escape" && chosen && event.target === event.currentTarget) {
@@ -2884,15 +2892,13 @@ export function TrajectoryView({
         setSendRef(reference);
         latest.current.float("send-form", item);
       },
-      more: (item, button) => {
+      more: (item, button, point) => {
         setMenu({ item, owner: latest.current.ownerAt(item.entries[0].seq) });
+        document.querySelector(".more[aria-expanded]")?.removeAttribute("aria-expanded");
         button.setAttribute("aria-expanded", "true");
-        requestAnimationFrame(() =>
-          (menuRef.current?.showPopover as ((options: { source: HTMLElement }) => void) | undefined)?.call(
-            menuRef.current,
-            { source: button },
-          ),
-        );
+        requestAnimationFrame(() => {
+          if (menuRef.current) showMenu(menuRef.current, button, point);
+        });
       },
     }),
     [],
@@ -3514,10 +3520,12 @@ export function TrajectoryView({
         className="entry-menu"
         ref={menuRef}
         role="menu"
-        onToggle={(e) =>
-          e.newState === "closed" &&
-          (setMenu(null), document.querySelector(".more[aria-expanded]")?.removeAttribute("aria-expanded"))
-        }
+        onToggle={(e) => {
+          if (e.newState !== "closed") return;
+          clearMenuPoint(e.currentTarget);
+          setMenu(null);
+          document.querySelector(".more[aria-expanded]")?.removeAttribute("aria-expanded");
+        }}
       >
         {menu && (
           <>
