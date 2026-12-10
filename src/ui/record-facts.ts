@@ -31,6 +31,34 @@ export const assistantOf = (item: Item) => {
 };
 export const callsOf = (message: any): any[] =>
   Array.isArray(message?.content) ? message.content.filter((block: any) => block.type === "toolCall") : [];
+// A rewind keeps a complete message boundary, not a call that may have outstanding results.
+export function rewindPoint(item: Item) {
+  if (item.entries.length !== 1) return null;
+  const stored = item.entries[0];
+  const { entry } = stored;
+  if (entry.type === "custom_message") return stored;
+  if (entry.type !== "message") return null;
+  const message = entry.message;
+  if (message.role === "user") return stored;
+  return message.role === "assistant" &&
+    !callsOf(message).length &&
+    (message.stopReason === "stop" || message.stopReason === "length") &&
+    wordsOf(message)
+    ? stored
+    : null;
+}
+
+export function rewindCut(version: StackEdit) {
+  const prefix = "context_rewind ";
+  if (!version.note?.startsWith(prefix)) return null;
+  try {
+    const cut = JSON.parse(version.note.slice(prefix.length));
+    return Number.isInteger(cut?.seq) && cut.seq >= 0 && cut.seq <= version.base_seq ? (cut.seq as number) : null;
+  } catch {
+    return null;
+  }
+}
+
 export const wordsOf = (message: any): string =>
   typeof message?.content === "string"
     ? message.content

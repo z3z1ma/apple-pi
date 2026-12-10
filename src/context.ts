@@ -314,6 +314,35 @@ export function createContexts({
     return id;
   }
 
+  // A human rewind adopts the exact historical stack through the selected entry,
+  // but its version stands for the *current* transcript head. The discarded tail
+  // stays in the record and is not appended to the new stack on the next dispatch.
+  function rewind(trajectory: Trajectory, cut: StoredEntry, messages: Message[]) {
+    const { stack: previous, through } = current(trajectory);
+    const id = store.transaction(() => {
+      const id = store.addStackVersion({
+        trajectory_id: trajectory.id,
+        base_seq: through,
+        messages,
+        origin: "edit",
+        note: `context_rewind ${JSON.stringify({ entry: cut.entry.id, seq: cut.seq })}`,
+      });
+      recordDropped(trajectory, previous, id, messages, through);
+      store.cancelSelect(trajectory.id);
+      store.releaseHold(trajectory.id);
+      store.addFact(
+        trajectory.id,
+        `The human rewound your conversation to entry ${cut.entry.id}. Continue from that point. The later conversation remains in the historical record; workspace changes, deliveries and other effects were not undone.`,
+        { wake: true },
+      );
+      // Keep the wake durable even if the task is paused or the host stops before dispatch.
+      store.taskExecution.defer(trajectory.id);
+      return id;
+    });
+    materialize(trajectory);
+    return id;
+  }
+
   // After the provider failed on an unproven edit, continues from the last known-good stack plus every
   // event since the edit, and wakes the trajectory with the fact.
   function rollback(trajectory: Trajectory, failedVersionId: number, error: string) {
@@ -381,6 +410,7 @@ export function createContexts({
     reconcile,
     rollback,
     checkpoint,
+    rewind,
     writeModel,
     reconcileModel,
   };

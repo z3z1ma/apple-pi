@@ -94,6 +94,8 @@ import {
   wordsOf,
   headText,
   entryLine,
+  rewindPoint,
+  rewindCut,
 } from "./record-facts.ts";
 export { text, blocksText, FEW } from "./record-facts.ts";
 import { Output, lineOf, type LineSelection, type Selecting, type End } from "./output.tsx";
@@ -102,6 +104,7 @@ import { FocusViews, Path, Workspace } from "./instruments.tsx";
 import { agentStyle, Mark } from "./marks.tsx";
 import { Kbd, KEYS, pickedLines, typing } from "./keys.tsx";
 import { go, paths, setParam, useRoute } from "./route.ts";
+import { ask } from "./controls.tsx";
 import { Copy, When } from "./shell.tsx";
 import { retireAgent, retireBlockReason } from "./agent-retire.tsx";
 import { RefChip, RefName, Words } from "./words.tsx";
@@ -1688,6 +1691,8 @@ type ItemProps = {
   edit?: Edit | undefined;
   forked: string[];
   cut: string | null;
+  discarded: number | null;
+  rewindPoint: boolean;
   fresh: number;
   concise: boolean;
   turn: number | null;
@@ -1841,12 +1846,22 @@ function compareOf(edit: Edit | undefined) {
   return edit?.before && edit.after ? `compare:${edit.before.id}:${edit.after.id}` : null;
 }
 
+function editLabel(version: Edit["version"]) {
+  const cut = rewindCut(version);
+  if (cut === null) return `stack ${version.origin} ${version.id}`;
+  const interval =
+    version.base_seq > cut
+      ? ` · entries #${cut + 1}–#${version.base_seq} discarded from context (retained in record)`
+      : "";
+  return `Context rewound to #${cut}${interval}`;
+}
+
 function ItemEdit({ edit }: { edit: Edit }) {
   const compare = compareOf(edit);
   return (
     <p className="host-note edit-fact">
       <span>
-        stack {edit.version.origin} {edit.version.id}
+        {editLabel(edit.version)}
         {edit.before &&
           edit.after &&
           ` · context ≈ ${tokens(contextOf(edit.before.readings)?.used ?? 0)} → ${tokens(contextOf(edit.after.readings)?.used ?? 0)}`}
@@ -1893,7 +1908,7 @@ function ItemNotes({ props, livePage }: { props: ItemProps; livePage: boolean })
 }
 
 function ItemMargin({ props, ancestral }: { props: ItemProps; ancestral: boolean }) {
-  const { item, records, turn, owner } = props;
+  const { item, records, turn, owner, discarded, rewindPoint } = props;
   const first = item.entries[0];
   return (
     <div className="mg">
@@ -1906,6 +1921,8 @@ function ItemMargin({ props, ancestral }: { props: ItemProps; ancestral: boolean
           <span key={part}>{part}</span>
         ))}
       {ancestral && <span>{owner}'s</span>}
+      {rewindPoint && <span>Rewind point</span>}
+      {discarded !== null && <span>History after rewind point #{discarded}</span>}
     </div>
   );
 }
@@ -1991,6 +2008,7 @@ const ItemView = memo(function ItemView(props: ItemProps) {
         className={`entry ${first.source}${turn !== null ? " turn-head" : ""}${highlighted ? " arrived highlight" : ""}${chosen ? " chosen" : ""}${picked ? " has-lines" : ""}`}
         data-entry={first.entry.id}
         data-owner={owner}
+        data-discarded={props.discarded !== null || undefined}
         data-seq={first.seq}
         data-last={last.seq}
         tabIndex={0}
@@ -2315,6 +2333,29 @@ function itemCut(item: Item, info: TrajectoryInfo | undefined, name: string) {
   return info?.parent && item.entries.some((e) => e.seq === info.parent_seq)
     ? `${info.parent} until #${info.parent_seq} · ${name} from here`
     : null;
+}
+function rewindPointFor(info: TrajectoryInfo | undefined, item: Item | undefined) {
+  if (!info || info.id === "workspace" || !item) return null;
+  const point = rewindPoint(item);
+  return point && point.seq > (info.parent_seq ?? -1) ? point : null;
+}
+function RewindMenuItem({
+  point,
+  disabled,
+  onRewind,
+}: {
+  point: StoredEntry | null;
+  disabled: boolean;
+  onRewind: (entry: StoredEntry) => void;
+}) {
+  const live = useContext(Live);
+  return (
+    point && (
+      <button role="menuitem" disabled={!live || disabled} onClick={() => onRewind(point)}>
+        Rewind to here
+      </button>
+    )
+  );
 }
 function selectionIn(item: Item | undefined, selection: LineSelection | null) {
   return selection && item?.entries.some((e) => e.entry.id === selection.entry) ? selection : null;
@@ -2678,12 +2719,21 @@ export function TrajectoryView({
   const now = useNow();
   const info = retired ? undefined : state?.trajectories.find((t) => t.name === name);
   const key = retired?.id ?? name;
-  const { entries, older, newer, since, inferences, calls, records, stackEdits } = useRecordData(
+  const { entries, older, newer, since, inferences, calls, records, stackEdits, refresh } = useRecordData(
     name,
     key,
     highlight,
     retired,
     info,
+  );
+  const [rewinding, setRewinding] = useState(false);
+  const rewinds = useMemo(
+    () =>
+      stackEdits.flatMap((version) => {
+        const cut = rewindCut(version);
+        return cut === null ? [] : [{ cut, end: version.base_seq }];
+      }),
+    [stackEdits],
   );
   const [forkAt, setForkAt] = useState<ForkPoint | null>(null);
   const [sendRef, setSendRef] = useState<string | null>(null);
@@ -3157,6 +3207,8 @@ export function TrajectoryView({
           .filter((t) => t.parent_seq !== null && item.entries.some((e) => e.seq === t.parent_seq))
           .map((t) => t.name)}
         cut={itemCut(item, info, name)}
+        discarded={rewinds.findLast(({ cut, end }) => first.seq > cut && first.seq <= end)?.cut ?? null}
+        rewindPoint={rewinds.some(({ cut }) => first.seq === cut)}
         fresh={item === newFrom ? newCount : 0}
         concise={concise}
         turn={turn}
@@ -3414,11 +3466,37 @@ export function TrajectoryView({
       )
     );
   }
+  async function rewindTo(target: StoredEntry) {
+    if (!info || !live || rewinding) return;
+    setRewinding(true);
+    try {
+      if (
+        !(await ask(
+          `Rewind ${name} to #${target.seq}?`,
+          [
+            "The agent's context will be restored through this message. Later conversation stays in the record but is discarded from its context.",
+            "An active run will be interrupted. Already-started background work may continue.",
+            "Files, tool effects, messages to other agents, and task state are not rolled back.",
+          ],
+          "Rewind",
+        ))
+      )
+        return;
+      if (await api.rewind(info.id, target.entry.id)) refresh();
+    } catch (error) {
+      api.showRefusal(
+        `Could not confirm rewind; check the current record before retrying. ${error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      setRewinding(false);
+    }
+  }
   function drawMenu() {
     const menuItem = menu?.item;
     const menuLines = selectionIn(menuItem, selection);
     const menuReference = menu ? itemReference(menu.item, menu.owner, menuLines) : "";
     const exchange = menu && exchangeOf(menu.item, menu.owner);
+    const point = rewindPointFor(info, menuItem);
     const menuEdit = menuItem?.entries.map((e) => edits.get(e.seq)).find(Boolean);
     const menuCompare = compareOf(menuEdit);
     const closeMenu = () => menuRef.current?.hidePopover();
@@ -3458,6 +3536,11 @@ export function TrajectoryView({
             >
               {fromHuman(menu.item) ? "Edit and fork" : "Fork"}
             </button>
+            <RewindMenuItem
+              point={point}
+              disabled={rewinding}
+              onRewind={(point) => (closeMenu(), void rewindTo(point))}
+            />
             <button role="menuitem" className="narrow" onClick={() => (pick(menuReference), closeMenu())}>
               Attach
             </button>

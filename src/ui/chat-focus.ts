@@ -62,7 +62,7 @@ function criticalNote({ source, entry }: StoredEntry) {
     .split("\n", 1)[0]!
     .replace(/^Host: /, "");
   return (
-    /^(?:(?:The human|[\p{L}\p{N}_.-]+) stopped |[\p{L}\p{N}_.-]+'s inference \d+ failed|Rejected the (?:context|model)\.json edit|The provider rejected stack version)/u.test(
+    /^(?:(?:The human|[\p{L}\p{N}_.-]+) stopped |The human rewound your conversation |[\p{L}\p{N}_.-]+'s inference \d+ failed|Rejected the (?:context|model)\.json edit|The provider rejected stack version)/u.test(
       firstLine,
     ) ||
     /^(?:Process|Command) \d+ (?!exited with code 0\.(?!.*fork point))/.test(firstLine) ||

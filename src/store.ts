@@ -1363,13 +1363,14 @@ export function openStore(path: string) {
         ).id,
       ),
 
-    // The latest version that is not an unproven edit: a host-made version, or an edit the provider answered.
+    // The latest version that is not an unproven edit: a host-made version (including an explicit human rewind),
+    // or an edit the provider answered. A later provider refusal must never silently restore a discarded tail.
     knownGoodStackVersion: (trajectoryId: string) =>
       stackVersion(
         (
           db
             .prepare(
-              `SELECT max(v.id) AS id FROM stack_versions v WHERE v.trajectory_id = ? AND (v.origin != 'edit' OR EXISTS
+              `SELECT max(v.id) AS id FROM stack_versions v WHERE v.trajectory_id = ? AND (v.origin != 'edit' OR v.note LIKE 'context_rewind %' OR EXISTS
                  (SELECT 1 FROM inferences i WHERE i.stack_version_id = v.id AND i.stop_reason IN ('stop', 'toolUse', 'length')))`,
             )
             .get(trajectoryId) as { id: number }
@@ -2377,6 +2378,8 @@ export function openStore(path: string) {
             .run(by, id),
         ),
       ),
+
+    releaseHold: (id: string) => db.prepare("UPDATE trajectories SET held = 0, held_by = NULL WHERE id = ?").run(id),
 
     // Retires the trajectories and ends their task participation and focus. Returns the participations it ended, and the
     // requests, unanswered, that one of them was to respond to, with their senders.

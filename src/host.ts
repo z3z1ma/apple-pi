@@ -52,7 +52,7 @@ import { endMarked, HOST_MARKER, TRAJECTORY_MARKER } from "./shell.ts";
 import { fewOf, nearestOf, WORKSPACE, type Delivery, type Store, type StoredEntry, type Trajectory } from "./store.ts";
 import { bareName, isNameWord, isHumanName } from "./core/trajectory-name.ts";
 import { createTasks, deliveryContent, deliveryDetails, deliverySource } from "./tasks.ts";
-import { unansweredCalls } from "./stack.ts";
+import { stackError, unansweredCalls } from "./stack.ts";
 import { estimateStackTokens } from "./stack-validation.ts";
 import { lineageOf, notifyRetired, setTaskDeadline, setAgentDeadline } from "./host-lineage.ts";
 import { initializeStore, initializeModels, writeReferences } from "./host-initialize.ts";
@@ -208,6 +208,7 @@ export async function createHost({
   };
 
   const lives = new Map<string, Promise<Live>>();
+  const rewinds = new Map<string, Promise<number>>();
   const inFlight = new Set<string>();
   const agentsRoot = join(stateDir, "trajectories");
   const contexts = createContexts({
@@ -1099,17 +1100,22 @@ export async function createHost({
   const liveOf = async (id: string) => lives.get(id)?.catch(() => undefined);
 
   // A settled trajectory that owns nothing gives its session back; activate rebuilds it from the store when it next runs.
-  async function release(live: Live) {
+  function sessionBusy(live: Live) {
     const { id, name } = live.trajectory;
-    if (
+    return (
       closed ||
       live.stopping ||
+      rewinds.has(id) ||
       live.inference ||
       partials.has(name) ||
       store.trajectoryById(id)!.state === "running" ||
       commands.owns(id)
-    )
-      return;
+    );
+  }
+
+  async function release(live: Live) {
+    const { id, name } = live.trajectory;
+    if (sessionBusy(live)) return;
     if (!store.selectWait(id) && store.pendingDeliveries(id).some((message) => message.wake)) return;
     if (terminals.list().some((terminal) => terminal.controller === name || terminal.returns_to?.name === name)) return;
     lives.delete(id);
@@ -1195,7 +1201,7 @@ export async function createHost({
   }
 
   function eligibleRun(t: Trajectory) {
-    return !t.retired_at && !t.held && t.state === "idle" && !taskExecutionBlocked(t.id);
+    return !rewinds.has(t.id) && !t.retired_at && !t.held && t.state === "idle" && !taskExecutionBlocked(t.id);
   }
 
   function canWake(id: string) {
@@ -1446,6 +1452,68 @@ export async function createHost({
     return { name, from, entry: entryId };
   }
 
+  function rewindableMessage({ entry }: StoredEntry) {
+    if (entry.type === "custom_message") return true;
+    if (entry.type !== "message") return false;
+    const message = entry.message;
+    return (
+      message.role === "user" ||
+      (message.role === "assistant" &&
+        isFinalReply(message) &&
+        !message.content.some((block) => block.type === "toolCall"))
+    );
+  }
+
+  function rewindTarget(id: string, entryId: string) {
+    const trajectory = store.trajectoryById(id);
+    if (!trajectory || trajectory.retired_at || id === WORKSPACE) throw new Error("Rewind requires an active agent.");
+    const cut = store.entries(id).find(({ entry }) => entry.id === entryId);
+    if (!cut || cut.seq <= (trajectory.parent_seq ?? -1))
+      throw new Error("Rewind requires an entry in this agent's own conversation.");
+    if (!rewindableMessage(cut))
+      throw new Error("Rewind requires a complete conversation message, not a tool call or result.");
+    const stack = contexts.stackAt(id, cut.seq);
+    const error = stackError(stack, (trajectory.model ? resolveModel(trajectory.model) : model).contextWindow);
+    if (error) throw new Error(`Cannot rewind: ${error}`);
+    return { trajectory, cut, stack };
+  }
+
+  // Pause admission while the old run drains. Do not stop descendants or
+  // background commands: rewinding context is not undoing workspace effects.
+  async function interruptForRewind(live: Live) {
+    if (live.stopping) await live.stopping;
+    if (store.trajectoryById(live.trajectory.id)!.state !== "running") return;
+    const runId = live.runId;
+    live.stops++;
+    live.stopping = (async () => {
+      await live.session.abort();
+      sync(live);
+      if (runId) endUnsettledTurn(live, runId, { outcome: "cancelled", detail: "Conversation rewound." });
+      return { running: true, ended: [] };
+    })().finally(() => (live.stopping = undefined));
+    await live.stopping;
+  }
+
+  async function rewindTrajectory(id: string, entryId: string) {
+    if (closed || rewinds.has(id)) throw new Error("This agent cannot be rewound right now.");
+    const { trajectory, cut, stack } = rewindTarget(id, entryId);
+    const work = (async () => {
+      const live = await liveOf(id);
+      if (live) await interruptForRewind(live);
+      if (closed) throw new Error("The host is stopping; rewind was not applied.");
+      if (live) sync(live);
+      return contexts.rewind(trajectory, cut, stack);
+    })();
+    rewinds.set(id, work);
+    try {
+      await work;
+    } finally {
+      rewinds.delete(id);
+      emitState();
+    }
+    await deliver(trajectory);
+  }
+
   // Captures every task directory and then the database into an empty directory, after reconciling every
   // context.json. Returns the task directories' links whose targets were not captured.
   async function checkpoint(dir: string) {
@@ -1538,6 +1606,8 @@ export async function createHost({
   // each was already held and nothing ran, records one fact to all of them: who stopped `what`, the commands it ended,
   // then `after`.
   async function halt(stopper: Trajectory | null, trajectories: Trajectory[], what: string, after = "") {
+    const pending = trajectories.flatMap((t) => rewinds.get(t.id) ?? []);
+    if (pending.length) await Promise.allSettled(pending);
     for (const t of trajectories) store.cancelSelect(t.id);
     const fresh = trajectories.some((t) => !store.trajectoryById(t.id)!.held);
     store.hold(
@@ -1584,6 +1654,7 @@ export async function createHost({
 
   // Why an agent is not at rest, or null when it is.
   function unrest(t: Trajectory) {
+    if (rewinds.has(t.id)) return "rewinding";
     if (store.trajectoryById(t.id)!.state === "running" || partials.has(t.name)) return "running";
     const command = store.activeCommands(identity.id).find((c) => c.trajectory === t.name);
     if (command) return `command ${command.id} ${command.state}`;
@@ -1727,6 +1798,7 @@ export async function createHost({
   function stop({ startupFailed = false }: { startupFailed?: boolean } = {}) {
     stopping ??= (async () => {
       closed = true;
+      if (rewinds.size) await Promise.allSettled(rewinds.values());
       clearTimeout(waitTimer);
       await made?.close();
       watchers.forEach((evaluate) => evaluate());
@@ -1840,6 +1912,7 @@ export async function createHost({
     viewCommand: commands.view,
     deliver,
     checkpoint,
+    rewindTrajectory,
     terminals,
     stopTrajectory: (name: string) => stopAgents(null, [name]),
     stopAll,

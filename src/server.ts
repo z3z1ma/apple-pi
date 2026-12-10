@@ -309,6 +309,16 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       },
     ],
     ["POST", /^\/api\/stop$/, async () => (await host.stopAll(), {})],
+    [
+      "POST",
+      /^\/api\/rewind$/,
+      async ({ body }) => {
+        if (typeof body.trajectory !== "string" || typeof body.entry !== "string")
+          refuse(400, "Rewind requires a trajectory ID and an entry ID.");
+        await host.rewindTrajectory(body.trajectory, body.entry);
+        return {};
+      },
+    ],
     ["POST", /^\/api\/services$/, ({ body }) => host.answerServices(body.start === true)],
     [
       "POST",

@@ -148,6 +148,8 @@ export function useRecordData(
   const [calls, setCalls] = useState<ScriptCall[]>([]);
   const [records, setRecords] = useState<CommandRecord[]>([]);
   const [stackEdits, setStackEdits] = useState<StackEdit[]>([]);
+  const [revision, setRevision] = useState(0);
+  const refresh = () => setRevision((n) => n + 1);
   useEffect(() => {
     if (!name) return;
     api.inferences(key).then(
@@ -162,15 +164,21 @@ export function useRecordData(
       (next) => setRecords((previous) => keep(previous, next)),
       () => setRecords([]),
     );
-  }, [name, info?.last_seq, info?.inference?.id, info?.state]);
+  }, [name, info?.last_seq, info?.inference?.id, info?.state, revision]);
   useEffect(() => {
-    if (name) api.stackEdits(key).then(setStackEdits, () => setStackEdits([]));
-  }, [name, entries.at(-1)?.stack_version_id]);
+    let current = true;
+    if (name)
+      api.stackEdits(key).then(
+        (next) => current && setStackEdits(next),
+        () => {},
+      );
+    return () => void (current = false);
+  }, [key, entries.at(-1)?.stack_version_id, revision]);
   // Where "new since you last looked" begins is fixed when the record opens, so the line stays while it is read.
   useEffect(() => {
     if (info && since === undefined) setSince(info.id in seen ? (seen[info.id] ?? null) : null);
   }, [info, since, seen]);
-  return { entries, older, newer, since, inferences, calls, records, stackEdits };
+  return { entries, older, newer, since, inferences, calls, records, stackEdits, refresh };
 }
 export function useRecordFolds(
   name: string,

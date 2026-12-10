@@ -486,6 +486,8 @@ export const setModel = (name: string, choice: { model: string; effort: string }
   post(`/api/trajectories/${enc(name)}/model`, choice);
 export const setBashBudget = (total: number) => post<HostState["bash"]>("/api/bash/budget", { total });
 export const cancelCommand = (id: number) => post(`/api/commands/${id}/cancel`);
+export const rewind = (trajectory: string, entry: string) =>
+  post<Record<string, never>>("/api/rewind", { trajectory, entry });
 export const checkpoint = (dir: string) => post<Checkpoint>("/api/checkpoint", { dir });
 export const stopHost = () => post("/api/host/stop");
 export const stopAll = () => stopping(null, post("/api/stop"));
