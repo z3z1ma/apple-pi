@@ -184,9 +184,35 @@ const scripts: Record<string, Step[]> = {
         message: "Build the board preview for task 1 and wait for build/ready.marker before running the e2e check.",
       },
     ),
-    act("One question only the human can settle.", "send", {
-      request: "human",
-      message: "Must a fixture that ends without a final newline parse cleanly, or report an error token?",
+    act("One question only the human can settle.", "elicit", {
+      title: "How should the scanner handle end of file?",
+      description:
+        "The parser fails on fixtures 117 and 204. Both lack a final newline. Choose the intended behavior before we change the scanner.",
+      fields: [
+        {
+          id: "eof",
+          kind: "choice",
+          label: "A complete fixture without a final newline",
+          options: [
+            { value: "accept", label: "Parse normally", description: "Treat EOF as a valid end to the last token." },
+            { value: "error", label: "Report an error token", description: "Require an explicit final newline." },
+          ],
+          recommended: "accept",
+        },
+        {
+          id: "checks",
+          kind: "multi_choice",
+          label: "Include regression checks for",
+          options: [
+            { value: "empty", label: "Empty input" },
+            { value: "quoted", label: "Unterminated quoted string" },
+            { value: "encoding", label: "Multiple encodings" },
+          ],
+          min: 1,
+          recommended: ["quoted", "encoding"],
+        },
+        { id: "notes", kind: "text", label: "Compatibility concerns", required: false },
+      ],
     }),
     act(
       "The full fixture output is noise from here on; I'll keep a one-line summary in my stack.",
