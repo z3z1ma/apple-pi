@@ -1,7 +1,7 @@
 // The views agents keep in their own directories, as places of the workspace: plain names, the current one selected,
 // the human's pins first, then the rest by when their file last changed, older ones dimmer. Those that do not fit in the
-// space the navigation gives them are behind one control.
-import { useContext, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+// recent preview are in a searchable list. The preview does not shrink when the roster grows.
+import { useContext, useState, type KeyboardEvent } from "react";
 import * as api from "./api.ts";
 import type { HostState } from "./api.ts";
 import { openPlace, Workspace } from "./instruments.tsx";
@@ -14,6 +14,7 @@ import "./places.css";
 type Place = HostState["views"][number];
 
 const WEEK = 7 * 864e5;
+const RECENT_VIEWS = 5;
 const pin = (v: Place) =>
   api.operation("link", { from: "human", relation: v.pinned ? "unpinned" : "pinned", to: `file:${v.path}` });
 
@@ -22,32 +23,30 @@ export function PlacesNav() {
   const all = useContext(Workspace).state?.views ?? [];
   const views = all.filter((v) => !v.pinned);
   const { place } = useRoute();
-  const list = useRef<HTMLDivElement>(null);
-  const [fit, setFit] = useState(views.length);
+  const [search, setSearch] = useState("");
   const here = (v: Place) =>
     place.view === "place" && paths.place(place.agent, place.name) === paths.place(v.agent, v.path);
-  useLayoutEffect(() => {
-    const box = list.current;
-    if (!box) return;
-    const items = [...box.children] as HTMLElement[];
-    const inside = (item: HTMLElement) =>
-      item.offsetLeft + item.offsetWidth <= box.clientWidth && item.offsetTop + item.offsetHeight <= box.clientHeight;
-    const observer = new ResizeObserver(() => setFit(items.filter(inside).length));
-    observer.observe(box);
-    return () => observer.disconnect();
-  }, [views.map((v) => v.path).join("\n")]);
+  const current = views.find(here);
+  const preview =
+    current && !views.slice(0, RECENT_VIEWS).includes(current)
+      ? [...views.slice(0, RECENT_VIEWS - 1), current]
+      : views.slice(0, RECENT_VIEWS);
+  const rest = views.filter((view) => !preview.includes(view));
+  const query = search.trim().toLowerCase();
+  const matches = rest.filter((view) =>
+    `${viewTitle(view.path)} ${view.agent} ${view.path}`.toLowerCase().includes(query),
+  );
   if (!all.length) return null;
   const onKey = (v: Place) => (event: KeyboardEvent) => {
     if (event.key !== "p" || event.metaKey || event.ctrlKey || event.altKey) return;
     event.preventDefault();
     pin(v);
   };
-  const link = (v: Place, hidden = false) => (
+  const link = (v: Place) => (
     <div
       key={v.path}
       className="place-row"
       data-old={(!v.pinned && Date.now() - Date.parse(v.changed) > WEEK) || undefined}
-      style={hidden ? { visibility: "hidden" } : undefined}
       onContextMenu={(event) =>
         menu.view(
           event,
@@ -70,7 +69,7 @@ export function PlacesNav() {
       <a
         className="place"
         href={paths.place(v.agent, v.path)}
-        title={`${v.agent} · ${fullTime(v.created)}`}
+        title={`${viewTitle(v.path)} · ${v.agent} · ${fullTime(v.created)}`}
         aria-current={here(v) ? "page" : undefined}
         aria-keyshortcuts="p"
         onKeyDown={onKey(v)}
@@ -80,7 +79,7 @@ export function PlacesNav() {
           openPlace(v.agent, v.path)
         )}
       >
-        {viewTitle(v.path)}
+        <span className="place-name">{viewTitle(v.path)}</span>
         {!v.pinned && <When at={v.changed} />}
       </a>
       <button
@@ -96,25 +95,46 @@ export function PlacesNav() {
       </button>
     </div>
   );
-  const rest = views.slice(fit);
   return (
     <nav className="places" aria-label="Views">
+      <h3 className="label places-heading">
+        Instruments <span className="count">{all.length}</span>
+      </h3>
       {all.filter((v) => v.pinned).map((v) => link(v))}
-      <div className="places-list" ref={list}>
-        {views.map((v, i) => link(v, i >= fit))}
-      </div>
+      <div className="places-list">{preview.map((v) => link(v))}</div>
       {rest.length > 0 && (
         <>
-          <button
-            className="places-more"
-            popoverTarget="places-more"
-            aria-label={`${rest.length} more views`}
-            data-here={rest.some(here) || undefined}
-          >
-            +{rest.length}
+          <button className="places-more" popoverTarget="places-more" aria-label={`${rest.length} more views`}>
+            {rest.length} more views
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="m5 6 3 3 3-3" />
+            </svg>
           </button>
-          <div popover="auto" id="places-more" className="places-more-layer">
-            {rest.map((v) => link(v))}
+          <div
+            popover="auto"
+            id="places-more"
+            className="places-more-layer"
+            onToggle={(event) => {
+              if (event.newState === "open") event.currentTarget.querySelector("input")?.focus();
+              else setSearch("");
+            }}
+          >
+            <div className="places-search form">
+              <label htmlFor="places-search">More instruments</label>
+              <input
+                id="places-search"
+                placeholder="Search by name or agent…"
+                value={search}
+                onChange={(event) => setSearch(event.currentTarget.value)}
+              />
+              <span className="fact-line" role="status">
+                {matches.length} of {rest.length} views
+              </span>
+            </div>
+            <div className="places-overflow-list">
+              {matches.map((v) => link(v))}
+              {!matches.length && <p className="fact-line">No matching views.</p>}
+            </div>
           </div>
         </>
       )}

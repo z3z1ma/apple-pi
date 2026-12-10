@@ -19,8 +19,7 @@
   display: flex;
   flex-direction: column;
 }
-/* every row keeps its height and the rail scrolls; only the list of views agents made gives up space, down to one row,
-   so its wrappers lay out in the rail's own column */
+/* Every row keeps its height and the rail scrolls; navigation wrappers share the rail column. */
 .rail-scroll > *,
 .go-to > * {
   flex: none;
@@ -566,16 +565,14 @@
 }
 .row.go:hover,
 .row.go[aria-current="true"],
-.place[aria-current="page"],
-.places-more[data-here] {
+.place[aria-current="page"] {
   color: var(--fg);
 }
 .row.go:is(:hover, [aria-current="true"]) svg {
   color: var(--ink);
 }
 .row.go[aria-current="true"],
-.place[aria-current="page"],
-.places-more[data-here] {
+.place[aria-current="page"] {
   border-color: transparent;
   background: var(--select);
   box-shadow: inset 2px 0 var(--ink);

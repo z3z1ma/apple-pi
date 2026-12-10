@@ -503,19 +503,19 @@ test("a busy rail: eighteen visible agents four deep (three archived), five view
       if (!host.state().terminals.length) {
         await page.locator(".machine .add").click();
         await page.waitForURL(/\/terminal\//);
-        await page.locator(".rail .places-more").click();
-        await page.locator('.places-more-layer .pin[aria-label="Pin Claims Board"]').click();
+        await page.locator('.rail .places-list .pin[aria-label="Pin Claims Board"]').click();
         await page.locator('.rail .places > .place-row .pin[aria-label="Unpin Claims Board"]').waitFor();
       }
       await row(page, "Mira").waitFor();
       await page.locator(".machine .proc.terminal").waitFor();
 
       await checkNavigationAboveAgents(page);
-      assert.match(
-        await page.locator(".rail .places-more").innerText(),
-        /^\+\d+$/,
-        "the views that do not fit are behind one control",
+      assert.equal(
+        await page.locator(".rail .places-list > .place-row:visible").count(),
+        4,
+        "the other four views remain visible despite the busy roster",
       );
+      assert.equal(await page.locator(".rail .places-more").count(), 0, "five views fit without any overflow");
       await page.locator(".rail .places > .place-row", { hasText: "Claims Board" }).waitFor();
 
       await page.waitForFunction(() => {
@@ -532,7 +532,7 @@ test("a busy rail: eighteen visible agents four deep (three archived), five view
             return {
               name: name.textContent,
               right: name.getBoundingClientRect().right,
-              facts: r.querySelector(".side")!.getBoundingClientRect().left,
+              facts: r.querySelector(".cost")!.getBoundingClientRect().left,
               cut: name.scrollWidth > name.clientWidth,
             };
           }),
@@ -554,8 +554,8 @@ test("a busy rail: eighteen visible agents four deep (three archived), five view
       );
       assert.deepEqual(rows.unreachable, [], "every row of the rail is reached by scrolling");
 
-      await page.locator(".rail .places-more").click();
-      await page.locator(".places-more-layer .place").first().waitFor();
+      await page.locator(".rail .places-list .place").first().scrollIntoViewIfNeeded();
+      await page.locator(".rail .places-list .place").first().waitFor();
       await page.close();
     }
   } finally {

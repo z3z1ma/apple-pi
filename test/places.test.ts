@@ -359,13 +359,32 @@ test("the workspace's views show when they last changed, newest first; a pinned 
     // More views than fit: the oldest fold first; a pinned one never folds.
     for (let i = 0; i < 40; i++) write(`older-${String(i).padStart(2, "0")}`, 40 + i);
     await until(() => host.state().views.length === 43, "43 views");
-    await page.locator("nav.places .places-more").waitFor();
+    const more = page.locator("nav.places .places-more");
+    await more.waitFor();
+    assert.equal(await more.innerText(), "38 more views");
+    assert.equal(await page.locator(".places-list > .place-row:visible").count(), 5);
+    await more.click();
+    const overflow = page.locator("#places-more");
+    const search = overflow.getByRole("textbox", { name: "More instruments" });
+    await search.fill("older-39");
+    await overflow.getByText("1 of 38 views").waitFor();
+    assert.equal(await overflow.locator(".place-row").count(), 1);
+    await search.fill("nothing matches");
+    await overflow.getByText("No matching views.").waitFor();
+    await search.fill("older-38");
+    await overflow.getByRole("link", { name: /Older 38/ }).click();
+    await page.locator(".places-list a[aria-current=page]", { hasText: "Older 38" }).waitFor();
+    assert.equal(await page.locator(".places-list > .place-row:visible").count(), 5);
     await page.locator("#places-more .place-row", { hasText: "Older 39" }).waitFor({ state: "attached" });
     await host.call(null, "link", { from: "human", relation: "pinned", to: `file:${join(dir, "older-39.json")}` });
     await until(async () => (await shown())[0]?.join() === "Older 39,pinned", "the oldest pinned at the top");
     assert.equal(await page.locator("#places-more .place-row", { hasText: "Older 39" }).count(), 0);
     assert.ok(await row("Older 39").isVisible());
-    await page.locator("#places-more .place-row", { hasText: "Older 38" }).waitFor({ state: "attached" });
+    assert.equal(
+      await page.locator("#places-more .place-row", { hasText: "Older 38" }).count(),
+      0,
+      "the active view stays visible in the rail",
+    );
   } finally {
     await browser.close();
     await host.stop();

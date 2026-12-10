@@ -1,21 +1,20 @@
-/* the agents' own views: a list that shrinks to the space it is given; what does not fit is behind one control */
+/* Pinned and recent instruments are visible; older instruments have a searchable overflow. */
 .places {
   display: contents;
 }
-.places::before {
-  content: "";
+.places-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
   flex: none;
   margin-top: var(--s1);
-  padding-top: var(--s1);
+  padding: var(--s2) var(--s2) var(--s1);
   border-top: 1px solid var(--line);
 }
 .places-list {
-  position: relative;
-  flex: 0 1 auto;
-  min-height: 30px;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
+  flex: none;
+  display: grid;
+  min-width: 0;
 }
 .place,
 .places-more {
@@ -37,28 +36,67 @@
   color: var(--fg);
 }
 .places-more {
-  font: 500 var(--mono-s)/1 var(--f-mono);
+  gap: var(--s2);
+  color: var(--fg-3);
+  font-size: var(--sans-s);
+}
+.places-more svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  margin-left: auto;
 }
 .places-more-layer .place {
   padding-left: var(--s3);
 }
 .places-more-layer {
   position-area: bottom span-right;
+  position-try-fallbacks: flip-block;
   margin: var(--s1) 0 0;
-  padding: var(--s1);
+  padding: var(--s2);
   border: 1px solid var(--line-2);
   background: var(--bg);
   box-shadow: var(--shadow);
+  width: min(320px, calc(100vw - 24px));
+  max-height: min(420px, 60vh);
+  overflow: hidden;
 }
 .places-more-layer:popover-open {
-  display: grid;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.places-search {
+  flex: none;
+  padding: var(--s1);
+  border-bottom: 1px solid var(--line);
+}
+.places-overflow-list {
+  overflow: auto;
+  min-height: 0;
+  min-width: 0;
+}
+.places-overflow-list > p {
+  padding: var(--s2);
 }
 .place-row {
   flex: none;
   position: relative;
   display: grid;
+  min-width: 0;
+}
+.place-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.place-row:has(> .pin[aria-pressed="true"]) .place {
+  padding-right: var(--s6);
 }
 .place .when {
+  flex: none;
   margin-left: auto;
   padding-left: var(--s2);
 }
