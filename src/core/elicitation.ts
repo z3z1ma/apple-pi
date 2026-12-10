@@ -22,7 +22,7 @@ const defaults = <
 >(
   schema: T,
 ) => ({ default: Type.Optional(schema), recommended: Type.Optional(schema) });
-export const elicitationFieldSchema = Type.Union([
+const elicitationFieldSchema = Type.Union([
   Type.Object({ ...common, kind: Type.Literal("text"), ...defaults(value) }, strict),
   Type.Object({ ...common, kind: Type.Literal("boolean"), ...defaults(Type.Boolean()) }, strict),
   Type.Object({ ...common, kind: Type.Literal("number"), ...defaults(Type.Number()) }, strict),
