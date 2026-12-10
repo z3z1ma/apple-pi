@@ -343,6 +343,7 @@ export async function createHost({
   function state(): HostState {
     const summaries = store.trajectorySummaries();
     const names = new Map(summaries.map((t) => [t.id, t.name]));
+    const pins = store.agentPins([...names.keys()]);
     const waits = new Map(
       store
         .selectWaits()
@@ -358,6 +359,7 @@ export async function createHost({
       trajectories: summaries.map((trajectory) => ({
         id: trajectory.id,
         name: trajectory.name,
+        pinned: pins.get(trajectory.id) ?? null,
         purpose: trajectory.purpose,
         started_by: trajectory.started_by,
         parent: trajectory.parent,

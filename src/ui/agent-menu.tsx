@@ -38,7 +38,7 @@ export function AgentMenuItems({
           Open beside <small>View this agent alongside the current record</small>
         </span>
       </button>
-      <button role="menuitem" onClick={() => (togglePin(t.name), close())}>
+      <button role="menuitem" onClick={() => (void togglePin(t), close())}>
         <span>
           {pinned ? "Unpin" : "Pin"} <small>{pinned ? "Allow automatic archiving" : "Keep visible in workspace"}</small>
         </span>{" "}

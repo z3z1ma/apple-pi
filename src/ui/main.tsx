@@ -16,7 +16,7 @@ import { createRoot } from "react-dom/client";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import * as api from "./api.ts";
 import type { HostState, HumanRequest, OpenChoice } from "./api.ts";
-import { needsOf, openNeeds, useNotifications, useTabSignals } from "./attention.ts";
+import { importLegacyPins, needsOf, openNeeds, useNotifications, useTabSignals } from "./attention.ts";
 import { PresentationUndo } from "./presentation-undo.tsx";
 import { SnoozeDialog } from "./snooze-dialog.tsx";
 import { trackAttention } from "./notification-events.ts";
@@ -287,10 +287,15 @@ function useHost() {
     if (!signedIn) return;
     const abort = new AbortController();
     const attention = trackAttention(() => void playNotificationSound());
+    let imported = false;
     api.watchHost(
       (event) => {
         setLastEvent(new Date().toISOString());
         if (event.type === "state") {
+          if (!imported) {
+            imported = true;
+            void importLegacyPins(event.state).catch(() => {});
+          }
           attention(event.state);
           setState(event.state);
         } else if (event.type === "entry") setPartials((p) => ({ ...p, [event.trajectory]: null }));

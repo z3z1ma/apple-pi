@@ -68,6 +68,8 @@ export type CompletionSummary = { runId: string; outcome: RunOutcome; completedA
 
 export interface TrajectoryInfo {
   id: string;
+  // null means no durable pin decision yet (for importing legacy browser pins).
+  pinned?: boolean | null;
   name: string;
   purpose: string | null;
   started_by: string | null;

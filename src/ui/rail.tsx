@@ -13,7 +13,7 @@ import {
   markSeen,
   notDone,
   togglePin,
-  usePins,
+  pinsOf,
   useTiers,
   type Need,
   type Tiers,
@@ -41,7 +41,8 @@ export const roster = (state: HostState) => indexOf(state).roster;
 
 const teamPath = (name: string) => `/?team=${encodeURIComponent(name)}`;
 
-export function Pin({ name, pinned }: { name: string; pinned: boolean }) {
+export function Pin({ t, pinned }: { t: TrajectoryInfo; pinned: boolean }) {
+  const { name } = t;
   return (
     <button
       className="pin"
@@ -49,7 +50,7 @@ export function Pin({ name, pinned }: { name: string; pinned: boolean }) {
       aria-label={`${pinned ? "Unpin" : "Pin"} ${name}`}
       aria-keyshortcuts="p"
       title={`${pinned ? "Unpin" : "Pin"} · p`}
-      onClick={() => togglePin(name)}
+      onClick={() => void togglePin(t)}
     >
       <PinGlyph on={pinned} />
     </button>
@@ -393,7 +394,7 @@ function agentTree(
   place: Place,
   needs: Need[],
   tiers: Tiers,
-  pins: ReturnType<typeof usePins>,
+  pins: ReturnType<typeof pinsOf>,
   folds: Record<string, boolean>,
   setOpen: (id: string, open: boolean) => void,
 ) {
@@ -538,14 +539,12 @@ function useAgentKeys(
         case "p":
         case "d": {
           const name = focusedAgent(event, current);
-          if (!name) break;
+          const t = state.trajectories.find((t) => t.name === name);
+          if (!t) break;
           event.preventDefault();
-          if (event.key === "p") togglePin(name);
-          else {
-            const t = state.trajectories.find((t) => t.name === name);
-            if (t && archived(tiers, t)) notDone(t.id);
-            else archiveAgent(state, name, needs);
-          }
+          if (event.key === "p") void togglePin(t);
+          else if (archived(tiers, t)) notDone(t.id);
+          else void archiveAgent(state, t.name, needs);
           break;
         }
         case "u":
@@ -579,7 +578,7 @@ function Agents({
   setFilter: (filter: string) => void;
 }) {
   const [folds, setOpen] = useFolds();
-  const pins = usePins();
+  const pins = pinsOf(state);
   const field = useRef<HTMLInputElement>(null);
   const { current, below, isOpen, fresh, treeRows, archiveReasons } = agentTree(
     state,

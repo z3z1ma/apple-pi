@@ -1,4 +1,4 @@
-// A short grace period for browser presentation changes, never host operations.
+// A short grace period for presentation changes, never agent execution or coordination actions.
 import { useSyncExternalStore } from "react";
 import "./presentation-undo.css";
 

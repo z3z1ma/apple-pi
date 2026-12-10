@@ -2072,6 +2072,18 @@ export function openStore(path: string) {
       return pins;
     },
 
+    // Keep the last human pin decision per immutable trajectory id, including explicit unpins.
+    agentPins(ids: string[]) {
+      const links = db
+        .prepare(
+          `SELECT to_agent AS id, relation FROM links WHERE to_kind = 'trajectory'
+           AND to_agent IN (SELECT value FROM json_each(?)) AND relation IN ('pinned', 'unpinned')
+           AND from_kind = 'human' AND author_id IS NULL AND to_revision IS NULL AND to_fragment IS NULL ORDER BY links.id`,
+        )
+        .all(JSON.stringify(ids)) as { id: string; relation: string }[];
+      return new Map(links.map(({ id, relation }) => [id, relation === "pinned"]));
+    },
+
     // The human's choices on any revision of a view, by the kind and key of its reference, oldest first.
     choices: (kind: string, key: string) =>
       db

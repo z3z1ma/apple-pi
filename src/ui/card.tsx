@@ -10,7 +10,7 @@ import { writeTo } from "./composer.tsx";
 import { Mark } from "./marks.tsx";
 import { go, paths } from "./route.ts";
 import { AgentMenuItems, retryAgent } from "./agent-menu.tsx";
-import { choicesOf, isArchived, openNeeds, usePins, useTiers, type Need } from "./attention.ts";
+import { choicesOf, isArchived, openNeeds, pinsOf, useTiers, type Need } from "./attention.ts";
 import { manualArchiveBlockReason } from "./archive-policy.ts";
 import { clearMenuPoint, showMenu } from "./context-menu.ts";
 
@@ -39,7 +39,7 @@ function AgentContextMenu({
 }) {
   const menu = useRef<HTMLDivElement>(null);
   const [target, setTarget] = useState<{ name: string; parent: HTMLElement } | null>(null);
-  const pins = usePins();
+  const pins = pinsOf(state);
   const tiers = useTiers(state, needs);
   const live = useContext(Live);
   useEffect(() => {

@@ -7,7 +7,7 @@ import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as api from "./api.ts";
 import type { BashDetails, DeliveryDetails, HostState, StoredEntry, TrajectoryInfo } from "./api.ts";
-import { markSeen, openNeeds, usePins, useTiers, writtenThrough, type Need, type Tiers } from "./attention.ts";
+import { markSeen, openNeeds, pinsOf, useTiers, writtenThrough, type Need, type Tiers } from "./attention.ts";
 import {
   activity,
   below,
@@ -427,7 +427,7 @@ function Desk({
           </span>
           <Unread count={fresh} />
         </button>
-        <Pin name={t.name} pinned={pinned} />
+        <Pin t={t} pinned={pinned} />
       </div>
       <div className="desk-b">
         <Conversation state={state} t={t} partial={partial} deferred={deferred} />
@@ -965,7 +965,7 @@ export function Floor({
   needs: Need[];
 }) {
   const tiers = useTiers(state, needs);
-  const pins = usePins();
+  const pins = pinsOf(state);
   const now = useNow();
   const [box, cols] = useColumns();
   const floor = useFloorPlan(state, tiers, pins, cols);

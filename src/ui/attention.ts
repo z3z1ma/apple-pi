@@ -3,7 +3,7 @@
 // page is not visible.
 import type { ZodType } from "zod";
 import { useContext, useEffect, useRef, useState } from "react";
-import { showRefusal } from "./api.ts";
+import { operation, showRefusal } from "./api.ts";
 import type { HostState, HumanRequest, OpenChoice, StoredEntry, TrajectoryInfo } from "./api.ts";
 import { below, indexOf, Live, needOf, quiet, topOf } from "./facts.ts";
 import { decodePreference, nullableNumberMap, numberMap, stringList } from "./preferences.ts";
@@ -129,9 +129,8 @@ export function useSeen() {
   return value;
 }
 
-// The human's own marks on agents, kept in this browser: pins, and agents they are done with. A done agent is
-// stored with its last entry then, or null when the human took it back.
-const PINS = "apple-pi-pins";
+// Archive marks are kept in this browser with the agent’s last entry then, or null when the human took it back.
+const LEGACY_PINS = "apple-pi-pins";
 const DONE = "apple-pi-done";
 const local = <T>(key: string, schema: ZodType<T>, fallback: T): T =>
   decodePreference(localStorage.getItem(key), schema, fallback);
@@ -154,22 +153,35 @@ function useLocal<T>(key: string, schema: ZodType<T>, fallback: T) {
   return value;
 }
 
-export function togglePin(name: string) {
-  const pins = local(PINS, stringList, []);
-  const pinned = pins.includes(name);
-  save(PINS, pinned ? pins.filter((pin) => pin !== name) : [...pins, name]);
-  if (pinned)
-    offerUndo(`Unpinned ${name}`, () => {
-      const current = local(PINS, stringList, []);
-      if (!current.includes(name)) save(PINS, [...current, name]);
-    });
+// Pins belong to the workspace (like view pins), not to the browser origin or a reusable agent name.
+const setPin = (id: string, pinned: boolean) =>
+  operation("link", { from: "human", relation: pinned ? "pinned" : "unpinned", to: `trajectory:${id}` }).catch(
+    (error: unknown) => {
+      showRefusal(`Could not save pin: ${String(error)}`);
+      return null;
+    },
+  );
+
+export async function togglePin(t: TrajectoryInfo) {
+  if (!(await setPin(t.id, !t.pinned))) return;
+  if (t.pinned) offerUndo(`Unpinned ${t.name}`, () => void setPin(t.id, true));
 }
 
-export const usePins = () => new Set(useLocal(PINS, stringList, []));
+export const pinsOf = (state: HostState | undefined) =>
+  new Set(state?.trajectories.filter((t) => t.pinned).map((t) => t.name));
+
+// Upgrade the old origin-local name list once, without overriding a recorded pin or unpin.
+export async function importLegacyPins(state: HostState) {
+  const legacy = local(LEGACY_PINS, stringList, []);
+  if (!legacy.length) return;
+  const pending = state.trajectories.filter((t) => legacy.includes(t.name) && t.pinned == null);
+  const results = await Promise.all(pending.map((t) => setPin(t.id, true)));
+  if (results.every(Boolean)) localStorage.removeItem(LEGACY_PINS);
+}
 
 // Explicit archive takes the eligible part of a subtree off the floor and rail without acknowledging unread entries.
 // A protected descendant stays visible; the caller reports why. Pins are removed only for agents actually archived.
-function markDone(state: HostState, name: string, choices: readonly OpenChoice[]) {
+async function markDone(state: HostState, name: string, choices: readonly OpenChoice[]) {
   const all = state.trajectories.filter((t) => t.name === name).flatMap((t) => [t, ...below(state, t.name)]);
   const reasons = manualArchiveBlockReasons(state, new Set(), choices);
   const blocked = all.flatMap((t) => {
@@ -177,36 +189,38 @@ function markDone(state: HostState, name: string, choices: readonly OpenChoice[]
     return reason ? [{ name: t.name, reason }] : [];
   });
   const eligible = all.filter((t) => !blocked.some((b) => b.name === t.name));
-  const pins = local(PINS, stringList, []);
+  const removed = eligible.filter((t) => t.pinned);
+  const results = await Promise.all(removed.map((t) => setPin(t.id, false)));
+  const unpinned = removed.filter((_, i) => results[i]);
+  const archived = eligible.filter((t) => !t.pinned || unpinned.includes(t));
   const done = local(DONE, nullableNumberMap, {});
-  const removed = pins.filter((pin) => eligible.some((t) => t.name === pin));
-  save(
-    PINS,
-    pins.filter((pin) => !removed.includes(pin)),
-  );
-  save(DONE, { ...done, ...Object.fromEntries(eligible.map((t) => [t.id, t.last_seq ?? -1])) });
-  offerUndo(`Archived ${name}`, () => {
-    const current = local(DONE, nullableNumberMap, {});
-    for (const t of eligible) {
-      if (current[t.id] !== (t.last_seq ?? -1)) continue;
-      if (Object.hasOwn(done, t.id)) current[t.id] = done[t.id]!;
-      else delete current[t.id];
-    }
-    save(DONE, current);
-    save(PINS, [...new Set([...local(PINS, stringList, []), ...removed])]);
-  });
-  return blocked;
+  save(DONE, { ...done, ...Object.fromEntries(archived.map((t) => [t.id, t.last_seq ?? -1])) });
+  if (archived.length)
+    offerUndo(`Archived ${name}`, () => {
+      const current = local(DONE, nullableNumberMap, {});
+      for (const t of archived) {
+        if (current[t.id] !== (t.last_seq ?? -1)) continue;
+        if (Object.hasOwn(done, t.id)) current[t.id] = done[t.id]!;
+        else delete current[t.id];
+      }
+      save(DONE, current);
+      for (const t of unpinned) void setPin(t.id, true);
+    });
+  return [
+    ...blocked,
+    ...removed.filter((t) => !unpinned.includes(t)).map((t) => ({ name: t.name, reason: "Could not remove pin" })),
+  ];
 }
 
 export const choicesOf = (needs: Need[]) => needs.flatMap((need) => ("choice" in need ? [need.choice] : []));
 
-export function archiveAgent(state: HostState, name: string, needs: Need[]) {
+export async function archiveAgent(state: HostState, name: string, needs: Need[]) {
   const t = state.trajectories.find((t) => t.name === name);
   if (!t) return;
   const choices = choicesOf(needs);
   const reason = manualArchiveBlockReason(state, t, new Set(), choices);
   if (reason) return showRefusal(`Cannot archive ${name}: ${reason}`);
-  const blocked = markDone(state, name, choices);
+  const blocked = await markDone(state, name, choices);
   if (blocked.length)
     showRefusal(`Archived ${name}; kept visible: ${blocked.map((b) => `${b.name} (${b.reason})`).join(", ")}`);
 }
@@ -308,7 +322,7 @@ function useSnooze(state: HostState | undefined, needs: Need[], clock: number) {
 // Restorations and protection changes take effect immediately. Auto archive never marks entries read.
 export function useTiers(state: HostState | undefined, needs: Need[] = []): Tiers | null {
   const { read } = useSeen();
-  const pins = usePins();
+  const pins = pinsOf(state);
   const marked = useLocal(DONE, nullableNumberMap, {});
   // Upgrade name-keyed preferences only when they still describe this exact record.
   // A reused name must not inherit an old archive mark. New marks always use the immutable agent id.
