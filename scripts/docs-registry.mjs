@@ -43,13 +43,13 @@ export async function registries() {
 }
 
 const modelOnly = new Set(["bash", "monitor", "terminal", "checkpoint", "select", "yield", "exit"]);
-const trajectoryOnly = new Set(["task_join", "task_leave"]);
+const trajectoryOnly = new Set(["task_join", "task_leave", "elicit"]);
 const names = (items) => new Set(items.map((item) => item.name));
 
 function callerScope(name) {
   if (modelOnly.has(name)) return "Model only";
   if (trajectoryOnly.has(name)) return "Model or trajectory script";
-  if (name === "budget") return "Human HTTP only";
+  if (["budget", "elicitation_answer", "consultation_decide"].includes(name)) return "Human HTTP only";
   if (["deadline", "stop", "retire"].includes(name)) return "HTTP (human or scoped trajectory)";
   return "Model or HTTP";
 }

@@ -22,9 +22,9 @@ curl -sS --fail-with-body \
 | Model only | `bash`, `monitor`, `terminal`, `checkpoint`, `select`, `yield`, `exit` |
 | Model and HTTP | All other advertised built-in model tools, subject to caller checks |
 | HTTP only | `stop`, `retire`, `deadline` |
-| HTTP, human only | `budget` |
+| HTTP, human only | `budget`, `elicitation_answer`, `consultation_decide` |
 
-Discovery is not permission. The model-only operations `checkpoint`, `select`, `yield` and `exit` are listed by HTTP discovery but are refused when called from a script. `task_join` and `task_leave` require a trajectory caller; a human calling `runs` must specify a trajectory. Held agent callers are refused before invocation. `stop` and `retire` are restricted to descendants for agent callers, and `deadline` can target any task, the calling trajectory or its descendants.
+Discovery is not permission. The model-only operations `checkpoint`, `select`, `yield` and `exit` are listed by HTTP discovery but are refused when called from a script. `task_join`, `task_leave` and `elicit` require a trajectory caller; a human calling `runs` must specify a trajectory. Held agent callers are refused before invocation. `stop` and `retire` are restricted to descendants for agent callers, and `deadline` can target any task, the calling trajectory or its descendants.
 
 ### Results and refusals
 
