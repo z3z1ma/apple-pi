@@ -147,6 +147,8 @@ Other commands:
 
 **Messages, requests and wakes.** `send` records a message. Ordinary agent-to-agent messages queue passively for the recipient’s next inference. `wake: true` (or the legacy `quiet: false`) explicitly wakes an idle recipient; requests, answers and human-originated messages wake by default. `quiet: true` explicitly queues. `select` can wake on matching queued mail. A message can be a request with one responder, an agent or `"human"`; it stays open until that responder answers. Human messages arrive as plain text, or begin `From: human` on a task or a request; peer messages begin `From: <name>`.
 
+**Attentiveness.** A trajectory can opt into periodic idle wakes with `attentiveness`; the human can configure any trajectory. The browser host also notices sustained quiescence in ready, staffed tasks and can wake one eligible participant. These are factual reminders, not assignments or automatic task management. Explicit `select` waits, holds and admission controls take precedence. See [task quiescence](docs/task-execution.md#task-quiescence).
+
 **Owed words.** A waking assignment generally owes its sender a handoff. If an agent settles without sending one and has no known wake pending, the host can deliver its final reply to the waker. See [agent identity and owed words](docs/host-reference.md#agent-identity-and-owed-words) for exact fallback conditions; do not rely on a final reply as a verified outcome.
 
 **Run outcomes and waits.** `runs` reads history and a stable cursor. `select` waits on events, including filtered completion outcomes; an idle agent is not necessarily a successful agent. Capture a cursor before dispatching a new assignment to distinguish new results from older ones. See [process substrate](docs/process-substrate.md) for examples, state revisions and advisory claims, including a first delegated task and cursor-filtered handoff.
@@ -201,6 +203,7 @@ The system prompt follows the preamble of the Freehand harness ([docs/research/f
 | `task_status` | Set a task to draft, ready or closed (explicit outcome and optional structured result). |
 | `task_results` | Read immutable task outcomes and result history. |
 | `task_control` | Inspect exact task-owned work, pause admission, cancel or resume. |
+| `attentiveness` | Set or disable a persistent trajectory idle-wake interval. |
 | `task_usage` | Read task and descendant usage and budget envelopes. |
 | `state`, `lock` | Atomic versioned state transactions and snapshots; shared/exclusive advisory claims, sets and leases. |
 | `checkpoint` | Save durable memory and commitments; optionally reset older working context. |

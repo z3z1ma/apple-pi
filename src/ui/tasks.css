@@ -547,3 +547,8 @@
 .task-coordination small {
   color: var(--fg-3);
 }
+
+.task-line .quiescent-tag {
+  color: var(--fg-3);
+  font: 400 var(--mono-s)/1 var(--f-mono);
+}

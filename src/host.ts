@@ -70,6 +70,7 @@ import {
 } from "./select.ts";
 import type { CompletionInput } from "./diagnostics.ts";
 import { taskExecutionOperation } from "./task-execution.ts";
+import { attentivenessOperation, createIdleAttention } from "./idle-attention.ts";
 import type { AttentionEvent, HostEvent, HostState } from "./browser-contract.ts";
 
 interface HostOptions {
@@ -376,6 +377,9 @@ export async function createHost({
         cost: trajectory.cost,
         budgets: store.budgetReadings(trajectory.id, inFlight),
         deadline: store.trajectoryDeadline(trajectory.id),
+        idle_wake_ms: trajectory.idle_wake_ms,
+        idle_since: trajectory.idle_since,
+        idle_last_wake_at: trajectory.idle_last_wake_at,
         interrupted: interrupted(trajectory),
         held: trajectory.held === 1,
         select_wait: waits.get(trajectory.id) ?? null,
@@ -761,6 +765,7 @@ export async function createHost({
       },
     }),
     ...tasks.operations,
+    attentivenessOperation(store, emitState),
     taskExecutionOperation(store, { cancel: cancelTaskWork, resume: resumeTaskWork, changed: emitState }),
     defineOperation({
       name: "checkpoint",
@@ -1238,6 +1243,13 @@ export async function createHost({
       else if (eligibleRun(t)) void deliver(t).catch(() => {});
     }
   }
+
+  const idleAttention = createIdleAttention(store, {
+    eligible: eligibleRun,
+    busy: (t) => unrest(t) !== null,
+    deliver,
+    changed: emitState,
+  });
 
   let waitTimer: ReturnType<typeof setTimeout> | undefined;
   // State changes are coalesced by emitState; timeouts get their own timer. No idle session or tool is needed.
@@ -1818,6 +1830,7 @@ export async function createHost({
       closed = true;
       if (rewinds.size) await Promise.allSettled(rewinds.values());
       clearTimeout(waitTimer);
+      idleAttention.stop();
       await made?.close();
       watchers.forEach((evaluate) => evaluate());
       reader.close();
@@ -1865,11 +1878,13 @@ export async function createHost({
     watchers.add(reportBrokenDebts);
     watchers.add(checkSelects);
     watchers.add(checkDeferredRuns);
+    watchers.add(idleAttention.check);
     // Schedule recovery after host construction, including direct (non-HTTP) embedding.
     setImmediate(() => {
       if (closed) return;
       checkSelects();
       checkDeferredRuns();
+      idleAttention.check();
       for (const id of store.pendingSelectResumes()) {
         const t = store.trajectoryById(id);
         if (t) void deliver(t).catch(() => {});

@@ -86,6 +86,7 @@ export const nonProposable = new Set([
   "runs",
   "task_results",
   "task_control",
+  "attentiveness",
   "task_usage",
   "state",
   "lock",

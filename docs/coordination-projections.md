@@ -23,6 +23,9 @@ running/idle state. The display `status` prefers retired, held, running, waiting
 commands (queued or running), active claims, last run completion, and current
 wait timing are separate columns. A waiting process may still have commands
 running. An idle process is not proof of successful completion.
+`idle_wake_ms` is the configured interval in milliseconds (null when disabled),
+`idle_since` the idle timing baseline, and `idle_last_wake_at` the last recorded
+interval wake time.
 
 `focused_task_id` is current focus, `spawn_task_id` is the original assignment,
 and `active_run_task_id` is the owner captured at admission for the active run.
@@ -45,6 +48,10 @@ recursive; descendant accounting is available separately through task usage.
 The view also reports active claims, non-ended terminals, workspace path,
 latest status revision, deadline and configured budget values/caps. A configured
 budget is not remaining headroom, and a workspace path is not a sandbox.
+`quiescent_since` is the host-recorded start time of the current quiescent
+period (null when not quiescent). `quiescence_last_wake_at` and
+`quiescence_last_recipient` preserve the latest task reminder time and its
+recipient’s immutable trajectory ID. See [task quiescence](task-execution.md#task-quiescence).
 
 `task_ownership(task_id, owner_kind, owner_key, role, record_key)` returns one row
 per active membership, focus, claim, spawn assignment, owned active run, owned

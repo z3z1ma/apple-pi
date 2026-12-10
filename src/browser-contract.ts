@@ -35,6 +35,9 @@ export interface Task {
   description_changed_at: string | null;
   description_lines: number | null;
   meta: string | null;
+  quiescent_since: string | null;
+  quiescence_last_wake_at: string | null;
+  quiescence_last_recipient: string | null;
 }
 
 export interface Inference {
@@ -72,6 +75,9 @@ export interface TrajectoryInfo {
   last_seq: number | null;
   created_at: string;
   state: "running" | "idle";
+  idle_wake_ms: number | null;
+  idle_since: string | null;
+  idle_last_wake_at: string | null;
   pending: number;
   written: number;
   addressed: boolean;

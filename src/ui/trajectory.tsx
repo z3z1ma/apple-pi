@@ -8,6 +8,7 @@ import {
   type Place,
   type Retired,
 } from "./record-model.ts";
+import { AttentivenessControl } from "./attentiveness.tsx";
 import { DeadlineForm } from "./deadline.tsx";
 import {
   conversationTurns,
@@ -2384,6 +2385,7 @@ function ActiveFacts({
       <span>{dollars(info.cost ?? 0)}</span>
       <BudgetForm info={info} />
       <DeadlineForm target={{ name }} deadline={info.deadline} />
+      <AttentivenessControl info={info} />
       <span>{entryCount} entries</span>
     </>
   );

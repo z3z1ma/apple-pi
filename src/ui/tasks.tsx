@@ -1,3 +1,4 @@
+import { quiescenceWakeEstimate } from "./attentiveness.tsx";
 import { TaskBudgetForm } from "./budget.tsx";
 import { ask } from "./controls.tsx";
 import { clearMenuPoint, showMenu } from "./context-menu.ts";
@@ -267,6 +268,22 @@ function TaskHeader({
         </p>
         <h1>{task.title}</h1>
         <dl className="task-facts">
+          {task.quiescent_since && (
+            <div title={quiescenceWakeEstimate(task)}>
+              <dt className="label">Quiescent since</dt>
+              <dd>
+                <When at={task.quiescent_since} />
+              </dd>
+            </div>
+          )}
+          {task.quiescence_last_wake_at && (
+            <div>
+              <dt className="label">Last quiescence wake</dt>
+              <dd>
+                <When at={task.quiescence_last_wake_at} />
+              </dd>
+            </div>
+          )}
           <div className="participants">
             <dt className="label">on it</dt>{" "}
             <dd>
@@ -901,6 +918,7 @@ function matches(task: TaskInfo, group: string, views: Instrument[], words: stri
     ...views.map((v) => viewTitle(v.path)),
     group,
     task.status,
+    ...(task.quiescent_since ? ["quiescent"] : []),
   ].flatMap((part) => part.toLowerCase().split(/\W+/));
   return words.every((word) => parts.some((part) => part.startsWith(word)));
 }
@@ -1010,6 +1028,7 @@ function TaskLine({
     >
       <button className="t" onFocus={onSelect} onClick={() => openTask()}>
         {task.title}
+        {task.quiescent_since && <small className="quiescent-tag"> · quiescent</small>}
       </button>
       <Fits className="task-views">
         {views.map((view) => (

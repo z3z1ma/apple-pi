@@ -17,6 +17,7 @@ FROM nodes n;
 
 CREATE VIEW IF NOT EXISTS process_status AS
 SELECT t.id AS trajectory_id, t.name, t.parent_id, t.started_by, t.cwd, t.created_at, t.retired_at,
+  t.idle_wake_ms, t.idle_since, t.idle_last_wake_at,
   t.state AS runtime_state, t.held, t.held_by,
   CASE WHEN t.retired_at IS NOT NULL THEN 'retired'
     WHEN t.held THEN 'held' WHEN t.state='running' THEN 'running'
@@ -41,6 +42,7 @@ WHERE t.id!='workspace';
 
 CREATE VIEW IF NOT EXISTS task_overview AS
 SELECT t.id AS task_id, t.title, t.status, t.parent_id, t.dir, t.created_by, t.created_at,
+  t.quiescent_since, t.quiescence_last_wake_at, t.quiescence_last_recipient,
   coalesce(a.name, 'human') AS creator,
   s.id AS status_revision, s.created_at AS status_changed_at,
   CASE WHEN t.status='closed' THEN coalesce(c.outcome, 'unspecified') END AS outcome,

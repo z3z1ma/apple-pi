@@ -51,6 +51,9 @@ export interface Trajectory {
   model: string | null;
   effort: string | null;
   state: "running" | "idle";
+  idle_wake_ms: number | null;
+  idle_since: string | null;
+  idle_last_wake_at: string | null;
   held: 0 | 1;
   held_by: string | null;
   name_index: number | null;
@@ -151,6 +154,15 @@ export interface Delivery {
   wake: number;
 }
 
+function quiescenceResetTrigger(name: string, event: string, seed: string): string {
+  return `CREATE TRIGGER IF NOT EXISTS ${name} ${event} BEGIN
+    UPDATE tasks SET quiescent_since = NULL WHERE quiescent_since IS NOT NULL AND id IN (
+      WITH RECURSIVE affected(id) AS (${seed}
+        UNION SELECT t.parent_id FROM tasks t JOIN affected a ON a.id = t.id WHERE t.parent_id IS NOT NULL)
+      SELECT id FROM affected);
+  END;`;
+}
+
 const schema = `
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
@@ -191,6 +203,10 @@ CREATE TABLE IF NOT EXISTS trajectories (
   effort TEXT,
   -- running from the moment the host starts a turn until the run settles; a starting host sets every one idle.
   state TEXT NOT NULL DEFAULT 'idle' CHECK (state IN ('running', 'idle')),
+  -- Opt-in interval; baseline begins at idle entry or when the interval is changed.
+  idle_wake_ms INTEGER CHECK (idle_wake_ms > 0),
+  idle_since TEXT,
+  idle_last_wake_at TEXT,
   -- 1 from a Stop until its stopper or the human next writes to it: nothing starts a turn, and its token's calls are refused.
   held INTEGER NOT NULL DEFAULT 0,
   -- The agent whose Stop holds it; NULL: the human.
@@ -306,7 +322,10 @@ CREATE TABLE IF NOT EXISTS tasks (
   description_revision TEXT,
   description_changed_at TEXT,
   description_lines INTEGER,
-  meta TEXT
+  meta TEXT,
+  quiescent_since TEXT,
+  quiescence_last_wake_at TEXT,
+  quiescence_last_recipient TEXT REFERENCES trajectories(id)
 );
 CREATE TABLE IF NOT EXISTS deadline_events (
   id INTEGER PRIMARY KEY,
@@ -565,7 +584,13 @@ CREATE TABLE IF NOT EXISTS terminal_events (
   note TEXT,
   created_at TEXT NOT NULL
 );
-${taskWorkspaceSchema}${taskCoordinationSchema}${selectSchema}${diagnosticsSchema}${taskAccountingSchema}${taskExecutionSchema}${taskCompletionSchema}${coordinationProjectionsSchema}`;
+${taskWorkspaceSchema}${taskCoordinationSchema}${selectSchema}${diagnosticsSchema}${taskAccountingSchema}${taskExecutionSchema}${taskCompletionSchema}${coordinationProjectionsSchema}
+-- Clear quiescence synchronously with activity, including ancestors, even if a scheduler
+-- check sees only the state before and after a short run or membership change.
+${quiescenceResetTrigger("quiescence_member_join", "AFTER INSERT ON participation WHEN NEW.left_at IS NULL", "SELECT NEW.task_id")}
+${quiescenceResetTrigger("quiescence_member_leave", "AFTER UPDATE OF left_at ON participation WHEN OLD.left_at IS NOT NEW.left_at", "SELECT NEW.task_id")}
+${quiescenceResetTrigger("quiescence_member_running", "AFTER UPDATE OF state ON trajectories WHEN OLD.state != 'running' AND NEW.state = 'running'", "SELECT task_id FROM participation WHERE trajectory_id = NEW.id AND left_at IS NULL")}
+${quiescenceResetTrigger("quiescence_owned_run", "AFTER INSERT ON run_task_owners WHEN NEW.task_id IS NOT NULL", "SELECT NEW.task_id")}`;
 
 // What is rebuilt from the record (rebuildDerived): a change here rebuilds it and never refuses a database.
 const derived = `
@@ -735,6 +760,7 @@ const beforeRunCompletions = -1069975186;
 const beforeTaskSubstrate = -1501401728;
 const beforePredicateNames = 314032386;
 const beforeAttachments = 694417728;
+const beforeAttentiveness = -590142963;
 // Used by startup migration and the generated operator reference.
 export const recordSchemaVersions = {
   current: schemaId,
@@ -748,6 +774,7 @@ export const recordSchemaVersions = {
     beforeTaskSubstrate,
     beforePredicateNames,
     beforeAttachments,
+    beforeAttentiveness,
   ],
 };
 const derivedId = createHash("sha256").update(derived).digest().readInt32BE(0);
@@ -800,13 +827,21 @@ function migrateDatabase(db: DatabaseSync, version: number) {
   try {
     if (version === beforeMessageRefs)
       db.exec("ALTER TABLE messages ADD COLUMN refs TEXT; ALTER TABLE script_calls ADD COLUMN result_json TEXT;");
-    db.exec("ALTER TABLE messages ADD COLUMN attachments TEXT;");
+    if (version !== beforeAttentiveness) db.exec("ALTER TABLE messages ADD COLUMN attachments TEXT;");
+    db.exec(`ALTER TABLE trajectories ADD COLUMN idle_wake_ms INTEGER CHECK (idle_wake_ms > 0);
+      ALTER TABLE trajectories ADD COLUMN idle_since TEXT;
+      ALTER TABLE trajectories ADD COLUMN idle_last_wake_at TEXT;
+      ALTER TABLE tasks ADD COLUMN quiescent_since TEXT;
+      ALTER TABLE tasks ADD COLUMN quiescence_last_wake_at TEXT;
+      ALTER TABLE tasks ADD COLUMN quiescence_last_recipient TEXT REFERENCES trajectories(id);
+      DROP VIEW IF EXISTS process_status;
+      DROP VIEW IF EXISTS task_overview;`);
     // Replace read-only projections to recognize both canonical and historical select predicates.
     // No persisted wait or completion evidence is changed.
     db.exec(`DROP VIEW IF EXISTS dependency_edges;
       DROP VIEW IF EXISTS claim_wait_blockers;
       DROP VIEW IF EXISTS claim_wait_resources;`);
-    migrateClaims(db);
+    if (version !== beforeAttentiveness) migrateClaims(db);
     // Remaining changes are additive CREATE IF NOT EXISTS statements. Use the canonical definitions, with
     // the journal/foreign-key pragmas outside the transaction.
     db.exec(`${schema.slice(schema.indexOf("CREATE TABLE"))} PRAGMA user_version = ${schemaId}; COMMIT;`);
@@ -1058,12 +1093,13 @@ export function openStore(path: string) {
 
   function insertTrajectory(trajectory: NewTrajectory) {
     db.prepare(
-      "INSERT INTO trajectories (id, name, started_by, cwd, created_at, parent_id, parent_seq, model, effort, held, held_by, name_index) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO trajectories (id, name, started_by, cwd, created_at, idle_since, parent_id, parent_seq, model, effort, held, held_by, name_index) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     ).run(
       trajectory.id,
       trajectory.name,
       trajectory.started_by,
       trajectory.cwd,
+      now(),
       now(),
       trajectory.parent_id ?? null,
       trajectory.parent_seq ?? null,
@@ -1724,7 +1760,9 @@ export function openStore(path: string) {
       result?: unknown,
     ) =>
       transaction(() => {
-        db.prepare("UPDATE tasks SET status = ? WHERE id = ?").run(status, taskId);
+        db.prepare(
+          "UPDATE tasks SET status = ?1, quiescent_since = CASE WHEN ?1 = 'ready' THEN quiescent_since END WHERE id = ?2",
+        ).run(status, taskId);
         const transition = db
           .prepare("INSERT INTO task_status (task_id, status, outcome, changed_by, created_at) VALUES (?, ?, ?, ?, ?)")
           .run(taskId, status, outcome, changedBy, now());
@@ -2147,7 +2185,7 @@ export function openStore(path: string) {
                SELECT t.*, (SELECT max(i.id) FROM inferences i WHERE i.trajectory_id = t.id) AS inference_id,
                  (SELECT max(e.seq) FROM entries e WHERE e.trajectory_id = t.id) AS last_seq
                FROM trajectories t WHERE t.retired_at IS NULL AND t.id != 'workspace')
-             SELECT l.id, l.name, l.parent_seq, l.created_at, l.state, l.model, l.effort, l.cwd, l.held, l.purpose, s.name AS started_by, IIF(p.retired_at IS NULL, p.name, NULL) AS parent, l.last_seq,
+             SELECT l.id, l.name, l.parent_seq, l.created_at, l.state, l.idle_wake_ms, l.idle_since, l.idle_last_wake_at, l.model, l.effort, l.cwd, l.held, l.purpose, s.name AS started_by, IIF(p.retired_at IS NULL, p.name, NULL) AS parent, l.last_seq,
                json_extract(e.entry, '$.timestamp') AS last_entry_at,
                IIF(i.id IS NULL, NULL, json_object('id', i.id, 'leaf_entry_id', i.leaf_entry_id, 'model', i.model, 'effort', i.effort, 'readings', i.readings,
                  'stop_reason', i.stop_reason, 'error', i.error, 'created_at', i.created_at)) AS inference,
@@ -2180,7 +2218,19 @@ export function openStore(path: string) {
         last_completion: row.last_completion === null ? null : (JSON.parse(row.last_completion) as CompletionSummary),
       })) as (Pick<
         Trajectory,
-        "id" | "name" | "parent_seq" | "created_at" | "state" | "model" | "effort" | "cwd" | "held" | "purpose"
+        | "id"
+        | "name"
+        | "parent_seq"
+        | "created_at"
+        | "state"
+        | "model"
+        | "effort"
+        | "cwd"
+        | "held"
+        | "purpose"
+        | "idle_wake_ms"
+        | "idle_since"
+        | "idle_last_wake_at"
       > & {
         started_by: string | null;
         parent: string | null;
@@ -2414,7 +2464,28 @@ export function openStore(path: string) {
         .run(reading.reserved, reading.total, reading.queued, hostId),
 
     setTrajectoryState: (id: string, state: Trajectory["state"]) =>
-      db.prepare("UPDATE trajectories SET state = ? WHERE id = ?").run(state, id),
+      db
+        .prepare(`UPDATE trajectories SET idle_since = CASE WHEN ?1 = 'idle' THEN
+        CASE WHEN state = 'idle' THEN coalesce(idle_since, ?2) ELSE ?2 END END, state = ?1 WHERE id = ?3`)
+        .run(state, now(), id),
+
+    setIdleWake: (id: string, ms: number | null) =>
+      db
+        .prepare(`UPDATE trajectories SET idle_wake_ms = ?1,
+        idle_since = CASE WHEN state = 'idle' THEN ?2 END, idle_last_wake_at = NULL
+        WHERE id = ?3 AND idle_wake_ms IS NOT ?1`)
+        .run(ms, now(), id),
+
+    recordIdleWake: (id: string, at: string) =>
+      db.prepare("UPDATE trajectories SET idle_last_wake_at = ? WHERE id = ?").run(at, id),
+
+    setTaskQuiescent: (id: number, since: string | null) =>
+      db.prepare("UPDATE tasks SET quiescent_since = ? WHERE id = ?").run(since, id),
+
+    recordQuiescenceWake: (id: number, recipient: string, at: string) =>
+      db
+        .prepare("UPDATE tasks SET quiescence_last_wake_at = ?, quiescence_last_recipient = ? WHERE id = ?")
+        .run(at, recipient, id),
 
     // A hold by the human is not taken over by an agent's Stop.
     hold: (ids: string[], by: string | null = null) =>
@@ -2461,7 +2532,11 @@ export function openStore(path: string) {
         return { left, requests };
       }),
 
-    idleTrajectories: () => db.prepare("UPDATE trajectories SET state = 'idle'").run(),
+    idleTrajectories: () =>
+      db
+        .prepare(`UPDATE trajectories SET idle_since =
+      CASE WHEN state = 'idle' THEN coalesce(idle_since, ?1) ELSE ?1 END, state = 'idle'`)
+        .run(now()),
 
     // The debts whose debtor ended its last run itself, without a provider failure, is not held and waits on nothing the
     // host knows will wake it: a pending waking message or interruption, a monitor, a service, an unanswered request, or

@@ -46,6 +46,8 @@ The composer uploads attachments to the workspace record. `send` and `spawn` acc
 
 `deadline({name|task, deadline})` likewise requires exactly one target, and an ISO 8601 time with timezone or `null` to clear. Deadlines are advisory, do not wake agents, and do not stop or constrain work. Creation-time deadlines also require a timezone.
 
+`attentiveness({agent?, idle_wake_ms})` sets a persistent idle-wake interval for a trajectory. Agents may target only themselves (the default when `agent` is omitted); humans supply a trajectory name. `idle_wake_ms` must be an integer from 60000 through 86400000 inclusive, or `null` to disable. The default is disabled. Idle wakes are factual prompts to reconsider work, not new assignments. Explicit `select` suspension and human holds/admission controls are respected. This operation is available to models and authorized HTTP callers, not view proposals. See [task quiescence](task-execution.md#task-quiescence) for task-level reminders.
+
 See [task execution](task-execution.md) for task mutation contracts, failures, cancellation and ownership; [process substrate](process-substrate.md) for run, wait, state, lock and message routing semantics; [task workspaces](task-workspaces.md) for paths and cwd.
 
 ## Agent identity and owed words

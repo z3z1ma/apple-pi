@@ -96,7 +96,7 @@ A bash terminal (PTY) the host owns, for a program that needs a terminal or a hu
 }
 
 # tool spawn
-Spawn a fresh reasoning process whose first message is `message` from you. It runs concurrently. Delegate only an independently useful result.
+Spawn a fresh reasoning process whose first message is `message` from you, with any uploaded `attachments`. It runs concurrently. Delegate only an independently useful result.
 {
   "type": "object",
   "required": [
@@ -108,6 +108,14 @@ Spawn a fresh reasoning process whose first message is `message` from you. It ru
     },
     "message": {
       "type": "string"
+    },
+    "attachments": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 8,
+      "description": "IDs of uploaded attachments to include with the message."
     },
     "model": {
       "type": "string",
@@ -349,7 +357,7 @@ Atomically acquire advisory claims on exact workspace-global resource names (res
 }
 
 # tool send
-Record a message in recipients’ mailboxes. Ordinary peer information is passive by default; use `wake:true` for an actionable handoff or urgent correction. `quiet:true` explicitly queues; `quiet:false` explicitly wakes. Requests, answers, and human-originated messages wake by default. Include "human" in `to` to notify the human unless explicitly quiet. `task` files it on a task; `broadcast` also delivers it to the task's participants. `request` names the one responder, a trajectory or "human", whose response it needs. `answers` marks the request with that message ID answered; only its responder can answer, and with no `to` or `task` the answer goes to the request's sender. `refs` attaches exact references alongside the text; they are recorded as citations and delivered to recipients. A repeated `id` records nothing new. The result names who gets it and who wakes.
+Record a message in recipients’ mailboxes. Ordinary peer information is passive by default; use `wake:true` for an actionable handoff or urgent correction. `quiet:true` explicitly queues; `quiet:false` explicitly wakes. Requests, answers, and human-originated messages wake by default. Include "human" in `to` to notify the human unless explicitly quiet. `task` files it on a task; `broadcast` also delivers it to the task's participants. `request` names the one responder, a trajectory or "human", whose response it needs. `answers` marks the request with that message ID answered; only its responder can answer, and with no `to` or `task` the answer goes to the request's sender. `attachments` includes uploaded files or images by ID. `refs` attaches exact references alongside the text; they are recorded as citations and delivered to recipients. A repeated `id` records nothing new. The result names who gets it and who wakes.
 {
   "type": "object",
   "required": [
@@ -358,6 +366,14 @@ Record a message in recipients’ mailboxes. Ordinary peer information is passiv
   "properties": {
     "message": {
       "type": "string"
+    },
+    "attachments": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 8,
+      "description": "IDs of uploaded attachments to include with the message."
     },
     "refs": {
       "type": "array",
@@ -612,6 +628,32 @@ Set a task to draft, ready or closed. Closing needs legacy `outcome` text or exp
       ]
     },
     "result": {}
+  }
+}
+
+# tool attentiveness
+Set a persistent idle wake interval in milliseconds (1 minute to 24 hours), or null for at ease. Agents may configure only themselves; the human names a trajectory. Explicit select waits, holds and task admission controls take precedence.
+{
+  "type": "object",
+  "required": [
+    "idle_wake_ms"
+  ],
+  "properties": {
+    "agent": {
+      "type": "string"
+    },
+    "idle_wake_ms": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 60000,
+          "maximum": 86400000
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
   }
 }
 
@@ -2113,4 +2155,4 @@ Check a file with one formal engine. Returns JSON with the engine's version, the
 }
 
 # tokens
-9307
+9519

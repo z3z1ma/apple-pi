@@ -103,6 +103,28 @@ same task does not consume its run slot. It still cannot resume while its
 prospective owner is gated. Use `task_result` to wait for a declared
 logical result rather than inferring one from idleness.
 
+## Task quiescence
+
+The browser host notices sustained quiescence in ready, staffed tasks only.
+After ten minutes of quiescence it may wake one eligible participant with a
+factual reminder. Further reminders are separated by a thirty-minute cooldown
+and rotate among eligible participants, rather than waking the whole task.
+Draft, closed and unstaffed tasks do not receive these reminders. Work active
+in the task or a descendant task, participant activity and open human
+requests from the task or its participants prevent quiescence. A reminder
+recipient must be a participant whose prospective run owner is either this
+task or no task.
+Human holds, admission controls and explicit `select` suspension take
+precedence; a reminder is not a way to force a run.
+
+Quiescence is not failure, completion or evidence that no meaningful external
+work remains. A reminder makes no managerial decision: it does not change
+status, assign work, interrupt an agent or resolve dependencies. The human and
+participants still decide what, if anything, to do next. A separate opt-in
+trajectory-level idle wake interval, which can wake an otherwise idle model
+while its monitor runs, is configured through
+[`attentiveness`](host-reference.md#controls-and-task-errors).
+
 ## Scope and limitations
 
 The browser host controls model runs and Bash command handles it owns; the

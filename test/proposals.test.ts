@@ -458,6 +458,7 @@ test("the checker reads a proposal's parameters against the host's own operation
     "completions",
     "task_completions",
     "task_control",
+    "attentiveness",
     "task_execution",
     "task_usage",
     "lock",
@@ -485,6 +486,7 @@ test("the checker reads a proposal's parameters against the host's own operation
     "completions",
     "task_completions",
     "task_control",
+    "attentiveness",
     "task_execution",
     "task_usage",
     "task_state",
@@ -517,6 +519,7 @@ test("the checker reads a proposal's parameters against the host's own operation
       "runs",
       "task_results",
       "task_control",
+      "attentiveness",
       "task_usage",
       "state",
       "lock",
@@ -568,6 +571,7 @@ test("HTTP proposals accept legacy and canonical acts but never permit a restric
     "workspace_sql",
     "introspect",
     "task_control",
+    "attentiveness",
     "task_execution",
   ]) {
     const response = await propose(name, {});

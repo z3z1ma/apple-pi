@@ -8,6 +8,7 @@ import { estimateTokens } from "@earendil-works/pi-coding-agent";
 import { call, rows, say, scriptedProvider, send, settled, startHost, tempDir, textOf, until } from "./harness.ts";
 
 const TOOLS = [
+  "attentiveness",
   "bash",
   "checkpoint",
   "exit",

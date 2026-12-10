@@ -201,3 +201,101 @@ test("record predicates retain exact reference filters, scalar command targets a
     ],
   );
 });
+
+test("attentiveness baselines and task cooldown/rotation persist across startup", (t) => {
+  const { db, query } = fixture(t);
+  const path = db.location()!;
+  const old = "2026-01-01T00:00:00.000Z";
+  const wake = "2026-01-01T00:01:00.000Z";
+  const restart = "2026-01-01T00:02:00.000Z";
+  const settled = "2026-01-01T00:03:00.000Z";
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse(old) });
+  let store = openStore(path);
+  try {
+    assert.equal(store.requireTrajectory("Ada").idle_wake_ms, null);
+    assert.equal(store.task(1).quiescent_since, null);
+    store.setIdleWake("a", 60_000);
+    store.setTaskQuiescent(1, old);
+    store.recordIdleWake("a", wake);
+    store.recordQuiescenceWake(1, "a", wake);
+    assert.deepEqual(
+      query("SELECT idle_wake_ms,idle_since,idle_last_wake_at FROM process_status WHERE trajectory_id='a'"),
+      [[60_000, old, wake]],
+    );
+    assert.deepEqual(
+      query(
+        "SELECT quiescent_since,quiescence_last_wake_at,quiescence_last_recipient FROM task_overview WHERE task_id=1",
+      ),
+      [[old, wake, "a"]],
+    );
+    store.close();
+    t.mock.timers.setTime(Date.parse(restart));
+    store = openStore(path);
+    store.idleTrajectories();
+    store.setIdleWake("a", 60_000); // No-op; don't postpone a scheduled wake.
+    assert.equal(store.requireTrajectory("Ada").idle_since, old);
+    assert.equal(store.requireTrajectory("Ada").idle_last_wake_at, wake);
+    assert.equal(store.trajectorySummaries().find((row) => row.id === "a")?.idle_wake_ms, 60_000);
+    assert.equal(store.taskSummaries()[0]?.quiescence_last_recipient, "a");
+    store.setTaskStatus(1, "draft", null, null);
+    assert.equal(store.task(1).quiescent_since, null);
+    store.setTaskStatus(1, "ready", null, null);
+    store.setTaskQuiescent(1, restart);
+    assert.equal(store.task(1).quiescence_last_wake_at, wake);
+    assert.equal(store.task(1).quiescence_last_recipient, "a");
+    store.setIdleWake("a", 120_000);
+    assert.equal(store.requireTrajectory("Ada").idle_since, restart);
+    assert.equal(store.requireTrajectory("Ada").idle_last_wake_at, null);
+    store.setTrajectoryState("a", "running");
+    assert.equal(store.requireTrajectory("Ada").idle_since, null);
+    t.mock.timers.setTime(Date.parse(settled));
+    store.setTrajectoryState("a", "idle");
+    assert.equal(store.requireTrajectory("Ada").idle_since, settled);
+    store.setIdleWake("a", null);
+    assert.equal(store.requireTrajectory("Ada").idle_wake_ms, null);
+  } finally {
+    store.close();
+  }
+});
+
+test("short participant and owned-run activity invalidates quiescence synchronously through ancestors", (t) => {
+  const { db } = fixture(t);
+  const store = openStore(db.location()!);
+  t.after(() => store.close());
+  const at = "2026-01-01T00:00:00.000Z";
+  store.setTaskStatus(2, "ready", null, null);
+  store.recordQuiescenceWake(1, "a", at);
+  store.recordQuiescenceWake(2, "a", at);
+  function arm() {
+    store.setTaskQuiescent(1, at);
+    store.setTaskQuiescent(2, at);
+  }
+  function cleared() {
+    for (const id of [1, 2]) {
+      assert.equal(store.task(id).quiescent_since, null);
+      assert.equal(store.task(id).quiescence_last_wake_at, at);
+      assert.equal(store.task(id).quiescence_last_recipient, "a");
+    }
+  }
+  arm();
+  store.joinTask(2, "a", 0, false);
+  cleared();
+  arm();
+  store.joinTask(2, "a", 0, false); // Re-focusing is not a membership change.
+  assert.equal(store.task(2).quiescent_since, at);
+  store.setTrajectoryState("a", "running");
+  store.setTrajectoryState("a", "idle");
+  cleared();
+  arm();
+  store.leaveTask(2, "a", 0);
+  cleared();
+  // Ownership is independent of membership: an assigned run on the child resets both tasks.
+  arm();
+  db.exec(`INSERT INTO coordination_runs(id,trajectory_id,host_id,start_seq,wake_ids,started_at) VALUES (10,'b','host',0,'[]','${at}');
+    INSERT INTO run_task_owners VALUES (10,2);`);
+  cleared();
+  store.joinTask(2, "b", 0, false);
+  arm();
+  store.retire(["b"]);
+  cleared();
+});

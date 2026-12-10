@@ -52,9 +52,10 @@ test("SQLite supports authorizer installation, denial and removal", () => {
 // the oldest shape plus the two nullable attachment columns, before budgets existed.
 const versions = [
   -784036270, -726817921, -496260161, 915295238, -1683831077, -1069975186, -1501401728, 314032386, 694417728,
+  -590142963,
 ];
 
-const budgetVersions = [-496260161, 915295238, -1683831077, -1069975186, -1501401728, 314032386, 694417728];
+const budgetVersions = [-496260161, 915295238, -1683831077, -1069975186, -1501401728, 314032386, 694417728, -590142963];
 
 function legacyDatabase(path: string, version: number) {
   const db = new DatabaseSync(path);
@@ -63,6 +64,7 @@ function legacyDatabase(path: string, version: number) {
       {
         [314032386]: "before-predicate-names",
         [694417728]: "before-attachments",
+        [-590142963]: "before-attentiveness",
         [-1501401728]: "before-task-substrate",
         [-1069975186]: "before-run-completions",
         [-1683831077]: "before-task-coordination",
@@ -91,7 +93,7 @@ function legacyDatabase(path: string, version: number) {
     INSERT INTO entry_text(rowid,text) SELECT rowid,'historical witness' FROM entries;`);
   db.exec(`INSERT INTO task_status(id,task_id,status,outcome,changed_by,created_at) VALUES
     (1,1,'closed','legacy close','a','2026-01-02'), (2,1,'draft',NULL,'a','2026-01-03');`);
-  if ([-1069975186, -1501401728, 314032386, 694417728].includes(version))
+  if ([-1069975186, -1501401728, 314032386, 694417728, -590142963].includes(version))
     db.exec(`INSERT INTO claims(id,resource,task_id,owner_id,acquired_at) VALUES (1,'legacy-active',1,'a','2026-01-01');
       INSERT INTO claims(id,resource,task_id,owner_id,acquired_at,released_at,released_by,release_reason)
         VALUES (2,'legacy-released',1,'a','2026-01-01','2026-01-02','a','explicit');`);
@@ -132,7 +134,7 @@ function assertUpgraded(path: string, version: number) {
   }
   const reader = openReader(path);
   try {
-    assert.deepEqual(reader.query("PRAGMA user_version").rows, [[-590142963]]);
+    assert.deepEqual(reader.query("PRAGMA user_version").rows, [[-282950918]]);
     assert.deepEqual(reader.query("SELECT schema_id FROM derived").rows, [[-1799657385]]);
     assert.deepEqual(reader.query("PRAGMA integrity_check").rows, [["ok"]]);
     assert.deepEqual(reader.query("PRAGMA foreign_key_check").rows, []);
@@ -143,7 +145,7 @@ function assertUpgraded(path: string, version: number) {
     assert.deepEqual(reader.query("SELECT count(*) FROM observations").rows, [[0]]);
     assert.deepEqual(reader.query("SELECT count(*) FROM attachments").rows, [[0]]);
     assert.deepEqual(reader.query("SELECT count(*) FROM task_state").rows, [[0]]);
-    const hadClaims = [-1069975186, -1501401728, 314032386, 694417728].includes(version);
+    const hadClaims = [-1069975186, -1501401728, 314032386, 694417728, -590142963].includes(version);
     assert.deepEqual(
       reader.query("SELECT resource, mode, expires_at FROM active_claims").rows,
       hadClaims ? [["legacy-active", "exclusive", null]] : [],

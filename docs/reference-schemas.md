@@ -24,6 +24,7 @@ HTTP discovery lists built-in operations regardless of whether the caller can ex
 | `task_leave` | Yes | Yes | Model or trajectory script |
 | `task_results` | Yes | Yes | Model or HTTP |
 | `task_status` | Yes | Yes | Model or HTTP |
+| `attentiveness` | Yes | Yes | Model or HTTP |
 | `task_control` | Yes | Yes | Model or HTTP |
 | `checkpoint` | Yes | Yes | Model only |
 | `stats` | Yes | Yes | Model or HTTP |
@@ -116,7 +117,7 @@ Aliases are not independently advertised. The browser HTTP column denotes dispat
 
 ## Record schema compatibility
 
-Current browser record schema ID: `-590142963`. Supported legacy IDs: `-784036270`, `-726817921`, `-496260161`, `915295238`, `-1683831077`, `-1069975186`, `-1501401728`, `314032386`, `694417728`. Unknown IDs are refused; native Pi sessions use a different record format.
+Current browser record schema ID: `-282950918`. Supported legacy IDs: `-784036270`, `-726817921`, `-496260161`, `915295238`, `-1683831077`, `-1069975186`, `-1501401728`, `314032386`, `694417728`, `-590142963`. Unknown IDs are refused; native Pi sessions use a different record format.
 
 ## Browser parameter declarations
 
@@ -764,6 +765,34 @@ Current browser record schema ID: `-590142963`. Supported legacy IDs: `-78403627
       ]
     },
     "result": {}
+  }
+}
+```
+
+### Browser attentiveness
+
+```json schema
+{
+  "type": "object",
+  "required": [
+    "idle_wake_ms"
+  ],
+  "properties": {
+    "agent": {
+      "type": "string"
+    },
+    "idle_wake_ms": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 60000,
+          "maximum": 86400000
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
   }
 }
 ```
