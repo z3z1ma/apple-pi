@@ -296,7 +296,7 @@ function Elicit({
     <ElicitationForm
       elicitation={need.elicitation}
       onDone={onDone}
-      evidence={consultation && <ConsultationEvidence consultation={consultation} />}
+      evidence={consultation && <ConsultationEvidence consultation={consultation} compact />}
     />
   );
 }

@@ -77,3 +77,11 @@
   color: var(--fg-3);
   font-weight: 400;
 }
+
+.consult-opinions > summary {
+  cursor: pointer;
+  color: var(--fg-2);
+}
+.consult-opinions > .consult-response {
+  margin-top: var(--s2);
+}

@@ -146,38 +146,54 @@ function Round({
   title,
   round,
   consultation,
+  compact = false,
 }: {
   title: string;
   round: "judgments" | "reviews" | "decisionReviews";
   consultation: Consultation;
+  compact?: boolean;
 }) {
   const responses = consultation[round];
   if (!responses.length) return null;
+  const votes = consultation.votes?.[round];
+  const opinions = responses.map((result) => (
+    <Response
+      key={result.participantId}
+      result={result}
+      consultation={consultation}
+      name={consultation.participants.find((p) => p.id === result.participantId)?.name ?? result.participantId}
+    />
+  ));
+  const dissent = responses.filter((response) => response.dissent).length;
   return (
     <section className="consult-round">
       <h3 className="label">{title}</h3>
-      <VoteTally votes={consultation.votes?.[round]} consultation={consultation} />
-      {responses.map((result) => (
-        <Response
-          key={result.participantId}
-          result={result}
-          consultation={consultation}
-          name={consultation.participants.find((p) => p.id === result.participantId)?.name ?? result.participantId}
-        />
-      ))}
+      <VoteTally votes={votes} consultation={consultation} />
+      <details className="consult-opinions" open={!compact || !votes?.length}>
+        <summary>
+          {responses.length} individual responses · {dissent} with dissent
+        </summary>
+        {opinions}
+      </details>
     </section>
   );
 }
 
-export function ConsultationEvidence({ consultation }: { consultation: Consultation }) {
+export function ConsultationEvidence({
+  consultation,
+  compact = false,
+}: {
+  consultation: Consultation;
+  compact?: boolean;
+}) {
   return (
     <div className="consult-evidence">
       <p className="consult-phase">
         <b>{phases[consultation.phase]}</b> · {consultation.participants.map((p) => p.name).join(", ")}
       </p>
       {consultation.cancellationReason && <p className="fail-fact">{consultation.cancellationReason}</p>}
-      <Round title="Independent judgments" consultation={consultation} round="judgments" />
-      <Round title="Peer review" consultation={consultation} round="reviews" />
+      <Round title="Independent judgments" consultation={consultation} round="judgments" compact={compact} />
+      <Round title="Peer review" consultation={consultation} round="reviews" compact={compact} />
       {consultation.decision !== null && (
         <section className="consult-round">
           <h3 className="label">Recorded decision</h3>

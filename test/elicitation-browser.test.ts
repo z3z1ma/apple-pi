@@ -137,6 +137,7 @@ test("linked consultation advice and tied votes appear beside the form; task rec
   await sheet.getByText("Independent judgments", { exact: true }).waitFor();
   await sheet.getByText("Peer review", { exact: true }).waitFor();
   assert.match(await sheet.locator(".consult-votes").first().innerText(), /1 · Alpha[\s\S]*1 · Beta/);
+  await sheet.locator(".consult-opinions summary").first().click();
   assert.match(await sheet.locator(".consult-evidence").innerText(), /Keep minority view/);
   await sheet.getByRole("radio", { name: "Beta", exact: true }).check();
   await sheet.getByRole("button", { name: "Submit answer" }).click();
@@ -149,4 +150,33 @@ test("linked consultation advice and tied votes appear beside the form; task rec
   await history.getByText("Post-decision review", { exact: true }).waitFor();
   assert.match(await history.innerText(), /Risk remains after decision/);
   assert.match(await history.innerText(), /Recorded decision/i);
+});
+
+test("standalone review requests a decision through Needs you and retains it after answering", async () => {
+  const host = await startHost(
+    tempDir("consult-standalone-state-"),
+    tempDir("consult-standalone-work-"),
+    consultationProvider(),
+  );
+  await host.call(null, "task_create", { title: "Plan task" });
+  await host.call("Mira", "task_join", { task: 1 });
+  await host.call(null, "consult", { task: 1, title: "Independent review", reviewDecision: true });
+  await until(() => host.state().consultations?.[0]?.phase === "awaiting_decision", "standalone advice ready");
+  const browser = await launchBrowser();
+  const server = await serve(host, 0, () => {});
+  const page = await browser.newPage();
+  await page.goto(server.launch());
+  const need = page.locator('nav .need[data-kind="Decide"]', { hasText: "Independent review" });
+  await need.click();
+  const sheet = page.locator("dialog.sheet[open]");
+  await sheet.getByLabel("Your decision (the participants will review it)").fill("Proceed with Alpha");
+  await sheet.getByRole("button", { name: "Record decision" }).click();
+  await need.waitFor({ state: "detached" });
+  await until(() => host.state().consultations?.[0]?.phase === "complete", "decision reviewed");
+  assert.equal(host.state().consultations?.[0]?.decision, "Proceed with Alpha");
+  await sheet.getByRole("button", { name: /Close/ }).click();
+  await page.goto(`${server.url}task/1`);
+  const history = page.getByRole("region", { name: "Consultations" });
+  await history.locator("summary", { hasText: "Independent review" }).click();
+  await history.getByText("Proceed with Alpha", { exact: true }).waitFor();
 });
