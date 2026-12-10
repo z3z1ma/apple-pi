@@ -93,6 +93,7 @@ import {
   callsOf,
   wordsOf,
   headText,
+  deliveredWords,
   entryLine,
   rewindPoint,
   rewindCut,
@@ -110,6 +111,7 @@ import { Copy, When } from "./shell.tsx";
 import { retireAgent, retireBlockReason } from "./agent-retire.tsx";
 import { RefChip, RefName, Words } from "./words.tsx";
 import { viewBlocks } from "../instruments/validate.ts";
+import { Picture, Pictures, SentAttachments } from "./record-attachments.tsx";
 import "./record.css";
 
 const lineRef = (name: string, s: LineSelection) =>
@@ -194,59 +196,6 @@ function SqlRows({ value, entry, selecting }: { value: string; entry: string; se
 
 const seconds = (from: string | null, to: string | null) =>
   from && to ? `${((Date.parse(to) - Date.parse(from)) / 1000).toFixed(1)}s` : null;
-
-// An image in a fixed frame that opens larger in a dialog with its reference; with a reference it can be attached.
-function Picture({ src, alt, reference }: { src: string; alt: string; reference?: string | undefined }) {
-  const { pick } = useContext(Workspace);
-  const dialog = useRef<HTMLDialogElement>(null);
-  return (
-    <>
-      <button
-        type="button"
-        className="picture"
-        aria-label={`Open ${alt} larger`}
-        onClick={() => dialog.current?.showModal()}
-      >
-        <img src={src} alt={alt} />
-      </button>
-      <dialog
-        ref={dialog}
-        className="picture-dialog"
-        onClick={(event) => event.target === dialog.current && dialog.current.close()}
-      >
-        <img src={src} alt={alt} />
-        <p className="fact-line">
-          <span>{alt}</span>
-          {reference && <RefChip value={reference} />}
-        </p>
-        <div className="row">
-          {reference && (
-            <button className="btn" onClick={() => (pick(reference), dialog.current?.close())}>
-              Attach
-            </button>
-          )}
-          <button className="btn" autoFocus onClick={() => dialog.current?.close()}>
-            Close <Kbd of={KEYS.anywhere.close} />
-          </button>
-        </div>
-      </dialog>
-    </>
-  );
-}
-
-function Pictures({ content, reference }: { content: unknown; reference?: string | undefined }) {
-  if (!Array.isArray(content)) return null;
-  return content.map((block, i) =>
-    block.type === "image" ? (
-      <Picture
-        key={i}
-        src={`data:${block.mimeType};base64,${block.data}`}
-        alt={`image, ${block.mimeType}`}
-        reference={reference}
-      />
-    ) : null,
-  );
-}
 
 // A call's result as the item needs it: the entry that holds it, its text, and whether the host recorded an error.
 type Outcome = { entry: StoredEntry; message: any; value: string };
@@ -1063,8 +1012,8 @@ function Delivery({
   name: string;
   state?: HostState | undefined;
 }) {
-  const value = blocksText(entry.content);
   const details = entry.details as DeliveryDetails | undefined;
+  const value = deliveredWords(entry.content, details);
   if (source === "watcher" || source === "note")
     return <p className={`host-note${source === "watcher" ? " watcher" : ""}`}>{value}</p>;
   const { head, rest, more } = deliveryHeading(value, details);
@@ -1076,6 +1025,7 @@ function Delivery({
       {head && !details && <p className="delivered-head">{head}</p>}
       <Words className="said" text={rest.join("\n\n")} said={deliverySaid(details)} />
       <Pictures content={entry.content} reference={`entry:${name}/${entry.id}`} />
+      <SentAttachments ids={details?.attachments} previews={false} />
     </>
   );
 }

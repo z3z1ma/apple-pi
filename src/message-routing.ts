@@ -3,6 +3,7 @@ import { bareName, isHumanName } from "./core/trajectory-name.ts";
 
 export interface SendOptions {
   message: string;
+  attachments?: string[];
   refs?: string[];
   to?: string[];
   task?: number;

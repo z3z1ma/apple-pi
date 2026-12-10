@@ -1,3 +1,5 @@
+import { decodeAttachment, type AttachmentInput } from "./attachments.ts";
+import { validateAttachmentSelection, type Attachment } from "./core/attachments.ts";
 import { migrateClaims } from "./claims.ts";
 import { coordinationProjectionsSchema } from "./coordination-projections.ts";
 import { taskWorkspaceSchema } from "./task-namespace.ts";
@@ -78,6 +80,7 @@ interface MessageRow {
   kind: MessageKind;
   body: string;
   refs?: string | null;
+  attachments?: string | null;
   is_request: boolean;
   responder_id: string | null;
   answers: number | null;
@@ -96,6 +99,7 @@ interface TaskMessage {
   kind: MessageRow["kind"];
   body: string;
   refs: string | null;
+  attachments: string | null;
   answers: number | null;
   created_at: string;
   sender: string | null;
@@ -135,6 +139,7 @@ export interface Delivery {
   kind: MessageKind;
   body: string;
   refs?: string | null;
+  attachments?: string | null;
   command_id: number | null;
   // The process ID of command_id once it ran.
   pid: number | null;
@@ -366,7 +371,16 @@ CREATE TABLE IF NOT EXISTS messages (
   command_id INTEGER REFERENCES commands(id),
   created_at TEXT NOT NULL,
   -- A JSON array of exact references explicitly attached to a send.
-  refs TEXT
+  refs TEXT,
+  -- Ordered JSON array of attachment IDs, if any.
+  attachments TEXT
+);
+CREATE TABLE IF NOT EXISTS attachments (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  mimeType TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  bytes BLOB NOT NULL
 );
 CREATE TABLE IF NOT EXISTS commands (
   -- Every Bash launch. The id is the command's handle; pgid is its process group, the pid of its shell, once it
@@ -720,6 +734,7 @@ const beforeTaskCoordination = -1683831077;
 const beforeRunCompletions = -1069975186;
 const beforeTaskSubstrate = -1501401728;
 const beforePredicateNames = 314032386;
+const beforeAttachments = 694417728;
 // Used by startup migration and the generated operator reference.
 export const recordSchemaVersions = {
   current: schemaId,
@@ -732,6 +747,7 @@ export const recordSchemaVersions = {
     beforeRunCompletions,
     beforeTaskSubstrate,
     beforePredicateNames,
+    beforeAttachments,
   ],
 };
 const derivedId = createHash("sha256").update(derived).digest().readInt32BE(0);
@@ -784,6 +800,7 @@ function migrateDatabase(db: DatabaseSync, version: number) {
   try {
     if (version === beforeMessageRefs)
       db.exec("ALTER TABLE messages ADD COLUMN refs TEXT; ALTER TABLE script_calls ADD COLUMN result_json TEXT;");
+    db.exec("ALTER TABLE messages ADD COLUMN attachments TEXT;");
     // Replace read-only projections to recognize both canonical and historical select predicates.
     // No persisted wait or completion evidence is changed.
     db.exec(`DROP VIEW IF EXISTS dependency_edges;
@@ -1060,6 +1077,11 @@ export function openStore(path: string) {
 
   type NewMessage = Omit<MessageRow, "id" | "created_at">;
 
+  function attachmentPurpose(ids: string | null | undefined) {
+    const attachments = ids ? (JSON.parse(ids) as string[]) : [];
+    return attachments.length ? `Attached ${attachments.length} ${attachments.length === 1 ? "file" : "files"}` : "";
+  }
+
   function deliverMessage(id: number, message: NewMessage, audience: Audience[]) {
     // A retired agent and the workspace are written to by nothing.
     const insert = db.prepare(
@@ -1067,7 +1089,7 @@ export function openStore(path: string) {
     );
     for (const { trajectory_id, reason, wake } of audience) insert.run(id, reason, wake ? 1 : 0, trajectory_id);
     if (message.kind !== "message") return;
-    const purpose = message.body.trimStart().split("\n")[0]!;
+    const purpose = message.body.trimStart().split("\n")[0] || attachmentPurpose(message.attachments);
     const setPurpose = db.prepare(
       "UPDATE trajectories SET purpose = ? WHERE id = ? AND purpose IS NULL AND started_by IS ?",
     );
@@ -1099,6 +1121,13 @@ export function openStore(path: string) {
       if (reason !== "participant" && reason !== "closer") release.run(trajectory_id, message.sender_id);
   }
 
+  function attachmentMetadata(id: string): Attachment | undefined {
+    const row = db.prepare("SELECT id, name, mimeType, size FROM attachments WHERE id = ?").get(id) as unknown as
+      | Attachment
+      | undefined;
+    return row && { ...row };
+  }
+
   // Accepts one message with its audience and a link from it, by its sender, to each reference it cites. A send ID
   // that was already accepted returns the original message and records nothing.
   function acceptMessage(
@@ -1111,10 +1140,11 @@ export function openStore(path: string) {
         ? (db.prepare("SELECT id FROM messages WHERE send_id = ?").get(message.send_id) as { id: number } | undefined)
         : undefined;
       if (existing) return { id: existing.id, accepted: false };
+      if (message.attachments != null) validateAttachmentSelection(JSON.parse(message.attachments), attachmentMetadata);
       const id = Number(
         db
           .prepare(
-            "INSERT INTO messages (send_id, sender_id, task_id, kind, body, is_request, responder_id, answers, command_id, created_at, refs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO messages (send_id, sender_id, task_id, kind, body, is_request, responder_id, answers, command_id, created_at, refs, attachments) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
           )
           .run(
             message.send_id,
@@ -1128,6 +1158,7 @@ export function openStore(path: string) {
             message.command_id ?? null,
             now(),
             message.refs ?? null,
+            message.attachments ?? null,
           ).lastInsertRowid,
       );
       deliverMessage(id, message, audience);
@@ -1506,6 +1537,24 @@ export function openStore(path: string) {
         )
         .all(trajectoryId, hostId) as { id: number; command: string; state: "queued" | "running" }[],
 
+    putAttachment(input: AttachmentInput): Attachment {
+      const { bytes, ...attachment } = decodeAttachment(input);
+      db.prepare("INSERT INTO attachments (id, name, mimeType, size, bytes) VALUES (?, ?, ?, ?, ?)").run(
+        attachment.id,
+        attachment.name,
+        attachment.mimeType,
+        attachment.size,
+        bytes,
+      );
+      return attachment;
+    },
+    attachmentMetadata,
+    attachment(id: string): (Attachment & { bytes: Buffer }) | undefined {
+      const row = db
+        .prepare("SELECT id, name, mimeType, size, bytes FROM attachments WHERE id = ?")
+        .get(id) as unknown as (Attachment & { bytes: Uint8Array }) | undefined;
+      return row && { ...row, bytes: Buffer.from(row.bytes) };
+    },
     acceptMessage,
 
     // Records a host fact for one trajectory, or as one message for several; wake starts an idle trajectory for it.
@@ -1539,7 +1588,7 @@ export function openStore(path: string) {
     pendingDeliveries: (trajectoryId: string) =>
       db
         .prepare(
-          `SELECT m.id, m.kind, m.body, m.refs, m.command_id, c.pgid AS pid, m.task_id, m.answers, s.name AS sender, m.is_request, r.name AS responder, d.wake
+          `SELECT m.id, m.kind, m.body, m.refs, m.attachments, m.command_id, c.pgid AS pid, m.task_id, m.answers, s.name AS sender, m.is_request, r.name AS responder, d.wake
            FROM deliveries d JOIN messages m ON m.id = d.message_id LEFT JOIN commands c ON c.id = m.command_id
            LEFT JOIN trajectories s ON s.id = m.sender_id LEFT JOIN trajectories r ON r.id = m.responder_id
            WHERE d.trajectory_id = ? AND d.entry_id IS NULL ORDER BY m.id`,
@@ -1549,7 +1598,7 @@ export function openStore(path: string) {
     taskMessages: (taskId: number) =>
       db
         .prepare(
-          `SELECT m.id, m.kind, m.body, m.refs, m.answers, m.created_at, s.name AS sender, IIF(m.is_request, coalesce(r.name, 'human'), NULL) AS responder,
+          `SELECT m.id, m.kind, m.body, m.refs, m.attachments, m.answers, m.created_at, s.name AS sender, IIF(m.is_request, coalesce(r.name, 'human'), NULL) AS responder,
              (SELECT min(a.id) FROM messages a WHERE a.answers = m.id) AS answered_by,
              (SELECT json_group_array(json_object('name', t.name, 'reason', d.reason, 'delivered', d.entry_id IS NOT NULL))
               FROM deliveries d JOIN trajectories t ON t.id = d.trajectory_id WHERE d.message_id = m.id) AS audience

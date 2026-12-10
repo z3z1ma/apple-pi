@@ -116,7 +116,7 @@ Aliases are not independently advertised. The browser HTTP column denotes dispat
 
 ## Record schema compatibility
 
-Current browser record schema ID: `694417728`. Supported legacy IDs: `-784036270`, `-726817921`, `-496260161`, `915295238`, `-1683831077`, `-1069975186`, `-1501401728`, `314032386`. Unknown IDs are refused; native Pi sessions use a different record format.
+Current browser record schema ID: `-590142963`. Supported legacy IDs: `-784036270`, `-726817921`, `-496260161`, `915295238`, `-1683831077`, `-1069975186`, `-1501401728`, `314032386`, `694417728`. Unknown IDs are refused; native Pi sessions use a different record format.
 
 ## Browser parameter declarations
 
@@ -220,6 +220,14 @@ Current browser record schema ID: `694417728`. Supported legacy IDs: `-784036270
     },
     "message": {
       "type": "string"
+    },
+    "attachments": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 8,
+      "description": "IDs of uploaded attachments to include with the message."
     },
     "model": {
       "type": "string",
@@ -478,6 +486,14 @@ Current browser record schema ID: `694417728`. Supported legacy IDs: `-784036270
   "properties": {
     "message": {
       "type": "string"
+    },
+    "attachments": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 8,
+      "description": "IDs of uploaded attachments to include with the message."
     },
     "refs": {
       "type": "array",

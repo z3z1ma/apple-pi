@@ -299,7 +299,9 @@ function draftLines(open: boolean): Line[] {
           id: `draft:${context}`,
           group: "Drafts",
           label: `Draft to ${to}`,
-          hint: draft.text.replace(/\s+/g, " "),
+          hint: [draft.text.replace(/\s+/g, " "), ...draft.attachments.map((file) => file.name)]
+            .filter(Boolean)
+            .join(" · "),
           mark: kind === "agent" ? value : undefined,
           run,
         };

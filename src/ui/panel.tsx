@@ -1,7 +1,7 @@
 // The side panel beside the main area: an inference's exact stack, a referenced file, or the messages between agents.
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import * as api from "./api.ts";
-import { type HostState, type Inference, type Message, type Timeline } from "./api.ts";
+import { type HostState, type Inference, type Message, type MessageRecord, type Timeline } from "./api.ts";
 import { contextOf, tokens } from "./facts.ts";
 import { Evidence, PanelHead } from "./evidence.tsx";
 import { ViewBeside } from "./instruments.tsx";
@@ -9,6 +9,7 @@ import { go, paths, setParam, type Place } from "./route.ts";
 import { When } from "./shell.tsx";
 import { blocksText, MessageView, Output, text } from "./trajectory.tsx";
 import { Words } from "./words.tsx";
+import { SentAttachments } from "./record-attachments.tsx";
 import "./panel.css";
 
 const bodyOf = (message: any) =>
@@ -280,7 +281,7 @@ function ComparePanel({ before, after }: { before: number; after: number }) {
 function ExchangePanel({ value, state }: { value: string; state?: HostState | undefined }) {
   const [, a, b] = value.split(":");
   const [read, setRead] = useState<Timeline | null>(null);
-  const [bodies, setBodies] = useState<Map<number, string>>(new Map());
+  const [bodies, setBodies] = useState<Map<number, MessageRecord>>(new Map());
   useEffect(() => {
     api.timeline().then(setRead, () => {});
   }, [value, state]);
@@ -295,7 +296,7 @@ function ExchangePanel({ value, state }: { value: string; state?: HostState | un
   useEffect(() => {
     if (!wanted) return;
     Promise.all(wanted.split(",").map((id) => api.message(Number(id)))).then(
-      (found) => setBodies(new Map(found.map((m) => [m.id, m.body]))),
+      (found) => setBodies(new Map(found.map((m) => [m.id, m]))),
       () => {},
     );
   }, [wanted]);
@@ -319,8 +320,9 @@ function ExchangePanel({ value, state }: { value: string; state?: HostState | un
               <When at={m.created_at} />
             </p>
             <div className="said">
-              <Words text={bodies.get(m.id) ?? m.line} />
+              <Words text={bodies.get(m.id)?.body ?? m.line} />
             </div>
+            <SentAttachments ids={bodies.get(m.id)?.attachments} reference={`message:${m.id}`} />
             <p className="thread-links">
               {m.deliveries.map((d) => {
                 const entry = entryAt(d.trajectory_id, d.seq);

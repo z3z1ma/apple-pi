@@ -10,7 +10,7 @@ import {
   backgroundContext,
   backgroundKind,
 } from "../src/ui/chat-focus.ts";
-import { turnsOf, type Item } from "../src/ui/record-facts.ts";
+import { entryLine, headText, turnsOf, type Item } from "../src/ui/record-facts.ts";
 
 type Source = StoredEntry["source"];
 const stored = (seq: number, source: Source, data: object): StoredEntry => ({
@@ -64,6 +64,26 @@ const call = (seq: number, name: string, args: object, receipt?: string, isError
     );
   return item;
 };
+
+test("attachment delivery summaries separate the original words from model-only attachment blocks", () => {
+  const entry = (body: string) =>
+    stored(1, "human", {
+      type: "custom_message",
+      customType: "human",
+      details: { attachments: ["id"] },
+      content: [
+        { type: "text", text: `From: human · message 1\n\n${body}` },
+        { type: "text", text: "Attachment ID id\nLocal file: /private/attachment/file" },
+        { type: "image", mimeType: "image/png", data: "base64" },
+      ],
+    });
+  const withWords = entry("Please review.");
+  assert.equal(headText({ entries: [withWords] }), "Please review.");
+  assert.equal(entryLine(withWords), "Please review.");
+  const withoutWords = entry("");
+  assert.equal(headText({ entries: [withoutWords] }), "");
+  assert.equal(entryLine(withoutWords), "1 attachment");
+});
 
 test("consecutive peer-only turns compress, preserving order and original objects", () => {
   const items = [

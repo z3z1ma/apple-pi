@@ -28,6 +28,8 @@ import { nonProposable, proposable } from "./instruments/catalog.ts";
 import { runtimeCommand } from "./layout.ts";
 import { quoteShellArgument } from "./core/shell-quote.ts";
 import { serveStatic } from "./server-assets.ts";
+import { attachmentDisposition } from "./attachments.ts";
+import { isImageMimeType, MAX_ATTACHMENT_BYTES } from "./core/attachments.ts";
 import { readJson, send, refuse } from "./server-http.ts";
 import { getPrompt, listPrompts } from "./prompt-library.ts";
 const requestAcceptsJson = (request: IncomingMessage) => request.headers.accept?.includes("application/json") ?? false;
@@ -65,6 +67,29 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
   const routes: [string, RegExp, (call: Call) => unknown][] = [
     ["GET", /^\/api\/state$/, () => host.state()],
     ["GET", /^\/api\/models$/, () => host.models],
+    ["POST", /^\/api\/attachments$/, ({ body }) => host.store.putAttachment(body)],
+    [
+      "GET",
+      /^\/api\/attachments\/([^/]+)\/meta$/,
+      ({ params: [id] }) => host.store.attachmentMetadata(id!) ?? refuse(404, "Attachment not found."),
+    ],
+    [
+      "GET",
+      /^\/api\/attachments\/([^/]+)$/,
+      ({ params: [id], response }) => {
+        const attachment = host.store.attachment(id!) ?? refuse(404, "Attachment not found.");
+        const inline = isImageMimeType(attachment.mimeType);
+        response.writeHead(200, {
+          "content-type": inline ? attachment.mimeType : "application/octet-stream",
+          "content-disposition": attachmentDisposition(attachment.name, inline),
+          "content-length": attachment.size,
+          "x-content-type-options": "nosniff",
+          "content-security-policy": "sandbox; default-src 'none'",
+          "cache-control": "private, no-store",
+        });
+        response.end(attachment.bytes);
+      },
+    ],
     [
       "GET",
       /^\/api\/prompts$/,
@@ -448,7 +473,13 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       const match = request.method === method && pattern.exec(path);
       if (!match) continue;
       checkRouteAccess(caller, method, path);
-      const body = method === "POST" ? await readJson(request) : undefined;
+      const body =
+        method === "POST"
+          ? await readJson(
+              request,
+              path === "/api/attachments" ? Math.ceil(MAX_ATTACHMENT_BYTES / 3) * 4 + 4096 : undefined,
+            )
+          : undefined;
       const value = await handle({
         request,
         response,

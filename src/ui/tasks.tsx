@@ -43,6 +43,7 @@ import { agentStyle, HumanMark, Mark, viewTitle } from "./marks.tsx";
 import { go, paths, setParam } from "./route.ts";
 import { Copy, When } from "./shell.tsx";
 import { RefChip, Words } from "./words.tsx";
+import { SentAttachments } from "./record-attachments.tsx";
 import "./tasks.css";
 
 function audience(message: TaskMessage) {
@@ -120,6 +121,7 @@ function Messages({
                   )}
                 </div>
               )}
+              <SentAttachments ids={message.attachments} reference={`message:${message.id}`} />
             </div>
           </article>
         );

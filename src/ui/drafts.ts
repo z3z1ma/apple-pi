@@ -1,3 +1,4 @@
+import type { Attachment } from "../core/attachments.ts";
 import type { Proposal } from "./views/host.tsx";
 
 // The composer writes these tab-local drafts; the palette reads the same records by place.
@@ -9,11 +10,21 @@ export type Message = {
   task: number | null;
   broadcast: boolean | null;
   refs: string[];
+  attachments: Attachment[];
   fresh: Fresh | null;
   acts: Act[];
 };
 
-export const EMPTY: Message = { text: "", to: [], task: null, broadcast: null, refs: [], fresh: null, acts: [] };
+export const EMPTY: Message = {
+  text: "",
+  to: [],
+  task: null,
+  broadcast: null,
+  refs: [],
+  attachments: [],
+  fresh: null,
+  acts: [],
+};
 const PREFIX = "apple-pi-draft:";
 
 export function readDraft(context: string): Message {

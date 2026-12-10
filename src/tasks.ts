@@ -2,6 +2,7 @@ import { validateTaskBudget } from "./task-accounting.ts";
 import { configuredWorkspace } from "./task-namespace.ts";
 import type { ExplicitTaskOutcome } from "./core/task-outcome.ts";
 import { coordinationOperations } from "./task-coordination-operations.ts";
+import { validateAttachmentSelection } from "./core/attachments.ts";
 import { routeMessage, type SendOptions } from "./message-routing.ts";
 import { lineCount, prepareTaskDirectory, readDescription } from "./task-description.ts";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -46,6 +47,7 @@ export const deliveryDetails = (message: Delivery) => ({
   sender: message.sender,
   kind: message.kind,
   task: message.task_id,
+  ...(message.attachments ? { attachments: JSON.parse(message.attachments) as string[] } : {}),
 });
 export type DeliveryDetails = ReturnType<typeof deliveryDetails>;
 
@@ -290,11 +292,29 @@ export function createTasks({
     return notice(taskId, actor, `Title changed from “${task.title}” to “${title}”.`).id;
   }
 
+  function selectedAttachmentIds(attachments: string[]) {
+    validateAttachmentSelection(attachments, store.attachmentMetadata);
+    return attachments.length ? JSON.stringify(attachments) : null;
+  }
+
   // Returns the accepted message with its audience; human is true when the human is asked or answered.
   async function send(
     actor: Actor,
-    { message, refs = [], to = [], task, broadcast = false, quiet, wake, request, answers, id }: SendOptions,
+    {
+      message,
+      attachments = [],
+      refs = [],
+      to = [],
+      task,
+      broadcast = false,
+      quiet,
+      wake,
+      request,
+      answers,
+      id,
+    }: SendOptions,
   ) {
+    const attachmentIds = selectedAttachmentIds(attachments);
     const address = routeMessage(store, actor, { to, task, broadcast, quiet, wake, request, answers });
     const { recipients, taskId, responderId, human, notifyHuman } = address;
     // Explicit references are validated as written, never guessed or silently discarded. Automatic citations are
@@ -304,6 +324,7 @@ export function createTasks({
     const result = await accept(
       {
         refs: refs.length ? JSON.stringify(refs) : null,
+        attachments: attachmentIds,
         send_id: id ?? null,
         sender_id: actor?.id ?? null,
         task_id: taskId,
@@ -346,7 +367,7 @@ export function createTasks({
       description:
         'Record a message in recipients’ mailboxes. Ordinary peer information is passive by default; use `wake:true` for an actionable handoff or urgent correction. `quiet:true` explicitly queues; `quiet:false` explicitly wakes. Requests, answers, and human-originated messages wake by default. Include "human" in `to` to notify the human unless explicitly quiet. `task` files it on a task; `broadcast` also delivers it to the task\'s participants. ' +
         '`request` names the one responder, a trajectory or "human", whose response it needs. `answers` marks the request with that message ID answered; only its responder can answer, and with no `to` or `task` the answer goes to the request\'s sender. ' +
-        "`refs` attaches exact references alongside the text; they are recorded as citations and delivered to recipients. A repeated `id` records nothing new. The result names who gets it and who wakes.",
+        "`attachments` includes uploaded files or images by ID. `refs` attaches exact references alongside the text; they are recorded as citations and delivered to recipients. A repeated `id` records nothing new. The result names who gets it and who wakes.",
       parameters: parameters.send,
       run: async (caller, options) => {
         const { id, accepted, recipients, human, unreached } = await send(caller.trajectory, options);

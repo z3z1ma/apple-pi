@@ -1,13 +1,23 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-export async function readBody(request: IncomingMessage) {
-  let body = "";
-  for await (const chunk of request) body += chunk;
-  return body;
+export async function readBody(request: IncomingMessage, maxBytes = Infinity) {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  // Do not destroy the socket when refusing an oversized body: the caller must be able to return 413.
+  for await (const chunk of request.iterator({ destroyOnReturn: false })) {
+    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += bytes.length;
+    if (size > maxBytes) {
+      request.resume();
+      refuse(413, "Request body too large.");
+    }
+    chunks.push(bytes);
+  }
+  return Buffer.concat(chunks).toString("utf8");
 }
 
-export async function readJson(request: IncomingMessage) {
-  const body = await readBody(request);
+export async function readJson(request: IncomingMessage, maxBytes?: number) {
+  const body = await readBody(request, maxBytes);
   return body ? JSON.parse(body) : {};
 }
 

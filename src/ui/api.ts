@@ -1,6 +1,7 @@
 // The page's one connection to its host: the human's token, every request, the event streams, and the shapes
 // of what the host sends.
 import type { Message } from "@earendil-works/pi-ai";
+import type { Attachment } from "../core/attachments.ts";
 import type { BashDetails } from "../bash.ts";
 import { applyChanges } from "../changes.ts";
 import type { Host } from "../host.ts";
@@ -408,6 +409,23 @@ export async function taskFile(path: string): Promise<TaskFile> {
 export async function taskFileUrl(path: string) {
   const response = await request(fileUrl(path));
   return response.ok ? URL.createObjectURL(await response.blob()) : "";
+}
+
+export async function uploadAttachment(name: string, mimeType: string, data: string): Promise<Attachment> {
+  const response = await request("/api/attachments", {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify({ name, mimeType, data }),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error ?? `The host answered ${response.status}.`);
+  return result;
+}
+export const attachmentMetadata = (id: string) => get<Attachment>(`/api/attachments/${enc(id)}/meta`);
+export async function attachmentBlob(id: string): Promise<Blob> {
+  const response = await request(`/api/attachments/${enc(id)}`);
+  if (!response.ok) throw new Error(`Attachment unavailable (${response.status}).`);
+  return response.blob();
 }
 
 // The model-facing operations, called as the human.

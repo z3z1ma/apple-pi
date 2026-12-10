@@ -7,6 +7,9 @@ import { isImage, Linked, RefChip, Path, TaskImage, Workspace } from "./instrume
 import { go, paths } from "./route.ts";
 import { When } from "./shell.tsx";
 import { blocksText, Output } from "./trajectory.tsx";
+import type { DeliveryDetails } from "./api.ts";
+import { deliveredWords } from "./record-facts.ts";
+import { Pictures, SentAttachments } from "./record-attachments.tsx";
 import "./evidence.css";
 
 export function PanelHead({ what, whose, onClose }: { what: string; whose?: string | undefined; onClose: () => void }) {
@@ -196,6 +199,14 @@ function entryMessageLabel(message: EntryMessage | undefined) {
 }
 
 function EntryContents({ entry, reference }: { entry: StoredEntry["entry"]; reference: EntryReference }) {
+  if (entry.type === "custom_message")
+    return (
+      <div className="said">
+        <Linked text={deliveredWords(entry.content, entry.details as DeliveryDetails | undefined)} />
+        <Pictures content={entry.content} reference={reference.target} />
+        <SentAttachments ids={(entry.details as DeliveryDetails | undefined)?.attachments} previews={false} />
+      </div>
+    );
   if (entry.type !== "message") return <pre className="raw-entry">{JSON.stringify(entry, null, 2)}</pre>;
   const message = entry.message;
   if (message.role === "toolResult") return <ToolResultContents message={message} reference={reference} />;
@@ -330,6 +341,7 @@ function MessageEvidence({
           <div className={found.kind === "message" ? "said" : "host-note"}>
             {found.kind === "message" ? <Linked text={found.body} /> : found.body}
           </div>
+          <SentAttachments ids={found.attachments} reference={value} />
           {found.refs && (
             <p className="refs">
               {(JSON.parse(found.refs) as string[]).map((ref, i) => (

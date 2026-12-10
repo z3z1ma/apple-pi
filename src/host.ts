@@ -51,7 +51,9 @@ import { createReader } from "./reader.ts";
 import { endMarked, HOST_MARKER, TRAJECTORY_MARKER } from "./shell.ts";
 import { fewOf, nearestOf, WORKSPACE, type Delivery, type Store, type StoredEntry, type Trajectory } from "./store.ts";
 import { bareName, isNameWord, isHumanName } from "./core/trajectory-name.ts";
-import { createTasks, deliveryContent, deliveryDetails, deliverySource } from "./tasks.ts";
+import { createTasks, deliveryDetails, deliverySource } from "./tasks.ts";
+import { attachmentDeliveryContent } from "./attachment-delivery.ts";
+import { validateAttachmentSelection } from "./core/attachments.ts";
 import { stackError, unansweredCalls } from "./stack.ts";
 import { estimateStackTokens } from "./stack-validation.ts";
 import { lineageOf, notifyRetired, setTaskDeadline, setAgentDeadline } from "./host-lineage.ts";
@@ -437,7 +439,7 @@ export async function createHost({
     for (const message of messages)
       live.manager.appendCustomMessageEntry(
         deliverySource(message),
-        deliveryContent(message),
+        attachmentDeliveryContent(store, stateDir, message),
         true,
         deliveryDetails(message),
       );
@@ -699,9 +701,9 @@ export async function createHost({
   const spawn = defineOperation({
     name: "spawn",
     description:
-      "Spawn a fresh reasoning process whose first message is `message` from you. It runs concurrently. Delegate only an independently useful result.",
+      "Spawn a fresh reasoning process whose first message is `message` from you, with any uploaded `attachments`. It runs concurrently. Delegate only an independently useful result.",
     parameters: parameters.spawn,
-    run: async (caller, { name, message, model, effort, budget, deadline, task, namespace, cwd: dir }) => {
+    run: async (caller, { name, message, attachments, model, effort, budget, deadline, task, namespace, cwd: dir }) => {
       store.accounting.assignment(task, caller.trajectory?.id ?? null);
       dir = taskWorkspace(store, task, dir, namespace);
       name = await startTrajectory(
@@ -714,9 +716,13 @@ export async function createHost({
         deadline,
         caller.position(),
         task,
+        attachments,
       );
       return {
-        text: message ? `Started ${name}.` : `Created ${name}; it is idle until a message reaches it.`,
+        text:
+          message || attachments?.length
+            ? `Started ${name}.`
+            : `Created ${name}; it is idle until a message reaches it.`,
         name,
         ref: `trajectory:${name}`,
       };
@@ -1181,7 +1187,7 @@ export async function createHost({
       append(live, messages);
       const message = {
         customType: deliverySource(last),
-        content: deliveryContent(last),
+        content: attachmentDeliveryContent(store, stateDir, last),
         display: true,
         details: deliveryDetails(last),
       };
@@ -1370,7 +1376,9 @@ export async function createHost({
     deadline?: string,
     position?: ReturnType<Caller["position"]>,
     task?: number,
+    attachments: string[] = [],
   ) {
+    validateAttachmentSelection(attachments, store.attachmentMetadata);
     const target = deadline === undefined ? null : normalizeDeadline(deadline);
     const given = name === undefined ? freeName() : newName(name);
     name = given.name;
@@ -1390,8 +1398,18 @@ export async function createHost({
     );
     setInitialDeadline(name, target, startedBy, position);
     added(name);
-    if (message) await tasks.send(startedBy, { to: [name], message, wake: true });
+    await sendInitialMessage(startedBy, name, message, attachments);
     return name;
+  }
+
+  async function sendInitialMessage(
+    actor: Trajectory | null,
+    name: string,
+    message: string | undefined,
+    attachments: string[],
+  ) {
+    if (message || attachments.length)
+      await tasks.send(actor, { to: [name], message: message ?? "", attachments, wake: true });
   }
 
   async function forkTrajectory(

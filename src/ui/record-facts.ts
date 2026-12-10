@@ -1,5 +1,5 @@
 import { splitRefs } from "../references.ts";
-import type { CommandRecord, Inference, StackEdit, StoredEntry } from "./api.ts";
+import type { CommandRecord, DeliveryDetails, Inference, StackEdit, StoredEntry } from "./api.ts";
 import type { End } from "./output.tsx";
 import type { AgentSessionEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
 
@@ -69,16 +69,31 @@ export const wordsOf = (message: any): string =>
           .join("\n\n")
           .trim()
       : "";
+// Attached messages deliver the original body in the first block; later text blocks describe model-side files.
+// The record draws those attachments from their IDs instead of showing the host's internal paths and IDs.
+export function deliveredWords(content: string | readonly { type: string }[], details: DeliveryDetails | undefined) {
+  if (typeof content === "string") return content;
+  return blocksText(
+    details?.attachments?.length ? content.slice(0, 1) : content.filter((block) => block.type !== "image"),
+  );
+}
+
 export const headText = (item: Item) => {
   const { entry } = item.entries[0];
   const value =
     entry.type === "custom_message"
-      ? blocksText(entry.content)
+      ? deliveredWords(entry.content, entry.details as DeliveryDetails | undefined)
       : entry.type === "message"
         ? blocksText((entry.message as any).content)
         : "";
   return value.replace(/^From: [^\n]*\n\n/, "");
 };
+
+// A display-only fallback for attachment-only messages.
+export function attachmentSummary(details: DeliveryDetails | undefined): string {
+  const count = details?.attachments?.length ?? 0;
+  return count ? `${count} ${count === 1 ? "attachment" : "attachments"}` : "";
+}
 
 // An entry as the record prints it on one line: its words, then what it ran or called.
 export function entryLine(stored: StoredEntry) {
@@ -87,11 +102,12 @@ export function entryLine(stored: StoredEntry) {
   const calls = callsOf(message).map((call) =>
     call.name === "bash" ? `Ran ${call.arguments?.command ?? ""}` : `Called ${call.name}`,
   );
-  return [splitRefs(message ? wordsOf(message) : headText(item)).words, ...calls]
-    .filter(Boolean)
-    .join(" · ")
-    .replace(/\s+/g, " ")
-    .trim();
+  const words = splitRefs(message ? wordsOf(message) : headText(item)).words;
+  const attachmentFallback =
+    stored.entry.type === "custom_message"
+      ? attachmentSummary(stored.entry.details as DeliveryDetails | undefined)
+      : "";
+  return [words.trim() || attachmentFallback, ...calls].filter(Boolean).join(" · ").replace(/\s+/g, " ").trim();
 }
 
 // A duration as a reader says it: 41s, 3m 12s, 2h 5m.

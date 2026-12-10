@@ -19,6 +19,12 @@ import { operation, type HostState, type HumanRequest, type StoredEntry, type Tr
 import { useTiers } from "./attention.ts";
 import { EMPTY, readDraft, saveDraft, type Act, type Fresh, type Message } from "./drafts.ts";
 import { activity, busy, focusOf } from "./facts.ts";
+import {
+  AttachmentButton,
+  clipboardFiles,
+  ComposerAttachments,
+  useComposerAttachments,
+} from "./composer-attachments.tsx";
 import { RefChip, short, viewRef, type Act as ViewAct, type Draft, type Proposal } from "./instruments.tsx";
 import { KEYS, KeyHint } from "./keys.tsx";
 import { agentStyle, authorOf, Mark, viewTitle } from "./marks.tsx";
@@ -331,6 +337,7 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
     caretNext.current = null;
   });
 
+  const attachments = useComposerAttachments(shownFor, message, setMessage);
   const update = (change: Partial<Message>) => setMessage((m) => ({ ...m, ...change }));
   const { base, task, taskInfo, broadcast, agents, reached, addressed } = addressingOf(message, to, state, placed);
   const token = tokenAt(message.text, caret);
@@ -607,7 +614,7 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
     const saying = hasWords(message);
     if (!canSend(live, message.acts.length, addressed, saying)) return;
     const form = input.current!.form!;
-    if (loadingPrompt) return;
+    if (sendBlocked(form, loadingPrompt, attachments.busy())) return;
     if (message.acts.length) setRecorded(null);
     const committed = message.acts.length ? await busy(form, commit(message.acts)) : { left: [], refs: [] };
     if (committed.left.length || !addressed || !saying) return;
@@ -625,6 +632,7 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
       form,
       operation("spawn", {
         message: body,
+        ...attachmentParams(sent),
         ...(name && { name }),
         ...(model && { model }),
         ...(effort && { effort }),
@@ -632,7 +640,13 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
     );
     if (!result) return;
     if (agents.length || task !== null)
-      await operation("send", { message: body, to: agents, ...(task !== null && { task, broadcast }) });
+      await operation("send", {
+        message: body,
+        ...attachmentParams(sent),
+        to: agents,
+        ...(task !== null && { task, broadcast }),
+      });
+    attachments.dismiss();
     remember(sent, [`agent:${result.name}`]);
     setMessage((m) => ({ ...EMPTY, acts: m.acts }));
     setRecorded(`Started ${result.name}`);
@@ -642,9 +656,16 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
     const answers = answering ? { answers: answering.id } : {};
     const result = await busy(
       form,
-      operation("send", { message: body, to: agents, ...(task !== null && { task, broadcast }), ...answers }),
+      operation("send", {
+        message: body,
+        ...attachmentParams(sent),
+        to: agents,
+        ...(task !== null && { task, broadcast }),
+        ...answers,
+      }),
     );
     if (!result) return;
+    attachments.dismiss();
     remember(sent);
     write(WRITTEN, [...new Set([...agents, ...written])]);
     setMessage((m) => ({ ...EMPTY, acts: m.acts }));
@@ -723,7 +744,12 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
   function recallKey(event: KeyboardEvent<HTMLTextAreaElement>) {
     const sent = read<Message[]>(SENT + shownFor, []);
     const wasRecalled = matchesRecall(recall, message, sent);
-    if (event.key === "ArrowUp" && !event.shiftKey && (message.text === "" || wasRecalled) && sent.length) {
+    if (
+      event.key === "ArrowUp" &&
+      !event.shiftKey &&
+      ((message.text === "" && !message.attachments.length) || wasRecalled) &&
+      sent.length
+    ) {
       const next = recall === null ? sent.length - 1 : Math.max(0, recall - 1);
       event.preventDefault();
       setRecall(next);
@@ -739,6 +765,13 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
   }
 
   function onPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    const files = clipboardFiles(event.clipboardData);
+    if (files.length) {
+      // Preserve a plain-text portion of a mixed clipboard payload.
+      if (!event.clipboardData.getData("text/plain")) event.preventDefault();
+      if (live && !event.currentTarget.form?.hasAttribute("aria-busy")) void attachments.add(files);
+      return;
+    }
     const pasted = event.clipboardData.getData("text").trim();
     const ref = isRef(pasted) ? pasted : linkedRef(pasted);
     if (!ref) return;
@@ -1068,7 +1101,7 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
     return (
       <button
         className={`btn send${reached.length || message.fresh || acts ? " primary" : ""}`}
-        disabled={!live || loadingPrompt || (!addressed && !acts)}
+        disabled={!live || loadingPrompt || attachments.uploading || (!addressed && !acts)}
         title={why || label}
       >
         <span>{label}</span>
@@ -1079,6 +1112,11 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
     return (
       <>
         <div className="write">
+          <AttachmentButton
+            disabled={!live || attachments.uploading}
+            add={(files) => void attachments.add(files)}
+            input={input}
+          />
           <textarea
             ref={input}
             name="text"
@@ -1159,6 +1197,15 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
       <form
         className="composer"
         onSubmit={(event) => (event.preventDefault(), send())}
+        onDragOver={(event) => {
+          if (event.dataTransfer.types.includes("Files")) event.preventDefault();
+        }}
+        onDrop={(event) => {
+          if (!event.dataTransfer.files.length) return;
+          event.preventDefault();
+          if (live && !event.currentTarget.hasAttribute("aria-busy"))
+            void attachments.add(Array.from(event.dataTransfer.files));
+        }}
         style={t ? agentStyle(state, t.name) : undefined}
         aria-disabled={!live}
       >
@@ -1166,6 +1213,13 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
         {renderAnswer()}
         {renderPendingActs()}
         {renderReferences()}
+        <ComposerAttachments
+          files={message.attachments}
+          remove={(id) => update({ attachments: message.attachments.filter((f) => f.id !== id) })}
+          uploading={attachments.uploading}
+          error={attachments.error}
+          dismiss={attachments.dismiss}
+        />
         {renderDrafts()}
         {promptError && <p role="alert">{promptError}</p>}
         {loadingPrompt && <p role="status">Reading prompt…</p>}
@@ -1346,8 +1400,12 @@ function mentionRows(options: RowInputs) {
 function makeSendLabel(acts: number, saying: boolean, sendLabel: string) {
   return acts && !saying ? `Do ${acts}` : acts ? `Do ${acts} · ${sendLabel}` : sendLabel;
 }
+function attachmentParams(message: Message) {
+  return message.attachments.length ? { attachments: message.attachments.map((file) => file.id) } : {};
+}
+
 function hasWords(message: Message) {
-  return Boolean(message.text.trim() || message.refs.length || message.fresh);
+  return Boolean(message.text.trim() || message.refs.length || message.attachments.length || message.fresh);
 }
 function isAddressing(acts: number, saying: boolean, reached: string[], task: number | null, fresh: Fresh | null) {
   return (!acts || saying) && Boolean(reached.length || task !== null || fresh);
@@ -1383,6 +1441,10 @@ function mentionContext(
   const leaf = query.slice(folder.length);
   const entriesOf = agents[0] ?? null;
   return { open, query, roots, folder, leaf, entriesOf };
+}
+
+function sendBlocked(form: HTMLFormElement, loadingPrompt: boolean, uploading: boolean) {
+  return loadingPrompt || uploading || form.hasAttribute("aria-busy");
 }
 
 function canSend(live: boolean, acts: number, addressed: boolean, saying: boolean) {

@@ -463,3 +463,84 @@
     margin: 0 var(--s2) var(--s1);
   }
 }
+
+.composer-attach {
+  flex: none;
+  align-self: flex-end;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--fg-3);
+}
+.composer-attach:hover {
+  color: var(--fg);
+  background: var(--bg-2);
+}
+.composer-attachments {
+  display: grid;
+  gap: var(--s1);
+  padding: var(--s2) var(--s3);
+  border-bottom: 1px solid var(--line);
+  min-width: 0;
+}
+.composer-attachments ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  max-height: calc(var(--app-height, 100dvh) * 0.2);
+  overflow: auto;
+}
+.composer-attachment {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+  max-width: min(100%, 220px);
+  border: 1px solid var(--line-2);
+  background: var(--bg-2);
+  padding: var(--s1);
+  font: 400 var(--mono-s)/1.4 var(--f-mono);
+}
+.composer-attachment img {
+  width: 42px;
+  height: 42px;
+  flex: none;
+  object-fit: contain;
+  background: var(--bg-3);
+}
+.composer-attachment .attachment-kind {
+  color: var(--fg-3);
+  padding: var(--s1);
+  border: 1px solid var(--line-2);
+}
+.composer-attachment .attachment-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-attachment .remove {
+  flex: none;
+  margin-left: auto;
+  border: 0;
+  background: transparent;
+  color: var(--fg-2);
+  padding: var(--s1);
+}
+.composer-attachment .remove:hover {
+  color: var(--fg);
+  background: var(--bg-3);
+}
+.composer-attachments > p {
+  font: 400 var(--mono-s)/1.4 var(--f-mono);
+  color: var(--fg-3);
+}
+.composer-attachments > [role="alert"] {
+  color: var(--fail);
+}

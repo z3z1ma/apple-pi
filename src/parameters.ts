@@ -1,6 +1,7 @@
 // The parameters of the operations a view can propose, one schema each: the host's operations take them and the view
 // checker reads them, in the page as well as on the command line, so this module imports nothing of the host.
 import { Type } from "typebox";
+import { MAX_ATTACHMENTS } from "./core/attachments.ts";
 import { explicitTaskOutcome } from "./core/task-outcome.ts";
 
 export const EFFORTS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
@@ -36,9 +37,16 @@ export const taskBudgetTarget = Type.Object(
 );
 
 const deadline = Type.String({ description: "Advisory absolute ISO 8601 deadline with timezone; not enforced." });
+const attachments = Type.Optional(
+  Type.Array(Type.String(), {
+    maxItems: MAX_ATTACHMENTS,
+    description: "IDs of uploaded attachments to include with the message.",
+  }),
+);
 const spawn = Type.Object({
   name: Type.Optional(Type.String()),
   message: Type.String(),
+  attachments,
   ...model,
   budget: Type.Optional(budgetTarget),
   task: Type.Optional(
@@ -79,6 +87,7 @@ export const parameters = {
   }),
   send: Type.Object({
     message: Type.String(),
+    attachments,
     refs: Type.Optional(
       Type.Array(Type.String(), { description: "Exact references to hand off alongside the unchanged message body." }),
     ),

@@ -27,7 +27,7 @@ import { Kbd, KEYS, typing } from "./keys.tsx";
 import { agentStyle, HumanMark, Mark, PinGlyph } from "./marks.tsx";
 import { Pin, roster, Unread } from "./rail.tsx";
 import { When } from "./shell.tsx";
-import { blocksText, FEW, streamingText } from "./record-facts.ts";
+import { attachmentSummary, blocksText, deliveredWords, FEW, streamingText } from "./record-facts.ts";
 export { streamingText } from "./record-facts.ts";
 import { Words } from "./words.tsx";
 import { go, paths, setParam } from "./route.ts";
@@ -140,13 +140,15 @@ function partsOf(entries: StoredEntry[]) {
 
 function spokenPart({ entry, source, seq }: StoredEntry): Part | undefined {
   if (entry.type === "custom_message" && (source === "human" || source === "peer")) {
-    const text = blocksText(entry.content);
+    const details = entry.details as DeliveryDetails | undefined;
+    const value = deliveredWords(entry.content, details);
+    const text = value.startsWith("From: ") ? value.split("\n\n").slice(1).join("\n\n") : value;
     return {
       kind: "said",
       key: entry.id,
       seq,
-      who: (entry.details as DeliveryDetails | undefined)?.sender ?? null,
-      text: text.startsWith("From: ") ? text.split("\n\n").slice(1).join("\n\n") : text,
+      who: details?.sender ?? null,
+      text: text.trim() || attachmentSummary(details),
     };
   }
   if (entry.type === "message" && entry.message.role === "user")
