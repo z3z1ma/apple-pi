@@ -1,3 +1,4 @@
+import { registerNamedTool } from "./tool-names.ts";
 import {
   type ContextWithSystemEvent,
   type ExtensionAPI,
@@ -149,8 +150,8 @@ export function installReadings(pi: ExtensionAPI, current: TaskCurrent): void {
       ])
       .sort((a, b) => a.at.localeCompare(b.at));
   }
-  pi.registerTool({
-    name: "diagnostics",
+  registerNamedTool(pi, {
+    name: "stats",
     label: "Performance diagnostics",
     description:
       "Inspect current or named peer's observed native run/usage diagnostics and task milestones. Peer wake runs count settled native mailbox-triggered runs, not quiet message records; successful no-tool runs are candidates for unnecessary wakes, not proof. Usage is reported/estimated since current extension load. Does not wake anyone.",

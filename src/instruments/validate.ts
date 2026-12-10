@@ -13,6 +13,7 @@ import {
   type ComponentDef,
 } from "./catalog.ts";
 import { formats } from "./parse.ts";
+import { canonicalOperationName } from "../core/operation-names.ts";
 import { parameters } from "../parameters.ts";
 
 // json-render's own catalog.validate strips `state` and `on` and skips prop types, so the host checks the input
@@ -135,15 +136,11 @@ function recordExpression(expression: Record<string, unknown>, at: Path, live: b
 // A proposal's parameters, checked against the operation's own schema with the host's coercion. A value known only while
 // the view runs is checked when the human commits, except that a $template for a number is one \${…}, so it reads as one value.
 function proposalErrors({ operation, params = {} }: Record<string, unknown>, at: string): string[] {
-  if (
-    typeof operation !== "string" ||
-    !Object.hasOwn(parameters, operation) ||
-    !params ||
-    typeof params !== "object" ||
-    Array.isArray(params)
-  )
+  if (typeof operation !== "string") return [];
+  const canonical = canonicalOperationName(operation);
+  if (!Object.hasOwn(parameters, canonical) || !params || typeof params !== "object" || Array.isArray(params))
     return [];
-  const schema = parameters[operation as keyof typeof parameters];
+  const schema = parameters[canonical as keyof typeof parameters];
   const fields = schema.properties as Record<string, TSchema>;
   const given = params as Record<string, unknown>;
   const errors = [
@@ -180,13 +177,14 @@ export function proposal(
   operation: string,
   params: Record<string, unknown>,
 ): { params: Record<string, unknown> } | { error: string } {
-  if (nonProposable.has(operation)) return { error: `A view does not propose ${operation}.` };
+  const canonical = canonicalOperationName(operation);
+  if (nonProposable.has(canonical)) return { error: `A view does not propose ${operation}.` };
   // An operation an agent made takes any JSON; the host checks the name when the human commits.
-  if (!Object.hasOwn(parameters, operation)) return { params };
+  if (!Object.hasOwn(parameters, canonical)) return { params };
   const errors = proposalErrors({ operation, params }, operation);
   return errors.length
     ? { error: errors.join("; ") }
-    : { params: Value.Convert(parameters[operation as keyof typeof parameters], params) as Record<string, unknown> };
+    : { params: Value.Convert(parameters[canonical as keyof typeof parameters], params) as Record<string, unknown> };
 }
 
 const expressive = (value: unknown): boolean =>

@@ -117,9 +117,9 @@ export function taskExecutionOperation(store: Store, controls: Controls) {
     } else if (action === "resume") controls.resume(task);
   }
   return defineOperation({
-    name: "task_execution",
+    name: "task_control",
     description:
-      "Read task execution status, pause admission (existing work drains), cancel active owned runs and commands and block admissions, or resume pending work. Only the human or task creator may mutate. Controls apply to exact run ownership, never membership, lineage or child tasks. Task status and pending messages are unchanged. A caller cannot cancel its own active execution. Wait with select task_execution (idle, running, paused, cancelled).",
+      "Read task execution status, pause admission (existing work drains), cancel active owned runs and commands and block admissions, or resume pending work. Only the human or task creator may mutate. Controls apply to exact run ownership, never membership, lineage or child tasks. Task status and pending messages are unchanged. A caller cannot cancel its own active execution. Wait with select task_control (idle, running, paused, cancelled).",
     parameters: Type.Object({
       task: Type.Integer(),
       action: Type.Optional(

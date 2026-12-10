@@ -147,7 +147,7 @@ function StatusControl({ task }: { task: TaskInfo }) {
   const [outcome, setOutcome] = useState("Closed by the human");
   const [completion, setCompletion] = useState<"unspecified" | "success" | "failure" | "cancelled">("unspecified");
   const set = (status: string, outcome?: string) =>
-    operation("set_task_status", {
+    operation("task_status", {
       task: task.id,
       status,
       outcome,
@@ -434,7 +434,7 @@ function TaskExecution({ summary }: { summary: TaskSummary }) {
       return;
     setBusy(true);
     try {
-      await operation("task_execution", { task: execution.task, action });
+      await operation("task_control", { task: execution.task, action });
     } finally {
       setBusy(false);
     }

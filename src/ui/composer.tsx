@@ -11,6 +11,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { canonicalOperationName } from "../core/operation-names.ts";
 import { isNameWord, isHumanName } from "../core/trajectory-name.ts";
 import { withReferences } from "../references.ts";
 import * as api from "./api.ts";
@@ -167,7 +168,7 @@ function Value({ value, plain }: { value: unknown; plain?: boolean }): ReactNode
 
 // The few operations whose parameters read better as a phrase; the parameters each phrase names.
 const phrases: Record<string, [string[], (p: Record<string, unknown>) => ReactNode]> = {
-  set_task_status: [["task", "status"], (p) => `task ${p.task} → ${p.status}`],
+  task_status: [["task", "status"], (p) => `task ${p.task} → ${p.status}`],
   link: [
     ["from", "relation", "to"],
     (p) => (
@@ -198,7 +199,7 @@ function ViewName({ draft, state }: { draft: Draft; state?: HostState | undefine
 }
 
 function ActLine({ act, state }: { act: Proposal; state?: HostState | undefined }) {
-  const [named, phrase] = phrases[act.operation] ?? [[], () => null];
+  const [named, phrase] = phrases[canonicalOperationName(act.operation)] ?? [[], () => null];
   const rest = Object.entries(act.params).filter(([key]) => !named.includes(key));
   const owner = state?.extensions.find(
     (e) => e.kind === "operation" && e.state !== "refused" && e.name === act.operation,

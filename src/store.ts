@@ -719,6 +719,7 @@ const beforeRetainedReadings = 915295238;
 const beforeTaskCoordination = -1683831077;
 const beforeRunCompletions = -1069975186;
 const beforeTaskSubstrate = -1501401728;
+const beforePredicateNames = 314032386;
 const derivedId = createHash("sha256").update(derived).digest().readInt32BE(0);
 
 // Indexes the searchable text of the entries the condition selects: the leaves a human reads as someone's words, a
@@ -773,6 +774,7 @@ function migrateDatabase(db: DatabaseSync, version: number) {
       beforeTaskCoordination,
       beforeRunCompletions,
       beforeTaskSubstrate,
+      beforePredicateNames,
     ].includes(version)
   )
     return;
@@ -780,6 +782,11 @@ function migrateDatabase(db: DatabaseSync, version: number) {
   try {
     if (version === beforeMessageRefs)
       db.exec("ALTER TABLE messages ADD COLUMN refs TEXT; ALTER TABLE script_calls ADD COLUMN result_json TEXT;");
+    // Replace read-only projections to recognize both canonical and historical select predicates.
+    // No persisted wait or completion evidence is changed.
+    db.exec(`DROP VIEW IF EXISTS dependency_edges;
+      DROP VIEW IF EXISTS claim_wait_blockers;
+      DROP VIEW IF EXISTS claim_wait_resources;`);
     migrateClaims(db);
     // Remaining changes are additive CREATE IF NOT EXISTS statements. Use the canonical definitions, with
     // the journal/foreign-key pragmas outside the transaction.

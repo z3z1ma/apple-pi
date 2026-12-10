@@ -94,21 +94,21 @@ async function setup(route: (agent: string, count: number, c: Context) => Return
   await resourceLoader.reload();
   const tools = [
     "bash",
-    "start",
+    "spawn",
     "fork",
     "send",
     "peers",
-    "create_task",
-    "set_task_title",
-    "work_on",
-    "leave_task",
-    "set_task_status",
+    "task_create",
+    "task_rename",
+    "task_join",
+    "task_leave",
+    "task_status",
     "tasks",
     "read_task",
-    "task_state",
-    "claim",
+    "state",
+    "lock",
     "select",
-    "task_execution",
+    "task_control",
     "task_budget",
   ];
   const { session } = await createAgentSession({
@@ -180,23 +180,23 @@ test("direct task tools persist metadata, descriptions, focus, provenance and st
     assert.equal(agent, "main");
     switch (count) {
       case 1:
-        return call("create_task", { title: "  Parse markers  ", body: "# Plan\n\n- scan the input\n" });
+        return call("task_create", { title: "  Parse markers  ", body: "# Plan\n\n- scan the input\n" });
       case 2:
-        return call("work_on", { task: 1 });
+        return call("task_join", { task: 1 });
       case 3:
-        return call("set_task_title", { task: 1, title: "Parse input markers" });
+        return call("task_rename", { task: 1, title: "Parse input markers" });
       case 4:
-        return call("create_task", { title: "Adopt notes", path: adopted, parent: 1 });
+        return call("task_create", { title: "Adopt notes", path: adopted, parent: 1 });
       case 5:
         return call("tasks", {});
       case 6:
         return call("read_task", { task: 1 });
       case 7:
-        return call("set_task_status", { task: 1, status: "ready" });
+        return call("task_status", { task: 1, status: "ready" });
       case 8:
-        return call("set_task_status", { task: 1, status: "closed", outcome: "Documented in task.md" });
+        return call("task_status", { task: 1, status: "closed", outcome: "Documented in task.md" });
       case 9:
-        return call("leave_task", { task: 1 });
+        return call("task_leave", { task: 1 });
       default:
         return say("done");
     }
@@ -266,11 +266,11 @@ test("foreground and a peer share the same files and explicit participation iden
     if (agent === "main") {
       switch (count) {
         case 1:
-          return call("create_task", { title: "Shared investigation", body: "Find the cause.\n" });
+          return call("task_create", { title: "Shared investigation", body: "Find the cause.\n" });
         case 2:
-          return call("work_on", { task: 1 });
+          return call("task_join", { task: 1 });
         case 3:
-          return call("start", { name: "Ada", message: "Join task 1." });
+          return call("spawn", { name: "Ada", message: "Join task 1." });
         case 4:
           return say("Ada started.");
         case 5:
@@ -278,12 +278,12 @@ test("foreground and a peer share the same files and explicit participation iden
         case 6:
           return call("read_task", { task: 1 });
         case 7:
-          return call("work_on", { task: 1, pickup: true });
+          return call("task_join", { task: 1, pickup: true });
         default:
           return say("inspected");
       }
     }
-    if (count === 1) return call("work_on", { task: 1 });
+    if (count === 1) return call("task_join", { task: 1 });
     return say("Joined.");
   });
   try {
@@ -369,17 +369,17 @@ test("invalid direct mutations are explicit and leave existing descriptions and 
   const t = await setup((_agent, count) => {
     switch (count) {
       case 1:
-        return call("create_task", { title: "Keep me", body: "original\n" });
+        return call("task_create", { title: "Keep me", body: "original\n" });
       case 2:
-        return call("create_task", { title: "Two\nlines" });
+        return call("task_create", { title: "Two\nlines" });
       case 3:
-        return call("create_task", { title: "Clobber", path: adopted, body: "replacement" });
+        return call("task_create", { title: "Clobber", path: adopted, body: "replacement" });
       case 4:
-        return call("set_task_title", { task: 1, title: "Keep me" });
+        return call("task_rename", { task: 1, title: "Keep me" });
       case 5:
-        return call("set_task_status", { task: 1, status: "closed", outcome: " " });
+        return call("task_status", { task: 1, status: "closed", outcome: " " });
       case 6:
-        return call("leave_task", { task: 1 });
+        return call("task_leave", { task: 1 });
       case 7:
         return call("read_task", { task: 99 });
       default:
@@ -461,10 +461,10 @@ test("a resumed group does not reassign old participation or focus when a peer n
   const execute = (name: string, args: Record<string, unknown>) =>
     tools.get(name)!.execute("call", args, undefined, undefined, ctx);
   try {
-    await execute("create_task", { title: "Persistent task" });
-    await execute("set_task_status", { task: 1, status: "ready" });
+    await execute("task_create", { title: "Persistent task" });
+    await execute("task_status", { task: 1, status: "ready" });
     current = { group: oldGroup, name: "Ada" };
-    await execute("work_on", { task: 1 });
+    await execute("task_join", { task: 1 });
     const old = readTask(oldGroup, 1);
     assert.deepEqual(old.focused, ["Ada"]);
     assert.equal(old.participants[0]?.session_id, "old-ada-session");
@@ -475,7 +475,7 @@ test("a resumed group does not reassign old participation or focus when a peer n
     current = { group: resumed, name: "main" };
     assert.deepEqual(readTask(resumed, 1).focused, []);
     current = { group: resumed, name: "Ada" };
-    const joined = await execute("work_on", { task: 1, pickup: true });
+    const joined = await execute("task_join", { task: 1, pickup: true });
     assert.match(joined.content[0].text, /Joined task 1; it is your focus/);
     const task = readTask(resumed, 1);
     assert.deepEqual(
@@ -505,21 +505,21 @@ test("a resumed group does not reassign old participation or focus when a peer n
 
 test("native task state CAS and resource claims serialize competing peers, and human release is explicit", async () => {
   const main = [
-    call("create_task", { title: "Shared state" }),
-    call("start", { name: "Ada", message: "Try to claim." }),
-    call("start", { name: "Bo", message: "Try to claim." }),
+    call("task_create", { title: "Shared state" }),
+    call("spawn", { name: "Ada", message: "Try to claim." }),
+    call("spawn", { name: "Bo", message: "Try to claim." }),
     say("started"),
-    call("task_state", { task: 1, key: "winner", expected: null, value: "not a winner" }),
-    call("task_state", { task: 1, key: "winner", remove: true }),
-    call("task_state", { task: 1, key: "winner", expected: null, value: null }),
-    call("task_state", { task: 1, key: "winner", expected: 1, remove: true }),
-    call("claim", { resource: "build", release: true }),
+    call("state", { task: 1, key: "winner", expected: null, value: "not a winner" }),
+    call("state", { task: 1, key: "winner", remove: true }),
+    call("state", { task: 1, key: "winner", expected: null, value: null }),
+    call("state", { task: 1, key: "winner", expected: 1, remove: true }),
+    call("lock", { resource: "build", release: true }),
   ];
   const t = await setup((agent, count) => {
     if (agent === "main") return main[count - 1] ?? say("done");
-    if (count === 1) return call("task_state", { task: 1, key: "winner", expected: null, value: { agent } });
-    if (count === 2) return call("claim", { resource: "build", task: 1 });
-    if (count === 3) return call("claim", { resource: `owned-${agent}` });
+    if (count === 1) return call("state", { task: 1, key: "winner", expected: null, value: { agent } });
+    if (count === 2) return call("lock", { resource: "build", task: 1 });
+    if (count === 3) return call("lock", { resource: `owned-${agent}` });
     return say("done");
   });
   const group = {
@@ -570,24 +570,24 @@ test("native task state CAS and resource claims serialize competing peers, and h
 
 test("native claim sets, shared holders, lease wake and transfer preserve advisory semantics", async () => {
   const main = [
-    call("claim", { resources: ["alpha", "beta"], mode: "shared" }),
-    call("start", { name: "Ada", message: "Check claims." }),
+    call("lock", { resources: ["alpha", "beta"], mode: "shared" }),
+    call("spawn", { name: "Ada", message: "Check claims." }),
     say("started"),
-    call("claim", { resource: "alpha", release: true }),
+    call("lock", { resource: "alpha", release: true }),
     say("released"),
   ];
   const ada = [
-    call("claim", { resource: "alpha", mode: "shared" }),
-    call("claim", { resources: ["gamma", "beta"] }),
-    call("claim", { resource: "gamma", lease_ms: 200 }),
+    call("lock", { resource: "alpha", mode: "shared" }),
+    call("lock", { resources: ["gamma", "beta"] }),
+    call("lock", { resource: "gamma", lease_ms: 200 }),
     call("select", { any: [{ claim_available: { resource: "gamma", mode: "shared" } }], timeout_ms: 3000 }),
-    call("claim", { resource: "gamma", mode: "shared" }),
-    call("claim", { resource: "gamma", transfer_to: "main" }),
-    call("select", { any: [{ claim_release: "gamma" }], timeout_ms: 0 }),
-    call("claim", { resource: "alpha", transfer_to: "main" }),
-    call("claim", { resource: "delta", mode: "shared", lease_ms: 15000 }),
-    call("claim", { resource: "delta", mode: "shared", lease_ms: 30000 }),
-    call("claim", { resource: "delta", transfer_to: "human" }),
+    call("lock", { resource: "gamma", mode: "shared" }),
+    call("lock", { resource: "gamma", transfer_to: "main" }),
+    call("select", { any: [{ lock_release: "gamma" }], timeout_ms: 0 }),
+    call("lock", { resource: "alpha", transfer_to: "main" }),
+    call("lock", { resource: "delta", mode: "shared", lease_ms: 15000 }),
+    call("lock", { resource: "delta", mode: "shared", lease_ms: 30000 }),
+    call("lock", { resource: "delta", transfer_to: "human" }),
     say("done"),
   ];
   const t = await setup((agent, count) => (agent === "main" ? main : ada)[count - 1] ?? say("done"));
@@ -651,17 +651,17 @@ test("native task ownership is fixed per run, namespace sets cwd, and paused adm
   const t = await setup((agent, count) => {
     if (agent === "main") {
       const steps = [
-        call("create_task", { title: "Owned work" }),
-        call("create_task", { title: "Follow-on", parent: 1 }),
-        call("start", { name: "Ada", task: 1, namespace: true }),
+        call("task_create", { title: "Owned work" }),
+        call("task_create", { title: "Follow-on", parent: 1 }),
+        call("spawn", { name: "Ada", task: 1, namespace: true }),
         call("fork", { name: "Bo", task: 1, namespace: true }),
-        call("task_execution", { task: 1, action: "pause" }),
+        call("task_control", { task: 1, action: "pause" }),
         call("send", { to: ["Ada", "Bo"], message: "Now work", wake: true }),
       ];
       return steps[count - 1] ?? say("admissions deferred");
     }
     if (count === 1) return call("bash", { command: "pwd" });
-    if (agent === "Ada" && count === 2) return call("work_on", { task: 2 });
+    if (agent === "Ada" && count === 2) return call("task_join", { task: 2 });
     return say("Done");
   });
   try {
@@ -706,8 +706,8 @@ test("native task ownership is fixed per run, namespace sets cwd, and paused adm
 test("native cancellation aborts exact owned runs, leaves paused/cancelled admission controlled separately from task status", async () => {
   const t = await setup((agent, count) => {
     if (agent === "main") {
-      if (count === 1) return call("create_task", { title: "Cancel me" });
-      if (count === 2) return call("start", { name: "Ada", task: 1, message: "Wait" });
+      if (count === 1) return call("task_create", { title: "Cancel me" });
+      if (count === 2) return call("spawn", { name: "Ada", task: 1, message: "Wait" });
       return say("ready");
     }
     if (count === 1) return call("select", { timeout_ms: 60000 });

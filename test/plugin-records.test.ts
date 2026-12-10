@@ -350,14 +350,14 @@ test("record projections reject missing fields and validate query columns before
 test("native introspection projects immutable task completions, including legacy closures", async () => {
   const t = fixture();
   try {
-    await t.execute("create_task", { title: "Complete repeatedly" });
-    await t.execute("set_task_status", { task: 1, status: "closed", outcome: "Old detail" });
+    await t.execute("task_create", { title: "Complete repeatedly" });
+    await t.execute("task_status", { task: 1, status: "closed", outcome: "Old detail" });
     const first = t.query({ source: "task_completions", where: { task: 1 } });
     assert.equal(first.rows.length, 1);
     assert.equal(first.rows[0]?.[first.columns.indexOf("outcome")], "unspecified");
-    await t.execute("set_task_status", { task: 1, status: "ready" });
+    await t.execute("task_status", { task: 1, status: "ready" });
     assert.deepEqual(t.query({ source: "task_completions", where: { task: 1 } }), first);
-    await t.execute("set_task_status", {
+    await t.execute("task_status", {
       task: 1,
       status: "closed",
       outcome: "New detail",
@@ -385,12 +385,12 @@ test("native introspection projects immutable task completions, including legacy
 test("native task workspaces are opt-in cwd conventions, with explicit directory checks", async () => {
   const t = fixture();
   try {
-    await t.execute("create_task", { title: "Default workspace" });
+    await t.execute("task_create", { title: "Default workspace" });
     const defaultWorkspace = join(t.group.dir, "tasks", "1", "workspace");
     assert.equal(existsSync(defaultWorkspace), false, "creating task does not create launch cwd");
     assert.equal(taskWorkspace(t.group, 1), defaultWorkspace);
     assert.ok(statSync(defaultWorkspace).isDirectory());
-    await t.execute("create_task", { title: "Custom workspace", workspace: "custom" });
+    await t.execute("task_create", { title: "Custom workspace", workspace: "custom" });
     const custom = join(t.dir, "custom");
     assert.throws(() => taskWorkspace(t.group, 2), /not an existing directory/);
     assert.equal(existsSync(custom), false, "explicit cwd is not auto-created");
@@ -415,10 +415,10 @@ test("native task workspaces are opt-in cwd conventions, with explicit directory
 test("native introspection exposes state events and claim mode without mutating stores", async () => {
   const t = fixture();
   try {
-    await t.execute("create_task", { title: "Records" });
-    await t.execute("task_state", { task: 1, key: "a", value: null });
-    await t.execute("task_state", { task: 1, key: "a", remove: true });
-    await t.execute("claim", { resource: "build", task: 1, mode: "shared" });
+    await t.execute("task_create", { title: "Records" });
+    await t.execute("state", { task: 1, key: "a", value: null });
+    await t.execute("state", { task: 1, key: "a", remove: true });
+    await t.execute("lock", { resource: "build", task: 1, mode: "shared" });
     const stateFile = join(t.group.dir, "tasks", "state.json");
     const claimFile = join(t.group.dir, "tasks", "claims.json");
     const before = [stateFile, claimFile].map((path) => readFileSync(path, "utf8"));
@@ -444,7 +444,7 @@ test("native introspection exposes state events and claim mode without mutating 
 test("native introspection projects task-owned runs and observed cumulative usage", async () => {
   const t = fixture();
   try {
-    await t.execute("create_task", { title: "Owned run" });
+    await t.execute("task_create", { title: "Owned run" });
     const owned = beginRun(t.group, "Kit", t.kit.getSessionId(), 1);
     const unrelated = beginRun(t.group, "main", t.main.getSessionId());
     recordRunUsage(t.group, owned, { responses: 2, usd: 0.12, missingCost: 0 });

@@ -418,7 +418,12 @@ test("the checker reads a proposal's parameters against the host's own operation
       }),
     );
   const errors = (params: unknown) => ((r) => (r.ok ? [] : r.errors))(button(params));
-  assert.deepEqual(errors({ operation: "set_task_status", params: { task: 2, status: "ready" } }), []);
+  for (const operation of ["task_status", "set_task_status"])
+    assert.deepEqual(errors({ operation, params: { task: 2, status: "ready" } }), []);
+  for (const operation of ["task_create", "create_task"])
+    assert.deepEqual(proposal(operation, { title: "A task" }), { params: { title: "A task" } });
+  assert.ok(proposable.includes("task_status"));
+  assert.ok(!(proposable as readonly string[]).includes("set_task_status"));
   assert.deepEqual(
     errors({ operation: "set_task_status", params: { task: { $template: "${id}" }, status: "ready" } }),
     [],
@@ -441,16 +446,21 @@ test("the checker reads a proposal's parameters against the host's own operation
     "introspect",
     "workspace_sql",
     "work_on",
+    "budget",
     "set_budget",
+    "deadline",
     "set_deadline",
     "select",
+    "exit",
     "finish",
     "yield",
     "diagnostics",
     "completions",
     "task_completions",
+    "task_control",
     "task_execution",
     "task_usage",
+    "lock",
     "claim",
     "Deploy",
   ])
@@ -462,18 +472,23 @@ test("the checker reads a proposal's parameters against the host's own operation
   for (const operation of [
     "introspect",
     "workspace_sql",
+    "budget",
     "set_budget",
+    "deadline",
     "set_deadline",
     "select",
     "yield",
+    "exit",
     "finish",
     "context_checkpoint",
     "diagnostics",
     "completions",
     "task_completions",
+    "task_control",
     "task_execution",
     "task_usage",
     "task_state",
+    "lock",
     "claim",
   ])
     assert.deepEqual(proposal(operation, { query: "SELECT 1" }), { error: `A view does not propose ${operation}.` });
@@ -488,23 +503,23 @@ test("the checker reads a proposal's parameters against the host's own operation
     const outside = [
       "introspect",
       "verify",
-      "work_on",
-      "leave_task",
+      "task_join",
+      "task_leave",
       "stop",
       "retire",
-      "set_budget",
-      "set_deadline",
+      "budget",
+      "deadline",
       "select",
       "yield",
-      "finish",
-      "context_checkpoint",
-      "diagnostics",
-      "completions",
-      "task_completions",
-      "task_execution",
+      "exit",
+      "checkpoint",
+      "stats",
+      "runs",
+      "task_results",
+      "task_control",
       "task_usage",
-      "task_state",
-      "claim",
+      "state",
+      "lock",
     ];
     const all = [...host.operations, ...host.controls];
     assert.deepEqual(
@@ -524,6 +539,45 @@ test("the checker reads a proposal's parameters against the host's own operation
   } finally {
     await host.stop();
   }
+});
+
+test("HTTP proposals accept legacy and canonical acts but never permit a restricted operation by alias", async () => {
+  const host = await startHost(tempDir("apple-pi-state-"), tempDir("apple-pi-work-"), scriptedProvider({}).faux);
+  const server = await serve(host, 0, () => {});
+  const token = await humanToken(server);
+  const headers = { authorization: `Bearer ${token}`, "content-type": "application/json", accept: "application/json" };
+  const propose = (operation: string, body: Record<string, unknown>) =>
+    fetch(
+      `${server.url}api/ops/${operation}?proposed_by=${encodeURIComponent("file:/test@sha256:" + "0".repeat(64))}`,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+      },
+    );
+  for (const name of ["create_task", "task_create"]) {
+    const response = await propose(name, { title: name });
+    assert.equal(response.status, 200, name);
+    assert.match((await response.json()).ref, /^task:/);
+  }
+  for (const name of [
+    "budget",
+    "set_budget",
+    "exit",
+    "finish",
+    "workspace_sql",
+    "introspect",
+    "task_control",
+    "task_execution",
+  ]) {
+    const response = await propose(name, {});
+    assert.equal(response.status, 400, name);
+    assert.match((await response.json()).error, /A view does not propose/);
+  }
+  const response = await fetch(`${server.url}api/ops`, { headers });
+  const { text } = await response.json();
+  assert.match(text, /^task_create /m);
+  assert.doesNotMatch(text, /^(create_task|start|set_budget|finish|workspace_sql) /m);
 });
 
 test("an HTML page's proposal is a promise: it resolves with the record when the human commits, and rejects with the host's refusal or when the human removes the act", () =>

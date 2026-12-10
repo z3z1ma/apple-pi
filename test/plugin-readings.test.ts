@@ -245,7 +245,7 @@ test("diagnostics distinguish recorded quiet messages, peer wakes and no-tool ca
     resourceLoader,
     settingsManager,
     sessionManager,
-    tools: ["diagnostics", "create_task"],
+    tools: ["stats", "task_create"],
   });
   const errors: unknown[] = [];
   const deliveries = (id: string, quiet: boolean) => ({
@@ -269,13 +269,13 @@ test("diagnostics distinguish recorded quiet messages, peer wakes and no-tool ca
     assert.equal(requests, 1);
     faux.setResponses([
       () =>
-        fauxAssistantMessage(fauxToolCall("create_task", { title: "Diagnostic milestone" }), { stopReason: "toolUse" }),
+        fauxAssistantMessage(fauxToolCall("task_create", { title: "Diagnostic milestone" }), { stopReason: "toolUse" }),
       () => fauxAssistantMessage("made task"),
     ]);
     await session.sendCustomMessage(deliveries("wake-with-tool", false), { triggerTurn: true });
     let reading: Record<string, unknown> | undefined;
     faux.setResponses([
-      () => fauxAssistantMessage(fauxToolCall("diagnostics", {}), { stopReason: "toolUse" }),
+      () => fauxAssistantMessage(fauxToolCall("stats", {}), { stopReason: "toolUse" }),
       (ctx) => {
         const message = ctx.messages.at(-1);
         assert.equal(message?.role, "toolResult");

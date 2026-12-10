@@ -3,7 +3,7 @@
 A task is a durable coordination record. Its membership, focus, run ownership and
 logical status are separate facts:
 
-- `work_on` and `leave_task` change participants and focus; they do not rewrite
+- `task_join` and `task_leave` change participants and focus; they do not rewrite
   the owner of an already-admitted run.
 - An agent can be assigned when spawned or forked with `task`, even without
   becoming a participant. Without an explicit assignment, the starter's
@@ -22,7 +22,7 @@ logical status are separate facts:
 
 ## Control operation
 
-Inspect using `task_execution({task: 7})`, or explicitly set
+Inspect using `task_control({task: 7})`, or explicitly set
 `action: "status"`. The result includes `mode` (`enabled`, `paused`, or
 `cancelled`), `idle`, and the exact active `runs` (immutable run and trajectory
 IDs) and `commands` (command and trajectory IDs). An absent mode record is
@@ -50,7 +50,7 @@ agent's descendants. Parent budgets may constrain child admission; cancelling a
 parent does not cancel the child. A command from an earlier run of this task is
 cancelled even when its agent is now working elsewhere; a command owned by that
 other task is not. A task creator cannot cancel its own active execution from
-inside it: this would await itself. Instead finish/yield and arrange external
+inside it: this would await itself. Instead exit/yield and arrange external
 cancellation, or ask the human.
 
 The host persists a `task_execution_deferred` marker for pending wakes or
@@ -66,16 +66,16 @@ slot, use `select` rather than holding an active slot while waiting on a child.
 Use the existing durable host wait:
 
 ```json
-{"all":[{"task_execution":{"task":7,"state":"cancelled"}},
-        {"task_execution":{"task":7,"state":"idle"}}],"timeout_ms":60000}
+{"all":[{"task_control":{"task":7,"state":"cancelled"}},
+        {"task_control":{"task":7,"state":"idle"}}],"timeout_ms":60000}
 ```
 
-The `task_execution` leaf is a level predicate. `idle` and `running` refer to
+The `task_control` leaf is a level predicate. `idle` and `running` refer to
 active owned runs and queued/running commands; `paused` and `cancelled` refer
 to mode, so the latter can be true before work has settled. Combine mode and
 idle if both matter. `select` ends the current model run, so a wait owned by the
 same task does not consume its run slot. It still cannot resume while its
-prospective owner is gated. Use `task_completion` to wait for a declared
+prospective owner is gated. Use `task_result` to wait for a declared
 logical result rather than inferring one from idleness.
 
 ## Scope and limitations

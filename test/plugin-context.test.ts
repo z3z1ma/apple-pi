@@ -462,7 +462,7 @@ test("a tool fork rebinds the accepted context and the child edits independently
     resourceLoader,
     settingsManager,
     sessionManager: manager,
-    tools: ["bash", "start", "fork", "send", "peers"],
+    tools: ["bash", "spawn", "fork", "send", "peers"],
   });
   const errors: unknown[] = [];
   try {
@@ -553,7 +553,7 @@ test("checkpoint records agent memory, resets only a closed prefix, and rolls ba
     resourceLoader,
     settingsManager,
     sessionManager: manager,
-    tools: ["bash", "context_checkpoint"],
+    tools: ["bash", "checkpoint"],
   });
   const errors: unknown[] = [];
   const requests: Message[][] = [];
@@ -562,13 +562,13 @@ test("checkpoint records agent memory, resets only a closed prefix, and rolls ba
     await session.bindExtensions({ mode: "rpc", onError: (error) => errors.push(error) });
     faux.setResponses([
       () =>
-        fauxAssistantMessage(fauxToolCall("context_checkpoint", { memory: "RECORD_ONLY", reset: false }), {
+        fauxAssistantMessage(fauxToolCall("checkpoint", { memory: "RECORD_ONLY", reset: false }), {
           stopReason: "toolUse",
         }),
       (ctx) => {
         requests.push(structuredClone(ctx.messages));
         return fauxAssistantMessage(
-          fauxToolCall("context_checkpoint", { memory: "CHECKPOINT_SUMMARY", commitments: ["FINISH_REVIEW"] }),
+          fauxToolCall("checkpoint", { memory: "CHECKPOINT_SUMMARY", commitments: ["FINISH_REVIEW"] }),
           { stopReason: "toolUse" },
         );
       },
@@ -589,7 +589,7 @@ test("checkpoint records agent memory, resets only a closed prefix, and rolls ba
     // canonical history, and must retain the closed checkpoint tool exchange.
     faux.setResponses([
       () =>
-        fauxAssistantMessage(fauxToolCall("context_checkpoint", { memory: "REFUSED_SUMMARY" }), {
+        fauxAssistantMessage(fauxToolCall("checkpoint", { memory: "REFUSED_SUMMARY" }), {
           stopReason: "toolUse",
         }),
       (ctx) => {
@@ -634,7 +634,7 @@ test("checkpoint records agent memory, resets only a closed prefix, and rolls ba
         draft.messages = [draft.messages[0], { role: "user", content: "MANUAL_EDIT_WINS", timestamp: 1 }];
         const command = `printf %s '${JSON.stringify(draft).replaceAll("'", "'\\''")}' > '${path}'`;
         return fauxAssistantMessage(
-          [fauxToolCall("context_checkpoint", { memory: "CONCURRENT_NOTE" }), fauxToolCall("bash", { command })],
+          [fauxToolCall("checkpoint", { memory: "CONCURRENT_NOTE" }), fauxToolCall("bash", { command })],
           { stopReason: "toolUse" },
         );
       },

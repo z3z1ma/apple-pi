@@ -1,3 +1,4 @@
+import { registerNamedTool } from "./tool-names.ts";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -30,7 +31,7 @@ import {
   settleRun,
   type CompletionDetails,
 } from "./completions.ts";
-import { notifyWaiters, selectEvents, SELECT_PARAMETERS } from "./select.ts";
+import { notifyWaiters, selectEvents, SELECT_PARAMETERS, prepareSelectArguments } from "./select.ts";
 
 /**
  * Peer agents: independent native SDK sessions in this process, one live group per foreground
@@ -526,7 +527,7 @@ function assertSingleTerminal(ctx: ExtensionContext, toolId: string) {
     call.message.role === "assistant" &&
     call.message.content.filter((block) => block.type === "toolCall").length !== 1
   )
-    throw Error("Call finish or yield alone.");
+    throw Error("Call exit or yield alone.");
 }
 function terminalOutcome(
   operation: string,
@@ -549,7 +550,7 @@ function terminalResult(
     content: [
       {
         type: "text" as const,
-        text: `${operation === "finish" ? "Finished" : "Yielded"}${status ? ` (${status})` : ""}.${message ? ` ${message}` : ""}${ids.length ? ` Handoff IDs: ${ids.join(", ")}.` : ""}`,
+        text: `${operation !== "yield" ? "Finished" : "Yielded"}${status ? ` (${status})` : ""}.${message ? ` ${message}` : ""}${ids.length ? ` Handoff IDs: ${ids.join(", ")}.` : ""}`,
       },
     ],
     details: { ...intent, ids, to, runId },
@@ -622,7 +623,7 @@ function installPeerTools(pi: ExtensionAPI, current: () => { group: Group; name:
   pi.on("before_agent_start", (event, ctx) => {
     const me = current();
     if (!me || profileProblem(pi, ctx)) return;
-    event.systemPromptOptions.customPrompt = `Your name is ${me.name}.\n${event.systemPromptOptions.customPrompt ?? ""}\nOne agent does one thing at a time; you are not limited to one. Look for opportunities to work concurrently, explore independently, or benefit from a second perspective. Start or fork other agents when doing so would improve the work or shorten the time to completion. Coordinate with them using send (quiet by default; set wake:true when a new run is needed), select (wait without polling), and finish (send a final handoff and settle). A message from another agent begins "From: <name>". They share your filesystem; their working directory may differ. A task namespace changes cwd, not isolation or access controls.`;
+    event.systemPromptOptions.customPrompt = `Your name is ${me.name}.\n${event.systemPromptOptions.customPrompt ?? ""}\nOne agent does one thing at a time; you are not limited to one. Look for opportunities to work concurrently, explore independently, or benefit from a second perspective. Spawn or fork other agents when doing so would improve the work or shorten the time to completion. Coordinate with them using send (quiet by default; set wake:true when a new run is needed), select (wait without polling), and exit (send a final handoff and settle). A message from another agent begins "From: <name>". They share your filesystem; their working directory may differ. A task namespace changes cwd, not isolation or access controls.`;
   });
   function assignedLaunch(group: Group, ctx: ExtensionContext, task?: number, namespace = false) {
     if (namespace && task === undefined) throw Error("namespace:true requires an explicit task.");
@@ -632,33 +633,32 @@ function installPeerTools(pi: ExtensionAPI, current: () => { group: Group; name:
     if (!admissionAllowed(group, owner)) throw Error(`Task ${owner} is not admitting new peer runs.`);
     return { owner, cwd: namespace ? taskWorkspace(group, task!) : ctx.cwd };
   }
-  for (const operation of ["spawn", "start"])
-    pi.registerTool({
-      name: operation,
-      label: "Start agent",
-      description:
-        "Start a fresh agent: an independent Pi session with no conversation, whose first message is `message` from you. It runs concurrently and can message you or anyone in the group. Optional task assigns its initial run owner; namespace:true with task starts in its workspace cwd (not a sandbox).",
-      parameters: Type.Object(
-        {
-          name: Type.Optional(Type.String()),
-          message: Type.Optional(Type.String()),
-          task: Type.Optional(Type.Integer({ minimum: 1 })),
-          namespace: Type.Optional(Type.Boolean()),
-        },
-        OBJECT,
-      ),
-      async execute(_id, { name, message, task, namespace }, _signal, _update, ctx) {
-        const { group, name: me } = need(ctx);
-        const peer = freshName(group, name);
-        const { owner, cwd } = assignedLaunch(group, ctx, task, namespace);
-        mkdirSync(group.dir, { recursive: true, mode: 0o700 });
-        const member = await admit(group, peer, () =>
-          spawn(group, ctx, peer, me, SessionManager.create(cwd, group.dir), owner, cwd),
-        );
-        if (message) accept(group, member, me, message);
-        return text(message ? `Started ${peer}.` : `Created ${peer}; it is idle until a message reaches it.`);
+  registerNamedTool(pi, {
+    name: "spawn",
+    label: "Start agent",
+    description:
+      "Start a fresh agent: an independent Pi session with no conversation, whose first message is `message` from you. It runs concurrently and can message you or anyone in the group. Optional task assigns its initial run owner; namespace:true with task starts in its workspace cwd (not a sandbox).",
+    parameters: Type.Object(
+      {
+        name: Type.Optional(Type.String()),
+        message: Type.Optional(Type.String()),
+        task: Type.Optional(Type.Integer({ minimum: 1 })),
+        namespace: Type.Optional(Type.Boolean()),
       },
-    });
+      OBJECT,
+    ),
+    async execute(_id, { name, message, task, namespace }, _signal, _update, ctx) {
+      const { group, name: me } = need(ctx);
+      const peer = freshName(group, name);
+      const { owner, cwd } = assignedLaunch(group, ctx, task, namespace);
+      mkdirSync(group.dir, { recursive: true, mode: 0o700 });
+      const member = await admit(group, peer, () =>
+        spawn(group, ctx, peer, me, SessionManager.create(cwd, group.dir), owner, cwd),
+      );
+      if (message) accept(group, member, me, message);
+      return text(message ? `Started ${peer}.` : `Created ${peer}; it is idle until a message reaches it.`);
+    },
+  });
   pi.registerTool({
     name: "fork",
     label: "Fork agent",
@@ -729,18 +729,18 @@ function installPeerTools(pi: ExtensionAPI, current: () => { group: Group; name:
       return text(`Accepted for ${lines.join(", ")}.`);
     },
   });
-  for (const operation of ["finish", "yield"])
-    pi.registerTool({
+  for (const operation of ["exit", "yield"])
+    registerNamedTool(pi, {
       name: operation,
-      label: operation === "finish" ? "Finish and hand off" : "Yield run",
+      label: operation !== "yield" ? "Finish and hand off" : "Yield run",
       description:
-        operation === "finish"
+        operation !== "yield"
           ? "Record explicit outcome success (default), failure, or cancelled and optional JSON result; send an optional quiet final handoff and end the current native run. Call alone; a mixed tool batch is refused. You remain available for a future waking message."
           : "End the current native run. Call alone; a mixed tool batch is refused. You remain available for a future waking message.",
       parameters: Type.Object(
         {
           message: Type.Optional(Type.String()),
-          ...(operation === "finish"
+          ...(operation !== "yield"
             ? {
                 to: Type.Optional(Type.Array(Type.String(), { minItems: 1 })),
                 refs: Type.Optional(Type.Array(Type.String())),
@@ -770,11 +770,11 @@ function installPeerTools(pi: ExtensionAPI, current: () => { group: Group; name:
         return terminalResult(operation, intent, ids, to, active?.runId);
       },
     });
-  pi.registerTool({
-    name: "completions",
+  registerNamedTool(pi, {
+    name: "runs",
     label: "Read run completions",
     description:
-      "Passively read an agent's settled run history (own by default), newest first, and the current group-wide run ID cursor. Use cursor as after in agent_completion to exclude older runs.",
+      "Passively read an agent's settled run history (own by default), newest first, and the current group-wide run ID cursor. Use cursor as after in run_completion to exclude older runs.",
     parameters: Type.Object({ agent: Type.Optional(Type.String()) }, OBJECT),
     async execute(_id, { agent }, _signal, _update, ctx) {
       const { group, name } = need(ctx);
@@ -786,8 +786,9 @@ function installPeerTools(pi: ExtensionAPI, current: () => { group: Group; name:
     name: "select",
     label: "Wait for events",
     description:
-      "Wait within this live native session for any/all matching queued peer messages, peer idle states, task_status, task_state (key or prefix with after cursor), task_execution, task_budget, task_completion, claim_release, claim_available, agent_completion ({agent,outcome?,runId? or after?}), or timeout_ms leaves. Nest nonempty {any:[...]} and {all:[...]} arbitrarily up to 32 levels; root timeout_ms is a separate deadline. No polling or inference until completion. Message matches consume mail into this tool result. Escape/stop aborts; waits are not restart-durable.",
+      "Wait within this live native session for any/all matching queued peer messages, peer idle states, task_status, state (key or prefix with after cursor), task_control, task_budget, task_result, lock_release, lock_available, run_completion ({agent,outcome?,runId? or after?}), or timeout_ms leaves. Nest nonempty {any:[...]} and {all:[...]} arbitrarily up to 32 levels; root timeout_ms is a separate deadline. No polling or inference until completion. Message matches consume mail into this tool result. Escape/stop aborts; waits are not restart-durable.",
     parameters: SELECT_PARAMETERS,
+    prepareArguments: prepareSelectArguments,
     async execute(_id, params, signal, _update, ctx) {
       const { group, name } = need(ctx);
       const member = find(group, name)!;

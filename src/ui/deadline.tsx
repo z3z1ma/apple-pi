@@ -137,7 +137,7 @@ function DeadlinePicker({ target, deadline, closed }: DeadlineProps) {
     if (!form || saving || !live) return;
     setSaving(true);
     try {
-      if (await busy(form, operation("set_deadline", { ...target, deadline: value }))) ref.current?.hidePopover();
+      if (await busy(form, operation("deadline", { ...target, deadline: value }))) ref.current?.hidePopover();
     } finally {
       setSaving(false);
     }

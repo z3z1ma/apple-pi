@@ -77,19 +77,18 @@ async function setup(
     sessionManager,
     tools: [
       "bash",
-      "start",
       "spawn",
       "fork",
       "send",
       "peers",
       "select",
-      "finish",
-      "completions",
+      "exit",
+      "runs",
       "yield",
-      "create_task",
-      "set_task_status",
-      "task_state",
-      "claim",
+      "task_create",
+      "task_status",
+      "state",
+      "lock",
       "introspect",
     ],
   });
@@ -143,7 +142,7 @@ test("start runs a fresh peer concurrently; its send wakes the settled foregroun
   const t = await setup((agent, c) => {
     const last = lastText(c);
     if (agent === "main" && last.includes("Begin"))
-      return fauxAssistantMessage(fauxToolCall("start", { name: "Ada", message: "Count the files." }), {
+      return fauxAssistantMessage(fauxToolCall("spawn", { name: "Ada", message: "Count the files." }), {
         stopReason: "toolUse",
       });
     if (agent === "main" && last.includes("Started Ada")) return fauxAssistantMessage("Ada is on it.");
@@ -223,7 +222,7 @@ test("a send to a busy peer waits for its settlement and is delivered exactly on
   const t = await setup((agent, c) => {
     const last = lastText(c);
     if (agent === "main" && last.includes("Begin"))
-      return fauxAssistantMessage(fauxToolCall("start", { name: "Cy", message: "Work." }), { stopReason: "toolUse" });
+      return fauxAssistantMessage(fauxToolCall("spawn", { name: "Cy", message: "Work." }), { stopReason: "toolUse" });
     if (agent === "main" && last.includes("Started Cy"))
       return fauxAssistantMessage(fauxToolCall("send", { to: ["Cy"], message: "One more thing.", wake: true }), {
         stopReason: "toolUse",
@@ -262,7 +261,7 @@ test("unknown recipients and sends to yourself are refused; a peer created witho
         [
           fauxToolCall("send", { to: ["Nobody"], message: "hi", wake: true }),
           fauxToolCall("send", { to: ["main"], message: "hi", wake: true }),
-          fauxToolCall("start", { name: "Di" }),
+          fauxToolCall("spawn", { name: "Di" }),
         ],
         { stopReason: "toolUse" },
       );
@@ -286,7 +285,7 @@ test("native envelope IDs acknowledge exactly once, and simultaneous busy sends 
   const t = await setup((agent, c) => {
     const last = lastText(c);
     if (agent === "main" && last.includes("Begin"))
-      return fauxAssistantMessage(fauxToolCall("start", { name: "Cy", message: "Work." }), { stopReason: "toolUse" });
+      return fauxAssistantMessage(fauxToolCall("spawn", { name: "Cy", message: "Work." }), { stopReason: "toolUse" });
     if (agent === "main" && last.includes("Started Cy"))
       return fauxAssistantMessage(
         [
@@ -342,14 +341,14 @@ test("nested peers and peer-to-peer sends preserve provenance and attribution", 
     const last = lastText(c);
     if (agent === "main") {
       if (last.includes("Begin"))
-        return fauxAssistantMessage(fauxToolCall("start", { name: "Ada", message: "Start your helper." }), {
+        return fauxAssistantMessage(fauxToolCall("spawn", { name: "Ada", message: "Start your helper." }), {
           stopReason: "toolUse",
         });
       if (last.includes("Ada and Bo finished")) return fauxAssistantMessage("All done.");
     }
     if (agent === "Ada") {
       if (last.includes("Start your helper"))
-        return fauxAssistantMessage(fauxToolCall("start", { name: "Bo", message: "Report to Ada." }), {
+        return fauxAssistantMessage(fauxToolCall("spawn", { name: "Bo", message: "Report to Ada." }), {
           stopReason: "toolUse",
         });
       if (last.includes("Bo finished"))
@@ -392,8 +391,8 @@ test("parallel duplicate names are admitted once and unsupported options are ref
     if (agent === "main" && last.includes("Begin"))
       return fauxAssistantMessage(
         [
-          fauxToolCall("start", { name: "Same" }),
-          fauxToolCall("start", { name: "Same" }),
+          fauxToolCall("spawn", { name: "Same" }),
+          fauxToolCall("spawn", { name: "Same" }),
           fauxToolCall("send", { to: ["Same"], message: "hi", unsupported: true }),
         ],
         { stopReason: "toolUse" },
@@ -425,7 +424,7 @@ test("human commands list, accept attributed mail, stop a busy peer, and refuse 
   const t = await setup((agent, c) => {
     const last = lastText(c);
     if (agent === "main" && last.includes("Begin"))
-      return fauxAssistantMessage(fauxToolCall("start", { name: "Ed", message: "Work." }), { stopReason: "toolUse" });
+      return fauxAssistantMessage(fauxToolCall("spawn", { name: "Ed", message: "Work." }), { stopReason: "toolUse" });
     if (agent === "Ed" && last.includes("Work."))
       return fauxAssistantMessage(fauxToolCall("bash", { command: "sleep 2" }), { stopReason: "toolUse" });
     if (agent === "main") return fauxAssistantMessage("started");
@@ -465,7 +464,7 @@ test("provider failure is visible to the human and attributed to the origin", as
   const t = await setup((agent, c) => {
     const last = lastText(c);
     if (agent === "main" && last.includes("Begin"))
-      return fauxAssistantMessage(fauxToolCall("start", { name: "Flo", message: "Fail." }), { stopReason: "toolUse" });
+      return fauxAssistantMessage(fauxToolCall("spawn", { name: "Flo", message: "Fail." }), { stopReason: "toolUse" });
     if (agent === "Flo")
       return fauxAssistantMessage("", {
         stopReason: "error",
@@ -497,7 +496,7 @@ test("shutdown closes admission while spawn is awaiting auth and does not leak a
   const t = await setup((agent, c) => {
     const last = lastText(c);
     if (agent === "main" && last.includes("Begin"))
-      return fauxAssistantMessage(fauxToolCall("start", { name: "Late", message: "must not run" }), {
+      return fauxAssistantMessage(fauxToolCall("spawn", { name: "Late", message: "must not run" }), {
         stopReason: "toolUse",
       });
     return fauxAssistantMessage("done");
@@ -545,7 +544,7 @@ test("shutdown aborts busy peers, reports unacknowledged mail, and prevents dela
   const t = await setup((agent, c) => {
     const last = lastText(c);
     if (agent === "main" && last.includes("Begin"))
-      return fauxAssistantMessage(fauxToolCall("start", { name: "Gus", message: "Work." }), { stopReason: "toolUse" });
+      return fauxAssistantMessage(fauxToolCall("spawn", { name: "Gus", message: "Work." }), { stopReason: "toolUse" });
     if (agent === "Gus")
       return fauxAssistantMessage(fauxToolCall("bash", { command: "sleep 5" }), { stopReason: "toolUse" });
     return fauxAssistantMessage("ok");
@@ -687,7 +686,7 @@ test("foreground send rejection is explicit and retained as failed without a set
   const t = await setup((agent, c) => {
     const last = lastText(c);
     if (agent === "main" && last.includes("Begin"))
-      return fauxAssistantMessage(fauxToolCall("start", { name: "Ada", message: "Report." }), {
+      return fauxAssistantMessage(fauxToolCall("spawn", { name: "Ada", message: "Report." }), {
         stopReason: "toolUse",
       });
     if (agent === "Ada" && last.includes("Report."))
@@ -733,7 +732,7 @@ test("shutdown reports accepted peer-to-foreground mail that was queued behind f
     const last = lastText(c);
     if (agent === "main" && last.includes("Begin"))
       return fauxAssistantMessage(
-        [fauxToolCall("start", { name: "Ada", message: "Report." }), fauxToolCall("bash", { command: "sleep 2" })],
+        [fauxToolCall("spawn", { name: "Ada", message: "Report." }), fauxToolCall("bash", { command: "sleep 2" })],
         { stopReason: "toolUse" },
       );
     if (agent === "Ada" && last.includes("Report."))
@@ -783,7 +782,7 @@ test("a deferred foreground preflight is not misreported as a failed delivery, e
     (agent, c) => {
       const last = lastText(c);
       if (agent === "main" && last.includes("Begin"))
-        return fauxAssistantMessage(fauxToolCall("start", { name: "Ada", message: "Report." }), {
+        return fauxAssistantMessage(fauxToolCall("spawn", { name: "Ada", message: "Report." }), {
           stopReason: "toolUse",
         });
       if (agent === "Ada" && last.includes("Report."))
@@ -845,7 +844,7 @@ test("spawn alias, quiet default, explicit wake and terminal finish preserve a s
         stopReason: "toolUse",
       });
     if (agent === "NewPeer" && last.includes("Wake instruction"))
-      return fauxAssistantMessage(fauxToolCall("finish", { message: "Completed", to: ["main"], status: "done" }), {
+      return fauxAssistantMessage(fauxToolCall("exit", { message: "Completed", to: ["main"], status: "done" }), {
         stopReason: "toolUse",
       });
     if (agent === "NewPeer") return fauxAssistantMessage("Unexpected inference after finish.");
@@ -861,7 +860,7 @@ test("spawn alias, quiet default, explicit wake and terminal finish preserve a s
     await until(
       () =>
         jsonl(file).some(
-          (e) => e.type === "message" && e.message.role === "toolResult" && e.message.toolName === "finish",
+          (e) => e.type === "message" && e.message.role === "toolResult" && e.message.toolName === "exit",
         ),
       "native finish record",
     );
@@ -902,7 +901,7 @@ test("select waits for an arriving quiet message, consumes it once, and yield se
       return fauxAssistantMessage(fauxToolCall("bash", { command: "sleep 0.1" }), { stopReason: "toolUse" });
     const tail = c.messages.at(-1);
     if (tail?.role === "toolResult" && tail.toolName === "bash")
-      return fauxAssistantMessage(fauxToolCall("finish", { to: ["main"], message: "quiet answer" }), {
+      return fauxAssistantMessage(fauxToolCall("exit", { to: ["main"], message: "quiet answer" }), {
         stopReason: "toolUse",
       });
     return fauxAssistantMessage("Unexpected inference.");
@@ -967,28 +966,28 @@ test("select all observes task state, claim release and peer idle without pollin
   const call = (name: string, args: Parameters<typeof fauxToolCall>[1]) =>
     fauxAssistantMessage(fauxToolCall(name, args), { stopReason: "toolUse" });
   function main(last: string, tool: string | undefined) {
-    if (last.includes("Coordinate")) return call("create_task", { title: "Shared gate" });
-    if (tool === "create_task") return call("spawn", { name: "Locker", message: "Update the gate" });
+    if (last.includes("Coordinate")) return call("task_create", { title: "Shared gate" });
+    if (tool === "task_create") return call("spawn", { name: "Locker", message: "Update the gate" });
     if (tool === "spawn")
       return call("select", {
         all: [
-          { task_state: { task: 1, key: "phase", value: { done: true } } },
+          { state: { task: 1, key: "phase", value: { done: true } } },
           { task_status: { task: 1, status: "closed" } },
-          { claim_release: "gate-resource" },
+          { lock_release: "gate-resource" },
           { agent_idle: "Locker" },
         ],
         timeout_ms: 3000,
       });
-    if (tool === "select") return call("finish", { message: "Observed all" });
+    if (tool === "select") return call("exit", { message: "Observed all" });
     return fauxAssistantMessage("unexpected foreground");
   }
   function worker(last: string, tool: string | undefined) {
-    if (last.includes("Update the gate")) return call("claim", { resource: "gate-resource", task: 1 });
-    if (tool === "claim" && last.includes("acquired"))
-      return call("task_state", { task: 1, key: "phase", value: { done: true } });
-    if (tool === "task_state") return call("set_task_status", { task: 1, status: "closed", outcome: "Done" });
-    if (tool === "set_task_status") return call("claim", { resource: "gate-resource", release: true });
-    if (tool === "claim") return call("finish", {});
+    if (last.includes("Update the gate")) return call("lock", { resource: "gate-resource", task: 1 });
+    if (tool === "lock" && last.includes("acquired"))
+      return call("state", { task: 1, key: "phase", value: { done: true } });
+    if (tool === "state") return call("task_status", { task: 1, status: "closed", outcome: "Done" });
+    if (tool === "task_status") return call("lock", { resource: "gate-resource", release: true });
+    if (tool === "lock") return call("exit", {});
     return fauxAssistantMessage("unexpected");
   }
   const t = await setup((agent, c) => {
@@ -1005,7 +1004,7 @@ test("select all observes task state, claim release and peer idle without pollin
       .messages.at(-1);
     assert.match(JSON.stringify(waitResult), /events/);
     assert.match(JSON.stringify(waitResult), /agent_idle/);
-    assert.match(JSON.stringify(waitResult), /claim_release/);
+    assert.match(JSON.stringify(waitResult), /lock_release/);
     assert.match(JSON.stringify(waitResult), /task_status/);
     assert.equal(t.requests.filter((r) => r.agent === "main").length, 4);
   } finally {
@@ -1018,14 +1017,14 @@ test("nested select observes explicit settled outcomes and relative timer leaves
     fauxAssistantMessage(fauxToolCall(name, args), { stopReason: "toolUse" });
   let firstRun: string;
   function worker(c: Context) {
-    if (lastText(c).includes("First assignment")) return call("finish", { result: { count: 4 }, outcome: "success" });
-    return call("finish", { result: { why: "unavailable" }, outcome: "failure", status: "blocked" });
+    if (lastText(c).includes("First assignment")) return call("exit", { result: { count: 4 }, outcome: "success" });
+    return call("exit", { result: { why: "unavailable" }, outcome: "failure", status: "blocked" });
   }
   function onSelect(tail: Message | undefined) {
     if (!firstRun) {
       const evidence = (tail as any).details.matched;
       assert.deepEqual(evidence[1], { index: 1, event: { timeout_ms: 15 } });
-      const completion = evidence[0].event.any[0].event.agent_completion;
+      const completion = evidence[0].event.any[0].event.run_completion;
       assert.deepEqual(completion.result, { count: 4 });
       assert.equal(completion.outcome, "success");
       firstRun = completion.runId;
@@ -1033,8 +1032,8 @@ test("nested select observes explicit settled outcomes and relative timer leaves
     }
     const evidence = (tail as any).details.matched;
     assert.equal(evidence[0].index, 1, "old success does not satisfy after cursor");
-    assert.deepEqual(evidence[0].event.all[0].event.agent_completion.result, { why: "unavailable" });
-    return call("completions", { agent: "Worker" });
+    assert.deepEqual(evidence[0].event.all[0].event.run_completion.result, { why: "unavailable" });
+    return call("runs", { agent: "Worker" });
   }
   const t = await setup((agent, c) => {
     if (agent === "Worker") return worker(c);
@@ -1052,13 +1051,13 @@ test("nested select observes explicit settled outcomes and relative timer leaves
     if (tool === "send")
       return call("select", {
         any: [
-          { agent_completion: { agent: "Worker", outcome: "success", after: firstRun } },
-          { all: [{ agent_completion: { agent: "Worker", outcome: "failure", after: firstRun } }, { timeout_ms: 10 }] },
+          { run_completion: { agent: "Worker", outcome: "success", after: firstRun } },
+          { all: [{ run_completion: { agent: "Worker", outcome: "failure", after: firstRun } }, { timeout_ms: 10 }] },
         ],
         timeout_ms: 2000,
       });
     if (tool === "select") return onSelect(tail);
-    if (tool === "completions") return call("yield", { message: "Observed records" });
+    if (tool === "runs") return call("yield", { message: "Observed records" });
     return fauxAssistantMessage("unexpected");
   });
   try {
@@ -1067,7 +1066,7 @@ test("nested select observes explicit settled outcomes and relative timer leaves
       .filter((r) => r.agent === "main")
       .at(-1)!
       .messages.at(-1) as any;
-    assert.equal(history.toolName, "completions");
+    assert.equal(history.toolName, "runs");
     assert.equal(history.details.completions.length, 2);
     assert.deepEqual(
       history.details.completions.map((c: any) => c.outcome),
@@ -1115,7 +1114,7 @@ test("mixed terminal tool batch cannot publish false completion intent", async (
   const t = await setup((_agent, c) => {
     if (lastText(c).includes("Mixed batch"))
       return fauxAssistantMessage(
-        [fauxToolCall("finish", { outcome: "success", result: "must not publish" }), fauxToolCall("peers", {})],
+        [fauxToolCall("exit", { outcome: "success", result: "must not publish" }), fauxToolCall("peers", {})],
         { stopReason: "toolUse" },
       );
     return fauxAssistantMessage("Still ran another response");
@@ -1125,10 +1124,10 @@ test("mixed terminal tool batch cannot publish false completion intent", async (
     assert.equal(t.session.getLastAssistantText(), "Still ran another response");
     const result = t.requests
       .at(-1)!
-      .messages.find((entry) => entry.role === "toolResult" && entry.toolName === "finish");
+      .messages.find((entry) => entry.role === "toolResult" && entry.toolName === "exit");
     assert.equal(result?.role, "toolResult");
     assert.equal(result.isError, true);
-    assert.match(JSON.stringify(result.content), /Call finish or yield alone/);
+    assert.match(JSON.stringify(result.content), /Call exit or yield alone/);
     const file = join(
       dirname(t.session.sessionManager.getSessionFile()!),
       ".apple-pi-peers",

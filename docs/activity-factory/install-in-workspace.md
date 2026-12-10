@@ -6,7 +6,7 @@ Use a running Apple Pi **workspace** with services and instruments, and Node 26+
 
 ## 1. Place the files
 
-Use `create_task` and `spawn`; get the **actual** task directory, task ID and Triage trajectory home from the host. Don't guess a UUID or assume the default state directory. Copy `examples/activity/` from a reviewed Apple Pi revision into `recipe/` in the task directory. If all you have is the installed host, fetch just that directory:
+Use `task_create` and `spawn`; get the **actual** task directory, task ID and Triage trajectory home from the host. Don't guess a UUID or assume the default state directory. Copy `examples/activity/` from a reviewed Apple Pi revision into `recipe/` in the task directory. If all you have is the installed host, fetch just that directory:
 
 ```sh
 # Set TASK, TASK_ID, TRIAGE_HOME to the absolute directories and numeric ID above.

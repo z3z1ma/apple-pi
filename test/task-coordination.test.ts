@@ -121,7 +121,7 @@ test("task state and claim operations validate and expose structured results for
       const op = ops.find((candidate) => candidate.name === name)!;
       return op.run(caller, validate(op, args));
     };
-    const result = await run("task_state", {
+    const result = await run("state", {
       task: 1,
       key: "progress",
       value: { done: [1, false, null] },
@@ -129,18 +129,18 @@ test("task state and claim operations validate and expose structured results for
     });
     assert.equal(result.applied, true);
     assert.deepEqual((result.current as { value: unknown }).value, { done: [1, false, null] });
-    const found = await run("task_state", { task: 1, key: "progress" });
+    const found = await run("state", { task: 1, key: "progress" });
     assert.deepEqual(found.current, result.current);
-    const deleted = await run("task_state", { task: 1, key: "progress", remove: true });
+    const deleted = await run("state", { task: 1, key: "progress", remove: true });
     assert.equal(deleted.applied, true);
     assert.equal(deleted.current, null);
-    const nullValue = await run("task_state", { task: 1, key: "progress", value: null, expected: null });
+    const nullValue = await run("state", { task: 1, key: "progress", value: null, expected: null });
     assert.equal(nullValue.applied, true);
     assert.notEqual(nullValue.current, null);
     assert.equal((nullValue.current as { value: unknown }).value, null);
-    assert.equal((await run("claim", { resource: "source.ts", task: 1 })).acquired, true);
-    assert.equal((await run("claim", { resource: "source.ts", release: true })).released, true);
-    assert.throws(() => run("task_state", { task: 1, key: "progress", value: null, remove: true }), /not both/);
+    assert.equal((await run("lock", { resource: "source.ts", task: 1 })).acquired, true);
+    assert.equal((await run("lock", { resource: "source.ts", release: true })).released, true);
+    assert.throws(() => run("state", { task: 1, key: "progress", value: null, remove: true }), /not both/);
   } finally {
     store.close();
   }

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { validate } from "../src/operations.ts";
+import { prepareSelectArguments, selectParameters } from "../src/select.ts";
 import { call, rows, say, scriptedProvider, send, startHost, tempDir, until } from "./harness.ts";
 
 const idle = (host: Awaited<ReturnType<typeof startHost>>, name: string) =>
@@ -40,7 +42,7 @@ test("all predicates combine durable task state, claims, and a matching message;
     Mira: [
       call("select", {
         all: [
-          { task_state: { task: 1, key: "ready", value: { b: 2, a: 1 } } },
+          { state: { task: 1, key: "ready", value: { b: 2, a: 1 } } },
           { claim_release: "resource" },
           { task_status: { task: 1, status: "ready" } },
           { message: { from: "Kit" } },
@@ -218,7 +220,7 @@ test("completion filter ignores stale success and newer failure, then returns ex
   assert.equal(requests.Mira!.length, 1);
   await send(host, "Kit", "Third assignment");
   await until(() => requests.Mira?.length === 2 && idle(host, "Mira"), "new successful run");
-  assert.match(resumes(state)[0]!, /"agent_completion"/);
+  assert.match(resumes(state)[0]!, /"run_completion"/);
   assert.match(resumes(state)[0]!, /"answer":42/);
   assert.equal(waitCount(state), 0);
 });
@@ -230,6 +232,7 @@ test("malformed and oversized nested expressions fail before waiting", async () 
   for (let index = 0; index < 33; index++) deep = { any: [deep] };
   const invalid = [
     { any: [{ all: [{ message: {}, claim_release: "x" }] }] },
+    { any: [{ all: [{ lock_release: "x", claim_release: "x" }] }] },
     { any: [{ all: [{ any: [] }] }] },
     { any: [{ all: [{ command_exit: { id: "wrong" } }] }] },
     { any: [{ all: [{ timeout_ms: -1 }] }] },
@@ -246,4 +249,15 @@ test("malformed and oversized nested expressions fail before waiting", async () 
   assert.equal(resumes(state).length, 0);
   assert.match(JSON.stringify(requests.Mira![invalid.length]), /Invalid select event/);
   assert.match(JSON.stringify(requests.Mira![invalid.length]), /Select allows at most 32 levels and 1024 event nodes/);
+});
+
+// The operation validator coerces a single event into an array: aliases must preserve that behavior too.
+test("model and API validation normalize a legacy leaf before singleton-array coercion", () => {
+  const operation = {
+    name: "select",
+    description: "",
+    parameters: selectParameters,
+    prepareArguments: prepareSelectArguments,
+  };
+  assert.deepEqual(validate(operation, { any: { claim_release: "gate" } }), { any: [{ lock_release: "gate" }] });
 });

@@ -26,6 +26,7 @@ import {
   backgroundLabel,
   type ChatDetail,
 } from "./chat-focus-controls.tsx";
+import { canonicalOperationName } from "../core/operation-names.ts";
 import { splitRefs, withReferences } from "../references.ts";
 import { BudgetForm } from "./budget.tsx";
 // An agent's record, read as a conversation and as a document. A turn opens with a message to the agent and runs
@@ -303,19 +304,18 @@ function useOpen(entry: string | undefined, selecting: Selecting) {
 
 const lastLine = (value: string) => value.trimEnd().split("\n").at(-1) ?? "";
 
-// Operations whose result is a one-line acknowledgment printed on the call's line; start and fork already say it.
+// Operations whose result is a one-line acknowledgment printed on the call's line; spawn and fork already say it.
 const ACKNOWLEDGED = new Set([
   "spawn",
-  "start",
   "fork",
   "send",
   "link",
   "observe",
-  "create_task",
-  "work_on",
-  "leave_task",
-  "set_task_status",
-  "set_task_title",
+  "task_create",
+  "task_join",
+  "task_leave",
+  "task_status",
+  "task_rename",
 ]);
 
 const COMMAND_TOOLS = new Set(["bash", "monitor"]);
@@ -565,13 +565,18 @@ type OperationProps = {
 };
 
 function operationTarget(block: any, rest: Record<string, unknown>): string | null {
-  return (block.name === "spawn" || block.name === "start" || block.name === "fork") && typeof rest.name === "string"
+  return (canonicalOperationName(block.name) === "spawn" || block.name === "fork") && typeof rest.name === "string"
     ? rest.name
     : null;
 }
 
 function acknowledged(block: any, outcome: Outcome | undefined) {
-  return Boolean(outcome && ACKNOWLEDGED.has(block.name) && !outcome.message.isError && !outcome.value.includes("\n"));
+  return Boolean(
+    outcome &&
+    ACKNOWLEDGED.has(canonicalOperationName(block.name)) &&
+    !outcome.message.isError &&
+    !outcome.value.includes("\n"),
+  );
 }
 
 function OperationTitle({
@@ -871,7 +876,8 @@ function FinishPreview({ block, outcome, name }: { block: any; outcome?: Outcome
   );
 }
 function HumanCallPreview({ block, outcome, name }: { block: any; outcome?: Outcome | undefined; name: string }) {
-  if (block.name === "finish") return <FinishPreview block={block} outcome={outcome} name={name} />;
+  if (canonicalOperationName(block.name) === "exit")
+    return <FinishPreview block={block} outcome={outcome} name={name} />;
   return (
     <>
       <OperationMessage name={name} block={block} message={block.arguments?.message} outcome={outcome} />

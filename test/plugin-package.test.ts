@@ -240,38 +240,54 @@ test("the bundled CLI creates a peer on the same configured provider runtime", {
     assert.ok(peer, "the independently created SDK peer reached the CLI-configured loopback provider");
     assert.equal(peer.model, "loopback-test");
     const expectedTools = [
-      "start",
       "spawn",
       "fork",
       "send",
       "select",
-      "finish",
+      "exit",
       "yield",
-      "completions",
+      "runs",
       "peers",
-      "create_task",
-      "set_task_title",
-      "work_on",
-      "leave_task",
-      "set_task_status",
-      "task_completions",
-      "task_execution",
+      "task_create",
+      "task_rename",
+      "task_join",
+      "task_leave",
+      "task_status",
+      "task_results",
+      "task_control",
       "task_budget",
-      "task_state",
-      "claim",
+      "state",
+      "lock",
       "tasks",
       "read_task",
       "link",
       "introspect",
       "verify",
       "ask_human",
-      "context_checkpoint",
-      "diagnostics",
+      "checkpoint",
+      "stats",
     ];
     for (const payload of [requests[0], peer]) {
       const names = payload.tools.map((tool: { function: { name: string } }) => tool.function.name);
       for (const name of expectedTools)
         assert.ok(names.includes(name), `native provider tool inventory includes ${name}`);
+      for (const alias of [
+        "completions",
+        "create_task",
+        "set_task_title",
+        "work_on",
+        "leave_task",
+        "set_task_status",
+        "task_completions",
+        "task_execution",
+        "task_state",
+        "claim",
+        "context_checkpoint",
+        "diagnostics",
+        "finish",
+        "start",
+      ])
+        assert.ok(!names.includes(alias), `legacy alias ${alias} is not advertised`);
     }
 
     assert.ok(

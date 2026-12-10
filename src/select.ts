@@ -71,7 +71,7 @@ const leaves = [
     },
     strict,
   ),
-  Type.Object({ task_completion: taskCompletionFilter }, strict),
+  Type.Object({ task_result: taskCompletionFilter }, strict),
   Type.Object(
     {
       task_budget: Type.Object(
@@ -87,7 +87,7 @@ const leaves = [
   ),
   Type.Object(
     {
-      task_execution: Type.Object(
+      task_control: Type.Object(
         {
           task: Type.Integer(),
           state: Type.Union([
@@ -102,12 +102,12 @@ const leaves = [
     },
     strict,
   ),
-  Type.Object({ claim_release: Type.String() }, strict),
-  Type.Object({ claim_available: claimRequestSchema }, strict),
+  Type.Object({ lock_release: Type.String() }, strict),
+  Type.Object({ lock_available: claimRequestSchema }, strict),
   Type.Object({ agent_idle: Type.String() }, strict),
   Type.Object(
     {
-      agent_completion: Type.Object(
+      run_completion: Type.Object(
         {
           agent: Type.String(),
           outcome: Type.Optional(completionOutcome),
@@ -156,7 +156,45 @@ export const finishParameters = Type.Object({
   result: Type.Optional(Type.Unknown()),
 });
 
-type SelectInput = Static<typeof selectParameters>;
+// Waits from earlier versions retain their exact predicate spelling. New waits normalize aliases
+// before arming; matching old durable waits converts only at evaluation, not on disk.
+const predicateAliases: Readonly<Record<string, string>> = {
+  agent_completion: "run_completion",
+  task_completion: "task_result",
+  task_execution: "task_control",
+  task_state: "state",
+  claim_release: "lock_release",
+  claim_available: "lock_available",
+};
+
+function aliasKey(event: unknown): string | undefined {
+  if (event === null || typeof event !== "object" || Array.isArray(event)) return undefined;
+  const keys = Object.keys(event);
+  return keys.length === 1 && Object.hasOwn(predicateAliases, keys[0]!) ? keys[0] : undefined;
+}
+function canonicalPredicate(event: unknown): unknown {
+  const key = aliasKey(event);
+  return key === undefined ? event : { [predicateAliases[key]!]: (event as Record<string, unknown>)[key] };
+}
+
+// Provider schemas are shallow. Prepare top-level leaves before model/API validation; nested
+// aliases are normalized during recursive validation (under its existing depth and node limits).
+export function prepareSelectArguments(input: unknown): unknown {
+  if (input === null || typeof input !== "object" || Array.isArray(input)) return input;
+  const params = input as Record<string, unknown>;
+  return Object.fromEntries(
+    Object.entries(params).map(([key, value]) => [
+      key,
+      key === "any" || key === "all"
+        ? Array.isArray(value)
+          ? value.map(canonicalPredicate)
+          : canonicalPredicate(value)
+        : value,
+    ]),
+  );
+}
+
+type SelectInput = { any?: unknown[]; all?: unknown[]; timeout_ms?: number };
 interface Wait {
   trajectory_id: string;
   mode: "any" | "all";
@@ -227,13 +265,13 @@ function validateSelectTask(store: Store, event: Leaf) {
     if (event.task_budget.threshold !== undefined && !Number.isFinite(event.task_budget.threshold))
       throw new Error("Budget threshold must be finite.");
   }
-  if ("task_execution" in event) store.task(event.task_execution.task);
-  if ("task_completion" in event) validateTaskCompletion(store, event.task_completion);
+  if ("task_control" in event) store.task(event.task_control.task);
+  if ("task_result" in event) validateTaskCompletion(store, event.task_result);
 }
 
 function validateSelectReferences(store: Store, event: Leaf) {
-  if ("claim_available" in event) {
-    const request = normalizeClaimRequest(event.claim_available);
+  if ("lock_available" in event) {
+    const request = normalizeClaimRequest(event.lock_available);
     if (request.task !== null) store.task(request.task);
   }
   validateSelectCommand(store, event);
@@ -241,16 +279,16 @@ function validateSelectReferences(store: Store, event: Leaf) {
   if (isRecordLeaf(event)) validateRecordLeaf(store, event);
 }
 
-function normalizeCompletion(store: Store, event: Extract<Leaf, { agent_completion: unknown }>): Leaf {
-  const { agent, runId, after } = event.agent_completion;
+function normalizeCompletion(store: Store, event: Extract<Leaf, { run_completion: unknown }>): Leaf {
+  const { agent, runId, after } = event.run_completion;
   if (runId !== undefined && after !== undefined) throw new Error("Use runId or after, not both.");
-  return { agent_completion: { ...event.agent_completion, agent: store.requireTrajectory(agent).id } };
+  return { run_completion: { ...event.run_completion, agent: store.requireTrajectory(agent).id } };
 }
 
 // Resolve names to immutable IDs before persisting the predicate, so a retired name cannot be captured by a new agent.
 function normalizeLeaf(store: Store, event: Leaf, now: number): Leaf {
   if ("timeout_ms" in event) selectDeadline(event.timeout_ms, now);
-  if ("agent_completion" in event) return normalizeCompletion(store, event);
+  if ("run_completion" in event) return normalizeCompletion(store, event);
   if ("message" in event && event.message.from && event.message.from !== "human")
     return { message: { ...event.message, from: store.requireTrajectory(event.message.from).id } };
   if ("agent_idle" in event) return { agent_idle: store.requireTrajectory(event.agent_idle).id };
@@ -272,6 +310,7 @@ function normalizeGroup(context: NormalizeContext, children: unknown[], depth: n
 function normalizeEvent(context: NormalizeContext, event: unknown, depth: number): Event {
   if (depth > MAX_DEPTH || ++context.count > MAX_EVENTS)
     throw new Error(`Select allows at most ${MAX_DEPTH} levels and ${MAX_EVENTS} event nodes.`);
+  event = canonicalPredicate(event);
   if (!Value.Check(eventSchema, event))
     throw new Error("Invalid select event: expected exactly one supported event type and its fields.");
   if ("any" in event) return { any: normalizeGroup(context, event.any, depth + 1) };
@@ -321,8 +360,8 @@ function matchCommandExit(store: Store, filter: Extract<Leaf, { command_exit: un
   return { command_exit: command };
 }
 
-function matchCompletion(store: Store, event: Extract<Leaf, { agent_completion: unknown }>) {
-  const { agent, outcome, runId, after } = event.agent_completion;
+function matchCompletion(store: Store, event: Extract<Leaf, { run_completion: unknown }>) {
+  const { agent, outcome, runId, after } = event.run_completion;
   const record = store
     .runCompletions(agent)
     .find(
@@ -331,7 +370,7 @@ function matchCompletion(store: Store, event: Extract<Leaf, { agent_completion: 
         (runId === undefined || record.id === runId) &&
         (after === undefined || BigInt(record.id) > BigInt(after)),
     );
-  return record ? { agent_completion: record } : undefined;
+  return record ? { run_completion: record } : undefined;
 }
 
 type MailOrCommand = Extract<Leaf, { message: unknown } | { command_exit: unknown } | { command_event: unknown }>;
@@ -346,20 +385,20 @@ function matchMailOrCommand(store: Store, event: MailOrCommand, messages: Delive
 type SharedLeaf = Exclude<Leaf, MailOrCommand | { timeout_ms: number }>;
 type AgentOrClaim = Extract<
   SharedLeaf,
-  { agent_idle: unknown } | { agent_completion: unknown } | { claim_release: unknown } | { claim_available: unknown }
+  { agent_idle: unknown } | { run_completion: unknown } | { lock_release: unknown } | { lock_available: unknown }
 >;
 
 function isAgentOrClaim(event: SharedLeaf): event is AgentOrClaim {
-  return "agent_idle" in event || "agent_completion" in event || "claim_release" in event || "claim_available" in event;
+  return "agent_idle" in event || "run_completion" in event || "lock_release" in event || "lock_available" in event;
 }
 
 function matchAgentOrClaim(store: Store, actor: string, now: number, event: AgentOrClaim) {
-  if ("claim_available" in event)
-    return store.selectClaimBlockers(normalizeClaimRequest(event.claim_available), actor, now).length === 0
+  if ("lock_available" in event)
+    return store.selectClaimBlockers(normalizeClaimRequest(event.lock_available), actor, now).length === 0
       ? event
       : undefined;
-  if ("claim_release" in event) return !store.selectClaimHeld(event.claim_release) ? event : undefined;
-  if ("agent_completion" in event) return matchCompletion(store, event);
+  if ("lock_release" in event) return !store.selectClaimHeld(event.lock_release) ? event : undefined;
+  if ("run_completion" in event) return matchCompletion(store, event);
   const agent = store.trajectoryById(event.agent_idle);
   return agent?.state === "idle" ? { agent_idle: agent.name } : undefined;
 }
@@ -369,12 +408,12 @@ function matchTaskOrRecord(store: Store, event: Exclude<SharedLeaf, AgentOrClaim
     const { task, dimension, threshold } = event.task_budget;
     return store.accounting.budgetReached(task, dimension, threshold) ? event : undefined;
   }
-  if ("task_execution" in event)
-    return matchesTaskExecution(store, event.task_execution.task, event.task_execution.state) ? event : undefined;
+  if ("task_control" in event)
+    return matchesTaskExecution(store, event.task_control.task, event.task_control.state) ? event : undefined;
   if (isRecordLeaf(event)) return matchRecordLeaf(store, event);
-  if ("task_completion" in event) {
-    const record = findTaskCompletion(store.taskCompletions(event.task_completion.task), event.task_completion);
-    return record ? { task_completion: record } : undefined;
+  if ("task_result" in event) {
+    const record = findTaskCompletion(store.taskCompletions(event.task_result.task), event.task_result);
+    return record ? { task_result: record } : undefined;
   }
   return store.task(event.task_status.task).status === event.task_status.status ? event : undefined;
 }
@@ -392,6 +431,13 @@ interface MatchContext {
 }
 
 function matchEvent(context: MatchContext, event: Event): unknown {
+  const key = aliasKey(event);
+  if (key === undefined) return matchCanonicalEvent(context, event);
+  const matched = matchCanonicalEvent(context, canonicalPredicate(event) as Event);
+  return matched === undefined ? undefined : { [key]: (matched as Record<string, unknown>)[predicateAliases[key]!] };
+}
+
+function matchCanonicalEvent(context: MatchContext, event: Event): unknown {
   const { store, messages, elapsed } = context;
   if ("any" in event) return matchGroup(context, "any", event.any);
   if ("all" in event) return matchGroup(context, "all", event.all);

@@ -70,8 +70,7 @@ function fixture() {
     assert.ok(tool);
     return tool.execute("call", params as never, undefined, () => {}, ctx as never);
   };
-  const status = (task: number, status: string, data: object = {}) =>
-    execute("set_task_status", { task, status, ...data });
+  const status = (task: number, status: string, data: object = {}) => execute("task_status", { task, status, ...data });
   const command = (name: string, args: string) => {
     const registered = commands.get(name);
     assert.ok(registered);
@@ -85,7 +84,7 @@ function fixture() {
 test("native task completion records survive reopen and distinguish old legacy closes from explicit outcomes", async () => {
   const t = fixture();
   try {
-    await t.execute("create_task", { title: "First task" });
+    await t.execute("task_create", { title: "First task" });
     await t.status(1, "closed", { outcome: "Old summary" });
     const file = join(tasksRoot(t.group), "1", "task.json");
     // Simulate a legacy file created before structured completions existed.
@@ -96,13 +95,13 @@ test("native task completion records survive reopen and distinguish old legacy c
     assert.equal(legacy.completions[0]?.outcome, "unspecified");
     assert.equal(legacy.completions[0]?.detail, "Old summary");
     assert.equal(legacy.completions[0]?.changedBy, t.group.sessionId);
-    await t.execute("create_task", { title: "Second task" });
+    await t.execute("task_create", { title: "Second task" });
     await t.status(2, "closed", { completion: "failure", result: { reason: "blocked" } });
     assert.ok(BigInt(t.history(2).cursor) > BigInt(legacy.cursor), "completion IDs are group-wide");
     await t.status(1, "ready");
     const wait = selectEvents(t.group, t.member as never, {
       all: [
-        { any: [{ task_completion: { task: 1, outcome: "success", after: legacy.cursor } }, { timeout_ms: 1000 }] },
+        { any: [{ task_result: { task: 1, outcome: "success", after: legacy.cursor } }, { timeout_ms: 1000 }] },
         { task_status: { task: 1, status: "closed" } },
       ],
       timeout_ms: 1500,
@@ -112,10 +111,10 @@ test("native task completion records survive reopen and distinguish old legacy c
     assert.equal(history.completions.length, 2);
     assert.deepEqual(history.completions[1], legacy.completions[0]);
     assert.deepEqual((await wait).matched?.[0]?.event, {
-      any: [{ index: 0, event: { task_completion: history.completions[0] } }],
+      any: [{ index: 0, event: { task_result: history.completions[0] } }],
     });
     assert.deepEqual(history.completions[0]?.result, { count: 2 });
-    const passive = await t.execute("task_completions", { task: 1 });
+    const passive = await t.execute("task_results", { task: 1 });
     assert.deepEqual(passive.details, history);
     assert.deepEqual(readTaskCompletions({ ...t.group }, 1), history, "history survives a fresh group generation");
   } finally {
@@ -126,7 +125,7 @@ test("native task completion records survive reopen and distinguish old legacy c
 test("native task completion predicates are cursor-filtered and invalid lifecycle transitions do not write", async () => {
   const t = fixture();
   try {
-    await t.execute("create_task", { title: "Check outcome" });
+    await t.execute("task_create", { title: "Check outcome" });
     const file = join(tasksRoot(t.group), "1", "task.json");
     const initial = readFileSync(file, "utf8");
     await assert.rejects(t.status(1, "ready", { completion: "success" }), /only when closing/);
@@ -138,18 +137,18 @@ test("native task completion predicates are cursor-filtered and invalid lifecycl
     await t.status(1, "closed", { completion: "cancelled" });
     const latest = t.history(1);
     const stale = await selectEvents(t.group, t.member as never, {
-      any: [{ task_completion: { task: 1, outcome: "success", after: first.cursor } }],
+      any: [{ task_result: { task: 1, outcome: "success", after: first.cursor } }],
       timeout_ms: 10,
     });
     assert.equal(stale.reason, "timeout");
     const exact = await selectEvents(t.group, t.member as never, {
-      any: [{ task_completion: { task: 1, completionId: first.cursor } }],
+      any: [{ task_result: { task: 1, completionId: first.cursor } }],
     });
-    assert.deepEqual(exact.matched?.[0]?.event, { task_completion: latest.completions[1] });
+    assert.deepEqual(exact.matched?.[0]?.event, { task_result: latest.completions[1] });
     assert.throws(
       () =>
         selectEvents(t.group, t.member as never, {
-          any: [{ task_completion: { task: 1, completionId: first.cursor, after: "0" } }],
+          any: [{ task_result: { task: 1, completionId: first.cursor, after: "0" } }],
         }),
       /completionId or after/,
     );
@@ -161,7 +160,7 @@ test("native task completion predicates are cursor-filtered and invalid lifecycl
 test("native human task closure can declare an outcome without pretending a legacy summary proves success", async () => {
   const t = fixture();
   try {
-    await t.execute("create_task", { title: "Human closure" });
+    await t.execute("task_create", { title: "Human closure" });
     await t.command("ap-task-status", "1 closed --failure");
     assert.match(t.confirmations[0]!, /Completion: failure/);
     assert.match(t.notices.at(-1)!, /Completion: failure/);

@@ -1,3 +1,4 @@
+import { registerNamedTool } from "./tool-names.ts";
 import { randomUUID } from "node:crypto";
 import {
   existsSync,
@@ -974,8 +975,8 @@ function commandError(ctx: ExtensionCommandContext, error: unknown): void {
 
 /** Direct task management only: no messages, scheduling, delegation, host or SQLite. */
 export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
-  pi.registerTool({
-    name: "create_task",
+  registerNamedTool(pi, {
+    name: "task_create",
     label: "Create task",
     description:
       "Create a shared task with a one-line title and a directory. task.md is its full Markdown description; body writes it, while an existing task.md at path is kept. It starts as draft with no participants. parent makes it part of another task. workspace sets the cwd for opt-in namespaced peer launches (default task dir/workspace); it is not a sandbox. Creation starts no agent.",
@@ -1006,8 +1007,8 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
       );
     },
   });
-  pi.registerTool({
-    name: "set_task_title",
+  registerNamedTool(pi, {
+    name: "task_rename",
     label: "Set task title",
     description:
       "Set a shared task's one-line title. Edit task.md to change its description. This changes no participation and wakes no agent.",
@@ -1018,8 +1019,8 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
       return text(`Task ${id} is titled ${task.title}.`, { task });
     },
   });
-  pi.registerTool({
-    name: "work_on",
+  registerNamedTool(pi, {
+    name: "task_join",
     label: "Work on task",
     description:
       "Join a shared task and make it your focus; your identity is your native session ID, not a reusable display name. Other participants are unaffected. With pickup, join only if it is ready and unoccupied. The result states the task's facts. No agent is started or woken.",
@@ -1033,8 +1034,8 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
       );
     },
   });
-  pi.registerTool({
-    name: "leave_task",
+  registerNamedTool(pi, {
+    name: "task_leave",
     label: "Leave task",
     description:
       "End your participation in a shared task and clear it as your focus if applicable. Its status does not change, even when the last participant leaves.",
@@ -1045,8 +1046,8 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
       return text(`Left task ${id}.`, { task: readTask(group, id) });
     },
   });
-  pi.registerTool({
-    name: "set_task_status",
+  registerNamedTool(pi, {
+    name: "task_status",
     label: "Set task status",
     description:
       "Set a shared task to draft, ready or closed. Closing needs legacy outcome summary/reference or an explicit completion (success, failure, cancelled), with optional JSON result. Legacy closes are unspecified, not success. Draft/ready reopens without erasing completion history. The result names non-closed child tasks; no agent is started.",
@@ -1074,11 +1075,11 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
       );
     },
   });
-  pi.registerTool({
-    name: "task_completions",
+  registerNamedTool(pi, {
+    name: "task_results",
     label: "Read task completions",
     description:
-      "Passively read immutable completion history for a task, newest first, with a decimal-string cursor. Use this cursor as after in task_completion select to exclude prior closures, even after reopening.",
+      "Passively read immutable completion history for a task, newest first, with a decimal-string cursor. Use this cursor as after in task_result select to exclude prior closures, even after reopening.",
     parameters: Type.Object({ task: ID }, OBJECT),
     async execute(_id, { task }, _signal, _update, ctx) {
       const { group } = need(pi, current, ctx);
@@ -1086,8 +1087,8 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
       return text(JSON.stringify(result), result);
     },
   });
-  pi.registerTool({
-    name: "task_state",
+  registerNamedTool(pi, {
+    name: "state",
     label: "Task state",
     description:
       "Read or write task-local JSON state. Omit key to list; prefix matches the key and slash-delimited descendants. snapshot:true returns a cursor with the records; at reads a historical snapshot. Write value or remove:true with optional expected revision (null means absent). transaction atomically compares all entries first and then applies all writes, or none; expected-only entries act as guards. State has no built-in workflow meaning.",
@@ -1124,8 +1125,8 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
       return text(JSON.stringify(result), result);
     },
   });
-  pi.registerTool({
-    name: "claim",
+  registerNamedTool(pi, {
+    name: "lock",
     label: "Claim resource",
     description:
       "Atomically acquire exact group-wide resource names in exclusive (default) or shared mode, with optional task and lease_ms. Use resource or resources. Existing matching holdings are idempotent. release:true releases your own matching holdings; transfer_to names the recipient of a single holding. Advisory only; no OS enforcement.",

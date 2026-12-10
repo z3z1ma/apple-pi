@@ -413,10 +413,10 @@ export function createTasks({
       },
     }),
     defineOperation({
-      name: "create_task",
+      name: "task_create",
       description:
         "Create a task with a one-line `title`. The task is its directory, at `path` or under the workspace state directory. task.md there is its full description, Markdown as long and detailed as the work needs: `body` writes it; a task.md already at `path` is kept. The task's other files live beside it. It starts as draft, with no participants. `parent` makes it part of another task. `workspace` optionally configures the directory for opt-in namespaced execution (default: task directory/workspace).",
-      parameters: parameters.create_task,
+      parameters: parameters.task_create,
       run: (caller, { title, body, path, workspace, parent, deadline, budget }) => {
         const target = deadline === undefined ? null : normalizeDeadline(deadline);
         if (budget !== undefined) validateTaskBudget(budget);
@@ -446,17 +446,17 @@ export function createTasks({
       },
     }),
     defineOperation({
-      name: "set_task_title",
+      name: "task_rename",
       description:
         "Set a task's one-line title. Its description is task.md in its directory. Participants get a notice at their next inference.",
-      parameters: parameters.set_task_title,
+      parameters: parameters.task_rename,
       run: (caller, { task, title }) => {
         const notice = setTaskTitle(caller.trajectory, task, title);
         return { text: `Task ${task} is titled ${title.trim()}.`, ref: `message:${notice}` };
       },
     }),
     defineOperation({
-      name: "work_on",
+      name: "task_join",
       description:
         "Join a task and make it your focus; other participants are unaffected. With `pickup`, join only if the task is ready and has no participants. With `when`, join only if that read-only introspect query, `params` bound to its ?, returns a row. " +
         "The check and the join are one atomic step with no other change between them: agents that want the same work under one rule cannot both take it. The result states the task's facts. Participants get a notice at their next inference.",
@@ -483,7 +483,7 @@ export function createTasks({
       },
     }),
     defineOperation({
-      name: "leave_task",
+      name: "task_leave",
       description:
         "End your participation in a task. Its status does not change. Participants get a notice at their next inference.",
       parameters: Type.Object({ task: Type.Integer() }),
@@ -493,7 +493,7 @@ export function createTasks({
       },
     }),
     defineOperation({
-      name: "task_completions",
+      name: "task_results",
       description:
         "Read immutable task closure records, newest first, and a completion cursor (0 if never closed). Legacy closures have unspecified outcome. Reopening preserves prior records. Does not wake anyone.",
       parameters: Type.Object({ task: Type.Integer() }),
@@ -504,10 +504,10 @@ export function createTasks({
       },
     }),
     defineOperation({
-      name: "set_task_status",
+      name: "task_status",
       description:
         "Set a task to draft, ready or closed. Closing needs legacy `outcome` text or explicit `completion` (success/failure/cancelled), may include a structured `result`, and returns the task's unanswered requests and its tasks that are not closed; draft or ready reopens a closed task. Participants get a notice at their next inference.",
-      parameters: parameters.set_task_status,
+      parameters: parameters.task_status,
       run: (caller, { task, status, outcome, completion, result }) => {
         const { notice } = setTaskStatus(caller.trajectory, task, status, outcome || undefined, completion, result);
         const ref = `message:${notice}`;

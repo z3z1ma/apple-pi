@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync, constants } from "node:sqlite";
 import { test } from "node:test";
+import { armSelect, resolveSelect, selectParameters } from "../src/select.ts";
 import { openReader, openStore, Refusal, restoreDatabase } from "../src/store.ts";
 
 test("the runtime reads live and closed WAL databases through read-only SQLite connections", (t) => {
@@ -49,24 +50,23 @@ test("SQLite supports authorizer installation, denial and removal", () => {
 // The fixtures contain record and derived DDL from the actual historical commits, not a
 // current database with a different version number. The intermediate supported ID has
 // the oldest shape plus the two nullable attachment columns, before budgets existed.
-const versions = [-784036270, -726817921, -496260161, 915295238, -1683831077, -1069975186, -1501401728];
+const versions = [-784036270, -726817921, -496260161, 915295238, -1683831077, -1069975186, -1501401728, 314032386];
 
-const budgetVersions = [-496260161, 915295238, -1683831077, -1069975186, -1501401728];
+const budgetVersions = [-496260161, 915295238, -1683831077, -1069975186, -1501401728, 314032386];
 
 function legacyDatabase(path: string, version: number) {
   const db = new DatabaseSync(path);
   const fixture =
-    version === -1501401728
-      ? "before-task-substrate"
-      : version === -1069975186
-        ? "before-run-completions"
-        : version === -1683831077
-          ? "before-task-coordination"
-          : version === 915295238
-            ? "before-retained-readings"
-            : version === -496260161
-              ? "before-observations-and-deadlines"
-              : "before-message-refs";
+    (
+      {
+        [314032386]: "before-predicate-names",
+        [-1501401728]: "before-task-substrate",
+        [-1069975186]: "before-run-completions",
+        [-1683831077]: "before-task-coordination",
+        [915295238]: "before-retained-readings",
+        [-496260161]: "before-observations-and-deadlines",
+      } as Record<number, string>
+    )[version] ?? "before-message-refs";
   db.exec(readFileSync(join(import.meta.dirname, "fixtures", "schema", `${fixture}.sql`), "utf8"));
   if (version === -726817921) {
     db.exec(`ALTER TABLE messages ADD COLUMN refs TEXT; ALTER TABLE script_calls ADD COLUMN result_json TEXT;
@@ -88,7 +88,7 @@ function legacyDatabase(path: string, version: number) {
     INSERT INTO entry_text(rowid,text) SELECT rowid,'historical witness' FROM entries;`);
   db.exec(`INSERT INTO task_status(id,task_id,status,outcome,changed_by,created_at) VALUES
     (1,1,'closed','legacy close','a','2026-01-02'), (2,1,'draft',NULL,'a','2026-01-03');`);
-  if ([-1069975186, -1501401728].includes(version))
+  if ([-1069975186, -1501401728, 314032386].includes(version))
     db.exec(`INSERT INTO claims(id,resource,task_id,owner_id,acquired_at) VALUES (1,'legacy-active',1,'a','2026-01-01');
       INSERT INTO claims(id,resource,task_id,owner_id,acquired_at,released_at,released_by,release_reason)
         VALUES (2,'legacy-released',1,'a','2026-01-01','2026-01-02','a','explicit');`);
@@ -128,7 +128,7 @@ function assertUpgraded(path: string, version: number) {
   }
   const reader = openReader(path);
   try {
-    assert.deepEqual(reader.query("PRAGMA user_version").rows, [[314032386]]);
+    assert.deepEqual(reader.query("PRAGMA user_version").rows, [[694417728]]);
     assert.deepEqual(reader.query("SELECT schema_id FROM derived").rows, [[-1799657385]]);
     assert.deepEqual(reader.query("PRAGMA integrity_check").rows, [["ok"]]);
     assert.deepEqual(reader.query("PRAGMA foreign_key_check").rows, []);
@@ -138,7 +138,7 @@ function assertUpgraded(path: string, version: number) {
     assert.deepEqual(reader.query("SELECT responses FROM budgets").rows, budgetVersions.includes(version) ? [[3]] : []);
     assert.deepEqual(reader.query("SELECT count(*) FROM observations").rows, [[0]]);
     assert.deepEqual(reader.query("SELECT count(*) FROM task_state").rows, [[0]]);
-    const hadClaims = [-1069975186, -1501401728].includes(version);
+    const hadClaims = [-1069975186, -1501401728, 314032386].includes(version);
     assert.deepEqual(
       reader.query("SELECT resource, mode, expires_at FROM active_claims").rows,
       hadClaims ? [["legacy-active", "exclusive", null]] : [],
@@ -230,4 +230,66 @@ test("a failed legacy upgrade rolls back earlier DDL and keeps its original vers
   const before = readFileSync(path);
   assert.throws(() => openStore(path), /index named observations/);
   assert.deepEqual(readFileSync(path), before);
+});
+
+test("predicate vocabulary migration preserves historical armed leaves and evidence, and graphs both spellings", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "apple-pi-predicate-names-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "workspace.db");
+  legacyDatabase(path, 314032386);
+  const seed = new DatabaseSync(path);
+  const legacy = [
+    { agent_completion: { agent: "a", outcome: "success" } },
+    { task_completion: { task: 1, completionId: "1" } },
+    { task_execution: { task: 1, state: "idle" } },
+    { task_state: { task: 1, key: "opaque", value: { task_state: "opaque", claim_available: true } } },
+    { claim_release: "legacy-active" },
+    { claim_available: { resource: "legacy-active" } },
+  ];
+  seed.exec(`INSERT INTO trajectories(id,name,cwd,created_at) VALUES ('b','Kit','/','2026-01-01');
+    INSERT INTO coordination_runs(id,trajectory_id,host_id,start_seq,wake_ids,started_at,ended_at)
+      VALUES (1,'a','h',0,'[]','2026-01-01','2026-01-02');
+    INSERT INTO run_completions VALUES (1,'success','{"count":2}',NULL,'{}');
+    INSERT INTO task_state_events(task_id,key,value,created_at) VALUES (1,'opaque','{"task_state":"opaque","claim_available":true}','2026-01-01');`);
+  const raw = JSON.stringify([{ all: legacy }]);
+  seed.prepare("INSERT INTO select_waits VALUES ('b','any',?,NULL,'2026-01-02')").run(raw);
+  seed.close();
+  const store = openStore(path);
+  const reader = openReader(path);
+  const other = new DatabaseSync(path);
+  t.after(() => {
+    other.close();
+    reader.close();
+    store.close();
+  });
+  assert.equal(store.selectWait("b")?.events, raw);
+  const canonical = ["run_completion", "task_result", "task_control", "state", "lock_release", "lock_available"];
+  const old = legacy.map((leaf) => Object.keys(leaf)[0]!);
+  const queryKinds = (id: string) =>
+    reader
+      .query("SELECT relation FROM dependency_edges WHERE origin='select' AND source_key=? ORDER BY record_key", [id])
+      .rows.flat();
+  assert.deepEqual(queryKinds("b"), old);
+  assert.equal(resolveSelect(store, "b"), false);
+  assert.deepEqual(reader.query("SELECT kind,resource FROM claim_wait_blockers ORDER BY path").rows, [
+    ["claim_release", "legacy-active"],
+    ["claim_available", "legacy-active"],
+  ]);
+  other.exec("UPDATE claims SET released_at='2026-01-03',release_reason='explicit' WHERE resource='legacy-active'");
+  assert.equal(resolveSelect(store, "b"), true);
+  // New calls using aliases are normalized to canonical keys; opaque state values are not rewritten.
+  armSelect(store, "b", {
+    any: [{ all: [{ agent_completion: { agent: "Mira", outcome: "success" } }, ...legacy.slice(1)] }],
+  });
+  assert.deepEqual(queryKinds("b"), canonical);
+  assert.equal(resolveSelect(store, "b"), true);
+  const evidence = reader.query("SELECT body FROM messages WHERE body LIKE 'Select resumed:%' ORDER BY id").rows;
+  const matches = (evidence as unknown[][]).map(
+    ([body]) => JSON.parse(String(body).slice("Select resumed: ".length)).any[0].event.all,
+  );
+  for (let i = 0; i < canonical.length; i++) {
+    assert.deepEqual(matches[0][i].event[old[i]!], matches[1][i].event[canonical[i]!]);
+  }
+  // Legacy predicate names are accepted at runtime but not in the schema advertised to the model.
+  for (const key of old) assert.ok(!JSON.stringify(selectParameters).includes(`"${key}"`));
 });

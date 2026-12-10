@@ -27,7 +27,7 @@ charged as task commands: they run as their registered owner, not necessarily th
 invoking run. Commands launched outside a recorded run are likewise unowned. Pre-upgrade unowned history is not retroactively attributed.
 
 A task may be created with `budget`, and the human may replace or clear it with
-`set_budget {task, budget}`. This is distinct from `set_budget {name, budget}` for a
+`budget {task, budget}`. This is distinct from `budget {name, budget}` for a
 trajectory's spending subtree; the two measurements overlap and are not additive.
 Task budget dimensions:
 

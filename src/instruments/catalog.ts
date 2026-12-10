@@ -20,6 +20,7 @@
 // Testing: the example must validate (test/instruments-validate.test.ts checks every one); the generated reference
 // lists it in its family's part with no further work; put a browser test at the public seam in test/instruments.test.ts when it acts.
 import { z } from "zod";
+import { canonicalOperationName } from "../core/operation-names.ts";
 import { parameters } from "../parameters.ts";
 import { charts } from "./components/charts.ts";
 import { data } from "./components/data.ts";
@@ -61,7 +62,7 @@ export const reference = z
   .regex(/^((entry|file|task|agent):\S+|view:\S.*)$/, "a reference: entry:, file:, task:, agent: or view:");
 
 // The operations a view can propose: every host operation except introspect and verify, which make no record to link
-// to the view; work_on and leave_task, which only an agent can call; and stop, retire, set_budget and set_deadline, which are
+// to the view; task_join and task_leave, which only an agent can call; and stop, retire, budget and deadline, which are
 // dedicated host controls. In particular a view's durable allows-acts grant must not permit budget adjustments.
 // bash is a tool, not an operation.
 export const proposable = Object.keys(parameters) as [keyof typeof parameters, ...(keyof typeof parameters)[]];
@@ -70,23 +71,23 @@ export const nonProposable = new Set([
   "introspect",
   "workspace_sql",
   "verify",
-  "work_on",
-  "leave_task",
+  "task_join",
+  "task_leave",
   "stop",
   "retire",
-  "set_budget",
-  "set_deadline",
+  "budget",
+  "deadline",
   "select",
   "yield",
-  "finish",
-  "context_checkpoint",
-  "diagnostics",
-  "completions",
-  "task_completions",
-  "task_execution",
+  "exit",
+  "checkpoint",
+  "stats",
+  "runs",
+  "task_results",
+  "task_control",
   "task_usage",
-  "task_state",
-  "claim",
+  "state",
+  "lock",
 ]);
 // The name of an operation an agent made: its file name without suffix.
 export const madeName = /^[a-z0-9-]+$/;
@@ -121,16 +122,10 @@ export const actions = {
     params: z.strictObject({
       operation: z.union([
         z.enum(proposable),
-        z
-          .string()
-          .regex(
-            madeName,
-            "a host operation a view proposes, or an operation an agent made: lower-case letters, digits and hyphens",
-          )
-          .refine(
-            (name) => !nonProposable.has(name),
-            "a host operation a view proposes, or an operation an agent made",
-          ),
+        z.string().refine((name) => {
+          const canonical = canonicalOperationName(name);
+          return Object.hasOwn(parameters, canonical) || (madeName.test(name) && !nonProposable.has(canonical));
+        }, "a host operation a view proposes, or an operation an agent made: lower-case letters, digits and hyphens"),
       ]),
       params: z.record(z.string(), z.unknown()).optional(),
     }),

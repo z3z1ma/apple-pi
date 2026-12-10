@@ -91,19 +91,19 @@ FROM terminals t JOIN terminal_run_owners x ON x.terminal_id=t.id JOIN run_task_
 JOIN coordination_runs r ON r.id=x.run_id WHERE t.state!='ended' AND ro.task_id IS NOT NULL;
 
 CREATE VIEW IF NOT EXISTS claim_wait_resources AS
-SELECT trajectory_id,path,'claim_release' AS kind,json_extract(event,'$.claim_release') AS resource,
-  NULL AS task_id,NULL AS mode FROM select_wait_nodes WHERE kind='claim_release'
+SELECT trajectory_id,path,kind,json_extract(event,'$.' || kind) AS resource,
+  NULL AS task_id,NULL AS mode FROM select_wait_nodes WHERE kind IN ('claim_release','lock_release')
 UNION ALL
-SELECT n.trajectory_id,n.path,'claim_available',j.value,json_extract(n.event,'$.claim_available.task'),
-  coalesce(json_extract(n.event,'$.claim_available.mode'),'exclusive')
-FROM select_wait_nodes n, json_each(coalesce(json_extract(n.event,'$.claim_available.resources'),
-  json_array(json_extract(n.event,'$.claim_available.resource')))) j
-WHERE n.kind='claim_available' AND j.value IS NOT NULL;
+SELECT n.trajectory_id,n.path,n.kind,j.value,json_extract(n.event,'$.' || n.kind || '.task'),
+  coalesce(json_extract(n.event,'$.' || n.kind || '.mode'),'exclusive')
+FROM select_wait_nodes n, json_each(coalesce(json_extract(n.event,'$.' || n.kind || '.resources'),
+  json_array(json_extract(n.event,'$.' || n.kind || '.resource')))) j
+WHERE n.kind IN ('claim_available','lock_available') AND j.value IS NOT NULL;
 
 CREATE VIEW IF NOT EXISTS claim_wait_blockers AS
 SELECT w.trajectory_id,w.path,w.kind,w.resource,c.id AS claim_id,c.owner_id,c.owner,c.task_id,c.mode,c.expires_at
 FROM claim_wait_resources w JOIN active_claims c ON c.resource=w.resource
-WHERE w.kind='claim_release'
+WHERE w.kind IN ('claim_release','lock_release')
   OR (c.owner_id IS w.trajectory_id AND (c.task_id IS NOT w.task_id OR c.mode!=w.mode))
   OR (c.owner_id IS NOT w.trajectory_id AND (c.mode='exclusive' OR w.mode='exclusive'));
 
@@ -112,14 +112,14 @@ WITH waits AS (SELECT trajectory_id, path, kind,
   json_extract(event, '$.' || kind) AS predicate FROM select_wait_nodes WHERE kind NOT IN ('any','all')),
 wait_targets AS (
   SELECT trajectory_id, path, kind, 'trajectory' AS target_kind,
-    CASE kind WHEN 'agent_idle' THEN predicate WHEN 'agent_completion' THEN json_extract(predicate, '$.agent') END AS target_key,
-    predicate FROM waits WHERE kind IN ('agent_idle','agent_completion')
+    CASE kind WHEN 'agent_idle' THEN predicate ELSE json_extract(predicate, '$.agent') END AS target_key,
+    predicate FROM waits WHERE kind IN ('agent_idle','agent_completion','run_completion')
   UNION ALL
   SELECT trajectory_id,path,kind, 'command', CASE WHEN json_type(predicate)='object' THEN json_extract(predicate,'$.id') ELSE predicate END, predicate
     FROM waits WHERE kind IN ('command_exit','command_event')
   UNION ALL
   SELECT trajectory_id,path,kind,'task',json_extract(predicate,'$.task'),predicate FROM waits
-    WHERE kind IN ('task_status','task_state','task_completion','task_execution','task_budget','message','observation')
+    WHERE kind IN ('task_status','task_state','state','task_completion','task_result','task_execution','task_control','task_budget','message','observation')
   UNION ALL
   SELECT trajectory_id,path,kind,CASE WHEN json_extract(predicate,'$.from')='human' THEN 'human' ELSE 'trajectory' END,
     json_extract(predicate,'$.from'),predicate FROM waits WHERE kind='message'

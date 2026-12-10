@@ -175,6 +175,9 @@ test("the generated reference is an index with a line per component and every ac
   );
   for (const action of Object.keys(actions)) assert.ok(index.includes(`\n- ${action} {`), action);
   assert.match(index, /check\.ts <file>/);
+  const propose = index.split("\n").find((line) => line.startsWith("- propose "))!;
+  assert.match(propose, /"task_create".*"task_rename".*"task_status"/);
+  assert.doesNotMatch(propose, /"(?:start|create_task|set_task_title|set_task_status)"/);
 });
 
 test("the checker warns where ${…} sits in a plain string, which renders as written, and not inside $template", () => {

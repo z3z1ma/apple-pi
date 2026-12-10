@@ -47,9 +47,9 @@ function transfer(
 
 export function claimOperation(store: Store, changed: () => void) {
   return defineOperation({
-    name: "claim",
+    name: "lock",
     description:
-      "Atomically acquire advisory claims on exact workspace-global resource names (resource or resources). Exclusive by default; shared permits other shared owners. On contention none are acquired; blockers lists conflicting holdings. Repeated same-owner/task/mode acquisition is idempotent and does not renew or convert holdings. Optional lease_ms expires at a durable deadline. release:true releases your matching claims (human clears all); transfer_to moves one holding to an active trajectory or human, retaining mode, task and deadline. Claims survive idle runs and restarts, and retirement releases them. Use select claim_available to wait for compatible acquisition (not a reservation); claim_release waits for a completely free resource. Query active_claims and claims history.",
+      "Atomically acquire advisory claims on exact workspace-global resource names (resource or resources). Exclusive by default; shared permits other shared owners. On contention none are acquired; blockers lists conflicting holdings. Repeated same-owner/task/mode acquisition is idempotent and does not renew or convert holdings. Optional lease_ms expires at a durable deadline. release:true releases your matching claims (human clears all); transfer_to moves one holding to an active trajectory or human, retaining mode, task and deadline. Claims survive idle runs and restarts, and retirement releases them. Use select lock_available to wait for compatible acquisition (not a reservation); lock_release waits for a completely free resource. Query active_claims and claims history.",
     parameters,
     run(caller, args) {
       const request = normalizeClaimRequest(args);

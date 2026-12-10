@@ -24,7 +24,7 @@ const LEAF = Type.Union([
   Type.Object({ agent_idle: Type.String() }, OBJECT),
   Type.Object(
     {
-      task_state: Type.Object(
+      state: Type.Object(
         {
           task: Type.Integer({ minimum: 1 }),
           key: Type.Optional(Type.String()),
@@ -52,7 +52,7 @@ const LEAF = Type.Union([
   ),
   Type.Object(
     {
-      task_completion: taskCompletionFilter,
+      task_result: taskCompletionFilter,
     },
     OBJECT,
   ),
@@ -71,7 +71,7 @@ const LEAF = Type.Union([
   ),
   Type.Object(
     {
-      task_execution: Type.Object(
+      task_control: Type.Object(
         {
           task: Type.Integer({ minimum: 1 }),
           state: Type.Union([
@@ -86,12 +86,12 @@ const LEAF = Type.Union([
     },
     OBJECT,
   ),
-  Type.Object({ claim_release: Type.String() }, OBJECT),
-  Type.Object({ claim_available: CLAIM_REQUEST }, OBJECT),
+  Type.Object({ lock_release: Type.String() }, OBJECT),
+  Type.Object({ lock_available: CLAIM_REQUEST }, OBJECT),
   Type.Object({ timeout_ms: TIMEOUT }, OBJECT),
   Type.Object(
     {
-      agent_completion: Type.Object(
+      run_completion: Type.Object(
         {
           agent: Type.String(),
           outcome: Type.Optional(RUN_OUTCOME),
@@ -126,19 +126,46 @@ export const SELECT_PARAMETERS = Type.Unsafe<Parameters>(
     OBJECT,
   ),
 );
+const legacyKeys: Readonly<Record<string, string>> = {
+  agent_completion: "run_completion",
+  task_completion: "task_result",
+  task_state: "state",
+  task_execution: "task_control",
+  claim_release: "lock_release",
+  claim_available: "lock_available",
+};
+
+function normalizeEventKeys(event: Record<string, unknown>): Record<string, unknown> {
+  const result = { ...event };
+  for (const [old, canonical] of Object.entries(legacyKeys)) {
+    if (Object.hasOwn(event, old) && !Object.hasOwn(event, canonical)) {
+      result[canonical] = result[old];
+      delete result[old];
+    }
+  }
+  return result;
+}
+
+/** Normalize only event objects, leaving filter values and malformed events unchanged. */
+export function prepareSelectArguments(args: unknown): Parameters {
+  let count = 0;
+  function visit(value: unknown, depth: number): unknown {
+    if (++count > 1025 || depth > 33) throw Error("Select exceeds 1024 event nodes or 32 levels.");
+    if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+    const event = value as Record<string, unknown>;
+    const result = normalizeEventKeys(event);
+    for (const group of ["any", "all"]) {
+      if (Array.isArray(event[group])) result[group] = event[group].map((child) => visit(child, depth + 1));
+    }
+    return result;
+  }
+  return visit(args, 1) as Parameters;
+}
 function validateLeaf(event: Leaf) {
-  if ("claim_available" in event) claimResources(event.claim_available);
-  if (
-    "agent_completion" in event &&
-    event.agent_completion.after !== undefined &&
-    event.agent_completion.runId !== undefined
-  )
+  if ("lock_available" in event) claimResources(event.lock_available);
+  if ("run_completion" in event && event.run_completion.after !== undefined && event.run_completion.runId !== undefined)
     throw Error("Specify runId or after, not both.");
-  if (
-    "task_completion" in event &&
-    event.task_completion.after !== undefined &&
-    event.task_completion.completionId !== undefined
-  )
+  if ("task_result" in event && event.task_result.after !== undefined && event.task_result.completionId !== undefined)
     throw Error("Specify completionId or after, not both.");
 }
 function validateEvents(events: WaitEvent[]) {
@@ -156,10 +183,10 @@ function validateEvents(events: WaitEvent[]) {
 type Member = Group["members"] extends Map<string, infer T> ? T : never;
 type Envelope = Member["mailbox"][number];
 type Evidence =
-  | { task_state: { task: number; key: string; revision: number; value?: unknown; absent?: true } }
+  | { state: { task: number; key: string; revision: number; value?: unknown; absent?: true } }
   | Leaf
-  | { task_completion: TaskCompletion }
-  | { agent_completion: Completion }
+  | { task_result: TaskCompletion }
+  | { run_completion: Completion }
   | { any: IndexedEvidence[] }
   | { all: IndexedEvidence[] };
 interface IndexedEvidence {
@@ -186,15 +213,15 @@ function peerIdle(group: Group, name: string) {
   if (!peer) throw Error(`Unknown agent ${name}.`);
   return !peer.stopped && !peer.stopping && peer.idle();
 }
-type StateFilter = Extract<WaitEvent, { task_state: unknown }>["task_state"];
+type StateFilter = Extract<WaitEvent, { state: unknown }>["state"];
 function validateStateFilter(filter: StateFilter): void {
   const { key, prefix, after, absent } = filter;
-  if (absent && Object.hasOwn(filter, "value")) throw Error("task_state cannot use both value and absent.");
+  if (absent && Object.hasOwn(filter, "value")) throw Error("state cannot use both value and absent.");
   if (key !== undefined && prefix !== undefined) throw Error("Use key or prefix, not both.");
   if ([key, prefix].some((s) => s !== undefined && (!s.trim() || s.length > 200)))
     throw Error("State key or prefix needs 1–200 characters.");
   if (after === undefined && key === undefined)
-    throw Error("A level task_state wait needs a key; use after for prefix or whole-task changes.");
+    throw Error("A level state wait needs a key; use after for prefix or whole-task changes.");
 }
 function stateValueMatches(filter: StateFilter, value: unknown, removed: boolean): boolean {
   const hasValue = Object.hasOwn(filter, "value");
@@ -203,7 +230,7 @@ function stateValueMatches(filter: StateFilter, value: unknown, removed: boolean
     : !filter.absent && (!hasValue || isDeepStrictEqual(value, filter.value));
 }
 function historicalStateMatch(group: Group, filter: StateFilter, after: number): Match | undefined {
-  if (!Number.isSafeInteger(after) || after < 0) throw Error("Invalid task_state cursor.");
+  if (!Number.isSafeInteger(after) || after < 0) throw Error("Invalid state cursor.");
   const match = listTaskStateEvents(group, filter.task).find(
     (entry) =>
       entry.revision > after &&
@@ -213,7 +240,7 @@ function historicalStateMatch(group: Group, filter: StateFilter, after: number):
   if (!match) return;
   return {
     event: {
-      task_state: {
+      state: {
         task: filter.task,
         key: match.key,
         revision: match.revision,
@@ -222,15 +249,15 @@ function historicalStateMatch(group: Group, filter: StateFilter, after: number):
     },
   };
 }
-function stateMatches(group: Group, event: Extract<WaitEvent, { task_state: unknown }>): Match | undefined {
-  const filter = event.task_state;
+function stateMatches(group: Group, event: Extract<WaitEvent, { state: unknown }>): Match | undefined {
+  const filter = event.state;
   const { task, key, after, absent } = filter;
   validateStateFilter(filter);
   if (after !== undefined) return historicalStateMatch(group, filter, after);
   const state = readTaskState(group, task, key!);
-  if (absent) return state === null ? { event: { task_state: { task, key: key!, absent: true } } } : undefined;
+  if (absent) return state === null ? { event: { state: { task, key: key!, absent: true } } } : undefined;
   if (!state || !stateValueMatches(filter, state.value, false)) return;
-  return { event: { task_state: { task, key: state.key, revision: state.revision, value: state.value } } };
+  return { event: { state: { task, key: state.key, revision: state.revision, value: state.value } } };
 }
 interface Evaluation {
   group: Group;
@@ -255,12 +282,12 @@ function matchLeaf(ctx: Evaluation, event: Leaf): Match | undefined {
     ctx.next = Math.min(ctx.next, event.timeout_ms);
     return;
   }
-  if ("agent_completion" in event) {
-    const completion = matchCompletion(group, event.agent_completion);
-    return completion ? { event: { agent_completion: completion } } : undefined;
+  if ("run_completion" in event) {
+    const completion = matchCompletion(group, event.run_completion);
+    return completion ? { event: { run_completion: completion } } : undefined;
   }
   if ("message" in event) return matchingMail(member, event);
-  if ("claim_available" in event || "claim_release" in event) return matchClaim(ctx, event);
+  if ("lock_available" in event || "lock_release" in event) return matchClaim(ctx, event);
   return matchState(group, event);
 }
 function matchState(
@@ -268,41 +295,41 @@ function matchState(
   event: Exclude<
     Leaf,
     | { timeout_ms: number }
-    | { agent_completion: unknown }
+    | { run_completion: unknown }
     | { message: unknown }
-    | { claim_available: unknown }
-    | { claim_release: string }
+    | { lock_available: unknown }
+    | { lock_release: string }
   >,
 ): Match | undefined {
-  if ("task_completion" in event) {
-    const completion = matchTaskCompletion(group, event.task_completion);
-    return completion ? { event: { task_completion: completion } } : undefined;
+  if ("task_result" in event) {
+    const completion = matchTaskCompletion(group, event.task_result);
+    return completion ? { event: { task_result: completion } } : undefined;
   }
   if ("agent_idle" in event) return peerIdle(group, event.agent_idle) ? { event } : undefined;
-  if ("task_state" in event) return stateMatches(group, event);
-  if ("task_budget" in event || "task_execution" in event) return matchExecution(group, event);
+  if ("state" in event) return stateMatches(group, event);
+  if ("task_budget" in event || "task_control" in event) return matchExecution(group, event);
   if ("task_status" in event)
     return readTask(group, event.task_status.task).status === event.task_status.status ? { event } : undefined;
   return undefined;
 }
 function matchExecution(
   group: Group,
-  event: Extract<Leaf, { task_budget: unknown } | { task_execution: unknown }>,
+  event: Extract<Leaf, { task_budget: unknown } | { task_control: unknown }>,
 ): Match | undefined {
   if ("task_budget" in event)
     return budgetReached(group, event.task_budget.task, event.task_budget.dimension, event.task_budget.threshold)
       ? { event }
       : undefined;
-  return matchesTaskExecution(group, event.task_execution.task, event.task_execution.state) ? { event } : undefined;
+  return matchesTaskExecution(group, event.task_control.task, event.task_control.state) ? { event } : undefined;
 }
 function matchClaim(
   ctx: Evaluation,
-  event: Extract<Leaf, { claim_available: unknown } | { claim_release: string }>,
+  event: Extract<Leaf, { lock_available: unknown } | { lock_release: string }>,
 ): Match | undefined {
   const blockers =
-    "claim_available" in event
-      ? claimBlockers(ctx.group, event.claim_available, ctx.member)
-      : listClaims(ctx.group).filter((claim) => claim.resource === event.claim_release);
+    "lock_available" in event
+      ? claimBlockers(ctx.group, event.lock_available, ctx.member)
+      : listClaims(ctx.group).filter((claim) => claim.resource === event.lock_release);
   if (!blockers.length) return { event };
   // A lease deadline is an independent wake source, even with no peer activity.
   for (const blocker of blockers) {
@@ -330,6 +357,7 @@ function exposeMail(e: Envelope) {
   return { id: e.id, from: e.from, text: e.text, quiet: e.quiet, ...(e.refs ? { refs: e.refs } : {}) };
 }
 export function selectEvents(group: Group, member: Member, params: Parameters, signal?: AbortSignal) {
+  params = prepareSelectArguments(params);
   if ((params.any && params.all) || (!params.any && !params.all && params.timeout_ms === undefined))
     throw Error("Specify any or all, or timeout_ms alone.");
   const events = params.any ?? params.all ?? [];

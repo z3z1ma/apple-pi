@@ -24,7 +24,7 @@ const link = Type.Object({ after: cursor, from: text, relation: text, to: text }
 const humanAnswer = Type.Object({ request: Type.Integer(), after: cursor }, strict);
 const artifactRevision = Type.Object({ path: Type.String(), after: cursor, revision: text }, strict);
 export const recordLeaves = [
-  Type.Object({ task_state: taskState }, strict),
+  Type.Object({ state: taskState }, strict),
   Type.Object({ observation }, strict),
   Type.Object({ link }, strict),
   Type.Object({ human_answer: humanAnswer }, strict),
@@ -34,7 +34,7 @@ export type RecordLeaf = Static<(typeof recordLeaves)[number]>;
 
 export function isRecordLeaf(event: object): event is RecordLeaf {
   return (
-    "task_state" in event ||
+    "state" in event ||
     "observation" in event ||
     "link" in event ||
     "human_answer" in event ||
@@ -104,12 +104,12 @@ function validateStateLeaf(store: Store, filter: Static<typeof taskState>) {
   if (absent && Object.hasOwn(filter, "value")) throw new Error("Use absent or value, not both.");
   if (key !== undefined && prefix !== undefined) throw new Error("Use key or prefix, not both.");
   if (after === undefined && key === undefined)
-    throw new Error("A level task_state wait needs a key; use after for a prefix or whole-task change.");
+    throw new Error("A level state wait needs a key; use after for a prefix or whole-task change.");
   if ([key, prefix].some((s) => s !== undefined && (!s.trim() || s.length > 200)))
     throw new Error("State key or prefix needs 1–200 characters.");
 }
 export function validateRecordLeaf(store: Store, event: RecordLeaf) {
-  if ("task_state" in event) validateStateLeaf(store, event.task_state);
+  if ("state" in event) validateStateLeaf(store, event.state);
   if ("observation" in event && event.observation.task !== undefined) store.task(event.observation.task);
   if ("human_answer" in event && !store.selectHumanRequest(event.human_answer.request))
     throw new Error("No such request to the human.");
@@ -122,7 +122,7 @@ function matchTaskState(store: Store, filter: Static<typeof taskState>) {
     const row = store.selectTaskStateEvent(filter);
     if (!row) return undefined;
     return {
-      task_state: {
+      state: {
         task,
         key: row.key,
         revision: row.revision,
@@ -131,12 +131,12 @@ function matchTaskState(store: Store, filter: Static<typeof taskState>) {
     };
   }
   const row = store.selectTaskValue(task, key!);
-  if (absent) return row ? undefined : { task_state: { task, key, absent: true } };
+  if (absent) return row ? undefined : { state: { task, key, absent: true } };
   if (!row || !valueMatches(filter, row.value!)) return undefined;
-  return { task_state: { task, key, revision: row.revision, value: JSON.parse(String(row.value)) as unknown } };
+  return { state: { task, key, revision: row.revision, value: JSON.parse(String(row.value)) as unknown } };
 }
 export function matchRecordLeaf(store: Store, event: RecordLeaf) {
-  if ("task_state" in event) return matchTaskState(store, event.task_state);
+  if ("state" in event) return matchTaskState(store, event.state);
   if ("observation" in event) {
     const row = store.selectObservation(event.observation);
     return row ? { observation: row } : undefined;

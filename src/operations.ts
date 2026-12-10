@@ -24,11 +24,12 @@ export interface Operation<T extends TObject = TObject> {
   name: string;
   description: string;
   parameters: T;
+  prepareArguments?: (input: unknown) => unknown;
   run: (caller: Caller, params: Static<T>, signal?: AbortSignal) => Result | Promise<Result>;
 }
 
 // What the operations list shows and checks of an operation.
-export type Described = Pick<Operation, "name" | "description" | "parameters">;
+export type Described = Pick<Operation, "name" | "description" | "parameters" | "prepareArguments">;
 
 export const defineOperation = <T extends TObject>(operation: Operation<T>) => operation as unknown as Operation;
 
@@ -54,7 +55,7 @@ export const validate = (operation: Described, params: unknown) =>
     type: "toolCall",
     id: "",
     name: operation.name,
-    arguments: coerce(operation.parameters, params),
+    arguments: coerce(operation.parameters, operation.prepareArguments ? operation.prepareArguments(params) : params),
   });
 
 export function toTool(operation: Operation, caller: Caller) {
@@ -63,7 +64,8 @@ export function toTool(operation: Operation, caller: Caller) {
     label: operation.name,
     description: operation.description,
     parameters: operation.parameters,
-    prepareArguments: (args) => coerce(operation.parameters, args),
+    prepareArguments: (args) =>
+      coerce(operation.parameters, operation.prepareArguments ? operation.prepareArguments(args) : args),
     execute: async (_id, params, signal) => {
       const result = await operation.run(caller, params, signal);
       return { content: [{ type: "text" as const, text: result.text }], details: result };

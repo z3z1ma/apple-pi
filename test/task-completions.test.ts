@@ -94,6 +94,6 @@ test("task_completion with after ignores previous closure and wrong outcome, exa
   const evidence = rows(state, "SELECT body FROM messages WHERE body LIKE 'Select resumed:%' ORDER BY id").map(
     ([body]) => JSON.parse(String(body).slice("Select resumed: ".length)),
   );
-  assert.deepEqual(evidence[0].any[0].event.task_completion.result, { output: 7 });
-  assert.equal(evidence[1].all[0].event.task_completion.id, previous);
+  assert.deepEqual(evidence[0].any[0].event.task_result.result, { output: 7 });
+  assert.equal(evidence[1].all[0].event.task_result.id, previous);
 });

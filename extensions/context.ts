@@ -1,3 +1,4 @@
+import { registerNamedTool } from "./tool-names.ts";
 import { randomUUID } from "node:crypto";
 import { Type } from "typebox";
 import {
@@ -427,8 +428,8 @@ export function installContext(pi: ExtensionAPI): void {
       return { resetProblem: error instanceof Error ? error.message : String(error) };
     }
   }
-  pi.registerTool({
-    name: "context_checkpoint",
+  registerNamedTool(pi, {
+    name: "checkpoint",
     label: "Context checkpoint",
     description:
       "Persist your own memory and commitments in native history. By default propose replacing the already-published context prefix with this note at the next request, keeping the completed current tool batch and all newer messages. Set reset:false to record only. Never rewrites native history or executes historical tools.",

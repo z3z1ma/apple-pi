@@ -55,7 +55,6 @@ const spawn = Type.Object({
 });
 export const parameters = {
   spawn,
-  start: spawn, // compatibility for existing views and scripts
   fork: Type.Object({
     name: Type.String(),
     from: Type.String(),
@@ -108,7 +107,7 @@ export const parameters = {
     to: Type.String(),
     note: Type.Optional(Type.String()),
   }),
-  create_task: Type.Object({
+  task_create: Type.Object({
     title: Type.String(),
     body: Type.Optional(Type.String()),
     path: Type.Optional(Type.String()),
@@ -122,8 +121,8 @@ export const parameters = {
     parent: Type.Optional(Type.Integer()),
     deadline: Type.Optional(deadline),
   }),
-  set_task_title: Type.Object({ task: Type.Integer(), title: Type.String() }),
-  set_task_status: Type.Object({
+  task_rename: Type.Object({ task: Type.Integer(), title: Type.String() }),
+  task_status: Type.Object({
     task: Type.Integer(),
     status: Type.Enum(["draft", "ready", "closed"]),
     outcome: Type.Optional(Type.String()),

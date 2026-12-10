@@ -6,6 +6,7 @@ import { stateChanges } from "./changes.ts";
 import { readPublicOrigin } from "./startup-config.ts";
 import type { Host } from "./host.ts";
 import type { HostEvent, HostState, HostStreamEvent } from "./browser-contract.ts";
+import { canonicalOperationName } from "./core/operation-names.ts";
 import { describe } from "./operations.ts";
 import {
   choose,
@@ -22,7 +23,7 @@ import {
   watchPaths,
 } from "./instruments/files.ts";
 import { showViews } from "./instruments/sources.ts";
-import { proposable } from "./instruments/catalog.ts";
+import { nonProposable, proposable } from "./instruments/catalog.ts";
 
 import { runtimeCommand } from "./layout.ts";
 import { quoteShellArgument } from "./core/shell-quote.ts";
@@ -282,8 +283,8 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       "POST",
       /^\/api\/ops\/([^/]+)$/,
       async ({ params: [requestedName], body, caller, request, response, url }) => {
-        // Legacy HTTP consumers use the same read-only operation, including proposal restrictions.
-        const name = requestedName === "workspace_sql" ? "introspect" : requestedName;
+        // Aliases use the same proposal restrictions as their canonical operation.
+        const name = canonicalOperationName(requestedName!);
         // A client that goes away ends its call's work, such as a query still running.
         const gone = new AbortController();
         response.on("close", () => gone.abort());
@@ -296,11 +297,12 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
           );
         if (
           view !== null &&
-          [...host.operations, ...host.controls].some((o) => o.name === name) &&
-          !(proposable as string[]).includes(name!)
+          (nonProposable.has(name) ||
+            ([...host.operations, ...host.controls].some((o) => o.name === name) &&
+              !(proposable as string[]).includes(name)))
         )
           refuse(400, `A view does not propose ${name}; nothing was done.`);
-        const result = await host.call(caller, name!, body, gone.signal, requestAcceptsJson(request));
+        const result = await host.call(caller, requestedName!, body, gone.signal, requestAcceptsJson(request));
         if (!view || !result.ref) return result;
         const link = await host.call(null, "link", { from: result.ref, relation: "proposed-by", to: view });
         return { ...result, provenance: link.ref };

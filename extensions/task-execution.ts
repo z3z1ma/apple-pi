@@ -1,3 +1,4 @@
+import { registerNamedTool } from "./tool-names.ts";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -186,8 +187,8 @@ export function installTaskExecution(pi: ExtensionAPI, current: TaskCurrent) {
     content: [{ type: "text" as const, text: JSON.stringify(value) }],
     details: value,
   });
-  pi.registerTool({
-    name: "task_execution",
+  registerNamedTool(pi, {
+    name: "task_control",
     label: "Task execution",
     description:
       "Inspect, pause new mailbox admissions, resume or cancel active native task-owned runs. Direct human foreground prompts are not gated by mailbox admission. Only the task creator or human may mutate; self-cancel is refused. Cancellation is cooperative, not OS process supervision.",

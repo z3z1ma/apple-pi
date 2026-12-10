@@ -171,7 +171,7 @@ export function BudgetForm({ info }: { info: TrajectoryInfo }) {
     };
     setSaving(true);
     try {
-      if (await busy(form, operation("set_budget", { name: info.name, budget }))) ref.current?.hidePopover();
+      if (await busy(form, operation("budget", { name: info.name, budget }))) ref.current?.hidePopover();
     } finally {
       setSaving(false);
     }
@@ -244,7 +244,7 @@ export function TaskBudgetForm({ summary }: { summary: import("./api.ts").TaskSu
     );
     setSaving(true);
     try {
-      if (await busy(form, operation("set_budget", { task, budget }))) ref.current?.hidePopover();
+      if (await busy(form, operation("budget", { task, budget }))) ref.current?.hidePopover();
     } finally {
       setSaving(false);
     }

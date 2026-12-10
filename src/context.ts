@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { Message } from "@earendil-works/pi-ai";
+import { operationAliases } from "./core/operation-names.ts";
 import { withAmbient } from "./ambient.ts";
 import { EFFORTS } from "./parameters.ts";
 import { entryMessages, stackError } from "./stack.ts";
@@ -32,6 +33,23 @@ function addReading(message: Message, readings: string): Message {
 
 export function withReadings(stack: Message[], readings: string) {
   return [...stack.slice(0, -1), addReading(stack.at(-1)!, readings)];
+}
+
+// Mirror Pi's hiddenDeclarations projection so the recorded dispatch is the same as the provider receives.
+// Aliases remain declared in the editable/replayable session stack, but never in model-facing declarations.
+export function withCanonicalDeclarations(stack: Message[]): Message[] {
+  const visible = (tool: { name: string }) => !Object.hasOwn(operationAliases, tool.name);
+  return stack.map((message) => {
+    if (message.role !== "system" || (!message.toolsAdded && !message.toolsRemoved)) return message;
+    const { toolsAdded, toolsRemoved, ...rest } = message;
+    const added = toolsAdded?.filter(visible) ?? [];
+    const removed = toolsRemoved?.filter(visible) ?? [];
+    return {
+      ...rest,
+      ...(added.length ? { toolsAdded: added } : {}),
+      ...(removed.length ? { toolsRemoved: removed } : {}),
+    };
+  });
 }
 
 export const requestSha256 = (messages: Message[]) =>
@@ -119,8 +137,14 @@ export function createContexts({
       id,
     );
     const ambient = store.ambientContext(id);
-    const stack = ambient ? withAmbient(base, ambient) : base;
-    const sha256 = requestSha256(withReadings(stack, inference.readings));
+    let stack = ambient ? withAmbient(base, ambient) : base;
+    let sha256 = requestSha256(withReadings(stack, inference.readings));
+    // Requests recorded before aliases became hidden retain their original exact declarations.
+    // If the old reconstruction is not a match, try the projection used by the current recorder.
+    if (sha256 !== inference.request_sha256) {
+      stack = withCanonicalDeclarations(stack);
+      sha256 = requestSha256(withReadings(stack, inference.readings));
+    }
     return { stack, sha256, recorded: inference.request_sha256, wire: inference.wire_sha256 };
   }
 

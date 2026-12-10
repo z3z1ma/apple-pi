@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { Message } from "@earendil-works/pi-ai";
 import { join } from "node:path";
 import { test } from "node:test";
+import { operationAliases } from "../src/core/operation-names.ts";
 import { builtCount, LISTED, nameAt } from "../src/names.ts";
 import {
   call,
@@ -446,5 +447,38 @@ test("the call the prompt shows works as written in a bash command, and a bash c
   } finally {
     await host.stop();
     await server.close();
+  }
+});
+
+test("canonical operations and legacy aliases share behavior without advertising the old names", async () => {
+  const state = tempDir("apple-pi-state-");
+  const { faux, requests } = scriptedProvider({
+    Mira: [
+      call("task_join", { task: 1 }),
+      call("task_state", { task: 1, key: "done", value: true }),
+      call("exit", { status: "success" }),
+    ],
+  });
+  const host = await startHost(state, tempDir("apple-pi-work-"), faux);
+  try {
+    const names = [...host.operations, ...host.controls].map((operation) => operation.name);
+    for (const [legacy, canonical] of Object.entries(operationAliases)) {
+      assert.ok(names.includes(canonical), canonical);
+      assert.ok(!names.includes(legacy), legacy);
+    }
+    await host.call(null, "create_task", { title: "First" });
+    await host.call(null, "task_rename", { task: 1, title: "Renamed" });
+    await send(host, "Mira", "Join and complete.");
+    await settled(host);
+    assert.deepEqual(await host.call(null, "task_state", { task: 1 }), await host.call(null, "state", { task: 1 }));
+    assert.deepEqual(
+      await host.call(null, "completions", { agent: "Mira" }),
+      await host.call(null, "runs", { agent: "Mira" }),
+    );
+    assert.match(textOf(requests.Mira![1]!.at(-1)), /Joined task 1/);
+    assert.match(textOf(requests.Mira![2]!.at(-1)), /Applied/);
+    assert.equal(host.state().tasks[0]!.title, "Renamed");
+  } finally {
+    await host.stop();
   }
 });

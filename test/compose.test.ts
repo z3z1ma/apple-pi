@@ -9,31 +9,30 @@ import { call, rows, say, scriptedProvider, send, settled, startHost, tempDir, t
 
 const TOOLS = [
   "bash",
-  "claim",
-  "completions",
-  "context_checkpoint",
-  "create_task",
-  "diagnostics",
-  "finish",
+  "checkpoint",
+  "exit",
   "fork",
   "introspect",
-  "leave_task",
   "link",
+  "lock",
   "monitor",
   "observe",
+  "runs",
   "select",
   "send",
-  "set_task_status",
-  "set_task_title",
   "spawn",
-  "start",
-  "task_completions",
-  "task_execution",
-  "task_state",
+  "state",
+  "stats",
+  "task_control",
+  "task_create",
+  "task_join",
+  "task_leave",
+  "task_rename",
+  "task_results",
+  "task_status",
   "task_usage",
   "terminal",
   "verify",
-  "work_on",
   "yield",
 ];
 
@@ -89,7 +88,7 @@ test("a fresh trajectory's first request declares the tool surface and concise c
   assert.match(preamble, /use wake:true only for actionable messages/);
   assert.match(
     preamble,
-    /Use select to wait for specific events or finish to declare a structured outcome and end the run/,
+    /Use select to wait for specific events or exit to declare a structured outcome and end the run/,
   );
   const modelsFile = /(\S+) lists the models this host can use\./.exec(preamble)![1]!;
   const models = readFileSync(modelsFile, "utf8");

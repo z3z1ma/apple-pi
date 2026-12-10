@@ -40,6 +40,11 @@ test("historical readings stay at their carriers, follow a historic fork cut, an
     await settled(host);
     const [first, second] = fullRequests.Mira!;
     assert.ok(first && second);
+    assert.equal(first[0]?.role, "system");
+    if (first[0]?.role === "system") {
+      assert.ok(first[0].toolsAdded?.some(({ name }) => name === "spawn"));
+      assert.ok(!first[0].toolsAdded?.some(({ name }) => name === "start"));
+    }
     assert.equal(first.at(-1)?.role, "user");
     assert.equal(second.at(-1)?.role, "toolResult");
     assert.deepEqual(readingBlocks(first), readings.Mira!.slice(0, 1));
@@ -134,7 +139,13 @@ test("same-entry request attempts replay in dispatch order, including across an 
   const store = openStore(":memory:");
   try {
     store.claimHost({ id: "host", hostname: "test", pid: 1, state_dir: root }, () => false);
-    const system: Message = { role: "system", content: "System", timestamp: 1 };
+    // A pre-rename transcript retains the declaration names actually sent by that host.
+    const system: Message = {
+      role: "system",
+      content: "System",
+      timestamp: 1,
+      toolsAdded: [{ name: "start", description: "Start an agent", parameters: { type: "object" } }],
+    };
     const user: Message = { role: "user", content: [{ type: "text", text: "Question" }], timestamp: 2 };
     store.addTrajectory(
       { id: "agent", name: "Agent", started_by: null, cwd: root },
@@ -212,6 +223,7 @@ test("same-entry request attempts replay in dispatch order, including across an 
       const reconstructed = contexts.dispatched(id)!;
       assert.equal(reconstructed.sha256, requestSha256(request));
       assert.equal(reconstructed.sha256, reconstructed.recorded);
+      assert.deepEqual(reconstructed.stack[0], system, "pre-rename declarations remain exactly as sent");
     }
   } finally {
     store.close();

@@ -29,9 +29,18 @@ import { readAmbient, withAmbient } from "./ambient.ts";
 import { createAdmission } from "./admission.ts";
 import { createCommands, DEFAULT_LOAD } from "./bash.ts";
 import { captureTasks, interruptions, revisionOf, uncommittedChanges } from "./checkpoint.ts";
-import { createContexts, DEFAULT_EFFORT, EFFORTS, requestSha256, withReadings, type Effort } from "./context.ts";
+import {
+  createContexts,
+  DEFAULT_EFFORT,
+  EFFORTS,
+  requestSha256,
+  withReadings,
+  withCanonicalDeclarations,
+  type Effort,
+} from "./context.ts";
 import { createExtensions } from "./extensions.ts";
 import { agentViews, homeViews } from "./instruments/files.ts";
+import { operationAliases, canonicalOperationName } from "./core/operation-names.ts";
 import { defineOperation, toTool, validate, type Caller, type Operation } from "./operations.ts";
 import { LISTED, listedPosition, nameAt } from "./names.ts";
 import { deadlineText, normalizeDeadline } from "./time.ts";
@@ -52,6 +61,7 @@ import {
   armSelect,
   resolveSelect,
   selectParameters,
+  prepareSelectArguments,
   yieldParameters,
   finishParameters,
   nextSelectDeadline,
@@ -562,7 +572,7 @@ export async function createHost({
         append(live, store.pendingDeliveries(live.trajectory.id));
         const { version, stack, through } = contexts.current(live.trajectory);
         const ambient = readAmbient(cwd);
-        const dispatched = withAmbient(stack, ambient);
+        const dispatched = withCanonicalDeclarations(withAmbient(stack, ambient));
         const tokens = estimateStackTokens(dispatched);
         const reading = readings(live, tokens, ctx.model!);
         const messages = withReadings(dispatched, reading);
@@ -674,7 +684,15 @@ export async function createHost({
       };
       return { ...tool, execute };
     });
-    return [...own, ...operations.map((operation) => toTool(operation, caller))];
+    // Old calls may still appear in a restored transcript or be emitted from remembered context.
+    // Keep them executable, but hide their declarations in every model request.
+    const aliases = Object.entries(operationAliases).flatMap(([name, canonical]) => {
+      const operation = operations.find((candidate) => candidate.name === canonical);
+      return operation
+        ? [{ ...toTool({ ...operation, name }, caller), prepareLoadout: () => ({ hiddenDeclarations: [name] }) }]
+        : [];
+    });
+    return [...own, ...operations.map((operation) => toTool(operation, caller)), ...aliases];
   }
 
   const spawn = defineOperation({
@@ -705,7 +723,6 @@ export async function createHost({
   });
   const operations = [
     spawn,
-    { ...spawn, name: "start", description: "Compatibility alias for spawn; prefer spawn." },
     defineOperation({
       name: "fork",
       description:
@@ -739,7 +756,7 @@ export async function createHost({
     ...tasks.operations,
     taskExecutionOperation(store, { cancel: cancelTaskWork, resume: resumeTaskWork, changed: emitState }),
     defineOperation({
-      name: "context_checkpoint",
+      name: "checkpoint",
       description:
         "Save durable working memory and commitments as a context version. By default reset older context to this summary, keeping system prompt, current tool batch, transcript and later events. Use at milestones; reset false records without trimming.",
       parameters: Type.Object({
@@ -750,7 +767,7 @@ export async function createHost({
       run: (caller, { memory, commitments = [], reset = true }) => {
         const position = caller.position();
         if (!caller.trajectory || position.callId !== null || position.entryId === null)
-          throw new Error("context_checkpoint must be called by the trajectory's model, not a script.");
+          throw new Error("checkpoint must be called by the trajectory's model, not a script.");
         const trajectory = caller.trajectory;
         const chosen = store.trajectoryById(trajectory.id)!.model;
         reconcile(trajectory, "found before context checkpoint");
@@ -766,7 +783,7 @@ export async function createHost({
       },
     }),
     defineOperation({
-      name: "diagnostics",
+      name: "stats",
       description:
         "Read coordination metrics: recorded idle wake runs, peer and watcher no-tool runs and cost, cumulative model usage, task status and state revisions. No-tool runs may be useful; wake causes may overlap.",
       parameters: Type.Object({ trajectory: Type.Optional(Type.String()) }),
@@ -786,7 +803,7 @@ export async function createHost({
       },
     }),
     defineOperation({
-      name: "completions",
+      name: "runs",
       description:
         "Read a trajectory's structured run completions, newest first, and its latest run cursor (including an active run). Defaults to your own trajectory. This does not wake anyone.",
       parameters: Type.Object({ agent: Type.Optional(Type.String()) }),
@@ -801,8 +818,9 @@ export async function createHost({
     defineOperation({
       name: "select",
       description:
-        "End this run and wait durably for nested any/all groups of events. Root timeout_ms races the expression; a nested {timeout_ms:N} is an ordinary elapsed-time predicate. Message matches pending mail, including quiet mail; human mail interrupts every wait. command_exit supports state/exit_code/success filters. agent_completion supports outcome, exact runId or after cursor (read completions before sending new work). task_completion filters task outcomes by exact completionId or after cursor (read task_completions). task_execution waits for exact owned work to become idle/running or its admission mode to become paused/cancelled. task_budget matches a task’s own configured advisory USD/response target at threshold fraction (default 1), measured over its subtree. command_event, task_state (revision watches via after cursor), observation, link, human_answer, artifact_revision (recorded file links), task_status, claim_release, claim_available and agent_idle are also available. Each leaf or group must have exactly one event key. Use as your only tool call in this assistant turn.",
+        "End this run and wait durably for nested any/all groups of events. Root timeout_ms races the expression; a nested {timeout_ms:N} is an ordinary elapsed-time predicate. Message matches pending mail, including quiet mail; human mail interrupts every wait. command_exit supports state/exit_code/success filters. run_completion supports outcome, exact runId or after cursor (read runs before sending new work). task_result filters task outcomes by exact completionId or after cursor (read task_results). task_control waits for exact owned work to become idle/running or its admission mode to become paused/cancelled. task_budget matches a task’s own configured advisory USD/response target at threshold fraction (default 1), measured over its subtree. command_event, state (revision watches via after cursor), observation, link, human_answer, artifact_revision (recorded file links), task_status, lock_release, lock_available and agent_idle are also available. Each leaf or group must have exactly one event key. Use as your only tool call in this assistant turn.",
       parameters: selectParameters,
+      prepareArguments: prepareSelectArguments,
       run: async (caller, input) => {
         const live = await terminalCaller(caller);
         armSelect(store, live.trajectory.id, input);
@@ -826,7 +844,7 @@ export async function createHost({
       },
     }),
     defineOperation({
-      name: "finish",
+      name: "exit",
       description:
         "Finish this run without another inference with outcome (default success) and optional JSON result, optionally sending a message to named recipients. Does not retire you. Sole tool call in this turn.",
       parameters: finishParameters,
@@ -916,7 +934,8 @@ export async function createHost({
   // agents made.
   async function call(by: string | null, name: string, params: unknown, signal?: AbortSignal, fullResult = false) {
     if (closed) throw new Error("The host is stopping; nothing was done.");
-    const own = [...operations, ...controls].find((candidate) => candidate.name === name);
+    const canonical = canonicalOperationName(name);
+    const own = [...operations, ...controls].find((candidate) => candidate.name === canonical);
     const operation = own ?? made!.operation(name);
     if (!operation)
       throw new Error(
@@ -925,13 +944,13 @@ export async function createHost({
     const checked = () => (own ? validate(operation, params) : params);
     if (by === null && own) return operation.run({ ...human, fullResult }, checked(), signal);
     const trajectory = by === null ? null : acting(by);
-    if (trajectory && name === "introspect")
+    if (trajectory && canonical === "introspect")
       return operation.run(
         { trajectory, cwd: trajectory.cwd, position: human.position, fullResult },
         checked(),
         signal,
       );
-    return recordedCall(trajectory, operation, params, checked, signal);
+    return recordedCall(trajectory, operation, params, checked, signal, name);
   }
 
   async function recordedCall(
@@ -940,9 +959,10 @@ export async function createHost({
     params: unknown,
     checked: () => ReturnType<typeof validate>,
     signal?: AbortSignal,
+    name = operation.name,
   ) {
     const seq = trajectory ? await scriptPosition(trajectory) : -1;
-    const callId = store.addScriptCall(trajectory?.id ?? null, operation.name, params, seq);
+    const callId = store.addScriptCall(trajectory?.id ?? null, name, params, seq);
     try {
       const result = await operation.run(
         { trajectory, cwd: trajectory?.cwd ?? cwd, position: () => ({ seq, entryId: null, callId }) },
@@ -980,12 +1000,12 @@ export async function createHost({
       `You run inside a minimal host: one loop that sends your working stack to your model, runs the tools you call, and appends their results and the messages and host facts that reach you. Nothing else is decided for you. How you approach the work, how you use your context, whether you work alone or with other trajectories, and so on are all yours to manage. Your goal is to do what is asked efficiently and accurately. One trajectory does one thing at a time; you are not limited to one. Work directly unless another trajectory has an independent useful outcome to produce. Spawn or fork when concurrency or another perspective would improve the result. Coordinate using send. Protect one another’s attention: use wake:true only for actionable messages, make FYIs and progress quiet, use task state for milestones, and select relevant events rather than polling. Do not wake a peer simply to acknowledge a message. Tasks give substantial, persistent, or collaborative work a durable home. Join an existing task when working on it, or create one when the work would benefit from a shared place for its goals, artifacts, and evidence.`,
       `If you encounter a problem or discover something useful about your work or this environment, you may record it with observe. Observations are durable and attributed but wake no one.`,
       `Workspace context is read by the host at every inference from ${join(cwd, "AGENTS.md")} (human foundational rules; change only with human approval) and ${join(cwd, "INVARIANTS.md")} (collaborative invariants; agents may edit directly). Each is optional, at most 4096 UTF-8 bytes, and AGENTS.md takes precedence if they conflict. Keep them small and durable, not a log. Edits take effect at the next inference without waking anyone; they are shared ordinary files, not authenticated authorship.`,
-      `Your working stack is stored in ${context}. The host writes it at every inference and never shortens it automatically. At a natural break, use context_checkpoint with concise memory, commitments, unresolved requests and evidence pointers; it records a durable version and optionally resets older context, not the transcript or workspace state. Use reset false to save a checkpoint without shortening. You can also edit it to remove, shorten or reorganize anything; if the file changes, your version, followed by what happened since, is what gets sent next, and a host fact says whether the host adopted it. Periodically consider whether editing context.json would improve focus or efficiency, particularly at natural breaks in your work, even well below the context window limit. Weigh the cost of editing and invalidating the cache against the cumulative cost of carrying unnecessary context forward. To view an image, add it as {"type": "image", "data": "<base64>", "mimeType": "image/png"} to a user message in it; a model that takes images sees it at the next inference.`,
+      `Your working stack is stored in ${context}. The host writes it at every inference and never shortens it automatically. At a natural break, use checkpoint with concise memory, commitments, unresolved requests and evidence pointers; it records a durable version and optionally resets older context, not the transcript or workspace state. Use reset false to save a checkpoint without shortening. You can also edit it to remove, shorten or reorganize anything; if the file changes, your version, followed by what happened since, is what gets sent next, and a host fact says whether the host adopted it. Periodically consider whether editing context.json would improve focus or efficiency, particularly at natural breaks in your work, even well below the context window limit. Weigh the cost of editing and invalidating the cache against the cumulative cost of carrying unnecessary context forward. To view an image, add it as {"type": "image", "data": "<base64>", "mimeType": "image/png"} to a user message in it; a model that takes images sees it at the next inference.`,
       `transcript.jsonl beside it keeps every event${trajectory.parent_seq === null ? "" : ` from seq ${trajectory.parent_seq + 1} on, and the transcript view has them all`}, whatever you edit. model.json there holds your model and effort for later inferences, checked and reported the same way; ${modelsFile} lists the models this host can use.`,
       `Humans read your replies in your transcript; another trajectory receives only what you send it. Human messages are plain text, or begin "From: human" on a task or a request; other trajectories' begin "From: <name>"; host facts begin "Host:". Ask the human a question or for approval with \`send\` and \`request: "human"\`; it stays in front of them until answered.`,
-      `Scripts you write can call your own tools except bash, monitor, terminal, context_checkpoint, select, yield and finish: \`curl -H "Authorization: Bearer $APPLE_PI_TOKEN" -d '<JSON parameters>' $APPLE_PI_URL/api/ops/<tool>\`. You can also make views for humans (a file in instruments/, or a \`\`\`view block in a reply), operations anyone calls, and services that wake you: ${viewsFile} and ${hostFile} say how. Processes you start end when host ${identity.hostname} stops.`,
+      `Scripts you write can call your own tools except bash, monitor, terminal, checkpoint, select, yield and exit: \`curl -H "Authorization: Bearer $APPLE_PI_TOKEN" -d '<JSON parameters>' $APPLE_PI_URL/api/ops/<tool>\`. You can also make views for humans (a file in instruments/, or a \`\`\`view block in a reply), operations anyone calls, and services that wake you: ${viewsFile} and ${hostFile} say how. Processes you start end when host ${identity.hostname} stops.`,
       `Each request starts its last message with one host line: the inference number, your model, the context size and window, tokens and cost so far, current UTC time, trajectory and run elapsed time, advisory deadlines when set, and the host's Bash budget. Older readings remain historical snapshots in your editable stack; use the latest for current decisions.`,
-      `Use select to wait for specific events or finish to declare a structured outcome and end the run with an optional handoff. Read completions to inspect durable run outcomes and cursors. Only notify active dependents who need your result to continue; include what you produced, where it is, and any outstanding issue. Avoid duplicate final prose after an explicit handoff. A reply without a tool call also ends your run, using legacy wake behavior. Waiting consumes no inference.`,
+      `Use select to wait for specific events or exit to declare a structured outcome and end the run with an optional handoff. Read runs to inspect durable run outcomes and cursors. Only notify active dependents who need your result to continue; include what you produced, where it is, and any outstanding issue. Avoid duplicate final prose after an explicit handoff. A reply without a tool call also ends your run, using legacy wake behavior. Waiting consumes no inference.`,
     ].join("\n");
   }
 
@@ -1620,7 +1640,7 @@ export async function createHost({
 
   const controls = [
     defineOperation({
-      name: "set_deadline",
+      name: "deadline",
       description:
         "Set or clear an advisory wall-clock deadline on exactly one task or trajectory. ISO 8601 with timezone; null clears. Agents can change any task, themselves, or their own descendants. Deadlines never wake, stop, or constrain work.",
       parameters: Type.Object({
@@ -1638,7 +1658,7 @@ export async function createHost({
       },
     }),
     defineOperation({
-      name: "set_budget",
+      name: "budget",
       description:
         "Set a trajectory or task subtree budget (human only after creation). USD/responses advisory; task concurrent runs and outstanding commands capped. Empty target removes constraints; usage is retained.",
       parameters: Type.Object({
@@ -1648,7 +1668,7 @@ export async function createHost({
       }),
       run: (caller, { name, task, budget }) => {
         if (caller.trajectory)
-          throw new Error("Only the human may adjust a budget after creation; start/fork accept optional targets.");
+          throw new Error("Only the human may adjust a budget after creation; spawn/fork accept optional targets.");
         if ((task === undefined) === (name === undefined)) throw new Error("Name exactly one task or trajectory.");
         if (task !== undefined) {
           store.accounting.setTaskBudget(task, budget);
@@ -1746,7 +1766,7 @@ export async function createHost({
       finder: views,
       shared,
       commands,
-      hostOperations: [...operations, ...controls].map((o) => o.name),
+      hostOperations: [...operations, ...controls].map((o) => o.name).concat(Object.keys(operationAliases)),
       deliver,
       changed: emitState,
     });
