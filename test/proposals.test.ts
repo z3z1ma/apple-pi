@@ -508,6 +508,14 @@ test("the checker reads a proposal's parameters against the host's own operation
   try {
     const outside = [
       "introspect",
+      "consult",
+      "consultation_cancel",
+      "consultation_decide",
+      "consultation_get",
+      "elicit",
+      "elicitation_answer",
+      "elicitation_cancel",
+      "elicitation_get",
       "verify",
       "task_join",
       "task_leave",
