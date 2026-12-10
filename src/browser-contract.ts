@@ -19,7 +19,7 @@ export interface StoredEntry {
   stack_version_id: number;
 }
 
-export type TaskStatus = "draft" | "ready" | "closed";
+export type TaskStatus = "draft" | "ready" | "blocked" | "closed";
 
 export interface Task {
   id: number;
@@ -27,6 +27,8 @@ export interface Task {
   dir: string;
   parent_id: number | null;
   status: TaskStatus;
+  blocked_reason: string | null;
+  blocked_refs: string | null;
   created_by: string | null;
   created_at: string;
   source_entry_id: string | null;

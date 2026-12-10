@@ -43,7 +43,12 @@ const LEAF = Type.Union([
       task_status: Type.Object(
         {
           task: Type.Integer({ minimum: 1 }),
-          status: Type.Union([Type.Literal("draft"), Type.Literal("ready"), Type.Literal("closed")]),
+          status: Type.Union([
+            Type.Literal("draft"),
+            Type.Literal("ready"),
+            Type.Literal("blocked"),
+            Type.Literal("closed"),
+          ]),
         },
         OBJECT,
       ),

@@ -64,7 +64,12 @@ const leaves = [
       task_status: Type.Object(
         {
           task: Type.Integer(),
-          status: Type.Union([Type.Literal("draft"), Type.Literal("ready"), Type.Literal("closed")]),
+          status: Type.Union([
+            Type.Literal("draft"),
+            Type.Literal("ready"),
+            Type.Literal("blocked"),
+            Type.Literal("closed"),
+          ]),
         },
         strict,
       ),

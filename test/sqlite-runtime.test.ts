@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync, constants } from "node:sqlite";
 import { test } from "node:test";
 import { armSelect, resolveSelect, selectParameters } from "../src/select.ts";
-import { openReader, openStore, Refusal, restoreDatabase } from "../src/store.ts";
+import { openReader, openStore, recordSchemaVersions, Refusal, restoreDatabase } from "../src/store.ts";
 
 test("the runtime reads live and closed WAL databases through read-only SQLite connections", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "apple-pi-sqlite-"));
@@ -52,10 +52,12 @@ test("SQLite supports authorizer installation, denial and removal", () => {
 // the oldest shape plus the two nullable attachment columns, before budgets existed.
 const versions = [
   -784036270, -726817921, -496260161, 915295238, -1683831077, -1069975186, -1501401728, 314032386, 694417728,
-  -590142963,
+  -590142963, -282950918,
 ];
 
-const budgetVersions = [-496260161, 915295238, -1683831077, -1069975186, -1501401728, 314032386, 694417728, -590142963];
+const budgetVersions = [
+  -496260161, 915295238, -1683831077, -1069975186, -1501401728, 314032386, 694417728, -590142963, -282950918,
+];
 
 function legacyDatabase(path: string, version: number) {
   const db = new DatabaseSync(path);
@@ -65,6 +67,7 @@ function legacyDatabase(path: string, version: number) {
         [314032386]: "before-predicate-names",
         [694417728]: "before-attachments",
         [-590142963]: "before-attentiveness",
+        [-282950918]: "before-blocked-status",
         [-1501401728]: "before-task-substrate",
         [-1069975186]: "before-run-completions",
         [-1683831077]: "before-task-coordination",
@@ -93,7 +96,7 @@ function legacyDatabase(path: string, version: number) {
     INSERT INTO entry_text(rowid,text) SELECT rowid,'historical witness' FROM entries;`);
   db.exec(`INSERT INTO task_status(id,task_id,status,outcome,changed_by,created_at) VALUES
     (1,1,'closed','legacy close','a','2026-01-02'), (2,1,'draft',NULL,'a','2026-01-03');`);
-  if ([-1069975186, -1501401728, 314032386, 694417728, -590142963].includes(version))
+  if ([-1069975186, -1501401728, 314032386, 694417728, -590142963, -282950918].includes(version))
     db.exec(`INSERT INTO claims(id,resource,task_id,owner_id,acquired_at) VALUES (1,'legacy-active',1,'a','2026-01-01');
       INSERT INTO claims(id,resource,task_id,owner_id,acquired_at,released_at,released_by,release_reason)
         VALUES (2,'legacy-released',1,'a','2026-01-01','2026-01-02','a','explicit');`);
@@ -134,7 +137,7 @@ function assertUpgraded(path: string, version: number) {
   }
   const reader = openReader(path);
   try {
-    assert.deepEqual(reader.query("PRAGMA user_version").rows, [[-282950918]]);
+    assert.deepEqual(reader.query("PRAGMA user_version").rows, [[recordSchemaVersions.current]]);
     assert.deepEqual(reader.query("SELECT schema_id FROM derived").rows, [[-1799657385]]);
     assert.deepEqual(reader.query("PRAGMA integrity_check").rows, [["ok"]]);
     assert.deepEqual(reader.query("PRAGMA foreign_key_check").rows, []);
@@ -145,7 +148,7 @@ function assertUpgraded(path: string, version: number) {
     assert.deepEqual(reader.query("SELECT count(*) FROM observations").rows, [[0]]);
     assert.deepEqual(reader.query("SELECT count(*) FROM attachments").rows, [[0]]);
     assert.deepEqual(reader.query("SELECT count(*) FROM task_state").rows, [[0]]);
-    const hadClaims = [-1069975186, -1501401728, 314032386, 694417728, -590142963].includes(version);
+    const hadClaims = [-1069975186, -1501401728, 314032386, 694417728, -590142963, -282950918].includes(version);
     assert.deepEqual(
       reader.query("SELECT resource, mode, expires_at FROM active_claims").rows,
       hadClaims ? [["legacy-active", "exclusive", null]] : [],
@@ -299,4 +302,56 @@ test("predicate vocabulary migration preserves historical armed leaves and evide
   }
   // Legacy predicate names are accepted at runtime but not in the schema advertised to the model.
   for (const key of old) assert.ok(!JSON.stringify(selectParameters).includes(`"${key}"`));
+});
+
+test("blocked schema upgrade retains references, trigger behavior, status history and attached indexes", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "apple-pi-blocked-schema-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "workspace.db");
+  legacyDatabase(path, -282950918);
+  const seed = new DatabaseSync(path);
+  seed.exec(`INSERT INTO tasks(id,title,dir,status,created_at,parent_id,source_task_id,quiescent_since) VALUES
+    (2,'child','/child','ready','2026-01-01',1,1,'2026-01-02');
+    INSERT INTO task_completion_details(status_id,outcome,result) VALUES (1,'success','{"old":true}');
+    INSERT INTO task_workspaces VALUES (2,'/custom');
+    INSERT INTO task_state_events(task_id,key,value,created_at) VALUES (2,'old','42','2026-01-01');
+    CREATE INDEX task_title_test ON tasks(title);
+    CREATE VIEW task_history_test AS SELECT t.id AS task_id,s.id AS status_id FROM tasks t JOIN task_status s ON s.task_id=t.id;
+    CREATE TRIGGER task_title_test_trigger AFTER UPDATE OF title ON tasks BEGIN SELECT NEW.title; END;`);
+  seed.close();
+  const store = openStore(path);
+  const reader = openReader(path);
+  t.after(() => {
+    reader.close();
+    store.close();
+  });
+  assert.deepEqual(reader.query("PRAGMA foreign_key_check").rows, []);
+  assert.deepEqual(reader.query("SELECT parent_id,source_task_id,quiescent_since FROM tasks WHERE id=2").rows, [
+    [1, 1, "2026-01-02"],
+  ]);
+  assert.equal(store.configuredTaskWorkspace(2), "/custom");
+  assert.deepEqual(reader.query("SELECT value FROM task_state WHERE task_id=2 AND key='old'").rows, [["42"]]);
+  assert.deepEqual(
+    store.taskCompletions(1).map(({ id, result }) => ({ id, result })),
+    [{ id: "1", result: { old: true } }],
+  );
+  assert.deepEqual(reader.query("SELECT * FROM task_history_test ORDER BY status_id").rows, [
+    [1, 1],
+    [1, 2],
+  ]);
+  assert.deepEqual(
+    reader.query(
+      "SELECT name FROM sqlite_schema WHERE name IN ('task_title_test','task_title_test_trigger','task_completion_history') ORDER BY name",
+    ).rows,
+    [["task_completion_history"], ["task_title_test"], ["task_title_test_trigger"]],
+  );
+  store.joinTask(2, "a", 0, false);
+  assert.equal(store.task(2).quiescent_since, null); // Existing quiescence trigger still works.
+  store.setTaskStatus(2, "blocked", null, null, undefined, undefined, { reason: "Waiting", refs: ["task:1"] });
+  assert.equal(store.task(2).blocked_reason, "Waiting");
+  assert.deepEqual(reader.query("SELECT * FROM task_history_test ORDER BY status_id").rows, [
+    [1, 1],
+    [1, 2],
+    [2, 3],
+  ]);
 });

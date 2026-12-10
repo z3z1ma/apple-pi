@@ -112,7 +112,7 @@ export const display = {
     example: {
       type: "Board",
       props: {
-        columns: ["draft", "ready", "closed"],
+        columns: ["draft", "ready", "blocked", "closed"],
         items: [{ id: 1, title: "Choose a board layout", status: "ready", facts: "task 1 · 3 agents", ref: "task:1" }],
         moves: { $bindState: "/moves" },
       },

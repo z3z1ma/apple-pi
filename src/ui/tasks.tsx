@@ -1,5 +1,6 @@
 import { quiescenceWakeEstimate } from "./attentiveness.tsx";
 import { TaskBudgetForm } from "./budget.tsx";
+import { BlockTaskDialog, BlockerDetails } from "./task-blocker.tsx";
 import { ask } from "./controls.tsx";
 import { clearMenuPoint, showMenu } from "./context-menu.ts";
 import { DeadlineForm } from "./deadline.tsx";
@@ -144,7 +145,7 @@ function statusFact(summary: TaskSummary | undefined) {
   return `${status} by ${s.changed_by ?? "you"} at ${clock(s.created_at)}${detail}`;
 }
 
-const STATUSES = ["draft", "ready", "closed"];
+const STATUSES = ["draft", "ready", "blocked", "closed"];
 
 type Completion = "unspecified" | "success" | "failure" | "cancelled";
 const setTaskStatus = (task: TaskInfo, status: string, outcome?: string, completion: Completion = "unspecified") =>
@@ -194,25 +195,39 @@ function CloseTaskForm({ task, done, cancel }: { task: TaskInfo; done: () => voi
   );
 }
 
-// One control sets the task's state. Closing asks for the outcome, filled with the obvious one.
+// Closing asks for an outcome; blocking asks what must change before the task can proceed.
 function StatusControl({ task }: { task: TaskInfo }) {
   const live = useContext(Live);
   const [closing, setClosing] = useState(false);
+  const [blocking, setBlocking] = useState(false);
   if (closing) return <CloseTaskForm task={task} done={() => setClosing(false)} cancel={() => setClosing(false)} />;
+  function change(status: string) {
+    if (status === "closed") setClosing(true);
+    else if (status === "blocked") setBlocking(true);
+    else void setTaskStatus(task, status);
+  }
   return (
-    <form className="actions status-form" onSubmit={(event) => event.preventDefault()}>
-      <select
-        name="status"
-        aria-label="State"
-        value={task.status}
-        disabled={!live}
-        onChange={(e) => (e.target.value === "closed" ? setClosing(true) : setTaskStatus(task, e.target.value))}
-      >
-        {STATUSES.map((s) => (
-          <option key={s}>{s}</option>
-        ))}
-      </select>
-    </form>
+    <>
+      <form className="actions status-form" onSubmit={(event) => event.preventDefault()}>
+        <select
+          name="status"
+          aria-label="State"
+          value={task.status}
+          disabled={!live}
+          onChange={(e) => change(e.target.value)}
+        >
+          {STATUSES.map((s) => (
+            <option key={s}>{s}</option>
+          ))}
+        </select>
+        {task.status === "blocked" && (
+          <button type="button" className="btn small" disabled={!live} onClick={() => setBlocking(true)}>
+            Edit blocker
+          </button>
+        )}
+      </form>
+      {blocking && <BlockTaskDialog task={task} close={() => setBlocking(false)} />}
+    </>
   );
 }
 
@@ -304,6 +319,7 @@ function TaskHeader({
         <DeadlineForm target={{ task: task.id }} deadline={task.deadline} closed={task.status === "closed"} />
         <TaskDetail task={task} messages={messages} />
       </span>
+      {task.status === "blocked" && <BlockerDetails task={task} />}
     </header>
   );
 }
@@ -872,9 +888,10 @@ function groupDepths(tasks: TaskInfo[]) {
 }
 
 const GROUPS = [
-  ["in work", (task: TaskInfo) => task.status !== "closed" && task.participants.length > 0],
+  ["in work", (task: TaskInfo) => (task.status === "draft" || task.status === "ready") && task.participants.length > 0],
   ["ready", (task: TaskInfo) => task.status === "ready" && !task.participants.length],
   ["draft", (task: TaskInfo) => task.status === "draft" && !task.participants.length],
+  ["blocked", (task: TaskInfo) => task.status === "blocked"],
 ] as const;
 
 // When a task last moved: its creation, or the latest entry of an agent whose focus it is.
@@ -918,6 +935,7 @@ function matches(task: TaskInfo, group: string, views: Instrument[], words: stri
     ...views.map((v) => viewTitle(v.path)),
     group,
     task.status,
+    task.blocked_reason ?? "",
     ...(task.quiescent_since ? ["quiescent"] : []),
   ].flatMap((part) => part.toLowerCase().split(/\W+/));
   return words.every((word) => parts.some((part) => part.startsWith(word)));
@@ -938,6 +956,7 @@ function TaskCloseDialog({ task, close }: { task: TaskInfo; close: () => void })
 function TaskContextMenu({ task, id, openTask }: { task: TaskInfo; id: string; openTask: (files?: boolean) => void }) {
   const live = useContext(Live);
   const [closing, setClosing] = useState(false);
+  const [blocking, setBlocking] = useState(false);
   const close = () => document.getElementById(id)?.hidePopover();
   const copy = (value: string) => {
     close();
@@ -975,6 +994,9 @@ function TaskContextMenu({ task, id, openTask }: { task: TaskInfo; id: string; o
             Set draft
           </button>
         )}
+        <button role="menuitem" disabled={!live} onClick={() => (close(), setBlocking(true))}>
+          {task.status === "blocked" ? "Edit blocker…" : "Set blocked…"}
+        </button>
         {task.status !== "closed" && (
           <button role="menuitem" disabled={!live} onClick={() => (close(), setClosing(true))}>
             Close task…
@@ -982,6 +1004,7 @@ function TaskContextMenu({ task, id, openTask }: { task: TaskInfo; id: string; o
         )}
       </div>
       {closing && <TaskCloseDialog task={task} close={() => setClosing(false)} />}
+      {blocking && <BlockTaskDialog task={task} close={() => setBlocking(false)} />}
     </>
   );
 }
@@ -1026,8 +1049,9 @@ function TaskLine({
         showMenu(menu, button, { x: event.clientX, y: event.clientY });
       }}
     >
-      <button className="t" onFocus={onSelect} onClick={() => openTask()}>
+      <button className="t" title={task.blocked_reason ?? undefined} onFocus={onSelect} onClick={() => openTask()}>
         {task.title}
+        {task.blocked_reason && <small className="blocker-tag"> · {task.blocked_reason}</small>}
         {task.quiescent_since && <small className="quiescent-tag"> · quiescent</small>}
       </button>
       <Fits className="task-views">
@@ -1066,7 +1090,7 @@ function EmptyTaskList({ total, shown }: { total: number; shown: boolean }) {
   return null;
 }
 
-// Every task on one page: in work, ready and draft, each nested by parent, then the closed ones as one count that opens in
+// Every task on one page: in work, ready, draft and blocked, each nested by parent, then the closed ones as one count that opens in
 // place. One field filters them all. The selected task and the filter are in the address, so the list returns as it was.
 export function TasksPage({ state, needs }: { state: HostState; needs: Need[] }) {
   const params = new URLSearchParams(location.search);

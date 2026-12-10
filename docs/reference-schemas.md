@@ -86,7 +86,7 @@ Apple Pi extension tools only (not Pi's built-in tools); live profile and peer-g
 | `/ap-task` | `Read a shared task: /ap-task <id>` |
 | `/ap-task-new` | `Create a draft task: /ap-task-new <title>` |
 | `/ap-task-title` | `Retitle a task: /ap-task-title <id> <title>` |
-| `/ap-task-status` | `Set task status: /ap-task-status <id> <draft\|ready\|closed> [--success\|--failure\|--cancelled] [summary]` |
+| `/ap-task-status` | `Set task status: /ap-task-status <id> <draft\|ready\|blocked\|closed> [reason or close summary]` |
 | `/ap-task-budget` | `Read or set advisory task budget: /ap-task-budget <id> [JSON {usd,responses}]` |
 | `/ap-task-execution` | `Inspect or control task mailbox admissions: /ap-task-execution <id> [pause\|resume\|cancel]` |
 | `/ap-review` | `Inspect native tasks and records in a small widget: /ap-review [tasks\|entries\|messages\|links\|peers\|schema\|clear]` |
@@ -117,7 +117,7 @@ Aliases are not independently advertised. The browser HTTP column denotes dispat
 
 ## Record schema compatibility
 
-Current browser record schema ID: `-282950918`. Supported legacy IDs: `-784036270`, `-726817921`, `-496260161`, `915295238`, `-1683831077`, `-1069975186`, `-1501401728`, `314032386`, `694417728`, `-590142963`. Unknown IDs are refused; native Pi sessions use a different record format.
+Current browser record schema ID: `364188529`. Supported legacy IDs: `-784036270`, `-726817921`, `-496260161`, `915295238`, `-1683831077`, `-1069975186`, `-1501401728`, `314032386`, `694417728`, `-590142963`, `-282950918`. Unknown IDs are refused; native Pi sessions use a different record format.
 
 ## Browser parameter declarations
 
@@ -172,7 +172,7 @@ Current browser record schema ID: `-282950918`. Supported legacy IDs: `-78403627
         "event",
         "lines"
       ],
-      "description": "Default exit: wake only on completion. Event: also wake on complete stdout JSON lines with a nonempty string \"event\" field (at most 50KB each). Lines: also notify on every stdout line. Notifications are batched over 250ms or until command completion."
+      "description": "Default exit: wake only on completion. Event: also wake on complete stdout JSON lines with a nonempty string \"event\" field (at most 50KB each). Lines: also notify on every stdout line. Notifications are batched over 3 seconds or until command completion."
     },
     "timeout": {
       "type": "number",
@@ -751,8 +751,20 @@ Current browser record schema ID: `-282950918`. Supported legacy IDs: `-78403627
       "enum": [
         "draft",
         "ready",
+        "blocked",
         "closed"
       ]
+    },
+    "reason": {
+      "type": "string",
+      "description": "Required nonblank blocker reason when setting blocked."
+    },
+    "refs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Optional references supporting the blocker; blocked only."
     },
     "outcome": {
       "type": "string"
@@ -1183,6 +1195,10 @@ Current browser record schema ID: `-282950918`. Supported legacy IDs: `-78403627
                       {
                         "type": "string",
                         "const": "ready"
+                      },
+                      {
+                        "type": "string",
+                        "const": "blocked"
                       },
                       {
                         "type": "string",
@@ -1769,6 +1785,10 @@ Current browser record schema ID: `-282950918`. Supported legacy IDs: `-78403627
                       {
                         "type": "string",
                         "const": "ready"
+                      },
+                      {
+                        "type": "string",
+                        "const": "blocked"
                       },
                       {
                         "type": "string",
@@ -2741,6 +2761,10 @@ Current browser record schema ID: `-282950918`. Supported legacy IDs: `-78403627
                           },
                           {
                             "type": "string",
+                            "const": "blocked"
+                          },
+                          {
+                            "type": "string",
                             "const": "closed"
                           }
                         ]
@@ -3137,6 +3161,10 @@ Current browser record schema ID: `-282950918`. Supported legacy IDs: `-78403627
                           {
                             "type": "string",
                             "const": "ready"
+                          },
+                          {
+                            "type": "string",
+                            "const": "blocked"
                           },
                           {
                             "type": "string",
@@ -3575,9 +3603,22 @@ Current browser record schema ID: `-282950918`. Supported legacy IDs: `-78403627
         },
         {
           "type": "string",
+          "const": "blocked"
+        },
+        {
+          "type": "string",
           "const": "closed"
         }
       ]
+    },
+    "reason": {
+      "type": "string"
+    },
+    "refs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
     },
     "outcome": {
       "type": "string"

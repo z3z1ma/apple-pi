@@ -552,3 +552,32 @@
   color: var(--fg-3);
   font: 400 var(--mono-s)/1 var(--f-mono);
 }
+
+.task-blocker {
+  flex: 1 0 100%;
+  min-width: 0;
+  padding: var(--s2) var(--s3);
+  border-left: 2px solid var(--attn-mark);
+  background: var(--bg-2);
+  overflow-wrap: anywhere;
+}
+.task-blocker > p {
+  margin: var(--s1) 0;
+  white-space: pre-wrap;
+}
+.blocker-refs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1);
+}
+.task-block-dialog textarea {
+  min-width: 0;
+  padding: var(--s2);
+  border: 1px solid var(--line-2);
+  background-color: var(--bg);
+  resize: vertical;
+}
+.task-line .blocker-tag {
+  color: var(--fg-2);
+  font: 400 var(--sans-s)/1 var(--f-sans);
+}

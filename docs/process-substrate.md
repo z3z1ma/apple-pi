@@ -52,7 +52,7 @@ Available predicates (see [shared state and claims](#shared-state-and-advisory-c
 | `link: {after?, from?, relation?, to?}` | A link after its ID cursor matching exact recorded reference strings and relation |
 | `human_answer: {request, after?}` | A human response to that request's message ID, even if addressed to another agent or previously delivered |
 | `artifact_revision: {path, after?, revision?}` | A link after its ID cursor whose source or destination is `file:<absolute path>@<revision>` |
-| `task_status: {task, status}` | Task is draft, ready, or closed |
+| `task_status: {task, status}` | Task is draft, ready, blocked, or closed |
 | `task_result: {task, outcome?, completionId?, after?}` | A recorded task closure with optional exact outcome, ID or later-than cursor |
 | `task_control: {task, state}` | Exact owned work is idle/running, or the admission mode is paused/cancelled |
 | `task_budget: {task, dimension, threshold?}` | Recorded subtree usage meets a fraction of the configured advisory USD/response target |
@@ -101,7 +101,7 @@ This is one optional coordination pattern, not a required workflow. Start with a
 - `wake: "event"`: additionally wake on complete JSON stdout lines containing a nonempty string `event` field. Ordinary logging is not notification.
 - `wake: "lines"`: notify on each stdout line. Use only when line-by-line interaction is needed.
 
-Both notification modes collect lines in a fixed 250ms window starting at the first pending notification, then deliver them together. Completion flushes any pending lines alongside the exit notification. Lines remain separate records; a busy agent takes pending records at its next inference boundary. Agent-owned services use the same batching.
+Both notification modes collect lines in a fixed 3-second window starting at the first pending notification, then deliver them together. Completion flushes any pending lines alongside the exit notification. Lines remain separate records; a busy agent takes pending records at its next inference boundary. Agent-owned services use the same batching.
 
 If an external job remains running, do not print the same state periodically as an event. Emit a change with evidence or terminal result and retain raw logs independently. Installed service files retain their existing line-steering convention; emit only meaningful events from them.
 
@@ -167,7 +167,7 @@ Use `stats` to identify wake-only activity and accumulated usage. Metrics are ev
 
 ## Task outcomes and resource accounting
 
-A task's lifecycle (`draft`, `ready`, `closed`) is distinct from its execution mode and its result. A close can carry an explicit `completion` of `success`, `failure`, or `cancelled` plus an optional structured JSON `result` and descriptive `outcome`. Legacy closes without an explicit classification are `unspecified`, never inferred successes. Reopening preserves the immutable completion record; a subsequent close creates a new one.
+A task's lifecycle (`draft`, `ready`, `blocked`, `closed`) is distinct from its execution mode and its result. Blocking records a nonblank reason and optional references, suppresses task quiescence reminders, and does not change execution admission. Changing the blocker records another transition; leaving blocked clears its current metadata but preserves transition history. A close can carry an explicit `completion` of `success`, `failure`, or `cancelled` plus an optional structured JSON `result` and descriptive `outcome`. Legacy closes without an explicit classification are `unspecified`, never inferred successes. Reopening preserves the immutable completion record; a subsequent close creates a new one.
 
 ```json op=browser:task_status
 {

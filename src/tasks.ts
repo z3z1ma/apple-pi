@@ -13,7 +13,15 @@ import { deadlineText, normalizeDeadline } from "./time.ts";
 import { defineOperation, type Caller } from "./operations.ts";
 import { parameters } from "./parameters.ts";
 import { reference, referencesIn, withReferences, type Reference } from "./references.ts";
-import { fewOf, type Audience, type Delivery, type Store, type TaskStatus, type Trajectory } from "./store.ts";
+import {
+  fewOf,
+  type Audience,
+  type Delivery,
+  type Store,
+  type Task,
+  type TaskStatus,
+  type Trajectory,
+} from "./store.ts";
 
 // A null actor is the human operator.
 type Actor = Trajectory | null;
@@ -34,9 +42,9 @@ export function deliveryContent(message: Delivery) {
   if (message.kind === "watcher") return `Host: Process ${message.pid} stdout: ${message.body}`;
   const sender = message.sender ?? "human";
   const facts = deliveryFacts(message);
-  if (message.kind === "notice") return `Host: Notice from ${sender} · ${facts.join(" · ")}: ${message.body}`;
   const refs = message.refs ? (JSON.parse(message.refs) as string[]) : [];
   const body = withReferences(message.body, refs);
+  if (message.kind === "notice") return `Host: Notice from ${sender} · ${facts.join(" · ")}: ${body}`;
   if (!message.sender && facts.length === 1) return body;
   return `From: ${[sender, ...facts].join(" · ")}\n\n${body}`;
 }
@@ -58,6 +66,22 @@ export function deliverySource(message: Delivery) {
 }
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+
+type Blocker = { reason: string; refs: string[] };
+
+function blockerText(task: Task) {
+  if (!task.blocked_reason) return null;
+  return withReferences(`Blocked: ${task.blocked_reason}`, JSON.parse(task.blocked_refs ?? "[]") as string[]);
+}
+
+function sameStatus(task: Task, status: TaskStatus, blocker?: Blocker) {
+  if (task.status !== status) return false;
+  if (!blocker) return true;
+  return (
+    task.blocked_reason === blocker.reason &&
+    JSON.stringify(JSON.parse(task.blocked_refs ?? "[]")) === JSON.stringify(blocker.refs)
+  );
+}
 
 export function createTasks({
   store,
@@ -96,7 +120,7 @@ export function createTasks({
   }
 
   // A notice wakes no one, so it is recorded at once.
-  function notice(taskId: number, actor: Actor, body: string) {
+  function notice(taskId: number, actor: Actor, body: string, refs: string[] = [], cites: Reference[] = []) {
     const audience = store
       .participants(taskId)
       .filter((p) => p.id !== actor?.id)
@@ -107,11 +131,12 @@ export function createTasks({
       task_id: taskId,
       kind: "notice" as const,
       body,
+      refs: refs.length ? JSON.stringify(refs) : null,
       is_request: false,
       responder_id: null,
       answers: null,
     };
-    const result = store.acceptMessage(message, audience);
+    const result = store.acceptMessage(message, audience, cites);
     changed();
     return result;
   }
@@ -158,6 +183,7 @@ export function createTasks({
     const children = store.children(taskId).map((c) => `${c.id} “${c.title}” (${c.status})`);
     return [
       `Task ${task.id} “${task.title}” · ${task.status} · ${task.dir}`,
+      blockerText(task),
       [...description, error].filter(Boolean).join(" · "),
       `Execution workspace (opt-in): ${store.configuredTaskWorkspace(taskId) ?? join(task.dir, "workspace")}`,
       `On it: ${members.join(", ")}`,
@@ -266,6 +292,15 @@ export function createTasks({
       throw new Error("Completion and result require closed status.");
   }
 
+  function blockerFor(status: TaskStatus, reason?: string, refs?: string[]) {
+    if (status !== "blocked") {
+      if (reason !== undefined || refs !== undefined) throw new Error("Reason and refs require blocked status.");
+      return undefined;
+    }
+    if (!reason?.trim()) throw new Error("A blocked task needs a nonblank reason.");
+    return { reason: reason.trim(), refs: refs ?? [] };
+  }
+
   function setTaskStatus(
     actor: Actor,
     taskId: number,
@@ -273,14 +308,35 @@ export function createTasks({
     outcome?: string,
     completion?: ExplicitTaskOutcome,
     result?: unknown,
+    blocker?: Blocker,
   ) {
     const task = store.task(taskId);
-    if (task.status === status) throw new Error(`Task ${taskId} is already ${status}.`);
+    if (sameStatus(task, status, blocker)) throw new Error(`Task ${taskId} is already ${status}.`);
     validateCompletion(status, outcome, completion, result);
-    store.setTaskStatus(taskId, status, outcome ?? null, actor?.id ?? null, completion, result);
+    if (blocker && outcome !== undefined) throw new Error("Use reason, not outcome, when setting blocked status.");
+    const cites = blocker?.refs.map(parse) ?? [];
+    store.setTaskStatus(taskId, status, outcome ?? null, actor?.id ?? null, completion, result, blocker);
     refresh(taskId);
-    const summary = [completion, outcome].filter(Boolean).join(": ");
-    const { id } = notice(taskId, actor, summary ? `Status ${status}: ${summary}` : `Status ${status}.`);
+    return statusNotice(taskId, actor, status, outcome, completion, blocker, cites);
+  }
+
+  function statusNotice(
+    taskId: number,
+    actor: Actor,
+    status: TaskStatus,
+    outcome: string | undefined,
+    completion: ExplicitTaskOutcome | undefined,
+    blocker: Blocker | undefined,
+    cites: Reference[],
+  ) {
+    const summary = blocker?.reason ?? [completion, outcome].filter(Boolean).join(": ");
+    const { id } = notice(
+      taskId,
+      actor,
+      summary ? `Status ${status}: ${summary}` : `Status ${status}.`,
+      blocker?.refs,
+      cites,
+    );
     return { notice: id };
   }
 
@@ -527,11 +583,21 @@ export function createTasks({
     defineOperation({
       name: "task_status",
       description:
-        "Set a task to draft, ready or closed. Closing needs legacy `outcome` text or explicit `completion` (success/failure/cancelled), may include a structured `result`, and returns the task's unanswered requests and its tasks that are not closed; draft or ready reopens a closed task. Participants get a notice at their next inference.",
+        "Set a task to draft, ready, blocked or closed. Blocked requires a nonblank reason and optional refs; update a blocker by setting blocked again with changed metadata. Blocked describes work, not execution admission, and suppresses quiescence reminders. Closing needs legacy `outcome` text or explicit `completion` (success/failure/cancelled), may include a structured `result`, and returns unanswered requests and non-closed children. Any non-closed status reopens a closed task. Participants get a notice at their next inference.",
       parameters: parameters.task_status,
-      run: (caller, { task, status, outcome, completion, result }) => {
-        const { notice } = setTaskStatus(caller.trajectory, task, status, outcome || undefined, completion, result);
+      run: (caller, { task, status, outcome, completion, result, reason, refs }) => {
+        const blocker = blockerFor(status, reason, refs);
+        const { notice } = setTaskStatus(
+          caller.trajectory,
+          task,
+          status,
+          outcome || undefined,
+          completion,
+          result,
+          blocker,
+        );
         const ref = `message:${notice}`;
+        if (blocker) return { text: withReferences(`Task ${task} is blocked: ${blocker.reason}`, blocker.refs), ref };
         if (status !== "closed") return { text: `Task ${task} is ${status}.`, ref };
         const open = store
           .openRequests(task)

@@ -16,7 +16,7 @@ import type { Store, Trajectory } from "./store.ts";
 export const DEFAULT_LOAD = 1;
 const HUMAN_CANCEL = "by the human";
 // Fixed window from the first notification, not a debounce that could starve continuous output.
-const MONITOR_BATCH_MS = 250;
+const MONITOR_BATCH_MS = 3000;
 
 const timeout = Type.Optional(Type.Number({ description: "Seconds before the command is killed. No default." }));
 const load = (description: string) => Type.Optional(Type.Number({ minimum: 0, description }));
@@ -46,7 +46,7 @@ const monitorParameters = Type.Object(
     wake: Type.Optional(
       Type.Enum(["exit", "event", "lines"], {
         description:
-          'Default exit: wake only on completion. Event: also wake on complete stdout JSON lines with a nonempty string "event" field (at most 50KB each). Lines: also notify on every stdout line. Notifications are batched over 250ms or until command completion.',
+          'Default exit: wake only on completion. Event: also wake on complete stdout JSON lines with a nonempty string "event" field (at most 50KB each). Lines: also notify on every stdout line. Notifications are batched over 3 seconds or until command completion.',
       }),
     ),
     timeout,
@@ -432,7 +432,7 @@ export function createCommands({
       name: "monitor",
       label: "monitor",
       description:
-        "Start a command with bash -c in your working directory, stdin closed, and return with its process ID when it starts. By default only its end wakes you, with its exit status and log paths. With wake:event, complete stdout JSON lines with an event name also reach you; with wake:lines every stdout line does, as a Host: Process <pid> stdout: <line> fact. Notifications wake you in batches after 250ms or on completion. Both raw streams always go to files. `kill <pid>` ends it. Its commands row is identified by command ID (also in its log paths); pgid is the pid.",
+        "Start a command with bash -c in your working directory, stdin closed, and return with its process ID when it starts. By default only its end wakes you, with its exit status and log paths. With wake:event, complete stdout JSON lines with an event name also reach you; with wake:lines every stdout line does, as a Host: Process <pid> stdout: <line> fact. Notifications wake you in batches after 3 seconds or on completion. Both raw streams always go to files. `kill <pid>` ends it. Its commands row is identified by command ID (also in its log paths); pgid is the pid.",
       parameters: monitorParameters,
       prepareArguments: (args) => coerce(monitorParameters, args),
       execute: async (callId, params, signal) => {

@@ -175,3 +175,53 @@ test("native human task closure can declare an outcome without pretending a lega
     t.done();
   }
 });
+
+test("native blocked task transitions retain history without producing completions", async () => {
+  const t = fixture();
+  try {
+    await t.execute("task_create", { title: "Dependent work" });
+    const file = join(tasksRoot(t.group), "1", "task.json");
+    const legacy = JSON.parse(readFileSync(file, "utf8"));
+    delete legacy.blocked_reason;
+    delete legacy.blocked_refs;
+    writeFileSync(file, JSON.stringify(legacy));
+    const initial = readFileSync(file, "utf8");
+    await assert.rejects(t.status(1, "blocked"), /nonblank reason/);
+    await assert.rejects(t.status(1, "blocked", { reason: "  " }), /nonblank reason/);
+    await assert.rejects(t.status(1, "ready", { reason: "waiting" }), /only when blocking/);
+    await assert.rejects(t.status(1, "blocked", { reason: "waiting", refs: [1] }), /array of strings/);
+    await assert.rejects(t.status(1, "blocked", { reason: "waiting", result: null }), /only when closing/);
+    assert.equal(readFileSync(file, "utf8"), initial);
+    const wait = selectEvents(t.group, t.member as never, {
+      any: [{ task_status: { task: 1, status: "blocked" } }],
+      timeout_ms: 1000,
+    });
+    await t.status(1, "blocked", { reason: "  Waiting for review  ", refs: ["task:2"] });
+    assert.deepEqual((await wait).matched?.[0]?.event, { task_status: { task: 1, status: "blocked" } });
+    const blocked = JSON.parse(readFileSync(file, "utf8"));
+    assert.equal(blocked.blocked_reason, "Waiting for review");
+    assert.deepEqual(blocked.blocked_refs, ["task:2"]);
+    assert.equal(blocked.status_history[0].changed_session_id, t.group.sessionId);
+    await assert.rejects(t.status(1, "blocked", { reason: "Waiting for review", refs: ["task:2"] }), /already blocked/);
+    await assert.rejects(t.execute("task_join", { task: 1, pickup: true }), /not ready/);
+    await t.execute("task_join", { task: 1 });
+    await t.command("ap-task-status", "1 blocked Waiting for approval");
+    assert.match(t.notices.at(-1)!, /Waiting for approval/);
+    await t.command("ap-task", "1");
+    assert.match(t.notices.at(-1)!, /Waiting for approval/);
+    await t.status(1, "ready");
+    const ready = JSON.parse(readFileSync(file, "utf8"));
+    assert.equal(ready.blocked_reason, null);
+    assert.equal(ready.blocked_refs, null);
+    assert.deepEqual(ready.status_history[0], blocked.status_history[0]);
+    assert.equal(ready.status_history[1].blocked_reason, "Waiting for approval");
+    assert.equal(ready.participants.length, 1);
+    assert.equal(t.history(1).cursor, "0");
+    await t.status(1, "closed", { completion: "success" });
+    const history = t.history(1);
+    await t.status(1, "blocked", { reason: "Reopened" });
+    assert.deepEqual(t.history(1), history);
+  } finally {
+    t.done();
+  }
+});

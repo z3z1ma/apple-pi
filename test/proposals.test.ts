@@ -422,6 +422,10 @@ test("the checker reads a proposal's parameters against the host's own operation
     assert.deepEqual(errors({ operation, params: { task: 2, status: "ready" } }), []);
   for (const operation of ["task_create", "create_task"])
     assert.deepEqual(proposal(operation, { title: "A task" }), { params: { title: "A task" } });
+  assert.deepEqual(
+    errors({ operation: "task_status", params: { task: 2, status: "blocked", reason: "Waiting", refs: ["task:3"] } }),
+    [],
+  );
   assert.ok(proposable.includes("task_status"));
   assert.ok(!(proposable as readonly string[]).includes("set_task_status"));
   assert.deepEqual(
@@ -434,7 +438,7 @@ test("the checker reads a proposal's parameters against the host's own operation
     ["b/on/press/params/params/task: a number; a $template here is one ${…}"],
   );
   assert.deepEqual(errors({ operation: "set_task_status", params: { taks: 2, status: "redy" } }), [
-    "b/on/press/params/params/taks: set_task_status takes task, status, outcome, completion, result",
+    "b/on/press/params/params/taks: set_task_status takes task, status, reason, refs, outcome, completion, result",
     "b/on/press/params/params: set_task_status needs task",
     "b/on/press/params/params/status: must be equal to one of the allowed values",
   ]);

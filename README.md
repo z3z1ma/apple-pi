@@ -157,7 +157,7 @@ Other commands:
 
 **Observations.** `observe` records a finding and optional subject/evidence without waking anyone or creating work. `send` carries communications and requests. `introspect` reads recorded facts; use the [coordination projections](docs/coordination-projections.md) for stable SQL views rather than depending on internal storage tables. References are citations, not access grants.
 
-**Tasks.** A task has a title, description in `task.md`, artifacts, status (draft, ready or closed), and participants. Membership and focus differ from execution ownership: the owner is fixed when a run is admitted, and its commands retain that owner even after the agent changes focus. Closing a task records logical completion; pausing or cancelling controls exact task-owned execution and does not close it. See [task lifecycle and membership operations](docs/task-execution.md#task-lifecycle-and-membership-operations) for task mutations, [task execution controls](docs/task-execution.md) before coordinating cancellation, [task workspaces](docs/task-workspaces.md) for optional cwd selection, and [task accounting](docs/task-accounting.md) for direct/subtree usage and enforced admission limits.
+**Tasks.** A task has a title, description in `task.md`, artifacts, status (draft, ready, blocked or closed), and participants. Membership and focus differ from execution ownership: the owner is fixed when a run is admitted, and its commands retain that owner even after the agent changes focus. Blocking records a reason and optional references without changing execution admission; closing records logical completion; pausing or cancelling controls exact task-owned execution and does not close it. See [task lifecycle and membership operations](docs/task-execution.md#task-lifecycle-and-membership-operations) for task mutations, [task execution controls](docs/task-execution.md) before coordinating cancellation, [task workspaces](docs/task-workspaces.md) for optional cwd selection, and [task accounting](docs/task-accounting.md) for direct/subtree usage and enforced admission limits.
 
 **Advisory budgets and deadlines.** Agent ancestry budgets (`usd`, `responses`) and absolute deadlines are planning targets, not invoice caps or timeouts. Task usage follows the admitted run owner, not agent ancestry; task concurrency limits can gate admission. See [task accounting](docs/task-accounting.md) and [host reference](docs/host-reference.md) for scope and controls.
 
@@ -200,7 +200,7 @@ The system prompt follows the preamble of the Freehand harness ([docs/research/f
 | `task_rename` | Set a task's one-line title. |
 | `task_join` | Join a task and make it the caller's focus. |
 | `task_leave` | End participation in a task. |
-| `task_status` | Set a task to draft, ready or closed (explicit outcome and optional structured result). |
+| `task_status` | Set a task to draft, ready, blocked (reason and optional references) or closed (explicit outcome and optional structured result). |
 | `task_results` | Read immutable task outcomes and result history. |
 | `task_control` | Inspect exact task-owned work, pause admission, cancel or resume. |
 | `attentiveness` | Set or disable a persistent trajectory idle-wake interval. |
@@ -363,7 +363,7 @@ The extension advertises 26 additional tools alongside Pi’s own built-ins (for
 | `exit`, `yield` | Settle the current run with declared outcome or suspension. |
 | `runs` | Inspect durable run history and group cursor. |
 | `task_create`, `task_rename` | Create a shared task with a directory and Markdown `task.md` description; retitle it. |
-| `task_join`, `task_leave`, `task_status` | Explicit participation, focus and draft/ready/closed lifecycle. |
+| `task_join`, `task_leave`, `task_status` | Explicit participation, focus and draft/ready/blocked/closed lifecycle. |
 | `tasks`, `read_task` | Inspect task metadata and descriptions. |
 | `task_results`, `task_control`, `task_budget` | Inspect task outcomes, control native task admission and inspect advisory budgets. |
 | `state`, `lock` | Coordinate using versioned state and advisory resource claims. |

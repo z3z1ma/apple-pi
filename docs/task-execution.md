@@ -15,7 +15,7 @@ logical status are separate facts:
   `run_task_owners`. Its run-launched Bash commands and monitors retain that
   owner even if the model finishes, leaves, or changes focus. A later run can
   belong to another task.
-- Status `draft`, `ready`, or `closed`, and the task completion outcome, are
+- Status `draft`, `ready`, `blocked`, or `closed`, and the task completion outcome, are
   independent of execution control. Cancelling execution does not complete or
   close a task. Closing a task does not cancel active owned work; future runs
   do not acquire that closed task as their owner.
@@ -27,7 +27,8 @@ The browser task record indexes its one artifact directory and `task.md`.
 be nonblank and one line; put longer content in `body` or edit `task.md`. A
 supplied directory with an existing `task.md` can be adopted only without
 `body`; providing both is refused. `task_rename` changes the title, not the
-file. Renaming to the same trimmed title or setting the same status is refused.
+file. Renaming to the same trimmed title or setting the same status is refused,
+except that an existing blocker can be updated.
 
 `task_join` requires a trajectory. It joins and focuses the task, including if
 already a participant (no duplicate membership). Without `pickup` or `when`,
@@ -38,10 +39,27 @@ host checks it in a cancellable reader and again atomically with the join. Eithe
 failed condition is an error with no change. `task_leave` also requires a
 trajectory and fails if it is not a participant. Leaving does not close the task.
 
-`task_status` sets draft, ready or closed. Closing requires a nonblank textual
+`task_status` sets draft, ready, blocked or closed. Closing requires a nonblank textual
 `outcome` or explicit `completion` (`success`, `failure`, `cancelled`). A
 structured `result` or `completion` is only allowed on closure. Reopening
 preserves earlier [result records](process-substrate.md#task-outcomes-and-resource-accounting).
+
+Blocking requires a nonblank `reason` and accepts optional `refs` to valid
+workspace references. For example:
+
+```json op=browser:task_status
+{"task":7,"status":"blocked","reason":"Waiting for the review result","refs":["task:8"]}
+```
+
+Blockers can be updated while blocked; an unchanged reason and references
+are refused. `reason` and `refs` are only valid with `blocked`. The task row's
+`blocked_reason` and `blocked_refs` (JSON text) represent the current blocker
+and clear when leaving blocked status; earlier transition records retain their
+reason and references. Like draft and ready, blocked can reopen a closed task
+without losing closure history. Blocking does not stop, interrupt, pause or
+resume execution, and ordinary participation and focus remain possible.
+To wait for the status itself, use `select` with a `task_status` predicate.
+
 See [operation schemas](reference-schemas.md) for parameters and a
 [first delegated task](process-substrate.md#a-first-delegated-task) for one workflow.
 
@@ -109,7 +127,7 @@ The browser host notices sustained quiescence in ready, staffed tasks only.
 After ten minutes of quiescence it may wake one eligible participant with a
 factual reminder. Further reminders are separated by a thirty-minute cooldown
 and rotate among eligible participants, rather than waking the whole task.
-Draft, closed and unstaffed tasks do not receive these reminders. Work active
+Draft, blocked, closed and unstaffed tasks do not receive these reminders. Work active
 in the task or a descendant task, participant activity and open human
 requests from the task or its participants prevent quiescence. A reminder
 recipient must be a participant whose prospective run owner is either this

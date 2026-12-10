@@ -299,3 +299,59 @@ test("short participant and owned-run activity invalidates quiescence synchronou
   store.retire(["b"]);
   cleared();
 });
+
+test("blocked status persists current metadata, appends edit history and clears metadata when reopened or closed", (t) => {
+  const { db, query } = fixture(t);
+  const path = db.location()!;
+  let store = openStore(path);
+  t.after(() => store.close());
+  store.setTaskQuiescent(1, "2026-01-01");
+  assert.throws(() => store.setTaskStatus(1, "blocked", null, null), /nonblank reason/);
+  assert.throws(
+    () => store.setTaskStatus(1, "blocked", null, null, undefined, undefined, { reason: " \n", refs: [] }),
+    /nonblank reason/,
+  );
+  const blocker = { reason: "Waiting for review", refs: ["task:2"] };
+  assert.throws(() => store.setTaskStatus(1, "ready", null, null, undefined, undefined, blocker), /only for blocked/);
+  assert.equal(store.task(1).status, "ready");
+  assert.deepEqual(query("SELECT count(*) FROM task_status"), [[0]]);
+  store.setTaskStatus(1, "blocked", null, "a", undefined, undefined, blocker);
+  assert.equal(store.task(1).quiescent_since, null);
+  assert.equal(store.task(1).blocked_reason, blocker.reason);
+  assert.equal(store.taskSummaries()[0]?.blocked_refs, '["task:2"]');
+  assert.equal(store.latestStatus(1)?.reason, blocker.reason);
+  assert.equal(store.latestStatus(1)?.refs, '["task:2"]');
+  assert.deepEqual(query("SELECT status,blocked_reason,blocked_refs,outcome FROM task_overview WHERE task_id=1"), [
+    ["blocked", blocker.reason, '["task:2"]', null],
+  ]);
+  assert.equal(store.taskCursor(1), "0");
+  assert.throws(() => store.joinTask(1, "a", 0, true), /not ready/);
+  store.joinTask(1, "a", 0, false);
+  store.close();
+  store = openStore(path);
+  assert.equal(store.task(1).blocked_reason, blocker.reason);
+  store.setTaskStatus(1, "blocked", null, null, undefined, undefined, { reason: "Waiting for a decision", refs: [] });
+  store.setTaskStatus(1, "ready", null, null);
+  assert.equal(store.task(1).blocked_reason, null);
+  assert.equal(store.task(1).blocked_refs, null);
+  assert.equal(store.latestStatus(1)?.reason, null);
+  store.setTaskStatus(1, "blocked", null, null, undefined, undefined, blocker);
+  store.setTaskStatus(1, "closed", null, null, "success", { done: true });
+  assert.deepEqual(query("SELECT status,blocked_reason,blocked_refs,outcome FROM task_overview WHERE task_id=1"), [
+    ["closed", null, null, "success"],
+  ]);
+  assert.deepEqual(query("SELECT status,reason,refs,changed_by FROM task_status ORDER BY id"), [
+    ["blocked", blocker.reason, '["task:2"]', "a"],
+    ["blocked", "Waiting for a decision", "[]", null],
+    ["ready", null, null, null],
+    ["blocked", blocker.reason, '["task:2"]', null],
+    ["closed", null, null, null],
+  ]);
+  assert.equal(store.taskCursor(1), "5");
+  store.setTaskStatus(1, "blocked", null, null, undefined, undefined, blocker);
+  assert.equal(store.taskCursor(1), "5");
+  assert.deepEqual(
+    store.taskCompletions(1).map(({ id, result }) => ({ id, result })),
+    [{ id: "5", result: { done: true } }],
+  );
+});

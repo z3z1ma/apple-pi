@@ -42,7 +42,8 @@ ORDER BY task_id;
 
 `task_overview` has one row per task, including closed and reopened tasks.
 `outcome`, `detail`, and `result` refer to the current closure only (legacy
-closures are `unspecified`; `result` is JSON text). Execution mode is independent
+closures are `unspecified`; `result` is JSON text). `blocked_reason` and
+`blocked_refs` (JSON text) refer to the current blocker only. Execution mode is independent
 of status; in particular, paused does not mean closed. Counts are direct, not
 recursive; descendant accounting is available separately through task usage.
 The view also reports active claims, non-ended terminals, workspace path,

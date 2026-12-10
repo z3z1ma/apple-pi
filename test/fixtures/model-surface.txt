@@ -47,7 +47,7 @@ Run a command with bash -c in your working directory, stdin closed, and wait for
 }
 
 # tool monitor
-Start a command with bash -c in your working directory, stdin closed, and return with its process ID when it starts. By default only its end wakes you, with its exit status and log paths. With wake:event, complete stdout JSON lines with an event name also reach you; with wake:lines every stdout line does, as a Host: Process <pid> stdout: <line> fact. Notifications wake you in batches after 250ms or on completion. Both raw streams always go to files. `kill <pid>` ends it. Its commands row is identified by command ID (also in its log paths); pgid is the pid.
+Start a command with bash -c in your working directory, stdin closed, and return with its process ID when it starts. By default only its end wakes you, with its exit status and log paths. With wake:event, complete stdout JSON lines with an event name also reach you; with wake:lines every stdout line does, as a Host: Process <pid> stdout: <line> fact. Notifications wake you in batches after 3 seconds or on completion. Both raw streams always go to files. `kill <pid>` ends it. Its commands row is identified by command ID (also in its log paths); pgid is the pid.
 {
   "type": "object",
   "required": [
@@ -63,7 +63,7 @@ Start a command with bash -c in your working directory, stdin closed, and return
         "event",
         "lines"
       ],
-      "description": "Default exit: wake only on completion. Event: also wake on complete stdout JSON lines with a nonempty string \"event\" field (at most 50KB each). Lines: also notify on every stdout line. Notifications are batched over 250ms or until command completion."
+      "description": "Default exit: wake only on completion. Event: also wake on complete stdout JSON lines with a nonempty string \"event\" field (at most 50KB each). Lines: also notify on every stdout line. Notifications are batched over 3 seconds or until command completion."
     },
     "timeout": {
       "type": "number",
@@ -599,7 +599,7 @@ Read immutable task closure records, newest first, and a completion cursor (0 if
 }
 
 # tool task_status
-Set a task to draft, ready or closed. Closing needs legacy `outcome` text or explicit `completion` (success/failure/cancelled), may include a structured `result`, and returns the task's unanswered requests and its tasks that are not closed; draft or ready reopens a closed task. Participants get a notice at their next inference.
+Set a task to draft, ready, blocked or closed. Blocked requires a nonblank reason and optional refs; update a blocker by setting blocked again with changed metadata. Blocked describes work, not execution admission, and suppresses quiescence reminders. Closing needs legacy `outcome` text or explicit `completion` (success/failure/cancelled), may include a structured `result`, and returns unanswered requests and non-closed children. Any non-closed status reopens a closed task. Participants get a notice at their next inference.
 {
   "type": "object",
   "required": [
@@ -614,8 +614,20 @@ Set a task to draft, ready or closed. Closing needs legacy `outcome` text or exp
       "enum": [
         "draft",
         "ready",
+        "blocked",
         "closed"
       ]
+    },
+    "reason": {
+      "type": "string",
+      "description": "Required nonblank blocker reason when setting blocked."
+    },
+    "refs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Optional references supporting the blocker; blocked only."
     },
     "outcome": {
       "type": "string"
@@ -1032,6 +1044,10 @@ End this run and wait durably for nested any/all groups of events. Root timeout_
                       {
                         "type": "string",
                         "const": "ready"
+                      },
+                      {
+                        "type": "string",
+                        "const": "blocked"
                       },
                       {
                         "type": "string",
@@ -1621,6 +1637,10 @@ End this run and wait durably for nested any/all groups of events. Root timeout_
                       },
                       {
                         "type": "string",
+                        "const": "blocked"
+                      },
+                      {
+                        "type": "string",
                         "const": "closed"
                       }
                     ]
@@ -2155,4 +2175,4 @@ Check a file with one formal engine. Returns JSON with the engine's version, the
 }
 
 # tokens
-9549
+9677

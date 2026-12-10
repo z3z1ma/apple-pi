@@ -43,6 +43,7 @@ WHERE t.id!='workspace';
 CREATE VIEW IF NOT EXISTS task_overview AS
 SELECT t.id AS task_id, t.title, t.status, t.parent_id, t.dir, t.created_by, t.created_at,
   t.quiescent_since, t.quiescence_last_wake_at, t.quiescence_last_recipient,
+  t.blocked_reason, t.blocked_refs,
   coalesce(a.name, 'human') AS creator,
   s.id AS status_revision, s.created_at AS status_changed_at,
   CASE WHEN t.status='closed' THEN coalesce(c.outcome, 'unspecified') END AS outcome,

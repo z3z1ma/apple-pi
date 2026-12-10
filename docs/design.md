@@ -37,7 +37,7 @@ This is a daily tool. Its record only grows: agents, tasks, terminals, commands,
 - Everything is found by one search: agents by name and purpose, tasks, views, terminals, commands, records.
 - What has ended leaves the face by itself and stays reachable: a closed task and a done agent fold to one count; an exited terminal is found by search; a finished command stays in its agent's record and on the time axis. The machine shows only what runs.
 - An agent that will not be needed again is retired: by the human, or by the agent that started it. Retiring reaches every agent it started. A retired agent cannot run again; its record stays and is found by search. The host does not retire anything by itself.
-- Tasks have their own page: one dense list grouped by state (in work, ready, draft), nested by parent, closed ones folded to a count. The rail holds only a link to it. A board is a view an agent can make.
+- Tasks have their own page: one dense list grouped by state (in work, ready, blocked, draft), nested by parent, closed ones folded to a count. The rail holds only a link to it. A board is a view an agent can make.
 
 ## Look
 

@@ -24,7 +24,7 @@ import {
 export type { TaskCompletion } from "../src/core/task-outcome.ts";
 
 /** Native, file-backed tasks shared by every member of one live peer group. */
-type TaskStatus = "draft" | "ready" | "closed";
+type TaskStatus = "draft" | "ready" | "blocked" | "closed";
 interface TaskParticipation {
   name: string;
   /** Native session identity: a later peer that reuses name is a different participant. */
@@ -35,6 +35,8 @@ interface TaskParticipation {
 interface TaskStatusChange {
   status: TaskStatus;
   outcome: string | null;
+  blocked_reason?: string | null;
+  blocked_refs?: string[] | null;
   changed_by: string;
   changed_session_id: string;
   changed_at: string;
@@ -55,6 +57,8 @@ export interface TaskRecord {
   source_entry_id: string | null;
   source_task_id: number | null;
   outcome: string | null;
+  blocked_reason: string | null;
+  blocked_refs: string[] | null;
   updated_at: string;
   participants: TaskParticipation[];
   status_history: TaskStatusChange[];
@@ -112,7 +116,12 @@ export interface Claim {
 
 const OBJECT = { additionalProperties: false } as const;
 const ID = Type.Integer({ minimum: 1 });
-const STATUS = Type.Union([Type.Literal("draft"), Type.Literal("ready"), Type.Literal("closed")]);
+const STATUS = Type.Union([
+  Type.Literal("draft"),
+  Type.Literal("ready"),
+  Type.Literal("blocked"),
+  Type.Literal("closed"),
+]);
 const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const now = () => new Date().toISOString();
 const lineCount = (text: string) => (text ? text.replace(/\n$/, "").split("\n").length : 0);
@@ -524,7 +533,12 @@ function record(group: Group, id: number): TaskRecord {
   }
   const task = value as TaskRecord;
   if (!validTask(task, id)) throw Error(`Task ${id} metadata is invalid: ${file}`);
-  return { ...task, workspace: task.workspace ?? null };
+  return {
+    ...task,
+    workspace: task.workspace ?? null,
+    blocked_reason: task.blocked_reason ?? null,
+    blocked_refs: task.blocked_refs ?? null,
+  };
 }
 
 /** Resolve and lazily create the opt-in task launch cwd. */
@@ -544,6 +558,15 @@ function validWorkspace(workspace: unknown): boolean {
   return workspace == null || (typeof workspace === "string" && workspace.length > 0);
 }
 
+function validBlock(task: TaskRecord): boolean {
+  if (task.status !== "blocked") return task.blocked_reason == null && task.blocked_refs == null;
+  return (
+    typeof task.blocked_reason === "string" &&
+    !!task.blocked_reason.trim() &&
+    (task.blocked_refs == null || validRefs(task.blocked_refs))
+  );
+}
+
 function validTask(task: TaskRecord, id: number): boolean {
   return (
     !!task &&
@@ -552,7 +575,8 @@ function validTask(task: TaskRecord, id: number): boolean {
     typeof task.title === "string" &&
     typeof task.dir === "string" &&
     validWorkspace(task.workspace) &&
-    ["draft", "ready", "closed"].includes(task.status) &&
+    ["draft", "ready", "blocked", "closed"].includes(task.status) &&
+    validBlock(task) &&
     Array.isArray(task.participants) &&
     Array.isArray(task.status_history)
   );
@@ -765,6 +789,8 @@ function createTask(group: Group, actor: Actor, title: string, options: CreateOp
     source_entry_id: options.sourceEntryId ?? null,
     source_task_id: focusedTask(group, actor.sessionId),
     outcome: null,
+    blocked_reason: null,
+    blocked_refs: null,
     updated_at: timestamp,
     participants: [],
     status_history: [],
@@ -825,6 +851,23 @@ interface StatusOptions {
   outcome?: string | undefined;
   completion?: ExplicitTaskOutcome | undefined;
   result?: unknown;
+  reason?: string | undefined;
+  refs?: string[] | undefined;
+}
+function validRefs(refs: unknown): refs is string[] {
+  return Array.isArray(refs) && refs.every((ref) => typeof ref === "string");
+}
+function statusBlock(status: TaskStatus, options: StatusOptions) {
+  if (status !== "blocked") {
+    if (options.reason !== undefined || options.refs !== undefined)
+      throw Error("reason and refs are valid only when blocking a task.");
+    return { blocked_reason: null, blocked_refs: null };
+  }
+  if (typeof options.reason !== "string" || !options.reason.trim())
+    throw Error("Blocking a task needs a nonblank reason.");
+  if (options.refs !== undefined && !validRefs(options.refs)) throw Error("Blocked refs must be an array of strings.");
+  if (options.outcome !== undefined) throw Error("outcome is valid only when closing a task.");
+  return { blocked_reason: options.reason.trim(), blocked_refs: options.refs ?? null };
 }
 function closedChange(group: Group, options: StatusOptions): NonNullable<TaskStatusChange["completion"]> {
   if (!options.completion && !options.outcome?.trim())
@@ -846,13 +889,22 @@ function statusCompletion(group: Group, status: TaskStatus, options: StatusOptio
 }
 function setStatus(group: Group, actor: Actor, id: number, status: TaskStatus, options: StatusOptions): TaskDetails {
   const task = record(group, id);
-  if (task.status === status) throw Error(`Task ${id} is already ${status}.`);
+  const block = statusBlock(status, options);
+  if (
+    task.status === status &&
+    (status !== "blocked" ||
+      (task.blocked_reason === block.blocked_reason &&
+        JSON.stringify(task.blocked_refs) === JSON.stringify(block.blocked_refs)))
+  )
+    throw Error(`Task ${id} is already ${status}.`);
   const completion = statusCompletion(group, status, options);
+  Object.assign(task, block);
   task.status = status;
   task.outcome = status === "closed" ? options.outcome?.trim() || null : null;
   task.status_history.push({
     status,
     outcome: task.outcome,
+    ...block,
     changed_by: actor.name,
     changed_session_id: actor.sessionId,
     changed_at: now(),
@@ -873,6 +925,11 @@ function completionSummary(task: TaskDetails) {
   const completion = task.status_history.at(-1)?.completion;
   return `Completion: ${completion?.outcome ?? "unspecified"}${completion ? ` (id ${completion.id})` : ""}`;
 }
+function blockedSummary(task: TaskRecord) {
+  return task.blocked_reason
+    ? `Blocked: ${task.blocked_reason}${task.blocked_refs?.length ? `\nReferences: ${task.blocked_refs.join(", ")}` : ""}`
+    : "";
+}
 function summary(group: Group, task: TaskDetails): string {
   const active = currentParticipants(group, task).map(
     (p) => `${p.name}${task.focused.some((n) => sameName(n, p.name)) ? " (focused)" : ""}`,
@@ -884,6 +941,7 @@ function summary(group: Group, task: TaskDetails): string {
     `Execution workspace (opt-in): ${task.workspace}`,
     task.parent_id !== null && `Part of task ${task.parent_id}`,
     task.outcome && `Outcome: ${task.outcome}`,
+    blockedSummary(task),
     completionSummary(task),
   ]
     .filter(Boolean)
@@ -899,7 +957,7 @@ function listing(group: Group): string {
     .map((task) => {
       const people = currentParticipants(group, task).map((p) => p.name);
       const focusedBy = focus.filter((f) => f.task === task.id && live.has(f.session_id)).map((f) => f.name);
-      return `${task.id}\t${task.status}\t${task.title}\t${task.dir}\tparticipants ${people.join(",") || "none"}\tfocus ${focusedBy.join(",") || "none"}`;
+      return `${task.id}\t${task.status}\t${task.title}\t${task.dir}\tparticipants ${people.join(",") || "none"}\tfocus ${focusedBy.join(",") || "none"}${task.blocked_reason ? `\tblocked: ${task.blocked_reason}` : ""}`;
     })
     .join("\n");
 }
@@ -1050,11 +1108,13 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
     name: "task_status",
     label: "Set task status",
     description:
-      "Set a shared task to draft, ready or closed. Closing needs legacy outcome summary/reference or an explicit completion (success, failure, cancelled), with optional JSON result. Legacy closes are unspecified, not success. Draft/ready reopens without erasing completion history. The result names non-closed child tasks; no agent is started.",
+      "Set a shared task to draft, ready, blocked or closed. Blocking requires a nonblank reason and accepts optional refs (array of strings); it does not change execution. Closing needs legacy outcome summary/reference or an explicit completion (success, failure, cancelled), with optional JSON result. Legacy closes are unspecified, not success. Draft/ready/blocked reopens without erasing completion history. Setting blocked again with changed reason or refs records an update. The result names non-closed child tasks; no agent is started.",
     parameters: Type.Object(
       {
         task: ID,
         status: STATUS,
+        reason: Type.Optional(Type.String()),
+        refs: Type.Optional(Type.Array(Type.String())),
         outcome: Type.Optional(Type.String()),
         completion: Type.Optional(explicitTaskOutcome),
         result: Type.Optional(Type.Unknown()),
@@ -1070,7 +1130,7 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
       const suffix = status === "closed" ? ` Tasks in it not closed: ${children.join(", ") || "none"}.` : "";
       const completion = status === "closed" ? readTaskCompletions(group, id).completions[0] : undefined;
       return text(
-        `Task ${id} is ${status}.${suffix}${completion ? ` Completion: ${completion.outcome} (id ${completion.id}).` : ""}`,
+        `Task ${id} is ${status}.${task.blocked_reason ? ` ${blockedSummary(task)}` : ""}${suffix}${completion ? ` Completion: ${completion.outcome} (id ${completion.id}).` : ""}`,
         { task, openChildren: children, ...(completion ? { completion } : {}) },
       );
     },
@@ -1269,24 +1329,23 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
     },
   });
   pi.registerCommand("ap-task-status", {
-    description:
-      "Set task status: /ap-task-status <id> <draft|ready|closed> [--success|--failure|--cancelled] [summary]",
+    description: "Set task status: /ap-task-status <id> <draft|ready|blocked|closed> [reason or close summary]",
     handler: async (args, ctx) => {
       const group = commandGroup(pi, current, ctx);
       if (!group) return;
       try {
-        const match = /^([1-9][0-9]*)\s+(draft|ready|closed)(?:\s+([\s\S]+))?$/.exec(args.trim());
+        const match = /^([1-9][0-9]*)\s+(draft|ready|blocked|closed)(?:\s+([\s\S]+))?$/.exec(args.trim());
         if (!match)
           throw Error(
-            "Usage: /ap-task-status <id> <draft|ready|closed> [--success|--failure|--cancelled] [summary]. Closing needs an outcome.",
+            "Usage: /ap-task-status <id> <draft|ready|blocked|closed> [reason or close summary]. Blocking needs a reason; closing needs an outcome or --success|--failure|--cancelled.",
           );
         const id = Number(match[1]);
         const status = match[2] as TaskStatus;
-        const options = humanStatusOptions(match[3]);
+        const options = status === "blocked" ? { reason: match[3] } : humanStatusOptions(match[3]);
         if (status === "closed" && !(await confirmClose(group, id, options, ctx))) return;
         const task = setStatus(group, HUMAN, id, status, options);
         ctx.ui.notify(
-          `Task ${id} is ${task.status}.${task.outcome ? ` Outcome: ${task.outcome}` : ""} ${completionSummary(task)}`.trim(),
+          `Task ${id} is ${task.status}.${task.outcome ? ` Outcome: ${task.outcome}` : ""} ${completionSummary(task)} ${blockedSummary(task)}`.trim(),
           "info",
         );
       } catch (error) {

@@ -325,6 +325,13 @@ test("task introspection is a passive scalar projection of the native task store
         ],
       },
     );
+    assert.deepEqual(t.query({ source: "tasks", select: ["status", "blocked_reason", "blocked_refs"] }).rows, [
+      ["ready", null, null],
+    ]);
+    await t.execute("task_status", { task: 1, status: "blocked", reason: "Waiting", refs: ["concept:review"] });
+    assert.deepEqual(t.query({ source: "tasks", select: ["status", "blocked_reason", "blocked_refs"] }).rows, [
+      ["blocked", "Waiting", '["concept:review"]'],
+    ]);
   } finally {
     t.done();
   }

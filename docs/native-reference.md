@@ -104,7 +104,7 @@ Mail is quiet by default: it is recorded without inference for idle recipients, 
 `select` takes either nonempty `any` or `all` groups (nested up to 32 levels and 1024 event nodes) with optional independent root timeout; a root timeout alone is allowed. Supported leaf objects:
 
 - `message:{from?}`: pending direct mail, including quiet mail, only consumed on selected branches. Already recorded quiet mail in context is not pending.
-- `agent_idle:name`, `task_status:{task,status}`, `state:{task,key?,prefix?,after?,value?,absent?}`.
+- `agent_idle:name`, `task_status:{task,status}` (draft, ready, blocked or closed), `state:{task,key?,prefix?,after?,value?,absent?}`.
 - `lock_release:resource` (fully free), `lock_available:{resource?,resources?,task?,mode?}` (compatibility test, not a reservation).
 - `task_result:{task,outcome?,completionId?,after?}`, `run_completion:{agent,outcome?,runId?,after?}`. Exact ID and `after` are mutually exclusive; absent a cursor this can match historical evidence. Capture the relevant cursor before new work.
 - `task_control:{task,state}`, `task_budget:{task,dimension,threshold?}` (fraction of target, default 1), `timeout_ms:N` (leaf measured from arming).
@@ -121,7 +121,7 @@ Call `exit` or `yield` alone; mixed batches are refused. Natural replies are sus
 | `task_rename({task,title})` | Retitles task, no wake or participation change; edit `task.md` for description. |
 | `task_join({task,pickup?})` | Join and focus, with task facts; pickup defaults false, true requires ready and unoccupied. |
 | `task_leave({task})` | Leave and clear own focus if applicable; status unchanged. |
-| `task_status({task,status,outcome?,completion?,result?})` | Set draft/ready/closed. Close needs legacy string summary/reference `outcome` or explicit completion success/failure/cancelled, optional JSON result. Returns task, completion and non-closed children. |
+| `task_status({task,status,outcome?,completion?,result?,reason?,refs?})` | Set draft/ready/blocked/closed. Block needs a nonblank `reason`, optional `refs`; does not change execution admission. Close needs legacy string summary/reference `outcome` or explicit completion success/failure/cancelled, optional JSON result. Returns task, completion and non-closed children. |
 | `task_results({task})` | Immutable close history newest first, decimal-string IDs and cursor. |
 | `tasks({})` | List tasks, directory, participants and focus; passive. |
 | `read_task({task})` | Metadata and current Markdown description. |
@@ -178,7 +178,7 @@ These are the 15 registered commands (not agent tool calls). Passive inspection 
 | `/ap-task <id>` | Inspect task metadata and description. |
 | `/ap-task-new <title>` | Create draft task. |
 | `/ap-task-title <id> <title>` | Retitle task. |
-| `/ap-task-status <id> <draft\|ready\|closed> [--success\|--failure\|--cancelled] [summary]` | Change lifecycle, close requires summary or explicit outcome and confirmation. |
+| `/ap-task-status <id> <draft\|ready\|blocked\|closed> [reason or close summary]` | Change lifecycle; block requires reason, close requires summary or `--success`, `--failure` or `--cancelled`, and confirmation. |
 | `/ap-task-budget <id> [JSON {usd,responses}]` | Inspect or set advisory targets (null disables). |
 | `/ap-task-execution <id> [pause\|resume\|cancel]` | Inspect or change task mailbox admission; confirm cancellation. |
 | `/ap-review [tasks\|entries\|messages\|links\|peers\|schema\|clear]` | UI widget review; `tasks` may take ID, `clear` dismisses. Requires dialog-capable UI. |

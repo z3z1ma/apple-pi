@@ -311,7 +311,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   title TEXT NOT NULL,
   dir TEXT NOT NULL,
   parent_id INTEGER REFERENCES tasks(id),
-  status TEXT NOT NULL CHECK (status IN ('draft', 'ready', 'closed')),
+  status TEXT NOT NULL CHECK (status IN ('draft', 'ready', 'blocked', 'closed')),
   created_by TEXT REFERENCES trajectories(id),
   created_at TEXT NOT NULL,
   -- The creator's latest entry and the task it was focused on when it created this one.
@@ -325,7 +325,11 @@ CREATE TABLE IF NOT EXISTS tasks (
   meta TEXT,
   quiescent_since TEXT,
   quiescence_last_wake_at TEXT,
-  quiescence_last_recipient TEXT REFERENCES trajectories(id)
+  quiescence_last_recipient TEXT REFERENCES trajectories(id),
+  blocked_reason TEXT,
+  blocked_refs TEXT,
+  CHECK ((status = 'blocked' AND blocked_reason IS NOT NULL AND length(trim(blocked_reason)) > 0)
+    OR (status != 'blocked' AND blocked_reason IS NULL AND blocked_refs IS NULL))
 );
 CREATE TABLE IF NOT EXISTS deadline_events (
   id INTEGER PRIMARY KEY,
@@ -345,11 +349,15 @@ CREATE VIEW IF NOT EXISTS deadlines AS
 CREATE TABLE IF NOT EXISTS task_status (
   id INTEGER PRIMARY KEY,
   task_id INTEGER NOT NULL REFERENCES tasks(id),
-  status TEXT NOT NULL CHECK (status IN ('draft', 'ready', 'closed')),
+  status TEXT NOT NULL CHECK (status IN ('draft', 'ready', 'blocked', 'closed')),
   outcome TEXT,
   -- NULL: the human.
   changed_by TEXT REFERENCES trajectories(id),
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  reason TEXT,
+  refs TEXT,
+  CHECK ((status = 'blocked' AND reason IS NOT NULL AND length(trim(reason)) > 0)
+    OR (status != 'blocked' AND reason IS NULL AND refs IS NULL))
 );
 CREATE TABLE IF NOT EXISTS participation (
   -- A trajectory's membership in a task from joined_at; left_at NULL means it is still a participant.
@@ -761,6 +769,7 @@ const beforeTaskSubstrate = -1501401728;
 const beforePredicateNames = 314032386;
 const beforeAttachments = 694417728;
 const beforeAttentiveness = -590142963;
+const beforeBlockedStatus = -282950918;
 // Used by startup migration and the generated operator reference.
 export const recordSchemaVersions = {
   current: schemaId,
@@ -775,6 +784,7 @@ export const recordSchemaVersions = {
     beforePredicateNames,
     beforeAttachments,
     beforeAttentiveness,
+    beforeBlockedStatus,
   ],
 };
 const derivedId = createHash("sha256").update(derived).digest().readInt32BE(0);
@@ -819,35 +829,70 @@ function rebuildDerived(db: DatabaseSync) {
 // A state directory this host cannot use, with a message for the operator.
 export class Refusal extends Error {}
 
-// Only these explicitly supported legacy schemas are eligible for the additive upgrade.
-// Revisit this list and the migration when changing the record schema; never infer compatibility from table names.
+// Widen the status CHECKs while retaining original table/row identities. With foreign keys disabled and legacy
+// rename semantics, references in dependent objects keep pointing at the original name throughout the rebuild.
+// Preserve explicit indexes and triggers attached to the rebuilt tables (DROP TABLE removes them).
+function migrateBlockedStatus(db: DatabaseSync) {
+  db.exec("PRAGMA legacy_alter_table = ON;");
+  try {
+    for (const table of ["tasks", "task_status"]) {
+      const ddl = schema.match(new RegExp(`CREATE TABLE IF NOT EXISTS ${table} \\([\\s\\S]*?\\n\\);`))![0];
+      const attached = db
+        .prepare(
+          "SELECT sql FROM sqlite_schema WHERE tbl_name = ? AND type IN ('index', 'trigger') AND sql IS NOT NULL",
+        )
+        .all(table);
+      const columns = db
+        .prepare(`PRAGMA table_info(${table})`)
+        .all()
+        .map((column) => column.name)
+        .join(", ");
+      db.exec(`${ddl.replace(`IF NOT EXISTS ${table}`, `new_${table}`)}
+        INSERT INTO new_${table} (${columns}) SELECT ${columns} FROM ${table};
+        DROP TABLE ${table};
+        ALTER TABLE new_${table} RENAME TO ${table};`);
+      for (const object of attached) db.exec(String(object.sql));
+    }
+  } finally {
+    db.exec("PRAGMA legacy_alter_table = OFF;");
+  }
+}
+
+// Only explicitly supported legacy schemas are eligible for upgrade. Never infer compatibility from table names.
 function migrateDatabase(db: DatabaseSync, version: number) {
   if (!recordSchemaVersions.legacy.includes(version)) return;
-  db.exec("BEGIN IMMEDIATE");
+  // SQLite requires turning FK enforcement off before a transaction that rebuilds referenced tables.
+  db.exec("PRAGMA foreign_keys = OFF; BEGIN IMMEDIATE;");
   try {
-    if (version === beforeMessageRefs)
-      db.exec("ALTER TABLE messages ADD COLUMN refs TEXT; ALTER TABLE script_calls ADD COLUMN result_json TEXT;");
-    if (version !== beforeAttentiveness) db.exec("ALTER TABLE messages ADD COLUMN attachments TEXT;");
-    db.exec(`ALTER TABLE trajectories ADD COLUMN idle_wake_ms INTEGER CHECK (idle_wake_ms > 0);
-      ALTER TABLE trajectories ADD COLUMN idle_since TEXT;
-      ALTER TABLE trajectories ADD COLUMN idle_last_wake_at TEXT;
-      ALTER TABLE tasks ADD COLUMN quiescent_since TEXT;
-      ALTER TABLE tasks ADD COLUMN quiescence_last_wake_at TEXT;
-      ALTER TABLE tasks ADD COLUMN quiescence_last_recipient TEXT REFERENCES trajectories(id);
-      DROP VIEW IF EXISTS process_status;
-      DROP VIEW IF EXISTS task_overview;`);
-    // Replace read-only projections to recognize both canonical and historical select predicates.
-    // No persisted wait or completion evidence is changed.
-    db.exec(`DROP VIEW IF EXISTS dependency_edges;
-      DROP VIEW IF EXISTS claim_wait_blockers;
-      DROP VIEW IF EXISTS claim_wait_resources;`);
-    if (version !== beforeAttentiveness) migrateClaims(db);
+    if (version !== beforeBlockedStatus) {
+      if (version === beforeMessageRefs)
+        db.exec("ALTER TABLE messages ADD COLUMN refs TEXT; ALTER TABLE script_calls ADD COLUMN result_json TEXT;");
+      if (version !== beforeAttentiveness) db.exec("ALTER TABLE messages ADD COLUMN attachments TEXT;");
+      db.exec(`ALTER TABLE trajectories ADD COLUMN idle_wake_ms INTEGER CHECK (idle_wake_ms > 0);
+        ALTER TABLE trajectories ADD COLUMN idle_since TEXT;
+        ALTER TABLE trajectories ADD COLUMN idle_last_wake_at TEXT;
+        ALTER TABLE tasks ADD COLUMN quiescent_since TEXT;
+        ALTER TABLE tasks ADD COLUMN quiescence_last_wake_at TEXT;
+        ALTER TABLE tasks ADD COLUMN quiescence_last_recipient TEXT REFERENCES trajectories(id);
+        DROP VIEW IF EXISTS process_status;`);
+      // Replace read-only projections to recognize both canonical and historical select predicates.
+      db.exec(`DROP VIEW IF EXISTS dependency_edges;
+        DROP VIEW IF EXISTS claim_wait_blockers;
+        DROP VIEW IF EXISTS claim_wait_resources;`);
+      if (version !== beforeAttentiveness) migrateClaims(db);
+    }
+    db.exec("DROP VIEW IF EXISTS task_overview;");
+    migrateBlockedStatus(db);
     // Remaining changes are additive CREATE IF NOT EXISTS statements. Use the canonical definitions, with
     // the journal/foreign-key pragmas outside the transaction.
-    db.exec(`${schema.slice(schema.indexOf("CREATE TABLE"))} PRAGMA user_version = ${schemaId}; COMMIT;`);
+    db.exec(schema.slice(schema.indexOf("CREATE TABLE")));
+    if (db.prepare("PRAGMA foreign_key_check").get()) throw new Error("Foreign key violation during schema upgrade.");
+    db.exec(`PRAGMA user_version = ${schemaId}; COMMIT;`);
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;
+  } finally {
+    db.exec("PRAGMA foreign_keys = ON;");
   }
 }
 
@@ -1758,14 +1803,23 @@ export function openStore(path: string) {
       changedBy: string | null,
       completion?: ExplicitTaskOutcome,
       result?: unknown,
+      blocker?: { reason: string; refs: string[] },
     ) =>
       transaction(() => {
+        if (status === "blocked" && !blocker?.reason.trim())
+          throw new Error("A blocked task requires a nonblank reason.");
+        if (status !== "blocked" && blocker !== undefined)
+          throw new Error("Blocker metadata is only for blocked tasks.");
+        const reason = blocker?.reason ?? null;
+        const refs = blocker ? JSON.stringify(blocker.refs) : null;
         db.prepare(
-          "UPDATE tasks SET status = ?1, quiescent_since = CASE WHEN ?1 = 'ready' THEN quiescent_since END WHERE id = ?2",
-        ).run(status, taskId);
+          "UPDATE tasks SET status = ?1, quiescent_since = CASE WHEN ?1 = 'ready' THEN quiescent_since END, blocked_reason = ?3, blocked_refs = ?4 WHERE id = ?2",
+        ).run(status, taskId, reason, refs);
         const transition = db
-          .prepare("INSERT INTO task_status (task_id, status, outcome, changed_by, created_at) VALUES (?, ?, ?, ?, ?)")
-          .run(taskId, status, outcome, changedBy, now());
+          .prepare(
+            "INSERT INTO task_status (task_id, status, outcome, changed_by, created_at, reason, refs) VALUES (?, ?, ?, ?, ?, ?, ?)",
+          )
+          .run(taskId, status, outcome, changedBy, now(), reason, refs);
         if (status === "closed") taskCompletion.recordTaskCompletion(transition.lastInsertRowid, completion, result);
       }),
 
@@ -1842,10 +1896,17 @@ export function openStore(path: string) {
     latestStatus: (taskId: number) =>
       (db
         .prepare(
-          "SELECT s.status, s.outcome, s.created_at, t.name AS changed_by FROM task_status s LEFT JOIN trajectories t ON t.id = s.changed_by WHERE s.task_id = ? ORDER BY s.id DESC LIMIT 1",
+          "SELECT s.status, s.outcome, s.reason, s.refs, s.created_at, t.name AS changed_by FROM task_status s LEFT JOIN trajectories t ON t.id = s.changed_by WHERE s.task_id = ? ORDER BY s.id DESC LIMIT 1",
         )
         .get(taskId) as
-        | { status: TaskStatus; outcome: string | null; created_at: string; changed_by: string | null }
+        | {
+            status: TaskStatus;
+            outcome: string | null;
+            reason: string | null;
+            refs: string | null;
+            created_at: string;
+            changed_by: string | null;
+          }
         | undefined) ?? null,
 
     lastCloser: (taskId: number) =>

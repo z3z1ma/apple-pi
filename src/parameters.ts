@@ -133,7 +133,11 @@ export const parameters = {
   task_rename: Type.Object({ task: Type.Integer(), title: Type.String() }),
   task_status: Type.Object({
     task: Type.Integer(),
-    status: Type.Enum(["draft", "ready", "closed"]),
+    status: Type.Enum(["draft", "ready", "blocked", "closed"]),
+    reason: Type.Optional(Type.String({ description: "Required nonblank blocker reason when setting blocked." })),
+    refs: Type.Optional(
+      Type.Array(Type.String(), { description: "Optional references supporting the blocker; blocked only." }),
+    ),
     outcome: Type.Optional(Type.String()),
     completion: Type.Optional(explicitTaskOutcome),
     result: Type.Optional(Type.Unknown()),

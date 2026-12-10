@@ -841,9 +841,9 @@ for (const wake of ["lines", "event"] as const) {
     const command = [
       gate("start"),
       print(1),
-      "sleep 0.04",
+      "sleep 0.4",
       print(2),
-      "sleep 0.04",
+      "sleep 0.4",
       print(3),
       gate("finish"),
       print(4),
