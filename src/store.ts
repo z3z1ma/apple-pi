@@ -720,6 +720,20 @@ const beforeTaskCoordination = -1683831077;
 const beforeRunCompletions = -1069975186;
 const beforeTaskSubstrate = -1501401728;
 const beforePredicateNames = 314032386;
+// Used by startup migration and the generated operator reference.
+export const recordSchemaVersions = {
+  current: schemaId,
+  legacy: [
+    beforeMessageRefs,
+    beforeBudgets,
+    beforeObservationsAndDeadlines,
+    beforeRetainedReadings,
+    beforeTaskCoordination,
+    beforeRunCompletions,
+    beforeTaskSubstrate,
+    beforePredicateNames,
+  ],
+};
 const derivedId = createHash("sha256").update(derived).digest().readInt32BE(0);
 
 // Indexes the searchable text of the entries the condition selects: the leaves a human reads as someone's words, a
@@ -765,19 +779,7 @@ export class Refusal extends Error {}
 // Only these explicitly supported legacy schemas are eligible for the additive upgrade.
 // Revisit this list and the migration when changing the record schema; never infer compatibility from table names.
 function migrateDatabase(db: DatabaseSync, version: number) {
-  if (
-    ![
-      beforeMessageRefs,
-      beforeBudgets,
-      beforeObservationsAndDeadlines,
-      beforeRetainedReadings,
-      beforeTaskCoordination,
-      beforeRunCompletions,
-      beforeTaskSubstrate,
-      beforePredicateNames,
-    ].includes(version)
-  )
-    return;
+  if (!recordSchemaVersions.legacy.includes(version)) return;
   db.exec("BEGIN IMMEDIATE");
   try {
     if (version === beforeMessageRefs)

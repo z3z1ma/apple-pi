@@ -1,5 +1,7 @@
 # Apple Pi, native Pi edition — specification
 
+> **Historical foundation record.** This describes the original implementation and evidence at that milestone, not the current extension contract. Use the [current native Pi reference](native-reference.md) for setup, tools, commands, lifecycle and checks.
+
 Status: implemented native foundation; [capability expansion](plugin-capabilities.md) supersedes the original minimal-scope endpoint. See [implementation plan and verification](plugin-plan.md) for acceptance results. Target: Pi 1.8.0 (`@earendil-works`), Node 26, local trusted workspace. The existing web harness remains the primary product and is unchanged.
 
 ## Purpose

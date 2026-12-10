@@ -1,22 +1,29 @@
 # Reasoning process substrate
 
-Apple Pi gives reasoning processes mechanisms rather than prescribing an organization. Prioritize verified outcomes over visible activity. Use the model for intellectual work; use durable state, event delivery and scheduling for coordination. The existing `start` spelling remains an alias of `spawn` for recorded calls, scripts and views. Other former tool and predicate names remain compatibility aliases; new model requests advertise the canonical names.
+Apple Pi gives reasoning processes mechanisms rather than prescribing an organization. Prioritize verified outcomes over visible activity. Use the model for intellectual work; use durable state, event delivery and scheduling for coordination. The existing `start` spelling remains an alias of `spawn` for recorded calls, scripts and views. Other former tool and predicate names remain [compatibility aliases](tool-vocabulary.md); new model requests advertise the canonical names. This guide describes the browser host. See the [operation schemas](reference-schemas.md) for arguments and [native capabilities](plugin-capabilities.md) for the separate Pi extension. A process (agent/trajectory) persists across many reasoning runs; a run is one admitted period of model and tool execution, which can include multiple inferences and may launch OS commands that outlive it.
 
 ## Process and mailbox
 
 - `spawn` creates a fresh named process; `fork` starts with an exact inherited context. Both first assignments wake the new process. Delegate a bounded, independently useful result, not ordinary status work.
 - `send` deposits attributed mail. Informational peer mail is passive by default; use `wake: true` for an actionable handoff. Requests, answers and human-originated messages wake by default. `quiet` remains an explicit inverse of `wake`; contradictory values are rejected. Human-directed messages notify the human unless explicitly quiet.
+- Task-only mail is recorded without delivery unless `broadcast:true` or explicit recipients are supplied. A broadcast requires a task and excludes the sender; its participants receive passive peer mail by default even if also requesting a response from one peer. Direct responder, reply sender and explicit recipients take precedence over broadcast, with duplicate recipients delivered once. An answer without `to` or `task` inherits the original sender and task; only the named responder may answer. A request on a closed task also gives its last closer a passive notice (unless the closer is the sender or already directly addressed).
 - `observe` records evidence without injecting it into another process's context. Task-only messages and links also preserve evidence without waking recipients.
 - `yield` ends the current reasoning run without another provider call; ordinary waking mail resumes it. `exit` can include a structured JSON result, explicit outcome, status, recipients and references, delivering the handoff and ending the run in one tool call. Neither retires the named process. An exit sends a single fallback result to any legacy waking-message creditors not already reached by its explicit handoff.
 - Explicit human interruptions, stopping and retirement remain the human's control mechanisms. The host does not autonomously retire agents or treat absence of a response as failure.
 
 ## Waiting for events
 
-`select` is a terminal tool call for the present browser run, not a busy wait or a tool request that keeps the model running. Use it alone in an assistant turn. `any` and `all` accept nonempty arrays of predicates or recursively nested groups, optionally raced against a root `timeout_ms`. A timeout alone is also useful. Nested `{ "timeout_ms": N }` predicates become true N milliseconds after the wait was armed, like any other leaf.
+`select` is a terminal tool call for the present browser run, not a busy wait or a tool request that keeps the model running. Use it alone in an assistant turn. `any` and `all` accept nonempty arrays of predicates or recursively nested groups, optionally raced against a root `timeout_ms`. A timeout alone is also useful. Nested `{ "timeout_ms": N }` predicates become true N milliseconds after the wait was armed, like any other leaf. Choose exactly one root `any` or `all`, or a timeout alone. There are at most 32 levels and 1024 event nodes. A minimal wait for mail or a timeout is:
 
-For example, resume when both independent processes report success, a test exits unsuccessfully with code 1, or the deadline expires:
+```json op=browser:select
+{"any":[{"message":{}}],"timeout_ms":60000}
+```
 
-```json
+For historical results, use a cursor: `runs({agent:"Builder"})` returns a decimal-string cursor including already-started runs; pass it as `after` to wait only for later runs. Capture before sending a new assignment; use `runId` instead for a known run. See [completion records](#process-completion-records) below.
+
+For example, resume when both independent processes report success, a test exits unsuccessfully with code 1, or the deadline expires (replace names, cursor and command ID with discovered values):
+
+```json op=browser:select
 {
   "any": [
     {
@@ -31,7 +38,7 @@ For example, resume when both independent processes report success, a test exits
 }
 ```
 
-Available predicates:
+Available predicates (see [shared state and claims](#shared-state-and-advisory-claims), [task outcomes](#task-outcomes-and-resource-accounting) and [task controls](task-execution.md) for their semantics):
 
 | Predicate | Condition |
 |---|---|
@@ -62,12 +69,12 @@ Predicates are evaluated against durable state, not a model. Human mail interrup
 
 Each reasoning run has a stable ID. Unlike a process identity, it refers to only one period of execution. A process can execute many runs over its lifetime. `exit` ends the current run with optional structured result and metadata, not the persistent process itself:
 
-```json
+```json op=browser:exit
 {
   "outcome": "success",
   "message": "Parser verified.",
   "result": { "tests": 31, "failed": 0 },
-  "refs": ["file:src/parser.ts"],
+  "refs": ["file:/work/src/parser.ts"],
   "to": ["Lead"]
 }
 ```
@@ -75,6 +82,16 @@ Each reasoning run has a stable ID. Unlike a process identity, it refers to only
 Use `success`, `failure` or `cancelled` for an explicit declared outcome; `exit` defaults to success (legacy `status` remains descriptive). A natural prose ending, `yield`, or browser `select` suspends a run rather than asserting successful work. Runtime errors, cancellation and host interruption are separately recorded. A completion is an attributed record, not proof that the work is correct.
 
 `runs({agent?})` inspects run history without waking the agent. It returns a cursor and completed runs newest first, including run ID, process identity, timings, outcome and any result and metadata. The `run_completion` selector returns matching evidence; without an ID or cursor it can match an old run. Use `runId` for one exact run or `after` for a later run (decimal string ID, `"0"` for no prior run); these cannot be combined. Capture a cursor before issuing a new assignment if the next result, rather than a previous successful result, is relevant. The cursor includes runs already started, so capture it *before* sending work. If a specific active run is the relevant one, select its exact ID instead.
+
+## A first delegated task
+
+This is one optional coordination pattern, not a required workflow. Start with a fresh browser agent and ask it to create a task, ask an independent peer to produce a tiny result, and wait for that result. The following are model-tool calls (not shell commands), with illustrative IDs and names:
+
+1. `task_create({title:"Check a sum",body:"Independently compute 6 + 7."})` returns the real task ID and artifact path. `task_join({task:27})` joins and focuses on it; substitute its actual ID for 27.
+2. `spawn({name:"Checker",task:27,message:"Compute 6 + 7 independently. Use exit with outcome success and result {sum:<computed answer>} if verified, or failure otherwise; send the result to Mira."})` starts the peer immediately. Choose a free name and substitute your own agent name for Mira. Assignment is distinct from membership.
+3. For this new identity, wait for its first run with `select({any:[{run_completion:{agent:"Checker",after:"0"}}],timeout_ms:60000})`. For an existing idle peer, first call `runs({agent:"Checker"})`, capture its cursor, then `send({to:["Checker"],message:"Recheck 6 + 7 and exit with the result.",wake:true})`; use that captured cursor instead of `"0"`. If the peer is already running, select its exact run ID if it is the one you need. Do not filter for success if you also need to learn about failure.
+4. When resumed, inspect `runs({agent:"Checker"})` and the selected run evidence; distinguish a timeout from completion. Check the arithmetic yourself and record the actual result using `task_status({task:27,status:"closed",completion:"success",outcome:"Independent sum checked",result:{sum:13}})` only after verification. Otherwise record the actual unsuccessful outcome or continue working.
+5. Hand off the result with `send` to the requesting peer (or report it in your reply to the human). Closing the task is not cancellation, and leaving does not close it. The task page retains its artifact, result and history. The [task execution guide](task-execution.md) explains ownership, controls and refusal cases. The [scripted host test](../test/select.test.ts) exercises this first-result pattern with no provider credentials.
 
 ## Command events
 
@@ -88,13 +105,13 @@ If an external job remains running, do not print the same state periodically as 
 
 ## Shared state and advisory claims
 
-Task state is arbitrary JSON under a task and key, with an append-only history, attribution and current revision. Read `state {task}`, read one key with `{task,key}`, write `{task,key,value}` or remove with `{task,key,remove:true}`. Optional `expected` is the previous revision (or `null` for absent state); a mismatch does not apply the update. Typical keys are `objective`, `owner`, `blocker`, `next`, `milestone`, `decision`, and `evidence`. They are conventions, not required workflow phases.
+Task state is arbitrary JSON under a task and key, with an append-only history, attribution and current revision. Read `state {task}`, read one key with `{task,key}`, write `{task,key,value}` or remove with `{task,key,remove:true}`. Optional `expected` is the previous revision (or `null` for absent state); a mismatch does not apply the update. Keys and prefixes must be nonblank and at most 200 characters; each JSON value is at most 16 KiB serialized (put larger artifacts in task files). Typical keys are `objective`, `owner`, `blocker`, `next`, `milestone`, `decision`, and `evidence`. They are conventions, not required workflow phases.
 
 Use slash-delimited hierarchical keys. `{task,prefix:"jobs"}` lists `jobs` and its descendants such as `jobs/parser`, not `jobs2`. Read all or a filtered subtree using `snapshot:true` to obtain `{cursor,states}` from one transaction. The cursor is the workspace-wide state-event ID (0 before any events); unrelated task revisions can advance it. `at:<cursor>` reconstructs the state at that event cutoff. Use cursors returned by snapshots for committed historical snapshots; arbitrary revision IDs from inside a multi-key transaction are event-replay cutoffs and may not represent a committed snapshot.
 
 For correlated changes or atomic compare-and-set of several keys, use a single transaction:
 
-```json
+```json op=browser:state
 {
   "task": 27,
   "transaction": [
@@ -106,7 +123,7 @@ For correlated changes or atomic compare-and-set of several keys, use a single t
 }
 ```
 
-All preconditions compare against the original state; no mutations are published unless every comparison passes. Each key may occur once. The last entry is a compare-only guard; omitting `expected` makes a mutation unconditional. A mismatch yields `applied:false`, `conflicts` (keys), and `records` (current state per requested key). A success yields the post-transaction records. JSON null is a real value; deletion is distinct. Byte-identical writes and deletion of absent state produce no new revision.
+A transaction has 1–128 entries. All preconditions compare against the original state; no mutations are published unless every comparison passes. Each key may occur once. The last entry is a compare-only guard; omitting `expected` makes a mutation unconditional. A mismatch yields `applied:false`, `conflicts` (keys), and `records` (current state per requested key). A success yields the post-transaction records. JSON null is a real value; deletion is distinct. Byte-identical writes and deletion of absent state produce no new revision.
 
 After reading a snapshot, select `{ "state": { "task": 27, "prefix": "jobs", "after": 12 } }` (substitute the snapshot cursor). Unlike a current-value predicate, the revision watch finds durable history even if a matching value was later replaced, or a key was removed and recreated. It returns the actual matching key and revision. Use that revision as the next `after` to replay successive events; a deletion is returned with `absent:true`, not a null JSON value. With `after`, omitting value and absent matches any change, `absent:true` matches deletion, and `absent:false` matches a present value. Independent history predicates remain true once their matching event exists, so nested `all` may combine past records with current-state requirements.
 
@@ -118,19 +135,19 @@ Observation, link, human-answer and artifact-revision predicates likewise match 
 
 Before editing, attempt to acquire a precisely named resource:
 
-```json
+```json op=browser:lock
 { "resource": "file:src/parser.ts", "task": 27 }
 ```
 
 The operation returns `acquired: true`, `claims` (all requested holdings), and the legacy single `claim` record if all resources are compatible. On contention it returns `acquired: false`, an empty `claims` array, and `blockers` (all conflicting holdings with owner, task, mode and deadline). A repeated acquisition by the same actor for the same task and mode is idempotent; changing task or mode requires release and reacquisition. The caller can work on a different resource or wait:
 
-```json
+```json op=browser:select
 { "any": [{ "lock_release": "file:src/parser.ts" }], "timeout_ms": 60000 }
 ```
 
 A release event means the resource is free at the time of selection, not that the waiter owns it. Attempt the acquisition again; another waiter may win. A `lock_available` predicate can instead test compatibility for a shared or multi-resource request, including the waiter's own matching holdings. No automatic queue or fairness guarantee is implied. Pending `select_waits` records expose the wait expression and `active_claims` exposes current holders; a potential cycle of waits is diagnostic, not proof of deadlock (nested alternatives, timeouts and human intervention may resolve it). Once work and any necessary validation are complete, release it:
 
-```json
+```json op=browser:lock
 { "resource": "file:src/parser.ts", "release": true }
 ```
 
@@ -142,7 +159,7 @@ The task page displays task-associated claims, and `introspect` can inspect `act
 
 ## Context and measurement
 
-Use `checkpoint {memory, commitments?, reset?}` at a natural break. Record unresolved obligations, authoritative decisions, evidence references and enough context for the next assignment. The full transcript is unaffected. `reset:false` saves a version without trimming.
+Use the model-only memory `checkpoint {memory, commitments?, reset?}` at a natural break (see [context lifecycle](context-lifecycle.md); not a portable host checkpoint). Record unresolved obligations, authoritative decisions, evidence references and enough context for the next assignment. The full transcript is unaffected. `reset:false` saves a version without trimming.
 
 Use `stats` to identify wake-only activity and accumulated usage. Metrics are evidence for investigation, not a productivity score: a no-tool response may be a useful decision, and a tool call may be redundant. Evaluate the substrate on comparable workloads, using independent outcomes and verified artifacts alongside recorded cost and latency.
 
@@ -150,7 +167,7 @@ Use `stats` to identify wake-only activity and accumulated usage. Metrics are ev
 
 A task's lifecycle (`draft`, `ready`, `closed`) is distinct from its execution mode and its result. A close can carry an explicit `completion` of `success`, `failure`, or `cancelled` plus an optional structured JSON `result` and descriptive `outcome`. Legacy closes without an explicit classification are `unspecified`, never inferred successes. Reopening preserves the immutable completion record; a subsequent close creates a new one.
 
-```json
+```json op=browser:task_status
 {
   "task": 28,
   "status": "closed",
@@ -162,9 +179,9 @@ A task's lifecycle (`draft`, `ready`, `closed`) is distinct from its execution m
 
 Use `task_results({task})` for a completion history and cursor, and `select` with `task_result: {task, outcome?, after?, completionId?}` to wait for a particular outcome or completion. `after` and `completionId` are decimal-string cursors and are mutually exclusive. Capture the history cursor before assigning work when you mean a new completion, not an earlier one.
 
-Each new browser run captures its task owner at admission. Membership and focus are separate, so joining another task in the middle of a run does not move the bookkeeping or execution controls for that run. An explicit `spawn` or `fork` `task` sets an initial owner until explicit focus supersedes it. An unassigned run is not retrospectively charged to a task. Historical runs without captured ownership remain unknown. Model usage, commands and terminal openings are attributed to their owning run. Read `task_usage({task})` for totals directly owned by that task and totals for its entire descendant task tree; spending with missing cost values is identified separately.
+Run ownership is fixed on admission; see [ownership and control](task-execution.md) for the exact precedence. Read `task_usage({task})` for totals directly owned by that task and totals for its entire descendant task tree; spending with missing cost values is identified separately.
 
-The human can use the task page’s budget form or `budget({task,budget})` to replace the task's budget configuration, or a creator can set its initial budget in `task_create`. Dollar and response targets remain advisory; `max_concurrent_runs` blocks further run admissions at the cap and `max_active_commands` rejects new queued/running command launches at the cap. All limits include descendants and all enclosing task envelopes apply. Lowering a limit does not preempt existing work. Work not attributed to a task (including transferable terminals and view infrastructure for command limits) is not subject to those limits. See [task accounting](task-accounting.md) for more detail and [task execution workspaces](task-workspaces.md) for opt-in working-directory selection.
+See [task accounting](task-accounting.md) for advisory spending targets, enforced admission caps, hierarchical scope and exclusions, and [task execution workspaces](task-workspaces.md) for opt-in working-directory selection.
 
 `select` with `task_budget: {task,dimension,threshold?}` waits for cumulative subtree usage to reach a fraction of that task's configured `usd` or `responses` target (`threshold` defaults to `1`). This observes a level, not a reservation or hard stop; absent targets cannot match. A cost total may undercount spend where the provider does not record a price.
 

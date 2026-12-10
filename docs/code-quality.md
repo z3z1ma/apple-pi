@@ -12,6 +12,7 @@ For the full gate, including native tooling, dependency advisories and tests, ru
 | `npm run lint` | Oxlint + native TypeScript-aware linting | Fast correctness and semantic rules across application, tests, extensions, examples and scripts. |
 | `npm run format:check` | Oxfmt | Consistent TS, JS, CSS, JSON and configuration formatting. Generated output, lockfiles and intentionally authored test fixtures are excluded. |
 | `npm run lint:docs` | markdownlint-cli2 | Structural Markdown checks, preserving long prose lines. |
+| `npm run check:docs` | Markdown AST and actual registries | Local links, complete JSON and marked shell examples, generated [operation schemas](reference-schemas.md). |
 | `npm run lint:css` | Stylelint + recommended config | CSS syntax, values, selectors and declarations. |
 | `npm run check:dead` | Knip | Unused files, exports and dependencies, accounting for dynamic entry points. |
 | `npm run check:cycles` | Knip | Static runtime import cycles (type-only and dynamic import edges excluded). |
@@ -33,11 +34,18 @@ Oxlint and Oxfmt use native implementations and work with TypeScript 7, making f
 - Stylelint checks CSS under `src/` using the recommended correctness rules rather than the standard preset, which adds many stylistic rules that overlap with or conflict with Oxfmt. Specificity and repeated-selector checks are disabled because the UI intentionally uses layered overrides and separate state rules. The narrow property-value exception, `position-visibility: anchors-visible`, is valid CSS anchor positioning ahead of the linter grammar data.
 - Formatting and linting do not replace application schema validation or behavioral and visual browser tests.
 
+## Documentation checks and updates
+
+- Run `npm run check:docs` without credentials or Chrome. It checks Markdown in the Git index and new non-ignored files, using exact tracked path spelling and checking that targets exist. Markdown headings use an approximate GitHub-style slug (lowercase, punctuation removed, spaces mapped to hyphens, repeated headings numbered); quoted HTML anchor IDs/names are recognized. External URLs and non-Markdown fragments are not resolved. Editorial relevance, Unicode slug corner cases and external link health still need review.
+- A complete `json` fence must parse. Add `op=browser:NAME` or `op=native:NAME` after the language to validate an operation's arguments against its actual declaration, with normal argument preparation/coercion. Use `json fragment` for deliberately incomplete JSON. Mark shell examples `sh runnable` (or `bash runnable`) for `bash -n` syntax checking, and `sh template` for intentional placeholders; historical unmarked shell fences are not checked. No documented shell command is executed by this lightweight gate.
+- Run `npm run docs:generate` to refresh the committed schema/inventory appendix after a registry or migration change. The browser model declarations come from the exact fixture checked by the compose test, HTTP and native declarations from their registries. Discovery and parameters do not prove caller authorization; the corresponding integration tests check refusals and lifecycle behavior.
+- Run `npm run test:docs` for the isolated SQL example fixtures and Chrome first-result smoke of the actual scripted demo (not its full seeded `ready` state). It builds the UI and uses no paid model or external service. These tests also run in `npm test`. The view and native package behavior suites cover their separate examples and contracts.
+
 ## Git hook (optional)
 
 Install [pre-commit](https://pre-commit.com/) and the npm dependencies, then run:
 
-```sh
+```sh runnable
 pre-commit install
 pre-commit run --all-files
 ```

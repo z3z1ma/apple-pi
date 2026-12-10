@@ -5,6 +5,7 @@ Apple Pi is a substrate for reasoning processes. The tool vocabulary names mecha
 | Previous spelling (compatibility alias) | Canonical spelling |
 |---|---|
 | `start` | `spawn` |
+| `workspace_sql` | `introspect` |
 | `finish` | `exit` |
 | `completions` | `runs` |
 | `create_task` | `task_create` |
@@ -26,3 +27,5 @@ The remaining browser model tools are `bash`, `monitor`, `terminal`, `fork`, `se
 The corresponding `select` leaves use `run_completion`, `task_result`, `task_control`, `state`, `lock_release`, and `lock_available`. Their former spellings (`agent_completion`, `task_completion`, `task_execution`, `task_state`, `claim_release`, and `claim_available`) remain accepted. Other leaves are unchanged.
 
 The names in historical transcripts, database tables, recorded links and stored result fields are not rewritten. Compatibility aliases continue to resolve prior scripts, calls and instruments; canonical names are used in new documentation and model declarations. The native Pi edition has its own [capabilities and limitations](plugin-capabilities.md), including additional native-only discovery and human interaction tools.
+
+The [generated operation and command schemas](reference-schemas.md) enumerate the current declarations and caller availability. Compatibility aliases dispatch the same built-in operations; they are not separately advertised.

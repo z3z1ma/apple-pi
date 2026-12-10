@@ -64,7 +64,7 @@ const assets = {${mapping}};
 globalThis.applePiNativeAssets = assets;
 const command = process.argv[2];
 if (command === "--version") console.log(${JSON.stringify(version)});
-else if (command === "--help" || command === "-h") console.log("Usage: apple-pi [restore <checkpoint-directory> | check-view [--inline] <file>]\\nStarts the Apple Pi web host in the current working directory.\\nEnvironment: APPLE_PI_STATE_DIR, APPLE_PI_MODEL, PORT.");
+else if (command === "--help" || command === "-h") console.log("Usage: apple-pi [--help | --version | restore <checkpoint-directory> | check-view [--inline] <file>]\\nStarts the Apple Pi web host in the current working directory.\\nEnvironment: APPLE_PI_STATE_DIR, APPLE_PI_MODEL, PORT, APPLE_PI_PUBLIC_ORIGIN.");
 else if (command === "check-view") await import(${JSON.stringify(join(root, "src/instruments/check.ts"))});
 else if (command === "__reader") (await import(${JSON.stringify(join(root, "src/reader.ts"))})).runReader(process.argv[3]);
 else {

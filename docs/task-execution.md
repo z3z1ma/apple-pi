@@ -6,7 +6,7 @@ logical status are separate facts:
 - `task_join` and `task_leave` change participants and focus; they do not rewrite
   the owner of an already-admitted run.
 - An agent can be assigned when spawned or forked with `task`, even without
-  becoming a participant. Without an explicit assignment, the starter's
+  becoming a participant. Without an explicit assignment, the starter's (not the fork transcript parent's)
   prospective owner is inherited. The agent's later explicit focus supersedes
   this default permanently. A current open focus is the prospective owner of
   its next run; a closed or left focus is not. A run without an owner is
@@ -19,6 +19,31 @@ logical status are separate facts:
   independent of execution control. Cancelling execution does not complete or
   close a task. Closing a task does not cancel active owned work; future runs
   do not acquire that closed task as their owner.
+
+## Task lifecycle and membership operations
+
+The browser task record indexes its one artifact directory and `task.md`.
+`task_create` starts a draft without assigning it. The title is trimmed and must
+be nonblank and one line; put longer content in `body` or edit `task.md`. A
+supplied directory with an existing `task.md` can be adopted only without
+`body`; providing both is refused. `task_rename` changes the title, not the
+file. Renaming to the same trimmed title or setting the same status is refused.
+
+`task_join` requires a trajectory. It joins and focuses the task, including if
+already a participant (no duplicate membership). Without `pickup` or `when`,
+other participants do not prevent joining. `pickup:true` requires a ready task
+with no participants. `when` is a read-only SQL predicate with positional
+`params`; it must return at least one row, not necessarily a true scalar. The
+host checks it in a cancellable reader and again atomically with the join. Either
+failed condition is an error with no change. `task_leave` also requires a
+trajectory and fails if it is not a participant. Leaving does not close the task.
+
+`task_status` sets draft, ready or closed. Closing requires a nonblank textual
+`outcome` or explicit `completion` (`success`, `failure`, `cancelled`). A
+structured `result` or `completion` is only allowed on closure. Reopening
+preserves earlier [result records](process-substrate.md#task-outcomes-and-resource-accounting).
+See [operation schemas](reference-schemas.md) for parameters and a
+[first delegated task](process-substrate.md#a-first-delegated-task) for one workflow.
 
 ## Control operation
 
@@ -46,7 +71,7 @@ Human mail does not override a task admission gate: resume or change ownership
 first. The existing trajectory-level Stop/hold control remains independent.
 
 Control is **exactly scoped** to the specified task, not its children or an
-agent's descendants. Parent budgets may constrain child admission; cancelling a
+agent's descendants. [Parent budgets](task-accounting.md) may constrain child admission; cancelling a
 parent does not cancel the child. A command from an earlier run of this task is
 cancelled even when its agent is now working elsewhere; a command owned by that
 other task is not. A task creator cannot cancel its own active execution from
@@ -65,7 +90,7 @@ slot, use `select` rather than holding an active slot while waiting on a child.
 
 Use the existing durable host wait:
 
-```json
+```json op=browser:select
 {"all":[{"task_control":{"task":7,"state":"cancelled"}},
         {"task_control":{"task":7,"state":"idle"}}],"timeout_ms":60000}
 ```

@@ -482,3 +482,66 @@ test("canonical operations and legacy aliases share behavior without advertising
     await host.stop();
   }
 });
+
+test("generated host reference distinguishes discovery from HTTP caller authority", async () => {
+  const state = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  const { faux } = scriptedProvider({
+    Mira: [call("bash", { command: 'printf %s "$APPLE_PI_TOKEN" > token' }), say("Ready.")],
+  });
+  const host = await startHost(state, work, faux);
+  const server = await serve(host, 0, () => {});
+  try {
+    await send(host, "Mira", "Prepare the test caller.");
+    await settled(host);
+    const agentToken = readFileSync(join(work, "token"), "utf8");
+    const code = new URLSearchParams(new URL(server.launch()).hash.slice(1)).get("code");
+    const { token: humanToken } = (await (
+      await fetch(`${server.url}api/session`, { method: "POST", body: JSON.stringify({ code }) })
+    ).json()) as { token: string };
+    const request = (token: string, path: string, params?: object) =>
+      fetch(`${server.url}api/ops${path}`, {
+        headers: { authorization: `Bearer ${token}`, accept: "application/json" },
+        ...(params === undefined ? {} : { method: "POST", body: JSON.stringify(params) }),
+      });
+    const reference = readFileSync(join(state, "reference", "host.md"), "utf8");
+    assert.match(reference, /\| Model only \| bash, monitor, terminal, checkpoint, select, yield, exit \|/);
+    assert.match(reference, /\| HTTP, human only \| budget/);
+    const discovery = await request(agentToken, "");
+    assert.equal(discovery.status, 200);
+    const { text } = (await discovery.json()) as { text: string };
+    for (const modelOnly of ["bash", "monitor", "terminal"])
+      assert.doesNotMatch(text, new RegExp(`^${modelOnly} `, "m"));
+    for (const [name, params] of Object.entries({
+      checkpoint: { memory: "test" },
+      select: { timeout_ms: 1 },
+      yield: {},
+      exit: {},
+    })) {
+      assert.match(text, new RegExp(`^${name} `, "m"));
+      for (const token of [agentToken, humanToken]) {
+        const response = await request(token, `/${name}`, params);
+        assert.equal(response.status, 400, name);
+        assert.match(((await response.json()) as { error: string }).error, /model|trajectory/i);
+      }
+    }
+    for (const name of ["stop", "retire", "deadline", "budget"]) assert.match(text, new RegExp(`^${name} `, "m"));
+    assert.equal((await request(agentToken, "/budget", { name: "Mira", budget: {} })).status, 400);
+    assert.equal((await request(humanToken, "/budget", { name: "Mira", budget: {} })).status, 200);
+    assert.equal((await request(agentToken, "/deadline", { name: "Mira", deadline: null })).status, 200);
+    for (const name of ["task_join", "task_leave", "runs"]) {
+      const response = await request(humanToken, `/${name}`, name === "runs" ? {} : { task: 1 });
+      assert.equal(response.status, 400, name);
+    }
+    const query = await request(agentToken, "/introspect", { query: "SELECT ? AS value", params: [42] });
+    assert.equal(query.status, 200);
+    assert.deepEqual(await query.json(), {
+      text: '{"columns":["value"],"rows":[\n[42]\n]}',
+      columns: ["value"],
+      rows: [[42]],
+    });
+  } finally {
+    await server.close();
+    await host.stop();
+  }
+});

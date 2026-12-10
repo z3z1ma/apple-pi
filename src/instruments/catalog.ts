@@ -14,9 +14,10 @@
 // names); useViewFile(path) for a task file read live with its revision; and useCarried(view, event) for an event that
 // carries a value to its action through /event. It reads nothing else.
 // Trust: everything it draws stays inside the view's boundary. A pressed, picked, approved or sealed look is only for
-// what the host recorded (the Choice tiles are host chrome for that reason). A view never acts: choose records a choice
+// what the host recorded (the Choice tiles are host chrome for that reason). For actions, choose records a choice
 // pressed in host chrome; draft and propose only put words and acts in the human's composer, where the host prints each
-// act from its operation and params, never from a view's label, and nothing is done until the human commits.
+// act from its operation and params, never from a view's label, and only commit (including the human's direct-act
+// grant) calls it. Run sources are separate: they execute under the owner's authority, not as proposed acts.
 // Testing: the example must validate (test/instruments-validate.test.ts checks every one); the generated reference
 // lists it in its family's part with no further work; put a browser test at the public seam in test/instruments.test.ts when it acts.
 import { z } from "zod";
@@ -130,7 +131,7 @@ export const actions = {
       params: z.record(z.string(), z.unknown()).optional(),
     }),
     description:
-      "puts one call of a host operation, or of an operation an agent made, by the human in their composer, printed by the host from operation and params. On commit the host calls it as the human and links the record it made proposed-by this view's revision. A commit's acts run in order, not atomically: a refused one stays with the host's refusal. The checker checks params against the operation's parameters, as GET /api/ops lists them; a $template where a number goes is one ${…}.",
+      "puts one call of a host operation, or of an operation an agent made, by the human in their composer, printed by the host from operation and params. On commit the host calls it as the human and links the record it made proposed-by this view's revision. A commit's acts run in order, not atomically: a refused one stays with the host's refusal. The checker checks built-in params against their schemas, as GET /api/ops lists them; a $template where a number goes is one ${…}. Custom params pass through as JSON and are validated by the operation itself; its registration is checked on commit.",
   },
   open: {
     execution: "host",

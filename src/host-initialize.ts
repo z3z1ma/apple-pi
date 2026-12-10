@@ -19,23 +19,38 @@ function processAlive(pid: number) {
 // What an agent reads to call the host's HTTP API from a script and to extend the host with operations and services.
 const hostReference = (stateDir: string) => `# Host
 
-Scripts you write can call the host's operations as you, your tools except bash, monitor and terminal among them, through its HTTP API: POST an operation's JSON parameters to $APPLE_PI_URL/api/ops/<operation> with the header "Authorization: Bearer $APPLE_PI_TOKEN". The result text comes back with status 200; a refusal comes back as text with an error status, so curl --fail-with-body prints it and exits non-zero:
+Scripts can call the host's HTTP operations as their bearer identity. POST JSON parameters to $APPLE_PI_URL/api/ops/<operation> with the header "Authorization: Bearer $APPLE_PI_TOKEN". For example:
 
 curl -sS --fail-with-body -H "Authorization: Bearer $APPLE_PI_TOKEN" -d '{"query": "SELECT name FROM trajectories"}' "$APPLE_PI_URL/api/ops/introspect"
 
-Add the header "Accept: application/json" for structured operation results (including the recorded ref when one is returned). For introspect this gives the complete columns and rows directly, without model-facing truncation, even for a trajectory token. SQLite integers beyond the JSON safe-integer range are returned as {"integer":"<decimal>"}, blobs as {"blob":"<base64>"}, and infinities as {"real":"Infinity"} or {"real":"-Infinity"}.
+The ordinary result is HTTP 200, with plain text and a trailing newline. Add "Accept: application/json" for structured operation results (including text and a recorded ref when returned). Errors are non-200 with plain text or {"error":"..."} in JSON mode. Ordinary argument/operation refusals (including unknown names) are 400, invalid identity 401, access/origin refusal 403, unmatched route 404. A logical negative result such as lock contention may still be 200. A disconnected call aborts ongoing work but does not roll back recorded mutations.
 
-GET $APPLE_PI_URL/api/ops, with the same header, lists every operation with its meaning and parameters: the tools except bash, monitor and terminal, and retire and stop, which are not tools. GET $APPLE_PI_URL/api/ops?q=<word> lists the operations whose name or description has the word, those agents made included.
+For introspect, JSON gives the complete {text,columns,rows}, without model-facing truncation, even for a trajectory token. Bind positional query params as strings, numbers or null. SQLite integers beyond the JSON safe-integer range are returned as {"integer":"<decimal>"}, blobs as {"blob":"<base64>"}, and infinities as {"real":"Infinity"} or {"real":"-Infinity"}.
+
+GET $APPLE_PI_URL/api/ops lists built-in operation descriptions and short parameter shapes plus the count of custom operations. GET $APPLE_PI_URL/api/ops?q=<word> searches names and descriptions, including custom operations (owner, task when applicable, stopped status, and description; no custom parameter schema). JSON discovery returns {text:string}; it is not a machine-readable schema or a grant of authority. Model-only operations may appear in discovery but refuse HTTP calls.
+
+| Availability | Operations |
+|---|---|
+| Model only | bash, monitor, terminal, checkpoint, select, yield, exit |
+| Model and HTTP | Other built-in model tools, subject to caller checks; task_join and task_leave need a trajectory, and a human calling runs must name one |
+| HTTP only | stop, retire (agent only for its descendants), deadline (agent for any task, self or descendants) |
+| HTTP, human only | budget (changing limits after creation) |
+
+HTTP built-ins use the same parameter validation as model tools; custom operations receive the caller's JSON without host schema validation. Agent script calls are recorded except introspect; human built-in calls are not script_calls, but human custom operation calls are. Held callers are refused before invocation.
+
+## Model choice
+
+Edit your model.json with both fields, for example {"model":"provider/id","effort":null} or {"model":"provider/id","effort":"low"}, replacing provider/id with a usable model in models.tsv. Null effort inherits the host default, not off. Efforts: off, minimal, low, medium, high, xhigh, max (nearest supported level). Edits are read at the next turn boundary; accepted choices are canonicalized, and invalid edits are reverted with a rejection fact. models.tsv lists model, context_window, input_price and output_price; prices are USD per million tokens (blank if unavailable), and the list reflects available credentials.
 
 ## operations/ and services/
 
-Each is a folder in three homes: your stack's directory, owned by you; a task directory, owned by the task's creator; ${join(stateDir, "shared")}, owned by the workspace, which outlives every agent. The extensions table lists what agents made.
+Each is a folder in three homes: your stack's directory, owned by you; a task directory, owned by the task's creator; ${join(stateDir, "shared")}, owned by the workspace, which outlives every agent. The extensions SQL view lists what agents made. Only open tasks contribute operations and services; a task whose creator is retired keeps only its views.
 
-An executable file in operations/ is an operation named by its file name without suffix: lower-case letters, digits and hyphens, not a host operation's name, one file per name. Anyone calls it with POST /api/ops/<name>. It runs as its owner in the directory that holds operations/: the JSON is its stdin, APPLE_PI_CALLER names the caller or human, stdout is the result, a non-zero exit is the error with the end of stderr, and a last line "Recorded <reference>." names the record it made. Its description is the first comment line after #!.
+A non-hidden executable file directly in operations/ is an operation named by its file name without suffix: lower-case letters, digits and hyphens, not a host operation's name, one file per name. Call it with POST /api/ops/<name> as an authenticated, eligible caller. It runs as its owner in the directory that holds operations/: the JSON is its stdin, APPLE_PI_CALLER names the caller or human, stdout is the result, a non-zero exit is the error with the end of stderr, and an exact final line "Recorded <reference>." (a nonspace reference, followed by a period) returns its recorded ref. A held owner cannot run its operation. The operation must validate its own input. Its description is the first comment line after #!.
 
 A monitor defaults to wake:exit: stdout and stderr remain in its command log files; only completion wakes you. For progress notifications use wake:event and print complete newline-terminated JSON objects with a nonempty string event field (at most 50KB each); ordinary log lines, oversized or incomplete events, and stderr do not wake you. Use wake:lines for legacy stdout line-steering. All modes wake on completion.
 
-An executable file in services/ runs as its owner while the host runs and its owner is not stopped; once it ends, it starts again when its file changes or the host starts. Each line it prints wakes its owner, if an agent, as a monitor with wake:lines does; a shared service wakes nobody. A service waits for the human to start it after a crash or a restore, after the human cancels it, and, if shared, after the human stops all work or when the host never ran its revision.
+A non-hidden executable file directly in services/ runs as its owner once the host serves HTTP and its owner can act. Removal, revision, or holding/retiring the owner cancels a running service. Resuming a held owner can restart a cancelled revision. A finished service starts again only when its revision changes or the host restarts. Each stdout line wakes its owner, if an agent, as a monitor with wake:lines does; a shared service wakes nobody. After crash/restore, human cancellation, or startup with a previously unrun shared revision, the service waits for the human to start it or leave it until revision change or host restart. Stop all pauses shared services; a new shared service discovered while the host is running can start immediately.
 `;
 
 export async function initializeStore(stateDir: string) {

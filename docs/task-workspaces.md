@@ -10,3 +10,5 @@ A task still owns its artifact directory and `task.md`. Execution workspaces are
 This is working-directory selection, **not filesystem or OS sandboxing**. Other paths remain accessible, ordinary shared filesystem permissions apply and trajectories can intentionally share a workspace. Explicit configured paths can point anywhere the creator can access. The default workspace lives in the task's artifact directory and is copied with it on checkpoint. Explicit configured paths are absolute external references; they are not separately copied or relocated by checkpoint restoration. A subsequent namespaced spawn/fork fails if its configured directory does not resolve to a directory on the destination host.
 
 Existing trajectories restored from a checkpoint follow the standard restore contract: their cwd becomes the supplied destination working directory. New namespaced spawn/fork operations resolve the restored task workspace anew.
+
+See [task execution controls](task-execution.md) for ownership and [CLI restore](cli-reference.md) for the portable checkpoint lifecycle.

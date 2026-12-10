@@ -1,6 +1,6 @@
 # Apple Pi V2: a portable agent harness
 
-**Status:** This is the original clean-room V2 contract and acceptance direction, kept as written. The system is built from it (`src/`), and most of its journeys run as tests (`test/`). Where the code and this document disagree, the code wins; the next section lists where they differ. Wati reports that the operator directed the final reconciliation and handoff after earlier approval with notes and later amendments; those amendments were not in the earlier reviewed wording. Wati owns verification of this reconciliation. The direction does not itself authorize cutover, code changes, tickets, a commit or a Git layout. Historical sources are optional context, not prerequisites for implementation.
+**Status: historical design and acceptance record, not the current contract.** This is the original clean-room V2 direction, retained for provenance. The system has since been built and extended; the departures section records earlier reconciliation, not a complete list of changes. For current usage and interfaces start with [README](../README.md), [process substrate](process-substrate.md), [operation schemas](reference-schemas.md) and [host reference](host-reference.md). Implementation and tests settle discrepancies. Wati's reported reconciliation and handoff direction concerned the historical text and did not itself authorize cutover, code changes, tickets, a commit or a Git layout. Historical sources are optional context, not prerequisites.
 
 The design baseline is an empty system prompt and no tools: add capabilities deliberately. This is not an empty runtime startup phase. In use, the system prompt is minimal in spirit, with environment facts and operations, and the agent has the core tools described below. An *inference* is a model request and response. A stronger model can do the same work alone or reorganize it during a run without a harness change or release. The same substrate supports exploring an idea and implementing an approved change; writing a design artifact does not start implementation.
 
@@ -20,6 +20,8 @@ Destination: same Mira  |  repro.txt available  |  message pending
 The task directory can be outside the repository. Its ordinary files travel with the checkpoint; symlinks remain links, and unresolved external dependencies are reported rather than traversed.
 
 ## Where the build departs from this document
+
+Historical reconciliation notes (not a rolling list). For current script availability, view authority and restoration behavior see the [host reference](host-reference.md), [view guide](view-workflows.md) and [CLI reference](cli-reference.md).
 
 - Statements below that call this system unbuilt, a migration undemonstrated, or its checks unrun are out of date. `test/` runs the host seam journeys, the browser journeys, the PTY and private-hold journey and the reactive inbox.
 - Views add no tool. A JSON or HTML file in a task directory's `instruments/` folder is the view; the system prompt names the generated reference `<state>/reference/views.md`.
@@ -43,7 +45,7 @@ The task directory can be outside the repository. Its ordinary files travel with
 
 ## Complete agent-facing toolset
 
-This is the authoritative complete inventory of named agent-facing operations:
+The following was the design-time inventory of named agent-facing operations. It is preserved as historical evidence; use the [current schemas](reference-schemas.md) instead:
 
 **Execution**
 

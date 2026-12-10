@@ -6,7 +6,7 @@ The desktop app uses Tauri 2 and the operating system's WKWebView. It runs the s
 
 Prerequisites: a supported Node version for the checkout installation, Bun >= 1.4.5, Rust >= 1.92 (native host toolchain), Xcode command line tools, and npm/npx (the script invokes the pinned Tauri CLI 2.13.0). Install the repository dependencies first. Then run:
 
-```sh
+```sh runnable
 src-tauri/build-desktop.sh
 ```
 
@@ -14,7 +14,7 @@ Set `BUN=/absolute/path/to/bun` if your newer Bun is not on PATH. The build scri
 
 Launch the app and select a workspace directory. Alternatively, after building, run directly from a shell:
 
-```sh
+```sh runnable
 "src-tauri/target/$(rustc -vV | sed -n 's/^host: //p')/release/bundle/macos/Apple Pi.app/Contents/MacOS/apple-pi-desktop" /path/to/workspace
 ```
 
@@ -39,3 +39,9 @@ Custom HTML frames are deliberately disabled in desktop mode: the system webview
 On arm64 macOS, `cargo check`, the loopback launch URL parser unit test, and Tauri's debug `.app` bundling passed. The final debug bundle was approximately 171 MiB. A GUI smoke test used a fresh temporary HOME/workspace and a stub model key: WKWebView loaded the authenticated React Floor, displayed the live host and correct workspace path, and closing the native window caused the host to log its graceful stop. Both processes exited, with the shell returning status 0. No provider inference was performed.
 
 These checks do not establish production SQLite/PTY compatibility, full feature parity, or signing/notarization. In particular, Bun's SQLite compatibility still has an outstanding closed-WAL regression; see [native CLI verification](native-cli.md). Do not rely on the desktop build for important workspace data until runtime validation is complete.
+
+## Troubleshooting and fallback
+
+The initial status page is only a waiting indication, not a working session. Startup errors or failure to receive the sidecar's readiness within 60 seconds cause the shell to report failure and exit. If it cannot start, launch from the terminal using the command above: the child inherits stderr, so model/auth or workspace errors can be seen there. Check the [shared CLI configuration](cli-reference.md) and confirm your selected workspace is writable and not already owned by another host. Finder/Dock launch imports only PATH, not credentials; terminal launch preserves your shell environment.
+
+If Bun/runtime behavior is suspect or custom HTML views are needed, stop the desktop app and run the normal Node browser-host CLI from the same workspace with [CLI reference](cli-reference.md) settings (use a separate test workspace if investigating runtime compatibility). Do not open the same workspace simultaneously. Prefer Node for important data; the desktop packaging smoke does not validate provider inference or all SQLite behavior.

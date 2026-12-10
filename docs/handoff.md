@@ -1,6 +1,6 @@
 # Handoff
 
-Written 2026-12-07 by the orchestrating agent for whoever takes the work forward. `README.md` says what the product is and how to run it. `docs/design.md` holds the binding interface rules. This file says where the work stands, what is proven, what is not, and what to do next.
+**Frozen handoff from 2026-12-07.** This preserves the orchestrating agent's then-current decisions and evidence; it does not define standing operator policy today. The tools, authority, tests, rules and proposed next actions below describe that date. For current entry points see [README](../README.md), [operation schemas](reference-schemas.md), [architecture map](architecture-governance/map.md) and [design rules](design.md). Follow the current human and workspace instructions rather than the archival rules here.
 
 ## The goal, in the owner's words
 

@@ -26,7 +26,7 @@ running. An idle process is not proof of successful completion.
 
 `focused_task_id` is current focus, `spawn_task_id` is the original assignment,
 and `active_run_task_id` is the owner captured at admission for the active run.
-These may differ. `run_owner_recorded` distinguishes an explicit unowned
+These may differ; see [run ownership at admission](task-execution.md) for the precedence. `run_owner_recorded` distinguishes an explicit unowned
 active run from an old run for which there is no accounting record; it is false
 when there is no active run. No historical ownership is inferred from focus.
 

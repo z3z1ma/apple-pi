@@ -19,6 +19,12 @@ const pluginCommands = [
   "ap-task-budget",
   "ap-claims",
   "ap-claim-release",
+  "ap-tasks",
+  "ap-task",
+  "ap-task-new",
+  "ap-task-title",
+  "ap-task-status",
+  "ap-review",
   "grill",
 ];
 type Command = { name: string; sourceInfo?: { origin?: string; source?: string } };

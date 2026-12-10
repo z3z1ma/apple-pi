@@ -225,6 +225,36 @@ test("completion filter ignores stale success and newer failure, then returns ex
   assert.equal(waitCount(state), 0);
 });
 
+test("documented first delegated task produces a recorded run and task result", async () => {
+  const state = tempDir("delegated-task-state-");
+  const { faux, requests } = scriptedProvider({
+    Mira: [
+      call("task_create", { title: "Check a sum", body: "Independently compute 6 + 7." }),
+      call("task_join", { task: 1 }),
+      call("spawn", { name: "Checker", task: 1, message: "Compute 6 + 7 independently, then exit with the result." }),
+      call("select", { any: [{ run_completion: { agent: "Checker", after: "0" } }], timeout_ms: 60000 }),
+      call("runs", { agent: "Checker" }),
+      call("task_status", {
+        task: 1,
+        status: "closed",
+        completion: "success",
+        outcome: "Independent sum checked",
+        result: { sum: 13 },
+      }),
+      say("The independently checked sum is 13."),
+    ],
+    Checker: [call("exit", { outcome: "success", result: { sum: 13 }, to: ["Mira"] })],
+  });
+  const host = await startHost(state, tempDir("delegated-task-work-"), faux);
+  await send(host, "Mira", "Check a sum with an independent peer.");
+  await until(() => requests.Mira?.length === 7 && idle(host, "Mira"), "delegated result reported");
+  assert.match(resumes(state)[0]!, /"run_completion"/);
+  assert.match(resumes(state)[0]!, /"sum":13/);
+  const result = await host.call(null, "task_results", { task: 1 });
+  assert.match(result.text, /"outcome":"success"/);
+  assert.match(result.text, /"sum":13/);
+});
+
 test("malformed and oversized nested expressions fail before waiting", async () => {
   const state = tempDir("select-state-");
   type Deep = { timeout_ms: number } | { any: Deep[] };

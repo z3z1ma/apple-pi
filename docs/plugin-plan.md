@@ -1,5 +1,7 @@
 # Native extension implementation and verification plan
 
+> **Historical foundation record.** This describes the original implementation and evidence at that milestone, not the current extension contract. Use the [current native Pi reference](native-reference.md) for setup, tools, commands, lifecycle and checks.
+
 Read [specification](plugin-spec.md) first. These are the implementation slices and acceptance criteria for the experimental native package, not a commitment to a parallel product. The original research gates are retained below; current evidence is recorded in the verification section.
 
 ## 0. Confirm feasibility with focused SDK probes

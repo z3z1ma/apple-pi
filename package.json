@@ -41,7 +41,7 @@
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "lint:docs": "markdownlint-cli2",
-    "quality": "npm run check:types && npm run lint && npm run format:check && npm run lint:css && npm run lint:docs && npm run check:dead && npm run check:cycles && npm run check:duplicates && npm run check:complexity && npm run check:architecture",
+    "quality": "npm run check:types && npm run lint && npm run format:check && npm run lint:css && npm run lint:docs && npm run check:docs && npm run check:dead && npm run check:cycles && npm run check:duplicates && npm run check:complexity && npm run check:architecture",
     "quality:all": "npm run quality && npm run check:shell && npm run check:rust && npm run check:audit && npm run check:audit:rust && npm run test:rust && npm test",
     "lint": "oxlint --type-aware --deny-warnings src extensions test scripts bin examples",
     "check:dead": "knip --no-progress --treat-config-hints-as-errors",
@@ -49,7 +49,10 @@
     "check:duplicates": "jscpd src extensions examples --config .jscpd.json",
     "lint:css": "stylelint \"src/**/*.css\"",
     "check:complexity": "node scripts/check-complexity.mjs",
-    "check:architecture": "node scripts/check-architecture.mjs"
+    "check:architecture": "node scripts/check-architecture.mjs",
+    "check:docs": "node scripts/check-docs.mjs",
+    "docs:generate": "node scripts/check-docs.mjs --generate",
+    "test:docs": "npm run build && node --test --test-timeout=90000 test/docs-examples.test.ts"
   },
   "dependencies": {
     "@earendil-works/pi-ai": "^1.8.0",
@@ -91,9 +94,11 @@
     "oxlint": "^1.97.0",
     "oxlint-tsgolint": "^7.0.2009",
     "playwright-core": "^1.65.2",
+    "remark-parse": "11.0.0",
     "stylelint": "^18.2.0",
     "stylelint-config-recommended": "^19.1.0",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "unified": "11.0.5"
   },
   "overrides": {
     "@earendil-works/pi-coding-agent": {

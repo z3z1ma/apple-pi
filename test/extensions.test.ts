@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { dirname, join } from "node:path";
@@ -23,6 +24,47 @@ import {
 } from "./harness.ts";
 
 const script = (body: string) => `#!/bin/sh\n# Asks for a review of a file\n${body}\n`;
+
+test("the documented first view and local extensions work in a disposable workspace", async () => {
+  const tutorial = readFileSync(new URL("../docs/view-workflows.md", import.meta.url), "utf8");
+  const view = tutorial.match(/```json\n([\s\S]*?)\n```/)![1]!;
+  assert.equal(validateInstrument(view).ok, true);
+  const [service, operation] = [...tutorial.matchAll(/```sh runnable\n([\s\S]*?)\n```/g)].map((m) => m[1]!);
+  const stateDir = tempDir("apple-pi-state-");
+  const { faux, requests } = scriptedProvider({ Mira: [say("Noted.")] });
+  const host = await startHost(stateDir, tempDir("apple-pi-work-"), faux);
+  const server = await serve(host, 0, () => {});
+  try {
+    const dir = join(stateDir, "trajectories", host.state().trajectories[0]!.id);
+    mkdirSync(join(dir, "instruments"));
+    writeFileSync(join(dir, "instruments", "first-decision.json"), view);
+    const installed = spawnSync("sh", [], {
+      input: `${service}\n${operation}`,
+      encoding: "utf8",
+      env: { ...process.env, HOME_DIR: dir },
+    });
+    assert.equal(installed.status, 0, installed.stderr);
+    await until(
+      () => host.state().extensions.some((e) => e.name === "local-hello" && e.state === "exited"),
+      "the documented service to exit",
+    );
+    await until(
+      () => (requests.Mira ?? []).some((messages) => /stdout: Local service finished\./.test(textOf(messages.at(-1)))),
+      "the service line to wake its owner",
+    );
+    await until(
+      () => host.state().extensions.some((e) => e.name === "local-check" && e.state === "live"),
+      "the local operation to be discovered",
+    );
+    assert.equal((await host.call(null, "local-check", {})).text, "Local check OK.");
+    await assert.rejects(host.call(null, "local-check", { unexpected: true }), /Expected an empty JSON object/);
+    assert.ok(host.state().extensions.some((e) => e.name === "first-decision.json" && e.state === "live"));
+    await settled(host);
+  } finally {
+    await host.stop();
+    await server.close();
+  }
+});
 
 test("an executable in operations/ is an operation: an agent and the human call it as its owner, each call is recorded with caller, owner and revision, help finds it, and refusals reach its author", async () => {
   const stateDir = tempDir("apple-pi-state-");

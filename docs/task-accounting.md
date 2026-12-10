@@ -1,15 +1,8 @@
 # Task execution accounting and budgets
 
-Task membership and current focus describe collaboration; they do not establish who
-owns already-dispatched work. At the beginning of each run, the host snapshots one
-owner task (or no task). A run retains that owner across focus changes, membership
-changes, task closure and completion. The next run chooses the then-current open
-focused task, or the spawn assignment if the trajectory has never explicitly focused
-on a task. Leaving or closing an explicit focus does not revert to a spawn assignment.
-`spawn` / `fork` can name an explicit open `task` for the child independently of
-membership. Otherwise they inherit their starter's prospective task owner, not the
-fork's transcript parent. Task closure prevents that closed task from being selected
-for a new run; it does not itself cancel the previous run.
+Usage follows [run ownership at admission](task-execution.md), not current
+membership or focus. Task controls apply to an exact task; the budgets below
+instead include its descendants.
 
 `task_usage {task}` reports direct (only that task) and subtree (that task plus all
 its descendants) counts. Parent and child subtree figures overlap by design; sum
@@ -51,7 +44,7 @@ rather than occupying a constrained run slot while waiting on a child.
 
 `select` supports a level predicate:
 
-```json
+```json op=browser:select
 {"any":[{"task_budget":{"task":12,"dimension":"usd","threshold":0.8}}]}
 ```
 
