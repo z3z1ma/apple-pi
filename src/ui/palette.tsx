@@ -14,11 +14,12 @@ import { Kbd, KEYS } from "./keys.tsx";
 import { toggleEven } from "./layout.tsx";
 import { decodePreference, numberMap } from "./preferences.ts";
 import { usePrompts } from "./prompts.ts";
-import { go, paths, setParam, type Place } from "./route.ts";
+import { go, openSide, paths, reopenSide, setParam, type Place } from "./route.ts";
 import { isDark, openCheckpoint, toggleTheme, When } from "./shell.tsx";
 import { openSettings } from "./settings.tsx";
 import type { ChosenEntry } from "./trajectory.tsx";
 import { useGrowing } from "./windowing.ts";
+import { searchableFields, searchLike, searchPhrase } from "./record-find-model.ts";
 import "./palette.css";
 
 type Binding = { keys: string[][]; does: string };
@@ -113,35 +114,19 @@ function useOpenParam(where: string) {
 }
 
 // The leaves of an entry a human reads as someone's words, a command or output; ids, models and the system prompt are not.
-const FIELDS = [
-  "text",
-  "thinking",
-  "content",
-  "command",
-  "message",
-  "note",
-  "title",
-  "body",
-  "query",
-  "private_step",
-  "stdout",
-  "stderr",
-]
-  .map((f) => `'${f}'`)
-  .join(", ");
 const literal = (text: string) => `'${text.replaceAll("'", "''")}'`;
 
 // Entries of every agent and messages on tasks that contain the text, newest first: where it matches, on which line,
 // the text around it and how many match in all. In a command's result the recorded stream wins over the text the model
 // was given, so the line number is the stream's. The host runs it read-only like any introspect.
 function searchSql(text: string, limit: number) {
-  const like = `${literal(`%${text.replace(/[\\%_]/g, "\\$&")}%`)} ESCAPE '\\'`;
+  const like = `${literal(searchLike(text))} ESCAPE '\\'`;
   // The host's word index finds the entries, newest first; only those are read to place the match.
-  const words = literal(`"${text.replaceAll('"', '""')}"*`);
+  const words = literal(searchPhrase(text));
   return `WITH found AS (SELECT rowid FROM entry_text WHERE entry_text MATCH ${words} ORDER BY rowid DESC LIMIT ${limit}), hits AS (
   SELECT t.name AS agent, NULL AS task, e.id AS entry, json_extract(e.entry, '$.timestamp') AS at, j.key AS field, e.role AS role, j.value AS text, IIF(t.retired_at IS NULL, t.name, t.id) AS address, min((j.key NOT IN ('stdout', 'stderr')) * 1000000 + j.id)
   FROM found f JOIN entries e ON e.rowid = f.rowid JOIN trajectories t ON t.id = e.trajectory_id JOIN json_tree(e.entry) j
-  WHERE j.type = 'text' AND j.key IN (${FIELDS}) AND j.value LIKE ${like}
+  WHERE j.type = 'text' AND j.key IN (${searchableFields}) AND j.value LIKE ${like}
   GROUP BY e.trajectory_id, e.seq
   UNION ALL
   SELECT NULL, m.task_id, NULL, m.created_at, 'message', NULL, m.body, NULL, NULL FROM messages m WHERE m.task_id IS NOT NULL AND m.body LIKE ${like}
@@ -397,6 +382,8 @@ function goLines(
       ? [{ id: "file", group: "Go" as const, label: `Open file ${path}`, run: () => setParam("panel", `file:${path}`) }]
       : []),
     { id: "floor", group: "Go", label: "Floor", run: () => go(paths.floor) },
+    { id: "side-views", group: "Go", label: "Side views", run: () => openSide("browse:") },
+    { id: "side-reopen", group: "Go", label: "Reopen closed side view", run: reopenSide },
     { id: "time", group: "Go", label: "Time", run: () => go(paths.timeline()) },
     { id: "tasks", group: "Go", label: "Tasks", key: KEYS.anywhere.tasks, run: () => go(paths.tasks) },
     { id: "observations", group: "Go", label: "Observations", run: () => go(paths.observations()) },

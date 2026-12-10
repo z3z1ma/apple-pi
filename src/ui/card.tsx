@@ -104,6 +104,7 @@ function AgentContextMenu({
         t={t}
         pinned={pins.has(t.name)}
         archived={isArchived(tiers, t)}
+        snoozed={tiers.snoozed.get(t.name)}
         needs={needs}
         archiveReason={manualArchiveBlockReason(state, t, new Set(), choicesOf(needs))}
         close={close}

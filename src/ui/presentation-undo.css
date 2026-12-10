@@ -1,0 +1,13 @@
+.presentation-undo {
+  position: fixed;
+  z-index: 30;
+  inset-block-end: var(--s4);
+  inset-inline-end: var(--s4);
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s3);
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--fg);
+}

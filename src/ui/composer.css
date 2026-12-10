@@ -544,3 +544,60 @@
 .composer-attachments > [role="alert"] {
   color: var(--fail);
 }
+
+.composer .send-advance {
+  flex: none;
+  align-self: flex-end;
+  min-height: 44px;
+  max-width: 25%;
+  white-space: normal;
+  font-size: var(--sans-s);
+  border: 0;
+  border-left: 1px solid var(--line-2);
+}
+.composer .stash-button {
+  font-size: 18px;
+  grid-auto-flow: column;
+}
+.composer .stash-button sup {
+  font: 400 var(--mono-s)/1 var(--f-mono);
+}
+.prompt-stash,
+.paste-offer {
+  padding: var(--s2) var(--s3);
+  border-bottom: 1px solid var(--line);
+  font: 400 var(--sans-s)/1.4 var(--f-sans);
+  color: var(--fg-2);
+}
+.prompt-stash {
+  max-height: 25vh;
+  overflow: auto;
+}
+.parked-prompt,
+.paste-offer,
+.additional-model {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  align-items: center;
+}
+.parked-prompt + .parked-prompt {
+  border-top: 1px solid var(--line);
+  padding-top: var(--s2);
+  margin-top: var(--s2);
+}
+.parked-prompt > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.additional-model input {
+  flex: 1;
+  min-width: 0;
+}
+.model-note {
+  font-size: var(--sans-s);
+  color: var(--fg-2);
+}

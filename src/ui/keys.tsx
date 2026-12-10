@@ -1,6 +1,7 @@
 // Every key the interface answers, by place. The help sheet lists them all; each place prints its own hints from
 // the same entries, so a hint and the sheet cannot disagree.
 import { Fragment, useEffect, useRef } from "react";
+import { installAreaFocus } from "./area-focus.ts";
 import { setParam } from "./route.ts";
 
 const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl ";
@@ -18,6 +19,7 @@ export const KEYS = {
     unread: { keys: [["u"]], does: "next agent with something new" },
     tasks: { keys: [["t"]], does: "tasks" },
     stop: { keys: [["⌥."]], does: "stop the agent you see" },
+    focus: { keys: [["F6", "⇧F6"]], does: "cycle focus between rail, record, composer and side panel" },
     rail: { keys: [[`${mod}B`]], does: "fold or open the rail" },
     resize: { keys: [["←", "→"]], does: "resize a focused edge; double-click resets" },
     help: { keys: [["?"]], does: "all keys" },
@@ -50,6 +52,7 @@ export const KEYS = {
   },
   record: {
     title: "A record",
+    find: { keys: [[`${mod}F`]], does: "find in this record" },
     move: {
       keys: [
         ["↑", "↓"],
@@ -72,6 +75,8 @@ export const KEYS = {
   composer: {
     title: "The composer",
     send: { keys: [["Enter"]], does: "send" },
+    advance: { keys: [[`${mod}Enter`]], does: "send and next unread, or start and continue" },
+    stash: { keys: [[`${mod}S`]], does: "park or restore a prompt" },
     line: { keys: [["⇧Enter"]], does: "new line" },
     mention: { keys: [["@"]], does: "mention" },
     prompt: { keys: [["/"]], does: "insert a saved prompt" },
@@ -155,6 +160,7 @@ export const typing = (target: EventTarget | null) =>
   (target.closest("input, textarea, select, .xterm") !== null || target.isContentEditable);
 
 export function KeySheet() {
+  useEffect(installAreaFocus, []);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     function onKey(event: KeyboardEvent) {

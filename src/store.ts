@@ -1,3 +1,5 @@
+import { usageHistory } from "./usage-history.ts";
+import type { UsageGroup, UsagePeriod } from "./core/usage-history.ts";
 import { decodeAttachment, type AttachmentInput } from "./attachments.ts";
 import { validateAttachmentSelection, type Attachment } from "./core/attachments.ts";
 import { migrateClaims } from "./claims.ts";
@@ -916,6 +918,10 @@ function openDatabase(path: string) {
       db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'derived'").get() &&
       db.prepare("SELECT schema_id FROM derived").get()?.schema_id;
     if (built !== derivedId) rebuildDerived(db);
+    // Additive query indexes, independent of record and derived schema versions.
+    db.exec(`CREATE INDEX IF NOT EXISTS inferences_by_time ON inferences (created_at, id);
+      CREATE INDEX IF NOT EXISTS response_times_by_time ON entry_times (at, trajectory_id, seq) WHERE role='assistant';
+      CREATE INDEX IF NOT EXISTS coordination_runs_by_time ON coordination_runs (started_at, id);`);
     // Not 0x10002: that also counts tables with no index, and the search index's table, counted while small, is then
     // scanned on every merge as it grows.
     db.exec("PRAGMA optimize=0x02");
@@ -1334,6 +1340,7 @@ export function openStore(path: string) {
     ...coordination,
     coordination: diagnostics,
     accounting,
+    usageHistory: (period: UsagePeriod, group: UsageGroup, now?: Date) => usageHistory(db, period, group, now),
     runCompletions: diagnostics.runCompletions,
     ...selectStore(db),
     taskExecution: taskExecutionStore(db),

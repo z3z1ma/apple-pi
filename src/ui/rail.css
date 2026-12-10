@@ -812,3 +812,38 @@ button.proc:active {
   color: var(--fg-3);
   cursor: not-allowed;
 }
+
+.rail [data-file-drop="true"],
+.rail-strip [data-file-drop="true"] {
+  outline: 2px solid var(--fg);
+  outline-offset: -2px;
+}
+
+.side-nav-row {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+}
+.side-nav-row .row.go {
+  flex: 1;
+  min-width: 0;
+}
+.side-nav-control {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  flex: none;
+  border: 1px solid transparent;
+  background: none;
+  color: var(--fg-2);
+}
+.side-nav-control svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+}
+.side-nav-control:hover {
+  color: var(--fg);
+  background: var(--bg-3);
+}

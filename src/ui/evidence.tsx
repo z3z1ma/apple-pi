@@ -1,15 +1,17 @@
 // A cited reference opened beside the work: a file with its cited lines marked, an image in a fixed frame, or an
 // entry or message drawn as the record draws it. Each can be attached to the human's next message.
 import { useContext, useEffect, useState } from "react";
+import { parseReference } from "../references.ts";
 import * as api from "./api.ts";
 import { type HostState, type MessageRecord, type StoredEntry, type TaskFile } from "./api.ts";
-import { isImage, Linked, RefChip, Path, TaskImage, Workspace } from "./instruments.tsx";
+import { isImage, Linked, RefChip, Path, Workspace } from "./instruments.tsx";
 import { go, paths } from "./route.ts";
 import { When } from "./shell.tsx";
 import { blocksText, Output } from "./trajectory.tsx";
 import type { DeliveryDetails } from "./api.ts";
 import { deliveredWords } from "./record-facts.ts";
 import { Pictures, SentAttachments } from "./record-attachments.tsx";
+import { AnnotationButton, AnnotatedImage } from "./annotations.tsx";
 import "./evidence.css";
 
 export function PanelHead({ what, whose, onClose }: { what: string; whose?: string | undefined; onClose: () => void }) {
@@ -86,11 +88,6 @@ function FileContents({
 }) {
   return (
     <div className="file-view">
-      {file?.ok && isImage(path) && (
-        <div className="image-frame">
-          <TaskImage path={path} />
-        </div>
-      )}
       {file?.ok &&
         !isImage(path) &&
         file.text.split("\n").map((line, i) => (
@@ -108,21 +105,30 @@ function FileContents({
 function FileAttachment({
   path,
   revision,
+  text,
   shown,
   setRange,
 }: {
   path: string;
   revision: string;
+  text: string;
   shown: Range;
   setRange: (range: Range) => void;
 }) {
   const { pick } = useContext(Workspace);
+  const reference = `file:${path}@${revision}#L${shown.from}-L${shown.to}`;
+  const valid =
+    Number.isInteger(shown.from) &&
+    Number.isInteger(shown.to) &&
+    shown.from >= 1 &&
+    shown.to >= shown.from &&
+    shown.to <= text.split("\n").length;
   return (
     <form
       className="lines"
       onSubmit={(event) => {
         event.preventDefault();
-        pick(`file:${path}@${revision}${isImage(path) ? "" : `#L${shown.from}-L${shown.to}`}`);
+        if (valid) pick(reference);
       }}
     >
       {!isImage(path) && (
@@ -145,30 +151,107 @@ function FileAttachment({
           />
         </>
       )}
-      <button className="btn">Attach</button>
+      <button className="btn" disabled={!valid}>
+        Attach
+      </button>
+      {valid && (
+        <AnnotationButton
+          reference={reference}
+          label={`${path.split("/").pop()} · lines ${shown.from}–${shown.to}`}
+          quote={text
+            .split("\n")
+            .slice(shown.from - 1, shown.to)
+            .join("\n")}
+        />
+      )}
     </form>
   );
 }
 
+function FileImage({ path, pinned, selection }: { path: string; pinned?: string; selection?: string }) {
+  const [image, setImage] = useState<Awaited<ReturnType<typeof api.taskFileImage>>>();
+  useEffect(() => {
+    let cancelled = false;
+    let url: string | undefined;
+    api.taskFileImage(path).then(
+      (loaded) => {
+        if (!loaded) {
+          if (!cancelled) setImage(null);
+          return;
+        }
+        if (cancelled) URL.revokeObjectURL(loaded.url);
+        else {
+          url = loaded.url;
+          setImage(loaded);
+        }
+      },
+      () => !cancelled && setImage(null),
+    );
+    return () => {
+      cancelled = true;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [path]);
+  if (!image)
+    return <p className="fact-line evidence-head">{image === null ? `Cannot load ${path}` : "Reading image…"}</p>;
+  const rect = /^rect=(\d+),(\d+),(\d+),(\d+)$/.exec(selection ?? "");
+  return (
+    <>
+      <FileHeading path={path} pinned={pinned} file={{ revision: image.revision, ok: true, text: "" }} marked={null} />
+      <div className="file-view">
+        <AnnotatedImage
+          src={image.url}
+          alt={path}
+          reference={`file:${path}@${image.revision}`}
+          {...(rect && pinned === image.revision
+            ? { initialRegion: [Number(rect[1]), Number(rect[2]), Number(rect[3]), Number(rect[4])] }
+            : {})}
+        />
+      </div>
+    </>
+  );
+}
+
 function FileEvidence({ value, onClose }: { value: string; onClose: () => void }) {
-  const [, path = "", pinned, selection] = /^file:([^@#]+)(?:@([^#]+))?(?:#(.*))?$/.exec(value) ?? [];
+  const { key: path, revision, fragment } = parseReference(value === "file:" ? "file:/" : value);
+  const pinned = revision ?? undefined;
+  const selection = fragment ?? undefined;
   const [file, setFile] = useState<TaskFile>();
   const { marked, range, shown, setRange, choose } = useFileSelection(selection);
   useEffect(() => {
-    api.taskFile(path).then(setFile);
+    if (isImage(path)) return;
+    let active = true;
+    api.taskFile(path).then((result) => active && setFile(result));
+    return () => {
+      active = false;
+    };
   }, [path]);
   return (
     <section className="evidence file-place">
       <PanelHead what="File" onClose={onClose} />
-      <FileHeading path={path} pinned={pinned} file={file} marked={marked} />
-      <FileContents path={path} file={file} range={range} choose={choose} />
-      {file?.ok && <FileAttachment path={path} revision={file.revision} shown={shown} setRange={setRange} />}
+      {isImage(path) ? (
+        <FileImage
+          key={value}
+          path={path}
+          {...(pinned === undefined ? {} : { pinned })}
+          {...(selection === undefined ? {} : { selection })}
+        />
+      ) : (
+        <>
+          <FileHeading path={path} pinned={pinned} file={file} marked={marked} />
+          <FileContents path={path} file={file} range={range} choose={choose} />
+          {file?.ok && (
+            <FileAttachment path={path} revision={file.revision} text={file.text} shown={shown} setRange={setRange} />
+          )}
+        </>
+      )}
     </section>
   );
 }
 
 type EntryReference = {
   target: string;
+  value: string;
   id: string;
   stream: "stdout" | "stderr" | "";
   from: string | undefined;
@@ -180,12 +263,12 @@ function parseEntryReference(value: string): EntryReference {
   const [target = "", fragment] = value.split("#");
   const id = target.slice(target.lastIndexOf("/") + 1);
   const [, stream = "", from, to] = /^(?:(stdout|stderr):)?L(\d+)-L(\d+)$/.exec(fragment ?? "") ?? [];
-  return { target, id, stream: stream as EntryReference["stream"], from, to };
+  return { target, value, id, stream: stream as EntryReference["stream"], from, to };
 }
 
 async function loadEntry({ target, id }: EntryReference): Promise<FoundEntry> {
   const owner = await api.entryOwner(target.slice("entry:".length));
-  const entry = (await api.entries(owner.trajectory)).find((e) => e.entry.id === id);
+  const entry = (await api.entriesWindow(owner.trajectory, { around: id })).find((e) => e.entry.id === id);
   if (!entry) throw new Error("No such entry");
   return { trajectory: owner.trajectory, entry };
 }
@@ -203,13 +286,19 @@ function EntryContents({ entry, reference }: { entry: StoredEntry["entry"]; refe
     return (
       <div className="said">
         <Linked text={deliveredWords(entry.content, entry.details as DeliveryDetails | undefined)} />
-        <Pictures content={entry.content} reference={reference.target} />
+        <Pictures content={entry.content} reference={reference.target} selected={reference.value} />
         <SentAttachments ids={(entry.details as DeliveryDetails | undefined)?.attachments} previews={false} />
       </div>
     );
   if (entry.type !== "message") return <pre className="raw-entry">{JSON.stringify(entry, null, 2)}</pre>;
   const message = entry.message;
-  if (message.role === "toolResult") return <ToolResultContents message={message} reference={reference} />;
+  if (message.role === "toolResult")
+    return (
+      <>
+        <ToolResultContents message={message} reference={reference} />
+        <Pictures content={message.content} reference={reference.target} selected={reference.value} />
+      </>
+    );
   if (!("content" in message)) return <pre className="raw-entry">{JSON.stringify(entry, null, 2)}</pre>;
   return (
     <div className="said">
@@ -218,6 +307,7 @@ function EntryContents({ entry, reference }: { entry: StoredEntry["entry"]; refe
           typeof message.content === "string" ? message.content : message.content.filter((b) => b.type === "text"),
         )}
       />
+      <Pictures content={message.content} reference={reference.target} selected={reference.value} />
     </div>
   );
 }
@@ -267,6 +357,7 @@ function EntryRecord({ found, reference, value }: { found: FoundEntry; reference
         <button className="btn" onClick={() => pick(value)}>
           Attach
         </button>
+        <AnnotationButton reference={value} label={`${found.trajectory} · entry ${found.entry.seq}`} />
         <button
           className="btn"
           onClick={() =>
@@ -325,7 +416,7 @@ function MessageEvidence({
   const { pick } = useContext(Workspace);
   const [found, setFound] = useState<MessageRecord | string>();
   useEffect(() => {
-    api.message(Number(value.slice("message:".length))).then(setFound, () => setFound("No such message"));
+    api.message(Number(value.slice("message:".length).split("#")[0])).then(setFound, () => setFound("No such message"));
   }, [value]);
   return (
     <section className="evidence">
@@ -341,7 +432,7 @@ function MessageEvidence({
           <div className={found.kind === "message" ? "said" : "host-note"}>
             {found.kind === "message" ? <Linked text={found.body} /> : found.body}
           </div>
-          <SentAttachments ids={found.attachments} reference={value} />
+          <SentAttachments ids={found.attachments} reference={value.split("#")[0]} selected={value} />
           {found.refs && (
             <p className="refs">
               {(JSON.parse(found.refs) as string[]).map((ref, i) => (
@@ -353,6 +444,7 @@ function MessageEvidence({
             <button className="btn" onClick={() => pick(value)}>
               Attach
             </button>
+            <AnnotationButton reference={value} label={`message ${found.id}`} />
           </p>
         </div>
       )}
@@ -371,5 +463,5 @@ export function Evidence({
 }) {
   if (value.startsWith("entry:")) return <EntryEvidence value={value} onClose={onClose} />;
   if (value.startsWith("message:")) return <MessageEvidence value={value} state={state} onClose={onClose} />;
-  return <FileEvidence value={value} onClose={onClose} />;
+  return <FileEvidence key={value} value={value} onClose={onClose} />;
 }

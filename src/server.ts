@@ -6,6 +6,7 @@ import { stateChanges } from "./changes.ts";
 import { readPublicOrigin } from "./startup-config.ts";
 import type { Host } from "./host.ts";
 import type { HostEvent, HostState, HostStreamEvent } from "./browser-contract.ts";
+import { usageGroups, usagePeriods, type UsageGroup, type UsagePeriod } from "./core/usage-history.ts";
 import { canonicalOperationName } from "./core/operation-names.ts";
 import { describe } from "./operations.ts";
 import {
@@ -32,6 +33,7 @@ import { attachmentDisposition } from "./attachments.ts";
 import { isImageMimeType, MAX_ATTACHMENT_BYTES } from "./core/attachments.ts";
 import { readJson, send, refuse } from "./server-http.ts";
 import { getPrompt, listPrompts } from "./prompt-library.ts";
+import { captureWorkspacePatch, changeSource, listWorkspaceChanges } from "./workspace-changes.ts";
 const requestAcceptsJson = (request: IncomingMessage) => request.headers.accept?.includes("application/json") ?? false;
 
 const sendJson = (response: ServerResponse, status: number, value: unknown) =>
@@ -67,6 +69,40 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
   const routes: [string, RegExp, (call: Call) => unknown][] = [
     ["GET", /^\/api\/state$/, () => host.state()],
     ["GET", /^\/api\/models$/, () => host.models],
+    [
+      "GET",
+      /^\/api\/workspace\/changes$/,
+      ({ caller, url }) => {
+        if (caller !== null) refuse(403, "Only the human can inspect workspace Git changes.");
+        return listWorkspaceChanges(host.cwd, changeSource(url.searchParams.get("source")), {
+          base: url.searchParams.get("base") ?? "",
+          target: url.searchParams.get("target") ?? "",
+        });
+      },
+    ],
+    [
+      "POST",
+      /^\/api\/workspace\/changes\/patch$/,
+      ({ url }) =>
+        captureWorkspacePatch(
+          host.cwd,
+          host.sharedRoot,
+          changeSource(url.searchParams.get("source")),
+          url.searchParams.get("file") ?? "",
+          { base: url.searchParams.get("base") ?? "", target: url.searchParams.get("target") ?? "" },
+        ),
+    ],
+    [
+      "GET",
+      /^\/api\/usage$/,
+      ({ url }) => {
+        const period = (url.searchParams.get("period") ?? "7d") as UsagePeriod;
+        const group = (url.searchParams.get("group") ?? "agent") as UsageGroup;
+        if (!usagePeriods.includes(period) || !usageGroups.includes(group))
+          refuse(400, "Invalid usage period or grouping.");
+        return host.store.usageHistory(period, group);
+      },
+    ],
     ["POST", /^\/api\/attachments$/, ({ body }) => host.store.putAttachment(body)],
     [
       "GET",

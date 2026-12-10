@@ -24,13 +24,14 @@ import { AgentLibrary } from "./agent-library.tsx";
 import { booleanMap, decodePreference } from "./preferences.ts";
 import { activity, dollars, elapsed, indexOf, Live, needOf, originOf, topOf, useNow } from "./facts.ts";
 import { startAgent } from "./composer.tsx";
+import { agentFileDrop } from "./rail-drop.ts";
 import { Path, viewName } from "./instruments.tsx";
 import { Kbd, KEYS, KeyHint, typing } from "./keys.tsx";
 import { HumanMark, Mark, PinGlyph } from "./marks.tsx";
 import { PlacesNav } from "./places.tsx";
 import { When } from "./shell.tsx";
 import { openSettings } from "./settings.tsx";
-import { go, paths, type Place } from "./route.ts";
+import { go, openSide, paths, recentlyClosedTabs, reopenSide, sideTabs, type Place } from "./route.ts";
 import { hangUpTerminal, openTerminal, terminalFacts } from "./terminal.tsx";
 import { useGrowing } from "./windowing.ts";
 import "./rail.css";
@@ -126,6 +127,7 @@ function AgentRow({
   pinned,
   under,
   archived = false,
+  snoozed,
   needs,
   archiveReason,
 }: {
@@ -137,10 +139,12 @@ function AgentRow({
   pinned: boolean;
   under?: string | undefined;
   archived?: boolean;
+  snoozed: number | undefined;
   needs: Need[];
   archiveReason: string | undefined;
 }) {
   const now = useNow();
+  const live = useContext(Live);
   const doing = activity(state, t, now);
   return (
     <div
@@ -165,6 +169,8 @@ function AgentRow({
         data-state={t.state}
         data-depth={depth}
         data-fresh={fresh > 0}
+        data-snoozed={snoozed !== undefined}
+        {...agentFileDrop(t.name, live)}
         data-waiting={doing.ring === "waiting" && t.state === "running"}
         data-interrupted={t.interrupted}
         data-pending={t.pending}
@@ -177,6 +183,7 @@ function AgentRow({
           <AgentIdentity t={t} pinned={pinned} under={under} />
           <span className={`doing${rowStatus(doing, t)}`}>
             {archived ? "archived · " : ""}
+            {snoozed && "snoozed · "}
             {doing.words}
             {t.pending > 0 && ` · ${t.pending} queued`}
           </span>
@@ -191,6 +198,7 @@ function AgentRow({
         t={t}
         pinned={pinned}
         archived={archived}
+        snoozed={snoozed}
         needs={needs}
         archiveReason={archiveReason}
       />
@@ -203,6 +211,7 @@ function AgentRowMenu({
   t,
   pinned,
   archived,
+  snoozed,
   needs,
   archiveReason,
 }: {
@@ -210,6 +219,7 @@ function AgentRowMenu({
   t: TrajectoryInfo;
   pinned: boolean;
   archived: boolean;
+  snoozed: number | undefined;
   needs: Need[];
   archiveReason: string | undefined;
 }) {
@@ -236,6 +246,7 @@ function AgentRowMenu({
           t={t}
           pinned={pinned}
           archived={archived}
+          snoozed={snoozed}
           needs={needs}
           archiveReason={archiveReason}
           close={close}
@@ -319,6 +330,7 @@ function RollUp({
 
 // The quiet agents of an open subtree, on one wrapping line of marks and names.
 function QuietLine({ state, agents, depth }: { state: HostState; agents: TrajectoryInfo[]; depth: number }) {
+  const live = useContext(Live);
   return (
     <p className="quiet-line" style={{ marginLeft: depth * 16 }}>
       {agents.map((t) => (
@@ -328,6 +340,7 @@ function QuietLine({ state, agents, depth }: { state: HostState; agents: Traject
           data-walk={t.name}
           data-name={t.name}
           data-agent={t.name}
+          {...agentFileDrop(t.name, live)}
           onClick={() => go(paths.trajectory(t.name))}
         >
           <Mark state={state} name={t.name} size="xs" />
@@ -346,6 +359,7 @@ const STATES: Record<string, (state: HostState, tiers: Tiers, t: TrajectoryInfo)
   failed: (state, _, t) => activity(state, t, 0).failed,
   interrupted: (_, __, t) => t.interrupted,
   settled: (state, _, t) => ["settled", "finished", "cancelled"].includes(activity(state, t, 0).word),
+  snoozed: (_, tiers, t) => tiers.snoozed.has(t.name),
   quiet: (_, tiers, t) => tiers.quiet.has(t.name),
   done: (_, tiers, t) => archived(tiers, t),
   archived: (_, tiers, t) => archived(tiers, t),
@@ -366,7 +380,7 @@ function unreadOf(state: HostState, tiers: Tiers) {
   const { order } = indexOf(state);
   return roster(state)
     .map(({ t }) => t)
-    .filter((t) => (tiers.unseen.get(t.name) ?? 0) > 0 && !tiers.done.has(t.name))
+    .filter((t) => (tiers.unseen.get(t.name) ?? 0) > 0 && !tiers.done.has(t.name) && !tiers.snoozed.has(t.name))
     .sort((a, b) => needOf(state, a) - needOf(state, b) || order.get(a.name)! - order.get(b.name)!);
 }
 
@@ -402,6 +416,7 @@ function agentTree(
       (below(t.name).some((x) => pins.has(x.name)) || (below(t.name).length < 5 && below(t.name).some(active))));
   const asRow = (t: TrajectoryInfo) =>
     active(t) ||
+    tiers.snoozed.has(t.name) ||
     t === current ||
     above.has(t.name) ||
     below(t.name).some(active) ||
@@ -420,6 +435,7 @@ function agentTree(
         fresh={fresh(t)}
         current={t === current}
         pinned={pins.has(t.name)}
+        snoozed={tiers.snoozed.get(t.name)}
         archived={archived(tiers, t)}
         needs={needs}
         archiveReason={archiveReasons.get(t.name)}
@@ -587,6 +603,7 @@ function Agents({
             current={t === current}
             pinned={pins.has(t.name)}
             under={topOf(state, t)?.name}
+            snoozed={tiers.snoozed.get(t.name)}
             archived={archived(tiers, t)}
             needs={needs}
             archiveReason={archiveReasons.get(t.name)}
@@ -713,6 +730,9 @@ function TerminalRow({ t, place, lost }: { t: HostState["terminals"][number]; pl
         <button role="menuitem" onClick={() => (menu.current!.hidePopover(), open())}>
           Open terminal
         </button>
+        <button role="menuitem" onClick={() => (menu.current!.hidePopover(), openSide(`terminal:${t.id}`))}>
+          Open beside
+        </button>
         <button role="menuitem" disabled={lost} onClick={() => (menu.current!.hidePopover(), hangUpTerminal(t.id))}>
           Hang up
         </button>
@@ -835,12 +855,38 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
         {asks && <i className="need-dot" />}
         {open.length > 0 && <span className="count">{open.length}</span>}
       </button>
-      <button className="row go" aria-current={place.view === "observations"} onClick={() => go(paths.observations())}>
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M3 2.5h10v11H3zM5.5 5.5h5M5.5 8h5M5.5 10.5h3" />
-        </svg>
-        Observations
-      </button>
+      <div className="side-nav-row">
+        <button
+          className="row go"
+          aria-current={place.view === "observations"}
+          onClick={() => go(paths.observations())}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M3 2.5h10v11H3zM5.5 5.5h5M5.5 8h5M5.5 10.5h3" />
+          </svg>
+          Observations
+        </button>
+        <button
+          className="side-nav-control"
+          aria-label="Side views"
+          title="Side views"
+          onClick={() => openSide("browse:")}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M2.5 2.5h11v11h-11zM9 2.5v11" />
+          </svg>
+        </button>
+        {recentlyClosedTabs().some((tab) => !sideTabs().includes(tab)) && (
+          <button
+            className="side-nav-control"
+            aria-label="Reopen closed side view"
+            title="Reopen closed side view"
+            onClick={reopenSide}
+          >
+            ↶
+          </button>
+        )}
+      </div>
       <div className="agent-places">
         <PlacesNav />
       </div>

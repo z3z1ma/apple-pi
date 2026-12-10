@@ -90,6 +90,7 @@ export type SentMessage = { id: number; body: string; refs: string[]; at: string
 export type Emitting = { current: { element: UIElement; event?: unknown } | null };
 export type ViewHost = {
   dir: string;
+  reviewScope?: string;
   theme: "light" | "dark";
   attach: (ref: string) => void;
   draft: (text: string, refs?: string[]) => void;

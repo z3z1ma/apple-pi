@@ -1,5 +1,6 @@
 // The page's one connection to its host: the human's token, every request, the event streams, and the shapes
 // of what the host sends.
+import type { UsageGroup, UsageHistory, UsagePeriod } from "../core/usage-history.ts";
 import type { Message } from "@earendil-works/pi-ai";
 import type { Attachment } from "../core/attachments.ts";
 import type { BashDetails } from "../bash.ts";
@@ -28,6 +29,7 @@ export type {
   ViewerEvent,
 } from "../browser-contract.ts";
 import type { Result } from "../operations.ts";
+import type { ChangeSource, RevisionPair, WorkspaceChangesList, WorkspacePatch } from "../core/workspace-changes.ts";
 import type { Store } from "../store.ts";
 import type { DeliveryDetails } from "../tasks.ts";
 
@@ -394,6 +396,22 @@ export const message = (id: number) => get<MessageRecord>(`/api/messages/${id}`)
 export const prompts = () => get<PromptTemplate[]>("/api/prompts");
 export const prompt = (id: string) => get<PromptContent>(`/api/prompts/${enc(id)}`);
 export const models = () => get<Host["models"]>("/api/models");
+export const usageHistory = (period: UsagePeriod, group: UsageGroup) =>
+  get<UsageHistory>(`/api/usage?period=${period}&group=${group}`);
+export const workspaceChanges = (source: ChangeSource, revisions?: RevisionPair) =>
+  get<WorkspaceChangesList>(`/api/workspace/changes?${new URLSearchParams({ source, ...revisions })}`);
+export async function captureWorkspaceChange(source: ChangeSource, file: string, revisions?: RevisionPair) {
+  const response = await request(
+    `/api/workspace/changes/patch?${new URLSearchParams({ source, file, ...revisions })}`,
+    {
+      method: "POST",
+    },
+  );
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error ?? `The host answered ${response.status}.`);
+  return result as WorkspacePatch;
+}
+
 export const pathAt = (path: string) =>
   get<{ entries?: { name: string; dir: boolean }[]; revision?: string }>(`/api/path?path=${enc(path)}`);
 
@@ -406,9 +424,15 @@ export async function taskFile(path: string): Promise<TaskFile> {
 }
 
 // An object URL for a task file's bytes, for an <img>; the caller revokes it.
-export async function taskFileUrl(path: string) {
+export async function taskFileImage(path: string) {
   const response = await request(fileUrl(path));
-  return response.ok ? URL.createObjectURL(await response.blob()) : "";
+  return response.ok
+    ? { url: URL.createObjectURL(await response.blob()), revision: response.headers.get("x-revision")! }
+    : null;
+}
+
+export async function taskFileUrl(path: string) {
+  return (await taskFileImage(path))?.url ?? "";
 }
 
 export async function uploadAttachment(name: string, mimeType: string, data: string): Promise<Attachment> {

@@ -43,9 +43,6 @@
 .panel-h .link {
   white-space: nowrap;
 }
-.panel-h .close {
-  margin-left: calc(28px + var(--s2));
-}
 .panel .close {
   border: 1px solid transparent;
   background: none;
@@ -302,4 +299,101 @@ p.cmp-preview {
 .cmp-fold:hover {
   color: var(--fg);
   text-decoration-color: currentColor;
+}
+
+.side-tabbar {
+  display: flex;
+  align-items: stretch;
+  flex: none;
+  border-bottom: 1px solid var(--line);
+  min-width: 0;
+  min-height: 44px;
+  padding-right: calc(var(--s2) * 2 + 28px);
+}
+.side-tabs {
+  display: flex;
+  overflow-x: auto;
+  flex: 1;
+  min-width: 0;
+  align-items: stretch;
+}
+.side-tab {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  border-right: 1px solid var(--line);
+  max-width: 200px;
+  background: var(--bg-2);
+}
+.side-tab[data-active="true"] {
+  background: var(--bg);
+  box-shadow: inset 0 -2px var(--ink);
+}
+.side-tab button,
+.side-add {
+  border: 0;
+  background: none;
+  color: var(--fg-2);
+  padding: var(--s2);
+  min-height: 36px;
+  white-space: nowrap;
+}
+.side-tab [role="tab"] {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  font: 500 var(--mono-s)/1.3 var(--f-mono);
+}
+.side-tab[data-active="true"] [role="tab"] {
+  color: var(--fg);
+}
+.side-tab button:hover,
+.side-add:hover {
+  color: var(--fg);
+  background: var(--bg-2);
+}
+.side-add {
+  flex: none;
+  border-left: 1px solid var(--line);
+}
+.side-content {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.side-page {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+}
+.side-choice {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.side-record-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s2);
+  padding: var(--s2) var(--s4);
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+.side-record {
+  flex: 1;
+}
+.side-entry {
+  border-top: 1px solid var(--line);
+  padding-top: var(--s2);
+  min-width: 0;
+  display: grid;
+  gap: var(--s2);
+}
+
+@media (max-width: 760px) {
+  .side-tabbar {
+    padding-right: 0;
+  }
 }

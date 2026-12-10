@@ -10,11 +10,12 @@ import { Workspace } from "./views/host.tsx";
 import { InlineRenderer, type Said } from "./render-context.ts";
 import { Output, type Selecting } from "./output.tsx";
 import { Diagram, InlineMath, MathBlock, Plot, Svg } from "./views/drawing.tsx";
-import { splitRefs } from "../references.ts";
+import { parseReference, splitRefs } from "../references.ts";
 import "./words.css";
 
 // A reference ends at whitespace, a closing parenthesis or punctuation that ends a sentence.
-export const refPattern = /(\b(?:entry|file):[^\s)]*[^\s).,;:!?]|\b(?:message|observation):\d+)/g;
+export const refPattern =
+  /(\b(?:entry|file):[^\s)]*[^\s).,;:!?]|\bmessage:\d+(?:#[^\s)]*[^\s).,;:!?])?|\b(?:message|observation):\d+)/g;
 
 const isRef = (value: string) => /^(entry|file|message|observation):/.test(value);
 
@@ -26,25 +27,27 @@ type Parsed =
       stream: string;
       lines: [number, number] | null;
       view: string | null;
+      image: string | null;
     }
   | { kind: "file"; path: string; revision: string | null; lines: [number, number] | null; fragment: string | null }
-  | { kind: "message"; id: number }
+  | { kind: "message"; id: number; fragment: string | null }
   | { kind: "observation"; id: number }
   | { kind: "other" };
 
 function parseEntry(value: string): Parsed | null {
-  const entry = /^entry:(.+)\/([^/#]+)(?:#(?:(?:(stdout|stderr):)?L(\d+)-L(\d+)|view=(\d+)))?$/.exec(value);
+  const entry =
+    /^entry:(.+)\/([^/#]+)(?:#(?:(?:(stdout|stderr):)?L(\d+)-L(\d+)|view=(\d+)|(image=\d+(?:&rect=\d+,\d+,\d+,\d+)?)))?$/.exec(
+      value,
+    );
   if (!entry) return null;
-  const [, trajectory, id, stream = "", from, to, view = null] = entry;
+  const [, trajectory, id, stream = "", from, to, view = null, image = null] = entry;
   if (trajectory === undefined || id === undefined) return null;
-  return { kind: "entry", trajectory, id, stream, lines: from ? [Number(from), Number(to)] : null, view };
+  return { kind: "entry", trajectory, id, stream, lines: from ? [Number(from), Number(to)] : null, view, image };
 }
 
 function parseFile(value: string): Parsed | null {
-  const file = /^file:([^@#]+)(?:@([^#]+))?(?:#(.*))?$/.exec(value);
-  if (!file) return null;
-  const [, path, revision = null, fragment = null] = file;
-  if (path === undefined) return null;
+  if (!value.startsWith("file:") || value.length === 5) return null;
+  const { key: path, revision, fragment } = parseReference(value);
   const lines = /^L(\d+)-L(\d+)$/.exec(fragment ?? "");
   return {
     kind: "file",
@@ -59,7 +62,10 @@ function parse(value: string): Parsed {
   const location = parseEntry(value) ?? parseFile(value);
   if (location) return location;
   if (value.startsWith("observation:")) return { kind: "observation", id: Number(value.slice(12)) };
-  if (value.startsWith("message:")) return { kind: "message", id: Number(value.slice(8)) };
+  if (value.startsWith("message:")) {
+    const [id, fragment = null] = value.slice(8).split("#");
+    return { kind: "message", id: Number(id), fragment };
+  }
   return { kind: "other" };
 }
 
@@ -93,6 +99,7 @@ function useSeq(parsed: Parsed) {
 function entryLabel(parsed: Extract<Parsed, { kind: "entry" }>, seq: number | null) {
   const name = `${parsed.trajectory} ${seq === null ? "entry" : `#${seq}`}`;
   if (parsed.lines) return `${name} · ${parsed.stream || "lines"} ${span(parsed.lines)}`;
+  if (parsed.image) return `${name} · ${parsed.image.replace("=", " ")}`;
   return parsed.view ? `${name} · view ${parsed.view}` : name;
 }
 
@@ -107,7 +114,13 @@ function label(parsed: Parsed, seq: number | null, value: string) {
   const view = viewOf(parsed);
   if (view) return `view ${view.split("/").pop()}`;
   if (parsed.kind === "file") return fileLabel(parsed);
-  if (parsed.kind === "message" || parsed.kind === "observation") return `${parsed.kind} ${parsed.id}`;
+  if (parsed.kind === "message") {
+    const attachment = /^attachment=([^&]+)(?:&rect=(.*))?$/.exec(parsed.fragment ?? "");
+    return attachment
+      ? `message ${parsed.id} · attachment ${attachment[1]!.slice(0, 8)}${attachment[2] ? ` · rect ${attachment[2]}` : ""}`
+      : `message ${parsed.id}`;
+  }
+  if (parsed.kind === "observation") return `${parsed.kind} ${parsed.id}`;
   return value;
 }
 
@@ -132,7 +145,9 @@ function entryMessage(entries: api.StoredEntry[], id: string) {
 async function entryPreview(parsed: Extract<Parsed, { kind: "entry" }>): Promise<PreviewResult> {
   const owner = await ownerOf(parsed.trajectory, parsed.id);
   if (!owner || owner.error) return { error: owner?.error ?? "No such entry." };
-  const entries = await once(`entries:${owner.trajectory}:${owner.seq}`, () => api.entries(owner.trajectory));
+  const entries = await once(`entries:${owner.trajectory}:${owner.seq}`, () =>
+    api.entriesWindow(owner.trajectory, { around: parsed.id }),
+  );
   const message = entryMessage(entries, parsed.id);
   if (!message) return { error: "This entry has no message." };
   const text = parsed.stream ? (message.details?.[parsed.stream] ?? "") : textOf(message.content);
@@ -141,7 +156,8 @@ async function entryPreview(parsed: Extract<Parsed, { kind: "entry" }>): Promise
 
 // The lines a reference points to, or the head of its target.
 async function previewOf(parsed: Parsed): Promise<PreviewResult> {
-  if (parsed.kind === "entry") return entryPreview(parsed);
+  if (parsed.kind === "entry")
+    return parsed.image ? { lines: ["Open this image in the evidence panel."], from: 1 } : entryPreview(parsed);
   if (parsed.kind === "file") {
     const file = await once(`file:${parsed.path}`, () => api.taskFile(parsed.path));
     return file.ok ? cut(file.text, parsed.lines) : { error: file.text };
@@ -202,6 +218,7 @@ export function RefChip({ value }: { value: string }) {
   return (
     <>
       <button
+        type="button"
         ref={chip}
         className="ref"
         data-ref={value}

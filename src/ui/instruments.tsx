@@ -44,7 +44,7 @@ import { clearMenuPoint, showMenu } from "./context-menu.ts";
 import "./instruments.css";
 
 export { Linked, RefChip, refPattern };
-export { isImage, short, TaskImage } from "./views/evidence.tsx";
+export { isImage, short } from "./views/evidence.tsx";
 export { viewRef, Workspace, type Act, type Draft, type Proposal } from "./views/host.tsx";
 
 const isHtml = (path: string) => /\.html$/i.test(path);

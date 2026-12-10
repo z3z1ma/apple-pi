@@ -238,10 +238,12 @@ function Conversation({
   state,
   t,
   partial,
+  deferred,
 }: {
   state: HostState;
   t: TrajectoryInfo;
   partial?: AgentSessionEvent | null | undefined;
+  deferred: boolean;
 }) {
   const entries = useTranscript(t.name, t.last_seq);
   const parts = useMemo(() => partsOf(entries), [entries]);
@@ -271,7 +273,7 @@ function Conversation({
 
   useEffect(() => {
     const last = lines.current?.lastElementChild;
-    if (!last || seen === undefined) return;
+    if (!last || seen === undefined || deferred) return;
     const observer = new IntersectionObserver(
       ([e]) =>
         e &&
@@ -282,7 +284,7 @@ function Conversation({
     );
     observer.observe(last);
     return () => observer.disconnect();
-  }, [t.id, seen, streamed]);
+  }, [t.id, seen, streamed, deferred]);
 
   const drawn: ReactNode[] = shown.map((part) =>
     part.kind === "said" ? (
@@ -390,6 +392,7 @@ function Desk({
   needs,
   quiet,
   pinned,
+  deferred,
 }: {
   state: HostState;
   t: TrajectoryInfo;
@@ -399,6 +402,7 @@ function Desk({
   needs: Need[];
   quiet: boolean;
   pinned: boolean;
+  deferred: boolean;
 }) {
   const doing = activity(state, t, now);
   const live = Boolean(streamingText(partial)) || doing.foreground?.state === "running" || doing.ring === "inferring";
@@ -408,7 +412,10 @@ function Desk({
         <button className="desk-h" data-agent={t.name} onClick={() => go(paths.trajectory(t.name))}>
           <Mark state={state} name={t.name} size="lg" ring={quiet ? null : doing.ring} needs={doing.needs} />
           <span className="titles">
-            <span className="nm">{t.name}</span>
+            <span className="nm">
+              {t.name}
+              {deferred && " · snoozed"}
+            </span>
             {/* each fact is whole or absent: one that does not fit wraps onto the hidden second line */}
             <span className="state pieces">
               <b className={activityClass(t, doing)}>{doing.word}</b>
@@ -423,7 +430,7 @@ function Desk({
         <Pin name={t.name} pinned={pinned} />
       </div>
       <div className="desk-b">
-        <Conversation state={state} t={t} partial={partial} />
+        <Conversation state={state} t={t} partial={partial} deferred={deferred} />
         <Now state={state} t={t} needs={needs} />
       </div>
       <DeskFooter state={state} t={t} />
@@ -782,7 +789,9 @@ function initialPlan({
   changed: string[];
   params: URLSearchParams;
 }): FloorPlan {
-  const ranks = new Map(seated.map((t) => [t.name, tiers.quiet.has(t.name) ? 5 : needOf(state, t)]));
+  const ranks = new Map(
+    seated.map((t) => [t.name, tiers.snoozed.has(t.name) ? 6 : tiers.quiet.has(t.name) ? 5 : needOf(state, t)]),
+  );
   const first = [...seated].sort(
     (a, b) => ranks.get(a.name)! - ranks.get(b.name)! || place.get(a.name)! - place.get(b.name)!,
   );
@@ -832,13 +841,14 @@ function useFloorPlan(state: HostState, tiers: Tiers | null, pins: Set<string>, 
   const keptNames = new Set(kept.map((t) => t.name));
   const fresh = new Map(order.map((t) => [t.name, tiers?.unseen.get(t.name) ?? 0]));
   if (tiers && ready) {
-    const seated = kept.filter((t) => !tiers.quiet.has(t.name) || pins.has(t.name));
+    const seated = kept.filter((t) => (!tiers.quiet.has(t.name) && !tiers.snoozed.has(t.name)) || pins.has(t.name));
     const at = `${location.pathname}${location.search} ${cols}`;
-    const changed = order.filter((t) => (fresh.get(t.name) ?? 0) > 0).map((t) => t.name);
+    const changed = order.filter((t) => (fresh.get(t.name) ?? 0) > 0 && !tiers.snoozed.has(t.name)).map((t) => t.name);
     held.current =
       held.current?.at === at
         ? extendPlan(held.current, kept, keptNames, seated, changed)
         : initialPlan({ state, tiers, place, at, cols, kept, seated, changed, params });
+    for (const name of tiers.snoozed.keys()) held.current.changed.delete(name);
   }
   return readPlan(held.current, ready, byName, kept, tiers, lead, order, fresh);
 }
@@ -975,6 +985,7 @@ export function Floor({
                 t={t}
                 partial={partials[t.name]}
                 now={now}
+                deferred={tiers!.snoozed.has(t.name)}
                 fresh={fresh.get(t.name)!}
                 needs={needs}
                 quiet={tiers!.quiet.has(t.name)}

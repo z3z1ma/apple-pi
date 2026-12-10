@@ -648,7 +648,7 @@
   position: absolute;
   z-index: 3;
   top: var(--s2);
-  right: calc(var(--s2) + 28px + var(--s1));
+  right: var(--s2);
   width: 28px;
   height: 28px;
   display: grid;

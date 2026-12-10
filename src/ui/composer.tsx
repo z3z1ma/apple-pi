@@ -17,8 +17,20 @@ import { withReferences } from "../references.ts";
 import * as api from "./api.ts";
 import { operation, type HostState, type HumanRequest, type StoredEntry, type TrajectoryInfo } from "./api.ts";
 import { useTiers } from "./attention.ts";
-import { EMPTY, readDraft, saveDraft, type Act, type Fresh, type Message } from "./drafts.ts";
-import { activity, busy, focusOf } from "./facts.ts";
+import {
+  EMPTY,
+  listStash,
+  parkDraft,
+  portableDraft,
+  readDraft,
+  removeParked,
+  saveDraft,
+  type Act,
+  type Fresh,
+  type Message,
+  type Parked,
+} from "./drafts.ts";
+import { activity, busy, focusOf, indexOf, needOf } from "./facts.ts";
 import {
   AttachmentButton,
   clipboardFiles,
@@ -29,6 +41,7 @@ import { RefChip, short, viewRef, type Act as ViewAct, type Draft, type Proposal
 import { KEYS, KeyHint } from "./keys.tsx";
 import { agentStyle, authorOf, Mark, viewTitle } from "./marks.tsx";
 import { matchingPrompts, slashAt, usePrompts } from "./prompts.ts";
+import { offerUndo } from "./presentation-undo.tsx";
 import { go, paths } from "./route.ts";
 import { EFFORTS, FEW } from "./trajectory.tsx";
 import { refPattern } from "./words.tsx";
@@ -44,6 +57,7 @@ export type ComposerHandle = {
   pick: (ref: string) => void;
   insert: (text: string) => void;
   quote: (words: string, ref: string) => void;
+  annotate: (text: string, ref: string) => boolean;
   toParticipants: (task: number) => void;
 };
 
@@ -67,7 +81,13 @@ const SENT = "apple-pi-sent:";
 const WRITTEN = "apple-pi-written";
 
 const read = <T,>(key: string, fallback: T): T => JSON.parse(sessionStorage.getItem(key) ?? "null") ?? fallback;
-const write = (key: string, value: unknown) => sessionStorage.setItem(key, JSON.stringify(value));
+function write(key: string, value: unknown) {
+  try {
+    sessionStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Optional recall history must not turn an accepted host write into a retryable draft.
+  }
+}
 
 const reference = (draft: Draft) => viewRef(draft.path, draft.revision);
 const lines = (draft: Draft) => {
@@ -314,6 +334,17 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
   const promptRequest = useRef(0);
   const [loadingPrompt, setLoadingPrompt] = useState(false);
   const [promptError, setPromptError] = useState("");
+  const [stash, setStash] = useState(listStash);
+  const [stashError, setStashError] = useState("");
+  const [draftStored, setDraftStored] = useState(true);
+  const [stashOpen, setStashOpen] = useState(false);
+  const [pasteOffer, setPasteOffer] = useState<{ text: string; start: number; value: string } | null>(null);
+  const currentContext = useRef(context);
+  const currentMessage = useRef(message);
+  currentContext.current = context;
+  currentMessage.current = message;
+  const [sending, setSending] = useState(false);
+  const [launches, setLaunches] = useState<string[]>([]);
 
   if (context !== shownFor) {
     setShownFor(context);
@@ -324,10 +355,14 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
     setRecall(null);
     setPlaced(null);
     setOffered(null);
+    setStashOpen(false);
+    setStashError("");
+    setPasteOffer(null);
+    setLaunches([]);
   }
 
   useEffect(() => {
-    saveDraft(shownFor, message);
+    setDraftStored(saveDraft(shownFor, message));
   }, [message, shownFor]);
 
   useLayoutEffect(() => {
@@ -480,18 +515,34 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
     setEditing(false);
   }
 
+  function appendDraft(next: Placed) {
+    addRefs([...(next.refs ?? []), reference(next)], { text: `${message.text}\n\n${next.text}` });
+    setOffered(null);
+    input.current?.focus();
+  }
+
   function discard() {
-    setMessage((m) => ({ ...m, text: "", refs: m.refs.filter((ref) => !placed!.refs!.includes(ref)) }));
+    const before = message;
+    const attribution = placed;
+    const after = { ...message, text: "", refs: message.refs.filter((ref) => !placed!.refs!.includes(ref)) };
+    writeOrigin(() => after);
     setPlaced(null);
+    offerUndo("Discarded view draft", () => {
+      // Never overwrite newer words, recipients, attachments or acts.
+      if (JSON.stringify(readDraft(shownFor)) !== JSON.stringify(after)) return;
+      writeOrigin(() => before);
+      if (currentContext.current === shownFor) setPlaced(attribution);
+    });
   }
 
   // A draft or an act lands only for its own task, or an agent on it, or from an agent's own view, which only its page
   // shows. A draft lands only in an empty field; otherwise it waits as an offer, so text the human read never changes
   // under Send.
   const mine = (from: { task: number | null }) =>
-    from.task === null ||
-    task === from.task ||
-    Boolean(state?.tasks.find((t) => t.id === from.task)?.participants.some((p) => agents.includes(p.name)));
+    !sending &&
+    (from.task === null ||
+      task === from.task ||
+      Boolean(state?.tasks.find((t) => t.id === from.task)?.participants.some((p) => agents.includes(p.name))));
   // The pending acts as of the last propose or withdraw, which a view can call twice before the next render.
   const pending = useRef(message.acts);
   pending.current = message.acts;
@@ -523,12 +574,16 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
         (pending.current = pending.current.filter((a) => a.id !== id)),
         setMessage((m) => ({ ...m, acts: m.acts.filter((a) => a.id !== id) }))
       ),
-      pick: (ref) => addRefs([ref]),
+      pick: (ref) => {
+        if (!sending) addRefs([ref]);
+      },
       insert: (text) => {
+        if (sending) return;
         setMessage((m) => ({ ...m, text: text + m.text }));
         input.current?.focus();
       },
       quote: (words, ref) => {
+        if (sending) return;
         setMessage((m) => ({
           ...m,
           text: `${words.trim().replace(/^/gm, "> ")}\n\n${m.text}`,
@@ -536,13 +591,24 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
         }));
         input.current?.focus();
       },
+      annotate: (text, ref) => {
+        if (!live || sending || input.current?.form?.hasAttribute("aria-busy")) return false;
+        setMessage((m) => ({
+          ...m,
+          text: m.text ? `${m.text}\n\n${text}` : text,
+          refs: [...new Set([...m.refs, ref])],
+        }));
+        input.current?.focus();
+        return true;
+      },
       toParticipants: (next) => {
-        if (task !== next) return;
+        if (sending || task !== next) return;
         update({ broadcast: taskInfo?.participants.length ? true : null });
         input.current?.focus();
       },
     };
     newAgent = () => {
+      if (sending) return;
       setMessage((m) => ({ ...m, fresh: m.fresh ?? { name: "", model: "", effort: "" } }));
       input.current?.focus();
     };
@@ -551,14 +617,14 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
       newAgent();
     }
     focusNow = () => {
-      if (focusFor !== shownFor) return;
+      if (focusFor !== shownFor || sending) return;
       focusFor = null;
       input.current?.focus();
     };
     focusNow();
     insertPrompt = (id) => {
       const area = input.current;
-      if (!area || !live) return;
+      if (!area || !live || sending) return;
       area.focus();
       const start = area.selectionStart;
       const end = area.selectionEnd;
@@ -576,9 +642,14 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
       if (result.error !== undefined) left.push({ ...act, refused: result.error });
       else made.push({ act, status: "recorded", ref: result.ref });
     }
-    setDone((d) => [...d, ...made]);
-    setMessage((m) => ({ ...m, acts: [...left, ...m.acts.filter((a) => !acts.includes(a))] }));
-    return { left, refs: made.flatMap((d) => (d.ref ? [d.ref] : [])) };
+    if (currentContext.current === shownFor) setDone((d) => [...d, ...made]);
+    const refs = made.flatMap((d) => (d.ref ? [d.ref] : []));
+    writeOrigin((m) => ({
+      ...m,
+      refs: hasWords(message) ? [...new Set([...m.refs, ...refs])] : m.refs,
+      acts: [...left, ...m.acts.filter((a) => !acts.some((sent) => sent.id === a.id))],
+    }));
+    return { left, refs };
   }
 
   // An act from a view revision the human lets act directly: done at once, its refusal shown where its record would be.
@@ -608,70 +679,141 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
   const told = JSON.stringify(viewActs);
   useEffect(() => onActs(viewActs), [told]);
 
+  // Resolve the next unread destination before the host changes the working set.
+  function nextName() {
+    if (!state || !tiers) return undefined;
+    const { roster, order } = indexOf(state);
+    return roster
+      .map(({ t }) => t)
+      .filter(
+        (t) =>
+          t.name !== (to?.kind === "trajectory" ? to.name : undefined) &&
+          !tiers.done.has(t.name) &&
+          !tiers.snoozed.has(t.name) &&
+          (tiers.unseen.get(t.name) ?? 0) > 0,
+      )
+      .sort((a, b) => needOf(state, a) - needOf(state, b) || order.get(a.name)! - order.get(b.name)!)[0]?.name;
+  }
+
+  function writeOrigin(fn: (m: Message) => Message) {
+    if (currentContext.current === shownFor) {
+      const next = fn(currentMessage.current);
+      currentMessage.current = next;
+      saveDraft(shownFor, next);
+      setMessage(next);
+    } else saveDraft(shownFor, fn(readDraft(shownFor)));
+  }
+
   // Commits the pending acts, then sends the words, if any, with the records the acts made; words wait while an act is refused.
-  async function send() {
+  async function send(advance = false) {
     const words = message.text.trim();
     const saying = hasWords(message);
     if (!canSend(live, message.acts.length, addressed, saying)) return;
     const form = input.current!.form!;
     if (sendBlocked(form, loadingPrompt, attachments.busy())) return;
-    if (message.acts.length) setRecorded(null);
-    const committed = message.acts.length ? await busy(form, commit(message.acts)) : { left: [], refs: [] };
-    if (committed.left.length || !addressed || !saying) return;
-    const refs = [...new Set([...message.refs, ...committed.refs])];
-    const body = withReferences(words, refs);
-    const sent = { ...message, acts: [] };
-    if (message.fresh) return sendFresh(message.fresh, form, body, sent);
-    return sendExisting(form, body, sent);
+    const target = advance && !message.fresh ? nextName() : undefined;
+    const origin = location.href;
+    setSending(true);
+    try {
+      const succeeded = await busy(form, performSend(words, saying, advance));
+      if (succeeded && target && location.href === origin) writeTo(target);
+    } finally {
+      setSending(false);
+    }
   }
 
-  async function sendFresh(fresh: Fresh, form: HTMLFormElement, body: string, sent: Message) {
+  async function performSend(words: string, saying: boolean, advance: boolean) {
+    if (message.acts.length) setRecorded(null);
+    const committed = message.acts.length ? await commit(message.acts) : { left: [], refs: [] };
+    if (committed.left.length || !addressed || !saying) return false;
+    const refs = [...new Set([...message.refs, ...committed.refs])];
+    const body = withReferences(words, refs);
+    const sent = { ...message, refs, acts: [] };
+    if (message.fresh) return sendFresh(message.fresh, body, sent, advance);
+    return sendExisting(body, sent);
+  }
+
+  async function sendFresh(fresh: Fresh, body: string, sent: Message, advance: boolean) {
     const { model, effort } = fresh;
-    const name = fresh.name.trim();
-    const result = await busy(
-      form,
-      operation("spawn", {
-        message: body,
-        ...attachmentParams(sent),
-        ...(name && { name }),
-        ...(model && { model }),
-        ...(effort && { effort }),
-      }),
-    );
-    if (!result) return;
-    if (agents.length || task !== null)
-      await operation("send", {
+    const choices = [model, ...(fresh.additionalModels ?? [])];
+    const started: string[] = [];
+    for (const [i, selected] of choices.entries()) {
+      const result = await launchFresh(i === 0 ? fresh.name.trim() : "", selected, effort, body, sent);
+      if (!result) return false;
+      const name = String(result.name);
+      started.push(name);
+      remember(sent, [`agent:${name}`]);
+      // Never retry an already accepted launch. Keep just the unsent choices in the draft.
+      writeOrigin((m) => ({
+        ...m,
+        fresh:
+          i === choices.length - 1
+            ? null
+            : {
+                name: "",
+                effort,
+                model: choices[i + 1]!,
+                additionalModels: choices.slice(i + 2),
+              },
+      }));
+      reportLaunches(started);
+    }
+    if (!(await alsoSend(body, sent))) return false;
+    finishSend(advance ? { name: "", model, effort } : null);
+    return true;
+  }
+
+  function reportLaunches(started: string[]) {
+    if (currentContext.current !== shownFor) return;
+    setRecorded(started.length === 1 ? `Started ${started[0]}` : null);
+    setLaunches(started.length > 1 ? started.slice() : []);
+  }
+
+  async function alsoSend(body: string, sent: Message) {
+    if (agents.length || task !== null) {
+      const result = await operation("send", {
         message: body,
         ...attachmentParams(sent),
         to: agents,
         ...(task !== null && { task, broadcast }),
       });
-    attachments.dismiss();
-    remember(sent, [`agent:${result.name}`]);
-    setMessage((m) => ({ ...EMPTY, acts: m.acts }));
-    setRecorded(`Started ${result.name}`);
+      if (!result) {
+        writeOrigin((m) => ({ ...m, portable: true, fixedTo: agents, task, broadcast, to: [] }));
+        return false;
+      }
+    }
+    return true;
   }
 
-  async function sendExisting(form: HTMLFormElement, body: string, sent: Message) {
-    const answers = answering ? { answers: answering.id } : {};
-    const result = await busy(
-      form,
-      operation("send", {
-        message: body,
-        ...attachmentParams(sent),
-        to: agents,
-        ...(task !== null && { task, broadcast }),
-        ...answers,
-      }),
-    );
-    if (!result) return;
+  function finishSend(fresh: Fresh | null = null) {
     attachments.dismiss();
+    writeOrigin((m) => ({ ...EMPTY, fresh, acts: m.acts }));
+    if (currentContext.current === shownFor) {
+      setPlaced(null);
+      setPasteOffer(null);
+      focusFor = shownFor;
+    }
+  }
+
+  async function sendExisting(body: string, sent: Message) {
+    const answers = answering ? { answers: answering.id } : {};
+    const result = await operation("send", {
+      message: body,
+      ...attachmentParams(sent),
+      to: agents,
+      ...(task !== null && { task, broadcast }),
+      ...answers,
+    });
+    if (!result) return false;
     remember(sent);
     write(WRITTEN, [...new Set([...agents, ...written])]);
-    setMessage((m) => ({ ...EMPTY, acts: m.acts }));
-    setRecorded(result.text);
-    setPlaced(null);
-    if (answering) onAnswered();
+    finishSend();
+    if (currentContext.current === shownFor) {
+      setRecorded(result.text);
+      setLaunches([]);
+      if (answering) onAnswered();
+    }
+    return true;
   }
 
   // Up recalls the last message to an addressee wherever it was written: here, on its agent's record or its task's page.
@@ -683,17 +825,22 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
       ...(task === null ? [] : [`task:${task}`]),
     ]))
       write(SENT + key, [...read<Message[]>(SENT + key, []), sent]);
-    setRecall(null);
+    if (currentContext.current === shownFor) setRecall(null);
   }
 
   function onKey(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.nativeEvent.isComposing) return;
+    if (stashKey(event)) {
+      event.preventDefault();
+      stashAction();
+      return;
+    }
     if (pendingPromptKey(event)) return;
     if (mentionKey(event)) return;
     if (recallKey(event)) return;
-    if (event.key === "Enter" && (!event.shiftKey || event.metaKey || event.ctrlKey)) {
+    if (sendKey(event)) {
       event.preventDefault();
-      send();
+      void send(event.metaKey || event.ctrlKey);
     } else if (event.key === "Escape") event.currentTarget.blur();
   }
 
@@ -764,6 +911,57 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
     return false;
   }
 
+  function stashBlocked() {
+    return sending || attachments.busy() || loadingPrompt || answering || message.acts.length || offered;
+  }
+
+  function stashAction() {
+    if (stashBlocked()) return;
+    if (hasWords(message)) {
+      try {
+        parkDraft({ context: shownFor, message, placed, delivery: { to: agents, task, broadcast } });
+      } catch {
+        setStashError("The tab has no room to park this draft. Your words are still here.");
+        return;
+      }
+      setStashError("");
+      writeOrigin(() => EMPTY);
+      setPlaced(null);
+      setPasteOffer(null);
+      setStash(listStash());
+      setStashOpen(false);
+    } else setStashOpen((open) => !open);
+  }
+
+  function restoreParked(record: Parked, here: boolean) {
+    if (hasWords(message) || stashBlocked()) return;
+    const restored = here
+      ? { ...record.message, portable: false, fixedTo: [], to: [], task: null, broadcast: null, fresh: null }
+      : portableDraft(record);
+    writeOrigin(() => restored);
+    setPlaced(withoutPlacedRecipients(record.placed));
+    removeParked(record.id);
+    setStash(listStash());
+    setStashOpen(false);
+    input.current?.focus();
+  }
+
+  async function attachPaste() {
+    const offer = pasteOffer;
+    if (!offer || message.text !== offer.value || sending || attachments.busy()) return;
+    const added = await attachments.add([new File([offer.text], "pasted-text.txt", { type: "text/plain" })]);
+    if (!added) return;
+    const remove = (m: Message) =>
+      m.text === offer.value
+        ? { ...m, text: m.text.slice(0, offer.start) + m.text.slice(offer.start + offer.text.length) }
+        : m;
+    // Attachment completion and the next render may be batched; never replace the attachment list.
+    if (currentContext.current === shownFor) {
+      setMessage(remove);
+      setPasteOffer(null);
+    } else saveDraft(shownFor, remove(readDraft(shownFor)));
+  }
+
   function onPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
     const files = clipboardFiles(event.clipboardData);
     if (files.length) {
@@ -774,13 +972,28 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
     }
     const pasted = event.clipboardData.getData("text").trim();
     const ref = isRef(pasted) ? pasted : linkedRef(pasted);
-    if (!ref) return;
+    if (ref) {
+      event.preventDefault();
+      addRefs([ref]);
+      return;
+    }
+    offerPaste(event);
+  }
+
+  function offerPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    const raw = event.clipboardData.getData("text");
+    if (raw.length < 12_000 || !live || sending) return;
     event.preventDefault();
-    addRefs([ref]);
+    const { selectionStart, selectionEnd } = event.currentTarget;
+    const value = message.text.slice(0, selectionStart) + raw + message.text.slice(selectionEnd);
+    caretNext.current = selectionStart + raw.length;
+    edit(value, selectionStart + raw.length);
+    setPasteOffer({ text: raw, start: selectionStart, value });
   }
 
   function edit(text: string, at: number) {
     setCaret(at);
+    if (pasteOffer && text !== pasteOffer.value) setPasteOffer(null);
     if (closedAt >= 0 && tokenAt(text, at)?.start !== closedAt) setClosedAt(-1);
     setMessage((m) => ({ ...m, text, to: m.to.filter((name) => mention(name).test(text)) }));
   }
@@ -789,7 +1002,9 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
   // The chips say whom it reaches and where it is filed, so the control names only who gets it.
   function sendLabelOf() {
     return message.fresh
-      ? `Start ${[message.fresh.name || "a new agent", ...agents].join(" + ")}`
+      ? message.fresh.additionalModels?.length
+        ? `Start ${1 + message.fresh.additionalModels.length} agents${agents.length ? ` + send to ${agents.join(" + ")}` : ""}`
+        : `Start ${[message.fresh.name || "a new agent", ...agents].join(" + ")}`
       : reached.length
         ? `Send to ${reached.join(" + ")}`
         : task !== null
@@ -865,6 +1080,60 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
       </>
     );
   }
+  function renderAdditionalModels(fresh: Fresh) {
+    return (
+      <>
+        {fresh.additionalModels?.map((model, i) => (
+          <div className="additional-model" key={i}>
+            <input
+              aria-label={`Additional model ${i + 1}`}
+              list="new-agent-models"
+              value={model}
+              onChange={(e) =>
+                update({
+                  fresh: {
+                    ...fresh,
+                    additionalModels: fresh.additionalModels!.map((m, j) => (i === j ? e.target.value : m)),
+                  },
+                })
+              }
+            />
+            <button
+              type="button"
+              aria-label={`Remove model ${i + 1}`}
+              onClick={() =>
+                update({
+                  fresh: {
+                    ...fresh,
+                    additionalModels: fresh.additionalModels!.filter((_, j) => i !== j),
+                  },
+                })
+              }
+            >
+              ×
+            </button>
+          </div>
+        ))}
+        <button
+          type="button"
+          className="btn small"
+          onClick={() =>
+            update({
+              fresh: { ...fresh, additionalModels: [...(fresh.additionalModels ?? []), ""] },
+            })
+          }
+        >
+          + Model
+        </button>
+        {Boolean(fresh.additionalModels?.length) && (
+          <p className="model-note">
+            Same words, references, attachments and effort. Extra agents receive host-chosen names; empty model uses
+            host default.
+          </p>
+        )}
+      </>
+    );
+  }
   function renderFreshChip() {
     return (
       <>
@@ -879,8 +1148,7 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
               <span className="plus">+</span>
               {message.fresh.name || "new agent"}
               <span className="model" title={message.fresh.model || state?.model}>
-                {(message.fresh.model || state?.model)?.split("/").pop()}
-                {message.fresh.effort && ` · ${message.fresh.effort}`}
+                {freshDescription(message.fresh, state?.model)}
               </span>
             </button>
             <button
@@ -926,6 +1194,7 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
                     <option key={m.model} value={m.model} />
                   ))}
                 </datalist>
+                {renderAdditionalModels(message.fresh)}
                 <label>
                   Effort
                   <select
@@ -957,7 +1226,7 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
                 <Mark state={state} name={name} size="sm" />
                 {name}
               </span>
-              {(message.to.includes(name) || placed?.to?.includes(name)) && (
+              {(message.to.includes(name) || message.fixedTo?.includes(name) || placed?.to?.includes(name)) && (
                 <button
                   type="button"
                   className="remove"
@@ -966,6 +1235,7 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
                     setPlaced((p) => (p && p.to ? { ...p, to: p.to.filter((n) => n !== name) } : p)),
                     update({
                       to: message.to.filter((n) => n !== name),
+                      ...(message.fixedTo && { fixedTo: message.fixedTo.filter((n) => n !== name) }),
                       text: message.text.replace(mention(name), "$1"),
                     })
                   )}
@@ -1059,6 +1329,9 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
             <button type="button" className="btn small" onClick={() => acceptDraft(offered)}>
               Use
             </button>
+            <button type="button" className="link" onClick={() => appendDraft(offered)}>
+              Append
+            </button>
             <button type="button" className="link" onClick={() => setOffered(null)}>
               Dismiss
             </button>
@@ -1101,11 +1374,42 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
     return (
       <button
         className={`btn send${reached.length || message.fresh || acts ? " primary" : ""}`}
-        disabled={!live || loadingPrompt || attachments.uploading || (!addressed && !acts)}
+        disabled={sendDisabled() || (!addressed && !acts)}
         title={why || label}
       >
         <span>{label}</span>
       </button>
+    );
+  }
+  function sendDisabled() {
+    return !live || sending || loadingPrompt || attachments.uploading;
+  }
+  function renderWritingControls() {
+    return (
+      <>
+        <button
+          type="button"
+          className="composer-attach stash-button"
+          disabled={!live || Boolean(stashBlocked())}
+          title="Park or restore prompt (Ctrl/⌘+S)"
+          aria-label={hasWords(message) ? "Park prompt" : "Prompt stash"}
+          onClick={stashAction}
+        >
+          ▤{stash.length > 0 && <sup>{stash.length}</sup>}
+        </button>
+        {renderSendButton()}
+        {(message.fresh || nextName()) && (
+          <button
+            type="button"
+            className="btn send-advance"
+            disabled={sendDisabled() || !saying}
+            title="Ctrl/⌘+Enter"
+            onClick={() => void send(true)}
+          >
+            {message.fresh ? "Start and continue" : "Send and next"}
+          </button>
+        )}
+      </>
     );
   }
   function renderWriting() {
@@ -1122,7 +1426,7 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
             name="text"
             className={folded ? "folded" : undefined}
             rows={1}
-            disabled={!live}
+            disabled={!live || sending}
             value={message.text}
             role="combobox"
             aria-expanded={open && rows.length > 0}
@@ -1137,7 +1441,7 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
             onBlur={() => setClosedAt(token?.start ?? -1)}
             onFocus={() => (setClosedAt(-1), setEditing(true))}
           />
-          {renderSendButton()}
+          {renderWritingControls()}
         </div>
       </>
     );
@@ -1190,13 +1494,91 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
       </>
     );
   }
+  function renderStash() {
+    return (
+      <>
+        {stashOpen && (
+          <div className="prompt-stash" aria-label="Prompt stash">
+            {stash.length === 0 && <p>No parked prompts.</p>}
+            {stash.map((record) => (
+              <div className="parked-prompt" key={record.id}>
+                <strong>{record.context}</strong>
+                <span title={record.message.text}>{record.message.text || "(references or attachments)"}</span>
+                <small>
+                  To:{" "}
+                  {[
+                    ...record.delivery.to,
+                    ...(record.delivery.task === null
+                      ? []
+                      : [`task ${record.delivery.task}${record.delivery.broadcast ? " broadcast" : " record"}`]),
+                    ...(record.message.fresh ? ["new agent"] : []),
+                  ].join(" + ") || "unaddressed"}
+                </small>
+                <button type="button" className="link" onClick={() => restoreParked(record, false)}>
+                  Restore as addressed
+                </button>
+                <button type="button" className="link" onClick={() => restoreParked(record, true)}>
+                  Restore here
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </>
+    );
+  }
+  function renderStorageWarnings() {
+    return (
+      <>
+        {!draftStored && (
+          <p role="alert">
+            This draft exceeds tab storage. Its words are held in memory; attach large text before reloading.
+          </p>
+        )}
+        {stashError && <p role="alert">{stashError}</p>}
+      </>
+    );
+  }
+  function renderPasteOffer() {
+    return (
+      <>
+        {pasteOffer && message.text === pasteOffer.value && (
+          <div className="paste-offer">
+            <span>{pasteOffer.text.length.toLocaleString()} pasted characters</span>
+            <button
+              type="button"
+              className="link"
+              disabled={sending || attachments.uploading}
+              onClick={() => void attachPaste()}
+            >
+              Attach as text file
+            </button>
+            <button type="button" className="link" onClick={() => setPasteOffer(null)}>
+              Keep as text
+            </button>
+          </div>
+        )}
+      </>
+    );
+  }
   return (
     <>
       {renderCompleted()}
       {recorded && <Recorded text={recorded} state={state} />}
+      {launches.length > 0 && (
+        <p className="recorded" role="status">
+          <span className="label">started</span>
+          {launches.map((name) => (
+            <button type="button" className="link" key={name} onClick={() => go(paths.trajectory(name))}>
+              <Mark state={state} name={name} size="xs" />
+              {name}
+            </button>
+          ))}
+        </p>
+      )}
       <form
         className="composer"
-        onSubmit={(event) => (event.preventDefault(), send())}
+        onSubmit={(event) => (event.preventDefault(), void send())}
         onDragOver={(event) => {
           if (event.dataTransfer.types.includes("Files")) event.preventDefault();
         }}
@@ -1207,6 +1589,7 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
             void attachments.add(Array.from(event.dataTransfer.files));
         }}
         style={t ? agentStyle(state, t.name) : undefined}
+        inert={sending}
         aria-disabled={!live}
       >
         {renderRecipients()}
@@ -1221,6 +1604,9 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
           dismiss={attachments.dismiss}
         />
         {renderDrafts()}
+        {renderStash()}
+        {renderPasteOffer()}
+        {renderStorageWarnings()}
         {promptError && <p role="alert">{promptError}</p>}
         {loadingPrompt && <p role="status">Reading prompt…</p>}
         {renderWriting()}
@@ -1255,7 +1641,7 @@ function pickerRows(
 }
 
 function addressingOf(message: Message, to: Addressee | null, state: HostState | undefined, placed: Placed | null) {
-  const base = message.fresh ? null : to;
+  const base = message.fresh || message.portable ? null : to;
   const task = base?.kind === "task" ? base.id : message.task;
   const taskInfo = addressedTask(state, base, task);
   const { broadcast, agents } = recipientsOf(message, base, state, taskInfo, placed);
@@ -1397,6 +1783,33 @@ function mentionRows(options: RowInputs) {
   return rows;
 }
 
+function withoutPlacedRecipients(placed: Placed | null) {
+  if (!placed) return null;
+  const copy = { ...placed };
+  delete copy.to;
+  return copy;
+}
+function freshDescription(fresh: Fresh, defaultModel?: string) {
+  const model = (fresh.model || defaultModel)?.split("/").pop() ?? "";
+  const extra = fresh.additionalModels?.length ? ` + ${fresh.additionalModels.length} models` : "";
+  return `${model}${extra}${fresh.effort ? ` · ${fresh.effort}` : ""}`;
+}
+function stashKey(event: KeyboardEvent) {
+  return (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s";
+}
+function sendKey(event: KeyboardEvent) {
+  return event.key === "Enter" && (!event.shiftKey || event.metaKey || event.ctrlKey);
+}
+function launchFresh(name: string, model: string, effort: string, body: string, sent: Message) {
+  return operation("spawn", {
+    message: body,
+    ...attachmentParams(sent),
+    ...(name && { name }),
+    ...(model && { model }),
+    ...(effort && { effort }),
+  });
+}
+
 function makeSendLabel(acts: number, saying: boolean, sendLabel: string) {
   return acts && !saying ? `Do ${acts}` : acts ? `Do ${acts} · ${sendLabel}` : sendLabel;
 }
@@ -1468,13 +1881,13 @@ function recipientsOf(
   const broadcast = message.broadcast ?? Boolean(base?.kind === "task" && taskInfo?.participants.length);
   const creator = taskCreator(base, message, broadcast, state, taskInfo);
   // A draft from a view that names its recipients goes to them instead of the page's addressee.
-  const agents = [
-    ...new Set([
-      ...(placed?.to ?? [...(base?.kind === "trajectory" ? [base.name] : []), ...(creator ? [creator] : [])]),
-      ...message.to,
-    ]),
-  ];
+  const defaults = defaultRecipients(base, creator);
+  const agents = [...new Set([...(placed?.to ?? defaults), ...message.to, ...(message.fixedTo ?? [])])];
   return { broadcast, agents };
+}
+
+function defaultRecipients(base: Addressee | null, creator: string | undefined) {
+  return [...(base?.kind === "trajectory" ? [base.name] : []), ...(creator ? [creator] : [])];
 }
 
 function taskCreator(

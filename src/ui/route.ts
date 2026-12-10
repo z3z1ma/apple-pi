@@ -1,6 +1,6 @@
 // The view is the URL: / is the floor, /agent/<name> an agent's record (/t/<name> before it), /task/<id> a task, /terminal/<id> a
 // terminal, /view/<agent>/<name> a view in an agent's own directory. The query holds the side panel
-// (panel=stack:<inference> or panel=file:<reference>) and the entry or instrument to show; line=[stdout:|stderr:]<n>
+// (panel=stack:<inference> or panel=file:<reference>, repeated tab= for side tabs) and the entry or instrument to show; line=[stdout:|stderr:]<n>
 // names an output line in that entry.
 import { useEffect, useState } from "react";
 
@@ -68,14 +68,103 @@ const changed = () => dispatchEvent(new Event("route"));
 // Opens another view; the side panel stays open across views.
 export function go(path: string) {
   const url = new URL(path, location.origin);
-  const panel = new URLSearchParams(location.search).get("panel");
-  if (panel && !url.searchParams.has("panel")) url.searchParams.set("panel", panel);
+  const previous = new URLSearchParams(location.search);
+  const panel = previous.get("panel");
+  if (panel && !url.searchParams.has("panel")) {
+    url.searchParams.set("panel", panel);
+    for (const tab of previous.getAll("tab")) url.searchParams.append("tab", tab);
+  }
   if (url.pathname + url.search === location.pathname + location.search) return;
   history.pushState(null, "", url.pathname + url.search);
   changed();
 }
 
+// The active address remains `panel` for existing links and single-view URLs; `tab` lists the open tabs in order.
+export function sideTabs(params = new URLSearchParams(location.search)): string[] {
+  const active = params.get("panel");
+  return active ? [...new Set([...params.getAll("tab"), active].filter(Boolean))] : [];
+}
+
+const RECENT = "apple-pi:closed-side-tabs";
+type ClosedTab = { address: string; index: number };
+function isClosedTab(value: unknown): value is ClosedTab {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "address" in value &&
+    typeof value.address === "string" &&
+    "index" in value &&
+    typeof value.index === "number" &&
+    Number.isInteger(value.index) &&
+    value.index >= 0
+  );
+}
+function closedHistory(): ClosedTab[] {
+  try {
+    const values: unknown = JSON.parse(sessionStorage.getItem(RECENT) ?? "[]");
+    return Array.isArray(values) ? values.filter(isClosedTab) : [];
+  } catch {
+    return [];
+  }
+}
+export function recentlyClosedTabs(): string[] {
+  return closedHistory().map((tab) => tab.address);
+}
+function rememberClosed(address: string, index: number) {
+  if (address === "browse:") return;
+  try {
+    sessionStorage.setItem(
+      RECENT,
+      JSON.stringify([{ address, index }, ...closedHistory().filter((v) => v.address !== address)].slice(0, 20)),
+    );
+  } catch {
+    // A browser refusing session storage does not prevent navigation.
+  }
+}
+function setSideTabs(tabs: string[], active: string | null) {
+  const url = new URL(location.href);
+  url.searchParams.delete("tab");
+  if (active) {
+    url.searchParams.set("panel", active);
+    if (tabs.length > 1) for (const tab of tabs) url.searchParams.append("tab", tab);
+  } else url.searchParams.delete("panel");
+  if (url.search === location.search) return;
+  history.pushState(null, "", url.pathname + url.search);
+  changed();
+}
+
+export function openSide(tab: string) {
+  const tabs = sideTabs().filter((v) => v !== "browse:" || tab === "browse:");
+  if (!tabs.includes(tab)) {
+    const at = closedHistory().find((v) => v.address === tab)?.index ?? tabs.length;
+    tabs.splice(Math.min(at, tabs.length), 0, tab);
+  }
+  setSideTabs(tabs, tab);
+}
+
+export function closeSide(tab = new URLSearchParams(location.search).get("panel")) {
+  if (!tab) return;
+  const tabs = sideTabs();
+  if (!tabs.includes(tab)) return;
+  rememberClosed(tab, tabs.indexOf(tab));
+  const remaining = tabs.filter((v) => v !== tab);
+  const active = new URLSearchParams(location.search).get("panel");
+  setSideTabs(
+    remaining,
+    active !== tab ? active : (remaining[Math.min(tabs.indexOf(tab), remaining.length - 1)] ?? null),
+  );
+}
+
+export function reopenSide() {
+  openSide(recentlyClosedTabs().find((tab) => !sideTabs().includes(tab)) ?? "browse:");
+}
+
 export function setParam(name: string, value: string | null) {
+  if (name === "panel") {
+    if (value === null) closeSide();
+    else openSide(value);
+    return;
+  }
   const url = new URL(location.href);
   if (value === null) url.searchParams.delete(name);
   else url.searchParams.set(name, value);

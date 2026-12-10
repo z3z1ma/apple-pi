@@ -373,19 +373,20 @@ type Model = {
   find: (sent: Sent[]) => { id: number; ref: string; file: string; side: Side; to: number; words: string }[];
 };
 
-function patchModel(abs: string, file: TaskFile): Model {
+function patchModel(abs: string, file: TaskFile, captured?: { path: string; source: string }): Model {
   const files = parsePatch(file.text);
+  if (captured && files.length === 1) files[0]!.path = captured.path;
   const source = file.text.split("\n");
   const prefix = `file:${abs}@${file.revision}#`;
   const label = (f: FilePatch, side: Side, from: number, to: number) =>
-    `${f.path}:${lineLabel(from, to)}${side === "old" ? " (old)" : ""}`;
+    `${f.path}:${lineLabel(from, to)}${side === "old" ? " (old)" : ""}${captured ? ` · ${captured.source} · ${file.revision.slice(7, 15)}` : ""}`;
   return {
     source: abs,
     revision: file.revision,
-    title: fileName(abs),
+    title: captured?.path ?? fileName(abs),
     hint: `${abs}\n${file.revision}`,
     files,
-    sides: true,
+    sides: captured === undefined,
     prose: false,
     viewed: `apple-pi-viewed:${abs}@${file.revision}`,
     place: (f, side, from, to) => {
@@ -581,6 +582,28 @@ export function Diff(props: {
   if (!model) return null;
   if ("error" in model) return <p className="view-error">{model.error}</p>;
   return <Surface key={model.source} model={model} {...props} />;
+}
+
+// Workspace captures are already bounded, revisioned bytes. Never fill hunk gaps from the current worktree:
+// HEAD/index/worktree may have changed since capture, and the patch is the exact evidence.
+export function CapturedDiff({
+  path,
+  file,
+  text,
+  revision,
+  source,
+}: {
+  path: string;
+  file: string;
+  text: string;
+  revision: string;
+  source: string;
+}) {
+  const model = useMemo(
+    () => patchModel(path, { text, revision, ok: true }, { path: file, source }),
+    [path, file, text, revision, source],
+  );
+  return <Surface key={revision} model={model} file={null} setFile={() => {}} annotations={[]} layout="unified" />;
 }
 
 function selection(model: Model, picked: Pick | null) {

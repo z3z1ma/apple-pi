@@ -1,9 +1,10 @@
 // The workspace's proportions, which the human sets and this browser keeps: the rail's and the side panel's widths,
 // the rail folded to a strip of marks, and the panel sharing the page evenly with the record.
-import { useEffect, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from "react";
+import { useContext, useEffect, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from "react";
 import type { HostState } from "./api.ts";
 import { openNeeds, type Need } from "./attention.ts";
-import { activity, indexOf, useNow } from "./facts.ts";
+import { agentFileDrop } from "./rail-drop.ts";
+import { activity, indexOf, Live, useNow } from "./facts.ts";
 import { KEYS, Kbd } from "./keys.tsx";
 import { Mark } from "./marks.tsx";
 import { decodePreference, layoutPreference } from "./preferences.ts";
@@ -116,6 +117,7 @@ function Edge({ side }: { side: "rail" | "panel" }) {
 // The rail folded: one mark per agent in the rail's order, the count of what waits, and the control that opens it.
 function Strip({ state, place, needs }: { state?: HostState | undefined; place: Place; needs: Need[] }) {
   const now = useNow();
+  const live = useContext(Live);
   return (
     <nav className="rail-strip" aria-label="Agents">
       <button
@@ -142,6 +144,7 @@ function Strip({ state, place, needs }: { state?: HostState | undefined; place: 
               <button
                 key={t.name}
                 data-agent={t.name}
+                {...agentFileDrop(t.name, live)}
                 aria-label={`${t.name} · ${doing.words}`}
                 aria-current={place.view === "trajectory" && place.name === t.name}
                 onClick={() => go(paths.trajectory(t.name))}

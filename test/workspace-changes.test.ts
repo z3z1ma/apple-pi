@@ -1,0 +1,177 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync, symlinkSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { captureWorkspacePatch, listWorkspaceChanges } from "../src/workspace-changes.ts";
+import type { WorkspacePatch } from "../src/core/workspace-changes.ts";
+import { humanToken, launchBrowser, openTask, scriptedProvider, serve, startHost, tempDir } from "./harness.ts";
+
+const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" });
+function repo() {
+  const cwd = tempDir("apple-pi-git-");
+  const shared = tempDir("apple-pi-shared-");
+  git(cwd, "init", "--quiet");
+  git(cwd, "config", "user.email", "test@example.test");
+  git(cwd, "config", "user.name", "Test");
+  git(cwd, "config", "commit.gpgsign", "false");
+  writeFileSync(join(cwd, "two sides.txt"), "committed\n");
+  writeFileSync(join(cwd, ".gitignore"), "ignored.txt\n");
+  git(cwd, "add", ".");
+  git(cwd, "commit", "--quiet", "-m", "base");
+  writeFileSync(join(cwd, "two sides.txt"), "staged\n");
+  git(cwd, "add", "two sides.txt");
+  writeFileSync(join(cwd, "two sides.txt"), "working\n");
+  writeFileSync(join(cwd, "new [file].txt"), "untracked\n");
+  writeFileSync(join(cwd, "ignored.txt"), "ignored\n");
+  return { cwd, shared };
+}
+
+function exact(patch: WorkspacePatch) {
+  assert.equal(readFileSync(patch.path, "utf8"), patch.text);
+  assert.equal(patch.revision, `sha256:${createHash("sha256").update(patch.text).digest("hex")}`);
+}
+
+test("workspace changes distinguish HEAD/index, index/worktree and untracked literal paths; snapshots retain exact bytes after the worktree moves", async () => {
+  const { cwd, shared } = repo();
+  const before = git(cwd, "status", "--porcelain");
+  const index = readFileSync(join(cwd, ".git/index"));
+  const staged = await listWorkspaceChanges(cwd, "staged");
+  assert.deepEqual(staged.files, [{ path: "two sides.txt", status: "M" }]);
+  assert.equal(staged.truncated, false);
+  assert.deepEqual((await listWorkspaceChanges(cwd, "unstaged")).files, staged.files);
+  assert.deepEqual((await listWorkspaceChanges(cwd, "untracked")).files, [{ path: "new [file].txt", status: "?" }]);
+  const fromHead = await captureWorkspacePatch(cwd, shared, "staged", "two sides.txt");
+  const fromIndex = await captureWorkspacePatch(cwd, shared, "unstaged", "two sides.txt");
+  const newFile = await captureWorkspacePatch(cwd, shared, "untracked", "new [file].txt");
+  assert.match(fromHead.text, /-committed\n\+staged/);
+  assert.match(fromIndex.text, /-staged\n\+working/);
+  assert.match(newFile.text, /\+untracked/);
+  for (const patch of [fromHead, fromIndex, newFile]) exact(patch);
+  assert.notEqual(fromHead.path, fromIndex.path);
+  assert.equal((await captureWorkspacePatch(cwd, shared, "unstaged", "two sides.txt")).path, fromIndex.path);
+  assert.deepEqual(readFileSync(join(cwd, ".git/index")), index, "inspection never updates the index");
+  assert.equal(git(cwd, "status", "--porcelain"), before);
+  writeFileSync(join(cwd, "two sides.txt"), "later\n");
+  const later = await captureWorkspacePatch(cwd, shared, "unstaged", "two sides.txt");
+  assert.notEqual(later.path, fromIndex.path);
+  assert.match(later.text, /\+later/);
+  exact(fromIndex);
+});
+
+test("explicit revision comparisons pin the two resolved commits; moving HEAD cannot alter a selected patch", async () => {
+  const { cwd, shared } = repo();
+  const base = git(cwd, "rev-parse", "HEAD").trim();
+  git(cwd, "commit", "--quiet", "-m", "second");
+  const target = git(cwd, "rev-parse", "HEAD").trim();
+  const listed = await listWorkspaceChanges(cwd, "revisions", { base: "HEAD~1", target: "HEAD" });
+  assert.deepEqual(listed.revisions, { base, target });
+  assert.deepEqual(listed.files, [{ path: "two sides.txt", status: "M" }]);
+  git(cwd, "add", "two sides.txt");
+  git(cwd, "commit", "--quiet", "-m", "third");
+  const pinned = await captureWorkspacePatch(cwd, shared, "revisions", "two sides.txt", listed.revisions);
+  exact(pinned);
+  assert.match(pinned.text, /-committed\n\+staged/);
+  assert.ok(pinned.text.includes(`From commit: ${base}\nTo commit: ${target}`));
+  assert.doesNotMatch(pinned.text, /\+working/);
+  await assert.rejects(
+    captureWorkspacePatch(cwd, shared, "revisions", "two sides.txt", { base: "HEAD~1", target: "HEAD" }),
+    /resolved commit OIDs/,
+  );
+  await assert.rejects(listWorkspaceChanges(cwd, "revisions", { base: "--help", target: "HEAD" }), /Git read failed/);
+});
+
+test("bounded Git reads report binary, unsupported and over-limit paths without pretending to show a text diff", async () => {
+  const { cwd, shared } = repo();
+  writeFileSync(join(cwd, "binary.bin"), Buffer.from([0, 1, 2, 255]));
+  assert.match((await captureWorkspacePatch(cwd, shared, "untracked", "binary.bin")).text, /Binary files.*differ/);
+  writeFileSync(join(cwd, "huge.txt"), "x".repeat(270000));
+  await assert.rejects(captureWorkspacePatch(cwd, shared, "untracked", "huge.txt"), /size limit/);
+  writeFileSync(join(cwd, "long.txt"), "x".repeat(5000));
+  await assert.rejects(captureWorkspacePatch(cwd, shared, "untracked", "long.txt"), /line-length limit/);
+  symlinkSync(join(cwd, "ignored.txt"), join(cwd, "new-link"));
+  await assert.rejects(captureWorkspacePatch(cwd, shared, "untracked", "new-link"), /regular, in-repository/);
+  await assert.rejects(captureWorkspacePatch(cwd, shared, "untracked", "../outside"), /repository-relative/);
+  await assert.rejects(captureWorkspacePatch(cwd, shared, "untracked", "ignored.txt"), /no longer changed/);
+  await assert.rejects(listWorkspaceChanges(shared, "unstaged"), /Git read failed/);
+  const dir = join(cwd, "many");
+  mkdirSync(dir);
+  for (let i = 0; i < 1001; i++) writeFileSync(join(dir, `${i}`), "");
+  const list = await listWorkspaceChanges(cwd, "untracked");
+  assert.equal(list.truncated, true);
+  assert.equal(list.files.length, 1000);
+});
+
+test("workspace changes HTTP routes restrict reads to the human and serve retained patch evidence through the existing file endpoint", async () => {
+  const { cwd } = repo();
+  const host = await startHost(tempDir("apple-pi-state-"), cwd, scriptedProvider({}).faux);
+  const server = await serve(host, 0, () => {});
+  const headers = { authorization: `Bearer ${await humanToken(server)}` };
+  const url = `${server.url}api/workspace/changes`;
+  assert.equal((await fetch(`${url}?source=unstaged`)).status, 401);
+  assert.equal((await fetch(`${url}?source=other`, { headers })).status, 400);
+  const response = await fetch(`${url}/patch?${new URLSearchParams({ source: "unstaged", file: "two sides.txt" })}`, {
+    method: "POST",
+    headers,
+  });
+  assert.equal(response.status, 200);
+  const patch: WorkspacePatch = await response.json();
+  const file = await fetch(`${server.url}api/file?${new URLSearchParams({ path: patch.path })}`, { headers });
+  assert.equal(file.status, 200);
+  assert.equal(file.headers.get("x-revision"), patch.revision);
+  assert.equal(await file.text(), patch.text);
+});
+
+test("the workspace inspector reviews a captured patch and attaches its exact line reference without sending or staging", async () => {
+  const { cwd } = repo();
+  const host = await startHost(tempDir("apple-pi-state-"), cwd, scriptedProvider({}).faux);
+  await host.call(null, "create_task", { title: "Review the changes" });
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  const page = await browser.newPage({ viewport: { width: 1740, height: 1000 } });
+  await page.goto(server.launch());
+  await openTask(page, "Review the changes");
+  await page.goto(`${server.url}task/1?panel=changes%3A&tab=changes%3A`);
+  const inspector = page.getByRole("region", { name: "Workspace Git changes" });
+  await inspector
+    .locator(".workspace-file-list")
+    .getByRole("button", { name: /two sides.txt/ })
+    .click();
+  const diff = inspector.getByRole("figure");
+  await diff.getByText("working", { exact: true }).waitFor();
+  await diff.getByRole("button", { name: "new line 1" }).click();
+  await diff.getByRole("button", { name: /^Comment/ }).click();
+  await page.keyboard.type("Consider keeping the old value.");
+  await page.keyboard.press("Enter");
+  await inspector.getByRole("button", { name: "Draft change review" }).click();
+  const ref = await page.locator(".composer .refs-row .ref").first().getAttribute("data-ref");
+  const place = /^file:(.*\/workspace-diffs\/[a-f0-9]{64}\.patch)@(sha256:[a-f0-9]{64})#L(\d+)-L(\d+)$/.exec(ref ?? "");
+  assert.ok(place);
+  const captured = readFileSync(place[1]!, "utf8");
+  assert.equal(`sha256:${createHash("sha256").update(captured).digest("hex")}`, place[2]);
+  assert.deepEqual(captured.split("\n").slice(Number(place[3]) - 1, Number(place[4])), ["+working"]);
+  assert.equal(host.store.taskMessages(1).length, 0, "a review draft has not sent anything");
+  assert.ok((await page.locator(".composer textarea").inputValue()).includes("Consider keeping the old value."));
+  await inspector.getByRole("combobox", { name: "Git comparison" }).selectOption("staged");
+  await inspector
+    .locator(".workspace-file-list")
+    .getByRole("button", { name: /two sides.txt/ })
+    .click();
+  await diff.getByText("staged", { exact: true }).waitFor();
+  assert.equal(await diff.getByText("working", { exact: true }).count(), 0);
+  assert.equal(git(cwd, "diff", "--cached", "--", "two sides.txt").includes("+staged"), true);
+  git(cwd, "commit", "--quiet", "-m", "second");
+  const base = git(cwd, "rev-parse", "HEAD~1").trim();
+  const target = git(cwd, "rev-parse", "HEAD").trim();
+  await inspector.getByRole("combobox", { name: "Git comparison" }).selectOption("revisions");
+  await inspector.getByRole("button", { name: "Compare revisions" }).click();
+  await inspector.getByText(base, { exact: true }).waitFor();
+  await inspector.getByText(target, { exact: true }).waitFor();
+  await inspector
+    .locator(".workspace-file-list")
+    .getByRole("button", { name: /two sides.txt/ })
+    .click();
+  await diff.getByText("committed", { exact: true }).waitFor();
+  await diff.getByText("staged", { exact: true }).waitFor();
+});

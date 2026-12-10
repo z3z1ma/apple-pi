@@ -1,0 +1,35 @@
+.annotation-dialog {
+  max-width: min(36rem, 90vw);
+  width: 36rem;
+  padding: 1rem;
+}
+.annotation-dialog blockquote {
+  max-height: 12rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.annotation-ref {
+  overflow-wrap: anywhere;
+}
+.annotation-image-stage {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  margin: auto;
+}
+.annotation-image-stage img {
+  display: block;
+  max-width: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+.annotation-image-stage .rv-region {
+  pointer-events: none;
+}
+.annotation-image-actions {
+  flex-wrap: wrap;
+}
+.picture-dialog .annotation-image-stage img {
+  max-height: calc(var(--app-height, 100dvh) - 260px);
+}

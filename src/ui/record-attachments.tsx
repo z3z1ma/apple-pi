@@ -1,15 +1,15 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { isImageMimeType, type Attachment } from "../core/attachments.ts";
 import { attachmentBlob, attachmentMetadata, bytes } from "./api.ts";
 import { useAttachmentUrl } from "./attachment-url.ts";
-import { Workspace } from "./instruments.tsx";
+import { AnnotatedImage } from "./annotations.tsx";
+import { imageFragment } from "./annotation-model.ts";
 import { Kbd, KEYS } from "./keys.tsx";
 import { RefChip } from "./words.tsx";
 import "./record-attachments.css";
 
 // An image in a fixed frame that opens larger in a dialog with its reference; with a reference it can be attached.
 export function Picture({ src, alt, reference }: { src: string; alt: string; reference?: string | undefined }) {
-  const { pick } = useContext(Workspace);
   const dialog = useRef<HTMLDialogElement>(null);
   return (
     <>
@@ -26,17 +26,16 @@ export function Picture({ src, alt, reference }: { src: string; alt: string; ref
         className="picture-dialog"
         onClick={(event) => event.target === dialog.current && dialog.current.close()}
       >
-        <img src={src} alt={alt} />
+        {reference ? (
+          <AnnotatedImage src={src} alt={alt} reference={reference} onDone={() => dialog.current?.close()} />
+        ) : (
+          <img src={src} alt={alt} />
+        )}
         <p className="fact-line">
           <span>{alt}</span>
           {reference && <RefChip value={reference} />}
         </p>
         <div className="row">
-          {reference && (
-            <button className="btn" onClick={() => (pick(reference), dialog.current?.close())}>
-              Attach
-            </button>
-          )}
           <button className="btn" autoFocus onClick={() => dialog.current?.close()}>
             Close <Kbd of={KEYS.anywhere.close} />
           </button>
@@ -46,18 +45,34 @@ export function Picture({ src, alt, reference }: { src: string; alt: string; ref
   );
 }
 
-export function Pictures({ content, reference }: { content: unknown; reference?: string | undefined }) {
+export function Pictures({
+  content,
+  reference,
+  selected,
+}: {
+  content: unknown;
+  reference?: string | undefined;
+  selected?: string;
+}) {
   if (!Array.isArray(content)) return null;
-  return content.map((block, i) =>
-    block.type === "image" ? (
-      <Picture
+  const fragment = imageFragment(selected ?? "");
+  return content.map((block, i) => {
+    if (block.type !== "image") return null;
+    const src = `data:${block.mimeType};base64,${block.data}`;
+    const alt = `image, ${block.mimeType}`;
+    const ref = reference ? `${reference}#image=${i}` : undefined;
+    return ref && fragment.image === String(i) ? (
+      <AnnotatedImage
         key={i}
-        src={`data:${block.mimeType};base64,${block.data}`}
-        alt={`image, ${block.mimeType}`}
-        reference={reference}
+        src={src}
+        alt={alt}
+        reference={ref}
+        {...(fragment.region ? { initialRegion: fragment.region } : {})}
       />
-    ) : null,
-  );
+    ) : (
+      <Picture key={i} src={src} alt={alt} reference={ref} />
+    );
+  });
 }
 
 function AttachmentDownload({ attachment }: { attachment: Attachment }) {
@@ -91,14 +106,41 @@ function AttachmentDownload({ attachment }: { attachment: Attachment }) {
   );
 }
 
+function AttachmentPicture({
+  src,
+  attachment,
+  reference,
+  selected,
+}: {
+  src: string;
+  attachment: Attachment;
+  reference?: string | undefined;
+  selected?: string | undefined;
+}) {
+  const ref = reference ? `${reference}#attachment=${attachment.id}` : undefined;
+  const fragment = imageFragment(selected ?? "");
+  if (ref && fragment.attachment === attachment.id)
+    return (
+      <AnnotatedImage
+        src={src}
+        alt={attachment.name}
+        reference={ref}
+        {...(fragment.region ? { initialRegion: fragment.region } : {})}
+      />
+    );
+  return <Picture src={src} alt={attachment.name} reference={ref} />;
+}
+
 function AttachmentRecord({
   id,
   previews,
   reference,
+  selected,
 }: {
   id: string;
   previews: boolean;
   reference?: string | undefined;
+  selected?: string | undefined;
 }) {
   const [loaded, setLoaded] = useState<Attachment | null>();
   useEffect(() => {
@@ -115,7 +157,9 @@ function AttachmentRecord({
   const url = useAttachmentUrl(previews && attachment && isImageMimeType(attachment.mimeType) ? id : undefined);
   return (
     <li>
-      {url && attachment && <Picture src={url} alt={attachment.name} reference={reference} />}
+      {url && attachment && (
+        <AttachmentPicture src={url} attachment={attachment} reference={reference} selected={selected} />
+      )}
       {attachment ? (
         <AttachmentDownload attachment={attachment} />
       ) : (
@@ -130,17 +174,19 @@ export function SentAttachments({
   ids,
   previews = true,
   reference,
+  selected,
 }: {
   ids?: string[] | string | null | undefined;
   previews?: boolean;
   reference?: string | undefined;
+  selected?: string | undefined;
 }) {
   const entries: string[] = typeof ids === "string" ? JSON.parse(ids) : (ids ?? []);
   if (!entries.length) return null;
   return (
     <ul className="sent-attachments">
       {entries.map((id) => (
-        <AttachmentRecord key={id} id={id} previews={previews} reference={reference} />
+        <AttachmentRecord key={id} id={id} previews={previews} reference={reference} selected={selected} />
       ))}
     </ul>
   );

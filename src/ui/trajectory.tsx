@@ -1,3 +1,6 @@
+import { RecordFind, findScope, revealHit } from "./record-find.tsx";
+import { hitLine, type RecordHit } from "./record-find-model.ts";
+import { AnnotationButton } from "./annotations.tsx";
 import {
   useRecordData,
   useRecordFolds,
@@ -880,7 +883,8 @@ function renderAssistantBlocks(
   return content.map((block, index) => {
     const at = line;
     line += block.type === "text" ? linesIn(block.text) : 1;
-    if (block.type !== "text") return renderOther(block, index, said.ref);
+    if (block.type !== "text")
+      return renderOther(block, index, block.type === "image" ? `${said.ref}#image=${index}` : said.ref);
     const before = views;
     views += viewBlocks(block.text).length;
     return block.text.trim() ? (
@@ -1432,10 +1436,33 @@ function ModelForm({
 }
 
 // Where a fork starts: the entry it is cut after, and for an edit of the human's message, that message and its text.
-type ForkPoint = { id: string; seq: number; edit?: { seq: number; text: string } };
+type Passage = { words: string; reference: string };
+type ForkPoint = { id: string; seq: number; edit?: { seq: number; text: string }; passage?: Passage };
+function passagePrompt(passage: Passage) {
+  return `Selected passage (${passage.reference}):\n${passage.words.trim().replace(/^/gm, "> ")}\n\nPlease independently assess this passage. `;
+}
 
 function forkFormKey(at: ForkPoint | null, info: TrajectoryInfo | undefined) {
-  return at ? `${at.id}:${at.edit?.seq ?? ""}:${info?.model}:${info?.effort}` : "";
+  return at ? `${at.id}:${at.edit?.seq ?? ""}:${info?.model}:${info?.effort}:${at.passage?.words ?? ""}` : "";
+}
+
+function forkTitle(from: string, at: ForkPoint | null) {
+  if (at?.passage) return `Ask a fork about this selection · ${from} #${at.seq}`;
+  return at?.edit ? `Edit and fork ${from} from #${at.edit.seq}` : `Fork ${from} from #${at?.seq}`;
+}
+function ForkSubmit({ selected }: { selected: boolean }) {
+  return selected ? (
+    <button className="btn primary" value="beside">
+      Ask fork beside
+    </button>
+  ) : (
+    <>
+      <button className="btn primary">Fork</button>
+      <button className="btn" value="beside">
+        Fork beside
+      </button>
+    </>
+  );
 }
 
 function ForkForm({
@@ -1457,6 +1484,7 @@ function ForkForm({
     const form = event.currentTarget;
     const field = (key: string) => (form.elements.namedItem(key) as HTMLInputElement).value;
     const name = field("name").trim();
+    const beside = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "beside";
     if (
       !(await busy(
         form,
@@ -1473,9 +1501,12 @@ function ForkForm({
       return;
     form.reset();
     ref.current?.hidePopover();
-    go(paths.trajectory(name));
+    if (beside) setParam("panel", `agent:${name}`);
+    else go(paths.trajectory(name));
   }
   const edit = at?.edit;
+  const passage = at?.passage;
+  const firstMessage = passage ? passagePrompt(passage) : (edit?.text ?? "");
   const formKey = forkFormKey(at, info);
   return (
     <div
@@ -1488,21 +1519,19 @@ function ForkForm({
       }
     >
       <form className="form fork" onSubmit={submit} key={formKey}>
-        <span className="label">
-          {edit ? `Edit and fork ${from} from #${edit.seq}` : `Fork ${from} from #${at?.seq}`}
-        </span>
+        <span className="label">{forkTitle(from, at)}</span>
         <input name="name" placeholder="Name" aria-label="Name of the new agent" required autoComplete="off" />
         <textarea
           name="message"
           className="words"
-          rows={edit ? Math.min(12, linesIn(edit.text) + 1) : 2}
-          defaultValue={edit?.text ?? ""}
+          rows={firstMessage ? Math.min(12, linesIn(firstMessage) + 1) : 2}
+          defaultValue={firstMessage}
           placeholder="First message"
           aria-label="First message"
         />
         <ModelFields info={info} fallback={fallback} models={models} />
         <div className="row">
-          <button className="btn primary">Fork</button>
+          <ForkSubmit selected={Boolean(passage)} />
         </div>
       </form>
     </div>
@@ -1696,7 +1725,7 @@ function ItemContextActions({ props, controls }: Omit<ItemActionProps, "livePage
 type ItemActionProps = { props: ItemProps; controls: ReturnType<typeof itemControls>; livePage: boolean };
 function ItemActions({ props, controls, livePage }: ItemActionProps) {
   const { chosen, act, item } = props;
-  const { lines, keys } = controls;
+  const { lines, keys, reference } = controls;
   return (
     <div
       className="entry-actions"
@@ -1709,6 +1738,7 @@ function ItemActions({ props, controls, livePage }: ItemActionProps) {
         Attach
         {(chosen || lines) && <Kbd of={KEYS.record.attach} />}
       </button>
+      {lines && <AnnotationButton reference={reference} label={`${props.owner} · ${lines}`} />}
       {!lines && <ItemContextActions props={props} controls={controls} />}
       <button
         className="more"
@@ -1795,7 +1825,7 @@ function itemControls(
     ".": () => act.more(item, articleRef.current!.querySelector<HTMLElement>(".entry-actions .more")!),
     ...(livePage && { f: forkHere, s: () => act.send(item, reference) }),
   };
-  return { compare, lines, human, forkHere, keys };
+  return { compare, lines, human, forkHere, keys, reference };
 }
 function compareOf(edit: Edit | undefined) {
   return edit?.before && edit.after ? `compare:${edit.before.id}:${edit.after.id}` : null;
@@ -1836,7 +1866,7 @@ function ItemNotes({ props, livePage }: { props: ItemProps; livePage: boolean })
   return (
     <>
       {forked.map((fork) => (
-        <button key={fork} className="forkpin" data-agent={fork} onClick={() => go(paths.trajectory(fork))}>
+        <button key={fork} className="forkpin" data-agent={fork} onClick={() => setParam("panel", `agent:${fork}`)}>
           {people && <Mark state={people} name={fork} size="sm" />}
           {fork} forked here
         </button>
@@ -2270,13 +2300,41 @@ function selectedReference(chosen: Selection, article: HTMLElement) {
       })
     : `entry:${owner}/${article.dataset.entry}`;
 }
-function quoteSelection(log: HTMLElement | null) {
+type SelectedQuote = Passage & { entry: string; prose: boolean };
+function proseSelection(chosen: Selection, article: HTMLElement) {
+  const anchor = nodeElement(chosen.anchorNode)?.closest(".said");
+  const focus = nodeElement(chosen.focusNode)?.closest(".said");
+  return Boolean(anchor && focus && article.contains(anchor) && article.contains(focus));
+}
+function quoteSelection(log: HTMLElement | null): SelectedQuote | undefined {
   const chosen = getSelection();
   if (!chosen || chosen.isCollapsed || !log?.contains(chosen.anchorNode) || !chosen.toString().trim()) return;
   const article = nodeElement(chosen.anchorNode)?.closest<HTMLElement>("article.entry[data-entry]");
   if (!article || article !== nodeElement(chosen.focusNode)?.closest("article.entry[data-entry]")) return;
   const reference = selectedReference(chosen, article);
-  return { words: chosen.toString(), reference };
+  return { words: chosen.toString(), reference, entry: article.dataset.entry!, prose: proseSelection(chosen, article) };
+}
+// Only a committed assistant passage can seed an independent fork. The exact entry remains the cut point.
+function AskForkSelection({
+  quote,
+  item,
+  live,
+  archived,
+  ask,
+}: {
+  quote: SelectedQuote;
+  item: Item | undefined;
+  live: boolean;
+  archived: boolean;
+  ask: (item: Item, at: ForkPoint) => void;
+}) {
+  if (!live || archived || !quote.prose || !item || !assistantOf(item)) return null;
+  const first = item.entries[0];
+  return (
+    <button type="button" onClick={() => ask(item, { id: first.entry.id, seq: first.seq, passage: quote })}>
+      Ask a fork
+    </button>
+  );
 }
 function itemLive(item: Item, partial: AgentSessionEvent | null) {
   return partial?.type === "tool_execution_update" &&
@@ -2699,13 +2757,21 @@ export function TrajectoryView({
   const [readingIndex, setReading] = useState(0);
   const [detail, setDetail] = useState<ChatDetail>(initialChatDetail(highlight));
   const full = detail === "full";
+  const [findJump, setFindJump] = useState(0);
+  const findHit = useRef<RecordHit | null>(null);
+  function jumpToHit(hit: RecordHit) {
+    findHit.current = hit;
+    setFindJump((n) => n + 1);
+    setDetail("full");
+    go(paths.trajectory(retired?.id ?? name, hit.entry, hitLine(hit)));
+  }
   const projectionPlace = useRef<Place | null>(null);
   // Explicit links always open the lossless record, even when the agent was already open in conversation mode.
   useEffect(() => {
     if (highlight) setDetail("full");
   }, [highlight]);
   const [menu, setMenu] = useState<{ item: Item; owner: string } | null>(null);
-  const [quote, setQuote] = useState<{ words: string; reference: string } | null>(null);
+  const [quote, setQuote] = useState<SelectedQuote | null>(null);
   const logRef = useRef<HTMLDivElement>(null);
   const innerRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -2816,6 +2882,15 @@ export function TrajectoryView({
       }
       article.focus({ preventScroll: true });
       (layer.showPopover as (options: { source: HTMLElement }) => void)({ source: margin });
+      // If the anchored layer needs more room below its source, bring the source up rather than flipping the
+      // form above the entry. The browser still uses its fallback for entries too near the end to scroll further.
+      const box = layer.getBoundingClientRect();
+      const overflow = margin.getBoundingClientRect().top + box.height + 16 - innerHeight;
+      if (overflow > 0) {
+        follow.current = false;
+        setAway(lastSeq.current);
+        log.scrollTop += overflow;
+      }
     });
   }
   const latest = useRef({ choose, entries, pick, ownerAt, float });
@@ -2871,22 +2946,26 @@ export function TrajectoryView({
     saveReading(log);
   }, [items.length, since]);
   // A link to an entry opens its turn and group, then puts the entry under the header once.
-  useEffect(() => {
+  useLayoutEffect(() => {
     toHighlight.current = highlight;
+  }, [highlight, findJump]);
+  useEffect(() => {
     const turn = turnOf(highlightItem);
     if (!highlightItem || !turn) return;
-    const group = partsOf(turn.items).find((part) => "group" in part && part.group.includes(highlightItem));
+    const work = turnSummary(turn, lastTurn, working, byCall, now).work;
+    const group = partsOf(work).find((part) => "group" in part && part.group.includes(highlightItem));
     setFolds((all) => ({
       ...all,
       [`t${turn.key}`]: true,
       ...(group && "group" in group ? { [`g${group.group[0]!.entries[0].seq}`]: true } : {}),
     }));
-  }, [highlight, Boolean(highlightItem)]);
+  }, [highlight, findJump, Boolean(highlightItem)]);
   useLayoutEffect(() => {
     const log = logRef.current;
     const item = toHighlight.current ? itemOf.get(toHighlight.current) : undefined;
     const element = item && log?.querySelector<HTMLElement>(`article.entry[data-seq="${item.entries[0].seq}"]`);
-    if (!log || !element || since === undefined) return;
+    if (!log || !element || since === undefined || !full) return;
+    revealHit(element, findHit.current, toHighlight.current);
     toHighlight.current = null;
     placed.current = true;
     lastSeq.current = Math.max(lastSeq.current, entries.at(-1)?.seq ?? -1);
@@ -2903,10 +2982,16 @@ export function TrajectoryView({
   // A link to an output line picks it; once it is drawn it comes into view and fades from a tint, once.
   useEffect(() => {
     const [, stream = "", from, to = from] = /^(?:(stdout|stderr):)?(\d+)(?:-(\d+))?$/.exec(line ?? "") ?? [];
-    if (!highlight || !from) return;
+    if (!highlight || !from) {
+      if (findJump) {
+        arriving.current = null;
+        select(null);
+      }
+      return;
+    }
     arriving.current = { entry: highlight, stream, from: Number(from), to: Number(to) };
     select(arriving.current);
-  }, [highlight, line]);
+  }, [highlight, line, findJump]);
   useEffect(() => {
     const at = arriving.current;
     const pre =
@@ -3116,7 +3201,7 @@ export function TrajectoryView({
     if (!layer?.matches(":popover-open") || !chosen?.rangeCount) return;
     const rect = chosen.getRangeAt(0).getBoundingClientRect();
     const frame = logRef.current!.getBoundingClientRect();
-    layer.style.left = `${rect.left}px`;
+    layer.style.left = `${Math.max(4, Math.min(rect.left, innerWidth - layer.offsetWidth - 4))}px`;
     layer.style.top = `${rect.bottom + 8}px`;
     layer.style.visibility = rect.bottom < frame.top || rect.bottom > frame.bottom ? "hidden" : "";
   }
@@ -3566,6 +3651,7 @@ export function TrajectoryView({
       <RecordHeader state={state} info={info} name={name} retired={retired} entryCount={entries.length} needs={needs} />
       <div className="record-toolbar">
         <ChatMode detail={detail} onChange={changeMode} />
+        <RecordFind trajectory={findScope(retired, info)} onJump={jumpToHit} />
         <TurnBar
           turns={navigation}
           reading={reading}
@@ -3607,6 +3693,21 @@ export function TrajectoryView({
             >
               Quote
             </button>
+            <button type="button" onClick={() => pick(quote.reference)}>
+              Attach
+            </button>
+            <AskForkSelection
+              quote={quote}
+              item={itemOf.get(quote.entry)}
+              live={live}
+              archived={Boolean(retired)}
+              ask={(item, at) => {
+                getSelection()?.removeAllRanges();
+                setQuote(null);
+                act.fork(item, at);
+              }}
+            />
+            <AnnotationButton reference={quote.reference} label={`${name} · selection`} quote={quote.words} />
             <Copy value={quote.words} />
           </>
         )}

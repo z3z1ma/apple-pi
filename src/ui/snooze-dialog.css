@@ -1,0 +1,16 @@
+.snooze-dialog form {
+  display: grid;
+  gap: var(--s4);
+  max-width: 28rem;
+}
+
+.snooze-dialog label {
+  display: grid;
+  gap: var(--s2);
+}
+
+.snooze-dialog footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s2);
+}

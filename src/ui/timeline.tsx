@@ -1232,6 +1232,7 @@ function Playhead({ state, lane, entry: chosen }: { state: HostState; lane: stri
     const f = event.currentTarget;
     const field = (key: string) => (f.elements.namedItem(key) as HTMLInputElement).value;
     const name = field("name").trim();
+    const beside = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "beside";
     if (
       !(await api.operation("fork", {
         name,
@@ -1244,7 +1245,8 @@ function Playhead({ state, lane, entry: chosen }: { state: HostState; lane: stri
     )
       return;
     form.current?.hidePopover();
-    go(paths.trajectory(name));
+    if (beside) setParam("panel", `agent:${name}`);
+    else go(paths.trajectory(name));
   }
 
   return (
@@ -1277,6 +1279,9 @@ function Playhead({ state, lane, entry: chosen }: { state: HostState; lane: stri
           <ModelFields {...(info ? { info } : {})} fallback={state.model} models={models} />
           <div className="row">
             <button className="btn primary">Create the fork</button>
+            <button className="btn" value="beside">
+              Create beside
+            </button>
           </div>
         </form>
       </div>

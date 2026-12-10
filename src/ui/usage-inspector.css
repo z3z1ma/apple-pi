@@ -1,0 +1,93 @@
+.usage-inspector {
+  width: min(1280px, calc(100vw - var(--s5)));
+}
+.usage-heading,
+.usage-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s3);
+  margin-bottom: var(--s3);
+}
+.usage-heading h2 {
+  margin: 0 auto 0 0;
+}
+.usage-controls label {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.usage-as-of,
+.usage-notes {
+  font-size: var(--sans-s);
+  color: var(--fg-2);
+}
+.usage-limit {
+  border: 1px solid var(--line);
+  padding: var(--s2);
+}
+.usage-table-wrap {
+  max-height: 45dvh;
+  overflow: auto;
+  border: 1px solid var(--line);
+}
+.usage-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font: 400 var(--mono-s)/1.5 var(--f-mono);
+  font-variant-numeric: tabular-nums;
+}
+.usage-table :is(th, td) {
+  padding: var(--s1) var(--s2);
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  white-space: nowrap;
+}
+.usage-table th:first-child {
+  text-align: left;
+  position: sticky;
+  left: 0;
+  background: var(--bg-float);
+  max-width: 28ch;
+  white-space: normal;
+}
+.usage-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg-float);
+}
+.usage-table thead th:first-child {
+  z-index: 2;
+}
+.usage-table .usage-total {
+  font-weight: 600;
+}
+.usage-table small {
+  display: block;
+  color: var(--fg-3);
+}
+.usage-notes p {
+  margin: var(--s2) 0;
+}
+.usage-coordination {
+  margin-top: var(--s3);
+  color: var(--fg-2);
+  font-size: var(--sans-s);
+}
+.usage-coordination h3 {
+  margin-bottom: var(--s2);
+  color: var(--fg);
+}
+.usage-coordination dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s3);
+  margin: 0;
+}
+.usage-coordination dd {
+  margin: 0;
+  color: var(--fg);
+  font: 500 var(--mono)/1.5 var(--f-mono);
+}

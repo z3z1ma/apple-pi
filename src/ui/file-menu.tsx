@@ -2,6 +2,7 @@ import { useContext, useRef, useState, type MouseEvent } from "react";
 import { flushSync } from "react-dom";
 import { clearMenuPoint, showMenu } from "./context-menu.ts";
 import { Workspace } from "./views/host.tsx";
+import { openSide } from "./route.ts";
 
 type Action = { label: string; run: () => void };
 
@@ -34,6 +35,7 @@ export function useFileMenu() {
     const ref = `file:${path}@${revision}`;
     show(event, [
       { label: "Open view", run: open },
+      { label: "Open beside", run: () => openSide(`view:${path}`) },
       { label: "Attach this revision", run: () => pick(ref) },
       { label: "Copy reference", run: () => void navigator.clipboard.writeText(ref) },
       ...extra,

@@ -189,8 +189,10 @@ function useSent() {
 }
 
 export function useReview(dir: string) {
-  if (!reviews.has(dir)) reviews.set(dir, { value: { comments: [], focus: null, latest: 0 }, listeners: new Set() });
-  const store = reviews.get(dir)!;
+  const scope = useView().reviewScope ?? dir;
+  if (!reviews.has(scope))
+    reviews.set(scope, { value: { comments: [], focus: null, latest: 0 }, listeners: new Set() });
+  const store = reviews.get(scope)!;
   const value = useSyncExternalStore(
     (listener) => (store.listeners.add(listener), () => void store.listeners.delete(listener)),
     () => store.value,
@@ -259,7 +261,7 @@ export function draftOf(comments: Comment[]) {
 
 // ---------- what hangs under a line ----------
 
-function Editor({
+export function Editor({
   label,
   initial,
   onSave,
@@ -296,10 +298,10 @@ function Editor({
         }}
       />
       <p className="rv-editor-do">
-        <button className="btn small primary" disabled={!text.trim()} onClick={save}>
+        <button type="button" className="btn small primary" disabled={!text.trim()} onClick={save}>
           Save <Kbd of={KEYS.view.save} />
         </button>
-        <button className="btn small" onClick={onCancel}>
+        <button type="button" className="btn small" onClick={onCancel}>
           Cancel <Kbd of={KEYS.anywhere.close} />
         </button>
       </p>

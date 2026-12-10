@@ -345,6 +345,11 @@ test("a long draft from a view rests folded with its references as chips, Send k
     assert.equal(await field.inputValue(), "");
     await viewChip.waitFor({ state: "detached" });
     assert.equal(await pickedChip.count(), 1, "a reference the human picked stays");
+    await page.locator(".presentation-undo").getByRole("button", { name: "Undo", exact: true }).click();
+    assert.equal(await field.inputValue(), words);
+    await viewChip.waitFor();
+    await page.locator(".composer .drafting").getByRole("button", { name: "Discard" }).click();
+    await viewChip.waitFor({ state: "detached" });
 
     await field.focus();
     await page.evaluate((link) => {
@@ -365,6 +370,11 @@ test("a long draft from a view rests folded with its references as chips, Send k
       "Edit unfolds the draft into the field",
     );
     assert.ok((await page.locator("form.composer").boundingBox())!.height > composer.height);
+    await field.fill("My note.");
+    await clickDraft(page, ".instrument iframe");
+    await page.locator(".composer .drafting").getByRole("button", { name: "Append" }).click();
+    assert.equal(await field.inputValue(), `My note.\n\n${words}`);
+    await viewChip.waitFor();
   } finally {
     await browser.close();
     await host.stop();
@@ -434,6 +444,144 @@ test("prompt slash and palette choices insert literal editable text without send
     await field.press("Shift+Enter");
     assert.equal(await field.inputValue(), "@Sol /tmp/local/file /unknown-fixture-command\n");
     assert.deepEqual(rows(stateDir, "SELECT body FROM messages"), before);
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});
+
+test("parked words and large pastes stay drafts until a human explicitly sends", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  const host = await startHost(stateDir, work, scriptedProvider({ Mira: [say("Received.")], Sol: [] }).faux);
+  await host.call(null, "start", { name: "Sol", message: "" });
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(server.launch());
+    await page.locator(".hostbar").waitFor();
+    const origin = new URL(server.url).origin;
+    const field = page.locator("form.composer textarea");
+    await page.goto(`${origin}/agent/Mira`);
+    await field.fill("Please read this.");
+    const pasted = "a long record\n".repeat(1000);
+    await field.evaluate((area, text) => {
+      const input = area as HTMLTextAreaElement;
+      input.setSelectionRange(input.value.length, input.value.length);
+      const data = new DataTransfer();
+      data.setData("text/plain", text);
+      input.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    }, pasted);
+    assert.equal(await field.inputValue(), `Please read this.${pasted}`);
+    await page.getByRole("button", { name: "Attach as text file" }).click();
+    await page.locator(".composer-attachment", { hasText: "pasted-text.txt" }).waitFor();
+    await page.waitForFunction(
+      () => document.querySelector<HTMLTextAreaElement>(".composer textarea")?.value === "Please read this.",
+    );
+    await field.press("Control+s");
+    assert.equal(await field.inputValue(), "");
+    await page.goto(`${origin}/agent/Sol`);
+    await page.getByRole("button", { name: "Prompt stash" }).click();
+    await page.getByRole("button", { name: "Restore as addressed" }).click();
+    assert.equal(await field.inputValue(), "Please read this.");
+    assert.equal(await page.locator(".composer button.send").innerText(), "Send to Mira");
+    await page.locator(".composer-attachment", { hasText: "pasted-text.txt" }).waitFor();
+    assert.equal(rows(stateDir, "SELECT count(*) FROM messages WHERE body = 'Please read this.'")[0]?.[0], 0);
+    await page.locator(".composer button.send").click();
+    await until(
+      () => host.entries("Mira").some(({ entry }) => JSON.stringify(entry).includes("Please read this.")),
+      "sent restored prompt to Mira",
+    );
+    assert.ok(!host.entries("Sol").some(({ entry }) => JSON.stringify(entry).includes("Please read this.")));
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});
+
+test("explicit multi-model start and continue creates independent agents and retains an empty next draft", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  const host = await startHost(
+    stateDir,
+    work,
+    scriptedProvider(
+      { Mira: [], Pair: [say("A")], Sol: [say("B")], Kit: [say("B")] },
+      { models: [{ id: "a" }, { id: "b" }] },
+    ).faux,
+  );
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(server.launch());
+    const field = page.locator("form.composer textarea");
+    await mention(page, "@new", "A new agent");
+    await field.fill("Compare approaches.");
+    await page.getByRole("button", { name: "Name, model and effort of the new agent" }).click();
+    await page.locator("#new-agent input[name=name]").fill("Pair");
+    await page.locator("#new-agent input[name=model]").fill("faux/a");
+    await page.getByRole("button", { name: "+ Model", exact: true }).click();
+    await page.getByLabel("Additional model 1").fill("faux/b");
+    await field.click();
+    assert.equal(host.state().trajectories.length, 1);
+    assert.equal(await page.locator(".composer button.send").innerText(), "Start 2 agents");
+    await page.getByRole("button", { name: "Start and continue" }).click();
+    await until(() => host.state().trajectories.length === 3, "two accepted launches");
+    await page.locator(".recorded", { hasText: "started" }).waitFor();
+    await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>(".composer textarea")?.value === "");
+    const pair = host.state().trajectories.filter((t) => t.name !== "Mira");
+    assert.deepEqual(
+      pair.map((t) => t.model ?? "").sort((a, b) => a.localeCompare(b)),
+      ["faux/a", "faux/b"],
+    );
+    for (const t of pair)
+      assert.ok(host.entries(t.name).some(({ entry }) => JSON.stringify(entry).includes("Compare approaches.")));
+    assert.equal(await field.getAttribute("placeholder"), "First message");
+    assert.equal(new URL(page.url()).pathname, "/");
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});
+
+test("send and next opens an unread agent and keeps the destination's existing draft", async () => {
+  const stateDir = tempDir("apple-pi-state-");
+  const work = tempDir("apple-pi-work-");
+  const host = await startHost(
+    stateDir,
+    work,
+    scriptedProvider({ Mira: [say("Received.")], Sol: [say("Unread result.")] }).faux,
+  );
+  await host.call(null, "start", { name: "Sol", message: "Work." });
+  await settled(host);
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(server.launch());
+    await page.locator(".hostbar").waitFor();
+    const origin = new URL(server.url).origin;
+    await page.goto(`${origin}/agent/Mira`);
+    await page.locator(".hostbar").waitFor();
+    const field = page.locator("form.composer textarea");
+    await field.fill("Follow up.");
+    await page.evaluate(() =>
+      sessionStorage.setItem("apple-pi-draft:agent:Sol", JSON.stringify({ text: "Existing draft" })),
+    );
+    await page.getByRole("button", { name: "Send and next" }).waitFor();
+    await field.press("Control+Enter");
+    await page.waitForURL((url) => url.pathname === "/agent/Sol");
+    assert.equal(await field.inputValue(), "Existing draft");
+    await until(
+      () => host.entries("Mira").some(({ entry }) => JSON.stringify(entry).includes("Follow up.")),
+      "message to Mira",
+    );
+    assert.ok(!host.entries("Sol").some(({ entry }) => JSON.stringify(entry).includes("Existing draft")));
   } finally {
     await browser.close();
     await host.stop();

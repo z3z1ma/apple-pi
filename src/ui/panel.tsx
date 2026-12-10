@@ -1,11 +1,21 @@
 // The side panel beside the main area: an inference's exact stack, a referenced file, or the messages between agents.
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import * as api from "./api.ts";
-import { type HostState, type Inference, type Message, type MessageRecord, type Timeline } from "./api.ts";
+import {
+  type HostState,
+  type Inference,
+  type Message,
+  type MessageRecord,
+  type StoredEntry,
+  type Timeline,
+} from "./api.ts";
 import { contextOf, tokens } from "./facts.ts";
 import { Evidence, PanelHead } from "./evidence.tsx";
-import { ViewBeside } from "./instruments.tsx";
-import { go, paths, setParam, type Place } from "./route.ts";
+import { AgentPlace, ViewBeside } from "./instruments.tsx";
+import { viewTitle } from "./marks.tsx";
+import { TerminalView } from "./terminal.tsx";
+import { WorkspaceChanges } from "./workspace-changes.tsx";
+import { closeSide, go, openSide, paths, recentlyClosedTabs, reopenSide, sideTabs, type Place } from "./route.ts";
 import { When } from "./shell.tsx";
 import { blocksText, MessageView, Output, text } from "./trajectory.tsx";
 import { Words } from "./words.tsx";
@@ -356,14 +366,35 @@ function renderStack(panel: string, name: string | undefined, inferences: Infere
   const known = Number.isInteger(id) && id > 0;
   return (
     <>
-      <PanelHead what="What the model saw" {...stackTitle(known, name, id)} onClose={close} />
+      <PanelHead
+        what="What the model saw"
+        {...stackTitle(known, inferences.some((i) => i.id === id) ? name : undefined, id)}
+        onClose={close}
+      />
       {known ? (
-        <StackPanel id={id} inference={inferences.find((i) => i.id === id)} name={name} />
+        <StackPanel
+          id={id}
+          inference={inferences.find((i) => i.id === id)}
+          name={inferences.some((i) => i.id === id) ? name : undefined}
+        />
       ) : (
         <p className="panel-b fact-line">No such inference</p>
       )}
     </>
   );
+}
+function renderViewBeside(path: string, state: HostState | undefined, close: () => void) {
+  const view = state?.views.find((v) => v.path === path);
+  if (view && state)
+    return (
+      <>
+        <PanelHead what="Instrument" whose={viewTitle(path)} onClose={close} />
+        <div className="side-page">
+          <AgentPlace state={state} agent={view.agent} name={path} />
+        </div>
+      </>
+    );
+  return <ViewBeside key={path} path={path} {...stateProps(state)} onClose={close} />;
 }
 function renderPanelContent(
   panel: string,
@@ -374,8 +405,7 @@ function renderPanelContent(
 ) {
   if (/^(file|entry|message):/.test(panel))
     return <Evidence key={panel} value={panel} {...stateProps(state)} onClose={close} />;
-  if (panel.startsWith("view:"))
-    return <ViewBeside key={panel} path={panel.slice("view:".length)} {...stateProps(state)} onClose={close} />;
+  if (panel.startsWith("view:")) return renderViewBeside(panel.slice("view:".length), state, close);
   if (panel.startsWith("exchange:")) {
     const [, a, b] = panel.split(":");
     return (
@@ -396,35 +426,295 @@ function renderPanelContent(
   }
   return renderStack(panel, name, inferences, close);
 }
-export function Panel({ panel, place, state }: { panel: string; place: Place; state?: HostState | undefined }) {
+const SPECIAL_TAB_LABELS: Record<string, string> = {
+  browse: "Add view",
+  changes: "Changes",
+  stack: "Stack",
+  compare: "Stack edit",
+};
+function tabLabel(address: string, state?: HostState): string {
+  const colon = address.indexOf(":");
+  const kind = address.slice(0, colon);
+  const value = address.slice(colon + 1);
+  if (kind === "agent") return state?.trajectories.find((t) => t.id === value)?.name ?? value;
+  if (kind === "terminal") return `Terminal ${value.slice(0, 8)}`;
+  if (kind === "file") return value.split("/").at(-1) || value;
+  if (kind === "view") return viewTitle(value);
+  return `${SPECIAL_TAB_LABELS[kind] ?? kind} ${value}`.trim();
+}
+
+function SideEntry({ row, name }: { row: StoredEntry; name: string }) {
+  const { entry, seq } = row;
+  const message = entry.type === "message" ? entry.message : null;
+  const title = message ? whoOf(message) : entry.type;
+  const body = message ? <MessageView message={message} /> : <Output value={JSON.stringify(entry, null, 2)} head />;
+  return (
+    <article className="side-entry">
+      <p className="fact-line">
+        <button className="link" onClick={() => go(paths.trajectory(name, entry.id))}>
+          #{seq}
+        </button>
+        <b>{title}</b>
+        <When at={entry.timestamp} />
+      </p>
+      {message && (message.role === "assistant" || message.role === "user") ? (
+        body
+      ) : (
+        <details>
+          <summary>{title}</summary>
+          {body}
+        </details>
+      )}
+    </article>
+  );
+}
+
+function SideRecordRows({ error, entries, name }: { error: string; entries: StoredEntry[] | null; name: string }) {
+  if (error) return <p className="fact-line">{error}</p>;
+  if (!entries) return <p className="fact-line">Reading…</p>;
+  if (!entries.length) return <p className="fact-line">No entries yet.</p>;
+  return entries.map((row) => <SideEntry key={row.entry.id} row={row} name={name} />);
+}
+
+// A side record follows committed entries without taking over the main record's keyboard navigation or composer.
+function AgentBeside({ name, state, close }: { name: string; state: HostState | undefined; close: () => void }) {
+  const [entries, setEntries] = useState<StoredEntry[] | null>(null);
+  const [error, setError] = useState("");
+  const [before, setBefore] = useState<number>();
+  const scroll = useRef<HTMLDivElement>(null);
+  const following = useRef(true);
+  const agent = state?.trajectories.find((t) => t.name === name || t.id === name);
+  useEffect(() => {
+    let current = true;
+    api.entriesWindow(name, before === undefined ? {} : { before }).then(
+      (rows) => {
+        if (current) {
+          setEntries(rows);
+          setError("");
+        }
+      },
+      (e: Error) => {
+        if (current) setError(e.message);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [name, state, before]);
+  useEffect(() => {
+    const body = scroll.current;
+    if (body && following.current) body.scrollTop = body.scrollHeight;
+  }, [entries]);
+  return (
+    <>
+      <PanelHead what="Agent record" whose={agent?.name ?? name} onClose={close} />
+      <div className="side-record-actions">
+        {agent && <span className="label">{agent.state}</span>}
+        <button className="link" onClick={() => go(paths.trajectory(name))}>
+          Open full record
+        </button>
+        <button
+          className="link"
+          disabled={!entries?.length || entries[0]!.seq <= 1}
+          onClick={() => {
+            following.current = false;
+            if (scroll.current) scroll.current.scrollTop = 0;
+            setBefore(entries![0]!.seq);
+          }}
+        >
+          Earlier
+        </button>
+        <button
+          className="link"
+          disabled={before === undefined}
+          onClick={() => {
+            following.current = true;
+            setBefore(undefined);
+          }}
+        >
+          Latest
+        </button>
+      </div>
+      <div
+        className="panel-b side-record"
+        ref={scroll}
+        onScroll={() => {
+          const body = scroll.current;
+          if (body) following.current = body.scrollHeight - body.scrollTop - body.clientHeight < 48;
+        }}
+      >
+        <SideRecordRows entries={entries} error={error} name={name} />
+      </div>
+    </>
+  );
+}
+
+function SideBrowser({ state, close }: { state: HostState | undefined; close: () => void }) {
+  const [reference, setReference] = useState("");
+  const closed = recentlyClosedTabs().filter((tab) => !sideTabs().includes(tab));
+  const item = (address: string, label: string) => (
+    <button key={address} className="btn side-choice" onClick={() => openSide(address)}>
+      {label}
+    </button>
+  );
+  return (
+    <>
+      <PanelHead what="Open beside" onClose={close} />
+      <div className="panel-b side-browser">
+        {closed.length > 0 && (
+          <>
+            <span className="label">Recently closed</span>
+            {closed.map((tab) => item(tab, tabLabel(tab, state)))}
+          </>
+        )}
+        <span className="label">Agents</span>
+        {state?.trajectories.map((agent) => item(`agent:${agent.name}`, agent.name))}
+        <span className="label">Terminals</span>
+        {state?.terminals.map((term) => item(`terminal:${term.id}`, `${term.foreground} · ${term.id.slice(0, 8)}`))}
+        <span className="label">Instruments</span>
+        {state?.views.map((view) => item(`view:${view.path}`, `${viewTitle(view.path)} · ${view.agent}`))}
+        {item("changes:", "Workspace changes")}
+        <form
+          className="form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const value = reference.trim();
+            if (value)
+              openSide(/^(file|entry|message|view|stack|compare|exchange):/.test(value) ? value : `file:${value}`);
+          }}
+        >
+          <label htmlFor="side-reference">File path or evidence reference</label>
+          <input
+            id="side-reference"
+            value={reference}
+            onChange={(event) => setReference(event.currentTarget.value)}
+            required
+          />
+          <button className="btn">Open reference</button>
+        </form>
+      </div>
+    </>
+  );
+}
+
+function SideTabBar({ panel, state }: { panel: string; state: HostState | undefined }) {
+  const tabs = sideTabs();
+  return (
+    <div className="side-tabbar">
+      <div role="tablist" aria-label="Side views" className="side-tabs">
+        {tabs.map((tab, index) => (
+          <div className="side-tab" key={tab} data-active={tab === panel}>
+            <button
+              role="tab"
+              aria-selected={tab === panel}
+              title={tab}
+              aria-controls="active-side-view"
+              tabIndex={tab === panel ? 0 : -1}
+              onClick={() => openSide(tab)}
+              onKeyDown={(event) => {
+                const shift = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+                if (!shift) return;
+                event.preventDefault();
+                const next = (index + shift + tabs.length) % tabs.length;
+                openSide(tabs[next]!);
+                requestAnimationFrame(() =>
+                  document.querySelector<HTMLButtonElement>(`.side-tabs [role=tab][aria-selected=true]`)?.focus(),
+                );
+              }}
+            >
+              {tabLabel(tab, state)}
+            </button>
+            <button
+              className="side-tab-close"
+              aria-label={`Close ${tabLabel(tab, state)} tab`}
+              onClick={() => closeSide(tab)}
+            >
+              ×
+            </button>
+          </div>
+        ))}
+      </div>
+      <button className="side-add" aria-label="Add side view" title="Add side view" onClick={() => openSide("browse:")}>
+        +
+      </button>
+      <button
+        className="side-add"
+        aria-label="Reopen closed side view"
+        title="Reopen closed side view"
+        onClick={reopenSide}
+      >
+        ↶
+      </button>
+    </div>
+  );
+}
+
+export function Panel({
+  panel,
+  place,
+  state,
+  onQuoteTerminal,
+}: {
+  panel: string;
+  place: Place;
+  state?: HostState | undefined;
+  onQuoteTerminal: (to: string | null, text: string) => void;
+}) {
   const [inferences, setInferences] = useState<Inference[]>([]);
   const aside = useRef<HTMLElement>(null);
   const name = place.view === "trajectory" ? place.name : undefined;
   useEffect(() => {
-    if (name) api.inferences(name).then(setInferences, () => setInferences([]));
-  }, [name, state]);
-  useEffect(() => {
-    const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "F6") return;
-      event.preventDefault();
-      if (aside.current?.contains(document.activeElement)) record()?.focus({ preventScroll: true });
-      else aside.current?.focus();
-    };
-    addEventListener("keydown", onKey);
-    return () => removeEventListener("keydown", onKey);
-  }, []);
+    if (name && panel.startsWith("stack:")) api.inferences(name).then(setInferences, () => setInferences([]));
+  }, [name, state, panel]);
   const close = () => {
     const inside = aside.current?.contains(document.activeElement);
-    setParam("panel", null);
-    if (inside) record()?.focus({ preventScroll: true });
+    closeSide(panel);
+    if (inside)
+      requestAnimationFrame(() => {
+        const active = document.querySelector<HTMLButtonElement>(".side-tabs [role=tab][aria-selected=true]");
+        if (active) active.focus({ preventScroll: true });
+        else (record() ?? document.getElementById("main"))?.focus({ preventScroll: true });
+      });
   };
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === "Escape" && !event.defaultPrevented && !document.querySelector("[popover]:popover-open")) close();
   };
-  const content = renderPanelContent(panel, state, name, inferences, close);
+  let content;
+  if (panel.startsWith("agent:")) content = <AgentBeside name={panel.slice(6)} state={state} close={close} />;
+  else if (panel.startsWith("terminal:")) {
+    const id = panel.slice(9);
+    content =
+      place.view === "terminal" && place.id === id ? (
+        <>
+          <PanelHead what="Terminal" whose={id.slice(0, 8)} onClose={close} />
+          <p className="panel-b">This terminal is already open in the main view.</p>
+        </>
+      ) : (
+        <TerminalView id={id} onClose={close} onQuote={onQuoteTerminal} />
+      );
+  } else if (panel === "browse:") content = <SideBrowser state={state} close={close} />;
+  else if (panel === "changes:")
+    content = (
+      <>
+        <PanelHead what="Workspace changes" onClose={close} />
+        <div className="side-page">
+          <WorkspaceChanges />
+        </div>
+      </>
+    );
+  else content = renderPanelContent(panel, state, name, inferences, close);
   return (
     <aside ref={aside} className="panel" aria-label="Side panel" tabIndex={-1} onKeyDown={onKeyDown}>
-      {content}
+      <SideTabBar panel={panel} state={state} />
+      <div
+        role="tabpanel"
+        aria-label={tabLabel(panel, state)}
+        id="active-side-view"
+        className="side-content"
+        key={panel}
+      >
+        {content}
+      </div>
     </aside>
   );
 }

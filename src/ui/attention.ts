@@ -5,7 +5,7 @@ import type { ZodType } from "zod";
 import { useContext, useEffect, useRef, useState } from "react";
 import { showRefusal } from "./api.ts";
 import type { HostState, HumanRequest, OpenChoice, StoredEntry, TrajectoryInfo } from "./api.ts";
-import { below, indexOf, Live, quiet, topOf } from "./facts.ts";
+import { below, indexOf, Live, needOf, quiet, topOf } from "./facts.ts";
 import { decodePreference, nullableNumberMap, numberMap, stringList } from "./preferences.ts";
 import {
   archiveCandidates,
@@ -16,6 +16,7 @@ import {
   markedDone,
 } from "./archive-policy.ts";
 import { viewTitle } from "./marks.tsx";
+import { offerUndo } from "./presentation-undo.tsx";
 
 export type Need = {
   key: string;
@@ -155,7 +156,13 @@ function useLocal<T>(key: string, schema: ZodType<T>, fallback: T) {
 
 export function togglePin(name: string) {
   const pins = local(PINS, stringList, []);
-  save(PINS, pins.includes(name) ? pins.filter((pin) => pin !== name) : [...pins, name]);
+  const pinned = pins.includes(name);
+  save(PINS, pinned ? pins.filter((pin) => pin !== name) : [...pins, name]);
+  if (pinned)
+    offerUndo(`Unpinned ${name}`, () => {
+      const current = local(PINS, stringList, []);
+      if (!current.includes(name)) save(PINS, [...current, name]);
+    });
 }
 
 export const usePins = () => new Set(useLocal(PINS, stringList, []));
@@ -170,13 +177,23 @@ function markDone(state: HostState, name: string, choices: readonly OpenChoice[]
     return reason ? [{ name: t.name, reason }] : [];
   });
   const eligible = all.filter((t) => !blocked.some((b) => b.name === t.name));
+  const pins = local(PINS, stringList, []);
+  const done = local(DONE, nullableNumberMap, {});
+  const removed = pins.filter((pin) => eligible.some((t) => t.name === pin));
   save(
     PINS,
-    local(PINS, stringList, []).filter((pin) => !eligible.some((t) => t.name === pin)),
+    pins.filter((pin) => !removed.includes(pin)),
   );
-  save(DONE, {
-    ...local(DONE, nullableNumberMap, {}),
-    ...Object.fromEntries(eligible.map((t) => [t.id, t.last_seq ?? -1])),
+  save(DONE, { ...done, ...Object.fromEntries(eligible.map((t) => [t.id, t.last_seq ?? -1])) });
+  offerUndo(`Archived ${name}`, () => {
+    const current = local(DONE, nullableNumberMap, {});
+    for (const t of eligible) {
+      if (current[t.id] !== (t.last_seq ?? -1)) continue;
+      if (Object.hasOwn(done, t.id)) current[t.id] = done[t.id]!;
+      else delete current[t.id];
+    }
+    save(DONE, current);
+    save(PINS, [...new Set([...local(PINS, stringList, []), ...removed])]);
   });
   return blocked;
 }
@@ -207,7 +224,13 @@ export const lastVisit = sessionStorage.getItem(VISIT) || null;
 
 export const isArchived = (tiers: Tiers, t: TrajectoryInfo) => tiers.done.has(t.name) || tiers.autoArchived.has(t.name);
 
-export type Tiers = { quiet: Set<string>; unseen: Map<string, number>; done: Set<string>; autoArchived: Set<string> };
+export type Tiers = {
+  snoozed: Map<string, number>;
+  quiet: Set<string>;
+  unseen: Map<string, number>;
+  done: Set<string>;
+  autoArchived: Set<string>;
+};
 
 // A low-frequency clock independent of host events. Catch up immediately after sleep or a background tab.
 function useArchiveClock() {
@@ -227,6 +250,58 @@ function useArchiveClock() {
     };
   }, [live]);
   return clock;
+}
+
+const SNOOZE = "apple-pi-snooze";
+
+export function snoozeAgent(id: string, name: string, until: number | null) {
+  const current = local(SNOOZE, numberMap, {});
+  const before = current[id];
+  if (until === null) delete current[id];
+  else current[id] = until;
+  save(SNOOZE, current);
+  if (until !== null)
+    offerUndo(`Snoozed ${name}`, () => {
+      const latest = local(SNOOZE, numberMap, {});
+      if (latest[id] !== until) return;
+      if (before === undefined) delete latest[id];
+      else latest[id] = before;
+      save(SNOOZE, latest);
+    });
+}
+
+export function snoozeBlocked(state: HostState, t: TrajectoryInfo, needs: Need[]) {
+  return needOf(state, t) <= 2 || needs.some((need) => needForAgent(state, t, need));
+}
+
+function needForAgent(state: HostState, t: TrajectoryInfo, need: Need) {
+  if (need.who === t.name) return true;
+  if (!("choice" in need)) return false;
+  if (need.choice.agent !== null) return need.choice.agent === t.name;
+  const task = state.tasks.find((task) => task.id === need.task);
+  return Boolean(task?.participants.some((p) => p.name === t.name));
+}
+
+function useSnooze(state: HostState | undefined, needs: Need[], clock: number) {
+  const marks = useLocal(SNOOZE, numberMap, {});
+  const active = new Map<string, number>();
+  const expired: TrajectoryInfo[] = [];
+  // An urgent event breaks the deferral permanently, rather than re-snoozing once answered.
+  for (const t of state?.trajectories ?? []) {
+    const until = marks[t.id];
+    if (until === undefined) continue;
+    if (until <= clock || snoozeBlocked(state!, t, needs)) expired.push(t);
+    else active.set(t.name, until);
+  }
+  useEffect(() => {
+    if (!expired.length) return;
+    const latest = local(SNOOZE, numberMap, {});
+    const remove = expired.filter((t) => latest[t.id] === marks[t.id]);
+    if (!remove.length) return;
+    for (const t of remove) delete latest[t.id];
+    save(SNOOZE, latest);
+  });
+  return active;
 }
 
 // Quiet additions wait for navigation. Archive additions also happen on a clock, even in a long-lived idle tab.
@@ -250,6 +325,7 @@ export function useTiers(state: HostState | undefined, needs: Need[] = []): Tier
     save(DONE, existing);
   }, [state]);
   const clock = useArchiveClock();
+  const snoozed = useSnooze(state, needs, clock);
   const held = useRef<{
     at: string;
     clock: number;
@@ -265,7 +341,11 @@ export function useTiers(state: HostState | undefined, needs: Need[] = []): Tier
   const kept = heldCandidates(held.current?.quietAt === quietAt ? held.current.quiet : undefined, now);
   const choices = needs.flatMap((need) => ("choice" in need ? [need.choice] : []));
   const snapshot = previous?.clock === clock ? previous.auto : undefined;
-  const auto = holdArchive(state, archiveCandidates(state, unseen, pins, marked, choices, Date.now()), snapshot);
+  const auto = holdArchive(
+    state,
+    archiveCandidates(state, unseen, new Set([...pins, ...snoozed.keys()]), marked, choices, Date.now()),
+    snapshot,
+  );
   held.current = { at, clock, quietAt, quiet: kept, auto };
 
   // Viewing an archived record exposes it in the rail without permanently undoing its archive status.
@@ -278,6 +358,7 @@ export function useTiers(state: HostState | undefined, needs: Need[] = []): Tier
   const manual = markedDone(state, pins, marked, choices);
   const autoArchived = new Set([...auto.keys()].filter((name) => !manual.has(name)));
   return {
+    snoozed,
     quiet: kept,
     unseen,
     done: new Set([...manual, ...[...autoArchived].filter((name) => name !== current)]),

@@ -6,7 +6,7 @@ import * as api from "./api.ts";
 import { openNeeds } from "./attention.ts";
 import type { Checkpoint, HostState } from "./api.ts";
 import { clock } from "./api.ts";
-import { busy, dollars, elapsed, stopsAll, useNow } from "./facts.ts";
+import { busy, elapsed, stopsAll, useNow } from "./facts.ts";
 import { KEYS, Kbd } from "./keys.tsx";
 import { Path } from "./path.tsx";
 import { ask, Copy } from "./controls.tsx";
@@ -15,6 +15,7 @@ export { ask, Copy } from "./controls.tsx";
 export { When, fullTime } from "./time.tsx";
 import { go, paths, useRoute } from "./route.ts";
 import "./shell.css";
+import { UsageInspector } from "./usage-inspector.tsx";
 
 export { applyTheme, isDark, toggleTheme } from "./settings.tsx";
 import { Settings, toggleTheme } from "./settings.tsx";
@@ -412,9 +413,7 @@ export function HostBar({
           </button>
           <span className="group meters">
             <BashMeter bash={state.bash} lost={lost} />
-            <span className="cell spend" aria-label={`Spend ${dollars(spend)}`}>
-              <span className="v">{dollars(spend)}</span>
-            </span>
+            <UsageInspector spend={spend} lost={lost} />
           </span>
           <span className="group acts">
             <CheckpointDialog lost={lost} stateDir={state.host.state_dir} />

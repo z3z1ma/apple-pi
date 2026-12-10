@@ -8,6 +8,7 @@ import "./palette.css";
 import "./evidence.css";
 import "./panel.css";
 import "./sheet.css";
+import { AnnotationProvider } from "./annotations.tsx";
 import { InlineRenderer, ViewRegistry } from "./render-context.ts";
 import { registry } from "./views/registry.tsx";
 import { useEffect, useRef, useState, type RefObject } from "react";
@@ -16,6 +17,8 @@ import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import * as api from "./api.ts";
 import type { HostState, HumanRequest, OpenChoice } from "./api.ts";
 import { needsOf, openNeeds, useNotifications, useTabSignals } from "./attention.ts";
+import { PresentationUndo } from "./presentation-undo.tsx";
+import { SnoozeDialog } from "./snooze-dialog.tsx";
 import { trackAttention } from "./notification-events.ts";
 import { installSoundUnlock, playNotificationSound } from "./notification-sounds.ts";
 import { AgentCard } from "./card.tsx";
@@ -89,7 +92,7 @@ async function openReference(place: Place, setRefusal: (message: string) => void
 
 async function openNonView(ref: string, setRefusal: (message: string) => void) {
   if (/^observation:\d+$/.test(ref)) return go(paths.observations(Number(ref.slice(12))));
-  if (/^(file|message):/.test(ref)) return setParam("panel", ref);
+  if (/^(file|message):/.test(ref) || /^entry:.*#image=/.test(ref)) return setParam("panel", ref);
   if (ref.startsWith("task:")) return go(paths.task(Number(ref.slice("task:".length))));
   if (ref.startsWith("agent:")) return go(paths.trajectory(ref.slice("agent:".length)));
   const address = ref.slice("entry:".length).replace(/#.*$/, "");
@@ -462,60 +465,78 @@ function renderApp({
       <InlineRenderer.Provider value={InlineView}>
         <ViewRegistry.Provider value={registry}>
           <Workspace.Provider value={workspace}>
-            <div className={`app${lost ? " lost" : ""}`}>
-              <a
-                className="skip btn"
-                href="#main"
-                onClick={(e) => (e.preventDefault(), document.getElementById("main")?.focus())}
-              >
-                Skip to the main view
-              </a>
-              <HostBar
-                {...stateProps(state)}
-                connected={connected}
-                lastEvent={lastEvent}
-                waiting={needs.length}
-                onPalette={() => setPalette(true)}
-              />
-              {renderStatus(stopped, state, current, entry, place)}
-              <div className={`body${panel ? " with-panel" : ""}`}>
-                <div id="drawer" className="drawer" popover="auto">
-                  <Rail {...stateProps(state)} place={place} needs={needs} />
-                </div>
-                {renderMain({
-                  state,
-                  lost,
-                  lastEvent,
-                  view,
-                  refusal,
-                  setRefusal,
-                  place,
-                  to,
-                  task,
-                  owner,
-                  open,
-                  setAnswering,
-                  composer,
-                  handle,
-                  connected,
-                  setActs,
-                })}
-                {panel && <Panel panel={panel} place={place} {...stateProps(state)} />}
-                {state && <NeedsSheet state={state} needs={needs} onCompose={answer} />}
-                <Palette
+            <AnnotationProvider
+              context={task ? `task:${task.id}` : owner ? `agent:${owner}` : "floor"}
+              live={connected && Boolean(state) && place.view !== "terminal"}
+              onSave={(text, ref) => handle.current?.annotate(text, ref)}
+            >
+              <div className={`app${lost ? " lost" : ""}`}>
+                <a
+                  className="skip btn"
+                  href="#main"
+                  onClick={(e) => (e.preventDefault(), document.getElementById("main")?.focus())}
+                >
+                  Skip to the main view
+                </a>
+                <HostBar
                   {...stateProps(state)}
-                  place={place}
-                  chosen={chosen}
-                  open={palette}
-                  onClose={() => setPalette(false)}
+                  connected={connected}
+                  lastEvent={lastEvent}
                   waiting={needs.length}
-                  needs={needs}
+                  onPalette={() => setPalette(true)}
                 />
-                <Layout {...stateProps(state)} place={place} needs={needs} panel={Boolean(panel)} />
-                <KeySheet />
-                <AgentCard {...stateProps(state)} needs={needs} />
+                {renderStatus(stopped, state, current, entry, place)}
+                <div className={`body${panel ? " with-panel" : ""}`}>
+                  <div id="drawer" className="drawer" popover="auto">
+                    <Rail {...stateProps(state)} place={place} needs={needs} />
+                  </div>
+                  {renderMain({
+                    state,
+                    lost,
+                    lastEvent,
+                    view,
+                    refusal,
+                    setRefusal,
+                    place,
+                    to,
+                    task,
+                    owner,
+                    open,
+                    setAnswering,
+                    composer,
+                    handle,
+                    connected,
+                    setActs,
+                  })}
+                  {panel && (
+                    <Panel
+                      panel={panel}
+                      place={place}
+                      {...stateProps(state)}
+                      onQuoteTerminal={(to, text) => {
+                        go(to ? paths.trajectory(to) : paths.floor);
+                        requestAnimationFrame(() => handle.current?.insert(text));
+                      }}
+                    />
+                  )}
+                  {state && <NeedsSheet state={state} needs={needs} onCompose={answer} />}
+                  <Palette
+                    {...stateProps(state)}
+                    place={place}
+                    chosen={chosen}
+                    open={palette}
+                    onClose={() => setPalette(false)}
+                    waiting={needs.length}
+                    needs={needs}
+                  />
+                  <Layout {...stateProps(state)} place={place} needs={needs} panel={Boolean(panel)} />
+                  <KeySheet />
+                  <PresentationUndo />
+                  <SnoozeDialog state={state} needs={needs} />
+                  <AgentCard {...stateProps(state)} needs={needs} />
+                </div>
               </div>
-            </div>
+            </AnnotationProvider>
           </Workspace.Provider>
         </ViewRegistry.Provider>
       </InlineRenderer.Provider>

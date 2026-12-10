@@ -1,0 +1,57 @@
+.record-find-toggle {
+  flex: none;
+}
+.record-toolbar:has(.record-find) {
+  flex-wrap: wrap;
+}
+.record-find {
+  flex: 0 0 100%;
+  order: 1;
+  display: grid;
+  gap: var(--s1);
+  min-width: 0;
+  padding-bottom: var(--s1);
+}
+.record-find-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  flex-wrap: wrap;
+}
+.record-find-controls input {
+  min-width: 8rem;
+  flex: 1;
+}
+.record-find-count,
+.record-find-location {
+  color: var(--fg-3);
+  font: 400 var(--mono-s)/1.4 var(--f-mono);
+}
+.record-find-hit {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+  text-align: left;
+  overflow: hidden;
+}
+.record-find-location {
+  flex: none;
+}
+.record-find-snippet {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.record-find-snippet mark {
+  background: var(--fg);
+  color: var(--bg);
+}
+.record-find-error {
+  overflow-wrap: anywhere;
+}
+
+.log ::highlight(record-match) {
+  background: var(--fg);
+  color: var(--bg);
+}

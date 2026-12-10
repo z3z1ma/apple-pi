@@ -64,7 +64,7 @@ function append(context: string, attachment: Attachment) {
 
 // The upload belongs to its original draft, even when the composer unmounts on a terminal page.
 async function upload(context: string, files: File[], attached: Attachment[]) {
-  if (!files.length || statusOf(context).uploading) return;
+  if (!files.length || statusOf(context).uploading) return false;
   setStatus(context, { uploading: true, error: "" });
   try {
     checkFiles(files, attached);
@@ -73,9 +73,15 @@ async function upload(context: string, files: File[], attached: Attachment[]) {
       append(context, attachment);
     }
     setStatus(context, idle);
+    return true;
   } catch (error) {
     setStatus(context, { uploading: false, error: error instanceof Error ? error.message : String(error) });
+    return false;
   }
+}
+
+export function addDraftFiles(context: string, files: File[]) {
+  return upload(context, files, readDraft(context).attachments);
 }
 
 export function useComposerAttachments(
