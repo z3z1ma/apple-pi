@@ -105,7 +105,7 @@ interface Live {
 }
 
 // The spec's suggested starting value for the host-wide Bash budget, not a measured safe capacity.
-const BASH_BUDGET = 500;
+const BASH_BUDGET = 50;
 
 interface ModelChoice {
   model?: string | undefined;

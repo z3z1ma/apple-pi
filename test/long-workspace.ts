@@ -794,7 +794,7 @@ export async function longWorkspace(stateDir: string) {
       `$${a.usage.cost.toFixed(4)}`,
       `UTC now ${iso(clock())}`,
       `${elapsed} min elapsed since ${iso(a.createdAt)}`,
-      `bash ${int(0, 40)}/500, 0 queued`,
+      `bash ${int(0, 40)}/50, 0 queued`,
     ].join(" | ");
     return store.addInference({
       trajectory_id: a.id,

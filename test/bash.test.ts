@@ -91,7 +91,7 @@ test("monitors, host-wide admission, expectation fork points and readings at eve
     [[watcherId, "running", watcherPgid, 1]],
     "the handle is visible to the agent in SQL",
   );
-  assert.deepEqual(host.state().bash, { reserved: 1, total: 500, queued: 0 });
+  assert.deepEqual(host.state().bash, { reserved: 1, total: 50, queued: 0 });
 
   // Cancelling the handle from the host kills the group, releases the reservation and wakes Mira with the exit note.
   host.cancelCommand(watcherId);
@@ -577,7 +577,7 @@ test("a command the shell or its output files refuse, at launch or while it runs
         command: `mkdir -p ${dirname(output(5))} && mkfifo ${output(5)} && (head -c 1 ${output(5)} > /dev/null &)`,
       })),
       call("bash", { command: "yes" }),
-      call("bash", { command: "echo never", load: 501 }),
+      call("bash", { command: "echo never", load: 51 }),
       say("done"),
     ],
   });
@@ -589,7 +589,7 @@ test("a command the shell or its output files refuse, at launch or while it runs
   assert.match(textOf(requests.Mira![5]!.at(-1)), /Command 5 failed writing its output: EPIPE: broken pipe, write\.$/);
   assert.equal(
     textOf(requests.Mira![6]!.at(-1)),
-    "Command 6 was refused: its load 501 is more than the host's whole Bash budget of 500.",
+    "Command 6 was refused: its load 51 is more than the host's whole Bash budget of 50.",
   );
   assert.deepEqual(db("SELECT id, state FROM commands ORDER BY id"), [
     [1, "failed"],
