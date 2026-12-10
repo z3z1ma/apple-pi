@@ -18,9 +18,9 @@ Three intellectual influences shape Apple Pi. The first is [the Bitter Lesson](h
 
 [Freehand](https://arxiv.org/abs/2612.02442) takes this seriously. Give a capable model a shell, an editable working context and a minimal request loop. Let the model choose its strategy instead of encoding planning, reflection and compaction into the harness. Apple Pi shares that premise, but extends it to the organization of work itself.
 
-![Editorial illustration of a few shared modular components giving rise to different structures](docs/figures/primitives.webp)
+![Layered architecture: a real computer, Apple Pi primitives and agent-composed workflows](docs/figures/primitives.png)
 
-*Different structures, the same handful of parts. The platform provides the means of composition, not the resulting form.*
+*Different workflows, the same underlying host primitives. The host does not implement these workflows as separate modes.*
 
 The third influence, [Unix](https://www.bell-labs.com/usr/dmr/www/hist.html), explains why Apple Pi goes beyond Bash. A shell provides a universal means of operating a computer. An agent with that alone could implement message delivery, process supervision, shared locks, event queues and an entire task system. In principle, any of these can emerge. But universality and convenience are different properties. Reconstructing these mechanisms is usually not the work the agent was asked to do.
 
@@ -34,7 +34,7 @@ Most chat interfaces treat an agent as a conversation that runs to completion. A
 
 The core loop is simple. The host constructs a request from the agent's working context. A model produces a response, choosing whether to call tools; the host executes those calls and returns recorded results into context. The model decides when to stop or suspend. The host is responsible for making that execution observable and for delivering events that may wake an idle agent. There is no inference while an agent is waiting.
 
-![Editorial illustration of an adjustable window onto an intact archival record, with a branch and a feedback loop](docs/figures/reasoning-loop.webp)
+![Reasoning loop showing working context, the model, host tools, durable history and historical forks](docs/figures/reasoning-loop.png)
 
 *A working window and a permanent record are two separate objects. The window can change without rewriting the record.*
 
@@ -54,9 +54,9 @@ Consider a design problem. An agent can examine the requirements, ask a peer to 
 
 None of these is a distinct built-in Apple Pi workflow. They are patterns that can emerge from the same primitives. The agent can choose to follow a familiar plan–implement–review sequence, but it can also abandon the plan as new evidence makes that sensible. The organization itself becomes something the participants can reason about.
 
-![Editorial illustration of independent threads that cross, pause, branch and resume without central orchestration](docs/figures/organization.webp)
+![Two independent agents coordinating through messages, waits and results](docs/figures/organization.png)
 
-*Independent lines of work meet, exchange information, pause and separate again. There is no central thread through which all work must pass.*
+*One possible coordination pattern: an agent requests independent verification, suspends, and resumes on the peer’s recorded outcome.*
 
 The mechanisms are deliberately general. For example, a message can carry a reference to evidence, an event wait can suspend an agent until several independent results have arrived, and a task provides a durable place for shared work. Agents need not keep an expensive model invocation alive while the computer or a peer is working on their behalf.
 
@@ -84,7 +84,7 @@ A fixed dashboard makes a similar assumption to a fixed orchestration graph: tha
 
 Apple Pi lets agents build their own instruments. They can write a JSON or HTML view as an ordinary file, refer to measurements and artifacts, and present it to the human beside the durable record. These views can be specific to one task and discarded or rewritten when the question changes.
 
-![Editorial illustration of a shared workshop assembling source evidence into a bespoke comparison instrument](docs/figures/workspace.webp)
+![Agent, human, task-specific view, source evidence and independent host controls](docs/figures/workspace.png)
 
 *The instrument is built for a particular comparison. It can change while the evidence underneath remains available.*
 
