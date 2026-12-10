@@ -1,3 +1,5 @@
+import { createConsultations } from "./consultation.ts";
+import { snapshotContext } from "./consultation-branch.ts";
 import { elicitationAnswerOperation, elicitationOperations } from "./elicitation-operations.ts";
 import { taskBudgetText } from "./task-accounting.ts";
 import { taskWorkspace } from "./task-namespace.ts";
@@ -231,6 +233,22 @@ export async function createHost({
     writeFileSync(join(stateDir, ".gitignore"), "/*\n!/.gitignore\n!/shared/\n");
   store.addWorkspace(cwd);
   let closed = false;
+  const consultations = createConsultations({
+    store,
+    runtime: modelRuntime,
+    changed: emitState,
+    modelFor: (id) => (id === `${model.provider}/${model.id}` ? model : resolveModel(id)),
+    snapshot: (t) => {
+      const chosen = t.model ? resolveModel(t.model) : model;
+      return {
+        id: t.id,
+        name: t.name,
+        model: `${chosen.provider}/${chosen.id}`,
+        effort: t.effort ?? defaultEffort,
+        context: snapshotContext(contexts.current(t).stack, Math.max(1000, Math.floor(chosen.contextWindow * 1.5))),
+      };
+    },
+  });
   const admission = createAdmission(BASH_BUDGET, (reading) => {
     store.setBashReading(identity.id, reading);
     emitState();
@@ -390,6 +408,7 @@ export async function createHost({
       })),
       requests: store.humanRequests(),
       elicitations: store.elicitations.list(),
+      consultations: store.consultations.list(),
       attention,
       bash: admission.reading(),
       commands: store.activeCommands(identity.id),
@@ -770,6 +789,7 @@ export async function createHost({
     }),
     ...tasks.operations,
     ...elicitationOperations(store, emitState),
+    ...consultations.operations,
     attentivenessOperation(store, emitState),
     taskExecutionOperation(store, { cancel: cancelTaskWork, resume: resumeTaskWork, changed: emitState }),
     defineOperation({
@@ -1616,6 +1636,7 @@ export async function createHost({
   }
 
   async function cancelTaskWork(task: number) {
+    consultations.cancelTask(task);
     const { runs, commands: owned } = store.taskExecution.status(task);
     const reason = `because task ${task} execution was cancelled`;
     await Promise.all([
@@ -1745,6 +1766,7 @@ export async function createHost({
   }
 
   const controls = [
+    ...consultations.controls,
     elicitationAnswerOperation(store, emitState),
     defineOperation({
       name: "deadline",
@@ -1816,6 +1838,7 @@ export async function createHost({
   // Processes in terminals keep running; the fact names the terminals that are still live. The workspace's services
   // wait for the human.
   async function stopAll() {
+    consultations.suspendAll();
     const live = terminals.list().map((t) => `${t.id} (opened by ${t.opened_by})`);
     await made!.pause();
     await commands.cancelOwned(WORKSPACE, "because the human stopped all work");
@@ -1828,12 +1851,14 @@ export async function createHost({
         ? `; ${live.length > 1 ? "terminals" : "terminal"} ${fewOf(live)} ${live.length > 1 ? "are" : "is"} still live`
         : "",
     );
+    consultations.cancelAll();
   }
 
   let stopping: Promise<void> | undefined;
   function stop({ startupFailed = false }: { startupFailed?: boolean } = {}) {
     stopping ??= (async () => {
       closed = true;
+      consultations.close();
       if (rewinds.size) await Promise.allSettled(rewinds.values());
       clearTimeout(waitTimer);
       idleAttention.stop();
@@ -1884,12 +1909,14 @@ export async function createHost({
     watchers.add(reportBrokenDebts);
     watchers.add(checkSelects);
     watchers.add(checkDeferredRuns);
+    watchers.add(consultations.check);
     watchers.add(idleAttention.check);
     // Schedule recovery after host construction, including direct (non-HTTP) embedding.
     setImmediate(() => {
       if (closed) return;
       checkSelects();
       checkDeferredRuns();
+      consultations.check();
       idleAttention.check();
       for (const id of store.pendingSelectResumes()) {
         const t = store.trajectoryById(id);

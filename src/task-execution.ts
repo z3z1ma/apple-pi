@@ -55,7 +55,16 @@ export function taskExecutionStore(db: DatabaseSync) {
     status(task: number) {
       const runs = activeRuns(task);
       const commands = activeCommands(task);
-      return { task, mode: mode(task), idle: runs.length === 0 && commands.length === 0, runs, commands };
+      const consultationBusy = db
+        .prepare("SELECT 1 FROM consultation_attempts WHERE task_id=? AND ended_at IS NULL LIMIT 1")
+        .get(task);
+      return {
+        task,
+        mode: mode(task),
+        idle: runs.length === 0 && commands.length === 0 && !consultationBusy,
+        runs,
+        commands,
+      };
     },
     setMode(task: number, next: ExecutionMode, actor: string | null) {
       if (mode(task) !== next)

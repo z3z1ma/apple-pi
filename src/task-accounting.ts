@@ -161,12 +161,14 @@ export function createTaskAccounting(db: DatabaseSync) {
       .prepare(`WITH RECURSIVE tree(id) AS (
         SELECT ? UNION ALL SELECT t.id FROM tasks t JOIN tree ON t.parent_id=tree.id WHERE ?
       ), owned(id) AS (SELECT run_id FROM run_task_owners WHERE task_id IN (SELECT id FROM tree)),
-      model AS (SELECT u.* FROM entry_usage u JOIN assistant_entry_run_owners e ON e.trajectory_id=u.trajectory_id AND e.seq=u.seq WHERE e.run_id IN owned),
+      branches AS (SELECT * FROM consultation_attempts WHERE task_id IN (SELECT id FROM tree)),
+      model AS (SELECT input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,cost FROM entry_usage u JOIN assistant_entry_run_owners e ON e.trajectory_id=u.trajectory_id AND e.seq=u.seq WHERE e.run_id IN owned
+        UNION ALL SELECT input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,cost FROM branches WHERE ended_at IS NOT NULL AND cost IS NOT NULL),
       cmds AS (SELECT c.* FROM commands c JOIN command_run_owners o ON o.command_id=c.id WHERE o.run_id IN owned),
       terms AS (SELECT t.* FROM terminals t JOIN terminal_run_owners o ON o.terminal_id=t.id WHERE o.run_id IN owned)
-      SELECT (SELECT count(*) FROM owned) AS runs,
-        (SELECT count(*) FROM coordination_runs WHERE id IN owned AND ended_at IS NULL) AS active_runs,
-        (SELECT count(*) FROM inference_run_owners WHERE run_id IN owned) AS inferences,
+      SELECT (SELECT count(*) FROM owned)+(SELECT count(*) FROM branches) AS runs,
+        (SELECT count(*) FROM coordination_runs WHERE id IN owned AND ended_at IS NULL)+(SELECT count(*) FROM branches WHERE ended_at IS NULL) AS active_runs,
+        (SELECT count(*) FROM inference_run_owners WHERE run_id IN owned)+(SELECT count(*) FROM branches) AS inferences,
         count(*) AS responses, count(*)-count(cost) AS unknown_cost, coalesce(sum(cost),0) AS usd,
         coalesce(sum(input_tokens),0) AS input_tokens, coalesce(sum(output_tokens),0) AS output_tokens,
         coalesce(sum(cache_read_tokens),0) AS cache_read_tokens, coalesce(sum(cache_write_tokens),0) AS cache_write_tokens,
