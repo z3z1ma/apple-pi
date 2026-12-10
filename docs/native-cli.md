@@ -9,7 +9,7 @@ bun scripts/build-native.ts
 node scripts/smoke-native.mjs
 ```
 
-The build output is `dist/native/apple-pi`, for the build machine's platform and architecture. An alternate output path can be provided as the first argument to either script. The smoke test copies the binary into a separate temporary directory and uses a fresh HOME and a placeholder OpenAI key, checking help, version, the view checker, desktop startup, local HTTP, bundled prompt discovery and a live read-only SQLite query, then clean shutdown. It does not issue a model request.
+The build output is `dist/native/apple-pi`, for the build machine's platform and architecture. An alternate output path can be provided as the first argument to either script. The smoke test copies the binary into a separate temporary directory and uses a fresh HOME and a placeholder OpenAI key, checking help, version, bundled OAuth and Bedrock provider loaders, the view checker, desktop startup, local HTTP, bundled prompt discovery and a live read-only SQLite query, then clean shutdown. The Bedrock check constructs a synthetic request and deliberately stops at the payload hook before transport. No provider request is sent.
 
 Run the binary from the workspace directory. The [CLI reference](cli-reference.md) documents the shared public commands, environment, model/auth configuration, state and shutdown. Browser startup is the default; the experimental [desktop shell](desktop.md) uses the same executable. This is not the independent [native Pi extension](native-reference.md).
 

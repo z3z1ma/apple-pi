@@ -31,6 +31,7 @@ try {
   assert.match(run("--help"), /Usage: apple-pi/);
   assert.match(run("--version"), /^\d+\.\d+\.\d+/);
   assert.match(run("__check-oauth"), /Bundled OAuth loaders OK/);
+  assert.match(run("__check-bedrock"), /Bundled Bedrock loader OK/);
   writeFileSync(
     join(root, "view.json"),
     JSON.stringify({ root: "x", elements: { x: { type: "Text", props: { text: "hello" } } } }),

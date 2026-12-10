@@ -70,7 +70,25 @@ else if (command === "__reader") (await import(${JSON.stringify(join(root, "src/
 else {
   const { registerBunOAuthFlows } = await import("@earendil-works/pi-ai/bun-oauth");
   registerBunOAuthFlows();
-  if (command === "__check-oauth") {
+  // Bedrock also uses a computed module URL by default. Use the SDK's
+  // public registration hook and embed its AWS implementation in the binary.
+  const { setBedrockProviderModule } = await import("@earendil-works/pi-ai/api/bedrock-converse-stream.lazy");
+  const { bedrockProviderModule } = await import("@earendil-works/pi-ai/bedrock-provider");
+  setBedrockProviderModule(bedrockProviderModule);
+  if (command === "__check-bedrock") {
+    const { amazonBedrockProvider } = await import("@earendil-works/pi-ai/providers/amazon-bedrock");
+    const provider = amazonBedrockProvider();
+    const model = provider.getModels()[0];
+    const sentinel = "Native Bedrock payload smoke: stop before transport";
+    const result = await provider.streamSimple(model, {
+      messages: [{ role: "user", content: "Smoke", timestamp: Date.now() }],
+    }, {
+      apiKey: "synthetic-access", env: { AWS_REGION: "us-east-1", AWS_EC2_METADATA_DISABLED: "true" },
+      onPayload() { throw new Error(sentinel); },
+    }).result();
+    if (!result.errorMessage?.includes(sentinel)) throw new Error("Bundled Bedrock loader failed: " + result.errorMessage);
+    console.log("Bundled Bedrock loader OK");
+  } else if (command === "__check-oauth") {
     // Exercise the same lazy loaders as the host; no login, refresh, storage, or network.
     const { openaiProvider } = await import("@earendil-works/pi-ai/providers/openai");
     const { openaiCodexProvider } = await import("@earendil-works/pi-ai/providers/openai-codex");
