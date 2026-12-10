@@ -222,12 +222,13 @@ function removedWith(host: Host, path: string) {
 
 // The real path of a file or directory in the working directory, a task directory, an agent's own directory or the
 // shared home; anything else is refused.
-const rootsOf = (host: Host) =>
-  Promise.all(
-    [host.cwd, host.agentsRoot, host.sharedRoot, ...host.store.tasks().map((task) => task.dir)].map((dir) =>
-      realpath(dir).catch(() => null),
-    ),
-  );
+const configuredRoots = (host: Host) => [
+  host.cwd,
+  host.agentsRoot,
+  host.sharedRoot,
+  ...host.store.tasks().map((task) => task.dir),
+];
+const rootsOf = (host: Host) => Promise.all(configuredRoots(host).map((dir) => realpath(dir).catch(() => null)));
 async function served(host: Host, path: string, roots?: (string | null)[]) {
   const real = await realpath(path).catch((error: Error) => {
     throw removedWith(host, path) ?? error;
@@ -252,7 +253,17 @@ export async function readTaskFile(host: Host, path: string) {
 
 // What is at a path in a task directory or the working directory: a directory's entries, or a file's revision.
 export async function pathFacts(host: Host, path: string) {
-  const real = await served(host, path);
+  // Absolute-path completion can navigate toward an allowed root without listing unrelated directories.
+  const real = await served(host, path).catch((error: Error) => {
+    if (!isAbsolute(path)) throw error;
+    const names = configuredRoots(host).flatMap((root) => {
+      const tail = relative(resolve(path), root);
+      return tail && !isAbsolute(tail) && tail !== ".." && !tail.startsWith(`..${sep}`) ? [tail.split(sep)[0]!] : [];
+    });
+    if (!names.length) throw error;
+    return [...new Set(names)].sort().map((name) => ({ name, dir: true }));
+  });
+  if (Array.isArray(real)) return { entries: real };
   if (!(await stat(real)).isDirectory()) return { revision: revisionOf(await readFile(real)) };
   const entries = await readdir(real, { withFileTypes: true });
   return {

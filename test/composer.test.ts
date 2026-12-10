@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { type Page } from "playwright-core";
+import { pathFacts } from "../src/instruments/files.ts";
 import {
   call,
   launchBrowser,
@@ -115,9 +116,26 @@ test("the composer addresses agents with @, keeps drafts per addressee, recalls,
     await mention(page, "@not", "notes.txt");
     const reference = `file:${work}/notes.txt@${revision(join(work, "notes.txt"))}`;
     await page.locator(`.composer .refs-row button.ref[data-ref="${reference}"]`).waitFor();
+    // Absolute completion starts at the filesystem root and picks the same revision-qualified chip.
+    await field.fill("See @/");
+    const firstDir = work.split("/")[1]!;
+    await page.locator('#mention-list [data-group="Files"]', { hasText: `/${firstDir}/` }).waitFor();
+    const unrelated = tempDir("apple-pi-unrelated-");
+    const parent = await pathFacts(host, dirname(work));
+    assert.ok(parent.entries?.some((entry) => join(dirname(work), entry.name) === work));
+    assert.ok(!parent.entries?.some((entry) => join(dirname(work), entry.name) === unrelated));
+    await assert.rejects(pathFacts(host, unrelated), /in no task directory/);
+    const nested = join(work, "MixedCase");
+    mkdirSync(nested);
+    const absolute = join(nested, "Details.txt");
+    writeFileSync(absolute, "absolute reference\n");
+    await field.fill(`See @${nested}/Det`);
+    await page.locator('#mention-list [data-group="Files"]', { hasText: absolute }).click();
+    const absoluteReference = `file:${absolute}@${revision(absolute)}`;
+    await page.locator(`.composer .refs-row button.ref[data-ref="${absoluteReference}"]`).waitFor();
     await sendButton.click();
     await until(
-      () => bodies().includes(`See\n\nReferences:\n- ${reference}`),
+      () => bodies().includes(`See\n\nReferences:\n- ${reference}\n- ${absoluteReference}`),
       "the message with the exact file reference",
     );
     await page.waitForFunction(() => !document.querySelector<HTMLTextAreaElement>("form.composer textarea")!.value);

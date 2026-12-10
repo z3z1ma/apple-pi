@@ -108,7 +108,7 @@ The workspace must read as well with a thousand historical agents as with two. T
 - The composer is one field. `@` opens a typeahead (agents with their live state, tasks, files, a new agent); arrows and Enter pick, Escape closes.
 - A mentioned agent receives the message. Recipients are shown as chips above the field, and Send names them. There is no separate recipient field.
 - Starting an agent is writing its first message to "a new agent". A name is optional; the host gives a short distinct one.
-- Evidence the human picked (lines, entries, files) shows as chips and travels as exact references.
+- Evidence the human picked (lines, entries, files) shows as chips and travels as exact references. File completion accepts relative paths (`@./`) and absolute paths (`@/`) within the host’s allowed directories.
 - A draft survives leaving the view and returns with its addressee. Up in an empty field recalls the human's last message to that addressee.
 
 ## Agent-made views

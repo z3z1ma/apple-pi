@@ -357,7 +357,7 @@ export function Composer({ state, to, context, answering, onAnswered, input, han
   useEffect(() => {
     if (!mentionOpen) return;
     for (const root of roots) {
-      const dir = `${root}/${token!.query.slice(0, token!.query.lastIndexOf("/") + 1)}`;
+      const dir = `${root}${folder}`;
       if (!(dir in listed))
         api.pathAt(dir).then(
           (at) => setListed((l) => ({ ...l, [dir]: at.entries ?? [] })),
@@ -1210,6 +1210,10 @@ function addressingOf(message: Message, to: Addressee | null, state: HostState |
   return { base, task, taskInfo, broadcast, agents, reached, addressed };
 }
 
+function fileRootHint(root: string, cwd: string, taskId: number | undefined) {
+  return !root ? "absolute path" : root === `${cwd}/` ? "working directory" : `task ${taskId}`;
+}
+
 function appendFileRows({
   rows,
   roots,
@@ -1226,20 +1230,21 @@ function appendFileRows({
   state: HostState;
   token: NonNullable<ReturnType<typeof tokenAt>>;
 }) {
+  const folder = token.query.slice(0, token.query.lastIndexOf("/") + 1);
   for (const root of roots)
-    for (const item of listed[`${root}/${token.query.slice(0, token.query.lastIndexOf("/") + 1)}`] ?? [])
+    for (const item of listed[`${root}${folder}`] ?? [])
       if (matchesFile(item.name, leaf)) {
-        const relative = `${token.query.slice(0, token.query.lastIndexOf("/") + 1)}${item.name}`;
-        const where = root === state.cwd ? "working directory" : `task ${taskInfo?.id}`;
+        const relative = `${folder}${item.name}`;
+        const where = fileRootHint(root, state.cwd, taskInfo?.id);
         rows.push({
-          key: `file:${root}/${relative}`,
+          key: `file:${root}${relative}`,
           group: "Files",
           label: item.dir ? `${relative}/` : relative,
           hint: where,
           lead: item.dir ? "/" : "·",
           pick: item.dir
             ? () => update({ text: replaceToken(`@${relative}/`) })
-            : () => void pickFile(`${root}/${relative}`),
+            : () => void pickFile(`${root}${relative}`),
         });
       }
 }
@@ -1369,9 +1374,12 @@ function mentionContext(
   agents: string[],
 ) {
   const open = Boolean(live && token && token.start !== closedAt);
-  const query = token?.query.toLowerCase() ?? "";
-  const roots = [...new Set([taskInfo?.dir, state?.cwd].filter((dir): dir is string => Boolean(dir)))];
-  const folder = query.slice(0, query.lastIndexOf("/") + 1);
+  const path = token?.query ?? "";
+  const query = path.toLowerCase();
+  const roots = path.startsWith("/")
+    ? [""]
+    : [...new Set([taskInfo?.dir, state?.cwd].filter((dir): dir is string => Boolean(dir)).map((dir) => `${dir}/`))];
+  const folder = path.slice(0, path.lastIndexOf("/") + 1);
   const leaf = query.slice(folder.length);
   const entriesOf = agents[0] ?? null;
   return { open, query, roots, folder, leaf, entriesOf };
