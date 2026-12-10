@@ -27,7 +27,7 @@ running. An idle process is not proof of successful completion.
 `idle_since` the idle timing baseline, and `idle_last_wake_at` the last recorded
 interval wake time.
 
-`focused_task_id` is current focus, `spawn_task_id` is the original assignment,
+`focused_task_id` is current focus, `spawn_task_id` is the original assignment until released by closure,
 and `active_run_task_id` is the owner captured at admission for the active run.
 These may differ; see [run ownership at admission](task-execution.md) for the precedence. `run_owner_recorded` distinguishes an explicit unowned
 active run from an old run for which there is no accounting record; it is false
@@ -59,7 +59,7 @@ per active membership, focus, claim, spawn assignment, owned active run, owned
 queued/running command or owned non-ended terminal. `role` identifies which
 relationship the row represents; `record_key` identifies the corresponding
 record (text). `spawn_assignment` records the original assignment of a non-retired
-trajectory, not necessarily the next run's owner. Claim owners can be human or
+trajectory until the assigned task closes, not necessarily the next run's owner. The original assignment remains in `spawn_task_owners`; `released_spawn_task_owners` records its release. Claim owners can be human or
 trajectory; the other roles use trajectory IDs. Execution ownership follows the
 actual run, not current membership or focus.
 

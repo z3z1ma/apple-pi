@@ -1147,8 +1147,8 @@ export async function longWorkspace(stateDir: string) {
     if (status === "closed") a.task = null;
     const outcome = status === "closed" ? pick(OUTCOMES) : undefined;
     yield* act(a, null, toolCall("set_task_status", { task, status, ...(outcome ? { outcome } : {}) }), function* () {
-      store.setTaskStatus(task, status, outcome ?? null, a.id);
-      notice(task, a, outcome ? `Status ${status}: ${outcome}` : `Status ${status}.`);
+      const transition = store.setTaskStatus(task, status, outcome ?? null, a.id);
+      if (transition.notice === undefined) notice(task, a, `Status ${status}.`);
       yield 0;
       const text = `Task ${task} is ${status}.${status === "closed" ? " Requests without disposition: none." : ""}`;
       return { text, details: { text } };

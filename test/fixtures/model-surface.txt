@@ -535,7 +535,7 @@ Set a task's one-line title. Its description is task.md in its directory. Partic
 }
 
 # tool task_join
-Join a task and make it your focus; other participants are unaffected. With `pickup`, join only if the task is ready and has no participants. With `when`, join only if that read-only introspect query, `params` bound to its ?, returns a row. The check and the join are one atomic step with no other change between them: agents that want the same work under one rule cannot both take it. The result states the task's facts. Participants get a notice at their next inference.
+Join a non-closed task and make it your focus; other participants are unaffected. With `pickup`, join only if the task is ready and has no participants. With `when`, join only if that read-only introspect query, `params` bound to its ?, returns a row. The check and the join are one atomic step with no other change between them: agents that want the same work under one rule cannot both take it. The result states the task's facts. Participants get a notice at their next inference.
 {
   "type": "object",
   "required": [
@@ -599,7 +599,7 @@ Read immutable task closure records, newest first, and a completion cursor (0 if
 }
 
 # tool task_status
-Set a task to draft, ready, blocked or closed. Blocked requires a nonblank reason and optional refs; update a blocker by setting blocked again with changed metadata. Blocked describes work, not execution admission, and suppresses quiescence reminders. Closing needs legacy `outcome` text or explicit `completion` (success/failure/cancelled), may include a structured `result`, and returns unanswered requests and non-closed children. Any non-closed status reopens a closed task. Participants get a notice at their next inference.
+Set a task to draft, ready, blocked or closed. Blocked requires a nonblank reason and optional refs; update a blocker by setting blocked again with changed metadata. Blocked describes work, not execution admission, and suppresses quiescence reminders. Closing needs legacy `outcome` text or explicit `completion` (success/failure/cancelled), may include a structured `result`, and returns unanswered requests and non-closed children. Closure ends all participation, focus on that task, and its spawn assignments, with quiet notices; active execution is unchanged. Any non-closed status reopens a closed task without restoring assignments. Participants get a notice at their next inference.
 {
   "type": "object",
   "required": [
@@ -2175,4 +2175,4 @@ Check a file with one formal engine. Returns JSON with the engine's version, the
 }
 
 # tokens
-9677
+9720

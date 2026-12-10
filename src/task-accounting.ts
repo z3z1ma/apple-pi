@@ -8,6 +8,10 @@ CREATE TABLE IF NOT EXISTS spawn_task_owners (
   trajectory_id TEXT PRIMARY KEY REFERENCES trajectories(id),
   task_id INTEGER NOT NULL REFERENCES tasks(id)
 );
+CREATE TABLE IF NOT EXISTS released_spawn_task_owners (
+  trajectory_id TEXT PRIMARY KEY REFERENCES spawn_task_owners(trajectory_id),
+  released_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS run_task_owners (
   run_id INTEGER PRIMARY KEY REFERENCES coordination_runs(id),
   task_id INTEGER REFERENCES tasks(id)
@@ -98,7 +102,8 @@ export function prospectiveTaskOwner(db: DatabaseSync, trajectoryId: string): nu
   }
   const inherited = db
     .prepare(`SELECT s.task_id FROM spawn_task_owners s JOIN tasks t ON t.id=s.task_id
-    WHERE s.trajectory_id=? AND t.status!='closed'`)
+    WHERE s.trajectory_id=? AND t.status!='closed'
+      AND NOT EXISTS (SELECT 1 FROM released_spawn_task_owners x WHERE x.trajectory_id=s.trajectory_id)`)
     .get(trajectoryId);
   return inherited ? Number(inherited.task_id) : null;
 }

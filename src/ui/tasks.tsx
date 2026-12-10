@@ -205,6 +205,7 @@ function CloseTaskForm({ task, done, cancel }: { task: TaskInfo; done: () => voi
           autoFocus
         />
       </label>
+      <p>Closing releases task assignments and quietly notifies affected agents. Active work is not stopped.</p>
       <div className="row">
         <button type="button" className="btn" onClick={cancel}>
           Keep {task.status}

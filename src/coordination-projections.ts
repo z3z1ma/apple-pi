@@ -35,6 +35,7 @@ FROM trajectories t
 LEFT JOIN focus f ON f.id=(SELECT max(id) FROM focus WHERE trajectory_id=t.id AND ended_at IS NULL)
 LEFT JOIN coordination_runs r ON r.id=(SELECT max(id) FROM coordination_runs WHERE trajectory_id=t.id AND ended_at IS NULL)
 LEFT JOIN spawn_task_owners so ON so.trajectory_id=t.id
+  AND NOT EXISTS (SELECT 1 FROM released_spawn_task_owners x WHERE x.trajectory_id=so.trajectory_id)
 LEFT JOIN run_task_owners ro ON ro.run_id=r.id
 LEFT JOIN run_completions c ON c.run_id=(SELECT max(r2.id) FROM coordination_runs r2 JOIN run_completions c2 ON c2.run_id=r2.id WHERE r2.trajectory_id=t.id)
 LEFT JOIN select_waits w ON w.trajectory_id=t.id
@@ -81,6 +82,7 @@ FROM active_claims c WHERE c.task_id IS NOT NULL
 UNION ALL
 SELECT so.task_id, 'trajectory', so.trajectory_id, 'spawn_assignment', so.trajectory_id
 FROM spawn_task_owners so JOIN trajectories t ON t.id=so.trajectory_id WHERE t.retired_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM released_spawn_task_owners x WHERE x.trajectory_id=so.trajectory_id)
 UNION ALL
 SELECT ro.task_id, 'trajectory', r.trajectory_id, 'run', cast(r.id AS TEXT)
 FROM coordination_runs r JOIN run_task_owners ro ON ro.run_id=r.id WHERE r.ended_at IS NULL AND ro.task_id IS NOT NULL

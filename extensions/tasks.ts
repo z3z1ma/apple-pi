@@ -806,6 +806,7 @@ function save(group: Group, task: TaskRecord): void {
 
 function workOn(group: Group, actor: Actor, id: number, pickup: boolean): { task: TaskDetails; joined: boolean } {
   const task = record(group, id);
+  if (task.status === "closed") throw Error(`Task ${id} is closed; reopen it before joining.`);
   const live = currentSessionIds(group);
   const current = task.participants.filter((p) => !p.left_at && live.has(p.session_id));
   if (pickup && (task.status !== "ready" || current.length))
@@ -887,30 +888,87 @@ function statusCompletion(group: Group, status: TaskStatus, options: StatusOptio
     throw Error("completion and result are valid only when closing a task.");
   return undefined;
 }
-function setStatus(group: Group, actor: Actor, id: number, status: TaskStatus, options: StatusOptions): TaskDetails {
-  const task = record(group, id);
-  const block = statusBlock(status, options);
+function clearTaskFocus(group: Group, task: number, recipients: Set<string>): void {
+  const focus = focused(group);
+  const remaining = focus.filter((entry) => entry.task !== task);
+  for (const entry of focus) if (entry.task === task) recipients.add(entry.session_id);
+  if (remaining.length !== focus.length) saveFocus(group, remaining);
+}
+function clearDefaultAssignments(group: Group, task: number, recipients: Set<string>): void {
+  for (const member of group.members.values()) {
+    if (member.defaultTask !== task) continue;
+    member.defaultTask = null;
+    if (member.stopped || member.stopping) continue;
+    const id = taskSessionId(group, member);
+    if (id) recipients.add(id);
+  }
+}
+/** End assignment without changing active runs, claims, children, or other task focuses. */
+function endParticipation(task: TaskRecord, timestamp: string): Set<string> {
+  const recipients = new Set<string>();
+  for (const participant of task.participants) {
+    if (participant.left_at) continue;
+    participant.left_at = timestamp;
+    recipients.add(participant.session_id);
+  }
+  return recipients;
+}
+function releaseTaskAssignment(group: Group, task: TaskRecord, recipients: Set<string>): void {
+  clearTaskFocus(group, task.id, recipients);
+  clearDefaultAssignments(group, task.id, recipients);
+}
+function noticeReleased(group: Group, task: TaskRecord, actor: string, recipients: Set<string>): void {
+  for (const sessionId of recipients)
+    group.notice?.(
+      sessionId,
+      `Task ${task.id} “${task.title}” closed by ${actor}. Your assignment ended; reopen and join again to work on it.`,
+    );
+}
+function reconcileClosedTask(group: Group, task: TaskRecord): void {
+  const last = task.status_history.findLast((change) => change.status === "closed");
+  const recipients = endParticipation(task, last?.changed_at ?? task.updated_at);
+  if (recipients.size) save(group, task);
+  releaseTaskAssignment(group, task, recipients);
+  noticeReleased(group, task, last?.changed_by ?? "unknown", recipients);
+}
+/** Upgrade legacy closed records in place without creating another completion. */
+export function reconcileClosedAssignments(group: Group): void {
+  for (const task of listTasks(group)) if (task.status === "closed") reconcileClosedTask(group, task);
+}
+function requireChangedStatus(task: TaskRecord, status: TaskStatus, block: ReturnType<typeof statusBlock>): void {
   if (
     task.status === status &&
     (status !== "blocked" ||
       (task.blocked_reason === block.blocked_reason &&
         JSON.stringify(task.blocked_refs) === JSON.stringify(block.blocked_refs)))
   )
-    throw Error(`Task ${id} is already ${status}.`);
+    throw Error(`Task ${task.id} is already ${status}.`);
+}
+function setStatus(group: Group, actor: Actor, id: number, status: TaskStatus, options: StatusOptions): TaskDetails {
+  const task = record(group, id);
+  const block = statusBlock(status, options);
+  requireChangedStatus(task, status, block);
   const completion = statusCompletion(group, status, options);
+  if (task.status === "closed") reconcileClosedTask(group, task);
   Object.assign(task, block);
   task.status = status;
   task.outcome = status === "closed" ? options.outcome?.trim() || null : null;
+  const timestamp = now();
   task.status_history.push({
     status,
     outcome: task.outcome,
     ...block,
     changed_by: actor.name,
     changed_session_id: actor.sessionId,
-    changed_at: now(),
+    changed_at: timestamp,
     ...(completion ? { completion } : {}),
   });
+  const released = status === "closed" ? endParticipation(task, timestamp) : new Set<string>();
+  // Commit closure and participation together before clearing the separate focus file.
+  // Reconciliation can repair stale focus after a process interruption, not undo a premature removal.
   save(group, task);
+  if (status === "closed") releaseTaskAssignment(group, task, released);
+  noticeReleased(group, task, actor.name, released);
   group.changed?.();
   return readTask(group, id);
 }
@@ -1031,7 +1089,7 @@ function commandError(ctx: ExtensionCommandContext, error: unknown): void {
   ctx.ui.notify(error instanceof Error ? error.message : String(error), "warning");
 }
 
-/** Direct task management only: no messages, scheduling, delegation, host or SQLite. */
+/** Direct task management and quiet closure notices: no scheduling, delegation, host or SQLite. */
 export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
   registerNamedTool(pi, {
     name: "task_create",
@@ -1081,7 +1139,7 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
     name: "task_join",
     label: "Work on task",
     description:
-      "Join a shared task and make it your focus; your identity is your native session ID, not a reusable display name. Other participants are unaffected. With pickup, join only if it is ready and unoccupied. The result states the task's facts. No agent is started or woken.",
+      "Join a shared task and make it your focus; your identity is your native session ID, not a reusable display name. Other participants are unaffected. Closed tasks must be reopened before joining. With pickup, join only if it is ready and unoccupied. The result states the task's facts. No agent is started or woken.",
     parameters: Type.Object({ task: ID, pickup: Type.Optional(Type.Boolean()) }, OBJECT),
     async execute(_id, { task: id, pickup = false }, _signal, _update, ctx) {
       const { group, actor } = need(pi, current, ctx);
@@ -1108,7 +1166,7 @@ export function installTasks(pi: ExtensionAPI, current: TaskCurrent): void {
     name: "task_status",
     label: "Set task status",
     description:
-      "Set a shared task to draft, ready, blocked or closed. Blocking requires a nonblank reason and accepts optional refs (array of strings); it does not change execution. Closing needs legacy outcome summary/reference or an explicit completion (success, failure, cancelled), with optional JSON result. Legacy closes are unspecified, not success. Draft/ready/blocked reopens without erasing completion history. Setting blocked again with changed reason or refs records an update. The result names non-closed child tasks; no agent is started.",
+      "Set a shared task to draft, ready, blocked or closed. Blocking requires a nonblank reason and accepts optional refs (array of strings); it does not change execution. Closing needs legacy outcome summary/reference or an explicit completion (success, failure, cancelled), with optional JSON result. Legacy closes are unspecified, not success. Closing ends participation and clears focus/default assignment for this task, with quiet notices; active runs and claims are unchanged. Draft/ready/blocked reopens without restoring assignments or erasing completion history. Setting blocked again with changed reason or refs records an update. The result names non-closed child tasks; no agent is started.",
     parameters: Type.Object(
       {
         task: ID,

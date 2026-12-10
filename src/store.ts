@@ -770,6 +770,7 @@ const beforePredicateNames = 314032386;
 const beforeAttachments = 694417728;
 const beforeAttentiveness = -590142963;
 const beforeBlockedStatus = -282950918;
+const beforeClosureRelease = 364188529;
 // Used by startup migration and the generated operator reference.
 export const recordSchemaVersions = {
   current: schemaId,
@@ -785,6 +786,7 @@ export const recordSchemaVersions = {
     beforeAttachments,
     beforeAttentiveness,
     beforeBlockedStatus,
+    beforeClosureRelease,
   ],
 };
 const derivedId = createHash("sha256").update(derived).digest().readInt32BE(0);
@@ -864,7 +866,7 @@ function migrateDatabase(db: DatabaseSync, version: number) {
   // SQLite requires turning FK enforcement off before a transaction that rebuilds referenced tables.
   db.exec("PRAGMA foreign_keys = OFF; BEGIN IMMEDIATE;");
   try {
-    if (version !== beforeBlockedStatus) {
+    if (version !== beforeBlockedStatus && version !== beforeClosureRelease) {
       if (version === beforeMessageRefs)
         db.exec("ALTER TABLE messages ADD COLUMN refs TEXT; ALTER TABLE script_calls ADD COLUMN result_json TEXT;");
       if (version !== beforeAttentiveness) db.exec("ALTER TABLE messages ADD COLUMN attachments TEXT;");
@@ -882,7 +884,8 @@ function migrateDatabase(db: DatabaseSync, version: number) {
       if (version !== beforeAttentiveness) migrateClaims(db);
     }
     db.exec("DROP VIEW IF EXISTS task_overview;");
-    migrateBlockedStatus(db);
+    db.exec("DROP VIEW IF EXISTS process_status; DROP VIEW IF EXISTS task_ownership;");
+    if (version !== beforeClosureRelease) migrateBlockedStatus(db);
     // Remaining changes are additive CREATE IF NOT EXISTS statements. Use the canonical definitions, with
     // the journal/foreign-key pragmas outside the transaction.
     db.exec(schema.slice(schema.indexOf("CREATE TABLE")));
@@ -1265,6 +1268,63 @@ export function openStore(path: string) {
       endMessageHolds(message, audience);
       return { id, accepted: true };
     });
+  }
+
+  // End membership and only focus on this task. Preserve assignment and execution history.
+  function releaseClosedTask(taskId: number, title: string, actor: string | null, summary: string, at: string) {
+    const audience = db
+      .prepare(`SELECT trajectory_id FROM participation WHERE task_id=?1 AND left_at IS NULL
+      UNION SELECT s.trajectory_id FROM spawn_task_owners s WHERE s.task_id=?1
+        AND NOT EXISTS (SELECT 1 FROM released_spawn_task_owners x WHERE x.trajectory_id=s.trajectory_id)
+        AND NOT EXISTS (SELECT 1 FROM focus f WHERE f.trajectory_id=s.trajectory_id)`)
+      .all(taskId)
+      .map((row): Audience => ({ trajectory_id: String(row.trajectory_id), reason: "participant", wake: false }));
+    db.prepare("UPDATE participation SET left_at=? WHERE task_id=? AND left_at IS NULL").run(at, taskId);
+    db.prepare(`UPDATE focus SET ended_at=?, end_seq=max(start_seq, (SELECT coalesce(max(e.seq), -1) FROM entries e WHERE e.trajectory_id=focus.trajectory_id))
+      WHERE task_id=? AND ended_at IS NULL`).run(at, taskId);
+    db.prepare(`INSERT OR IGNORE INTO released_spawn_task_owners
+      SELECT trajectory_id, ? FROM spawn_task_owners WHERE task_id=?`).run(at, taskId);
+    return acceptMessage(
+      {
+        send_id: null,
+        sender_id: actor,
+        task_id: taskId,
+        kind: "notice",
+        body: `${summary} Task ${taskId} “${title}” is closed; your participation or assignment has ended.`,
+        is_request: false,
+        responder_id: null,
+        answers: null,
+      },
+      audience,
+    ).id;
+  }
+
+  // Upgrade pre-release records without reopening tasks or rewriting completion history.
+  transaction(() => {
+    const stale = db
+      .prepare(`SELECT id, title FROM tasks t WHERE status='closed' AND (
+      EXISTS (SELECT 1 FROM participation p WHERE p.task_id=t.id AND p.left_at IS NULL) OR
+      EXISTS (SELECT 1 FROM focus f WHERE f.task_id=t.id AND f.ended_at IS NULL) OR
+      EXISTS (SELECT 1 FROM spawn_task_owners s WHERE s.task_id=t.id AND NOT EXISTS
+        (SELECT 1 FROM released_spawn_task_owners x WHERE x.trajectory_id=s.trajectory_id)))`)
+      .all();
+    for (const task of stale) releaseClosedTask(Number(task.id), String(task.title), null, "Status closed.", now());
+  });
+
+  function checkTaskJoin(taskId: number, pickup: boolean, when?: { sql: string; params: SQLInputValue[] }) {
+    const task = db.prepare("SELECT status FROM tasks WHERE id = ?").get(taskId);
+    if (!task) throw new Error(`No task ${taskId}.`);
+    if (task.status === "closed") throw new Error(`Task ${taskId} is closed; reopen it before joining.`);
+    const occupied = db.prepare("SELECT 1 FROM participation WHERE task_id = ? AND left_at IS NULL").get(taskId);
+    if (pickup && (occupied || task.status !== "ready"))
+      throw new Error(`Task ${taskId} is not ready and unoccupied; nothing changed.`);
+    if (when && !holds(when.sql, when.params))
+      throw new Error(`Task ${taskId}: the condition returned no row; nothing changed.`);
+  }
+
+  function checkBlocker(status: TaskStatus, blocker?: { reason: string; refs: string[] }) {
+    if (status === "blocked" && !blocker?.reason.trim()) throw new Error("A blocked task requires a nonblank reason.");
+    if (status !== "blocked" && blocker !== undefined) throw new Error("Blocker metadata is only for blocked tasks.");
   }
 
   const taskCompletion = taskCompletionStore(db);
@@ -1751,12 +1811,7 @@ export function openStore(path: string) {
       when?: { sql: string; params: SQLInputValue[] },
     ) {
       return transaction(() => {
-        const occupied = db.prepare("SELECT 1 FROM participation WHERE task_id = ? AND left_at IS NULL").get(taskId);
-        const ready = db.prepare("SELECT 1 FROM tasks WHERE id = ? AND status = 'ready'").get(taskId);
-        if (pickup && (occupied || !ready))
-          throw new Error(`Task ${taskId} is not ready and unoccupied; nothing changed.`);
-        if (when && !holds(when.sql, when.params))
-          throw new Error(`Task ${taskId}: the condition returned no row; nothing changed.`);
+        checkTaskJoin(taskId, pickup, when);
         const at = now();
         const member = db
           .prepare("SELECT 1 FROM participation WHERE task_id = ? AND trajectory_id = ? AND left_at IS NULL")
@@ -1806,21 +1861,33 @@ export function openStore(path: string) {
       blocker?: { reason: string; refs: string[] },
     ) =>
       transaction(() => {
-        if (status === "blocked" && !blocker?.reason.trim())
-          throw new Error("A blocked task requires a nonblank reason.");
-        if (status !== "blocked" && blocker !== undefined)
-          throw new Error("Blocker metadata is only for blocked tasks.");
+        checkBlocker(status, blocker);
         const reason = blocker?.reason ?? null;
         const refs = blocker ? JSON.stringify(blocker.refs) : null;
         db.prepare(
           "UPDATE tasks SET status = ?1, quiescent_since = CASE WHEN ?1 = 'ready' THEN quiescent_since END, blocked_reason = ?3, blocked_refs = ?4 WHERE id = ?2",
         ).run(status, taskId, reason, refs);
+        const at = now();
         const transition = db
           .prepare(
             "INSERT INTO task_status (task_id, status, outcome, changed_by, created_at, reason, refs) VALUES (?, ?, ?, ?, ?, ?, ?)",
           )
-          .run(taskId, status, outcome, changedBy, now(), reason, refs);
-        if (status === "closed") taskCompletion.recordTaskCompletion(transition.lastInsertRowid, completion, result);
+          .run(taskId, status, outcome, changedBy, at, reason, refs);
+        if (status === "closed") {
+          taskCompletion.recordTaskCompletion(transition.lastInsertRowid, completion, result);
+          const title = String(db.prepare("SELECT title FROM tasks WHERE id=?").get(taskId)!.title);
+          const summary = [completion, outcome].filter(Boolean).join(": ");
+          return {
+            notice: releaseClosedTask(
+              taskId,
+              title,
+              changedBy,
+              summary ? `Status closed: ${summary}.` : "Status closed.",
+              at,
+            ),
+          };
+        }
+        return {};
       }),
 
     // The task's requests that have no disposition.

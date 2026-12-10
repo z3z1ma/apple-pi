@@ -18,7 +18,7 @@ import {
   type SessionEntry,
 } from "@earendil-works/pi-coding-agent";
 import { profileProblem } from "./profile.ts";
-import { releaseClaims, readTask, taskWorkspace } from "./tasks.ts";
+import { releaseClaims, readTask, taskWorkspace, readTaskCompletions, reconcileClosedAssignments } from "./tasks.ts";
 import { admissionAllowed, prospectiveTask, observedRunUsage } from "./task-execution.ts";
 import {
   activeRun,
@@ -51,6 +51,8 @@ interface Envelope {
   text: string;
   delivery: Delivery;
   quiet: boolean;
+  /** Lifecycle notices are visible context, not application mail or select events. */
+  notice?: true;
   refs?: string[];
 }
 interface Member {
@@ -81,6 +83,7 @@ export interface Group {
   runtime?: Promise<ModelRuntime>;
   options: PeerOptions;
   notifyHuman(text: string): void;
+  notice?(sessionId: string, text: string): void;
   changed(): void;
 }
 
@@ -127,7 +130,7 @@ function customMessage(e: Envelope) {
     customType: MESSAGE,
     content: deliverText(e),
     display: true,
-    details: { id: e.id, from: e.from, quiet: e.quiet, refs: e.refs ?? [] },
+    details: { id: e.id, from: e.from, quiet: e.quiet, refs: e.refs ?? [], ...(e.notice ? { notice: true } : {}) },
   };
 }
 function messageId(message: { role: string; customType?: string; details?: unknown }): string | undefined {
@@ -159,7 +162,7 @@ function reconcile(group: Group, member: Member, branch: SessionEntry[]) {
 }
 
 /** Accepts a message into a recipient's mailbox. Acceptance is not delivery, and delivery is not a reply. */
-function accept(group: Group, to: Member, from: string, body: string, quiet = false, refs?: string[]) {
+function accept(group: Group, to: Member, from: string, body: string, quiet = false, refs?: string[], notice?: true) {
   if (group.closed) throw Error("The peer group is closed.");
   if (to.stopped || to.stopping) throw Error(`${to.name} is stopped and accepts no messages.`);
   const envelope: Envelope = {
@@ -168,11 +171,14 @@ function accept(group: Group, to: Member, from: string, body: string, quiet = fa
     text: body,
     delivery: "queued",
     quiet,
+    ...(notice ? { notice } : {}),
     ...(refs ? { refs } : {}),
   };
   to.recent = `${from}: ${body}`;
   to.mailbox.push(envelope);
-  to.pump();
+  // A lifecycle notice must not start a run, even if unrelated waking mail was
+  // previously queued behind an execution gate that the closure just released.
+  if (!notice || !to.mailbox.some((e) => e.delivery === "queued" && !e.quiet)) to.pump();
   group.changed();
   return envelope.id;
 }
@@ -301,6 +307,10 @@ async function peerModel(group: Group, ctx: ExtensionContext) {
   return { runtime, model };
 }
 
+function taskClosureCursor(group: Group, task: number): string {
+  return readTaskCompletions(group, task).cursor;
+}
+
 async function spawn(
   group: Group,
   ctx: ExtensionContext,
@@ -309,6 +319,7 @@ async function spawn(
   sessionManager: SessionManager,
   defaultTask: number | null,
   cwd: string,
+  assignmentCursor: string | undefined,
 ): Promise<Member> {
   const { runtime, model } = await peerModel(group, ctx);
   requireOpen(group);
@@ -345,8 +356,20 @@ async function spawn(
       },
     });
     requireOpen(group);
-    const member = peerMember(group, name, origin, session, defaultTask);
+    // A close may have happened during asynchronous peer initialization, possibly followed by a reopen.
+    const assignmentReleased = defaultTask !== null && taskClosureCursor(group, defaultTask) !== assignmentCursor;
+    const member = peerMember(group, name, origin, session, assignmentReleased ? null : defaultTask);
     group.members.set(key(name), member);
+    if (assignmentReleased)
+      accept(
+        group,
+        member,
+        "host",
+        `Task ${defaultTask} closed during peer launch. Your assignment ended; reopen and join again to work on it.`,
+        true,
+        undefined,
+        true,
+      );
     group.changed();
     return member;
   } catch (error) {
@@ -421,6 +444,13 @@ function newGroup(ctx: ExtensionContext, options: PeerOptions): Group {
     dir: resolve(dirname(file), ".apple-pi-peers", ctx.sessionManager.getSessionId()),
     notifyHuman: (t) => {
       if (ctx.hasUI) ctx.ui.notify(t, "warning");
+    },
+    notice(sessionId, text) {
+      for (const member of this.members.values()) {
+        if (member.stopped || member.stopping) continue;
+        const id = member.session?.sessionManager.getSessionId() ?? (member.origin === null ? this.sessionId : null);
+        if (id === sessionId) accept(this, member, "host", text, true, undefined, true);
+      }
     },
     changed: () => {},
   };
@@ -625,13 +655,18 @@ function installPeerTools(pi: ExtensionAPI, current: () => { group: Group; name:
     if (!me || profileProblem(pi, ctx)) return;
     event.systemPromptOptions.customPrompt = `Your name is ${me.name}.\n${event.systemPromptOptions.customPrompt ?? ""}\nOne agent does one thing at a time; you are not limited to one. Look for opportunities to work concurrently, explore independently, or benefit from a second perspective. Spawn or fork other agents when doing so would improve the work or shorten the time to completion. Coordinate with them using send (quiet by default; set wake:true when a new run is needed), select (wait without polling), and exit (send a final handoff and settle). A message from another agent begins "From: <name>". They share your filesystem; their working directory may differ. A task namespace changes cwd, not isolation or access controls.`;
   });
-  function assignedLaunch(group: Group, ctx: ExtensionContext, task?: number, namespace = false) {
+  function validateLaunchTask(group: Group, task: number | undefined, namespace: boolean) {
     if (namespace && task === undefined) throw Error("namespace:true requires an explicit task.");
-    if (task !== undefined) readTask(group, task);
+    if (task !== undefined && readTask(group, task).status === "closed")
+      throw Error(`Task ${task} is closed; reopen it before assigning work.`);
+  }
+  function assignedLaunch(group: Group, ctx: ExtensionContext, task?: number, namespace = false) {
+    validateLaunchTask(group, task, namespace);
     const owner =
       task ?? prospectiveTask(group, ctx.sessionManager.getSessionId(), find(group, current()!.name)?.defaultTask);
     if (!admissionAllowed(group, owner)) throw Error(`Task ${owner} is not admitting new peer runs.`);
-    return { owner, cwd: namespace ? taskWorkspace(group, task!) : ctx.cwd };
+    const assignmentCursor = owner === null ? undefined : taskClosureCursor(group, owner);
+    return { owner, cwd: namespace ? taskWorkspace(group, task!) : ctx.cwd, assignmentCursor };
   }
   registerNamedTool(pi, {
     name: "spawn",
@@ -650,10 +685,10 @@ function installPeerTools(pi: ExtensionAPI, current: () => { group: Group; name:
     async execute(_id, { name, message, task, namespace }, _signal, _update, ctx) {
       const { group, name: me } = need(ctx);
       const peer = freshName(group, name);
-      const { owner, cwd } = assignedLaunch(group, ctx, task, namespace);
+      const { owner, cwd, assignmentCursor } = assignedLaunch(group, ctx, task, namespace);
       mkdirSync(group.dir, { recursive: true, mode: 0o700 });
       const member = await admit(group, peer, () =>
-        spawn(group, ctx, peer, me, SessionManager.create(cwd, group.dir), owner, cwd),
+        spawn(group, ctx, peer, me, SessionManager.create(cwd, group.dir), owner, cwd, assignmentCursor),
       );
       if (message) accept(group, member, me, message);
       return text(message ? `Started ${peer}.` : `Created ${peer}; it is idle until a message reaches it.`);
@@ -676,10 +711,10 @@ function installPeerTools(pi: ExtensionAPI, current: () => { group: Group; name:
     async execute(toolCallId, { name, message, task, namespace }, _signal, _update, ctx) {
       const { group, name: me } = need(ctx);
       const peer = freshName(group, name);
-      const { owner, cwd } = assignedLaunch(group, ctx, task, namespace);
+      const { owner, cwd, assignmentCursor } = assignedLaunch(group, ctx, task, namespace);
       const entries = forkBranch(ctx, toolCallId);
       const member = await admit(group, peer, () =>
-        spawn(group, ctx, peer, me, writeFork(group, ctx, entries, cwd), owner, cwd),
+        spawn(group, ctx, peer, me, writeFork(group, ctx, entries, cwd), owner, cwd, assignmentCursor),
       );
       if (message) accept(group, member, me, message);
       return text(`Forked ${peer} from ${me} through entry ${entries.at(-1)?.id ?? "(start)"}.`);
@@ -786,7 +821,7 @@ function installPeerTools(pi: ExtensionAPI, current: () => { group: Group; name:
     name: "select",
     label: "Wait for events",
     description:
-      "Wait within this live native session for any/all matching queued peer messages, peer idle states, task_status, state (key or prefix with after cursor), task_control, task_budget, task_result, lock_release, lock_available, run_completion ({agent,outcome?,runId? or after?}), or timeout_ms leaves. Nest nonempty {any:[...]} and {all:[...]} arbitrarily up to 32 levels; root timeout_ms is a separate deadline. No polling or inference until completion. Message matches consume mail into this tool result. Escape/stop aborts; waits are not restart-durable.",
+      "Wait within this live native session for any/all matching queued peer messages, peer idle states, task_status, state (key or prefix with after cursor), task_control, task_budget, task_result, lock_release, lock_available, run_completion ({agent,outcome?,runId? or after?}), or timeout_ms leaves. Nest nonempty {any:[...]} and {all:[...]} arbitrarily up to 32 levels; root timeout_ms is a separate deadline. No polling or inference until completion. Message matches consume direct mail into this tool result; lifecycle notices do not satisfy message waits. Escape/stop aborts; waits are not restart-durable.",
     parameters: SELECT_PARAMETERS,
     prepareArguments: prepareSelectArguments,
     async execute(_id, params, signal, _update, ctx) {
@@ -941,6 +976,7 @@ export function installForeground(
       },
     };
     g.members.set(key(NAME_FG), fg);
+    reconcileClosedAssignments(g);
   });
   pi.on("agent_start", (_event, ctx) => {
     if (group?.sessionId === ctx.sessionManager.getSessionId()) fgCtx = ctx;

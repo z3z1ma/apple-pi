@@ -199,14 +199,19 @@ test("tasks, sends with attention and links are host records that SQL observes",
     assert.deepEqual(JSON.parse(textOf(lastResult("Mira", 2))).rows, [["draft", 0]]);
     assert.equal(
       textOf(lastResult("Mira")),
-      `Task 1 is closed. Requests without disposition: message:${ask} (response needed from Mira). Tasks in it not closed: 2 (draft).`,
+      `Task 1 is closed. All participants and task assignments released. Requests without disposition: message:${ask} (response needed from Mira). Tasks in it not closed: 2 (draft).`,
     );
     assert.deepEqual(
       rows(
         stateDir,
         "SELECT body, (SELECT count(*) FROM deliveries WHERE message_id = m.id) FROM messages m WHERE kind = 'notice' ORDER BY id DESC LIMIT 1",
       ),
-      [["Status closed: Marker is .ready; see repro.txt", 0]],
+      [
+        [
+          "Status closed: Marker is .ready; see repro.txt. Task 1 “Find the marker bug” is closed; your participation or assignment has ended.",
+          1, // Ada inherited the task when Mira started her.
+        ],
+      ],
     );
 
     // A late request reaches the last closer quietly and does not reopen the task.

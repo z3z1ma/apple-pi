@@ -210,7 +210,7 @@ const key = (name: string) => name.replace(/^@/, "").toLowerCase();
 
 function matchingMail(member: Member, event: Extract<WaitEvent, { message: unknown }>) {
   const from = event.message.from;
-  const mail = member.mailbox.find((e) => e.delivery === "queued" && (!from || key(e.from) === key(from)));
+  const mail = member.mailbox.find((e) => e.delivery === "queued" && !e.notice && (!from || key(e.from) === key(from)));
   return mail ? { event, mail: [mail] } : undefined;
 }
 function peerIdle(group: Group, name: string) {

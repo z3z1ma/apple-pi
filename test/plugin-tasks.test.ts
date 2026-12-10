@@ -196,7 +196,7 @@ test("direct task tools persist metadata, descriptions, focus, provenance and st
       case 8:
         return call("task_status", { task: 1, status: "closed", outcome: "Documented in task.md" });
       case 9:
-        return call("task_leave", { task: 1 });
+        return call("read_task", { task: 1 });
       default:
         return say("done");
     }
@@ -218,7 +218,7 @@ test("direct task tools persist metadata, descriptions, focus, provenance and st
     assert.equal(first.source_task_id, null);
     assert.equal(first.participants.length, 1);
     assert.equal(first.participants[0].name, "main");
-    assert.ok(first.participants[0].left_at, "leaving is durable participation history");
+    assert.ok(first.participants[0].left_at, "closure durably ends participation");
     assert.deepEqual(
       first.status_history.map((s: any) => [s.status, s.changed_by]),
       [
@@ -697,6 +697,115 @@ test("native task ownership is fixed per run, namespace sets cwd, and paused adm
     assert.equal(reading.remaining.responses, -5);
     assert.equal(budgetReached(persistedGroup(t), 1, "responses"), true);
     assert.equal(matchesTaskExecution(persistedGroup(t), 1, "idle"), true);
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.done();
+  }
+});
+
+test("native closure clears exact assignments, quietly notifies former participants and does not restore them on reopen", async () => {
+  const t = await setup((agent, count) => {
+    if (agent === "main") {
+      const steps = [
+        call("task_create", { title: "Closing work" }),
+        call("task_create", { title: "Other work", parent: 1 }),
+        call("task_join", { task: 1 }),
+        call("task_join", { task: 2 }),
+        call("spawn", { name: "Ada", task: 1, message: "Join the work" }),
+        call("spawn", { name: "Bo", task: 1, message: "Do the work" }),
+        say("Started"),
+        call("task_join", { task: 1 }),
+        call("spawn", { name: "Cy", task: 1 }),
+        say("Refused closed assignments"),
+        say("Reopened"),
+      ];
+      return steps[count - 1] ?? say("Done");
+    }
+    if (agent === "Ada" && count === 1) return call("task_join", { task: 1 });
+    if (agent === "Ada" && count === 2) return call("task_join", { task: 2 });
+    return say("Done");
+  });
+  try {
+    await t.session.prompt("Set up the work");
+    await until(() => taskRuns(persistedGroup(t), 1).filter((r) => r.completion).length === 2, "owned runs settle");
+    const before = t.requests.length;
+    await t.command("ap-task-status", "1 closed --success Complete");
+    const closed = readTask(persistedGroup(t), 1);
+    assert.equal(closed.status, "closed");
+    assert.deepEqual(
+      closed.participants.map((p) => p.left_at),
+      [closed.status_history[0]?.changed_at, closed.status_history[0]?.changed_at],
+    );
+    assert.deepEqual(
+      closed.focus.toSorted((a, b) => a.name.localeCompare(b.name)).map((f) => [f.name, f.task]),
+      [
+        ["Ada", 2],
+        ["main", 2],
+      ],
+    );
+    assert.equal(readTask(persistedGroup(t), 2).status, "draft");
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    assert.equal(t.requests.length, before, "closure notices do not wake idle recipients");
+    await t.session.prompt("Try closed assignments");
+    const attempts = t.requests.filter((r) => r.agent === "main").slice(-2);
+    assert.match(lastText(attempts[0]!.messages), /closed; reopen it before joining/);
+    assert.match(lastText(attempts[1]!.messages), /closed; reopen it before assigning work/);
+    await t.command("ap-task-status", "1 ready");
+    assert.ok(readTask(persistedGroup(t), 1).participants.every((p) => p.left_at));
+    await t.command("ap-send", "Ada Follow up");
+    await t.command("ap-send", "Bo Follow up");
+    await until(
+      () => t.requests.some((r) => r.agent === "Bo" && lastText(r.messages).includes("Follow up")),
+      "Bo wakes for later mail",
+    );
+    await until(
+      () => taskRuns(persistedGroup(t), 2).some((r) => r.run.agent === "Ada" && r.completion),
+      "Ada retains other task ownership",
+    );
+    for (const agent of ["main", "Ada", "Bo"]) {
+      const latest = t.requests.filter((r) => r.agent === agent).at(-1)!;
+      const notices = latest.messages.filter((m) => JSON.stringify(m.content).includes("closed by human"));
+      assert.equal(notices.length, 1, `${agent} receives exactly one closure notice`);
+      assert.match(JSON.stringify(notices[0]), /From: host/);
+    }
+    const mainNotice = t.session.sessionManager
+      .getBranch()
+      .find((e) => e.type === "custom_message" && String(e.content).includes("closed by human"));
+    assert.match(JSON.stringify(mainNotice), /"quiet":true/);
+    assert.match(JSON.stringify(mainNotice), /"notice":true/);
+    assert.equal(taskRuns(persistedGroup(t), 1).length, 2, "reopening does not restore Bo's implicit ownership");
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.done();
+  }
+});
+
+test("native closure notices do not satisfy generic message waits or cancel active task runs", async () => {
+  const t = await setup((agent, count) => {
+    if (agent === "main") {
+      if (count === 1) return call("task_create", { title: "Wait for mail" });
+      if (count === 2) return call("spawn", { name: "Ada", task: 1, message: "Wait for mail" });
+      return say("Started");
+    }
+    if (count === 1) return call("task_join", { task: 1 });
+    if (count === 2) return call("select", { any: [{ message: {} }], timeout_ms: 300 });
+    if (count === 3) return call("select", { any: [{ task_status: { task: 1, status: "closed" } }], timeout_ms: 300 });
+    return say("Done");
+  });
+  try {
+    await t.session.prompt("Begin");
+    await until(() => t.requests.filter((r) => r.agent === "Ada").length >= 2, "Ada waits for a message");
+    await t.command("ap-task-status", "1 closed --success Done");
+    await until(() => taskRuns(persistedGroup(t), 1).some((r) => r.completion), "Ada's active run completes");
+    const requests = t.requests.filter((r) => r.agent === "Ada");
+    assert.equal(requests.length, 4);
+    assert.match(lastText(requests[2]!.messages), /reason.*timeout/);
+    assert.match(lastText(requests[3]!.messages), /task_status/);
+    assert.equal(taskRuns(persistedGroup(t), 1)[0]?.completion?.outcome, "suspended");
+    await t.command("ap-send", "Ada Next run");
+    await until(() => t.requests.filter((r) => r.agent === "Ada").length === 5, "next ordinary wake");
+    const latest = t.requests.filter((r) => r.agent === "Ada").at(-1)!;
+    assert.equal(latest.messages.filter((m) => JSON.stringify(m.content).includes("closed by human")).length, 1);
     assert.deepEqual(t.errors, []);
   } finally {
     await t.done();

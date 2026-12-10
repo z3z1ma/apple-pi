@@ -11,7 +11,13 @@ import {
   type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import type { Group } from "../extensions/peers.ts";
-import { installTasks, readTaskCompletions, tasksRoot } from "../extensions/tasks.ts";
+import {
+  installTasks,
+  readTask,
+  readTaskCompletions,
+  reconcileClosedAssignments,
+  tasksRoot,
+} from "../extensions/tasks.ts";
 import { notifyWaiters, selectEvents } from "../extensions/select.ts";
 
 function fixture() {
@@ -220,6 +226,41 @@ test("native blocked task transitions retain history without producing completio
     await t.status(1, "closed", { completion: "success" });
     const history = t.history(1);
     await t.status(1, "blocked", { reason: "Reopened" });
+    assert.deepEqual(t.history(1), history);
+  } finally {
+    t.done();
+  }
+});
+
+test("native startup and reopen repair legacy closed assignments without new completion records", async () => {
+  const t = fixture();
+  try {
+    await t.execute("task_create", { title: "Legacy assignment" });
+    await t.execute("task_join", { task: 1 });
+    const file = join(tasksRoot(t.group), "1", "task.json");
+    const focusFile = join(tasksRoot(t.group), "focus.json");
+    const staleFocus = readFileSync(focusFile, "utf8");
+    await t.status(1, "closed", { outcome: "Historical closure" });
+    const closed = JSON.parse(readFileSync(file, "utf8"));
+    closed.participants[0].left_at = null;
+    writeFileSync(file, JSON.stringify(closed));
+    writeFileSync(focusFile, staleFocus);
+    const history = t.history(1);
+    reconcileClosedAssignments(t.group);
+    const repaired = readTask(t.group, 1);
+    assert.equal(repaired.participants[0]?.left_at, closed.status_history[0].changed_at);
+    assert.deepEqual(repaired.focus, []);
+    assert.deepEqual(t.history(1), history);
+    const repairedFile = readFileSync(file, "utf8");
+    reconcileClosedAssignments(t.group);
+    assert.equal(readFileSync(file, "utf8"), repairedFile, "startup reconciliation is idempotent");
+    writeFileSync(file, JSON.stringify(closed));
+    writeFileSync(focusFile, staleFocus);
+    await t.status(1, "ready");
+    const reopened = readTask(t.group, 1);
+    assert.equal(reopened.status, "ready");
+    assert.equal(reopened.participants[0]?.left_at, closed.status_history[0].changed_at);
+    assert.deepEqual(reopened.focus, []);
     assert.deepEqual(t.history(1), history);
   } finally {
     t.done();

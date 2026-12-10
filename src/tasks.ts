@@ -315,8 +315,20 @@ export function createTasks({
     validateCompletion(status, outcome, completion, result);
     if (blocker && outcome !== undefined) throw new Error("Use reason, not outcome, when setting blocked status.");
     const cites = blocker?.refs.map(parse) ?? [];
-    store.setTaskStatus(taskId, status, outcome ?? null, actor?.id ?? null, completion, result, blocker);
+    const transition = store.setTaskStatus(
+      taskId,
+      status,
+      outcome ?? null,
+      actor?.id ?? null,
+      completion,
+      result,
+      blocker,
+    );
     refresh(taskId);
+    if (transition.notice !== undefined) {
+      changed();
+      return { notice: transition.notice };
+    }
     return statusNotice(taskId, actor, status, outcome, completion, blocker, cites);
   }
 
@@ -535,7 +547,7 @@ export function createTasks({
     defineOperation({
       name: "task_join",
       description:
-        "Join a task and make it your focus; other participants are unaffected. With `pickup`, join only if the task is ready and has no participants. With `when`, join only if that read-only introspect query, `params` bound to its ?, returns a row. " +
+        "Join a non-closed task and make it your focus; other participants are unaffected. With `pickup`, join only if the task is ready and has no participants. With `when`, join only if that read-only introspect query, `params` bound to its ?, returns a row. " +
         "The check and the join are one atomic step with no other change between them: agents that want the same work under one rule cannot both take it. The result states the task's facts. Participants get a notice at their next inference.",
       parameters: Type.Object({
         task: Type.Integer(),
@@ -583,7 +595,7 @@ export function createTasks({
     defineOperation({
       name: "task_status",
       description:
-        "Set a task to draft, ready, blocked or closed. Blocked requires a nonblank reason and optional refs; update a blocker by setting blocked again with changed metadata. Blocked describes work, not execution admission, and suppresses quiescence reminders. Closing needs legacy `outcome` text or explicit `completion` (success/failure/cancelled), may include a structured `result`, and returns unanswered requests and non-closed children. Any non-closed status reopens a closed task. Participants get a notice at their next inference.",
+        "Set a task to draft, ready, blocked or closed. Blocked requires a nonblank reason and optional refs; update a blocker by setting blocked again with changed metadata. Blocked describes work, not execution admission, and suppresses quiescence reminders. Closing needs legacy `outcome` text or explicit `completion` (success/failure/cancelled), may include a structured `result`, and returns unanswered requests and non-closed children. Closure ends all participation, focus on that task, and its spawn assignments, with quiet notices; active execution is unchanged. Any non-closed status reopens a closed task without restoring assignments. Participants get a notice at their next inference.",
       parameters: parameters.task_status,
       run: (caller, { task, status, outcome, completion, result, reason, refs }) => {
         const blocker = blockerFor(status, reason, refs);
@@ -608,7 +620,7 @@ export function createTasks({
           .filter((c) => c.status !== "closed")
           .map((c) => `${c.id} (${c.status})`);
         return {
-          text: `Task ${task} is closed. Requests without disposition: ${open || "none"}.${children.length ? ` Tasks in it not closed: ${children.join(", ")}.` : ""}`,
+          text: `Task ${task} is closed. All participants and task assignments released. Requests without disposition: ${open || "none"}.${children.length ? ` Tasks in it not closed: ${children.join(", ")}.` : ""}`,
           ref,
           completion: store.taskCompletions(task)[0],
         };

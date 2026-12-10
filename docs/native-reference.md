@@ -103,7 +103,7 @@ Mail is quiet by default: it is recorded without inference for idle recipients, 
 
 `select` takes either nonempty `any` or `all` groups (nested up to 32 levels and 1024 event nodes) with optional independent root timeout; a root timeout alone is allowed. Supported leaf objects:
 
-- `message:{from?}`: pending direct mail, including quiet mail, only consumed on selected branches. Already recorded quiet mail in context is not pending.
+- `message:{from?}`: pending direct mail, including quiet mail, only consumed on selected branches. Already recorded quiet mail in context is not pending; passive lifecycle notices never satisfy a message wait.
 - `agent_idle:name`, `task_status:{task,status}` (draft, ready, blocked or closed), `state:{task,key?,prefix?,after?,value?,absent?}`.
 - `lock_release:resource` (fully free), `lock_available:{resource?,resources?,task?,mode?}` (compatibility test, not a reservation).
 - `task_result:{task,outcome?,completionId?,after?}`, `run_completion:{agent,outcome?,runId?,after?}`. Exact ID and `after` are mutually exclusive; absent a cursor this can match historical evidence. Capture the relevant cursor before new work.
@@ -119,7 +119,7 @@ Call `exit` or `yield` alone; mixed batches are refused. Natural replies are sus
 |---|---|
 | `task_create({title,body?,path?,workspace?,parent?})` | Creates draft without participants; returns task, directory and `task.md` path. One-line title, optional Markdown body; existing `task.md` at supplied path is kept. Parent links another task; optional launch cwd. |
 | `task_rename({task,title})` | Retitles task, no wake or participation change; edit `task.md` for description. |
-| `task_join({task,pickup?})` | Join and focus, with task facts; pickup defaults false, true requires ready and unoccupied. |
+| `task_join({task,pickup?})` | Join and focus, with task facts; pickup defaults false, true requires ready and unoccupied; closed tasks must be reopened first. |
 | `task_leave({task})` | Leave and clear own focus if applicable; status unchanged. |
 | `task_status({task,status,outcome?,completion?,result?,reason?,refs?})` | Set draft/ready/blocked/closed. Block needs a nonblank `reason`, optional `refs`; does not change execution admission. Close needs legacy string summary/reference `outcome` or explicit completion success/failure/cancelled, optional JSON result. Returns task, completion and non-closed children. |
 | `task_results({task})` | Immutable close history newest first, decimal-string IDs and cursor. |
@@ -130,7 +130,7 @@ Call `exit` or `yield` alone; mixed batches are refused. Natural replies are sus
 | `task_control({task,action?})` | Inspect (default `status`), `pause`, `resume`, `cancel` task-owned mailbox admission. |
 | `task_budget({task})` | Read direct/subtree observed usage and remaining advisory targets. Only human command changes targets. |
 
-Task mutations themselves wake nobody. Identity is native session ID, not reusable peer name. Legacy closes have unspecified outcome, not inferred success; reopening preserves completion history. Closing does not stop runs or force descendants closed. `namespace:true` changes launch cwd to the specified task workspace or lazily creates `task.dir/workspace`; it is not filesystem isolation.
+Task mutations themselves wake nobody. Identity is native session ID, not reusable peer name. Closing ends participation, clears focus targeting that task and permanently releases its implicit peer launch assignments, sending each affected live session a quiet host notice (including a participating closer). Other task assignments are unaffected. Legacy closes have unspecified outcome, not inferred success; reopening preserves completion history but does not restore assignments. Closed tasks must be reopened before joining or assigning new peers. Startup and reopening also reconcile stale assignments left by older closure records, without adding another completion. Closing does not stop active runs, release claims or force descendants closed. `namespace:true` changes launch cwd to the specified task workspace or lazily creates `task.dir/workspace`; it is not filesystem isolation.
 
 State reads omit key to list or specify a key, prefix (exact key and slash-delimited descendants), `snapshot:true` for current records and revision cursor, or `at` for historical state. JSON null is distinct from absence. For example, `state({"task":1,"key":"review/status","value":null,"expected":null})` creates a null-valued record only if absent. Use its returned revision for subsequent comparisons. A transaction of 1–128 `{key,value?,remove?,expected?}` items compares all expected revisions first, then applies all writes or none in one file replacement; expected-only items are guards. `remove:true` deletes; do not also write value. Revisions increase across deletion/recreation. No pre-upgrade history beyond legacy current state can be recovered.
 

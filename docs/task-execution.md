@@ -18,7 +18,9 @@ logical status are separate facts:
 - Status `draft`, `ready`, `blocked`, or `closed`, and the task completion outcome, are
   independent of execution control. Cancelling execution does not complete or
   close a task. Closing a task does not cancel active owned work; future runs
-  do not acquire that closed task as their owner.
+  do not acquire that closed task as their owner. Closure releases membership,
+  current focus on that task and spawn assignments; it does not release claims
+  or interrupt already-admitted work.
 
 ## Task lifecycle and membership operations
 
@@ -32,7 +34,8 @@ except that an existing blocker can be updated.
 
 `task_join` requires a trajectory. It joins and focuses the task, including if
 already a participant (no duplicate membership). Without `pickup` or `when`,
-other participants do not prevent joining. `pickup:true` requires a ready task
+other participants do not prevent joining. Closed tasks must be reopened before
+joining. `pickup:true` requires a ready task
 with no participants. `when` is a read-only SQL predicate with positional
 `params`; it must return at least one row, not necessarily a true scalar. The
 host checks it in a cancellable reader and again atomically with the join. Either
@@ -43,6 +46,13 @@ trajectory and fails if it is not a participant. Leaving does not close the task
 `outcome` or explicit `completion` (`success`, `failure`, `cancelled`). A
 structured `result` or `completion` is only allowed on closure. Reopening
 preserves earlier [result records](process-substrate.md#task-outcomes-and-resource-accounting).
+Closure atomically records the outcome, ends every active participation and focus
+on that task, releases its spawn defaults, and queues a quiet notice for each
+former participant (including the closer if participating) and agent whose
+prospective task assignment ended. Other memberships and focuses remain intact.
+No agent is retired or woken by the notice; an independently satisfied wait
+(e.g. awaiting the task result) can still wake it. Reopening does not restore
+prior membership, focus or spawn defaults. Historical records remain queryable.
 
 Blocking requires a nonblank `reason` and accepts optional `refs` to valid
 workspace references. For example:
