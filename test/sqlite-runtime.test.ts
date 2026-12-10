@@ -355,3 +355,52 @@ test("blocked schema upgrade retains references, trigger behavior, status histor
     [2, 3],
   ]);
 });
+
+test("pre-elicitation record migration preserves pending waits and replaces dependency projections", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "apple-pi-elicitation-migration-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "workspace.db");
+  const db = new DatabaseSync(path);
+  const events = JSON.stringify([{ task_status: { task: 1, status: "ready" } }]);
+  db.exec(readFileSync(join(import.meta.dirname, "fixtures", "schema", "before-elicitation.sql"), "utf8"));
+  db.exec(`INSERT INTO trajectories(id,name,cwd,created_at) VALUES ('a','Mira','/old/work','2026-01-01');
+    INSERT INTO tasks(id,title,dir,status,created_at) VALUES (1,'old task','/old/task','draft','2026-01-01');
+    INSERT INTO messages(kind,body,created_at) VALUES ('message','old body','2026-01-01');`);
+  db.prepare("INSERT INTO select_waits VALUES ('a','any',?,NULL,'2026-01-01')").run(events);
+  db.close();
+  const store = openStore(path);
+  const reader = openReader(path);
+  try {
+    assert.equal(store.message(1)?.body, "old body");
+    assert.equal(store.selectWait("a")?.events, events);
+    assert.equal(resolveSelect(store, "a"), false);
+    assert.deepEqual(reader.query("PRAGMA integrity_check").rows, [["ok"]]);
+    assert.deepEqual(reader.query("PRAGMA foreign_key_check").rows, []);
+    assert.deepEqual(reader.query("PRAGMA user_version").rows, [[recordSchemaVersions.current]]);
+    assert.deepEqual(reader.query("SELECT count(*) FROM elicitations").rows, [[0]]);
+    assert.deepEqual(reader.query("SELECT count(*) FROM consultations").rows, [[0]]);
+    const other = new DatabaseSync(path);
+    other.exec("UPDATE tasks SET status='ready' WHERE id=1");
+    other.close();
+    assert.equal(resolveSelect(store, "a"), true);
+    const record = store.elicitations.create("a", 1, {
+      title: "Decision",
+      fields: [{ id: "ok", label: "OK?", kind: "boolean" }],
+    });
+    armSelect(store, "a", { any: [{ elicitation: { id: record.id } }] });
+    assert.deepEqual(
+      reader.query(
+        "SELECT relation,target_kind FROM dependency_edges WHERE origin='select' AND source_key='a' ORDER BY target_kind",
+      ).rows,
+      [
+        ["elicitation", "elicitation"],
+        ["elicitation", "human"],
+      ],
+    );
+    store.elicitations.answer(record.id, { ok: true });
+    assert.equal(resolveSelect(store, "a"), true);
+  } finally {
+    reader.close();
+    store.close();
+  }
+});
