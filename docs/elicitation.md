@@ -10,6 +10,63 @@ Open **Needs you** (keyboard shortcut `n`) to inspect and answer pending questio
 
 Use an ordinary `send` request for unstructured conversation or an open-ended discussion; use an elicitation where the answer should conform to a specific choice or form.
 
+### Ask a question
+
+Call `elicit` from a trajectory. By default, its current task is associated with the question; pass `task` to associate a different open task. The result includes the question's `elicitation.id`. For example:
+
+```json op=browser:elicit
+{
+  "title": "How strict should the parser be?",
+  "description": "The two failing fixtures have no final newline.",
+  "fields": [
+    {
+      "id": "behavior",
+      "kind": "choice",
+      "label": "Handling an otherwise complete file at EOF",
+      "options": [
+        { "value": "accept", "label": "Parse normally", "description": "Treat EOF as the end of the last token." },
+        { "value": "reject", "label": "Report an error" }
+      ],
+      "recommended": "accept"
+    },
+    {
+      "id": "checks",
+      "kind": "multi_choice",
+      "label": "Regression checks to include",
+      "options": [
+        { "value": "empty", "label": "Empty input" },
+        { "value": "quoted", "label": "Unterminated quoted string" },
+        { "value": "encoding", "label": "Multiple encodings" }
+      ],
+      "min": 1,
+      "recommended": ["quoted", "encoding"]
+    },
+    { "id": "notes", "kind": "text", "label": "Compatibility concerns", "required": false }
+  ]
+}
+```
+
+| Field kind | Answer value | Additional configuration |
+|---|---|---|
+| `choice` | String | `options`, `allowCustom` |
+| `multi_choice` | Array of distinct strings | `options`, `allowCustom`, `min`, `max` |
+| `ranked_choice` | Array containing every option once, most to least preferred | `options` |
+| `boolean` | `true` or `false` | — |
+| `text` | Nonblank string | — |
+| `number` | Finite number | — |
+
+Every field has a unique `id`, a human-readable `label`, and optional `description`, `required`, `default` and `recommended`. All fields are required unless `required:false`; omitted optional fields are not filled by the host. Choices have unique values and human-readable labels; optional descriptions explain trade-offs. Custom values are allowed only when explicitly enabled. A multi-choice answer defaults to at least one value if required, zero otherwise, and can specify stricter limits. An empty array is a valid answer when the minimum is zero. A ranking is a full ordering rather than a subset. Optional `refs` on the question point to supporting evidence.
+
+### Wait and resume
+
+The tool returns immediately, allowing unrelated work to continue. To suspend until an actual answer or cancellation, substitute the returned ID for 17:
+
+```json op=browser:select
+{"any":[{"elicitation":{"id":17}}]}
+```
+
+The terminal record has `status` (`answered` or `cancelled`) and `answer` (or `null`). An answer is an object keyed by field ID, for example `{"behavior":"accept","checks":["quoted","encoding"]}`. `elicitation_get({id:17})` reads the record at any time without waiting. `elicitation_answer` is a human-only HTTP operation used by the form; `elicitation_cancel({id:17})` is authorized for the requester or human. A second answer cannot overwrite an existing answer. Closing a question's task or retiring its requester cancels a pending question, rather than inventing a disposition. A host restart preserves the question and answer.
+
 ## Consultation
 
 Consultation is advice, not a vote that transfers authority. The host takes a snapshot of relevant task participants and asks isolated consultation workers to weigh the question from each participant's perspective. Their ordinary work and context are not interrupted.
@@ -17,6 +74,57 @@ Consultation is advice, not a vote that transfers authority. The host takes a sn
 Independent recommendations precede peer review, which lets the workers revise their choices, explain disagreement, or abstain. An absent or failed participant is not an affirmative vote. A standalone consultation can inform an agent's own decision; a deliberative elicitation can present the advice to the human alongside the question. Optional post-decision review records objections, reservations and mitigation suggestions without overturning the human's answer.
 
 No agreement count establishes correctness. Inspect the actual rationale, assumptions, uncertainty and dissent before acting. Related agents may share the same model or inherited assumptions. Deliberation is bounded to avoid unnecessary latency and expense, and partial results should not be mistaken for unanimity.
+
+### Consult task participants
+
+Call `consult` with an open task and a title, optionally a description. The requester must be a participant (or the human). It returns a consultation ID immediately. With the optional `elicitation` specification, the host collects typed recommendations using exactly the same fields and opens a question after the peer-review round. For example:
+
+```json op=browser:consult
+{
+  "task": 27,
+  "title": "Choose a rollout strategy",
+  "description": "Compare release risk and operational cost using the evidence in your existing context.",
+  "elicitation": {
+    "title": "Which rollout strategy should we use?",
+    "fields": [
+      {
+        "id": "rollout",
+        "kind": "choice",
+        "label": "Rollout strategy",
+        "options": [
+          { "value": "canary", "label": "Canary rollout" },
+          { "value": "staged", "label": "Staged rollout" },
+          { "value": "all", "label": "Single deployment" }
+        ]
+      }
+    ]
+  },
+  "reviewDecision": true
+}
+```
+
+Substitute the actual task ID. Without `elicitation`, the consultation collects written recommendations and peer review only. With `elicitation` and `askHuman:false`, it collects typed recommendations and vote counts without opening a linked human question. Set `reviewDecision:true` to ask the participants for another round after a decision. A consultation without a linked elicitation and with decision review enabled waits for the human to provide a standalone decision in **Needs you**. The optional review does not modify the recorded human choice.
+
+The consultation appears on its task's record while running, and on the human question once ready. The durable record contains:
+
+- The frozen participant identities, task, requester, question and phase.
+- Independent judgments and peer reviews with each participant’s recommendation, rationale, confidence, assumptions, trade-offs, what might change their mind, alternatives and dissent where provided.
+- Typed recommendations and vote counts for structured fields. Multi-select values count as sets; ranking order matters. Counts include the total participant roster and distinguish abstention, error and missing values. They do not automatically select the answer.
+- The linked elicitation ID, actual human decision and optional decision-review responses.
+
+Read `consultation_get({id:31})` during the process, or wait for a terminal result (`complete` or `cancelled`):
+
+```json op=browser:select
+{"any":[{"consultation":{"id":31}}]}
+```
+
+`consultation_cancel({id:31})` is available to the requester or human. It stops ongoing branches and cancels any linked, unanswered elicitation. Completed decisions remain on the task and requester records. A human can submit a standalone decision through `consultation_decide` (only while awaiting one).
+
+### Execution and bounds
+
+Consultation forks are ephemeral model branches, not new long-lived agents in the team. Each receives a bounded copy of the participant's recorded context, its model and reasoning effort, and a dedicated deliberation prompt. No tools or parent message delivery are available to the branches; their recommendations cannot act on the workspace. Parent agents may continue their own runs. A round publishes its results together, so later independent participants cannot see earlier independent votes. The peer-review round receives the full first-round recommendations; the decision-review round receives both previous rounds and the human decision.
+
+The host allows up to 12 participants per consultation, 12 active consultations, and four concurrent branch requests, also respecting the task's concurrency limit. Each model request has a 90-second timeout and a bounded output. A normal host restart resumes an unfinished round from the frozen input; interrupted attempts may incur model usage again. Completed rounds are retained, and the linked question is created once. Task budget readings include consultation branch attempts. Pausing task execution prevents new branch admissions; cancelling execution, closing the task, retiring the requester, or Stop all cancels the consultation. These limits bound a protocol, not an estimate of correctness or a promise of zero cost.
 
 ## Trust and scope
 

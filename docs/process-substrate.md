@@ -51,6 +51,8 @@ Available predicates (see [shared state and claims](#shared-state-and-advisory-c
 | `observation: {after?, subject?, task?}` | An observation after its ID cursor with exact subject and/or focused task |
 | `link: {after?, from?, relation?, to?}` | A link after its ID cursor matching exact recorded reference strings and relation |
 | `human_answer: {request, after?}` | A human response to that request's message ID, even if addressed to another agent or previously delivered |
+| `elicitation: {id}` | The structured question is answered or cancelled; returns the record and disposition |
+| `consultation: {id}` | The consultation completed or was cancelled; returns the deliberation record |
 | `artifact_revision: {path, after?, revision?}` | A link after its ID cursor whose source or destination is `file:<absolute path>@<revision>` |
 | `task_status: {task, status}` | Task is draft, ready, blocked, or closed |
 | `task_result: {task, outcome?, completionId?, after?}` | A recorded task closure with optional exact outcome, ID or later-than cursor |
@@ -63,7 +65,7 @@ Available predicates (see [shared state and claims](#shared-state-and-advisory-c
 | `timeout_ms: N` | N milliseconds elapsed since the wait was armed |
 | `any: [...]` / `all: [...]` | At least one / every child expression is currently true |
 
-Predicates are evaluated against durable state, not a model. Human mail interrupts a wait, subject to task admission controls. An unmatched peer message is queued even when marked waking. The next run receives the matching branch evidence and pending deliveries. Timeouts are absolute once armed, surviving a host restart; external processes themselves do not survive restart. These are level-triggered predicates: they may already be satisfied when armed; an `all` group must be true together, not merely have had each predicate true at some unrelated time. `agent_idle` is not proof of successful task completion. Inspect outcomes, results and exact evidence.
+See [structured elicitation and consultation](elicitation.md) for the two decision predicates. Predicates are evaluated against durable state, not a model. Human mail interrupts a wait, subject to task admission controls. An unmatched peer message is queued even when marked waking. The next run receives the matching branch evidence and pending deliveries. Timeouts are absolute once armed, surviving a host restart; external processes themselves do not survive restart. These are level-triggered predicates: they may already be satisfied when armed; an `all` group must be true together, not merely have had each predicate true at some unrelated time. `agent_idle` is not proof of successful task completion. Inspect outcomes, results and exact evidence.
 
 ## Process completion records
 
