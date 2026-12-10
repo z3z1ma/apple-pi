@@ -172,7 +172,7 @@ Current browser record schema ID: `-282950918`. Supported legacy IDs: `-78403627
         "event",
         "lines"
       ],
-      "description": "Default exit: wake only on completion. Event: also wake on complete stdout JSON lines with a nonempty string \"event\" field (at most 50KB each). Lines: also wake on every stdout line."
+      "description": "Default exit: wake only on completion. Event: also wake on complete stdout JSON lines with a nonempty string \"event\" field (at most 50KB each). Lines: also notify on every stdout line. Notifications are batched over 250ms or until command completion."
     },
     "timeout": {
       "type": "number",

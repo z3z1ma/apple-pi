@@ -830,3 +830,62 @@ test("monitor event mode accepts only complete bounded stdout JSON events while 
     await host.stop();
   }
 });
+
+for (const wake of ["lines", "event"] as const) {
+  test(`monitor ${wake} batches separately written stdout notifications and flushes on completion`, async () => {
+    const stateDir = tempDir("apple-pi-state-");
+    const work = tempDir("apple-pi-work-");
+    const body = (n: number) => (wake === "event" ? JSON.stringify({ event: "progress", n }) : `line ${n}`);
+    const print = (n: number) => `printf '%s\\n' '${body(n)}'`;
+    const gate = (name: string) => `until [ -f ${work}/${name} ]; do sleep 0.02; done`;
+    const command = [
+      gate("start"),
+      print(1),
+      "sleep 0.04",
+      print(2),
+      "sleep 0.04",
+      print(3),
+      gate("finish"),
+      print(4),
+    ].join("; ");
+    const { faux, requests } = scriptedProvider({
+      Mira: [call("monitor", { command, wake }), say("waiting"), say("batch"), say("complete")],
+    });
+    const host = await startHost(stateDir, work, faux);
+    try {
+      await send(host, "Mira", "Watch.");
+      await settled(host);
+      assert.equal(requests.Mira!.length, 2);
+      const [pid] = rows(stateDir, "SELECT pgid FROM commands")[0]!;
+      const lines = (index: number) =>
+        requests.Mira![index]!.map(textOf).filter((text) => text.startsWith(`Host: Process ${pid} stdout: `));
+      writeFileSync(join(work, "start"), "");
+      await until(() => requests.Mira!.length >= 3, "the notification batch");
+      await settled(host);
+      assert.equal(requests.Mira!.length, 3);
+      assert.deepEqual(
+        lines(2),
+        [1, 2, 3].map((n) => `Host: Process ${pid} stdout: ${body(n)}`),
+      );
+      assert.deepEqual(rows(stateDir, "SELECT state FROM commands"), [["running"]]);
+      writeFileSync(join(work, "finish"), "");
+      await until(() => requests.Mira!.length >= 4, "the completion batch");
+      await settled(host);
+      assert.equal(requests.Mira!.length, 4);
+      assert.deepEqual(
+        lines(3),
+        [1, 2, 3, 4].map((n) => `Host: Process ${pid} stdout: ${body(n)}`),
+      );
+      assert.match(textOf(requests.Mira![3]!.at(-1)), new RegExp(`^Host: Process ${pid} exited`));
+      assert.deepEqual(rows(stateDir, "SELECT kind FROM messages WHERE command_id IS NOT NULL ORDER BY id"), [
+        ["watcher"],
+        ["watcher"],
+        ["watcher"],
+        ["watcher"],
+        ["note"],
+      ]);
+    } finally {
+      await host.stop();
+    }
+  });
+}

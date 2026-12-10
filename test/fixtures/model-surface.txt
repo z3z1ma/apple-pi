@@ -47,7 +47,7 @@ Run a command with bash -c in your working directory, stdin closed, and wait for
 }
 
 # tool monitor
-Start a command with bash -c in your working directory, stdin closed, and return with its process ID when it starts. By default only its end wakes you, with its exit status and log paths. With wake:event, complete stdout JSON lines with an event name also reach you and wake you; with wake:lines every stdout line does, as a Host: Process <pid> stdout: <line> fact. Both raw streams always go to files. `kill <pid>` ends it. Its commands row is identified by command ID (also in its log paths); pgid is the pid.
+Start a command with bash -c in your working directory, stdin closed, and return with its process ID when it starts. By default only its end wakes you, with its exit status and log paths. With wake:event, complete stdout JSON lines with an event name also reach you; with wake:lines every stdout line does, as a Host: Process <pid> stdout: <line> fact. Notifications wake you in batches after 250ms or on completion. Both raw streams always go to files. `kill <pid>` ends it. Its commands row is identified by command ID (also in its log paths); pgid is the pid.
 {
   "type": "object",
   "required": [
@@ -63,7 +63,7 @@ Start a command with bash -c in your working directory, stdin closed, and return
         "event",
         "lines"
       ],
-      "description": "Default exit: wake only on completion. Event: also wake on complete stdout JSON lines with a nonempty string \"event\" field (at most 50KB each). Lines: also wake on every stdout line."
+      "description": "Default exit: wake only on completion. Event: also wake on complete stdout JSON lines with a nonempty string \"event\" field (at most 50KB each). Lines: also notify on every stdout line. Notifications are batched over 250ms or until command completion."
     },
     "timeout": {
       "type": "number",
@@ -2155,4 +2155,4 @@ Check a file with one formal engine. Returns JSON with the engine's version, the
 }
 
 # tokens
-9519
+9549

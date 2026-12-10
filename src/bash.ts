@@ -15,6 +15,8 @@ import type { Store, Trajectory } from "./store.ts";
 
 export const DEFAULT_LOAD = 1;
 const HUMAN_CANCEL = "by the human";
+// Fixed window from the first notification, not a debounce that could starve continuous output.
+const MONITOR_BATCH_MS = 250;
 
 const timeout = Type.Optional(Type.Number({ description: "Seconds before the command is killed. No default." }));
 const load = (description: string) => Type.Optional(Type.Number({ minimum: 0, description }));
@@ -44,7 +46,7 @@ const monitorParameters = Type.Object(
     wake: Type.Optional(
       Type.Enum(["exit", "event", "lines"], {
         description:
-          'Default exit: wake only on completion. Event: also wake on complete stdout JSON lines with a nonempty string "event" field (at most 50KB each). Lines: also wake on every stdout line.',
+          'Default exit: wake only on completion. Event: also wake on complete stdout JSON lines with a nonempty string "event" field (at most 50KB each). Lines: also notify on every stdout line. Notifications are batched over 250ms or until command completion.',
       }),
     ),
     timeout,
@@ -258,8 +260,16 @@ export function createCommands({
     const stderr = streamTail();
     let partialLine = "";
     let pid: number | undefined;
-    const steer = (lines: string[]) => {
-      if (!lines.length) return;
+    let pending: string[] = [];
+    let batchTimer: ReturnType<typeof setTimeout> | undefined;
+    // Keep individual durable watcher records, but publish a whole batch atomically so a select or
+    // inference cannot observe just the first line of a burst. The raw logs are unaffected.
+    const flush = () => {
+      clearTimeout(batchTimer);
+      batchTimer = undefined;
+      const lines = pending;
+      pending = [];
+      if (!lines.length) return false;
       store.transaction(() => {
         for (const line of lines)
           store.acceptMessage(
@@ -277,8 +287,17 @@ export function createCommands({
             [{ trajectory_id: trajectory.id, reason: "to", wake: !signal.aborted }],
           );
       });
-      deliver(trajectory).catch(() => {});
-      changed();
+      return true;
+    };
+    const steer = (lines: string[]) => {
+      if (!lines.length) return;
+      for (const line of lines) pending.push(line);
+      batchTimer ??= setTimeout(() => {
+        if (flush()) {
+          deliver(trajectory).catch(() => {});
+          changed();
+        }
+      }, MONITOR_BATCH_MS);
     };
     const readEvents = params.wake === "event" ? eventReader(steer) : undefined;
 
@@ -332,12 +351,14 @@ export function createCommands({
     // A monitor that ran reports its end to its trajectory as a waking fact, after its notifications, unless a stop
     // ended it: the stop's own fact names it. One that never ran ends its call with the result.
     const report = reportMonitor(params, pid, signal);
-    store.transaction(() => {
+    const notified = store.transaction(() => {
+      const notified = flush();
       store.endCommand(id, end.state, end.exitCode, mismatch);
       if (report)
         store.addFact(trajectory.id, [status + expectation, ...output].join("\n\n"), { command: id, wake: true });
+      return notified;
     });
-    if (report) deliver(trajectory).catch(() => {});
+    if (report || notified) deliver(trajectory).catch(() => {});
     changed();
     return { end, text };
   }
@@ -411,7 +432,7 @@ export function createCommands({
       name: "monitor",
       label: "monitor",
       description:
-        "Start a command with bash -c in your working directory, stdin closed, and return with its process ID when it starts. By default only its end wakes you, with its exit status and log paths. With wake:event, complete stdout JSON lines with an event name also reach you and wake you; with wake:lines every stdout line does, as a Host: Process <pid> stdout: <line> fact. Both raw streams always go to files. `kill <pid>` ends it. Its commands row is identified by command ID (also in its log paths); pgid is the pid.",
+        "Start a command with bash -c in your working directory, stdin closed, and return with its process ID when it starts. By default only its end wakes you, with its exit status and log paths. With wake:event, complete stdout JSON lines with an event name also reach you; with wake:lines every stdout line does, as a Host: Process <pid> stdout: <line> fact. Notifications wake you in batches after 250ms or on completion. Both raw streams always go to files. `kill <pid>` ends it. Its commands row is identified by command ID (also in its log paths); pgid is the pid.",
       parameters: monitorParameters,
       prepareArguments: (args) => coerce(monitorParameters, args),
       execute: async (callId, params, signal) => {

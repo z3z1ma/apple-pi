@@ -99,7 +99,9 @@ This is one optional coordination pattern, not a required workflow. Start with a
 
 - `wake: "exit"` (default): wake on command termination.
 - `wake: "event"`: additionally wake on complete JSON stdout lines containing a nonempty string `event` field. Ordinary logging is not notification.
-- `wake: "lines"`: wake on each stdout line, as in older versions. Use only when line-by-line interaction is needed.
+- `wake: "lines"`: notify on each stdout line. Use only when line-by-line interaction is needed.
+
+Both notification modes collect lines in a fixed 250ms window starting at the first pending notification, then deliver them together. Completion flushes any pending lines alongside the exit notification. Lines remain separate records; a busy agent takes pending records at its next inference boundary. Agent-owned services use the same batching.
 
 If an external job remains running, do not print the same state periodically as an event. Emit a change with evidence or terminal result and retain raw logs independently. Installed service files retain their existing line-steering convention; emit only meaningful events from them.
 
