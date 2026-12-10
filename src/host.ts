@@ -239,11 +239,11 @@ export async function createHost({
     changed: emitState,
     modelFor: (id) => (id === `${model.provider}/${model.id}` ? model : resolveModel(id)),
     snapshot: (t) => {
-      const chosen = t.model ? resolveModel(t.model) : model;
+      const chosen = t.model ? (findModel(usable, t.model) ?? model) : model;
       return {
         id: t.id,
         name: t.name,
-        model: `${chosen.provider}/${chosen.id}`,
+        model: t.model ?? `${chosen.provider}/${chosen.id}`,
         effort: t.effort ?? defaultEffort,
         context: snapshotContext(contexts.current(t).stack, Math.max(1000, Math.floor(chosen.contextWindow * 1.5))),
       };

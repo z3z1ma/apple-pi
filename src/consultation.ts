@@ -1,5 +1,5 @@
 import { Type } from "typebox";
-import { closeSync, openSync, readSync } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { join } from "node:path";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
@@ -35,8 +35,9 @@ function checkQuestion(title: string, elicitation: ElicitationSpec | undefined, 
 function snapshotTask(task: Task) {
   const buffer = Buffer.alloc(16_000);
   try {
-    const fd = openSync(join(task.dir, "task.md"), "r");
+    const fd = openSync(join(task.dir, "task.md"), constants.O_RDONLY | constants.O_NONBLOCK);
     try {
+      if (!fstatSync(fd).isFile()) return task.title;
       return `${task.title}\n${buffer.subarray(0, readSync(fd, buffer)).toString("utf8")}`;
     } finally {
       closeSync(fd);

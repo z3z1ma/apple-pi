@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fauxAssistantMessage, fauxProvider, type FauxResponseFactory } from "@earendil-works/pi-ai";
+import {
+  fauxAssistantMessage,
+  fauxProvider,
+  fauxToolCall,
+  type AssistantMessage,
+  type FauxResponseFactory,
+} from "@earendil-works/pi-ai";
 import type { Consultation } from "../src/core/consultation.ts";
 import type { ElicitationSpec } from "../src/core/elicitation.ts";
 import { rows, send, startHost, tempDir, until } from "./harness.ts";
@@ -30,14 +36,15 @@ const get = (host: Awaited<ReturnType<typeof startHost>>, id = 1): Consultation 
 const phase = (host: Awaited<ReturnType<typeof startHost>>, p: Consultation["phase"], id = 1) =>
   until(() => get(host, id).phase === p && get(host, id), `${p} phase`);
 
-function provider(route: (wire: string) => string | Promise<string>) {
+function provider(route: (wire: string) => string | AssistantMessage | Promise<string | AssistantMessage>) {
   const faux = fauxProvider();
   const requests: string[] = [];
   const respond: FauxResponseFactory = async (context) => {
     faux.appendResponses([respond]);
     const wire = JSON.stringify(context);
     requests.push(wire);
-    return fauxAssistantMessage(await route(wire));
+    const reply = await route(wire);
+    return typeof reply === "string" ? fauxAssistantMessage(reply) : reply;
   };
   faux.setResponses([respond, respond, respond, respond]);
   return { faux, requests };
@@ -233,4 +240,47 @@ test("standalone typed votes count abstentions and errors without turning them i
   assert.deepEqual(result.votes?.judgments, [
     { fieldId: "plan", participants: 2, abstentions: 1, errors: 1, missing: 0, choices: [] },
   ]);
+});
+
+test("requester awaits terminal review without a human-answer interruption and receives durable result", async () => {
+  const state = tempDir("consultation-select-");
+  const gate = deferred();
+  let parentTurns = 0;
+  const { faux } = provider(async (wire) => {
+    if (wire.includes("ephemeral deliberation branch")) {
+      if (wire.includes("Review the human")) await gate.promise;
+      return judgment("A", "a");
+    }
+    parentTurns++;
+    if (parentTurns === 1)
+      return fauxAssistantMessage(
+        fauxToolCall("consult", { task: 1, title: "Plan", elicitation: spec, reviewDecision: true }),
+        { stopReason: "toolUse" },
+      );
+    if (parentTurns === 2)
+      return fauxAssistantMessage(fauxToolCall("select", { any: [{ consultation: { id: 1 } }] }), {
+        stopReason: "toolUse",
+      });
+    return "Done waiting.";
+  });
+  const host = await startHost(state, tempDir("consultation-work-"), faux);
+  await setup(host);
+  await send(host, "Mira", "Start consultation and wait.");
+  const awaiting = await until(
+    () => host.state().consultations?.find((c) => c.phase === "awaiting_decision"),
+    "human decision",
+  );
+  await until(() => host.state().trajectories.find((t) => t.name === "Mira")?.select_wait, "requester select armed");
+  await host.call(null, "elicitation_answer", { id: awaiting.elicitationId, answer: { plan: "b" } });
+  await phase(host, "decision_review");
+  assert.equal(parentTurns, 2);
+  gate.resolve();
+  await phase(host, "complete");
+  await until(
+    () => parentTurns === 3 && host.state().trajectories.find((t) => t.name === "Mira")?.state === "idle",
+    "requester resumed",
+  );
+  const event = rows(state, "SELECT body FROM messages WHERE body LIKE 'Select resumed:%'");
+  assert.equal(event.length, 1);
+  assert.match(String(event[0]![0]), /"consultation".*"phase":"complete"/);
 });
