@@ -32,6 +32,9 @@ test("the task page displays live state and claims without waking the owner", as
     const page = await browser.newPage();
     await page.goto(server.launch());
     await openTask(page, "Coordinate work");
+    assert.equal(await page.locator(".task-coordination").count(), 0);
+    await page.getByRole("tab", { name: "Coordination" }).click();
+    await page.waitForURL(/part=coordination/);
     const coordination = page.locator(".task-coordination");
     await coordination.getByText('"working"', { exact: true }).waitFor();
     await coordination.getByText("file:report", { exact: true }).waitFor();
@@ -51,7 +54,7 @@ test("the task page displays live state and claims without waking the owner", as
     await page.getByLabel("Concurrent run cap").fill("2");
     await page.getByLabel("USD target").fill("1.5");
     await page.getByRole("button", { name: "Save task budget" }).click();
-    await coordination.getByText("Budget · task 1:", { exact: false }).waitFor();
+    await coordination.getByText("Own budget · task 1", { exact: true }).waitFor();
     assert.match(await coordination.innerText(), /0\/2 runs/);
     assert.match(await coordination.innerText(), /\$0\.0000\/\$1\.5000/);
     assert.equal(requests.Mira!.length, 3);

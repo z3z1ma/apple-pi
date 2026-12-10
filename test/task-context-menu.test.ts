@@ -21,8 +21,16 @@ test("task row context menu opens the task or files and uses the existing lifecy
     assert.equal(await menu.getAttribute("data-context-menu"), "true");
     assert.equal(new URL(page.url()).pathname, "/tasks");
   }
-  await open();
+  // A touch-width screen exposes the same actions without a right click.
+  await page.setViewportSize({ width: 420, height: 900 });
+  const action = page.getByRole("button", { name: "Actions for Contextual work" });
+  await action.click();
+  await menu.waitFor();
+  assert.equal(await menu.getAttribute("data-context-menu"), null);
+  assert.ok(await page.locator('.task-line[data-id="1"] .when').isVisible());
+  assert.ok(await page.locator(".tasks-page").evaluate((e) => e.scrollWidth <= e.clientWidth));
   await menu.getByRole("menuitem", { name: "Copy reference" }).click();
+  await page.setViewportSize({ width: 1440, height: 900 });
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "task:1");
   await open();
   await menu.getByRole("menuitem", { name: "Set ready" }).click();

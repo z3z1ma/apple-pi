@@ -1,11 +1,11 @@
 import { quiescenceWakeEstimate } from "./attentiveness.tsx";
-import { TaskBudgetForm } from "./budget.tsx";
+import { Coordination } from "./task-coordination.tsx";
 import { BlockTaskDialog, BlockerDetails } from "./task-blocker.tsx";
-import { ask } from "./controls.tsx";
 import { clearMenuPoint, showMenu } from "./context-menu.ts";
 import { DeadlineForm } from "./deadline.tsx";
 import { namesView } from "../instruments/validate.ts";
 import {
+  Fragment,
   useContext,
   useEffect,
   useId,
@@ -50,6 +50,7 @@ import { RefChip, Words } from "./words.tsx";
 import { SentAttachments } from "./record-attachments.tsx";
 import { useFileMenu } from "./file-menu.tsx";
 import "./tasks.css";
+import "./tasks-index.css";
 
 function audience(message: TaskMessage) {
   if (!message.audience.length) return "no one (task record)";
@@ -80,58 +81,71 @@ function MessageAuthor({ message, state }: { message: TaskMessage; state?: HostS
   );
 }
 
+const messageDay = (at: string) => new Date(at).toLocaleDateString([], { dateStyle: "full" });
+
 function Messages({
   messages,
   state,
-  children,
+  dated = false,
 }: {
   messages: TaskMessage[];
   state?: HostState | undefined;
-  children?: ReactNode;
+  dated?: boolean;
 }) {
   return (
     <div className="task-messages">
-      {children}
       {messages.length === 0 && <p className="empty">No messages yet</p>}
-      {messages.map((message) => {
-        const printed = message.kind !== "message";
-        return (
-          <article
-            key={message.id}
-            id={`m${message.id}`}
-            className="task-message"
-            style={message.sender ? agentStyle(state, message.sender) : undefined}
-          >
-            <div className="mg">
-              <b>m{message.id}</b>
-              {clock(message.created_at)}
-              {message.kind !== "message" && <span className="kind">{message.kind}</span>}
-            </div>
-            <div className="bd">
-              <MessageAuthor message={message} state={state} />
-              {printed ? (
-                <p className="host-note">{message.body}</p>
-              ) : (
-                <div className="said">
-                  <Linked
-                    text={message.body}
-                    said={message.sender ? { ref: `message:${message.id}`, agent: message.sender } : null}
-                  />
-                  {message.refs && (
-                    <p className="refs">
-                      {(JSON.parse(message.refs) as string[]).map((ref, i) => (
-                        <RefChip key={i} value={ref} />
-                      ))}
-                    </p>
-                  )}
-                </div>
-              )}
-              <SentAttachments ids={message.attachments} reference={`message:${message.id}`} />
-            </div>
-          </article>
-        );
-      })}
+      {messages.map((message, i) => (
+        <Fragment key={message.id}>
+          {dated &&
+            (!messages[i - 1] || messageDay(message.created_at) !== messageDay(messages[i - 1]!.created_at)) && (
+              <h3 className="task-message-day">{messageDay(message.created_at)}</h3>
+            )}
+          <MessageRow message={message} state={state} />
+        </Fragment>
+      ))}
     </div>
+  );
+}
+
+function MessageRow({ message, state }: { message: TaskMessage; state: HostState | undefined }) {
+  const printed = message.kind !== "message";
+  return (
+    <article
+      id={`m${message.id}`}
+      className="task-message"
+      data-kind={message.kind}
+      style={message.sender ? agentStyle(state, message.sender) : undefined}
+    >
+      <div className="mg">
+        <b>m{message.id}</b>
+        <time dateTime={message.created_at} title={new Date(message.created_at).toLocaleString()}>
+          {clock(message.created_at)}
+        </time>
+        {printed && <span className="kind">{message.kind}</span>}
+      </div>
+      <div className="bd">
+        <MessageAuthor message={message} state={state} />
+        {printed ? (
+          <p className="host-note">{message.body}</p>
+        ) : (
+          <div className="said">
+            <Linked
+              text={message.body}
+              said={message.sender ? { ref: `message:${message.id}`, agent: message.sender } : null}
+            />
+            {message.refs && (
+              <p className="refs">
+                {(JSON.parse(message.refs) as string[]).map((ref, i) => (
+                  <RefChip key={i} value={ref} />
+                ))}
+              </p>
+            )}
+          </div>
+        )}
+        <SentAttachments ids={message.attachments} reference={`message:${message.id}`} />
+      </div>
+    </article>
   );
 }
 
@@ -162,35 +176,43 @@ function CloseTaskForm({ task, done, cancel }: { task: TaskInfo; done: () => voi
   const [completion, setCompletion] = useState<Completion>("unspecified");
   return (
     <form
-      className="actions status-form"
+      className="form status-form task-close-form"
       onSubmit={async (event) => {
         event.preventDefault();
         if (await setTaskStatus(task, "closed", outcome.trim(), completion)) done();
       }}
     >
-      <select
-        aria-label="Completion outcome"
-        value={completion}
-        onChange={(e) => setCompletion(e.target.value as typeof completion)}
-      >
-        <option value="unspecified">Unspecified outcome</option>
-        <option value="success">Success</option>
-        <option value="failure">Failure</option>
-        <option value="cancelled">Cancelled</option>
-      </select>
-      <input
-        name="outcome"
-        aria-label="Outcome"
-        value={outcome}
-        onChange={(e) => setOutcome(e.target.value)}
-        autoFocus
-      />
-      <button className="btn primary" disabled={!live || !outcome.trim()}>
-        Close
-      </button>
-      <button type="button" className="link" onClick={cancel}>
-        Keep {task.status}
-      </button>
+      <label>
+        Completion outcome
+        <select
+          aria-label="Completion outcome"
+          value={completion}
+          onChange={(e) => setCompletion(e.target.value as typeof completion)}
+        >
+          <option value="unspecified">Unspecified outcome</option>
+          <option value="success">Success</option>
+          <option value="failure">Failure</option>
+          <option value="cancelled">Cancelled</option>
+        </select>
+      </label>
+      <label>
+        Outcome note
+        <input
+          name="outcome"
+          aria-label="Outcome"
+          value={outcome}
+          onChange={(e) => setOutcome(e.target.value)}
+          autoFocus
+        />
+      </label>
+      <div className="row">
+        <button type="button" className="btn" onClick={cancel}>
+          Keep {task.status}
+        </button>
+        <button className="btn primary" disabled={!live || !outcome.trim()}>
+          Close
+        </button>
+      </div>
     </form>
   );
 }
@@ -200,7 +222,6 @@ function StatusControl({ task }: { task: TaskInfo }) {
   const live = useContext(Live);
   const [closing, setClosing] = useState(false);
   const [blocking, setBlocking] = useState(false);
-  if (closing) return <CloseTaskForm task={task} done={() => setClosing(false)} cancel={() => setClosing(false)} />;
   function change(status: string) {
     if (status === "closed") setClosing(true);
     else if (status === "blocked") setBlocking(true);
@@ -226,35 +247,77 @@ function StatusControl({ task }: { task: TaskInfo }) {
           </button>
         )}
       </form>
+      {closing && <TaskCloseDialog task={task} close={() => setClosing(false)} />}
       {blocking && <BlockTaskDialog task={task} close={() => setBlocking(false)} />}
     </>
   );
 }
 
-// A task's id and counts, one step away.
-function TaskDetail({ task, messages }: { task: TaskInfo; messages: number }) {
+// Keep provenance off the face, but always one click away.
+function TaskDetail({ task, state, messages }: { task: TaskInfo; state: HostState | undefined; messages: number }) {
   const id = `task-${useId()}`;
   return (
     <>
-      <button
-        className="btn small view-info"
-        popoverTarget={id}
-        aria-label={`About task ${task.id}`}
-        title="About this task"
-      >
-        i
+      <button className="btn" popoverTarget={id} aria-label={`About task ${task.id}`}>
+        Details
       </button>
-      <div popover="auto" id={id} className="view-info-layer">
+      <div popover="auto" id={id} className="view-info-layer task-detail">
+        <h2>Task details</h2>
         <dl className="view-facts-host">
           <div>
-            <dt className="label">task</dt> <dd>{task.id}</dd>
+            <dt className="label">Task</dt>
+            <dd>#{task.id}</dd>
           </div>
           <div>
-            <dt className="label">record</dt> <dd>{messages} messages</dd>
+            <dt className="label">Created</dt>
+            <dd>
+              <time dateTime={task.created_at}>{new Date(task.created_at).toLocaleString()}</time>
+            </dd>
           </div>
+          <div>
+            <dt className="label">Directory</dt>
+            <dd>
+              <Path value={task.dir} />
+            </dd>
+          </div>
+          <div>
+            <dt className="label">Record</dt>
+            <dd>{messages} messages</dd>
+          </div>
+          {task.creator && (
+            <div>
+              <dt className="label">Origin</dt>
+              <dd>
+                <Origin task={task} state={state} />
+              </dd>
+            </div>
+          )}
         </dl>
       </div>
     </>
+  );
+}
+
+function Participants({ task, state }: { task: TaskInfo; state: HostState | undefined }) {
+  return (
+    <div className="participants">
+      <dt className="label">Participants</dt>
+      <dd>
+        {task.participants.length === 0 && <span className="nobody">Nobody</span>}
+        {task.participants.map((p) => (
+          <button
+            key={p.id}
+            className="participant"
+            onClick={() => go(paths.trajectory(p.name))}
+            title={p.focused ? `${p.name} · focused here` : p.name}
+          >
+            <Mark state={state} name={p.name} id={p.id} size="sm" />
+            <b>{p.name}</b>
+            {p.focused && <span className="focus">focus</span>}
+          </button>
+        ))}
+      </dd>
+    </div>
   );
 }
 
@@ -274,54 +337,73 @@ function TaskHeader({
   const status = statusFact(summary);
   return (
     <header className="viewhead task-bar">
-      <div className="titles">
-        <p className="fact-line">
-          {status && <span className="status-fact">{status}</span>}
-          {parentTitle && <span>part of {parentTitle}</span>}
-          {task.creator && <Origin task={task} state={state} />}
-          <Path value={task.dir} />
-        </p>
+      <div className="task-header-top">
+        <nav className="task-crumbs" aria-label="Task hierarchy">
+          <button className="link" onClick={() => backToTasks(task)}>
+            Tasks
+          </button>
+          {task.parent_id !== null && (
+            <>
+              <span aria-hidden="true">/</span>
+              <button className="link" onClick={() => go(paths.task(task.parent_id!))}>
+                {parentTitle ?? `Task ${task.parent_id}`}
+              </button>
+            </>
+          )}
+          <span aria-hidden="true">/</span>
+          <span aria-current="page">#{task.id}</span>
+        </nav>
+        <TaskDetail task={task} state={state} messages={messages} />
+      </div>
+      <div className="task-title-row">
         <h1>{task.title}</h1>
-        <dl className="task-facts">
-          {task.quiescent_since && (
-            <div title={quiescenceWakeEstimate(task)}>
-              <dt className="label">Quiescent since</dt>
-              <dd>
-                <When at={task.quiescent_since} />
-              </dd>
-            </div>
-          )}
-          {task.quiescence_last_wake_at && (
-            <div>
-              <dt className="label">Last quiescence wake</dt>
-              <dd>
-                <When at={task.quiescence_last_wake_at} />
-              </dd>
-            </div>
-          )}
-          <div className="participants">
-            <dt className="label">on it</dt>{" "}
+        <div className="task-controls">
+          <StatusControl key={`${task.id}:${task.status}`} task={task} />
+          <DeadlineForm target={{ task: task.id }} deadline={task.deadline} closed={task.status === "closed"} />
+        </div>
+      </div>
+      <div className="task-status-line">
+        {status && <p className="status-fact">{status}</p>}
+        <AdmissionNotice task={task} summary={summary} />
+      </div>
+      {task.status === "blocked" && <BlockerDetails task={task} />}
+      <dl className="task-facts">
+        <Participants task={task} state={state} />
+        {task.quiescent_since && (
+          <div title={quiescenceWakeEstimate(task)}>
+            <dt className="label">Quiescent since</dt>
             <dd>
-              {task.participants.length === 0 && <span className="nobody">nobody</span>}
-              {task.participants.map((p) => (
-                <span key={p.id} className="participant" style={agentStyle(state, p.name)}>
-                  <Mark state={state} name={p.name} size="xs" />
-                  <b>{p.name}</b>
-                  {p.focused ? <span className="focus">focus</span> : null}
-                </span>
-              ))}
+              <When at={task.quiescent_since} />
             </dd>
           </div>
-        </dl>
-      </div>
-      <span className="task-controls">
-        <StatusControl key={`${task.id}:${task.status}`} task={task} />
-        <DeadlineForm target={{ task: task.id }} deadline={task.deadline} closed={task.status === "closed"} />
-        <TaskDetail task={task} messages={messages} />
-      </span>
-      {task.status === "blocked" && <BlockerDetails task={task} />}
+        )}
+        {task.quiescence_last_wake_at && (
+          <div>
+            <dt className="label">Last quiescence wake</dt>
+            <dd>
+              <When at={task.quiescence_last_wake_at} />
+            </dd>
+          </div>
+        )}
+      </dl>
     </header>
   );
+}
+
+function AdmissionNotice({ task, summary }: { task: TaskInfo; summary: TaskSummary | undefined }) {
+  const mode = summary?.execution.mode;
+  if (!mode || mode === "enabled") return null;
+  return (
+    <button className="link task-admission" onClick={() => go(taskPartPath(task, "coordination"))}>
+      Admission {mode}
+    </button>
+  );
+}
+
+function taskPartPath(task: TaskInfo, path: string | null) {
+  if (path === "files") return `${paths.task(task.id)}?files=${encodeURIComponent(task.dir)}`;
+  if (path === "coordination") return `${paths.task(task.id)}?part=coordination`;
+  return paths.task(task.id, path ?? undefined);
 }
 
 export function TaskView({
@@ -351,17 +433,14 @@ export function TaskView({
       /^(file|entry|message):/.test(ref) && !namesView(ref) ? setParam("panel", ref) : workspace.open(ref, from),
   };
 
-  const folder = new URLSearchParams(location.search).get("files");
-  const toPart = (path: string | null) =>
-    go(
-      path === "files"
-        ? `${paths.task(task.id)}?files=${encodeURIComponent(task.dir)}`
-        : paths.task(task.id, path ?? undefined),
-    );
+  const params = new URLSearchParams(location.search);
+  const folder = params.get("files");
+  const coordinating = params.get("part") === "coordination";
+  const toPart = (path: string | null) => go(taskPartPath(task, path));
   const tabs = (
     <Tabs
       list={list ?? []}
-      current={open ? open.path : folder !== null ? "files" : null}
+      current={open ? open.path : folder !== null ? "files" : coordinating ? "coordination" : null}
       messages={messages.length}
       onOpen={toPart}
     />
@@ -378,12 +457,11 @@ export function TaskView({
         document.querySelector("dialog[open], [popover]:popover-open")
       )
         return;
-      go(listAt ?? `${paths.tasks}?at=${task.id}`);
-      listAt = null;
+      backToTasks(task);
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [open, task.id]);
+  }, [open, task.id, task.status]);
 
   // A view is a page of its own under the task's tabs.
   if (instrument !== null && !list) return null;
@@ -406,130 +484,114 @@ export function TaskView({
       <section className="task-view">
         <TaskHeader task={task} state={state} summary={summary} parentTitle={parentTitle} messages={messages.length} />
         {tabs}
-        <div className="task-body">
-          {folder !== null ? (
-            <Files task={task} at={folder} />
-          ) : (
-            <Messages messages={messages} state={state}>
-              <Description dir={task.dir} title={task.title} />
-              <Coordination summary={summary} />
-            </Messages>
-          )}
-          <Links task={task.id} state={state} />
-        </div>
+        <TaskBody
+          task={task}
+          state={state}
+          folder={folder}
+          coordinating={coordinating}
+          messages={messages}
+          summary={summary}
+        />
       </section>
     </Workspace.Provider>
   );
 }
 
-function Coordination({ summary }: { summary: TaskSummary | undefined }) {
-  if (!summary) return null;
+function TaskBody({
+  task,
+  state,
+  folder,
+  coordinating,
+  messages,
+  summary,
+}: {
+  task: TaskInfo;
+  state: HostState | undefined;
+  folder: string | null;
+  coordinating: boolean;
+  messages: TaskMessage[];
+  summary: TaskSummary | undefined;
+}) {
   return (
-    <details className="task-coordination" open>
-      <summary>Coordination</summary>
-      <TaskExecution summary={summary} />
-      {summary.completion && (
-        <p>
-          Latest completion: <b>{summary.completion.outcome}</b> · {clock(summary.completion.completedAt)}
-          {summary.completion.result != null && <code> {JSON.stringify(summary.completion.result)}</code>}
-        </p>
+    <div className="task-body">
+      {folder !== null ? (
+        <Files task={task} at={folder} />
+      ) : coordinating ? (
+        <Coordination summary={summary} />
+      ) : (
+        <TaskRecord task={task} messages={messages} state={state} />
       )}
-      {!!summary.state.length && (
-        <dl>
-          {summary.state.map((row) => (
-            <div key={row.key}>
-              <dt>
-                {row.key} <small>r{row.revision}</small>
-              </dt>
-              <dd>
-                <code>{row.value}</code>
-              </dd>
-            </div>
-          ))}
-        </dl>
-      )}
-      {!!summary.claims.length && (
-        <ul>
-          {summary.claims.map((claim) => (
-            <li key={claim.id}>
-              <code>{claim.resource}</code> · {claim.mode} · claimed by {claim.owner}
-              {claim.expires_at && ` · expires ${clock(claim.expires_at)}`}
-            </li>
-          ))}
-        </ul>
-      )}
-    </details>
+      <Links task={task.id} state={state} />
+    </div>
   );
 }
 
-function TaskExecution({ summary }: { summary: TaskSummary }) {
-  const live = useContext(Live);
-  const { execution, usage, budgets } = summary;
-  const [busy, setBusy] = useState(false);
-  async function control(action: "pause" | "resume" | "cancel") {
-    if (
-      action === "cancel" &&
-      !(await ask(
-        "Cancel task execution?",
-        "Stop exact task-owned runs and commands and block new admissions. The task, membership and pending mail are preserved.",
-        "Cancel execution",
-      ))
-    )
-      return;
-    setBusy(true);
-    try {
-      await operation("task_control", { task: execution.task, action });
-    } finally {
-      setBusy(false);
-    }
-  }
+function TaskRecord({
+  task,
+  state,
+  messages,
+}: {
+  task: TaskInfo;
+  state: HostState | undefined;
+  messages: TaskMessage[];
+}) {
+  const [first, setFirst] = useState<number | null>(null);
+  const older =
+    first === null
+      ? Math.max(0, messages.length - PAGE)
+      : Math.max(
+          0,
+          messages.findIndex((message) => message.id === first),
+        );
+  useEffect(() => {
+    if (first === null && messages[older]) setFirst(messages[older].id);
+  }, [first, older, messages]);
   return (
-    <>
-      <p>
-        Execution: <b>{execution.mode}</b> · {execution.runs.length} active runs · {execution.commands.length} active
-        commands
-      </p>
-      <div className="actions">
-        <button
-          className="btn small"
-          disabled={!live || busy || execution.mode !== "enabled"}
-          onClick={() => void control("pause")}
-        >
-          Pause admission
+    <div className="task-record">
+      <Description dir={task.dir} title={task.title} />
+      <Subtasks task={task.id} state={state} />
+      <section className="task-conversation" aria-label="Messages">
+        <header className="task-section-head">
+          <h2>Messages</h2>
+          <span className="count">{messages.length}</span>
+        </header>
+        {older > 0 && (
+          <button className="btn task-older" onClick={() => setFirst(messages[Math.max(0, older - PAGE)]!.id)}>
+            {older} older · show more
+          </button>
+        )}
+        <Messages messages={messages.slice(older)} state={state} dated />
+      </section>
+    </div>
+  );
+}
+
+function Subtasks({ task, state }: { task: number; state: HostState | undefined }) {
+  const children = state?.tasks.filter((t) => t.parent_id === task) ?? [];
+  const [expanded, setExpanded] = useState(false);
+  if (!children.length) return null;
+  return (
+    <section className="task-children" aria-label="Subtasks">
+      <header className="task-section-head">
+        <h2>Subtasks</h2>
+        <span className="count">{children.length}</span>
+      </header>
+      <ul>
+        {children.slice(0, expanded ? children.length : 5).map((child) => (
+          <li key={child.id}>
+            <button className="link" onClick={() => go(paths.task(child.id))}>
+              {child.title}
+            </button>
+            <span className="count">{child.status}</span>
+          </li>
+        ))}
+      </ul>
+      {children.length > 5 && (
+        <button className="link" onClick={() => setExpanded(!expanded)}>
+          {expanded ? "Show less" : `${children.length - 5} more`}
         </button>
-        <button
-          className="btn small"
-          disabled={!live || busy || execution.mode === "enabled"}
-          onClick={() => void control("resume")}
-        >
-          Resume
-        </button>
-        <button
-          className="btn small"
-          disabled={!live || busy || execution.mode === "cancelled"}
-          onClick={() => void control("cancel")}
-        >
-          Cancel execution
-        </button>
-      </div>
-      <p>
-        Recorded usage: ${usage.direct.usd.toFixed(4)} direct · ${usage.subtree.usd.toFixed(4)} subtree ·{" "}
-        {usage.subtree.responses} subtree responses
-        {usage.subtree.unknown_cost ? ` (${usage.subtree.unknown_cost} without recorded cost)` : ""}
-      </p>
-      {budgets.map((b) => (
-        <p key={b.task_id}>
-          Budget · task {b.task_id}: {b.usd !== null && ` $${b.spent.toFixed(4)}/$${b.usd.toFixed(4)}`}
-          {b.responses !== null && ` · ${b.completed}/${b.responses} responses`}
-          {b.max_concurrent_runs !== null && ` · ${b.active_runs}/${b.max_concurrent_runs} runs`}
-          {b.max_active_commands !== null && ` · ${b.active_commands}/${b.max_active_commands} commands`}
-        </p>
-      ))}
-      <TaskBudgetForm summary={summary} />
-      <p>
-        Execution workspace: <Path value={summary.workspace} />
-      </p>
-    </>
+      )}
+    </section>
   );
 }
 
@@ -574,12 +636,12 @@ function Description({ dir, title }: { dir: string; title: string }) {
   }
   const top = /^((?:---\n[\s\S]*?\n---\n)?\s*)#[ \t]+(.*?)[ \t#]*(?:\n|$)/.exec(file.text);
   return (
-    <article className="task-message task-description">
-      <div className="mg">
-        <b>task.md</b>
-        <span title={file.revision}>{file.revision.slice(7, 15)}</span>
-      </div>
-      <div className="bd">
+    <article className="task-description">
+      <header className="task-section-head">
+        <h2>Brief</h2>
+        <RefChip value={`file:${path}@${file.revision}`} />
+      </header>
+      <div className="task-brief">
         {invalid && <p className="fail-fact fact-line">{invalid}</p>}
         <Words
           text={
@@ -704,6 +766,10 @@ function Links({ task, state }: { task: number; state?: HostState | undefined })
   const older = read.total - read.links.length;
   return (
     <section className="task-links" aria-label="Links">
+      <header className="task-section-head">
+        <h2>Links</h2>
+        <span className="count">{read.total}</span>
+      </header>
       {[1, 0].map((outbound) => {
         const relations = Object.entries(
           Object.groupBy(
@@ -823,6 +889,14 @@ function Tabs({
         <button className="btn" role="tab" aria-current={current === "files"} onClick={() => onOpen("files")}>
           Files
         </button>
+        <button
+          className="btn"
+          role="tab"
+          aria-current={current === "coordination"}
+          onClick={() => onOpen("coordination")}
+        >
+          Coordination
+        </button>
         {order.map(tab)}
       </div>
       {over > 0 && (
@@ -859,6 +933,11 @@ function Tabs({
 // The list the human opened a task from, so Escape on the task returns to it.
 let listAt: string | null = null;
 
+function backToTasks(task: TaskInfo) {
+  go(listAt ?? `${paths.tasks}?at=${task.id}${task.status === "closed" ? "&closed=1" : ""}`);
+  listAt = null;
+}
+
 function taskTree(tasks: TaskInfo[]): TaskInfo[] {
   const children = new Map<number | null, TaskInfo[]>();
   for (const task of tasks) {
@@ -890,8 +969,8 @@ function groupDepths(tasks: TaskInfo[]) {
 const GROUPS = [
   ["in work", (task: TaskInfo) => (task.status === "draft" || task.status === "ready") && task.participants.length > 0],
   ["ready", (task: TaskInfo) => task.status === "ready" && !task.participants.length],
-  ["draft", (task: TaskInfo) => task.status === "draft" && !task.participants.length],
   ["blocked", (task: TaskInfo) => task.status === "blocked"],
+  ["draft", (task: TaskInfo) => task.status === "draft" && !task.participants.length],
 ] as const;
 
 // When a task last moved: its creation, or the latest entry of an agent whose focus it is.
@@ -1039,7 +1118,8 @@ function TaskLine({
       data-id={task.id}
       data-status={task.status}
       aria-current={selected}
-      style={{ paddingLeft: `calc(6px + ${depth} * var(--s4))` }}
+      data-depth={depth}
+      style={{ "--task-indent": `calc(var(--s3) + ${depth} * var(--s4))` } as React.CSSProperties}
       onContextMenu={(event) => {
         if (event.defaultPrevented || (event.target as HTMLElement).closest(".view-link, [popover], dialog")) return;
         const menu = document.getElementById(menuId);
@@ -1049,10 +1129,19 @@ function TaskLine({
         showMenu(menu, button, { x: event.clientX, y: event.clientY });
       }}
     >
-      <button className="t" title={task.blocked_reason ?? undefined} onFocus={onSelect} onClick={() => openTask()}>
-        {task.title}
-        {task.blocked_reason && <small className="blocker-tag"> · {task.blocked_reason}</small>}
-        {task.quiescent_since && <small className="quiescent-tag"> · quiescent</small>}
+      <button className="t" title={task.title} onFocus={onSelect} onClick={() => openTask()}>
+        {waits && <i className="need-dot" aria-label="Needs you" />}
+        <span className="task-name">{task.title}</span>
+        {(task.blocked_reason || task.quiescent_since) && (
+          <span className="task-row-note">
+            {task.blocked_reason && (
+              <small className="blocker-tag" title={task.blocked_reason}>
+                {task.blocked_reason}
+              </small>
+            )}
+            {task.quiescent_since && <small className="quiescent-tag">quiescent</small>}
+          </span>
+        )}
       </button>
       <Fits className="task-views">
         {views.map((view) => (
@@ -1070,15 +1159,23 @@ function TaskLine({
         ))}
       </Fits>
       {viewMenu.layer}
-      {waits ? <i className="need-dot" /> : <span />}
       <Fits className="on">
         {task.participants.map((p) => (
-          <span key={p.name} data-fit data-agent={p.name}>
+          <span key={p.name} data-fit data-agent={p.name} title={p.name}>
             <Mark state={state} name={p.name} size="xs" />
+            <span className="participant-name">{p.name}</span>
           </span>
         ))}
       </Fits>
       <When at={movedAt(state, task)} />
+      <button
+        className="task-row-actions"
+        aria-label={`Actions for ${task.title}`}
+        title="Task actions"
+        popoverTarget={menuId}
+      >
+        <span aria-hidden="true">···</span>
+      </button>
       <TaskContextMenu task={task} id={menuId} openTask={openTask} />
     </div>
   );
@@ -1090,13 +1187,13 @@ function EmptyTaskList({ total, shown }: { total: number; shown: boolean }) {
   return null;
 }
 
-// Every task on one page: in work, ready, draft and blocked, each nested by parent, then the closed ones as one count that opens in
+// Every task on one page: in work, ready, blocked and draft, each nested by parent, then the closed ones as one count that opens in
 // place. One field filters them all. The selected task and the filter are in the address, so the list returns as it was.
 export function TasksPage({ state, needs }: { state: HostState; needs: Need[] }) {
   const params = new URLSearchParams(location.search);
   const [filter, setFilter] = useState(params.get("q") ?? "");
   const [at, setAt] = useState(Number(params.get("at")) || null);
-  const [closedOpen, setClosedOpen] = useState(false);
+  const [closedOpen, setClosedOpen] = useState(params.get("closed") === "1");
   const field = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const words = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -1106,10 +1203,10 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
   const tree = useMemo(() => taskTree(state.tasks), [state.tasks]);
   const waiting = new Set(needs.map((need) => need.task));
 
-  function remember(next: { q?: string; at?: number | null }) {
+  function remember(next: { q?: string; at?: number | null; closed?: boolean }) {
     const url = new URL(location.href);
     for (const [key, value] of Object.entries(next))
-      value ? url.searchParams.set(key, String(value)) : url.searchParams.delete(key);
+      value ? url.searchParams.set(key, value === true ? "1" : String(value)) : url.searchParams.delete(key);
     history.replaceState(null, "", url.pathname + url.search);
   }
   const select = (id: number) => (setAt(id), remember({ at: id }));
@@ -1173,7 +1270,9 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
     <section className="tasks-page" onKeyDown={onKeyDown}>
       <header className="viewhead">
         <div className="titles">
-          <h1>Tasks</h1>
+          <h1>
+            Tasks <span className="task-open-count">{open.length} open</span>
+          </h1>
         </div>
         <label className="filter">
           <input
@@ -1199,6 +1298,14 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
       </header>
       <div className="task-list" ref={list}>
         <EmptyTaskList total={state.tasks.length} shown={Boolean(shown)} />
+        {groups.some(([, group]) => group.length) && (
+          <div className="task-column-head label" aria-hidden="true">
+            <span>Task</span>
+            <span>Views</span>
+            <span>Agents</span>
+            <span>Updated</span>
+          </div>
+        )}
         {groups.map(
           ([name, group]) =>
             group.length > 0 && (
@@ -1212,7 +1319,11 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
         )}
         {closed.length > 0 && (
           <div className="ended">
-            <button className="fold" aria-expanded={closedOpen} onClick={() => setClosedOpen(!closedOpen)}>
+            <button
+              className="fold"
+              aria-expanded={closedOpen}
+              onClick={() => (setClosedOpen(!closedOpen), remember({ closed: !closedOpen }))}
+            >
               <span className="chev" aria-hidden="true">
                 {closedOpen ? "▾" : "▸"}
               </span>

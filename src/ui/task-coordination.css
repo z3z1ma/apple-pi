@@ -1,0 +1,126 @@
+/* Execution and durable coordination facts have a page of their own, clear of the conversation. */
+.task-coordination {
+  display: grid;
+  gap: var(--s5);
+  padding: var(--s5);
+  min-width: 0;
+  max-width: var(--measure);
+  overflow-wrap: anywhere;
+}
+.coord-section {
+  display: grid;
+  gap: var(--s3);
+  min-width: 0;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: var(--s5);
+}
+.coord-section > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  flex-wrap: wrap;
+}
+.coord-section h2 {
+  font: 600 var(--sans-l)/1.4 var(--f-sans);
+  color: var(--fg);
+}
+.coord-metrics {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 136px), 1fr));
+  gap: var(--s3) var(--s5);
+  font: 400 var(--mono)/1.4 var(--f-mono);
+  font-variant-numeric: tabular-nums;
+}
+.coord-metrics > div {
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: var(--s2);
+}
+.coord-metrics dd {
+  margin: 0;
+  color: var(--fg);
+  font: 500 var(--mono-l)/1.4 var(--f-mono);
+}
+.coord-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.coord-budget {
+  display: grid;
+  gap: var(--s2);
+  padding-block: var(--s3);
+  border-top: 1px solid var(--line);
+}
+.coord-budget h3 {
+  font: 500 var(--mono)/1.4 var(--f-mono);
+  color: var(--fg-2);
+}
+.coord-budget dl,
+.coord-state {
+  margin: 0;
+  display: grid;
+  gap: var(--s2);
+  font: 400 var(--mono)/1.5 var(--f-mono);
+}
+.coord-budget dl > div,
+.coord-state > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--s2);
+  align-items: baseline;
+}
+.coord-budget dt,
+.coord-state dt {
+  color: var(--fg-2);
+  min-width: 0;
+}
+.coord-state > div {
+  border-top: 1px solid var(--line);
+  padding-block: var(--s2);
+}
+.coord-budget dd,
+.coord-state dd {
+  min-width: 0;
+  margin: 0;
+}
+.coord-value {
+  margin: 0;
+  font: 400 var(--mono)/1.5 var(--f-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.coord-claims {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--s3);
+  font: 400 var(--mono)/1.5 var(--f-mono);
+}
+.coord-claims li {
+  display: grid;
+  gap: var(--s1);
+}
+.coord-claims li > span {
+  color: var(--fg-3);
+  font-size: var(--mono-s);
+}
+.coord-section .empty {
+  padding: 0;
+}
+.coord-workspace {
+  min-width: 0;
+  align-items: center;
+}
+@container (max-width: 32rem) {
+  .task-coordination {
+    padding: var(--s3);
+  }
+  .coord-state > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

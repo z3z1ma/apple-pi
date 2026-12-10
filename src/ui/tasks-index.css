@@ -1,0 +1,318 @@
+/* The live task register. One ledger rather than cards: state is a section,
+   titles are words, and the secondary columns are recorded facts. */
+.tasks-page {
+  height: 100%;
+  overflow: auto;
+  container: task-register / inline-size;
+  --task-columns: minmax(0, 5fr) minmax(0, 2.4fr) minmax(0, 2.1fr) 11ch var(--s6);
+}
+.tasks-page > .viewhead {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: var(--s5) var(--s5) var(--s4);
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+.tasks-page .viewhead h1 {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--s3);
+  margin: 0;
+}
+.task-open-count {
+  font: 400 var(--mono)/1 var(--f-mono);
+  color: var(--fg-3);
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+.tasks-page .viewhead .filter {
+  flex: 0 1 calc(var(--s6) * 9);
+  min-width: 0;
+}
+.tasks-page .filter input {
+  height: var(--s6);
+  min-width: 0;
+  background: var(--bg-2);
+  border-color: var(--line-2);
+  font: 400 var(--sans)/1 var(--f-sans);
+}
+.tasks-page .filter .kbd {
+  top: var(--s2);
+}
+.tasks-page .task-list {
+  display: block;
+  max-width: var(--measure);
+  margin-inline: auto;
+  padding: var(--s3) var(--s5) var(--s6);
+}
+.tasks-page .task-column-head,
+.tasks-page .task-line {
+  display: grid;
+  grid-template-columns: var(--task-columns);
+  align-items: center;
+  gap: var(--s3);
+  padding-inline: var(--s3) var(--s1);
+}
+.tasks-page .task-column-head {
+  padding-block: var(--s2);
+}
+.task-column-head > :nth-child(4) {
+  text-align: right;
+}
+.tasks-page .task-group {
+  display: block;
+  margin-bottom: var(--s5);
+}
+.tasks-page .group-h {
+  margin: 0;
+  padding: var(--s2) var(--s3);
+  gap: var(--s3);
+  align-items: center;
+  border-top: 1px solid var(--line-2);
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-2);
+  color: var(--fg-2);
+  font: 500 var(--mono-s)/1.35 var(--f-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.tasks-page .group-h .count {
+  color: var(--fg-3);
+}
+.tasks-page .task-line {
+  position: relative;
+  height: auto;
+  min-height: calc(var(--s6) + var(--s1));
+  border: 0;
+  border-bottom: 1px solid var(--line);
+}
+.tasks-page .task-line:hover {
+  background: var(--bg-2);
+}
+.tasks-page .task-line[aria-current="true"] {
+  background: var(--select);
+  box-shadow: var(--chosen);
+}
+.tasks-page .task-line:has(> .t:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+  box-shadow: var(--chosen);
+}
+.tasks-page .task-line > .t {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  gap: var(--s1);
+  height: auto;
+  min-height: var(--s6);
+  max-width: none;
+  min-width: 0;
+  padding: var(--s2) 0 var(--s2) min(calc(var(--task-indent) - var(--s3)), 35%);
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: 500 var(--sans)/1.35 var(--f-sans);
+  text-align: left;
+  overflow: visible;
+}
+.tasks-page .task-line[data-status="closed"] > .t {
+  color: var(--fg-2);
+  font-weight: 400;
+}
+.tasks-page .task-line > .t:active .task-name,
+.tasks-page .task-line > .t:hover .task-name {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.tasks-page .task-line[data-depth]:not([data-depth="0"]) > .t::before {
+  content: "";
+  position: absolute;
+  left: max(0px, calc(min(calc(var(--task-indent) - var(--s3)), 35%) - var(--s3)));
+  top: 0;
+  width: var(--s2);
+  height: calc(var(--s3) + var(--s1));
+  border-left: 1px solid var(--line-2);
+  border-bottom: 1px solid var(--line-2);
+}
+.task-name,
+.task-row-note > small {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tasks-page .task-line > .t:has(> .need-dot) {
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--s2);
+}
+.tasks-page .task-line .t > .need-dot {
+  align-self: center;
+  position: static;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--attn-mark);
+}
+.task-row-note {
+  grid-column: -2 / -1;
+  display: grid;
+  gap: var(--s1);
+}
+.tasks-page .task-row-note .blocker-tag {
+  color: var(--fg-2);
+  font: 400 var(--sans-s)/1.3 var(--f-sans);
+}
+.tasks-page .task-row-note .quiescent-tag {
+  color: var(--fg-3);
+  font: 400 var(--mono-s)/1.3 var(--f-mono);
+}
+.tasks-page .task-line .fits {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--s1);
+  min-width: 0;
+  max-width: none;
+}
+.tasks-page .fits-line {
+  position: relative;
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  align-items: center;
+  gap: 0 var(--s2);
+  height: var(--s5);
+  overflow: hidden;
+}
+.tasks-page .fits > .count {
+  flex: none;
+}
+.tasks-page .view-link {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  height: var(--s5);
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 400 var(--sans-s)/1 var(--f-sans);
+  color: var(--fg-2);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
+  text-align: left;
+}
+.tasks-page .view-link:hover {
+  color: var(--fg);
+  text-decoration-color: var(--fg);
+}
+.tasks-page .fits.on .fits-line {
+  gap: 0 var(--s2);
+}
+.tasks-page .fits.on [data-fit] {
+  display: inline-flex;
+  height: var(--s5);
+  align-items: center;
+  gap: var(--s1);
+  max-width: 100%;
+  min-width: 0;
+  color: var(--fg-2);
+  font: 400 var(--mono-s)/1 var(--f-mono);
+}
+.task-line .participant-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tasks-page .task-line > .when {
+  display: block;
+  justify-self: end;
+  white-space: nowrap;
+  font: 400 var(--mono-s)/1 var(--f-mono);
+  color: var(--fg-3);
+  font-variant-numeric: tabular-nums;
+}
+.task-row-actions {
+  justify-self: end;
+  width: var(--s5);
+  height: var(--s5);
+  padding: 0;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--fg-3);
+  font: 600 var(--sans-l)/1 var(--f-sans);
+}
+.task-row-actions:hover,
+.task-row-actions:active,
+.task-row-actions:has(+ :popover-open) {
+  background: var(--bg-3);
+  color: var(--fg);
+  border-color: var(--line-2);
+}
+.tasks-page .ended {
+  border-top: 1px solid var(--line-2);
+  border-bottom: 1px solid var(--line);
+  display: block;
+}
+.tasks-page .ended > .fold {
+  width: 100%;
+  justify-content: flex-start;
+  height: var(--s6);
+  padding-inline: var(--s3);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+@container task-register (max-width: 46rem) {
+  .tasks-page .task-list {
+    padding-inline: var(--s3);
+  }
+  .tasks-page > .viewhead {
+    padding: var(--s4) var(--s3);
+  }
+  .tasks-page .task-column-head,
+  .tasks-page .task-line {
+    grid-template-columns: minmax(0, 4fr) minmax(0, 2fr) minmax(0, 1.6fr) 11ch var(--s5);
+    gap: var(--s2);
+  }
+  .task-line .participant-name {
+    display: none;
+  }
+}
+@container task-register (max-width: 30rem) {
+  .tasks-page .task-column-head {
+    display: none;
+  }
+  .tasks-page .viewhead .filter {
+    flex-basis: 50%;
+  }
+  .tasks-page .task-line {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) auto var(--s5);
+    grid-template-areas: "title title title actions" "views agents updated updated";
+    gap: 0 var(--s2);
+    padding-block: var(--s1);
+  }
+  .tasks-page .task-line > .t {
+    grid-area: title;
+    min-height: var(--s5);
+    padding-block: var(--s1);
+  }
+  .tasks-page .task-line > .task-views {
+    grid-area: views;
+  }
+  .tasks-page .task-line > .on {
+    grid-area: agents;
+  }
+  .tasks-page .task-line > .when {
+    grid-area: updated;
+  }
+  .tasks-page .task-line > .task-row-actions {
+    grid-area: actions;
+  }
+}

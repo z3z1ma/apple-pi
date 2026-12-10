@@ -418,7 +418,9 @@ test("the web view lists tasks from host state and writes through the same host 
     await page.locator('.task-line[data-id="1"][data-status=draft]', { hasText: "Check the marker" }).waitFor();
     await page.locator('.task-line[data-id="1"] > .t').click();
     await page.locator(".task-bar h1", { hasText: /^Check the marker$/ }).waitFor();
-    await page.locator(`.task-bar .fact-line .path[title="${dir}"]`).waitFor();
+    await page.getByRole("button", { name: "About task 1" }).click();
+    await page.locator(`.task-detail .path[title="${dir}"]`).waitFor();
+    await page.getByRole("button", { name: "About task 1" }).click();
     assert.ok(existsSync(dir));
 
     assert.equal(
@@ -572,7 +574,9 @@ test("set_task_title is a model tool; the task page shows the title, task.md as 
     await page.locator('nav .go-to .row[data-place="tasks"]').click();
     await page.locator('.task-line[data-id="1"] > .t').click();
     await page.locator(".task-bar h1", { hasText: /^Fix the marker$/ }).waitFor();
-    await page.locator(`.task-bar .fact-line .path[title="${dir}"]`).waitFor();
+    await page.getByRole("button", { name: "About task 1" }).click();
+    await page.locator(`.task-detail .path[title="${dir}"]`).waitFor();
+    await page.getByRole("button", { name: "About task 1" }).click();
     await page.locator(".task-description li", { hasText: /^the last build$/ }).waitFor();
 
     const side = (direction: string, relation: string) =>
@@ -654,8 +658,9 @@ test("set_task_title is a model tool; the task page shows the title, task.md as 
     await host.call("Mira", "create_task", { title: "Note the cause" });
     await page.locator('nav .go-to .row[data-place="tasks"]').click();
     await page.locator('.task-line[data-id="3"] > .t').click();
+    await page.getByRole("button", { name: "About task 3" }).click();
     await page
-      .locator(".task-bar .fact-line span", { hasText: /^made by Mira · while on Fix the marker for good$/ })
+      .locator(".task-detail dd > span", { hasText: /^made by Mira · while on Fix the marker for good$/ })
       .waitFor();
   } finally {
     await browser.close();
