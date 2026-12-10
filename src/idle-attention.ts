@@ -88,8 +88,13 @@ export function createIdleAttention(store: Store, hooks: Hooks) {
     if (!tasks.length) return new Set<number>();
     const taskById = new Map(tasks.map((t) => [t.id, t]));
     const requests = store.humanRequests();
-    const waitingNames = new Set(requests.map((r) => r.sender));
-    const waitingTasks = new Set(requests.map((r) => r.task_id));
+    const decisions = store.elicitations.pending();
+    const waitingNames = new Set([...requests.map((r) => r.sender), ...decisions.map((e) => e.requester)]);
+    const waitingTasks = new Set([
+      ...requests.map((r) => r.task_id),
+      ...decisions.map((e) => e.task),
+      ...store.consultations.active().map((c) => c.task),
+    ]);
     const members = new Set(tasks.flatMap((t) => t.participants.map((p) => p.id)));
     const busyAgents = new Set(trajectories.filter((t) => members.has(t.id) && hooks.busy(t)).map((t) => t.id));
     const busyTasks = new Set<number>();

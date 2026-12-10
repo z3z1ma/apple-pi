@@ -1,0 +1,147 @@
+import { Type, type Static } from "typebox";
+import { Value } from "typebox/value";
+
+const strict = { additionalProperties: false };
+const label = Type.String({ minLength: 1, maxLength: 500 });
+const description = Type.Optional(Type.String({ maxLength: 12000 }));
+const value = Type.String({ minLength: 1, maxLength: 12000 });
+const values = Type.Array(value, { maxItems: 100, uniqueItems: true });
+const options = Type.Array(Type.Object({ value, label, description }, strict), { minItems: 1, maxItems: 100 });
+const common = {
+  id: Type.String({ pattern: "^[A-Za-z][A-Za-z0-9_-]{0,63}$" }),
+  label,
+  description,
+  required: Type.Optional(Type.Boolean()),
+};
+const defaults = <
+  T extends
+    | ReturnType<typeof Type.String>
+    | ReturnType<typeof Type.Array>
+    | ReturnType<typeof Type.Boolean>
+    | ReturnType<typeof Type.Number>,
+>(
+  schema: T,
+) => ({ default: Type.Optional(schema), recommended: Type.Optional(schema) });
+export const elicitationFieldSchema = Type.Union([
+  Type.Object({ ...common, kind: Type.Literal("text"), ...defaults(value) }, strict),
+  Type.Object({ ...common, kind: Type.Literal("boolean"), ...defaults(Type.Boolean()) }, strict),
+  Type.Object({ ...common, kind: Type.Literal("number"), ...defaults(Type.Number()) }, strict),
+  Type.Object(
+    {
+      ...common,
+      kind: Type.Literal("choice"),
+      options,
+      allowCustom: Type.Optional(Type.Boolean()),
+      ...defaults(value),
+    },
+    strict,
+  ),
+  Type.Object(
+    {
+      ...common,
+      kind: Type.Literal("multi_choice"),
+      options,
+      allowCustom: Type.Optional(Type.Boolean()),
+      min: Type.Optional(Type.Integer({ minimum: 0, maximum: 100 })),
+      max: Type.Optional(Type.Integer({ minimum: 0, maximum: 100 })),
+      ...defaults(values),
+    },
+    strict,
+  ),
+  Type.Object({ ...common, kind: Type.Literal("ranked_choice"), options, ...defaults(values) }, strict),
+]);
+export const elicitationSpecSchema = Type.Object(
+  {
+    title: label,
+    description,
+    refs: Type.Optional(Type.Array(label, { maxItems: 32 })),
+    fields: Type.Array(elicitationFieldSchema, { minItems: 1, maxItems: 32 }),
+  },
+  strict,
+);
+export type ElicitationSpec = Static<typeof elicitationSpecSchema>;
+export type ElicitationField = Static<typeof elicitationFieldSchema>;
+export type ElicitationAnswer = Record<string, string | string[] | boolean | number>;
+export interface Elicitation {
+  id: number;
+  requester: string | null;
+  requesterId: string | null;
+  task: number | null;
+  spec: ElicitationSpec;
+  status: "pending" | "answered" | "cancelled";
+  createdAt: string;
+  resolvedAt: string | null;
+  answer: ElicitationAnswer | null;
+}
+
+const nonblank = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0 && v.length <= 12000;
+type ChoiceField = Extract<ElicitationField, { kind: "choice" | "multi_choice" | "ranked_choice" }>;
+function minimum(field: Extract<ChoiceField, { kind: "multi_choice" }>) {
+  return field.min ?? (field.required === false ? 0 : 1);
+}
+function maximum(field: Extract<ChoiceField, { kind: "multi_choice" }>) {
+  return field.max ?? (field.allowCustom ? 100 : field.options.length);
+}
+function validChoice(field: ChoiceField, answer: unknown) {
+  const allowed = new Set(field.options.map((o) => o.value));
+  const valid = (v: unknown) =>
+    nonblank(v) && (allowed.has(v) || ("allowCustom" in field && field.allowCustom === true));
+  if (field.kind === "choice") return valid(answer);
+  if (!Array.isArray(answer) || new Set(answer).size !== answer.length || !answer.every(valid)) return false;
+  if (field.kind === "ranked_choice") return answer.length === allowed.size;
+  return answer.length >= minimum(field) && answer.length <= maximum(field);
+}
+function validValue(field: ElicitationField, answer: unknown): boolean {
+  switch (field.kind) {
+    case "text":
+      return nonblank(answer);
+    case "boolean":
+      return typeof answer === "boolean";
+    case "number":
+      return typeof answer === "number" && Number.isFinite(answer);
+    default:
+      return validChoice(field, answer);
+  }
+}
+function checkValue(field: ElicitationField, answer: unknown) {
+  if (!validValue(field, answer)) throw new Error(`Invalid answer for field ${field.id}.`);
+}
+function validateChoices(field: ChoiceField) {
+  if (
+    new Set(field.options.map((o) => o.value)).size !== field.options.length ||
+    field.options.some((o) => !o.label.trim() || !o.value.trim())
+  )
+    throw new Error(`Invalid or duplicate options for ${field.id}.`);
+  if (field.kind !== "multi_choice") return;
+  if (minimum(field) > maximum(field) || (!field.allowCustom && maximum(field) > field.options.length))
+    throw new Error(`Invalid choice limits for ${field.id}.`);
+}
+function validateField(field: ElicitationField) {
+  if (!field.label.trim()) throw new Error(`Blank label for ${field.id}.`);
+  if ("options" in field) validateChoices(field);
+  if (field.default !== undefined) checkValue(field, field.default);
+  if (field.recommended !== undefined) checkValue(field, field.recommended);
+}
+export function validateElicitationSpec(input: unknown): asserts input is ElicitationSpec {
+  if (!Value.Check(elicitationSpecSchema, input)) throw new Error("Invalid elicitation specification.");
+  if (!input.title.trim() || new Set(input.fields.map((f) => f.id)).size !== input.fields.length)
+    throw new Error("Elicitation requires a title and unique field IDs.");
+  input.fields.forEach(validateField);
+  if (JSON.stringify(input).length > 128000) throw new Error("Elicitation specification is too large.");
+}
+
+export function validateElicitationAnswer(spec: ElicitationSpec, input: unknown): asserts input is ElicitationAnswer {
+  if (!input || typeof input !== "object" || Array.isArray(input))
+    throw new Error("Answer must be an object keyed by field ID.");
+  const answer = input as Record<string, unknown>;
+  for (const key of Object.keys(answer))
+    if (!spec.fields.some((f) => f.id === key)) throw new Error(`Unknown answer field ${key}.`);
+  for (const field of spec.fields) {
+    if (!Object.hasOwn(answer, field.id)) {
+      if (field.required !== false) throw new Error(`Missing answer for field ${field.id}.`);
+      continue;
+    }
+    checkValue(field, answer[field.id]);
+  }
+  if (JSON.stringify(input).length > 128000) throw new Error("Elicitation answer is too large.");
+}

@@ -1,3 +1,4 @@
+import { consultationTerminal } from "./core/consultation.ts";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 import { isAbsolute } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -28,6 +29,8 @@ export const recordLeaves = [
   Type.Object({ observation }, strict),
   Type.Object({ link }, strict),
   Type.Object({ human_answer: humanAnswer }, strict),
+  Type.Object({ consultation: Type.Object({ id: Type.Integer() }, strict) }, strict),
+  Type.Object({ elicitation: Type.Object({ id: Type.Integer() }, strict) }, strict),
   Type.Object({ artifact_revision: artifactRevision }, strict),
 ] as const;
 export type RecordLeaf = Static<(typeof recordLeaves)[number]>;
@@ -38,6 +41,8 @@ export function isRecordLeaf(event: object): event is RecordLeaf {
     "observation" in event ||
     "link" in event ||
     "human_answer" in event ||
+    "elicitation" in event ||
+    "consultation" in event ||
     "artifact_revision" in event
   );
 }
@@ -113,6 +118,8 @@ export function validateRecordLeaf(store: Store, event: RecordLeaf) {
   if ("observation" in event && event.observation.task !== undefined) store.task(event.observation.task);
   if ("human_answer" in event && !store.selectHumanRequest(event.human_answer.request))
     throw new Error("No such request to the human.");
+  if ("elicitation" in event) store.elicitations.get(event.elicitation.id);
+  if ("consultation" in event) store.consultations.get(event.consultation.id);
   if ("artifact_revision" in event && !isAbsolute(event.artifact_revision.path))
     throw new Error("Artifact revision path must be absolute.");
 }
@@ -135,8 +142,21 @@ function matchTaskState(store: Store, filter: Static<typeof taskState>) {
   if (!row || !valueMatches(filter, row.value!)) return undefined;
   return { state: { task, key, revision: row.revision, value: JSON.parse(String(row.value)) as unknown } };
 }
+function matchDecision(store: Store, event: Extract<RecordLeaf, { elicitation: unknown } | { consultation: unknown }>) {
+  if ("elicitation" in event) {
+    const record = store.elicitations.get(event.elicitation.id);
+    return record.status === "pending" ? undefined : { elicitation: record };
+  }
+  const record = store.consultations.get(event.consultation.id);
+  return consultationTerminal(record.phase) ? { consultation: record } : undefined;
+}
 export function matchRecordLeaf(store: Store, event: RecordLeaf) {
   if ("state" in event) return matchTaskState(store, event.state);
+  return matchRecordEvent(store, event);
+}
+function matchRecordEvent(store: Store, event: Exclude<RecordLeaf, { state: unknown }>) {
+  if ("elicitation" in event || "consultation" in event) return matchDecision(store, event);
+
   if ("observation" in event) {
     const row = store.selectObservation(event.observation);
     return row ? { observation: row } : undefined;

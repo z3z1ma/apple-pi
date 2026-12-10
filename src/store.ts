@@ -1,3 +1,5 @@
+import { consultationSchema, consultationStore } from "./consultation-store.ts";
+import { elicitationSchema, elicitationStore } from "./elicitation-store.ts";
 import { usageHistory } from "./usage-history.ts";
 import type { UsageGroup, UsagePeriod } from "./core/usage-history.ts";
 import { decodeAttachment, type AttachmentInput } from "./attachments.ts";
@@ -594,7 +596,7 @@ CREATE TABLE IF NOT EXISTS terminal_events (
   note TEXT,
   created_at TEXT NOT NULL
 );
-${taskWorkspaceSchema}${taskCoordinationSchema}${selectSchema}${diagnosticsSchema}${taskAccountingSchema}${taskExecutionSchema}${taskCompletionSchema}${coordinationProjectionsSchema}
+${taskWorkspaceSchema}${taskCoordinationSchema}${selectSchema}${diagnosticsSchema}${taskAccountingSchema}${taskExecutionSchema}${taskCompletionSchema}${coordinationProjectionsSchema}${elicitationSchema}${consultationSchema}
 -- Clear quiescence synchronously with activity, including ancestors, even if a scheduler
 -- check sees only the state before and after a short run or membership change.
 ${quiescenceResetTrigger("quiescence_member_join", "AFTER INSERT ON participation WHEN NEW.left_at IS NULL", "SELECT NEW.task_id")}
@@ -773,6 +775,7 @@ const beforeAttachments = 694417728;
 const beforeAttentiveness = -590142963;
 const beforeBlockedStatus = -282950918;
 const beforeClosureRelease = 364188529;
+const beforeElicitations = 1862499682;
 // Used by startup migration and the generated operator reference.
 export const recordSchemaVersions = {
   current: schemaId,
@@ -789,6 +792,7 @@ export const recordSchemaVersions = {
     beforeAttentiveness,
     beforeBlockedStatus,
     beforeClosureRelease,
+    beforeElicitations,
   ],
 };
 const derivedId = createHash("sha256").update(derived).digest().readInt32BE(0);
@@ -862,6 +866,19 @@ function migrateBlockedStatus(db: DatabaseSync) {
   }
 }
 
+// The decision substrate is additive; existing wait projections need their new event types.
+function migrateElicitations(db: DatabaseSync) {
+  db.exec("BEGIN IMMEDIATE;");
+  try {
+    db.exec("DROP VIEW IF EXISTS dependency_edges;");
+    db.exec(schema.slice(schema.indexOf("CREATE TABLE")));
+    db.exec(`PRAGMA user_version = ${schemaId}; COMMIT;`);
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
 // Only explicitly supported legacy schemas are eligible for upgrade. Never infer compatibility from table names.
 function migrateDatabase(db: DatabaseSync, version: number) {
   if (!recordSchemaVersions.legacy.includes(version)) return;
@@ -885,7 +902,7 @@ function migrateDatabase(db: DatabaseSync, version: number) {
         DROP VIEW IF EXISTS claim_wait_resources;`);
       if (version !== beforeAttentiveness) migrateClaims(db);
     }
-    db.exec("DROP VIEW IF EXISTS task_overview;");
+    db.exec("DROP VIEW IF EXISTS task_overview; DROP VIEW IF EXISTS dependency_edges;");
     db.exec("DROP VIEW IF EXISTS process_status; DROP VIEW IF EXISTS task_ownership;");
     if (version !== beforeClosureRelease) migrateBlockedStatus(db);
     // Remaining changes are additive CREATE IF NOT EXISTS statements. Use the canonical definitions, with
@@ -906,7 +923,9 @@ function openDatabase(path: string) {
   const db = new DatabaseSync(path);
   try {
     const empty = !db.prepare("SELECT 1 FROM sqlite_schema").get();
-    if (!empty) migrateDatabase(db, Number(db.prepare("PRAGMA user_version").get()!.user_version));
+    const version = Number(db.prepare("PRAGMA user_version").get()!.user_version);
+    if (version === beforeElicitations) migrateElicitations(db);
+    else if (!empty) migrateDatabase(db, version);
     if (!empty && db.prepare("PRAGMA user_version").get()!.user_version !== schemaId) {
       throw new Refusal(
         `${path} was written by a different build of Apple Pi. This build cannot open it. Move ${dirname(path)} away, or start with APPLE_PI_STATE_DIR set to another directory.`,
@@ -1276,8 +1295,26 @@ export function openStore(path: string) {
     });
   }
 
+  const elicitations = elicitationStore(db, transaction, (trajectory_id, body) => {
+    acceptMessage(
+      {
+        send_id: null,
+        sender_id: null,
+        task_id: null,
+        kind: "note",
+        body,
+        is_request: false,
+        responder_id: null,
+        answers: null,
+      },
+      [{ trajectory_id, reason: "to", wake: true }],
+    );
+    taskExecutionStore(db).defer(trajectory_id);
+  });
+
   // End membership and only focus on this task. Preserve assignment and execution history.
   function releaseClosedTask(taskId: number, title: string, actor: string | null, summary: string, at: string) {
+    elicitations.cancelTask(taskId);
     const audience = db
       .prepare(`SELECT trajectory_id FROM participation WHERE task_id=?1 AND left_at IS NULL
       UNION SELECT s.trajectory_id FROM spawn_task_owners s WHERE s.task_id=?1
@@ -1344,6 +1381,8 @@ export function openStore(path: string) {
     runCompletions: diagnostics.runCompletions,
     ...selectStore(db),
     taskExecution: taskExecutionStore(db),
+    elicitations,
+    consultations: consultationStore(db),
 
     transaction,
 
@@ -2654,6 +2693,7 @@ export function openStore(path: string) {
       transaction(() => {
         const [at, retired] = [now(), JSON.stringify(ids)];
         coordination.releaseRetiredClaims(ids, at);
+        elicitations.cancelRetired(ids);
         db.prepare("DELETE FROM select_waits WHERE trajectory_id IN (SELECT value FROM json_each(?))").run(retired);
         db.prepare(
           "UPDATE trajectories SET retired_at = ?, state = 'idle' WHERE id IN (SELECT value FROM json_each(?))",
@@ -2698,7 +2738,8 @@ export function openStore(path: string) {
              AND b.id NOT IN (SELECT trajectory_id FROM commands WHERE state IN ('queued', 'running') AND background)
              AND NOT EXISTS (SELECT 1 FROM extension_files f WHERE f.owner_id = b.id AND f.kind = 'service' AND f.state = 'running')
              AND NOT EXISTS (SELECT 1 FROM messages r WHERE r.sender_id = b.id AND r.is_request AND NOT EXISTS (SELECT 1 FROM messages a WHERE a.answers = r.id))
-             AND NOT EXISTS (SELECT 1 FROM debts o WHERE o.creditor_id = b.id)`,
+             AND NOT EXISTS (SELECT 1 FROM debts o WHERE o.creditor_id = b.id)
+             AND NOT EXISTS (SELECT 1 FROM elicitations e WHERE e.requester_id=b.id AND e.status='pending')`,
         )
         .all() as { debtor_id: string; debtor: string; creditor_id: string }[],
 

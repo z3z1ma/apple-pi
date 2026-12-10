@@ -1,3 +1,4 @@
+import { elicitationAnswerOperation, elicitationOperations } from "./elicitation-operations.ts";
 import { taskBudgetText } from "./task-accounting.ts";
 import { taskWorkspace } from "./task-namespace.ts";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -388,6 +389,7 @@ export async function createHost({
         last_completion: trajectory.last_completion,
       })),
       requests: store.humanRequests(),
+      elicitations: store.elicitations.list(),
       attention,
       bash: admission.reading(),
       commands: store.activeCommands(identity.id),
@@ -767,6 +769,7 @@ export async function createHost({
       },
     }),
     ...tasks.operations,
+    ...elicitationOperations(store, emitState),
     attentivenessOperation(store, emitState),
     taskExecutionOperation(store, { cancel: cancelTaskWork, resume: resumeTaskWork, changed: emitState }),
     defineOperation({
@@ -832,7 +835,7 @@ export async function createHost({
     defineOperation({
       name: "select",
       description:
-        "End this run and wait durably for nested any/all groups of events. Root timeout_ms races the expression; a nested {timeout_ms:N} is an ordinary elapsed-time predicate. Message matches pending mail, including quiet mail; human mail interrupts every wait. command_exit supports state/exit_code/success filters. run_completion supports outcome, exact runId or after cursor (read runs before sending new work). task_result filters task outcomes by exact completionId or after cursor (read task_results). task_control waits for exact owned work to become idle/running or its admission mode to become paused/cancelled. task_budget matches a task’s own configured advisory USD/response target at threshold fraction (default 1), measured over its subtree. command_event, state (revision watches via after cursor), observation, link, human_answer, artifact_revision (recorded file links), task_status, lock_release, lock_available and agent_idle are also available. Each leaf or group must have exactly one event key. Use as your only tool call in this assistant turn.",
+        "End this run and wait durably for nested any/all groups of events. Root timeout_ms races the expression; a nested {timeout_ms:N} is an ordinary elapsed-time predicate. Message matches pending mail, including quiet mail; human mail interrupts every wait. command_exit supports state/exit_code/success filters. run_completion supports outcome, exact runId or after cursor (read runs before sending new work). task_result filters task outcomes by exact completionId or after cursor (read task_results). task_control waits for exact owned work to become idle/running or its admission mode to become paused/cancelled. task_budget matches a task’s own configured advisory USD/response target at threshold fraction (default 1), measured over its subtree. command_event, state (revision watches via after cursor), observation, link, human_answer, elicitation, consultation, artifact_revision (recorded file links), task_status, lock_release, lock_available and agent_idle are also available. Each leaf or group must have exactly one event key. Use as your only tool call in this assistant turn.",
       parameters: selectParameters,
       prepareArguments: prepareSelectArguments,
       run: async (caller, input) => {
@@ -1742,6 +1745,7 @@ export async function createHost({
   }
 
   const controls = [
+    elicitationAnswerOperation(store, emitState),
     defineOperation({
       name: "deadline",
       description:
