@@ -132,11 +132,19 @@ test("combined consultation isolates independent branches, publishes rounds atom
   assertCombinedVotes(awaiting);
   assertReviewsSeeOnlyPriorRound(requests);
   assert.equal(host.state().elicitations?.[0]?.status, "pending");
+  assert.deepEqual(
+    host
+      .state()
+      .attention.filter((event) => event.kind === "need")
+      .map((event) => event.agent),
+    ["human"],
+  );
   await host.call(null, "elicitation_answer", { id: awaiting.elicitationId, answer: { plan: "b" } });
   const complete = await phase(host, "complete");
   assert.deepEqual(complete.decision, { plan: "b" });
   assert.equal(complete.decisionReviews[0]?.dissent, "A remains safer.");
   assert.equal(host.state().elicitations?.[0]?.status, "answered");
+  assert.equal(host.state().attention.filter((event) => event.kind === "need").length, 1);
   assert.deepEqual(
     host.state().trajectories.map((t) => [t.id, host.entries(t.id).length]),
     parentEntries,
@@ -170,6 +178,7 @@ test("standalone consultation survives interrupted round, obeys task capacity an
   const restarted = await startHost(state, work, second.faux);
   const awaiting = await phase(restarted, "awaiting_decision");
   assert.equal(awaiting.elicitationId, null);
+  assert.equal(restarted.state().attention.filter((event) => event.kind === "need").length, 1);
   assert.equal(awaiting.judgments.length, 2);
   assert.equal(awaiting.judgments[0]?.recommendation, "After restart");
   assert.equal(second.requests.length, 4);

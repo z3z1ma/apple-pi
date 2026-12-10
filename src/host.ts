@@ -237,6 +237,7 @@ export async function createHost({
     store,
     runtime: modelRuntime,
     changed: emitState,
+    humanNeed: (requester) => notify("need", requester),
     modelFor: (id) => (id === `${model.provider}/${model.id}` ? model : resolveModel(id)),
     snapshot: (t) => {
       const chosen = t.model ? (findModel(usable, t.model) ?? model) : model;
@@ -788,7 +789,7 @@ export async function createHost({
       },
     }),
     ...tasks.operations,
-    ...elicitationOperations(store, emitState),
+    ...elicitationOperations(store, emitState, (requester) => notify("need", requester)),
     ...consultations.operations,
     attentivenessOperation(store, emitState),
     taskExecutionOperation(store, { cancel: cancelTaskWork, resume: resumeTaskWork, changed: emitState }),

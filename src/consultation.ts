@@ -57,12 +57,14 @@ export function createConsultations({
   snapshot,
   modelFor,
   changed,
+  humanNeed,
 }: {
   store: Store;
   runtime: ModelRuntime;
   snapshot: (t: Trajectory) => ConsultationSnapshot;
   modelFor: (id: string) => Model<Api>;
   changed: () => void;
+  humanNeed: (requester: string) => void;
 }) {
   const records = store.consultations;
   const rounds = new Map<number, Round>();
@@ -142,8 +144,10 @@ export function createConsultations({
         const elicitation = store.elicitations.create(records.requesterId(c.id), c.task, c.elicitation!);
         records.replace({ ...c, reviews, elicitationId: elicitation.id, phase: "awaiting_decision" }, c.phase);
       });
-    } else if (c.reviewDecision) records.replace({ ...c, reviews, phase: "awaiting_decision" }, c.phase);
-    else complete(c, { reviews });
+      humanNeed(c.requester ?? "human");
+    } else if (c.reviewDecision) {
+      if (records.replace({ ...c, reviews, phase: "awaiting_decision" }, c.phase)) humanNeed(c.requester ?? "human");
+    } else complete(c, { reviews });
   }
 
   function finishRound(round: Round) {

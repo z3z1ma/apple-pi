@@ -33,7 +33,7 @@ test("sound event cursor ignores initial history, duplicates and restarted host 
   assert.deepEqual(heard, [3, 4, 5, 2]);
 });
 
-test("only final replies from addressed agents and nonquiet explicit human sends create sound events", async () => {
+test("message sound events come only from final replies of addressed agents and nonquiet explicit human sends", async () => {
   const scripts: Record<string, Step[]> = {
     Mira: [call("start", { name: "Sol", message: "Work." }), say("Done."), say("Another reply.")],
     Sol: [
@@ -79,6 +79,25 @@ test("only final replies from addressed agents and nonquiet explicit human sends
   } finally {
     await host.stop();
   }
+});
+
+test("a new structured question generates one need sound event without replaying it on resolution", async () => {
+  const host = await startHost(
+    tempDir("elicit-attention-state-"),
+    tempDir("elicit-attention-work-"),
+    scriptedProvider({ Mira: [say("Recorded.")] }).faux,
+  );
+  const result = await host.call("Mira", "elicit", {
+    title: "Approve the plan?",
+    fields: [{ id: "approve", kind: "boolean", label: "Approve" }],
+  });
+  const record = result.elicitation as { id: number };
+  assert.deepEqual(host.state().attention, [{ id: 1, kind: "need", agent: "Mira" }]);
+  await assert.rejects(host.call(null, "elicitation_answer", { id: record.id, answer: { approve: "invalid" } }));
+  assert.equal(host.state().attention.length, 1);
+  await host.call(null, "elicitation_answer", { id: record.id, answer: { approve: false } });
+  await settled(host);
+  assert.equal(host.state().attention.filter((event) => event.kind === "need").length, 1);
 });
 
 test("the live browser plays new reply sounds, but not history or muted messages", async () => {

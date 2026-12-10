@@ -175,7 +175,7 @@ export type ViewerEvent =
 
 export interface AttentionEvent {
   id: number;
-  kind: "reply" | "send";
+  kind: "reply" | "send" | "need";
   agent: string;
 }
 
