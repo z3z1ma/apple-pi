@@ -47,7 +47,7 @@ test("annotation text keeps its exact target and quoted words; image regions use
 async function comment(page: Page, words: string) {
   const dialog = page.locator(".annotation-dialog[open]");
   await dialog.locator("textarea").fill(words);
-  await dialog.getByRole("button", { name: /^Save/ }).click();
+  await dialog.getByRole("button", { name: /^Add to draft/ }).click();
   await dialog.waitFor({ state: "detached" });
 }
 

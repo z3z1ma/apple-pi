@@ -169,8 +169,7 @@ function History({
         <p role="status" className="usage-limit">
           Partial history: showing up to {show(data.sampleLimit)} most recent {data.responseLimited ? "responses" : ""}
           {data.responseLimited && data.dispatchLimited ? " and " : ""}
-          {data.dispatchLimited ? "dispatches" : ""}. Older records are excluded. Choose a shorter period to narrow the
-          sample.
+          {data.dispatchLimited ? "dispatches" : ""}.
         </p>
       )}
       <UsageVisuals data={data} state={state} metric={metric} setMetric={setMetric} />

@@ -49,6 +49,7 @@ test("working tree groups stage exact paths and commit only the reviewed index, 
 
   await staged.getByRole("treeitem", { name: "Modified: split.txt" }).waitFor();
   await unstaged.getByRole("treeitem", { name: "Modified: split.txt" }).waitFor();
+  assert.equal(await editor.getByText(/All staged paths|Hooks and signing apply/).count(), 0);
   const diff = workspace.getByRole("figure");
   await staged.getByRole("treeitem", { name: "Modified: split.txt" }).click();
   await diff.getByText("staged value", { exact: true }).waitFor();
@@ -116,6 +117,10 @@ test("working tree groups stage exact paths and commit only the reviewed index, 
   assert.equal(readFileSync(join(cwd, "split.txt"), "utf8"), "working value\n");
   assert.equal(git(cwd, "diff", "--cached", "--name-only"), "");
   assert.equal(await subject.inputValue(), "");
+  await subject.fill("Another commit");
+  assert.equal(await editor.getByRole("button", { name: "Commit staged changes" }).isDisabled(), true);
+  assert.equal(await editor.getByText("Stage a path to commit.").count(), 0);
+  await subject.clear();
   await editor.getByRole("button", { name: "Add description…" }).click();
   assert.equal(await body.inputValue(), "");
   await unstaged.getByRole("button", { name: "Stage split.txt" }).click();

@@ -152,7 +152,6 @@ function PatchView({ patch, compact }: { patch: WorkspacePatch; compact: boolean
               <button className="btn small" onClick={() => open(ref)}>
                 Open exact patch
               </button>
-              <span className="fact-line">Unchanged gaps are not read from the live filesystem.</span>
             </div>
           </details>
         }
@@ -419,9 +418,7 @@ function ChangeLayout({
             <h3 className="workspace-patch-heading workspace-path">{selected.path}</h3>
             <PatchReading reading={patch} />
           </>
-        ) : (
-          <p className="workspace-empty">Select a changed file to inspect its diff.</p>
-        )}
+        ) : null}
       </div>
     </div>
   );
@@ -437,21 +434,15 @@ function ChangeList({
   return (
     <>
       {value.revisions && <ResolvedRevisions pair={value.revisions} />}
-      {value.truncated && (
-        <p role="status">Only the first 1,000 paths are shown. Refresh after reducing the changes.</p>
-      )}
+      {value.truncated && <p role="status">Only the first 1,000 paths are shown.</p>}
       {!value.files.length ? (
         <p className="workspace-empty">No changes in this comparison.</p>
       ) : (
         <ChangeLayout value={value} changes={changes} />
       )}
       <details className="workspace-repository fact-line">
-        <summary>Repository and comparison details</summary>
+        <summary>Repository</summary>
         <p className="workspace-path">{value.root}</p>
-        <p>
-          Shared Git changes, not attributed to an agent or task. Read-only comparisons. Renames appear as a deletion
-          and an addition.
-        </p>
       </details>
     </>
   );
@@ -534,7 +525,6 @@ export function WorkspaceChanges() {
   return (
     <ViewContext.Provider value={context}>
       <section className="panel-b workspace-changes" aria-label="Workspace Git changes">
-        <p className="fact-line">Shared workspace · read-only Git comparisons</p>
         <ComparisonControls changes={changes} value={value} />
         {!listing && !changes.waitingForRevisions && <p role="status">Reading Git changes…</p>}
         {listing && "error" in listing && (

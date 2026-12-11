@@ -120,12 +120,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--s1);
+  justify-content: flex-end;
   padding: var(--s1) var(--s3);
-}
-.git-worktree-search > .fact-line {
-  padding-top: var(--s1);
 }
 
 .git-worktree-empty-group {

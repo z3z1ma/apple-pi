@@ -56,7 +56,6 @@ function Archive({ state, tiers, open }: { state: api.HostState; tiers: Tiers; o
   }, [open]);
   return (
     <>
-      <p className="library-note">Archived agents are out of the roster, but can resume work.</p>
       <label className="archive-filter">
         <input
           ref={field}
@@ -137,7 +136,6 @@ function Retired({ state }: { state: api.HostState }) {
   useEffect(() => field.current?.focus(), []);
   return (
     <>
-      <p className="library-note">Retired agents cannot resume. Their records remain readable.</p>
       <label className="archive-filter">
         <input
           ref={field}

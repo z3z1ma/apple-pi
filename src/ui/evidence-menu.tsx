@@ -5,7 +5,7 @@ import { clearMenuPoint, showMenu, type MenuPoint } from "./context-menu.ts";
 import { showRefusal } from "./api.ts";
 import "./evidence-menu.css";
 
-type EvidenceAction = { label: string; description: string; run: () => void; disabled?: boolean };
+type EvidenceAction = { label: string; run: () => void; disabled?: boolean };
 type EvidenceMenu = { label: string; actions: EvidenceAction[] };
 
 export const isMenuKey = (event: { key: string; shiftKey: boolean }) =>
@@ -100,12 +100,9 @@ export function useEvidenceMenu() {
       {target && (
         <>
           <span className="evidence-menu-label">{target.label}</span>
-          {target.actions.map(({ label, description, run, disabled }) => (
+          {target.actions.map(({ label, run, disabled }) => (
             <button key={label} type="button" role="menuitem" disabled={disabled} onClick={() => (close(), run())}>
-              <span>
-                {label}
-                <small>{description}</small>
-              </span>
+              <span>{label}</span>
             </button>
           ))}
         </>

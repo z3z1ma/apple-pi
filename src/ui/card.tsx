@@ -75,27 +75,19 @@ function AgentContextMenu({
       }}
     >
       <button role="menuitem" onClick={() => (close(), go(paths.trajectory(t.name)))}>
-        <span>
-          Record <small>Open the agent’s conversation</small>
-        </span>
+        <span>Record</span>
       </button>
       <button role="menuitem" onClick={() => (close(), writeTo(t.name))}>
-        <span>
-          Write to {t.name} <small>Compose a message</small>
-        </span>
+        <span>Write to {t.name}</span>
       </button>
       {ask && (
         <button role="menuitem" disabled={!live} onClick={() => (close(), openNeeds(ask.key))}>
-          <span>
-            Answer <small>Open the pending request</small>
-          </span>
+          <span>Answer</span>
         </button>
       )}
       {failed && (
         <button role="menuitem" disabled={!live} onClick={() => (close(), retryAgent(t.name))}>
-          <span>
-            Retry <small>Ask the agent to try again</small>
-          </span>
+          <span>Retry</span>
         </button>
       )}
       <button
@@ -104,9 +96,7 @@ function AgentContextMenu({
         aria-description={stops(state, t.name)}
         onClick={() => (close(), api.stopTrajectory(t.name))}
       >
-        <span>
-          Stop <small>Interrupt the current run</small>
-        </span>
+        <span>Stop</span>
       </button>
       <AgentMenuItems
         state={state}

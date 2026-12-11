@@ -118,18 +118,16 @@ function FileContents({
         .slice(chosen.from - 1, chosen.to)
         .join("\n");
     const actions = [
-      { label: "Attach", description: "Add the exact line reference to your draft", run: () => pick(reference) },
-      { label: "Copy text", description: "Copy the selected words", run: () => copyEvidence(quote) },
+      { label: "Attach", run: () => pick(reference) },
+      { label: "Copy text", run: () => copyEvidence(quote) },
       {
         label: "Copy reference",
-        description: "Copy the revisioned line reference",
         run: () => copyEvidence(reference),
       },
     ];
     if (annotate)
       actions.unshift({
         label: "Comment",
-        description: "Write a comment on this evidence",
         run: () => {
           getSelection()?.removeAllRanges();
           annotate({ reference, label, quote });

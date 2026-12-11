@@ -175,8 +175,7 @@ function Ranking({ field, value, set }: FieldProps) {
   };
   return (
     <>
-      <p className="elicit-help">Order from most to least preferred.</p>
-      <ol className="elicit-ranking">
+      <ol className="elicit-ranking" aria-label="Preference order">
         {order.map((v, index) => {
           const option = field.options.find((o) => o.value === v);
           return (

@@ -869,7 +869,6 @@ function Surface({
     if (captured?.onAskAuthor)
       actions.unshift({
         label: "Ask",
-        description: "Ask about the selected lines",
         run: () => captured.onAskAuthor?.(askSelection),
       });
     setPicked(next);
@@ -1287,10 +1286,7 @@ function Surface({
         onComment={comment}
         onAttach={attachPick}
       />
-    ) : (
-      captured &&
-      hunks.length > 0 && <span className="d-pick-hint">Select line numbers to review · Shift-click for a range</span>
-    );
+    ) : null;
   const caption = () => (
     <figcaption ref={bar} className="rv-bar">
       {captionIdentity()}

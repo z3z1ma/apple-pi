@@ -51,7 +51,7 @@ test("branch management targets the picked ref, confirms mutations and refuses u
   const create = operations.getByRole("form", { name: "Create branch" });
   await create.getByLabel("Branch name").fill("topic/new");
   await create.getByRole("button", { name: "Create branch" }).click();
-  await operations.getByText("Created topic/new without checking it out.").waitFor();
+  await operations.getByText("Created topic/new.").waitFor();
   assert.equal(git(cwd, "rev-parse", "topic/new"), first);
   assert.equal(git(cwd, "branch", "--show-current"), "main");
 

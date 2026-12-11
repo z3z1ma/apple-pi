@@ -2484,9 +2484,7 @@ function RewindMenuItem({
   return (
     point && (
       <button role="menuitem" disabled={!live || disabled} onClick={() => onRewind(point)}>
-        <span>
-          Rewind to here <small>Restore context through this entry</small>
-        </span>
+        <span>Rewind to here</span>
       </button>
     )
   );
@@ -2651,24 +2649,18 @@ function ManageAgent({ state, info, needs }: { state: HostState; info: Trajector
   const close = () => document.getElementById(id)?.hidePopover();
   return (
     <>
-      <button
-        className="btn manage-agent"
-        popoverTarget={id}
-        data-tip="Archive, restore, or permanently retire this agent"
-      >
+      <button className="btn manage-agent" popoverTarget={id}>
         Manage agent
       </button>
       <div popover="auto" className="manage-agent-menu" id={id}>
         {archived ? (
-          <button onClick={() => (close(), notDone(info.id))}>
-            Restore <small>Show in workspace again</small>
-          </button>
+          <button onClick={() => (close(), notDone(info.id))}>Restore</button>
         ) : (
           <button
             aria-disabled={Boolean(archiveReason)}
             onClick={() => (close(), archiveAgent(state, info.name, needs))}
           >
-            Archive <small>{archiveReason ?? "Hide from workspace · reversible"}</small>
+            Archive {archiveReason && <small>{archiveReason}</small>}
           </button>
         )}
         <button
@@ -2679,7 +2671,7 @@ function ManageAgent({ state, info, needs }: { state: HostState; info: Trajector
             void retireAgent(state, info);
           }}
         >
-          Retire <small>{retireReason ?? "End permanently · keep searchable transcript"}</small>
+          Retire {retireReason && <small>{retireReason}</small>}
         </button>
       </div>
     </>
@@ -3030,7 +3022,6 @@ export function TrajectoryView({
     const actions = [
       {
         label: "Quote",
-        description: "Insert the selected words in your message",
         run: () => {
           clear();
           onQuote(quote.words, quote.reference);
@@ -3038,7 +3029,6 @@ export function TrajectoryView({
       },
       {
         label: "Attach",
-        description: "Add the exact selection reference to your draft",
         run: () => {
           clear();
           pick(quote.reference);
@@ -3050,7 +3040,6 @@ export function TrajectoryView({
     if (item && forkPoint)
       actions.push({
         label: "Side-Thread",
-        description: "Ask about this passage in a side thread",
         run: () => {
           clear();
           act.fork(item, forkPoint);
@@ -3059,7 +3048,6 @@ export function TrajectoryView({
     if (annotate)
       actions.push({
         label: "Comment",
-        description: "Write a comment on these words",
         run: () => {
           clear();
           annotate({ reference: quote.reference, label: `${name} · selection`, quote: quote.words });
@@ -3067,7 +3055,6 @@ export function TrajectoryView({
       });
     actions.push({
       label: "Copy text",
-      description: "Copy only the selected words",
       run: () => copyEvidence(quote.words),
     });
     if (quoteRef.current?.matches(":popover-open")) quoteRef.current.hidePopover();
@@ -3803,10 +3790,7 @@ export function TrajectoryView({
                   : act.fork(menu.item, { id: menu.item.entries.at(-1)!.entry.id, seq: menu.item.entries.at(-1)!.seq })
               }
             >
-              <span>
-                {fromHuman(menu.item) ? "Edit and fork" : "Fork"}{" "}
-                <small>Start an independent agent from this point</small>
-              </span>
+              <span>{fromHuman(menu.item) ? "Edit and fork" : "Fork"}</span>
             </button>
             <RewindMenuItem
               point={point}
@@ -3814,14 +3798,10 @@ export function TrajectoryView({
               onRewind={(point) => (closeMenu(), void rewindTo(point))}
             />
             <button role="menuitem" className="narrow" onClick={() => (pick(menuReference), closeMenu())}>
-              <span>
-                Attach <small>Add this reference to the composer</small>
-              </span>
+              <span>Attach</span>
             </button>
             <button role="menuitem" disabled={!live} onClick={() => act.send(menu.item, menuReference)}>
-              <span>
-                Send to an agent <small>Share this entry with another agent</small>
-              </span>
+              <span>Send to an agent</span>
             </button>
             {exchange && (
               <button
@@ -3829,16 +3809,12 @@ export function TrajectoryView({
                 className="show-exchange"
                 onClick={() => (setParam("panel", exchange), closeMenu())}
               >
-                <span>
-                  Show exchange <small>Open the message exchange</small>
-                </span>
+                <span>Show exchange</span>
               </button>
             )}
             {menuCompare && (
               <button role="menuitem" onClick={() => (setParam("panel", menuCompare), closeMenu())}>
-                <span>
-                  Compare stack <small>Inspect the context changes</small>
-                </span>
+                <span>Compare stack</span>
               </button>
             )}
             <button
@@ -3846,22 +3822,16 @@ export function TrajectoryView({
               className="quote-entry"
               onClick={() => (quoteEntry(menu.item, menuReference), closeMenu())}
             >
-              <span>
-                Quote <small>Insert the entry text in your message</small>
-              </span>
+              <span>Quote</span>
             </button>
             <button
               role="menuitem"
               onClick={() => copy(linkOf(menu.owner, menuLines?.entry ?? menu.item.entries[0].entry.id, menuLines))}
             >
-              <span>
-                Copy link <small>Copy a link to this entry</small>
-              </span>
+              <span>Copy link</span>
             </button>
             <button role="menuitem" onClick={() => copy(markdownOf(menu.item, menu.owner))}>
-              <span>
-                Copy text <small>Copy the entry as Markdown</small>
-              </span>
+              <span>Copy text</span>
             </button>
           </>
         )}

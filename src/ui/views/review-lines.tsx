@@ -273,11 +273,13 @@ export function draftOf(comments: Comment[]) {
 export function Editor({
   label,
   initial,
+  saveLabel = "Save",
   onSave,
   onCancel,
 }: {
   label: string;
   initial: string;
+  saveLabel?: string;
   onSave: (text: string) => void;
   onCancel: () => void;
 }) {
@@ -308,7 +310,7 @@ export function Editor({
       />
       <p className="rv-editor-do">
         <button type="button" className="btn small primary" disabled={!text.trim()} onClick={save}>
-          Save <Kbd of={KEYS.view.save} />
+          {saveLabel} <Kbd of={KEYS.view.save} />
         </button>
         <button type="button" className="btn small" onClick={onCancel}>
           Cancel <Kbd of={KEYS.anywhere.close} />
@@ -418,10 +420,10 @@ export function lineMenuActions({
   attach: () => void;
 }) {
   return [
-    { label: "Comment", description: "Write a review comment on these lines", run: comment },
-    { label: "Attach", description: "Add the exact line reference to your draft", run: attach },
-    { label: "Copy text", description: "Copy the selected lines", run: () => copyEvidence(text) },
-    { label: "Copy reference", description: "Copy the revisioned line reference", run: () => copyEvidence(ref) },
+    { label: "Comment", run: comment },
+    { label: "Attach", run: attach },
+    { label: "Copy text", run: () => copyEvidence(text) },
+    { label: "Copy reference", run: () => copyEvidence(ref) },
   ];
 }
 

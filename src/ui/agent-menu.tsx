@@ -34,15 +34,10 @@ export function AgentMenuItems({
   return (
     <>
       <button role="menuitem" onClick={() => (close(), openSide(`agent:${t.name}`))}>
-        <span>
-          Open beside <small>View this agent alongside the current record</small>
-        </span>
+        <span>Open beside</span>
       </button>
       <button role="menuitem" onClick={() => (void togglePin(t), close())}>
-        <span>
-          {pinned ? "Unpin" : "Pin"} <small>{pinned ? "Allow automatic archiving" : "Keep visible in workspace"}</small>
-        </span>{" "}
-        <Kbd of={KEYS.floor.pin} />
+        <span>{pinned ? "Unpin" : "Pin"}</span> <Kbd of={KEYS.floor.pin} />
       </button>
       {!archived &&
         (snoozed !== undefined ? (
@@ -54,10 +49,7 @@ export function AgentMenuItems({
         ) : (
           <>
             <button role="menuitem" disabled={blocked} onClick={() => snooze(Date.now() + 3600_000)}>
-              <span>
-                Snooze for an hour{" "}
-                <small>{blocked ? "Needs attention now" : "Skip in next unread · work continues"}</small>
-              </span>
+              <span>Snooze for an hour {blocked && <small>Needs attention now</small>}</span>
             </button>
             <button
               role="menuitem"
@@ -69,22 +61,16 @@ export function AgentMenuItems({
                 snooze(tomorrow.getTime());
               }}
             >
-              <span>
-                Snooze until tomorrow, 9 am <small>Skip attention overnight · work continues</small>
-              </span>
+              <span>Snooze until tomorrow, 9 am</span>
             </button>
             <button role="menuitem" disabled={blocked} onClick={() => (close(), openSnoozeAt(t))}>
-              <span>
-                Snooze until a time… <small>Choose when to resume attention</small>
-              </span>
+              <span>Snooze until a time…</span>
             </button>
           </>
         ))}
       {archived ? (
         <button role="menuitem" onClick={() => (notDone(t.id), close())}>
-          <span>
-            Restore <small>Show in workspace again</small>
-          </span>
+          <span>Restore</span>
         </button>
       ) : (
         <button
@@ -92,10 +78,7 @@ export function AgentMenuItems({
           aria-disabled={Boolean(archiveReason)}
           onClick={() => (close(), archiveAgent(state, t.name, needs))}
         >
-          <span>
-            Archive <small>{archiveReason ?? "Hide agent and eligible descendants · reversible"}</small>
-          </span>{" "}
-          <Kbd of={KEYS.floor.done} />
+          <span>Archive {archiveReason && <small>{archiveReason}</small>}</span> <Kbd of={KEYS.floor.done} />
         </button>
       )}
       <button
@@ -103,9 +86,7 @@ export function AgentMenuItems({
         aria-disabled={Boolean(retirementReason)}
         onClick={() => (close(), retirementReason ? api.showRefusal(retirementReason) : void retireAgent(state, t))}
       >
-        <span>
-          Retire <small>{retirementReason ?? "End permanently · keep record"}</small>
-        </span>
+        <span>Retire {retirementReason && <small>{retirementReason}</small>}</span>
       </button>
     </>
   );

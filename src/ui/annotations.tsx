@@ -53,16 +53,14 @@ export function AnnotationProvider({
             <Editor
               label={target.label}
               initial=""
+              saveLabel="Add to draft"
               onCancel={() => setTarget(null)}
               onSave={(text) => {
                 if (onSave(annotationText(target, text), target.reference)) setTarget(null);
                 else setRefused(true);
               }}
             />
-            <p className="fact-line">Adds to your draft. Nothing is sent.</p>
-            {refused && (
-              <p role="alert">The composer cannot take this comment yet. Try saving again when it is ready.</p>
-            )}
+            {refused && <p role="alert">Could not add comment to draft.</p>}
           </>
         )}
       </dialog>

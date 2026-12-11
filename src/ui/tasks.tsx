@@ -1055,50 +1055,33 @@ function TaskContextMenu({ task, id, openTask }: { task: TaskInfo; id: string; o
         onToggle={(event) => event.newState === "closed" && clearMenuPoint(event.currentTarget)}
       >
         <button role="menuitem" onClick={() => (close(), openTask())}>
-          <span>
-            Open task <small>View the task and its activity</small>
-          </span>
+          <span>Open task</span>
         </button>
         <button role="menuitem" onClick={() => (close(), openTask(true))}>
-          <span>
-            Open files <small>Browse the task directory</small>
-          </span>
+          <span>Open files</span>
         </button>
         <button role="menuitem" onClick={() => copy(`task:${task.id}`)}>
-          <span>
-            Copy reference <small>Copy the task identifier</small>
-          </span>
+          <span>Copy reference</span>
         </button>
         <button role="menuitem" onClick={() => copy(new URL(paths.task(task.id), location.href).href)}>
-          <span>
-            Copy link <small>Copy a link to the task</small>
-          </span>
+          <span>Copy link</span>
         </button>
         {task.status !== "ready" && (
           <button role="menuitem" disabled={!live} onClick={() => (close(), void setTaskStatus(task, "ready"))}>
-            <span>
-              Set ready <small>Mark the task available for work</small>
-            </span>
+            <span>Set ready</span>
           </button>
         )}
         {task.status !== "draft" && (
           <button role="menuitem" disabled={!live} onClick={() => (close(), void setTaskStatus(task, "draft"))}>
-            <span>
-              Set draft <small>Return the task to preparation</small>
-            </span>
+            <span>Set draft</span>
           </button>
         )}
         <button role="menuitem" disabled={!live} onClick={() => (close(), setBlocking(true))}>
-          <span>
-            {task.status === "blocked" ? "Edit blocker…" : "Set blocked…"}{" "}
-            <small>Record what is preventing progress</small>
-          </span>
+          <span>{task.status === "blocked" ? "Edit blocker…" : "Set blocked…"}</span>
         </button>
         {task.status !== "closed" && (
           <button role="menuitem" disabled={!live} onClick={() => (close(), setClosing(true))}>
-            <span>
-              Close task… <small>Record a completion outcome</small>
-            </span>
+            <span>Close task…</span>
           </button>
         )}
       </div>

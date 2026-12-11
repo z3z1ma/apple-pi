@@ -704,9 +704,7 @@ function CommandRow({ c, now, lost }: { c: HostState["commands"][number]; now: n
       </div>
       <ProcessMenu menu={menu} label={`Actions for command ${c.id}`}>
         <button role="menuitem" disabled={lost} onClick={() => (menu.current!.hidePopover(), cancel())}>
-          <span>
-            Cancel command <small>Stop the running or queued command</small>
-          </span>
+          <span>Cancel command</span>
         </button>
       </ProcessMenu>
     </>
@@ -736,19 +734,13 @@ function TerminalRow({ t, place, lost }: { t: HostState["terminals"][number]; pl
       </button>
       <ProcessMenu menu={menu} label={`Actions for terminal ${t.id.slice(0, 8)}`}>
         <button role="menuitem" onClick={() => (menu.current!.hidePopover(), open())}>
-          <span>
-            Open terminal <small>Switch to the terminal</small>
-          </span>
+          <span>Open terminal</span>
         </button>
         <button role="menuitem" onClick={() => (menu.current!.hidePopover(), openSide(`terminal:${t.id}`))}>
-          <span>
-            Open beside <small>Keep the current page visible</small>
-          </span>
+          <span>Open beside</span>
         </button>
         <button role="menuitem" disabled={lost} onClick={() => (menu.current!.hidePopover(), hangUpTerminal(t.id))}>
-          <span>
-            Hang up <small>Close this terminal session</small>
-          </span>
+          <span>Hang up</span>
         </button>
       </ProcessMenu>
     </>

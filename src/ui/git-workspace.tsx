@@ -498,14 +498,11 @@ function RepoFooter({ data }: { data: WorkspaceHistory | undefined }) {
           ? `${data.commits.length}${data.truncated ? "+" : ""} commits · ${data.refs.length}${data.refsTruncated ? "+" : ""} refs`
           : "Workspace Git"}
       </span>
-      <span>
-        {data && (
-          <>
-            History read <When at={data.readAt} /> ·{" "}
-          </>
-        )}
-        {data?.shallow && "Shallow clone · "}Shared working tree · snapshots are separate reads
-      </span>
+      {data && (
+        <span>
+          {data.shallow && "Shallow clone · "}History read <When at={data.readAt} />
+        </span>
+      )}
     </footer>
   );
 }

@@ -12,7 +12,7 @@ These rules govern the human interface in `src/ui/`. The values live in `src/ui/
 
 ## Say less
 
-- Obvious things are not explained. There is no instruction text, no sentence that says what a control does, and no label on a thing whose value says what it is.
+- Controls describe themselves through labels, layout and state. No tutorial copy, restated labels or preemptive caveats. Show a short status when it conveys an outcome, error or blocker the controls cannot.
 - A label exists only where a value alone would be ambiguous. Keys live in the `?` sheet and on the control itself, not in sentences.
 - Empty states say what is absent in a few words. They do not teach.
 - Detail that few need (a revision, a file path, an id) is one step away, not on the face.

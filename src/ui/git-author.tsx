@@ -99,7 +99,7 @@ function AttributionFacts({ attribution, selected }: { attribution: Attribution;
           {text}
         </p>
       ))}
-      {attribution.truncated && <p className="fact-line">Evidence search was bounded; candidates may be incomplete.</p>}
+      {attribution.truncated && <p className="fact-line">Partial candidate list.</p>}
     </details>
   );
 }

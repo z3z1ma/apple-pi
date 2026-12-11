@@ -5,9 +5,7 @@ import type { Locator, Page } from "playwright-core";
 
 async function menuItems(menu: Locator) {
   await menu.waitFor();
-  const items = menu.getByRole("menuitem");
-  for (const item of await items.all()) assert.ok((await item.locator("small").innerText()).trim());
-  return items.allTextContents();
+  return menu.getByRole("menuitem").allTextContents();
 }
 
 async function closeMenu(page: Page, menu: Locator) {

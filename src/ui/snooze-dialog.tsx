@@ -35,12 +35,11 @@ export function SnoozeDialog({ state, needs }: { state: HostState | undefined; n
   return (
     <dialog className="snooze-dialog" aria-label="Snooze until a time" ref={dialog}>
       <form className="form" onSubmit={(event) => (event.preventDefault(), submit())}>
-        <h2>Snooze {t?.name}</h2>
+        <h2>Snooze attention · {t?.name}</h2>
         <label>
           Until (local time){" "}
           <input type="datetime-local" required value={time} onChange={(event) => setTime(event.target.value)} />
         </label>
-        <p>Work continues. Questions, failures and interruptions always come through.</p>
         {error && (
           <p role="alert" className="fail-fact">
             {error}

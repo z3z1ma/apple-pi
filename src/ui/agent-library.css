@@ -21,11 +21,6 @@
   border-color: currentColor;
   color: var(--fg);
 }
-.library-note {
-  margin: var(--s2) 0;
-  color: var(--fg-2);
-  font-size: var(--sans-s);
-}
 .agent-library .archive-item {
   grid-template-columns: minmax(0, 1fr) auto auto auto;
   gap: 2px var(--s3);

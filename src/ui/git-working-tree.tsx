@@ -13,9 +13,9 @@ import "./git-working-tree.css";
 
 type WorkSource = Exclude<ChangeSource, "revisions">;
 const groups = [
-  { source: "staged", title: "Staged", hint: "Next commit" },
-  { source: "unstaged", title: "Unstaged", hint: "Tracked changes" },
-  { source: "untracked", title: "Untracked", hint: "Not yet staged" },
+  { source: "staged", title: "Staged" },
+  { source: "unstaged", title: "Unstaged" },
+  { source: "untracked", title: "Untracked" },
 ] as const;
 
 type GroupReading = { value: WorkspaceChangesList } | { error: string };
@@ -58,13 +58,12 @@ function sameState(a: GitMutationState, b: GitMutationState | null | undefined) 
 function mutationBlock(readings: GroupReading[], reading: boolean, busy: string | null): string | undefined {
   if (busy) return busy;
   if (reading) return "Reading working tree…";
-  if (readings.some((group) => "error" in group))
-    return "Could not read all changes. Refresh before editing the index.";
+  if (readings.some((group) => "error" in group)) return "Could not read all changes.";
   const state = listing(readings[0])?.mutationState;
   if (!state || !readings.every((group) => sameState(state, listing(group)?.mutationState)))
-    return "The repository state is unavailable or changed during reading. Refresh before editing the index.";
+    return "Could not verify the Git index.";
   if (readings.some((group) => listing(group)?.files.some((file) => file.status === "U")))
-    return "Resolve unmerged paths outside this view before editing the index.";
+    return "Unmerged paths block staging and commits.";
   return undefined;
 }
 
@@ -96,9 +95,6 @@ function PathAction({
         act(path);
       }}
       aria-label={`${action} ${path}`}
-      title={
-        source === "staged" ? `Unstage ${path} (keep working tree)` : `Stage current working tree contents of ${path}`
-      }
     >
       {action}
     </button>
@@ -192,29 +188,22 @@ function GroupActions({
   blocked: boolean;
   run: (request: GitMutationRequest, label: string) => void;
 }) {
-  const { hint, source } = group;
+  const { source } = group;
   const request = bulkRequest(source, matching, value);
   const action = source === "staged" ? "Unstage" : "Stage";
   return (
     <div className="git-worktree-group-actions">
-      <p className="fact-line">{hint}</p>
-      {matching.length > 1 && (
-        <button
-          type="button"
-          className="btn small"
-          disabled={blocked || !request}
-          title={
-            request
-              ? `${action} exactly the ${matching.length} listed ${filter ? "matching " : ""}paths`
-              : "Bulk action unavailable for an incomplete or oversized list"
-          }
-          onClick={() =>
-            request && run(request, `${action === "Stage" ? "Staging" : "Unstaging"} ${matching.length} paths…`)
-          }
-        >
-          {action} {filter ? `${matching.length} matching` : `all ${matching.length}`}
-        </button>
-      )}
+      <button
+        type="button"
+        className="btn small"
+        disabled={blocked || !request}
+        title={!request ? "Bulk action unavailable for an incomplete or oversized list" : undefined}
+        onClick={() =>
+          request && run(request, `${action === "Stage" ? "Staging" : "Unstaging"} ${matching.length} paths…`)
+        }
+      >
+        {action} {filter ? `${matching.length} matching` : `all ${matching.length}`}
+      </button>
     </div>
   );
 }
@@ -268,7 +257,7 @@ function WorktreeGroup({
         <span>{title}</span>
         <GroupCount value={value} matching={matching.length} filter={filter} />
       </summary>
-      {matching.length > 0 && (
+      {matching.length > 1 && (
         <GroupActions group={group} value={value} matching={matching} filter={filter} blocked={blocked} run={run} />
       )}
       <GroupMessages reading={reading} matching={matching.length} />
@@ -288,18 +277,11 @@ function WorktreeGroup({
   );
 }
 
-function commitBlock(staged?: WorkspaceChangesList) {
-  if (!staged?.files.length) return "Stage a path to commit.";
-  if (staged.truncated) return "The staged list is incomplete. Review and commit the full index outside this view.";
-  return undefined;
-}
-
 function stagedSummary(staged?: WorkspaceChangesList) {
   const size = staged?.files.length ?? 0;
   return {
     count: staged ? `${size}${staged.truncated ? "+" : ""} staged` : "—",
     button: size ? `Commit ${size} staged ${size === 1 ? "path" : "paths"}` : "Commit staged changes",
-    target: staged?.mutationState?.currentBranch ?? "Detached HEAD",
   };
 }
 
@@ -324,14 +306,7 @@ function CommitDescription({
       {open && (
         <label>
           Description (optional)
-          <textarea
-            rows={3}
-            value={body}
-            maxLength={16000}
-            disabled={busy}
-            onChange={(e) => setBody(e.target.value)}
-            placeholder="Why these changes?"
-          />
+          <textarea rows={3} value={body} maxLength={16000} disabled={busy} onChange={(e) => setBody(e.target.value)} />
         </label>
       )}
     </div>
@@ -354,8 +329,7 @@ function CommitEditor({
   const [descriptionOpen, setDescriptionOpen] = useState(false);
   const expected = staged?.mutationState;
   const summary = stagedSummary(staged);
-  const reason = commitBlock(staged);
-  const canCommit = !!expected && !blocked && !reason && !!subject.trim();
+  const canCommit = !!expected && !blocked && !staged?.truncated && !!staged?.files.length && !!subject.trim();
   const commit = () => {
     if (!expected || !canCommit) return;
     run({ action: "commit", expected, message: subject.trim(), body }, "Committing staged changes…", () => {
@@ -379,7 +353,6 @@ function CommitEditor({
             maxLength={1024}
             disabled={busy}
             onChange={(e) => setSubject(e.target.value)}
-            placeholder="Summarize the change"
           />
         </label>
         <CommitDescription
@@ -389,18 +362,11 @@ function CommitEditor({
           toggle={() => setDescriptionOpen((old) => !old)}
           busy={busy}
         />
-        <p className="git-worktree-commit-note">
-          All staged paths, even filtered out,{" "}
-          {expected ? (
-            <>
-              go to <strong>{summary.target}</strong>.
-            </>
-          ) : (
-            "are committed."
-          )}{" "}
-          Hooks and signing apply.
-        </p>
-        {reason && <p className="git-worktree-commit-note">{reason}</p>}
+        {staged?.truncated && (
+          <p className="git-worktree-commit-note" role="status">
+            Staged list incomplete.
+          </p>
+        )}
         <button className="btn primary" type="button" disabled={!canCommit} onClick={commit}>
           {summary.button}
         </button>
@@ -452,7 +418,6 @@ export function GitWorkingTree({
     <section className="git-worktree" aria-label="Working tree">
       <header className="git-pane-title">
         <span>Working tree</span>
-        <span className="fact-line">Shared repository</span>
       </header>
       <div className="git-search git-worktree-search">
         <input
@@ -462,7 +427,6 @@ export function GitWorkingTree({
           value={filter}
           onChange={(e) => onFilter(e.target.value)}
         />
-        <p className="fact-line">Stage reads live files, not captured patches.</p>
       </div>
       <div className="git-worktree-groups">
         {groups.map((group, i) => (

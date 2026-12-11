@@ -108,7 +108,6 @@ function BranchTarget({ intent, history }: { intent: BranchIntent; history: Work
           {intent.commit === history.head ? "HEAD · " : ""}
           {short(intent.commit)}
         </code>
-        . Keeps the current checkout.
       </p>
     );
   return (
@@ -117,12 +116,6 @@ function BranchTarget({ intent, history }: { intent: BranchIntent; history: Work
       <span className="count" title={intent.ref.commit}>
         {short(intent.ref.commit)}
       </span>
-      {intent.action === "switch-branch" && (
-        <p className="fact-line">Changes the shared working tree. Requires it to be clean.</p>
-      )}
-      {intent.action === "delete-branch" && (
-        <p className="fact-line">Delete only if Git considers the branch merged. No force delete.</p>
-      )}
     </div>
   );
 }
@@ -179,7 +172,7 @@ function BranchForm({
       )}
       {stale && (
         <p role="alert" className="fact-line">
-          Selection or repository state changed. Cancel and reopen.
+          Selection or repository state changed.
         </p>
       )}
       <div className="git-branch-actions-buttons">
@@ -200,7 +193,7 @@ async function runBranchIntent(editor: Editor, name: string): Promise<Feedback> 
   if (!expected) throw new Error("No current Git mutation snapshot. Refresh first.");
   if (intent.action === "create-branch") {
     await mutateWorkspaceGit({ expected, action: intent.action, name, startCommit: intent.commit });
-    return { message: `Created ${name} without checking it out.` };
+    return { message: `Created ${name}.` };
   }
   const local = { expected, name: intent.ref.shortName, commit: intent.ref.commit };
   if (intent.action === "rename-branch") {
@@ -286,10 +279,7 @@ function BranchOperations(props: BranchOperationsProps) {
         + New branch…
       </button>
       {picked && <LocalBranchActions history={history} picked={picked} disabled={actionsDisabled} open={open} />}
-      {!picked && !editor && <p className="fact-line">Select a local branch to manage it.</p>}
-      {!history.mutationState && (
-        <p className="fact-line">Operations unavailable. Refresh to obtain the current Git state.</p>
-      )}
+      {!history.mutationState && <p className="fact-line">Git state unavailable.</p>}
       {editor && (
         <BranchForm
           editor={editor}

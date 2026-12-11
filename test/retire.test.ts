@@ -511,13 +511,13 @@ test("the record's Manage agent menu distinguishes reversible archive and restor
     const manage = page.getByRole("button", { name: "Manage agent" });
     const menu = page.locator(".manage-agent-menu");
     await manage.click();
-    await menu.getByRole("button", { name: /Archive Hide from workspace · reversible/ }).click();
+    await menu.getByRole("button", { name: "Archive", exact: true }).click();
     assert.equal(host.store.trajectory("Kit")?.id, kit.id, "archive does not retire the agent");
     await manage.click();
-    await menu.getByRole("button", { name: /Restore Show in workspace again/ }).click();
+    await menu.getByRole("button", { name: "Restore", exact: true }).click();
     await manage.click();
-    await menu.getByRole("button", { name: /Archive Hide from workspace · reversible/ }).waitFor();
-    await menu.getByRole("button", { name: /Retire End permanently · keep searchable transcript/ }).waitFor();
+    await menu.getByRole("button", { name: "Archive", exact: true }).waitFor();
+    await menu.getByRole("button", { name: "Retire", exact: true }).waitFor();
   } finally {
     await browser.close();
     await server.close();
