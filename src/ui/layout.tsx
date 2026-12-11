@@ -1,14 +1,8 @@
 // The workspace's proportions, which the human sets and this browser keeps: the rail's and the side panel's widths,
-// the rail folded to a strip of marks, and the panel sharing the page evenly with the record.
-import { useContext, useEffect, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from "react";
-import type { HostState, TrajectoryInfo } from "./api.ts";
-import { openNeeds, type Need } from "./attention.ts";
-import { agentFileDrop } from "./rail-drop.ts";
-import { activity, Live, useNow } from "./facts.ts";
+// the rail folded to a compact strip, and the panel sharing the page evenly with the record.
+import { useEffect, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from "react";
 import { KEYS, Kbd } from "./keys.tsx";
-import { GitGlyph, Mark } from "./marks.tsx";
 import { decodePreference, layoutPreference } from "./preferences.ts";
-import { go, paths, type Place } from "./route.ts";
 
 type Layout = ReturnType<typeof layoutPreference.parse>;
 
@@ -47,7 +41,7 @@ function save(change: Layout) {
   listeners.forEach((listener) => listener());
 }
 
-export const useLayout = () =>
+const useLayout = () =>
   useSyncExternalStore(
     (listener) => (listeners.add(listener), () => void listeners.delete(listener)),
     () => layout,
@@ -62,7 +56,7 @@ function clamp(side: "rail" | "panel", width: number) {
   const other =
     side === "rail"
       ? (document.querySelector(".panel")?.getBoundingClientRect().width ?? 0)
-      : (document.querySelector(".rail, .rail-strip")?.getBoundingClientRect().width ?? 0);
+      : (document.querySelector(".rail")?.getBoundingClientRect().width ?? 0);
   return Math.round(Math.max(MIN[side], Math.min(width, body - other - MIN.main)));
 }
 
@@ -114,66 +108,31 @@ function Edge({ side }: { side: "rail" | "panel" }) {
   );
 }
 
-// The rail folded: one mark per visible agent, in the full rail's order.
-export function Strip({
-  state,
-  place,
-  needs,
-  agents,
-}: {
-  state?: HostState | undefined;
-  place: Place;
-  needs: Need[];
-  agents: TrajectoryInfo[];
-}) {
-  const now = useNow();
-  const live = useContext(Live);
+const desktopRail = matchMedia("(width > 760px)");
+export function useCompactRail() {
+  const { folded } = useLayout();
+  const desktop = useSyncExternalStore(
+    (listener) => {
+      desktopRail.addEventListener("change", listener);
+      return () => desktopRail.removeEventListener("change", listener);
+    },
+    () => desktopRail.matches,
+  );
+  return Boolean(folded && desktop);
+}
+
+export function OpenRail() {
   return (
-    <nav className="rail-strip" aria-label="Agents">
-      <button
-        className="strip-open"
-        onClick={toggleRail}
-        title={KEYS.anywhere.rail.keys[0]?.[0]}
-        aria-label="Open the rail"
-      >
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M2.5 2.5h11v11h-11zM6 2.5v11M8.5 6l2 2-2 2" />
-        </svg>
-      </button>
-      <button
-        className="strip-destination"
-        title="Git changes"
-        aria-label="Git changes"
-        aria-current={place.view === "changes"}
-        onClick={() => go(paths.changes)}
-      >
-        <GitGlyph />
-      </button>
-      {needs.length > 0 && (
-        <button className="strip-needs" onClick={() => openNeeds()} aria-label={`${needs.length} waiting for you`}>
-          <i />
-          {needs.length}
-        </button>
-      )}
-      <div className="strip-marks">
-        {state &&
-          agents.map((t) => {
-            const doing = activity(state, t, now);
-            return (
-              <button
-                key={t.name}
-                data-agent={t.name}
-                {...agentFileDrop(t.name, live)}
-                aria-label={`${t.name} · ${doing.words}`}
-                aria-current={place.view === "trajectory" && place.name === t.name}
-                onClick={() => go(paths.trajectory(t.name))}
-              >
-                <Mark state={state} name={t.name} size="sm" ring={doing.ring} needs={doing.needs} />
-              </button>
-            );
-          })}
-      </div>
-    </nav>
+    <button
+      className="strip-open"
+      onClick={toggleRail}
+      title={`Open the rail · ${KEYS.anywhere.rail.keys[0]?.[0]}`}
+      aria-label="Open the rail"
+    >
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M2.5 2.5h11v11h-11zM6 2.5v11M8.5 6l2 2-2 2" />
+      </svg>
+    </button>
   );
 }
 

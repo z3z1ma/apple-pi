@@ -157,7 +157,11 @@ test("the chrome: agents by name, a bar that fits, the keys, search, the folded 
     await page.locator(".rail-strip").waitFor();
     await page.reload();
     await page.locator(".rail-strip [data-agent=Mira]").waitFor();
-    assert.equal(await page.locator(".rail").isVisible(), false, "the rail stays folded after a reload");
+    assert.equal(
+      await page.getByRole("button", { name: "Fold the rail" }).count(),
+      0,
+      "the rail stays folded after a reload",
+    );
 
     await page.locator(".rail-strip [data-agent=Mira]").hover();
     await page.locator(".agent-card:popover-open", { hasText: "settled" }).waitFor();

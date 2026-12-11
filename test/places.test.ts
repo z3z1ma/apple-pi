@@ -107,6 +107,13 @@ test("a view in an agent's own directory is a place of the workspace: listed, op
     await page.locator(".view-info-layer dd", { hasText: /^Mira$/ }).waitFor();
     await page.keyboard.press("Escape");
 
+    await page.getByRole("button", { name: "Fold the rail" }).click();
+    await page.locator('.rail-strip .places a[href="/view/Mira/review-queue"]').click();
+    await page.waitForURL((url) => url.pathname === "/view/Mira/review-queue");
+    await page.locator('.rail-strip .places a[href="/view/Mira/board"]').click();
+    await page.waitForURL((url) => url.pathname === "/view/Mira/board");
+    await page.getByRole("button", { name: "Open the rail" }).click();
+
     // A move drafted from the board goes to its owner.
     const card = page.locator('.board .card[data-card="1"]');
     await card.focus();

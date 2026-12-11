@@ -1,0 +1,232 @@
+/* The compact rail is the same scrollable navigation and controls, not a second list of destinations. */
+.rail-symbol {
+  display: none;
+}
+.rail-strip {
+  min-width: 0;
+}
+.rail-strip .rail-scroll {
+  padding: var(--s1) 2px var(--s3);
+  scrollbar-width: none;
+}
+.rail-strip .rail-label:not(.rail [popover] *),
+.rail-strip .need > :not(.mark, .need-dot),
+.rail-strip .row.trajectory > :is(.who, .side),
+.rail-strip .owner-h :is(.nm, .n) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.rail-strip .rail-symbol:not(.rail [popover] *) {
+  display: inline-block;
+}
+.rail-strip svg.rail-symbol,
+.compact-filter svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+.strip-open,
+.compact-filter {
+  display: grid;
+  place-items: center;
+  min-height: var(--s6);
+  padding: 0;
+  color: var(--fg-2);
+  background: var(--bg-2);
+  border: 0;
+}
+.strip-open {
+  flex: none;
+  border-bottom: 1px solid var(--line);
+}
+.strip-open:hover,
+.compact-filter:hover,
+.compact-filter:has(+ :popover-open) {
+  background: var(--bg-3);
+  color: var(--fg);
+}
+.rail-strip .agent-filter[popover] {
+  position-area: right span-bottom;
+  position-try-fallbacks: flip-block;
+  margin: 0 0 0 var(--s1);
+  width: 240px;
+  padding: var(--s2);
+}
+.rail-strip .agent-filter .filter {
+  margin: 0;
+}
+.rail-strip .row.go {
+  position: relative;
+  justify-content: center;
+  padding: 0;
+}
+.rail-strip .row.go svg {
+  margin: 0;
+}
+.rail-strip .row.go .count,
+.rail-strip .row.go .need-dot {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  font-size: 9px;
+}
+.rail-strip .row.go .need-dot {
+  top: 3px;
+  bottom: auto;
+}
+.rail-strip .places > :nth-child(2) {
+  margin-top: var(--s1);
+  padding-top: var(--s1);
+  border-top: 1px solid var(--line);
+}
+.rail-strip :is(.place, .places-more):not(.rail [popover] *) {
+  justify-content: center;
+  padding: 0;
+}
+.rail-strip .places-more svg {
+  margin: 0;
+}
+.rail-strip .place-row:not(.rail [popover] *) {
+  grid-template-columns: minmax(0, 1fr) 16px;
+}
+.rail-strip .place-row:not(.rail [popover] *) > .pin {
+  position: static;
+  padding: 0;
+}
+.rail-strip .place-row:not(.rail [popover] *) .when {
+  display: none;
+}
+.rail-strip .sec-h {
+  justify-content: center;
+  margin: var(--s2) 0 var(--s1);
+  padding: var(--s1) 0 0;
+  gap: 1px;
+}
+.rail-strip .sec-h .add {
+  width: 24px;
+  margin: 0;
+}
+.rail-strip .sec-h .cwd {
+  display: none;
+}
+.rail-strip .need {
+  display: flex;
+  justify-content: center;
+  padding: 0;
+  height: var(--s6);
+}
+.rail.rail-strip :is(.agent-row, .quiet-line, .rollup) {
+  margin-left: 0;
+}
+.rail-strip .agent-row {
+  grid-template-columns: minmax(0, 1fr) 16px;
+}
+.rail-strip .agent-row .row.trajectory {
+  display: grid;
+  grid-template: auto / auto;
+  place-items: center;
+  min-height: var(--s6);
+  padding: 0;
+}
+.rail-strip .row.trajectory::before,
+.rail-strip .quiet-line::before {
+  display: none;
+}
+.rail-strip .agent-row .row.trajectory > :is(.who, .side) {
+  display: block;
+}
+.rail-strip .row.trajectory .mark {
+  grid-row: auto;
+  margin: 0;
+  width: 20px;
+  height: 20px;
+}
+.rail-strip .row-more svg {
+  width: 12px;
+}
+.rail-strip .quiet-line {
+  display: grid;
+  padding: 0;
+}
+.rail-strip .quiet-line .chip {
+  justify-content: center;
+  height: var(--s6);
+  padding: 0;
+}
+.rail-strip .rollup {
+  padding: 0;
+  gap: 0;
+}
+.rail-strip .rollup .fold {
+  flex: 1;
+  justify-content: center;
+  padding: 0;
+}
+.rail-strip .rollup .fold > :not(.chev) {
+  display: none;
+}
+.rail-strip .rollup .team {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  min-height: 22px;
+  margin: 0;
+}
+.rail-strip .owner-h {
+  justify-content: center;
+  min-height: var(--s6);
+  padding: 0;
+}
+.rail-strip .owner .proc {
+  min-height: var(--s6);
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  align-items: center;
+  justify-content: center;
+}
+.rail-strip .proc.terminal {
+  display: flex;
+}
+.rail-strip .proc.terminal[aria-current="true"] {
+  background: var(--select);
+  box-shadow: var(--chosen);
+}
+.rail-strip .proc.terminal .g,
+.rail-strip .proc :is(.c, .m, .x) {
+  display: none;
+}
+.rail-strip .proc.terminal:has(.private) svg {
+  opacity: 0.6;
+}
+.rail-strip .proc.command {
+  display: flex;
+  gap: var(--s1);
+}
+.rail-strip .proc.command .g {
+  margin: 0;
+}
+.rail-strip .proc.command .cancel {
+  min-width: 0;
+  padding: 0 var(--s1);
+}
+.rail-strip > .keys {
+  display: grid;
+  justify-items: center;
+  padding: var(--s1) 0;
+}
+.rail-strip > .keys .key-hint {
+  margin: 0;
+}
+.rail-strip > .keys .key-hint .does {
+  display: none;
+}
+.rail-strip .library-open > button {
+  padding: 0 var(--s1);
+}

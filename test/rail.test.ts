@@ -18,7 +18,7 @@ async function expectStrip(page: Page, names: string[]) {
   await page.waitForFunction(
     (expected) =>
       JSON.stringify(
-        [...document.querySelectorAll<HTMLElement>(".strip-marks [data-agent]")].map((el) => el.dataset.agent),
+        [...document.querySelectorAll<HTMLElement>(".rail-strip .agents [data-walk]")].map((el) => el.dataset.agent),
       ) === JSON.stringify(expected),
     names,
   );
@@ -176,6 +176,81 @@ test("manual archive hides a stopped agent with queued messages without retiring
     assert.equal(restored.id, original.id);
     assert.equal(restored.held, true);
     assert.equal(restored.pending, 1);
+  } finally {
+    await browser.close();
+    await host.stop();
+    await server.close();
+  }
+});
+
+test("the compact sidebar keeps navigation and live machine actions without widening the rail", async () => {
+  const host = await startHost(
+    tempDir("compact-rail-state-"),
+    tempDir("compact-rail-work-"),
+    scriptedProvider({ Mira: [call("monitor", { command: "sleep 60" }), say("Monitoring.")] }).faux,
+  );
+  const server = await serve(host, 0, () => {});
+  const browser = await launchBrowser();
+  try {
+    await send(host, "Mira", "Start a monitor");
+    await settled(host);
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    await page.goto(server.launch());
+    const rail = page.getByRole("navigation", { name: "Places", exact: true });
+    const nav = rail.getByRole("region", { name: "Go to" });
+    const baseDestinations = ["Floor", "Time", "Tasks", "Observations", "Git changes"];
+    const command = rail.locator('.proc.command[title="sleep 60"]');
+    await command.waitFor();
+    const destinations = await nav
+      .locator(".row.go")
+      .evaluateAll((buttons) => buttons.map((button) => button.getAttribute("title")!));
+    assert.ok(baseDestinations.every((name) => destinations.includes(name)));
+    const expanded = (await rail.boundingBox())!.width;
+    await page.getByRole("button", { name: "Fold the rail" }).click();
+    for (const name of destinations) await nav.getByRole("button", { name, exact: name !== "Tasks" }).waitFor();
+    assert.ok((await rail.boundingBox())!.width < expanded / 3, "the sidebar stays compact");
+
+    const floor = nav.getByRole("button", { name: "Floor", exact: true });
+    await nav.getByRole("button", { name: "Time", exact: true }).click();
+    await page.waitForURL((url) => url.pathname === "/timeline");
+    await floor.click();
+    await page.waitForURL((url) => url.pathname === "/");
+    assert.equal(await floor.getAttribute("aria-current"), "true");
+
+    await rail.getByRole("button", { name: "Start an agent", exact: true }).waitFor();
+    await rail.getByRole("button", { name: "Settings", exact: true }).waitFor();
+    await rail.getByRole("button", { name: /^Archive/ }).click();
+    await rail.getByRole("searchbox", { name: "Search archive" }).waitFor();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("f");
+    const filter = rail.getByRole("searchbox", { name: "Filter agents" });
+    await filter.fill("Mira");
+    await rail.locator('.agents [data-walk="Mira"]').waitFor();
+    await filter.press("Escape");
+    await filter.waitFor({ state: "hidden" });
+
+    await command.getByRole("button", { name: /Cancel command/ }).click();
+    await until(() => host.state().commands.length === 0, "monitor cancelled from compact sidebar");
+    await rail.getByRole("button", { name: "Open terminal", exact: true }).click();
+    await page.waitForURL(/\/terminal\//);
+    const terminalPath = new URL(page.url()).pathname;
+    await floor.click();
+    const terminal = rail.getByRole("button", { name: /^Terminal:/ });
+    await terminal.click();
+    await page.waitForURL((url) => url.pathname === terminalPath);
+    assert.equal(await terminal.getAttribute("aria-current"), "true");
+    await terminal.click({ button: "right" });
+    await rail.getByRole("menuitem", { name: /Open beside/ }).waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Open the rail" }).waitFor();
+
+    // The mobile drawer is the full rail, even when desktop is set to compact.
+    await page.setViewportSize({ width: 480, height: 720 });
+    await page.getByRole("button", { name: "Agents and tasks" }).click();
+    await nav.getByRole("button", { name: "Floor", exact: true }).waitFor();
+    await terminal.waitFor();
+    await filter.waitFor();
+    assert.ok((await rail.boundingBox())!.width > 200);
   } finally {
     await browser.close();
     await host.stop();

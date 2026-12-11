@@ -2,7 +2,7 @@
 // live commands and terminals. Order is creation order, each agent under the one that forked or started it; nothing
 // re-sorts on activity. Large and quiet subtrees fold to one line that counts their descendants; archived agents leave
 // the tree for the searchable archive at the foot.
-import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import * as api from "./api.ts";
 import { clearMenuPoint, showMenu } from "./context-menu.ts";
 import type { HostState, TrajectoryInfo } from "./api.ts";
@@ -27,7 +27,7 @@ import { startAgent } from "./composer.tsx";
 import { agentFileDrop } from "./rail-drop.ts";
 import { Path, viewName } from "./instruments.tsx";
 import { Kbd, KEYS, KeyHint, typing } from "./keys.tsx";
-import { Strip, useLayout } from "./layout.tsx";
+import { OpenRail, useCompactRail } from "./layout.tsx";
 import { GitGlyph, HumanMark, Mark, PinGlyph } from "./marks.tsx";
 import { PlacesNav } from "./places.tsx";
 import { When } from "./shell.tsx";
@@ -36,11 +36,13 @@ import { go, openSide, paths, type Place } from "./route.ts";
 import { hangUpTerminal, openTerminal, terminalFacts } from "./terminal.tsx";
 import { useGrowing } from "./windowing.ts";
 import "./rail.css";
+import "./rail-compact.css";
 
 // Each agent followed by the agents it forked or started, in creation order.
 export const roster = (state: HostState) => indexOf(state).roster;
 
 const teamPath = (name: string) => `/?team=${encodeURIComponent(name)}`;
+const indent = (depth: number) => ({ "--agent-indent": `${Math.min(depth, 3) * 12}px` }) as CSSProperties;
 
 export function Pin({ t, pinned }: { t: TrajectoryInfo; pinned: boolean }) {
   const { name } = t;
@@ -68,11 +70,20 @@ function NeedsYou({ state, needs }: { state: HostState; needs: Need[] }) {
   return (
     <section className="needs" aria-label="Needs you">
       <h2 className="label sec-h">
-        Needs you <span className="count">{needs.length}</span>
+        <span className="rail-label">Needs you</span>{" "}
+        <span className="count" title="Needs you">
+          {needs.length}
+        </span>
       </h2>
       <div className="need-list">
         {needs.map((need, i) => (
-          <button key={need.key} className="need" data-kind={need.kind} onClick={need.act} title={need.what}>
+          <button
+            key={need.key}
+            className="need"
+            data-kind={need.kind}
+            onClick={need.act}
+            title={need.who ? `${need.who} · ${need.what}` : need.what}
+          >
             {need.who ? <Mark state={state} name={need.who} size="xs" needs /> : <i className="need-dot" />}
             <span className="who">
               {need.who ??
@@ -157,7 +168,7 @@ function AgentRow({
   return (
     <div
       className="agent-row"
-      style={{ marginLeft: Math.min(depth, 3) * 12 }}
+      style={indent(depth)}
       data-depth={depth}
       data-pinned={pinned}
       onContextMenu={(event) => {
@@ -307,7 +318,7 @@ function RollUp({
 }) {
   const { working, quiet, idle, asks, unread, spend, summary } = rollupCounts(below, tiers, needs);
   return (
-    <div className="rollup" style={{ marginLeft: Math.min(depth, 3) * 12 }} data-name={t.name}>
+    <div className="rollup" style={indent(depth)} data-name={t.name}>
       <button
         className="fold"
         aria-expanded={open}
@@ -333,8 +344,16 @@ function RollUp({
         <span className="spend">{dollars(spend)}</span>
       </button>
       {depth === 0 && (
-        <button className="link team" onClick={() => go(teamPath(t.name))}>
-          team
+        <button
+          className="link team"
+          aria-label={`Team under ${t.name}`}
+          title={`Team under ${t.name}`}
+          onClick={() => go(teamPath(t.name))}
+        >
+          <span className="rail-label">team</span>
+          <span className="rail-symbol" aria-hidden="true">
+            ⑂
+          </span>
         </button>
       )}
     </div>
@@ -345,11 +364,12 @@ function RollUp({
 function QuietLine({ state, agents, depth }: { state: HostState; agents: TrajectoryInfo[]; depth: number }) {
   const live = useContext(Live);
   return (
-    <p className="quiet-line" style={{ marginLeft: Math.min(depth, 3) * 12 }}>
+    <p className="quiet-line" style={indent(depth)}>
       {agents.map((t) => (
         <button
           key={t.name}
           className="chip"
+          title={t.name}
           data-walk={t.name}
           data-name={t.name}
           data-agent={t.name}
@@ -357,8 +377,10 @@ function QuietLine({ state, agents, depth }: { state: HostState; agents: Traject
           onClick={() => go(paths.trajectory(t.name))}
         >
           <Mark state={state} name={t.name} size="xs" />
-          {t.parent && <span className="from">⑂</span>}
-          {t.name}
+          <span className="rail-label">
+            {t.parent && <span className="from">⑂ </span>}
+            {t.name}
+          </span>
         </button>
       ))}
     </p>
@@ -458,13 +480,6 @@ function agentTree(state: HostState, place: Place, tiers: Tiers, folds: Record<s
 
 type AgentTree = ReturnType<typeof agentTree>;
 
-function visibleAgents(tree: AgentTree): TrajectoryInfo[] {
-  return tree.rows.flatMap((item) => {
-    if (item.kind === "row") return [item.t];
-    return item.kind === "quiet" ? item.agents : [];
-  });
-}
-
 // The switching keys walk the agents as they are shown; the fold keys fold or open the current agent's subtree.
 function walkAgent(event: KeyboardEvent, current: TrajectoryInfo | undefined) {
   event.preventDefault();
@@ -553,6 +568,15 @@ function useAgentKeys(
   });
 }
 
+function SearchGlyph() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="6.5" cy="6.5" r="4" />
+      <path d="m9.5 9.5 4 4" />
+    </svg>
+  );
+}
+
 function Agents({
   state,
   place,
@@ -562,6 +586,7 @@ function Agents({
   setFilter,
   tree,
   setOpen,
+  compact,
 }: {
   state: HostState;
   place: Place;
@@ -571,11 +596,18 @@ function Agents({
   setFilter: (filter: string) => void;
   tree: AgentTree;
   setOpen: (id: string, open: boolean) => void;
+  compact: boolean;
 }) {
   const field = useRef<HTMLInputElement>(null);
+  const search = useRef<HTMLDivElement>(null);
+  const filterButton = useRef<HTMLButtonElement>(null);
   const { current, below, isOpen, found, rows, filtering } = tree;
   const archiveReasons = manualArchiveBlockReasons(state, new Set(), choicesOf(needs));
-  useAgentKeys(state, place, tiers, current, below, isOpen, setOpen, () => field.current?.focus(), needs);
+  function askFilter() {
+    if (compact && !search.current?.matches(":popover-open")) filterButton.current?.click();
+    field.current?.focus();
+  }
+  useAgentKeys(state, place, tiers, current, below, isOpen, setOpen, askFilter, needs);
 
   function renderItem(item: RosterItem) {
     const { t, depth } = item;
@@ -615,30 +647,44 @@ function Agents({
   const { marker, drawn } = useGrowing<HTMLParagraphElement>(rows.length);
   return (
     <>
-      <label className="filter">
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <circle cx="6.5" cy="6.5" r="4" />
-          <path d="m9.5 9.5 4 4" />
-        </svg>
-        <input
-          ref={field}
-          type="search"
-          placeholder="Filter agents"
+      {compact && (
+        <button
+          ref={filterButton}
+          className="compact-filter"
+          popoverTarget="rail-filter"
           aria-label="Filter agents"
-          value={filter}
-          onChange={(event) => setFilter(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              setFilter("");
-              event.currentTarget.blur();
-            }
-            if (event.key === "Enter" && found[0]) go(paths.trajectory(found[0].t.name));
-          }}
-          autoComplete="off"
-          spellCheck={false}
-        />
-        {!filter && <Kbd of={KEYS.rail.filter} />}
-      </label>
+          title="Filter agents · f"
+        >
+          <SearchGlyph />
+        </button>
+      )}
+      <div className="agent-filter" id="rail-filter" ref={search} popover={compact ? "auto" : undefined}>
+        <label className="filter">
+          <SearchGlyph />
+          <input
+            ref={field}
+            type="search"
+            placeholder="Filter agents"
+            aria-label="Filter agents"
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                setFilter("");
+                if (compact) search.current?.hidePopover();
+                else event.currentTarget.blur();
+              }
+              if (event.key === "Enter" && found[0]) {
+                if (compact) search.current?.hidePopover();
+                go(paths.trajectory(found[0].t.name));
+              }
+            }}
+            autoComplete="off"
+            spellCheck={false}
+          />
+          {!filter && <Kbd of={KEYS.rail.filter} />}
+        </label>
+      </div>
       <div className="agents">
         {rows.slice(0, drawn).map(renderItem)}
         {drawn < rows.length && <p ref={marker} />}
@@ -681,13 +727,16 @@ function CommandRow({ c, now, lost }: { c: HostState["commands"][number]; now: n
       <div
         className="proc command"
         data-state={c.state}
+        title={c.command}
         onContextMenu={(event) => {
           event.preventDefault();
           showMenu(menu.current!, event.currentTarget, { x: event.clientX, y: event.clientY });
         }}
       >
         <span className={`g ${c.state === "queued" ? "queue" : c.steer_lines ? "watch" : "run"}`} />
-        <code className="c">{c.command}</code>
+        <code className="c" id={`rail-command-${c.id}`}>
+          {c.command}
+        </code>
         <span className="x">load {c.load}</span>
         <span className="m">
           {c.state === "queued" ? (
@@ -698,8 +747,17 @@ function CommandRow({ c, now, lost }: { c: HostState["commands"][number]; now: n
             `${c.background ? "monitor" : c.steer_lines ? "watcher" : "running"} · ${elapsed(c.started_at ?? c.queued_at, now)}`
           )}
         </span>
-        <button className="btn small cancel" disabled={lost} aria-label={`Cancel command ${c.id}`} onClick={cancel}>
-          Cancel
+        <button
+          className="btn small cancel"
+          disabled={lost}
+          aria-label={`Cancel command ${c.id}`}
+          aria-describedby={`rail-command-${c.id}`}
+          onClick={cancel}
+        >
+          <span className="rail-label">Cancel</span>
+          <span className="rail-symbol" aria-hidden="true">
+            ×
+          </span>
         </button>
       </div>
       <ProcessMenu menu={menu} label={`Actions for command ${c.id}`}>
@@ -718,6 +776,8 @@ function TerminalRow({ t, place, lost }: { t: HostState["terminals"][number]; pl
     <>
       <button
         className="proc terminal"
+        aria-label={`Terminal: ${t.foreground}`}
+        title={`${t.foreground} · ${terminalFacts(t)}`}
         aria-current={place.view === "terminal" && place.id === t.id}
         onClick={open}
         onContextMenu={(event) => {
@@ -726,6 +786,9 @@ function TerminalRow({ t, place, lost }: { t: HostState["terminals"][number]; pl
         }}
       >
         <span className={`g pty${t.private ? " private" : ""}`} />
+        <svg className="rail-symbol" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M2 3h12v10H2zM4.5 5.5l2 2-2 2m3.5 0h3.5" />
+        </svg>
         <code className="c">{t.foreground}</code>
         <span className="x">
           {t.cols}×{t.rows}
@@ -777,12 +840,15 @@ function Machine({ state, place }: { state: HostState; place: Place }) {
   return (
     <section className="machine" aria-label="Machine">
       <h2 className="label sec-h">
-        Machine
+        <span className="rail-label">Machine</span>
         <span className="count cwd">
           <Path value={state.cwd} />
         </span>
         <button className="add" aria-label="Open terminal" title="Open terminal" onClick={newTerminal}>
-          +
+          <span className="rail-label">+</span>
+          <svg className="rail-symbol" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M2 3h12v10H2zM8 5v6M5 8h6" />
+          </svg>
         </button>
       </h2>
       {owners.map((owner) => {
@@ -795,7 +861,12 @@ function Machine({ state, place }: { state: HostState; place: Place }) {
         const counts = machineCounts(commands.length, terminals.length);
         return (
           <div key={owner} className="owner">
-            <button className="owner-h" aria-expanded={shown} onClick={() => setOpen({ ...open, [owner]: !shown })}>
+            <button
+              className="owner-h"
+              aria-expanded={shown}
+              title={`${owner === "human" ? "you" : owner}: ${counts}`}
+              onClick={() => setOpen({ ...open, [owner]: !shown })}
+            >
               <span className="chev" aria-hidden="true">
                 {shown ? "▾" : "▸"}
               </span>
@@ -835,21 +906,27 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
   }, []);
   return (
     <section className="go-to" aria-label="Go to">
-      <button className="row go" aria-current={place.view === "floor"} onClick={() => go(paths.floor)}>
+      <button className="row go" title="Floor" aria-current={place.view === "floor"} onClick={() => go(paths.floor)}>
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <path d="M2.5 2.5h4.5v4.5h-4.5zM9 2.5h4.5v4.5h-4.5zM2.5 9h4.5v4.5h-4.5zM9 9h4.5v4.5h-4.5z" />
         </svg>
-        Floor
+        <span className="rail-label">Floor</span>
       </button>
-      <button className="row go" aria-current={place.view === "timeline"} onClick={() => go(paths.timeline())}>
+      <button
+        className="row go"
+        title="Time"
+        aria-current={place.view === "timeline"}
+        onClick={() => go(paths.timeline())}
+      >
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <path d="M13.5 2v12M2.5 4.5h11M7 8h6.5M4.5 11.5h9" />
         </svg>
-        Time
+        <span className="rail-label">Time</span>
       </button>
       <button
         className="row go"
         data-place="tasks"
+        title="Tasks"
         aria-current={place.view === "tasks" || place.view === "task"}
         onClick={() => go(paths.tasks)}
       >
@@ -857,19 +934,29 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
           <path d="M2.5 3.5h3v3h-3zM8.5 5h5M8.5 11.5h5" />
           <path d="M2 9.5h4v4H2z" fill="currentColor" stroke="none" />
         </svg>
-        Tasks
+        <span className="rail-label">Tasks</span>
         {asks && <i className="need-dot" />}
         {open.length > 0 && <span className="count">{open.length}</span>}
       </button>
-      <button className="row go" aria-current={place.view === "observations"} onClick={() => go(paths.observations())}>
+      <button
+        className="row go"
+        title="Observations"
+        aria-current={place.view === "observations"}
+        onClick={() => go(paths.observations())}
+      >
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <path d="M3 2.5h10v11H3zM5.5 5.5h5M5.5 8h5M5.5 10.5h3" />
         </svg>
-        Observations
+        <span className="rail-label">Observations</span>
       </button>
-      <button className="row go" aria-current={place.view === "changes"} onClick={() => go(paths.changes)}>
+      <button
+        className="row go"
+        title="Git changes"
+        aria-current={place.view === "changes"}
+        onClick={() => go(paths.changes)}
+      >
         <GitGlyph />
-        Git changes
+        <span className="rail-label">Git changes</span>
       </button>
       <div className="agent-places">
         <PlacesNav />
@@ -879,6 +966,7 @@ function Navigation({ state, place, needs }: { state?: HostState | undefined; pl
 }
 
 function RailDrawer({
+  compact,
   state,
   place,
   needs,
@@ -887,6 +975,7 @@ function RailDrawer({
   setFilter,
   setOpen,
 }: {
+  compact: boolean;
   state: HostState | undefined;
   place: Place;
   needs: Need[];
@@ -897,14 +986,15 @@ function RailDrawer({
 }) {
   return (
     <div id="drawer" className="drawer" popover="auto">
-      <nav className="rail" aria-label="Places">
+      <nav className={compact ? "rail rail-strip" : "rail"} aria-label="Places">
+        {compact && <OpenRail />}
         <div className="rail-scroll">
           <Navigation state={state} place={place} needs={needs} />
           {state && <NeedsYou state={state} needs={needs} />}
 
           <section className="roster">
             <h2 className="label sec-h">
-              Agents{" "}
+              <span className="rail-label">Agents</span>{" "}
               <span className="count" title="Agents in the roster">
                 {model ? primaryAgents(model.state).filter((t) => !model.tiers.done.has(t.name)).length : ""}
               </span>
@@ -913,7 +1003,15 @@ function RailDrawer({
               </button>
             </h2>
             {model && (
-              <Agents {...model} place={place} needs={needs} filter={filter} setFilter={setFilter} setOpen={setOpen} />
+              <Agents
+                {...model}
+                place={place}
+                needs={needs}
+                filter={filter}
+                setFilter={setFilter}
+                setOpen={setOpen}
+                compact={compact}
+              />
             )}
           </section>
 
@@ -922,8 +1020,11 @@ function RailDrawer({
         <div className="keys">
           {model && <AgentLibrary state={model.state} tiers={model.tiers} />}
           {state && (
-            <button className="settings-open" onClick={openSettings}>
-              Settings
+            <button className="settings-open" onClick={openSettings} title="Settings">
+              <span className="rail-label">Settings</span>
+              <span className="rail-symbol" aria-hidden="true">
+                ⚙
+              </span>
             </button>
           )}
           <KeyHint of={KEYS.anywhere.help} />
@@ -937,20 +1038,18 @@ export function Rail({ state, place, needs }: { state?: HostState | undefined; p
   const tiers = useTiers(state, needs);
   const [filter, setFilter] = useState("");
   const [folds, setOpen] = useFolds();
-  const { folded } = useLayout();
+  const compact = useCompactRail();
   const model = state && tiers ? { state, tiers, tree: agentTree(state, place, tiers, folds, filter) } : null;
   return (
-    <>
-      <RailDrawer
-        state={state}
-        place={place}
-        needs={needs}
-        model={model}
-        filter={filter}
-        setFilter={setFilter}
-        setOpen={setOpen}
-      />
-      {folded && <Strip state={state} place={place} needs={needs} agents={model ? visibleAgents(model.tree) : []} />}
-    </>
+    <RailDrawer
+      compact={compact}
+      state={state}
+      place={place}
+      needs={needs}
+      model={model}
+      filter={filter}
+      setFilter={setFilter}
+      setOpen={setOpen}
+    />
   );
 }

@@ -192,11 +192,29 @@ export function AgentLibrary({ state, tiers }: { state: api.HostState; tiers: Ti
   return (
     <>
       <span className="library-open">
-        <button className="archive-open" popoverTarget="archive-list" onClick={() => setTab("archive")}>
-          Archive <span className="count">{count}</span>
+        <button
+          className="archive-open"
+          popoverTarget="archive-list"
+          title={`Archive · ${count}`}
+          onClick={() => setTab("archive")}
+        >
+          <span className="rail-label">
+            Archive <span className="count">{count}</span>
+          </span>
+          <span className="rail-symbol" aria-hidden="true">
+            ▤
+          </span>
         </button>
-        <button className="retired-open" popoverTarget="archive-list" onClick={() => setTab("retired")}>
-          Retired
+        <button
+          className="retired-open"
+          popoverTarget="archive-list"
+          title="Retired agents"
+          onClick={() => setTab("retired")}
+        >
+          <span className="rail-label">Retired</span>
+          <span className="rail-symbol" aria-hidden="true">
+            ◷
+          </span>
         </button>
       </span>
       <div

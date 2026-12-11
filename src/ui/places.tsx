@@ -79,7 +79,10 @@ export function PlacesNav() {
           openPlace(v.agent, v.path)
         )}
       >
-        <span className="place-name">{viewTitle(v.path)}</span>
+        <span className="place-name rail-label">{viewTitle(v.path)}</span>
+        <svg className="rail-symbol" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M2.5 3h11v10h-11zM2.5 6h11m-7 0v7" />
+        </svg>
         {!v.pinned && <When at={v.changed} />}
       </a>
       <button
@@ -97,15 +100,20 @@ export function PlacesNav() {
   );
   return (
     <nav className="places" aria-label="Views">
-      <h3 className="label places-heading">
+      <h3 className="label places-heading rail-label">
         Instruments <span className="count">{all.length}</span>
       </h3>
       {all.filter((v) => v.pinned).map((v) => link(v))}
       <div className="places-list">{preview.map((v) => link(v))}</div>
       {rest.length > 0 && (
         <>
-          <button className="places-more" popoverTarget="places-more" aria-label={`${rest.length} more views`}>
-            {rest.length} more views
+          <button
+            className="places-more"
+            popoverTarget="places-more"
+            aria-label={`${rest.length} more views`}
+            title={`${rest.length} more views`}
+          >
+            <span className="rail-label">{rest.length} more views</span>
             <svg viewBox="0 0 16 16" aria-hidden="true">
               <path d="m5 6 3 3 3-3" />
             </svg>

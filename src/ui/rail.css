@@ -379,6 +379,9 @@
   color: var(--fail);
 }
 /* an agent hangs from the one that started or forked it on a hairline elbow */
+.rail :is(.agent-row, .quiet-line, .rollup) {
+  margin-left: var(--agent-indent, 0);
+}
 .row.trajectory:not([data-depth="0"]),
 .quiet-line,
 .rollup {
@@ -855,8 +858,7 @@ button.proc:active {
   cursor: not-allowed;
 }
 
-.rail [data-file-drop="true"],
-.rail-strip [data-file-drop="true"] {
+.rail [data-file-drop="true"] {
   outline: 2px solid var(--fg);
   outline-offset: -2px;
 }

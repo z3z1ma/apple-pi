@@ -695,8 +695,7 @@
   color: var(--fg);
 }
 .panel-even svg,
-.strip-open svg,
-.strip-destination svg {
+.strip-open svg {
   width: 14px;
   height: 14px;
   fill: none;
@@ -704,74 +703,10 @@
   stroke-width: 1.5;
 }
 
-:root[data-rail-folded] .body {
-  --rail: var(--bar);
-}
-:root[data-rail-folded] .rail {
-  position: absolute;
-  width: 0;
-  height: 0;
-  overflow: hidden;
-  visibility: hidden;
-  border: 0;
-}
-:root[data-rail-folded] .rail [popover] {
-  visibility: visible;
-}
-.rail-strip {
-  grid-area: 1 / 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--s2);
-  min-height: 0;
-  padding: var(--s2) 0;
-  border-right: 1px solid var(--line);
-  background: var(--bg-2);
-}
-.rail-strip > button,
-.strip-marks button {
-  width: 32px;
-  height: 32px;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border: 1px solid transparent;
-  background: none;
-  color: var(--fg-2);
-}
-.rail-strip > button:hover,
-.strip-marks button:hover {
-  border-color: var(--line-2);
-  background: var(--bg-3);
-  color: var(--fg);
-}
-.strip-needs {
-  gap: 2px;
-  font: 600 var(--mono-s)/1 var(--f-mono);
-  color: var(--fg) !important;
-}
-.strip-needs i {
-  width: 6px;
-  height: 6px;
-  background: var(--attn-mark);
-}
-.strip-marks {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--s1);
-  padding: var(--s1) 0;
-  border-top: 1px solid var(--line);
-  scrollbar-width: none;
-}
-.strip-destination[aria-current="true"],
-.strip-marks button[aria-current="true"] {
-  border-color: var(--ink);
-  background: var(--select);
+@media (width > 760px) {
+  :root[data-rail-folded] .body {
+    --rail: var(--bar);
+  }
 }
 
 /* ---------- the rail as a drawer: at wide widths only its place in the grid; at narrow widths a layer the top bar opens ---------- */
@@ -1070,8 +1005,7 @@ dialog.key-sheet {
   }
   .edge,
   .rail-fold,
-  .panel-even,
-  .rail-strip {
+  .panel-even {
     display: none;
   }
   .hostbar {
