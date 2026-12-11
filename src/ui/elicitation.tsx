@@ -18,11 +18,40 @@ type ChoiceControlProps = Omit<FieldProps, "field"> & { field: ChoiceField };
 function selectedValues(value: Value | undefined) {
   return Array.isArray(value) ? value : typeof value === "string" ? [value] : [];
 }
+function OptionText({
+  label,
+  description,
+  recommended,
+}: {
+  label: string;
+  description?: string;
+  recommended?: boolean;
+}) {
+  return (
+    <span className="elicit-option-text">
+      <span className="elicit-option-label">
+        {label}
+        {recommended && <small>Recommended</small>}
+      </span>
+      {description && <small>{description}</small>}
+    </span>
+  );
+}
+
+// A recommendation is advice, not a default. Mark it on the offered choices when all of it fits there.
+function inlineRecommendation(field: ElicitationField) {
+  if (field.kind === "boolean") return true;
+  if (field.kind !== "choice" && field.kind !== "multi_choice") return false;
+  const recommended = selectedValues(field.recommended);
+  return recommended.length > 0 && recommended.every((v) => field.options.some((o) => o.value === v));
+}
+
 function Options({ field, value, set }: ChoiceControlProps) {
   const multi = field.kind === "multi_choice";
   const values = selectedValues(value);
   const fixed = new Set(field.options.map((option) => option.value));
   const custom = values.filter((v) => !fixed.has(v));
+  const recommended = inlineRecommendation(field) ? selectedValues(field.recommended) : [];
   const [writing, setWriting] = useState(custom.join("\n"));
   const [other, setOther] = useState(custom.length > 0);
   const update = (selected: string[]) => set(multi ? [...new Set(selected)] : selected[0]);
@@ -52,10 +81,7 @@ function Options({ field, value, set }: ChoiceControlProps) {
               );
             }}
           />
-          <span>
-            {option.label}
-            {option.description && <small>{option.description}</small>}
-          </span>
+          <OptionText {...option} recommended={recommended.includes(option.value)} />
         </label>
       ))}
       {field.allowCustom && (
@@ -99,7 +125,7 @@ function CustomOption({
           checked={other}
           onChange={(event) => change(event.target.checked, writing)}
         />
-        Other {multi ? "values" : "value"}
+        <span>Other {multi ? "values" : "value"}</span>
       </label>
       {other && (
         <textarea
@@ -135,28 +161,32 @@ function Ranking({ field, value, set }: FieldProps) {
           const option = field.options.find((o) => o.value === v);
           return (
             <li key={v}>
-              <span>
-                {option?.label ?? v}
-                {option?.description && <small>{option.description}</small>}
-              </span>
-              <button
-                type="button"
-                className="btn small"
-                aria-label={`Move ${option?.label ?? v} up`}
-                disabled={index === 0}
-                onClick={() => move(index, -1)}
-              >
-                ↑
-              </button>
-              <button
-                type="button"
-                className="btn small"
-                aria-label={`Move ${option?.label ?? v} down`}
-                disabled={index === order.length - 1}
-                onClick={() => move(index, 1)}
-              >
-                ↓
-              </button>
+              <div className="elicit-rank-row">
+                <span className="elicit-option-text">
+                  {option?.label ?? v}
+                  {option?.description && <small>{option.description}</small>}
+                </span>
+                <div className="elicit-rank-buttons">
+                  <button
+                    type="button"
+                    className="btn small"
+                    aria-label={`Move ${option?.label ?? v} up`}
+                    disabled={index === 0}
+                    onClick={() => move(index, -1)}
+                  >
+                    ↑
+                  </button>
+                  <button
+                    type="button"
+                    className="btn small"
+                    aria-label={`Move ${option?.label ?? v} down`}
+                    disabled={index === order.length - 1}
+                    onClick={() => move(index, 1)}
+                  >
+                    ↓
+                  </button>
+                </div>
+              </div>
             </li>
           );
         })}
@@ -176,6 +206,34 @@ function Ranking({ field, value, set }: FieldProps) {
   );
 }
 
+function BooleanOptions({
+  field,
+  value,
+  set,
+}: Omit<FieldProps, "field"> & { field: Extract<ElicitationField, { kind: "boolean" }> }) {
+  return (
+    <div className="elicit-boolean">
+      {[true, false].map((v) => (
+        <label key={String(v)} className="elicit-option">
+          <input
+            type="radio"
+            name={`field-${field.id}`}
+            checked={value === v}
+            required={field.required !== false && v}
+            onChange={() => set(v)}
+          />
+          <OptionText label={v ? "Yes" : "No"} recommended={field.recommended === v} />
+        </label>
+      ))}
+      {field.required === false && value !== undefined && (
+        <button type="button" className="link" onClick={() => set(undefined)}>
+          Clear selection
+        </button>
+      )}
+    </div>
+  );
+}
+
 function Scalar({ field, value, set }: FieldProps) {
   const required = field.required !== false;
   switch (field.kind) {
@@ -184,7 +242,7 @@ function Scalar({ field, value, set }: FieldProps) {
         <textarea
           aria-label={field.label}
           required={required}
-          rows={3}
+          rows={1}
           value={typeof value === "string" ? value : ""}
           onChange={(event) => set(event.target.value || undefined)}
         />
@@ -203,18 +261,7 @@ function Scalar({ field, value, set }: FieldProps) {
         />
       );
     case "boolean":
-      return (
-        <select
-          aria-label={field.label}
-          required={required}
-          value={value === undefined ? "" : String(value)}
-          onChange={(event) => set(event.target.value === "" ? undefined : event.target.value === "true")}
-        >
-          <option value="">Select…</option>
-          <option value="true">Yes</option>
-          <option value="false">No</option>
-        </select>
-      );
+      return <BooleanOptions field={field} value={value} set={set} />;
     default:
       return null;
   }
@@ -233,7 +280,7 @@ function ChoiceLimits({ field }: { field: Extract<ElicitationField, { kind: "mul
   const max = field.max ?? (field.allowCustom ? 100 : field.options.length);
   return (
     <p className="elicit-help">
-      Choose {min === max ? min : `${min}–${max}`} {max === 1 ? "value" : "values"}.
+      Choose {min === max ? min : `${min}–${max}`} {max === 1 ? "option" : "options"}.
     </p>
   );
 }
@@ -250,7 +297,7 @@ function Field(props: FieldProps) {
       <Scalar {...props} />
       {(field.kind === "choice" || field.kind === "multi_choice") && <Options {...props} field={field} />}
       <Ranking {...props} />
-      {field.recommended !== undefined && (
+      {field.recommended !== undefined && !inlineRecommendation(field) && (
         <p className="elicit-help">Recommended: {displayElicitationValue(field, field.recommended)}</p>
       )}
     </fieldset>
@@ -353,26 +400,28 @@ export function ElicitationForm({
               set={(value) => set(field.id, value)}
             />
           ))}
+        </fieldset>
+        <div className="elicit-actions">
           {error && (
             <p className="refused" role="alert">
               {error}
             </p>
           )}
           <div className="act">
-            <button type="button" className="btn" onClick={() => void cancel()}>
+            <button type="button" className="link" disabled={!live || sending} onClick={() => void cancel()}>
               Cancel elicitation
             </button>
-            <button className="btn primary send" type="submit">
+            <button className="btn primary send" type="submit" disabled={!live || sending}>
               {sending ? "Recording…" : "Submit answer"}
             </button>
           </div>
-        </fieldset>
+        </div>
       </form>
     </>
   );
 }
 
-function ElicitationRecord({ elicitation }: { elicitation: Elicitation }) {
+export function ElicitationRecord({ elicitation }: { elicitation: Elicitation }) {
   const { spec } = elicitation;
   return (
     <details className="elicit-record">
@@ -382,6 +431,21 @@ function ElicitationRecord({ elicitation }: { elicitation: Elicitation }) {
           {elicitation.status} · #{elicitation.id} · <When at={elicitation.resolvedAt ?? elicitation.createdAt} />
         </span>
       </summary>
+      <ElicitationRecordBody elicitation={elicitation} />
+    </details>
+  );
+}
+
+export function ElicitationRecordBody({
+  elicitation,
+  onAnswer,
+}: {
+  elicitation: Elicitation;
+  onAnswer?: (() => void) | undefined;
+}) {
+  const { spec } = elicitation;
+  return (
+    <>
       {spec.description && <p className="elicit-description">{spec.description}</p>}
       {spec.refs?.length ? (
         <div className="evidence">
@@ -391,13 +455,19 @@ function ElicitationRecord({ elicitation }: { elicitation: Elicitation }) {
         </div>
       ) : null}
       {elicitation.status === "pending" ? (
-        <button className="btn primary" onClick={() => openNeeds(`elicitation:${elicitation.id}`)}>
+        <button
+          className="btn primary"
+          onClick={() => {
+            onAnswer?.();
+            openNeeds(`elicitation:${elicitation.id}`);
+          }}
+        >
           Answer
         </button>
       ) : (
         <RecordedFields elicitation={elicitation} />
       )}
-    </details>
+    </>
   );
 }
 
@@ -416,19 +486,5 @@ function RecordedFields({ elicitation }: { elicitation: Elicitation }) {
         </div>
       ))}
     </dl>
-  );
-}
-
-export function ElicitationHistory({ records }: { records: Elicitation[] }) {
-  if (!records.length) return null;
-  return (
-    <section className="elicitation-history" aria-label="Elicitations">
-      <h2 className="label">
-        Elicitations <span className="count">{records.length}</span>
-      </h2>
-      {records.map((elicitation) => (
-        <ElicitationRecord key={elicitation.id} elicitation={elicitation} />
-      ))}
-    </section>
   );
 }

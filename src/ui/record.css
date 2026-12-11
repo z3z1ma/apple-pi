@@ -96,6 +96,10 @@
   .record-head .stop .kbd {
     display: none;
   }
+  /* The shared .fact-line display overrides the browser's hidden popover style. */
+  .head-facts:not(:popover-open) {
+    display: none;
+  }
   .head-facts:popover-open {
     width: min(360px, calc(100vw - var(--s5)));
     flex-direction: column;

@@ -143,7 +143,9 @@ test("combined consultation isolates independent branches, publishes rounds atom
   const complete = await phase(host, "complete");
   assert.deepEqual(complete.decision, { plan: "b" });
   assert.equal(complete.decisionReviews[0]?.dissent, "A remains safer.");
-  assert.equal(host.state().elicitations?.[0]?.status, "answered");
+  assert.equal(host.store.elicitations.get(awaiting.elicitationId).status, "answered");
+  assert.deepEqual(host.state().elicitations, []);
+  assert.deepEqual(host.state().consultations, []);
   assert.equal(host.state().attention.filter((event) => event.kind === "need").length, 1);
   assert.deepEqual(
     host.state().trajectories.map((t) => [t.id, host.entries(t.id).length]),

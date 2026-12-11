@@ -7,6 +7,10 @@ import type { BashDetails } from "../bash.ts";
 import { applyChanges } from "../changes.ts";
 import type { Host } from "../host.ts";
 import type {
+  DecisionDetail,
+  DecisionHistoryFilter,
+  DecisionHistoryPage,
+  DecisionType,
   EntryMention,
   HostEvent,
   HostState,
@@ -18,6 +22,11 @@ import type {
   ViewerEvent,
 } from "../browser-contract.ts";
 export type {
+  DecisionDetail,
+  DecisionHistoryFilter,
+  DecisionHistoryPage,
+  DecisionHistoryRow,
+  DecisionType,
   Command,
   HostEvent,
   HostState,
@@ -384,6 +393,13 @@ export const viewNamed = (ref: string, from?: string) =>
   );
 export const entryOwner = (id: string) => get<NonNullable<ReturnType<Store["entryOwner"]>>>(`/api/entries/${enc(id)}`);
 export const mentions = (text: string) => get<Mentions>(`/api/mentions?text=${enc(text)}`);
+export const decisionHistory = (filter: DecisionHistoryFilter, signal?: AbortSignal) =>
+  get<DecisionHistoryPage>(
+    `/api/decisions?${new URLSearchParams(Object.entries(filter).flatMap(([k, v]) => (v === undefined ? [] : [[k, String(v)]])))}`,
+    signal ? { signal } : undefined,
+  );
+export const decisionDetail = (type: DecisionType, id: number, signal?: AbortSignal) =>
+  get<DecisionDetail>(`/api/decisions/${type}/${id}`, signal ? { signal } : undefined);
 export const taskMessages = (task: number) => get<TaskMessage[]>(`/api/tasks/${task}/messages`);
 export const taskLinks = (task: number, count: number) => get<TaskLinks>(`/api/tasks/${task}/links?count=${count}`);
 export const taskFiles = (task: number, path: string, count: number) =>

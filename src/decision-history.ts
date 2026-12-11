@@ -1,0 +1,154 @@
+import type { DatabaseSync, SQLInputValue } from "node:sqlite";
+import type { DecisionHistoryFilter, DecisionHistoryPage, DecisionHistoryRow } from "./browser-contract.ts";
+
+// Rebuildable read projection, additive without changing the durable record schema. The epochs are incremented
+// transactionally even when a task closes or a requester retires, or an older build writes to this workspace.
+export function installDecisionHistory(db: DatabaseSync) {
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS decision_elicitation_requester ON elicitations(requester_id,task_id);
+    CREATE INDEX IF NOT EXISTS decision_elicitation_task ON elicitations(task_id);
+    CREATE INDEX IF NOT EXISTS decision_consultation_requester ON consultations(requester_id);
+    CREATE INDEX IF NOT EXISTS decision_consultation_task ON consultations(json_extract(record,'$.task'));
+    CREATE INDEX IF NOT EXISTS active_consultations ON consultations(id)
+      WHERE json_extract(record,'$.phase') NOT IN ('complete','cancelled');
+    CREATE TABLE IF NOT EXISTS decision_history_epoch (
+      id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, counts_revision INTEGER NOT NULL
+    );
+    INSERT OR IGNORE INTO decision_history_epoch VALUES(1,0,0);
+  `);
+  for (const table of ["elicitations", "consultations"]) {
+    for (const event of ["INSERT", "UPDATE", "DELETE"]) {
+      db.exec(`CREATE TRIGGER IF NOT EXISTS decision_${table}_${event} AFTER ${event} ON ${table} BEGIN
+        UPDATE decision_history_epoch SET revision=revision+1, counts_revision=counts_revision+${event === "UPDATE" ? 0 : 1};
+      END;`);
+    }
+  }
+}
+
+const types = ["elicitation", "consultation"] as const;
+type DecisionType = (typeof types)[number];
+const phase = "json_extract(record,'$.phase')";
+const sources = {
+  elicitation: {
+    table: "elicitations",
+    task: "task_id",
+    title: "json_extract(spec,'$.title')",
+    status: "status",
+    phase: "NULL",
+    created: "created_at",
+    resolved: "resolved_at",
+    searchable: ["spec", "answer"],
+  },
+  consultation: {
+    table: "consultations",
+    task: "json_extract(record,'$.task')",
+    title: "json_extract(record,'$.title')",
+    status: `CASE WHEN ${phase} IN ('complete','cancelled') THEN ${phase} ELSE 'pending' END`,
+    phase,
+    created: "json_extract(record,'$.createdAt')",
+    resolved: "json_extract(record,'$.resolvedAt')",
+    searchable: ["record"],
+  },
+};
+
+// All fragments are internal constants; user-controlled filter values are bound. A type-filtered query never
+// touches the other table. Only scalar columns cross the wire, including for a search through historical bodies.
+function statusFor(type: DecisionType, status: DecisionHistoryFilter["status"]) {
+  return type === "consultation" && status === "answered" ? "complete" : status;
+}
+
+function searchCondition(columns: string[]) {
+  const leafMatch = columns.map(
+    (column) =>
+      `EXISTS (SELECT 1 FROM json_tree(${column}) j WHERE j.atom IS NOT NULL AND decision_contains(CASE WHEN j.type IN ('true','false') THEN j.type ELSE CAST(j.atom AS TEXT) END, ?))`,
+  );
+  return `(${leafMatch.join(" OR ")})`;
+}
+
+type Columns = (source: (typeof sources)[DecisionType], type: DecisionType) => string;
+
+function selectRows(type: DecisionType, filter: DecisionHistoryFilter, columns: Columns, args: SQLInputValue[]) {
+  const s = sources[type];
+  const where: string[] = [];
+  const bind = (sql: string, value: SQLInputValue) => {
+    where.push(sql);
+    args.push(value);
+  };
+  if (filter.requesterId !== undefined) bind("requester_id=?", filter.requesterId);
+  if (filter.task === "none") where.push(`${s.task} IS NULL`);
+  else if (filter.task !== undefined) bind(`${s.task}=?`, filter.task);
+  const status = statusFor(type, filter.status);
+  if (status === "settled") where.push(`${s.status} <> 'pending'`);
+  else if (status !== undefined) bind(`${s.status}=?`, status);
+  const query = filter.query?.trim();
+  if (query) {
+    where.push(searchCondition(s.searchable));
+    args.push(...s.searchable.map(() => query.toLowerCase()));
+  }
+  return `SELECT ${columns(s, type)} FROM ${s.table}${where.length ? ` WHERE ${where.join(" AND ")}` : ""}`;
+}
+
+function union(filter: DecisionHistoryFilter, columns: Columns) {
+  const args: SQLInputValue[] = [];
+  const sql = (filter.type ? [filter.type] : types)
+    .map((type) => selectRows(type, filter, columns, args))
+    .join(" UNION ALL ");
+  return { sql, args };
+}
+
+export function decisionHistoryStore(db: DatabaseSync) {
+  // SQLite's built-in lower() is ASCII-only. Search decoded JSON leaves (including escaped quotes and labels),
+  // case-insensitively in the same Unicode lowercase sense as the browser; never inspect private snapshots.
+  db.function("decision_contains", { deterministic: true }, (value, query) =>
+    Number(String(value).toLowerCase().includes(String(query))),
+  );
+  let previousCountsRevision = -1;
+  let counts: Record<string, number> = {};
+  return {
+    summary() {
+      const epoch = db.prepare("SELECT revision,counts_revision FROM decision_history_epoch").get()!;
+      const countsRevision = Number(epoch.counts_revision);
+      if (countsRevision !== previousCountsRevision || db.isTransaction) {
+        const rows = db
+          .prepare(`SELECT requester_id, sum(n) AS n FROM (
+          SELECT requester_id,count(*) n FROM elicitations WHERE requester_id IS NOT NULL GROUP BY requester_id
+          UNION ALL SELECT requester_id,count(*) n FROM consultations WHERE requester_id IS NOT NULL GROUP BY requester_id
+        ) GROUP BY requester_id`)
+          .all();
+        const next = Object.fromEntries(rows.map((r) => [String(r.requester_id), Number(r.n)]));
+        // A rolled-back transaction must not leave a cache keyed by a revision that could be reused.
+        if (db.isTransaction) return { decisionRevision: Number(epoch.revision), decisionCounts: next };
+        counts = next;
+        previousCountsRevision = countsRevision;
+      }
+      return { decisionRevision: Number(epoch.revision), decisionCounts: counts };
+    },
+    page(filter: DecisionHistoryFilter): DecisionHistoryPage {
+      const limit = Math.min(filter.limit ?? 25, 100);
+      const offset = filter.offset ?? 0;
+      const listing = union(
+        filter,
+        (s, type) =>
+          `'${type}' AS type,id,${s.title} AS title,${s.status} AS status,${s.phase} AS phase,${s.task} AS task,${s.created} AS createdAt,${s.resolved} AS resolvedAt`,
+      );
+      const page = db
+        .prepare(
+          `SELECT * FROM (${listing.sql}) ORDER BY (status='pending') DESC,createdAt DESC,id DESC,type LIMIT ? OFFSET ?`,
+        )
+        .all(...listing.args, limit, offset);
+      const rows = page.map(
+        ({ phase: p, ...row }) => (p === null ? row : { ...row, phase: p }) as unknown as DecisionHistoryRow,
+      );
+      const counted = union(filter, () => "count(*) AS n");
+      const total = Number(db.prepare(`SELECT sum(n) AS total FROM (${counted.sql})`).get(...counted.args)!.total);
+      // Facets belong to the scope, not the current filters, so zero-result searches don't lose their options.
+      const scope: DecisionHistoryFilter =
+        filter.requesterId !== undefined ? { requesterId: filter.requesterId } : { task: filter.task! };
+      const facets = union(scope, (s) => `${s.task} AS task`);
+      const tasks = db
+        .prepare(`SELECT task,count(*) AS count FROM (${facets.sql}) GROUP BY task ORDER BY task IS NULL, task`)
+        .all(...facets.args) as unknown as DecisionHistoryPage["tasks"];
+      return { rows, total, tasks };
+    },
+  };
+}

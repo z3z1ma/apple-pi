@@ -1,5 +1,4 @@
-import { ElicitationHistory } from "./elicitation.tsx";
-import { TaskConsultations } from "./consultation.tsx";
+import { TaskDecisions } from "./task-decisions.tsx";
 import { quiescenceWakeEstimate } from "./attentiveness.tsx";
 import { Coordination } from "./task-coordination.tsx";
 import { BlockTaskDialog, BlockerDetails } from "./task-blocker.tsx";
@@ -553,8 +552,7 @@ function TaskRecord({
     <div className="task-record">
       <Description dir={task.dir} title={task.title} />
       <Subtasks task={task.id} state={state} />
-      <TaskConsultations state={state} task={task.id} />
-      <ElicitationHistory records={state?.elicitations?.filter((e) => e.task === task.id) ?? []} />
+      <TaskDecisions task={task.id} state={state} />
       <section className="task-conversation" aria-label="Messages">
         <header className="task-section-head">
           <h2>Messages</h2>

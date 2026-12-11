@@ -1,0 +1,192 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { DecisionDetail, DecisionHistoryPage, HostState, HostStreamEvent } from "../src/browser-contract.ts";
+import type { Consultation } from "../src/core/consultation.ts";
+import { applyChanges } from "../src/changes.ts";
+import { humanToken, scriptedProvider, serve, startHost, tempDir } from "./harness.ts";
+
+const spec = (title: string) => ({
+  title,
+  description: 'Private historical description: Café "quoted"',
+  fields: [{ id: "choice", kind: "text" as const, label: "A question" }],
+});
+const completeConsultation = (requesterId: string): Omit<Consultation, "id"> => ({
+  requester: "Mira",
+  requesterId,
+  task: 1,
+  title: "Team judgment",
+  phase: "complete",
+  participants: [],
+  judgments: [],
+  reviews: [],
+  decisionReviews: [],
+  elicitationId: null,
+  askHuman: false,
+  decision: "Human advice needle",
+  reviewDecision: false,
+  createdAt: "2020-01-01T00:00:00.000Z",
+  resolvedAt: "2020-01-01T00:00:01.000Z",
+});
+
+// Many historical bodies are kept for tools and lazy detail reads, not the state snapshot or state deltas.
+test("decision history is scoped, paginated, searchable, and leaves settled bodies off the state stream", async () => {
+  const stateDir = tempDir("decision-history-state-");
+  const cwd = tempDir("decision-history-work-");
+  const host = await startHost(stateDir, cwd, scriptedProvider({}).faux);
+  await host.call(null, "spawn", { name: "Kit", message: "" });
+  await host.call(null, "task_create", { title: "Task 1" });
+  const mira = host.state().trajectories.find((t) => t.name === "Mira")!.id;
+  const kit = host.state().trajectories.find((t) => t.name === "Kit")!.id;
+  const forms = host.store.elicitations;
+  const answer = { choice: "A committed answer needle" };
+  for (let i = 0; i < 105; i++) {
+    const form = forms.create(mira, i % 2 ? 1 : null, spec(`History ${i}`));
+    forms.answer(form.id, answer);
+  }
+  const cancelled = forms.create(mira, null, spec("Cancelled form"));
+  forms.cancel(cancelled.id);
+  const pending = forms.create(mira, 1, { ...spec("Open form"), description: "Live question" });
+  const other = forms.create(kit, 1, spec("Other agent"));
+  forms.cancel(other.id);
+  const consultation = host.store.consultations.create(completeConsultation(mira), mira, [
+    {
+      id: mira,
+      name: "Mira",
+      model: "model",
+      effort: "low",
+      context: "hidden frozen snapshot needle",
+    },
+  ]);
+  const active = host.store.consultations.create(
+    {
+      ...completeConsultation(mira),
+      title: "Open consultation",
+      phase: "awaiting_decision",
+      resolvedAt: null,
+      decision: null,
+    },
+    mira,
+    [],
+  );
+  const server = await serve(host, 0, () => {});
+  const headers = { authorization: `Bearer ${await humanToken(server)}` };
+  const abort = new AbortController();
+  const signal = AbortSignal.any([AbortSignal.timeout(15_000), abort.signal]);
+  const request = (path: string) => fetch(`${server.url}api/${path}`, { headers, signal });
+  const get = async <T>(path: string): Promise<T> => {
+    const response = await request(path);
+    assert.equal(response.status, 200, path);
+    return response.json();
+  };
+  const history = (filter: Record<string, string> = {}) =>
+    get<DecisionHistoryPage>(`decisions?${new URLSearchParams({ requesterId: mira, ...filter })}`);
+  try {
+    const initial = await get<HostState>("state");
+    assert.deepEqual(
+      initial.elicitations?.map((e) => e.id),
+      [pending.id],
+    );
+    assert.deepEqual(
+      initial.consultations?.map((c) => c.id),
+      [active.id],
+    );
+    assert.equal(initial.decisionCounts?.[mira], 109);
+    assert.equal(initial.decisionCounts?.[kit], 1);
+    assert.doesNotMatch(
+      JSON.stringify(initial),
+      /Private historical description|committed answer needle|hidden frozen snapshot needle/,
+    );
+
+    const first = await history();
+    assert.equal(first.total, 109);
+    assert.equal(first.rows.length, 25);
+    assert.deepEqual(
+      first.rows.slice(0, 2).map((r) => [r.type, r.status]),
+      [
+        ["elicitation", "pending"],
+        ["consultation", "pending"],
+      ],
+    );
+    assert.deepEqual(first.tasks, [
+      { task: 1, count: 55 },
+      { task: null, count: 54 },
+    ]);
+    assert.equal((await history({ limit: "9000" })).rows.length, 100);
+    assert.equal((await history({ offset: "100" })).rows.length, 9);
+    const pageTwo = await history({ offset: "25" });
+    assert.equal(pageTwo.rows.length, 25);
+    assert.ok(pageTwo.rows.every((r) => !first.rows.some((f) => f.type === r.type && f.id === r.id)));
+    assert.equal((await history({ status: "answered" })).total, 106);
+    assert.deepEqual(
+      (await history({ status: "complete" })).rows.map((r) => [r.type, r.id, r.status]),
+      [["consultation", consultation.id, "complete"]],
+    );
+    assert.equal((await history({ status: "cancelled", task: "none" })).total, 1);
+    assert.equal((await history({ type: "elicitation", task: "none" })).total, 54);
+    const taskOnly = await get<DecisionHistoryPage>("decisions?task=1&type=elicitation");
+    assert.equal(taskOnly.total, 54); // includes Kit's task-scoped record
+    assert.equal((await history({ query: 'CAFÉ "QUOTED"' })).total, 106);
+    assert.equal((await history({ query: "COMMITTED ANSWER needle" })).total, 105);
+    assert.equal((await history({ query: "human advice needle" })).total, 1);
+    assert.equal((await history({ query: "hidden frozen snapshot needle" })).total, 0);
+    assert.equal((await history({ query: "' OR 1=1 --" })).total, 0);
+    assert.deepEqual((await history({ query: "no result" })).tasks, first.tasks);
+    assert.doesNotMatch(JSON.stringify(first), /description|spec|decisionReviews|answer needle/);
+    const full = await get<DecisionDetail>(`decisions/elicitation/1`);
+    assert.equal(full.type, "elicitation");
+    if (full.type === "elicitation") assert.deepEqual(full.record.answer, answer);
+    const fullConsultation = await get<DecisionDetail>(`decisions/consultation/${consultation.id}`);
+    assert.deepEqual(fullConsultation, { type: "consultation", record: consultation });
+    assert.doesNotMatch(JSON.stringify(fullConsultation), /hidden frozen snapshot/);
+    for (const path of [
+      "decisions",
+      "decisions?task=none",
+      "decisions?task=bad",
+      `decisions?requesterId=${mira}&limit=-1`,
+      `decisions?requesterId=${mira}&type=wrong`,
+      `decisions?task=1&status=wrong`,
+    ])
+      assert.equal((await request(path)).status, 400, path);
+    assert.equal((await request("decisions/consultation/99999")).status, 404);
+
+    const streamed = await settleThroughStream(request, host, pending.id);
+    assert.ok(streamed.decisionRevision! > initial.decisionRevision!);
+    assert.deepEqual(streamed.decisionCounts, initial.decisionCounts);
+    assert.equal((await history({ status: "answered" })).total, 107);
+    assert.deepEqual((await get<DecisionDetail>(`decisions/elicitation/${pending.id}`)).record, forms.get(pending.id));
+  } finally {
+    abort.abort();
+  }
+});
+
+async function settleThroughStream(
+  request: (path: string) => Promise<Response>,
+  host: Awaited<ReturnType<typeof startHost>>,
+  id: number,
+) {
+  const stream = await request("events");
+  const reader = stream.body!.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  async function next(): Promise<HostStreamEvent> {
+    while (!buffer.includes("\n")) {
+      const { done, value } = await reader.read();
+      assert.ok(!done);
+      buffer += value;
+    }
+    const end = buffer.indexOf("\n");
+    const event = JSON.parse(buffer.slice(0, end));
+    buffer = buffer.slice(end + 1);
+    return event;
+  }
+  const snapshot = await next();
+  assert.ok("state" in snapshot);
+  let streamed = snapshot.state;
+  await host.call(null, "elicitation_answer", { id: id, answer: { choice: "Newly settled long answer" } });
+  while (streamed.elicitations?.some((e) => e.id === id)) {
+    const event = await next();
+    if (!("changes" in event)) continue;
+    assert.doesNotMatch(JSON.stringify(event), /Newly settled long answer/);
+    streamed = applyChanges(streamed, event.changes);
+  }
+  return streamed;
+}

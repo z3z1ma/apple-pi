@@ -1,3 +1,4 @@
+import { decisionHistoryStore, installDecisionHistory } from "./decision-history.ts";
 import { consultationSchema, consultationStore } from "./consultation-store.ts";
 import { elicitationSchema, elicitationStore } from "./elicitation-store.ts";
 import { usageHistory } from "./usage-history.ts";
@@ -943,6 +944,7 @@ function openDatabase(path: string) {
       CREATE INDEX IF NOT EXISTS coordination_runs_by_time ON coordination_runs (started_at, id);`);
     // Not 0x10002: that also counts tables with no index, and the search index's table, counted while small, is then
     // scanned on every merge as it grows.
+    installDecisionHistory(db);
     db.exec("PRAGMA optimize=0x02");
     return db;
   } catch (error) {
@@ -1383,6 +1385,7 @@ export function openStore(path: string) {
     taskExecution: taskExecutionStore(db),
     elicitations,
     consultations: consultationStore(db),
+    decisions: decisionHistoryStore(db),
 
     transaction,
 

@@ -1,5 +1,4 @@
-import { ElicitationHistory } from "./elicitation.tsx";
-import { ConsultationHistory } from "./consultation.tsx";
+import { DecisionHistory } from "./decision-history.tsx";
 import { RecordFind, findScope, revealHit } from "./record-find.tsx";
 import { hitLine, type RecordHit } from "./record-find-model.ts";
 import { AnnotationButton } from "./annotations.tsx";
@@ -2144,28 +2143,6 @@ function FailedEndState({ info, onWrite }: { info: TrajectoryInfo; onWrite: (tex
   );
 }
 
-function AgentDecisionHistory({
-  state,
-  info,
-  retired,
-}: {
-  state: HostState | undefined;
-  info: TrajectoryInfo | undefined;
-  retired: Retired | undefined;
-}) {
-  const id = retired?.id ?? info?.id;
-  return (
-    <>
-      <ElicitationHistory
-        records={state?.elicitations?.filter((e) => id !== undefined && e.requesterId === id) ?? []}
-      />
-      <ConsultationHistory
-        consultations={state?.consultations?.filter((c) => id !== undefined && c.requesterId === id) ?? []}
-      />
-    </>
-  );
-}
-
 function AskedEndState({ name, ask }: { name: string; ask: NonNullable<ReturnType<typeof activity>["ask"]> }) {
   return (
     <div className="end-state needs" role="status">
@@ -3545,7 +3522,6 @@ export function TrajectoryView({
         )}
         {full ? turns.map((turn, index) => drawTurn(turn, index)) : drawConversation()}
         {!turns.length && streaming && <Streaming state={state} name={name} text={streaming} />}
-        <AgentDecisionHistory state={state} info={info} retired={retired} />
         {!retired && (
           <EndState name={name} state={state} info={info} empty={entries.length === 0 && !partial} onWrite={onWrite} />
         )}
@@ -3708,6 +3684,7 @@ export function TrajectoryView({
       <div className="record-toolbar">
         <ChatMode detail={detail} onChange={changeMode} />
         <RecordFind trajectory={findScope(retired, info)} onJump={jumpToHit} />
+        <DecisionHistory state={state} requesterId={findScope(retired, info)} />
         <TurnBar
           turns={navigation}
           reading={reading}

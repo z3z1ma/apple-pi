@@ -3,7 +3,7 @@
 // events retain their SDK types because they cross this boundary unchanged.
 import type { AgentSessionEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { Elicitation } from "./core/elicitation.ts";
-import type { Consultation } from "./core/consultation.ts";
+import type { Consultation, ConsultationPhase } from "./core/consultation.ts";
 import type { BudgetReading } from "./budgets.ts";
 
 export interface AdmissionReading {
@@ -179,14 +179,47 @@ export interface AttentionEvent {
   agent: string;
 }
 
+export type DecisionType = "elicitation" | "consultation";
+type DecisionStatus = "pending" | "answered" | "complete" | "cancelled";
+export interface DecisionHistoryFilter {
+  requesterId?: string;
+  task?: number | "none";
+  query?: string;
+  status?: DecisionStatus | "settled";
+  type?: DecisionType;
+  offset?: number;
+  limit?: number;
+}
+export interface DecisionHistoryRow {
+  type: DecisionType;
+  id: number;
+  title: string;
+  status: DecisionStatus;
+  phase?: ConsultationPhase;
+  task: number | null;
+  createdAt: string;
+  resolvedAt: string | null;
+}
+export interface DecisionHistoryPage {
+  rows: DecisionHistoryRow[];
+  total: number;
+  tasks: { task: number | null; count: number }[];
+}
+export type DecisionDetail =
+  | { type: "elicitation"; record: Elicitation }
+  | { type: "consultation"; record: Consultation };
+
 export interface HostState {
   host: HostIdentity;
   cwd: string;
   model: string;
   trajectories: TrajectoryInfo[];
   requests: HumanRequest[];
+  /** Open forms and live consultations; settled records are retrieved from decision history. */
   elicitations?: Elicitation[];
   consultations?: Consultation[];
+  decisionRevision?: number;
+  decisionCounts?: Record<string, number>;
   attention: AttentionEvent[];
   bash: AdmissionReading;
   commands: Command[];

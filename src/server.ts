@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { stateChanges } from "./changes.ts";
 import { readPublicOrigin } from "./startup-config.ts";
 import type { Host } from "./host.ts";
-import type { HostEvent, HostState, HostStreamEvent } from "./browser-contract.ts";
+import type { DecisionHistoryFilter, HostEvent, HostState, HostStreamEvent } from "./browser-contract.ts";
 import { usageGroups, usagePeriods, type UsageGroup, type UsagePeriod } from "./core/usage-history.ts";
 import { canonicalOperationName } from "./core/operation-names.ts";
 import { describe } from "./operations.ts";
@@ -57,6 +57,47 @@ interface Call {
   caller: string | null;
 }
 
+function decisionInteger(name: string, value: string, minimum: number) {
+  const n = Number(value);
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(n) || n < minimum) refuse(400, `Invalid ${name}.`);
+  return n;
+}
+
+function decisionScope(params: URLSearchParams): DecisionHistoryFilter {
+  const requesterId = params.get("requesterId");
+  const task = params.get("task");
+  if (!requesterId && (task === null || task === "none")) refuse(400, "Specify a requester or task.");
+  const filter: DecisionHistoryFilter = {};
+  if (requesterId) filter.requesterId = requesterId;
+  if (task !== null) filter.task = task === "none" ? task : decisionInteger("task", task, 1);
+  return filter;
+}
+
+function decisionEnum<T extends string>(name: string, value: string | null, options: readonly T[]): T | undefined {
+  if (value === null) return undefined;
+  if (!options.includes(value as T)) refuse(400, `Invalid decision ${name}.`);
+  return value as T;
+}
+
+function decisionHistoryFilter(params: URLSearchParams): DecisionHistoryFilter {
+  const filter = decisionScope(params);
+  const type = decisionEnum("type", params.get("type"), ["elicitation", "consultation"] as const);
+  const status = decisionEnum("status", params.get("status"), [
+    "pending",
+    "settled",
+    "answered",
+    "complete",
+    "cancelled",
+  ] as const);
+  const query = params.get("query");
+  if (type !== undefined) filter.type = type;
+  if (status !== undefined) filter.status = status;
+  if (query !== null) filter.query = query;
+  if (params.has("offset")) filter.offset = decisionInteger("offset", params.get("offset")!, 0);
+  if (params.has("limit")) filter.limit = decisionInteger("limit", params.get("limit")!, 1);
+  return filter;
+}
+
 // The human holds a bearer token that the page got for a single-use launch code; trajectories hold their own
 // bearer tokens. Both live only in this process's memory. A trajectory may read and call operations; every
 // other write is the human's.
@@ -69,6 +110,22 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
 
   const routes: [string, RegExp, (call: Call) => unknown][] = [
     ["GET", /^\/api\/state$/, () => host.state()],
+    ["GET", /^\/api\/decisions$/, ({ url }) => host.store.decisions.page(decisionHistoryFilter(url.searchParams))],
+    [
+      "GET",
+      /^\/api\/decisions\/(elicitation|consultation)\/(\d+)$/,
+      ({ params: [type, id] }) => {
+        const n = Number(id);
+        if (!Number.isSafeInteger(n) || n < 1) refuse(400, "Invalid decision ID.");
+        try {
+          const record = type === "elicitation" ? host.store.elicitations.get(n) : host.store.consultations.get(n);
+          return { type, record };
+        } catch (error) {
+          if (error instanceof Error && error.message === `No ${type} ${n}.`) refuse(404, error.message);
+          throw error;
+        }
+      },
+    ],
     ["GET", /^\/api\/models$/, () => host.models],
     [
       "GET",

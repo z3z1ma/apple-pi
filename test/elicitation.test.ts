@@ -78,7 +78,8 @@ test("elicitation persists across restart and resumes a select with structured a
   await restarted.call(null, "elicitation_answer", { id: 1, answer });
   await until(() => second.requests.Mira?.length === 1 && idle(restarted, "Mira"), "structured answer resume");
   assert.equal(pendingWait(state), false);
-  assert.deepEqual(restarted.state().elicitations![0]!.answer, answer);
+  assert.deepEqual(restarted.store.elicitations.get(1).answer, answer);
+  assert.deepEqual(restarted.state().elicitations, []);
   const events = rows(state, "SELECT body FROM messages WHERE body LIKE 'Select resumed:%'");
   assert.equal(events.length, 1);
   assert.match(String(events[0]![0]), /"elicitation"/);
@@ -95,7 +96,7 @@ test("a held requester remains held on cancellation; task closure and retirement
   await until(() => requests.Mira?.length === 2 && idle(host, "Mira"), "requester idle");
   await host.stopTrajectory("Mira");
   await host.call(null, "elicitation_cancel", { id: 1 });
-  assert.equal(host.state().elicitations![0]!.status, "cancelled");
+  assert.equal(host.store.elicitations.get(1).status, "cancelled");
   assert.equal(host.state().trajectories.find((t) => t.name === "Mira")?.held, true);
   assert.equal(requests.Mira!.length, 2);
   await host.call(null, "spawn", { name: "Kit", message: "" });
@@ -103,8 +104,9 @@ test("a held requester remains held on cancellation; task closure and retirement
   await host.call("Kit", "elicit", { ...spec, task: 1 });
   await host.call("Kit", "elicit", spec);
   await host.call(null, "set_task_status", { task: 1, status: "closed", outcome: "Done" });
-  assert.equal(host.state().elicitations![1]!.status, "cancelled");
+  assert.equal(host.store.elicitations.get(2).status, "cancelled");
   await host.stopTrajectory("Kit");
   await host.call(null, "retire", { names: ["Kit"] });
-  assert.equal(host.state().elicitations![2]!.status, "cancelled");
+  assert.equal(host.store.elicitations.get(3).status, "cancelled");
+  assert.deepEqual(host.state().elicitations, []);
 });

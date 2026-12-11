@@ -3,26 +3,30 @@
   overflow-wrap: anywhere;
   color: var(--fg-2);
 }
+.elicit-form,
 .elicit-fields,
 .elicit-field,
 .elicit-options {
   display: grid;
-  gap: var(--s3);
+  gap: var(--s2);
   min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
 }
+.elicit-form,
 .elicit-fields {
   gap: var(--s5);
 }
 .elicit-field {
-  border-top: 1px solid var(--line);
-  padding-top: var(--s3);
+  justify-items: start;
 }
 .elicit-field legend {
   font-weight: 600;
-  padding-right: var(--s3);
+  margin-bottom: var(--s2);
+  padding: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .elicit-field small,
 .elicit-help {
@@ -30,47 +34,131 @@
   font-size: var(--sans-s);
   font-weight: 400;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
-.elicit-field :is(textarea, input[type="number"], select) {
-  width: 100%;
+.elicit-field :is(textarea, input[type="number"]) {
   border: 1px solid var(--line-2);
+  border-radius: 0;
   padding: var(--s2);
+  min-height: var(--s6);
   color: var(--fg);
   background: var(--bg);
   font: inherit;
 }
+.elicit-field input[type="number"] {
+  width: 12ch;
+  height: auto;
+}
 .elicit-field textarea {
+  width: 100%;
+  field-sizing: content;
+  max-height: calc(var(--app-height, 100dvh) * 0.4);
   resize: vertical;
 }
-.elicit-option,
-.elicit-ranking li {
+.elicit-field :is(textarea, input[type="number"]):hover {
+  border-color: var(--fg-3);
+}
+.elicit-options {
+  width: 100%;
+  gap: var(--s1);
+  justify-items: start;
+}
+.elicit-option {
   display: flex;
-  gap: var(--s3);
-  align-items: baseline;
-  border: 1px solid var(--line);
-  padding: var(--s3);
+  gap: var(--s2);
+  align-items: flex-start;
+  width: 100%;
+  padding: var(--s1) var(--s2);
+  min-width: 0;
+  cursor: pointer;
   overflow-wrap: anywhere;
+}
+.elicit-option:hover {
+  background: var(--bg-2);
 }
 .elicit-option input {
   flex: none;
+  margin: var(--s1) 0 0;
   accent-color: var(--fg);
+  cursor: pointer;
 }
-.elicit-option small,
-.elicit-ranking small {
+.elicit-option-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.elicit-option-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--s2);
+}
+.elicit-option-text > small {
   display: block;
 }
+.elicit-boolean {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  align-items: center;
+}
+.elicit-boolean .elicit-option {
+  width: auto;
+  min-width: calc(var(--s6) * 2);
+}
 .elicit-ranking {
-  margin: 0;
+  width: 100%;
+  min-width: 0;
   padding-left: var(--s5);
+  margin: 0;
 }
 .elicit-ranking li {
-  margin-bottom: var(--s1);
+  padding: var(--s1) 0 var(--s1) var(--s1);
 }
-.elicit-ranking li span {
-  flex: 1;
+.elicit-ranking li::marker {
+  color: var(--fg-3);
+  font: 400 var(--mono)/1.5 var(--f-mono);
+  font-variant-numeric: tabular-nums;
 }
-.elicit-ranking li button {
+.elicit-rank-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s3);
+}
+.elicit-rank-buttons {
+  display: flex;
+  gap: var(--s1);
   flex: none;
+}
+.elicit-rank-buttons .btn {
+  min-width: var(--s6);
+  justify-content: center;
+}
+.elicit-form .elicit-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: grid;
+  gap: var(--s2);
+  margin: 0 calc(-1 * var(--elicit-inset)) calc(-1 * var(--elicit-inset));
+  padding: var(--s3) var(--elicit-inset);
+  background: var(--bg);
+  border-top: 1px solid var(--line);
+}
+.sheet:has(.elicit-form) {
+  --elicit-inset: var(--s6);
+  scroll-padding: calc(var(--s6) + var(--s5)) 0 calc(var(--s6) * 2 + var(--s2));
+}
+.sheet:has(.elicit-actions .refused) {
+  scroll-padding-bottom: calc(var(--s6) * 3);
+}
+.elicit-actions .refused {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .sheet:has(.elicit-form) {
+    --elicit-inset: var(--s4);
+  }
 }
 
 .elicitation-history,

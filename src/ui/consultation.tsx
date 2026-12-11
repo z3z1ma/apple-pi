@@ -3,7 +3,6 @@ import type { Consultation, ConsultationResponse, ConsultationFieldVotes } from 
 import { consultationTerminal } from "../core/consultation.ts";
 import { openNeeds } from "./attention.ts";
 import { operation, showRefusal } from "./api.ts";
-import type { HostState } from "./api.ts";
 import { Live } from "./facts.ts";
 import { displayElicitationValue } from "./elicitation.tsx";
 import "./consultation.css";
@@ -266,7 +265,24 @@ export function ConsultationDecision({
   );
 }
 
-function ConsultationCard({ consultation }: { consultation: Consultation }) {
+export function ConsultationCard({ consultation }: { consultation: Consultation }) {
+  return (
+    <details className="consult-card" open={!consultationTerminal(consultation.phase) || undefined}>
+      <summary>
+        <b>{consultation.title}</b> <span>{phases[consultation.phase]}</span>
+      </summary>
+      <ConsultationRecordBody consultation={consultation} />
+    </details>
+  );
+}
+
+export function ConsultationRecordBody({
+  consultation,
+  onAnswer,
+}: {
+  consultation: Consultation;
+  onAnswer?: (() => void) | undefined;
+}) {
   const live = useContext(Live);
   const [cancelling, setCancelling] = useState(false);
   async function cancel() {
@@ -287,16 +303,19 @@ function ConsultationCard({ consultation }: { consultation: Consultation }) {
       ? `consultation:${consultation.id}`
       : `elicitation:${consultation.elicitationId}`;
   return (
-    <details className="consult-card" open={!terminal || undefined}>
-      <summary>
-        <b>{consultation.title}</b> <span>{phases[consultation.phase]}</span>
-      </summary>
+    <>
       {consultation.description && <p className="consult-description">{consultation.description}</p>}
       <ConsultationEvidence consultation={consultation} />
       {!terminal && (
         <div className="consult-actions">
           {pending && (
-            <button className="btn primary" onClick={() => openNeeds(key)}>
+            <button
+              className="btn primary"
+              onClick={() => {
+                onAnswer?.();
+                openNeeds(key);
+              }}
+            >
               Answer
             </button>
           )}
@@ -305,25 +324,6 @@ function ConsultationCard({ consultation }: { consultation: Consultation }) {
           </button>
         </div>
       )}
-    </details>
-  );
-}
-
-export function TaskConsultations({ state, task }: { state: HostState | undefined; task: number }) {
-  const consultations = state?.consultations?.filter((c) => c.task === task) ?? [];
-  return <ConsultationHistory consultations={consultations} />;
-}
-
-export function ConsultationHistory({ consultations }: { consultations: Consultation[] }) {
-  if (!consultations.length) return null;
-  return (
-    <section className="task-consultations" aria-label="Consultations">
-      <h2 className="label">
-        Consultations <span className="count">{consultations.length}</span>
-      </h2>
-      {consultations.map((consultation) => (
-        <ConsultationCard key={consultation.id} consultation={consultation} />
-      ))}
-    </section>
+    </>
   );
 }
