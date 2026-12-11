@@ -37,15 +37,9 @@ test("task history pages only its own settled rows, reads details on demand, and
   await openTask(page, "First decision task");
   const region = page.getByRole("region", { name: "Elicitations" });
   await region.getByText("1–20 of 21 settled", { exact: true }).waitFor();
-  assert.equal(await region.locator(".decision-row").count(), 20);
-  assert.equal(
-    await region
-      .locator("summary")
-      .first()
-      .innerText()
-      .then((text) => text.startsWith("Live decision")),
-    true,
-  );
+  const cards = region.locator(".collaborative-decision");
+  assert.equal(await cards.count(), 21);
+  assert.match(await cards.first().innerText(), /Live decision/);
   assert.equal(await region.getByText(historyTitle(1), { exact: true }).count(), 0);
   assert.equal(await region.getByText("Other task history", { exact: true }).count(), 0);
   assert.ok(
@@ -62,8 +56,8 @@ test("task history pages only its own settled rows, reads details on demand, and
     true,
     "paging keeps keyboard focus",
   );
-  const oldest = region.locator("summary", { hasText: historyTitle(1) });
-  await oldest.click();
+  const oldest = cards.filter({ hasText: historyTitle(1) });
+  await oldest.getByRole("button", { name: /Show details|View deliberation/ }).click();
   await region.getByText("Recorded answer 1", { exact: true }).waitFor();
   assert.ok(requests.some((url) => url.pathname === "/api/decisions/elicitation/1"));
   assert.ok(requests.some((url) => url.searchParams.get("offset") === "20" && url.searchParams.get("task") === "1"));
@@ -74,18 +68,20 @@ test("task history pages only its own settled rows, reads details on demand, and
   assert.equal(await region.getByText("Live decision", { exact: true }).count(), 0);
   await openTask(page, "First decision task");
   await region.getByText("1–20 of 21 settled", { exact: true }).waitFor();
-  await region.locator("summary", { hasText: "Live decision" }).click();
-  await region.getByRole("button", { name: "Answer", exact: true }).click();
-  const sheet = page.locator("dialog.sheet[open]");
-  await sheet.getByLabel("Reason", { exact: true }).fill("Settled while open");
-  await sheet.getByRole("button", { name: "Submit answer" }).click();
-  await sheet.getByRole("status").filter({ hasText: "answer recorded" }).waitFor();
-  await sheet.getByRole("button", { name: /Close/ }).click();
+  const live = cards.filter({ hasText: "Live decision" });
+  await live.getByRole("button", { name: "Review & decide" }).click();
+  await live.getByRole("textbox", { name: "Reason", exact: true }).fill("Settled while open");
+  await live.getByRole("button", { name: "Submit answer" }).click();
+  assert.equal(await page.locator("dialog.sheet[open]").count(), 0, "task answers without opening a sheet");
   await region.getByText("1–20 of 22 settled", { exact: true }).waitFor();
-  const settled = region.locator("summary", { hasText: "Live decision" });
+  const settled = cards.filter({ hasText: "Live decision" });
   assert.equal(await settled.count(), 1);
-  await settled.click();
-  await region.getByText("Settled while open", { exact: true }).waitFor();
+  await settled.getByText("Settled while open", { exact: true }).waitFor();
+  assert.equal(
+    await settled.getByRole("button", { name: "Hide details" }).count(),
+    1,
+    "settlement keeps the open card",
+  );
   assert.ok(
     requests
       .filter((url) => url.pathname === "/api/decisions")

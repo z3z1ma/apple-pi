@@ -62,6 +62,20 @@ export const elicitationSpecSchema = Type.Object(
 export type ElicitationSpec = Static<typeof elicitationSpecSchema>;
 export type ElicitationField = Static<typeof elicitationFieldSchema>;
 export type ElicitationAnswer = Record<string, string | string[] | boolean | number>;
+export const decisionFeedbackSchema = Type.Object(
+  {
+    rationale: Type.Optional(Type.String({ minLength: 1, maxLength: 12000 })),
+    fields: Type.Optional(
+      Type.Record(
+        Type.String({ pattern: "^[A-Za-z][A-Za-z0-9_-]{0,63}$" }),
+        Type.String({ minLength: 1, maxLength: 4000 }),
+      ),
+    ),
+  },
+  strict,
+);
+export type DecisionFeedback = Static<typeof decisionFeedbackSchema>;
+
 export interface Elicitation {
   id: number;
   requester: string | null;
@@ -72,6 +86,8 @@ export interface Elicitation {
   createdAt: string;
   resolvedAt: string | null;
   answer: ElicitationAnswer | null;
+  feedback?: DecisionFeedback;
+  consultationId?: number;
 }
 
 const nonblank = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0 && v.length <= 12000;
@@ -130,18 +146,35 @@ export function validateElicitationSpec(input: unknown): asserts input is Elicit
   if (JSON.stringify(input).length > 128000) throw new Error("Elicitation specification is too large.");
 }
 
-export function validateElicitationAnswer(spec: ElicitationSpec, input: unknown): asserts input is ElicitationAnswer {
+export function validateDecisionFeedback(
+  spec: ElicitationSpec | undefined,
+  input: unknown,
+): asserts input is DecisionFeedback {
+  if (!Value.Check(decisionFeedbackSchema, input) || JSON.stringify(input).length > 128000)
+    throw new Error("Invalid decision feedback.");
+  if (input.rationale !== undefined && !input.rationale.trim()) throw new Error("Blank decision rationale.");
+  for (const [key, text] of Object.entries(input.fields ?? {})) {
+    if (!spec?.fields.some((f) => f.id === key)) throw new Error(`Unknown feedback field ${key}.`);
+    if (!text.trim()) throw new Error(`Blank feedback for field ${key}.`);
+  }
+}
+
+function validateAnswerField(field: ElicitationField, answer: Record<string, unknown>, partial: boolean) {
+  if (Object.hasOwn(answer, field.id)) checkValue(field, answer[field.id]);
+  else if (!partial && field.required !== false) throw new Error(`Missing answer for field ${field.id}.`);
+}
+
+/** Branches may omit required fields; only the human's answer must be complete. */
+export function validateElicitationAnswer(
+  spec: ElicitationSpec,
+  input: unknown,
+  partial = false,
+): asserts input is ElicitationAnswer {
   if (!input || typeof input !== "object" || Array.isArray(input))
     throw new Error("Answer must be an object keyed by field ID.");
   const answer = input as Record<string, unknown>;
   for (const key of Object.keys(answer))
     if (!spec.fields.some((f) => f.id === key)) throw new Error(`Unknown answer field ${key}.`);
-  for (const field of spec.fields) {
-    if (!Object.hasOwn(answer, field.id)) {
-      if (field.required !== false) throw new Error(`Missing answer for field ${field.id}.`);
-      continue;
-    }
-    checkValue(field, answer[field.id]);
-  }
+  for (const field of spec.fields) validateAnswerField(field, answer, partial);
   if (JSON.stringify(input).length > 128000) throw new Error("Elicitation answer is too large.");
 }

@@ -1,3 +1,4 @@
+import { decisionAnchors } from "./decision-anchors.ts";
 import { decisionHistoryStore, installDecisionHistory } from "./decision-history.ts";
 import { consultationSchema, consultationStore } from "./consultation-store.ts";
 import { ephemeralSchema, ephemeralStore } from "./ephemeral-store.ts";
@@ -1390,6 +1391,8 @@ export function openStore(path: string) {
     consultations: consultationStore(db),
     ephemeral: ephemeralStore(db),
     decisions: decisionHistoryStore(db),
+    decisionAnchors: (requester: string, from: number, through: number) =>
+      decisionAnchors(db, requester, from, through),
 
     transaction,
 

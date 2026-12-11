@@ -1,0 +1,428 @@
+/* Agent hue identifies its author. No recommendation changes the human control's selection,
+   order, weight, or ground. Layout is driven by the question's own available width. */
+.decision-field {
+  display: grid;
+  gap: var(--s4);
+  min-width: 0;
+  padding-block: var(--s4);
+  border-top: 1px solid var(--line);
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+.df-compact {
+  gap: var(--s3);
+  padding-block: var(--s3);
+}
+.df-heading,
+.df-answer,
+.df-recorded-answer,
+.df-deliberation {
+  display: grid;
+  gap: var(--s2);
+  min-width: 0;
+}
+.df-deliberation {
+  gap: var(--s3);
+}
+.df-heading h3 {
+  font: 600 var(--sans-l)/1.4 var(--f-sans);
+}
+.df-heading small {
+  color: var(--fg-3);
+  font: 400 var(--sans-s)/1.5 var(--f-sans);
+}
+.df-description {
+  color: var(--fg-2);
+  white-space: pre-wrap;
+}
+.df-muted,
+.df-confidence,
+.df-number,
+.df-axis {
+  color: var(--fg-3);
+  font: 400 var(--mono-s)/1.5 var(--f-mono);
+  font-variant-numeric: tabular-nums;
+}
+.df-failure {
+  color: var(--fail);
+}
+.df-confidence {
+  color: var(--fg-2);
+}
+.df-person,
+.df-chips,
+.df-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  min-width: 0;
+  max-width: 100%;
+}
+.df-person {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.df-chips {
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s2);
+}
+.df-chip {
+  border: 1px solid var(--line-2);
+  border-left: 2px solid var(--a);
+  background: var(--bg);
+  padding: var(--s1) var(--s2) var(--s1) var(--s1);
+  white-space: normal;
+  text-align: left;
+  font: 400 var(--sans-s)/1.4 var(--f-sans);
+  align-self: start;
+  cursor: pointer;
+}
+.df-chip:hover {
+  background: var(--bg-2);
+}
+.df-chip:active {
+  background: var(--bg-3);
+}
+.df-options {
+  display: grid;
+  gap: 0;
+  border-block: 1px solid var(--line);
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.df-option {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  gap: var(--s2);
+  padding: var(--s2) 0;
+  align-items: center;
+}
+.df-option + .df-option {
+  border-top: 1px solid var(--line);
+}
+.df-option dt,
+.df-option dd {
+  min-width: 0;
+  margin: 0;
+  font-weight: 400;
+}
+.df-sides {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.df-sides .df-option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  padding: var(--s2);
+  border-block: 0;
+}
+.df-sides .df-option + .df-option {
+  border-left: 1px solid var(--line);
+}
+.df-numeric {
+  display: grid;
+  gap: var(--s1);
+  min-width: 0;
+}
+.df-numeric-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(var(--s6), 2fr) minmax(0, 1fr);
+  gap: var(--s3);
+  align-items: center;
+  min-width: 0;
+}
+.df-numeric-row .df-chip {
+  justify-self: start;
+}
+.df-track {
+  height: var(--s5);
+  margin-inline: var(--s1);
+  position: relative;
+}
+.df-track::before {
+  content: "";
+  position: absolute;
+  inset: 50% 0 auto;
+  height: 1px;
+  background: var(--line-2);
+}
+.df-track i {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: var(--s2);
+  height: var(--s2);
+  background: var(--a);
+}
+.df-number {
+  color: var(--fg);
+  text-align: right;
+}
+.df-axis-labels {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s2);
+  border-top: 1px solid var(--line-2);
+  padding-top: var(--s1);
+}
+.df-axis-labels > :last-child {
+  text-align: right;
+}
+.df-axis-labels > :only-child {
+  margin-inline: auto;
+}
+.df-rank-wrap {
+  overflow-x: auto;
+  min-width: 0;
+  border-block: 1px solid var(--line);
+}
+.df-rank {
+  border-collapse: collapse;
+  width: 100%;
+  text-align: left;
+}
+.df-rank :is(th, td) {
+  padding: var(--s2);
+  border-bottom: 1px solid var(--line);
+  font-weight: 400;
+  min-width: min(10ch, 20vw);
+  max-width: 28ch;
+  vertical-align: top;
+}
+.df-rank :is(th, td):first-child {
+  min-width: auto;
+  color: var(--fg-3);
+  font: 400 var(--mono-s)/1.5 var(--f-mono);
+}
+.df-rank tr:last-child td,
+.df-rank tbody tr:last-child th {
+  border-bottom: 0;
+}
+.df-proposals,
+.df-objections {
+  display: grid;
+  gap: var(--s2);
+  min-width: 0;
+}
+.df-proposals > div,
+.df-objection {
+  display: grid;
+  gap: var(--s1);
+  min-width: 0;
+  justify-items: start;
+}
+.df-proposals > div + div,
+.df-objection + .df-objection {
+  padding-top: var(--s2);
+  border-top: 1px solid var(--line);
+}
+.df-words {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 400 var(--sans)/1.5 var(--f-sans);
+  color: var(--fg);
+}
+.df-objection {
+  border-left: 1px solid var(--line-2);
+  padding-left: var(--s3);
+}
+.df-objection header,
+.df-turn-heading,
+.df-follow-turn header,
+.df-recorded-answer .label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.df-records {
+  display: grid;
+  gap: 0;
+  border-block: 1px solid var(--line);
+  min-width: 0;
+}
+.df-participant + .df-participant {
+  border-top: 1px solid var(--line);
+}
+.df-participant > summary,
+.df-follow-history > summary,
+.df-overall > summary {
+  cursor: pointer;
+  color: var(--fg-2);
+  padding-block: var(--s2);
+}
+.df-participant > summary:hover,
+.df-follow-history > summary:hover,
+.df-overall > summary:hover {
+  background: var(--bg-2);
+}
+.df-participant-summary {
+  display: inline-flex;
+  gap: var(--s1) var(--s2);
+  align-items: baseline;
+  flex-wrap: wrap;
+  vertical-align: middle;
+  max-width: calc(100% - var(--s5));
+}
+.df-participant-summary .df-person {
+  color: var(--fg);
+  align-items: center;
+}
+.df-current {
+  white-space: pre-wrap;
+  color: var(--fg);
+}
+.df-before {
+  color: var(--fg-3);
+}
+.df-turns,
+.df-follow-history > :not(summary) {
+  padding-inline-start: var(--s3);
+  margin-inline-start: var(--s1);
+  border-left: 1px solid var(--line-2);
+}
+.df-turns {
+  display: grid;
+  gap: var(--s4);
+  margin-block: var(--s1) var(--s3);
+}
+.df-turn,
+.df-note,
+.df-overall,
+.df-follow-turn {
+  display: grid;
+  gap: var(--s2);
+  min-width: 0;
+}
+.df-turn + .df-turn {
+  border-top: 1px solid var(--line);
+  padding-top: var(--s3);
+}
+.df-turn .df-stance {
+  font-weight: 600;
+  white-space: pre-wrap;
+}
+.df-note ul {
+  padding-inline-start: var(--s4);
+  margin: 0;
+}
+.df-overall .df-note + .df-note {
+  margin-top: var(--s2);
+}
+.df-follow-turn {
+  margin-bottom: var(--s3);
+}
+.df-follow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.df-follow-editor {
+  border: 1px solid var(--line-2);
+  padding: var(--s3);
+  display: grid;
+  gap: var(--s3);
+  min-width: 0;
+}
+.df-follow-editor textarea {
+  width: 100%;
+  min-height: var(--s6);
+  max-height: calc(var(--app-height, 100dvh) * 0.4);
+  field-sizing: content;
+  resize: vertical;
+  padding: var(--s2);
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--line-2);
+  border-radius: 0;
+  font: inherit;
+}
+.df-targets {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2) var(--s3);
+}
+.df-targets legend {
+  margin-bottom: var(--s2);
+}
+.df-targets label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  min-width: 0;
+  cursor: pointer;
+}
+.df-targets input {
+  accent-color: var(--ink);
+  margin: 0;
+}
+.df-deliberation + .df-answer,
+.df-deliberation + .df-recorded-answer {
+  padding-top: var(--s3);
+  border-top: 1px solid var(--line);
+}
+@container (max-width: 27rem) {
+  .df-option {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+  }
+  .df-numeric-row {
+    grid-template-columns: minmax(0, 1fr) minmax(var(--s6), 1fr) minmax(0, 0.65fr);
+    gap: var(--s1);
+  }
+  .df-axis-labels {
+    gap: var(--s1);
+  }
+}
+.df-words.df-failure {
+  color: var(--fail);
+}
+.df-evidence-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s2);
+  min-width: 0;
+}
+.df-evidence-items > p {
+  flex-basis: 100%;
+}
+.df-advice,
+.df-deliberation-detail,
+.df-quick-summary {
+  display: grid;
+  min-width: 0;
+  gap: var(--s2);
+}
+.df-deliberation-detail {
+  gap: var(--s3);
+}
+.df-quick-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  min-width: 0;
+  gap: var(--s1) var(--s2);
+}
+.df-quick-row .df-chip {
+  align-self: center;
+}
+.df-advice:has(.df-question-detail[open]) > .df-quick-summary {
+  display: none;
+}
+.df-question-detail > summary {
+  cursor: pointer;
+  color: var(--fg-2);
+  padding-block: var(--s1);
+}
+.df-question-detail > summary:hover {
+  background: var(--bg-2);
+}
+.df-question-detail > .df-deliberation-detail {
+  padding-top: var(--s2);
+}

@@ -125,6 +125,7 @@ test("combined consultation isolates independent branches, publishes rounds atom
   );
   assert.equal(get(host).phase, "independent");
   assert.deepEqual(get(host).judgments, []);
+  assert.deepEqual(get(host).progress, { total: 2, completed: 1, running: 1 });
   assertIndependentIsolation(requests);
   gate.resolve();
   const awaiting = await phase(host, "awaiting_decision");
@@ -152,6 +153,13 @@ test("combined consultation isolates independent branches, publishes rounds atom
     parentEntries,
   );
   assert.equal(rows(state, "SELECT count(*) FROM consultation_attempts WHERE outcome='success'")[0]?.[0], 6);
+  assert.deepEqual(
+    rows(
+      state,
+      `SELECT d.wake FROM messages m JOIN deliveries d ON d.message_id=m.id WHERE m.body LIKE 'The human recorded a decision in consultation 1.%'`,
+    ),
+    [[0], [0]],
+  );
   assert.equal(host.store.accounting.taskUsage(1).direct.inferences, 8);
   assert.deepEqual(rows(state, "SELECT snapshots FROM consultations"), [["[]"]]);
   await assert.rejects(host.call(null, "consultation_cancel", { id: 1 }), /already complete/);
@@ -294,4 +302,223 @@ test("requester awaits terminal review without a human-answer interruption and r
   const event = rows(state, "SELECT body FROM messages WHERE body LIKE 'Select resumed:%'");
   assert.equal(event.length, 1);
   assert.match(String(event[0]![0]), /"consultation".*"phase":"complete"/);
+});
+
+const detailed = (value: string, changeReason?: string) =>
+  JSON.stringify({
+    recommendation: `Choose ${value}`,
+    rationale: "Review relevant evidence",
+    answer: { plan: value },
+    fieldAdvice: {
+      plan: {
+        rationale: "Field-specific reason",
+        confidence: "medium",
+        dissent: "Concern remains",
+        evidence: ["Observed result"],
+        assumptions: ["Assume baseline"],
+        objections: ["Cost risk"],
+        changeReason,
+        optionCritiques: [
+          { value: "a", critique: "Fast" },
+          { value: "b", critique: "Robust" },
+        ],
+      },
+      risk: { abstain: true, abstentionReason: "Not enough measurements" },
+    },
+  });
+const followupSpec: ElicitationSpec = {
+  ...spec,
+  fields: [...spec.fields, { id: "risk", kind: "number", label: "Risk" }, { id: "memo", kind: "text", label: "Memo" }],
+};
+const reconsidered = (name: string) =>
+  JSON.stringify({
+    recommendation: `Reconsidered ${name}`,
+    rationale: "New evidence",
+    answer: { plan: "b" },
+    fieldAdvice: {
+      plan: { rationale: "Now prefer B", changeReason: "Revised after clarification", confidence: "high" },
+    },
+  });
+
+function followupRoute(gate: Promise<void>) {
+  return async (wire: string) => {
+    if (!wire.includes("ephemeral deliberation branch")) return "Feedback noted.";
+    const mira = wire.includes("branch of participant Mira");
+    if (wire.includes("Answer the human's focused follow-up")) {
+      if (!wire.includes("RECONSIDER-PLAN") && wire.includes("CLARIFY-EVIDENCE"))
+        return JSON.stringify({
+          recommendation: "Clarified evidence",
+          rationale: "Explanation only",
+          fieldAdvice: { plan: { rationale: "Clarified source" } },
+        });
+      if (mira) await gate;
+      return reconsidered(mira ? "Mira" : "Kit");
+    }
+    if (wire.includes("Critique the independent judgments"))
+      return detailed("b", mira ? "Peer identified additional risk" : "Unchanged after review");
+    return detailed(mira ? "a" : "b");
+  };
+}
+
+function verifyFieldAdvice(c: Consultation) {
+  assert.equal(c.judgments[0]!.fieldAdvice!.plan!.rationale, "Field-specific reason");
+  assert.equal(c.judgments[0]!.fieldAdvice!.plan!.confidence, "medium");
+  assert.deepEqual(c.judgments[0]!.fieldAdvice!.plan!.evidence, ["Observed result"]);
+  assert.equal(c.judgments[0]!.fieldAdvice!.plan!.optionCritiques![1]!.critique, "Robust");
+  assert.equal(c.reviews[0]!.fieldAdvice!.plan!.changeReason, "Peer identified additional risk");
+  assert.deepEqual(
+    c.votes!.judgments!.map(({ fieldId, abstentions, missing, errors }) => ({ fieldId, abstentions, missing, errors })),
+    [
+      { fieldId: "plan", abstentions: 0, missing: 0, errors: 0 },
+      { fieldId: "risk", abstentions: 2, missing: 0, errors: 0 },
+      { fieldId: "memo", abstentions: 0, missing: 2, errors: 0 },
+    ],
+  );
+}
+
+function assertUnsealed(c: Consultation) {
+  assert.equal(c.phase, "followup");
+  assert.equal(c.progress?.total, 2);
+  assert.equal(c.progress?.completed, 1);
+  assert.equal(c.followups?.[1]?.status, "pending");
+  assert.deepEqual(c.followups?.[1]?.responses, []);
+  assert.doesNotMatch(JSON.stringify(c), /Reconsidered Kit|Reconsidered Mira/);
+}
+
+test("field advice, targeted clarification and reconsideration retain sealed history across restart; human feedback is durable", async () => {
+  const state = tempDir("consultation-followup-");
+  const work = tempDir("consultation-work-");
+  const gate = deferred();
+  const first = provider(followupRoute(gate.promise));
+  const host = await startHost(state, work, first.faux);
+  await setup(host);
+  await host.call(null, "consult", { task: 1, title: "Plan", elicitation: followupSpec });
+  const awaiting = await phase(host, "awaiting_decision");
+  verifyFieldAdvice(awaiting);
+  const [mira, kit] = awaiting.participants;
+  const request = {
+    id: 1,
+    fieldId: "plan",
+    question: "CLARIFY-EVIDENCE",
+    kind: "clarification",
+    participantIds: [kit!.id],
+  };
+  await assert.rejects(host.call("Mira", "consultation_followup", request), /human/);
+  await assert.rejects(host.call(null, "consultation_followup", { ...request, fieldId: "unknown" }), /Unknown/);
+  await assert.rejects(
+    host.call(null, "consultation_followup", { ...request, participantIds: ["outsider"] }),
+    /participants/,
+  );
+  await host.call(null, "consultation_followup", request);
+  const clarified = await until(
+    () => get(host).followups?.[0]?.status === "complete" && get(host),
+    "clarification sealed",
+  );
+  assert.equal(clarified.phase, "awaiting_decision");
+  assert.deepEqual(
+    clarified.followups![0]!.responses.map((r) => r.participantId),
+    [kit!.id],
+  );
+  assert.deepEqual(clarified.followups![0]!.responses[0]!.answer, {});
+  assert.equal(clarified.followups![0]!.responses[0]!.fieldAdvice!.plan!.rationale, "Clarified source");
+  assert.deepEqual(clarified.judgments, awaiting.judgments);
+  assert.deepEqual(clarified.reviews, awaiting.reviews);
+  const clarificationRequests = first.requests.filter(
+    (wire) => wire.includes("Answer the human's focused follow-up") && wire.includes("CLARIFY-EVIDENCE"),
+  );
+  assert.equal(clarificationRequests.length, 1);
+  assert.match(clarificationRequests[0]!, /branch of participant Kit/);
+  assert.match(clarificationRequests[0]!, /Peer identified additional risk/);
+  const reconsider = { id: 1, fieldId: "plan", question: "RECONSIDER-PLAN", kind: "reconsideration" };
+  await host.call(null, "consultation_followup", reconsider);
+  await until(() => get(host).progress?.completed === 1, "one reconsideration complete");
+  assertUnsealed(get(host));
+  const formId = awaiting.elicitationId!;
+  const answer = { plan: "a", risk: 0, memo: "Human choice" };
+  await assert.rejects(host.call(null, "elicitation_answer", { id: formId, answer }), /follow-up/);
+  await assert.rejects(host.call(null, "consultation_followup", reconsider), /not awaiting/);
+  assert.equal(host.store.elicitations.get(formId).consultationId, 1);
+  await host.stop();
+  gate.resolve();
+
+  const again = deferred();
+  const second = provider(followupRoute(again.promise));
+  const restarted = await startHost(state, work, second.faux);
+  await until(() => get(restarted).progress?.completed === 1, "one retried reconsideration complete");
+  assertUnsealed(get(restarted));
+  assert.equal(get(restarted).progress?.restarted, true);
+  assert.deepEqual(get(restarted).followups![0], clarified.followups![0]);
+  const reconsiderationRequests = second.requests.filter((wire) =>
+    wire.includes("Answer the human's focused follow-up"),
+  );
+  assert.equal(reconsiderationRequests.length, 2);
+  for (const wire of reconsiderationRequests) {
+    assert.match(wire, /Clarified source/);
+    assert.doesNotMatch(wire, /Reconsidered Kit|Reconsidered Mira/);
+  }
+  again.resolve();
+  const sealed = await phase(restarted, "awaiting_decision");
+  assert.equal(sealed.followups![1]!.status, "complete");
+  assert.deepEqual(
+    sealed.followups![1]!.responses.map((r) => r.participantId),
+    [mira!.id, kit!.id],
+  );
+  assert.equal(sealed.followups![1]!.responses[0]!.fieldAdvice!.plan!.changeReason, "Revised after clarification");
+  assert.deepEqual(sealed.reviews, awaiting.reviews);
+  await assert.rejects(
+    restarted.call(null, "elicitation_answer", { id: formId, answer, feedback: { fields: { bad: "no" } } }),
+    /Unknown feedback field/,
+  );
+  const feedback = { rationale: "Still choose A despite advice", fields: { plan: "Human accepts timing risk" } };
+  await restarted.call(null, "elicitation_answer", { id: formId, answer, feedback });
+  const complete = await phase(restarted, "complete");
+  assert.deepEqual(complete.decision, answer);
+  assert.deepEqual(complete.feedback, feedback);
+  assert.deepEqual(restarted.store.elicitations.get(formId).feedback, feedback);
+  assert.deepEqual(
+    rows(
+      state,
+      "SELECT followup_id, outcome, count(*) FROM consultation_attempts WHERE followup_id IS NOT NULL GROUP BY followup_id,outcome ORDER BY 1,2",
+    ),
+    [
+      [1, "success", 1],
+      [2, "interrupted", 1],
+      [2, "success", 3],
+    ],
+  );
+  assert.equal(
+    rows(
+      state,
+      "SELECT count(*) FROM messages WHERE body LIKE 'The human recorded a decision and feedback in consultation 1.%'",
+    )[0]?.[0],
+    2,
+  );
+  assert.deepEqual(complete.followups, sealed.followups);
+});
+
+test("cancelling a linked human question while follow-up runs preserves prior advice and seals cancellation", async () => {
+  const state = tempDir("consultation-followup-cancel-");
+  const gate = deferred();
+  const { faux } = provider(async (wire) => {
+    if (wire.includes("Answer the human's focused follow-up")) await gate.promise;
+    return judgment("Advice", "a");
+  });
+  const host = await startHost(state, tempDir("consultation-work-"), faux);
+  await setup(host);
+  await host.call(null, "consult", { task: 1, title: "Plan", elicitation: spec });
+  const before = await phase(host, "awaiting_decision");
+  await host.call(null, "consultation_followup", {
+    id: 1,
+    fieldId: "plan",
+    question: "Clarify",
+    kind: "clarification",
+  });
+  await until(() => get(host).progress?.running === 2, "follow-up running");
+  await host.call(null, "elicitation_cancel", { id: before.elicitationId });
+  const cancelled = await phase(host, "cancelled");
+  assert.deepEqual(cancelled.judgments, before.judgments);
+  assert.equal(cancelled.followups?.[0]?.status, "cancelled");
+  assert.deepEqual(cancelled.followups?.[0]?.responses, []);
+  gate.resolve();
+  assert.deepEqual(get(host), cancelled);
 });

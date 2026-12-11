@@ -1,5 +1,5 @@
 import { splitRefs } from "../references.ts";
-import type { CommandRecord, DeliveryDetails, Inference, StackEdit, StoredEntry } from "./api.ts";
+import type { CommandRecord, DecisionAnchor, DeliveryDetails, Inference, StackEdit, StoredEntry } from "./api.ts";
 import type { End } from "./output.tsx";
 import type { AgentSessionEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
 
@@ -24,7 +24,7 @@ export const streamingText = (event: AgentSessionEvent | null | undefined) =>
 export const FEW = 3;
 
 // One item of the record: an entry, and for a tool call the entries holding its results.
-export type Item = { entries: [StoredEntry, ...StoredEntry[]] };
+export type Item = { entries: [StoredEntry, ...StoredEntry[]]; decisions?: DecisionAnchor[] };
 export const assistantOf = (item: Item) => {
   const { entry } = item.entries[0];
   return entry.type === "message" && (entry.message as any).role === "assistant" ? (entry.message as any) : null;
@@ -191,12 +191,19 @@ export const fromHuman = (item: Item) =>
   item.entries[0].source === "human" ||
   (item.entries[0].entry.type === "message" && (item.entries[0].entry.message as any).role === "user");
 export const asksHuman = (item: Item) =>
-  callsOf(assistantOf(item)).some((call) => call.name === "send" && call.arguments?.request === "human");
+  Boolean(
+    item.decisions?.some(
+      (d) => d.status === "pending" && (d.type === "elicitation" || d.phase === "awaiting_decision"),
+    ),
+  ) || callsOf(assistantOf(item)).some((call) => call.name === "send" && call.arguments?.request === "human");
 // A call made without words, whose item holds nothing but the call and its results.
 const quiet = (item: Item) => {
   const message = assistantOf(item);
   return (
-    callsOf(message).length > 0 && !wordsOf(message) && item.entries.slice(1).every((e) => e.entry.type === "message")
+    !item.decisions?.length &&
+    callsOf(message).length > 0 &&
+    !wordsOf(message) &&
+    item.entries.slice(1).every((e) => e.entry.type === "message")
   );
 };
 // A turn: a message that woke the agent and everything it did until it settled. Items before the first such

@@ -200,6 +200,8 @@ export interface DecisionHistoryRow {
   createdAt: string;
   resolvedAt: string | null;
 }
+// Header of a canonical decision at its original entry position. No bodies cross this bounded record read.
+export type DecisionAnchor = DecisionHistoryRow & { seq: number };
 export interface DecisionHistoryPage {
   rows: DecisionHistoryRow[];
   total: number;

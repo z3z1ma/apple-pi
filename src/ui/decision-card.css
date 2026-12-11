@@ -1,0 +1,312 @@
+.collaborative-decision {
+  --decision-inset: var(--s4);
+  position: relative;
+  display: grid;
+  gap: var(--s3);
+  min-width: 0;
+  padding: var(--decision-inset);
+  overflow-wrap: anywhere;
+  border: 1px solid var(--line-2);
+  border-inline-start: 3px solid var(--line-2);
+  background: var(--bg);
+}
+.collaborative-decision[data-status="pending"] {
+  border-inline-start-color: var(--attn-mark);
+}
+.collaborative-decision[data-compact] {
+  --decision-inset: var(--s3);
+}
+.collaborative-decision[data-surface="sheet"] {
+  border: 0;
+  padding: 0;
+}
+.collaborative-decision[data-surface="history"] {
+  border: 0;
+  border-bottom: 1px solid var(--line);
+}
+.decision-card-heading {
+  display: grid;
+  gap: var(--s2);
+  min-width: 0;
+}
+.decision-card-heading h3,
+.decision-workspace-header h2 {
+  margin: 0;
+  font: 600 var(--display)/1.35 var(--f-sans);
+  letter-spacing: -0.015em;
+  color: var(--fg);
+}
+.decision-card-kicker,
+.decision-card-actions,
+.decision-card-meta,
+.decision-participants {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s2);
+  min-width: 0;
+}
+.decision-card-kicker .decision-status {
+  margin-inline-start: auto;
+}
+.decision-icon {
+  color: var(--fg-2);
+  font-size: var(--sans-l);
+}
+.decision-type,
+.decision-card-meta,
+.decision-question-count,
+.decision-participants,
+.decision-agreement,
+.decision-cancel-note {
+  color: var(--fg-3);
+  font: 400 var(--mono-s)/1.5 var(--f-mono);
+}
+.decision-card-meta {
+  margin: 0;
+}
+.decision-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  color: var(--fg-2);
+  font: 500 var(--mono-s)/1.4 var(--f-mono);
+}
+.decision-status i {
+  width: 7px;
+  height: 7px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+.decision-status[data-needs] {
+  color: var(--attn);
+}
+.decision-status[data-needs] i {
+  background: var(--attn-mark);
+  border-color: var(--attn-mark);
+}
+.decision-status[data-status="complete"] i,
+.decision-status[data-status="answered"] i {
+  background: currentColor;
+}
+.decision-card-actions .btn {
+  gap: var(--s2);
+}
+.decision-overview {
+  display: grid;
+  gap: var(--s2);
+}
+.decision-participant-marks {
+  display: flex;
+  gap: 3px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.decision-participant-marks > span {
+  display: flex;
+}
+.decision-participant-names {
+  color: var(--fg-2);
+}
+.decision-steps {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin: 0;
+  padding: 0;
+}
+.decision-steps li {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  color: var(--fg-3);
+  font: 400 var(--mono-s)/1.4 var(--f-mono);
+}
+.decision-steps li[data-step="current"] {
+  color: var(--fg);
+  font-weight: 600;
+}
+.decision-steps small {
+  color: var(--fg-3);
+  font-weight: 400;
+}
+.decision-step-mark {
+  width: 16px;
+  height: 16px;
+  display: grid;
+  place-items: center;
+  color: var(--fg-3);
+  border: 1px solid var(--line-2);
+  border-radius: 50%;
+  line-height: 1;
+  flex: none;
+}
+.decision-steps li[data-step="done"] .decision-step-mark {
+  background: var(--bg-2);
+  color: var(--fg);
+}
+.decision-steps li[data-step="current"] .decision-step-mark {
+  color: var(--attn);
+  border-color: var(--attn-mark);
+}
+.decision-agreement {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s3);
+  color: var(--fg-2);
+}
+.decision-card-body,
+.decision-questions,
+.decision-workspace-content {
+  display: grid;
+  gap: var(--s4);
+  min-width: 0;
+}
+.decision-card-body {
+  border-top: 1px solid var(--line);
+  padding-top: var(--s3);
+}
+.decision-receipt {
+  display: grid;
+  gap: var(--s3);
+  padding: var(--s3);
+  background: var(--bg-2);
+  border-inline-start: 2px solid var(--line-2);
+}
+.decision-receipt .elicit-recorded-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--s2) var(--s4);
+  margin: 0;
+}
+.decision-receipt dt {
+  font-size: var(--sans-s);
+}
+.decision-receipt dd {
+  font-weight: 500;
+}
+.decision-receipt .decision-recorded-note,
+.decision-recorded-rationale p {
+  font-weight: 400;
+  color: var(--fg-2);
+  white-space: pre-wrap;
+}
+.decision-recorded-rationale {
+  display: grid;
+  gap: var(--s1);
+}
+.decision-recorded-rationale b {
+  font: 500 var(--sans-s)/1.4 var(--f-sans);
+}
+.decision-feedback-controls {
+  display: grid;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  width: 100%;
+}
+.decision-rationale,
+.decision-field-feedback {
+  display: grid;
+  gap: var(--s2);
+  min-width: 0;
+  width: 100%;
+}
+.decision-rationale textarea,
+.decision-field-feedback textarea {
+  display: block;
+  width: 100%;
+  min-height: var(--s6);
+  resize: vertical;
+  padding: var(--s2);
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--line-2);
+  font: inherit;
+}
+.decision-field-feedback summary,
+.decision-round-disclosure summary {
+  cursor: pointer;
+  color: var(--fg-2);
+  font-size: var(--sans-s);
+}
+.decision-field-feedback textarea,
+.decision-round-disclosure > div {
+  margin-top: var(--s2);
+}
+.decision-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.collaborative-decision:not([data-surface="sheet"]) .elicit-actions,
+.decision-workspace .elicit-actions {
+  position: static;
+  padding: var(--s3) 0 0;
+  margin: 0;
+}
+.collaborative-decision .act,
+.decision-workspace .act {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--s2);
+}
+.collaborative-decision .act .send,
+.decision-workspace .act .send {
+  margin-inline-start: auto;
+}
+.decision-workspace {
+  width: min(1050px, calc(100vw - var(--s5)));
+  height: min(1100px, calc(var(--app-height, 100dvh) - var(--s6)));
+  padding: 0;
+  overflow: hidden;
+}
+.decision-workspace[open] {
+  display: flex;
+  flex-direction: column;
+}
+.decision-workspace-header {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s3);
+  align-items: flex-start;
+  flex: none;
+  padding: var(--s4) var(--s5);
+  border-bottom: 1px solid var(--line);
+}
+.decision-workspace-header > div {
+  display: grid;
+  gap: var(--s2);
+  min-width: 0;
+}
+.decision-workspace-header .btn {
+  flex: none;
+}
+.decision-workspace-content {
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--s4) var(--s5) var(--s5);
+  align-content: start;
+}
+@media (max-width: 600px) {
+  .decision-workspace {
+    width: calc(100vw - var(--s2));
+    height: calc(var(--app-height, 100dvh) - var(--s2));
+    max-height: none;
+  }
+  .decision-workspace-header,
+  .decision-workspace-content {
+    padding-inline: var(--s3);
+  }
+  .decision-card-kicker .decision-status {
+    margin-inline-start: 0;
+  }
+}

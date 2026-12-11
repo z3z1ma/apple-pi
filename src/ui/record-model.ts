@@ -3,7 +3,16 @@ import { z } from "zod";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import * as api from "./api.ts";
-import type { CommandRecord, HostState, Inference, ScriptCall, StackEdit, StoredEntry, TrajectoryInfo } from "./api.ts";
+import type {
+  CommandRecord,
+  DecisionAnchor,
+  HostState,
+  Inference,
+  ScriptCall,
+  StackEdit,
+  StoredEntry,
+  TrajectoryInfo,
+} from "./api.ts";
 import { useSeen } from "./attention.ts";
 import { booleanMap, decodePreference, readingPlace } from "./preferences.ts";
 import { itemsOf, turnsOf, setupEntry, streamingText, type Item, type Turn, type Edit } from "./record-facts.ts";
@@ -36,6 +45,7 @@ function useRecordWindow(
   name: string,
   from: { around?: string; at?: number } | null | undefined,
   last: number | null,
+  liveRecord: boolean,
 ) {
   const [entries, setEntries] = useState<StoredEntry[]>([]);
   const reading = useRef(false);
@@ -73,7 +83,7 @@ function useRecordWindow(
   useEffect(
     () =>
       api.onHostEvent((event) => {
-        if (event.type !== "entry" || event.trajectory !== name) return;
+        if (!liveRecord || event.type !== "entry" || event.trajectory !== name) return;
         if (event.entry.source === "human" && event.entry.seq > (ends.current ?? -1) + 1)
           return void api.entriesWindow(key, {}).then(
             (list) => ((whole.current = false), setEntries(list)),
@@ -81,7 +91,7 @@ function useRecordWindow(
           );
         setEntries((was) => (event.entry.seq === (was.at(-1)?.seq ?? -1) + 1 ? [...was, event.entry] : was));
       }),
-    [name],
+    [name, liveRecord, key],
   );
   // An entry whose event was missed is read once the state's last seq passes the window's end, if the end was in it.
   const known = useRef(last);
@@ -143,7 +153,13 @@ export function useRecordData(
   const [since, setSince] = useState<number | null | undefined>(retired ? null : undefined);
   // Open at a linked entry or a saved reading position, otherwise at the latest entries.
   const opening = useMemo(() => recordOpening(key, highlight, since, info), [highlight, since === undefined, !retired]);
-  const { entries, older, newer } = useRecordWindow(key, name, opening, retired ? null : (info?.last_seq ?? null));
+  const { entries, older, newer } = useRecordWindow(
+    key,
+    name,
+    opening,
+    retired ? null : (info?.last_seq ?? null),
+    !retired,
+  );
   const [inferences, setInferences] = useState<Inference[]>([]);
   const [calls, setCalls] = useState<ScriptCall[]>([]);
   const [records, setRecords] = useState<CommandRecord[]>([]);
@@ -263,20 +279,77 @@ export function useRecordContext(
   }, [stackEdits, inferences, entries]);
   return { forks, openStack, streaming, people, ownerAt, edits };
 }
-export function useRecordIndex(entries: StoredEntry[], inferences: Inference[], records: CommandRecord[]) {
+function requesterHasDecisions(state: HostState | undefined, requesterId: string | undefined) {
+  return !state?.decisionCounts || !requesterId || Boolean(state.decisionCounts[requesterId]);
+}
+
+// Only read the decision headers whose origin belongs to the loaded transcript window. A revision
+// refreshes current disposition without eagerly fetching historical bodies. Preserve the existing
+// rows while the range grows or a refresh is in flight, but never across different requester IDs.
+export function useDecisionAnchors(
+  fallback: string,
+  requesterId: string | undefined,
+  entries: StoredEntry[],
+  state: HostState | undefined,
+) {
+  const key = requesterId ?? fallback;
+  const revision = state?.decisionRevision;
+  const hasDecisions = requesterHasDecisions(state, requesterId);
+  const first = entries[0]?.seq ?? -1;
+  const from = first <= 0 ? -1 : first;
+  const through = entries.at(-1)?.seq ?? -1;
+  const [read, setRead] = useState<{ key: string; rows: DecisionAnchor[] }>();
+  useEffect(() => {
+    if (!hasDecisions) return;
+    const controller = new AbortController();
+    void api.decisionAnchors(key, from, through, controller.signal).then(
+      (rows) => {
+        if (!controller.signal.aborted)
+          setRead((previous) => {
+            if (previous?.key !== key) return { key, rows };
+            const merged = keep(previous.rows, rows);
+            return merged === previous.rows ? previous : { key, rows: merged };
+          });
+      },
+      () => {},
+    );
+    return () => controller.abort();
+  }, [key, from, through, revision, hasDecisions]);
+  return useMemo(
+    () => (hasDecisions && read?.key === key ? read.rows.filter((r) => r.seq >= from && r.seq <= through) : []),
+    [read, key, from, through, hasDecisions],
+  );
+}
+
+export function useRecordIndex(
+  entries: StoredEntry[],
+  inferences: Inference[],
+  records: CommandRecord[],
+  anchors: DecisionAnchor[],
+) {
   const itemCache = useRef(new Map<number, Item>());
   const setupCount = entries.findIndex(({ entry }) => !setupEntry(entry));
   const setup = entries.slice(0, setupCount < 0 ? entries.length : setupCount);
   const items = useMemo(() => {
     const cache = itemCache.current;
+    const bySeq = new Map<number, DecisionAnchor[]>();
+    for (const anchor of anchors) bySeq.set(anchor.seq, [...(bySeq.get(anchor.seq) ?? []), anchor]);
     return itemsOf(entries.slice(setup.length)).map((item) => {
+      const decisions = item.entries.flatMap((e) => bySeq.get(e.seq) ?? []);
+      if (decisions.length) item.decisions = decisions;
       const known = cache.get(item.entries[0].seq);
-      if (known && known.entries.length === item.entries.length && known.entries.every((e, i) => e === item.entries[i]))
+      if (
+        known &&
+        known.entries.length === item.entries.length &&
+        known.entries.every((e, i) => e === item.entries[i]) &&
+        (known.decisions?.length ?? 0) === decisions.length &&
+        decisions.every((d, i) => d === known.decisions?.[i])
+      )
         return known;
       cache.set(item.entries[0].seq, item);
       return item;
     });
-  }, [entries, setup.length]);
+  }, [entries, setup.length, anchors]);
   const turns = useMemo(() => turnsOf(items), [items]);
   const byCall = useMemo(() => new Map(records.map((r) => [r.call_id, r])), [records]);
   const byLeaf = useMemo(() => {

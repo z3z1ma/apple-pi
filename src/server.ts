@@ -337,6 +337,21 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
     ],
     [
       "GET",
+      /^\/api\/trajectories\/([^/]+)\/decision-anchors$/,
+      ({ params: [key], url }) => {
+        const seq = (name: string) => {
+          const value = url.searchParams.get(name) ?? "";
+          return value === "-1" ? -1 : decisionInteger(name, value, 0);
+        };
+        const from = seq("from"),
+          through = seq("through");
+        if (from > through) refuse(400, "Invalid decision anchor range.");
+        const id = host.store.record(key!)?.id ?? host.store.requireTrajectory(key!).id;
+        return host.store.decisionAnchors(id, from, through);
+      },
+    ],
+    [
+      "GET",
       /^\/api\/trajectories\/([^/]+)\/edits$/,
       ({ params: [key] }) =>
         host.store.stackEdits(host.store.record(key!)?.id ?? host.store.requireTrajectory(key!).id),

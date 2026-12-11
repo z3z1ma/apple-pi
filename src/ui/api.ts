@@ -9,6 +9,7 @@ import type { BashDetails } from "../bash.ts";
 import { applyChanges } from "../changes.ts";
 import type { Host } from "../host.ts";
 import type {
+  DecisionAnchor,
   DecisionDetail,
   DecisionHistoryFilter,
   DecisionHistoryPage,
@@ -24,6 +25,7 @@ import type {
   ViewerEvent,
 } from "../browser-contract.ts";
 export type {
+  DecisionAnchor,
   DecisionDetail,
   DecisionHistoryFilter,
   DecisionHistoryPage,
@@ -406,6 +408,11 @@ export const mentions = (text: string) => get<Mentions>(`/api/mentions?text=${en
 export const decisionHistory = (filter: DecisionHistoryFilter, signal?: AbortSignal) =>
   get<DecisionHistoryPage>(
     `/api/decisions?${new URLSearchParams(Object.entries(filter).flatMap(([k, v]) => (v === undefined ? [] : [[k, String(v)]])))}`,
+    signal ? { signal } : undefined,
+  );
+export const decisionAnchors = (name: string, from: number, through: number, signal?: AbortSignal) =>
+  get<DecisionAnchor[]>(
+    `/api/trajectories/${enc(name)}/decision-anchors?${new URLSearchParams({ from: String(from), through: String(through) })}`,
     signal ? { signal } : undefined,
   );
 export const decisionDetail = (type: DecisionType, id: number, signal?: AbortSignal) =>

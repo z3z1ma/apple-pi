@@ -1,9 +1,10 @@
-import type { ElicitationSpec, ElicitationAnswer } from "./elicitation.ts";
+import type { ElicitationSpec, ElicitationAnswer, DecisionFeedback, ElicitationField } from "./elicitation.ts";
 
 export type ConsultationPhase =
   | "independent"
   | "peer_review"
   | "awaiting_decision"
+  | "followup"
   | "decision_review"
   | "complete"
   | "cancelled";
@@ -11,6 +12,21 @@ export type ConsultationPhase =
 interface ConsultationParticipant {
   id: string;
   name: string;
+}
+
+/** Field-specific evidence is distinct from the recommended typed value in answer[fieldId]. */
+export interface ConsultationFieldAdvice {
+  rationale?: string | undefined;
+  confidence?: "low" | "medium" | "high" | undefined;
+  dissent?: string | undefined;
+  objections?: string[] | undefined;
+  evidence?: string[] | undefined;
+  assumptions?: string[] | undefined;
+  changeReason?: string | undefined;
+  changeCriteria?: string | undefined;
+  abstain?: boolean;
+  abstentionReason?: string | undefined;
+  optionCritiques?: { value: string; critique: string }[] | undefined;
 }
 
 export interface ConsultationResponse {
@@ -21,6 +37,7 @@ export interface ConsultationResponse {
   abstain?: boolean;
   abstentionReason?: string | undefined;
   answer?: ElicitationAnswer | undefined;
+  fieldAdvice?: Record<string, ConsultationFieldAdvice> | undefined;
   confidence?: "low" | "medium" | "high" | undefined;
   assumptions?: string[] | undefined;
   tradeoffs?: string[] | undefined;
@@ -28,6 +45,26 @@ export interface ConsultationResponse {
   alternatives?: string[] | undefined;
   error?: string;
   cost?: number;
+}
+
+interface ConsultationProgress {
+  total: number;
+  completed: number;
+  running: number;
+  /** A previously interrupted unsealed round must be tried again, not reported as complete. */
+  restarted?: boolean;
+}
+
+export interface ConsultationFollowup {
+  id: number;
+  fieldId: string;
+  question: string;
+  kind: "clarification" | "reconsideration";
+  participantIds: string[];
+  createdAt: string;
+  resolvedAt: string | null;
+  status: "pending" | "complete" | "cancelled";
+  responses: ConsultationResponse[];
 }
 
 /** A round is published atomically, never while an independent branch is still reasoning. */
@@ -48,6 +85,9 @@ export interface Consultation {
   elicitationId: number | null;
   askHuman: boolean;
   decision: unknown;
+  feedback?: DecisionFeedback | undefined;
+  progress?: ConsultationProgress | undefined;
+  followups?: ConsultationFollowup[];
   reviewDecision: boolean;
   createdAt: string;
   resolvedAt: string | null;
@@ -65,38 +105,54 @@ export interface ConsultationFieldVotes {
   choices: { value: ElicitationAnswer[string]; count: number }[];
 }
 
+type ChoiceCount = { value: ElicitationAnswer[string]; count: number };
+
+function responseValue(response: ConsultationResponse, field: ElicitationField) {
+  return response.answer && Object.hasOwn(response.answer, field.id) ? response.answer[field.id] : undefined;
+}
+
+function tallyResponse(
+  field: ElicitationField,
+  response: ConsultationResponse,
+  tally: ConsultationFieldVotes,
+  counts: Map<string, ChoiceCount>,
+) {
+  if (response.error) {
+    tally.errors++;
+    return;
+  }
+  if (response.abstain || response.fieldAdvice?.[field.id]?.abstain) {
+    tally.abstentions++;
+    return;
+  }
+  const value = responseValue(response, field);
+  if (value === undefined) {
+    tally.missing++;
+    return;
+  }
+  addChoice(field, value, counts);
+}
+
+function addChoice(field: ElicitationField, value: ElicitationAnswer[string], counts: Map<string, ChoiceCount>) {
+  const normalized = field.kind === "multi_choice" && Array.isArray(value) ? [...value].sort() : value;
+  const key = JSON.stringify(normalized);
+  const previous = counts.get(key);
+  counts.set(key, { value: normalized, count: (previous?.count ?? 0) + 1 });
+}
+
 /** Count typed values, not prose. Multi-choice value sets are order-insensitive; rankings retain order. */
 export function summarizeVotes(c: Consultation, responses: ConsultationResponse[]): ConsultationFieldVotes[] {
   return (c.elicitation?.fields ?? []).map((field) => {
-    const counts = new Map<string, { value: ElicitationAnswer[string]; count: number }>();
+    const counts = new Map<string, ChoiceCount>();
     const tally: ConsultationFieldVotes = {
       fieldId: field.id,
       participants: c.participants.length,
       abstentions: 0,
       errors: 0,
-      missing: 0,
+      missing: c.participants.length - responses.length,
       choices: [],
     };
-    for (const response of responses) {
-      if (response.error) {
-        tally.errors++;
-        continue;
-      }
-      if (response.abstain) {
-        tally.abstentions++;
-        continue;
-      }
-      const value = response.answer?.[field.id];
-      if (value === undefined) {
-        tally.missing++;
-        continue;
-      }
-      const normalized = field.kind === "multi_choice" && Array.isArray(value) ? [...value].sort() : value;
-      const key = JSON.stringify(normalized);
-      const previous = counts.get(key);
-      counts.set(key, { value: normalized, count: (previous?.count ?? 0) + 1 });
-    }
-    tally.missing += c.participants.length - responses.length;
+    for (const response of responses) tallyResponse(field, response, tally, counts);
     tally.choices = [...counts.values()];
     return tally;
   });

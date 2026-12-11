@@ -190,3 +190,52 @@ async function settleThroughStream(
   }
   return streamed;
 }
+
+test("canonical history hides linked forms, preserves legacy answers, feedback search and direct lookup", async () => {
+  const host = await startHost(
+    tempDir("linked-history-state-"),
+    tempDir("linked-history-work-"),
+    scriptedProvider({}).faux,
+  );
+  await host.call(null, "task_create", { title: "Task" });
+  const mira = host.state().trajectories.find((t) => t.name === "Mira")!.id;
+  const forms = host.store.elicitations;
+  const records = host.store.consultations;
+  const decisions = host.store.decisions;
+  const linked = forms.create(mira, 1, spec("Linked title"));
+  forms.answer(
+    linked.id,
+    { choice: "Linked answer needle" },
+    { rationale: "Linked feedback needle", fields: { choice: "Field feedback" } },
+  );
+  const ordinary = forms.create(mira, 1, spec("Separate question"));
+  forms.answer(ordinary.id, { choice: "Separate answer" }, { rationale: "Separate feedback needle" });
+  const consultation = records.create({ ...completeConsultation(mira), decision: null }, mira, []);
+  const before = decisions.summary();
+  assert.equal(before.decisionCounts[mira], 3);
+  // An older host may link an already-settled record in the consultation JSON and not copy the answer.
+  records.replace({ ...consultation, elicitationId: linked.id }, "complete");
+  const after = decisions.summary();
+  assert.equal(after.decisionCounts[mira], 2);
+  assert.ok(after.decisionRevision > before.decisionRevision);
+  const page = (query?: string) => decisions.page({ requesterId: mira, ...(query ? { query } : {}) });
+  assert.equal(page().total, 2);
+  assert.deepEqual(
+    page().tasks.map((r) => ({ ...r })),
+    [{ task: 1, count: 2 }],
+  );
+  for (const query of ["Linked title", "Linked answer needle", "Linked feedback needle", "Field feedback"]) {
+    assert.deepEqual(
+      page(query).rows.map(({ type, id }) => [type, id]),
+      [["consultation", consultation.id]],
+    );
+  }
+  assert.deepEqual(
+    page("Separate feedback needle").rows.map(({ type, id }) => [type, id]),
+    [["elicitation", ordinary.id]],
+  );
+  assert.equal(decisions.page({ task: 1, type: "elicitation" }).total, 1);
+  assert.equal(forms.get(linked.id).consultationId, consultation.id);
+  assert.deepEqual(records.get(consultation.id).decision, forms.get(linked.id).answer);
+  assert.deepEqual(records.get(consultation.id).feedback, forms.get(linked.id).feedback);
+});

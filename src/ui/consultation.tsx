@@ -1,16 +1,12 @@
-import { useContext, useRef, useState } from "react";
 import type { Consultation, ConsultationResponse, ConsultationFieldVotes } from "../core/consultation.ts";
-import { consultationTerminal } from "../core/consultation.ts";
-import { openNeeds } from "./attention.ts";
-import { operation, showRefusal } from "./api.ts";
-import { Live } from "./facts.ts";
-import { displayElicitationValue } from "./elicitation.tsx";
+import { displayElicitationValue } from "./elicitation-value.ts";
 import "./consultation.css";
 
 const phases: Record<Consultation["phase"], string> = {
   independent: "Independent judgments in progress",
   peer_review: "Peer review in progress",
   awaiting_decision: "Awaiting your decision",
+  followup: "Focused follow-up in progress",
   decision_review: "Post-decision review in progress",
   complete: "Complete",
   cancelled: "Cancelled",
@@ -196,134 +192,22 @@ export function ConsultationEvidence({
       {consultation.decision !== null && (
         <section className="consult-round">
           <h3 className="label">Recorded decision</h3>
-          <pre>
-            {typeof consultation.decision === "string"
-              ? consultation.decision
-              : JSON.stringify(consultation.decision, null, 2)}
-          </pre>
+          {typeof consultation.decision === "string" ? (
+            <p className="decision-recorded-note">{consultation.decision}</p>
+          ) : consultation.elicitationId !== null ? (
+            <p className="count">See recorded values above.</p>
+          ) : (
+            <pre>{JSON.stringify(consultation.decision, null, 2)}</pre>
+          )}
+          {consultation.feedback?.rationale && (
+            <div className="decision-recorded-rationale">
+              <b>Your rationale</b>
+              <p>{consultation.feedback.rationale}</p>
+            </div>
+          )}
         </section>
       )}
       <Round title="Post-decision review" consultation={consultation} round="decisionReviews" />
     </div>
-  );
-}
-
-export function ConsultationDecision({
-  consultation,
-  onDone,
-}: {
-  consultation: Consultation;
-  onDone: (receipt: string) => void;
-}) {
-  const live = useContext(Live);
-  const locked = useRef(false);
-  const [decision, setDecision] = useState("");
-  const [sending, setSending] = useState(false);
-  async function submit() {
-    if (!live || locked.current || !decision.trim()) return;
-    locked.current = true;
-    setSending(true);
-    try {
-      const result = await operation("consultation_decide", { id: consultation.id, decision: decision.trim() });
-      if (result) onDone(`consultation ${consultation.id} · decision recorded`);
-    } catch (error) {
-      showRefusal(String(error));
-    } finally {
-      locked.current = false;
-      setSending(false);
-    }
-  }
-  return (
-    <>
-      <h2 className="question">{consultation.title}</h2>
-      {consultation.description && <p className="consult-description">{consultation.description}</p>}
-      <ConsultationEvidence consultation={consultation} />
-      <form
-        className="words"
-        aria-busy={sending}
-        onSubmit={(event) => {
-          event.preventDefault();
-          void submit();
-        }}
-      >
-        <label htmlFor="consultation-decision">Your decision (the participants will review it)</label>
-        <textarea
-          id="consultation-decision"
-          rows={4}
-          value={decision}
-          required
-          disabled={!live || sending}
-          onChange={(event) => setDecision(event.target.value)}
-        />
-        <div className="act">
-          <button className="btn primary send" disabled={!live || sending || !decision.trim()}>
-            Record decision
-          </button>
-        </div>
-      </form>
-    </>
-  );
-}
-
-export function ConsultationCard({ consultation }: { consultation: Consultation }) {
-  return (
-    <details className="consult-card" open={!consultationTerminal(consultation.phase) || undefined}>
-      <summary>
-        <b>{consultation.title}</b> <span>{phases[consultation.phase]}</span>
-      </summary>
-      <ConsultationRecordBody consultation={consultation} />
-    </details>
-  );
-}
-
-export function ConsultationRecordBody({
-  consultation,
-  onAnswer,
-}: {
-  consultation: Consultation;
-  onAnswer?: (() => void) | undefined;
-}) {
-  const live = useContext(Live);
-  const [cancelling, setCancelling] = useState(false);
-  async function cancel() {
-    if (!live || cancelling || !confirm(`Cancel consultation ${consultation.id}?`)) return;
-    setCancelling(true);
-    try {
-      await operation("consultation_cancel", { id: consultation.id });
-    } catch (error) {
-      showRefusal(String(error));
-    } finally {
-      setCancelling(false);
-    }
-  }
-  const terminal = consultationTerminal(consultation.phase);
-  const pending = consultation.phase === "awaiting_decision";
-  const key =
-    consultation.elicitationId === null
-      ? `consultation:${consultation.id}`
-      : `elicitation:${consultation.elicitationId}`;
-  return (
-    <>
-      {consultation.description && <p className="consult-description">{consultation.description}</p>}
-      <ConsultationEvidence consultation={consultation} />
-      {!terminal && (
-        <div className="consult-actions">
-          {pending && (
-            <button
-              className="btn primary"
-              onClick={() => {
-                onAnswer?.();
-                openNeeds(key);
-              }}
-            >
-              Answer
-            </button>
-          )}
-          <button className="btn" disabled={!live || cancelling} onClick={() => void cancel()}>
-            Cancel consultation
-          </button>
-        </div>
-      )}
-    </>
   );
 }

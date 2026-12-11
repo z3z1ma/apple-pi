@@ -1,16 +1,9 @@
 // History is a bounded reader of durable decisions, separate from the attention queue and the conversation.
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import {
-  decisionDetail,
-  decisionHistory,
-  type HostState,
-  type DecisionHistoryRow,
-  type DecisionHistoryPage,
-  type DecisionDetail,
-} from "./api.ts";
-import { ElicitationRecordBody } from "./elicitation.tsx";
-import { ConsultationRecordBody } from "./consultation.tsx";
-import { When } from "./time.tsx";
+import { Kbd, KEYS } from "./keys.tsx";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { decisionHistory, type HostState, type DecisionHistoryPage } from "./api.ts";
+import { DecisionCard } from "./decision-card.tsx";
+import { Workspace } from "./instruments.tsx";
 import "./decision-history.css";
 
 const PAGE_SIZE = 25;
@@ -32,74 +25,6 @@ function Failure({ error, retry }: { error: string; retry: () => void }) {
         Retry
       </button>
     </p>
-  );
-}
-
-function DecisionBody({
-  row,
-  revision,
-  onAnswer,
-}: {
-  row: DecisionHistoryRow;
-  revision: number | undefined;
-  onAnswer?: (() => void) | undefined;
-}) {
-  const [detail, setDetail] = useState<DecisionDetail>();
-  const [error, setError] = useState("");
-  const [retry, setRetry] = useState(0);
-  const activeRevision = row.status === "pending" ? revision : undefined;
-  useEffect(() => {
-    const controller = new AbortController();
-    setError("");
-    void decisionDetail(row.type, row.id, controller.signal).then(
-      (value) => {
-        if (!controller.signal.aborted) setDetail(value);
-      },
-      (failure: unknown) => {
-        if (!controller.signal.aborted) setError(String(failure));
-      },
-    );
-    return () => controller.abort();
-  }, [row.type, row.id, row.status, activeRevision, retry]);
-  return (
-    <div className="decision-detail">
-      {error && <Failure error={error} retry={() => setRetry((n) => n + 1)} />}
-      {detail?.type === "elicitation" && <ElicitationRecordBody elicitation={detail.record} onAnswer={onAnswer} />}
-      {detail?.type === "consultation" && <ConsultationRecordBody consultation={detail.record} onAnswer={onAnswer} />}
-      {!detail && !error && <p role="status">Loading decision…</p>}
-    </div>
-  );
-}
-
-export function DecisionRow({
-  row,
-  revision,
-  taskTitle,
-  onAnswer,
-}: {
-  row: DecisionHistoryRow;
-  revision: number | undefined;
-  taskTitle?: string;
-  onAnswer?: (() => void) | undefined;
-}) {
-  const [expanded, setExpanded] = useState(false);
-  return (
-    <details className="decision-row" onToggle={(event) => setExpanded(event.currentTarget.open)}>
-      <summary>
-        <b>{row.title}</b>
-        <span className="decision-row-meta">
-          <span>
-            {types[row.type]} #{row.id}
-          </span>
-          <span data-status={row.status}>{row.status}</span>
-          <span>
-            <When at={row.createdAt} />
-          </span>
-          {taskTitle && <span>{taskTitle}</span>}
-        </span>
-      </summary>
-      {expanded && <DecisionBody key={row.status} row={row} revision={revision} onAnswer={onAnswer} />}
-    </details>
   );
 }
 
@@ -282,8 +207,8 @@ function DecisionLog({
         <h2>Decision history</h2>
         <button className="btn" aria-label="Close decision history" onClick={close}>
           Close{" "}
-          <span className="kbd" aria-hidden="true">
-            Esc
+          <span aria-hidden="true">
+            <Kbd of={KEYS.anywhere.close} />
           </span>
         </button>
       </header>
@@ -305,12 +230,15 @@ function DecisionLog({
         )}
         {page?.rows.length === 0 && <p className="decision-empty">No matching decisions.</p>}
         {page?.rows.map((row) => (
-          <DecisionRow
+          <DecisionCard
             key={`${row.type}:${row.id}`}
-            row={row}
-            revision={revision}
-            taskTitle={taskLabel(state, row.task)}
-            onAnswer={close}
+            type={row.type}
+            id={row.id}
+            summary={row}
+            state={state}
+            compact
+            surface="history"
+            initiallyOpen={false}
           />
         ))}
       </div>
@@ -329,6 +257,7 @@ function DecisionReader({
   count: number;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const workspace = useContext(Workspace);
   const [open, setOpen] = useState(false);
   const close = () => dialog.current?.close();
   useLayoutEffect(() => {
@@ -348,7 +277,19 @@ function DecisionReader({
           if (event.target === dialog.current) close();
         }}
       >
-        {open && <DecisionLog state={state} requesterId={requesterId} close={close} />}
+        {open && (
+          <Workspace.Provider
+            value={{
+              ...workspace,
+              open: (ref, from) => {
+                close();
+                workspace.open(ref, from);
+              },
+            }}
+          >
+            <DecisionLog state={state} requesterId={requesterId} close={close} />
+          </Workspace.Provider>
+        )}
       </dialog>
     </>
   );

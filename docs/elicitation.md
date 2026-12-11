@@ -6,7 +6,7 @@ The browser host supports two complementary coordination primitives: a structure
 
 An elicitation is an attributed, durable question containing one or more typed fields. It can be associated with a task. Pick lists identify alternatives by stable values; labels and descriptions explain them. Defaults and recommendations are distinct from an answer: the human must actually submit the form. The host validates the submitted values independently of the interface.
 
-Open **Needs you** (keyboard shortcut `n`) to inspect and answer pending questions. Dismissing the sheet does not answer or cancel a question. The answer remains a structured record, not a model's interpretation of human prose. The originating agent can inspect the record and wait for resolution without consuming inference while waiting.
+A question is a living **Decision** card in the requesting trajectory's conversation, anchored where it was created. You can answer a simple question there, expand a multi-question decision inline, or open its larger decision workspace. The latter shares the same draft with the conversation. **Needs you** (keyboard shortcut `n`) is the attention queue for outstanding decisions; the task page and searchable, paged decision history show the same durable records. Dismissing any of these views does not answer or cancel a question. The answer remains a structured record, not a model's interpretation of human prose. The originating agent can inspect the record and wait for resolution without consuming inference while waiting.
 
 Use an ordinary `send` request for unstructured conversation or an open-ended discussion; use an elicitation where the answer should conform to a specific choice or form.
 
@@ -65,7 +65,7 @@ The tool returns immediately, allowing unrelated work to continue. To suspend un
 {"any":[{"elicitation":{"id":17}}]}
 ```
 
-The terminal record has `status` (`answered` or `cancelled`) and `answer` (or `null`). An answer is an object keyed by field ID, for example `{"behavior":"accept","checks":["quoted","encoding"]}`. `elicitation_get({id:17})` reads the record at any time without waiting. `elicitation_answer` is a human-only HTTP operation used by the form; `elicitation_cancel({id:17})` is authorized for the requester or human. A second answer cannot overwrite an existing answer. Closing a question's task or retiring its requester cancels a pending question, rather than inventing a disposition. A host restart preserves the question and answer.
+The terminal record has `status` (`answered` or `cancelled`) and `answer` (or `null`). An answer is an object keyed by field ID, for example `{"behavior":"accept","checks":["quoted","encoding"]}`. `elicitation_get({id:17})` reads the record at any time without waiting. `elicitation_answer` is a human-only HTTP operation used by the form; `elicitation_cancel({id:17})` is authorized for the requester or human. An answer may include optional `feedback` with a `rationale` and individual field comments (`fields`, keyed by field ID). Feedback is stored alongside, not inside, the typed answer. A second answer cannot overwrite an existing answer. Closing a question's task or retiring its requester cancels a pending question, rather than inventing a disposition. A host restart preserves the question and answer.
 
 ## Consultation
 
@@ -105,12 +105,14 @@ Call `consult` with an open task and a title, optionally a description. The requ
 
 Substitute the actual task ID. Without `elicitation`, the consultation collects written recommendations and peer review only. With `elicitation` and `askHuman:false`, it collects typed recommendations and vote counts without opening a linked human question. Set `reviewDecision:true` to ask the participants for another round after a decision. A consultation without a linked elicitation and with decision review enabled waits for the human to provide a standalone decision in **Needs you**. The optional review does not modify the recorded human choice.
 
-The consultation appears on its task's record while running, and on the human question once ready. The durable record contains:
+A deliberative elicitation appears as a single collaborative decision in the requester’s conversation and on its task. The linked form is not a second conversation card. A consultation initiated directly by the human without a requesting trajectory appears on the task. The card shows the round's progress while agent judgments are sealed. Once published, each question brings its own agent recommendations, objections and changes of mind alongside the human's answer controls: option-level attribution, a shared scale for numbers, comparable rankings and text proposals. Expand a participant to inspect their reasoning; disagreement remains visible even when other participants agree. No recommendation selects the human's answer for them. After submission, the card records the choice and rationale and retains its deliberation. The durable record contains:
 
 - The frozen participant identities, task, requester, question and phase.
 - Independent judgments and peer reviews with each participant’s recommendation, rationale, confidence, assumptions, trade-offs, what might change their mind, alternatives and dissent where provided.
+- Field-specific `fieldAdvice`, keyed by field ID, with reasoning, confidence, evidence, assumptions, option critiques, objections, and why advice changed (when supplied). A participant can explicitly abstain from a field; a field without a typed recommendation or abstention is missing advice, even when the human must answer it. Older prose-only and typed recommendations remain readable.
 - Typed recommendations and vote counts for structured fields. Multi-select values count as sets; ranking order matters. Counts include the total participant roster and distinguish abstention, error and missing values. They do not automatically select the answer.
-- The linked elicitation ID, actual human decision and optional decision-review responses.
+- The linked elicitation ID, actual human decision, optional human feedback, field-focused follow-up history and optional decision-review responses. The linked form and consultation share one decision in history; direct `elicitation_get` and `consultation_get` remain available.
+- Progress counts during an unsealed round (`total`, `completed`, `running`), not the partial contents of that round.
 
 Read `consultation_get({id:31})` during the process, or wait for a terminal result (`complete` or `cancelled`):
 
@@ -120,11 +122,23 @@ Read `consultation_get({id:31})` during the process, or wait for a terminal resu
 
 `consultation_cancel({id:31})` is available to the requester or human. It stops ongoing branches and cancels any linked, unanswered elicitation. Completed decisions remain on the task and requester records. A human can submit a standalone decision through `consultation_decide` (only while awaiting one).
 
+### Follow-up and decision feedback
+
+While a structured consultation awaits the human's decision, the human can ask one or all of the original participants for a clarification or a reconsideration of an individual field using `consultation_followup`. For example:
+
+```json op=browser:consultation_followup
+{"id":31,"fieldId":"rollout","kind":"reconsideration","question":"How does the new capacity constraint change your advice?"}
+```
+
+Omit `participantIds` to ask all original participants, or supply one or more participant IDs from the consultation record. Clarification can explain evidence without casting another vote; reconsideration asks for a fresh recommendation and its reasoning. The human's question, targets, and sealed replies append to the decision history instead of overwriting independent judgments or peer review. A pending follow-up seals as a round before another follow-up or final answer can be submitted. Up to eight follow-ups are allowed. They use the original frozen context, previous sealed field advice, and the focused question; very long prior follow-up histories may be shortened in model input, but recorded advice remains intact.
+
+When making a decision the human may add a rationale and field-specific feedback. Other participants receive a durable reference to the recorded human decision; substantive feedback wakes them, otherwise the notice is quiet. This is information, not a task assignment or automatic execution. The original requester receives the normal completion notification after any optional post-decision review. A linked elicitation continues to deliver its structured answer to the requester.
+
 ### Execution and bounds
 
 Consultation forks are ephemeral model branches, not new long-lived agents in the team. Each receives a bounded copy of the participant's recorded context, its model and reasoning effort, and a dedicated deliberation prompt. No tools or parent message delivery are available to the branches; their recommendations cannot act on the workspace. Parent agents may continue their own runs. A round publishes its results together, so later independent participants cannot see earlier independent votes. The peer-review round receives the full first-round recommendations; the decision-review round receives both previous rounds and the human decision.
 
-The host allows up to 12 participants per consultation, 12 active consultations, and four concurrent branch requests, also respecting the task's concurrency limit. Each model request has a 90-second timeout and a bounded output. A normal host restart resumes an unfinished round from the frozen input; interrupted attempts may incur model usage again. Completed rounds are retained, and the linked question is created once. Task budget readings include consultation branch attempts. Pausing task execution prevents new branch admissions; cancelling execution, closing the task, retiring the requester, or Stop all cancels the consultation. These limits bound a protocol, not an estimate of correctness or a promise of zero cost.
+The host allows up to 12 participants per consultation, 12 active consultations, and four concurrent branch requests, also respecting the task's concurrency limit. Each model request has a 90-second timeout and a bounded output. A normal host restart resumes an unfinished round from the frozen input; interrupted attempts may incur model usage again. Progress from unsealed attempts resets on restart, with `restarted` indicating the retry. Sealed rounds are never recomputed. Completed rounds are retained, and the linked question is created once. Task budget readings include consultation branch attempts. Pausing task execution prevents new branch admissions; cancelling execution, closing the task, retiring the requester, or Stop all cancels the consultation. These limits bound a protocol, not an estimate of correctness or a promise of zero cost.
 
 ## Trust and scope
 

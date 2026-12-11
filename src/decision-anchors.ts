@@ -1,0 +1,58 @@
+import type { DatabaseSync } from "node:sqlite";
+import type { DecisionAnchor } from "./browser-contract.ts";
+
+// A decision belongs where it was created, not where its eventual answer arrived. Model operations and
+// script calls now record the caller's entry position atomically with creation. Older records have no
+// position: their successful creation receipts are durable evidence, too. Query physical entries (not
+// inherited transcript rows), so a fork never gains a second actionable copy of its parent's decision.
+export function decisionAnchors(db: DatabaseSync, requester: string, from: number, through: number): DecisionAnchor[] {
+  const rows = db
+    .prepare(`
+    WITH receipts AS MATERIALIZED (
+      SELECT seq, json_extract(entry,'$.message.toolName') AS name,
+        json_extract(entry,'$.message.details') AS details,
+        json_extract(entry,'$.message.content[0].text') AS body
+      FROM entries WHERE trajectory_id=?1 AND seq BETWEEN ?2 AND ?3 AND role='toolResult'
+        AND json_extract(entry,'$.message.toolName') IN ('elicit','consult')
+        AND NOT coalesce(json_extract(entry,'$.message.isError'),0)
+      UNION ALL
+      SELECT seq, name, result_json AS details, result AS body
+      FROM script_calls WHERE trajectory_id=?1 AND seq BETWEEN ?2 AND ?3
+        AND name IN ('elicit','consult') AND is_error=0
+    ), identities AS (
+      SELECT seq, name, CASE name
+        WHEN 'elicit' THEN coalesce(json_extract(details,'$.elicitation.id'),
+          CASE WHEN json_valid(body) THEN json_extract(body,'$.id') END)
+        WHEN 'consult' THEN coalesce(json_extract(details,'$.consultation.id'),json_extract(details,'$.id'),
+          CASE WHEN body=('Started consultation ' || CAST(substr(body,22) AS INTEGER) || '.')
+            THEN CAST(substr(body,22) AS INTEGER) END)
+        END AS id
+      FROM receipts
+    ), positions AS (
+      SELECT 'elicitation' AS type, id, source_seq AS seq FROM elicitations
+        WHERE requester_id=?1 AND source_seq BETWEEN ?2 AND ?3
+      UNION ALL
+      SELECT 'consultation', id, source_seq FROM consultations
+        WHERE requester_id=?1 AND source_seq BETWEEN ?2 AND ?3
+      UNION ALL
+      SELECT 'elicitation', e.id, min(r.seq) FROM identities r JOIN elicitations e ON e.id=r.id
+        WHERE r.name='elicit' AND e.requester_id=?1 AND e.source_seq IS NULL GROUP BY e.id
+      UNION ALL
+      SELECT 'consultation', c.id, min(r.seq) FROM identities r JOIN consultations c ON c.id=r.id
+        WHERE r.name='consult' AND c.requester_id=?1 AND c.source_seq IS NULL GROUP BY c.id
+    )
+    SELECT p.type AS type, p.id AS id, p.seq AS seq, json_extract(e.spec,'$.title') AS title,
+      e.status, NULL AS phase, e.task_id AS task, e.created_at AS createdAt, e.resolved_at AS resolvedAt
+    FROM positions p JOIN elicitations e ON p.type='elicitation' AND e.id=p.id
+    WHERE NOT EXISTS (SELECT 1 FROM consultations c WHERE json_extract(c.record,'$.elicitationId')=e.id)
+    UNION ALL
+    SELECT p.type,p.id,p.seq,json_extract(c.record,'$.title'),
+      CASE WHEN json_extract(c.record,'$.phase') IN ('complete','cancelled') THEN json_extract(c.record,'$.phase') ELSE 'pending' END,
+      json_extract(c.record,'$.phase'),json_extract(c.record,'$.task'),
+      json_extract(c.record,'$.createdAt'),json_extract(c.record,'$.resolvedAt')
+    FROM positions p JOIN consultations c ON p.type='consultation' AND c.id=p.id
+    ORDER BY 3,8,1,2
+  `)
+    .all(requester, from, through);
+  return rows.map(({ phase, ...row }) => (phase === null ? row : { ...row, phase }) as unknown as DecisionAnchor);
+}

@@ -1,8 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
   validateElicitationAnswer,
+  validateDecisionFeedback,
   validateElicitationSpec,
   type Elicitation,
+  type DecisionFeedback,
   type ElicitationSpec,
 } from "./core/elicitation.ts";
 
@@ -27,12 +29,14 @@ export function elicitationStore(
   transaction: <T>(work: () => T) => T,
   deliver: (id: string, text: string) => void,
 ) {
-  const projection = `SELECT e.id,e.requester_id,t.name AS requester,e.task_id AS task,e.spec,e.status,e.answer,e.created_at AS createdAt,e.resolved_at AS resolvedAt FROM elicitations e LEFT JOIN trajectories t ON t.id=e.requester_id`;
+  const projection = `SELECT e.id,e.requester_id,t.name AS requester,e.task_id AS task,e.spec,e.status,e.answer,e.created_at AS createdAt,e.resolved_at AS resolvedAt,e.feedback,(SELECT c.id FROM consultations c WHERE json_extract(c.record,'$.elicitationId')=e.id LIMIT 1) AS consultationId FROM elicitations e LEFT JOIN trajectories t ON t.id=e.requester_id`;
   const decode = (r: Record<string, unknown>): Elicitation => {
-    const { requester_id, ...row } = r;
+    const { requester_id, feedback, consultationId, ...row } = r;
     return {
       ...row,
       requesterId: requester_id,
+      ...(feedback === null ? {} : { feedback: JSON.parse(String(feedback)) }),
+      ...(consultationId === null ? {} : { consultationId: Number(consultationId) }),
       spec: JSON.parse(String(row.spec)),
       answer: row.answer === null ? null : JSON.parse(String(row.answer)),
     } as Elicitation;
@@ -45,28 +49,46 @@ export function elicitationStore(
   function get(id: number) {
     return decode(row(id));
   }
-  function settle(id: number, status: "answered" | "cancelled", answer?: unknown) {
+  function settle(id: number, status: "answered" | "cancelled", answer?: unknown, feedback?: DecisionFeedback) {
     return transaction(() => {
       const previous = row(id);
       if (previous.status !== "pending") throw new Error(`Elicitation ${id} is already ${previous.status}.`);
-      if (status === "answered") validateElicitationAnswer(decode(previous).spec, answer);
-      db.prepare("UPDATE elicitations SET status=?,answer=?,resolved_at=? WHERE id=?").run(
+      if (status === "answered") {
+        const { spec } = decode(previous);
+        if (
+          db
+            .prepare(
+              `SELECT 1 FROM consultations WHERE json_extract(record,'$.elicitationId')=? AND json_extract(record,'$.phase')='followup'`,
+            )
+            .get(id)
+        )
+          throw new Error("Wait for the consultation follow-up to finish before answering.");
+        validateElicitationAnswer(spec, answer);
+        if (feedback !== undefined) validateDecisionFeedback(spec, feedback);
+      }
+      db.prepare("UPDATE elicitations SET status=?,answer=?,resolved_at=?,feedback=? WHERE id=?").run(
         status,
         status === "answered" ? JSON.stringify(answer) : null,
         new Date().toISOString(),
+        feedback === undefined ? null : JSON.stringify(feedback),
         id,
       );
       const result = get(id);
       if (previous.requester_id !== null)
         deliver(
           String(previous.requester_id),
-          `Elicitation ${id} ${status}${status === "answered" ? `: ${JSON.stringify(result.answer)}` : "."}`,
+          `Elicitation ${id} ${status}${status === "answered" ? `: ${JSON.stringify(result.answer)}${feedback ? `; feedback: ${JSON.stringify(feedback)}` : ""}` : "."}`,
         );
       return result;
     });
   }
   return {
-    create(requesterId: string | null, task: number | null, spec: ElicitationSpec) {
+    create(
+      requesterId: string | null,
+      task: number | null,
+      spec: ElicitationSpec,
+      position?: { seq: number; callId: number | null },
+    ) {
       validateElicitationSpec(spec);
       return transaction(() => {
         if (
@@ -80,8 +102,14 @@ export function elicitationStore(
           throw new Error("Elicitation task is missing or closed.");
         const id = Number(
           db
-            .prepare("INSERT INTO elicitations(requester_id,task_id,spec,created_at) VALUES(?,?,?,?)")
-            .run(requesterId, task, JSON.stringify(spec), new Date().toISOString()).lastInsertRowid,
+            .prepare("INSERT INTO elicitations(requester_id,task_id,spec,created_at,source_seq) VALUES(?,?,?,?,?)")
+            .run(
+              requesterId,
+              task,
+              JSON.stringify(spec),
+              new Date().toISOString(),
+              position && (position.seq >= 0 || position.callId !== null) ? position.seq : null,
+            ).lastInsertRowid,
         );
         return get(id);
       });
@@ -90,7 +118,7 @@ export function elicitationStore(
     owner: (id: number) => row(id).requester_id as string | null,
     list: () => db.prepare(`${projection} ORDER BY e.id`).all().map(decode),
     pending: () => db.prepare(`${projection} WHERE e.status='pending' ORDER BY e.id`).all().map(decode),
-    answer: (id: number, answer: unknown) => settle(id, "answered", answer),
+    answer: (id: number, answer: unknown, feedback?: DecisionFeedback) => settle(id, "answered", answer, feedback),
     cancel: (id: number) => settle(id, "cancelled"),
     cancelTask: (task: number) =>
       db

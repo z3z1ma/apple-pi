@@ -4,7 +4,34 @@ import type { DecisionHistoryFilter, DecisionHistoryPage, DecisionHistoryRow } f
 // Rebuildable read projection, additive without changing the durable record schema. The epochs are incremented
 // transactionally even when a task closes or a requester retires, or an older build writes to this workspace.
 export function installDecisionHistory(db: DatabaseSync) {
+  // Optional metadata, not a new durable schema version: older records and older hosts remain readable.
+  for (const table of ["elicitations", "consultations"]) {
+    if (
+      !db
+        .prepare(`PRAGMA table_info(${table})`)
+        .all()
+        .some((r) => r.name === "source_seq")
+    )
+      db.exec(`ALTER TABLE ${table} ADD COLUMN source_seq INTEGER`);
+    db.exec(`CREATE INDEX IF NOT EXISTS decision_${table}_source ON ${table}(requester_id,source_seq)`);
+  }
+  if (
+    !db
+      .prepare("PRAGMA table_info(elicitations)")
+      .all()
+      .some((r) => r.name === "feedback")
+  )
+    db.exec("ALTER TABLE elicitations ADD COLUMN feedback TEXT CHECK(feedback IS NULL OR json_valid(feedback))");
+  if (
+    !db
+      .prepare("PRAGMA table_info(consultation_attempts)")
+      .all()
+      .some((r) => r.name === "followup_id")
+  )
+    db.exec("ALTER TABLE consultation_attempts ADD COLUMN followup_id INTEGER");
   db.exec(`
+    CREATE INDEX IF NOT EXISTS decision_script_calls_window ON script_calls(trajectory_id,seq) WHERE name IN ('elicit','consult');
+    CREATE INDEX IF NOT EXISTS decision_consultation_link ON consultations(json_extract(record,'$.elicitationId'));
     CREATE INDEX IF NOT EXISTS decision_elicitation_requester ON elicitations(requester_id,task_id);
     CREATE INDEX IF NOT EXISTS decision_elicitation_task ON elicitations(task_id);
     CREATE INDEX IF NOT EXISTS decision_consultation_requester ON consultations(requester_id);
@@ -16,6 +43,10 @@ export function installDecisionHistory(db: DatabaseSync) {
     );
     INSERT OR IGNORE INTO decision_history_epoch VALUES(1,0,0);
   `);
+  db.exec(`CREATE TRIGGER IF NOT EXISTS decision_consultation_link_UPDATE AFTER UPDATE ON consultations
+    WHEN json_extract(old.record,'$.elicitationId') IS NOT json_extract(new.record,'$.elicitationId') BEGIN
+    UPDATE decision_history_epoch SET counts_revision=counts_revision+1; END;`);
+
   for (const table of ["elicitations", "consultations"]) {
     for (const event of ["INSERT", "UPDATE", "DELETE"]) {
       db.exec(`CREATE TRIGGER IF NOT EXISTS decision_${table}_${event} AFTER ${event} ON ${table} BEGIN
@@ -27,6 +58,9 @@ export function installDecisionHistory(db: DatabaseSync) {
 
 const types = ["elicitation", "consultation"] as const;
 type DecisionType = (typeof types)[number];
+const unlinked = `NOT EXISTS (SELECT 1 FROM consultations c WHERE json_extract(c.record,'$.elicitationId')=elicitations.id)`;
+const linked = (column: string) =>
+  `(SELECT ${column} FROM elicitations e WHERE e.id=json_extract(consultations.record,'$.elicitationId'))`;
 const phase = "json_extract(record,'$.phase')";
 const sources = {
   elicitation: {
@@ -37,7 +71,7 @@ const sources = {
     phase: "NULL",
     created: "created_at",
     resolved: "resolved_at",
-    searchable: ["spec", "answer"],
+    searchable: ["spec", "answer", "feedback"],
   },
   consultation: {
     table: "consultations",
@@ -47,12 +81,12 @@ const sources = {
     phase,
     created: "json_extract(record,'$.createdAt')",
     resolved: "json_extract(record,'$.resolvedAt')",
-    searchable: ["record"],
+    searchable: ["record", linked("spec"), linked("answer"), linked("feedback")],
   },
 };
 
-// All fragments are internal constants; user-controlled filter values are bound. A type-filtered query never
-// touches the other table. Only scalar columns cross the wire, including for a search through historical bodies.
+// All fragments are internal constants; user-controlled filter values are bound. Only scalar columns cross
+// the wire, including for a search through linked or historical bodies.
 function statusFor(type: DecisionType, status: DecisionHistoryFilter["status"]) {
   return type === "consultation" && status === "answered" ? "complete" : status;
 }
@@ -69,7 +103,7 @@ type Columns = (source: (typeof sources)[DecisionType], type: DecisionType) => s
 
 function selectRows(type: DecisionType, filter: DecisionHistoryFilter, columns: Columns, args: SQLInputValue[]) {
   const s = sources[type];
-  const where: string[] = [];
+  const where: string[] = type === "elicitation" ? [unlinked] : [];
   const bind = (sql: string, value: SQLInputValue) => {
     where.push(sql);
     args.push(value);
@@ -111,7 +145,7 @@ export function decisionHistoryStore(db: DatabaseSync) {
       if (countsRevision !== previousCountsRevision || db.isTransaction) {
         const rows = db
           .prepare(`SELECT requester_id, sum(n) AS n FROM (
-          SELECT requester_id,count(*) n FROM elicitations WHERE requester_id IS NOT NULL GROUP BY requester_id
+          SELECT requester_id,count(*) n FROM elicitations WHERE requester_id IS NOT NULL AND ${unlinked} GROUP BY requester_id
           UNION ALL SELECT requester_id,count(*) n FROM consultations WHERE requester_id IS NOT NULL GROUP BY requester_id
         ) GROUP BY requester_id`)
           .all();

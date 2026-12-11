@@ -55,43 +55,14 @@
   color: var(--fg-2);
 }
 .decision-rows {
+  display: grid;
+  gap: var(--s2);
+  align-content: start;
   overflow: auto;
   overscroll-behavior: contain;
   flex: 1;
   min-height: 0;
-  padding: 0 var(--s5);
-}
-.decision-row {
-  border-bottom: 1px solid var(--line);
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.decision-row > summary {
-  cursor: pointer;
-  padding: var(--s3) var(--s1);
-}
-.decision-row > summary:hover {
-  background: var(--bg-2);
-}
-.decision-row-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--s1) var(--s3);
-  padding-left: var(--s5);
-  color: var(--fg-3);
-  font: 400 var(--mono-s)/1.4 var(--f-mono);
-}
-.decision-row-meta [data-status="pending"] {
-  color: var(--attn);
-}
-.decision-detail {
-  min-width: 0;
-  display: grid;
-  gap: var(--s3);
-  padding: var(--s3) var(--s4);
-  background: var(--bg);
-  margin-bottom: var(--s3);
+  padding: var(--s3) var(--s5);
 }
 .decision-empty,
 .decision-error {

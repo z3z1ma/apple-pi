@@ -1,16 +1,18 @@
 // The host owns the schema and final validation. Inputs hold typed values locally, never infer an answer from prose.
-import { useContext, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { validateElicitationAnswer } from "../core/elicitation.ts";
 import type { Elicitation, ElicitationField } from "../core/elicitation.ts";
-import { openNeeds } from "./attention.ts";
-import { When } from "./shell.tsx";
+import type { Consultation } from "../core/consultation.ts";
+import type { HostState } from "./api.ts";
+import { DecisionField } from "./decision-fields.tsx";
+import { useDecisionDraft, decisionFeedback } from "./decision-drafts.ts";
+import { displayElicitationValue } from "./elicitation-value.ts";
 import { operation, showRefusal } from "./api.ts";
 import { Live } from "./facts.ts";
 import { RefChip } from "./instruments.tsx";
 import "./elicitation.css";
 
 type Value = string | string[] | number | boolean;
-type Answer = Record<string, Value>;
 type FieldProps = { field: ElicitationField; value: Value | undefined; set: (value: Value | undefined) => void };
 
 type ChoiceField = Extract<ElicitationField, { kind: "choice" | "multi_choice" }>;
@@ -46,15 +48,33 @@ function inlineRecommendation(field: ElicitationField) {
   return recommended.length > 0 && recommended.every((v) => field.options.some((o) => o.value === v));
 }
 
+// Keep locally typed whitespace while editing, but reflect an answer changed in a different decision surface.
+function useCustomDraft(value: Value | undefined, custom: string[], set: FieldProps["set"]) {
+  const signature = JSON.stringify(value);
+  const last = useRef(signature);
+  const [writing, setWriting] = useState(custom.join("\n"));
+  const [other, setOther] = useState(custom.length > 0);
+  useEffect(() => {
+    if (last.current === signature) return;
+    last.current = signature;
+    setWriting(custom.join("\n"));
+    setOther(custom.length > 0);
+  }, [signature]);
+  const publish = (next: Value | undefined) => {
+    last.current = JSON.stringify(next);
+    set(next);
+  };
+  return { writing, setWriting, other, setOther, publish };
+}
+
 function Options({ field, value, set }: ChoiceControlProps) {
   const multi = field.kind === "multi_choice";
   const values = selectedValues(value);
   const fixed = new Set(field.options.map((option) => option.value));
   const custom = values.filter((v) => !fixed.has(v));
   const recommended = inlineRecommendation(field) ? selectedValues(field.recommended) : [];
-  const [writing, setWriting] = useState(custom.join("\n"));
-  const [other, setOther] = useState(custom.length > 0);
-  const update = (selected: string[]) => set(multi ? [...new Set(selected)] : selected[0]);
+  const { writing, setWriting, other, setOther, publish } = useCustomDraft(value, custom, set);
+  const update = (selected: string[]) => publish(multi ? [...new Set(selected)] : selected[0]);
   const changeCustom = (enabled: boolean, text: string) => {
     setOther(enabled);
     setWriting(text);
@@ -267,14 +287,6 @@ function Scalar({ field, value, set }: FieldProps) {
   }
 }
 
-export function displayElicitationValue(field: ElicitationField, value: Value) {
-  const label = (v: string) =>
-    "options" in field ? (field.options.find((option) => option.value === v)?.label ?? v) : v;
-  if (Array.isArray(value))
-    return value.length ? value.map(label).join(field.kind === "ranked_choice" ? " → " : ", ") : "None";
-  return typeof value === "string" ? label(value) : typeof value === "boolean" ? (value ? "Yes" : "No") : String(value);
-}
-
 function ChoiceLimits({ field }: { field: Extract<ElicitationField, { kind: "multi_choice" }> }) {
   const min = field.min ?? (field.required === false ? 0 : 1);
   const max = field.max ?? (field.allowCustom ? 100 : field.options.length);
@@ -285,14 +297,20 @@ function ChoiceLimits({ field }: { field: Extract<ElicitationField, { kind: "mul
   );
 }
 
-function Field(props: FieldProps) {
+export type FieldFollowup = (
+  fieldId: string,
+  kind: "clarification" | "reconsideration",
+  participantIds: string[],
+  question: string,
+) => void | Promise<void>;
+
+function FieldControls({ disabled, ...props }: FieldProps & { disabled: boolean }) {
   const { field } = props;
   return (
-    <fieldset className="elicit-field">
-      <legend>
+    <fieldset className="elicit-field" disabled={disabled}>
+      <legend className="decision-sr-only">
         {field.label} {field.required === false && <small>optional</small>}
       </legend>
-      {field.description && <p className="elicit-help">{field.description}</p>}
       {field.kind === "multi_choice" && <ChoiceLimits field={field} />}
       <Scalar {...props} />
       {(field.kind === "choice" || field.kind === "multi_choice") && <Options {...props} field={field} />}
@@ -304,43 +322,70 @@ function Field(props: FieldProps) {
   );
 }
 
-function initialValue(field: ElicitationField): [string, Value][] {
-  if (field.default !== undefined) return [[field.id, field.default]];
-  if (field.kind === "multi_choice" && field.required !== false && field.min === 0) return [[field.id, []]];
-  return [];
+function FieldFeedback({
+  field,
+  value,
+  set,
+}: {
+  field: ElicitationField;
+  value: string;
+  set: (value: string) => void;
+}) {
+  return (
+    <details className="decision-field-feedback" open={value.trim() ? true : undefined}>
+      <summary>
+        Add feedback on this question <span className="count">optional</span>
+      </summary>
+      <textarea
+        aria-label={`Feedback on ${field.label}`}
+        rows={2}
+        maxLength={4000}
+        value={value}
+        onChange={(event) => set(event.target.value)}
+        placeholder="Why, a constraint, or a note for the agents…"
+      />
+    </details>
+  );
 }
 
-export function ElicitationForm({
-  elicitation,
-  onDone,
-  evidence,
-}: {
+type ElicitationFormProps = {
   elicitation: Elicitation;
   onDone: (receipt: string) => void;
   evidence?: ReactNode;
-}) {
+  consultation?: Consultation | undefined;
+  state?: HostState | undefined;
+  onFollowup?: FieldFollowup | undefined;
+  compact?: boolean | undefined;
+  heading?: boolean;
+};
+function useElicitationForm({ elicitation, consultation, onDone }: ElicitationFormProps) {
   const live = useContext(Live);
   const { spec } = elicitation;
-  const [answer, setAnswer] = useState<Answer>(() => Object.fromEntries(spec.fields.flatMap(initialValue)));
+  const { draft, update, clear } = useDecisionDraft(`elicitation:${elicitation.id}`, spec);
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
+  const [recorded, setRecorded] = useState(false);
   const locked = useRef(false);
+  const unavailable = !live || sending || recorded;
+  const disabled = unavailable || consultation?.phase === "followup";
   function set(field: string, value: Value | undefined) {
-    setAnswer((current) => {
-      const next = { ...current };
-      if (value === undefined) delete next[field];
-      else next[field] = value;
-      return next;
-    });
+    const next = { ...draft.answer };
+    if (value === undefined) delete next[field];
+    else next[field] = value;
+    update({ answer: next });
     setError("");
   }
   async function cancel() {
-    if (!live || locked.current || !confirm(`Cancel elicitation ${elicitation.id} without answering?`)) return;
+    if (!live || locked.current || !confirm(`Cancel decision without answering?`)) return;
     locked.current = true;
     setSending(true);
     try {
       const result = await operation("elicitation_cancel", { id: elicitation.id });
-      if (result) onDone(`elicitation ${elicitation.id} · cancelled`);
+      if (result) {
+        setRecorded(true);
+        clear();
+        onDone(`elicitation ${elicitation.id} · cancelled`);
+      }
     } catch (error) {
       showRefusal(String(error));
     } finally {
@@ -349,9 +394,9 @@ export function ElicitationForm({
     }
   }
   async function submit() {
-    if (!live || locked.current) return;
+    if (disabled || locked.current) return;
     try {
-      validateElicitationAnswer(spec, answer);
+      validateElicitationAnswer(spec, draft.answer);
     } catch (error) {
       return setError(error instanceof Error ? error.message : String(error));
     }
@@ -359,9 +404,17 @@ export function ElicitationForm({
     setSending(true);
     setError("");
     try {
-      const result = await operation("elicitation_answer", { id: elicitation.id, answer });
-      if (result) onDone(`elicitation ${elicitation.id} · answer recorded`);
-      else setError("Answer not recorded. Review the refusal and try again.");
+      const feedback = decisionFeedback(draft);
+      const result = await operation("elicitation_answer", {
+        id: elicitation.id,
+        answer: draft.answer,
+        ...(feedback && { feedback }),
+      });
+      if (result) {
+        setRecorded(true);
+        onDone(`elicitation ${elicitation.id} · answer recorded`);
+        clear();
+      } else setError("Answer not recorded. Review the refusal and try again.");
     } catch (error) {
       showRefusal(String(error));
       setError("Answer not recorded. Try again.");
@@ -370,121 +423,127 @@ export function ElicitationForm({
       setSending(false);
     }
   }
+  return { draft, update, error, sending, recorded, unavailable, disabled, set, cancel, submit };
+}
+type FormState = ReturnType<typeof useElicitationForm>;
+function ElicitationFields({
+  spec,
+  form,
+  consultation,
+  state,
+  compact,
+  onFollowup,
+}: {
+  spec: Elicitation["spec"];
+  form: FormState;
+  consultation?: Consultation | undefined;
+  state?: HostState | undefined;
+  compact?: boolean | undefined;
+  onFollowup?: FieldFollowup | undefined;
+}) {
+  const { draft, disabled, set, update } = form;
+  return (
+    <div className="elicit-fields">
+      {spec.fields.map((field) => (
+        <DecisionField
+          key={field.id}
+          field={field}
+          consultation={consultation}
+          state={state}
+          compact={compact}
+          onFollowup={!disabled ? onFollowup : undefined}
+        >
+          <FieldControls
+            field={field}
+            value={Object.hasOwn(draft.answer, field.id) ? draft.answer[field.id] : undefined}
+            set={(value) => set(field.id, value)}
+            disabled={disabled}
+          />
+          <fieldset disabled={disabled} className="decision-feedback-controls">
+            <FieldFeedback
+              field={field}
+              value={draft.feedback[field.id] ?? ""}
+              set={(text) => update({ feedback: { ...draft.feedback, [field.id]: text } })}
+            />
+          </fieldset>
+        </DecisionField>
+      ))}
+    </div>
+  );
+}
+function FormActions({ form, consultation }: { form: FormState; consultation?: Consultation | undefined }) {
+  const { error, sending, recorded, unavailable, disabled, cancel } = form;
+  return (
+    <div className="elicit-actions">
+      {error && (
+        <p className="refused" role="alert">
+          {error}
+        </p>
+      )}
+      {consultation?.phase === "followup" && (
+        <p className="count" role="status">
+          Follow-up in progress. Your draft is kept; submit after the replies arrive.
+        </p>
+      )}
+      <div className="act">
+        <button type="button" className="link" disabled={unavailable} onClick={() => void cancel()}>
+          Cancel decision
+        </button>
+        <button className="btn primary send" type="submit" disabled={disabled}>
+          {recorded ? "Recorded" : sending ? "Recording…" : "Submit answer"}
+        </button>
+      </div>
+    </div>
+  );
+}
+export function ElicitationForm(props: ElicitationFormProps) {
+  const { elicitation, evidence, consultation, state, onFollowup, compact, heading = true } = props;
+  const { spec } = elicitation;
+  const form = useElicitationForm(props);
   return (
     <>
-      <h2 className="question">{spec.title}</h2>
+      {heading && <h2 className="question">{spec.title}</h2>}
       {spec.description && <p className="elicit-description">{spec.description}</p>}
-      {spec.refs?.length ? (
+      {!!spec.refs?.length && (
         <section className="evidence">
           <span className="label">Evidence</span>
           {spec.refs.map((ref) => (
             <RefChip key={ref} value={ref} />
           ))}
         </section>
-      ) : null}
+      )}
       {evidence}
       <form
         className="elicit-form"
-        aria-busy={sending}
+        aria-busy={form.sending}
         onSubmit={(event) => {
           event.preventDefault();
-          void submit();
+          void form.submit();
         }}
       >
-        <fieldset className="elicit-fields" disabled={!live || sending}>
-          {spec.fields.map((field) => (
-            <Field
-              key={field.id}
-              field={field}
-              value={Object.hasOwn(answer, field.id) ? answer[field.id] : undefined}
-              set={(value) => set(field.id, value)}
-            />
-          ))}
-        </fieldset>
-        <div className="elicit-actions">
-          {error && (
-            <p className="refused" role="alert">
-              {error}
-            </p>
-          )}
-          <div className="act">
-            <button type="button" className="link" disabled={!live || sending} onClick={() => void cancel()}>
-              Cancel elicitation
-            </button>
-            <button className="btn primary send" type="submit" disabled={!live || sending}>
-              {sending ? "Recording…" : "Submit answer"}
-            </button>
-          </div>
-        </div>
+        <ElicitationFields
+          spec={spec}
+          form={form}
+          consultation={consultation}
+          state={state}
+          compact={compact}
+          onFollowup={onFollowup}
+        />
+        <label className="decision-rationale">
+          <span>
+            Why this decision? <span className="count">optional · shared with the agents</span>
+          </span>
+          <textarea
+            rows={2}
+            maxLength={12000}
+            value={form.draft.rationale}
+            disabled={form.disabled}
+            onChange={(event) => form.update({ rationale: event.target.value })}
+            placeholder="What should the agents understand about your choice?"
+          />
+        </label>
+        <FormActions form={form} consultation={consultation} />
       </form>
     </>
-  );
-}
-
-export function ElicitationRecord({ elicitation }: { elicitation: Elicitation }) {
-  const { spec } = elicitation;
-  return (
-    <details className="elicit-record">
-      <summary>
-        <b>{spec.title}</b>{" "}
-        <span>
-          {elicitation.status} · #{elicitation.id} · <When at={elicitation.resolvedAt ?? elicitation.createdAt} />
-        </span>
-      </summary>
-      <ElicitationRecordBody elicitation={elicitation} />
-    </details>
-  );
-}
-
-export function ElicitationRecordBody({
-  elicitation,
-  onAnswer,
-}: {
-  elicitation: Elicitation;
-  onAnswer?: (() => void) | undefined;
-}) {
-  const { spec } = elicitation;
-  return (
-    <>
-      {spec.description && <p className="elicit-description">{spec.description}</p>}
-      {spec.refs?.length ? (
-        <div className="evidence">
-          {spec.refs.map((ref) => (
-            <RefChip key={ref} value={ref} />
-          ))}
-        </div>
-      ) : null}
-      {elicitation.status === "pending" ? (
-        <button
-          className="btn primary"
-          onClick={() => {
-            onAnswer?.();
-            openNeeds(`elicitation:${elicitation.id}`);
-          }}
-        >
-          Answer
-        </button>
-      ) : (
-        <RecordedFields elicitation={elicitation} />
-      )}
-    </>
-  );
-}
-
-function RecordedFields({ elicitation }: { elicitation: Elicitation }) {
-  if (elicitation.status !== "answered" || !elicitation.answer)
-    return <p className="elicit-help">No answer recorded.</p>;
-  const answer = elicitation.answer;
-  return (
-    <dl className="elicit-recorded-fields">
-      {elicitation.spec.fields.map((field) => (
-        <div key={field.id}>
-          <dt>{field.label}</dt>
-          <dd>
-            {Object.hasOwn(answer, field.id) ? displayElicitationValue(field, answer[field.id]!) : "Not answered"}
-          </dd>
-        </div>
-      ))}
-    </dl>
   );
 }

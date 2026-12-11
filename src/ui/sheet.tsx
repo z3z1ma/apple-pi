@@ -10,8 +10,7 @@ import { AgentView, agentHome, Linked, refPattern, RefChip, taskHome, Workspace 
 import { Kbd, KEYS, typing } from "./keys.tsx";
 import { agentStyle, Mark, viewTitle } from "./marks.tsx";
 import { When } from "./shell.tsx";
-import { ElicitationForm } from "./elicitation.tsx";
-import { ConsultationDecision, ConsultationEvidence } from "./consultation.tsx";
+import { DecisionCard } from "./decision-card.tsx";
 import "./sheet.css";
 
 function arrival(state: HostState, name: string) {
@@ -282,25 +281,6 @@ function Evidence({ refs }: { refs: string[] }) {
   );
 }
 
-function Elicit({
-  state,
-  need,
-  onDone,
-}: {
-  state: HostState;
-  need: Extract<Need, { elicitation: unknown }>;
-  onDone: (receipt: string) => void;
-}) {
-  const consultation = state.consultations?.find((c) => c.elicitationId === need.elicitation.id);
-  return (
-    <ElicitationForm
-      elicitation={need.elicitation}
-      onDone={onDone}
-      evidence={consultation && <ConsultationEvidence consultation={consultation} compact />}
-    />
-  );
-}
-
 function plainKey(event: KeyboardEvent) {
   return !event.metaKey && !event.ctrlKey && !event.altKey && !typing(event.target);
 }
@@ -310,8 +290,30 @@ function needDetail(need: Need) {
 }
 
 function StructuredNeed({ state, need, onDone }: { state: HostState; need: Need; onDone: (receipt: string) => void }) {
-  if ("elicitation" in need) return <Elicit state={state} need={need} onDone={onDone} />;
-  if ("consultation" in need) return <ConsultationDecision consultation={need.consultation} onDone={onDone} />;
+  if ("elicitation" in need) {
+    const consultation = state.consultations?.find((c) => c.elicitationId === need.elicitation.id);
+    return (
+      <DecisionCard
+        type={consultation ? "consultation" : "elicitation"}
+        id={consultation?.id ?? need.elicitation.id}
+        state={state}
+        surface="sheet"
+        initiallyOpen
+        onDone={onDone}
+      />
+    );
+  }
+  if ("consultation" in need)
+    return (
+      <DecisionCard
+        type="consultation"
+        id={need.consultation.id}
+        state={state}
+        surface="sheet"
+        initiallyOpen
+        onDone={onDone}
+      />
+    );
   return null;
 }
 

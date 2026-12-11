@@ -1,9 +1,11 @@
+import { DecisionCard } from "./decision-card.tsx";
 import { DecisionHistory } from "./decision-history.tsx";
 import { RecordFind, findScope, revealHit } from "./record-find.tsx";
 import { hitLine, type RecordHit } from "./record-find-model.ts";
 import { AnnotationButton, useAnnotation } from "./annotations.tsx";
 import {
   useRecordData,
+  useDecisionAnchors,
   useRecordFolds,
   useRecordContext,
   useRecordIndex,
@@ -59,6 +61,7 @@ import {
   clock,
   type BashDetails,
   type CommandRecord,
+  type DecisionAnchor,
   type DeliveryDetails,
   type HostState,
   type Inference,
@@ -1752,6 +1755,7 @@ type ItemProps = {
   name: string;
   owner: string;
   people?: HostState | undefined;
+  decisionState?: HostState | undefined;
   records: CommandRecord[];
   calls: ScriptCall[];
   live: AgentSessionEvent | null;
@@ -1951,6 +1955,14 @@ function ItemEdit({ edit }: { edit: Edit }) {
   );
 }
 
+function DecisionAnchors({ rows, state }: { rows?: DecisionAnchor[] | undefined; state?: HostState | undefined }) {
+  return rows?.map((row) => (
+    <div key={`${row.type}:${row.id}`} data-decision-anchor={`${row.type}:${row.id}`}>
+      <DecisionCard type={row.type} id={row.id} summary={row} state={state} compact />
+    </div>
+  ));
+}
+
 function ItemNotes({ props, livePage }: { props: ItemProps; livePage: boolean }) {
   const { forked, people, item, records, act } = props;
   return (
@@ -2027,8 +2039,10 @@ function ItemFoot({ props, shown }: { props: ItemProps; shown: number[] }) {
 }
 
 const entrySteps: Record<string, number> = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 };
+const insideDecision = (target: EventTarget | null) =>
+  target instanceof Element && Boolean(target.closest("[data-decision-anchor]"));
 function modifiedEntryKey(event: import("react").KeyboardEvent<HTMLElement>) {
-  return event.metaKey || event.ctrlKey || event.altKey || typing(event.target);
+  return event.metaKey || event.ctrlKey || event.altKey || typing(event.target) || insideDecision(event.target);
 }
 function entrySelectionMenuKey(event: import("react").KeyboardEvent<HTMLElement>, act: Acts) {
   if (!isMenuKey(event) || !act.selectionMenu(event.currentTarget)) return false;
@@ -2041,14 +2055,14 @@ function itemEvents({ act, item, chosen }: ItemProps, keys: Record<string, () =>
     onFocus: (event: import("react").FocusEvent<HTMLElement>) =>
       event.target === event.currentTarget && event.currentTarget.matches(":focus-visible") && act.choose(item),
     onClick: (event: import("react").MouseEvent<HTMLElement>) =>
-      !(event.target as HTMLElement).closest("button, a, summary, pre, input, textarea") &&
+      !(event.target as HTMLElement).closest("button, a, summary, pre, input, textarea, [data-decision-anchor]") &&
       getSelection()?.isCollapsed !== false &&
       act.choose(chosen ? null : item),
     onPointerDown: (event: import("react").PointerEvent<HTMLElement>) => {
-      if (event.button === 2 && !typing(event.target)) event.preventDefault();
+      if (event.button === 2 && !typing(event.target) && !insideDecision(event.target)) event.preventDefault();
     },
     onContextMenu: (event: import("react").MouseEvent<HTMLElement>) => {
-      if (event.defaultPrevented || typing(event.target)) return;
+      if (event.defaultPrevented || typing(event.target) || insideDecision(event.target)) return;
       const point = { x: event.clientX, y: event.clientY };
       if (act.selectionMenu(event.currentTarget, point)) {
         event.preventDefault();
@@ -2116,6 +2130,7 @@ const ItemView = memo(function ItemView(props: ItemProps) {
         <ItemMargin props={props} ancestral={ancestral} />
         <div className="bd">
           <ItemBody item={item} ctx={ctx} />
+          <DecisionAnchors rows={item.decisions} state={props.decisionState} />
           {edit && <ItemEdit edit={edit} />}
           <ItemNotes props={props} livePage={livePage} />
         </div>
@@ -2244,7 +2259,24 @@ function FailedEndState({ info, onWrite }: { info: TrajectoryInfo; onWrite: (tex
   );
 }
 
-function AskedEndState({ name, ask }: { name: string; ask: NonNullable<ReturnType<typeof activity>["ask"]> }) {
+function AskedEndState({
+  name,
+  ask,
+  state,
+  anchors,
+}: {
+  name: string;
+  ask: NonNullable<ReturnType<typeof activity>["ask"]>;
+  state: HostState;
+  anchors: DecisionAnchor[];
+}) {
+  const { kind, id } = ask;
+  const linked = kind === "elicitation" ? state.consultations?.find((c) => c.elicitationId === id) : undefined;
+  if (
+    kind !== "request" &&
+    anchors.some((a) => (linked ? a.type === "consultation" && a.id === linked.id : a.type === kind && a.id === id))
+  )
+    return null;
   return (
     <div className="end-state needs" role="status">
       <p className="end-fact">
@@ -2265,12 +2297,14 @@ function EndState({
   state,
   info,
   empty,
+  anchors,
   onWrite,
 }: {
   name: string;
   state?: HostState | undefined;
   info?: TrajectoryInfo | undefined;
   empty: boolean;
+  anchors: DecisionAnchor[];
   onWrite: (text: string) => void;
 }) {
   const now = useNow();
@@ -2278,7 +2312,7 @@ function EndState({
   if (!info) return <p className="end-state">No agent named {name}.</p>;
   if (info.state === "running") return null;
   const doing = activity(state, info, now);
-  if (doing.ask) return <AskedEndState name={name} ask={doing.ask} />;
+  if (doing.ask) return <AskedEndState name={name} ask={doing.ask} state={state} anchors={anchors} />;
   if (info.interrupted)
     return (
       <div className="end-state" role="status">
@@ -2392,7 +2426,7 @@ function recordKey(event: globalThis.KeyboardEvent, target: HTMLElement) {
     !event.ctrlKey &&
     !event.altKey &&
     !typing(target) &&
-    !target.closest?.("dialog, [popover], .log article.entry[tabindex]")
+    !target.closest?.("dialog, [popover], .log article.entry[tabindex], [data-decision-anchor]")
   );
 }
 const nodeElement = (node: Node | null) => (node instanceof Element ? node : node?.parentElement) ?? null;
@@ -2415,11 +2449,18 @@ function proseSelection(chosen: Selection, article: HTMLElement) {
   const focus = nodeElement(chosen.focusNode)?.closest(".said");
   return Boolean(anchor && focus && article.contains(anchor) && article.contains(focus));
 }
+function selectedEntryArticle(chosen: Selection) {
+  const a = nodeElement(chosen.anchorNode),
+    b = nodeElement(chosen.focusNode);
+  if (insideDecision(a) || insideDecision(b)) return;
+  const article = a?.closest<HTMLElement>("article.entry[data-entry]");
+  return article === b?.closest("article.entry[data-entry]") ? article : undefined;
+}
 function quoteSelection(log: HTMLElement | null): SelectedQuote | undefined {
   const chosen = getSelection();
   if (!chosen || chosen.isCollapsed || !log?.contains(chosen.anchorNode) || !chosen.toString().trim()) return;
-  const article = nodeElement(chosen.anchorNode)?.closest<HTMLElement>("article.entry[data-entry]");
-  if (!article || article !== nodeElement(chosen.focusNode)?.closest("article.entry[data-entry]")) return;
+  const article = selectedEntryArticle(chosen);
+  if (!article) return;
   const reference = selectedReference(chosen, article);
   return { words: chosen.toString(), reference, entry: article.dataset.entry!, prose: proseSelection(chosen, article) };
 }
@@ -2933,10 +2974,12 @@ export function TrajectoryView({
   const { line } = useRoute();
   const arriving = useRef<LineSelection | null>(null);
 
+  const anchors = useDecisionAnchors(key, findScope(retired, info), entries, state);
   const { setup, items, turns, byCall, byLeaf, itemOf, sawAt, byResponse, answered } = useRecordIndex(
     entries,
     inferences,
     records,
+    anchors,
   );
   const projected = useMemo(() => conversationTurns(turns, byCall), [turns, byCall]);
   const latestWorkerReply = useMemo(() => workerReply(info, turns, projected), [info, turns, projected]);
@@ -3261,7 +3304,7 @@ export function TrajectoryView({
     );
     log.querySelectorAll("[data-last]").forEach((element) => observer.observe(element));
     return () => observer.disconnect();
-  }, [entries, folds, detail, info?.id]);
+  }, [items, folds, detail, info?.id]);
 
   // A window shorter than the view, or read back to within a view of its top, reads further back.
   useEffect(() => {
@@ -3421,6 +3464,7 @@ export function TrajectoryView({
         name={name}
         owner={ownerAt(first.seq)}
         people={people}
+        decisionState={item.decisions?.length ? state : undefined}
         records={records}
         calls={calls}
         live={itemLive(item, partial)}
@@ -3472,7 +3516,7 @@ export function TrajectoryView({
             />
           );
         })
-      : facts?.failed.map((item) => draw(item));
+      : work.filter((item) => item.decisions?.length || facts?.failed.includes(item)).map((item) => draw(item));
   }
   function toggleActivity(prefix: "p" | "w", key: number, open: boolean) {
     const log = logRef.current;
@@ -3675,7 +3719,8 @@ export function TrajectoryView({
   }
 
   function drawSetup() {
-    if (detail === "conversation") return null;
+    const setupDecisions = anchors.filter((row) => row.seq === -1 || setup.some((e) => e.seq === row.seq));
+    if (detail === "conversation") return <DecisionAnchors rows={setupDecisions} state={state} />;
     return (
       <>
         {calls
@@ -3683,10 +3728,18 @@ export function TrajectoryView({
           .map((call) => (
             <ScriptCallRow key={`c${call.id}`} call={call} />
           ))}
+        <DecisionAnchors rows={setupDecisions.filter((row) => row.seq === -1)} state={state} />
         {setup.length > 0 && <Setup entries={setup} />}
-        {setup.flatMap(({ seq }) =>
-          calls.filter((call) => call.seq === seq).map((call) => <ScriptCallRow key={`c${call.id}`} call={call} />),
-        )}
+        {setup.map(({ seq }) => (
+          <Fragment key={seq}>
+            {calls
+              .filter((call) => call.seq === seq)
+              .map((call) => (
+                <ScriptCallRow key={`c${call.id}`} call={call} />
+              ))}
+            <DecisionAnchors rows={setupDecisions.filter((row) => row.seq === seq)} state={state} />
+          </Fragment>
+        ))}
       </>
     );
   }
@@ -3702,7 +3755,14 @@ export function TrajectoryView({
         {full ? turns.map((turn, index) => drawTurn(turn, index)) : drawConversation()}
         {!turns.length && streaming && <Streaming state={state} name={name} text={streaming} />}
         {!retired && (
-          <EndState name={name} state={state} info={info} empty={entries.length === 0 && !partial} onWrite={onWrite} />
+          <EndState
+            name={name}
+            state={state}
+            info={info}
+            empty={entries.length === 0 && !partial}
+            anchors={anchors}
+            onWrite={onWrite}
+          />
         )}
       </div>
     );

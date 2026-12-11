@@ -58,7 +58,8 @@ export const humanVisibleCalls = (item: Item) =>
   callsOf(assistantOf(item)).filter(
     (call) => canonicalOperationName(call.name) === "exit" || (call.name === "send" && humanSend(item, call)),
   );
-export const humanFacing = (item: Item) => fromHuman(item) || humanVisibleCalls(item).length > 0;
+export const humanFacing = (item: Item) =>
+  fromHuman(item) || Boolean(item.decisions?.length) || humanVisibleCalls(item).length > 0;
 
 // Host notices (task updates, debt replies, context adoption) are routine traffic. The kind
 // identifies interruptions; legacy stop/error facts use stable host-generated text patterns.

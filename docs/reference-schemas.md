@@ -43,6 +43,7 @@ HTTP discovery lists built-in operations regardless of whether the caller can ex
 | `introspect` | Yes | Yes | Model or HTTP |
 | `verify` | Yes | Yes | Model or HTTP |
 | `consultation_decide` | No | Yes | Human HTTP only |
+| `consultation_followup` | No | Yes | Human HTTP only |
 | `ephemeral_ask` | No | Yes | Human HTTP only |
 | `ephemeral_cancel` | No | Yes | Human HTTP only |
 | `elicitation_answer` | No | Yes | Human HTTP only |
@@ -3367,8 +3368,80 @@ Current browser record schema ID: `-1728100590`. Supported legacy IDs: `-7840362
     "id": {
       "type": "integer"
     },
-    "decision": {}
+    "decision": {},
+    "feedback": {
+      "type": "object",
+      "properties": {
+        "rationale": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12000
+        },
+        "fields": {
+          "type": "object",
+          "patternProperties": {
+            "^[A-Za-z][A-Za-z0-9_-]{0,63}$": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4000
+            }
+          }
+        }
+      },
+      "additionalProperties": false
+    }
   }
+}
+```
+
+### Browser consultation_followup
+
+```json schema
+{
+  "type": "object",
+  "required": [
+    "id",
+    "fieldId",
+    "question",
+    "kind"
+  ],
+  "properties": {
+    "id": {
+      "type": "integer"
+    },
+    "fieldId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "question": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000
+    },
+    "kind": {
+      "anyOf": [
+        {
+          "type": "string",
+          "const": "clarification"
+        },
+        {
+          "type": "string",
+          "const": "reconsideration"
+        }
+      ]
+    },
+    "participantIds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "maxItems": 12,
+      "uniqueItems": true
+    }
+  },
+  "additionalProperties": false
 }
 ```
 
@@ -3441,7 +3514,28 @@ Current browser record schema ID: `-1728100590`. Supported legacy IDs: `-7840362
     "id": {
       "type": "integer"
     },
-    "answer": {}
+    "answer": {},
+    "feedback": {
+      "type": "object",
+      "properties": {
+        "rationale": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12000
+        },
+        "fields": {
+          "type": "object",
+          "patternProperties": {
+            "^[A-Za-z][A-Za-z0-9_-]{0,63}$": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4000
+            }
+          }
+        }
+      },
+      "additionalProperties": false
+    }
   },
   "additionalProperties": false
 }

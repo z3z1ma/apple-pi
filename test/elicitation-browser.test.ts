@@ -6,6 +6,7 @@ import type { ElicitationSpec } from "../src/core/elicitation.ts";
 import {
   call,
   launchBrowser,
+  openTask,
   say,
   scriptedProvider,
   send,
@@ -66,7 +67,7 @@ test("a pending rich elicitation survives reload; native inputs record only expl
   });
   assert.ok(layout.scrolled > 0);
   assert.ok(Math.abs(layout.bottom - layout.first) <= 2 && Math.abs(layout.bottom - layout.last) <= 2);
-  const reason = sheet.getByLabel("Reason", { exact: true });
+  const reason = sheet.getByRole("textbox", { name: "Reason", exact: true });
   assert.equal(await reason.inputValue(), "Default reason");
   const compact = (await reason.boundingBox())!;
   await reason.fill("Line one\nLine two\nLine three");
@@ -79,7 +80,7 @@ test("a pending rich elicitation survives reload; native inputs record only expl
   assert.equal(await flag.getByRole("radio", { name: /No Recommended/ }).isChecked(), false);
   await flag.getByRole("radio", { name: /No Recommended/ }).check();
   await flag.getByRole("button", { name: "Clear selection" }).click();
-  const amount = sheet.getByLabel("Amount", { exact: true });
+  const amount = sheet.getByRole("spinbutton", { name: "Amount", exact: true });
   assert.ok((await amount.boundingBox())!.width < compact.width / 2);
   await amount.fill("0");
   const plan = sheet.getByRole("group", { name: "Plan", exact: true });
@@ -125,7 +126,10 @@ test("a pending rich elicitation survives reload; native inputs record only expl
   const decisionHistory = page.getByRole("dialog", { name: "Decision history" });
   assert.equal(await decisionHistory.isVisible(), false);
   await decisions.click();
-  await decisionHistory.locator("summary", { hasText: spec.title }).click();
+  await decisionHistory
+    .locator(".collaborative-decision", { hasText: spec.title })
+    .getByRole("button", { name: /Show details|View deliberation/ })
+    .click();
   await page.locator(".elicit-recorded-fields", { hasText: "Ship in stages" }).waitFor();
   assert.match(await page.locator(".elicit-recorded-fields").innerText(), /Beta → Alpha/);
   assert.match(await page.locator(".elicit-recorded-fields").innerText(), /Not answered/);
@@ -134,7 +138,10 @@ test("a pending rich elicitation survives reload; native inputs record only expl
   await page.reload();
   await page.setViewportSize({ width: 390, height: 844 });
   await decisions.click();
-  await decisionHistory.locator("summary", { hasText: spec.title }).click();
+  await decisionHistory
+    .locator(".collaborative-decision", { hasText: spec.title })
+    .getByRole("button", { name: /Show details|View deliberation/ })
+    .click();
   await decisionHistory.getByText("Ship in stages", { exact: true }).waitFor();
   const bounds = await decisionHistory.boundingBox();
   assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 390);
@@ -177,31 +184,59 @@ test("linked consultation advice and tied votes appear beside the form; task rec
     title: "Choose release",
     fields: [{ id: "plan", label: "Plan", kind: "choice", options }],
   };
-  await host.call(null, "consult", { task: 1, title: "Release review", elicitation, reviewDecision: true });
+  await host.call("Mira", "consult", { task: 1, title: "Release review", elicitation, reviewDecision: true });
   await until(() => host.store.consultations.get(1).phase === "awaiting_decision", "consultation ready");
   const browser = await launchBrowser();
   const server = await serve(host, 0, () => {});
   const page = await browser.newPage();
   await page.goto(server.launch());
+  await openTask(page, "Release task");
+  const taskConsultation = page.getByRole("region", { name: "Consultations" }).locator(".collaborative-decision");
+  await taskConsultation.waitFor();
+  await page.getByRole("region", { name: "Elicitations" }).waitFor({ state: "hidden" });
+  assert.equal(await taskConsultation.count(), 1);
+  await taskConsultation.getByRole("button", { name: "Review & decide" }).click();
+  await taskConsultation.getByRole("radio", { name: "Beta", exact: true }).check();
   const need = page.locator("nav .need", { hasText: elicitation.title });
   await need.click();
   const sheet = page.locator("dialog.sheet[open]");
-  await sheet.getByText("Independent judgments", { exact: true }).waitFor();
-  await sheet.getByText("Peer review", { exact: true }).waitFor();
-  assert.match(await sheet.locator(".consult-votes").first().innerText(), /1 · Alpha[\s\S]*1 · Beta/);
-  await sheet.locator(".consult-opinions summary").first().click();
-  assert.match(await sheet.locator(".consult-evidence").innerText(), /Keep minority view/);
-  await sheet.getByRole("radio", { name: "Beta", exact: true }).check();
+  const comparison = sheet.getByLabel("Recommendations by option");
+  await comparison.waitFor();
+  assert.match(await comparison.locator(".df-option", { hasText: "Alpha" }).innerText(), /Mira/);
+  assert.match(await comparison.locator(".df-option", { hasText: "Beta" }).innerText(), /Kit/);
+  await comparison.getByRole("button", { name: /Read Mira’s reasoning/ }).click();
+  const participant = sheet.locator(".df-participant[open]");
+  await participant.locator(".df-turns").getByText("Independent judgment", { exact: true }).waitFor();
+  await participant.locator(".df-turns").getByText("Peer review", { exact: true }).waitFor();
+  assert.match(await participant.innerText(), /Keep minority view/);
+  assert.ok(
+    await sheet.getByRole("radio", { name: "Beta", exact: true }).isChecked(),
+    "the same draft appears in Needs you",
+  );
   await sheet.getByRole("button", { name: "Submit answer" }).click();
   await need.waitFor({ state: "detached" });
   await until(() => host.store.consultations.get(1).phase === "complete", "post-decision review");
   await sheet.getByRole("button", { name: /Close/ }).click();
-  await page.goto(`${server.url}task/1`);
+  await openTask(page, "Release task");
   const history = page.getByRole("region", { name: "Consultations" });
-  await history.locator("summary", { hasText: "Release review" }).click();
-  await history.getByText("Post-decision review", { exact: true }).waitFor();
+  await history
+    .locator(".collaborative-decision", { hasText: "Release review" })
+    .getByRole("button", { name: /Show details|View deliberation/ })
+    .click();
+  await history.locator(".decision-round-disclosure > summary").click();
+  await history.locator(".consult-evidence").getByText("Post-decision review", { exact: true }).waitFor();
   assert.match(await history.innerText(), /Risk remains after decision/);
   assert.match(await history.innerText(), /Recorded decision/i);
+  await page.getByRole("region", { name: "Elicitations" }).waitFor({ state: "hidden" });
+  await page.locator('nav button.trajectory[data-name="Mira"]').click();
+  await page.getByRole("button", { name: "Decisions 1" }).click();
+  const decisionHistory = page.getByRole("dialog", { name: "Decision history" });
+  await decisionHistory.locator(".collaborative-decision").waitFor();
+  assert.equal(
+    await decisionHistory.locator(".collaborative-decision").count(),
+    1,
+    "history also uses the canonical consultation",
+  );
 });
 
 test("standalone review requests a decision through Needs you and retains it after answering", async () => {
@@ -221,7 +256,7 @@ test("standalone review requests a decision through Needs you and retains it aft
   const need = page.locator('nav .need[data-kind="Decide"]', { hasText: "Independent review" });
   await need.click();
   const sheet = page.locator("dialog.sheet[open]");
-  await sheet.getByLabel("Your decision (the participants will review it)").fill("Proceed with Alpha");
+  await sheet.getByLabel("Your decision", { exact: true }).fill("Proceed with Alpha");
   await sheet.getByRole("button", { name: "Record decision" }).click();
   await need.waitFor({ state: "detached" });
   await until(() => host.store.consultations.get(1).phase === "complete", "decision reviewed");
@@ -233,14 +268,52 @@ test("standalone review requests a decision through Needs you and retains it aft
   assert.equal(await page.locator(".log .task-consultations").count(), 0);
   await decisions.click();
   const decisionHistory = page.getByRole("dialog", { name: "Decision history" });
-  await decisionHistory.locator("summary", { hasText: "Independent review" }).click();
+  await decisionHistory
+    .locator(".collaborative-decision", { hasText: "Independent review" })
+    .getByRole("button", { name: /Show details|View deliberation/ })
+    .click();
   await decisionHistory.getByText("Proceed with Alpha", { exact: true }).waitFor();
   await decisionHistory.getByRole("button", { name: /Close/ }).click();
   await decisionHistory.waitFor({ state: "hidden" });
-  await page.goto(`${server.url}task/1`);
+  await openTask(page, "Plan task");
   const history = page.getByRole("region", { name: "Consultations" });
-  await history.locator("summary", { hasText: "Independent review" }).click();
+  await history
+    .locator(".collaborative-decision", { hasText: "Independent review" })
+    .getByRole("button", { name: /Show details|View deliberation/ })
+    .click();
   await history.getByText("Proceed with Alpha", { exact: true }).waitFor();
+});
+
+test("a consultation using typed recommendations without a linked form can still request a standalone decision", async () => {
+  const host = await startHost(
+    tempDir("consult-typed-standalone-state-"),
+    tempDir("consult-typed-standalone-work-"),
+    consultationProvider(),
+  );
+  await host.call(null, "task_create", { title: "Typed advice task" });
+  await host.call("Mira", "task_join", { task: 1 });
+  await host.call("Mira", "consult", {
+    task: 1,
+    title: "Typed standalone",
+    askHuman: false,
+    reviewDecision: true,
+    elicitation: { title: "Advice only", fields: [{ id: "plan", kind: "choice", label: "Plan", options }] },
+  });
+  await until(() => host.store.consultations.get(1).phase === "awaiting_decision", "typed advice ready");
+  const browser = await launchBrowser();
+  const server = await serve(host, 0, () => {});
+  const page = await browser.newPage();
+  await page.goto(server.launch());
+  await page.locator('nav .need[data-kind="Decide"]', { hasText: "Typed standalone" }).click();
+  const sheet = page.locator("dialog.sheet[open]");
+  await sheet.getByRole("heading", { name: "Plan", exact: true }).waitFor();
+  await sheet
+    .getByLabel("Your decision", { exact: true })
+    .fill("Proceed with the alternative after an explicit review.");
+  await sheet.getByRole("button", { name: "Record decision" }).click();
+  await until(() => host.store.consultations.get(1).phase === "complete", "decision reviewed");
+  assert.equal(host.store.consultations.get(1).decision, "Proceed with the alternative after an explicit review.");
+  assert.equal(host.store.consultations.get(1).elicitationId, null);
 });
 
 const historyTitle = (number: number) => `Decision ${String(number).padStart(2, "0")}`;
@@ -307,12 +380,12 @@ async function seedDecisionHistory(host: Awaited<ReturnType<typeof startHost>>) 
   }
 }
 
-async function expectDecisionPage(summaries: Locator, numbers: number[]) {
+async function expectDecisionPage(cards: Locator, numbers: number[]) {
   const expected = numbers.map(historyTitle);
   let actual: (string | undefined)[] = [];
   await until(
     async () => {
-      actual = (await summaries.allTextContents()).map((text) => /Decision \d\d/.exec(text)?.[0]);
+      actual = (await cards.allTextContents()).map((text) => /Decision \d\d/.exec(text)?.[0]);
       return actual.join("|") === expected.join("|");
     },
     `decision page containing ${expected.join(", ")}`,
@@ -336,8 +409,8 @@ test("decision history keeps mixed records compact, orders open items first, and
   await decisions.click();
   const history = page.getByRole("dialog", { name: "Decision history" });
   await history.getByRole("heading", { name: "Decision history" }).waitFor();
-  const summaries = history.locator(".decision-row > summary");
-  const details = history.locator(".decision-detail");
+  const cards = history.locator(".collaborative-decision");
+  const details = history.locator(".decision-card-body");
   const status = history.getByRole("combobox", { name: /^Status/ });
   const type = history.getByRole("combobox", { name: /^Type/ });
   const task = history.getByRole("combobox", { name: /^Task/ });
@@ -348,80 +421,93 @@ test("decision history keeps mixed records compact, orders open items first, and
     ...pendingDecisions,
     ...Array.from({ length: 60 }, (_, i) => 60 - i).filter((n) => !pendingDecisions.includes(n)),
   ];
-  await expectDecisionPage(summaries, ordered.slice(0, 25));
+  await expectDecisionPage(cards, ordered.slice(0, 25));
   assert.equal(await details.count(), 0, "even pending records have no mounted body until expanded");
   assert.equal(await history.getByText("Recorded explanation 60", { exact: true }).count(), 0);
-  await summaries.filter({ hasText: historyTitle(60) }).click();
+  await cards
+    .filter({ hasText: historyTitle(60) })
+    .getByRole("button", { name: /Show details|View deliberation/ })
+    .click();
   await history.getByText("Recorded explanation 60", { exact: true }).waitFor();
   assert.equal(await details.count(), 1);
-  await summaries.filter({ hasText: historyTitle(60) }).click();
+  await cards
+    .filter({ hasText: historyTitle(60) })
+    .getByRole("button", { name: "Hide details" })
+    .click();
   await details.waitFor({ state: "detached" });
 
   await next.click();
-  await expectDecisionPage(summaries, ordered.slice(25, 50));
+  await expectDecisionPage(cards, ordered.slice(25, 50));
   await next.click();
-  await expectDecisionPage(summaries, ordered.slice(50));
+  await expectDecisionPage(cards, ordered.slice(50));
   await previous.click();
-  await expectDecisionPage(summaries, ordered.slice(25, 50));
+  await expectDecisionPage(cards, ordered.slice(25, 50));
   assert.equal(await details.count(), 0);
 
   // Search should reset pagination and find a matching record outside the current page,
   // including text belonging to a body that has never been mounted.
   await search.fill("DECISION 01");
-  await expectDecisionPage(summaries, [1]);
+  await expectDecisionPage(cards, [1]);
   await search.fill("detailed rationale for record 59");
-  await expectDecisionPage(summaries, [59]);
+  await expectDecisionPage(cards, [59]);
   await search.fill("recorded explanation 1");
-  await expectDecisionPage(summaries, [19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 1]);
+  await expectDecisionPage(cards, [19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 1]);
   assert.equal(await details.count(), 0);
   await search.fill("");
-  await expectDecisionPage(summaries, ordered.slice(0, 25));
+  await expectDecisionPage(cards, ordered.slice(0, 25));
 
   await status.selectOption("pending");
-  await expectDecisionPage(summaries, pendingDecisions);
+  await expectDecisionPage(cards, pendingDecisions);
   await type.selectOption("consultation");
-  await expectDecisionPage(summaries, [58]);
-  await summaries.filter({ hasText: historyTitle(58) }).click();
-  await details.getByRole("button", { name: "Answer" }).waitFor();
+  await expectDecisionPage(cards, [58]);
+  await cards
+    .filter({ hasText: historyTitle(58) })
+    .getByRole("button", { name: "Review & decide" })
+    .click();
+  await details.getByRole("button", { name: "Record decision" }).waitFor();
   await status.selectOption("cancelled");
-  await expectDecisionPage(summaries, [37]);
+  await expectDecisionPage(cards, [37]);
   await status.selectOption("answered");
-  await expectDecisionPage(summaries, [22]);
+  await expectDecisionPage(cards, [22]);
   await status.selectOption("all");
   await type.selectOption("all");
-  await expectDecisionPage(summaries, ordered.slice(0, 25));
+  await expectDecisionPage(cards, ordered.slice(0, 25));
   await task.selectOption("none");
   await expectDecisionPage(
-    summaries,
+    cards,
     ordered.filter((n) => n <= 20),
   );
   await task.selectOption("2");
   await expectDecisionPage(
-    summaries,
+    cards,
     ordered.filter((n) => n > 20 && n % 2 === 1 && n !== 37),
   );
   await task.selectOption("1");
   await status.selectOption("answered");
   await expectDecisionPage(
-    summaries,
+    cards,
     answeredDecisions.filter((n) => n > 20 && n % 2 === 0),
   );
   await history.getByRole("button", { name: /Close/ }).click();
   await history.waitFor({ state: "hidden" });
 
-  // Opening a pending decision from history must leave the modal and present an actionable form.
+  // Pending decisions are directly actionable inside the history reader, not in a nested modal.
   await decisions.click();
-  await summaries.filter({ hasText: historyTitle(58) }).click();
-  await details.getByRole("button", { name: "Answer" }).click();
-  await history.waitFor({ state: "hidden" });
-  const sheet = page.locator("dialog.sheet[open]");
-  await sheet.getByLabel("Your decision (the participants will review it)").waitFor();
-  await sheet.getByRole("button", { name: /Close/ }).click();
-  await sheet.waitFor({ state: "hidden" });
-  await decisions.click();
-  await summaries.filter({ hasText: historyTitle(31) }).click();
-  await details.getByRole("button", { name: "Answer" }).click();
-  await history.waitFor({ state: "hidden" });
-  await sheet.getByRole("heading", { name: historyTitle(31) }).waitFor();
-  await sheet.getByLabel("Rationale", { exact: true }).fill("A human can edit this form");
+  const pendingConsultation = cards.filter({ hasText: historyTitle(58) });
+  await pendingConsultation.getByRole("button", { name: "Review & decide" }).click();
+  await pendingConsultation.getByLabel("Your decision", { exact: true }).waitFor();
+  await pendingConsultation.getByRole("button", { name: "Hide details" }).click();
+  const pendingElicitation = cards.filter({ hasText: historyTitle(31) });
+  await pendingElicitation.getByRole("button", { name: "Review & decide" }).click();
+  const answer = "A human can edit this form";
+  await pendingElicitation.getByRole("textbox", { name: "Rationale", exact: true }).fill(answer);
+  assert.equal(await page.locator("dialog.sheet[open]").count(), 0);
+  assert.equal(await history.isVisible(), true);
+  await pendingElicitation.getByRole("button", { name: "Submit answer" }).click();
+  await pendingElicitation.getByText(answer, { exact: true }).waitFor();
+  await status.selectOption("pending");
+  await expectDecisionPage(
+    cards,
+    pendingDecisions.filter((n) => n !== 31),
+  );
 });
