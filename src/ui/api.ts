@@ -3,7 +3,6 @@
 import type { UsageGroup, UsageHistory, UsagePeriod } from "../core/usage-history.ts";
 import type { Message } from "@earendil-works/pi-ai";
 import type { Attachment } from "../core/attachments.ts";
-import type { EphemeralBranch } from "../core/ephemeral.ts";
 import type { WorkspaceAttribution } from "../core/workspace-attribution.ts";
 import type { BashDetails } from "../bash.ts";
 import { applyChanges } from "../changes.ts";
@@ -434,23 +433,6 @@ export const prompt = (id: string) => get<PromptContent>(`/api/prompts/${enc(id)
 export const models = () => get<Host["models"]>("/api/models");
 export const usageHistory = (period: UsagePeriod, group: UsageGroup) =>
   get<UsageHistory>(`/api/usage?period=${period}&group=${group}`);
-export type EphemeralAsk = { sourceId: string; entry?: string; question: string; refs?: string[] };
-export const askEphemeral = (ask: EphemeralAsk) =>
-  get<{ id: number; branch: EphemeralBranch; text: string }>("/api/ops/ephemeral_ask", {
-    method: "POST",
-    headers: { "content-type": "application/json", accept: "application/json" },
-    body: JSON.stringify(ask),
-  });
-export const getEphemeral = (id: number, signal?: AbortSignal) =>
-  get<EphemeralBranch>(`/api/ephemeral/${id}`, signal ? { signal } : undefined);
-export const cancelEphemeral = (id: number) =>
-  get<{ branch: EphemeralBranch; text: string }>("/api/ops/ephemeral_cancel", {
-    method: "POST",
-    headers: { "content-type": "application/json", accept: "application/json" },
-    body: JSON.stringify({ id }),
-  });
-export const ephemeralForRef = (ref: string, signal?: AbortSignal) =>
-  get<EphemeralBranch[]>(`/api/ephemeral?${new URLSearchParams({ ref })}`, signal ? { signal } : undefined);
 export const workspaceAttribution = (
   revision: string,
   lines?: { side: "old" | "new"; from: number; to: number },

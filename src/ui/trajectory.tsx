@@ -57,6 +57,7 @@ import {
 } from "react";
 import type { AgentSessionEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
 import * as api from "./api.ts";
+import { startSideThread } from "./side-thread.ts";
 import {
   clock,
   type BashDetails,
@@ -614,7 +615,7 @@ function OperationArguments({ args }: { args: Record<string, unknown> }) {
         <div key={key}>
           <dt>{key}</dt>
           <dd>
-            {typeof value === "string" && /^(entry|file|message|ephemeral):\S+$/.test(value) ? (
+            {typeof value === "string" && /^(entry|file|message):\S+$/.test(value) ? (
               <RefChip value={value} />
             ) : (
               text(value)
@@ -1530,8 +1531,7 @@ function ForkForm({
   );
 }
 
-// An independent assessment of a committed passage, not a worker agent. Keep the quote and
-// immutable source cut separate from the editable question so the exact selection is always carried.
+// An ordinary fork at the committed selection, with an automatically assigned internal name.
 function SideThreadForm({ from, at, sourceId }: { from: string; at: ForkPoint | null; sourceId: string | undefined }) {
   const ref = useRef<HTMLDivElement>(null);
   const inFlight = useRef(false);
@@ -1548,15 +1548,15 @@ function SideThreadForm({ from, at, sourceId }: { from: string; at: ForkPoint | 
     setWorking(true);
     setError("");
     try {
-      const result = await api.askEphemeral({
-        sourceId,
+      const result = await startSideThread({
+        from: sourceId,
         entry: at.id,
         question: `${passagePrompt(passage)}\n\n${question}`,
         refs: [passage.reference],
       });
       ref.current?.hidePopover();
       form.reset();
-      setParam("panel", `ephemeral:${result.id}`);
+      setParam("panel", `agent:${result.id}`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -1595,7 +1595,7 @@ function SideThreadForm({ from, at, sourceId }: { from: string; at: ForkPoint | 
           defaultValue="Please independently assess this passage."
         />
         <p className="label">
-          Explore from this entry and answer without making edits. No new agent or automatic reply.
+          Explore from this entry and answer without making edits. The answer stays in this side thread.
         </p>
         {error && (
           <p className="fail-fact" role="alert">

@@ -244,8 +244,8 @@ export function branchFailure(participantId: string, error: unknown): Consultati
   return { participantId, recommendation: "", rationale: "", error: (error as Error).message.slice(0, 1000) };
 }
 
-/** Shared bounded model request for isolated branches. */
-export async function completeBranchRequest(
+/** Bounded tool-free model request for consultation branches. */
+async function completeBranchRequest(
   runtime: ModelRuntime,
   model: Model<Api>,
   context: Context,

@@ -15,6 +15,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { chromium, type Browser, type Page } from "playwright-core";
+import { isSideThreadName } from "../src/core/trajectory-name.ts";
 import { createHost, findModel, type Host } from "../src/host.ts";
 import { serve as serveHost } from "../src/server.ts";
 import { queryReadOnly } from "../src/store.ts";
@@ -76,6 +77,10 @@ export function omitReadings(messages: Message[]) {
   return clone;
 }
 
+function nextStep(scripts: Record<string, Step[]>, name: string) {
+  return (scripts[name] ?? (isSideThreadName(name) ? scripts["Side-*"] : undefined))?.shift();
+}
+
 // One faux provider serves every trajectory; each request is routed to the script of the
 // trajectory named in its latest system prompt, and every request the provider received is kept.
 // `fullRequests` preserves all reading blocks; `requests` omits them so existing
@@ -98,7 +103,7 @@ export function scriptedProvider(scripts: Record<string, Step[]>, options?: Regi
     const reading = takeReading(messages);
     if (reading !== undefined) (readings[name] ??= []).push(reading);
     (requests[name] ??= []).push(messages);
-    const step = scripts[name]?.shift();
+    const step = nextStep(scripts, name);
     if (!step) throw new Error(`No scripted response left for ${name}`);
     return step(context.messages);
   };

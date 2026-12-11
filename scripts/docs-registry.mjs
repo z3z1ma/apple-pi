@@ -49,16 +49,7 @@ const names = (items) => new Set(items.map((item) => item.name));
 function callerScope(name) {
   if (modelOnly.has(name)) return "Model only";
   if (trajectoryOnly.has(name)) return "Model or trajectory script";
-  if (
-    [
-      "budget",
-      "elicitation_answer",
-      "consultation_decide",
-      "consultation_followup",
-      "ephemeral_ask",
-      "ephemeral_cancel",
-    ].includes(name)
-  )
+  if (["budget", "elicitation_answer", "consultation_decide", "consultation_followup"].includes(name))
     return "Human HTTP only";
   if (["deadline", "stop", "retire"].includes(name)) return "HTTP (human or scoped trajectory)";
   return "Model or HTTP";

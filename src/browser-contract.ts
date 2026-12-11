@@ -70,6 +70,8 @@ export type CompletionSummary = { runId: string; outcome: RunOutcome; completedA
 
 export interface TrajectoryInfo {
   id: string;
+  /** Presentation only: an ordinary fork shown in a side panel rather than the agent rail. */
+  sideThread?: true;
   // null means no durable pin decision yet (for importing legacy browser pins).
   pinned?: boolean | null;
   name: string;

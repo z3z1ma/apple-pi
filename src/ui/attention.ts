@@ -7,7 +7,7 @@ import type { ZodType } from "zod";
 import { useContext, useEffect, useRef, useState } from "react";
 import { operation, showRefusal } from "./api.ts";
 import type { HostState, HumanRequest, OpenChoice, StoredEntry, TrajectoryInfo } from "./api.ts";
-import { below, indexOf, Live, needOf, quiet, topOf } from "./facts.ts";
+import { below, indexOf, Live, needOf, primaryAgents, quiet, topOf } from "./facts.ts";
 import { decodePreference, nullableNumberMap, numberMap, stringList } from "./preferences.ts";
 import {
   archiveCandidates,
@@ -407,7 +407,7 @@ export function useTiers(state: HostState | undefined, needs: Need[] = []): Tier
 function attentionCounts(state: HostState, read: Record<string, number>) {
   const unseen = new Map<string, number>();
   const now = new Set<string>();
-  for (const t of state.trajectories) {
+  for (const t of primaryAgents(state)) {
     const count = Math.max(0, t.written - (read[t.id] ?? 0));
     unseen.set(t.name, count);
     if (quiet(state, t, count)) now.add(t.name);

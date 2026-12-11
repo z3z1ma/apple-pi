@@ -3,19 +3,7 @@ import { test } from "node:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Locator } from "playwright-core";
-import type { EphemeralBranch } from "../src/core/ephemeral.ts";
-import {
-  call,
-  humanToken,
-  launchBrowser,
-  say,
-  scriptedProvider,
-  send,
-  serve,
-  settled,
-  startHost,
-  tempDir,
-} from "./harness.ts";
+import { call, launchBrowser, say, scriptedProvider, send, serve, settled, startHost, tempDir } from "./harness.ts";
 
 async function selectPassage(prose: Locator, words: string) {
   await prose.evaluate((element, quote) => {
@@ -30,16 +18,15 @@ async function selectPassage(prose: Locator, words: string) {
   }, words);
 }
 
-test("Side-Thread keeps the exact historical selection and creates no agent or delivery", async () => {
+test("Side-Thread is a normal unnamed fork at the exact historical selection", async () => {
   const cwd = tempDir("side-thread-work-");
   writeFileSync(join(cwd, "evidence.txt"), "Current workspace evidence\n");
   const script = scriptedProvider({
     Mira: [say("First answer. Explore this precise phrase. Last thought."), say("A newer answer to exclude.")],
-    unknown: [call("read", { path: "evidence.txt" }), say("Independent assessment of the selected phrase.")],
+    "Side-*": [call("bash", { command: "cat evidence.txt" }), say("Independent assessment of the selected phrase.")],
   });
   const host = await startHost(tempDir("side-thread-state-"), cwd, script.faux);
   const server = await serve(host, 0, () => {});
-  const token = await humanToken(server);
   await send(host, "Mira", "First question.");
   await settled(host);
   await send(host, "Mira", "A newer question to exclude.");
@@ -61,61 +48,51 @@ test("Side-Thread keeps the exact historical selection and creates no agent or d
   assert.equal(await form.locator("blockquote").textContent(), chosen);
   assert.equal(await form.getByRole("textbox", { name: "Name of the new agent" }).count(), 0);
   await form.getByRole("textbox", { name: "Question" }).fill("What are the limitations?");
-  const posted = page.waitForResponse((r) => r.url().endsWith("/api/ops/ephemeral_ask"), { timeout: 5000 });
+  const posted = page.waitForResponse((r) => r.url().endsWith("/api/ops/fork"), { timeout: 5000 });
   await form.getByRole("button", { name: "Start Side-Thread" }).click();
   const post = await posted;
   const payload = await post.text();
   assert.equal(post.status(), 200, payload);
-  assert.match(payload, /"id":\d+/, payload);
-  await page.waitForURL((url) => url.searchParams.get("panel")?.startsWith("ephemeral:") === true);
+  const fork = JSON.parse(payload) as { id: string; name: string; entry: string };
+  assert.match(fork.name, /^Side-/);
+  assert.equal(fork.entry, entry);
+  await page.waitForURL((url) => url.searchParams.get("panel") === `agent:${fork.id}`);
   const panelAddress = new URL(page.url()).searchParams.get("panel")!;
-  const id = Number(panelAddress.slice(10));
   const side = page.locator(".panel");
   await side.getByText("Independent assessment of the selected phrase.", { exact: true }).waitFor();
   assert.equal(new URL(page.url()).pathname, "/agent/Mira");
   await parent.waitFor();
-  const response = await fetch(`${server.url}api/ephemeral/${id}`, { headers: { authorization: `Bearer ${token}` } });
-  assert.equal(response.status, 200);
-  const branch = (await response.json()) as EphemeralBranch;
-  assert.equal(branch.sourceId, source.id);
-  assert.equal(branch.entry, entry);
-  assert.equal(branch.seq, seq);
-  assert.equal(branch.question, `Selected passage (entry:Mira/${entry}):\n> ${chosen}\n\nWhat are the limitations?`);
-  assert.deepEqual(branch.refs, [`entry:Mira/${entry}`]);
-  assert.equal(branch.status, "complete");
-  assert.equal(branch.toolCalls?.[0]?.name, "read");
-  assert.match(branch.toolCalls?.[0]?.result ?? "", /Current workspace evidence/);
-  assert.match(JSON.stringify(script.requests.unknown), /Current workspace evidence/);
-  await side.getByText("Exploration · 1 tool call", { exact: true }).click();
-  await side.getByText("read · complete", { exact: true }).click();
-  await side.getByText("Current workspace evidence", { exact: false }).waitFor();
-  assert.deepEqual(
-    host.state().trajectories.map((t) => t.name),
-    ["Mira"],
-  );
+  const branch = host.state().trajectories.find((t) => t.id === fork.id)!;
+  assert.equal(branch.parent, source.name);
+  assert.equal(branch.parent_seq, seq);
+  assert.equal(branch.sideThread, true);
+  assert.match(JSON.stringify(script.requests[fork.name]), /Current workspace evidence/);
+  assert.match(JSON.stringify(script.requests[fork.name]), /What are the limitations\?/);
+  assert.match(JSON.stringify(script.requests[fork.name]), /make no edits/i);
+  assert.doesNotMatch(JSON.stringify(script.requests[fork.name]), /A newer (answer|question) to exclude/);
+  assert.equal(await page.locator(`nav button.trajectory[data-name="${fork.name}"]`).count(), 0);
   assert.equal(host.state().trajectories.find((t) => t.id === source.id)!.last_seq, source.last_seq);
-  assert.doesNotMatch(JSON.stringify(script.requests.unknown), /A newer (answer|question) to exclude/);
 
   await page.reload();
   await side.getByText("Independent assessment of the selected phrase.", { exact: true }).waitFor();
   assert.equal(new URL(page.url()).searchParams.get("panel"), panelAddress);
+  const answer = host.store
+    .entries(fork.id)
+    .findLast(
+      (row) =>
+        row.entry.type === "message" &&
+        row.entry.message.role === "assistant" &&
+        JSON.stringify(row.entry.message.content).includes("Independent assessment of the selected phrase."),
+    )!;
+  const ref = `entry:${fork.id}/${answer.entry.id}`;
   await side.getByRole("button", { name: "Attach answer" }).click();
   const composer = page.locator(".composer");
-  const attached = composer.locator(`[data-ref="${branch.ref}"]`);
-  await attached.waitFor();
-  await side.getByRole("button", { name: `Close Ephemeral answer ${id} tab` }).click();
-  await side.waitFor({ state: "detached" });
-  await attached.click();
-  await side.getByText("Independent assessment of the selected phrase.", { exact: true }).waitFor();
-  await side.getByRole("button", { name: "Draft answer to agent" }).click();
-  assert.match(await composer.locator("textarea").inputValue(), /Independent assessment of the selected phrase/);
-  await composer.locator(`[data-ref="entry:Mira/${entry}"]`).waitFor();
-  await attached.waitFor();
+  await composer.locator(`[data-ref="${ref}"]`).waitFor();
   assert.equal(host.state().trajectories.find((t) => t.id === source.id)!.last_seq, source.last_seq);
 
   // Retired records remain readable, but the active source Side-Thread action is not offered.
   await host.call(null, "retire", { names: ["Mira"] });
-  await page.goto(`${server.url}agent/${source.id}?panel=${encodeURIComponent(branch.ref)}`);
+  await page.goto(`${server.url}agent/${source.id}?panel=${encodeURIComponent(panelAddress)}`);
   await side.getByText("Independent assessment of the selected phrase.", { exact: true }).waitFor();
   await prose.scrollIntoViewIfNeeded();
   await selectPassage(prose, chosen);

@@ -3,21 +3,9 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { EphemeralBranch } from "../src/core/ephemeral.ts";
 import type { WorkspaceAttribution } from "../src/core/workspace-attribution.ts";
 import { captureWorkspacePatch } from "../src/workspace-changes.ts";
-import {
-  call,
-  humanToken,
-  launchBrowser,
-  say,
-  scriptedProvider,
-  send,
-  serve,
-  settled,
-  startHost,
-  tempDir,
-} from "./harness.ts";
+import { call, launchBrowser, say, scriptedProvider, send, serve, settled, startHost, tempDir } from "./harness.ts";
 
 function repo() {
   const cwd = realpathSync(tempDir("git-author-work-"));
@@ -39,7 +27,7 @@ function repo() {
   return { cwd, revisions: { base, target: git("rev-parse", "HEAD") } };
 }
 
-test("Git Ask automatically selects context, uses tools with exact patch evidence, and retains isolated answers", async () => {
+test("Git Ask automatically selects context, forks a normal agent with exact patch evidence, and retains answers", async () => {
   const { cwd, revisions } = repo();
   const answer = "Both revised lines describe a deliberate paired change.";
   const fallback = "I can offer context, but cannot establish who authored this file.";
@@ -50,10 +38,10 @@ test("Git Ask automatically selects context, uses tools with exact patch evidenc
       call("link", { from: "trajectory:Sol", relation: "read", to: `file:${join(cwd, "reader.txt")}` }),
       say("Other context."),
     ],
-    unknown: [
-      call("read", { path: "background.txt" }),
+    "Side-*": [
+      call("bash", { command: "cat background.txt" }),
       (messages) => {
-        const results = messages.filter((message) => message.role === "toolResult" && message.toolName === "read");
+        const results = messages.filter((message) => message.role === "toolResult" && message.toolName === "bash");
         assert.match(JSON.stringify(results), /INDEPENDENT-WORKSPACE-CONTEXT/);
         return say(answer)(messages);
       },
@@ -72,15 +60,8 @@ test("Git Ask automatically selects context, uses tools with exact patch evidenc
   await settled(host);
   const recent = host.state().trajectories.find((t) => t.name === "Sol")!;
   const server = await serve(host, 0, () => {});
-  const token = await humanToken(server);
   const browser = await launchBrowser();
   const page = await browser.newPage({ viewport: { width: 1800, height: 1000 } });
-  const readBranch = async (id: number) => {
-    const response = await fetch(`${server.url}api/ephemeral/${id}`, { headers: { authorization: `Bearer ${token}` } });
-    assert.equal(response.status, 200);
-    return (await response.json()) as EphemeralBranch;
-  };
-
   await page.goto(server.launch());
   await page.getByRole("button", { name: "Git changes", exact: true }).click();
   const workspace = page.getByRole("region", { name: "Workspace Git changes" });
@@ -133,38 +114,39 @@ test("Git Ask automatically selects context, uses tools with exact patch evidenc
   await panel
     .getByRole("textbox", { name: "Question", exact: true })
     .fill("Why were these two lines revised together?");
-  const posted = page.waitForResponse((r) => r.url().endsWith("/api/ops/ephemeral_ask"));
+  const posted = page.waitForResponse((r) => r.url().endsWith("/api/ops/fork"));
   await submit.click();
   const post = await posted;
   assert.equal(post.status(), 200, await post.text());
-  const { id } = (await post.json()) as { id: number };
-  const result = panel.getByRole("region", { name: "Ephemeral answer" });
-  await result.getByText(answer, { exact: true }).waitFor();
-  const branch = await readBranch(id);
-  assert.equal(branch.sourceId, source.id);
+  const branch = (await post.json()) as { id: string; name: string; entry: string };
+  const params = post.request().postDataJSON() as {
+    from: string;
+    entry: string;
+    message: string;
+    refs: string[];
+    sideThread: boolean;
+  };
+  assert.equal(params.from, source.id);
+  assert.equal(params.entry, attribution.recommended.entry);
   assert.equal(branch.entry, attribution.recommended.entry);
-  assert.equal(branch.status, "complete");
-  assert.equal(branch.answer, answer);
-  assert.equal(branch.toolCalls?.length, 1);
-  const [read] = branch.toolCalls!;
-  assert.equal(read?.name, "read");
-  assert.deepEqual(read?.arguments, { path: "background.txt" });
-  assert.equal(read?.status, "complete");
-  assert.match(read?.result ?? "", /INDEPENDENT-WORKSPACE-CONTEXT/);
-  const exploration = result.getByText("Exploration · 1 tool call", { exact: true });
-  assert.equal(await exploration.locator("..").getAttribute("open"), null);
-  await exploration.click();
-  await result.getByText(/Tools read the current workspace/).waitFor();
-  await result.getByText("read · complete", { exact: true }).click();
-  await result.getByText(/INDEPENDENT-WORKSPACE-CONTEXT/).waitFor();
+  assert.equal(params.sideThread, true);
+  await panel.getByText(answer, { exact: true }).waitFor();
+  await settled(host);
+  const agent = host.state().trajectories.find((t) => t.id === branch.id)!;
+  assert.equal(agent.sideThread, true);
+  assert.equal(agent.parent, source.name);
+  assert.equal(agent.state, "idle");
+  assert.equal(agent.parent_seq, host.entries(source.id).find((row) => row.entry.id === branch.entry)!.seq);
+  assert.match(JSON.stringify(host.entries(branch.id)), /INDEPENDENT-WORKSPACE-CONTEXT/);
+  assert.match(JSON.stringify(host.entries(branch.id)), /background.txt/);
   const lines = readFileSync(patch.path, "utf8").split("\n");
   const first = lines.indexOf("+revised first") + 1;
   assert.ok(first > 0);
   const selectionRef = `${patchRef}#L${first}-L${first + 1}`;
-  assert.deepEqual(branch.refs, [patchRef, selectionRef]);
-  assert.ok(branch.question.includes(`Scope: new lines 1–2\nCaptured evidence: ${selectionRef}`));
-  assert.ok(branch.question.includes(`Captured lines:\n${quote}`));
-  assert.ok(branch.question.includes("Why were these two lines revised together?"));
+  assert.deepEqual(params.refs, [patchRef, selectionRef]);
+  assert.ok(params.message.includes(`Scope: new lines 1–2\nCaptured evidence: ${selectionRef}`));
+  assert.ok(params.message.includes(`Captured lines:\n${quote}`));
+  assert.ok(params.message.includes("Why were these two lines revised together?"));
 
   await panel.getByRole("button", { name: "Close Ask panel" }).click();
   await workspace.getByRole("button", { name: "Questions on this patch · 1" }).waitFor();
@@ -189,43 +171,59 @@ test("Git Ask automatically selects context, uses tools with exact patch evidenc
   assert.equal(await panel.getByRole("combobox").count(), 0, "contextual fallback is automatic");
   await panel.getByRole("textbox", { name: "Question", exact: true }).fill("Do you know anything about this change?");
   assert.ok(await submit.isEnabled(), "no-match still permits a side question without a choice");
-  const fallbackPosted = page.waitForResponse((r) => r.url().endsWith("/api/ops/ephemeral_ask"));
+  const fallbackPosted = page.waitForResponse((r) => r.url().endsWith("/api/ops/fork"));
   await submit.click();
   const fallbackPost = await fallbackPosted;
   assert.equal(fallbackPost.status(), 200, await fallbackPost.text());
-  const { id: fallbackId } = (await fallbackPost.json()) as { id: number };
-  await result.getByText(fallback, { exact: true }).waitFor();
-  assert.equal(await result.getByText(answer, { exact: true }).count(), 0);
-  const fallbackBranch = await readBranch(fallbackId);
-  assert.equal(fallbackBranch.sourceId, recent.id);
+  const fallbackBranch = (await fallbackPost.json()) as { id: string; name: string; entry: string };
+  const fallbackParams = fallbackPost.request().postDataJSON() as typeof params;
+  await panel.getByText(fallback, { exact: true }).waitFor();
+  assert.equal(await panel.getByText(answer, { exact: true }).count(), 0);
+  await settled(host);
+  const fallbackAgent = host.state().trajectories.find((t) => t.id === fallbackBranch.id)!;
+  assert.equal(fallbackAgent.sideThread, true);
+  assert.equal(fallbackAgent.parent, recent.name);
+  assert.equal(fallbackParams.from, recent.id);
+  assert.equal(fallbackParams.entry, fallbackAttribution.recommended.entry);
   assert.equal(fallbackBranch.entry, fallbackAttribution.recommended.entry);
-  assert.equal(fallbackBranch.status, "complete");
-  assert.deepEqual(fallbackBranch.refs, [otherRef]);
-  assert.ok(fallbackBranch.question.includes(`Scope: file patch\nCaptured evidence: ${otherRef}`));
-  assert.ok(fallbackBranch.question.includes(`Captured patch:\n${otherPatch.text}`));
+  assert.deepEqual(fallbackParams.refs, [otherRef]);
+  assert.ok(fallbackParams.message.includes(`Scope: file patch\nCaptured evidence: ${otherRef}`));
+  assert.ok(fallbackParams.message.includes(`Captured patch:\n${otherPatch.text}`));
   await openReader();
   await workspace.getByRole("button", { name: "Questions on this patch · 1" }).click();
-  await result.getByText(answer, { exact: true }).waitFor();
-  assert.equal(await result.getByText(fallback, { exact: true }).count(), 0);
+  await panel.getByText(answer, { exact: true }).waitFor();
+  assert.equal(await panel.getByText(fallback, { exact: true }).count(), 0);
   await panel.getByRole("button", { name: "Ask another question…" }).waitFor();
   assert.equal(await panel.getByRole("textbox", { name: "Question", exact: true }).count(), 0);
-  await result.getByRole("button", { name: "Attach answer" }).click();
+  await panel.getByRole("button", { name: "Open answer beside" }).waitFor();
+  const answerEntry = host
+    .entries(branch.id)
+    .find(
+      (row) =>
+        row.seq > agent.parent_seq! &&
+        row.entry.type === "message" &&
+        row.entry.message.role === "assistant" &&
+        JSON.stringify(row.entry.message).includes(answer),
+    );
+  assert.ok(answerEntry);
+  const answerRef = `entry:${branch.id}/${answerEntry.entry.id}`;
+  await panel.getByRole("button", { name: "Attach answer", exact: true }).click();
   const composer = page.locator(".composer");
-  const attached = composer.locator(`[data-ref="${branch.ref}"]`);
-  await attached.waitFor();
-  await result.getByRole("button", { name: "Draft answer to agent" }).click();
+  await composer.locator(`[data-ref="${answerRef}"]`).waitFor();
+  await panel.getByRole("button", { name: "Draft answer to agent", exact: true }).click();
   assert.ok((await composer.locator("textarea").inputValue()).includes(answer));
-  await composer.locator(`[data-ref="${selectionRef}"]`).waitFor();
+  await composer.locator(`[data-ref="${answerRef}"]`).waitFor();
   await composer.locator(`[data-ref="${patchRef}"]`).waitFor();
-  await attached.waitFor();
+  await composer.locator(`[data-ref="${selectionRef}"]`).waitFor();
   assert.deepEqual(
     host
       .state()
       .trajectories.map((t) => t.name)
       .sort(),
-    ["Mira", "Sol"],
+    ["Mira", "Sol", branch.name, fallbackBranch.name].sort(),
   );
   assert.equal(host.state().trajectories.find((t) => t.id === source.id)!.last_seq, source.last_seq);
   assert.equal(host.state().trajectories.find((t) => t.id === recent.id)!.last_seq, recent.last_seq);
-  assert.equal(script.requests.unknown?.length, 3, "reopening retained answers never asks again");
+  assert.equal(script.requests[branch.name]?.length, 2, "reopening retained answers never asks again");
+  assert.equal(script.requests[fallbackBranch.name]?.length, 1);
 });

@@ -14,6 +14,7 @@ import { registry } from "./views/registry.tsx";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { createRoot } from "react-dom/client";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import { isSideThreadName } from "../core/trajectory-name.ts";
 import * as api from "./api.ts";
 import type { HostState, HumanRequest, OpenChoice } from "./api.ts";
 import { importLegacyPins, needsOf, openNeeds, useNotifications, useTabSignals } from "./attention.ts";
@@ -23,7 +24,7 @@ import { trackAttention } from "./notification-events.ts";
 import { installSoundUnlock, playNotificationSound } from "./notification-sounds.ts";
 import { AgentCard } from "./card.tsx";
 import { Composer, type Addressee, type ComposerHandle } from "./composer.tsx";
-import { Live } from "./facts.ts";
+import { Live, primaryAgents } from "./facts.ts";
 import { Floor } from "./floor.tsx";
 import { GitWorkspace } from "./git-workspace.tsx";
 import { InlineView, AgentPlace, openPlace, Workspace, type Act, type Draft, type Proposal } from "./instruments.tsx";
@@ -93,13 +94,18 @@ async function openReference(place: Place, setRefusal: (message: string) => void
 
 async function openNonView(ref: string, setRefusal: (message: string) => void) {
   if (/^observation:\d+$/.test(ref)) return go(paths.observations(Number(ref.slice(12))));
-  if (/^(file|message|ephemeral):/.test(ref) || /^entry:.*#image=/.test(ref)) return setParam("panel", ref);
+  if (/^(file|message):/.test(ref) || /^entry:.*#image=/.test(ref)) return setParam("panel", ref);
   if (ref.startsWith("task:")) return go(paths.task(Number(ref.slice("task:".length))));
   if (ref.startsWith("agent:")) return go(paths.trajectory(ref.slice("agent:".length)));
   const address = ref.slice("entry:".length).replace(/#.*$/, "");
   const owner = await api.entryOwner(address).catch(() => null);
   if (!owner) return setRefusal(`Cannot open ${ref}: no such entry.`);
-  go(paths.trajectory(owner.retired_at ? owner.id : owner.trajectory, address.slice(address.lastIndexOf("/") + 1)));
+  go(
+    paths.trajectory(
+      owner.retired_at || isSideThreadName(owner.trajectory) ? owner.id : owner.trajectory,
+      address.slice(address.lastIndexOf("/") + 1),
+    ),
+  );
 }
 
 function paletteKey(event: KeyboardEvent) {
@@ -257,14 +263,15 @@ function addressee(
   // An agent's own view is its owner's place: the composer there writes to the owner; the shared home has none.
   const owner =
     place.view === "place" ? (state?.trajectories.some((t) => t.name === place.agent) ? place.agent : null) : current;
+  const agents = primaryAgents(state);
   const to: Addressee | null = task
     ? { kind: "task", id: task.id, title: task.title }
     : retired
       ? null
       : owner
         ? { kind: "trajectory", name: owner }
-        : place.view !== "place" && state?.trajectories.length === 1
-          ? { kind: "trajectory", name: state.trajectories[0]!.name }
+        : place.view !== "place" && agents.length === 1
+          ? { kind: "trajectory", name: agents[0]!.name }
           : null;
 
   return { owner, to };
@@ -566,7 +573,11 @@ function App() {
   stateRef.current = state;
   const composer = useRef<HTMLTextAreaElement>(null);
   const handle = useRef<ComposerHandle>(null);
-  const { place, panel, entry, instrument } = useRoute();
+  const { place: address, panel, entry, instrument } = useRoute();
+  // A side-thread address stays immutable, while the existing live record uses its current name.
+  const byId =
+    address.view === "trajectory" ? state?.trajectories.find((t) => t.sideThread && t.id === address.name) : undefined;
+  const place: Place = byId ? { view: "trajectory", name: byId.name } : address;
   const current = place.view === "trajectory" ? place.name : "";
   const { record, retired } = useRetired(current, state);
   api.onRefusal(setRefusal);

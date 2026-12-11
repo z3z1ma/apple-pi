@@ -1,15 +1,19 @@
 import { useContext, useEffect, useState } from "react";
-import type { EphemeralBranch } from "../core/ephemeral.ts";
 import type {
   WorkspaceAttribution as Attribution,
   AttributionCandidate as Candidate,
 } from "../core/workspace-attribution.ts";
 import { changeSourceLabel, type WorkspacePatch } from "../core/workspace-changes.ts";
-import { askEphemeral, ephemeralForRef, workspaceAttribution, type HostState } from "./api.ts";
-import { EphemeralResult, errorText } from "./ephemeral.tsx";
+import { workspaceAttribution, type HostState } from "./api.ts";
+import { startSideThread } from "./side-thread.ts";
+import { SideRecord } from "./side-record.tsx";
+import { openSide } from "./route.ts";
 import { Workspace } from "./views/host.tsx";
 import type { AuthorLineSelection } from "./views/review-diff.tsx";
 import "./git-author.css";
+
+type SideThread = { id: string; name: string };
+const errorText = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
 
 const patchRef = (patch: WorkspacePatch) => `file:${patch.path}@${patch.revision}`;
 const targetLabel = (selection?: AuthorLineSelection) =>
@@ -111,7 +115,9 @@ function AgentChoice({
   state?: HostState | undefined;
   busy: boolean;
 }) {
-  const agents = [...(state?.trajectories ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+  const agents = (state?.trajectories ?? [])
+    .filter((agent) => !agent.sideThread)
+    .sort((a, b) => a.name.localeCompare(b.name));
   return (
     <label className="git-author-choice">
       Choose an agent
@@ -197,7 +203,7 @@ function AuthorForm({
 }: {
   patch: WorkspacePatch;
   selection?: AuthorLineSelection | undefined;
-  onAnswered: (branch: EphemeralBranch) => void;
+  onAnswered: (branch: SideThread) => void;
   state?: HostState | undefined;
 }) {
   const reading = useAttribution(patch, selection);
@@ -207,20 +213,20 @@ function AuthorForm({
   const [error, setError] = useState<string>();
   const attribution = reading && "value" in reading ? reading.value : undefined;
   const recommended = attribution?.recommended;
-  const agentId = recommended?.agentId ?? manual;
+  const from = recommended?.agentId ?? manual;
   const submit = async () => {
-    if (!agentId || !question.trim() || busy) return;
+    if (!from || !question.trim() || busy) return;
     setBusy(true);
     setError(undefined);
     try {
-      const result = await askEphemeral({
-        sourceId: agentId,
+      const result = await startSideThread({
+        from,
         ...(recommended?.entry ? { entry: recommended.entry } : {}),
         question: authorQuestion(patch, question, selection),
         refs: [...new Set([patchRef(patch), selection?.ref ?? patchRef(patch)])],
       });
       setQuestion("");
-      onAnswered(result.branch);
+      onAnswered(result);
     } catch (error) {
       setError(errorText(error));
     } finally {
@@ -248,11 +254,11 @@ function AuthorForm({
           placeholder="Why did we make this change?"
         />
       </label>
-      <div className="ephemeral-actions">
-        <button className="btn small primary" disabled={!question.trim() || !agentId || busy}>
+      <div className="git-author-actions">
+        <button className="btn small primary" disabled={!question.trim() || !from || busy}>
           {busy ? "Starting…" : "Ask"}
         </button>
-        <span className="fact-line">A side question from the agent’s context. No edits requested.</span>
+        <span className="fact-line">A normal agent fork from this context, asked not to edit.</span>
       </div>
       {error && (
         <p className="view-error" role="alert">
@@ -264,28 +270,29 @@ function AuthorForm({
 }
 
 function usePatchQuestions(ref: string) {
-  const [branches, setBranches] = useState<EphemeralBranch[]>([]);
-  const [error, setError] = useState<string>();
-  useEffect(() => {
-    const abort = new AbortController();
-    void ephemeralForRef(ref, abort.signal)
-      .then((rows) => {
-        if (abort.signal.aborted) return;
-        setBranches((previous) =>
-          [...new Map([...rows, ...previous].map((branch) => [branch.id, branch])).values()].sort(
-            (a, b) => b.id - a.id,
-          ),
-        );
-      })
-      .catch((error: unknown) => {
-        if (!abort.signal.aborted) setError(errorText(error));
-      });
-    return () => abort.abort();
-  }, [ref]);
+  const key = `git-ask:${ref}`;
+  const [branches, setBranches] = useState<SideThread[]>(() => {
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
+      if (!Array.isArray(saved)) return [];
+      return saved.filter(
+        (item): item is SideThread => item && typeof item.id === "string" && typeof item.name === "string",
+      );
+    } catch {
+      return [];
+    }
+  });
   return {
     branches,
-    error,
-    add: (branch: EphemeralBranch) => setBranches((old) => [branch, ...old.filter((item) => item.id !== branch.id)]),
+    add: (branch: SideThread) => {
+      const next = [branch, ...branches.filter((item) => item.id !== branch.id)];
+      setBranches(next);
+      try {
+        localStorage.setItem(key, JSON.stringify(next));
+      } catch {
+        // Keep the active question visible even if browser storage is unavailable.
+      }
+    },
   };
 }
 
@@ -304,8 +311,8 @@ export function GitAuthorPanel({
   onNew: () => void;
 }) {
   const { state } = useContext(Workspace);
-  const { branches, error, add } = usePatchQuestions(patchRef(patch));
-  const [answer, setAnswer] = useState<number>();
+  const { branches, add } = usePatchQuestions(patchRef(patch));
+  const [answer, setAnswer] = useState<string>();
   const [askedTarget, setAskedTarget] = useState<AuthorLineSelection | null | undefined>();
   const activeAnswer = answer ?? branches[0]?.id;
   if (target === undefined) return <QuestionHistoryLink count={branches.length} onAsk={onAsk} />;
@@ -314,16 +321,11 @@ export function GitAuthorPanel({
     <section className="git-author-panel" aria-label="Ask">
       <header className="git-author-header">
         <strong>Ask</strong>
-        <span className="fact-line">Ephemeral question</span>
+        <span className="fact-line">Side-Thread fork</span>
         <button type="button" className="btn small" onClick={onClose} aria-label="Close Ask panel">
           ×
         </button>
       </header>
-      {error && (
-        <p className="view-error" role="alert">
-          Could not read earlier questions: {error}
-        </p>
-      )}
       {showingForm ? (
         <AuthorForm
           key={target ? `${target.side}:${target.from}:${target.to}` : "file"}
@@ -366,11 +368,12 @@ function PatchAnswers({
   activeAnswer,
   setAnswer,
 }: {
-  branches: EphemeralBranch[];
-  activeAnswer: number | undefined;
-  setAnswer: (id: number) => void;
+  branches: SideThread[];
+  activeAnswer: string | undefined;
+  setAnswer: (id: string) => void;
 }) {
-  const { state, open } = useContext(Workspace);
+  const { state } = useContext(Workspace);
+  const active = branches.find((branch) => branch.id === activeAnswer);
   return (
     <>
       {branches.length > 0 && (
@@ -378,21 +381,21 @@ function PatchAnswers({
           {branches.length > 1 && (
             <label className="git-author-choice">
               Answer
-              <select value={activeAnswer} onChange={(event) => setAnswer(Number(event.target.value))}>
-                {branches.map((branch) => (
+              <select value={activeAnswer} onChange={(event) => setAnswer(event.target.value)}>
+                {branches.map((branch, i) => (
                   <option key={branch.id} value={branch.id}>
-                    {branch.sourceName} · question #{branch.id}
+                    Answer {branches.length - i}
                   </option>
                 ))}
               </select>
             </label>
           )}
-          {activeAnswer && (
+          {active && (
             <>
-              <button type="button" className="link git-author-open" onClick={() => open(`ephemeral:${activeAnswer}`)}>
+              <button type="button" className="link git-author-open" onClick={() => openSide(`agent:${active.id}`)}>
                 Open answer beside
               </button>
-              <EphemeralResult id={activeAnswer} state={state} />
+              <SideRecord key={active.id} name={active.id} state={state} />
             </>
           )}
         </div>

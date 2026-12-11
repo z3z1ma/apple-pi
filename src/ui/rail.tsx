@@ -22,7 +22,7 @@ import { manualArchiveBlockReasons } from "./archive-policy.ts";
 import { AgentMenuItems } from "./agent-menu.tsx";
 import { AgentLibrary } from "./agent-library.tsx";
 import { booleanMap, decodePreference } from "./preferences.ts";
-import { activity, dollars, elapsed, indexOf, Live, needOf, originOf, topOf, useNow } from "./facts.ts";
+import { activity, dollars, elapsed, indexOf, Live, needOf, originOf, primaryAgents, topOf, useNow } from "./facts.ts";
 import { startAgent } from "./composer.tsx";
 import { agentFileDrop } from "./rail-drop.ts";
 import { Path, viewName } from "./instruments.tsx";
@@ -405,8 +405,8 @@ type RosterItem =
 
 function agentTree(state: HostState, place: Place, tiers: Tiers, folds: Record<string, boolean>, filter: string) {
   const pins = pinsOf(state);
-  const { byName, kids: tree } = indexOf(state);
-  const shown = state.trajectories.filter((t) => !tiers.done.has(t.name));
+  const { byName, primaryKids: tree } = indexOf(state);
+  const shown = primaryAgents(state).filter((t) => !tiers.done.has(t.name));
   const current = place.view === "trajectory" ? byName.get(place.name) : undefined;
   const kids = (name: string) => (tree.get(name) ?? []).filter((t) => !tiers.done.has(t.name));
   const subtrees = new Map<string, TrajectoryInfo[]>();
@@ -449,9 +449,10 @@ function agentTree(state: HostState, place: Place, tiers: Tiers, folds: Record<s
 
   const words = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const found = words.length ? roster(state).filter(({ t }) => matches(state, tiers, t, words)) : [];
+  const children = new Set(shown.flatMap((t) => kids(t.name).map((child) => child.name)));
   const rows: RosterItem[] = words.length
     ? found.map(({ t }) => ({ kind: "row", t, depth: 0, under: topOf(state, t)?.name }))
-    : shown.filter((t) => !byName.has(originOf(t) ?? "") || tiers.done.has(originOf(t)!)).flatMap((t) => node(t, 0));
+    : shown.filter((t) => !children.has(t.name)).flatMap((t) => node(t, 0));
   return { current, below, isOpen, found, rows, filtering: words.length > 0 };
 }
 
@@ -913,7 +914,7 @@ function RailDrawer({
             <h2 className="label sec-h">
               Agents{" "}
               <span className="count" title="Agents in the roster">
-                {model ? model.state.trajectories.length - model.tiers.done.size : ""}
+                {model ? primaryAgents(model.state).filter((t) => !model.tiers.done.has(t.name)).length : ""}
               </span>
               <button className="add" onClick={startAgent} aria-label="Start an agent" title="Start an agent">
                 +

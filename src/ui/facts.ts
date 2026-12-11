@@ -172,6 +172,21 @@ function appendTo<K, V>(map: Map<K, V[]>, key: K, value: V) {
   else map.set(key, [value]);
 }
 
+// Side threads remain ordinary trajectories for exact records, identity and activity;
+// the primary roster and its navigation omit their generated identities.
+export const primaryAgents = (state: HostState | undefined) => state?.trajectories.filter((t) => !t.sideThread) ?? [];
+
+function primaryTree(state: HostState, byName: Map<string, TrajectoryInfo>) {
+  const kids = new Map<string | null, TrajectoryInfo[]>();
+  for (const t of primaryAgents(state)) {
+    let up = originOf(t);
+    // A normal child of a hidden side thread still belongs in the primary roster.
+    while (up !== null && byName.get(up)?.sideThread) up = originOf(byName.get(up)!);
+    appendTo(kids, up !== null && byName.has(up) ? up : null, t);
+  }
+  return kids;
+}
+
 function buildIndex(state: HostState) {
   const byName = new Map(state.trajectories.map((t) => [t.name, t]));
   const kids = new Map<string | null, TrajectoryInfo[]>();
@@ -180,9 +195,10 @@ function buildIndex(state: HostState) {
     const key = up !== null && byName.has(up) ? up : null;
     appendTo(kids, key, t);
   }
+  const primaryKids = primaryTree(state, byName);
   const roster: { t: TrajectoryInfo; depth: number }[] = [];
   const walk = (parent: string | null, depth: number) =>
-    kids.get(parent)?.forEach((t) => (roster.push({ t, depth }), walk(t.name, depth + 1)));
+    primaryKids.get(parent)?.forEach((t) => (roster.push({ t, depth }), walk(t.name, depth + 1)));
   walk(null, 0);
   const requests = new Map<string | null, HostState["requests"][number]>();
   for (const r of state.requests) if (!requests.has(r.sender)) requests.set(r.sender, r);
@@ -194,6 +210,7 @@ function buildIndex(state: HostState) {
     creationByName: new Map(state.trajectories.map((t, i) => [t.name, i])),
     creationById: new Map(state.trajectories.map((t, i) => [t.id, i])),
     kids,
+    primaryKids,
     roster,
     order: new Map(roster.map(({ t }, i) => [t.name, i])),
     requests,

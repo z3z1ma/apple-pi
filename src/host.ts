@@ -1,5 +1,4 @@
 import { createConsultations } from "./consultation.ts";
-import { createEphemeralBranches } from "./ephemeral.ts";
 import { snapshotContext } from "./consultation-branch.ts";
 import { elicitationAnswerOperation, elicitationOperations } from "./elicitation-operations.ts";
 import { taskBudgetText } from "./task-accounting.ts";
@@ -54,7 +53,7 @@ import { createTerminals } from "./pty.ts";
 import { createReader } from "./reader.ts";
 import { endMarked, HOST_MARKER, TRAJECTORY_MARKER } from "./shell.ts";
 import { fewOf, nearestOf, WORKSPACE, type Delivery, type Store, type StoredEntry, type Trajectory } from "./store.ts";
-import { bareName, isNameWord, isHumanName } from "./core/trajectory-name.ts";
+import { bareName, isNameWord, isHumanName, isSideThreadName } from "./core/trajectory-name.ts";
 import { createTasks, deliveryDetails, deliverySource } from "./tasks.ts";
 import { attachmentDeliveryContent } from "./attachment-delivery.ts";
 import { validateAttachmentSelection } from "./core/attachments.ts";
@@ -251,33 +250,6 @@ export async function createHost({
       };
     },
   });
-  const ephemeral = createEphemeralBranches({
-    store,
-    runtime: modelRuntime,
-    changed: emitState,
-    toolServices: {
-      hostId: identity.id,
-      reserve: (signal) => admission.reserve(DEFAULT_LOAD, signal),
-      read: (...args) => reader.query(...args),
-    },
-    snapshot: (source, entry) => {
-      const history = store.entries(source.id);
-      const cut = entry === undefined ? history.at(-1) : history.find((row) => row.entry.id === entry);
-      if (entry !== undefined && !cut) throw new Error(`Source has no committed entry ${entry}.`);
-      const choice = source.model ? resolveModel(source.model) : model;
-      const common = { model: choice, effort: source.effort ?? defaultEffort };
-      if (cut)
-        return {
-          ...common,
-          entry: cut.entry.id,
-          seq: cut.seq,
-          stackVersionId: cut.stack_version_id,
-          stack: contexts.stackAt(source.id, cut.seq),
-        };
-      const current = contexts.current(source);
-      return { ...common, entry: null, seq: current.through, stackVersionId: current.version.id, stack: current.stack };
-    },
-  });
   const admission = createAdmission(BASH_BUDGET, (reading) => {
     store.setBashReading(identity.id, reading);
     emitState();
@@ -407,6 +379,7 @@ export async function createHost({
       trajectories: summaries.map((trajectory) => ({
         id: trajectory.id,
         name: trajectory.name,
+        ...(isSideThreadName(trajectory.name) ? { sideThread: true as const } : {}),
         pinned: pins.get(trajectory.id) ?? null,
         purpose: trajectory.purpose,
         started_by: trajectory.started_by,
@@ -790,12 +763,27 @@ export async function createHost({
     defineOperation({
       name: "fork",
       description:
-        "Create a named trajectory that shares the history and working stack of trajectory `from` through its `entry` (an entries.id), then receives `message` from you. It runs concurrently.",
+        "Create a trajectory sharing the history and working stack of trajectory `from` through its committed `entry`, then deliver `message`. Runs concurrently. Human-only sideThread generates an internal name and permits omission of entry for the latest committed cut.",
       parameters: parameters.fork,
       run: async (
         caller,
-        { name, from, entry, message, model, effort, budget, deadline, task, namespace, cwd: dir },
+        {
+          name,
+          from,
+          entry,
+          message,
+          refs = [],
+          sideThread = false,
+          model,
+          effort,
+          budget,
+          deadline,
+          task,
+          namespace,
+          cwd: dir,
+        },
       ) => {
+        validateForkRequest(caller, sideThread, message, refs);
         store.accounting.assignment(task, caller.trajectory?.id ?? null);
         dir = taskWorkspace(store, task, dir, namespace);
         const fork = await forkTrajectory(
@@ -810,17 +798,15 @@ export async function createHost({
           deadline,
           caller.position(),
           task,
+          sideThread,
+          refs,
         );
-        return {
-          text: `Forked ${fork.name} from ${fork.from} at entry ${fork.entry}.`,
-          ref: `trajectory:${fork.name}`,
-        };
+        return forkResult(fork, sideThread);
       },
     }),
     ...tasks.operations,
     ...elicitationOperations(store, emitState, (requester) => notify("need", requester)),
     ...consultations.operations,
-    ...ephemeral.operations,
     attentivenessOperation(store, emitState),
     taskExecutionOperation(store, { cancel: cancelTaskWork, resume: resumeTaskWork, changed: emitState }),
     defineOperation({
@@ -1365,6 +1351,7 @@ export async function createHost({
     name = bareName(name);
     if (!isNameWord(name)) throw new Error(`A name is one word of letters, digits, -, _ or .; "${name}" is not.`);
     if (isHumanName(name)) throw new Error("The name human is reserved for the human.");
+    if (isSideThreadName(name)) throw new Error("That name format is reserved for Side-Threads.");
     if (name.toLowerCase() === WORKSPACE) throw new Error(`The name ${WORKSPACE} is reserved for the workspace.`);
     const existing = store.trajectory(name);
     if (existing) throw new Error(`A trajectory named ${existing.name} already exists.`);
@@ -1480,10 +1467,56 @@ export async function createHost({
       await tasks.send(actor, { to: [name], message: message ?? "", attachments, wake: true });
   }
 
+  function validateForkRequest(caller: Caller, sideThread: boolean, message: string, refs: string[]) {
+    if (sideThread && caller.trajectory) throw new Error("Only the human can open a Side-Thread.");
+    if (sideThread && !message.trim()) throw new Error("A Side-Thread requires a question.");
+    tasks.validateRefs(refs);
+  }
+
+  function forkResult(fork: { id: string; name: string; from: string; entry: string | null }, sideThread: boolean) {
+    return {
+      text: sideThread ? "Opened a Side-Thread." : `Forked ${fork.name} from ${fork.from} at entry ${fork.entry}.`,
+      ref: `trajectory:${sideThread ? fork.id : fork.name}`,
+      id: fork.id,
+      name: fork.name,
+      entry: fork.entry,
+    };
+  }
+
+  function forkName(name: string | undefined, sideThread: boolean) {
+    if (sideThread) {
+      if (name !== undefined) throw new Error("A Side-Thread receives an internal name automatically.");
+      return { name: `Side-${randomUUID()}`, position: null };
+    }
+    if (name === undefined) throw new Error("A named fork requires a name.");
+    return newName(name);
+  }
+
+  function forkSource(from: string, sideThread: boolean) {
+    if (!sideThread) return store.requireTrajectory(from);
+    const source = store.record(from);
+    if (!source || source.id === WORKSPACE) throw new Error(`No source trajectory ${from}.`);
+    return source;
+  }
+
+  function forkCut(source: Trajectory, entryId: string | undefined, sideThread: boolean) {
+    const history = store.entries(source.id);
+    if (entryId !== undefined) {
+      const cut = history.find(({ entry }) => entry.id === entryId.trim());
+      if (!cut) throw new Error(`${source.name} has no entry ${entryId.trim()}.`);
+      return { seq: cut.seq, entry: cut.entry.id, stack: contexts.stackAt(source.id, cut.seq) };
+    }
+    if (!sideThread) throw new Error("A named fork requires an entry.");
+    const latest = history.at(-1);
+    if (latest) return { seq: latest.seq, entry: latest.entry.id, stack: contexts.stackAt(source.id, latest.seq) };
+    const initial = contexts.current(source);
+    return { seq: initial.through, entry: null, stack: initial.stack };
+  }
+
   async function forkTrajectory(
-    name: string,
+    name: string | undefined,
     from: string,
-    entryId: string,
+    entryId: string | undefined,
     message: string | undefined,
     forkedBy: Trajectory | null,
     choice: ModelChoice = {},
@@ -1492,21 +1525,19 @@ export async function createHost({
     deadline?: string,
     position?: ReturnType<Caller["position"]>,
     task?: number,
+    sideThread = false,
+    refs: string[] = [],
   ) {
     const target = deadline === undefined ? null : normalizeDeadline(deadline);
-    const given = newName(name);
-    name = given.name;
-    const source = store.requireTrajectory(from);
-    from = source.name;
-    entryId = entryId.trim();
+    const given = forkName(name, sideThread);
+    const source = forkSource(from, sideThread);
     const sourceLive = await liveOf(source.id);
     if (sourceLive) sync(sourceLive);
-    const cut = store.entries(source.id).find(({ entry }) => entry.id === entryId);
-    if (!cut) throw new Error(`${from} has no entry ${entryId}.`);
+    const cut = forkCut(source, entryId, sideThread);
     store.addTrajectory(
       {
         id: randomUUID(),
-        name,
+        name: given.name,
         name_index: given.position,
         started_by: forkedBy?.id ?? null,
         cwd: dir ?? source.cwd,
@@ -1517,25 +1548,41 @@ export async function createHost({
       },
       {
         base_seq: cut.seq,
-        messages: contexts.stackAt(source.id, cut.seq),
+        messages: cut.stack,
         origin: "fork",
-        note: `forked from ${from} at entry ${entryId}`,
+        note: `forked from ${source.name} at entry ${cut.entry ?? "(empty cut)"}`,
       },
       budget,
       task,
     );
-    setInitialDeadline(name, target, forkedBy, position);
-    const fork = added(name);
+    setInitialDeadline(given.name, target, forkedBy, position);
+    const fork = added(given.name);
+    await forkHead(fork, source, cut.entry, message, refs, forkedBy, sideThread);
+    return { id: fork.id, name: fork.name, from: source.name, entry: cut.entry };
+  }
+
+  async function forkHead(
+    fork: Trajectory,
+    source: Trajectory,
+    entry: string | null,
+    message: string | undefined,
+    refs: string[],
+    forkedBy: Trajectory | null,
+    sideThread: boolean,
+  ) {
     store.addFact(
       fork.id,
-      `You are ${name}, forked from ${from} at entry ${entryId}. The history before this note is ${from}'s through that entry; ${from} continues independently. ${
+      `You are ${fork.name}, forked from ${source.name} at entry ${entry ?? "(empty cut)"}. The history before this note is ${source.name}'s through that entry; ${source.name} continues independently. ${
         fork.cwd === source.cwd
-          ? `Your working directory and its files are shared with ${from}, as they are now, not as of that entry.`
-          : `Your working directory is ${fork.cwd}; ${from}'s is ${source.cwd}.`
+          ? `Your working directory and its files are shared with ${source.name}, as they are now, not as of that entry.`
+          : `Your working directory is ${fork.cwd}; ${source.name}'s is ${source.cwd}.`
       }`,
     );
-    if (message) await tasks.send(forkedBy, { to: [name], message, wake: true });
-    return { name, from, entry: entryId };
+    const initialMessage = sideThread
+      ? `Answer this question as an independent Side-Thread. Freely explore and validate using your ordinary tools, but make no edits. Distinguish the history at the fork cut from current workspace evidence. Give your answer here; do not automatically send it to the source agent.\n\n${message ?? ""}`
+      : message;
+    if (initialMessage || refs.length)
+      await tasks.send(forkedBy, { to: [fork.name], message: initialMessage ?? "", refs, wake: true });
   }
 
   function rewindableMessage({ entry }: StoredEntry) {
@@ -1798,7 +1845,6 @@ export async function createHost({
 
   const controls = [
     ...consultations.controls,
-    ...ephemeral.controls,
     elicitationAnswerOperation(store, emitState),
     defineOperation({
       name: "deadline",
@@ -1871,7 +1917,6 @@ export async function createHost({
   // wait for the human.
   async function stopAll() {
     consultations.suspendAll();
-    await ephemeral.suspendAll();
     const live = terminals.list().map((t) => `${t.id} (opened by ${t.opened_by})`);
     await made!.pause();
     await commands.cancelOwned(WORKSPACE, "because the human stopped all work");
@@ -1885,7 +1930,6 @@ export async function createHost({
         : "",
     );
     consultations.cancelAll();
-    ephemeral.resume();
   }
 
   let stopping: Promise<void> | undefined;
@@ -1893,7 +1937,6 @@ export async function createHost({
     stopping ??= (async () => {
       closed = true;
       consultations.close();
-      await ephemeral.close();
       if (rewinds.size) await Promise.allSettled(rewinds.values());
       clearTimeout(waitTimer);
       idleAttention.stop();

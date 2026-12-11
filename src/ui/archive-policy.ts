@@ -22,7 +22,7 @@ export function archiveCandidates(
   const protectedNames = archiveProtections(state, pins, choices, "auto");
   const eligible = new Set<string>();
   for (const t of state.trajectories) {
-    if (protectedNames.has(t.name) || marked[t.id] === null || !autoSettled(t)) continue;
+    if (t.sideThread || protectedNames.has(t.name) || marked[t.id] === null || !autoSettled(t)) continue;
     if (oldEnough(t, unseen.get(t.name) ?? 0, now)) eligible.add(t.name);
   }
   return eligible;
@@ -114,7 +114,8 @@ export function markedDone(
   const done = new Set<string>();
   for (const t of state.trajectories) {
     const mark = marked[t.id];
-    if (!protectedNames.has(t.name) && typeof mark === "number" && (t.last_seq ?? -1) <= mark) done.add(t.name);
+    if (!t.sideThread && !protectedNames.has(t.name) && typeof mark === "number" && (t.last_seq ?? -1) <= mark)
+      done.add(t.name);
   }
   return done;
 }

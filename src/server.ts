@@ -59,11 +59,6 @@ interface Call {
   caller: string | null;
 }
 
-function checkEphemeralControl(caller: string | null, name: string) {
-  if (caller !== null && ["ephemeral_ask", "ephemeral_cancel"].includes(name))
-    refuse(403, "Only the human can start or cancel an ephemeral question.");
-}
-
 function decisionInteger(name: string, value: string, minimum: number) {
   const n = Number(value);
   if (!/^\d+$/.test(value) || !Number.isSafeInteger(n) || n < minimum) refuse(400, `Invalid ${name}.`);
@@ -117,31 +112,6 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
 
   const routes: [string, RegExp, (call: Call) => unknown][] = [
     ["GET", /^\/api\/state$/, () => host.state()],
-    [
-      "GET",
-      /^\/api\/ephemeral$/,
-      ({ caller, url }) => {
-        if (caller !== null) refuse(403, "Only the human can list ephemeral questions.");
-        const sourceId = url.searchParams.get("sourceId");
-        const ref = url.searchParams.get("ref");
-        if (!sourceId && !ref) refuse(400, "Specify sourceId or ref.");
-        return host.store.ephemeral.list(sourceId || null, ref || null);
-      },
-    ],
-    [
-      "GET",
-      /^\/api\/ephemeral\/(\d+)$/,
-      ({ caller, params: [id] }) => {
-        if (caller !== null) refuse(403, "Only the human can read ephemeral questions here.");
-        const n = decisionInteger("ephemeral branch ID", id!, 1);
-        try {
-          return host.store.ephemeral.get(n);
-        } catch (error) {
-          if (error instanceof Error && error.message === `No ephemeral branch ${n}.`) refuse(404, error.message);
-          throw error;
-        }
-      },
-    ],
     ["GET", /^\/api\/decisions$/, ({ url }) => host.store.decisions.page(decisionHistoryFilter(url.searchParams))],
     [
       "GET",
@@ -486,7 +456,6 @@ export function serve(host: Host, port: number, onStopRequested: () => void) {
       async ({ params: [requestedName], body, caller, request, response, url }) => {
         // Aliases use the same proposal restrictions as their canonical operation.
         const name = canonicalOperationName(requestedName!);
-        checkEphemeralControl(caller, name);
         // A client that goes away ends its call's work, such as a query still running.
         const gone = new AbortController();
         response.on("close", () => gone.abort());

@@ -64,10 +64,23 @@ const spawn = Type.Object({
 export const parameters = {
   spawn,
   fork: Type.Object({
-    name: Type.String(),
+    name: Type.Optional(Type.String({ description: "New agent name; required unless sideThread is true." })),
     from: Type.String(),
-    entry: Type.String(),
+    entry: Type.Optional(
+      Type.String({
+        description:
+          "Committed entry id; required unless sideThread is true, when omission means the latest committed cut.",
+      }),
+    ),
     message: Type.String(),
+    refs: Type.Optional(
+      Type.Array(Type.String(), { description: "Exact references to include with the fork's first message." }),
+    ),
+    sideThread: Type.Optional(
+      Type.Boolean({
+        description: "Human only: generate an internal name and present this normal fork as a Side-Thread.",
+      }),
+    ),
     ...model,
     budget: Type.Optional(budgetTarget),
     task: Type.Optional(

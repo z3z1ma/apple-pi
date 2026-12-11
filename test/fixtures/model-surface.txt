@@ -168,27 +168,38 @@ Spawn a fresh reasoning process whose first message is `message` from you, with 
 }
 
 # tool fork
-Create a named trajectory that shares the history and working stack of trajectory `from` through its `entry` (an entries.id), then receives `message` from you. It runs concurrently.
+Create a trajectory sharing the history and working stack of trajectory `from` through its committed `entry`, then deliver `message`. Runs concurrently. Human-only sideThread generates an internal name and permits omission of entry for the latest committed cut.
 {
   "type": "object",
   "required": [
-    "name",
     "from",
-    "entry",
     "message"
   ],
   "properties": {
     "name": {
-      "type": "string"
+      "type": "string",
+      "description": "New agent name; required unless sideThread is true."
     },
     "from": {
       "type": "string"
     },
     "entry": {
-      "type": "string"
+      "type": "string",
+      "description": "Committed entry id; required unless sideThread is true, when omission means the latest committed cut."
     },
     "message": {
       "type": "string"
+    },
+    "refs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Exact references to include with the fork's first message."
+    },
+    "sideThread": {
+      "type": "boolean",
+      "description": "Human only: generate an internal name and present this normal fork as a Side-Thread."
     },
     "model": {
       "type": "string",
@@ -439,7 +450,7 @@ Record an attributed observation with its body, optional subject reference and s
 }
 
 # tool link
-Record an attributed, directed assertion `from` one reference `relation` `to` another, such as task:3 rhymes-with file:/abs/path@sha256:<hex>; `relation` is any word you choose. The host records you, the time and your current entry; it delivers nothing and changes nothing else. References: task:<id>, trajectory:<name>, entry:<trajectory>/<id>, message:<id>, observation:<id>, link:<id>, ephemeral:<id>, file:<absolute path>, concept:<name>, human, or a URL or provider ID such as jira:PI-7; @<revision> names an observed revision.
+Record an attributed, directed assertion `from` one reference `relation` `to` another, such as task:3 rhymes-with file:/abs/path@sha256:<hex>; `relation` is any word you choose. The host records you, the time and your current entry; it delivers nothing and changes nothing else. References: task:<id>, trajectory:<name>, entry:<trajectory>/<id>, message:<id>, observation:<id>, link:<id>, file:<absolute path>, concept:<name>, human, or a URL or provider ID such as jira:PI-7; @<revision> names an observed revision.
 {
   "type": "object",
   "required": [
@@ -1535,21 +1546,6 @@ Cancel an active consultation and any linked pending elicitation; only requester
   "properties": {
     "id": {
       "type": "integer"
-    }
-  }
-}
-
-# tool ephemeral_get
-Read the retained question, answer, source cut and state of an ephemeral branch referenced as ephemeral:<id>. This does not contact the source agent.
-{
-  "type": "object",
-  "required": [
-    "id"
-  ],
-  "properties": {
-    "id": {
-      "type": "integer",
-      "minimum": 1
     }
   }
 }
@@ -3170,4 +3166,4 @@ Check a file with one formal engine. Returns JSON with the engine's version, the
 }
 
 # tokens
-12790
+12841

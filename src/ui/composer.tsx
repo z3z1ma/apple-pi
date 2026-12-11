@@ -30,7 +30,7 @@ import {
   type Message,
   type Parked,
 } from "./drafts.ts";
-import { activity, busy, focusOf, indexOf, needOf } from "./facts.ts";
+import { activity, busy, focusOf, indexOf, needOf, primaryAgents } from "./facts.ts";
 import {
   AttachmentButton,
   clipboardFiles,
@@ -140,7 +140,7 @@ function linkedRef(text: string) {
   const url = new URL(text);
   if (url.origin !== location.origin) return null;
   const panel = url.searchParams.get("panel") ?? "";
-  if (/^(file|ephemeral):/.test(panel)) return panel;
+  if (panel.startsWith("file:")) return panel;
   if (panel.startsWith("view:")) return `file:${panel.slice("view:".length)}`;
   const view = url.searchParams.get("instrument");
   if (view) return `file:${view}`;
@@ -160,8 +160,7 @@ const purposeOf = (t: TrajectoryInfo) => (t as TrajectoryInfo & { purpose?: stri
 
 const gets = (name: string) => `${name} gets it when it finishes this step`;
 
-const isReference = (value: string) =>
-  /^(entry|file|message|task|link|trajectory|agent|view|ephemeral):\S+$/.test(value);
+const isReference = (value: string) => /^(entry|file|message|task|link|trajectory|agent|view):\S+$/.test(value);
 
 // A parameter's value as printed: a reference by what it points to, words quoted unless plain, anything else as written.
 function Value({ value, plain }: { value: unknown; plain?: boolean }): ReactNode {
@@ -1763,7 +1762,7 @@ function mentionRows(options: RowInputs) {
   const rows: Row[] = [];
   if (open && state) {
     rows.push(
-      ...state.trajectories
+      ...primaryAgents(state)
         .filter((t) => has(t.name) || has(purposeOf(t)))
         .sort(
           (a, b) => Number(agents.includes(a.name)) - Number(agents.includes(b.name)) || rank(a.name) - rank(b.name),

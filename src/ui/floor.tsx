@@ -17,6 +17,7 @@ import {
   indexOf,
   Live,
   needOf,
+  primaryAgents,
   stops,
   tokens,
   topOf,
@@ -613,7 +614,7 @@ function Since({ state, needs, changed, now }: { state: HostState; needs: Need[]
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  const agents = state.trajectories.filter((t) => changed.has(t.name));
+  const agents = primaryAgents(state).filter((t) => changed.has(t.name));
   const finished = agents.filter((t) => activity(state, t, now).word === "settled");
   const interrupted = agents.filter((t) => activity(state, t, now).word === "interrupted");
   const failed = agents.filter((t) => activity(state, t, now).failed);
@@ -837,7 +838,9 @@ function useFloorPlan(state: HostState, tiers: Tiers | null, pins: Set<string>, 
   const params = new URLSearchParams(location.search);
   const { byName, order: place } = indexOf(state);
   const lead = byName.get(params.get("team") ?? "");
-  const order = lead ? [lead, ...below(state, lead.name)] : roster(state).map(({ t }) => t);
+  const order = lead
+    ? [lead, ...below(state, lead.name)].filter((t) => !t.sideThread)
+    : roster(state).map(({ t }) => t);
   const ready = tiers !== null && cols > 0;
   const kept = tiers ? order.filter((t) => !tiers.done.has(t.name)) : [];
   const keptNames = new Set(kept.map((t) => t.name));

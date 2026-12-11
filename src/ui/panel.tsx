@@ -1,16 +1,8 @@
 // The side panel beside the main area: an inference's exact stack, a referenced file, or the messages between agents.
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import * as api from "./api.ts";
-import { EphemeralResult } from "./ephemeral.tsx";
-import {
-  type HostState,
-  type Inference,
-  type Message,
-  type MessageRecord,
-  type StoredEntry,
-  type Timeline,
-} from "./api.ts";
-import { contextOf, tokens } from "./facts.ts";
+import { type HostState, type Inference, type Message, type MessageRecord, type Timeline } from "./api.ts";
+import { contextOf, primaryAgents, tokens } from "./facts.ts";
 import { Evidence, PanelHead } from "./evidence.tsx";
 import { AgentPlace, ViewBeside } from "./instruments.tsx";
 import { GitGlyph, Mark, viewTitle } from "./marks.tsx";
@@ -18,6 +10,7 @@ import { TerminalView } from "./terminal.tsx";
 import { WorkspaceChanges } from "./workspace-changes.tsx";
 import { closeSide, go, openSide, paths, recentlyClosedTabs, reopenSide, sideTabs, type Place } from "./route.ts";
 import { When } from "./shell.tsx";
+import { SideRecord, whoOf } from "./side-record.tsx";
 import { blocksText, MessageView, Output, text } from "./trajectory.tsx";
 import { Words } from "./words.tsx";
 import { SentAttachments } from "./record-attachments.tsx";
@@ -25,16 +18,6 @@ import "./panel.css";
 
 const bodyOf = (message: any) =>
   message.role === "system" ? text(message.sections ?? message.content) : blocksText(message.content);
-const whoOf = (message: any, name?: string) =>
-  message.role === "system"
-    ? "system prompt and tools"
-    : message.role === "toolResult"
-      ? `${message.toolName} result`
-      : message.role === "assistant"
-        ? `assistant · ${name ?? message.model}`
-        : message.role === "custom"
-          ? `custom · ${message.customType}`
-          : message.role;
 const previewOf = (message: any) =>
   message.role === "system" && message.sections
     ? Object.keys(message.sections).join(" · ")
@@ -429,133 +412,37 @@ const SPECIAL_TAB_LABELS: Record<string, string> = {
   changes: "Changes",
   stack: "Stack",
   compare: "Stack edit",
-  ephemeral: "Ephemeral answer",
 };
+function sideAgent(state: HostState | undefined, address: string) {
+  return state?.trajectories.find((t) => t.id === address || t.name === address);
+}
+
+function agentTabLabel(state: HostState | undefined, address: string) {
+  const agent = sideAgent(state, address);
+  return agent?.sideThread ? "Side-Thread" : (agent?.name ?? address);
+}
+
 function tabLabel(address: string, state?: HostState): string {
   const colon = address.indexOf(":");
   const kind = address.slice(0, colon);
   const value = address.slice(colon + 1);
-  if (kind === "agent") return state?.trajectories.find((t) => t.id === value)?.name ?? value;
+  if (kind === "agent") return agentTabLabel(state, value);
   if (kind === "terminal") return `Terminal ${value.slice(0, 8)}`;
   if (kind === "file") return value.split("/").at(-1) || value;
   if (kind === "view") return viewTitle(value);
   return `${SPECIAL_TAB_LABELS[kind] ?? kind} ${value}`.trim();
 }
 
-function SideWords({ message }: { message: Message }) {
-  const blocks = typeof message.content === "string" ? [{ type: "text", text: message.content }] : message.content;
-  return (blocks ?? []).map((block, i) =>
-    block.type === "text" ? (
-      <Words key={i} className="said" text={block.text} />
-    ) : (
-      <MessageView key={i} message={{ ...message, content: [block] }} />
-    ),
-  );
-}
-
-function SideEntry({ row, name }: { row: StoredEntry; name: string }) {
-  const { entry, seq } = row;
-  const message = entry.type === "message" ? entry.message : null;
-  const authored = message && (message.role === "assistant" || message.role === "user");
-  const title = message ? whoOf(message) : entry.type;
-  const body = message ? <MessageView message={message} /> : <Output value={JSON.stringify(entry, null, 2)} head />;
-  return (
-    <article className="side-entry" data-authored={Boolean(authored)}>
-      <p className="fact-line">
-        <button className="link" onClick={() => go(paths.trajectory(name, entry.id))}>
-          #{seq}
-        </button>
-        <b>{title}</b>
-        <When at={entry.timestamp} />
-      </p>
-      {authored ? (
-        <SideWords message={message} />
-      ) : (
-        <details>
-          <summary>{title}</summary>
-          {body}
-        </details>
-      )}
-    </article>
-  );
-}
-
-function SideRecordRows({ error, entries, name }: { error: string; entries: StoredEntry[] | null; name: string }) {
-  if (error) return <p className="fact-line">{error}</p>;
-  if (!entries) return <p className="fact-line">Reading…</p>;
-  if (!entries.length) return <p className="fact-line">No entries yet.</p>;
-  return entries.map((row) => <SideEntry key={row.entry.id} row={row} name={name} />);
-}
-
-// A side record follows committed entries without taking over the main record's keyboard navigation or composer.
 function AgentBeside({ name, state, close }: { name: string; state: HostState | undefined; close: () => void }) {
-  const [entries, setEntries] = useState<StoredEntry[] | null>(null);
-  const [error, setError] = useState("");
-  const [before, setBefore] = useState<number>();
-  const scroll = useRef<HTMLDivElement>(null);
-  const following = useRef(true);
-  const agent = state?.trajectories.find((t) => t.name === name || t.id === name);
-  useEffect(() => {
-    let current = true;
-    api.entriesWindow(name, before === undefined ? {} : { before }).then(
-      (rows) => {
-        if (current) {
-          setEntries(rows);
-          setError("");
-        }
-      },
-      (e: Error) => {
-        if (current) setError(e.message);
-      },
-    );
-    return () => {
-      current = false;
-    };
-  }, [name, state, before]);
-  useEffect(() => {
-    const body = scroll.current;
-    if (body && following.current) body.scrollTop = body.scrollHeight;
-  }, [entries]);
+  const agent = sideAgent(state, name);
   return (
     <>
-      <PanelHead what="Agent record" whose={agent?.name ?? name} onClose={close} />
-      <div className="side-record-actions">
-        {agent && <span className="label">{agent.state}</span>}
-        <button className="link" onClick={() => go(paths.trajectory(name))}>
-          Open full record
-        </button>
-        <button
-          className="link"
-          disabled={!entries?.length || entries[0]!.seq <= 1}
-          onClick={() => {
-            following.current = false;
-            if (scroll.current) scroll.current.scrollTop = 0;
-            setBefore(entries![0]!.seq);
-          }}
-        >
-          Earlier
-        </button>
-        <button
-          className="link"
-          disabled={before === undefined}
-          onClick={() => {
-            following.current = true;
-            setBefore(undefined);
-          }}
-        >
-          Latest
-        </button>
-      </div>
-      <div
-        className="panel-b side-record"
-        ref={scroll}
-        onScroll={() => {
-          const body = scroll.current;
-          if (body) following.current = body.scrollHeight - body.scrollTop - body.clientHeight < 48;
-        }}
-      >
-        <SideRecordRows entries={entries} error={error} name={name} />
-      </div>
+      <PanelHead
+        what={agent?.sideThread ? "Side-Thread" : "Agent record"}
+        whose={agent?.sideThread ? (agent.parent ?? undefined) : (agent?.name ?? name)}
+        onClose={close}
+      />
+      <SideRecord key={name} name={name} state={state} />
     </>
   );
 }
@@ -571,7 +458,7 @@ function sideGroups(state: HostState | undefined): SideGroup[] {
     { label: "Recently closed", items: closed.map((address) => ({ address, title: tabLabel(address, state) })) },
     {
       label: "Agents",
-      items: [...(state?.trajectories ?? [])]
+      items: primaryAgents(state)
         .sort(
           (a, b) =>
             Number(b.state === "running") - Number(a.state === "running") ||
@@ -728,9 +615,7 @@ function SideBrowser({ state, close }: { state: HostState | undefined; close: ()
               event.preventDefault();
               const value = reference.trim();
               if (value)
-                openSide(
-                  /^(file|entry|message|view|stack|compare|exchange|ephemeral):/.test(value) ? value : `file:${value}`,
-                );
+                openSide(/^(file|entry|message|view|stack|compare|exchange):/.test(value) ? value : `file:${value}`);
             }}
           >
             <label htmlFor="side-reference">File path or evidence reference</label>
@@ -801,7 +686,9 @@ function SideTabBar({
                 );
               }}
             >
-              {tab.startsWith("agent:") && <Mark state={state} name={tabLabel(tab, state)} size="xs" />}
+              {tab.startsWith("agent:") && (
+                <Mark state={state} name={sideAgent(state, tab.slice(6))?.name ?? tab.slice(6)} size="xs" />
+              )}
               {tab.startsWith("file:") && (
                 <svg className="side-file-icon" viewBox="0 0 16 16" aria-hidden="true">
                   <path d="M4 2h5l3 3v9H4zM9 2v3h3" />
@@ -873,15 +760,6 @@ export function Panel({
   };
   let content;
   if (panel.startsWith("agent:")) content = <AgentBeside name={panel.slice(6)} state={state} close={close} />;
-  else if (/^ephemeral:\d+$/.test(panel))
-    content = (
-      <>
-        <PanelHead what="Ephemeral answer" onClose={close} />
-        <div className="side-page">
-          <EphemeralResult id={Number(panel.slice(10))} state={state} />
-        </div>
-      </>
-    );
   else if (panel.startsWith("terminal:")) {
     const id = panel.slice(9);
     content =

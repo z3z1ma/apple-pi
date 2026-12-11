@@ -1,4 +1,4 @@
-// The reference grammar: task:<id>, trajectory:<name>, entry:<trajectory>/<id>, message:<id>, observation:<id>, link:<id>, ephemeral:<id>, file:<absolute
+// The reference grammar: task:<id>, trajectory:<name>, entry:<trajectory>/<id>, message:<id>, observation:<id>, link:<id>, file:<absolute
 // path>, concept:<name>, human, or a URL or provider ID such as jira:PI-7; any of them may end with @<revision> and #<fragment>.
 
 import { isHumanName } from "./core/trajectory-name.ts";
@@ -77,7 +77,7 @@ const splitAt = (text: string, i: number): [string, string?] =>
 // The exact references written in a text, each once, in order: the host's kinds and URLs. A reference ends at whitespace,
 // a quote or bracket, and does not take the punctuation that ends a sentence.
 const written =
-  /(?<![\w/])(?:(?:task|message|observation|link|ephemeral):\d+(?:[@#][^\s`"'<>()[\]]+)?|(?:trajectory|entry|concept):[^\s`"'<>()[\]]+|file:\/[^\s`"'<>()[\]]+|[a-z][\w+.-]*:\/\/[^\s`"'<>()[\]]+)/gi;
+  /(?<![\w/])(?:(?:task|message|observation|link):\d+(?:[@#][^\s`"'<>()[\]]+)?|(?:trajectory|entry|concept):[^\s`"'<>()[\]]+|file:\/[^\s`"'<>()[\]]+|[a-z][\w+.-]*:\/\/[^\s`"'<>()[\]]+)/gi;
 export const referencesIn = (text: string) => [
   ...new Set(text.match(written)?.map((ref) => ref.replace(/[.,;:!?]+$/, ""))),
 ];

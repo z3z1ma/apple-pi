@@ -484,7 +484,7 @@ export function createTasks({
       name: "link",
       description:
         "Record an attributed, directed assertion `from` one reference `relation` `to` another, such as task:3 rhymes-with file:/abs/path@sha256:<hex>; `relation` is any word you choose. The host records you, the time and your current entry; it delivers nothing and changes nothing else. " +
-        "References: task:<id>, trajectory:<name>, entry:<trajectory>/<id>, message:<id>, observation:<id>, link:<id>, ephemeral:<id>, file:<absolute path>, concept:<name>, human, or a URL or provider ID such as jira:PI-7; @<revision> names an observed revision.",
+        "References: task:<id>, trajectory:<name>, entry:<trajectory>/<id>, message:<id>, observation:<id>, link:<id>, file:<absolute path>, concept:<name>, human, or a URL or provider ID such as jira:PI-7; @<revision> names an observed revision.",
       parameters: parameters.link,
       run: (caller, { from, relation, to, note }) => {
         const { entryId, callId } = caller.position();
@@ -628,5 +628,5 @@ export function createTasks({
     }),
   ];
 
-  return { send, operations, refresh, retired };
+  return { send, operations, refresh, retired, validateRefs: (refs: string[]) => refs.forEach(parse) };
 }

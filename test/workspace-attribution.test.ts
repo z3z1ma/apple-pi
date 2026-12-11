@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -201,4 +201,60 @@ test("no-match recommendation favors related directory context over newer unrela
   assert.deepEqual(result.candidates, []);
   assertRecommended(result, "Mira", "fallback");
   assert.match(result.recommended!.reason, /directory/);
+});
+
+test("generated side-thread names cannot become authorship candidates or contextual fallbacks", async () => {
+  const cwd = repo();
+  const host = await startHost(
+    tempDir("apple-pi-state-"),
+    cwd,
+    scriptedProvider({ Mira: [say("Original context")] }).faux,
+  );
+  await send(host, "Mira", "Read the workspace");
+  await settled(host);
+  const original = host.store.trajectory("Mira")!;
+  const assistant = host
+    .entries(original.id)
+    .findLast((row) => row.entry.type === "message" && row.entry.message.role === "assistant")!.entry;
+  const id = randomUUID();
+  const sideName = `Side-${id}`;
+  // Seed the same persisted identity/assistant record that a generated fork produces, without invoking the fork runner.
+  host.store.addTrajectory(
+    { id, name: sideName, cwd, started_by: null },
+    { base_seq: -1, messages: [], origin: "start", note: null },
+  );
+  host.store.addEntry(id, 0, {
+    ...assistant,
+    id: "side-record",
+    parentId: null,
+    timestamp: new Date(Date.now() + 1000).toISOString(),
+  });
+  writeFileSync(join(cwd, "src.txt"), "changed\n");
+  const patch = await captureWorkspacePatch(cwd, host.sharedRoot, "unstaged", "src.txt");
+  const inspect = () => workspaceAttribution(host, params(patch.revision));
+  assertRecommended(await inspect(), "Mira", "fallback");
+  await host.call(null, "link", {
+    from: `trajectory:${id}`,
+    relation: "authored",
+    to: `file:${patch.path}@${patch.revision}`,
+  });
+  const withSideClaim = await inspect();
+  assert.deepEqual(withSideClaim.candidates, []);
+  assertRecommended(withSideClaim, "Mira", "fallback");
+  host.store.retire([id]);
+  const retired = await inspect();
+  assert.deepEqual(retired.candidates, []);
+  assertRecommended(retired, "Mira", "fallback");
+  // Similar human-chosen names are not the reserved generated UUID form.
+  const ordinary = randomUUID();
+  host.store.addTrajectory(
+    { id: ordinary, name: "Side-not-a-fork", cwd, started_by: null },
+    { base_seq: -1, messages: [], origin: "start", note: null },
+  );
+  await host.call(null, "link", {
+    from: `trajectory:${ordinary}`,
+    relation: "authored",
+    to: `file:${patch.path}@${patch.revision}`,
+  });
+  assert.equal((await inspect()).recommended?.agentName, "Side-not-a-fork");
 });

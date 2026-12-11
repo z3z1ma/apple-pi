@@ -1,6 +1,7 @@
 import { dirname, join } from "node:path";
 import type { Host } from "./host.ts";
 import { emptyTreeBase } from "./core/workspace-changes.ts";
+import { isSideThreadName } from "./core/trajectory-name.ts";
 import type {
   AttributionCandidate,
   AttributionEvidence,
@@ -246,6 +247,8 @@ function nameEvidence(
 function collectCandidates() {
   const candidates = new Map<string, AttributionCandidate>();
   const add: AddEvidence = (id, name, retired, evidence) => {
+    // A generated side thread explores an earlier answer; never recursively recommend it as author context.
+    if (isSideThreadName(name)) return;
     const candidate = candidates.get(id) ?? { agentId: id, agentName: name, retired: retired !== null, evidence: [] };
     if (!candidate.evidence.some((e) => e.ref === evidence.ref && e.kind === evidence.kind))
       candidate.evidence.push(evidence);
@@ -300,7 +303,7 @@ async function fallbackAgent(host: QueryHost, capture: Capture) {
     directoryMentions(host, capture),
   ]);
   const agents = (rows as [string, string, string, string | null][]).flatMap(([id, name, cwd, recent]) =>
-    recent ? [{ id, name, cwd, recent, directoryMention: mentions.has(id) }] : [],
+    recent && !isSideThreadName(name) ? [{ id, name, cwd, recent, directoryMention: mentions.has(id) }] : [],
   );
   return recommendFallback(agents, capture.root, capture.file);
 }
@@ -330,6 +333,7 @@ export async function workspaceAttribution(
   const limitations = [
     "The host records commands and assertions, not authenticated filesystem writes. Candidates are people to ask, not proven authors.",
     "Git author metadata is self-reported; an exact agent-name match alone is not proof of identity.",
+    "Generated side-thread trajectories are excluded from attribution candidates and contextual fallback.",
     `Command evidence looks at the latest ${MAX_COMMANDS} recorded launches only. Relative paths require the agent's recorded cwd to equal the repository root; shell programs may change directories or write indirectly.`,
   ];
   const [{ authors, scope }, fileRevisions, links, commands, agents] = await Promise.all([
